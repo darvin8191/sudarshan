@@ -104,6 +104,25 @@ vi.mock('html2canvas-pro', () => ({ default: harness.html2canvas }))
 
 vi.mock('@/utils/toast', () => ({ showToast: { error: vi.fn(), success: vi.fn() } }))
 
+// SUDARSHAN M6.5: the page's current MTM is the broker's positions moved by ticks
+// (PnLTracker.live.test.tsx pins that). Here the positions read answers nothing and the
+// calendar and the feed are quiet, so the cards and the chart are the tracker's own.
+vi.mock('@/lib/MarketDataManager', () => import('@/test/marketDataHarness'))
+vi.mock('@/api/trading', () => ({
+  tradingApi: {
+    getPositions: async () => ({ status: 'error', data: [] }),
+    getMultiQuotes: async () => ({ status: 'error', data: [] }),
+  },
+}))
+vi.mock('@/hooks/useMarketStatus', () => ({
+  useMarketStatus: () => ({
+    isMarketOpen: () => false,
+    isAnyMarketOpen: () => false,
+    isLoading: false,
+    error: null,
+  }),
+}))
+
 // 09:15 and 09:16 IST on 27 Oct 2025, in real UTC milliseconds as the backend sends them.
 const T0 = 1_761_536_700
 

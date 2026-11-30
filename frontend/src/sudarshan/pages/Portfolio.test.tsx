@@ -23,17 +23,11 @@ import { WORDS } from '@/sudarshan/portfolio/types'
 import Portfolio from './Portfolio'
 
 // jsdom has no canvas: the value chart is told to draw and draws nothing.
-vi.mock('lightweight-charts', () => {
+vi.mock('openalgo-charts', async (importOriginal) => {
   const series = () => ({ setData: () => {}, update: () => {} })
   return {
-    createChart: () => ({
-      addSeries: series,
-      timeScale: () => ({ fitContent: () => {} }),
-      remove: () => {},
-    }),
-    LineSeries: 'line',
-    ColorType: { Solid: 'solid' },
-    LineStyle: { Dashed: 2 },
+    ...(await importOriginal<typeof import('openalgo-charts')>()),
+    createChart: () => ({ addSeries: series, fitContent: () => {}, destroy: () => {} }),
   }
 })
 

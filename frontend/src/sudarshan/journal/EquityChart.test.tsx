@@ -1,32 +1,34 @@
-/** The equity chart: the library is loaded when it shows; the curve and its drawdown are in words too. */
+/** The equity chart: the engine is loaded when it shows; the curve and its drawdown are in words too. */
 import { render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 const lib = vi.hoisted(() => {
   const made: Array<{
-    options: Record<string, unknown>
-    pane: number | undefined
+    type: string
+    options: { paneIndex?: number; style: Record<string, unknown> }
     setData: ReturnType<typeof vi.fn>
   }> = []
   const chart = {
-    addSeries: vi.fn((_kind: unknown, options: Record<string, unknown>, pane?: number) => {
-      const s = { options, pane, setData: vi.fn() }
-      made.push(s)
-      return s
-    }),
-    panes: () => [{ setHeight: vi.fn() }, { setHeight: vi.fn() }],
-    timeScale: () => ({ fitContent: vi.fn() }),
-    remove: vi.fn(),
+    addSeries: vi.fn(
+      (type: string, options: { paneIndex?: number; style: Record<string, unknown> }) => {
+        const s = { type, options, setData: vi.fn() }
+        made.push(s)
+        return s
+      }
+    ),
+    setPaneWeight: vi.fn(),
+    fitContent: vi.fn(),
+    destroy: vi.fn(),
   }
   return { made, chart, createChart: vi.fn(() => chart) }
 })
-vi.mock('lightweight-charts', () => ({
+vi.mock('openalgo-charts', () => ({
   createChart: lib.createChart,
-  AreaSeries: 'area',
-  ColorType: { Solid: 'solid' },
+  lightTheme: {},
+  darkTheme: {},
 }))
 
-import { EquityChart } from './EquityChart'
+import { dayTime, EquityChart } from './EquityChart'
 import { analytics } from './fixtures'
 
 describe('EquityChart', () => {
@@ -35,19 +37,25 @@ describe('EquityChart', () => {
     const { unmount } = render(<EquityChart equity={analytics().equity} />)
     await waitFor(() => expect(lib.made.length).toBe(2))
     const [curve, under] = lib.made
-    expect(curve.pane).toBeUndefined()
+    expect(curve.type).toBe('area')
+    expect(curve.options.paneIndex).toBe(0)
     expect(curve.setData.mock.calls[0][0]).toEqual([
-      { time: '2026-11-10', value: 487.5 },
-      { time: '2026-11-12', value: -512.5 },
-      { time: '2026-11-13', value: 397.5 },
+      { time: dayTime(20261110), value: 487.5 },
+      { time: dayTime(20261112), value: -512.5 },
+      { time: dayTime(20261113), value: 397.5 },
     ])
-    expect(under.pane).toBe(1)
-    expect(under.options.lineColor).toBe('#C3282E')
+    // A day's point sits at 00:00 IST on it, as a day's bar does.
+    expect(dayTime(20261113)).toBe(Date.UTC(2026, 10, 12, 18, 30) / 1000)
+    expect(under.type).toBe('baseline')
+    expect(under.options.paneIndex).toBe(1)
+    expect(under.options.style.topColor).toBe('#C3282E')
+    expect(under.options.style.baseValue).toBe(0)
     expect(under.setData.mock.calls[0][0].map((p: { value: number }) => p.value)).toEqual([
       0, -1000, -90,
     ])
+    expect(lib.chart.setPaneWeight).toHaveBeenCalledWith(1, 3)
     unmount()
-    expect(lib.chart.remove).toHaveBeenCalled()
+    expect(lib.chart.destroy).toHaveBeenCalled()
   })
 
   it('swaps the loss red for its orange in colour-blind mode', async () => {
@@ -56,7 +64,7 @@ describe('EquityChart', () => {
     try {
       render(<EquityChart equity={analytics().equity} />)
       await waitFor(() => expect(lib.made.length).toBe(2))
-      expect(lib.made[1].options.lineColor).toBe('#AC5700')
+      expect(lib.made[1].options.style.topColor).toBe('#AC5700')
       // and the legend's swatch says what the chart draws (review L7)
       const swatch = screen.getByTestId('drawdown-label').querySelector('line')
       expect(swatch?.getAttribute('stroke')).toBe('#AC5700')

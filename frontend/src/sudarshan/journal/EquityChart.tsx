@@ -1,12 +1,14 @@
-// SUDARSHAN M14.3, JD4: the equity curve and its drawdown, drawn with lightweight-charts. The
-// library is loaded when this chart first shows, so the page does not carry it before then. Two
-// panes: the closed-trade equity as an area on top, and under it the drawdown from the peak as an
-// area in the loss tint, with a label of its deepest point. The two are named under the chart and
+// SUDARSHAN M14.3, JD4: the equity curve and its drawdown, drawn with openalgo-charts, the engine
+// every chart in the app uses since upstream 2.0.3.0 removed lightweight-charts. The engine is
+// loaded when this chart first shows, so the page does not carry it before then. Two panes: the
+// closed-trade equity as an area on top, and under it the drawdown from the peak hanging from
+// zero in the loss tint, with a label of its deepest point. The two are named under the chart and
 // the last values are in words, never told by colour alone (design 6.2, 6.5).
 import { useEffect, useRef, useState } from 'react'
+import { useThemeStore } from '@/stores/themeStore'
 import { directionOf, formatNumber } from '@/sudarshan/dashboard/format'
 import { TrendArrow } from '@/sudarshan/dashboard/Trend'
-import { chartDay, tileRupees } from './analyticsWords'
+import { tileRupees } from './analyticsWords'
 import { dayWords } from './live'
 import type { Equity } from './types'
 
@@ -24,6 +26,13 @@ export const CHART_COLOURS = {
 } as const
 
 const HEIGHT = 300
+/** The two panes in the height the drawing had: 210 px of equity over 90 px of drawdown. */
+const EQUITY_PANE_WEIGHT = 7
+const DRAWDOWN_PANE_WEIGHT = 3
+
+/** 20261113 as the engine's time: 00:00 IST on that day, in UTC seconds, as a day's bar is. */
+export const dayTime = (day: number): number =>
+  Date.UTC(Math.floor(day / 10000), (Math.floor(day / 100) % 100) - 1, day % 100) / 1000 - 19_800
 const SECTION = 'rounded-[1.125rem] border bg-card px-4 py-3.5 shadow-[var(--shadow-card)]'
 
 /** Colour-blind mode swaps the loss red for its orange, as the rest of the app does. */
@@ -31,7 +40,7 @@ const colourBlind = () =>
   typeof document !== 'undefined' && document.documentElement.dataset.cvd === '1'
 
 interface Drawing {
-  chart: { remove: () => void }
+  chart: { destroy: () => void }
 }
 
 export function EquityChart({ equity }: { equity: Equity }) {
@@ -48,59 +57,71 @@ export function EquityChart({ equity }: { equity: Equity }) {
     const el = host.current
     if (!has || !el) return
     let gone = false
-    import('lightweight-charts')
-      .then(({ createChart, AreaSeries, ColorType }) => {
+    Promise.all([import('openalgo-charts'), import('@/lib/trading/chartTheme')])
+      .then(([{ createChart }, { buildChartTheme }]) => {
         if (gone || !host.current) return
         const cvd = colourBlind()
+        const { mode, appMode } = useThemeStore.getState()
         const chart = createChart(el, {
-          height: HEIGHT,
-          autoSize: true,
-          layout: {
-            background: { type: ColorType.Solid, color: 'transparent' },
-            textColor: CHART_COLOURS.text,
-            fontFamily: 'Barlow, sans-serif',
-          },
-          grid: { vertLines: { visible: false }, horzLines: { color: CHART_COLOURS.grid } },
-          rightPriceScale: { borderColor: CHART_COLOURS.edge },
-          timeScale: { borderColor: CHART_COLOURS.edge, timeVisible: false },
-          localization: {
-            priceFormatter: (v: number) => formatNumber(Math.round(v)),
-          },
+          theme: buildChartTheme(mode, appMode),
+          // A read-only report: the keyboard belongs to the page, and the hover zoom rail is
+          // chrome this chart does not need.
+          shortcuts: false,
+          timeNavigator: false,
         })
-        const curve = chart.addSeries(AreaSeries, {
-          lineColor: CHART_COLOURS.equity,
-          topColor: CHART_COLOURS.equityFill,
-          bottomColor: 'rgba(14, 90, 115, 0)',
-          lineWidth: 3,
-          priceLineVisible: false,
-          lastValueVisible: true,
-          title: 'Equity',
+        const rupees = {
+          type: 'custom' as const,
+          formatter: (v: number) => formatNumber(Math.round(v)),
+        }
+        const curve = chart.addSeries('area', {
+          paneIndex: 0,
+          priceScaleId: 'right',
+          style: {
+            color: CHART_COLOURS.equity,
+            areaTopColor: CHART_COLOURS.equityFill,
+            areaBottomColor: 'rgba(14, 90, 115, 0)',
+            lineWidth: 3,
+            priceLineVisible: false,
+            lastValueVisible: true,
+            title: 'Equity',
+          },
+          priceFormat: rupees,
         })
-        curve.setData(points.map((p) => ({ time: chartDay(p.day), value: p.equity_paise / 100 })))
-        const under = chart.addSeries(
-          AreaSeries,
-          {
-            lineColor: cvd ? CHART_COLOURS.downCvd : CHART_COLOURS.down,
-            topColor: cvd ? CHART_COLOURS.downCvdFill : CHART_COLOURS.downFill,
-            bottomColor: cvd ? CHART_COLOURS.downCvdFill : CHART_COLOURS.downFill,
-            invertFilledArea: true,
+        curve.setData(points.map((p) => ({ time: dayTime(p.day), value: p.equity_paise / 100 })))
+        // The drawdown is never above zero: a baseline at zero fills from the line up to it.
+        const loss = cvd ? CHART_COLOURS.downCvd : CHART_COLOURS.down
+        const lossFill = cvd ? CHART_COLOURS.downCvdFill : CHART_COLOURS.downFill
+        const under = chart.addSeries('baseline', {
+          paneIndex: 1,
+          priceScaleId: 'right',
+          style: {
+            baseValue: 0,
+            topColor: loss,
+            bottomColor: loss,
+            areaTopColor: lossFill,
+            areaBottomColor: lossFill,
             lineWidth: 2,
             priceLineVisible: false,
             lastValueVisible: false,
             title: 'Drawdown',
           },
-          1
-        )
-        under.setData(points.map((p) => ({ time: chartDay(p.day), value: p.drawdown_paise / 100 })))
-        chart.panes()[1]?.setHeight(90)
-        chart.timeScale().fitContent()
+          priceFormat: rupees,
+        })
+        under.setData(points.map((p) => ({ time: dayTime(p.day), value: p.drawdown_paise / 100 })))
+        // Adding the series made the second pane; give the two their heights now that it exists.
+        chart.setPaneWeight(0, EQUITY_PANE_WEIGHT)
+        chart.setPaneWeight(1, DRAWDOWN_PANE_WEIGHT)
+        chart.fitContent()
         drawing.current = { chart }
       })
       .catch(() => setFailed(true))
     return () => {
       gone = true
-      drawing.current?.chart.remove()
+      drawing.current?.chart.destroy()
       drawing.current = null
+      // `destroy` releases the engine's listeners; clearing the host is what makes a redraw
+      // start on an empty div rather than stack a second canvas on the first.
+      el.innerHTML = ''
     }
   }, [equity])
 

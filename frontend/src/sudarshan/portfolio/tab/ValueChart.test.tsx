@@ -1,4 +1,4 @@
-/** The value chart (M7.29): the library is loaded when the widget shows; no history is a sentence. */
+/** The value chart (M7.29): the engine is loaded when the widget shows; no history is a sentence. */
 import { render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -11,20 +11,19 @@ const lib = vi.hoisted(() => {
       made.push(s)
       return s
     }),
-    timeScale: () => ({ fitContent: vi.fn() }),
-    remove: vi.fn(),
+    fitContent: vi.fn(),
+    destroy: vi.fn(),
   }
   return { made, chart, createChart: vi.fn(() => chart) }
 })
-vi.mock('lightweight-charts', () => ({
+vi.mock('openalgo-charts', () => ({
   createChart: lib.createChart,
-  LineSeries: 'line',
-  ColorType: { Solid: 'solid' },
-  LineStyle: { Dashed: 2 },
+  lightTheme: {},
+  darkTheme: {},
 }))
 
 import { report } from './fixtures'
-import { ValueChart } from './ValueChart'
+import { dayTime, ValueChart } from './ValueChart'
 
 describe('ValueChart', () => {
   it('draws the value and the money put in, then moves today on a live value', async () => {
@@ -39,10 +38,10 @@ describe('ValueChart', () => {
     expect(screen.getByText(/Net money put in/)).toBeTruthy()
     rerender(<ValueChart report={report()} today={20261104} liveValuePaise={12_050_000} />)
     await waitFor(() => expect(value.update).toHaveBeenCalled())
-    expect(value.update.mock.calls.at(-1)?.[0]).toEqual({ time: '2026-11-04', value: 120500 })
+    expect(value.update.mock.calls.at(-1)?.[0]).toEqual({ time: dayTime(20261104), value: 120500 })
     expect(putIn.update).toHaveBeenCalled()
     unmount()
-    expect(lib.chart.remove).toHaveBeenCalled()
+    expect(lib.chart.destroy).toHaveBeenCalled()
   })
 
   it('gives the series start sentence instead of a chart when there is no history', () => {
