@@ -449,8 +449,10 @@ def revoke_user_tokens(revoke_db_tokens=True):
         # ending already did what it does to the broker login and the feed, and removed every
         # row, so the daily expiry's teardown below would find no login after 03:00 on record and
         # revoke the Upstox login a password change keeps. A cookie also past the daily expiry
-        # takes that path, as before.
-        if session_ended_elsewhere() and not _past_daily_expiry():
+        # takes that path, as before. Ended by either record: a logout writes both, and upstream's
+        # alone ends the other devices when ours could not be written (end_every_session) and on
+        # a broker switch, whose new login the teardown would revoke.
+        if (session_ended_elsewhere() or sign_in_revoked()) and not _past_daily_expiry():
             current_sid = session.get("session_id")
             if current_sid:
                 from database.auth_db import remove_session
