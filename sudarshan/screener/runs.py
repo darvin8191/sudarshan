@@ -303,11 +303,14 @@ def record(
     *,
     repaired: bool = False,
     push: bool = True,
+    ex_dates: Mapping[str, Any] | None = None,
 ) -> Report:
     """Write one evaluated run inside ``tx`` (a write transaction on the store thread).
 
     ``screen`` and ``state`` are the rows as read in this transaction; ``due`` names the boundary
     and the version the run judged. A screen that moved on gets a superseded row only.
+    ``ex_dates``: for a run that counted days to an ex-date, ``{"as_of"}`` of the ex-dates it used
+    (``words.M_EX_DATES``, v0.18.0).
     """
     spec = screen["spec"]
     run_key = str(due.key)
@@ -388,6 +391,8 @@ def record(
     }
     decision = al.decide(policy, facts, told, paused=bool(state.get("alerts_paused")))
     marks = words.run_marks(repaired=repaired, late_at=late_at)
+    if ex_dates is not None:
+        marks[words.M_EX_DATES] = dict(ex_dates)
     if applied.waiting:  # matches the list could not take this run (MEDIUM-2)
         marks[words.M_WAITING] = {
             "count": len(applied.waiting),

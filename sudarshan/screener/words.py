@@ -209,6 +209,10 @@ def auction_words(price_at: int) -> str:
 M_REPAIRED, M_LATE, M_WOULD_TELL, M_NOT_LOADED = "repaired", "late", "would_tell", "not_loaded"
 #: Matches the list could not take at the run: ``{"count", "full", "max_adds"}`` (MEDIUM-2).
 M_WAITING = "waiting"
+#: A run that counted days to an ex-date (M9.13, v0.18.0): ``{"as_of"}``, when Upstox's corporate
+#: actions behind the ex-dates it used were last read (epoch ms), or None when none were in use.
+M_EX_DATES = "ex_dates"
+EX_DATES_UNREAD = "Ex-dates were not available at this check, so no share was checked on them."
 #: A run that had no instrument to judge: the screen's universe is empty or was not built yet
 #: (the master contract not loaded, a screen made after the day's build). Every member it holds
 #: is "not checked", never a miss, so a gap in the data never empties a list (release review HIGH-3).
@@ -265,6 +269,25 @@ def mark_words(marks: Mapping[str, object] | None) -> tuple[str, ...]:
         else:
             out.append(f"{more} for the next check")
     return tuple(out)
+
+
+def ex_dates_words(marks: Mapping[str, object] | None) -> str | None:
+    """How fresh the ex-dates a run counted were, said beside its results (M9.13, v0.18.0): the
+    day and time Upstox's corporate actions behind them were last read, the day always named, so
+    the line stays true on a page left open. None for a run that counted no ex-date."""
+    found = (marks or {}).get(M_EX_DATES)
+    if not isinstance(found, Mapping):
+        return None
+    at = found.get("as_of")
+    try:
+        moment = _moment(at) if type(at) is int else None
+    except (OverflowError, OSError, ValueError):
+        moment = None
+    if moment is None:
+        return EX_DATES_UNREAD
+    return (
+        f"Ex-dates last read from Upstox at {moment:%H:%M} on {moment:%a} {moment.day} {moment:%b}."
+    )
 
 
 def row_marks(*, forming: bool = False, repaired: bool = False) -> tuple[str, ...]:

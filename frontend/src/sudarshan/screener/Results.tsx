@@ -1,4 +1,12 @@
-import { ChevronDown, ChevronUp, Clock, Hourglass, RefreshCw, TriangleAlert } from 'lucide-react'
+import {
+  CalendarClock,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Hourglass,
+  RefreshCw,
+  TriangleAlert,
+} from 'lucide-react'
 import { memo, type ReactNode, useMemo, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { EmptyCard, LoadingCards, OUTLINED, STALE } from '@/sudarshan/books/cards/parts'
@@ -336,6 +344,16 @@ export function Results({
           <p className="text-[0.8125rem] font-semibold text-[color:var(--text-secondary)]">
             {screen.status === 'active' ? 'Not checked yet.' : 'Not checking.'}{' '}
             {screen.next_check ?? ''}
+          </p>
+        )}
+        {data.ex_dates && (
+          // M9.13 (v0.18.0): how fresh the ex-dates behind the line are, with the day of the read.
+          <p
+            data-results="ex-dates"
+            className="inline-flex items-start gap-1.5 text-[0.8125rem] font-medium text-[color:var(--text-secondary)]"
+          >
+            <CalendarClock aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+            {data.ex_dates}
           </p>
         )}
         {notCurrent && (

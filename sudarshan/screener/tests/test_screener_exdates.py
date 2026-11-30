@@ -199,6 +199,18 @@ def test_the_last_read_counts_for_three_days_and_only_for_shares():
     assert link.of_key(SBIN, three_days) is not None and link.of_key(SBIN, three_days + 1) is None
 
 
+def test_the_read_time_of_the_ex_dates_in_use_goes_with_them():
+    """v0.18.0: what a run counting days to an ex-date notes for its results: the portfolio's
+    ``as_of`` while the last read is in use (three days), None before any read and after."""
+    link = ExDatesLink(URL, KEY)
+    assert link.as_of_in_use(at(TUESDAY, "09:15")) is None
+    link.facts, link.read_at = parse(ANSWER), at(TUESDAY, "09:10")
+    assert link.as_of_in_use(at(TUESDAY, "09:15")) == ANSWER["as_of"]
+    three_days = link.read_at + 3 * 86_400_000
+    assert link.as_of_in_use(three_days) == ANSWER["as_of"]
+    assert link.as_of_in_use(three_days + 1) is None
+
+
 def test_the_job_reads_while_the_service_holds_a_key(tmp_path):
     class Service:
         parts: dict = {}
