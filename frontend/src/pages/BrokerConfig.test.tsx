@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BrokerKeyField, BrokerList } from '@/api/broker-config'
 import { brokerEntry, brokerList, saved } from '@/test/brokerList'
 import { renderWithQuery } from '@/test/queryRender'
-import { fireEvent, screen, waitFor } from '@/test/test-utils'
+import { act, fireEvent, screen, waitFor } from '@/test/test-utils'
+import { OPEN_GUARD } from '@/sudarshan/watchlist/openGuard'
 import BrokerConfig from './BrokerConfig'
 
 // Broker Configuration, as in OpenAlgo Desktop. One key set per broker;
@@ -336,5 +337,76 @@ describe('Broker Configuration', () => {
     renderPage('fyers')
     expect(await screen.findByLabelText('API Key')).toBeInTheDocument()
     expect(screen.queryByLabelText('API plan')).toBeNull()
+  })
+})
+
+/** A finger's tap, every event of it, at once (as the open guard's own tests tap). */
+function tap(element: Element) {
+  fireEvent.pointerDown(element)
+  fireEvent.mouseDown(element)
+  fireEvent.pointerUp(element)
+  fireEvent.mouseUp(element)
+  fireEvent.click(element)
+}
+
+// SUDARSHAN (v0.19.0 phone review L3): the second tap of a double tap on Save, or on Forget this
+// broker, lands on what opened under the finger. Both confirmations take no tap for 500 ms, as
+// every sheet and confirmation does (rules file, watchlist/openGuard.ts). The clock is held still,
+// so 499 ms is told from 500.
+describe('Broker Configuration confirmations, in their first 500 ms', () => {
+  beforeEach(() => {
+    OPEN_GUARD.ms = 500
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-30T10:00:00Z'))
+    list = brokerList([{ ...saved(brokerEntry('fyers', 'Fyers', 'redirect'), {}), active: true }])
+  })
+  afterEach(() => {
+    OPEN_GUARD.ms = 0
+    vi.useRealTimers()
+  })
+
+  const settle = () => act(async () => await new Promise((done) => setTimeout(done, 20)))
+
+  it('End session and save takes no tap until 500 ms after it opens', async () => {
+    serve({ status: 'success', message: 'Saved your Fyers keys and ended its session.' })
+    renderPage('fyers')
+    fireEvent.change(await screen.findByLabelText('API Secret'), { target: { value: 'rotated' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    tap(await screen.findByRole('button', { name: 'End session and save' }))
+    await settle()
+    expect(screen.getByRole('button', { name: 'End session and save' })).toBeInTheDocument()
+    expect(calls).toEqual([])
+    vi.setSystemTime(Date.now() + 499)
+    tap(screen.getByRole('button', { name: 'End session and save' }))
+    await settle()
+    expect(calls).toEqual([])
+    vi.setSystemTime(Date.now() + 1)
+    tap(screen.getByRole('button', { name: 'End session and save' }))
+    await waitFor(() =>
+      expect(calls).toEqual([
+        {
+          url: '/api/broker/credentials/fyers?sign_out=true',
+          method: 'PUT',
+          body: { api_secret: 'rotated' },
+        },
+      ])
+    )
+  })
+
+  it('Sign out and forget takes no tap until 500 ms after it opens', async () => {
+    serve({ status: 'success', message: 'Signed out of Fyers and forgot its keys.' })
+    renderPage('fyers')
+    fireEvent.click(await screen.findByRole('button', { name: 'Forget this broker' }))
+    tap(await screen.findByRole('button', { name: 'Sign out and forget' }))
+    await settle()
+    expect(screen.getByRole('button', { name: 'Sign out and forget' })).toBeInTheDocument()
+    expect(calls).toEqual([])
+    vi.setSystemTime(Date.now() + 500)
+    tap(screen.getByRole('button', { name: 'Sign out and forget' }))
+    await waitFor(() =>
+      expect(calls).toEqual([
+        { url: '/api/broker/credentials/fyers?sign_out=true', method: 'DELETE', body: undefined },
+      ])
+    )
   })
 })

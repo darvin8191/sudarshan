@@ -30,6 +30,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useAuthStore } from '@/stores/authStore'
 import { useBrokerStore } from '@/stores/brokerStore'
+import { useOpenGuard } from '@/sudarshan/watchlist/openGuard'
 
 /**
  * Broker Configuration, as OpenAlgo Desktop has it.
@@ -102,6 +103,8 @@ export default function BrokerConfig() {
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [confirmForget, setConfirmForget] = useState(false)
+  // SUDARSHAN (v0.19.0 phone review L3): no tap for 500 ms after it opens (rules file).
+  const forgetGuard = useOpenGuard(confirmForget)
   const [confirmNewKeys, setConfirmNewKeys] = useState(false)
   const [forgetting, setForgetting] = useState(false)
 
@@ -438,7 +441,10 @@ export default function BrokerConfig() {
       />
 
       <AlertDialog open={confirmForget} onOpenChange={setConfirmForget}>
-        <AlertDialogContent>
+        <AlertDialogContent
+          {...forgetGuard.handlers}
+          data-settling={forgetGuard.settling ? '' : undefined}
+        >
           <AlertDialogHeader>
             <AlertDialogTitle className="flex items-center gap-2">
               <AlertTriangle className="h-5 w-5 text-yellow-500" />

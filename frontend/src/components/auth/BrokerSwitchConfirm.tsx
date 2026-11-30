@@ -18,6 +18,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { useOpenGuard } from '@/sudarshan/watchlist/openGuard'
 
 interface BrokerSwitchConfirmProps {
   /** The broker whose session ends (display name); null closes the dialog. */
@@ -42,14 +43,18 @@ export function BrokerSwitchConfirm({
   onConfirm,
 }: BrokerSwitchConfirmProps) {
   const newKeys = cause === 'new-keys'
+  const open = from !== null
+  // SUDARSHAN (v0.19.0 phone review L3): it takes no tap for 500 ms after it opens, so the second
+  // tap of a double tap on Save never lands on "End session and save" (rules file).
+  const guard = useOpenGuard(open)
   return (
     <AlertDialog
-      open={from !== null}
-      onOpenChange={(open) => {
-        if (!open) onCancel()
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onCancel()
       }}
     >
-      <AlertDialogContent>
+      <AlertDialogContent {...guard.handlers} data-settling={guard.settling ? '' : undefined}>
         <AlertDialogHeader>
           <AlertDialogTitle className="flex items-center gap-2">
             <AlertTriangle className="h-5 w-5 text-yellow-500" />
