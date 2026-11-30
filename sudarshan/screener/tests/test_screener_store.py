@@ -4,6 +4,7 @@ the read-only opener and the principal structure every owner-data method must ke
 from __future__ import annotations
 
 import ast
+import asyncio
 import inspect
 import os
 import re
@@ -543,6 +544,7 @@ def test_every_read_and_write_runs_on_the_one_store_thread(opened):
     names = set()
     opened.write(OWNER, lambda tx: names.add(threading.current_thread().name))
     opened.read(OWNER, lambda tx: names.add(threading.current_thread().name))
+    asyncio.run(opened.aread(OWNER, lambda tx: names.add(threading.current_thread().name)))
     assert len(names) == 1 and next(iter(names)).startswith(store.THREAD_PREFIX)
     # a nested call from the store thread runs in place (no deadlock on a one-thread pool)
     opened.write(OWNER, lambda tx: opened.read(OWNER, lambda inner: inner.screen_count()))

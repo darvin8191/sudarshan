@@ -73,6 +73,30 @@ describe('a strike row counts 2', () => {
   })
 })
 
+describe('the follow rows count in the cap, never in a window (readiness L2)', () => {
+  const strike = { key: 'NFO:X-CE', keys: ['NFO:X-CE', 'NFO:X-PE'] }
+  const lead = [strike, { key: 'NFO:X-PE' }] // a strike row's CE item, then its PE item
+
+  it('holds an own list of 249 and a strike row to the cap of 250, with no window', () => {
+    const rows = rowsOf(249)
+    const plan = followPlan({ underlyings: ['NSE_INDEX:NIFTY'], lead, rows })
+    expect(plan.window).toBeNull()
+    // The underlying and the strike's two legs are in before any row: rows 0 to 246 follow.
+    expect(plan.keys.size).toBe(250)
+    expect(rowFollowed(strike, plan)).toBe(true)
+    expect(rowFollowed(rows[246], plan)).toBe(true)
+    expect(rowFollowed(rows[247], plan)).toBe(false)
+    expect(rowFollowed(rows[248], plan)).toBe(false)
+  })
+
+  it('still windows a list whose own rows pass 250, its follow rows first', () => {
+    const plan = followPlan({ lead, rows: rowsOf(400), start: 100 })
+    expect(plan.window).toEqual({ start: 100, end: 220 })
+    expect(plan.keys.size).toBe(WINDOW + 2)
+    expect(rowFollowed(strike, plan)).toBe(true)
+  })
+})
+
 describe('the window of a list longer than 250', () => {
   const rows = rowsOf(400)
 

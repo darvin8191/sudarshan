@@ -439,7 +439,9 @@ function Tabs({
   onSelect: (tab: AlertTab) => void
 }) {
   return (
-    <div role="tablist" aria-label="Alerts" className="flex items-center gap-1.5">
+    // Wraps onto a second row on a narrow phone with Larger text, as a screen's tabs do: one row
+    // ran 11 px past a 320 px screen and the page scrolled sideways (review L5).
+    <div role="tablist" aria-label="Alerts" className="flex flex-wrap items-center gap-x-1.5">
       {TABS.map(({ id, label }) => {
         const selected = id === tab
         const count = id === 'history' ? null : counts[id]

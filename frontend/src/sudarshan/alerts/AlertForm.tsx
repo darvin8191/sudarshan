@@ -45,6 +45,7 @@ import { ALERTS_PATH } from './marketAlerts'
 import { needsQuote, segmentOpen } from './measure'
 import { dropRow, PREFS_KEY, putRow, STATE_KEY } from './stateCache'
 import {
+  aheadToday,
   checksAtWords,
   EXPIRY_NOTE,
   isCovered,
@@ -843,10 +844,13 @@ export function AlertFormSheet({
               ]}
               onPick={(days) =>
                 set(
-                  // Alerts read no positions: a new expiry-day reminder says to check them.
+                  // Alerts read no positions: a new expiry-day reminder says to check them, and
+                  // that note goes again on trading days while it is as the form wrote it (L2).
                   days === 'expiry' && !row && form.note.trim() === ''
                     ? { days, note: EXPIRY_NOTE }
-                    : { days },
+                    : days === 'trading' && !row && form.note === EXPIRY_NOTE
+                      ? { days, note: '' }
+                      : { days },
                   'days'
                 )
               }
@@ -856,10 +860,13 @@ export function AlertFormSheet({
               For a contract, its own expiry day.
             </p>
             {instrument && /^\d\d:\d\d$/.test(form.at) && (
-              <p className="flex items-start gap-1.5 text-sm font-medium text-[color:var(--info)]">
-                <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-                {timePreview(name, form.at, form.days, form.frequency === 'once')}
-              </p>
+              <TimePreview
+                name={name}
+                at={form.at}
+                days={form.days}
+                once={form.frequency === 'once'}
+                contract={isDerivative(instrument.exchange)}
+              />
             )}
           </>
         )}
@@ -1160,6 +1167,32 @@ function SettingsWords({ settled, error }: { settled: boolean; error: AlertsErro
 }
 
 /** The form's price line, its age moved on every second by itself, not by the whole form. */
+/**
+ * A time alert's preview before it is saved (M10.2 type 9). Once, it names today while today's
+ * time is still ahead, so it moves to the next day as the clock passes it with the form open (L2).
+ */
+function TimePreview({
+  name,
+  at,
+  days,
+  once,
+  contract,
+}: {
+  name: string
+  at: string
+  days: 'trading' | 'expiry'
+  once: boolean
+  contract: boolean
+}) {
+  const now = useNow(30_000)
+  return (
+    <p className="flex items-start gap-1.5 text-sm font-medium text-[color:var(--info)]">
+      <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      {timePreview(name, at, days, once, { contract, ahead: aheadToday(at, now) })}
+    </p>
+  )
+}
+
 function FormPrice(props: Omit<Parameters<typeof PriceLine>[0], 'now'>) {
   const now = useNow()
   return <PriceLine {...props} now={now} />

@@ -345,7 +345,12 @@ EXPIRY_UNKNOWN = (
 
 
 def no_expiry(symbol: str) -> str:
-    return f"No expiry day for {clean(symbol, 40)} in the contract list"
+    """The card of an alert on an underlying's expiry days when it has none: the cause, that it
+    is never sent, and the edit that makes it work (review L3)."""
+    return (
+        f"No expiry day for {clean(symbol, 40)} in the contract list, so it is never sent. Edit "
+        "it and pick Trading days."
+    )
 
 
 def no_expiry_refusal(symbol: str) -> str:

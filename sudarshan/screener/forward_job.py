@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -33,6 +33,7 @@ from sudarshan.alerts.market.sessions import day_key, epoch_ms, key_day, segment
 from sudarshan.autologin.schedule import IST
 
 from . import forward
+from .bars import Bar
 from .store import OWNER, StoreError, Tx
 
 log = logging.getLogger("sudarshan.screener")
@@ -61,6 +62,55 @@ def pauses_of(tx: Tx, session: int) -> tuple[list[Pause], dict[str, list[Pause]]
     return shared, own
 
 
+def day_bars(tx: Tx, key: str, session: int) -> list[Bar]:
+    """One instrument's bars of the day of ``session``, as ``bar_today`` holds them."""
+    day = key_day(session)
+    since, until = epoch_ms(day, 0), epoch_ms(day + timedelta(days=1), 0)
+    return forward.bars_of(r for r in tx.bars(key) if since <= r["start"] < until)
+
+
+def with_stop(shared: list[Pause], sessions: Mapping[str, Any], seen: int | None) -> list[Pause]:
+    """``shared`` and, when the service's last seen mark is before the session's end, its stop:
+    a pause from that mark (``seen``) on."""
+    if seen is not None and sessions:
+        start = min(s.start for s in sessions.values())
+        if seen < max(s.end for s in sessions.values()):
+            return [*shared, Pause(max(seen, start), None, "service")]
+    return shared
+
+
+def exits_from(
+    entries: Sequence[Mapping[str, Any]],
+    bars: Mapping[str, Sequence[Bar]],
+    shared: Sequence[Pause],
+    own: Mapping[str, Sequence[Pause]],
+    sessions: Mapping[str, Any],
+    now: int,
+    *,
+    check: Callable[[], None] | None = None,
+) -> list[tuple[Mapping[str, Any], dict[str, dict[str, Any]]]]:
+    """Each entry (all of one day) with its exits, from its instrument's bars (``bars``, by key)
+    and the day's pauses. Pure: it reads nothing, so it runs on any thread. ``check`` is called
+    before each entry and raises to stop (the returns op's budget)."""
+    out = []
+    for entry in entries:
+        if check is not None:
+            check()
+        key = entry["key"]
+        grid = sessions.get(segment_of(key))
+        found = forward.exits(
+            entry,
+            bars[key],
+            grid,
+            end=forward.session_end(key, entry["symbol"], grid) if grid is not None else None,
+            pauses=(*shared, *own.get(key, ())),
+            now=now,
+            until=forward.print_until(key, sessions),
+        )
+        out.append((entry, found))
+    return out
+
+
 def worked_out(
     tx: Tx,
     entries: Sequence[Mapping[str, Any]],
@@ -74,31 +124,9 @@ def worked_out(
     if not entries:
         return []
     session = entries[0]["session"]
-    day = key_day(session)
-    since, until = epoch_ms(day, 0), epoch_ms(day + timedelta(days=1), 0)
     shared, own = pauses_of(tx, session)
-    if seen is not None and sessions:
-        start = min(s.start for s in sessions.values())
-        if seen < max(s.end for s in sessions.values()):
-            shared.append(Pause(max(seen, start), None, "service"))
-    held: dict[str, list] = {}
-    out = []
-    for entry in entries:
-        key = entry["key"]
-        if key not in held:
-            held[key] = forward.bars_of(r for r in tx.bars(key) if since <= r["start"] < until)
-        grid = sessions.get(segment_of(key))
-        found = forward.exits(
-            entry,
-            held[key],
-            grid,
-            end=forward.session_end(key, entry["symbol"], grid) if grid is not None else None,
-            pauses=(*shared, *own.get(key, ())),
-            now=now,
-            until=forward.print_until(key, sessions),
-        )
-        out.append((entry, found))
-    return out
+    bars = {key: day_bars(tx, key, session) for key in dict.fromkeys(e["key"] for e in entries)}
+    return exits_from(entries, bars, with_stop(shared, sessions, seen), own, sessions, now)
 
 
 def measure(
@@ -177,4 +205,7 @@ async def run_forward(service, *, tick_s: float = TICK_S) -> None:
         await asyncio.sleep(tick_s)
 
 
-__all__ = ["MEASURE_AT_MIN", "measure", "measure_before", "measure_today", "run_forward"]
+__all__ = [
+    "MEASURE_AT_MIN", "day_bars", "exits_from", "measure", "measure_before", "measure_today",
+    "run_forward", "with_stop",
+]  # fmt: skip
