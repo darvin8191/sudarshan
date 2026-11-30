@@ -5,7 +5,9 @@ than calling it, because that function also writes a browser session cookie, whi
 login must not create. Two tests keep the copy honest:
 
 * behaviour: both run against the same recorders and must make the same calls, in the same order,
-  with the same token arguments (the only differences are the documented device label and type);
+  with the same token arguments. The documented differences: the device label and type, and the
+  active-session row, which the auto-login writes before the token, not after it (v0.19.0 server
+  review L1, ``test_autologin_row_window.py``);
 * upstream drift: the set of calls inside ``handle_auth_success`` is pinned. When OpenAlgo adds a
   step there, this fails and says what to re-check, instead of the auto-login silently skipping it.
 """
@@ -179,13 +181,22 @@ def _auto_login(monkeypatch, vault, *, should_download):
     return [entry for entry in log if entry[0] != "remove_session"]
 
 
+def _row_first(names: list[str]) -> list[str]:
+    """A manual login's calls with its session row moved to where the auto-login writes it:
+    after the login's first checks, before anything under the commit guard."""
+    moved = [name for name in names if name != "register_session"]
+    assert len(moved) == len(names) - 1, names
+    moved.insert(moved.index("live_broker"), "register_session")
+    return moved
+
+
 @pytest.mark.parametrize("should_download", [True, False])
 def test_same_calls_same_order_same_token_arguments(monkeypatch, vault, should_download):
     manual = _manual_upstox_login(monkeypatch, should_download=should_download)
     monkeypatch.undo()
     auto = _auto_login(monkeypatch, vault, should_download=should_download)
 
-    assert [name for name, _, _ in auto] == [name for name, _, _ in manual]
+    assert [name for name, _, _ in auto] == _row_first([name for name, _, _ in manual])
     by_name = {name: (args, kwargs) for name, args, kwargs in manual}
     for name, args, kwargs in auto:
         if name == "upsert_auth":
