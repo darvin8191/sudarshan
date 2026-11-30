@@ -120,6 +120,52 @@ socketio = SerializedSocketIO(
 )
 
 
+def require_signed_in_session(auth=None):
+    """Refuse a Socket.IO connection that carries no valid broker session.
+
+    The default namespace is where every server broadcast goes: live order
+    events, analyzer updates, the signed-in device list, scalping levels and
+    the WhatsApp pairing QR. None of those emits names a room, so whoever is
+    connected receives them. Socket.IO is served ahead of Flask's routing, so
+    no ``before_request`` hook or route decorator ever sees a connection, and
+    python-socketio accepts a connect that has no handler. Without this one a
+    client with no cookie could connect and listen.
+
+    The rule is the one the ``/market`` namespace and the ``/api/websocket/*``
+    routes apply (``get_username_from_session`` in
+    ``blueprints/websocket_example.py``): a signed-in user whose broker session
+    is still valid, which covers the daily rollover and a sign-out recorded on
+    another device. The web app opens its socket only after a broker login, so
+    a refused connection is one it never makes.
+
+    Anything that goes wrong while checking refuses the connection.
+
+    Args:
+        auth: The client's connect payload. Not used: the session cookie is
+            the only credential.
+
+    Returns:
+        False to refuse the connection, None to accept it.
+    """
+    try:
+        from flask import session
+
+        from utils.session import is_session_valid
+
+        if session.get("user") and is_session_valid():
+            return None
+    except Exception:
+        logger.exception("Socket.IO connect check failed; refusing the connection")
+    return False
+
+
+# SUDARSHAN: SIO1. Upstream registers require_signed_in_session on the default namespace here.
+# The fork's stricter handler, _connect_owner_only below (the owner's valid session only, and the
+# admission room), serves that event instead: one handler per event, and a second registration
+# would silently replace the first, so the outcome would depend on the order of the two lines.
+# require_signed_in_session stays defined, unregistered, as upstream wrote it.
+
+
 def emit_from_any_thread(event, data, **kwargs) -> None:
     """Emit a Socket.IO event from any thread in any runtime.
 

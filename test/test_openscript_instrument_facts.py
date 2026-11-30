@@ -211,6 +211,18 @@ def test_a_special_session_day_keeps_the_regular_window_and_states_the_day_apart
     }
 
 
+def _overnight_mcx_muhurat(calendar):
+    """Run MCX's Muhurat from 18:00 to 00:15 the next morning, as an admin could
+    on the Holidays page. The published 2026 session ends at 15:30, so the seed
+    no longer carries a window that crosses midnight."""
+    holiday = calendar.Holiday.query.filter_by(holiday_date=MUHURAT_SUNDAY).one()
+    row = calendar.HolidayExchange.query.filter_by(holiday_id=holiday.id, exchange_code="MCX").one()
+    row.start_time, row.end_time = 1794141000000, 1794163500000  # 18:00, 00:15 IST
+    calendar.db_session.commit()
+    calendar.clear_market_calendar_cache()
+    facts_service.clear_instrument_facts_cache()
+
+
 def test_a_window_that_runs_past_midnight_is_written_as_the_clock_reads_it(calendar, contracts):
     """A session that closes at 00:15 the next morning reads end < start."""
     add_overnight_session(calendar, MADE_UP_SUNDAY, "MCX")

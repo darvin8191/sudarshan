@@ -1,6 +1,7 @@
 import {
   BarChart3,
   Bell,
+  BellDot,
   BellRing,
   Bookmark,
   BookOpen,
@@ -130,6 +131,9 @@ export const profileMenuItems: NavItem[] = [
   { href: '/automation', label: 'Automation', icon: Workflow, group: 'Automate' },
   { href: '/telegram', label: 'Telegram Bot', icon: MessageSquare, group: 'System' },
   { href: '/whatsapp', label: 'WhatsApp Bot', icon: MessageCircle, group: 'System' },
+  // SUDARSHAN: upstream's one page for every order-alert channel (Telegram, WhatsApp, Slack,
+  // Discord: which orders each hears). Named Order alerts, apart from Market alerts above.
+  { href: '/alerts', label: 'Order alerts', icon: BellDot, group: 'System' },
   // SUDARSHAN (cross-design Y36): Watchlist, Screener, Portfolio, Journal, Reports, then Holdings.
   // M8.2: the watchlist, for a wide screen where the bottom bar is hidden.
   { href: '/watchlist', label: 'Watchlist', icon: Bookmark, group: 'Trade' },

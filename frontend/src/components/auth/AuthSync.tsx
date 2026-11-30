@@ -6,6 +6,24 @@ import { useThemeStore } from '@/stores/themeStore'
 import { noteProtectStage } from '@/sudarshan/books/protect/stage'
 import { inFamilyScope } from '@/sudarshan/pwa/register' // SUDARSHAN P6 D2
 
+/**
+ * Re-reads the session after a broker login that completes inside the app
+ * (the TOTP and Samco pages). AuthSync only runs on a full page load, and
+ * those logins move on without one, so without this the API key, capabilities
+ * and app mode stay unset until the trader reloads the page. Returns whether
+ * the server reported a broker session.
+ *
+ * SUDARSHAN M8.2: syncSession below makes this check for every caller (with
+ * today's broker login, the Protect switch, and answers a later check has
+ * overtaken); upstream's name is kept for upstream's callers and runs it,
+ * leaving the stores as they are when the server cannot be read.
+ */
+export async function syncBrokerSession(): Promise<boolean> {
+  await syncSession({ keepOnFailure: true })
+  const { user } = useAuthStore.getState()
+  return !!user?.isLoggedIn && !!user.broker
+}
+
 interface AuthSyncProps {
   children: React.ReactNode
 }

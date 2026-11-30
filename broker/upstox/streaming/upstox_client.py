@@ -5,6 +5,7 @@ Synchronous Upstox V3 WebSocket client using websocket-client library.
 Uses the same sync pattern as Angel/Dhan adapters to avoid asyncio event loop
 conflicts with eventlet in gunicorn deployments.
 """
+
 import json
 import ssl
 import threading
@@ -410,7 +411,9 @@ class UpstoxWebSocketClient(ClientSocketMixin):  # SUDARSHAN: mixin (M18.2)
                 return [], dropped
 
         # Combined cap: only bites once a second mode is live on this connection.
-        modes_in_use = set(self._keys_by_mode) | {mode}
+        # A mode whose keys have all moved or been unsubscribed holds none and
+        # does not count.
+        modes_in_use = {m for m, held in self._keys_by_mode.items() if held} | {mode}
         if len(modes_in_use) > 1:
             budget = min(
                 self.MODE_COMBINED_LIMITS.get(m, self.DEFAULT_MODE_COMBINED_LIMIT)
@@ -528,7 +531,9 @@ class UpstoxWebSocketClient(ClientSocketMixin):  # SUDARSHAN: mixin (M18.2)
     def _on_ws_message(self, ws, message):
         """Called for both binary (protobuf) and text (JSON) messages"""
         self._last_message_time = time.time()
-        self.logger.debug(f"Received message: type={type(message).__name__}, size={len(message) if message else 0}")
+        self.logger.debug(
+            f"Received message: type={type(message).__name__}, size={len(message) if message else 0}"
+        )
         if isinstance(message, bytes):
             self._process_binary_message(message)
         else:
@@ -553,9 +558,7 @@ class UpstoxWebSocketClient(ClientSocketMixin):  # SUDARSHAN: mixin (M18.2)
         if self._health_check_thread and self._health_check_thread.is_alive():
             return
 
-        self._health_check_thread = threading.Thread(
-            target=self._health_check_loop, daemon=True
-        )
+        self._health_check_thread = threading.Thread(target=self._health_check_loop, daemon=True)
         self._health_check_thread.start()
 
     def _health_check_loop(self):
@@ -676,9 +679,7 @@ class UpstoxWebSocketClient(ClientSocketMixin):  # SUDARSHAN: mixin (M18.2)
         """Get WebSocket URL from Upstox authorization endpoint"""
         try:
             headers = {"Accept": "application/json", "Authorization": f"Bearer {self.auth_token}"}
-            response = requests.get(
-                self.AUTH_ENDPOINT, headers=headers, timeout=self.HTTP_TIMEOUT
-            )
+            response = requests.get(self.AUTH_ENDPOINT, headers=headers, timeout=self.HTTP_TIMEOUT)
             response.raise_for_status()
             auth_data = response.json()
             ws_url = auth_data.get("data", {}).get("authorized_redirect_uri")
