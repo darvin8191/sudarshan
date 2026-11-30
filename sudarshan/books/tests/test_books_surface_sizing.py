@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import pathlib
 import time
+from functools import partial
 
 import pytest
 from books_upstox_world import Broker, install
@@ -350,6 +351,11 @@ def dispatch(world, monkeypatch):
         return _through_upstox(order, auth_token)
 
     monkeypatch.setattr(od, "resolve_live_auth", lambda api_key: ("token", "upstox", None))
+    # Since upstream 2.0.3.3 a Live run's orders carry the broker the run started on, and the
+    # engine passes it with every order (broker_binding.for_run); a SUDARSHAN run starts on
+    # Upstox, the session above.
+    run = od.BrokerBinding(broker="upstox")
+    monkeypatch.setattr(od, "dispatch_order", partial(od.dispatch_order, binding=run))
     monkeypatch.setattr(place_order_service, "place_order_with_auth", place_order_with_auth)
     od.forced = forced
     yield od

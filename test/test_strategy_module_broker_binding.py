@@ -808,8 +808,10 @@ def test_a_correction_cancel_is_not_sent_to_another_broker(session, broker):
     assert cancelled is False
     import_broker.assert_not_called()
     notices = [event["message"] for event in _events(sid, run_id, "leg_exit_rejected")]
+    # SUDARSHAN M6.9: the refusal is its own sentence after "cancelling it did not succeed.",
+    # never a clause after "because" (a cancel's answer can be a full sentence of its own).
     assert any(
-        "could not be cancelled because OpenAlgo is logged in to Fyers" in message
+        "cancelling it did not succeed. OpenAlgo is logged in to Fyers" in message
         and "manage it. Its position remains managed" in message
         for message in notices
     )

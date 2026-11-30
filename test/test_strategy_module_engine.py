@@ -1703,6 +1703,15 @@ def _live_run():
     sid = _make()
     assert store.set_live_enabled(sid, USER, True)[0]
     run_id = _start(sid, mode="live").run_id
+    # Since upstream 2.0.3.3 a Live run's orders go only to the broker it started on, and
+    # _start records "sandbox" for every run. A SUDARSHAN Live run starts on Upstox, the broker
+    # the fixture's session is on, so its exit reaches the books' size check as in production.
+    from database.strategy_module_db import SmStrategyRun
+    from database.strategy_module_db import db_session as store_session
+
+    store_session.query(SmStrategyRun).filter_by(id=run_id).update({"broker": "upstox"})
+    store_session.commit()
+    store_session.remove()
     engine.apply_fill(run_id, 1, 100.0, is_entry=True)
     return sid, run_id
 

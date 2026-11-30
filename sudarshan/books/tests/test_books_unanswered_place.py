@@ -248,7 +248,13 @@ def _strategy_exit():
     from services.strategy_module import order_dispatch
 
     order = {k: v for k, v in _order().items() if k != "apikey"}
-    return order_dispatch.dispatch_order(mode="live", api_key="KEY", order=order, closes=True)
+    # Since upstream 2.0.3.3 a Live run's orders carry the broker the run started on, and the
+    # engine passes it with every order (broker_binding.for_run); a SUDARSHAN run starts on
+    # Upstox, the session the strategy fixture is logged in to.
+    run = order_dispatch.BrokerBinding(broker="upstox")
+    return order_dispatch.dispatch_order(
+        mode="live", api_key="KEY", order=order, closes=True, binding=run
+    )
 
 
 @pytest.fixture
