@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useRef } from 'react'
 import { type Watchlist, type WatchlistItem, watchlistApi, watchlistError } from '@/api/watchlist'
 import { showToast } from '@/utils/toast'
+import { placed } from './rows'
 
 /**
  * The watchlists themselves (M8.1): the server-side lists the /trading
@@ -41,6 +42,8 @@ export async function readLists(): Promise<Watchlist[]> {
     return again
   }
 }
+
+const idsOf = (items: WatchlistItem[]) => items.map((item) => item.id).join(',')
 
 /** The list with one instrument moved one place up or down; the same list at either end. */
 export function moved(items: WatchlistItem[], itemId: number, by: -1 | 1): WatchlistItem[] {
@@ -194,23 +197,29 @@ export function useWatchlists() {
   )
 
   /**
-   * Move an instrument one place up or down, and save the whole order as the
-   * screen now shows it. Each save carries the order of its own tap, and they
-   * reach the server in the order they were made.
+   * A new order of one list, shown at once and saved as the whole order the screen now shows.
+   * Each save carries the order of its own change, and they reach the server in the order they
+   * were made. A refused save says so and puts the order back at once (N4.2: also when the read
+   * after it cannot be made), unless another change has built on it meanwhile; the read when the
+   * chain runs dry then shows the list as the server has it.
    */
-  const move = useCallback(
-    async (listId: number, itemId: number, by: -1 | 1): Promise<void> => {
+  const reorder = useCallback(
+    async (listId: number, change: (items: WatchlistItem[]) => WatchlistItem[]): Promise<void> => {
       // Worked out from the lists as they stand when the change is drawn, so a
       // second tap builds on the first even before the first is saved.
-      const made: { order: WatchlistItem[] | null } = { order: null }
+      const made: { before: WatchlistItem[] | null; order: WatchlistItem[] | null } = {
+        before: null,
+        order: null,
+      }
       await patchList(listId, (list) => {
-        const order = moved(list.items, itemId, by)
+        const order = change(list.items)
         if (order === list.items) return list
+        made.before = list.items
         made.order = order
         return { ...list, items: order }
       })
-      const order = made.order
-      if (!order) return
+      const { before, order } = made
+      if (!order || !before) return
       try {
         await enqueue(() =>
           watchlistApi.reorderItems(
@@ -219,10 +228,29 @@ export function useWatchlists() {
           )
         )
       } catch (error) {
+        // The cache keeps its own copy of the order (structural sharing): compared by ids.
+        const shown = idsOf(order)
+        await patchList(listId, (list) =>
+          idsOf(list.items) === shown ? { ...list, items: before } : list
+        )
         showToast.error(watchlistError(error, 'Could not save the new order'))
       }
     },
     [enqueue, patchList]
+  )
+
+  /** Move an instrument one place up or down (its arrows in edit mode). */
+  const move = useCallback(
+    (listId: number, itemId: number, by: -1 | 1): Promise<void> =>
+      reorder(listId, (items) => moved(items, itemId, by)),
+    [reorder]
+  )
+
+  /** M8.3 N4.2: put an instrument at `toIndex` (dragged by its handle): one save, the whole order. */
+  const place = useCallback(
+    (listId: number, itemId: number, toIndex: number): Promise<void> =>
+      reorder(listId, (items) => placed(items, itemId, toIndex)),
+    [reorder]
   )
 
   return {
@@ -238,5 +266,6 @@ export function useWatchlists() {
     addItem,
     removeItem,
     move,
+    place,
   }
 }

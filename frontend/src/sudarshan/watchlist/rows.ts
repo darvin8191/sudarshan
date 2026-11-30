@@ -28,6 +28,21 @@ import {
 } from '@/sudarshan/dashboard/live'
 import type { Basis } from './v2/types'
 
+/**
+ * M8.3 N4.2: the list with one instrument put at `toIndex`, its index among the others once it
+ * has landed (0 is the top, the last index the end); the same list when it would not move or is
+ * not in it.
+ */
+export function placed<T extends { id: number }>(items: T[], itemId: number, toIndex: number): T[] {
+  const from = items.findIndex((item) => item.id === itemId)
+  const to = Math.min(Math.max(Math.trunc(toIndex), 0), items.length - 1)
+  if (from < 0 || to === from) return items
+  const next = [...items]
+  const [item] = next.splice(from, 1)
+  next.splice(to, 0, item)
+  return next
+}
+
 /** One instrument's REST quote, and when the read that brought it was sent. */
 export interface Snapshot {
   quote: QuotesData

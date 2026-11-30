@@ -8,7 +8,7 @@
  * What is pinned is what the owner sees and what the page asks of the server.
  */
 import { QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Profiler } from 'react'
 import {
@@ -202,6 +202,7 @@ import { STALE_MS } from '@/sudarshan/dashboard/live'
 import { STORAGE_KEY as PRODUCT_KEY } from '@/sudarshan/ticket/productPref'
 import { LISTS_FULL } from '@/sudarshan/watchlist/ListTabs'
 import { OPEN_GUARD } from '@/sudarshan/watchlist/openGuard'
+import { LIFT_MS } from '@/sudarshan/watchlist/useDragArrange'
 import { fakeClock, frames } from '@/test/frames'
 import { feed } from '@/test/marketDataHarness'
 import Watchlist, { LIST_FULL, OPEN_LIST_KEY } from './Watchlist'
@@ -588,6 +589,60 @@ describe('Watchlist lists', () => {
     const rows = screen.getAllByRole('button', { name: /^(SBIN|NIFTY)/ })
     expect(rows[0]).toHaveTextContent(/^NIFTYNSE INDEX/)
     expect(rows[1]).toHaveTextContent(/^SBINNSE/)
+  })
+
+  it('drags a symbol by its handle to its place and saves the whole order once (M8.3 N4.2)', async () => {
+    const user = userEvent.setup()
+    server.state.lists[0].items.push({ id: 13, symbol: 'INFY', exchange: 'NSE', position: 2 })
+    renderPage()
+    await screen.findByRole('tab', { name: /Main/ })
+    await openMenu(user, 'Reorder or remove')
+    const handle = screen.getByRole('button', { name: 'Drag SBIN' })
+    expect(handle).toHaveClass('size-12', 'touch-none')
+    // jsdom draws nothing: each row of the list 56 px tall, the list 200 px down the screen.
+    const boxes = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        const list = this.closest('ul')
+        const at = (top: number, height: number) =>
+          ({
+            top,
+            height,
+            bottom: top + height,
+            left: 0,
+            right: 360,
+            width: 360,
+            x: 0,
+            y: top,
+          }) as DOMRect
+        if (this.tagName === 'LI' && list)
+          return at(200 + [...list.children].indexOf(this) * 56, 56)
+        if (this.tagName === 'UL') return at(200, this.children.length * 56)
+        return at(0, 0)
+      })
+    try {
+      fireEvent.pointerDown(handle, { pointerId: 1, clientY: 228, button: 0, isPrimary: true })
+      await act(() => new Promise((done) => setTimeout(done, LIFT_MS + 50)))
+      fireEvent.pointerMove(document.body, { pointerId: 1, clientY: 290, isPrimary: true })
+      fireEvent.pointerUp(document.body, { pointerId: 1, clientY: 290, isPrimary: true })
+    } finally {
+      boxes.mockRestore()
+    }
+    await waitFor(() => expect(server.api.reorderItems).toHaveBeenCalledTimes(1))
+    expect(server.api.reorderItems).toHaveBeenCalledWith(1, [12, 11, 13])
+    await waitFor(() =>
+      expect(editOrder()).toEqual(['Move NIFTY up', 'Move SBIN up', 'Move INFY up'])
+    )
+    expect(screen.getByText('SBIN moved to 2nd.')).toBeInTheDocument()
+    // The arrows stay beside the handle, and still move a place.
+    await user.click(screen.getByRole('button', { name: 'Move INFY up' }))
+    expect(server.api.reorderItems).toHaveBeenLastCalledWith(1, [12, 13, 11])
+    await settle()
+    expect(server.state.lists[0].items.map((item) => item.symbol)).toEqual([
+      'NIFTY',
+      'INFY',
+      'SBIN',
+    ])
   })
 
   /** The rows of the open list in edit mode, top first, by their Move up buttons. */

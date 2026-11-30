@@ -437,13 +437,20 @@ export default function Watchlist() {
         : undefined,
     [view, sectionsRef, swap]
   )
-  const { move, removeItem: removeFromList } = watchlists
+  const { move, place, removeItem: removeFromList } = watchlists
   const openSheet = useCallback((itemId: number) => open({ kind: 'item', itemId }), [open])
   const moveItem = useCallback(
     (item: WatchlistItem, by: -1 | 1) => {
       if (activeId !== null) void move(activeId, item.id, by)
     },
     [activeId, move]
+  )
+  // M8.3 N4.2: a row dragged by its handle, saved once with the whole order.
+  const placeItem = useCallback(
+    (item: WatchlistItem, toIndex: number) => {
+      if (activeId !== null) void place(activeId, item.id, toIndex)
+    },
+    [activeId, place]
   )
   const removeItem = useCallback(
     (item: WatchlistItem) => {
@@ -676,6 +683,7 @@ export default function Watchlist() {
               panel={presetRef || rankedRef ? presetPanel : panel}
               onOpen={openSheet}
               onMove={moveItem}
+              onPlace={placeItem} // N4.2
               onRemove={removeItem}
               onAdd={otherRef ? undefined : startAdding}
               onCloseSheet={close}

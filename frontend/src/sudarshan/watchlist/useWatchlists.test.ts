@@ -233,6 +233,65 @@ describe('useWatchlists', () => {
     await waitFor(() => expect(order(result.current.lists)).toEqual([11, 12, 13]))
   })
 
+  it('saves a dragged row once, with the whole order (M8.3 N4.2)', async () => {
+    const { result } = await mount()
+    await act(async () => {
+      await result.current.place(1, 11, 2)
+    })
+    expect(server.api.reorderItems).toHaveBeenCalledTimes(1)
+    expect(server.api.reorderItems).toHaveBeenCalledWith(1, [12, 13, 11])
+    await waitFor(() => expect(order(result.current.lists)).toEqual([12, 13, 11]))
+    expect(order(server.state.lists)).toEqual([12, 13, 11])
+  })
+
+  it('sends nothing for a row let go at its own place', async () => {
+    const { result } = await mount()
+    await act(async () => {
+      await result.current.place(1, 12, 1)
+    })
+    expect(server.api.reorderItems).not.toHaveBeenCalled()
+  })
+
+  it('puts a dragged row back at once, and says so, when the save fails and no read can be made', async () => {
+    const { result } = await mount()
+    // Offline: the save and the read after it both fail.
+    server.api.reorderItems.mockRejectedValueOnce(new Error('offline'))
+    server.api.list.mockRejectedValueOnce(new Error('offline'))
+    await act(async () => {
+      await result.current.place(1, 13, 0)
+    })
+    expect(toast.error).toHaveBeenCalledWith('Could not save the new order')
+    await waitFor(() => expect(server.api.list).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(order(result.current.lists)).toEqual([11, 12, 13]))
+  })
+
+  it('leaves a refused move to the read when a later move built on it', async () => {
+    const { result } = await mount()
+    let refuse = (_: Error) => {}
+    server.api.reorderItems.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          refuse = reject
+        })
+    )
+    let saves: Promise<void>[] = []
+    act(() => {
+      saves = [result.current.place(1, 11, 2), result.current.move(1, 12, 1)]
+    })
+    await waitFor(() => expect(order(result.current.lists)).toEqual([13, 12, 11]))
+    await act(async () => {
+      refuse(new Error('offline'))
+      await Promise.all(saves)
+    })
+    // The second save went through with the whole order it showed; the read shows the server's.
+    expect(server.api.reorderItems.mock.calls.map((call) => call[1])).toEqual([
+      [12, 13, 11],
+      [13, 12, 11],
+    ])
+    await waitFor(() => expect(order(result.current.lists)).toEqual([13, 12, 11]))
+    expect(toast.error).toHaveBeenCalledTimes(1)
+  })
+
   it('shows a new or renamed list at once, before the lists are read again', async () => {
     const { result } = await mount()
     server.api.list.mockImplementation(() => new Promise(() => {}))

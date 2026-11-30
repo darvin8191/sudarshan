@@ -8,6 +8,7 @@ import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
 import { ChipMark } from '@/sudarshan/screener/ChipMark'
 import type { Chip } from '@/sudarshan/screener/types'
 import { type ArrangeEdit, ArrangeRows } from './ArrangeSheet'
+import { DragHandle, LIFTED } from './DragHandle'
 import { FigureCells } from './FigureCells'
 import { cellsOf, type FigureCell, sameCells } from './figures'
 import { FOLLOW_CAP, outsideNote, outsideSpeech } from './follow'
@@ -22,6 +23,7 @@ import {
   type TickDirection,
 } from './rows'
 import { SectionHeader } from './SectionHeader'
+import { ordinal, useDragArrange } from './useDragArrange'
 import type { LiveRow } from './useLiveRows'
 import { CLOCK } from './ViewSheet'
 import { markWords, type RowMark } from './v2/marks'
@@ -80,9 +82,15 @@ function Name({
   metric,
   roomy,
   whole,
+  parts,
 }: {
   symbol: string
   exchange: string
+  /**
+   * M8.3 N4.2: an edit row. The name is never narrower than its longest part, so a part is never
+   * broken inside itself; where that does not fit beside the buttons, they wrap under it.
+   */
+  parts?: boolean
   /** F16: a ranked list's own figure for the row, as read. */
   metric?: string
   /** F8: the flag, the note and the expired reading. */
@@ -108,7 +116,13 @@ function Name({
   // than the line: it was cut at 320 px with Larger text. A row with figures keeps M1's rule.
   const fit = whole || !roomy ? 'break-words' : 'truncate'
   return (
-    <span className={cn('flex min-w-0 flex-col gap-0.5', roomy ? 'flex-initial' : 'flex-1')}>
+    <span
+      className={cn(
+        'flex flex-col gap-0.5',
+        parts ? 'min-w-min' : 'min-w-0',
+        roomy ? 'flex-initial' : 'flex-1'
+      )}
+    >
       <span className="flex min-w-0 items-center gap-2">
         {mark?.flag != null && <MarkGlyph mark={mark.flag} /> /* F8 */}
         <span className={cn(fit, 'text-[0.9375rem] leading-tight font-semibold')} title={symbol}>
@@ -445,6 +459,7 @@ export function WatchlistRows({
   editing,
   onOpen,
   onMove,
+  onPlace,
   onRemove,
   onAdd,
   tags,
@@ -469,6 +484,8 @@ export function WatchlistRows({
   editing: boolean
   onOpen: (itemId: number) => void
   onMove: (item: WatchlistItem, by: -1 | 1) => void
+  /** M8.3 N4.2: a row dragged to `toIndex` in edit mode. Absent: no handles. */
+  onPlace?: (item: WatchlistItem, toIndex: number) => void
   onRemove: (item: WatchlistItem) => void
   /** Absent while there is no API key to search with: the page says why. */
   onAdd?: () => void
@@ -540,64 +557,124 @@ export function WatchlistRows({
       />
     )
 
+  if (editing) return <EditRows rows={rows} onMove={onMove} onRemove={onRemove} onPlace={onPlace} />
+
   return (
     <ul className="divide-y divide-[color:var(--divider)]">
-      {!editing && follow?.render(null) /* F11 */}
+      {follow?.render(null) /* F11 */}
       {rows.map((row, index) => {
         const { item } = row
-        if (!editing) {
-          return (
-            <PriceRow
-              key={item.id}
-              itemId={item.id}
-              symbol={item.symbol}
-              exchange={item.exchange}
-              chip={tags?.get(row.key)}
-              holding={held?.get(row.key)?.holding} // F7
-              position={held?.get(row.key)?.position} // F7
-              mark={marks?.get(row.key)} // F8
-              metric={metrics?.get(row.key)} // F16
-              cells={cellsFor(row, figures)} // M8.3
-              expired={row.expired} // TD1
-              onOpen={onOpen}
-              rowIndex={rows.length > FOLLOW_CAP ? index : undefined} // F9
-              {...figuresOf(row)}
-            />
-          )
-        }
-        const title = describe(item.symbol, item.exchange).title
         return (
-          <li key={item.id} className="flex min-h-14 items-center gap-1 py-1 pr-1 pl-4">
-            <Name symbol={item.symbol} exchange={item.exchange} />
-            <button
-              type="button"
-              className={ICON_BUTTON}
-              disabled={index === 0}
-              onClick={() => onMove(item, -1)}
-              aria-label={`Move ${title} up`}
-            >
-              <ArrowUp aria-hidden="true" className="size-5" />
-            </button>
-            <button
-              type="button"
-              className={ICON_BUTTON}
-              disabled={index === rows.length - 1}
-              onClick={() => onMove(item, 1)}
-              aria-label={`Move ${title} down`}
-            >
-              <ArrowDown aria-hidden="true" className="size-5" />
-            </button>
-            <button
-              type="button"
-              className={cn(ICON_BUTTON, 'text-[color:var(--down)]')}
-              onClick={() => onRemove(item)}
-              aria-label={`Remove ${title}`}
-            >
-              <Trash2 aria-hidden="true" className="size-5" />
-            </button>
-          </li>
+          <PriceRow
+            key={item.id}
+            itemId={item.id}
+            symbol={item.symbol}
+            exchange={item.exchange}
+            chip={tags?.get(row.key)}
+            holding={held?.get(row.key)?.holding} // F7
+            position={held?.get(row.key)?.position} // F7
+            mark={marks?.get(row.key)} // F8
+            metric={metrics?.get(row.key)} // F16
+            cells={cellsFor(row, figures)} // M8.3
+            expired={row.expired} // TD1
+            onOpen={onOpen}
+            rowIndex={rows.length > FOLLOW_CAP ? index : undefined} // F9
+            {...figuresOf(row)}
+          />
         )
       })}
     </ul>
+  )
+}
+
+/**
+ * Today's edit mode: each row moves up or down a place, or comes out of the list, with 48dp
+ * buttons; M8.3 N4.2: or is dragged to any place by its handle, saved once with the whole order.
+ * A name keeps each of its parts whole: where one does not fit beside the buttons, the buttons go
+ * to a line of their own under it.
+ */
+function EditRows({
+  rows,
+  onMove,
+  onRemove,
+  onPlace,
+}: {
+  rows: LiveRow[]
+  onMove: (item: WatchlistItem, by: -1 | 1) => void
+  onRemove: (item: WatchlistItem) => void
+  onPlace?: (item: WatchlistItem, toIndex: number) => void
+}) {
+  const keys = rows.map((row) => String(row.item.id))
+  const drag = useDragArrange({
+    keys,
+    onDrop: (key, index) => {
+      const item = rows.find((row) => String(row.item.id) === key)?.item
+      if (!item || !onPlace) return undefined
+      onPlace(item, index)
+      return `${describe(item.symbol, item.exchange).title} moved to ${ordinal(index + 1)}.`
+    },
+  })
+  return (
+    <>
+      <ul
+        ref={drag.listRef}
+        className={cn(
+          'divide-y divide-[color:var(--divider)]',
+          drag.lifted !== null && 'select-none'
+        )}
+      >
+        {rows.map((row, index) => {
+          const { item } = row
+          const key = String(item.id)
+          const title = describe(item.symbol, item.exchange).title
+          return (
+            <li
+              key={item.id}
+              {...drag.slot(key)}
+              className={cn(
+                'flex min-h-14 flex-wrap items-center gap-1 py-1 pr-1',
+                onPlace ? 'pl-0' : 'pl-4',
+                LIFTED
+              )}
+            >
+              {onPlace && <DragHandle label={`Drag ${title}`} {...drag.handle(key)} />}
+              <Name symbol={item.symbol} exchange={item.exchange} parts />
+              <span className="ml-auto flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  className={ICON_BUTTON}
+                  disabled={index === 0}
+                  onClick={() => onMove(item, -1)}
+                  aria-label={`Move ${title} up`}
+                >
+                  <ArrowUp aria-hidden="true" className="size-5" />
+                </button>
+                <button
+                  type="button"
+                  className={ICON_BUTTON}
+                  disabled={index === rows.length - 1}
+                  onClick={() => onMove(item, 1)}
+                  aria-label={`Move ${title} down`}
+                >
+                  <ArrowDown aria-hidden="true" className="size-5" />
+                </button>
+                <button
+                  type="button"
+                  className={cn(ICON_BUTTON, 'text-[color:var(--down)]')}
+                  onClick={() => onRemove(item)}
+                  aria-label={`Remove ${title}`}
+                >
+                  <Trash2 aria-hidden="true" className="size-5" />
+                </button>
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+      {/* N4.2: after a drop, for a screen reader: "RELIANCE moved to 3rd." */}
+      <output aria-live="polite" className="sr-only">
+        {drag.said}
+      </output>
+    </>
   )
 }

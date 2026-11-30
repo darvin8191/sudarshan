@@ -107,6 +107,7 @@ export const LiveList = memo(function LiveList({
   panel,
   onOpen,
   onMove,
+  onPlace,
   onRemove,
   onAdd,
   onCloseSheet,
@@ -151,6 +152,8 @@ export const LiveList = memo(function LiveList({
   panel: { id?: string; role?: 'tabpanel'; 'aria-labelledby'?: string; 'aria-label'?: string }
   onOpen: (itemId: number) => void
   onMove: (item: WatchlistItem, by: -1 | 1) => void
+  /** M8.3 N4.2: a row dragged to its place in edit mode. */
+  onPlace?: (item: WatchlistItem, toIndex: number) => void
   onRemove: (item: WatchlistItem) => void
   /** Absent while there is no API key to search with: the page says why. */
   onAdd?: () => void
@@ -666,6 +669,7 @@ export const LiveList = memo(function LiveList({
           editing={editing}
           onOpen={onOpen}
           onMove={onMove}
+          onPlace={onPlace} // N4.2
           onRemove={onRemove}
           onAdd={onAdd}
           tags={tags}
