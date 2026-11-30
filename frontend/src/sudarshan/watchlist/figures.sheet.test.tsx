@@ -189,7 +189,12 @@ describe('Figures in the rows (M8.3, the View sheet)', () => {
         'Day high, Day low, Volume, OI, ATP and IV come with every tick and use more mobile data than the price alone. IV is Upstox’s; the strike sheet works its own out.'
       )
     ).toBeVisible()
-    expect(sheet.getByText(/^Not offered here: OI change, 52-week high and low/)).toBeVisible()
+    expect(sheet.getByText(/^Not offered here: circuit limits/)).toBeVisible()
+    expect(
+      sheet.getByText(
+        'OI change and the 52-week figures are read once a day for each row; OI then moves with every tick.'
+      )
+    ).toBeVisible()
     const rows = sheet.getAllByRole('checkbox')
     expect(rows.map((each) => each.getAttribute('aria-label'))).toEqual([
       'Day high',
@@ -200,6 +205,9 @@ describe('Figures in the rows (M8.3, the View sheet)', () => {
       'Open interest (OI)',
       'Average price (ATP)',
       'IV (options)',
+      'OI change since the previous session (futures, options)',
+      '52-week high (shares, indices)',
+      '52-week low (shares, indices)',
     ])
     for (const row of rows) expect(row.className).toMatch(/min-h-12/)
   })

@@ -59,8 +59,9 @@ const fakes = vi.hoisted(() => ({
   /** Every study on offer, and the owner's files that failed, as the host gives them (C4). */
   catalogue: [] as Array<{ id: string; name: string; category: string; mine: boolean }>,
   problems: [] as string[],
-  /** A contract's open interest at yesterday's close (C9). */
+  /** A contract's open interest at the previous session's close (C9), and how often it was read. */
   prevOi: null as number | null,
+  prevOiReads: 0,
   /** The price at a held finger's height, as the host gives it (C10). */
   heldPrice: 814.35 as number | null,
 }))
@@ -223,7 +224,10 @@ vi.mock('./api', () => ({
     return fakes.expiries(symbol, exchange, kind)
   },
   loadIntervals: async () => fakes.intervals,
-  loadPreviousOi: async () => fakes.prevOi,
+  loadPreviousOi: async () => {
+    fakes.prevOiReads += 1
+    return fakes.prevOi
+  },
   searchSymbols: async () => [],
 }))
 // Both close themselves the way the real dialogs do: the action's own
@@ -442,6 +446,7 @@ beforeEach(() => {
   ]
   fakes.problems = []
   fakes.prevOi = null
+  fakes.prevOiReads = 0
   fakes.heldPrice = 814.35
   fakes.positions = []
   fakes.orders = []
@@ -827,7 +832,7 @@ describe('the phone chart page at 390 px', () => {
     expect(strip).toHaveClass('text-muted-foreground')
   })
 
-  it("shows a contract's open interest and its change since yesterday, with a sign and an arrow", async () => {
+  it("shows a contract's open interest and its change since the previous session, with a sign and an arrow", async () => {
     fakes.instrument = { name: 'NIFTY 27 OCT 25900 CE', lotSize: 65, tickSize: 0.05 }
     fakes.prevOi = 1_150_000
     await opened(`/chart/NFO/${LIVE_CALL}`)
@@ -843,7 +848,7 @@ describe('the phone chart page at 390 px', () => {
         oi: 1_206_500,
       })
     )
-    await waitFor(() => expect(line).toHaveTextContent('OI12.07L+56.5Ksince yesterday'))
+    await waitFor(() => expect(line).toHaveTextContent('OI12.07L+56.5Ksince the previous session'))
     expect(line.querySelector('[data-direction="up"]')).not.toBeNull()
   })
 
@@ -863,6 +868,23 @@ describe('the phone chart page at 390 px', () => {
     await waitFor(() =>
       expect(screen.getByTestId('chart-oi')).toHaveTextContent('OI12.07Lchange not available')
     )
+  })
+
+  it("reads the previous session's open interest again when the market opens or closes, and only then (N4.3)", async () => {
+    fakes.instrument = { name: 'NIFTY 27 OCT 25900 CE', lotSize: 65, tickSize: 0.05 }
+    await opened(`/chart/NFO/${LIVE_CALL}`)
+    await waitFor(() => expect(fakes.prevOiReads).toBe(1))
+    emit((cb) => cb.onStatus(status({ kind: 'closed' }, Date.now() / 1000 + 600)))
+    emit((cb) => cb.onStatus(status({ kind: 'closed' }, Date.now() / 1000 + 590)))
+    await act(async () => {})
+    expect(fakes.prevOiReads).toBe(1) // the first word of the feed is not a turn of the market
+    emit((cb) => cb.onStatus(status({ kind: 'live' })))
+    await waitFor(() => expect(fakes.prevOiReads).toBe(2))
+    emit((cb) => cb.onStatus(status({ kind: 'waiting' })))
+    await act(async () => {})
+    expect(fakes.prevOiReads).toBe(2)
+    emit((cb) => cb.onStatus(status({ kind: 'closed' })))
+    await waitFor(() => expect(fakes.prevOiReads).toBe(3))
   })
 
   it('has no book strip or open interest for an index', async () => {

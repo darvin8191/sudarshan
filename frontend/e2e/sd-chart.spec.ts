@@ -774,7 +774,7 @@ test.describe('the phone chart at 360 x 800', () => {
     await open(page, `/chart/${contract.exchange}/${contract.symbol}`)
     await page.clock.runFor(500)
     await tick(page, await socketOpened(served), ist(10, 0, 31), 4, 1000, contract)
-    await expect(page.getByTestId('chart-oi')).toContainText('since yesterday')
+    await expect(page.getByTestId('chart-oi')).toContainText('since the previous session')
     await expect(page.getByTestId('depth-strip')).toContainText('Bid')
     await page.screenshot({ path: info.outputPath('contract.png') })
     await checkScreen(page)

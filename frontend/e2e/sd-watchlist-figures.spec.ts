@@ -505,7 +505,7 @@ test.describe('choosing the figures, upright', () => {
     await expect(sheet.getByText(/^Pick up to six\./)).toBeVisible()
     await page.waitForTimeout(700) // the sheet's fade and its guard
     const boxes = sheet.getByRole('checkbox')
-    await expect(boxes).toHaveCount(8)
+    await expect(boxes).toHaveCount(11) // N4.3: OI change and the 52-week high and low joined the eight
     for (const box of await boxes.all()) {
       const size = await box.boundingBox()
       expect(size && size.height >= 47.5 && size.width >= 47.5, 'a row under 48 x 48').toBe(true)

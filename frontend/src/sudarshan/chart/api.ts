@@ -7,6 +7,7 @@
  */
 import { type IntervalData, type IntervalGroup, intervalGroups } from '@/lib/trading/intervals'
 import type { SearchRow } from '@/lib/trading/terminal'
+import { OI_DAYS, oiSession, previousOi, shiftDay } from '@/sudarshan/watchlist/dailyFigures'
 
 export interface FeedConfig {
   apiKey: string
@@ -169,9 +170,12 @@ export async function loadDailyBars(
 }
 
 /**
- * A contract's open interest at the last close before today (C9), for the
- * header's change, from daily history: read once when the chart opens, never
- * on a timer. Null when history carries none.
+ * A contract's open interest at the close of the session before the one its open interest now
+ * belongs to (C9, N4.3): today's once today's session has opened, else the last session's, from
+ * the exchange's calendar. So on a Saturday, a holiday or before the open the header shows the
+ * last session's change, not 0 against that session's own close. Read when the chart opens and
+ * again when the market opens or closes, never on a timer. Null when history carries none, or
+ * the calendar cannot be read.
  */
 export async function loadPreviousOi(
   apiKey: string,
@@ -179,23 +183,17 @@ export async function loadPreviousOi(
   exchange: string,
   now = Date.now()
 ): Promise<number | null> {
-  const rows = await post<Array<Record<string, unknown>>>('history', {
-    apikey: apiKey,
-    symbol,
-    exchange,
-    interval: 'D',
-    start_date: indiaDay(now - 10 * 86_400_000),
-    end_date: indiaDay(now),
-  })
-  if (!Array.isArray(rows)) return null
   const today = indiaDay(now)
-  for (let i = rows.length - 1; i >= 0; i--) {
-    const stamp = Number(rows[i].timestamp ?? rows[i].time)
-    const oi = Number(rows[i].oi)
-    if (!Number.isFinite(stamp) || !(oi > 0)) continue
-    if (indiaDay(stamp > 1e12 ? stamp : stamp * 1000) < today) return oi
-  }
-  return null
+  const [bars, calendar] = await Promise.all([
+    loadDailyBars(apiKey, symbol, exchange, shiftDay(today, -OI_DAYS), shiftDay(today, -1)),
+    // Loaded here and not with the module: the watchlist and the options page read daily bars too.
+    import('@/lib/trading/sessionHours').then(
+      ({ sessionCalendarFor }) => sessionCalendarFor(exchange, apiKey),
+      () => null
+    ),
+  ])
+  const session = oiSession(now, calendar)
+  return bars && session ? previousOi(bars, session) : null
 }
 
 /** Broker symbols matching what was typed, for the shared search dialog. */

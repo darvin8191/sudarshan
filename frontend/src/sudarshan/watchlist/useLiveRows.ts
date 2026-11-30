@@ -13,6 +13,7 @@ import {
 } from '@/sudarshan/dashboard/live'
 import { type FeedState, useFrameLines } from '@/sudarshan/live/useFrameLines'
 import { figureNumber } from './figures'
+import type { RowDaily } from './useDailyFigures'
 import { type FollowRow, followPlan, instrumentOf, rowFollowed } from './follow'
 import {
   expiredOn,
@@ -59,6 +60,8 @@ export interface LiveRow {
   snap?: Snapshot
   /** M8.2 TD1: the day its contract expired. It is never read or followed, and says so instead of a price. */
   expired?: string
+  /** N4.3: the day's read behind its OI change or 52-week figures, while its list draws one. */
+  daily?: RowDaily
 }
 
 /** F9 (v2): what the page follows besides its rows. Absent with the switch off: every row is followed, as it always was. */

@@ -5,12 +5,30 @@
  * `indexView` rule) and carries the field, else the snapshot's. A price of 0 or less is not known;
  * volume and open interest may be 0. ATP and IV come only with Quote frames: before the first one
  * they are a dash. A figure that cannot apply (the open interest of a share, the volume of an
- * index) is left blank and said so to a screen reader. Figures carry no colour.
+ * index) is left blank and said so to a screen reader. Figures carry no colour, but for the OI
+ * change, which is signed, with an arrow and its colour (N4.3).
+ *
+ * N4.3: OI change since the previous session and the 52-week high and low stand on a daily read
+ * (`useDailyFigures.ts`, `dailyFigures.ts`) joined with the row's live open interest, high and low.
  */
 import type { SymbolData } from '@/lib/MarketDataManager'
-import { formatAmount, formatCompact, formatPrice } from '@/sudarshan/dashboard/format'
+import {
+  type Direction,
+  directionOf,
+  formatAmount,
+  formatCompact,
+  formatPercent,
+  formatPrice,
+} from '@/sudarshan/dashboard/format'
+import { keyOf } from '@/sudarshan/dashboard/live'
+import { expiryDay } from '@/sudarshan/options/words'
+import { yearRange } from './dailyFigures'
 import { isIndex, priceDecimals, type Snapshot } from './rows'
+import type { RowDaily } from './useDailyFigures'
 import type { Figure } from './v2/types'
+
+/** N4.3: the figures read once a day. */
+export type DailyFigure = Extract<Figure, 'oichg' | 'yhigh' | 'ylow'>
 
 /** What an instrument is, for which figures apply to it. */
 export type FigureKind = 'index' | 'share' | 'future' | 'option'
@@ -47,6 +65,10 @@ export const FIGURES: readonly FigureSpec[] = [
   spec('oi', 'OI', 'Open interest', true, ['future', 'option']),
   spec('atp', 'ATP', 'Average price', true, TRADED),
   spec('iv', 'IV', 'IV', true, ['option']),
+  // N4.3: read once a day, then joined with the row's ticks.
+  spec('oichg', 'OI chg', 'OI change since the previous session', true, ['future', 'option']),
+  spec('yhigh', '52W H', '52-week high', false, ['share', 'index']),
+  spec('ylow', '52W L', '52-week low', false, ['share', 'index']),
 ]
 
 const BY_ID = new Map(FIGURES.map((spec) => [spec.id, spec]))
@@ -124,6 +146,8 @@ export function figureNumber(
       return price(tick?.average_price) // no REST source: Quote frames only
     case 'iv':
       return price(tick?.iv) === null ? null : (tick?.iv as number) * 100
+    default:
+      return null // N4.3: the daily figures stand on a read (`dailyCell`)
   }
 }
 
@@ -136,6 +160,66 @@ export interface FigureCell {
   text: string | null
   /** What a screen reader says for the cell. */
   speech: string
+  /** N4.3: which way a signed figure (the OI change) points; drawn with an arrow and its colour. */
+  direction?: Direction
+  /** N4.3: the row's EXCHANGE:SYMBOL, so the list can tell which rows are on screen. */
+  row?: string
+}
+
+const SPOKEN: Record<string, string> = {
+  k: 'thousand',
+  L: 'lakh',
+  Cr: 'crore',
+  M: 'million',
+  B: 'billion',
+}
+/** "12L" as a screen reader says it: "12 lakh". */
+const spokenSize = (text: string) =>
+  text.replace(/^([\d.]+)(k|L|Cr|M|B)$/, (_, n, u) => `${n} ${SPOKEN[u]}`)
+const READING = "reading the last session's figures"
+
+/** N4.3: a daily figure's cell, from the day's read and the row's live open interest, high or low. */
+function dailyCell(
+  id: DailyFigure,
+  exchange: string,
+  daily: RowDaily | undefined,
+  snapshot: Snapshot | undefined,
+  line: SymbolData | undefined
+): Omit<FigureCell, 'id'> {
+  const { name } = specOf(id)
+  const wait = (why: string) => ({ state: 'wait' as const, text: null, speech: `${name}: ${why}` })
+  if (!daily || daily.state === 'reading') return wait(READING)
+  if (daily.state === 'failed') return wait('not read just now; read again when the list opens')
+  if (id === 'oichg') {
+    if (daily.listed === false) return wait('no previous session for a contract listed today')
+    const now = figureNumber('oi', snapshot, line)
+    const previous = daily.prevOi ?? null
+    if (now === null || previous === null || !(previous > 0)) return wait('not known yet')
+    const change = now - previous
+    const percent = (change / previous) * 100
+    const direction = directionOf(change, 0)
+    const sign = direction === 'up' ? '+' : direction === 'down' ? '−' : ''
+    const size = formatCompact(change)
+    const text = `${sign}${size} (${formatPercent(percent, 1)})`
+    const way = direction === 'flat' ? 'no change' : `${direction} ${spokenSize(size)}`
+    const pct = formatAmount(percent, 1)
+    return { state: 'value', text, direction, speech: `${name}: ${way}, ${pct} percent` }
+  }
+  const range = yearRange(
+    daily.year ?? null,
+    figureNumber('high', snapshot, line),
+    figureNumber('low', snapshot, line)
+  )
+  const ltp = line?.data.ltp
+  const live = typeof ltp === 'number' && ltp > 0 ? ltp : null
+  const joined = range && live !== null ? yearRange(range, live, live) : range
+  if (!joined) return wait('no year of daily figures read')
+  const value = id === 'yhigh' ? joined.high : joined.low
+  const text = formatPrice(value, priceDecimals(exchange))
+  const since = joined.since
+    ? `, since ${expiryDay(joined.since)} ${joined.since.slice(0, 4)}: listed less than a year ago`
+    : ''
+  return { state: 'value', text, speech: `${name} ${text}${since}` }
 }
 
 /** The cells of a row, in the order shown. */
@@ -144,23 +228,28 @@ export function cellsOf(
   symbol: string,
   exchange: string,
   snapshot: Snapshot | undefined,
-  line: SymbolData | undefined
+  line: SymbolData | undefined,
+  daily?: RowDaily
 ): FigureCell[] {
   const kind = kindOf(symbol, exchange)
+  const row = keyOf(symbol, exchange)
   return shown.map((id) => {
     const { name, kinds } = specOf(id)
-    const noun = id === 'iv' ? 'IV' : name.toLowerCase()
+    const noun = id === 'iv' ? 'IV' : id === 'oichg' ? 'OI change' : name.toLowerCase()
     if (!kinds.includes(kind))
-      return { id, state: 'none', text: null, speech: `No ${noun} for ${ARTICLE[kind]}` }
+      return { id, row, state: 'none', text: null, speech: `No ${noun} for ${ARTICLE[kind]}` }
+    if (id === 'oichg' || id === 'yhigh' || id === 'ylow')
+      return { id, row, ...dailyCell(id, exchange, daily, snapshot, line) }
     const value = figureNumber(id, snapshot, line)
-    if (value === null) return { id, state: 'wait', text: null, speech: `${name} not received yet` }
+    if (value === null)
+      return { id, row, state: 'wait', text: null, speech: `${name} not received yet` }
     const text =
       id === 'volume' || id === 'oi'
         ? formatCompact(value)
         : id === 'iv'
           ? `${formatAmount(value, 1)}%`
           : formatPrice(value, priceDecimals(exchange))
-    return { id, state: 'value', text, speech: `${name} ${text}` }
+    return { id, row, state: 'value', text, speech: `${name} ${text}` }
   })
 }
 
@@ -172,6 +261,10 @@ export function sameCells(
   if (a === b) return true
   if (!a || !b || a.length !== b.length) return false
   return a.every(
-    (cell, i) => cell.id === b[i].id && cell.text === b[i].text && cell.speech === b[i].speech
+    (cell, i) =>
+      cell.id === b[i].id &&
+      cell.text === b[i].text &&
+      cell.speech === b[i].speech &&
+      cell.direction === b[i].direction
   )
 }
