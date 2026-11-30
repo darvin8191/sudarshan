@@ -153,6 +153,8 @@ function wayOf(row: Pick<AlertRow, 'kind' | 'params'>): { way: Way; icon: Lucide
       return (row.params as BreakParams).side === 'low'
         ? { way: 'down', icon: ArrowDownToLine }
         : { way: 'up', icon: ArrowUpToLine }
+    case 'time':
+      return { way: 'either', icon: Clock }
     default: {
       const { direction } = row.params as VwapParams
       if (direction === 'above') return { way: 'up', icon: ArrowUpRight }
