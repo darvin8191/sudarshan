@@ -11,8 +11,8 @@ the journal; it never takes the order alerts down.
 What it owes the engine (the independent review's A7, cross-design X6, X7):
 
 - The day (A7.a-c): ``days.Days`` builds Market.sessions and the trading day before from the
-  calendar files, asked again every 30 s and at midnight; the CAS keys come from the master
-  contract each morning (X6a).
+  calendar files, asked again every 30 s and at midnight; the CAS keys and the expiry days of
+  time alerts come from the master contract each morning (X6a).
 - Feed health (A7.d, e): used as it arrives (the feed pushes it at once on a change of the
   exchange's status). A pause is the feed down, unheard for 12 s, or silent: connected and live
   but no message on the whole socket for more than GAP_S. Only the part inside a session is
@@ -47,10 +47,24 @@ from cryptography.fernet import Fernet
 from sudarshan.alerts.config import Settings
 from sudarshan.alerts.market import engine, sessions, spec, words
 from sudarshan.alerts.market.book import Book
-from sudarshan.alerts.market.clock import ARRIVAL_GRACE_MS, GAP_S, HEALTH_MAX_AGE_MS, Feed, Market
+from sudarshan.alerts.market.clock import (
+    ARRIVAL_GRACE_MS,
+    GAP_S,
+    HEALTH_MAX_AGE_MS,
+    NO_EXPIRIES,
+    Feed,
+    Market,
+)
 from sudarshan.alerts.market.clock import Pause as Paused
 from sudarshan.alerts.market.config import MarketSettings
-from sudarshan.alerts.market.days import MASTER_AT, Days, MasterUnavailable, cas_keys, fno_stocks
+from sudarshan.alerts.market.days import (
+    MASTER_AT,
+    Days,
+    MasterUnavailable,
+    cas_keys,
+    expiry_days,
+    fno_stocks,
+)
 from sudarshan.alerts.market.feedlink import (
     HEALTH,
     FeedLink,
@@ -178,6 +192,8 @@ class MarketRuntime:
         self._sessions: dict = {}
         self._previous = 0
         self._fno: frozenset[str] = frozenset()
+        #: Underlying -> its expiry days (YYYYMMDD), from the last good read of the master.
+        self._expiry: dict[str, frozenset[int]] | None = None
         #: The day of the last good read of the master, and whether it was at or after 09:00.
         self._master_read: tuple[date, bool] | None = None
         self._master_reading = False
@@ -649,15 +665,17 @@ class MarketRuntime:
                     self.on_change(alert.id, words.status_reason(out.reason))
 
     def _fire(self, alert: spec.Alert, out: engine.Outcome, now: int) -> None:
-        fire, today = out.fire, self._today
-        title, detail = words.describe(alert, fire, today)
-        line = words.line(alert, fire, today)
+        fire, today, feed = out.fire, self._today, self.market.feed
+        title, detail = words.describe(alert, fire, today, feed)
+        line = words.line(alert, fire, today, feed)
         reason = words.status_reason(out.reason) if out.status else ""
         channels = self._channels_of(alert.id)
         record = (self.store.record_fire, OWNER, fire, out.state)
+        value, level = words.amount(alert, fire.value), words.amount(alert, fire.level)
+        if alert.kind == "time":  # no level; no value when its figures were withheld
+            value, level = ("" if fire.blind else value), ""
         options = {"title": title, "detail": detail, "note": alert.note, "line": line,
-                   "value": words.amount(alert, fire.value),
-                   "level": words.amount(alert, fire.level), "channels": channels,
+                   "value": value, "level": level, "channels": channels,
                    "status": out.status, "status_reason": reason}  # fmt: skip
         future = self._submit(*record, **options)  # in the order decided: before any flush
         self._spawn(self._tell(future, record, options, alert, fire, line, channels))
@@ -852,12 +870,18 @@ class MarketRuntime:
             pauses,
             self.config.replay,
             auction,
+            NO_EXPIRIES if self._expiry is None else self._expiry,
         )
 
     def closes_by_auction(self, alert: spec.Alert) -> bool:
         """Whether ``alert``'s stock closes by auction today (a CAS key), as the Market will say
         once it is in the Book: the desk claims such a key in full mode before it saves."""
         return bool(self._today) and alert.key in cas_keys([alert], self._today, self._fno)
+
+    @property
+    def expiry_known(self) -> bool:
+        """Whether the master contract has been read, so expiry days are known."""
+        return self._expiry is not None
 
     def master_loaded(self, day: date) -> bool:
         """Whether ``day``'s master contract has been read at or after 09:00, once the day's login
@@ -884,17 +908,21 @@ class MarketRuntime:
         self._spawn(self._load_master(self._today, after_nine))
 
     async def _load_master(self, day: date, after_nine: bool) -> None:
+        def read():  # one read of the contract list for both, kept or refused together
+            return fno_stocks(self.openalgo_db), expiry_days(self.openalgo_db)
+
         try:
-            found = await asyncio.to_thread(fno_stocks, self.openalgo_db)
+            found, expiries = await asyncio.to_thread(read)
         except MasterUnavailable:
             self._master_retry_at = time.monotonic() + MASTER_RETRY_S
             self._throttle(logging.WARNING, "master", "OpenAlgo's master contract could not be "
                            "read, or holds no stock futures yet; stocks keep the closing-auction "
-                           "list they had, and it is read again in 5 minutes")  # fmt: skip
+                           "list and time alerts the expiry days they had, and it is read again "
+                           "in 5 minutes")  # fmt: skip
             return
         finally:
             self._master_reading = False
-        self._master_read, self._fno = (day, after_nine), found
+        self._master_read, self._fno, self._expiry = (day, after_nine), found, expiries
         log.info("%d companies with stock futures close by auction today", len(found))
         self._rebuild()
 

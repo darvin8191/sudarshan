@@ -15,6 +15,9 @@ CAS keys (cross-design X6a): the cash stocks among the alerts' keys whose compan
 futures in the master contract (``fno_stocks``: NFO futures in OpenAlgo's symtoken, read
 read-only), from 7 Dec 2026 too (sessions.closes_by_auction). The master is read at
 start and each morning at MASTER_AT, after the day's login has downloaded it.
+
+Expiry days (``expiry_days``, a time alert's "expiry days"): the dates in the NFO and BFO
+symbols of the same master, by underlying, read with the CAS keys.
 """
 
 from __future__ import annotations
@@ -36,6 +39,12 @@ CHECK_S = 30.0
 MASTER_AT = 9 * 60
 #: An OpenAlgo future: [Base][DDMMMYY]FUT.
 _FUTURE = re.compile(r"(?P<base>.+?)\d{2}[A-Z]{3}\d{2}FUT")
+_MONTHS = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
+#: An OpenAlgo derivative: [Base][DDMMMYY]FUT or [Base][DDMMMYY][Strike][CE|PE].
+_DERIVATIVE = re.compile(
+    rf"(?P<base>.+?)(?P<d>\d{{2}})(?P<m>{'|'.join(_MONTHS)})(?P<y>\d{{2}})"
+    r"(?:FUT|\d+(?:\.\d+)?(?:CE|PE))"
+)
 
 
 class MasterUnavailable(Exception):
@@ -85,6 +94,34 @@ def fno_stocks(db_path: Path) -> frozenset[str]:
     read-only; index futures are left out. Raises MasterUnavailable, also when the master holds
     none: OpenAlgo's download empties the table and commits before it inserts the new rows, and
     "no stock closes by auction" read in that moment would hold for the whole day (review M4)."""
+    from database.symbol import SymToken
+
+    symbols = _symbols(db_path, SymToken.exchange == "NFO", SymToken.symbol.like("%FUT"))
+    bases = {match["base"] for s in symbols if (match := _FUTURE.fullmatch(s or ""))}
+    stocks = frozenset(bases - set(sessions.INDEX_UNDERLYINGS))
+    if not stocks:
+        raise MasterUnavailable(f"{db_path}: no stock futures in the master contract")
+    return stocks
+
+
+def expiry_days(db_path: Path) -> dict[str, frozenset[int]]:
+    """Underlying (NIFTY, SENSEX, a stock) -> the days (YYYYMMDD) its futures or options expire,
+    from the NFO and BFO symbols of OpenAlgo's master contract, the date from the symbol, read
+    read-only. Raises MasterUnavailable, also when the master holds none (read mid-download)."""
+    from database.symbol import SymToken
+
+    found: dict[str, set[int]] = {}
+    for symbol in _symbols(db_path, SymToken.exchange.in_(("NFO", "BFO"))):
+        if match := _DERIVATIVE.fullmatch(symbol or ""):
+            day = 20_000_000 + int(match["y"]) * 10_000 + _MONTHS.index(match["m"]) * 100 + 100
+            found.setdefault(match["base"], set()).add(day + int(match["d"]))
+    if not found:
+        raise MasterUnavailable(f"{db_path}: no futures or options in the master contract")
+    return {base: frozenset(days) for base, days in found.items()}
+
+
+def _symbols(db_path: Path, *where) -> list[str]:
+    """The symbols of OpenAlgo's master contract that match ``where``, read read-only."""
     from sqlalchemy import select
     from sqlalchemy.exc import SQLAlchemyError
 
@@ -92,19 +129,13 @@ def fno_stocks(db_path: Path) -> frozenset[str]:
     from database.symbol import SymToken
     from sudarshan.alerts.owner import database_urls
 
-    query = select(SymToken.symbol).where(SymToken.exchange == "NFO", SymToken.symbol.like("%FUT"))
     for url in database_urls(db_path):
         engine = create_db_engine(url)
         try:
             with engine.connect() as conn:
-                symbols = conn.execute(query).scalars().all()
+                return conn.execute(select(SymToken.symbol).where(*where)).scalars().all()
         except SQLAlchemyError:
             continue
         finally:
             engine.dispose()
-        bases = {match["base"] for s in symbols if (match := _FUTURE.fullmatch(s or ""))}
-        stocks = frozenset(bases - set(sessions.INDEX_UNDERLYINGS))
-        if not stocks:
-            raise MasterUnavailable(f"{db_path}: no stock futures in the master contract")
-        return stocks
     raise MasterUnavailable(str(db_path))
