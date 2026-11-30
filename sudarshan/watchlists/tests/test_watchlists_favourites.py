@@ -363,6 +363,23 @@ def test_a_figure_the_contract_does_not_name_is_refused_before_the_op_and_by_the
     assert (refused.value.code, refused.value.message) == ("invalid", words.FIGURE_BAD)
 
 
+def test_the_daily_figures_are_kept_under_the_same_rules_as_the_others(client):
+    """N4.2 store: OI change and the 52-week high and low (N4.3 reads them once a day on the phone)
+    round trip in the order picked, count towards the six, and are kept at read."""
+    (a,) = make_lists("Swing")
+    ref = f"list:{a}"
+    assert contract.ENUMS["Figure"][-3:] == ("oichg", "yhigh", "ylow")
+    assert set_pref(client, ref, cols=["oichg", "high", "ylow", "yhigh"]).status_code == 200
+    assert pref_of(client, a)["cols"] == ["oichg", "high", "ylow", "yhigh"]
+    assert stored_cols(ref) == "oichg,high,ylow,yhigh"
+    seven = ["high", "low", "open", "prev", "oichg", "yhigh", "ylow"]
+    got = set_pref(client, ref, cols=seven).get_json()
+    assert (got["code"], got["message"], got["field"]) == ("invalid", words.FIGURES_SIX, "cols")
+    twice = set_pref(client, ref, cols=["oichg", "oichg"]).get_json()
+    assert (twice["code"], twice["message"]) == ("invalid", words.FIGURE_TWICE)
+    assert stored_cols(ref) == "oichg,high,ylow,yhigh"
+
+
 def test_a_stored_figure_this_release_does_not_know_is_dropped_at_read(client):
     (a,) = make_lists("Swing")
     ref = f"list:{a}"

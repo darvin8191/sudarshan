@@ -153,6 +153,21 @@ describe('Figures in the rows (M8.3, the View sheet)', () => {
     expect(sheet.getByRole('checkbox', { name: 'IV (options)' })).not.toBeChecked()
   })
 
+  it('saves the figures read once a day like any other (N4.2 store)', async () => {
+    const user = userEvent.setup()
+    const sheet = await mount([])
+    await user.click(
+      sheet.getByRole('checkbox', {
+        name: 'OI change since the previous session (futures, options)',
+      })
+    )
+    await user.click(sheet.getByRole('checkbox', { name: '52-week low (shares, indices)' }))
+    await waitFor(() => expect(saves()).toEqual([['oichg'], ['oichg', 'ylow']]))
+    expect(
+      sheet.getByRole('checkbox', { name: '52-week low (shares, indices), place 2' })
+    ).toBeChecked()
+  })
+
   it('renumbers when one is taken off', async () => {
     const user = userEvent.setup()
     const sheet = await mount(['volume', 'high', 'iv'])
