@@ -76,6 +76,7 @@ then forwards one sealed request to the service and passes its answer back. The 
 | `/membership` | GET | `membership` | `?list=&screen=` (one at least) |
 | `/membership/<id>` | PATCH | `membership_update` | `{version, action: "pin", "unpin", "dismiss", "restore"}` |
 | `/presets`, `/universes`, `/today` | GET | `presets`, `universes`, `today` | - |
+| `/screens/<id>/returns` | GET | `returns` | `?days=10\|30\|100&all=1` |
 
 Every answer is one envelope:
 
@@ -395,11 +396,28 @@ the exits of every earlier day not measured yet, from the bars about to be clear
 the service that day as a pause from its last seen mark. An entry with a horizon still pending is
 never kept.
 
+The op `returns` (`returns_ops.py`, the pure `forward.report`, pinned by
+`tests/vectors/forward_report.json`) answers a screen's entries in its last 10, 30 or 100 sessions
+(30 when none is named, never older than the runs kept; anything else is refused with "Pick 10, 30
+or 100 sessions."), made under its current conditions (the earlier ones are counted and shown with
+`all`), newest first, at most 5,000 read. Today's entries are measured on the fly from `bar_today`
+by the same rule, so only candles already closed count. Per horizon: `n` measured, `rose`, `fell`,
+`flat` (by the move as shown), `average`, `median`, `p25` and `p75` as decimal strings (null under
+10 measured), `missed` by reason, `pending`, and `note`: under 10 measured "6 measured: too few to
+work out a rate.", 10 to 29 "Few entries: a rough guide only.". With `screen_id`, `days`, `all`,
+`tf`, `from_session`, `to_session`, `sessions`, `entries`, `counting_since` (when the file began
+keeping entries), `rule_since`, `earlier`, `rows` (the newest 50: `entry_id`, `session`, `at`,
+`symbol`, `exchange`, `price` in paise, `moves` and `pending`) and `words` (`title`, `sample`,
+`caution`, `line`). The moves are price moves (a rise is +), before charges and slippage; the
+caution says it is not a backtest. It reads the store and the calendar files only, within 1 s,
+else "This took too long to work out. Try again in a minute."
+
 ## Not built yet
 
 - History before today and the daily stores (open interest, implied volatility, India VIX): they
   wait for the feed's REST governor (SV3, SV4). Until then a plan that needs more candles than one
   session holds reads "Not checked: needs 151 candles of 15 minutes; a day gives 25, ...", the
   eight presets that need them are not usable, and "Warming up · history loading" never shows.
-- Forward-return figures for a run's matches (how each did after it matched): they need a short
-  design first (same-day returns before the governor, multi-day ones after it).
+- Multi-day forward returns (M9.20 after G7): an entry's moves over the next days, and those of
+  a screen that checks after the close, wait for the feed's REST governor; same-day moves are
+  above.

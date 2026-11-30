@@ -30,6 +30,13 @@ never from REST or history, on the entry's own grid (the screen's candles of N m
 
 The move is (exit - price) / price x 100 as a Decimal, two places, half up.
 
+The report (``report``, GA7.8a) counts a screen's entries in the chosen sessions: those made under
+its current conditions, or every one with ``show_all`` (S3). Per horizon: how many were measured,
+rose, fell and stayed unchanged (by the move as shown, two places), the average, the median and
+the middle half (``statistics.quantiles``, inclusive), and how many were not measured, by reason,
+or wait for their candle. Under 10 measured it gives counts only; 10 to 29 are a rough guide
+(S2). It is a price move (a rise is +), with no buy or sell reading, and says so.
+
 Nothing here reads the database, the clock or the feed: every input is an argument.
 """
 
@@ -37,12 +44,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import statistics
 from collections.abc import Iterable, Mapping, Sequence
+from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from sudarshan.alerts.market.clock import Pause, paused_during, within
 from sudarshan.alerts.market.sessions import AUCTION, Session, expiry_close, key_day, segment_of
+from sudarshan.autologin.schedule import IST
 from sudarshan.regimes import index_derivative
 
 from .bars import Bar
@@ -232,8 +242,187 @@ def pending(found: Mapping[str, Mapping[str, Any]]) -> bool:
     return any(value.get("why") == PENDING for value in found.values())
 
 
+# ---- the report (GA7.8a) ---------------------------------------------------------------------
+#: The periods the owner may pick, in sessions; the one shown first.
+PERIODS = (10, 30, 100)
+DEFAULT_PERIOD = 30
+#: The newest entries the answer lists one by one.
+ROWS_SHOWN = 50
+#: Under FEW measured a horizon gives counts only; under PLAIN it is a rough guide (S2).
+FEW, PLAIN = 10, 30
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+WORDS = {
+    "title": "How entries moved after they entered",
+    "caution": (
+        "Not a backtest: this screen's own entries as they happened, measured from the price at "
+        "its check, before charges and slippage. Past moves do not say what comes next."
+    ),
+    "day_screen": (
+        "This screen checks once a day, after the close. Its entries need the next days' prices, "
+        "which come in a later release."
+    ),
+    "rough": "Few entries: a rough guide only.",
+}
+
+
+def _plural(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+def _day(session: int, year: bool = False) -> str:
+    found = key_day(session)
+    text = f"{found.day} {MONTHS[found.month - 1]}"
+    return f"{text} {found.year}" if year else text
+
+
+def _span(first: int, last: int) -> str:
+    """'2 Oct to 20 Nov 2026'; one day alone, '20 Nov 2026'."""
+    if first == last:
+        return _day(last, True)
+    return f"{_day(first, first // 10000 != last // 10000)} to {_day(last, True)}"
+
+
+def _text(value: Decimal) -> str:
+    found = value.quantize(CENT, ROUND_HALF_UP)
+    return str(found if found else CENT * 0)
+
+
+def note(n: int) -> str | None:
+    """What a horizon's sample allows (S2): counts only, a rough guide, or nothing to add."""
+    if n < FEW:
+        return "None measured." if n == 0 else f"{n} measured: too few to work out a rate."
+    return WORDS["rough"] if n < PLAIN else None
+
+
+def horizon(key: str, minutes: int | None, entries: Sequence[Mapping[str, Any]]) -> dict:
+    """One horizon's figures over ``entries`` (each with ``price`` and ``exits``)."""
+    moves: list[Decimal] = []
+    missed = dict.fromkeys(REASONS, 0)
+    waiting = 0
+    for entry in entries:
+        found = (entry.get("exits") or {}).get(key) or {"why": PENDING}
+        if "p" in found:
+            moves.append(move(entry["price"], found["p"]))
+        elif found.get("why") in missed:
+            missed[found["why"]] += 1
+        else:
+            waiting += 1
+    n = len(moves)
+    figures = {"average": None, "median": None, "p25": None, "p75": None}
+    if n >= FEW:
+        quartiles = statistics.quantiles(moves, n=4, method="inclusive")
+        figures = {
+            "average": _text(sum(moves, Decimal(0)) / n),
+            "median": _text(statistics.median(moves)),
+            "p25": _text(quartiles[0]),
+            "p75": _text(quartiles[2]),
+        }
+    return {
+        "key": key,
+        "minutes": minutes,
+        "n": n,
+        "rose": sum(1 for m in moves if m > 0),
+        "fell": sum(1 for m in moves if m < 0),
+        "flat": sum(1 for m in moves if m == 0),
+        **figures,
+        "missed": missed,
+        "pending": waiting,
+        "note": note(n),
+    }
+
+
+def _row(entry: Mapping[str, Any]) -> dict[str, Any]:
+    exits = entry.get("exits") or {}
+    moves, waiting = {}, []
+    for key in HORIZONS:
+        found = exits.get(key) or {"why": PENDING}
+        moves[key] = str(move(entry["price"], found["p"])) if "p" in found else None
+        if found.get("why") == PENDING:
+            waiting.append(key)
+    return {
+        "entry_id": entry["id"],
+        "session": entry["session"],
+        "at": entry["ran_at"],
+        "symbol": entry["symbol"],
+        "exchange": entry["exchange"],
+        "price": entry["price"],
+        "moves": moves,
+        "pending": waiting,
+    }
+
+
+def report(
+    entries: Sequence[Mapping[str, Any]],
+    *,
+    screen_id: int,
+    rule: str,
+    tf: str,
+    days: int,
+    show_all: bool,
+    period_from: int,
+    counting_since: int | None,
+    now: int,
+) -> dict[str, Any]:
+    """The After entry answer (the module notes) for ``entries``, the screen's entries of the
+    period newest first, each with its exits (today's worked out by the caller): ``rule`` and
+    ``tf`` are the screen's now, ``period_from`` the first session of the period, and
+    ``counting_since`` the session the file began keeping entries."""
+    earlier = sum(1 for e in entries if e["rule"] != rule)
+    counted = list(entries) if show_all else [e for e in entries if e["rule"] == rule]
+    current = [e["session"] for e in entries if e["rule"] == rule]
+    rule_since = min(current) if earlier and current else None
+    days_of = sorted({e["session"] for e in counted})
+    minutes = int(tf) if tf.isdigit() else None
+    horizons = [
+        horizon(key, None if minutes is None or key == "close" else CANDLES[key] * minutes, counted)
+        for key in HORIZONS
+    ]
+    if minutes is None:
+        sample = WORDS["day_screen"]
+    elif not counted:
+        sample = (
+            f"No entries yet since its conditions changed. Earlier: {earlier} more."
+            if earlier and not show_all
+            else f"No entries yet in the last {days} sessions."
+        )
+    elif earlier and not show_all:
+        sample = (
+            f"From {_plural(len(counted), 'entry', 'entries')} since its conditions changed "
+            f"({_day(rule_since or days_of[0])}). Earlier: {earlier} more."
+        )
+    else:
+        sample = (
+            f"From {_plural(len(counted), 'entry', 'entries')} on "
+            f"{_plural(len(days_of), 'session', 'sessions')}, {_span(days_of[0], days_of[-1])}."
+        )
+    if minutes is not None and counting_since and period_from < counting_since:
+        sample += f" Entries are kept from {_day(counting_since, True)}."
+    at = datetime.fromtimestamp(now / 1000, IST).strftime("%H:%M")
+    return {
+        "screen_id": screen_id,
+        "days": days,
+        "all": show_all,
+        "tf": tf,
+        "from_session": days_of[0] if days_of else None,
+        "to_session": days_of[-1] if days_of else None,
+        "sessions": len(days_of),
+        "entries": len(counted),
+        "counting_since": counting_since,
+        "rule_since": rule_since,
+        "earlier": earlier,
+        "horizons": horizons,
+        "rows": [_row(entry) for entry in counted[:ROWS_SHOWN]],
+        "words": {
+            "title": WORDS["title"],
+            "sample": sample,
+            "caution": WORDS["caution"],
+            "line": f"Worked out at {at} from the screener's own prices.",
+        },
+    }
+
+
 __all__ = [
     "AFTER_CLOSE", "HORIZONS", "LATE", "NEXT_DAY", "NO_BARS", "NO_PRICE", "PAUSED", "PENDING",
-    "REASONS", "RULE_FIELDS", "bars_of", "entry_rows", "exits", "move", "pending", "print_until",
-    "rule_of", "session_end",
+    "PERIODS", "REASONS", "RULE_FIELDS", "bars_of", "entry_rows", "exits", "horizon", "move",
+    "note", "pending", "print_until", "report", "rule_of", "session_end",
 ]  # fmt: skip
