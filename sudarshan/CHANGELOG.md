@@ -18,7 +18,7 @@ yourself with one setting on the server; the release leaves it off. **Two new th
 switches that stay off:** Time alerts in market alerts, and an After entry tab on each screen of
 the screener, which adds one table to the screener's file. No setting is added. The reviews found
 no order path changed: only the words of Repeat's warning changed, never what Place sends. It
-includes everything in v0.17.0. **Publish this evening, Monday 30 Nov, after 16:00.**
+includes everything in v0.17.0. **Publish it today, Monday 30 Nov: it installs after 16:00.**
 
 ### What changes for you from the day you install it
 - **Upstox tab: if Upstox stops accepting SUDARSHAN's read-only token while you are on Funds,**
@@ -221,10 +221,11 @@ Nothing below changes anything until you switch it on, and none of it is promise
   unchanged from v0.17.0; v0.16.0's notes give the steps.
 
 ### What you must do
-- **Publish this evening, Monday 30 Nov, after 16:00.** The server installs it within about ten
-  minutes of the release's build finishing, so the install comes tonight and Tuesday 1 Dec is its
-  first trading day. If About does not show v0.18.0 by Tuesday morning, the install did not finish
-  (the server's Telegram notice says why): tell the next work session.
+- **Publish it today, Monday 30 Nov, at any time.** The server never installs between 08:30 and
+  16:00 on a trading day: a release published in market hours waits, and installs within about ten
+  minutes after 16:00 (published later, within about ten minutes of its build finishing). Tuesday
+  1 Dec is then its first trading day. If About does not show v0.18.0 by Tuesday morning, the
+  install did not finish (the server's Telegram notice says why): tell the next work session.
 - **Tuesday 1 Dec is also NIFTY's weekly expiry,** the day v0.17.0's expiry-morning check was
   written for. It applies to this release as written there, and is repeated below.
 - **v0.19.0, the catch-up with OpenAlgo's newer releases, follows a trading day later,** so
