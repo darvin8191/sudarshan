@@ -280,15 +280,16 @@ Nothing below changes anything until you switch it on, and none of it is promise
   - Watchlists v2: the try-out above, whenever you choose.
   - Only if you have switched the family view on: open Portfolio once on a family member's phone.
     If a shared portfolio with limited detail has its tab past the right edge of the tab row and
-    the page scrolls sideways, that is the known fault under Still to check; nothing else is wrong.
+    the page scrolls sideways, that is the known fault under Still to check.
   - Once market alerts are on: a 09:20 NIFTY Time alert's high and low match the first 5-minute
     candle on a broker's chart. 14:45 on NIFTY's expiry days shows "Next:" with the right day, and
     its Telegram line says ", expiry day" with the trade's own time. Keep the Alerts page open
     across a Time alert's time: within seconds the card says the next day's time and "Fired once
-    today". At 10:00, 14:45 Once previews "today, or on the next trading day if today is not one".
-    NIFTYIT on Expiry days is refused. A restart of `sudarshan-alerts` about 2 minutes after a time
-    sends it late ("sent at ..., 2 min late"), and one more than 5 minutes after leaves "Not sent at
-    ..." on the card. With Larger text the Alerts tabs fit, wrapping, and nothing scrolls sideways.
+    today". Set at 10:00, 14:45 Once previews "today, or on the next trading day if today is not
+    one". NIFTYIT on Expiry days is refused. A restart of `sudarshan-alerts` about 2 minutes after a
+    time sends it late ("sent at ..., 2 min late"), and one more than 5 minutes after leaves "Not
+    sent at ..." on the card. With Larger text the Alerts tabs fit, wrapping, and nothing scrolls
+    sideways.
   - Once the screener is on: before any entry, a screen's After entry tab says "No entries yet in
     the last 30 sessions." and when entries are kept from. An entry's "+1" matches the chart (the
     close of the candle after the check against the row's price), and later horizons read "not
