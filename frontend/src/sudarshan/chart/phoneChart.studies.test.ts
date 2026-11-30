@@ -222,7 +222,7 @@ describe('the indicator set on the chart', () => {
     const view = mountChart()
     await view.chart.loadIndicatorTier()
     const builtIns = view.chart.catalogue().filter((study) => !study.mine)
-    expect(builtIns).toHaveLength(112)
+    expect(builtIns).toHaveLength(113) // 113 since openalgo-charts 2.7.4 (Pivot Points Standard)
     expect(builtIns.map((s) => s.name)).toEqual(
       [...builtIns.map((s) => s.name)].sort((a, b) => a.localeCompare(b))
     )
