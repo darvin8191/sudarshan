@@ -32,18 +32,24 @@ export interface FollowPlan {
 
 /**
  * The instruments to follow, counted in this order, stopping at `FOLLOW_CAP`: the open sheet's
- * instruments; the underlying of each follow row on screen (once each; F11); then the rows in
- * display order, a strike row counting 2 (F12). A row that does not fit whole is not followed, and
- * nothing after it is. A list longer than the cap offers only the rows of its window, from `start`.
+ * instruments; the underlying of each follow row on screen (once each; F11); the follow rows'
+ * contracts (`lead`); then the list's rows in display order, a strike row counting 2 (F12). A row
+ * that does not fit whole is not followed, and nothing after it is. Only a list whose own rows pass
+ * the cap is long: it offers only the rows of its window, from `start`. Follow rows never make a
+ * list long and are never windowed (readiness L2: 249 symbols and a strike row ticked 120 rows).
  */
 export function followPlan({
   sheet = [],
   underlyings = [],
+  lead = [],
   rows,
   start = 0,
 }: {
   sheet?: readonly string[]
   underlyings?: readonly string[]
+  /** The follow rows' contracts (F11, F12), counted before the list's rows. */
+  lead?: readonly FollowRow[]
+  /** The list's own rows, in display order. */
   rows: readonly FollowRow[]
   start?: number
 }): FollowPlan {
@@ -55,7 +61,7 @@ export function followPlan({
   const long = rows.length > FOLLOW_CAP
   const from = long ? Math.max(0, Math.min(start, rows.length - WINDOW)) : 0
   const offered = long ? rows.slice(from, from + WINDOW) : rows
-  for (const row of offered) {
+  for (const row of [...lead, ...offered]) {
     const wanted = new Set(row.keys ?? [row.key])
     const fresh = [...wanted].filter((key) => !keys.has(key)).length
     if (keys.size + fresh > FOLLOW_CAP) break

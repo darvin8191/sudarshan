@@ -3,8 +3,8 @@ import { Fragment, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { LoadingCards, OUTLINED, STALE } from '@/sudarshan/books/cards/parts'
 import { istTime } from '@/sudarshan/books/time'
-import { directionOf, formatPercent, formatRupees } from '@/sudarshan/dashboard/format'
-import { describe, priceDecimals } from '@/sudarshan/watchlist/rows'
+import { directionOf, formatPercent, formatPrice, formatRupees } from '@/sudarshan/dashboard/format'
+import { describe, isIndex, priceDecimals } from '@/sudarshan/watchlist/rows'
 import {
   CAUTION,
   countsLine,
@@ -103,8 +103,14 @@ function HorizonCard({ horizon }: { horizon: ReturnsHorizon }) {
 
 function EntryLine({ row }: { row: ReturnsRow }) {
   const when = `${DAY.format(row.at)} ${istTime(row.at).slice(0, 5)}`
+  const decimals = priceDecimals(row.exchange)
+  // An index is in points, as the alerts say it, never in rupees (review L6).
   const price =
-    row.price !== null ? formatRupees(row.price, { decimals: priceDecimals(row.exchange) }) : '—'
+    row.price === null
+      ? '—'
+      : isIndex(row.exchange)
+        ? formatPrice(row.price, decimals)
+        : formatRupees(row.price, { decimals })
   return (
     <li data-entry={row.entry_id} className="flex flex-col gap-0.5 px-4 py-2">
       <span className="text-[0.9375rem] font-semibold">

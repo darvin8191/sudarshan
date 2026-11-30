@@ -59,9 +59,28 @@ const ROW = {
 
 const CLOSED = { code: 'outside_hours', line: 'Market closed · checks from 09:15', real_time: false }
 
+/** Review L5: a price alert on a BANKNIFTY contract, whose name was cut on its card. */
+const CONTRACT_ROW = {
+  ...ROW,
+  id: 8,
+  kind: 'price',
+  symbol: 'BANKNIFTY30DEC2658500PE',
+  exchange: 'NFO',
+  instrument_key: 'NSE_FO|67081',
+  tick_size: '0.05',
+  expiry: '2026-12-30',
+  params: { op: 'crosses_above', level: '1100', source: 'ltp' },
+  frequency: 'once',
+  note: '',
+  words: { condition: 'Crosses above ₹1,100.00', meta: 'Once · ends 30 Dec', checks_at: null },
+  check: null,
+}
+
 interface Fixture {
   /** The answer to a change: the saved row, or a refusal. */
   refuse?: { message: string; field: string }
+  /** Review L5: the BANKNIFTY contract's alert as well. */
+  contract?: boolean
 }
 
 const caught = { outside: [] as string[], unrouted: [] as string[], changes: [] as unknown[] }
@@ -114,7 +133,7 @@ async function serve(page: Page, fixture: Fixture = {}) {
           segments: { NSE_INDEX: CLOSED },
           limits: { instruments: 200, instruments_used: 1, active: 500, active_used: 1 },
           prefs: { telegram: true, app: true },
-          alerts: [ROW],
+          alerts: fixture.contract ? [ROW, CONTRACT_ROW] : [ROW],
           groups: [],
           groups_by_ref: {},
           last_event_id: 0,
@@ -279,3 +298,61 @@ for (const screen of [
     })
   })
 }
+
+/**
+ * v0.18.0 review L5, from before this release: at 320 x 640 with Larger text the page scrolled
+ * 11 px sideways (the Active, Stopped and History tabs on one row, History ending at 331 px) and
+ * an alert card cut its option's name ("BANKNIFTY 5850..."). The tabs wrap onto a second row,
+ * each whole on screen and 48 x 48 at least, and every card's name is whole, broken only
+ * between its parts.
+ */
+test.describe('the Alerts page at 320 x 640 with Larger text (L5)', () => {
+  test.use({ viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true })
+
+  test('its tabs wrap without sideways scroll, and an option’s name is whole on its card', async ({
+    page,
+  }, info) => {
+    await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+    await serve(page, { contract: true })
+    await expect(page.locator('[data-alert="8"]')).toContainText('Crosses above ₹1,100.00')
+    const found = await page.evaluate(() => {
+      const doc = document.documentElement
+      const tops = (range: Range) => new Set([...range.getClientRects()].map((at) => Math.round(at.top)))
+      const tabs = [...document.querySelectorAll<HTMLElement>('[role="tablist"][aria-label="Alerts"] [role="tab"]')].map(
+        (tab) => {
+          const box = tab.getBoundingClientRect()
+          return { name: tab.textContent?.trim(), right: box.right, width: box.width, height: box.height }
+        }
+      )
+      const names = [...document.querySelectorAll<HTMLElement>('[data-alert]')].map((card) => {
+        const title = card.querySelector('span > span > span') as HTMLElement
+        const text = title.firstChild as Text
+        const split: string[] = []
+        let from = 0
+        for (const word of (title.textContent ?? '').split(' ')) {
+          const range = document.createRange()
+          range.setStart(text, from)
+          range.setEnd(text, from + word.length)
+          if (tops(range).size > 1) split.push(word)
+          from += word.length + 1
+        }
+        return { name: title.textContent, cut: title.scrollWidth > title.clientWidth, split }
+      })
+      return { sideways: doc.scrollWidth > doc.clientWidth, width: doc.clientWidth, tabs, names }
+    })
+    info.annotations.push({ type: 'found', description: JSON.stringify(found) })
+    // Soft, so the tabs and the names are each checked whatever the other says.
+    expect.soft(found.sideways, 'sideways scroll').toBe(false)
+    expect(found.tabs.map((tab) => tab.name)).toEqual(['Active (2)', 'Stopped (0)', 'History'])
+    for (const tab of found.tabs) {
+      expect.soft(tab.right, `${tab.name} reaches past the screen`).toBeLessThanOrEqual(found.width + 0.5)
+      expect.soft(tab.width >= 47.5 && tab.height >= 47.5, `${tab.name} under 48 x 48`).toBe(true)
+    }
+    expect(found.names.map((each) => each.name).sort()).toEqual(['BANKNIFTY 58500 PE', 'NIFTY'])
+    for (const each of found.names) {
+      expect.soft(each.cut, `${each.name}: the name is cut`).toBe(false)
+      expect.soft(each.split, `${each.name}: a part broken across lines`).toEqual([])
+    }
+    await page.screenshot({ path: info.outputPath('alerts-320-large.png') })
+  })
+})

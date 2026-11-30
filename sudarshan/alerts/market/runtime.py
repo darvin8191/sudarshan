@@ -45,7 +45,7 @@ import httpx
 from cryptography.fernet import Fernet
 
 from sudarshan.alerts.config import Settings
-from sudarshan.alerts.market import engine, sessions, spec, words
+from sudarshan.alerts.market import engine, sessions, spec, timed, words
 from sudarshan.alerts.market.book import Book
 from sudarshan.alerts.market.clock import (
     ARRIVAL_GRACE_MS,
@@ -168,6 +168,9 @@ class MarketRuntime:
         self.on_second: Callable[[int], None] | None = None
         #: The page's line for a state push (the desk's), used to tell the apps to read again.
         self.on_engine: Callable[[int], dict] | None = None
+        #: Time alerts whose card line moved on (sent, not sent, a new day, the expiry days read):
+        #: the desk pushes their cards to the open apps at once (review L1).
+        self.on_time: Callable[[list[int]], None] | None = None
         self.state, self.detail = "starting", ""
         self.stats = {"frames": 0, "judged": 0, "fires": 0}
         self._stop = asyncio.Event()
@@ -644,6 +647,7 @@ class MarketRuntime:
 
     # ---- what the engine decided -------------------------------------------------------------
     def _handle(self, outcomes, now: int) -> None:
+        timed_ids: list[int] = []
         for out in outcomes:
             alert = self._alerts.get(out.alert_id)
             if alert is None:
@@ -663,6 +667,24 @@ class MarketRuntime:
                 self._rebuild()
                 if self.on_change is not None:  # the open apps' cards (M10.7)
                     self.on_change(alert.id, words.status_reason(out.reason))
+            elif alert.cond.mode == spec.TIME and (
+                out.fire is not None or (out.note is not None and out.note.code in timed.NOTES)
+            ):
+                timed_ids.append(alert.id)  # sent or not sent: its card names the next time
+        self._time_moved(timed_ids)
+
+    def _time_moved(self, alert_ids: list[int]) -> None:
+        """Time alerts whose card line moved on: the desk pushes their cards (review L1)."""
+        if alert_ids and self.on_time is not None:
+            self.on_time(alert_ids)
+
+    def _time_ids(self, *, expiry: bool = False) -> list[int]:
+        """The Active time alerts; ``expiry``: only those on an underlying's expiry days."""
+        return [
+            alert.id for alert in self.book.alerts()
+            if alert.cond.mode == spec.TIME and (
+                not expiry or (alert.params.get("days") == "expiry" and alert.expiry is None))
+        ]  # fmt: skip
 
     def _fire(self, alert: spec.Alert, out: engine.Outcome, now: int) -> None:
         fire, today, feed = out.fire, self._today, self.market.feed
@@ -757,14 +779,20 @@ class MarketRuntime:
     def _push_fire(self, event_id: int, alert: spec.Alert, fire: engine.Fire, said: dict) -> None:
         """A recorded fire to the open apps (M10.7): the toast's words as the event keeps them
         (``said``, the record's options), and its marks."""
-        self.pusher.add(ALERT_EVENT, {
+        data = {
             "event_id": event_id if event_id >= 0 else None, "alert_id": alert.id, "symbol": alert.symbol,
             "exchange": alert.exchange, "title": said["title"], "detail": said["detail"],
             "note": said["note"],
             "at": _at(fire.at).isoformat(timespec="seconds"), "at_ms": fire.at,
             "found_later": fire.found_later is not None, "opening": fire.opening,
             "auction": fire.auction, "test": False,
-        }, event_id if event_id >= 0 else None)  # fmt: skip
+        }  # fmt: skip
+        if alert.cond.mode == spec.TIME:
+            # The card's count as held now, never one more: its card push may come first (L1).
+            state = self.book.state(alert.id)
+            today = self.market.today
+            data["fired_today"] = state.fires_session if state and state.session == today else 0
+        self.pusher.add(ALERT_EVENT, data, event_id if event_id >= 0 else None)
 
     def _shown(self, ids: list[int], screens: int | None) -> None:
         """The app delivery of each fire a push carried: the screens it was shown on (M10.7)."""
@@ -838,6 +866,7 @@ class MarketRuntime:
             return
         self._checked_at = time.monotonic()
         found, previous = self.days.of(today)
+        rolled = self._today is not None and today != self._today
         if today != self._today:
             if self._today is not None:
                 self._day_summary()
@@ -848,6 +877,8 @@ class MarketRuntime:
             log.info("the trading calendar changed; today's sessions were read again")
         self._sessions, self._previous = found, previous
         self._rebuild()
+        if rolled:  # a new day: each time alert's card names its time on another day (review L1)
+            self._time_moved(self._time_ids())
 
     def _rebuild(self) -> None:
         """The Market as the runtime knows it now: what every judgement reads."""
@@ -925,6 +956,7 @@ class MarketRuntime:
         self._master_read, self._fno, self._expiry = (day, after_nine), found, expiries
         log.info("%d companies with stock futures close by auction today", len(found))
         self._rebuild()
+        self._time_moved(self._time_ids(expiry=True))  # their next expiry day is known now
 
     async def _flush(self, now: int, wait: bool = False) -> None:
         """Save the states changed since the last flush. One flush is in flight at a time: the

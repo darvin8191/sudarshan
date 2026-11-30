@@ -184,6 +184,39 @@ describe('the cap of 250', () => {
   })
 })
 
+describe('an own list of 249 symbols and a strike row (readiness L2)', () => {
+  const CE = 'NIFTY01DEC2625900CE'
+  const PE = 'NIFTY01DEC2625900PE'
+  // As the page passes them: the strike row's two legs (negative ids), then the list's own items.
+  const items: WatchlistItem[] = [
+    { id: -1, symbol: CE, exchange: 'NFO', position: 0 },
+    { id: -500_000_001, symbol: PE, exchange: 'NFO', position: 0 },
+    ...itemsOf(249),
+  ]
+  const follow = {
+    sheet: [],
+    underlyings: ['NSE_INDEX:NIFTY'],
+    strikes: new Map([[`NFO:${CE}`, [`NFO:${CE}`, `NFO:${PE}`]]]),
+    listKey: 'own',
+  }
+
+  it('follows 250 under the cap, the strike row first, and windows nothing', async () => {
+    const { result } = mount(items, follow)
+    layOut(249)
+    await settle()
+    expect(live()).toHaveLength(FOLLOW_CAP)
+    expect(live()).toEqual(expect.arrayContaining(['NSE_INDEX:NIFTY', `NFO:${CE}`, `NFO:${PE}`]))
+    const own = result.current.rows.slice(2) // the list's own rows, after the strike's two legs
+    expect(result.current.rows[0].outside).toBeUndefined()
+    expect(result.current.rows[1].outside).toBeUndefined()
+    // Three are in before any row of the list: S0 to S246 follow, S247 and S248 wait at the cap.
+    expect(own[246].outside).toBeUndefined()
+    expect(own[247].outside).toBe('cap')
+    expect(own[248].outside).toBe('cap')
+    expect(own.some((row) => row.outside === 'window')).toBe(false)
+  })
+})
+
 describe('the window of a list longer than 250', () => {
   const items = itemsOf(400)
 

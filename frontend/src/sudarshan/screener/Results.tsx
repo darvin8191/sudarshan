@@ -58,15 +58,20 @@ export function Values({ row }: { row: ResultRow }) {
 /** A row past the live cap: the price of the run, grey, and where it comes from. */
 /** `now` is the page's own clock, so a run from another day carries its weekday by the page's day, not the machine's. */
 export function RunFigures({ row, at, now }: { row: ResultRow; at: number; now: number }) {
+  // At most half the row, its time going under the change where they do not fit side by side,
+  // so the name beside it keeps room for its parts (review L5: at 320 px with Larger text the
+  // name had about 70 px and broke inside "BANKNIFTY").
   return (
-    <span className={cn('flex shrink-0 flex-col items-end gap-0.5 text-right', STALE)}>
+    <span className={cn('flex max-w-[50%] shrink-0 flex-col items-end gap-0.5 text-right', STALE)}>
       <span className="text-base font-bold">
         {row.ltp !== null ? formatPrice(row.ltp, priceDecimals(row.exchange)) : '—'}
       </span>
-      <span className="flex items-center gap-1 text-xs font-semibold">
+      <span className="flex flex-wrap items-center justify-end gap-x-1 text-xs font-semibold">
         {row.change_pct !== null && formatPercent(row.change_pct)}
-        <Clock aria-hidden="true" className="size-3" />
-        at the run, {whenWords(at, now)}
+        <span className="inline-flex items-center gap-1">
+          <Clock aria-hidden="true" className="size-3 shrink-0" />
+          at the run, {whenWords(at, now)}
+        </span>
       </span>
     </span>
   )
@@ -166,16 +171,18 @@ function ResultFace({
         className="flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left outline-none active:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="flex min-w-0 items-center gap-2">
+          {/* Never cut (review L5: "BAJAJ..."): the name wraps between its parts and its chip moves
+              under it, as a watchlist row's does. */}
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
             <span
-              className="truncate text-[0.9375rem] leading-tight font-semibold"
+              className="min-w-0 break-words text-[0.9375rem] leading-tight font-semibold"
               title={row.symbol}
             >
               {named.title}
             </span>
             {row.chip && <ChipMark chip={row.chip} />}
           </span>
-          <span className="truncate text-xs leading-tight font-medium text-[color:var(--text-tertiary)]">
+          <span className="break-words text-xs leading-tight font-medium text-[color:var(--text-tertiary)]">
             {named.detail}
           </span>
           <Values row={row} />

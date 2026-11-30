@@ -11,7 +11,8 @@ stale (cross-design X7).
 
 One writer. Every ``read`` and ``write`` runs on the process's one store thread, a module-level
 single-thread executor (``stop`` shuts it down); a call made from that thread runs in place, so
-the service's loop never writes SQLite itself (S13). A caller that is not the service (the replay
+the service's loop never writes SQLite itself (S13). ``aread`` is the same read, awaited: the loop
+runs on while it reads (the returns op's reads). A caller that is not the service (the replay
 check, ``migrate --status``) opens the file read-only (``open_read_only``) and never migrates.
 
 The shape: ``ScreenerStore.read(who, fn)`` and ``write(who, fn)`` hand ``fn`` a ``Tx`` bound to
@@ -28,6 +29,7 @@ the system's own words are in ``.cause`` and the journal only.
 
 from __future__ import annotations
 
+import asyncio
 import concurrent.futures
 import contextlib
 import json
@@ -1465,16 +1467,21 @@ class ScreenerStore:
     def read[T](self, who: str, fn: Callable[[Tx], T]) -> T:
         """``fn(tx)`` in a read transaction on the store thread."""
         who = self._who(who)
+        return _on_writer(lambda: self._read_here(who, fn))
 
-        def run() -> T:
-            try:
-                with self.engine.connect() as conn:  # type: ignore[union-attr]
-                    return fn(Tx(conn, self._tables, who))
-            except (OSError, SQLAlchemyError) as exc:
-                log.error("a screener read failed: %s", _cause(exc))
-                raise StoreError(WORDS["read"], _cause(exc)) from exc
+    async def aread[T](self, who: str, fn: Callable[[Tx], T]) -> T:
+        """``read``, awaited: the service's loop runs on while the store thread reads. Only plain
+        rows come back; the transaction, and its connection, stay on the store thread."""
+        who = self._who(who)
+        return await asyncio.wrap_future(_executor().submit(self._read_here, who, fn))
 
-        return _on_writer(run)
+    def _read_here[T](self, who: str, fn: Callable[[Tx], T]) -> T:
+        try:
+            with self.engine.connect() as conn:  # type: ignore[union-attr]
+                return fn(Tx(conn, self._tables, who))
+        except (OSError, SQLAlchemyError) as exc:
+            log.error("a screener read failed: %s", _cause(exc))
+            raise StoreError(WORDS["read"], _cause(exc)) from exc
 
     def write[T](self, who: str, fn: Callable[[Tx], T]) -> T:
         """``fn(tx)`` in one IMMEDIATE transaction on the store thread: all of it, or none."""
