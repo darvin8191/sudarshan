@@ -216,16 +216,18 @@ describe('HealthMonitor charts', () => {
     expect(harness.createChart).toHaveBeenCalledTimes(2)
   })
 
-  it('re-themes both charts in place for dark and for the analyzer', async () => {
+  // SUDARSHAN: light only. The store refuses dark (stores/themeStore.test.ts), so asking for it
+  // re-themes nothing; the analyzer still re-themes both charts in place.
+  it('re-themes both charts in place for the analyzer, and never for dark', async () => {
     await renderWithCharts()
 
     act(() => useThemeStore.getState().setMode('dark'))
-    expect(fdChart().setTheme).toHaveBeenCalledTimes(1)
-    expect(memoryChart().setTheme).toHaveBeenCalledTimes(1)
+    expect(fdChart().setTheme).not.toHaveBeenCalled()
+    expect(memoryChart().setTheme).not.toHaveBeenCalled()
 
     act(() => useThemeStore.getState().setAppMode('analyzer'))
-    expect(fdChart().setTheme).toHaveBeenCalledTimes(2)
-    expect(memoryChart().setTheme).toHaveBeenCalledTimes(2)
+    expect(fdChart().setTheme).toHaveBeenCalledTimes(1)
+    expect(memoryChart().setTheme).toHaveBeenCalledTimes(1)
     // Each keeps its own line colour on the tag through the switch.
     expect(fdChart().setTheme.mock.lastCall?.[0]).toMatchObject({ lastPriceUp: '#3b82f6' })
     expect(memoryChart().setTheme.mock.lastCall?.[0]).toMatchObject({ lastPriceUp: '#10b981' })

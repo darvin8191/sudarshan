@@ -12,6 +12,10 @@ vi.mock('@/components/socket/SocketProvider', () => ({
 vi.mock('./Navbar', () => ({ Navbar: () => null }))
 vi.mock('./Footer', () => ({ Footer: () => null }))
 vi.mock('./MobileBottomNav', () => ({ MobileBottomNav: () => null }))
+// SUDARSHAN: the fork's banners are chrome too (Analyze, M20.7 kill switch, SIO1 updates).
+vi.mock('@/sudarshan/AnalyzeBanner', () => ({ AnalyzeBanner: () => null }))
+vi.mock('@/sudarshan/risk/RiskBanner', () => ({ RiskBanner: () => null }))
+vi.mock('@/sudarshan/books/UpdatesBanner', () => ({ UpdatesBanner: () => null }))
 
 function signIn(broker: string | null) {
   useAuthStore.setState({

@@ -202,16 +202,18 @@ describe('ChartTest charts', () => {
     expect(chart.destroyed).toBe(0)
   })
 
-  it('re-themes every chart in place for dark and for the analyzer', async () => {
+  // SUDARSHAN: light only. The store refuses dark (stores/themeStore.test.ts), so asking for it
+  // re-themes nothing; the analyzer still re-themes every chart in place.
+  it('re-themes every chart in place for the analyzer, and never for dark', async () => {
     render(<ChartTest />)
     await addChart('RELIANCE')
     await addChart('INFY')
     for (const chart of harness.charts) chart.setTheme.mockClear()
 
     act(() => useThemeStore.getState().setMode('dark'))
-    for (const chart of harness.charts) expect(chart.setTheme).toHaveBeenCalledTimes(1)
+    for (const chart of harness.charts) expect(chart.setTheme).not.toHaveBeenCalled()
     act(() => useThemeStore.getState().setAppMode('analyzer'))
-    for (const chart of harness.charts) expect(chart.setTheme).toHaveBeenCalledTimes(2)
+    for (const chart of harness.charts) expect(chart.setTheme).toHaveBeenCalledTimes(1)
 
     expect(harness.createChart).toHaveBeenCalledTimes(2)
   })

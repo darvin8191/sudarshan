@@ -254,8 +254,8 @@ describe('CustomStraddle', () => {
     })
     const text = tooltip().textContent ?? ''
     expect(tooltip().style.display).toBe('block')
-    // Each label beside its own value.
-    expect(text).toMatch(/P&L\s*1,234\.50/)
+    // Each label beside its own value. SUDARSHAN T3b (M1.18): a gain carries its plus sign.
+    expect(text).toMatch(/P&L\s*\+1,234\.50/)
     expect(text).toMatch(/Spot\s*24,990\.25/)
     expect(text).toMatch(/ATM Strike\s*25000/)
     expect(text).toMatch(/Entry Strike\s*24950/)

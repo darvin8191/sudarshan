@@ -2,7 +2,8 @@
  * The Alerts page needs all three registrations (CLAUDE.md, "Adding a page"), each at its
  * anchor (cross-design R2): the route inside the app shell after /autologin, the known path for
  * Flask after the autologin view, and the menu entry right after Chart. It lives at
- * /market-alerts because upstream's blueprints/alerts.py owns /alerts.
+ * /market-alerts because upstream owns /alerts: blueprints/alerts.py's JSON API under it and,
+ * since 2.0.3.x, its page of alert channels at /alerts itself.
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -39,8 +40,14 @@ describe('the Alerts page registrations', () => {
     expect(profileMenuItems[index].icon.displayName).toBe('BellRing')
   })
 
-  it('stays off upstream’s /alerts, whose children are the chart alerts’ JSON API', () => {
-    expect(profileMenuItems.some((item) => item.href === '/alerts')).toBe(false)
-    expect(APP).not.toContain('<Route path="/alerts"')
+  it('stays off upstream’s /alerts, its alert channels page since 2.0.3.x', () => {
+    // Upstream's page of every alert channel (Telegram, Slack, Discord) is at /alerts, and its
+    // children are still the chart alerts' JSON API. The menu names it Order alerts, apart
+    // from this page's Alerts.
+    expect(APP).toContain('<Route path="/alerts" element={<AlertsIndex />} />')
+    expect(APP).not.toContain('<Route path="/alerts" element={<MarketAlerts />} />')
+    const upstream = profileMenuItems.filter((item) => item.href === '/alerts')
+    expect(upstream).toHaveLength(1)
+    expect(upstream[0]).toMatchObject({ label: 'Order alerts' })
   })
 })
