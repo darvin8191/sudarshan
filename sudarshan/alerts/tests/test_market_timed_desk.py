@@ -146,13 +146,23 @@ def test_a_time_alert_is_set_on_one_instrument_not_on_a_list():
     )
 
 
+async def moved(rt, feed: FakeFeed, clock_: Clock, moment) -> None:
+    """The test's clock at ``moment`` with the feed's health heard then. Health ages on the test's
+    clock, so a jump with none heard after it reads as a silent feed: two jumps of 8 s and 7 s
+    made a time alert's figures "not shown" in CI (run 46346140818). Sent here, not left to the
+    heartbeat (silenced below), so no step depends on the machine's pace."""
+    clock_.at = moment
+    await feed.send_health()
+    await wait_until(lambda: rt._health is not None and rt._health.heard_at == ms(moment))
+
+
 def test_a_time_alert_goes_from_the_feed_to_telegram_and_the_log(alerts, quick):
     """Claimed in full mode (the day candle), told at 09:20:05 on the 09:19:58 trade with its
     time, recorded with its price and no level; the card then says Thursday."""
 
     async def scenario():
         clock_ = Clock(ist(2026, 10, 21, 9, 19, 50))
-        async with FakeFeed(clock_) as feed, FakeOpenAlgo() as notify:
+        async with FakeFeed(clock_, beat_s=60) as feed, FakeOpenAlgo() as notify:
             settings = alerts(notify)
             create(settings, clock_(), kind="time", params={"at": "09:20", "days": "trading"},
                    note="opening range")  # fmt: skip
@@ -163,11 +173,13 @@ def test_a_time_alert_goes_from_the_feed_to_telegram_and_the_log(alerts, quick):
             assert card["words"]["meta"] == "Once a day · ends 20 Dec"
             assert card["check"]["line"] == "Next: 09:20"
             await heard(rt, feed)
-            clock_.advance(8)  # 09:19:58
+            await moved(rt, feed, clock_, ist(2026, 10, 21, 9, 19, 58))
             candle = {"ts": ms(ist(2026, 10, 21)), "open": 809.0, "high": 815.5, "low": 806.25}
             await feed.tick(SBIN, 812.4, cp=815.0, ohlc=candle, vtt=1000)
             await wait_until(lambda: rt.book._readings.get(SBIN) is not None)
-            clock_.advance(7)  # 09:20:05
+            await moved(rt, feed, clock_, ist(2026, 10, 21, 9, 20, 4))  # not due before 09:20:05
+            assert notify.bodies == []
+            clock_.advance(1)  # 09:20:05, the feed heard a second before
             await wait_until(lambda: len(notify.bodies) == 1)
             assert notify.messages[0].split("\n")[1] == (
                 "Alert: 09:20 SBIN: ₹812.40 at 09:19:58, down 0.32% on the day · today's high "
