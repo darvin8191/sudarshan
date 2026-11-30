@@ -1,11 +1,13 @@
 """Rolling maximum and minimum in linear time, whatever the window.
 
-``openalgo.ta.highest`` and ``lowest`` take about a millisecond for 1,000 bars (a Python loop), a
-hundred times the rest of the library, so the screener never calls them: this is the van Herk and
-Gil-Werman method. The array is cut into blocks of ``window`` values; the running maximum from each
-block's start and from its end are two ``numpy.maximum.accumulate`` passes, and the maximum of any
-window is the larger of the end-run at its first value and the start-run at its last. Tens of
-microseconds for 1,000 bars, any window, and it agrees with TA-Lib's ``MAX`` and ``MIN``.
+``openalgo.ta.highest`` and ``lowest`` took about a millisecond for 1,000 bars up to openalgo 2.0.5
+(a Python loop), a hundred times the rest of the library, so the screener never calls them: this is
+the van Herk and Gil-Werman method (2.4.1 runs them in microseconds, with the same values; retiring
+this file is a change of its own). The array is cut into blocks of ``window`` values; the running
+maximum from each block's start and from its end are two ``numpy.maximum.accumulate`` passes, and
+the maximum of any window is the larger of the end-run at its first value and the start-run at its
+last. Tens of microseconds for 1,000 bars, any window, and it agrees with TA-Lib's ``MAX`` and
+``MIN``.
 
 Like the rest of the library a window that holds a NaN gives NaN and the series recovers as soon as
 the NaN slides out. Pure: no I/O.

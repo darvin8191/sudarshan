@@ -521,8 +521,10 @@ def screener_modules() -> list[Path]:
 
 
 def test_the_five_slow_functions_of_openalgo_ta_are_never_called():
-    """They run as Python loops, 0.3 to 4 ms for 1,000 bars against 5 to 70 microseconds for the
-    rest. The screener has its own: rolling (highest, lowest), price and engine (the others)."""
+    """Up to openalgo 2.0.5 they ran as Python loops, 0.3 to 4 ms for 1,000 bars against 5 to 70
+    microseconds for the rest; 2.4.1 runs them in microseconds too. The screener has its own:
+    rolling (highest, lowest), price and engine (the others), and keeps them until a screener change
+    retires them."""
     found = []
     for path in screener_modules():
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
@@ -576,9 +578,12 @@ def test_an_indicator_over_a_thousand_bars_takes_well_under_a_millisecond(name):
     assert best_microseconds(lambda: library.compute(name, params, FIXED)) < 800
 
 
-def test_rolling_extrema_beat_the_librarys_python_loops_by_a_wide_margin():
+def test_rolling_extrema_stay_inside_their_budget():
+    """Until openalgo 2.0.5 this also held ``ta.highest`` to three times slower than rolling.py, so
+    the day a bump made it fast this file said so. 2.4.1 did (M0.2, upstream catch-up): about 6
+    microseconds against rolling.py's 11 to 14 on this set, with the same values, NaN windows
+    included, and the other four are 1 to 7 microseconds. Retiring the screener's own versions is a
+    screener change of its own; until then rolling.py keeps its budget."""
     close = np.array(BARS["c"], dtype=np.float64)
-    ours = best_microseconds(lambda: rolling_max(close, 20))
-    theirs = best_microseconds(lambda: ta.highest(close, 20), runs=10)
-    assert ours < 400
-    assert theirs > 3 * ours, "ta.highest is no longer slow: rolling.py could be replaced"
+    assert best_microseconds(lambda: rolling_max(close, 20)) < 400
+    assert best_microseconds(lambda: rolling_min(close, 20)) < 400

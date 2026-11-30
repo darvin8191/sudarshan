@@ -31,7 +31,7 @@ from sudarshan.screener.types import Candle, Series
 OUT = Path(__file__).parent / "vectors" / "library.json"
 BARS, SESSION_BARS, FLAT = 1000, 25, range(300, 325)
 SAMPLE = [*range(120), *range(120, 900, 4), *range(900, BARS)]
-PIN = {"package": "openalgo", "version": "2.0.5"}
+PIN = {"package": "openalgo", "version": "2.4.1"}
 
 # (id, indicator, settings). Settings not named take the catalogue's defaults.
 CASES = [
