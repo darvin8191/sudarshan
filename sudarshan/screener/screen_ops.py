@@ -766,6 +766,8 @@ async def results(ctx, args: Mapping[str, Any]) -> dict[str, Any]:
             "run": run_row(latest),
             "rows": rows,
             "not_checked": not_checked,
+            # M9.13 (v0.18.0): how fresh the run's ex-dates were, when it counted days to one
+            "ex_dates": words.ex_dates_words(latest.get("marks") if latest else None),
         }
 
     return _translate(lambda: store.read(OWNER, read))

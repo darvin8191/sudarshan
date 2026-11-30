@@ -104,12 +104,12 @@ def test_the_funds_view_first_to_meet_a_refused_token_says_so_and_the_line_fails
     assert world.reader._paused == {}
 
 
-def test_funds_refused_alone_costs_one_holdings_read_and_its_tries_none(tmp_path):
+def test_funds_refused_alone_costs_one_holdings_read_at_the_refusal_and_at_each_try(tmp_path):
     """The token is accepted and may not read funds. The Funds view reads every 45 seconds from
     Monday 11:00 to Tuesday 08:01: Upstox is asked for funds at 11:00, at the 11:15 try and at
-    Tuesday's 08:00 (v0.17.0 review M2, unchanged), and for holdings once, at 11:00, to settle the
-    first refusal's words. The tries are refusals of a read known to be refused alone: none lets
-    a holdings read through."""
+    Tuesday's 08:00 (v0.17.0 review M2, unchanged). With nothing else reading holdings, each of
+    those refusals lets one holdings read through to settle its words, the tries too: the token
+    may have stopped since the last verdict (v0.18.0, two faults in a row). Nothing between."""
 
     async def steps(world):
         world.upstox.status["funds"] = 401
@@ -120,8 +120,9 @@ def test_funds_refused_alone_costs_one_holdings_read_and_its_tries_none(tmp_path
         return views
 
     world, views = go(tmp_path, steps)
-    assert world.upstox.asked("funds") == [ist(11), ist(11, 15), ist(8, 0, day=27)]
-    assert world.upstox.asked("holdings") == [ist(11)] and world.line == ["ok"]
+    tries = [ist(11), ist(11, 15), ist(8, 0, day=27)]
+    assert world.upstox.asked("funds") == world.upstox.asked("holdings") == tries
+    assert world.line == ["ok", "ok", "ok"]
     not_funds = up.WORDS["not_allowed_funds"]
     assert views[ist(11)]["note"] == views[ist(11, 14, 15)]["note"] == not_funds + AT_1115
     assert views[ist(11, 15)]["note"] == views[ist(23)]["note"] == not_funds + AT_0800

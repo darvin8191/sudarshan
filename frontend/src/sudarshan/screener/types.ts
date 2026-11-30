@@ -215,6 +215,11 @@ export interface Results {
   run: RunRow | null
   rows: ResultRow[]
   not_checked: NotCheckedSet
+  /**
+   * M9.13 (v0.18.0): for a run that counted days to an ex-date, when the ex-dates it used were read
+   * from Upstox, in words with the day and time; null for a run that counted none.
+   */
+  ex_dates?: string | null
 }
 
 export interface RunsPage {

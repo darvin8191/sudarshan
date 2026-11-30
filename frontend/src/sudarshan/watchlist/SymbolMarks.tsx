@@ -20,6 +20,10 @@ export const NOTE_KEPT = 'Open the symbol to save it again: what you typed is ke
 export const NOTE_NOT_CONFIRMED = 'Note not confirmed:'
 export const NOTE_UNANSWERED =
   'No answer came from OpenAlgo. Open the symbol to see whether it was saved: what you typed is kept there.'
+/** The same for a Save pressed in the open sheet, after `NOTE_NOT_CONFIRMED` (v0.18.0): what was
+ *  typed stays in the field, ready to save again. */
+export const NOTE_UNANSWERED_HERE =
+  'No answer came from OpenAlgo. Close the symbol and open it again to see whether it was saved: what you typed is kept.'
 const NOTE_TOO_LONG_LEFT =
   'It is over 500 characters. Open the symbol to shorten it: what you typed is kept there.'
 
@@ -63,6 +67,13 @@ export function SymbolMarks({
   const write = (change: Pick<MarkReq, 'flag' | 'note'>): Promise<NoteProblem | null> => {
     setProblem(null)
     return send(change)
+  }
+  // v0.18.0: a Save in the open sheet that got no answer may have been saved, so it says "not
+  // confirmed", as the save on closing does (V4); a refusal keeps its own words.
+  const saveNote = async (note: string): Promise<NoteProblem | null> => {
+    const problem = await write({ note: note || null })
+    if (!problem?.unanswered) return problem
+    return { ...problem, message: `${NOTE_NOT_CONFIRMED} ${NOTE_UNANSWERED_HERE}` }
   }
   // GA10.8: the sheet closed with a note typed and not saved. It is saved now, the owner's
   // default, and said in one quiet line once it is. L2: a note the server does not take after
@@ -144,7 +155,7 @@ export function SymbolMarks({
       <NoteField
         saved={data.note ?? ''}
         draft={draft}
-        onSave={(note) => write({ note: note || null })}
+        onSave={saveNote}
         onLeave={leave}
         onAnsweredAway={answeredAway}
       />
