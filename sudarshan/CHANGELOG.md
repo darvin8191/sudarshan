@@ -93,9 +93,9 @@ includes everything in v0.17.0. **Publish this evening, Monday 30 Nov, after 16:
   - **With figures picked,** a long option name such as BANKNIFTY 58500 PE wraps onto a second line
     on a narrow phone with Larger text, and the figures make room. A row that follows the money
     shows its whole name too ("NIFTY 25,900 CE").
-  - **A list of your own** keeps up to 250 prices real-time with its follow rows counted in; only
-    the rows past 250 say "not real-time: this list follows 250 prices at most". Before, 249
-    symbols and a strike row made it follow 120 rows at a time.
+  - **A list of your own** ticks up to 250 prices, its follow rows' contracts and their
+    underlyings counted in. Only what is past 250 says "not real-time"; before, once its rows and
+    its follow rows' contracts passed 250, everything outside a window of 120 rows did.
   - **The read at the open and the close** (above) also reaches the rows of a long list outside the
     part being followed.
 - **You can try it now, with one setting on the server, which you change yourself.** This release
@@ -135,11 +135,12 @@ includes everything in v0.17.0. **Publish this evening, Monday 30 Nov, after 16:
      and shows OI, IV, the Greeks and the straddle.
   5. Add, NIFTY, Add ATM row. Its strike is the option chain's ATM or the one beside it, its name
      shows whole ("NIFTY 25,900 CE"), and when NIFTY moves it says "Moved from ...".
-  6. In All lists, open NIFTY 50 and pin it as a seventh favourite; after the morning login, open
-     a ranking. Tap a row of each: its sheet opens fully on screen. The ranking says "Ranked by
-     Upstox" and its age.
-  7. Tap Buy CE in the strike row's sheet, BUY and SELL in INFY's sheet, and BUY on a NIFTY 50 row.
-     Each ticket shows exactly that symbol and lot. Cancel, or place one sandbox order each.
+  6. In All lists, pin NIFTY 50 as a seventh favourite and tap one of its rows: the page stays as
+     wide as the phone, the sheet opens fully on screen, and its BUY opens the ticket on that share
+     (Cancel). This checks the fix that held v2 back. After the morning login, open a ranking: its
+     rows' sheets open fully too, and it says "Ranked by Upstox" and its age.
+  7. Tap Buy CE in the strike row's sheet, and BUY and SELL in INFY's sheet. Each ticket shows
+     exactly that symbol and lot. Cancel, or place one sandbox order each.
   8. Flag INFY "Breakout", type a note and Save. The row shows the flag and a note mark, and Flags
      shows "Breakout · 1".
 - **A later release switches it on for good, after you say so.** Tell the next work session how the
@@ -198,13 +199,14 @@ includes everything in v0.17.0. **Publish this evening, Monday 30 Nov, after 16:
   watching" (a decision for you, under Still to check).
 - **A screen that checks once a day after the close** says its entries need the next days' prices,
   which come in a later release.
-- **Working it out no longer holds up the other screens.** On a very busy screen, past a second,
-  the tab says "This took too long to work out. Try again in a minute."
+- **Working out this tab never holds up the screener's other screens.** On a busy screen (roughly a
+  thousand of today's entries or more) the tab may say "This took too long to work out. Try again
+  in a minute." all day; the day's entries are measured after 16:15, and the tab answers then.
 - **The results say when the ex-dates behind a "days to ex-date" line were read:** "Ex-dates last
   read from Upstox at 23:52 on Sun 29 Nov.", or "Ex-dates were not available at this check, so no
   share was checked on them."
 - **On a narrow phone with Larger text** a screen's tabs wrap onto a second row, and a result's long
-  name wraps beside its prices.
+  name wraps beside its prices (a past run's full list under History can still cut a long name).
 - **Switching it on** follows v0.6.0's notes: the replay check after a close, then one live session.
 
 ### What ships switched off, and how you would switch each on
@@ -232,9 +234,9 @@ Nothing below changes anything until you switch it on, and none of it is promise
   not one of this release's checks.
 - **Once after the install, on the phone and the laptop.** The orders below are placed in analyzer
   mode only, and each goes to the Sandbox once.
-  - Repeat in Analyze, on the phone held upright, in Orders: place a BUY SL-M for 1 share of SBIN
-    (MIS) with its trigger a little above the last price, so it rests, then cancel it. Open its
-    Repeat and move the trigger a little below the last price: the line above Place says "... in
+  - Repeat in Analyze, on the phone held upright, in Orders: place a SELL SL-M for 1 share of SBIN
+    (MIS) with its trigger a little below the last price, so it rests, then cancel it. Open its
+    Repeat and move the trigger a little above the last price: the line above Place says "... in
     the sandbox this stop would fill at once." Place it once: one order goes, and the Sandbox fills
     it at once. Square that position off, or leave it to the auto square-off.
   - Repeat in Live, only if Upstox's own order book today holds a cancelled or rejected SL or SL-M:
@@ -257,11 +259,13 @@ Nothing below changes anything until you switch it on, and none of it is promise
     They end with "[OK] SUDARSHAN Screener (entries and how they moved) - Completed", after a
     "[SKIP]" line (no file while the screener has never been on). A "[SKIP]" is not a failure.
 - **Tuesday 1 Dec, NIFTY's weekly expiry: v0.17.0's check, with this release's open read.** This
-  evening, put one NIFTY 1 Dec strike in a list that also holds a share or an index.
-  - Between 08:35 and 09:00, while the morning login loads the day's contract list, that list never
-    says "Expired on 1 Dec 2026"; it may say "Prices could not be refreshed just now.", and Try
-    again after about 09:00 fills it. The contract's phone chart says "Today's contract list is not
-    ready", then opens by itself, never "Expired".
+  evening, put one NIFTY 1 Dec strike in a list that also holds a share or an index (and, if you
+  like, in a second list on its own).
+  - Between 08:35 and 09:00, while the morning login loads the day's contract list, the mixed list
+    never says "Expired on 1 Dec 2026"; it may say "Prices could not be refreshed just now.", and
+    Try again after about 09:00 fills it. The list on its own may say "Expired on 1 Dec 2026" for up
+    to two minutes, then shows the price by itself. The contract's phone chart says "Today's
+    contract list is not ready", then opens by itself, never "Expired".
   - Keep the Watchlist open, with no reload, from before 09:15 to about 09:20. After 09:15 the
     strike ticks and says "Real-time", and each row's change is measured from the previous close.
   - If any of this differs, note the time for the next work session.
@@ -274,21 +278,26 @@ Nothing below changes anything until you switch it on, and none of it is promise
     whether Upstox refused it or filled it, and tell the next work session, so the Live words can
     name it.
   - Watchlists v2: the try-out above, whenever you choose.
+  - Only if you have switched the family view on: open Portfolio once on a family member's phone.
+    If a shared portfolio with limited detail has its tab past the right edge of the tab row and
+    the page scrolls sideways, that is the known fault under Still to check; nothing else is wrong.
   - Once market alerts are on: a 09:20 NIFTY Time alert's high and low match the first 5-minute
-    candle on a broker's chart. 14:45 on NIFTY's expiry days shows "Next:" with the right day, its
-    Telegram line says ", expiry day" with the trade's own time, and with the Alerts page open
-    across 14:45 the card names the next time within seconds. 14:45 Once set in the morning
-    previews "today, or on the next trading day if today is not one"; NIFTYIT on Expiry days is
-    refused. A restart of `sudarshan-alerts` about 2 minutes after a time sends it late ("sent at
-    ..., 2 min late"), and one more than 5 minutes after leaves "Not sent at ..." on the card. With
-    Larger text the Alerts tabs fit, wrapping, and nothing scrolls sideways.
+    candle on a broker's chart. 14:45 on NIFTY's expiry days shows "Next:" with the right day, and
+    its Telegram line says ", expiry day" with the trade's own time. Keep the Alerts page open
+    across a Time alert's time: within seconds the card says the next day's time and "Fired once
+    today". At 10:00, 14:45 Once previews "today, or on the next trading day if today is not one".
+    NIFTYIT on Expiry days is refused. A restart of `sudarshan-alerts` about 2 minutes after a time
+    sends it late ("sent at ..., 2 min late"), and one more than 5 minutes after leaves "Not sent at
+    ..." on the card. With Larger text the Alerts tabs fit, wrapping, and nothing scrolls sideways.
   - Once the screener is on: before any entry, a screen's After entry tab says "No entries yet in
     the last 30 sessions." and when entries are kept from. An entry's "+1" matches the chart (the
     close of the candle after the check against the row's price), and later horizons read "not
     yet". After 16:15 the screener's journal says "worked out the exits of N of today's entries",
-    and the next morning yesterday's moves are still shown. With a busy screen's tab open in market
-    hours, the other screens' runs and alerts keep coming on time. A days-to-ex-date screen shows
-    "Ex-dates last read from Upstox at ... on ..." under its run line.
+    and the next morning yesterday's moves are still shown. Keep a busy screen's After entry tab
+    open in market hours: the other screens' runs and alerts keep coming on time, and
+    `curl -s localhost:5584/health` on the server answers at once (the tab itself may say "Try
+    again in a minute", as above). A days-to-ex-date screen shows "Ex-dates last read from Upstox
+    at ... on ..." under its run line.
 
 ### What is refused now that used to be accepted
 - **A downgrade by hand** to v0.17.0 or older. Once the screener has run with this release, that
@@ -335,11 +344,17 @@ Nothing below changes anything until you switch it on, and none of it is promise
 - **The screener's After entry tab.** Moves over more than one day, all of a screen that checks
   after the close included, come in a later release. Not yet known: how many entries a day your
   screens make, and whether the service is running at 16:15 (a start or midnight measures a day it
-  missed). The test machine works out about 1,000 of the day's entries a second, so a very busy
-  screen can still read "This took too long". The screener's Dashboard can still hold the screener
-  for up to 1.5 s while it reads its cards (seen in the code, not measured). A past run's full list
-  in History still cuts a long name on a narrow phone with Larger text. The ex-dates line names the
-  latest night's read, while a share in the weekly rotation may have been read up to a week before.
+  missed). On a busy screen the tab's "Try again in a minute" (above) cannot succeed before 16:15;
+  the next release fixes it. A past run's full list under History still cuts a long name on a
+  narrow phone with Larger text. The ex-dates line names the latest night's read, while a share in
+  the weekly rotation may have been read up to a week before.
+- **The screener's Dashboard,** when it opens, still holds the whole screener while it works out its
+  cards: about 0.15 s on the heaviest test dashboard, and at most its 1.5 s limit. The next release
+  fixes it, before the screener is switched on.
+- **The family view (from before this release):** when a shared portfolio with limited detail has
+  its tab past the right edge of the tab row, the family Portfolio page can be wider than the phone
+  and its bottom bar can sit below the screen. Nothing can be ordered from it. The next release
+  fixes it.
 - **A decision for you, before the screener is switched on:** any pause of more than 10 s between a
   screen's check and a horizon marks that horizon "while the screener was not watching", so a
   morning feed drop also loses the close of that morning's earlier entries. No figure is shown
@@ -372,7 +387,17 @@ Nothing below changes anything until you switch it on, and none of it is promise
   worked, and the family view stayed refused to every v2 route.
 - **Both fix rounds passed every check** (all eight CI jobs), and each code fix came with a test
   that fails on the old code.
-- VERIFIER: to be filled in.
+- **A verifier then checked both fix rounds against the reviews: publish yes.** Every finding of
+  both reviews is closed, and so are the readiness run's blocker and the two small points taken
+  with it, each checked with a test or a run of its own. No order path changed: the Repeat golden
+  test passes 53 of 53. It ran the phone checks three times, with each setting, and all three gave
+  147 passed, 4 skipped and none failed; 5,536 server tests passed (the screener, market alerts and
+  the family view). Its three small points are on no order path and none is a regression; they go
+  to the next release and are written above until then: the family view's
+  Portfolio page can grow wider than the phone when a tab with limited detail sits past the edge of
+  the tab row (there before this release); on a busy screen the After entry tab can say "Try again
+  in a minute" all day; and the screener Dashboard's full read still holds the screener while it
+  works, about 0.15 s in its heaviest test.
 
 ## v0.17.0 (24 Nov 2026)
 
