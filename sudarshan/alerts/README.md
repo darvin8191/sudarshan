@@ -478,8 +478,8 @@ and one per alert (`order <id>: filled`); repeated problems at most once per 5 o
 
 ## Market alerts (M10)
 
-Price, % move, day high or low and VWAP alerts the owner sets on the Alerts page, judged tick by
-tick on the price feed in this same service, and told on Telegram (and, with M10.7, in the app).
+Price, % move, day high or low, VWAP and time alerts the owner sets on the Alerts page, judged
+tick by tick on the price feed in this same service, and told on Telegram (and, with M10.7, in the app).
 Off until `SUDARSHAN_MARKET_ALERTS=on`; with it on, `SUDARSHAN_ORDER_ALERTS=off` stops only order
 alerts, and the service exits only when both are off. A market setting it cannot use (a mistyped
 switch, a limit out of range) keeps market alerts off with the reason on the Alerts page, and
@@ -577,6 +577,28 @@ cd /opt/sudarshan/apps/openalgo && sudo -u sudarshan .venv/bin/python -m sudarsh
 A record that cannot be opened turns market alerts off with a line in the journal; order alerts
 carry on. A record from a newer release (after a rollback) does the same until that release is
 back.
+
+### Time alerts (M10.2 type 9)
+
+At a clock time on trading days, or on the instrument's expiry days, a time alert says the last
+trade with its own time, the change on the day and today's high and low ("Alert: 09:20 NIFTY:
+25,901.20 at 09:19:59, up 0.10% on the day · today's high 25,940.10, low 25,812.35 (index)"). It
+has no price condition and reads no positions (`market/timed.py`).
+
+- **Its reading** is the feed's own trades (the alerts' claim, in full mode for the day candle),
+  judged 5 s after the time on the last trade made before it: no REST, no timed read.
+- **Expiry days** are the dates in the contract list's NFO and BFO symbols, by underlying, read
+  with the closing-auction list (at start and after 09:00, a failed read tried again every 5
+  minutes, the last good one kept); a contract's own expiry day for a contract. An underlying with
+  none is refused once the list has been read.
+- **Special days** keep the clock time; a time outside that day's session is not sent, and the card
+  says so. A time missed while the service was down is sent up to 5 minutes late, marked late;
+  after that it is not sent, and the card says so. Set or changed after today's time, it starts
+  the next day.
+- **Figures withheld**: with the feed down ("prices not shown"), with no trade today, and in a
+  stock's closing auction or a segment the exchange closed (its last trade only, with its time).
+- A time alert is set on one instrument only, never on a list. An older release skips a time
+  alert's row (it cannot read the kind), so a rollback is safe.
 
 ### List alerts follow their list (M8.14)
 

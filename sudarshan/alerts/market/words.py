@@ -337,6 +337,30 @@ _NOTES = {
 }
 
 
+#: A time alert's card (desk.py): its expiry days not known, or none in the contract list.
+EXPIRY_UNKNOWN = (
+    "Expiry days not known yet: the contract list could not be read. It is read again every 5 "
+    "minutes."
+)
+
+
+def no_expiry(symbol: str) -> str:
+    return f"No expiry day for {clean(symbol, 40)} in the contract list"
+
+
+def no_expiry_refusal(symbol: str) -> str:
+    name = clean(symbol, 40)
+    return (
+        f"{name} has no options or futures in the contract list, so it has no expiry days. Pick "
+        "trading days."
+    )
+
+
+def next_time(at: int, now: int) -> str:
+    """'Next: 14:45', 'Next: Tue 14:45', 'Next: 1 Dec 14:45'."""
+    return f"Next: {_when(at, now)}"
+
+
 def time_note(reason: engine.Reason, session=None) -> str:
     """A time alert's note for today: not sent, and why (timed.NOTES)."""
     if reason.code == timed.OUTSIDE_SESSION:
