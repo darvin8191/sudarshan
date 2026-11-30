@@ -151,7 +151,8 @@ export function ScreenPage({
         </div>
       </section>
       {tabs.length > 1 && (
-        <div role="tablist" aria-label="Screen" className="flex items-center gap-1.5">
+        // Four tabs fit one row at 360 px; a narrower phone or Larger text wraps them, never past the edge.
+        <div role="tablist" aria-label="Screen" className="flex flex-wrap items-center gap-x-1.5">
           {tabs.map(({ id, label }) => (
             <button
               key={id}

@@ -143,6 +143,10 @@ OPS = (
         query=(("kind", "str"), ("version", "int")),
     ),
     OpSpec("widget_order", "POST", "/dashboard/order", "write"),
+    # How a screen's own entries moved after they entered (M9.20): ``days`` 10, 30 or 100.
+    OpSpec(
+        "returns", "GET", "/screens/<id>/returns", "read", query=(("days", "int"), ("all", "flag"))
+    ),
 )
 OP_NAMES = tuple(op.name for op in OPS)
 #: The membership moves the owner may make (PATCH /membership/<id>, ``{"action": ..., "version"}``).

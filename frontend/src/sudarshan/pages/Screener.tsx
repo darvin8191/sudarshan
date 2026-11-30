@@ -23,7 +23,9 @@ import { Library } from '@/sudarshan/screener/Library'
 import { EngineText } from '@/sudarshan/screener/marks'
 import { useHearing, useScreenerPush } from '@/sudarshan/screener/push'
 import { ResultsPanel } from '@/sudarshan/screener/ResultsPanel'
+import { Returns } from '@/sudarshan/screener/Returns'
 import { RunSheet } from '@/sudarshan/screener/RunSheet'
+import { TAB_LABEL as RETURNS_LABEL } from '@/sudarshan/screener/returnsWords'
 import { ScreenCard } from '@/sudarshan/screener/ScreenCard'
 import { ScreenEditor } from '@/sudarshan/screener/ScreenEditor'
 import { type PanelTab, ScreenPage } from '@/sudarshan/screener/ScreenPage'
@@ -74,6 +76,7 @@ function Budget({ limits }: { limits: ScreenerState['limits'] }) {
 const TABS: PanelTab[] = [
   { id: 'results', label: 'Results' },
   { id: 'history', label: 'History' },
+  { id: 'returns', label: RETURNS_LABEL },
   { id: 'edit', label: 'Edit' },
 ]
 
@@ -243,6 +246,8 @@ export default function Screener() {
               closeSheet={closeSheet}
               onSaved={() => {}}
             />
+          ) : address.tab === 'returns' ? (
+            <Returns key={open.id} screen={open} />
           ) : address.tab === 'history' ? (
             <>
               <History

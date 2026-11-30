@@ -34,7 +34,7 @@ from typing import Any, NamedTuple, Protocol
 
 from . import alerting as al
 from . import catalog as cat
-from . import digests, words
+from . import digests, forward, words
 from . import membership as mem
 from .engine import ENGINE_VERSION, Context, Subject, judge
 from .scheduler import Due
@@ -361,6 +361,20 @@ def record(
     )
     for row in applied.rows.values():
         tx.membership_put(screen["id"], list_id, _row_dict(row), now)
+    # each entry with the price the run recorded and the conditions it was made under (M9.20)
+    tx.entries_put(
+        forward.entry_rows(
+            applied.changes,
+            screen_id=screen["id"],
+            run_id=run["id"],
+            session=due.key.session,
+            tf=due.boundary.tf,
+            candle=(due.boundary.start, due.boundary.end),
+            ran_at=now,
+            rule=forward.rule_of(spec),
+            entered=mem.EV_ENTERED,
+        )
+    )
 
     changes = _changes(judged, applied, rows, first_run, order)
     tx.run_changes_put(run["id"], changes)
