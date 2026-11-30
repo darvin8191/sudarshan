@@ -53,7 +53,7 @@ from sudarshan.alerts.market.sessions import (
 from sudarshan.autologin.schedule import IST
 from sudarshan.feed.client_auth import auth_headers  # FL1
 
-from . import candles, events, universe
+from . import candles, events, forward_job, universe
 from .bars import UNFOLLOWED, Bar, Bars, Followed, Sealed
 from .engine import Context, Subject, timeframes
 from .runs import Member
@@ -493,10 +493,15 @@ class LiveSource:
         """Today's sealed bars from the store, and nothing older (BLOCKER-1): bar_today holds one
         trading day, so every bar that starts before today's midnight (IST) is cleared in the
         same transaction, and the bars in memory start again from today's alone, whatever was
-        held before (a process that runs through midnight)."""
+        held before (a process that runs through midnight). The entries of earlier days not
+        measured yet are measured first, from the bars about to go (M9.20)."""
         since = epoch_ms(self._today, 0) if self._today is not None else 0
+        today = day_key(self._today) if self._today is not None else 0
 
         def roll(tx: Tx) -> tuple[int, list]:
+            raw = tx.meta_get(SEEN)
+            seen = int(raw) if raw and raw.isdigit() else None
+            forward_job.measure_before(tx, today, self.calendar, now, seen)
             return tx.bars_clear(before=since), tx.bars(since=since)
 
         try:

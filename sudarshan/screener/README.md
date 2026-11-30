@@ -374,6 +374,27 @@ the pre-open volume is in no bar.
   read, ...", never a miss; one read with nothing listed counts "none listed". `/health` shows
   the read's state, when the portfolio last read and how many shares (`parts.exdates`).
 
+## After entry: how a screen's entries moved (M9.20)
+
+Each entry is kept with the price at its check (step 6 above). Its exits are worked out from the
+screener's own 1-minute bars of that day, never from REST or history (`forward.py`, pinned by
+`tests/vectors/forward.json`): after 1, 3, 5 and 10 of the screen's candles, the close of the
+candle that ends there (carried from the last trade before when that candle had none), and the
+day's close (which holds a closing auction's print and, from 7 Dec 2026, an index's closing value;
+an expiring contract's day ends at its own stop). A horizon is not measured, and says why, when it
+ends after the close or the check came after it (`after_close`), when it ended before a late
+check (`late`), when a pause over 10 s (the feed's, the service's or the instrument's own gap)
+touched the time from the check to it or its candle is not whole (`paused`), when the run kept no
+price (`no_price`), when the day's bars were gone (`no_bars`), and for a screen that checks after
+the close, whose exits need the next days' prices (`next_day`). Today's horizon whose candle has
+not closed is pending, never measured.
+
+The job `forward` (`forward_job.py`) keeps each day's exits from 16:15 on a trading day (after
+the 16:05 checks), and looks again each half minute that evening; a start or midnight first keeps
+the exits of every earlier day not measured yet, from the bars about to be cleared, with a stop of
+the service that day as a pause from its last seen mark. An entry with a horizon still pending is
+never kept.
+
 ## Not built yet
 
 - History before today and the daily stores (open interest, implied volatility, India VIX): they
