@@ -103,7 +103,10 @@ function Name({
   whole?: boolean
 }) {
   const named = describe(symbol, exchange)
-  const fit = whole ? 'break-words' : 'truncate'
+  // v0.18.0: with no figures beside it, the name wraps between its parts ("BANKNIFTY 58500" over
+  // "PE") where it does not fit beside the price, never inside one unless that part alone is wider
+  // than the line: it was cut at 320 px with Larger text. A row with figures keeps M1's rule.
+  const fit = whole || !roomy ? 'break-words' : 'truncate'
   return (
     <span className={cn('flex min-w-0 flex-col gap-0.5', roomy ? 'flex-initial' : 'flex-1')}>
       <span className="flex min-w-0 items-center gap-2">

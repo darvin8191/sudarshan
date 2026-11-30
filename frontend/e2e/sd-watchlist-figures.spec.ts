@@ -19,6 +19,9 @@
  * M8.2 TD1: a list holding a contract that expired on 3 Nov 2026 (the server's master no longer
  * lists it) shows "Expired on 3 Nov 2026" in its row, never asks a quote for it or follows it on the
  * socket, never raises the refresh notice, and its sheet asks before it removes the row.
+ *
+ * M8.2 (v0.18.0): a plain row, with no figure beside it, on a 320 x 640 phone with Larger text keeps
+ * every name whole, wrapping between its parts ("BANKNIFTY 58500" over "PE"), never cut.
  */
 import { expect, type Page, test, type WebSocketRoute } from '@playwright/test'
 import { ticketCuts } from './sd-ticket'
@@ -77,6 +80,8 @@ interface Fixture {
   expired?: boolean
   /** v0.18.0 V3: the app in Live mode; otherwise Analyze. */
   live?: boolean
+  /** v0.18.0: Watchlists v2 switched off (the owner's setting): plain rows, no view read. */
+  v2off?: boolean
 }
 
 const caught = {
@@ -187,7 +192,7 @@ async function serve(page: Page, fixture: Fixture) {
       }),
     '/sudarshan/watchlists/api/state': () =>
       ok({
-        enabled: true,
+        enabled: !fixture.v2off,
         versions: { lists: 'a:1', favourites: 1, flags: 1 },
         flag_names: [],
         favourites: [{ slot: 1, ref: 'list:1', kind: 'list', name: 'Core', count: rows.length }],
@@ -411,6 +416,79 @@ for (const screen of [
       })
     })
   }
+}
+
+/**
+ * v0.18.0: a plain row (no figures beside it) on a 320 x 640 phone with Larger text, with
+ * Watchlists v2 off (the owner's setting) and on with no figure chosen. Every name is whole: where
+ * it does not fit beside the price it wraps between its parts (BANKNIFTY's strike and side under
+ * its name), never inside one; every price is whole beside it; nothing scrolls sideways. Before,
+ * "BANKNIFTY 58500 PE" was cut.
+ */
+async function plainRowChecks(page: Page) {
+  return page.evaluate(() => {
+    const doc = document.documentElement
+    const tops = (range: Range) => new Set([...range.getClientRects()].map((at) => Math.round(at.top)))
+    const rows = [...document.querySelectorAll<HTMLElement>('li > button[aria-haspopup="dialog"]')].map(
+      (button) => {
+        const title = button.querySelector<HTMLElement>('span[title]') as HTMLElement
+        const text = title.firstChild as Text
+        const whole = document.createRange()
+        whole.selectNodeContents(title)
+        // A part broken across two lines: the parts are the name's words.
+        const split: string[] = []
+        let from = 0
+        for (const word of (title.textContent ?? '').split(' ')) {
+          const range = document.createRange()
+          range.setStart(text, from)
+          range.setEnd(text, from + word.length)
+          if (tops(range).size > 1) split.push(word)
+          from += word.length + 1
+        }
+        const price = button.lastElementChild as HTMLElement
+        const at = { row: button.getBoundingClientRect(), name: title.getBoundingClientRect(), price: price.getBoundingClientRect() }
+        return {
+          name: title.textContent ?? '',
+          cut: title.scrollWidth > title.clientWidth,
+          split,
+          lines: tops(whole).size,
+          crowded: at.name.right > at.price.left + 0.5,
+          priceCut: price.scrollWidth > price.clientWidth || at.price.right > at.row.right + 0.5,
+          sizes: { row: Math.round(at.row.width), name: Math.round(at.name.width), price: Math.round(at.price.width) },
+        }
+      }
+    )
+    return { sideways: doc.scrollWidth > doc.clientWidth, rows }
+  })
+}
+
+for (const v2off of [true, false]) {
+  test.describe(`a plain row at 320 x 640 with Larger text, Watchlists v2 ${v2off ? 'off' : 'on'}`, () => {
+    test.use({ viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true })
+
+    test('shows every name whole, wrapping only between its parts, beside a whole price', async ({
+      page,
+    }, info) => {
+      await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      await serve(page, { cols: [], v2off })
+      await expect(page.getByRole('button', { name: new RegExp(`^${LONG}`) })).toBeVisible()
+      await expect(page.locator('[data-figures]')).toHaveCount(0)
+      const checks = await plainRowChecks(page)
+      info.annotations.push({ type: 'sizes', description: JSON.stringify(checks.rows) })
+      expect(checks.sideways, 'sideways scroll').toBe(false)
+      expect(checks.rows.map((row) => row.name)).toContain(LONG)
+      for (const row of checks.rows) {
+        expect(row.cut, `${row.name}: the name is cut`).toBe(false)
+        expect(row.split, `${row.name}: a part broken across lines`).toEqual([])
+        expect(row.crowded, `${row.name}: the name runs into the price`).toBe(false)
+        expect(row.priceCut, `${row.name}: the price is cut`).toBe(false)
+      }
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+      await page.screenshot({
+        path: info.outputPath(`watchlist-plain-320-large-v2-${v2off ? 'off' : 'on'}.png`),
+      })
+    })
+  })
 }
 
 test.describe('choosing the figures, upright', () => {
