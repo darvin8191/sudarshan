@@ -1,8 +1,9 @@
 # सुदर्शन / SUDARSHAN checks for the `sudarshan` branch.
 # Upstream's ci.yml runs only for `main` (which this fork never pushes to), so the two never overlap.
 # Only our own code is gated here, plus upstream's tests for the upstream code SUDARSHAN changes on
-# the order paths and upstream's eventlet tests (the upstream-orders job). The rest of upstream's
-# test suite is upstream's business.
+# the order paths and upstream's eventlet tests (the upstream-orders job), and a listed set of
+# upstream's tests for the other upstream code SUDARSHAN uses (the upstream-overlap job). The rest
+# of upstream's test suite is upstream's business.
 name: SUDARSHAN CI
 
 on:
@@ -200,3 +201,27 @@ jobs:
           print(f"{tests} eventlet tests, {skipped} skipped")
           sys.exit(1 if tests == 0 or skipped else 0)
           PY
+
+  # Upstream's tests for the upstream code SUDARSHAN uses beside the order paths: broker keys and
+  # sign-in, sessions and Socket.IO, order alerts, sandbox charges, migrations, postbacks, logging,
+  # the requirements files. The list is sudarshan/tests/upstream_tests.txt, one session in the
+  # order written there, never the whole test/ folder (v0.19.0 server review L5, decision D3).
+  upstream-overlap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          python-version: "3.12"
+      - run: uv sync
+      - run: uv pip install "gunicorn>=25.0,<26" "eventlet==0.41.2"
+      - name: The listed upstream tests (sudarshan/tests/upstream_tests.txt)
+        run: |
+          files=$(grep -v -e '^#' -e '^[[:space:]]*$' sudarshan/tests/upstream_tests.txt)
+          if [ -z "$files" ]; then
+            echo "sudarshan/tests/upstream_tests.txt lists no test file"
+            exit 1
+          fi
+          .venv/bin/python -m pytest $files -o addopts="" --timeout=300 -q -rfs
