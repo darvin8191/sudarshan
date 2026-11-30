@@ -3,6 +3,21 @@
 Ticks are in the MessageToDict shape the client hands the adapter (int64 as
 strings, proto3 defaults omitted), following upstox-api-docs/21a. Publish and
 the websocket client are mocked.
+
+SUDARSHAN: these cases came with upstream's rewrite of the Upstox adapter
+(e2e31e91). The fork keeps its own adapter (M11.3 payload, M18.2 one mode per
+key), whose field contract sudarshan/proxy/tests/test_upstox_feed_payloads.py
+pins. Each case here runs against the fork's adapter where the two agree, with
+the fork's names where only the names differ:
+- the trade time is last_trade_time (upstream also sends it as ltt), the
+  trade quantity last_trade_quantity (upstream also sends last_quantity);
+- a day field the adapter has not seen yet reads 0, never an intraday
+  candle's figure (upstream leaves it out);
+- average_price and the total buy and sell quantities go out with a tick that
+  carries them, and are not merged from earlier ticks on the server;
+- a key is narrowed to its lower mode with change_mode, one mode per key.
+One case contradicts a fork decision and is replaced by a pointer: see
+test_a_failed_mode_change_on_unsubscribe_is_reported at the end.
 """
 
 import logging
@@ -14,6 +29,7 @@ import pytest
 # websocket_proxy first: it imports the adapters in an order that avoids the
 # broker package's import cycle.
 import websocket_proxy  # noqa: F401
+from broker.upstox.streaming import sudarshan_payload
 from broker.upstox.streaming.upstox_adapter import UpstoxWebSocketAdapter
 
 KEY = "NSE_FO|45450"
@@ -30,6 +46,11 @@ def adapter():
     ad.batch_timer = None
     ad._batch_generation = 0
     ad._snapshots = {}
+    # SUDARSHAN: the fork adapter's own state (M11.3, M18.2).
+    ad._last_ltpc = {}
+    ad._day_carry = sudarshan_payload.DayCarry()
+    ad._depth_downgrade_warned = False
+    ad.market_status = {}
     ad.ws_client = MagicMock()
     ad.ws_client._connected = True
     ad.ws_client.subscribe.return_value = True
@@ -106,9 +127,8 @@ def test_quote_close_is_previous_close_and_ltt_from_ltpc(adapter):
     assert data["high"] == 495.0
     assert data["low"] == 210.0
     assert data["volume"] == 1234575  # vtt, volume traded today
-    assert data["ltt"] == 1740729552723
+    # SUDARSHAN: the fork's names only (no ltt or last_quantity alias).
     assert data["last_trade_time"] == 1740729552723
-    assert data["last_quantity"] == 75
     assert data["last_trade_quantity"] == 75
 
 
@@ -135,8 +155,10 @@ def test_intraday_candle_never_stands_in_for_the_day_candle(adapter):
         }
     }
     data = _feed(adapter, tick)
+    # SUDARSHAN: a day field not seen yet reads 0 in the fork's payload, never the intraday
+    # candle's 219.0, 219.5, 218.9 or 4500.
     for key in ("open", "high", "low", "volume"):
-        assert key not in data
+        assert data.get(key, 0) == 0
 
 
 def test_incremental_tick_keeps_merged_quote_fields(adapter):
@@ -156,11 +178,11 @@ def test_incremental_tick_keeps_merged_quote_fields(adapter):
 
     assert data["ltp"] == 219.5
     assert data["open"] == 480.0
-    assert data["average_price"] == 301.5
-    assert data["total_buy_quantity"] == 50000
-    assert data["total_sell_quantity"] == 60000
     assert data["volume"] == 1234575
-    assert data["ltt"] == 1740729553000
+    assert data["last_trade_time"] == 1740729553000
+    # SUDARSHAN: not merged on the server; a tick that did not carry them leaves them out.
+    for key in ("average_price", "total_buy_quantity", "total_sell_quantity"):
+        assert key not in data
 
 
 def test_depth_payload_carries_quote_fields(adapter):
@@ -184,10 +206,10 @@ def test_depth_payload_carries_quote_fields(adapter):
     assert data["close"] == 494.05
     assert data["open"] == 480.0
     assert data["volume"] == 1234575
-    assert data["average_price"] == 301.5
-    assert data["total_buy_quantity"] == 50000
-    assert data["depth"]["buy"][0] == {"price": 219.3, "quantity": 10}
-    assert data["depth"]["sell"][0] == {"price": 219.5, "quantity": 20}
+    # SUDARSHAN: a level also says how many orders it holds (0 when Upstox does not say).
+    best_bid, best_ask = data["depth"]["buy"][0], data["depth"]["sell"][0]
+    assert (best_bid["price"], best_bid["quantity"]) == (219.3, 10)
+    assert (best_ask["price"], best_ask["quantity"]) == (219.5, 20)
 
 
 def test_ltpc_subscribe_does_not_downgrade_a_full_key(adapter):
@@ -210,7 +232,8 @@ def test_unsubscribing_one_mode_keeps_the_key_for_the_other(adapter):
     ):
         adapter.unsubscribe("NIFTY28NOV2423000CE", "NFO", 2)
         adapter.ws_client.unsubscribe.assert_not_called()
-        adapter.ws_client.subscribe.assert_called_once_with([KEY], "ltpc")
+        # SUDARSHAN M18.2: narrowed in place, one mode per key, never dropped in between.
+        adapter.ws_client.change_mode.assert_called_once_with([KEY], "ltpc")
 
         adapter.unsubscribe("NIFTY28NOV2423000CE", "NFO", 1)
         adapter.ws_client.unsubscribe.assert_called_once_with([KEY])
@@ -226,6 +249,7 @@ def test_client_moves_a_key_between_modes():
     client.ws = MagicMock()
     client._subscriptions = set()
     client._keys_by_mode = {}
+    client._modes_lock = threading.Lock()  # SUDARSHAN M18.2
 
     assert client.subscribe([KEY], "ltpc")
     assert client.subscribe([KEY], "full")
@@ -248,6 +272,7 @@ def _client():
     client.ws = MagicMock()
     client._subscriptions = set()
     client._keys_by_mode = {}
+    client._modes_lock = threading.Lock()  # SUDARSHAN M18.2
     return client
 
 
@@ -266,16 +291,15 @@ def test_an_emptied_mode_does_not_trigger_the_combined_cap():
     assert dropped == len(many) - len(keys)
 
 
-def test_a_failed_mode_change_on_unsubscribe_is_reported(adapter):
-    _add_sub(adapter, 2)
-    _add_sub(adapter, 1)
-    adapter.ws_client.subscribe.return_value = False
-    token_info = {"token": "45450", "brexchange": "NSE_FO"}
-    with patch(
-        "broker.upstox.streaming.upstox_adapter.SymbolMapper.get_token_from_symbol",
-        return_value=token_info,
-    ):
-        result = adapter.unsubscribe("NIFTY28NOV2423000CE", "NFO", 2)
+def test_a_failed_mode_change_on_unsubscribe_is_reported():
+    """SUDARSHAN: upstream reports a failed mode change on unsubscribe as an error from the
+    adapter and keeps the record for a retry. The fork decides this one level up: the pool
+    keeps the higher mode owned and answers DOWNGRADE_FAILED
+    (sudarshan/proxy/tests/test_upstox_feed_payloads.py,
+    test_a_refused_downgrade_leaves_the_higher_mode_owned), and the adapter's own answer for a
+    record already gone stays success, on purpose (M18.2). That test is the contract."""
+    from pathlib import Path
 
-    assert result["status"] == "error"
-    assert "NIFTY28NOV2423000CE_NFO_2" in adapter.subscriptions, "kept for a retry"
+    fork_tests = Path(__file__).resolve().parents[1] / "sudarshan" / "proxy" / "tests"
+    source = (fork_tests / "test_upstox_feed_payloads.py").read_text(encoding="utf-8")
+    assert "def test_a_refused_downgrade_leaves_the_higher_mode_owned(" in source
