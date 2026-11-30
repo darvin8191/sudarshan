@@ -76,12 +76,14 @@ public_shell  /admin/remote-mcp                      react.react_admin_remote_mc
 public_shell  /admin/timings                         react.react_admin_timings
 public_shell  /agent                                 react.react_agent
 public_shell  /agent/config                          react.react_agent_config
+public_shell  /alerts                                react.react_alerts_index
 public_shell  /analyzer                              react.react_analyzer
 public_shell  /arbitrage                             react.react_arbitrage
 public_shell  /autologin                             react.react_autologin
 public_shell  /automation                            react.react_automation
 public_shell  /broker                                react.react_broker
 public_shell  /broker/<broker>/totp                  react.react_broker_totp
+public_shell  /broker/config                         react.react_broker_config
 public_shell  /broker/samco/auth                     react.react_broker_samco_auth
 public_shell  /chart                                 react.react_phone_chart
 public_shell  /chart/<exchange>/<symbol>             react.react_phone_chart_symbol
@@ -91,6 +93,7 @@ public_shell  /chartink/<int:strategy_id>            react.react_chartink_view
 public_shell  /chartink/<int:strategy_id>/configure  react.react_chartink_configure
 public_shell  /chartink/new                          react.react_chartink_new
 public_shell  /dashboard                             react.react_dashboard
+public_shell  /discord                               react.react_discord_alerts
 public_shell  /download                              react.react_download
 public_shell  /error                                 react.react_error
 public_shell  /faq                                   react.react_faq
@@ -151,15 +154,19 @@ public_shell  /reports                               react.react_reports
 public_shell  /reset-password                        react.react_reset_password
 public_shell  /risk                                  react.react_risk
 public_shell  /sandbox                               react.react_sandbox
+public_shell  /sandbox/calculator                    react.react_sandbox_calculator
+public_shell  /sandbox/commissions                   react.react_sandbox_commissions
 public_shell  /sandbox/mypnl                         react.react_sandbox_mypnl
 public_shell  /scalping                              react.react_scalping
 public_shell  /screener                              react.react_screener
 public_shell  /search                                react.react_search
 public_shell  /search/token                          react.react_search_token
+public_shell  /sector-rotation                       react.react_sector_rotation
 public_shell  /security                              react.react_security
 public_shell  /setup                                 react.react_setup
 public_shell  /sip-backtester                        react.react_sip_backtester
 public_shell  /sip-backtester/results                react.react_sip_backtester_results
+public_shell  /slack                                 react.react_slack_alerts
 public_shell  /straddle                              react.react_straddle
 public_shell  /straddlepnl                           react.react_straddlepnl
 public_shell  /strategy                              react.react_strategy_index
@@ -168,6 +175,7 @@ public_shell  /strategy/<int:strategy_id>/edit       react.react_strategy_edit
 public_shell  /strategy/new                          react.react_strategy_new
 public_shell  /strategybuilder                       react.react_strategybuilder
 public_shell  /strategybuilder/portfolio             react.react_strategybuilder_portfolio
+public_shell  /strikeprofile                         react.react_strikeprofile
 public_shell  /system                              react.react_system
 public_shell  /telegram                              react.react_telegram_index
 public_shell  /telegram/analytics                    react.react_telegram_analytics
@@ -197,6 +205,7 @@ public_static /.well-known/oauth-protected-resource/<path:resource_path>  mcp_we
 public_static /.well-known/oauth-protected-resource/mcp                   mcp_wellknown_bp.discovery_protected_resource_for_path  # remote MCP: protected-resource metadata (RFC 9728)
 public_static /api/config/host                                            get_host_config                                         # the address in HOST_SERVER, which the visitor already used; no account data
 public_static /api/v1/                                                    api_v1.root                                             # the API's documentation page, switched off (404)
+public_static /api/v1/sectorrotation/options                              api_v1.sectorrotation_sector_rotation_options           # the sector map's fixed choices (benchmarks, timeframes, sectors): no key, no account data
 public_static /api/v1/sip/frequencies                                     api_v1.sip_sip_frequencies                              # a fixed list of SIP frequencies; no key and no account data
 public_static /api/v1/swagger.json                                        api_v1.specs                                            # the API's own description: paths and fields, no data
 public_static /apple-touch-icon.png                                       react.serve_apple_touch_icon                            # the home-screen icon
@@ -218,7 +227,6 @@ public_static /swaggerui/<path:filename>                                  restx_
 
 # --- public_auth: the login flow and what the login page reads ---
 public_auth   /auth/app-info                      auth.get_app_info             # the app's name and version, for the login page
-public_auth   /auth/broker-config                 auth.get_broker_config        # the broker's name for the login button; its key only to a session
 public_auth   /auth/check-setup                   auth.check_setup_required     # tells the login page whether the owner's account exists
 public_auth   /auth/csrf-token                    auth.get_csrf_token           # the token the login form posts with; no credential
 public_auth   /auth/login                         auth.login                    # the owner's login, password step
@@ -237,9 +245,11 @@ webhook       /api/v1/basketorder/            api_v1.basket_order_basket_order
 webhook       /api/v1/cancelallorder/         api_v1.cancel_all_order_cancel_all_order
 webhook       /api/v1/cancelgttorder/         api_v1.cancel_gtt_order_cancel_gtt_order
 webhook       /api/v1/cancelorder/            api_v1.cancel_order_cancel_order
+webhook       /api/v1/charges/                api_v1.charges_charges
 webhook       /api/v1/chart                   api_v1.chart_chart_preferences_resource
 webhook       /api/v1/closeposition/          api_v1.close_position_close_position
 webhook       /api/v1/depth/                  api_v1.depth_depth
+webhook       /api/v1/discord/notify          api_v1.discord_discord_notify
 webhook       /api/v1/expiry/                 api_v1.expiry_expiry
 webhook       /api/v1/funds/                  api_v1.funds_funds
 webhook       /api/v1/gttorderbook/           api_v1.gtt_orderbook_gtt_order_book
@@ -274,7 +284,9 @@ webhook       /api/v1/portfolio/tearsheet     api_v1.portfolio_portfolio_tearshe
 webhook       /api/v1/positionbook/           api_v1.positionbook_positionbook
 webhook       /api/v1/quotes/                 api_v1.quotes_quotes
 webhook       /api/v1/search/                 api_v1.search_search
+webhook       /api/v1/sectorrotation/         api_v1.sectorrotation_sector_rotation
 webhook       /api/v1/sip/backtest            api_v1.sip_sip_backtest
+webhook       /api/v1/slack/notify            api_v1.slack_slack_notify
 webhook       /api/v1/splitorder/             api_v1.split_order_split_order
 webhook       /api/v1/strategy/close_all      api_v1.strategy_strategy_close_all
 webhook       /api/v1/strategy/close_leg      api_v1.strategy_strategy_close_leg
@@ -397,6 +409,11 @@ protected     /agent/api/websearch                                              
 protected     /agent/api/websearch/providers/<provider>/key                             agent_bp.delete_websearch_key
 protected     /agent/api/websearch/providers/<provider>/key                             agent_bp.put_websearch_key
 protected     /agent/api/websearch/providers/<provider>/test                            agent_bp.test_websearch_provider
+protected     /alerts/channels                                                          alert_channels_bp.list_channels
+protected     /alerts/channels/<name>                                                   alert_channels_bp.update_channel
+protected     /alerts/channels/<name>/test                                              alert_channels_bp.send_test
+protected     /alerts/channels/<name>/webhook                                           alert_channels_bp.forget_webhook
+protected     /alerts/channels/<name>/webhook                                           alert_channels_bp.save_webhook
 protected     /alerts/fired                                                             alerts_bp.fired
 protected     /alerts/log                                                               alerts_bp.clear_log
 protected     /alerts/log                                                               alerts_bp.log
@@ -409,6 +426,9 @@ protected     /analyzer/stats                                                   
 protected     /api/broker/capabilities                                                  broker_credentials_bp.get_capabilities
 protected     /api/broker/credentials                                                   broker_credentials_bp.get_credentials
 protected     /api/broker/credentials                                                   broker_credentials_bp.update_credentials
+protected     /api/broker/credentials/<broker>                                          broker_config_bp.forget_broker
+protected     /api/broker/credentials/<broker>                                          broker_config_bp.save_broker
+protected     /api/broker/list                                                          broker_config_bp.list_brokers
 protected     /api/cache/clear                                                          master_contract_status_bp.clear_cache
 protected     /api/cache/health                                                         master_contract_status_bp.get_cache_health
 protected     /api/cache/reload                                                         master_contract_status_bp.reload_cache
@@ -444,6 +464,8 @@ protected     /auth/active-sessions                                             
 protected     /auth/analyzer-mode                                                       auth.get_analyzer_mode_status
 protected     /auth/analyzer-toggle                                                     auth.toggle_analyzer_mode_session
 protected     /auth/broker                                                              auth.broker_login
+protected     /auth/broker/login                                                        auth.start_broker_login
+protected     /auth/broker/resume                                                       auth.resume_broker_session
 protected     /auth/change                                                              auth.change_password
 protected     /auth/change-password                                                     auth.change_password_api
 protected     /auth/dashboard-data                                                      auth.get_dashboard_data
@@ -636,6 +658,12 @@ protected     /python/unschedule/<strategy_id>                                  
 protected     /samco/ip-status                                                          brlogin.samco_ip_status
 protected     /sandbox/                                                                 sandbox_bp.sandbox_config
 protected     /sandbox/api/configs                                                      sandbox_bp.api_get_configs
+protected     /sandbox/calculator/api/estimate                                          sandbox_bp.api_estimate_charges
+protected     /sandbox/commissions/api/report                                           sandbox_bp.api_cost_report
+protected     /sandbox/commissions/api/reset                                            sandbox_bp.api_reset_charge_settings
+protected     /sandbox/commissions/api/settings                                         sandbox_bp.api_get_charge_settings
+protected     /sandbox/commissions/api/settings                                         sandbox_bp.api_save_charge_settings
+protected     /sandbox/commissions/export                                               sandbox_bp.export_cost_report
 protected     /sandbox/mypnl                                                            sandbox_bp.my_pnl
 protected     /sandbox/mypnl/api/data                                                   sandbox_bp.api_my_pnl_data
 protected     /sandbox/mypnl/export/daily                                               sandbox_bp.export_daily_pnl
@@ -710,6 +738,7 @@ protected     /strategy/api/strategies/<int:sid>/webhook_events                 
 protected     /strategybuilder/api/intervals                                            strategy_chart_bp.strategy_chart_intervals
 protected     /strategybuilder/api/multi-strike-oi                                      strategy_chart_bp.multi_strike_oi_data
 protected     /strategybuilder/api/strategy-chart                                       strategy_chart_bp.strategy_chart_data
+protected     /strikeprofile/api/profile-data                                           strike_profile_bp.profile_data
 protected     /sudarshan/alerts/api/alerts                                              sudarshan_alerts.create_alert
 protected     /sudarshan/alerts/api/alerts/<int:alert_id>                               sudarshan_alerts.change_alert
 protected     /sudarshan/alerts/api/alerts/<int:alert_id>                               sudarshan_alerts.delete_alert
