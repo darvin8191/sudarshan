@@ -99,7 +99,9 @@ def test_the_card_says_when_a_time_alert_is_next_sent(tmp_path):
         "code": "waiting", "real_time": False, "line": "Expiry days not known yet: the contract "
         "list could not be read. It is read again every 5 minutes."}  # fmt: skip
     none = time_alert(NIFTYIT, "14:45", "expiry", monday)
-    assert office.check(none, monday)["line"] == "No expiry day for NIFTYIT in the contract list"
+    assert office.check(none, monday) == {  # never sent as it stands: what to change (L3)
+        "code": "cannot_send", "real_time": False, "line": "No expiry day for NIFTYIT in the "
+        "contract list, so it is never sent. Edit it and pick Trading days."}  # fmt: skip
     # From 7 Dec an expiring index contract stops at 15:30: no 15:35 on its expiry day to wait for.
     contract = time_alert(CE08DEC, "15:35", "expiry", ms(ist(2026, 12, 7, 10, 0)))
     assert desk_on(tmp_path, date(2026, 12, 8)).check(contract, ms(ist(2026, 12, 8, 9, 30))) is None

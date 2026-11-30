@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   ArrowDownRight,
   ArrowDownToLine,
   ArrowUpDown,
@@ -50,6 +51,7 @@ const LINE_ICON: Record<LineCode, LucideIcon> = {
   closed_today: CalendarX2,
   waiting: Hourglass,
   note: Info,
+  cannot_send: AlertTriangle, // review L3: never sent as it stands; the words say the edit
   starting: LoaderCircle,
   off: PowerOff,
 }
@@ -74,6 +76,7 @@ const LINE_TONE: Partial<Record<LineCode, string>> = {
   closing_auction: 'text-[color:var(--warning-text)]',
   waiting: 'text-[color:var(--info)]',
   note: 'text-[color:var(--info)]',
+  cannot_send: 'text-[color:var(--warning-text)]',
 }
 
 /** A status line from the server: its icon by code, its words as they came. */

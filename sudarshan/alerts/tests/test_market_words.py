@@ -251,7 +251,10 @@ def test_a_time_alert_s_card_words():
     assert words.next_time(ms(DAY, "14:45:00"), now) == "Next: 14:45"
     assert words.next_time(ms("2026-10-27", "14:45:00"), now) == "Next: Tue 14:45"
     assert words.next_time(ms("2026-11-03", "14:45:00"), now) == "Next: 3 Nov 14:45"
-    assert words.no_expiry("NIFTYIT") == "No expiry day for NIFTYIT in the contract list"
+    assert words.no_expiry("NIFTYIT") == (
+        "No expiry day for NIFTYIT in the contract list, so it is never sent. Edit it and pick "
+        "Trading days."
+    )
     assert words.no_expiry_refusal("NIFTYIT") == (
         "NIFTYIT has no options or futures in the contract list, so it has no expiry days. Pick "
         "trading days."

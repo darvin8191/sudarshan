@@ -192,6 +192,7 @@ describe('the Alerts page', () => {
       'closed_today',
       'waiting',
       'note',
+      'cannot_send',
       'starting',
       'off',
     ]
@@ -207,6 +208,20 @@ describe('the Alerts page', () => {
       expect(line?.querySelector('svg')).not.toBeNull()
       expect(line?.textContent).toBe(`words for ${code}`)
     }
+  })
+
+  it('draws a line that is never sent as it stands with a warning mark, not as waiting (L3)', () => {
+    const words =
+      'No expiry day for NIFTYIT in the contract list, so it is never sent. Edit it and pick Trading days.'
+    const { container } = render(
+      <LineText line={{ code: 'cannot_send', line: words, real_time: false }} />
+    )
+    const line = container.querySelector('[data-line="cannot_send"]') as HTMLElement
+    expect(line.textContent).toBe(words)
+    expect(line.className).toContain('text-[color:var(--warning-text)]')
+    const mark = line.querySelector('svg')?.getAttribute('class') ?? ''
+    expect(mark).toMatch(/triangle/)
+    expect(mark).not.toMatch(/hourglass|info/)
   })
 
   it('shows every status with its icon and its word, and why one stopped', async () => {

@@ -19,6 +19,8 @@ export type LineCode =
   | 'closed_today'
   | 'waiting'
   | 'note'
+  /** An Active alert that is never sent as it stands; its words say what to change (review L3). */
+  | 'cannot_send'
   | 'starting'
   | 'off'
 
