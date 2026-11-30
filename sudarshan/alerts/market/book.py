@@ -36,6 +36,12 @@ auction's crossed bid and ask; their volume does not move, so they are never a t
 judged (NOT_A_TRADE). The volume comes in full mode only, so the runtime claims a CAS key in it
 (``modes(full=...)``); without a volume no frame is taken for the print, and an alert at candle
 close judges its last candle when the print's time is over.
+
+A time alert (timed.py) is never judged by a tick: each trade the gate lets through (a print and
+an index's closing value included) is its key's reading, and when the first trade at or after an
+alert's time arrives before the judgement, the reading as it stood is kept for that alert, so a
+09:20 range never holds a 09:20:01 trade. ``on_clock`` judges it, ``seed`` takes a reading from a
+current frame of today's session.
 """
 
 from __future__ import annotations
@@ -44,7 +50,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import NamedTuple
 
-from sudarshan.alerts.market import conditions
+from sudarshan.alerts.market import conditions, timed
 from sudarshan.alerts.market.clock import (
     AUCTION_PRINT,
     CLOSING_VALUE,
@@ -67,11 +73,12 @@ from sudarshan.alerts.market.engine import (
     close,
     new_session,
     step,
+    stop_reason,
     timer,
 )
 from sudarshan.alerts.market.grain import paise
 from sudarshan.alerts.market.sessions import AUCTION, INDEX_SEGMENTS, day_key
-from sudarshan.alerts.market.spec import AT_CLOSE, BREAK, CROSS, PER_CANDLE, Alert
+from sudarshan.alerts.market.spec import AT_CLOSE, BREAK, CROSS, PER_CANDLE, TIME, Alert
 from sudarshan.autologin.schedule import IST
 
 #: A tick with nothing new for any alert on its key: no new trade, no quote one watches.
@@ -89,6 +96,8 @@ AUCTION_KINDS = frozenset({"price", "move"})
 NOT_A_TRADE = "not_a_trade"
 #: Values made after a session's end that are the day's last: a print, an index's closing value.
 LAST_VALUES = frozenset({AUCTION_PRINT, CLOSING_VALUE})
+#: The trades a time alert's reading takes.
+READINGS = frozenset({OK, AUCTION_PRINT, CLOSING_VALUE})
 
 
 def _ms(value) -> int | None:
@@ -133,6 +142,12 @@ class Book:
         self._printed: dict[str, int] = {}
         #: Instrument key -> the cumulative volume of its last frame, when the feed sends one.
         self._volumes: dict[str, int] = {}
+        #: Instrument key -> its Active time alerts, and its last reading (None: a frame came,
+        #: but no trade today); a key missing from ``_readings`` has sent nothing since.
+        self._timed: dict[str, tuple[Alert, ...]] = {}
+        self._readings: dict[str, timed.Reading | None] = {}
+        #: Time alert id -> (its time today, the reading as it stood before that time).
+        self._marks: dict[int, tuple[int, timed.Reading | None]] = {}
 
     # ---- the alerts ------------------------------------------------------------------------
     def put(self, alert: Alert, state: State | None = None) -> None:
@@ -240,10 +255,14 @@ class Book:
                         self._printed[key] = market.today
         outcomes: list[Outcome] = []
         judged = bad = False
+        if key in self._timed:
+            judged = self._read(key, frame, trade, ltt, ltp, segment, market)
         states, today = self._states, market.today
         pauses = market.pauses and _session_pauses(market, cls)
         for alert in alerts:
             cond = alert.cond
+            if cond.mode == TIME:  # judged by the clock (timed.py)
+                continue
             source = cond.source
             printed = last = False
             if source == "ltp":
@@ -316,6 +335,11 @@ class Book:
         clipped: dict[str, tuple] = {}
         for alert in [*self._active.values(), *self._paused.values()]:
             state = self._states[alert.id]
+            if alert.cond.mode == TIME and alert.status == "active" and not stop_reason(alert, now):
+                out = self._time_due(alert, state, now, market)
+                if out is not None:
+                    self._apply(alert, out, outcomes)
+                continue
             pauses = market.pauses
             if pauses:
                 pauses = clipped.get(alert.segment)
@@ -334,6 +358,8 @@ class Book:
         side keeps it: after a restart the saved side is what tells a crossing in the pause.
         """
         alert, state = self._active.get(alert_id), self._states.get(alert_id)
+        if alert is not None and alert.cond.mode == TIME:
+            return self._seed_reading(alert, frame, market)
         if alert is None or state.side is not None or alert.frequency == AT_CLOSE:
             return False
         if alert.cond.mode not in (CROSS, BREAK):
@@ -371,6 +397,67 @@ class Book:
         return True
 
     # ---- inside ----------------------------------------------------------------------------
+    def _read(self, key, frame, trade, at, ltp, segment, market: Market) -> bool:
+        """A trade the gate let through becomes the key's reading for its time alerts (one it
+        let through before, for another alert, too); the first at or after an alert's time keeps
+        the reading as it stood for that alert, when the key was followed before it, and an
+        earlier trade arriving late takes that place. True when a new trade was read."""
+        known = key in self._readings
+        old = self._readings.setdefault(key, None)
+        taken = trade in READINGS
+        if not taken and not (trade is None and at is not None
+                              and self._trades.get(key) == (at, ltp, frame.get("ltq"))):  # fmt: skip
+            return False
+        value = paise(ltp)
+        if value is None:
+            return False
+        if old is not None and old.session != market.today:
+            old = None
+        new = timed.reading_of(frame, market, segment, value, at, trade == AUCTION_PRINT)
+        for alert in self._timed[key]:
+            due = timed.planned(alert, market)
+            if due is None or timed.judged(self._states[alert.id], market.today, due):
+                continue
+            mark = self._marks.get(alert.id)
+            held = mark is not None and mark[0] == due
+            if at >= due:
+                if not held and known and (old is None or old.ltt < due):
+                    self._marks[alert.id] = (due, old)
+            elif held and (mark[1] is None or at >= mark[1].ltt):
+                self._marks[alert.id] = (due, new)
+        if old is None or at > old.ltt:
+            self._readings[key] = new
+        return taken
+
+    def _time_due(self, alert: Alert, state: State, now: int, market: Market) -> Outcome | None:
+        at = timed.planned(alert, market)
+        if at is None or now < at + CLOSE_CHECK_MS:
+            return None
+        key, mark = alert.key, self._marks.get(alert.id)
+        reading = mark[1] if mark is not None and mark[0] == at else self._readings.get(key)
+        out = timed.due(alert, state, now, market, reading, heard=key in self._readings,
+                        printed=self._printed.get(key) == market.today)  # fmt: skip
+        if out is not None:
+            self._marks.pop(alert.id, None)
+        return out
+
+    def _seed_reading(self, alert: Alert, frame: Mapping, market: Market) -> bool:
+        """A time alert's key takes its reading from a current frame (a new alert, a start):
+        its last trade, when that is of today's session."""
+        key = alert.key
+        old = self._readings.setdefault(key, None)
+        value, at = paise(frame.get("ltp")), _ms(frame.get("ltt"))
+        cls = alert.segment + AUCTION if key in market.auction else alert.segment
+        session = market.sessions.get(cls)
+        if value is None or at is None or session is None:
+            return False
+        if not session.start <= at <= max(session.end - 1, _last_until(session)):
+            return False
+        if old is not None and old.session == market.today and old.ltt >= at:
+            return False
+        self._readings[key] = timed.reading_of(frame, market, alert.segment, value, at)
+        return True
+
     def _wait(self, alert_id: int, code: str, at: int, outcomes: list[Outcome]) -> None:
         """The feed has not sent what the alert needs; the page says so once it starts."""
         if self._waiting.get(alert_id) != code:
@@ -389,6 +476,7 @@ class Book:
     def _retire(self, alert_id: int, status: str | None = None) -> None:
         """Judge the alert no more; its state stays (a stopped one's until the next flush)."""
         self._waiting.pop(alert_id, None)
+        self._marks.pop(alert_id, None)
         self._paused.pop(alert_id, None)
         if status == "stopped":
             self._stopped.add(alert_id)
@@ -401,8 +489,15 @@ class Book:
 
     def _index(self, key: str) -> None:
         group = self._groups.get(key)
+        held = tuple(group[i] for i in sorted(group)) if group else ()
+        timed_alerts = tuple(alert for alert in held if alert.cond.mode == TIME)
+        if timed_alerts:
+            self._timed[key] = timed_alerts
+        else:  # its readings stop: a time alert added later waits for a current frame
+            self._timed.pop(key, None)
+            self._readings.pop(key, None)
         if group:
-            self._keys[key] = tuple(group[i] for i in sorted(group))
+            self._keys[key] = held
         else:
             self._groups.pop(key, None)
             self._trades.pop(key, None)

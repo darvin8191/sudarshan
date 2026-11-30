@@ -150,6 +150,15 @@ class Fire(NamedTuple):
     version: int = 0
     #: The value was the closing auction's print, not a trade of the continuous session.
     auction: bool = False
+    #: A time alert (timed.py): today's high and low in paise when known, the moment it was due,
+    #: why it was sent late (a pause's cause, "service" or "feed", or "" when none is known; None
+    #: when on time) and why its figures are withheld (None when they are said). Its ``value`` is
+    #: the last price (0 when withheld), ``level`` 0 and ``base`` the previous close.
+    high: int | None = None
+    low: int | None = None
+    due_at: int | None = None
+    late: str | None = None
+    blind: str | None = None
 
 
 class Reason(NamedTuple):

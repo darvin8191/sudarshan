@@ -10,6 +10,8 @@ parse_mode Markdown and does not escape.
     Alert: NIFTY crossed above 25,900.00: now 25,903.15 (index)
     Alert: RELIANCE up 2.03% on the day: ₹1,428.25 (previous close ₹1,399.80) (NSE)
     Alert: SBIN broke today's high ₹812.40: now ₹812.55 (NSE) · Note: book half
+    Alert: 09:20 NIFTY: 25,901.20 at 09:19:59, up 0.10% on the day · today's high 25,940.10, low
+    25,812.35 (index)
     10:42:05 IST
 
 A fire's words come in two halves, ``describe`` -> (title, detail): the app's toast shows them,
@@ -22,7 +24,7 @@ import types
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
-from sudarshan.alerts.market import book, clock, conditions, engine
+from sudarshan.alerts.market import book, clock, conditions, engine, timed
 from sudarshan.alerts.market.grain import edge_up, rupees, to_decimal
 from sudarshan.alerts.market.sessions import INDEX_SEGMENTS
 from sudarshan.alerts.market.spec import (
@@ -83,10 +85,15 @@ def _day(at: int) -> str:
     return f"{moment.day} {moment:%b}"
 
 
-def describe(alert: Alert, fire: engine.Fire, today: date) -> tuple[str, str]:
+def describe(
+    alert: Alert, fire: engine.Fire, today: date, feed: clock.Feed | None = None
+) -> tuple[str, str]:
     """The fire's two halves: (title, detail), e.g. ('NIFTY crossed above 25,900.00',
-    'now 25,903.15')."""
+    'now 25,903.15'). ``feed`` is the feed's health as the fire was decided: a time alert that
+    withheld its figures for the feed says why."""
     name = instrument(alert.symbol, today)
+    if alert.kind == "time":
+        return _timed(alert, fire, name, feed)
     way = "above" if fire.direction == UP else "below"
     level, value = amount(alert, fire.level), amount(alert, fire.value)
     closed = alert.frequency == AT_CLOSE
@@ -127,6 +134,49 @@ def describe(alert: Alert, fire: engine.Fire, today: date) -> tuple[str, str]:
         verb = way if alert.cond.mode == CROSS else f"at or {way}"
         return f"{lead} {verb} {level}", _close_detail(alert, fire, value)
     return f"{name} {source}{verb} {level}", f"now {value}"
+
+
+#: A segment the exchange has not opened or has closed: its last trade, then why.
+_HALTED = {clock.CLOSED_BY_EXCHANGE: "closed by the exchange",
+           clock.NOT_OPEN_YET: "the exchange has not opened it yet"}  # fmt: skip
+
+
+def _timed(alert: Alert, fire: engine.Fire, name: str, feed: clock.Feed | None):
+    """('14:45 NIFTY, expiry day', '25,912.35 at 14:44:59, up 0.43% on the day · today's high
+    25,940.10, low 25,812.35'): every figure with its trade's own time (timed.py)."""
+    title = f"{alert.params['at']} {name}"
+    if alert.params.get("days") == "expiry":
+        title += ", expiry day"
+    blind = fire.blind
+    if blind == timed.FEED_DOWN:
+        detail = f"prices not shown: {_feed_down(feed, fire.at)}"
+    elif blind == timed.NO_TRADE:
+        detail = "no trade yet today"
+    elif blind is not None:  # its last trade only, with its time
+        last = f"{amount(alert, fire.price)} at {_hms(fire.trade_time)}"
+        if blind == timed.AUCTION_WINDOW:
+            detail = f"closing auction · last trade {last}"
+        else:
+            detail = f"{last} · {_HALTED.get(blind, 'closed by the exchange')}"
+    else:
+        detail = f"{amount(alert, fire.value)} at {_hms(fire.trade_time)}"
+        if fire.auction:
+            detail = f"closing auction price {detail}"
+        if fire.base:
+            moved = fire.value - fire.base
+            way = "up" if moved > 0 else "down"
+            change = f"{way} {_share(alert, fire)}%" if moved else "unchanged"
+            detail += f", {change} on the day"
+        if fire.high is None or fire.low is None:
+            detail += " · today's high and low not known yet"
+        else:
+            detail += f" · today's high {amount(alert, fire.high)}, low {amount(alert, fire.low)}"
+    if fire.late is not None and fire.due_at is not None:
+        minutes = max(1, (fire.at - fire.due_at) // 60_000)
+        why = _PAST.get(fire.late)
+        detail += f" · sent at {_hm(fire.at)}, {minutes} min late" + (
+            f": {why} at {_hm(fire.due_at)}" if why else "")  # fmt: skip
+    return title, detail
 
 
 def _auction(alert: Alert, fire: engine.Fire, name: str, way: str, level: str, value: str):
@@ -184,9 +234,9 @@ def _share(alert: Alert, fire: engine.Fire) -> str:
     return _number(move.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
 
 
-def line(alert: Alert, fire: engine.Fire, today: date) -> str:
+def line(alert: Alert, fire: engine.Fire, today: date, feed: clock.Feed | None = None) -> str:
     """One fire on Telegram: 'Alert: NIFTY crossed above 25,900.00: now 25,903.15 (index)'."""
-    title, detail = describe(alert, fire, today)
+    title, detail = describe(alert, fire, today, feed)
     tag = "index" if alert.segment in INDEX_SEGMENTS else clean(alert.exchange, 12).upper()
     mark = ""
     if fire.found_later is not None and alert.kind != "day_break":
@@ -285,6 +335,16 @@ _NOTES = {
     conditions.UNREACHABLE: "This fall would take the price below 0.01, so it cannot happen today",
     book.BASE_CHANGED: "The previous close changed, so the level was worked out again",
 }
+
+
+def time_note(reason: engine.Reason, session=None) -> str:
+    """A time alert's note for today: not sent, and why (timed.NOTES)."""
+    if reason.code == timed.OUTSIDE_SESSION:
+        span = f" ({_hm(session.start)} to {_hm(session.end)})" if session is not None else ""
+        return f"Not sent today: {_hm(reason.at)} is outside today's session{span}"
+    if reason.code == timed.TIME_MISSED:
+        return f"Not sent at {_hm(reason.at)}: market alerts were not running then"
+    return f"Not sent at {_hm(reason.at)}: it could not be sent within 5 minutes of its time"
 
 
 def note_words(reason: engine.Reason) -> str:
@@ -393,6 +453,8 @@ def condition(alert: Alert) -> str:
         return f"{way} {p['percent']}% {on}"
     if alert.kind == "day_break":
         return f"Breaks today's {p['side']} after {p['after']}"
+    if alert.kind == "time":
+        return f"At {p['at']} on {'expiry' if p.get('days') == 'expiry' else 'trading'} days"
     return {"above": "Crosses above VWAP", "below": "Crosses below VWAP"}.get(
         p["direction"], "Crosses VWAP"
     )

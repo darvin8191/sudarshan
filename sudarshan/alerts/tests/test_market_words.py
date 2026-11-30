@@ -226,3 +226,61 @@ def test_a_move_without_a_known_base_says_its_threshold():
     alert = alert_of({"alert": {"kind": "move", "params": {"direction": "up", "percent": "2"}}})
     fire = fire_of(alert, {"value": "102.00", "level": "102.00", "direction": "up"})
     assert words.describe(alert, fire, TODAY) == ("SBIN up 2% on the day", "now ₹102.00")
+
+
+# ---- time alerts (M10.2 type 9): the words timed.py's fires and notes are said in -------------
+
+NIFTY_TIME = {"instrument_key": "NSE_INDEX|Nifty 50", "symbol": "NIFTY", "exchange": "NSE_INDEX",
+              "tick_size": None, "kind": "time", "params": {"at": "14:45", "days": "expiry"}}  # fmt: skip
+
+
+def time_alert(fields: dict) -> spec.Alert:
+    row = spec.check(fields, ms(DAY, "08:00:00"))
+    return spec.Alert.of(row | {"id": 3, "version": 1, "status": "active"})
+
+
+def test_a_time_alert_s_card_words():
+    alert = time_alert(NIFTY_TIME)
+    assert words.condition(alert) == "At 14:45 on expiry days"
+    assert words.meta(alert, TODAY) == "Once a day · ends 20 Dec"
+    trading = time_alert(NIFTY_TIME | {"params": {"at": "09:20"}, "frequency": "once"})
+    assert words.condition(trading) == "At 09:20 on trading days"
+    assert words.meta(trading, TODAY).startswith("Once · ")
+    assert words.checks_at(alert) is None
+
+
+def test_a_time_alert_s_notes():
+    special = clock.Market(20261108, {}).sessions  # no session: no span to name
+    at = ms(DAY, "14:45:00")
+    assert words.time_note(engine.Reason("time_missed", at)) == (
+        "Not sent at 14:45: market alerts were not running then"
+    )
+    assert words.time_note(engine.Reason("time_unsent", at)) == (
+        "Not sent at 14:45: it could not be sent within 5 minutes of its time"
+    )
+    assert words.time_note(engine.Reason("outside_session", at), special.get("NSE_INDEX")) == (
+        "Not sent today: 14:45 is outside today's session"
+    )
+
+
+@pytest.mark.parametrize(
+    ("more", "feed", "detail"),
+    [
+        ({"blind": "feed_down", "value": 0}, clock.Feed("token_rejected", False, None),
+         "prices not shown: the price feed is not answering: check that sudarshan-feed is running"),
+        ({"blind": "closed_by_exchange", "value": 0, "price": 2590120}, None,
+         "25,901.20 at 14:44:59 · closed by the exchange"),
+        ({"blind": "not_open_yet", "value": 0, "price": 2590120}, None,
+         "25,901.20 at 14:44:59 · the exchange has not opened it yet"),
+        ({"late": "", "high": 2594010, "low": 2581235}, None,
+         "25,901.20 at 14:44:59 · today's high 25,940.10, low 25,812.35 · sent at 14:47, 2 min "
+         "late"),
+    ],
+)  # fmt: skip
+def test_a_time_alert_s_detail_variants(more, feed, detail):
+    alert = time_alert(NIFTY_TIME)
+    fired = ms(DAY, "14:47:30") if "late" in more else ms(DAY, "14:45:05")
+    fire = engine.Fire(3, "3:v1:20261021:c0", 20261021, 0, fired, ms(DAY, "14:44:59"),
+                       more.pop("value", 2590120), 0, 0, 1, due_at=ms(DAY, "14:45:00"),
+                       **more)  # fmt: skip
+    assert words.describe(alert, fire, TODAY, feed) == ("14:45 NIFTY, expiry day", detail)
