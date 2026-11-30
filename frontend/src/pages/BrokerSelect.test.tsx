@@ -176,12 +176,12 @@ describe('Select Broker cards', () => {
 // Only fixed sentences are shown: the address is built by whoever sent it.
 describe('A login that came back refused', () => {
   it.each([
-    ['login_not_started', /was not started from OpenAlgo, or it took longer than 10 minutes/],
+    ['login_not_started', /was not started from SUDARSHAN, or it took longer than 10 minutes/],
     ['form_expired', /This login form has expired/],
     ['broker_unavailable', /Check its keys under Broker Configuration/],
     ['switch_refused', /so it stayed logged in\. Stop them first, then switch\./],
     ['account_mismatch', /a different account than the client ID saved for this broker/],
-    ['signed_out', /Your OpenAlgo sign-in ended while this broker login was in progress/],
+    ['signed_out', /Your SUDARSHAN sign-in ended while this broker login was in progress/],
     ['account_unverified', /did not confirm which account this login is for/],
     ['login_failed', /The broker login did not complete/],
   ])("shows the %s sentence on that broker's card", async (code, sentence) => {
@@ -189,6 +189,25 @@ describe('A login that came back refused', () => {
     serve()
     renderPage(`/broker?error=${code}&broker=zerodha`)
     expect(await (await card('zerodha')).findByText(sentence)).toBeInTheDocument()
+  })
+
+  // SUDARSHAN (v0.19.0 phone review L1): every sentence in the product's own name.
+  it.each([
+    'login_not_started',
+    'form_expired',
+    'broker_unavailable',
+    'switch_refused',
+    'account_mismatch',
+    'signed_out',
+    'account_unverified',
+    'login_failed',
+  ])('names SUDARSHAN, never OpenAlgo, for %s', async (code) => {
+    list = brokerList([saved(brokerEntry('zerodha', 'Zerodha', 'redirect'), {})])
+    serve()
+    renderPage(`/broker?error=${code}&broker=zerodha`)
+    const alert = await (await card('zerodha')).findByRole('alert')
+    expect(alert.textContent).not.toMatch(/OpenAlgo/)
+    expect(screen.queryByText(/OpenAlgo/)).toBeNull()
   })
 
   it('never shows text from the address', async () => {
@@ -204,7 +223,7 @@ describe('A login that came back refused', () => {
   it('shows it at the top when no listed broker is named', async () => {
     serve()
     renderPage('/broker?error=login_not_started&broker=nosuchbroker')
-    const message = await screen.findByText(/was not started from OpenAlgo/)
+    const message = await screen.findByText(/was not started from SUDARSHAN/)
     expect(message.closest('[data-testid^="broker-card-"]')).toBeNull()
   })
 })
@@ -318,7 +337,9 @@ describe('Switching truthfully', () => {
     const readsBefore = listReads
     fireEvent.click(confirm)
     expect(
-      await (await card('fivepaisaxts')).findByText('Could not reach OpenAlgo. Try again.')
+      await (await card('fivepaisaxts')).findByText(
+        'Could not reach SUDARSHAN. Check your connection, then try again.'
+      )
     ).toBeInTheDocument()
     expect(assigned).toEqual([])
     // Read again: the server still has Zerodha logged in.

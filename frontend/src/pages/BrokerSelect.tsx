@@ -47,11 +47,11 @@ const DATA_SUBSCRIPTION_NOTE: Record<string, string> = {
  * The sentence for a refused broker login, which comes back here as
  * /broker?error=<code>&broker=<id>. Only these fixed sentences are shown: the
  * query string is set by whoever built the link, so its text never reaches
- * the page.
+ * the page. SUDARSHAN (v0.19.0 phone review L1): in the product's own name.
  */
 const LOGIN_ERRORS: Record<string, string> = {
   login_not_started:
-    'This broker login was not started from OpenAlgo, or it took longer than 10 minutes. Start the broker login again.',
+    'This broker login was not started from SUDARSHAN, or it took longer than 10 minutes. Start the broker login again from this page.',
   form_expired: 'This login form has expired. Reload the page and try again.',
   broker_unavailable:
     'This broker could not be logged in to right now. Check its keys under Broker Configuration, then try again.',
@@ -67,7 +67,7 @@ const LOGIN_ERRORS: Record<string, string> = {
   // A sign-out on any device, or a password change, while this broker login
   // was at the broker's site.
   signed_out:
-    'Your OpenAlgo sign-in ended while this broker login was in progress. Sign in and log in to the broker again.',
+    'Your SUDARSHAN sign-in ended while this broker login was in progress. Sign in and log in to the broker again.',
 }
 const LOGIN_FAILED = 'The broker login did not complete. Try again.'
 
@@ -233,7 +233,8 @@ export default function BrokerSelect() {
               Save keys for as many brokers as you like; one broker is logged in at a time.
             </p>
           </div>
-          <div className="flex items-center gap-3 text-sm">
+          {/* SUDARSHAN (v0.19.0 phone review L1): wraps on a phone, so Sign out stays on it. */}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
             <Button asChild variant="outline" size="sm">
               <Link to={BROKER_SETUP_PATH}>
                 <Settings className="mr-2 h-4 w-4" />
