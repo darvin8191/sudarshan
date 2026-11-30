@@ -40,6 +40,29 @@ def _default_rollover(monkeypatch):
     monkeypatch.delenv("SESSION_EXPIRY_TIME", raising=False)
 
 
+def _clear_logout_records():
+    models = (auth_db.SessionCutoff, auth_db.SessionRevocation)
+    for model in models:  # every table first: a create waits on the session's open delete
+        model.__table__.create(auth_db.engine, checkfirst=True)
+    for model in models:
+        model.query.delete()
+    auth_db.db_session.commit()
+    auth_db.db_session.remove()
+    auth_db.session_cutoff_cache.invalidate()
+    auth_db._session_revocation_cache.invalidate()
+
+
+@pytest.fixture(autouse=True)
+def _no_logout_on_record():
+    """SUDARSHAN (review HIGH-2): no logout of every device on record. A logout writes the fork's
+    record (SessionCutoff) and upstream's (SessionRevocation), and another test's logout stamps
+    the real clock, later than every moment this file stops the clock at, so each of its
+    sessions would read as ended by it."""
+    _clear_logout_records()
+    yield
+    _clear_logout_records()
+
+
 @pytest.fixture
 def clock(monkeypatch):
     """Set the IST wall clock that utils.session reads."""
