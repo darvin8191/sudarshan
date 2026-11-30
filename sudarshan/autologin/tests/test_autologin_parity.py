@@ -5,7 +5,9 @@ than calling it, because that function also writes a browser session cookie, whi
 login must not create. Two tests keep the copy honest:
 
 * behaviour: both run against the same recorders and must make the same calls, in the same order,
-  with the same token arguments (the only differences are the documented device label and type);
+  with the same token arguments. The documented differences: the device label and type, and the
+  active-session row, which the auto-login writes before the token, not after it (v0.19.0 server
+  review L1, ``test_autologin_row_window.py``);
 * upstream drift: the set of calls inside ``handle_auth_success`` is pinned. When OpenAlgo adds a
   step there, this fails and says what to re-check, instead of the auto-login silently skipping it.
 """
@@ -27,22 +29,39 @@ import utils.auth_utils as auth_utils
 
 REPO = Path(__file__).resolve().parents[3]
 
-#: Everything handle_auth_success calls, as of OpenAlgo 2.0.2.8. Browser-only: get_real_ip,
-#: get_session_expiry_time, is_ajax_request, jsonify, redirect, request.headers.get,
-#: set_session_login_time, url_for. Persistence (mirrored by _apply_token): the rest.
+#: Everything handle_auth_success calls, as of OpenAlgo 2.0.3.6. Browser-only: _refused_login (the
+#: page a refused login is sent to), g.get (what a browser's login staged: nothing for the
+#: auto-login), get_real_ip, get_session_expiry_time, is_ajax_request, jsonify, mark_signed_in
+#: (the browser's sign-in stamp), redirect, request.headers.get, set_session_login_time, url_for.
+#: Persistence (mirrored by _apply_token): the rest, among them the commit guard, the fence's
+#: checks (_commit_refusal), the broker keys' publication and the deferred feed teardown (effect).
 HANDLE_AUTH_SUCCESS_CALLS = {
+    "_commit_refusal",
+    "_refused_login",
+    "auth_commit_guard",
+    "effect",
+    "end_broker_session_for_switch",
+    "g.get",
     "get_active_sessions",
     "get_real_ip",
     "get_session_expiry_time",
     "is_ajax_request",
     "jsonify",
     "len",
+    "live_broker",
     "log_login_attempt",
     "logger.error",
+    "logger.exception",
     "logger.info",
+    "mark_signed_in",
+    "publish_broker_keys",
+    "published.pop",
+    "published_snapshot",
     "redirect",
     "register_session",
     "request.headers.get",
+    "resolve",
+    "restore_published",
     "secrets.token_hex",
     "set_session_login_time",
     "should_download_master_contract",
@@ -79,10 +98,27 @@ def test_handle_auth_success_has_not_changed_under_us():
     )
 
 
+#: The keys resolve() hands both paths, so both can be seen publishing the same keys.
+KEYS = object()
+
+
+class _Upsert(Recorder):
+    """upsert_auth as the real one runs its fence: the login's final checks and the keys'
+    publication, under the guard, immediately before the write; a refusal stores nothing."""
+
+    def __call__(self, *args, **kwargs):
+        fence = kwargs.get("fence")
+        if fence is not None and fence() is not None:
+            raise AssertionError("the fence refused the parity login")
+        return super().__call__(*args, **kwargs)
+
+
 def _recorders(monkeypatch, module, log, *, should_download):
     """Point every persistence call of ``module``'s login path at shared recorders."""
+    import utils.broker_keys as broker_keys
+
     targets = {
-        "upsert_auth": Recorder("upsert_auth", log, 1),
+        "upsert_auth": _Upsert("upsert_auth", log, 1),
         "should_download_master_contract": Recorder(
             "should_download_master_contract", log, (should_download, "reason")
         ),
@@ -95,6 +131,14 @@ def _recorders(monkeypatch, module, log, *, should_download):
     }
     for name, recorder in targets.items():
         monkeypatch.setattr(module, name, recorder)
+    # The fence's checks and the keys' publication, read at call time by both paths. The keys
+    # are a marker: both paths must publish the keys resolve() gave them.
+    monkeypatch.setattr(auth_utils, "_commit_refusal", Recorder("_commit_refusal", log, None))
+    monkeypatch.setattr(broker_keys, "resolve", Recorder("resolve", log, KEYS))
+    monkeypatch.setattr(broker_keys, "live_broker", Recorder("live_broker", log, "upstox"))
+    monkeypatch.setattr(broker_keys, "published_snapshot", Recorder("published_snapshot", log, {}))
+    monkeypatch.setattr(broker_keys, "publish_broker_keys", Recorder("publish_broker_keys", log, True))
+    monkeypatch.setattr(broker_keys, "restore_published", Recorder("restore_published", log))
     sessions = Recorder("get_active_sessions", log, [{"session_id": "s"}])
     register = Recorder("register_session", log, True)
     attempt = Recorder("log_login_attempt", log)
@@ -126,11 +170,24 @@ def _manual_upstox_login(monkeypatch, *, should_download):
 
 
 def _auto_login(monkeypatch, vault, *, should_download):
+    """The auto-login's store, inside a request as the worker's report runs it (no cookie)."""
     log: list = []
     _recorders(monkeypatch, bp_module, log, should_download=should_download)
     monkeypatch.setattr(bp_module, "_vault", lambda: vault)
-    bp_module._apply_token(OWNER, FAKE_TOKEN)
+    app = Flask("parity")
+    app.secret_key = "test-only"  # pragma: allowlist secret
+    with app.test_request_context("/sudarshan/autologin/internal/report", method="POST"):
+        bp_module._apply_token(OWNER, FAKE_TOKEN)
     return [entry for entry in log if entry[0] != "remove_session"]
+
+
+def _row_first(names: list[str]) -> list[str]:
+    """A manual login's calls with its session row moved to where the auto-login writes it:
+    after the login's first checks, before anything under the commit guard."""
+    moved = [name for name in names if name != "register_session"]
+    assert len(moved) == len(names) - 1, names
+    moved.insert(moved.index("live_broker"), "register_session")
+    return moved
 
 
 @pytest.mark.parametrize("should_download", [True, False])
@@ -139,18 +196,29 @@ def test_same_calls_same_order_same_token_arguments(monkeypatch, vault, should_d
     monkeypatch.undo()
     auto = _auto_login(monkeypatch, vault, should_download=should_download)
 
-    assert [name for name, _, _ in auto] == [name for name, _, _ in manual]
+    assert [name for name, _, _ in auto] == _row_first([name for name, _, _ in manual])
     by_name = {name: (args, kwargs) for name, args, kwargs in manual}
     for name, args, kwargs in auto:
         if name == "upsert_auth":
+            manual_args, manual_kwargs = by_name[name]
+            plain = {k: v for k, v in kwargs.items() if k not in ("fence", "defer")}
+            manual_plain = {k: v for k, v in manual_kwargs.items() if k not in ("fence", "defer")}
             assert (
-                (args, kwargs)
-                == by_name[name]
-                == (
-                    (OWNER, FAKE_TOKEN, "upstox"),
-                    {"feed_token": None, "user_id": None},
-                )
+                (args, plain)
+                == (manual_args, manual_plain)
+                == ((OWNER, FAKE_TOKEN, "upstox"), {"feed_token": None, "user_id": None})
             )
+            # Both write under the guard with a fence and hand the feed teardown back.
+            assert callable(kwargs["fence"]) and callable(manual_kwargs["fence"])
+            assert isinstance(kwargs["defer"], list) and isinstance(manual_kwargs["defer"], list)
+        elif name in ("_commit_refusal", "resolve"):
+            assert (args, kwargs) == by_name[name]
+        elif name == "publish_broker_keys":
+            # The keys resolve() gave; a browser's login may also name the generation it read
+            # (if_generation), which is None for one that staged nothing, as here.
+            manual_args, manual_kwargs = by_name[name]
+            assert args == manual_args == (KEYS,)
+            assert manual_kwargs.get("if_generation") is None and kwargs == {}
         elif name in (
             "should_download_master_contract",
             "try_start_master_contract_download",
@@ -177,9 +245,15 @@ def test_the_upstox_oauth_callback_passes_no_feed_token_or_user_id():
     source = (REPO / "blueprints" / "brlogin.py").read_text(encoding="utf-8")
     generic = source.split('    else:\n        code = request.args.get("code")', 1)[1]
     assert "auth_token, error_message = auth_function(code)" in generic
-    special = 'if broker in ["angel", "compositedge", "pocketful", "definedge", "dhan", "motilal", "rmoney", "iiflcapital"]'
+    special = 'if broker in ["angel", "compositedge", "pocketful", "definedge", "dhan", "motilal", "rmoney", "iiflcapital", "nuvama"]'
     assert special in source and '"upstox"' not in special
+    # Since upstream 2.0.3.3 the callback stores through _complete_login, which claims the
+    # server-started login and then calls handle_auth_success with what it was given.
     assert (
-        'return handle_auth_success(auth_token, session["user"], broker, feed_token=feed_token)'
+        'return _complete_login(auth_token, session["user"], broker, feed_token=feed_token)'
+        in source
+    )
+    assert (
+        "return handle_auth_success(auth_token, username, broker, feed_token=feed_token, user_id=user_id)"
         in source
     )

@@ -94,6 +94,11 @@ MIGRATIONS = [
     ("migrate_alert_log.py", "Chart Alert Log (/trading alerts history)"),
     ("migrate_qty_freeze_nov_2026.py", "NSE Index Freeze Limits (2 November 2026)"),
     ("migrate_muhurat_nov_2026.py", "Muhurat Trading Hours (8 November 2026)"),
+    ("migrate_muhurat_2026.py", "Diwali Muhurat 2026 Published Timings"),
+    ("migrate_broker_keys.py", "Broker Keys, Session Sign-out and Broker Login State"),
+    ("migrate_alert_channels.py", "Alert Channels (/alerts, Slack and Discord webhooks)"),
+    ("migrate_password_reset_grants.py", "Password Reset Grants (single-use, expiring resets)"),
+    ("migrate_sandbox_charges.py", "Sandbox Brokerage and Statutory Charges"),
     # SUDARSHAN M5.13: the risk layer's own file, db/sudarshan_risk.db
     ("migrate_sudarshan_risk.py", "SUDARSHAN Risk Layer (kill switch and order guards)"),
     # SUDARSHAN review HIGH-2: a logout of every device ends every device's session
@@ -123,6 +128,12 @@ REQUIRED_MIGRATIONS = frozenset(
         # SUDARSHAN v0.5.2: a failed freeze-limit step rolls the install back instead of
         # leaving limits the exchange rejects in place behind a "completed" deploy.
         "migrate_qty_freeze_nov_2026.py",
+        # Without its table the /alerts page and the settings it saves fail.
+        "migrate_alert_channels.py",
+        # Without its table every password reset is refused.
+        "migrate_password_reset_grants.py",
+        # Without its funds columns every sandbox order is refused.
+        "migrate_sandbox_charges.py",
     }
 )
 

@@ -195,17 +195,46 @@ export const KIND_DEFAULTS: Record<
   time: { frequency: 'per_candle', candle: 'day', cooldown: 0 },
 }
 
+/** India's clock: a time alert's time is a time of day there. */
+const IST_OFFSET_MS = 5.5 * 3_600_000
+const DAY_MS = 86_400_000
+
+/**
+ * Whether a time alert's time ('HH:MM') is still ahead today, at `now` (epoch ms), as the service
+ * decides it: one saved at or after its time today waits for its next day (timed.py, "set after").
+ */
+export function aheadToday(at: string, now: number): boolean {
+  const [hours, minutes] = at.split(':').map(Number)
+  if (!Number.isInteger(hours) || !Number.isInteger(minutes)) return false
+  const sinceMidnight = (((now + IST_OFFSET_MS) % DAY_MS) + DAY_MS) % DAY_MS
+  return (hours * 60 + minutes) * 60_000 > sinceMidnight
+}
+
 /**
  * What a time alert will send, before it is saved: "Sends at 14:45 on NIFTY's expiry days: its
- * last price, the change on the day and today's high and low."
+ * last price, the change on the day and today's high and low." Once, it names today as the
+ * service decides (review L2): today while its time is still ahead (`ahead`) and today is one of
+ * its days, else its next day. A contract (`contract`) has one expiry day, its own.
  */
-export function timePreview(name: string, at: string, days: 'trading' | 'expiry', once: boolean) {
+export function timePreview(
+  name: string,
+  at: string,
+  days: 'trading' | 'expiry',
+  once: boolean,
+  { contract = false, ahead = false }: { contract?: boolean; ahead?: boolean } = {}
+) {
   const what = 'last price, the change on the day and today’s high and low.'
-  const when = once ? `Sends once, at ${at} on` : `Sends at ${at} on`
+  const when = once ? `Sends once, at ${at}` : `Sends at ${at}`
+  if (days === 'expiry' && contract) return `${when} on its expiry day: ${name}’s ${what}`
   if (days === 'expiry') {
-    return `${when} ${name}’s ${once ? 'next expiry day' : 'expiry days'}: its ${what}`
+    if (!once) return `${when} on ${name}’s expiry days: its ${what}`
+    const today = ahead ? ', today if it is one' : ''
+    return `${when} on ${name}’s next expiry day${today}: its ${what}`
   }
-  return `${when} ${once ? 'the next trading day' : 'trading days'}: ${name}’s ${what}`
+  if (!once) return `${when} on trading days: ${name}’s ${what}`
+  return ahead
+    ? `${when} today, or on the next trading day if today is not one: ${name}’s ${what}`
+    : `${when} on the next trading day: ${name}’s ${what}`
 }
 
 /** The note a new expiry-day alert starts with: alerts read no positions (owner's decision A5). */

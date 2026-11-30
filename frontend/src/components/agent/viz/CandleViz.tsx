@@ -42,6 +42,7 @@ import type { Bar, Chart, SeriesStyle, SeriesType } from 'openalgo-charts'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { useThemeStore } from '@/stores/themeStore'
+import { CHART_BRANDING } from '@/sudarshan/brand'
 import { asNumber, asRecord, asText, parseBars } from './spec'
 
 /** Most overlays one chart draws. The backend caps at six; this is the guard. */
@@ -289,23 +290,10 @@ export function CandleViz({ spec, title, source, variant = 'figure', className }
         // host that adds its own gets two marks stacked in the corner. This
         // configures the one that is already there.
         //
-        // The glyph, not the app icon: that asset is a full-bleed plate whose
-        // mark fills under half of it, so scaling it up scales the padding too.
-        // Sized proportionally to the card, because a mark sized for a full
-        // screen would sit on the candles rather than under them.
-        branding: {
-          src: '/images/openalgo-glyph.svg',
-          position: 'bottom-left',
-          height: inline ? 15 : 22,
-          padding: 3,
-          margin: 8,
-          opacity: 0.8,
-          // Mark alone at rest; the wording unrolls to its right on hover, so
-          // it names itself when looked at without occupying the corner always.
-          label: 'OpenAlgo Charts',
-          labelColor: mode === 'dark' ? '#e4e8f4' : '#3c4354',
-          href: 'https://openalgo.in',
-        },
+        // SUDARSHAN (v0.19.0 phone review L4): SUDARSHAN's corner mark, with no
+        // link, as on every chart of the app. Smaller on an inline card, because
+        // a mark sized for a full screen would sit on the candles.
+        branding: inline ? { ...CHART_BRANDING, height: 15 } : CHART_BRANDING,
       })
       instance = created
       // The component can unmount inside the awaits above, in which case the

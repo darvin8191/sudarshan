@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createChart } from 'openalgo-charts'
 import { buildChartTheme } from '@/lib/trading/chartTheme'
 import { useThemeStore } from '@/stores/themeStore'
+import { CHART_BRANDING } from '@/sudarshan/brand'
 
 export interface SeriesSpec {
   name: string
@@ -43,7 +44,11 @@ export function PortfolioLineChart({ series, height = 320, format }: Props) {
     // are the same chart wearing the same colours.
     // No height option: the engine sizes itself to its container, which the
     // wrapper below fixes.
-    const chart = createChart(el, { theme: buildChartTheme(mode, appMode) })
+    // SUDARSHAN (v0.19.0 phone review L4): SUDARSHAN's corner mark, never the engine's own link.
+    const chart = createChart(el, {
+      theme: buildChartTheme(mode, appMode),
+      branding: CHART_BRANDING,
+    })
 
     const handles = series.map((s) =>
       chart.addSeries(s.area ? 'area' : 'line', {

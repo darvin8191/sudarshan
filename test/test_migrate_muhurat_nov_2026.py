@@ -82,11 +82,18 @@ def _day(engine):
         return {row.exchange_code: (row.is_open, row.start_time, row.end_time) for row in rows}
 
 
+#: The exchanges upstream's seed has on 8 November besides this script's seven. NCO arrived with
+#: upstream 2.0.3.2 (its seed and upgrade/migrate_muhurat_2026.py); this script never touches it.
+UPSTREAM_ONLY = frozenset({"NCO"})
+
+
 def _windows(engine):
-    """8 November's windows: exchange -> (start, end), None when closed."""
+    """8 November's windows of the exchanges this script moves: exchange -> (start, end), None
+    when closed."""
     return {
         exchange: (start, end) if is_open else None
         for exchange, (is_open, start, end) in _day(engine).items()
+        if exchange not in UPSTREAM_ONLY
     }
 
 
@@ -144,6 +151,8 @@ def test_the_seed_carries_the_published_hours(monkeypatch):
 
     assert muhurat["holiday_type"] == "SPECIAL_SESSION"
     assert muhurat["closed"] == []
+    assert set(windows) - set(PUBLISHED) == UPSTREAM_ONLY
+    windows = {exchange: window for exchange, window in windows.items() if exchange in PUBLISHED}
     assert windows == PUBLISHED
 
     def clock(ms):

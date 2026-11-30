@@ -304,8 +304,17 @@ async function pageChecks(page: Page) {
  * and each script of the name reach past what holds them, and the size the caps and the
  * Devanagari are seen at. Under Larger text the bar is drawn at its usual size (theme.css,
  * `sd-app-bar`), so a computed size is taken through the zoom it is drawn with.
+ *
+ * Read once no face the page asked for is still loading (v0.19.0 phone review L10): read while the
+ * web fonts load, the bar was laid out in the fallback face and the caps came out 7.91 px against
+ * their 8 px floor, a moment before the phone shows them at their size. A face that is refused
+ * (the "before the fonts arrive" cases) has finished loading too, so those still measure the
+ * fallback. The app bar case whose fonts arrive late proves the wait.
  */
 async function measureBar(page: Page) {
+  await expect
+    .poll(() => page.evaluate(async () => (await document.fonts.ready).status))
+    .toBe('loaded')
   return page.evaluate(() => {
     const doc = document.documentElement
     const row = document.querySelector('[data-testid="navbar-row"]') as HTMLElement
@@ -406,9 +415,15 @@ test.describe(`the dashboard at ${WIDTH} x 800`, () => {
     { name: 'in Live mode with the kill switch chip and Larger text', analyze: false, fonts: true, kill: true, larger: true },
     { name: 'in Analyze mode with the kill switch chip and Larger text', analyze: true, fonts: true, kill: true, larger: true },
     { name: 'in Analyze mode with the kill switch chip and Larger text before the fonts arrive', analyze: true, fonts: false, kill: true, larger: true },
+    { name: 'in Analyze mode with the kill switch chip and Larger text, the fonts arriving late', analyze: true, fonts: true, kill: true, larger: true, late: true },
   ]) {
     test(`the app bar never widens the page: ${bar.name}`, async ({ page }, info) => {
       if (!bar.fonts) await page.route('**/*.woff2', (route) => route.abort())
+      if (bar.late)
+        await page.route('**/*.woff2', async (route) => {
+          await new Promise((arrive) => setTimeout(arrive, 1_500))
+          await route.continue()
+        })
       if (bar.larger) await keep(page, LARGER)
       await serve(page, { ...STATES[0], analyze: bar.analyze, kill: bar.kill })
       await expect(page.getByTestId('status-row')).toHaveAttribute('data-ready', 'true')

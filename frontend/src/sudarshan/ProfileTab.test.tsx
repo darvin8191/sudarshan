@@ -4,7 +4,7 @@
  */
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/client')>()),
@@ -14,12 +14,17 @@ vi.mock('@/api/client', async (importOriginal) => ({
 import ProfilePage from '@/pages/Profile'
 
 function renderAt(path: string) {
+  // Upstream's initialProfileTab (2.0.3.3) reads the browser's address, which BrowserRouter
+  // keeps in step with the route; a MemoryRouter does not, so the address is set here.
+  window.history.pushState({}, '', path)
   render(
     <MemoryRouter initialEntries={[path]}>
       <ProfilePage />
     </MemoryRouter>
   )
 }
+
+afterEach(() => window.history.pushState({}, '', '/'))
 
 describe('Profile, opened from the alert settings', () => {
   it('opens on Display, with the market alert sound switch', async () => {

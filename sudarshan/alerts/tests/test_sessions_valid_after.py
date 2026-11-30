@@ -344,13 +344,20 @@ def test_a_logout_time_that_cannot_be_written_is_tried_again_and_then_said(
     app, connect, teardown = world
     laptop = device(app, "192.0.2.1")
     log_in(laptop)
-    calls = []
+    calls, upstream_calls = [], []
 
     def cannot_write(username, when):
         calls.append(when)
         return False
 
+    def upstream_cannot_write(username, field):
+        # Upstream's record of the same ending (since 2.0.3.3) is in the same database, so the
+        # locked database or the full disk refuses it too.
+        upstream_calls.append(field)
+        return False
+
     monkeypatch.setattr(auth_db, "set_sessions_valid_after", cannot_write)
+    monkeypatch.setattr(auth_db, "_record_revocation", upstream_cannot_write)
     answer = answer_to(laptop, ending)
 
     assert answer.status_code == 200, answer.get_data(as_text=True)
@@ -360,6 +367,39 @@ def test_a_logout_time_that_cannot_be_written_is_tried_again_and_then_said(
     assert "log out" in body["message"].lower()  # what to do
     assert len(calls) == 2  # tried once more, at the same moment
     assert calls[0] == calls[1]
+    assert upstream_calls == ["revoked_at"]
+
+
+@pytest.mark.parametrize("ending", ENDINGS)
+def test_a_logout_time_only_upstream_s_record_holds_still_ends_the_other_devices(
+    world, monkeypatch, ending
+):
+    """Since upstream 2.0.3.3 an ending writes two records, ours and upstream's
+    (session_revocations), and each refuses every other device's next request on its own. When
+    ours cannot be written and upstream's is, the other devices are signed out, so the answer is
+    success, which stays true: the phone is refused, its socket is not let back in, its refusal
+    tears nothing down, and a password change or reset keeps the Upstox login (review L7)."""
+    app, connect, teardown = world
+    laptop, phone = device(app, "192.0.2.1"), device(app, "192.0.2.2")
+    log_in(laptop)
+    log_in(phone)
+    calls = []
+
+    def cannot_write(username, when):
+        calls.append(when)
+        return False
+
+    monkeypatch.setattr(auth_db, "set_sessions_valid_after", cannot_write)
+    answer = answer_to(laptop, ending)
+
+    assert answer.get_json()["status"] == "success", answer.get_json()
+    assert len(calls) == 2
+    after_ending = list(teardown)
+    assert not answered(phone)
+    assert not connect(phone).is_connected()
+    assert teardown == after_ending
+    if ending != "logout":
+        assert auth_db.get_auth_token(OWNER) == TOKEN
 
 
 @pytest.mark.parametrize("ending", ENDINGS)

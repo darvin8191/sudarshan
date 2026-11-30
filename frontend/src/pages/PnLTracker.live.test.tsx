@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@/lib/MarketDataManager', () => import('@/test/marketDataHarness'))
 
 // jsdom has no canvas: a chart that accepts every call and draws nothing.
-vi.mock('lightweight-charts', () => {
+vi.mock('openalgo-charts', () => {
   const inert = (): unknown =>
     new Proxy(() => {}, {
       get: (_target, prop) => {
@@ -24,9 +24,9 @@ vi.mock('lightweight-charts', () => {
     })
   return {
     createChart: () => inert(),
-    BaselineSeries: {},
-    ColorType: { Solid: 'solid' },
-    CrosshairMode: { Normal: 0 },
+    withAlpha: (color: string) => color,
+    lightTheme: {},
+    darkTheme: {},
   }
 })
 vi.mock('html2canvas-pro', () => ({ default: vi.fn() }))
@@ -42,10 +42,12 @@ vi.mock('@/api/trading', () => ({
 vi.mock('@/stores/authStore', () => ({
   useAuthStore: () => ({ apiKey: 'test-api-key', user: { broker: 'upstox' } }),
 }))
-vi.mock('@/stores/themeStore', () => ({
-  onModeChange: () => () => {},
-  useThemeStore: () => ({ mode: 'light' }),
-}))
+vi.mock('@/stores/themeStore', () => {
+  const state = { mode: 'light', appMode: 'live' }
+  const useThemeStore = (select?: (s: typeof state) => unknown) => (select ? select(state) : state)
+  useThemeStore.getState = () => state
+  return { onModeChange: () => () => {}, useThemeStore }
+})
 const calendar = {
   isMarketOpen: () => true,
   isAnyMarketOpen: () => true,

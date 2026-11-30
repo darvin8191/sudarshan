@@ -10,6 +10,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/reset-password': 'Reset Password',
   '/download': 'Download',
   '/broker': 'Select Broker',
+  '/broker/config': 'Broker Configuration',
   '/dashboard': 'Dashboard',
   '/watchlist': 'Watchlist', // SUDARSHAN M8.2
   '/positions': 'Positions',
@@ -39,6 +40,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/straddlepnl': 'Straddle P&L',
   '/volsurface': 'Vol Surface',
   '/gex': 'GEX Dashboard',
+  '/strikeprofile': 'Strike Profile',
   '/ivsmile': 'IV Smile',
   '/oiprofile': 'OI Profile',
   '/websocket/test': 'WebSocket Test',

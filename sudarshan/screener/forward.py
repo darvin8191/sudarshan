@@ -397,7 +397,10 @@ def report(
         )
     if minutes is not None and counting_since and period_from < counting_since:
         sample += f" Entries are kept from {_day(counting_since, True)}."
-    at = datetime.fromtimestamp(now / 1000, IST).strftime("%H:%M")
+    # The day too, as the ex-dates line says it, so a tab left open over a weekend never reads
+    # Friday's figures as worked out this morning (v0.18.0 review L6).
+    moment = datetime.fromtimestamp(now / 1000, IST)
+    worked = f"{moment:%H:%M} on {moment:%a} {moment.day} {moment:%b}"
     return {
         "screen_id": screen_id,
         "days": days,
@@ -416,7 +419,7 @@ def report(
             "title": WORDS["title"],
             "sample": sample,
             "caution": WORDS["caution"],
-            "line": f"Worked out at {at} from the screener's own prices.",
+            "line": f"Worked out at {worked} from the screener's own prices.",
         },
     }
 

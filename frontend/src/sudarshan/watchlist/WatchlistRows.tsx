@@ -81,7 +81,6 @@ function Name({
   mark,
   metric,
   roomy,
-  whole,
   parts,
 }: {
   symbol: string
@@ -104,17 +103,15 @@ function Name({
    * M8.3 GA6.2: figures sit beside it. v0.17.0 review M1: it keeps its whole width (`flex-initial`)
    * and the figures take only what is left (`FigureCells` grows from nothing), so a figure column is
    * drawn only while the name stays whole ("BANKNIFTY 58500 PE" was cut to "BANKNIFTY 5850..." at a
-   * 7rem floor); only a name that cannot fit beside the price at all is cut, with no figure shown.
+   * 7rem floor). A name that cannot fit beside the price at all wraps, as below, with no figure.
    */
   roomy?: boolean
-  /** v0.17.0 review L2: an expired row's name and date wrap onto a second line, never cut. */
-  whole?: boolean
 }) {
   const named = describe(symbol, exchange)
-  // v0.18.0: with no figures beside it, the name wraps between its parts ("BANKNIFTY 58500" over
-  // "PE") where it does not fit beside the price, never inside one unless that part alone is wider
-  // than the line: it was cut at 320 px with Larger text. A row with figures keeps M1's rule.
-  const fit = whole || !roomy ? 'break-words' : 'truncate'
+  // Never cut (v0.18.0, and review L4 for a row with figures): where the name does not fit beside
+  // the price it wraps between its parts ("BANKNIFTY 58500" over "PE"), never inside one unless that
+  // part alone is wider than the line, and the figures give way first. An expired row's name and
+  // date (v0.17.0 review L2) wrap the same way.
   return (
     <span
       className={cn(
@@ -125,7 +122,7 @@ function Name({
     >
       <span className="flex min-w-0 items-center gap-2">
         {mark?.flag != null && <MarkGlyph mark={mark.flag} /> /* F8 */}
-        <span className={cn(fit, 'text-[0.9375rem] leading-tight font-semibold')} title={symbol}>
+        <span className="break-words text-[0.9375rem] leading-tight font-semibold" title={symbol}>
           {named.title}
         </span>
         {
@@ -152,12 +149,7 @@ function Name({
         {chip && <ChipMark chip={chip} />}
       </span>
       <span className="flex min-w-0 flex-wrap items-center gap-x-2">
-        <span
-          className={cn(
-            'min-w-0 text-xs leading-tight font-medium text-[color:var(--text-tertiary)]',
-            fit
-          )}
-        >
+        <span className="min-w-0 break-words text-xs leading-tight font-medium text-[color:var(--text-tertiary)]">
           {named.detail}
         </span>
         {/* F7: "Holding 25" and "Position +65", in ink; nothing for zero. */}
@@ -305,7 +297,6 @@ const PriceRow = memo(function PriceRow({
         mark={expired && mark ? { ...mark, expired: false } : mark} // TD1: said once, with its day
         metric={metric} // F16
         roomy={shown} // M8.3
-        whole={expired !== undefined} // L2
       />
       {shown && <FigureCells cells={cells} grey={figures.stale || figures.outside !== undefined} />}
       {expired ? (

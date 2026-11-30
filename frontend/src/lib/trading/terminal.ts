@@ -30,6 +30,7 @@ import {
   type AlertSource,
   type AlertsDocument,
   type Bar,
+  type BarsRequest,
   BuySellButtons,
   ChartObjects,
   type ChartTheme,
@@ -139,9 +140,17 @@ import {
 } from './priceAxis'
 import { parseRangeChoice, type RangeChoice, serializeRangeChoice } from './rangeChoice'
 import { replayTiming } from './replayTiming'
-import { applySessionHours, sessionCalendarFor } from './sessionHours' // SUDARSHAN M4.1: the hours
+import {
+  applySessionHours,
+  prepareSessionHours,
+  sessionCalendar,
+  sessionCalendarFor, // SUDARSHAN M4.1: the hours the live bar opens on
+  sessionCalendarRevision,
+} from './sessionHours'
 import type { SymbolRef } from './startSymbol'
 import { TerminalComparisons } from './terminalComparisons'
+import { createTradingTimeframes } from './timeframeFeed'
+import { chartTimeframePreferences } from './timeframePreferences'
 import type { PreparedReplayMember } from './workspaceReplay'
 import {
   createWorkspacePanePreferences,
@@ -1217,6 +1226,7 @@ export class TradingTerminal {
    * must never be confidently wrong about a price.
    */
   private cachedBars: ReturnType<typeof withBarCache> | null = null
+  private timeframes: ReturnType<typeof createTradingTimeframes> | null = null
   /** One owner for warm history, authoritative repair, paging and live merges. */
   private data: DataLoadingController | null = null
   private offData: (() => void) | null = null
@@ -1448,8 +1458,8 @@ export class TradingTerminal {
    */
   private alertFacts(event: { time?: number; index?: number; price?: number }): AlertFacts {
     const bars = this.shownBars
-    // On a transformed chart an element's own volume is not traded volume (a
-    // Kagi line keeps its thickness there), so read what the volume bars show.
+    // On a Kagi chart an element's own volume is its line thickness, not traded
+    // volume, so read what the volume bars show on every transformed chart.
     const at = this.withDrawnVolume(
       (typeof event.index === 'number' && event.index >= 0 && event.index < bars.length
         ? bars[event.index]
@@ -1875,9 +1885,10 @@ export class TradingTerminal {
   /**
    * A drawn element with the volume the volume bars show under it.
    *
-   * On a transformed chart an element's own `volume` is not traded volume: a
-   * Kagi line keeps its thickness there (1 or 0) and a brick carries none. The
-   * readout reads the volume summed under the element instead, as it is drawn.
+   * On a Kagi chart an element's own `volume` is not traded volume: the line
+   * keeps its thickness there (1 or 0). Other elements carry their traded volume
+   * since openalgo-charts 2.6.8, but the readout reads the volume summed under
+   * the element on every transformed chart, so it always matches the bars drawn.
    */
   private withDrawnVolume(bar: Bar | null): Bar | null {
     if (!bar || !this.transformed()) return bar
@@ -2960,21 +2971,23 @@ export class TradingTerminal {
     // broker session, the same bar cache, and the same rule about never
     // serving a forming bar from it. Nothing about the key reaches a chart
     // setting, so a saved layout carries the study's symbol and no credential.
-    this.chart.setBarsProvider(async (request) => {
-      const feed = this.cachedBars ?? this.rest
-      if (!feed) return []
-      const bars = await feed.getBars({
-        symbol: request.symbol,
-        // An indicator naming only a symbol means "on this chart's exchange",
-        // which is the common case for a benchmark on the same venue.
-        exchange: request.exchange ?? this.sym?.exchange ?? '',
-        interval: request.interval,
-        from: request.from,
-        to: request.to,
-        signal: request.signal,
+    if (this.timeframes) this.chart.setBarsProvider(this.timeframes.provider)
+    else
+      this.chart.setBarsProvider(async (request) => {
+        const feed = this.timeframes?.feed ?? this.cachedBars ?? this.rest
+        if (!feed) return []
+        const bars = await feed.getBars({
+          symbol: request.symbol,
+          // An indicator naming only a symbol means "on this chart's exchange",
+          // which is the common case for a benchmark on the same venue.
+          exchange: request.exchange ?? this.sym?.exchange ?? '',
+          interval: request.interval,
+          from: request.from,
+          to: request.to,
+          signal: request.signal,
+        })
+        return bars
       })
-      return bars
-    })
   }
 
   /** Safe link metadata for the active chart branding, if it supplies a destination. */
@@ -4716,12 +4729,17 @@ export class TradingTerminal {
       this.applyingIndicators = true
       try {
         if (this.activeIndicators.every((record) => record.paneIndex !== undefined)) {
-          chart.restoreState({
+          const report = chart.restoreState({
             version: 1,
             indicators: this.activeIndicators as IndicatorState[],
             drawings: this.draw?.toJSON() ?? this.drawJson,
             alerts: this.alertJson,
           })
+          // A study that cannot be rebuilt is refused, not thrown, and the
+          // chart is left without it. Failing here keeps the tracked studies:
+          // the sync below would otherwise save the bare chart over them.
+          if (!report.applied)
+            throw new Error(report.reason ?? 'The saved studies could not be applied')
         } else {
           // Legacy duplicate healing happens during migration. Modern templates
           // may intentionally contain identical studies, including a shared pane.
@@ -4803,8 +4821,18 @@ export class TradingTerminal {
     chartRuns: boolean
   ): IndicatorField {
     if (field.type !== 'interval' || field.options !== undefined) return field
+    const choices = [
+      ...new Set([
+        ...this.availableIntervals,
+        ...chartTimeframePreferences().custom(),
+        'W',
+        'M',
+        'Q',
+        'Y',
+      ]),
+    ]
     const offered = chartRuns
-      ? this.availableIntervals.filter((code) => isKnownInterval(code))
+      ? choices.filter((code) => this.supportsInterval(code) && isKnownInterval(code))
       : this.availableIntervals
     // The empty entry is "the chart's own interval", which is how a study says
     // it is not folding at all.
@@ -5338,12 +5366,20 @@ export class TradingTerminal {
 
   private installComparisons(): void {
     const chart = this.chart
-    const feed = this.cachedBars ?? this.rest
+    const feed = this.timeframes?.feed ?? this.cachedBars ?? this.rest
     if (!chart || !feed || this.destroyed) return
     let setup = Promise.resolve()
     if (!this.comparisons) {
       const comparisons = new TerminalComparisons({
         feed,
+        ...(this.timeframes
+          ? {
+              bucketStart: (request: BarsRequest, time: number) =>
+                sessionCalendar({ ...request, from: time, to: time + 1 })
+                  ? this.timeframes!.bucketStart(request, time)
+                  : null,
+            }
+          : {}),
         ws: { url: this.wsUrl, apiKey: this.apiKey },
         now: () => this.gridNow(),
         onChange: () => {
@@ -7170,7 +7206,7 @@ export class TradingTerminal {
       from: to - lookbackDays(this.interval) * 86400,
       to,
     }
-    const inner = this.cachedBars ?? this.rest
+    const inner = this.timeframes?.feed ?? this.cachedBars ?? this.rest
     if (!inner) return false
     const feed = this.exprFeed ?? new ExpressionFeed(inner, () => this.exprLegExchange)
     let bars: readonly Bar[]
@@ -7275,7 +7311,7 @@ export class TradingTerminal {
     opts: { silent?: boolean; strict?: boolean },
     ticket: number
   ): Promise<boolean> {
-    const feed = this.cachedBars ?? this.rest
+    const feed = this.timeframes?.feed ?? this.cachedBars ?? this.rest
     if (!feed) return false
     /**
      * Claim this load. Two awaits follow -- the symbol lookup and the bars --
@@ -7445,9 +7481,17 @@ export class TradingTerminal {
   }
 
   /* ── toolbar setters (called by the React page) ───────────────────────── */
+  /** Native choices work without a calendar; custom choices require compatible source metadata. */
+  supportsInterval(code: string, exchange = this.sym?.exchange ?? 'NSE'): boolean {
+    return (
+      this.timeframes?.supports(code, { symbol: this.sym?.symbol ?? '', exchange }) ??
+      this.availableIntervals.includes(code)
+    )
+  }
+
   setInterval(iv: string): string {
     if (iv === this.interval) return iv
-    if (!this.availableIntervals.includes(iv)) {
+    if (!this.supportsInterval(iv)) {
       this.toast(`The connected feed does not support ${iv}`, 'err')
       return this.interval
     }
@@ -8144,7 +8188,38 @@ export class TradingTerminal {
       },
     })
     this.cachedBars = withBarCache(this.rest, { ttlMs: 10 * 60_000 })
-    this.exprFeed = new ExpressionFeed(this.cachedBars, () => this.exprLegExchange)
+    this.trade = new OpenAlgoTradeFeed({ baseUrl: '', apiKey: this.apiKey, strategy: STRATEGY })
+
+    // broker-supported intervals → the timeframe dropdown
+    let groups: IntervalGroup[]
+    let capabilitiesKnown = true
+    try {
+      const j = await this.api<{ data?: IntervalData }>('intervals')
+      groups = intervalGroups(j.data || {})
+    } catch (error) {
+      if (this.initialWorkspacePane) throw error
+      capabilitiesKnown = false
+      groups = intervalGroups({ minutes: ['1m', '5m', '15m'], hours: ['1h'], days: ['D'] })
+    }
+    // The pane may have closed while intervals loaded. Do not reopen its resources.
+    if (this.destroyed) {
+      if (this.initialWorkspacePane) throw new Error('Workspace preparation was cancelled')
+      return
+    }
+    this.availableIntervals = groups.flatMap((group) => group.items)
+    const savedSymbol = this.initialWorkspacePane ?? savedInstrument(this.lsGet('symbol'))
+    const exchange = savedSymbol?.exchange ?? 'NSE'
+    await prepareSessionHours(this.apiKey, { symbol: '', exchange, interval: 'D' })
+    if (this.destroyed) return
+    this.timeframes = createTradingTimeframes(this.cachedBars, {
+      providerId: 'openalgo',
+      nativeIntervals: this.availableIntervals,
+      calendar: (request) => (capabilitiesKnown ? sessionCalendar(request) : null),
+      calendarRevision: sessionCalendarRevision,
+      prepare: (request) => prepareSessionHours(this.apiKey, request),
+      now: nowSec,
+    })
+    this.exprFeed = new ExpressionFeed(this.timeframes.feed, () => this.exprLegExchange)
     // Repair follows the stream: one small refresh a moment after each bar
     // closes, an immediate one when the stream skips a bucket, and each asks
     // history for the last few bars only. SUDARSHAN M4.1: the controller's own
@@ -8165,23 +8240,7 @@ export class TradingTerminal {
     document.addEventListener('visibilitychange', this.onVisibilityChange)
     this.onVisibilityChange()
     this.resync.start() // SUDARSHAN M4.1
-    this.trade = new OpenAlgoTradeFeed({ baseUrl: '', apiKey: this.apiKey, strategy: STRATEGY })
 
-    // broker-supported intervals → the timeframe dropdown
-    let groups: IntervalGroup[]
-    try {
-      const j = await this.api<{ data?: IntervalData }>('intervals')
-      groups = intervalGroups(j.data || {})
-    } catch (error) {
-      if (this.initialWorkspacePane) throw error
-      groups = intervalGroups({ minutes: ['1m', '5m', '15m'], hours: ['1h'], days: ['D'] })
-    }
-    // The pane may have closed while intervals loaded. Do not reopen its resources.
-    if (this.destroyed) {
-      if (this.initialWorkspacePane) throw new Error('Workspace preparation was cancelled')
-      return
-    }
-    this.availableIntervals = groups.flatMap((group) => group.items)
     if (this.initialWorkspacePane) {
       const pane = this.initialWorkspacePane
       // Only what this pane holds: the validation below reads the registry for
@@ -8191,7 +8250,10 @@ export class TradingTerminal {
       this.assertWorkspacePreparation()
       validateWorkspacePaneSupport(pane, {
         chartTypes: new Set(Object.keys(CHART_TYPES)),
-        intervals: new Set(this.availableIntervals),
+        intervals: new Set([
+          ...this.availableIntervals,
+          ...(this.supportsInterval(pane.interval, pane.exchange) ? [pane.interval] : []),
+        ]),
         indicators: new Set(registeredIndicators().map((study) => study.id)),
       })
       if (
@@ -8201,7 +8263,9 @@ export class TradingTerminal {
         throw new Error(`Unsupported workspace profile interval: ${pane.interval}`)
       this.interval = pane.interval
     } else {
-      this.interval = pickInterval(groups, this.lsGet('interval'))
+      const saved = this.lsGet('interval')
+      this.interval =
+        saved && this.supportsInterval(saved, exchange) ? saved : pickInterval(groups, saved)
     }
     if (!this.initialWorkspacePane && isProfileKind(this.ctype)) {
       const interval = this.compatibleProfileInterval(this.ctype)
@@ -8396,6 +8460,8 @@ export class TradingTerminal {
     this.offData = null
     this.data?.destroy()
     this.data = null
+    this.timeframes?.destroy()
+    this.timeframes = null
     this.detachAlerts()
     this.detachObjects()
     this.detachDrawing()

@@ -177,26 +177,34 @@ export function useLiveRows({
   }, [instruments, today, refused])
   const expiredKey = [...expired.keys()].join(',')
 
-  // F9: what the socket follows. Without `follow` it is the whole list, as it was.
-  const displayKeys = follow?.order && follow.order.length === items.length ? follow.order : null
+  // F9: what the socket follows. Without `follow` it is the whole list, as it was. The list's own
+  // rows (an OpenAlgo item: a positive id) decide whether it is long; the follow rows' contracts,
+  // the open sheet's and the picker's (negative ids) are counted in the cap before them, never in
+  // a window (readiness L2: an own list of 249 and a strike row was followed as a window of 120).
   const itemKeys = itemsKey === '' ? [] : itemsKey.split(',')
-  const shownKeys = (displayKeys ?? itemKeys).filter((key) => !expired.has(key)) // TD1
+  const listed = (index: number) => (items[index]?.id ?? 0) > 0
+  const listKeys = itemKeys.filter((_, index) => listed(index))
+  const displayKeys = follow?.order && follow.order.length === listKeys.length ? follow.order : null
+  const shownKeys = (displayKeys ?? listKeys).filter((key) => !expired.has(key)) // TD1
+  const leadKeys = itemKeys.filter((key, index) => !listed(index) && !expired.has(key))
   const start = useFollowWindow(shownKeys.length, follow?.listKey ?? '')
   const sheetKey = follow?.sheet?.filter((key) => !expired.has(key)).join(',') ?? '' // TD1
   const underlyingKey = follow?.underlyings?.join(',') ?? ''
   const strikes = follow?.strikes
   const shownJoined = shownKeys.join(',')
+  const leadJoined = leadKeys.join(',')
   // biome-ignore lint/correctness/useExhaustiveDependencies: the joined keys are the identity of the inputs; the arrays are new on every render
   const plan = useMemo(() => {
     if (!follow) return null
-    const rows: FollowRow[] = shownKeys.map((key) => ({ key, keys: strikes?.get(key) }))
+    const rowOf = (key: string): FollowRow => ({ key, keys: strikes?.get(key) })
     return followPlan({
       sheet: sheetKey === '' ? [] : sheetKey.split(','),
       underlyings: underlyingKey === '' ? [] : underlyingKey.split(','),
-      rows,
+      lead: leadKeys.map(rowOf),
+      rows: shownKeys.map(rowOf),
       start,
     })
-  }, [follow !== undefined, shownJoined, sheetKey, underlyingKey, strikes, start])
+  }, [follow !== undefined, shownJoined, leadJoined, sheetKey, underlyingKey, strikes, start])
   const followedKey = plan ? [...plan.keys].sort().join(',') : ''
   // biome-ignore lint/correctness/useExhaustiveDependencies: followedKey and expiredKey are the identity of the followed set
   const followed = useMemo(

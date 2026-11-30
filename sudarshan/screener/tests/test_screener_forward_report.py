@@ -4,28 +4,36 @@ The hand-typed vectors (``vectors/forward_report.json``) go through the pure rep
 average, median and the middle half, the three sample bands and their words, the rule filter and
 ``all``, today's candles not closed yet. The op is held to its bounds (10, 30 or 100 sessions, the
 1 s budget), to the screen's own entries of the period, to today's measured on the fly from the
-store's bars, and to reading the store alone: no feed, no OpenAlgo, no network.
+store's bars, and to reading the store alone: no feed, no OpenAlgo, no network. It is also held
+to leaving the service's loop free while it works, and to stopping once its budget is spent (M1
+of the v0.18.0 review).
 """
 
 from __future__ import annotations
 
 import asyncio
+import gc
 import json
+import os
 import socket
+import threading
+import time
 from pathlib import Path
 
 import pytest
 from screener_helpers import ms
+from sqlalchemy import insert
 from test_screener_runtime import Calendar
 
 from sudarshan.screener import forward, migrations, spec
 from sudarshan.screener import store as store_module
 from sudarshan.screener.contract import OPS
 from sudarshan.screener.ops import REGISTRY, ApiError
-from sudarshan.screener.returns_ops import period_from
+from sudarshan.screener.returns_ops import WORDS, period_from
 from sudarshan.screener.service import Service
 from sudarshan.screener.store import OWNER, ScreenerStore
 from sudarshan.screener.tests.test_screener_service import FERNET, settings_for
+from sudarshan.tasks import cancel_and_wait
 
 VECTORS = json.loads((Path(__file__).parent / "vectors" / "forward_report.json").read_text())
 HORIZONS = ("1", "3", "5", "10", "close")
@@ -236,7 +244,9 @@ def test_the_op_answers_the_screens_entries_with_todays_measured_on_the_fly(serv
         "From 2 entries since its conditions changed (24 Nov). Earlier: 1 more. Entries are kept "
         "from 20 Nov 2026."
     )
-    assert got["words"]["line"] == "Worked out at 11:20 from the screener's own prices."
+    assert (
+        got["words"]["line"] == "Worked out at 11:20 on Wed 25 Nov from the screener's own prices."
+    )
     today = got["rows"][0]
     assert today["session"] == 20261125 and today["price"] == 100000
     assert today["moves"]["1"] == "0.50" and today["moves"]["3"] == "0.80"
@@ -272,3 +282,134 @@ def test_a_day_screen_answers_its_own_sentence(service):
     got = call(service, id=screen["id"])
     assert got["tf"] == "after_close"
     assert got["words"]["sample"].startswith("This screen checks once a day, after the close.")
+
+
+# ---- a busy screen: the loop stays free, and the work stops at the budget (M1) ----------------------
+LATE = ms(DAY, "15:00")
+MINUTES = [
+    f"{h:02d}:{m:02d}" for h in range(9, 16) for m in range(60) if (9, 15) <= (h, m) < (15, 30)
+]
+TOO_LONG = ("unavailable", WORDS["too_long"])
+
+
+def busy(svc, n_entries: int, n_keys: int) -> dict:
+    """A screen with ``n_entries`` of today's entries over ``n_keys`` instruments, each with a
+    whole day of minute bars, read at 15:00: the review's busy screen."""
+    svc.clock = lambda: LATE
+    screen = make(svc)
+    keys = [f"NSE_EQ|INE{i:09d}" for i in range(n_keys)]
+    ends = [m for m in MINUTES if m[3:] in ("00", "15", "30", "45") and "09:15" < m < "14:45"]
+    bars = [
+        {"key": key, "start": ms(DAY, m), "o": 100000, "h": 100100, "l": 99900, "c": 100000 + j,
+         "v": 10, "oi": None, "atp": None, "src": "ticks", "flags": 0, "cum": None,
+         "last_trade": ms(DAY, m) + 30_000}
+        for key in keys for j, m in enumerate(MINUTES)
+    ]  # fmt: skip
+
+    def fill(tx):
+        tx.entries_put(
+            entry(screen, keys[i % n_keys], DAY, ends[i % len(ends)], 100000 + i, run_id=i + 1)
+            for i in range(n_entries)
+        )
+        tx.conn.execute(insert(tx._t("bar_today")), bars)  # bars_put row by row is far slower
+
+    svc.store.write(OWNER, fill)
+    return screen
+
+
+def watch_exits(monkeypatch) -> list[str]:
+    """The thread each entry's exits are worked out on, in order."""
+    threads: list[str] = []
+    exits = forward.exits
+
+    def watched(*args, **kwargs):
+        threads.append(threading.current_thread().name)
+        return exits(*args, **kwargs)
+
+    monkeypatch.setattr(forward, "exits", watched)
+    return threads
+
+
+def test_the_loop_stays_free_while_the_op_works_on_2000_entries(service):
+    """A ticker and the feed's job run beside the op on 2,000 of today's entries over 320
+    instruments. The feed's job writes a sealed bar every 20 ms with a synchronous store write,
+    as ``LiveSource.persist`` does, so a read that held the store thread long would stop the loop
+    through it. Before the fix the loop stood still for the whole op (0.4 s at 200 entries, 1.5 s
+    at 1,000 on the review's box).
+
+    A full garbage collection stops every thread, the loop's too, whatever the op does, so the
+    window is measured with the collector off. A box so loaded that wall time says nothing is
+    skipped and says so; the two tests below hold the work's threads and its stop either way."""
+    if os.getloadavg()[0] > 3 * (os.cpu_count() or 1):
+        pytest.skip("the box is too loaded to time the loop; the structural tests still run")
+    screen = busy(service, 2000, 320)
+    gaps: list[float] = []
+    waits: list[float] = []
+    last = [time.perf_counter()]
+
+    async def ticker():
+        while True:
+            await asyncio.sleep(0.005)
+            now = time.perf_counter()
+            gaps.append(now - last[0] - 0.005)
+            last[0] = now
+
+    async def feed():
+        for n in range(1, 1_000_000):
+            await asyncio.sleep(0.02)
+            row = {"key": "NSE_EQ|INE999999999", "start": ms(DAY, "14:59"), "o": n, "h": n,
+                   "l": n, "c": n, "v": 1, "oi": None, "atp": None, "src": "ticks", "flags": 0,
+                   "cum": None, "last_trade": None}  # fmt: skip
+            began = time.perf_counter()
+            service.store.write(OWNER, lambda tx, row=row: tx.bars_put([row]))
+            waits.append(time.perf_counter() - began)
+
+    async def main():
+        tasks = [asyncio.create_task(ticker()), asyncio.create_task(feed())]
+        try:
+            await asyncio.sleep(0.05)
+            gaps.clear()
+            waits.clear()
+            try:
+                got = await REGISTRY["returns"](service, {"id": screen["id"]})
+            except ApiError as exc:
+                got = exc
+            gaps.append(time.perf_counter() - last[0])  # a loop that stood still shows here
+            return got
+        finally:
+            await cancel_and_wait(*tasks)
+
+    gc.disable()
+    try:
+        got = asyncio.run(main())
+    finally:
+        gc.enable()
+    if isinstance(got, ApiError):  # a slower box spends the budget first: it must say so
+        assert (got.code, got.message) == TOO_LONG
+    else:
+        assert got["entries"] == 2000
+    assert max(gaps) < 0.05, f"the loop stood still for {max(gaps) * 1000:.0f} ms"
+    assert waits, "the feed's job never wrote while the op worked"
+    assert max(waits) < 0.05, f"a sealed bar's write waited {max(waits) * 1000:.0f} ms"
+
+
+def test_the_exits_are_worked_out_off_the_loop_and_off_the_store_thread(service, monkeypatch):
+    screen = busy(service, 60, 12)
+    threads = watch_exits(monkeypatch)
+    loop_thread = threading.current_thread().name  # asyncio.run runs its loop on this thread
+    got = call(service, id=screen["id"])
+    assert got["entries"] == 60 and len(threads) == 60
+    assert loop_thread not in threads, "the exits were worked out on the service's loop"
+    assert not [t for t in threads if t.startswith(store_module.THREAD_PREFIX)], (
+        "the exits were worked out on the store thread: the feed's writes wait behind them"
+    )
+
+
+def test_the_work_stops_once_the_budget_is_spent(service, monkeypatch):
+    screen = busy(service, 200, 20)
+    threads = watch_exits(monkeypatch)
+    service.monotonic = lambda: 0.0 if len(threads) < 30 else 5.0  # spent after 30 entries
+    with pytest.raises(ApiError) as caught:
+        call(service, id=screen["id"])
+    assert (caught.value.code, caught.value.message) == TOO_LONG
+    assert len(threads) == 30, f"{len(threads)} entries were worked out past the budget"

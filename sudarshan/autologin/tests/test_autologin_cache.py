@@ -27,6 +27,17 @@ import blueprints.sudarshan_autologin as bp_module
 from database import auth_db
 
 
+def _apply(username: str, token: str) -> None:
+    """The hand-off's apply as the worker's report runs it: inside that request, with no cookie
+    (upstream's login checks, which _apply_token now runs, read the request's session)."""
+    from flask import Flask
+
+    app = Flask("handoff")
+    app.secret_key = "test-only"  # pragma: allowlist secret
+    with app.test_request_context("/sudarshan/autologin/internal/report", method="POST"):
+        bp_module._apply_token(username, token)
+
+
 def _db_file() -> str:
     return auth_db.engine.url.database
 
@@ -59,7 +70,7 @@ def test_a_cached_token_survives_a_write_from_another_process(seeded):
     # The hazard: this process keeps serving the dead token to the API, the bot, the strategies.
     assert auth_db.get_auth_token_broker(FAKE_OPENALGO_API_KEY) == (OLD_TOKEN, "upstox")
 
-    bp_module._apply_token(OWNER, FAKE_TOKEN)  # what the hand-off runs, in this process
+    _apply(OWNER, FAKE_TOKEN)  # what the hand-off runs, in this process
     assert auth_db.get_auth_token_broker(FAKE_OPENALGO_API_KEY) == (FAKE_TOKEN, "upstox")
     assert auth_db.get_auth_token(OWNER) == FAKE_TOKEN
 
@@ -72,14 +83,14 @@ def test_a_cached_no_session_answer_survives_a_write_from_another_process(seeded
     _write_from_another_process(FAKE_TOKEN)
     assert auth_db.get_auth_token_broker(FAKE_OPENALGO_API_KEY) == (None, None)  # still "none"
 
-    bp_module._apply_token(OWNER, FAKE_TOKEN)
+    _apply(OWNER, FAKE_TOKEN)
     assert auth_db.get_auth_token_broker(FAKE_OPENALGO_API_KEY) == (FAKE_TOKEN, "upstox")
 
 
 def test_the_in_process_apply_restarts_the_order_feed_here(seeded):
     auth_db.upsert_auth(OWNER, OLD_TOKEN, "upstox")
     seeded.clear()
-    bp_module._apply_token(OWNER, FAKE_TOKEN)
+    _apply(OWNER, FAKE_TOKEN)
     # The order-update adapter lives in the gunicorn process; a write elsewhere would restart
     # nothing here (or start a second broker socket in the writer's own process).
     assert ("start_order_adapter", (OWNER, "upstox"), {}) in seeded

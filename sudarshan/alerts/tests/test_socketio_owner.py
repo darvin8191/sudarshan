@@ -92,7 +92,9 @@ def sign_in(http, user: str, when: datetime, *, half: bool = False, session_id=N
 
 
 class Clock:
-    """utils.session's clock, held at an instant the test moves."""
+    """utils.session's clock, held at an instant the test moves. database.auth_db's too: a logout
+    records its moment in both stores (upstream's revocation since 2.0.3.3), and one held clock
+    keeps a later sign-in later than the logout, as the real clock does."""
 
     def __init__(self, monkeypatch, when: datetime):
         self.at = when
@@ -104,6 +106,7 @@ class Clock:
                 return clock.at.astimezone(tz) if tz is not None else clock.at.replace(tzinfo=None)
 
         monkeypatch.setattr(session_utils, "datetime", Held)
+        monkeypatch.setattr(auth_db, "datetime", Held)
 
 
 def publish_order() -> None:
@@ -289,7 +292,10 @@ def test_when_the_owner_s_session_ends_every_socket_closes_and_its_reconnect_is_
     assert heard(joined) == [] and heard(unjoined) == []
     again = connect(http)  # the reconnect, with what the end left in the browser
     assert not again.is_connected()
-    sign_in(http, OWNER, clock.at)  # a new login
+    # A new login, later than the end: upstream's record of a logout (2.0.3.3) also ends a
+    # sign-in at its very instant, which a real login, a moment later, never is.
+    clock.at += timedelta(seconds=1)
+    sign_in(http, OWNER, clock.at)
     again = connect(http)
     assert again.is_connected()
     publish_order()

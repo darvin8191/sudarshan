@@ -302,3 +302,96 @@ describe('MarketDataManager releases the exact mode it subscribed', () => {
     expect(sent[1]).toEqual(release('SBIN', 'NSE', 'Quote'))
   })
 })
+
+// SUDARSHAN (M3.7): the proxy closes every socket cleanly, with 1012, when the broker login
+// changes (the morning auto-login, a manual login, a logout). The browser reports that close as
+// clean, so a manager that reconnected only after an unclean close left the screen on
+// "Reconnecting" until a reload. A close the server chose reconnects; one the client chose does
+// not.
+describe('MarketDataManager reconnects after the server closes the socket', () => {
+  interface CloseLike {
+    wasClean: boolean
+    code: number
+  }
+
+  class FakeSocket {
+    static readonly CONNECTING = 0
+    static readonly OPEN = 1
+    static readonly CLOSING = 2
+    static readonly CLOSED = 3
+    static made: FakeSocket[] = []
+    readyState = FakeSocket.CONNECTING
+    onopen: (() => void) | null = null
+    onclose: ((event: CloseLike) => void) | null = null
+    onerror: (() => void) | null = null
+    onmessage: ((event: MessageEvent) => void) | null = null
+    constructor(readonly url: string) {
+      FakeSocket.made.push(this)
+    }
+    send(): void {}
+    close(): void {
+      this.readyState = FakeSocket.CLOSED
+    }
+  }
+
+  function serve(): void {
+    vi.stubGlobal('WebSocket', FakeSocket)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input)
+        const body =
+          url === '/auth/csrf-token'
+            ? { csrf_token: 'csrf' }
+            : url === '/api/websocket/config'
+              ? { status: 'success', websocket_url: 'ws://proxy.test/' }
+              : url === '/api/websocket/apikey'
+                ? { status: 'success', api_key: 'key' }
+                : null
+        if (body === null) return Promise.reject(new Error(`Unexpected fetch: ${url}`))
+        return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }))
+      })
+    )
+  }
+
+  afterEach(() => {
+    MarketDataManager.resetInstance()
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+    FakeSocket.made = []
+  })
+
+  async function closedBy(event: CloseLike): Promise<number> {
+    vi.useFakeTimers()
+    serve()
+    const manager = MarketDataManager.getInstance()
+    await manager.connect()
+    expect(FakeSocket.made).toHaveLength(1)
+    const first = FakeSocket.made[0]
+    first.readyState = FakeSocket.CLOSED
+    first.onclose?.(event)
+    // Well past the first retry (1 s), and nothing else opens a socket meanwhile.
+    for (let step = 0; step < 50; step += 1) await vi.advanceTimersByTimeAsync(100)
+    return FakeSocket.made.length
+  }
+
+  it("opens a new socket after the proxy's clean 1012 close at a login change", async () => {
+    expect(await closedBy({ wasClean: true, code: 1012 })).toBe(2)
+  })
+
+  it('opens a new socket after a server says it is going away or busy', async () => {
+    expect(await closedBy({ wasClean: true, code: 1001 })).toBe(2)
+    MarketDataManager.resetInstance()
+    vi.useRealTimers()
+    FakeSocket.made = []
+    expect(await closedBy({ wasClean: true, code: 1013 })).toBe(2)
+  })
+
+  it('still opens a new socket after a dropped connection', async () => {
+    expect(await closedBy({ wasClean: false, code: 1006 })).toBe(2)
+  })
+
+  it('opens none after a plain clean close', async () => {
+    expect(await closedBy({ wasClean: true, code: 1000 })).toBe(1)
+  })
+})

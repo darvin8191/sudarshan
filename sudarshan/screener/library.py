@@ -27,9 +27,10 @@ fails ``vectors/library.json``, and the bump's pull request changes it on purpos
 Rules this module keeps:
 
 - ``highest``, ``lowest``, ``crossover``, ``rising`` and ``change`` of ``openalgo.ta`` are never
-  called. They run as Python loops (1 to 4 ms for 1,000 bars, a thousand times the rest), so the
-  screener has its own (``rolling``, ``price``, ``engine``). A test reads the screener's modules and
-  fails if their names appear in code.
+  called. Up to openalgo 2.0.5 they ran as Python loops (1 to 4 ms for 1,000 bars, a thousand times
+  the rest), so the screener has its own (``rolling``, ``price``, ``engine``); 2.4.1 runs them in
+  microseconds, and retiring the screener's is a change of its own. A test reads the screener's
+  modules and fails if their names appear in code.
 - A value is ready when the series holds the indicator's warm-up count (``catalog``), never because
   it is not NaN. A NaN that remains (a flat series, no volume) is still "cannot be computed".
 - A series shorter than the library accepts gives NaN, not its ``ValueError``.

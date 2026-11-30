@@ -2221,7 +2221,7 @@ def _upstox_gtt(action: str):
 
 def _refuse_with_response(text: str, told: int | None = None):
     body = {"status": "error", "message": text}
-    if told is not None:  # Telegram hears it (subscribers/telegram_subscriber.on_order_failed)
+    if told is not None:  # Telegram hears it (services/alerts/router.py NOTHING_SENT)
         body["nothing_sent"] = True
     return RefusedResponse(), body, None
 

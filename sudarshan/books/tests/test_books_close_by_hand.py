@@ -13,6 +13,8 @@ and the shared sentence stays as it is.
 
 from __future__ import annotations
 
+from functools import partial
+
 import pytest
 
 # restx_api first (place_order_service's import cycle), and at collection: pytest puts sudarshan/
@@ -277,6 +279,11 @@ def dispatch(monkeypatch):
         return True, {"status": "success", "orderid": "261027000001"}, 200
 
     monkeypatch.setattr(od, "resolve_live_auth", lambda api_key: ("tok", "upstox", None))
+    # Since upstream 2.0.3.3 a Live run's orders carry the broker the run started on, and the
+    # engine passes it with every order (broker_binding.for_run); a SUDARSHAN run starts on
+    # Upstox, the session above.
+    run = od.BrokerBinding(broker="upstox")
+    monkeypatch.setattr(od, "dispatch_order", partial(od.dispatch_order, binding=run))
     monkeypatch.setattr(place_order_service, "place_order_with_auth", place_order_with_auth)
     od.sent = sent
     yield od

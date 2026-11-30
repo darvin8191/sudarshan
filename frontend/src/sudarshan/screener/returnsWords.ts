@@ -21,7 +21,7 @@ export const periodWords = (days: ReturnsPeriod) => `${days} sessions`
 export const REASON_WORDS: Record<MissedReason, string> = {
   late: 'checked late',
   after_close: 'after the close',
-  paused: 'screener not watching',
+  paused: 'while the screener was not watching',
   no_price: 'no price at the check',
   no_bars: 'prices not kept',
   next_day: "needs the next days' prices",
@@ -56,9 +56,12 @@ export function horizonTitle(horizon: ReturnsHorizon): string {
   return horizon.minutes ? `${candles} (${minutesWords(horizon.minutes)})` : candles
 }
 
-/** "Rose 12 · Fell 5 · Unchanged 1 (of 18)": of the entries measured at this horizon. */
+/**
+ * "Rose 12 · Fell 5 · Unchanged 1 (of 18)": of the entries measured at this horizon. "(of 18)"
+ * is held together by a no-break space: "(of" ended a line at 320 px with Larger text (L6).
+ */
 export function countsLine(horizon: ReturnsHorizon): string {
-  return `Rose ${horizon.rose} · Fell ${horizon.fell} · Unchanged ${horizon.flat} (of ${horizon.n})`
+  return `Rose ${horizon.rose} · Fell ${horizon.fell} · Unchanged ${horizon.flat} (of\u00a0${horizon.n})`
 }
 
 /** "Not measured: 2 (1 checked late, 1 after the close)", or null when every entry was. */

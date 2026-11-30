@@ -5,6 +5,714 @@ publish. The owner publishes each release on GitHub. The server's deploy timer t
 outside 08:30-16:00 IST on trading days (09:00-15:45 until v0.3.1), keeps backups, and rolls
 back if the app does not come up healthy.
 
+## v0.19.0 (1 Dec 2026)
+
+The catch-up with OpenAlgo 2.0.3.6, its release of 26 Nov 2026 (v0.18.0 carried 2.0.2.8), and one
+round of fixes on top. What you will notice: **sandbox fills now pay brokerage and statutory
+charges**, on by default, with one setting for you to make; **signing in is stricter**: an Upstox
+login in the browser completes only if SUDARSHAN started it, and a password reset works once and
+lapses; **open screens reconnect for a moment** whenever the Upstox login changes, at 08:35 for
+example; **new pages**: Order alerts, Broker Configuration, a rebuilt Select Broker, Sandbox
+Charges with its calculator, Strike Profile and Sector Rotation; and **the Journal's and a
+portfolio tab's charts** are drawn by the new chart engine, every chart with SUDARSHAN's mark.
+Auto-login works as before, with one fix. The reviews found SUDARSHAN's own order code unchanged;
+two OpenAlgo changes reach order paths, and both were checked neutral for you (below). It includes
+everything in v0.18.0. **Publish it on Tuesday 1 Dec from 15:30, once v0.18.0's first session has
+ended with no fault: it installs after 16:00, and Wednesday 2 Dec is its first trading day.**
+
+### What changes for you from the day you install it
+- **Analyze mode now pays charges.** Every sandbox fill pays brokerage and statutory charges, taken
+  from the sandbox's available balance; P&L stays before charges. The one setting to make is below.
+- **A manual Upstox login starts from Select Broker** (Login with Upstox). A saved Upstox sign-in
+  link, an old tab or a login left for more than ten minutes no longer completes: start it again
+  from the page.
+- **A password reset works once,** within 15 minutes for a reset by TOTP and an hour for one by
+  email. A reset started before the install has to be started again.
+- **A logout or a password change on the laptop signs the phone out** at its next tap, and a copied
+  sign-in that never reached the Upstox login stops working after a logout.
+- **At 08:35, and whenever you log in to Upstox by hand or log out,** open screens show
+  "Reconnecting" for a moment and come back by themselves: OpenAlgo now closes every screen's price
+  connection when the Upstox login changes. Before the open nothing is lost; in market hours a fill
+  in that moment is still told on Telegram, a moment later.
+- **Order alerts** is a new page in the profile menu (`/alerts`). Your market alerts stay under
+  Alerts (`/market-alerts`).
+- **The Journal's equity chart and a portfolio tab's value chart** hold still under the thumb, and
+  every chart carries SUDARSHAN's corner mark, which opens nothing when tapped.
+- **New pages from OpenAlgo:** Strike Profile, Sector Rotation, Sandbox Charges and its brokerage
+  calculator, Broker Configuration, a rebuilt Select Broker and a Broker tab on Profile. Most are
+  laid out for a wide screen (Still to check).
+- **/trading:** Pivot Points and Elliott waves, redrawn icons, and any minute interval you type
+  (25 m, say), its candles opening from the session open on the server's clock.
+- **Nothing changes in what your orders send** (Order paths, below), and no setting changes on the
+  server.
+
+### Sandbox (Analyze mode): brokerage and statutory charges
+- **Every sandbox fill pays charges:** brokerage on the plan set on the Sandbox Charges page
+  (`/sandbox/commissions`), and the statutory ones (STT or CTT, exchange charges, SEBI fee, stamp
+  duty and GST), rounded as a contract note is.
+- **They come out of the available balance** as each order fills. So in Analyze mode "available"
+  is no longer capital plus P&L less margin, and it can go below zero: the order has filled, and
+  the charge is owed.
+- **P&L stays before charges** everywhere. No SUDARSHAN figure includes them: the risk layer's daily
+  figure, Goals and the Journal read P&L before charges, as before, and the Journal keeps its own
+  estimate of each sandbox trip's charges. The charges have their own totals on the Sandbox Charges
+  page, with a report by segment and by trade. Trades made before the install are not charged.
+- **Charges are on after the install, and the default plan is not yours.** The defaults: Rs 20 for
+  each executed options order, and for futures, intraday and delivery the lower of Rs 20 or 0.03%,
+  0.1% and 2.5% of the trade value. The Journal prices the same trips at your Upstox Plus plan,
+  Rs 30 for each executed order.
+- **Decided default (D1): keep the charges on, and set options brokerage to Rs 30.** On the Sandbox
+  Charges page, in Brokerage plan, type 30 under "Per executed order" on the F&O Options row, then
+  tap Save charges. It applies from the next trade. Change another segment only if you trade it in
+  Analyze mode, to what your Upstox plan charges there.
+- **Measured** (server review, one NIFTY option round trip: 1 lot of 65 bought at 100 and sold at
+  110, intraday, Rs 650 gross): the default plan charges Rs 63.95; with options brokerage at Rs 30,
+  Rs 87.55; the Journal's estimate for the same trip is Rs 87.48 (a contract note rounds STT and
+  stamp duty to the rupee, the Journal to the paisa).
+- **To switch them off,** turn off "Charge sandbox trades" on the same page; sandbox results then
+  look better than the same trades would in Live. The page's Reset to defaults, and a reset of the
+  sandbox on Sandbox Config, put the default plan back and switch charges on.
+- **A brokerage calculator** is at `/sandbox/calculator`.
+
+### Signing in: Upstox, passwords and auto-login
+- **An Upstox login in the browser completes only if SUDARSHAN started it:** from Select Broker,
+  once, within ten minutes. An answer no login started is refused before Upstox's code is used:
+  "This broker login was not started from SUDARSHAN, or it took longer than 10 minutes. Start the
+  broker login again from this page." Upstox postbacks stay refused, as since v0.5.2.
+- **A password reset works once and lapses:** 15 minutes by TOTP, an hour by email.
+- **A logout, a password change and a reset end your other devices' sign-ins.** Each is recorded
+  twice in this release (SUDARSHAN's record and OpenAlgo's), and either record signs a device out. A
+  logout also ends the Upstox login; a password change and a reset leave it in place, as before.
+- **Auto-login works as before:** 08:35, then 08:45 and 08:55 if needed, and its Telegram notice. It
+  now stores the token through OpenAlgo's new login commit. **Fixed:** a phone that opened
+  SUDARSHAN with yesterday's sign-in at the moment of the morning login could undo the new Upstox
+  login while Telegram said it had worked; auto-login now records its login before it stores the
+  token. A rarer case of the same kind remains (Still to check).
+- **When the Upstox login changes, open screens reconnect** (above). SUDARSHAN's alerts service
+  connects again within about 2 seconds and reads the order book again, so a fill in that moment is
+  still told.
+
+### Broker Configuration and Select Broker
+- **Select Broker** (`/broker`) is OpenAlgo's rebuilt page: a card per broker with Login with
+  Upstox (Open Dashboard while its session is open), Configure and Edit keys. It fits a phone, with
+  Sign out always in view, and its messages say SUDARSHAN.
+- **Broker Configuration** (`/broker/config`) keeps keys for each broker, with one broker logged in
+  at a time. Your Upstox keys are in the server's `.env` and stay there (decision D5): auto-login
+  reads them there, and the page writes new Upstox keys into `.env` when you save them.
+- **"End session and save"** is asked when you save new keys for Upstox while logged in to it. It
+  writes the new keys and ends the Upstox session at once, on every device (this browser stays
+  signed in); strategy exits wait for the next Upstox login, which uses the new keys. Use it only
+  outside market hours, with keys Upstox has issued to you.
+- **"Sign out and forget"** is asked under Forget this broker. While the Upstox keys are in `.env`,
+  the server refuses it for Upstox ("Your Upstox keys are in the .env file. Remove the broker lines
+  there to forget them.") and nothing ends. Never use it for Upstox all the same.
+- **Both questions ignore taps for half a second after they open,** so a double tap on Save cannot
+  confirm by accident.
+
+### Order alerts, charts and the rest of OpenAlgo 2.0.3.6
+- **Order alerts** (profile menu, `/alerts`): where SUDARSHAN tells you about your orders
+  (Telegram, WhatsApp, Slack, Discord) and which orders each channel hears. Telegram stays on for
+  every order, as before, and a refused exit ("nothing was sent") is still told there.
+- **The Journal's equity chart and a portfolio tab's value chart** moved to the new chart engine, as
+  OpenAlgo dropped the old one. A thumb that lands on them while you scroll moves nothing, one day
+  shows as a dot, a few days spread across the card, and the Journal's two panes are named Equity
+  and Drawdown, the drawdown with its own scale.
+- **Every chart carries SUDARSHAN's corner mark,** and a tap on it opens nothing (OpenAlgo's mark
+  opened its website). Three small OpenAlgo charts carry no mark at all, as decided: the backtest
+  panel, the health monitor's tiles and the chart test page.
+- **The P&L Tracker, Straddle and IV charts** use OpenAlgo's new chart code; the P&L Tracker keeps
+  its live MTM, and the straddle pages keep every P&L figure signed.
+- **Also from OpenAlgo:** the Strike Profile (GEX and DEX by strike and expiry) and Sector Rotation
+  tools; OpenScript studies read any minute timeframe, and intraday reads start at the session open
+  (such studies redraw); the Latency Monitor shows orders apart from data calls; /trading's
+  watchlist shows the price change; scheduled Flow workflows keep running when the database is
+  busy; holidays you added yourself are kept by upgrades. Freeze limits are unchanged (NIFTY 1800,
+  BANKNIFTY 900, FINNIFTY 1800, MIDCPNIFTY 2800, NIFTYNXT50 600, or your own values).
+- **Upstox's live feed keeps SUDARSHAN's own adapter** (OpenAlgo's rewrite is not taken); a feed
+  mode whose instruments have all moved no longer counts against Upstox's limit per connection.
+- **The rest** is in OpenAlgo's own changelog, `docs/CHANGELOG.md` in the repository, entries
+  2.0.2.9 to 2.0.3.6. Five OpenAlgo changes after 2.0.3.6 are not taken; none is a security fix or
+  touches Upstox.
+
+### What the install does this time
+- **The install tool is the one v0.15.0 brought,** as for v0.16.0 to v0.18.0. No new timer, service,
+  nginx change or setting; your `.env` is left as it is.
+- **Python packages,** from `requirements-nginx.txt`, which the install uses (`sudarshan/
+  requirements.txt` is unchanged): the openalgo SDK 2.0.5 to 2.4.1, openscript 0.8.1 to 0.9.0,
+  litellm 1.104.0 to 1.110.1, mcp 1.28.1 to 1.30.0, pydantic 2.13.4 to 2.14.3 (pydantic-core
+  2.46.4 to 2.50.4), dnspython 2.9.0 to 2.9.2, joserfc 1.7.4 to 1.7.7, tornado 6.6 to 6.6.1 and
+  setuptools 83.0.0 to 84.1.0; new: aiohttp 3.14.5 and soupsieve 4.1. Kept: fpdf2 2.9.0, fonttools
+  4.63.0, Pillow 13.0.0, gunicorn below 26 and eventlet 0.41.2. CI installs the same pins on a Linux
+  machine with your server's kind of processor.
+- **The screens are built with** openalgo-charts 2.7.5 (was 2.6.4) and openalgo-script 0.9.0 (was
+  0.8.1); lightweight-charts is gone.
+- **New migrations,** run by the install as always: `migrate_muhurat_2026.py` (NCO's Muhurat row),
+  `migrate_broker_keys.py` (saved broker keys, sign-out records, broker logins under way),
+  `migrate_alert_channels.py` (Order alerts), `migrate_password_reset_grants.py` (single-use
+  resets) and `migrate_sandbox_charges.py` (ten charge columns, and 21 settings with charges on).
+  The last three are required: if one fails, the install rolls back. Changed:
+  `migrate_strategy_module.py` adds a run's broker account (left empty for Upstox), and
+  `migrate_market_holidays.py` is OpenAlgo's rewrite, which keeps the holidays you added.
+- **Rehearsed on a copy built as your server is** (server review): v0.18.0's code made and migrated
+  the databases (40 of 40) and filled them as you use them; the new migrations ran twice (45 of 45
+  each time) and kept your holidays, freeze limits, sessions, logout record and sandbox funds; the
+  new release then ran with a simulated Upstox.
+- **If the install rolls back,** it puts back the code, the screens and the copies of the databases
+  it took first. The rehearsal also ran v0.18.0's code on the migrated databases themselves: it read
+  and wrote them (9 of 9 checks), and its own auto-login completed.
+
+### Order paths
+- **SUDARSHAN's own order code is unchanged** from v0.18.0: place, modify, cancel, smart orders,
+  Exit and Exit all, the risk layer, the one-exit-at-a-time guard, the scalping closes and the
+  Upstox order files (a few comment lines aside). The phone's order ticket sends the same requests
+  (53 recorded cases).
+- **The strategy module now records the broker a Live run trades on** (OpenAlgo's broker binding).
+  SUDARSHAN logs in to Upstox only, so a run's orders and exits go as before; they would be
+  refused, with a sentence and the run kept managed, only while OpenAlgo was logged in to another
+  broker. A run open across the install keeps Upstox.
+- **Upstox GTT orders with a MARKET leg** take their market protection from OpenAlgo's revised table
+  (`utils/mpp_slab.py`). Checked: the same protection in all 66 cases of option, future, share and
+  index. Only a share whose symbol ends in CE or PE, when the contract list does not name it, is now
+  read as a share instead of an option, which is right.
+- **The order ticket's one change** (OpenAlgo's) applies only to /trading's chart, which passes its
+  own route.
+
+### What ships switched off
+Unchanged from v0.18.0: Watchlists v2, market alerts (with Time alerts), the screener, the TRINETRA
+view, charts across devices, a reversal judged on fills and the family view. v0.18.0's and
+v0.16.0's notes give the steps.
+
+### What you must do
+- **Publish it on Tuesday 1 Dec, from 15:30, once v0.18.0's first session has ended,** and only if
+  About shows v0.18.0 and Tuesday showed no fault. It installs after 16:00 (within about ten minutes
+  of 16:00, or of its build finishing if published later), and **Wednesday 2 Dec is its first
+  trading day.**
+- **If Tuesday is missed, publish by Wednesday 2 Dec at the latest.** The F&O close moves to 15:45
+  on Monday 7 Dec, and this release should have two sessions before that. Otherwise publish from
+  Tuesday 8 Dec, not on Thursday 3 or Friday 4 Dec.
+- **Wednesday 2 Dec, from 08:35, the first-morning check:** the auto-login's Telegram notice
+  arrives, and signing in on the phone with the password goes straight to the dashboard. Do that
+  sign-in soon after the notice, before opening SUDARSHAN on the laptop (Still to check). If the
+  notice says it failed, or the phone asks for the Upstox login, log in by hand from Select Broker
+  (Login with Upstox) before 09:15, never from a saved Upstox link, and tell the next work session.
+- **Once, on the Sandbox Charges page:** 30 under "Per executed order" on the F&O Options row, then
+  Save charges (D1).
+- **Nothing on the server.** No setting is added or changed.
+
+### Checks after the install
+Orders in analyzer mode only; each goes to the Sandbox once.
+1. **First morning** (above), and: the Auto login page shows the 08:35 run ok; open screens may show
+   "Reconnecting" for a moment then; after 09:15 prices read "Real-time" on the phone and on
+   /trading. Optional, on the server: `sudo journalctl -u sudarshan-autologin --since today` shows
+   "OpenAlgo stored the new Upstox login" and ends with "finished: ok (ok)".
+2. **Once, after the close, signing in and out:** log out on the laptop: the phone is signed out
+   at its next tap, and the Upstox login ends with the logout. On the phone, sign in with the
+   password and open Select Broker: no sideways scroll, Sign out in view; tap Login with Upstox:
+   it completes and comes back to the Dashboard. Then sign in on the laptop and change the
+   password: the phone is signed out again at its next tap, and the Upstox login stays.
+3. **Order alerts:** Telegram shows Ready, and Send test reaches Telegram. One Analyze-mode order
+   from the phone raises its Telegram alert, and so does a refused exit ("nothing was sent").
+4. **Sandbox Charges,** after setting the plan: one Analyze-mode NIFTY option round trip shows its
+   charges in the page's report, and its Journal trip shows about the same charges.
+5. **Charts on the phone:** in Journal, Analytics, put a thumb on the equity chart and drag up: the
+   line and its scale stay; Today (or Month on the 1st) shows a dot; Equity and Drawdown are named,
+   and SUDARSHAN's mark is in the corner. A portfolio tab's value chart stays the same under the
+   same drag. P&L Tracker, Straddle and IV Chart: SUDARSHAN's mark, a tap on it opens nothing, and
+   the straddle's P&L figures are signed.
+6. **Data pages:** Holidays keeps the holidays you added; Freeze limits shows NIFTY 1800, BANKNIFTY
+   900, FINNIFTY 1800, MIDCPNIFTY 2800 and NIFTYNXT50 600 (or your own values).
+7. **One Analyze-mode session** through place, modify, cancel, smart orders, Exit and Exit all,
+   scalping Close and Close all, a strategy batch run and a signal run, GTT, and the kill switch on,
+   exit and off. On the phone, held on its side, cancel one open sandbox order from the wide Order
+   Book: it asks, sends once and shows "Cancel sent". Upright, Repeat a cancelled order: the ticket
+   opens with its figures; place it once. Turn Protect on for one sandbox position and off again:
+   one change each time.
+8. **/trading on the laptop, in Analyze mode:** pick 25 m: candles open at 09:15, 09:40, 10:05 and
+   on; "Real-time" shows only while ticks arrive; the toolbar fits a 1366 px screen.
+9. **Profile:** Display still offers Larger text, Compact rows and grouping; the Broker tab names
+   Upstox as logged in.
+10. **First Live session:** read only; compare positions, orders and funds with the Upstox app.
+
+### What is refused now that used to be accepted
+- **An Upstox login in the browser that SUDARSHAN did not start:** a saved Upstox link, an old tab,
+  a login left for more than ten minutes or one already used (the sentence above).
+- **A password reset** used a second time, or after 15 minutes (TOTP) or an hour (email), and one
+  started before the install.
+- **A copy of a sign-in cookie** that never reached the Upstox login, after a logout; and such a
+  sign-in, at the 03:00 rollover.
+- **Forgetting Upstox's keys** on Broker Configuration while they are in `.env` (a new page).
+- **A Live strategy run's orders while OpenAlgo is logged in to another broker,** and a login to
+  another broker while a Live run is open; neither happens while you trade on Upstox alone.
+- Nothing else that worked before is refused. A downgrade by hand to v0.18.0 is not refused either:
+  v0.18.0's code ran on the migrated databases in the rehearsal.
+
+### Still to check, or not modelled
+- **Nothing in this release has run on your server.** Auto-login with your real TOTP key was
+  rehearsed against a simulated Upstox only: Wednesday's first-morning check is its first real run.
+- **A rarer morning case remains** (verifier, V1). If the phone opens SUDARSHAN with yesterday's
+  sign-in within milliseconds of the morning login, the new Upstox login can be left without its
+  login record. The 08:45 and 08:55 runs then skip it (it works), and the next device still on
+  yesterday's sign-in, the laptop say, ends it, at any time of the day. A sign-in on any device
+  after 08:35 closes it, which is why the first-morning check signs in on the phone first. The next
+  release fixes it at its cause.
+- **A narrower case of the same kind** (fix round): a request on yesterday's sign-in whose check
+  lands just before auto-login's record and whose ending lands just after its token still ends the
+  new login. And a manual Upstox login from Select Broker records its session after the token, as
+  OpenAlgo writes it, so it keeps the window auto-login had.
+- **The chart engine's own browser checks** (14, in the openalgo-charts repository) were not run.
+  /trading and the phone chart are covered by SUDARSHAN's tests and phone checks.
+- **Two records of each logout** are kept for this release (decision D6); the next release moves
+  SUDARSHAN's onto OpenAlgo's.
+- **From the phone review, not fixed yet:** Order alerts' boxes for each kind of order are 16 px,
+  and the page is headed "Alerts", like market alerts (L2); Strike Profile, Sector Rotation and the
+  Sandbox Charges pages are laid out for a wide screen, and Strike Profile's Auto refresh, off
+  unless you turn it on, reads prices every 60 s (L5); Broker Configuration does not carry
+  SUDARSHAN's name, and its broker banners say OpenAlgo (L6); the Broker tab's "logged in" badge is
+  white on green, hard to read in sunlight (L7); /trading's toolbar fits a 1366 px screen with 9 px
+  to spare in Analyze mode, and scrolls at 1280 px (L8); on a derived interval such as 25 m, a
+  study's higher-timeframe value is taken as final by the browser's clock (L9). Also on Select
+  Broker: 32 px buttons, the Active badge's contrast, and Documentation opening OpenAlgo's site.
+- **The charts' fix:** the portfolio value chart is checked by unit tests, not in a browser; the
+  mark sits over the drawdown pane's lower left; the equity chart's first date can be cut at the
+  left edge.
+- **The check that every chart carries the mark** catches a chart made with options but no mark,
+  not one made with no options at all (verifier, V2). Every chart today carries it.
+- **Not taken from OpenAlgo:** its changes to the Upstox adapter (a decision for later), and the
+  five changes after 2.0.3.6.
+- **Not in this release:** Live automation and Protect in Live.
+
+### Reviews
+- **The server review said: publish yes.** Family privacy holds: every new OpenAlgo route is
+  classified and refuses a family viewer, and `/alerts` shows a family phone nothing. It marked
+  order paths as changed for the two OpenAlgo changes above, both checked neutral; SUDARSHAN's own
+  order code is unchanged. It rehearsed the upgrade on databases built by v0.18.0, with a simulated
+  Upstox: migrations, auto-login, two devices, a logout, a manual login and the rollback. Its five
+  small points: auto-login stored its token before its login record (fixed); the sandbox's default
+  plan differs from the Journal's (decision D1); the GTT protection table (neutral, above); screens
+  reconnect at each login change (above); and about 1,100 OpenAlgo tests for the parts SUDARSHAN
+  shares ran in no CI job (now one does).
+- **The phone review said: publish yes,** with no new order path: the ticket sends the same 53
+  recorded requests. Its middle point: the Journal's and a portfolio tab's charts slid under the
+  thumb, drew nothing for one day and crowded a few days into a corner (fixed). Of its ten small
+  points the fix round fixed four: Select Broker's sideways scroll and words (L1), Broker
+  Configuration's two questions taking a tap in their first half second (L3), OpenAlgo's mark and
+  link on its charts (L4), and a phone check that measured before the fonts arrived (L10). The rest
+  are under Still to check.
+- **The fix round** fixed those seven points, each with a test that fails on the old code, and
+  added a CI job that runs 1,100 OpenAlgo tests for sign-in, sessions, order alerts and sandbox
+  charges. All nine CI jobs passed.
+- **A verifier then checked the fix round: publish yes.** All seven are closed, each checked with a
+  test or a run of its own. No order path changed: the round touches no order file, and the
+  ticket's golden test passes 53 of 53. It ran the phone checks as CI does: 153 passed, 4 skipped
+  and none failed; the changed and new ones passed again with Larger text and Compact rows, and
+  with international grouping (32 of 32 each). The new CI job runs all 33 files on its list (1,100
+  tests) and fails when one of them fails. It found three points, none on an order path. The
+  middle one was fixed before this release was published: OpenAlgo closes every screen's price
+  connection at a login change, the browser reports that close as a clean one, and the app's
+  shared price connection came back only after an unclean one, so a screen left open across 08:35
+  would have stayed on "Reconnecting" until reloaded. It now connects again after such a close,
+  and a test that fails on the old code proves it. The two small points go to the next release:
+  the rarer morning case under Still to check, proved with a probe (a request on yesterday's
+  sign-in cleared the morning login's record just after its token, and the next such request ended
+  the login; the order before the fix kept the record), and the gap in the check that every chart
+  carries the mark.
+
+## v0.18.0 (30 Nov 2026)
+
+Four groups of changes, and none of them sends an order of a new kind. **Upstox's read-only
+token:** when Upstox stops accepting it, the screen you are on, and the night's corporate-actions
+read, now say so, instead of saying the rest of the Upstox tab is fine. **Small fixes you
+meet at once:** Repeat's warning for a passed stop has its own words in Analyze and in Live, a long
+option name wraps on a narrow phone instead of being cut, a note's Save that gets no answer says
+"not confirmed", and the watchlist reads its prices again at every open and close. **Watchlists
+v2** is ready for you to try: the one point that held it back is fixed, and you can turn it on
+yourself with one setting on the server; the release leaves it off. **Two new things behind
+switches that stay off:** Time alerts in market alerts, and an After entry tab on each screen of
+the screener, which adds one table to the screener's file. No setting is added. The reviews found
+no order path changed: only the words of Repeat's warning changed, never what Place sends. It
+includes everything in v0.17.0. **Publish it today, Monday 30 Nov: it installs after 16:00.**
+
+### What changes for you from the day you install it
+- **Upstox tab: if Upstox stops accepting SUDARSHAN's read-only token while you are on Funds,**
+  Funds now says the token was not accepted, and the System page says so too, at once. The same
+  holds for MTF, the day's orders and trades, and the History, Trades and P&L reports (below).
+- **Portfolio, Calendar: if the token stops being accepted in the evening,** the night's
+  corporate-actions read now says so, and the System page too, instead of saying the Upstox tab was
+  fine (below).
+- **Repeat's warning for a passed stop fits the mode you are in.** In Analyze: "The last price
+  268.40 has already passed the trigger 270.00: in the sandbox this stop would fill at once." In
+  Live it no longer says the stop would fill at once: "... Upstox may refuse such a stop or fill it
+  at once. To close a position now, use Market or Limit." What Place sends is unchanged.
+- **A note's Save inside an open symbol sheet that gets no answer** (a weak connection) says "Note
+  not confirmed: No answer came from OpenAlgo. Close the symbol and open it again to see whether it
+  was saved: what you typed is kept." It may have been saved, so it no longer only says to try
+  again, and what you typed stays in the field.
+- **Watchlist on a narrow phone with "Larger text":** a long option name such as BANKNIFTY 58500 PE
+  wraps onto a second line instead of being cut, and the price stays whole.
+- **The watchlist reads its prices again at every market open and close,** also on a page left
+  open from before the open. Before, that read could be missed for the whole day. With Watchlists
+  v2 off every row ticks, so this showed only with v2 on: the rows of a long list outside the part
+  being followed kept their figures from before the open.
+- **The install changes no setting and starts no new service** (below).
+
+### What the install does this time
+- **The install tool is the one v0.15.0 brought,** as for v0.16.0 and v0.17.0. This release brings
+  no newer tool, no new setting, no new timer, no new service, no new package and no nginx change.
+- **It adds one table to the screener's file** (screener.db, step 6: each entry a screen makes,
+  with its price at the check, for the After entry tab), with a note of when counting began, and
+  changes nothing else in it; nothing is filled in from before. While the screener has never been
+  switched on there is no such file, and the install's log says "[SKIP] no file". If the install
+  cannot open the file, the screener's own service brings it up to date when it next starts with
+  the screener on. Neither is a failure.
+- **If the install rolls back,** it puts back the copies it took first, the screener's file among
+  them, so v0.17.0 finds everything as it left it.
+- **Market alerts' file is not changed:** a Time alert is kept as the other kinds are.
+- **Nothing needs a line on the server.** Trying Watchlists v2 is your own choice (below).
+
+### Upstox's read-only token: what is said, and what each check reads
+- **A refusal first met on Funds, MTF, the day's orders or trades, or a report** may be Upstox
+  refusing the token itself. Before choosing its words, SUDARSHAN now finds out by reading your
+  holdings once, unless the Upstox tab has just read your holdings or positions.
+  - Upstox refuses that read too: the screen says the token was not accepted, the System page's
+    token line says so, and every part of the tab pauses, as for a refusal at holdings or positions
+    (v0.17.0's notes). Before, Funds said the rest of the tab was not affected until you opened
+    Holdings or Positions.
+  - Upstox answers it: the screen says that read alone was refused ("...; the rest of the Upstox
+    tab is not affected."), as v0.17.0 brought.
+  - It cannot tell (Upstox does not answer, or reads are held back for Upstox's limits): the screen
+    says only that the read was refused ("Upstox did not let SUDARSHAN's read-only token read your
+    funds."), with nothing about the rest of the tab, until a later read tells.
+- **A read Upstox does not allow** (Funds, say) is still asked again after 15 minutes in market
+  hours, then at 08:00 each trading day. Each of those tries now also reads your holdings once,
+  unless the Upstox tab has just read them, so a token that stopped in between is said at that try,
+  not only once you open Holdings or Positions. On the Funds view alone that is one holdings read
+  at the refusal, one 15 minutes later, then one at 08:00 each trading day. Nothing more is read
+  while everything works.
+- **The night's corporate-actions read** now finds out the same way whether a refusal of the list
+  is Upstox refusing the token. It reads your holdings at most once a night for this, never by day,
+  and a normal night reads nothing extra. Refused: the Calendar's note on the night and the System
+  page say the token was not accepted. Answered: the note says only the list was refused, as
+  before. Not known: it says the list was refused, with nothing about the Upstox tab.
+- **Each of these holdings reads** goes through the same allowance as the tab's own reads, far
+  inside what Upstox permits.
+
+### Watchlists v2: its fixes, and how to try it now
+- **Fixed in this release,** all behind its switch, which ships off:
+  - **Pinning a built-in list** such as NIFTY 50 among your favourites, or opening one whose tab
+    sits past the edge of the strip, made the whole page wider than the phone, and every sheet
+    opened partly off the screen. The page now fits and sheets open fully. This was the one point
+    that kept v2 from being tried (the readiness run, under Reviews).
+  - **With figures picked,** a long option name such as BANKNIFTY 58500 PE wraps onto a second line
+    on a narrow phone with Larger text, and the figures make room. A row that follows the money
+    shows its whole name too ("NIFTY 25,900 CE").
+  - **A list of your own** ticks up to 250 prices, its follow rows' contracts and their
+    underlyings counted in. Only what is past 250 says "not real-time"; before, once its rows and
+    its follow rows' contracts passed 250, everything outside a window of 120 rows did.
+  - **The read at the open and the close** (above) also reaches the rows of a long list outside the
+    part being followed.
+- **You can try it now, with one setting on the server, which you change yourself.** This release
+  does not switch it on, and the fixes above are not in v0.17.0, so wait until About shows v0.18.0.
+  Run these lines on the server outside 08:30-16:00 on a trading day (the restart drops every
+  screen's prices for a moment):
+
+  ```
+  APP=$(sudo sed -n "s/^[[:space:]]*APP_DIR=//p" /etc/sudarshan/deploy.env | tail -n1 | tr -d "\"'")
+  sudo grep -n '^SUDARSHAN_WATCHLISTS_V2=' "$APP/.env"     # shows 'off'
+  sudo sed -i "s/^SUDARSHAN_WATCHLISTS_V2=.*/SUDARSHAN_WATCHLISTS_V2='on'/" "$APP/.env"
+  sudo systemctl restart openalgo
+  ```
+
+  `openalgo` is OpenAlgo's service on a standard install; yours is named on the SERVICE line of
+  `/etc/sudarshan/deploy.env`. Later installs keep the `on` you set.
+- **To go back,** run the same lines with `'off'` in place of `'on'`: the watchlist page is
+  v0.6.0's again, with every list, those made with v2 included. Switched on again, your sections,
+  follow rows, flags, notes and figures are back. While it is off, a list deleted on the old page
+  or on /trading loses its sections and rows, a symbol removed loses its section, and a list alert
+  (market alerts) keeps its last members until v2 is on again.
+- **Switching on moves, copies and migrates nothing.** Your first seven lists show as tabs and the
+  rest under All lists, each with the same symbols in the same order, and nothing is written until
+  you change something. Arrange writes its order back to OpenAlgo's list, so /trading (and the
+  family view, once on) shows that order, without sections; Make a copy and the TradingView import
+  make real OpenAlgo lists.
+- **The try-out,** with orders in analyzer mode only:
+  1. Open Watchlist: your first seven lists are tabs and the rest are under All lists. Each list
+     has the same symbols in the same order as before, and /trading shows the same.
+  2. In a list's menu, View: tick Day high and Volume. Two figures show beside each price and
+     move; turned on its side the phone shows up to six. With Larger text on (Profile > Display), a
+     BANKNIFTY option row still shows its whole name, on two lines if needed.
+  3. New section, then Reorder or remove: move two symbols into the section and one up. Go to the
+     Dashboard and come back: the moves are still there. Tap Save order: /trading shows that order.
+  4. Add, NIFTY, Pick a strike, then a far weekly tab and "Add as one row" at the ATM. The row
+     shows the strike and its date and reads "Fixed strike"; its sheet says "stays on this date"
+     and shows OI, IV, the Greeks and the straddle.
+  5. Add, NIFTY, Add ATM row. Its strike is the option chain's ATM or the one beside it, its name
+     shows whole ("NIFTY 25,900 CE"), and when NIFTY moves it says "Moved from ...".
+  6. In All lists, pin NIFTY 50 as a seventh favourite and tap one of its rows: the page stays as
+     wide as the phone, the sheet opens fully on screen, and its BUY opens the ticket on that share
+     (Cancel). This checks the fix that held v2 back. After the morning login, open a ranking: its
+     rows' sheets open fully too, and it says "Ranked by Upstox" and its age.
+  7. Tap Buy CE in the strike row's sheet, and BUY and SELL in INFY's sheet. Each ticket shows
+     exactly that symbol and lot. Cancel, or place one sandbox order each.
+  8. Flag INFY "Breakout", type a note and Save. The row shows the flag and a note mark, and Flags
+     shows "Breakout · 1".
+- **A later release switches it on for good, after you say so.** Tell the next work session how the
+  try-out went; until then the release's own setting stays `off`, and only your `on` turns it on.
+
+### Time alerts, once market alerts are on
+- **A new kind of alert, Time.** At a time you pick, on trading days or on the instrument's expiry
+  days (for a contract, its own expiry day), SUDARSHAN sends the last price with the time of that
+  trade, the change on the day and today's high and low, on Telegram and in the app: "25,901.20 at
+  09:19:59, up 0.10% on the day · today's high 25,940.10, low 25,812.35". How often: Once a day or
+  Once. It has no condition on the price, and nothing is sent on a holiday.
+- **The time falls inside the session:** "Pick a time between 09:16 and 15:29." for shares and
+  indices; futures and options up to 15:39, and 15:44 from 7 Dec 2026.
+- **Expiry days come from the contract list on the server,** read when market alerts start and
+  after 09:00 each day, and again every 5 minutes if that read fails. Use 14:45 on expiry days as an
+  expiry-day reminder: a new expiry-day alert starts with the note "Check positions that expire
+  today", because alerts do not read your positions, and the note goes again if you switch back to
+  trading days without changing it. An index with no futures or options (NIFTYIT, say) is refused
+  expiry days ("... Pick trading days."); one saved before the day's list was read says on its
+  card, with a warning mark, "No expiry day for NIFTYIT in the contract list, so it is never sent.
+  Edit it and pick Trading days."
+- **The card says when it is next sent** ("Next: Tue 14:45") and moves on by itself on an open
+  Alerts page: as soon as the alert is sent, when it could not be sent, and at midnight. For Once,
+  the form's preview says "today" while today's time is still ahead: "Sends once, at 14:45 today,
+  or on the next trading day if today is not one".
+- **A time missed while market alerts were not running** is sent up to 5 minutes late and says so
+  ("sent at 14:47, 2 min late"); after that it is not sent, and the card says "Not sent at 14:45:
+  market alerts were not running then". On a special session day a time outside that day's session
+  is not sent, and the card says so. An alert set or changed after today's time waits for the next
+  day.
+- **Every figure says the time of its trade.** When the price feed is down at the time, the alert
+  still comes, with "prices not shown" and why; a stock in its closing auction shows its last trade
+  with its time.
+- **It asks Upstox for nothing extra:** prices from market alerts' own share of the price stream,
+  expiry days from the contract list. A list cannot take a Time alert.
+- **The Alerts page on a narrow phone with Larger text:** the Active, Stopped and History tabs wrap
+  onto two rows instead of making the page scroll sideways, and an alert card's long name wraps.
+
+### The screener, once you switch it on
+- **A new tab on each screen, After entry:** how the screen's own entries moved after they
+  entered, after 1, 3, 5 and 10 of its candles and to the day's close, over the last 10, 30 or 100
+  sessions: how many rose, fell or did not move, the average, the median and the middle half, and
+  how many could not be measured, and why.
+- **It is not a backtest, and says so:** moves are measured from the price at the screen's check,
+  before charges and slippage, from the screener's own prices. "Worked out at 14:02 on Wed 25 Nov
+  from the screener's own prices." says when; the tab reads again 2 s after the screen's own run,
+  never on a timer. An index's entry price is in points.
+- **Entries are counted from this release on.** Nothing is rebuilt from before, and the tab says
+  when counting began. A match that waited for room in the list is not counted, and entries made
+  under a screen's earlier conditions are left out unless you turn on "Show earlier entries too".
+- **Few entries say so:** under 10 measured, a horizon shows counts only ("6 measured: too few to
+  work out a rate."); from 10 to 29 it says "Few entries: a rough guide only."
+- **Today's figures count only candles that have closed;** the rest read "not yet". The day's
+  figures are kept after 16:15. A horizon the screener was not watching throughout (a pause of more
+  than 10 s between the check and that horizon) is left out, counted as "while the screener was not
+  watching" (a decision for you, under Still to check).
+- **A screen that checks once a day after the close** says its entries need the next days' prices,
+  which come in a later release.
+- **Working out this tab never holds up the screener's other screens.** On a busy screen (roughly a
+  thousand of today's entries or more) the tab may say "This took too long to work out. Try again
+  in a minute." all day; the day's entries are measured after 16:15, and the tab answers then.
+- **The results say when the ex-dates behind a "days to ex-date" line were read:** "Ex-dates last
+  read from Upstox at 23:52 on Sun 29 Nov.", or "Ex-dates were not available at this check, so no
+  share was checked on them."
+- **On a narrow phone with Larger text** a screen's tabs wrap onto a second row, and a result's long
+  name wraps beside its prices (a past run's full list under History can still cut a long name).
+- **Switching it on** follows v0.6.0's notes: the replay check after a close, then one live session.
+
+### What ships switched off, and how you would switch each on
+Nothing below changes anything until you switch it on, and none of it is promised for a date.
+- **Watchlists v2** (`SUDARSHAN_WATCHLISTS_V2`): ready for your try-out (above); a later release
+  switches it on after you say so.
+- **Market alerts** (`SUDARSHAN_MARKET_ALERTS`), now with Time alerts: v0.4.0's notes give the step
+  (`SUDARSHAN_MARKET_ALERTS=on` in `/etc/sudarshan/alerts.env`, then restart `sudarshan-alerts`).
+  If you have switched them on already, the Time kind is in the Alerts form from the install.
+- **The screener** (`SUDARSHAN_SCREENER`): v0.6.0's notes give the steps.
+- **The TRINETRA view, charts across devices, a reversal judged on fills and the family view:**
+  unchanged from v0.17.0; v0.16.0's notes give the steps.
+
+### What you must do
+- **Publish it today, Monday 30 Nov, at any time.** The server never installs between 08:30 and
+  16:00 on a trading day: a release published in market hours waits, and installs within about ten
+  minutes after 16:00 (published later, within about ten minutes of its build finishing). Tuesday
+  1 Dec is then its first trading day. If About does not show v0.18.0 by Tuesday morning, the
+  install did not finish (the server's Telegram notice says why): tell the next work session.
+- **Tuesday 1 Dec is also NIFTY's weekly expiry,** the day v0.17.0's expiry-morning check was
+  written for. It applies to this release as written there, and is repeated below.
+- **v0.19.0, the catch-up with OpenAlgo's newer releases, follows a trading day later,** so
+  Tuesday's session is this release's alone: a fault met on Tuesday comes from this release or an
+  earlier one, never from the catch-up.
+- **Nothing on the server.** No setting is added or changed. Trying Watchlists v2 is your choice,
+  not one of this release's checks.
+- **Once after the install, on the phone and the laptop.** The orders below are placed in analyzer
+  mode only, and each goes to the Sandbox once.
+  - Repeat in Analyze, on the phone held upright, in Orders: place a SELL SL-M for 1 share of SBIN
+    (MIS) with its trigger a little below the last price, so it rests, then cancel it. Open its
+    Repeat and move the trigger a little above the last price: the line above Place says "... in
+    the sandbox this stop would fill at once." Place it once: one order goes, and the Sandbox fills
+    it at once. Square that position off, or leave it to the auto square-off.
+  - Repeat in Live, only if Upstox's own order book today holds a cancelled or rejected SL or SL-M:
+    in Live, open its Repeat and move the trigger past the last price (above it for a sell, below it
+    for a buy). The line says Upstox may refuse such a stop, and "To close a position now, use
+    Market or Limit." Press Cancel; never place it.
+  - One more sandbox order, from a watchlist row's Buy (1 share, Market), to see that the ticket
+    sends as before. Square it off, or leave it to the auto square-off.
+  - With Larger text on (Profile > Display), on the narrowest phone at hand: a list holding a
+    BANKNIFTY option shows its whole name, wrapped if needed, and its whole price.
+  - Upstox tab, Funds, then the System page: Funds reads as usual and the token line says "Accepted
+    ...". Nothing changes while the token works. Optional, on the server, this prints nothing:
+    `sudo journalctl -u sudarshan-portfolio --since today | grep -i refused`
+    If it prints a line, send it to the next work session; the lines carry no token or key.
+  - Optional, a note with no answer: turn on aeroplane mode, type a note in a symbol's sheet and tap
+    Save. It says "Note not confirmed: ...". Turn the network back on, then close the symbol and
+    open it again: the note is there.
+  - Optional, on the server, the install's lines for the screener:
+    `sudo journalctl -u sudarshan-deploy --since yesterday | grep -i screener`
+    They end with "[OK] SUDARSHAN Screener (entries and how they moved) - Completed", after a
+    "[SKIP]" line (no file while the screener has never been on). A "[SKIP]" is not a failure.
+- **Tuesday 1 Dec, NIFTY's weekly expiry: v0.17.0's check, with this release's open read.** This
+  evening, put one NIFTY 1 Dec strike in a list that also holds a share or an index (and, if you
+  like, in a second list on its own).
+  - Between 08:35 and 09:00, while the morning login loads the day's contract list, the mixed list
+    never says "Expired on 1 Dec 2026"; it may say "Prices could not be refreshed just now.", and
+    Try again after about 09:00 fills it. The list on its own may say "Expired on 1 Dec 2026" for up
+    to two minutes, then shows the price by itself. The contract's phone chart says "Today's
+    contract list is not ready", then opens by itself, never "Expired".
+  - Keep the Watchlist open, with no reload, from before 09:15 to about 09:20. After 09:15 the
+    strike ticks and says "Real-time", and each row's change is measured from the previous close.
+  - If any of this differs, note the time for the next work session.
+- **Later, once each.**
+  - The morning after the first night (the read runs after 23:45): the Calendar shows no note that
+    Upstox's list could not be read, and the token line still says "Accepted ...". Optional, on the
+    server, this shows no line saying Upstox refused the read-only token:
+    `sudo journalctl -u sudarshan-portfolio --since yesterday | grep -i "corporate actions"`
+  - The first time you place a Repeat of a passed stop in Live for real (never just to test): note
+    whether Upstox refused it or filled it, and tell the next work session, so the Live words can
+    name it.
+  - Watchlists v2: the try-out above, whenever you choose.
+  - Only if you have switched the family view on: open Portfolio once on a family member's phone.
+    If a shared portfolio with limited detail has its tab past the right edge of the tab row and
+    the page scrolls sideways, that is the known fault under Still to check.
+  - Once market alerts are on: a 09:20 NIFTY Time alert's high and low match the first 5-minute
+    candle on a broker's chart. 14:45 on NIFTY's expiry days shows "Next:" with the right day, and
+    its Telegram line says ", expiry day" with the trade's own time. Keep the Alerts page open
+    across a Time alert's time: within seconds the card says the next day's time and "Fired once
+    today". Set at 10:00, 14:45 Once previews "today, or on the next trading day if today is not
+    one". NIFTYIT on Expiry days is refused. A restart of `sudarshan-alerts` about 2 minutes after a
+    time sends it late ("sent at ..., 2 min late"), and one more than 5 minutes after leaves "Not
+    sent at ..." on the card. With Larger text the Alerts tabs fit, wrapping, and nothing scrolls
+    sideways.
+  - Once the screener is on: before any entry, a screen's After entry tab says "No entries yet in
+    the last 30 sessions." and when entries are kept from. An entry's "+1" matches the chart (the
+    close of the candle after the check against the row's price), and later horizons read "not
+    yet". After 16:15 the screener's journal says "worked out the exits of N of today's entries",
+    and the next morning yesterday's moves are still shown. Keep a busy screen's After entry tab
+    open in market hours: the other screens' runs and alerts keep coming on time, and
+    `curl -s localhost:5584/health` on the server answers at once (the tab itself may say "Try
+    again in a minute", as above). A days-to-ex-date screen shows "Ex-dates last read from Upstox
+    at ... on ..." under its run line.
+
+### What is refused now that used to be accepted
+- **A downgrade by hand** to v0.17.0 or older. Once the screener has run with this release, that
+  release finds the screener's file in its new layout, keeps the screener off and says "Your
+  screens were saved by a newer SUDARSHAN release. The screener stays off until that release is
+  installed again; nothing was changed." A Time alert saved with this release is left out there,
+  with a line in its log, while the other alerts keep running. The install's own rollback never
+  meets either, because it puts back the copies it took first.
+- Nothing else that worked before is refused by this release.
+
+### Still to check, or not modelled
+- **Nothing in this release has run on your server.** It was checked against a simulated Upstox,
+  the Sandbox in a throwaway copy, and a test browser at phone sizes; Watchlists v2 ran switched on
+  only in such a copy.
+- **The points v0.17.0's notes left open stay open, apart from the six fixed here:** the Funds view
+  meeting a refused token first, Repeat's warning in Live, the watchlist's read at the open with
+  Watchlists v2 on, a plain row's long option name at 320 px with Larger text, the screener's
+  ex-date read time on the results, and the open sheet's note Save that gets no answer.
+- **Whether Upstox refuses a stop whose trigger is already passed is still not known.** The Live
+  words do not guess; your first real use answers it (above).
+- **The Orders, Positions and Holdings cards** still make the read at the open or the close only at
+  their next change, as before.
+- **A trade history or P&L report kept from an earlier read** keeps the note written then, so a "not
+  affected" note from before the token stopped stays until that report is read again, as before.
+- **A read of a share's corporate actions that you ask for after 23:45** can use up the night's one
+  holdings read; a refusal of the night's list after that says only that the list was refused,
+  unless the token is already known refused.
+- **Watchlists v2, for the try-out.** Not yet checked against real Upstox data: Smartlist's answer
+  (a ranking that cannot be read says so), an index stream's day high and low, the unit of OI, IV,
+  each row's open after 09:15 and the mobile data figures use. Not yet checked either: the ATM row
+  against the option chain's, its roll at the close of an expiry day, the server's memory after a
+  day with v2 on, and two devices on 250-row lists past 10 minutes. Copying or importing 250
+  symbols into an existing list took about 1.4 s in the test copy. The TradingView import leaves
+  out index futures other than NIFTY and BANKNIFTY, and BSE F&O, until one real export is seen.
+  All lists says "Seven favourites at most. Remove one first." while the seven tabs are only its
+  own suggestion. A flag tap that gets no answer still says "... Check the connection, then try
+  again." (the flag is read again afterwards).
+- **Time alerts.** The evening replay check judges them on trading days only, not on expiry days.
+  After a restart of market alerts, an instrument that has neither traded nor changed its quotes
+  since leaves its time alert unsent, and its card says it could not be sent within 5 minutes. A
+  restart during a stock's closing auction takes the reading from the auction's own figures, timed
+  to the minute. Not yet checked on your server: that its clock is exact (an alert is judged 5 s
+  after its time), and that the contract list names each underlying as the alert does.
+- **The screener's After entry tab.** Moves over more than one day, all of a screen that checks
+  after the close included, come in a later release. Not yet known: how many entries a day your
+  screens make, and whether the service is running at 16:15 (a start or midnight measures a day it
+  missed). On a busy screen the tab's "Try again in a minute" (above) cannot succeed before 16:15;
+  the next release fixes it. A past run's full list under History still cuts a long name on a
+  narrow phone with Larger text. The ex-dates line names the latest night's read, while a share in
+  the weekly rotation may have been read up to a week before.
+- **The screener's Dashboard,** when it opens, still holds the whole screener while it works out its
+  cards: about 0.15 s on the heaviest test dashboard, and at most its 1.5 s limit. The next release
+  fixes it, before the screener is switched on.
+- **The family view (from before this release):** when a shared portfolio with limited detail has
+  its tab past the right edge of the tab row, the family Portfolio page can be wider than the phone
+  and its bottom bar can sit below the screen. Nothing can be ordered from it. The next release
+  fixes it.
+- **A decision for you, before the screener is switched on:** any pause of more than 10 s between a
+  screen's check and a horizon marks that horizon "while the screener was not watching", so a
+  morning feed drop also loses the close of that morning's earlier entries. No figure is shown
+  wrong; fewer are shown. The server review advises keeping it so for now and loosening it in a
+  later release with its own tests; two weeks of the screener will show how many horizons it
+  leaves out.
+- **Not in this release:** Live automation, Protect in Live, and the catch-up with OpenAlgo's newer
+  releases (v0.19.0, next).
+
+### Reviews
+- **The server review said: publish yes,** with no order path changed and family privacy holding:
+  the one new route (the After entry tab's) refuses every caller but you. Its middle point: on a
+  busy screen, each read of the After entry tab stopped the whole screener for about 1.5 s, and its
+  one-second limit did not stop the work. The server fix round moved that work off the screener's
+  own loop (the longest stall at 2,000 of the day's entries went from about 1.5 s to 0.02 s) and
+  made it stop at its limit. Its two small points: the token sentence said holdings were read once
+  in all, where each try reads them once (these notes and the STATUS row now say so), and the Time
+  form's preview for Once (fixed in the phone round).
+- **The phone review said: publish yes,** with no new order path: Place sends the same 26 recorded
+  requests as v0.17.0, in Analyze and in Live. Its six small points were all fixed in the phone fix
+  round: a Time alert's card kept "Next: 14:45" after 14:45 while the page stayed open; the Once
+  preview said "the next trading day"; the card of an alert that can never be sent looked like
+  waiting; with Watchlists v2's figures a long option name was still cut; the Alerts page scrolled
+  sideways at 320 px with Larger text and cut long names (from before this release); and After
+  entry's line named no day.
+- **A read-only run with Watchlists v2 switched on** (a throwaway copy, a simulated Upstox) found it
+  not ready for one point: a built-in list's tab past the strip's edge widened the page and sheets
+  opened off screen. The phone fix round fixed it, with the run's two small points (a follow row's
+  name cut, an own list with follow rows followed 120 rows at a time). Everything else it ran
+  worked, and the family view stayed refused to every v2 route.
+- **Both fix rounds passed every check** (all eight CI jobs), and each code fix came with a test
+  that fails on the old code.
+- **A verifier then checked both fix rounds against the reviews: publish yes.** Every finding of
+  both reviews is closed, and so are the readiness run's blocker and the two small points taken
+  with it, each checked with a test or a run of its own. No order path changed: the Repeat golden
+  test passes 53 of 53. It ran the phone checks three times, with each setting, and all three gave
+  147 passed, 4 skipped and none failed; 5,536 server tests passed (the screener, market alerts and
+  the family view). Its three small points are on no order path and none is a regression; they go
+  to the next release and are written above until then: the family view's
+  Portfolio page can grow wider than the phone when a tab with limited detail sits past the edge of
+  the tab row (there before this release); on a busy screen the After entry tab can say "Try again
+  in a minute" all day; and the screener Dashboard's full read still holds the screener while it
+  works, about 0.15 s in its heaviest test.
+
 ## v0.17.0 (24 Nov 2026)
 
 Five groups of changes, and none of them sends an order of a new kind. **What the test day

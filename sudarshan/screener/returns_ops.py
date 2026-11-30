@@ -6,12 +6,21 @@ current conditions unless ``all``. An entry not measured yet (today's) is measur
 fly, from ``bar_today`` by the same rule the job keeps, so only candles already closed count
 (S4). It reads the store and the calendar files only: never the feed, OpenAlgo or REST. The
 whole answer is worked out within a 1 s budget, or the owner reads a sentence to try again.
+
+The service's loop never waits for this work, so a busy screen's tab holds up no bar, run or
+alert of any screen. The store is read in reads the loop awaits (``ScreenerStore.aread``), the
+day's bars a slice at a time (``SLICE_S``), so the feed's sealed bars and the runs are written
+between two slices. The exits and the report are worked out in a worker thread
+(``asyncio.to_thread``) from plain rows. The budget is checked after each read and before each
+entry, so the work stops once it is spent.
 """
 
 from __future__ import annotations
 
+import asyncio
+import functools
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -21,11 +30,14 @@ from sudarshan.autologin.schedule import IST
 from . import forward, forward_job
 from .migrations import ENTRIES_SINCE
 from .ops import ApiError, op
-from .screen_ops import _int, _store, _translate
-from .store import OWNER, NotFound, Tx, _session_of
+from .screen_ops import _int, _store
+from .store import OWNER, NotFound, StoreError, Tx, _session_of
 
 #: The time the answer may take, on an injectable clock (``ctx.monotonic``).
 BUDGET_S = 1.0
+#: How long one read of the day's bars may hold the store thread, on the real clock: one
+#: instrument's bars, then the next ones until this is spent.
+SLICE_S = 0.01
 WORDS = {
     "period": "Pick 10, 30 or 100 sessions.",
     "too_long": "This took too long to work out. Try again in a minute.",
@@ -60,17 +72,56 @@ def _days(args: Mapping[str, Any]) -> int:
     return days
 
 
-def measured(tx: Tx, found: list[dict], calendar: Any, now: int) -> list[dict]:
-    """``found`` with each entry not measured yet worked out on the fly, a day at a time."""
-    open_by_day: dict[int, list[dict]] = {}
+async def _read(store: Any, fn: Callable[[Tx], Any]) -> Any:
+    """``fn(tx)`` on the store thread, awaited; the store's refusals become the contract's
+    codes."""
+    try:
+        return await store.aread(OWNER, fn)
+    except NotFound as exc:
+        raise ApiError.of("not_found", str(exc)) from None
+    except StoreError as exc:
+        raise ApiError.of("unavailable", str(exc)) from None
+
+
+def _slice(tx: Tx, *, keys: Sequence[str], session: int) -> dict[str, list]:
+    """The day's bars of the first of ``keys``, and of the next ones until SLICE_S is spent."""
+    began, out = time.monotonic(), {}
+    for key in keys:
+        out[key] = forward_job.day_bars(tx, key, session)
+        if time.monotonic() - began >= SLICE_S:
+            break
+    return out
+
+
+async def measured(
+    store: Any,
+    found: list[dict],
+    pauses: Mapping[int, tuple],
+    calendar: Any,
+    now: int,
+    check: Callable[[], None],
+) -> list[dict]:
+    """``found`` with each entry not measured yet worked out on the fly, a day at a time and a
+    slice of its instruments at a time: their bars read on the store thread, their entries' exits
+    worked out in a worker thread."""
+    open_by_day: dict[int, dict[str, list[dict]]] = {}
     for entry in found:
         if entry["measured_at"] is None:
-            open_by_day.setdefault(entry["session"], []).append(entry)
+            open_by_day.setdefault(entry["session"], {}).setdefault(entry["key"], []).append(entry)
     worked: dict[int, dict] = {}
-    for session, entries in open_by_day.items():
+    for session, by_key in open_by_day.items():
         sessions = forward_job.sessions_on(calendar, key_day(session))
-        for entry, exits in forward_job.worked_out(tx, entries, sessions, now):
-            worked[entry["id"]] = exits
+        shared, own = pauses[session]
+        keys = tuple(by_key)
+        while keys:
+            bars = await _read(store, functools.partial(_slice, keys=keys, session=session))
+            check()
+            keys = keys[len(bars) :]
+            entries = [entry for key in bars for entry in by_key[key]]
+            done = await asyncio.to_thread(
+                forward_job.exits_from, entries, bars, shared, own, sessions, now, check=check
+            )
+            worked.update((entry["id"], exits) for entry, exits in done)
     return [{**e, "exits": worked[e["id"]]} if e["id"] in worked else e for e in found]
 
 
@@ -82,23 +133,31 @@ async def returns(ctx, args: Mapping[str, Any]) -> dict[str, Any]:
     store = _store(ctx)
     clock = getattr(ctx, "monotonic", None) or time.monotonic
     started = clock()
+
+    def check() -> None:
+        """Past the budget the work stops, and the owner reads a sentence to try again."""
+        if clock() - started > BUDGET_S:
+            raise ApiError.of("unavailable", WORDS["too_long"])
+
     now = ctx.clock()
     calendar = ctx.ensure_calendar()
     today = datetime.fromtimestamp(now / 1000, IST).date()
     since = period_from(calendar, today, days, ctx.settings.keep_days)
 
-    def read(tx: Tx):
+    def head(tx: Tx):
         row = tx.screen(screen_id)
         if row is None:
             raise NotFound()
-        found = measured(tx, tx.entries_of(screen_id, since), calendar, now)
+        found = tx.entries_of(screen_id, since)
         kept = tx.meta_get(ENTRIES_SINCE)
-        return row, found, int(kept) if kept and kept.isdigit() else None
+        days_open = {entry["session"] for entry in found if entry["measured_at"] is None}
+        return row, found, kept, {s: forward_job.pauses_of(tx, s) for s in days_open}
 
-    row, found, kept = _translate(lambda: store.read(OWNER, read))
-    if clock() - started > BUDGET_S:
-        raise ApiError.of("unavailable", WORDS["too_long"])
-    answer = forward.report(
+    row, found, kept, pauses = await _read(store, head)
+    check()
+    found = await measured(store, found, pauses, calendar, now, check)
+    answer = await asyncio.to_thread(
+        forward.report,
         found,
         screen_id=screen_id,
         rule=forward.rule_of(row["spec"]),
@@ -106,12 +165,11 @@ async def returns(ctx, args: Mapping[str, Any]) -> dict[str, Any]:
         days=days,
         show_all=show_all,
         period_from=since,
-        counting_since=_session_of(kept) if kept is not None else None,
+        counting_since=_session_of(int(kept)) if kept and kept.isdigit() else None,
         now=now,
     )
-    if clock() - started > BUDGET_S:
-        raise ApiError.of("unavailable", WORDS["too_long"])
+    check()
     return answer
 
 
-__all__ = ["BUDGET_S", "period_from", "returns"]
+__all__ = ["BUDGET_S", "SLICE_S", "period_from", "returns"]

@@ -82,8 +82,10 @@ export function FollowRowItem({
               cells.length > 0 ? 'flex-initial' : 'flex-1'
             )}
           >
-            <span className="flex min-w-0 items-center gap-2">
-              <span className="truncate text-[0.9375rem] leading-tight font-semibold">
+            {/* Never cut (readiness L1: "NIFTY 25,9..."): the name wraps between its parts and the
+                chip moves under it, as a list's own row does. */}
+            <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span className="min-w-0 break-words text-[0.9375rem] leading-tight font-semibold">
                 {names.title}
               </span>
               <span
@@ -94,7 +96,7 @@ export function FollowRowItem({
               </span>
               {names.help && <span className="sr-only">{names.help}</span>}
             </span>
-            <span className="min-w-0 truncate text-xs leading-tight font-medium text-[color:var(--text-tertiary)]">
+            <span className="min-w-0 break-words text-xs leading-tight font-medium text-[color:var(--text-tertiary)]">
               {names.detail}
             </span>
           </span>

@@ -33,6 +33,7 @@ import { buildChartTheme, volumeColor } from '@/lib/trading/chartTheme'
 import { loadCustomIndicators } from '@/lib/trading/customIndicators'
 import { cn } from '@/lib/utils'
 import { useThemeStore } from '@/stores/themeStore'
+import { CHART_BRANDING } from '@/sudarshan/brand'
 
 /**
  * The timeframe to open on when the requested one cannot be resolved.
@@ -330,6 +331,8 @@ export function OpenAlgoChart({
       if (startInterval !== p.interval) p.onIntervalRejected?.(p.interval)
 
       const widget = createWidget(host, {
+        // SUDARSHAN (v0.19.0 phone review L4): SUDARSHAN's corner mark, never the engine's own link.
+        branding: CHART_BRANDING,
         feed,
         loading: {
           ...p.loading,

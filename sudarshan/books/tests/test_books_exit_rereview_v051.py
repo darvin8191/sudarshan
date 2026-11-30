@@ -425,7 +425,13 @@ def dispatch(monkeypatch):
     monkeypatch.setattr(place_order_service, "place_order_with_auth", place_order_with_auth)
     order = {"symbol": X, "exchange": "NFO", "action": "SELL", "quantity": "65", "product": "MIS",
              "pricetype": "MARKET", "price": "0", "trigger_price": "0", "strategy": "S"}  # fmt: skip
-    state.exit = lambda: od.dispatch_order(mode="live", api_key="k", order=dict(order), closes=True)
+    # Since upstream 2.0.3.3 a Live run's orders carry the broker the run started on, and the
+    # engine passes it with every order (broker_binding.for_run); a SUDARSHAN run starts on
+    # Upstox, the session above.
+    run = od.BrokerBinding(broker="upstox")
+    state.exit = lambda: od.dispatch_order(
+        mode="live", api_key="k", order=dict(order), closes=True, binding=run
+    )
     return state
 
 
