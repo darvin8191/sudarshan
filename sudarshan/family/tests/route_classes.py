@@ -895,6 +895,7 @@ protected     /sudarshan/screener/api/screens                                   
 protected     /sudarshan/screener/api/screens/<int:id>                                  sudarshan_screener.delete
 protected     /sudarshan/screener/api/screens/<int:id>                                  sudarshan_screener.update
 protected     /sudarshan/screener/api/screens/<int:id>/results                          sudarshan_screener.results
+protected     /sudarshan/screener/api/screens/<int:id>/returns                          sudarshan_screener.returns
 protected     /sudarshan/screener/api/screens/<int:id>/runs                             sudarshan_screener.runs
 protected     /sudarshan/screener/api/state                                             sudarshan_screener.state
 protected     /sudarshan/screener/api/today                                             sudarshan_screener.today

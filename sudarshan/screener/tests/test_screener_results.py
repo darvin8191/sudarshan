@@ -11,7 +11,8 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from test_screener_runs import NOW, SPEC, due_for
+from screener_helpers import ms
+from test_screener_runs import NOW, SPEC, FakeSource, due_for
 
 from sudarshan.screener import runs, spec, words
 from sudarshan.screener import store as store_module
@@ -49,14 +50,15 @@ def judged(ranks: dict[str, int | None], missed: tuple[str, ...] = ()) -> list[J
     return out + [Judged(member(s), Outcome(MISS, (), {}, None), (0, 9000)) for s in missed]
 
 
-def record(svc, screen, k: int, found: list[Judged]):
+def record(svc, screen, k: int, found: list[Judged], **more):
     due = due_for(screen, k)
     return svc.store.write(
         OWNER,
         lambda tx: runs.record(
-            tx, tx.screen(screen["id"]), tx.state(screen["id"]), due, found, due.boundary.at
+            tx, tx.screen(screen["id"]), tx.state(screen["id"]), due, found, due.boundary.at,
+            **more,
         ),
-    )
+    )  # fmt: skip
 
 
 def make(svc, **extra) -> dict:
@@ -240,3 +242,55 @@ def test_a_pin_a_check_overtook_says_the_instrument_changed(service):
         "This instrument changed with the latest check. Nothing was saved; look at it again, then "
         "repeat the change."
     ), "a pin a run overtook says the screen was changed on another screen"
+
+
+# ---- M9.13 (v0.18.0): how fresh a run's ex-dates were --------------------------------------------
+#: Days to any ex-date within three sessions: a line that counts days to an ex-date.
+EX_SOON = {"id": "c2", "left": {"event": "ex_days"}, "op": "lte", "right": {"num": "3"}}
+#: Sunday 29 Nov 2026 23:52 IST: when the portfolio last read Upstox's corporate actions.
+READ = ms("2026-11-29", "23:52")
+
+
+def test_the_results_say_when_the_ex_dates_a_run_counted_were_read(service):
+    """The ex-date line's read time showed only in the health check. The results of a run that
+    counted days to an ex-date say when Upstox's corporate actions behind them were read, with the
+    day and the time; with none in use, that no share was checked on them; a run that counts no
+    ex-date says nothing of them, and the History's marks never do."""
+    screen = make(service)
+    record(service, screen, 1, judged({"AAA": 100}))
+    assert call(service, "results", id=screen["id"])["ex_dates"] is None
+    record(service, screen, 2, judged({"AAA": 100}), ex_dates={"as_of": READ})
+    said = call(service, "results", id=screen["id"])["ex_dates"]
+    assert said == "Ex-dates last read from Upstox at 23:52 on Sun 29 Nov."
+    record(service, screen, 3, judged({"AAA": 100}), ex_dates={"as_of": None})
+    assert call(service, "results", id=screen["id"])["ex_dates"] == words.EX_DATES_UNREAD
+    assert words.mark_words({words.M_EX_DATES: {"as_of": READ}}) == ()
+
+
+def test_a_run_counting_days_to_an_ex_date_notes_when_its_ex_dates_were_read(service):
+    """The runner notes the read time of the ex-dates in use (``ExDatesLink.as_of_in_use``) in
+    the run's marks: None with none in use or no link, and nothing for a screen counting none."""
+    from sudarshan.screener import runner  # after ops: runner -> screen_ops -> ops is a cycle
+
+    class Link:
+        def __init__(self, as_of):
+            self.as_of = as_of
+
+        def as_of_in_use(self, now):
+            assert now == NOW
+            return self.as_of
+
+    counting, plain = make(service, where=EX_SOON), make(service)
+    source = FakeSource({"NSE_EQ|A": 12000})
+    made = runner.Runner(service.store, source, lambda: NOW, None)
+
+    def noted(screen, k, link):
+        source.ex_dates = link
+        asyncio.run(made._one(screen, due_for(screen, k)))
+        run = service.store.read(OWNER, lambda tx: tx.latest_run(screen["id"]))
+        return (run["marks"] or {}).get(words.M_EX_DATES, "nothing")
+
+    assert noted(counting, 1, Link(READ)) == {"as_of": READ}
+    assert noted(counting, 2, Link(None)) == {"as_of": None}
+    assert noted(counting, 3, None) == {"as_of": None}
+    assert noted(plain, 1, Link(READ)) == "nothing"

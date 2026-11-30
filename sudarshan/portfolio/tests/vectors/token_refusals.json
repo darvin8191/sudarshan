@@ -25,7 +25,7 @@
   "trades": "Upstox did not let SUDARSHAN's read-only token read your trade history; the rest of the Upstox tab is not affected.",
   "pnl": "Upstox did not let SUDARSHAN's read-only token read your trade-wise P&L report; the rest of the Upstox tab is not affected.",
   "order_history": "Upstox did not let SUDARSHAN's read-only token read this order's history; the Upstox tab is not affected.",
-  "corporate_actions": "Upstox did not let SUDARSHAN's read-only token read the list of corporate actions; the Upstox tab is not affected."
+  "corporate_actions": "Upstox did not let SUDARSHAN's read-only token read the list of corporate actions."
  },
  "cases": [
   {

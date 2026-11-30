@@ -1,0 +1,1696 @@
+{
+ "about": "M9.20 GA7.8a: the After entry report (forward.report), every figure worked out by hand. An entry is [id, session, check time (IST, on its session's day), price in paise, rule, then its exit at +1, +3, +5, +10 and the close]: an exit price in paise, or why it was not measured ('pending': its candle had not closed). Rows are compared where listed; row_ids gives the order of every row. Every name is synthetic.",
+ "symbol": "STOCKA",
+ "exchange": "NSE",
+ "cases": [
+  {
+   "name": "the three sample bands: 30 measured plain, 12 a rough guide, 6 counts only",
+   "entries": [
+    [
+     30,
+     20261125,
+     "10:15:05",
+     10000,
+     "r1",
+     10200,
+     10120,
+     10050,
+     "after_close",
+     10100
+    ],
+    [
+     29,
+     20261125,
+     "10:15:05",
+     10000,
+     "r1",
+     10190,
+     10110,
+     10040,
+     "after_close",
+     10100
+    ],
+    [
+     28,
+     20261125,
+     "10:15:05",
+     10000,
+     "r1",
+     10180,
+     10100,
+     10010,
+     "after_close",
+     10100
+    ],
+    [
+     27,
+     20261125,
+     "10:15:05",
+     10000,
+     "r1",
+     10170,
+     10090,
+     10000,
+     "after_close",
+     10100
+    ],
+    [
+     26,
+     20261125,
+     "10:15:05",
+     10000,
+     "r1",
+     10160,
+     10080,
+     9980,
+     "after_close",
+     10100
+    ],
+    [
+     25,
+     20261125,
+     "10:15:05",
+     10000,
+     "r1",
+     10150,
+     10070,
+     9970,
+     "after_close",
+     10100
+    ],
+    [
+     24,
+     20261125,
+     "10:15:05",
+     10000,
+     "r1",
+     10140,
+     10060,
+     "after_close",
+     "after_close",
+     10100
+    ],
+    [
+     23,
+     20261125,
+     "10:15:05",
+     10000,
+     "r1",
+     10130,
+     10050,
+     "after_close",
+     "after_close",
+     10100
+    ],
+    [
+     22,
+     20261125,
+     "10:15:05",
+     10000,
+     "r1",
+     10120,
+     10040,
+     "after_close",
+     "after_close",
+     10100
+    ],
+    [
+     21,
+     20261125,
+     "10:15:05",
+     10000,
+     "r1",
+     10110,
+     10030,
+     "after_close",
+     "after_close",
+     10100
+    ],
+    [
+     20,
+     20261124,
+     "10:15:05",
+     10000,
+     "r1",
+     10100,
+     10020,
+     "after_close",
+     "after_close",
+     10100
+    ],
+    [
+     19,
+     20261124,
+     "10:15:05",
+     10000,
+     "r1",
+     10090,
+     10010,
+     "after_close",
+     "after_close",
+     10100
+    ],
+    [
+     18,
+     20261124,
+     "10:15:05",
+     10000,
+     "r1",
+     10080,
+     "late",
+     "after_close",
+     "after_close",
+     10100
+    ],
+    [
+     17,
+     20261124,
+     "10:15:05",
+     10000,
+     "r1",
+     10070,
+     "late",
+     "after_close",
+     "after_close",
+     10100
+    ],
+    [
+     16,
+     20261124,
+     "10:15:05",
+     10000,
+     "r1",
+     10060,
+     "late",
+     "after_close",
+     "after_close",
+     10100
+    ],
+    [
+     15,
+     20261124,
+     "10:15:05",
+     10000,
+     "r1",
+     10050,
+     "late",
+     "after_close",
+     "after_close",
+     10100
+    ],
+    [
+     14,
+     20261124,
+     "10:15:05",
+     10000,
+     "r1",
+     10040,
+     "late",
+     "after_close",
+     "after_close",
+     10100
+    ],
+    [
+     13,
+     20261124,
+     "10:15:05",
+     10000,
+     "r1",
+     10030,
+     "late",
+     "after_close",
+     "after_close",
+     10100
+    ],
+    [
+     12,
+     20261124,
+     "10:15:05",
+     10000,
+     "r1",
+     10020,
+     "late",
+     "after_close",
+     "after_close",
+     10100
+    ],
+    [
+     11,
+     20261124,
+     "10:15:05",
+     10000,
+     "r1",
+     10010,
+     "late",
+     "after_close",
+     "after_close",
+     10100
+    ],
+    [
+     10,
+     20261120,
+     "10:15:05",
+     10000,
+     "r1",
+     10000,
+     "late",
+     "after_close",
+     "after_close",
+     10100
+    ],
+    [
+     9,
+     20261120,
+     "10:15:05",
+     10000,
+     "r1",
+     9990,
+     "late",
+     "after_close",
+     "after_close",
+     10100
+    ],
+    [
+     8,
+     20261120,
+     "10:15:05",
+     10000,
+     "r1",
+     9980,
+     "paused",
+     "after_close",
+     "after_close",
+     10100
+    ],
+    [
+     7,
+     20261120,
+     "10:15:05",
+     10000,
+     "r1",
+     9970,
+     "paused",
+     "after_close",
+     "after_close",
+     10100
+    ],
+    [
+     6,
+     20261120,
+     "10:15:05",
+     10000,
+     "r1",
+     9960,
+     "paused",
+     "after_close",
+     "after_close",
+     10100
+    ],
+    [
+     5,
+     20261120,
+     "10:15:05",
+     10000,
+     "r1",
+     9950,
+     "paused",
+     "after_close",
+     "after_close",
+     10100
+    ],
+    [
+     4,
+     20261120,
+     "10:15:05",
+     10000,
+     "r1",
+     9940,
+     "paused",
+     "no_bars",
+     "after_close",
+     10100
+    ],
+    [
+     3,
+     20261120,
+     "10:15:05",
+     10000,
+     "r1",
+     9930,
+     "paused",
+     "no_bars",
+     "after_close",
+     10100
+    ],
+    [
+     2,
+     20261120,
+     "10:15:05",
+     10000,
+     "r1",
+     9920,
+     "paused",
+     "no_bars",
+     "after_close",
+     10100
+    ],
+    [
+     1,
+     20261120,
+     "10:15:05",
+     10000,
+     "r1",
+     9910,
+     "paused",
+     "no_bars",
+     "after_close",
+     10100
+    ]
+   ],
+   "rule": "r1",
+   "tf": "15",
+   "days": 30,
+   "all": false,
+   "period_from": 20261020,
+   "counting_since": 20261101,
+   "now": [
+    "2026-11-25",
+    "14:02"
+   ],
+   "out": {
+    "from_session": 20261120,
+    "to_session": 20261125,
+    "sessions": 3,
+    "entries": 30,
+    "rule_since": null,
+    "earlier": 0,
+    "horizons": [
+     {
+      "key": "1",
+      "minutes": 15,
+      "n": 30,
+      "rose": 20,
+      "fell": 9,
+      "flat": 1,
+      "average": "0.55",
+      "median": "0.55",
+      "p25": "-0.18",
+      "p75": "1.28",
+      "missed": {
+       "late": 0,
+       "after_close": 0,
+       "paused": 0,
+       "no_price": 0,
+       "no_bars": 0,
+       "next_day": 0
+      },
+      "pending": 0,
+      "note": null
+     },
+     {
+      "key": "3",
+      "minutes": 45,
+      "n": 12,
+      "rose": 12,
+      "fell": 0,
+      "flat": 0,
+      "average": "0.65",
+      "median": "0.65",
+      "p25": "0.38",
+      "p75": "0.93",
+      "missed": {
+       "late": 10,
+       "after_close": 0,
+       "paused": 8,
+       "no_price": 0,
+       "no_bars": 0,
+       "next_day": 0
+      },
+      "pending": 0,
+      "note": "Few entries: a rough guide only."
+     },
+     {
+      "key": "5",
+      "minutes": 75,
+      "n": 6,
+      "rose": 3,
+      "fell": 2,
+      "flat": 1,
+      "average": null,
+      "median": null,
+      "p25": null,
+      "p75": null,
+      "missed": {
+       "late": 0,
+       "after_close": 20,
+       "paused": 0,
+       "no_price": 0,
+       "no_bars": 4,
+       "next_day": 0
+      },
+      "pending": 0,
+      "note": "6 measured: too few to work out a rate."
+     },
+     {
+      "key": "10",
+      "minutes": 150,
+      "n": 0,
+      "rose": 0,
+      "fell": 0,
+      "flat": 0,
+      "average": null,
+      "median": null,
+      "p25": null,
+      "p75": null,
+      "missed": {
+       "late": 0,
+       "after_close": 30,
+       "paused": 0,
+       "no_price": 0,
+       "no_bars": 0,
+       "next_day": 0
+      },
+      "pending": 0,
+      "note": "None measured."
+     },
+     {
+      "key": "close",
+      "minutes": null,
+      "n": 30,
+      "rose": 30,
+      "fell": 0,
+      "flat": 0,
+      "average": "1.00",
+      "median": "1.00",
+      "p25": "1.00",
+      "p75": "1.00",
+      "missed": {
+       "late": 0,
+       "after_close": 0,
+       "paused": 0,
+       "no_price": 0,
+       "no_bars": 0,
+       "next_day": 0
+      },
+      "pending": 0,
+      "note": null
+     }
+    ],
+    "sample": "From 30 entries on 3 sessions, 20 Nov to 25 Nov 2026. Entries are kept from 1 Nov 2026.",
+    "line": "Worked out at 14:02 from the screener's own prices.",
+    "row_ids": [
+     30,
+     29,
+     28,
+     27,
+     26,
+     25,
+     24,
+     23,
+     22,
+     21,
+     20,
+     19,
+     18,
+     17,
+     16,
+     15,
+     14,
+     13,
+     12,
+     11,
+     10,
+     9,
+     8,
+     7,
+     6,
+     5,
+     4,
+     3,
+     2,
+     1
+    ],
+    "rows": [
+     {
+      "entry_id": 30,
+      "session": 20261125,
+      "at": [
+       "2026-11-25",
+       "10:15:05"
+      ],
+      "symbol": "STOCKA",
+      "exchange": "NSE",
+      "price": 10000,
+      "moves": {
+       "1": "2.00",
+       "3": "1.20",
+       "5": "0.50",
+       "10": null,
+       "close": "1.00"
+      },
+      "pending": []
+     }
+    ]
+   }
+  },
+  {
+   "name": "the conditions changed: the entries made under earlier ones are left out and counted",
+   "entries": [
+    [
+     5,
+     20261120,
+     "11:00:05",
+     20000,
+     "r1",
+     20100,
+     20200,
+     "late",
+     "after_close",
+     20400
+    ],
+    [
+     4,
+     20261118,
+     "10:30:05",
+     20000,
+     "r1",
+     19900,
+     20000,
+     20050,
+     20300,
+     19800
+    ],
+    [
+     3,
+     20261112,
+     "09:45:05",
+     20000,
+     "r1",
+     20020,
+     "paused",
+     "paused",
+     "paused",
+     "paused"
+    ],
+    [
+     2,
+     20261110,
+     "13:00:05",
+     20000,
+     "r0",
+     20500,
+     20600,
+     20700,
+     "after_close",
+     21000
+    ],
+    [
+     1,
+     20261106,
+     "14:00:05",
+     20000,
+     "r0",
+     19500,
+     "late",
+     19400,
+     "after_close",
+     19000
+    ]
+   ],
+   "rule": "r1",
+   "tf": "15",
+   "days": 30,
+   "all": false,
+   "period_from": 20261020,
+   "counting_since": 20261001,
+   "now": [
+    "2026-11-25",
+    "15:10"
+   ],
+   "out": {
+    "from_session": 20261112,
+    "to_session": 20261120,
+    "sessions": 3,
+    "entries": 3,
+    "rule_since": 20261112,
+    "earlier": 2,
+    "horizons": [
+     {
+      "key": "1",
+      "minutes": 15,
+      "n": 3,
+      "rose": 2,
+      "fell": 1,
+      "flat": 0,
+      "average": null,
+      "median": null,
+      "p25": null,
+      "p75": null,
+      "missed": {
+       "late": 0,
+       "after_close": 0,
+       "paused": 0,
+       "no_price": 0,
+       "no_bars": 0,
+       "next_day": 0
+      },
+      "pending": 0,
+      "note": "3 measured: too few to work out a rate."
+     },
+     {
+      "key": "3",
+      "minutes": 45,
+      "n": 2,
+      "rose": 1,
+      "fell": 0,
+      "flat": 1,
+      "average": null,
+      "median": null,
+      "p25": null,
+      "p75": null,
+      "missed": {
+       "late": 0,
+       "after_close": 0,
+       "paused": 1,
+       "no_price": 0,
+       "no_bars": 0,
+       "next_day": 0
+      },
+      "pending": 0,
+      "note": "2 measured: too few to work out a rate."
+     },
+     {
+      "key": "5",
+      "minutes": 75,
+      "n": 1,
+      "rose": 1,
+      "fell": 0,
+      "flat": 0,
+      "average": null,
+      "median": null,
+      "p25": null,
+      "p75": null,
+      "missed": {
+       "late": 1,
+       "after_close": 0,
+       "paused": 1,
+       "no_price": 0,
+       "no_bars": 0,
+       "next_day": 0
+      },
+      "pending": 0,
+      "note": "1 measured: too few to work out a rate."
+     },
+     {
+      "key": "10",
+      "minutes": 150,
+      "n": 1,
+      "rose": 1,
+      "fell": 0,
+      "flat": 0,
+      "average": null,
+      "median": null,
+      "p25": null,
+      "p75": null,
+      "missed": {
+       "late": 0,
+       "after_close": 1,
+       "paused": 1,
+       "no_price": 0,
+       "no_bars": 0,
+       "next_day": 0
+      },
+      "pending": 0,
+      "note": "1 measured: too few to work out a rate."
+     },
+     {
+      "key": "close",
+      "minutes": null,
+      "n": 2,
+      "rose": 1,
+      "fell": 1,
+      "flat": 0,
+      "average": null,
+      "median": null,
+      "p25": null,
+      "p75": null,
+      "missed": {
+       "late": 0,
+       "after_close": 0,
+       "paused": 1,
+       "no_price": 0,
+       "no_bars": 0,
+       "next_day": 0
+      },
+      "pending": 0,
+      "note": "2 measured: too few to work out a rate."
+     }
+    ],
+    "sample": "From 3 entries since its conditions changed (12 Nov). Earlier: 2 more.",
+    "line": "Worked out at 15:10 from the screener's own prices.",
+    "row_ids": [
+     5,
+     4,
+     3
+    ],
+    "rows": [
+     {
+      "entry_id": 5,
+      "session": 20261120,
+      "at": [
+       "2026-11-20",
+       "11:00:05"
+      ],
+      "symbol": "STOCKA",
+      "exchange": "NSE",
+      "price": 20000,
+      "moves": {
+       "1": "0.50",
+       "3": "1.00",
+       "5": null,
+       "10": null,
+       "close": "2.00"
+      },
+      "pending": []
+     },
+     {
+      "entry_id": 4,
+      "session": 20261118,
+      "at": [
+       "2026-11-18",
+       "10:30:05"
+      ],
+      "symbol": "STOCKA",
+      "exchange": "NSE",
+      "price": 20000,
+      "moves": {
+       "1": "-0.50",
+       "3": "0.00",
+       "5": "0.25",
+       "10": "1.50",
+       "close": "-1.00"
+      },
+      "pending": []
+     },
+     {
+      "entry_id": 3,
+      "session": 20261112,
+      "at": [
+       "2026-11-12",
+       "09:45:05"
+      ],
+      "symbol": "STOCKA",
+      "exchange": "NSE",
+      "price": 20000,
+      "moves": {
+       "1": "0.10",
+       "3": null,
+       "5": null,
+       "10": null,
+       "close": null
+      },
+      "pending": []
+     }
+    ]
+   }
+  },
+  {
+   "name": "the same entries with the earlier ones shown too",
+   "entries": [
+    [
+     5,
+     20261120,
+     "11:00:05",
+     20000,
+     "r1",
+     20100,
+     20200,
+     "late",
+     "after_close",
+     20400
+    ],
+    [
+     4,
+     20261118,
+     "10:30:05",
+     20000,
+     "r1",
+     19900,
+     20000,
+     20050,
+     20300,
+     19800
+    ],
+    [
+     3,
+     20261112,
+     "09:45:05",
+     20000,
+     "r1",
+     20020,
+     "paused",
+     "paused",
+     "paused",
+     "paused"
+    ],
+    [
+     2,
+     20261110,
+     "13:00:05",
+     20000,
+     "r0",
+     20500,
+     20600,
+     20700,
+     "after_close",
+     21000
+    ],
+    [
+     1,
+     20261106,
+     "14:00:05",
+     20000,
+     "r0",
+     19500,
+     "late",
+     19400,
+     "after_close",
+     19000
+    ]
+   ],
+   "rule": "r1",
+   "tf": "15",
+   "days": 30,
+   "all": true,
+   "period_from": 20261020,
+   "counting_since": 20261001,
+   "now": [
+    "2026-11-25",
+    "15:10"
+   ],
+   "out": {
+    "from_session": 20261106,
+    "to_session": 20261120,
+    "sessions": 5,
+    "entries": 5,
+    "rule_since": 20261112,
+    "earlier": 2,
+    "horizons": [
+     {
+      "key": "1",
+      "minutes": 15,
+      "n": 5,
+      "rose": 3,
+      "fell": 2,
+      "flat": 0,
+      "average": null,
+      "median": null,
+      "p25": null,
+      "p75": null,
+      "missed": {
+       "late": 0,
+       "after_close": 0,
+       "paused": 0,
+       "no_price": 0,
+       "no_bars": 0,
+       "next_day": 0
+      },
+      "pending": 0,
+      "note": "5 measured: too few to work out a rate."
+     },
+     {
+      "key": "3",
+      "minutes": 45,
+      "n": 3,
+      "rose": 2,
+      "fell": 0,
+      "flat": 1,
+      "average": null,
+      "median": null,
+      "p25": null,
+      "p75": null,
+      "missed": {
+       "late": 1,
+       "after_close": 0,
+       "paused": 1,
+       "no_price": 0,
+       "no_bars": 0,
+       "next_day": 0
+      },
+      "pending": 0,
+      "note": "3 measured: too few to work out a rate."
+     },
+     {
+      "key": "5",
+      "minutes": 75,
+      "n": 3,
+      "rose": 2,
+      "fell": 1,
+      "flat": 0,
+      "average": null,
+      "median": null,
+      "p25": null,
+      "p75": null,
+      "missed": {
+       "late": 1,
+       "after_close": 0,
+       "paused": 1,
+       "no_price": 0,
+       "no_bars": 0,
+       "next_day": 0
+      },
+      "pending": 0,
+      "note": "3 measured: too few to work out a rate."
+     },
+     {
+      "key": "10",
+      "minutes": 150,
+      "n": 1,
+      "rose": 1,
+      "fell": 0,
+      "flat": 0,
+      "average": null,
+      "median": null,
+      "p25": null,
+      "p75": null,
+      "missed": {
+       "late": 0,
+       "after_close": 3,
+       "paused": 1,
+       "no_price": 0,
+       "no_bars": 0,
+       "next_day": 0
+      },
+      "pending": 0,
+      "note": "1 measured: too few to work out a rate."
+     },
+     {
+      "key": "close",
+      "minutes": null,
+      "n": 4,
+      "rose": 2,
+      "fell": 2,
+      "flat": 0,
+      "average": null,
+      "median": null,
+      "p25": null,
+      "p75": null,
+      "missed": {
+       "late": 0,
+       "after_close": 0,
+       "paused": 1,
+       "no_price": 0,
+       "no_bars": 0,
+       "next_day": 0
+      },
+      "pending": 0,
+      "note": "4 measured: too few to work out a rate."
+     }
+    ],
+    "sample": "From 5 entries on 5 sessions, 6 Nov to 20 Nov 2026.",
+    "line": "Worked out at 15:10 from the screener's own prices.",
+    "row_ids": [
+     5,
+     4,
+     3,
+     2,
+     1
+    ]
+   }
+  },
+  {
+   "name": "no entry yet, and counting began inside the period",
+   "entries": [],
+   "rule": "r1",
+   "tf": "15",
+   "days": 10,
+   "all": false,
+   "period_from": 20261116,
+   "counting_since": 20261130,
+   "now": [
+    "2026-11-30",
+    "11:00"
+   ],
+   "out": {
+    "from_session": null,
+    "to_session": null,
+    "sessions": 0,
+    "entries": 0,
+    "rule_since": null,
+    "earlier": 0,
+    "horizons": [
+     {
+      "key": "1",
+      "minutes": 15,
+      "n": 0,
+      "rose": 0,
+      "fell": 0,
+      "flat": 0,
+      "average": null,
+      "median": null,
+      "p25": null,
+      "p75": null,
+      "missed": {
+       "late": 0,
+       "after_close": 0,
+       "paused": 0,
+       "no_price": 0,
+       "no_bars": 0,
+       "next_day": 0
+      },
+      "pending": 0,
+      "note": "None measured."
+     },
+     {
+      "key": "3",
+      "minutes": 45,
+      "n": 0,
+      "rose": 0,
+      "fell": 0,
+      "flat": 0,
+      "average": null,
+      "median": null,
+      "p25": null,
+      "p75": null,
+      "missed": {
+       "late": 0,
+       "after_close": 0,
+       "paused": 0,
+       "no_price": 0,
+       "no_bars": 0,
+       "next_day": 0
+      },
+      "pending": 0,
+      "note": "None measured."
+     },
+     {
+      "key": "5",
+      "minutes": 75,
+      "n": 0,
+      "rose": 0,
+      "fell": 0,
+      "flat": 0,
+      "average": null,
+      "median": null,
+      "p25": null,
+      "p75": null,
+      "missed": {
+       "late": 0,
+       "after_close": 0,
+       "paused": 0,
+       "no_price": 0,
+       "no_bars": 0,
+       "next_day": 0
+      },
+      "pending": 0,
+      "note": "None measured."
+     },
+     {
+      "key": "10",
+      "minutes": 150,
+      "n": 0,
+      "rose": 0,
+      "fell": 0,
+      "flat": 0,
+      "average": null,
+      "median": null,
+      "p25": null,
+      "p75": null,
+      "missed": {
+       "late": 0,
+       "after_close": 0,
+       "paused": 0,
+       "no_price": 0,
+       "no_bars": 0,
+       "next_day": 0
+      },
+      "pending": 0,
+      "note": "None measured."
+     },
+     {
+      "key": "close",
+      "minutes": null,
+      "n": 0,
+      "rose": 0,
+      "fell": 0,
+      "flat": 0,
+      "average": null,
+      "median": null,
+      "p25": null,
+      "p75": null,
+      "missed": {
+       "late": 0,
+       "after_close": 0,
+       "paused": 0,
+       "no_price": 0,
+       "no_bars": 0,
+       "next_day": 0
+      },
+      "pending": 0,
+      "note": "None measured."
+     }
+    ],
+    "sample": "No entries yet in the last 10 sessions. Entries are kept from 30 Nov 2026.",
+    "line": "Worked out at 11:00 from the screener's own prices.",
+    "row_ids": []
+   }
+  },
+  {
+   "name": "only entries made under earlier conditions",
+   "entries": [
+    [
+     2,
+     20261110,
+     "13:00:05",
+     20000,
+     "r0",
+     20500,
+     20600,
+     20700,
+     "after_close",
+     21000
+    ],
+    [
+     1,
+     20261106,
+     "14:00:05",
+     20000,
+     "r0",
+     19500,
+     "late",
+     19400,
+     "after_close",
+     19000
+    ]
+   ],
+   "rule": "r1",
+   "tf": "15",
+   "days": 30,
+   "all": false,
+   "period_from": 20261020,
+   "counting_since": 20261001,
+   "now": [
+    "2026-11-25",
+    "15:10"
+   ],
+   "out": {
+    "from_session": null,
+    "to_session": null,
+    "sessions": 0,
+    "entries": 0,
+    "rule_since": null,
+    "earlier": 2,
+    "horizons": [
+     {
+      "key": "1",
+      "minutes": 15,
+      "n": 0,
+      "rose": 0,
+      "fell": 0,
+      "flat": 0,
+      "average": null,
+      "median": null,
+      "p25": null,
+      "p75": null,
+      "missed": {
+       "late": 0,
+       "after_close": 0,
+       "paused": 0,
+       "no_price": 0,
+       "no_bars": 0,
+       "next_day": 0
+      },
+      "pending": 0,
+      "note": "None measured."
+     },
+     {
+      "key": "3",
+      "minutes": 45,
+      "n": 0,
+      "rose": 0,
+      "fell": 0,
+      "flat": 0,
+      "average": null,
+      "median": null,
+      "p25": null,
+      "p75": null,
+      "missed": {
+       "late": 0,
+       "after_close": 0,
+       "paused": 0,
+       "no_price": 0,
+       "no_bars": 0,
+       "next_day": 0
+      },
+      "pending": 0,
+      "note": "None measured."
+     },
+     {
+      "key": "5",
+      "minutes": 75,
+      "n": 0,
+      "rose": 0,
+      "fell": 0,
+      "flat": 0,
+      "average": null,
+      "median": null,
+      "p25": null,
+      "p75": null,
+      "missed": {
+       "late": 0,
+       "after_close": 0,
+       "paused": 0,
+       "no_price": 0,
+       "no_bars": 0,
+       "next_day": 0
+      },
+      "pending": 0,
+      "note": "None measured."
+     },
+     {
+      "key": "10",
+      "minutes": 150,
+      "n": 0,
+      "rose": 0,
+      "fell": 0,
+      "flat": 0,
+      "average": null,
+      "median": null,
+      "p25": null,
+      "p75": null,
+      "missed": {
+       "late": 0,
+       "after_close": 0,
+       "paused": 0,
+       "no_price": 0,
+       "no_bars": 0,
+       "next_day": 0
+      },
+      "pending": 0,
+      "note": "None measured."
+     },
+     {
+      "key": "close",
+      "minutes": null,
+      "n": 0,
+      "rose": 0,
+      "fell": 0,
+      "flat": 0,
+      "average": null,
+      "median": null,
+      "p25": null,
+      "p75": null,
+      "missed": {
+       "late": 0,
+       "after_close": 0,
+       "paused": 0,
+       "no_price": 0,
+       "no_bars": 0,
+       "next_day": 0
+      },
+      "pending": 0,
+      "note": "None measured."
+     }
+    ],
+    "sample": "No entries yet since its conditions changed. Earlier: 2 more.",
+    "line": "Worked out at 15:10 from the screener's own prices.",
+    "row_ids": []
+   }
+  },
+  {
+   "name": "a screen that checks after the close: its entries wait for the next days",
+   "entries": [
+    [
+     7,
+     20261124,
+     "16:05:05",
+     40000,
+     "r2",
+     "next_day",
+     "next_day",
+     "next_day",
+     "next_day",
+     "next_day"
+    ],
+    [
+     6,
+     20261123,
+     "16:05:05",
+     41000,
+     "r2",
+     "next_day",
+     "next_day",
+     "next_day",
+     "next_day",
+     "next_day"
+    ]
+   ],
+   "rule": "r2",
+   "tf": "after_close",
+   "days": 30,
+   "all": false,
+   "period_from": 20261020,
+   "counting_since": 20261101,
+   "now": [
+    "2026-11-25",
+    "09:00"
+   ],
+   "out": {
+    "from_session": 20261123,
+    "to_session": 20261124,
+    "sessions": 2,
+    "entries": 2,
+    "rule_since": null,
+    "earlier": 0,
+    "horizons": [
+     {
+      "key": "1",
+      "minutes": null,
+      "n": 0,
+      "rose": 0,
+      "fell": 0,
+      "flat": 0,
+      "average": null,
+      "median": null,
+      "p25": null,
+      "p75": null,
+      "missed": {
+       "late": 0,
+       "after_close": 0,
+       "paused": 0,
+       "no_price": 0,
+       "no_bars": 0,
+       "next_day": 2
+      },
+      "pending": 0,
+      "note": "None measured."
+     },
+     {
+      "key": "3",
+      "minutes": null,
+      "n": 0,
+      "rose": 0,
+      "fell": 0,
+      "flat": 0,
+      "average": null,
+      "median": null,
+      "p25": null,
+      "p75": null,
+      "missed": {
+       "late": 0,
+       "after_close": 0,
+       "paused": 0,
+       "no_price": 0,
+       "no_bars": 0,
+       "next_day": 2
+      },
+      "pending": 0,
+      "note": "None measured."
+     },
+     {
+      "key": "5",
+      "minutes": null,
+      "n": 0,
+      "rose": 0,
+      "fell": 0,
+      "flat": 0,
+      "average": null,
+      "median": null,
+      "p25": null,
+      "p75": null,
+      "missed": {
+       "late": 0,
+       "after_close": 0,
+       "paused": 0,
+       "no_price": 0,
+       "no_bars": 0,
+       "next_day": 2
+      },
+      "pending": 0,
+      "note": "None measured."
+     },
+     {
+      "key": "10",
+      "minutes": null,
+      "n": 0,
+      "rose": 0,
+      "fell": 0,
+      "flat": 0,
+      "average": null,
+      "median": null,
+      "p25": null,
+      "p75": null,
+      "missed": {
+       "late": 0,
+       "after_close": 0,
+       "paused": 0,
+       "no_price": 0,
+       "no_bars": 0,
+       "next_day": 2
+      },
+      "pending": 0,
+      "note": "None measured."
+     },
+     {
+      "key": "close",
+      "minutes": null,
+      "n": 0,
+      "rose": 0,
+      "fell": 0,
+      "flat": 0,
+      "average": null,
+      "median": null,
+      "p25": null,
+      "p75": null,
+      "missed": {
+       "late": 0,
+       "after_close": 0,
+       "paused": 0,
+       "no_price": 0,
+       "no_bars": 0,
+       "next_day": 2
+      },
+      "pending": 0,
+      "note": "None measured."
+     }
+    ],
+    "sample": "This screen checks once a day, after the close. Its entries need the next days' prices, which come in a later release.",
+    "line": "Worked out at 09:00 from the screener's own prices.",
+    "row_ids": [
+     7,
+     6
+    ]
+   }
+  },
+  {
+   "name": "today: horizons whose candles have not closed are counted apart, never measured",
+   "entries": [
+    [
+     9,
+     20261125,
+     "10:15:05",
+     100000,
+     "r1",
+     100400,
+     "pending",
+     "pending",
+     "pending",
+     "pending"
+    ],
+    [
+     8,
+     20261124,
+     "10:15:05",
+     100000,
+     "r1",
+     100500,
+     101000,
+     99500,
+     102000,
+     101500
+    ]
+   ],
+   "rule": "r1",
+   "tf": "15",
+   "days": 30,
+   "all": false,
+   "period_from": 20261020,
+   "counting_since": 20261020,
+   "now": [
+    "2026-11-25",
+    "10:45"
+   ],
+   "out": {
+    "from_session": 20261124,
+    "to_session": 20261125,
+    "sessions": 2,
+    "entries": 2,
+    "rule_since": null,
+    "earlier": 0,
+    "horizons": [
+     {
+      "key": "1",
+      "minutes": 15,
+      "n": 2,
+      "rose": 2,
+      "fell": 0,
+      "flat": 0,
+      "average": null,
+      "median": null,
+      "p25": null,
+      "p75": null,
+      "missed": {
+       "late": 0,
+       "after_close": 0,
+       "paused": 0,
+       "no_price": 0,
+       "no_bars": 0,
+       "next_day": 0
+      },
+      "pending": 0,
+      "note": "2 measured: too few to work out a rate."
+     },
+     {
+      "key": "3",
+      "minutes": 45,
+      "n": 1,
+      "rose": 1,
+      "fell": 0,
+      "flat": 0,
+      "average": null,
+      "median": null,
+      "p25": null,
+      "p75": null,
+      "missed": {
+       "late": 0,
+       "after_close": 0,
+       "paused": 0,
+       "no_price": 0,
+       "no_bars": 0,
+       "next_day": 0
+      },
+      "pending": 1,
+      "note": "1 measured: too few to work out a rate."
+     },
+     {
+      "key": "5",
+      "minutes": 75,
+      "n": 1,
+      "rose": 0,
+      "fell": 1,
+      "flat": 0,
+      "average": null,
+      "median": null,
+      "p25": null,
+      "p75": null,
+      "missed": {
+       "late": 0,
+       "after_close": 0,
+       "paused": 0,
+       "no_price": 0,
+       "no_bars": 0,
+       "next_day": 0
+      },
+      "pending": 1,
+      "note": "1 measured: too few to work out a rate."
+     },
+     {
+      "key": "10",
+      "minutes": 150,
+      "n": 1,
+      "rose": 1,
+      "fell": 0,
+      "flat": 0,
+      "average": null,
+      "median": null,
+      "p25": null,
+      "p75": null,
+      "missed": {
+       "late": 0,
+       "after_close": 0,
+       "paused": 0,
+       "no_price": 0,
+       "no_bars": 0,
+       "next_day": 0
+      },
+      "pending": 1,
+      "note": "1 measured: too few to work out a rate."
+     },
+     {
+      "key": "close",
+      "minutes": null,
+      "n": 1,
+      "rose": 1,
+      "fell": 0,
+      "flat": 0,
+      "average": null,
+      "median": null,
+      "p25": null,
+      "p75": null,
+      "missed": {
+       "late": 0,
+       "after_close": 0,
+       "paused": 0,
+       "no_price": 0,
+       "no_bars": 0,
+       "next_day": 0
+      },
+      "pending": 1,
+      "note": "1 measured: too few to work out a rate."
+     }
+    ],
+    "sample": "From 2 entries on 2 sessions, 24 Nov to 25 Nov 2026.",
+    "line": "Worked out at 10:45 from the screener's own prices.",
+    "row_ids": [
+     9,
+     8
+    ],
+    "rows": [
+     {
+      "entry_id": 9,
+      "session": 20261125,
+      "at": [
+       "2026-11-25",
+       "10:15:05"
+      ],
+      "symbol": "STOCKA",
+      "exchange": "NSE",
+      "price": 100000,
+      "moves": {
+       "1": "0.40",
+       "3": null,
+       "5": null,
+       "10": null,
+       "close": null
+      },
+      "pending": [
+       "3",
+       "5",
+       "10",
+       "close"
+      ]
+     },
+     {
+      "entry_id": 8,
+      "session": 20261124,
+      "at": [
+       "2026-11-24",
+       "10:15:05"
+      ],
+      "symbol": "STOCKA",
+      "exchange": "NSE",
+      "price": 100000,
+      "moves": {
+       "1": "0.50",
+       "3": "1.00",
+       "5": "-0.50",
+       "10": "2.00",
+       "close": "1.50"
+      },
+      "pending": []
+     }
+    ]
+   }
+  }
+ ]
+}

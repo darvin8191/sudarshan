@@ -215,6 +215,11 @@ export interface Results {
   run: RunRow | null
   rows: ResultRow[]
   not_checked: NotCheckedSet
+  /**
+   * M9.13 (v0.18.0): for a run that counted days to an ex-date, when the ex-dates it used were read
+   * from Upstox, in words with the day and time; null for a run that counted none.
+   */
+  ex_dates?: string | null
 }
 
 export interface RunsPage {
@@ -422,6 +427,67 @@ export interface WidgetAdded extends DashboardWritten {
   kind: WidgetKind
   /** The screen as it is now (made from a preset, started, or changed by `when`). */
   screen: ScreenRow
+}
+
+// ---- after entry: how a screen's entries moved (M9.20, `returns`) -------------------------------
+/** The horizons: after 1, 3, 5 and 10 of the screen's candles, and the day's close. */
+export type HorizonKey = '1' | '3' | '5' | '10' | 'close'
+/** Why a horizon of an entry was not measured (forward.py REASONS). */
+export type MissedReason = 'late' | 'after_close' | 'paused' | 'no_price' | 'no_bars' | 'next_day'
+/** The periods the owner may pick, in sessions. */
+export type ReturnsPeriod = 10 | 30 | 100
+
+export interface ReturnsHorizon {
+  key: HorizonKey
+  /** The horizon in minutes of the screen's candles; null for the close and a day screen. */
+  minutes: number | null
+  /** Entries measured at this horizon; the figures below are null under 10 (S2). */
+  n: number
+  rose: number
+  fell: number
+  flat: number
+  /** Percent moves as decimal strings, two places ("0.42", "-0.20"). */
+  average: string | null
+  median: string | null
+  p25: string | null
+  p75: string | null
+  missed: Record<MissedReason, number>
+  /** Today's entries whose candle for this horizon has not closed yet. */
+  pending: number
+  /** What the sample allows, in the server's words, or null when it allows the figures plainly. */
+  note: string | null
+}
+
+export interface ReturnsRow {
+  entry_id: number
+  session: number
+  /** When the screen's check found it (epoch ms). */
+  at: number
+  symbol: string
+  exchange: string
+  /** The price at the check: paise from the service, rupees once api.ts has read it. */
+  price: number | null
+  moves: Record<HorizonKey, string | null>
+  pending: HorizonKey[]
+}
+
+export interface Returns {
+  screen_id: number
+  days: ReturnsPeriod
+  all: boolean
+  /** The screen's timeframe now: "15" (minutes) or "after_close". */
+  tf: string
+  from_session: number | null
+  to_session: number | null
+  sessions: number
+  entries: number
+  counting_since: number | null
+  rule_since: number | null
+  /** Entries of the period made under earlier conditions of the screen. */
+  earlier: number
+  horizons: ReturnsHorizon[]
+  rows: ReturnsRow[]
+  words: { title: string; sample: string; caution: string; line: string }
 }
 
 // ---- pushes (design 4.5) ------------------------------------------------------------------------

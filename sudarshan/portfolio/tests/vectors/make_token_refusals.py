@@ -14,6 +14,9 @@ Each case refuses one of them with a 401 and then makes every read once more.
   pauses, in its own words, which never say the token was refused; every other read asks, and
   the token line is what holdings and positions say (ok).
 * Corporate actions keep no pause: a 401 there ends the night, and the next read asks again.
+  Only the night's 401 is settled by a holdings read (v0.18.0, at most once a night); these reads
+  are made by day (11:00), so nothing tells whether the token itself was refused, and the words
+  say nothing about the tab.
 
 ``then`` gives each read after the refusal: ``asks`` (Upstox is asked and answers), ``asks_again``
 (Upstox is asked and refuses it again, in the words of ``first``), or the key in ``words`` of the
@@ -64,7 +67,7 @@ WORDS = {
     "trades": LET + "your trade history" + REST,
     "pnl": LET + "your trade-wise P&L report" + REST,
     "order_history": LET + "this order's history" + TAB_NOT,
-    "corporate_actions": LET + "the list of corporate actions" + TAB_NOT,
+    "corporate_actions": LET + "the list of corporate actions.",
 }
 #: The words a read shows when it is refused alone, by read.
 OWN = {"pnl_meta": "pnl", "charges": "pnl"}

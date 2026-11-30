@@ -258,3 +258,53 @@ def test_edits_that_change_the_condition():
 
 def test_a_stored_date_object_and_iso_text_both_read():
     assert spec._date(date(2026, 11, 25)) == spec._date("2026-11-25T00:00:00")
+
+
+def times(at="14:45", days="expiry", **more) -> dict:
+    return {"kind": "time", "params": {"at": at, "days": days}, **more}
+
+
+def test_a_time_alert_with_its_defaults_and_what_it_runs():
+    row = spec.check(NIFTY | times(), NOW)
+    assert row["params"] == {"at": "14:45", "days": "expiry"}
+    assert (row["frequency"], row["candle_min"], row["cooldown_s"]) == ("per_candle", 0, 0)
+    assert spec.check(NIFTY | times(params={"at": "09:20"}), NOW)["params"]["days"] == "trading"
+    alert = spec.Alert.of(row | {"id": 4, "version": 2, "status": "active", "updated_at": NOW})
+    assert alert.cond == spec.Compiled(spec.TIME, 0, feed="full", extra=(885,))
+    assert alert.since == NOW  # set or changed then: a time already past today waits a day
+    assert spec.check(SBIN | times(frequency="once"), NOW)["frequency"] == "once"
+
+
+@pytest.mark.parametrize(
+    ("fields", "now", "field", "words"),
+    [
+        # F&O to 15:40 until 6 Dec 2026, to 15:45 from 7 Dec; cash to 15:30 on both sides.
+        (FUT | {"symbol": "NIFTY29DEC26FUT", "expiry": "2026-12-29"} | times("15:42"),
+         "2026-12-04T10:00", "at", "Pick a time between 09:16 and 15:39."),
+        (SBIN | times("15:30", "trading"), "2026-12-04T10:00", "at",
+         "Pick a time between 09:16 and 15:29."),
+        (SBIN | times("15:30", "trading"), "2026-12-07T10:00", "at",
+         "Pick a time between 09:16 and 15:29."),
+        (NIFTY | times("09:15"), NOW, "at", "Pick a time between 09:16 and 15:29."),
+        (NIFTY | times("9.20"), NOW, "at", "Pick a time between 09:16 and 15:29."),
+        (NIFTY | times(days="weekly"), NOW, "days", "Pick trading days or expiry days."),
+        (NIFTY | times(frequency="every_time"), NOW, "frequency",
+         "A time alert is sent once on each day you pick: choose Once a day or Once."),
+        (NIFTY | times(frequency="at_close"), NOW, "frequency",
+         "A time alert is sent once on each day you pick: choose Once a day or Once."),
+        (NIFTY | times(frequency="per_candle", candle_min=5), NOW, "frequency",
+         "A time alert is sent once on each day you pick: choose Once a day or Once."),
+    ],
+)  # fmt: skip
+def test_a_time_alert_s_refusals(fields, now, field, words):
+    with pytest.raises(SpecError) as caught:
+        spec.check(fields, now if isinstance(now, int) else ms(now))
+    assert (caught.value.field, caught.value.message) == (field, words)
+
+
+def test_a_time_inside_the_day_s_own_session_on_both_sides_of_7_december():
+    fut = FUT | {"symbol": "NIFTY29DEC26FUT", "expiry": "2026-12-29"}
+    assert spec.check(fut | times("15:39"), ms("2026-12-04T10:00"))["params"]["at"] == "15:39"
+    assert spec.check(fut | times("15:42"), ms("2026-12-07T10:00"))["params"]["at"] == "15:42"
+    assert spec.check(fut | times("15:44"), ms("2026-12-07T10:00"))["params"]["at"] == "15:44"
+    assert spec.check(SBIN | times("15:29"), ms("2026-12-07T10:00"))["params"]["at"] == "15:29"

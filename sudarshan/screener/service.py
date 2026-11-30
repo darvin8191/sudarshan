@@ -294,6 +294,7 @@ class Service:
 
 # One line per row that adds a job (S17); each module registers with @job at import:
 from . import exdates as _exdates  # noqa: E402  (M9.13: the portfolio's ex-dates)
+from . import forward_job as _forward_job  # noqa: E402  (M9.20: the exits of each entry)
 from . import outbox as _outbox  # noqa: E402  (M9.15: the outbox sender)
 from . import runner as _runner  # noqa: E402  (M9.14: the run loop)
 from . import runtime as _runtime  # noqa: E402  (M9.1: the feed link and live bars)
@@ -304,6 +305,7 @@ job("runner")(_runner.run_runner)
 job("outbox")(_outbox.run_sender)
 job("engine")(_screen_ops.run_engine_push)
 job("ex_dates")(_exdates.run_ex_dates)
+job("forward")(_forward_job.run_forward)
 job("claims", OFF_JOBS)(_runtime.release_claims)
 
 

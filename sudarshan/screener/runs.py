@@ -34,7 +34,7 @@ from typing import Any, NamedTuple, Protocol
 
 from . import alerting as al
 from . import catalog as cat
-from . import digests, words
+from . import digests, forward, words
 from . import membership as mem
 from .engine import ENGINE_VERSION, Context, Subject, judge
 from .scheduler import Due
@@ -303,11 +303,14 @@ def record(
     *,
     repaired: bool = False,
     push: bool = True,
+    ex_dates: Mapping[str, Any] | None = None,
 ) -> Report:
     """Write one evaluated run inside ``tx`` (a write transaction on the store thread).
 
     ``screen`` and ``state`` are the rows as read in this transaction; ``due`` names the boundary
     and the version the run judged. A screen that moved on gets a superseded row only.
+    ``ex_dates``: for a run that counted days to an ex-date, ``{"as_of"}`` of the ex-dates it used
+    (``words.M_EX_DATES``, v0.18.0).
     """
     spec = screen["spec"]
     run_key = str(due.key)
@@ -358,6 +361,20 @@ def record(
     )
     for row in applied.rows.values():
         tx.membership_put(screen["id"], list_id, _row_dict(row), now)
+    # each entry with the price the run recorded and the conditions it was made under (M9.20)
+    tx.entries_put(
+        forward.entry_rows(
+            applied.changes,
+            screen_id=screen["id"],
+            run_id=run["id"],
+            session=due.key.session,
+            tf=due.boundary.tf,
+            candle=(due.boundary.start, due.boundary.end),
+            ran_at=now,
+            rule=forward.rule_of(spec),
+            entered=mem.EV_ENTERED,
+        )
+    )
 
     changes = _changes(judged, applied, rows, first_run, order)
     tx.run_changes_put(run["id"], changes)
@@ -388,6 +405,8 @@ def record(
     }
     decision = al.decide(policy, facts, told, paused=bool(state.get("alerts_paused")))
     marks = words.run_marks(repaired=repaired, late_at=late_at)
+    if ex_dates is not None:
+        marks[words.M_EX_DATES] = dict(ex_dates)
     if applied.waiting:  # matches the list could not take this run (MEDIUM-2)
         marks[words.M_WAITING] = {
             "count": len(applied.waiting),

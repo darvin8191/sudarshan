@@ -127,6 +127,15 @@ class ExDatesLink:
             return None
         return facts.by_isin.get(key.rpartition("|")[2])
 
+    def as_of_in_use(self, now: int) -> int | None:
+        """When Upstox's corporate actions behind the ex-dates in use were last read (the
+        portfolio's ``as_of``), or None while none are in use (``of_key``): a run that counts days
+        to an ex-date notes it, so its results say how fresh the line is (v0.18.0)."""
+        facts, read_at = self.facts, self.read_at
+        if facts is None or read_at is None or now - read_at > KEEP_MS:
+            return None
+        return facts.as_of
+
     def status(self) -> dict[str, Any]:
         facts = self.facts
         return {

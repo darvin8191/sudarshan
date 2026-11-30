@@ -22,9 +22,14 @@ Analytics Token, with no static IP). They are public facts, kept in ``ca_event``
   an answer that is not Upstox's shape changes nothing; an event Upstox no longer lists is marked
   gone and kept, and comes back if it is listed again.
 * **Only a clean answer is a read.** "Nothing listed" is a 200 with an empty list, or a 404 (no
-  such instrument at Upstox), and nothing else. A refusal (403, or a 401 on this list alone)
-  ends the night: the token is not allowed to read this list, and nothing else pauses for it
-  (v0.17.0 verification V1). Any other request Upstox turns down (a 400, say, for one ISIN it
+  such instrument at Upstox), and nothing else. A refusal (403, or a 401) ends the night: the
+  token is not allowed to read this list, and nothing else pauses for it (v0.17.0 verification
+  V1). A 401 may also be Upstox refusing the token itself, since the closing record judged it
+  at 15:55, so its words wait for ``UpstoxReader.judge`` (v0.18.0): at most once a night, one
+  holdings read settles it unless a holdings or positions answer since already has. Refused,
+  the night says the token was not accepted (and the live book pauses, the token line fails);
+  accepted, that this list alone was refused; not known, only that the list was refused. A
+  quiet night asks Upstox nothing but the list. Any other request Upstox turns down (a 400, say, for one ISIN it
   does not cover) and an answer that cannot be read are failed reads of that instrument, and
   three in a row end the night. Nothing failed is kept as read; an instrument never read that
   failed is tried again each night after the others, the one tried longest ago first.
@@ -86,7 +91,9 @@ SILENT_STOP = 3
 ON_DEMAND_EVERY_MS = 60_000
 ISIN = re.compile(r"IN[A-Z0-9]{10}")
 #: Outcomes that end a run: asking again tonight would only repeat them.
-STOPS = ("slow", "busy", "no_token", "token_refused", "refused", "not_allowed")
+STOPS = ("slow", "busy", "no_token", "token_refused", "refused", "not_allowed", "unsure")
+#: A 401's outcome by what Upstox has said of the token since it was sent (``UpstoxReader.told``).
+SETTLED = {"token": "token_refused", "accepted": "not_allowed"}
 #: Outcomes that are a failed read of one instrument: nothing is kept as read.
 FAILED = ("silent", "unreadable", "rejected")
 WORDS = {
@@ -103,6 +110,9 @@ WORDS = {
     "silent": "Upstox did not answer; the rest is read tomorrow night.",
     "not_allowed": "Upstox did not let SUDARSHAN's read-only token read the list of corporate "
     "actions; the Upstox tab is not affected.",
+    # The same, while it is not known whether Upstox still accepts the token (v0.18.0): nothing
+    # is said about the tab.
+    "unsure": "Upstox did not let SUDARSHAN's read-only token read the list of corporate actions.",
 }
 
 
@@ -171,14 +181,18 @@ class CorpActions:
         self._sleep, self._mono = sleep, mono
         self._last = float("-inf")
         self._asked_at: int | None = None
+        #: The night whose 401 was last settled by a holdings read (``_settle``), as ``due_day``.
+        self._judged: int | None = None
 
     # ---- one call --------------------------------------------------------------------------
-    async def _call(self, isin: str) -> tuple[str, Any]:
-        """``("ok", payload)`` or ``("<why>", None)``; spends one read of the budget."""
+    async def _call(self, isin: str, night: int | None = None) -> tuple[str, Any]:
+        """``("ok", payload)`` or ``("<why>", None)``; spends one read of the budget. ``night``:
+        the night of the run this read belongs to (else the night its time falls in)."""
         upstox = self.upstox
         if not ISIN.fullmatch(isin):
             return "none", None
-        if upstox.stopped(API, _signature(upstox.token_file)) == "token":
+        sig = _signature(upstox.token_file)
+        if upstox.stopped(API, sig) == "token":
             return "token_refused", None
         if self.budget.paused_for(API):
             return "slow", None
@@ -188,6 +202,7 @@ class CorpActions:
         if not self.budget.take(API):
             return "busy", None
         headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
+        sent_at = upstox.clock()
         try:
             answer = await upstox.client.get(
                 upstox.base_url + PATH.format(isin=isin), headers=headers
@@ -199,10 +214,10 @@ class CorpActions:
             del token, headers
         status = answer.status_code
         if status == 401:
-            # This list alone (v0.17.0 verification V1): the night ends, as on a 403, and the
-            # live book reads on; only a refusal at a holdings or positions read pauses them all.
+            # The night ends, as on a 403 (v0.17.0 verification V1); the words wait until it is
+            # settled whether Upstox refused the token itself (v0.18.0).
             log.warning("Upstox refused the read-only token for corporate actions (401)")
-            return "not_allowed", None
+            return await self._settle(sig, sent_at, night), None
         if status == 429 or upstox._rate_coded(answer):
             self.budget.pause(API, PAUSE_S)
             log.warning("Upstox asked for a pause on corporate actions: %d seconds", int(PAUSE_S))
@@ -225,14 +240,28 @@ class CorpActions:
         except ValueError:
             return "unreadable", None
 
+    async def _settle(self, sig: tuple[int, int] | None, sent_at: int, night: int | None) -> str:
+        """A 401 on the list sent at ``sent_at``: this list alone, or Upstox refusing the token
+        itself, first met here (v0.18.0). ``UpstoxReader.judge`` settles it at most once a night,
+        one holdings read through the live book's budget unless a holdings or positions answer
+        since already has; by day (a read on demand, whose outcome is never shown) nothing is
+        asked. The outcome follows what Upstox has said since: the token refused, accepted (this
+        list alone), or not known (``unsure``: nothing said about the tab)."""
+        upstox = self.upstox
+        night = due_day(sent_at) if night is None else night
+        if night is not None and night != self._judged and upstox.told(sig, sent_at) is None:
+            self._judged = night
+            await upstox.judge(API, sig, sent_at)
+        return SETTLED.get(upstox.told(sig, sent_at) or "", "unsure")
+
     # ---- one instrument --------------------------------------------------------------------
-    async def read_one(self, isin: str, now: int) -> str:
+    async def read_one(self, isin: str, now: int, night: int | None = None) -> str:
         """Read one ISIN and keep what it lists. The outcome: ``ok`` (a clean answer with events),
         ``none`` (an empty list, or no such instrument at Upstox; asked again in a week), one of
         ``FAILED`` (nothing changed; an instrument never read before is marked as tried, with
         the time it was tried in ``read_at``, and asked again the next night after the others)
-        or one of ``STOPS`` (nothing written)."""
-        outcome, payload = await self._call(isin)
+        or one of ``STOPS`` (nothing written). ``night``: the run's (``_call``)."""
+        outcome, payload = await self._call(isin, night)
         if outcome == "ok":
             try:
                 parsed = core.parse_answer(isin, payload)
@@ -329,10 +358,10 @@ class CorpActions:
         todo, again, week = await self._plan(now)
         counts = {"ok": 0, "none": 0, "failed": 0}
         why: dict[str, int] = {}
-        in_a_row, stop, fresh = 0, None, 0
+        in_a_row, stop, fresh, night = 0, None, 0, due_day(now)
         for isin in todo:
             await self._pace()
-            outcome = await self.read_one(isin, self.service.clock())
+            outcome = await self.read_one(isin, self.service.clock(), night)
             if outcome in STOPS:
                 stop = outcome
                 break

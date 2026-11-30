@@ -22,7 +22,7 @@ from typing import Any
 from sudarshan.alerts.market.sessions import day_key, sessions_of
 from sudarshan.autologin.schedule import IST
 
-from . import runs, scheduler, spec
+from . import events, runs, scheduler, spec
 from .screen_ops import sched_screen
 from .store import OWNER, StoreError, Tx
 from .types import RunKey
@@ -162,6 +162,12 @@ class Runner:
             log.exception("the run %s could not be evaluated; it is recorded as failed", due.key)
             self._record_failed(screen_row, due, now)
             return
+        # M9.13 (v0.18.0): a run that counts days to an ex-date notes when the ex-dates it used
+        # were read from Upstox, so its results say how fresh that line is.
+        ex_dates = None
+        if events.reads_ex_dates(plan):
+            link = getattr(self.source, "ex_dates", None)
+            ex_dates = {"as_of": link.as_of_in_use(now) if link is not None else None}
         try:
             report = self.store.write(
                 OWNER,
@@ -172,6 +178,7 @@ class Runner:
                     due,
                     judged,
                     self.clock(),
+                    ex_dates=ex_dates,
                 ),
             )
         except StoreError:

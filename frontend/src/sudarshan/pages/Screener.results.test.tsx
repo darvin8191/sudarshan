@@ -205,6 +205,24 @@ describe('Results', () => {
     expect(screen.getByText('1 has no open interest')).toBeInTheDocument()
   })
 
+  // M9.13 (v0.18.0): the ex-date line's read time showed only in the health check.
+  it('says when the ex-dates of a run that counted them were read, beside the run', async () => {
+    const said = 'Ex-dates last read from Upstox at 23:52 on Sun 8 Nov.'
+    api.results.mockResolvedValue({ ...data(), ex_dates: said })
+    show()
+    const line = await screen.findByText(said)
+    expect(line.closest('[data-results="ex-dates"]')?.querySelector('svg')).not.toBeNull()
+    expect(document.querySelector('[data-run]')).not.toBeNull() // under the run's own line
+  })
+
+  it('says nothing of ex-dates for a run that counted none', async () => {
+    api.results.mockResolvedValue({ ...data(), ex_dates: null })
+    show()
+    await screen.findByText('INFY')
+    expect(document.querySelector('[data-results="ex-dates"]')).toBeNull()
+    expect(screen.queryByText(/Ex-dates/)).not.toBeInTheDocument()
+  })
+
   it('shows an empty state when nothing matches', async () => {
     api.results.mockResolvedValue(data([]))
     show()

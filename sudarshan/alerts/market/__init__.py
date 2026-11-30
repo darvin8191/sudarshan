@@ -11,6 +11,7 @@ delivery) is the service's, and it translates; it never decides what fires.
     clock     candles on the exchange clock, the gate, pauses in checking
     conditions  levels taken from the feed: % move, day high or low, VWAP
     engine    one alert's decision on one observation
+    timed     a time alert: the last price at a clock time, on trading or expiry days
     book      every Active alert by instrument key: one feed frame in, decisions out
 
 The runtime's seams are ``book.Book`` (``put``, ``drop``, ``seed``, ``on_tick``, ``on_clock``,

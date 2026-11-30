@@ -16,7 +16,9 @@ table carries ``principal`` (``'owner'`` in this release) so a family read-only 
 principals and no columns (6.5). Step 2 adds a sealed bar's running volume and last trade time
 to ``bar_today`` (release review HIGH-1). Step 3 lets a pause name one instrument (re-review
 MEDIUM-1). Step 4 adds the dashboard and its widgets (M9.16, dashboards design 3.3). Step 5 lets
-a run say that it raised an alert and when the owner looked at it (M3.8, gap audit GA7.6).
+a run say that it raised an alert and when the owner looked at it (M3.8, gap audit GA7.6). Step 6
+keeps each entry a run made, with its price and the conditions it was made under, and later its
+exits (M9.20, GA7.7): nothing is backfilled, so it also notes when the file began keeping them.
 
 The steps are also what ``upgrade/migrate_sudarshan_screener.py`` applies (and reports with
 ``--status``) when the owner upgrades with ``upgrade/migrate_all.py``: one set of steps, two ways
@@ -26,6 +28,7 @@ to run them, and the second never runs while the service holds the file.
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Callable, Sequence
 
 from sqlalchemy.engine import Connection, Engine
@@ -48,6 +51,7 @@ OWNER_TABLES = (
     "outbox",
     "dashboard",
     "dashboard_widget",
+    "entry",
 )
 
 V1 = (
@@ -363,7 +367,50 @@ def _v5(conn: Connection) -> None:
     )
 
 
-STEPS: Sequence[Step] = ((1, _v1), (2, _v2), (3, _v3), (4, _v4), (5, _v5))
+V6 = (
+    # One row an entry (membership's ENTERED, never BACK, STILL or a waiting match): what the
+    # run recorded, and ``exits`` (JSON, one member a horizon) once they are worked out.
+    """CREATE TABLE IF NOT EXISTS entry (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        principal TEXT NOT NULL,
+        screen_id INTEGER NOT NULL,
+        run_id INTEGER NOT NULL,
+        session INTEGER NOT NULL,
+        key TEXT NOT NULL,
+        symbol TEXT NOT NULL,
+        exchange TEXT NOT NULL,
+        tf TEXT NOT NULL,
+        candle_start INTEGER NOT NULL,
+        candle_end INTEGER NOT NULL,
+        ran_at INTEGER NOT NULL,
+        price INTEGER,
+        rule TEXT NOT NULL,
+        exits TEXT,
+        measured_at INTEGER,
+        UNIQUE (run_id, key)
+    )""",
+    "CREATE INDEX IF NOT EXISTS entry_screen ON entry (principal, screen_id, session)",
+    "CREATE INDEX IF NOT EXISTS entry_open ON entry (session) WHERE measured_at IS NULL",
+)
+#: The ``meta`` row that says when this file began keeping entries (epoch ms): the report says
+#: so, since no entry before it was kept and none is made up afterwards.
+ENTRIES_SINCE = "entries_since"
+
+
+def _v6(conn: Connection) -> None:
+    """Each entry with its price and rule (new table, nothing backfilled: membership keeps only
+    each instrument's current stay, so entries rebuilt from it would count only the survivors),
+    and the moment the file began keeping them, written once and never moved by a second run."""
+    for statement in V6:
+        conn.exec_driver_sql(statement)
+    now = int(time.time() * 1000)
+    conn.exec_driver_sql(
+        "INSERT OR IGNORE INTO meta (name, value, updated_at) VALUES (?, ?, ?)",
+        (ENTRIES_SINCE, str(now), now),
+    )
+
+
+STEPS: Sequence[Step] = ((1, _v1), (2, _v2), (3, _v3), (4, _v4), (5, _v5), (6, _v6))
 LATEST = STEPS[-1][0]
 
 

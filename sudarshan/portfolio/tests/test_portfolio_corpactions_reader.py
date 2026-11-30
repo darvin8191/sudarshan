@@ -38,14 +38,22 @@ def _stop_thread():
 
 
 class Upstox:
-    """Upstox in memory: ``answers[isin]`` is the body, a status, or absent (a 404)."""
+    """Upstox in memory: ``answers[isin]`` is the body, a status, or absent (a 404). The live
+    book's holdings read (the one a 401 on the list may let through, v0.18.0) answers
+    ``holdings_status`` with no rows, and is counted in ``holdings`` apart from ``asked``."""
 
     def __init__(self):
         self.answers: dict[str, object] = {}
         self.asked: list[str] = []
         self.headers: list[dict] = []
+        self.holdings, self.holdings_status = 0, 200
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v2/portfolio/long-term-holdings":
+            self.holdings += 1
+            if self.holdings_status != 200:
+                return httpx.Response(self.holdings_status, json={"status": "error"})
+            return httpx.Response(200, json={"status": "success", "data": []})
         parts = request.url.path.split("/")
         assert parts[:3] == ["", "v2", "fundamentals"] and parts[4] == "corporate-actions"
         self.asked.append(parts[3])
@@ -455,16 +463,103 @@ async def test_a_429_pauses_this_api_for_a_minute_and_ends_the_run(n):
 async def test_a_401_on_the_list_alone_ends_the_night_and_pauses_nothing_else(n):
     """v0.17.0 verification V1: it may only mean this token may not read the list. The night
     ends, as on a 403, in words that never say the token was refused; the live book is not
-    paused, and the next read asks again."""
+    paused, and the next read asks again. The one holdings read that settles it (v0.18.0) is
+    answered, so the words say the tab is not affected."""
     n.reader._held_now = lambda: [{"isin": HELD}, {"isin": TRADED}]
     n.upstox.answers.update({TRADED: 401, HELD: []})  # read in the order of their ISINs
     status, note = await n.reader.run(NIGHT)
     assert status == "failed" and note.endswith(ca.WORDS["not_allowed"])
-    assert n.upstox.asked == [TRADED]
+    assert n.upstox.asked == [TRADED] and n.upstox.holdings == 1
     assert "did not accept" not in ca.WORDS["not_allowed"]
     sig = token_sig(n)
     assert n.svc.upstox.stopped("holdings", sig) is None and n.svc.upstox._paused == {}
     assert await n.read_one(HELD, NOW) == "none" and n.upstox.asked == [TRADED, HELD]
+    assert n.upstox.holdings == 1
+
+
+@pytest.mark.parametrize(
+    ("holdings", "outcome", "line"),
+    [(401, "token_refused", ["failed"]), (503, "unsure", []), (200, "not_allowed", ["ok"])],
+)
+def test_the_nights_401_is_settled_before_its_words(tmp_path, holdings, outcome, line):
+    """v0.18.0: the token may have stopped since the closing record judged it at 15:55, and the
+    night's read is the first to meet it. One holdings read settles it. Refused: the night says
+    the token was not accepted, the phone says so, the live book pauses and the token line
+    fails; a read on demand later that night asks Upstox nothing. A fault: only that the list was
+    refused, nothing about the tab. Answered: this list alone, the tab not affected."""
+
+    @night
+    async def scenario(n):
+        n.hold()
+        n.upstox.answers[HELD] = 401
+        n.upstox.holdings_status = holdings
+        told: list[str] = []
+        n.svc.upstox.on_verdict = lambda state, at, sig: told.append(state)
+        n.rig.now = NIGHT
+        assert await ca.corporate_actions_step(n.svc, NIGHT) == "failed"
+        row = n.read(lambda tx: tx.job_get("corporate_actions", TODAY))
+        assert f"not read. {ca.WORDS[outcome]};" in row["detail"]
+        assert n.upstox.asked == [HELD] and n.upstox.holdings == 1 and told == line
+        words = n.read(lambda tx: ca.read_status(tx, TODAY + 1))["words"]
+        assert words == (f"Upstox's list could not be read last night. {ca.WORDS[outcome]} "
+                         "SUDARSHAN tries again tonight after 23:45.")  # fmt: skip
+        stopped = n.svc.upstox.stopped("holdings", token_sig(n))
+        assert stopped == ("token" if holdings == 401 else None)
+        n.rig.now = NIGHT + 30 * 60_000
+        again = await n.read_now(HELD, n.rig.now)
+        assert again == ("token_refused" if holdings == 401 else "unsure")
+        assert n.upstox.asked == [HELD] * (1 if holdings == 401 else 2)
+        assert n.upstox.holdings == 1  # at most once a night
+
+    scenario(tmp_path)
+
+
+@night
+async def test_the_settling_read_is_made_at_most_once_a_night_and_never_by_day(n):
+    """The list is refused alone and the token accepted, night after night. Each night's 401
+    costs one holdings read; the night's later reads on demand cost none (their words then claim
+    nothing about the tab), and a read on demand by day, whose outcome is never shown, asks
+    nothing either."""
+    n.hold()
+    n.upstox.answers[HELD] = 401
+    n.svc.upstox.budget = Budget(clock=lambda: n.mono)  # the live book's, on the same clock
+    for night in range(3):
+        at = NIGHT + night * DAY_MS
+        n.rig.now, n.mono = at, n.mono + 3_600.0  # the budget's buckets refill between nights
+        assert await ca.corporate_actions_step(n.svc, at) == "failed"
+        assert n.upstox.holdings == night + 1
+        for minutes in (2, 4, 6 * 60):  # 23:52, 23:54 and 05:50
+            n.rig.now = at + minutes * 60_000
+            assert await n.read_now(HELD, n.rig.now) == "unsure"
+        n.rig.now = at + 14 * 3_600_000  # 13:50 the next day
+        assert await n.read_now(HELD, n.rig.now) == "unsure"
+        assert n.upstox.holdings == night + 1
+    assert n.upstox.asked == [HELD] * 15
+
+
+@night
+async def test_a_holdings_answer_since_the_401_settles_it_with_nothing_more(n):
+    """Nothing extra while the token is accepted: a holdings read the live book had answered
+    just before (within its five seconds) settles the night's 401 with no call of its own."""
+    n.hold()
+    n.upstox.answers[HELD] = 401
+    n.rig.now = NIGHT
+    await n.svc.upstox.book(["holdings"], 0)
+    assert n.upstox.holdings == 1
+    assert await ca.corporate_actions_step(n.svc, NIGHT) == "failed"
+    row = n.read(lambda tx: tx.job_get("corporate_actions", TODAY))
+    assert f"not read. {ca.WORDS['not_allowed']};" in row["detail"] and n.upstox.holdings == 1
+
+
+@night
+async def test_a_quiet_night_asks_upstox_nothing_but_the_list(n):
+    """The quiet path: every instrument answered, nothing but the list is asked."""
+    n.hold()
+    n.reader._held_now = lambda: [{"isin": TRADED}, {"isin": UPSTOX}]
+    n.upstox.answers.update({HELD: [SAMPLE], TRADED: []})  # and a 404 for the third
+    status, note = await n.reader.run(NIGHT)
+    assert (status, note) == ("ok", "1 of 3 instruments read, 2 with nothing listed, 0 not read")
+    assert sorted(n.upstox.asked) == sorted([HELD, TRADED, UPSTOX]) and n.upstox.holdings == 0
 
 
 @night

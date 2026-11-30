@@ -10,6 +10,8 @@ import {
   type Preview,
   type ResultRow,
   type Results,
+  type Returns,
+  type ReturnsPeriod,
   type RunFile,
   type RunRow,
   type RunSet,
@@ -336,6 +338,30 @@ export const screenerApi = {
   universes: () =>
     call<{ universes: UniverseOption[] }>(webClient.get(`${BASE}/universes`, { timeout: READ_MS })),
   today: () => call<Today>(webClient.get(`${BASE}/today`, { timeout: READ_MS })),
+  /** How the screen's own entries moved after they entered, in the last 10, 30 or 100 sessions. */
+  returns: async (
+    id: number,
+    query: { days: ReturnsPeriod; all: boolean },
+    signal?: AbortSignal
+  ): Promise<Returns> => {
+    const read = await call<Returns>(
+      webClient.get(`${BASE}/screens/${id}/returns`, {
+        params: { days: query.days, ...(query.all ? { all: 1 } : {}) },
+        timeout: READ_MS,
+        signal,
+      })
+    )
+    return {
+      ...read,
+      rows: read.rows.map((row) => ({
+        ...row,
+        price:
+          typeof row.price === 'number' && Number.isFinite(row.price)
+            ? row.price / PER_RUPEE
+            : null,
+      })),
+    }
+  },
   /** One run's results as a CSV file: its own rows and prices, named in ASCII by the service. */
   runCsv: (id: number) =>
     call<RunFile>(webClient.get(`${BASE}/runs/${id}/csv`, { timeout: READ_MS })),

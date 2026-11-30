@@ -41,6 +41,7 @@ import {
   NOTE_NOT_SAVED,
   NOTE_SAVED,
   NOTE_UNANSWERED,
+  NOTE_UNANSWERED_HERE,
 } from './SymbolMarks'
 import type { LiveRow } from './useLiveRows'
 import { NOTE_LONG, PRIVATE_WORDS } from './v2/marks'
@@ -605,6 +606,42 @@ describe('a note typed and not saved when the sheet closes', () => {
       expect(toast.info).toHaveBeenCalledWith(NOTE_SAVED, undefined, { duration: 2_000 })
     )
   }
+
+  // v0.18.0: the same for a Save pressed in the open sheet; a refusal keeps its own words.
+  it('says Note not confirmed for a Save in the open sheet that got no answer, keeping the words', async () => {
+    b().on('mark', () => {
+      throw noAnswer('ECONNABORTED') // the write timed out
+    })
+    const user = userEvent.setup()
+    const field = await openSheet()
+    fireEvent.change(field, { target: { value: 'Exit below 1,380' } })
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    const said = await screen.findByRole('alert')
+    expect(said).toHaveTextContent(`${NOTE_NOT_CONFIRMED} ${NOTE_UNANSWERED_HERE}`)
+    expect(said.textContent).not.toMatch(/try again|not saved|timeout|ECONN|40\d|50\d/i)
+    expect(field).toHaveValue('Exit below 1,380')
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+    expect(toast.error).not.toHaveBeenCalled()
+    await saveOnClosing() // closed, what was typed is saved as any typed note is
+    const writes = b().calls.filter((c) => c.op === 'mark')
+    expect(writes.map((c) => (c.body as { note: string }).note)).toEqual([
+      'Exit below 1,380',
+      'Exit below 1,380',
+    ])
+  })
+
+  it('keeps the refusal words for a Save in the open sheet that was refused', async () => {
+    b().on('mark', () => ({ status: 'error', code: 'conflict', message: CONFLICT }))
+    const user = userEvent.setup()
+    const field = await openSheet()
+    fireEvent.change(field, { target: { value: 'Exit below 1,380' } })
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    const said = await screen.findByRole('alert')
+    expect(said).toHaveTextContent(CONFLICT)
+    expect(said.textContent).not.toContain(NOTE_NOT_CONFIRMED)
+    expect(field).toHaveValue('Exit below 1,380')
+    await saveOnClosing()
+  })
 
   it('says Note not saved for a refusal, never Note not confirmed', async () => {
     b().on('mark', () => ({ status: 'error', code: 'conflict', message: CONFLICT }))

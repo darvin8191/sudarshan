@@ -78,6 +78,7 @@ HEALTH_MAX_AGE_MS = 12_000
 GAP_S = 10
 GAP_MS = GAP_S * 1000
 NO_STATUS: Mapping[str, str] = MappingProxyType({})
+NO_EXPIRIES: Mapping[str, frozenset[int]] = MappingProxyType({})
 
 
 class Feed(NamedTuple):
@@ -117,6 +118,9 @@ class Market(NamedTuple):
     #: Instrument keys of the cash stocks that close by auction today (CAS keys): the runtime's
     #: morning build, from the master contract (sessions.closes_by_auction).
     auction: frozenset[str] = frozenset()
+    #: Underlying (NIFTY, SENSEX, a stock) -> the days (YYYYMMDD) its futures or options expire,
+    #: from the master contract (days.expiry_days): a time alert's expiry days. Empty until read.
+    expiry_days: Mapping[str, frozenset[int]] = NO_EXPIRIES
 
 
 def gate(market: Market, segment: str, at: int, recv: int, now: int, *, trade: bool) -> str:
