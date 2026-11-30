@@ -1,9 +1,10 @@
 // SUDARSHAN M14.3, JD4: the equity curve and its drawdown, drawn with openalgo-charts, the engine
 // every chart in the app uses since upstream 2.0.3.0 removed lightweight-charts. The engine is
-// loaded when this chart first shows, so the page does not carry it before then. Two panes: the
-// closed-trade equity as an area on top, and under it the drawdown from the peak hanging from
-// zero in the loss tint, with a label of its deepest point. The two are named under the chart and
-// the last values are in words, never told by colour alone (design 6.2, 6.5).
+// loaded when this chart first shows, so the page does not carry it before then. Two panes, each
+// on its own scale and named in its corner: the closed-trade equity as an area on top, and under
+// it the drawdown from the peak hanging from zero in the loss tint. One day is a point. Drawn as a
+// report (sudarshan/reportChart.ts): a thumb on it moves nothing. The two are named under the
+// chart too and the last values are in words, never told by colour alone (design 6.2, 6.5).
 import { useEffect, useRef, useState } from 'react'
 import { useThemeStore } from '@/stores/themeStore'
 import { directionOf, formatNumber } from '@/sudarshan/dashboard/format'
@@ -26,8 +27,9 @@ export const CHART_COLOURS = {
 } as const
 
 const HEIGHT = 300
-/** The two panes in the height the drawing had: 210 px of equity over 90 px of drawdown. */
-const EQUITY_PANE_WEIGHT = 7
+/** About 175 px of equity over 105 px of drawdown: shorter, the drawdown pane's axis has room
+ * for one label or none (v0.18.0 drew 0, -500 and -1,000 there). */
+const EQUITY_PANE_WEIGHT = 5
 const DRAWDOWN_PANE_WEIGHT = 3
 
 /** 20261113 as the engine's time: 00:00 IST on that day, in UTC seconds, as a day's bar is. */
@@ -57,23 +59,24 @@ export function EquityChart({ equity }: { equity: Equity }) {
     const el = host.current
     if (!has || !el) return
     let gone = false
-    Promise.all([import('openalgo-charts'), import('@/lib/trading/chartTheme')])
-      .then(([{ createChart }, { buildChartTheme }]) => {
+    Promise.all([
+      import('openalgo-charts'),
+      import('@/lib/trading/chartTheme'),
+      import('@/sudarshan/reportChart'),
+    ])
+      .then(([engine, { buildChartTheme }, { reportChartOptions, spreadDays }]) => {
+        const { createChart, PaneLegend } = engine
         if (gone || !host.current) return
         const cvd = colourBlind()
         const { mode, appMode } = useThemeStore.getState()
-        const chart = createChart(el, {
-          theme: buildChartTheme(mode, appMode),
-          // A read-only report: the keyboard belongs to the page, and the hover zoom rail is
-          // chrome this chart does not need.
-          shortcuts: false,
-          timeNavigator: false,
-        })
+        const chart = createChart(el, reportChartOptions(buildChartTheme(mode, appMode)))
         const rupees = {
           type: 'custom' as const,
           formatter: (v: number) => formatNumber(Math.round(v)),
         }
-        const curve = chart.addSeries('area', {
+        // An area or a baseline draws nothing through a single value: one day is a marked point.
+        const one = points.length === 1
+        const curve = chart.addSeries(one ? 'line' : 'area', {
           paneIndex: 0,
           priceScaleId: 'right',
           style: {
@@ -83,7 +86,8 @@ export function EquityChart({ equity }: { equity: Equity }) {
             lineWidth: 3,
             priceLineVisible: false,
             lastValueVisible: true,
-            title: 'Equity',
+            markers: one,
+            markerRadius: 4,
           },
           priceFormat: rupees,
         })
@@ -91,11 +95,12 @@ export function EquityChart({ equity }: { equity: Equity }) {
         // The drawdown is never above zero: a baseline at zero fills from the line up to it.
         const loss = cvd ? CHART_COLOURS.downCvd : CHART_COLOURS.down
         const lossFill = cvd ? CHART_COLOURS.downCvdFill : CHART_COLOURS.downFill
-        const under = chart.addSeries('baseline', {
+        const under = chart.addSeries(one ? 'line' : 'baseline', {
           paneIndex: 1,
           priceScaleId: 'right',
           style: {
             baseValue: 0,
+            color: loss,
             topColor: loss,
             bottomColor: loss,
             areaTopColor: lossFill,
@@ -103,15 +108,30 @@ export function EquityChart({ equity }: { equity: Equity }) {
             lineWidth: 2,
             priceLineVisible: false,
             lastValueVisible: false,
-            title: 'Drawdown',
+            markers: one,
+            markerRadius: 3,
           },
           priceFormat: rupees,
         })
         under.setData(points.map((p) => ({ time: dayTime(p.day), value: p.drawdown_paise / 100 })))
+        // Each pane named in its corner, as v0.18.0 named them beside its axis; no buttons.
+        chart.addPrimitive(
+          new PaneLegend({
+            id: 'equity',
+            title: 'Equity',
+            color: CHART_COLOURS.equity,
+            actions: [],
+          }),
+          0
+        )
+        chart.addPrimitive(
+          new PaneLegend({ id: 'drawdown', title: 'Drawdown', color: loss, actions: [] }),
+          1
+        )
         // Adding the series made the second pane; give the two their heights now that it exists.
         chart.setPaneWeight(0, EQUITY_PANE_WEIGHT)
         chart.setPaneWeight(1, DRAWDOWN_PANE_WEIGHT)
-        chart.fitContent()
+        spreadDays(chart, points.length)
         drawing.current = { chart }
       })
       .catch(() => setFailed(true))

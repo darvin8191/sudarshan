@@ -17,17 +17,23 @@ const lib = vi.hoisted(() => {
       }
     ),
     setPaneWeight: vi.fn(),
-    fitContent: vi.fn(),
+    addPrimitive: vi.fn(),
+    setVisibleLogicalRange: vi.fn(),
     destroy: vi.fn(),
   }
-  return { made, chart, createChart: vi.fn(() => chart) }
+  class PaneLegend {
+    constructor(readonly options: { id: string; title: string; actions?: unknown[] }) {}
+  }
+  return { made, chart, PaneLegend, createChart: vi.fn((_el: unknown, _options: unknown) => chart) }
 })
 vi.mock('openalgo-charts', () => ({
   createChart: lib.createChart,
+  PaneLegend: lib.PaneLegend,
   lightTheme: {},
   darkTheme: {},
 }))
 
+import { CHART_BRANDING } from '@/sudarshan/brand'
 import { dayTime, EquityChart } from './EquityChart'
 import { analytics } from './fixtures'
 
@@ -53,9 +59,49 @@ describe('EquityChart', () => {
     expect(under.setData.mock.calls[0][0].map((p: { value: number }) => p.value)).toEqual([
       0, -1000, -90,
     ])
+    expect(lib.chart.setPaneWeight).toHaveBeenCalledWith(0, 5)
     expect(lib.chart.setPaneWeight).toHaveBeenCalledWith(1, 3)
+    // Each pane named in its own corner, with no buttons (v0.19.0 phone review M1).
+    const legends = lib.chart.addPrimitive.mock.calls.map(
+      ([legend, pane]: [{ options: { title: string; actions: unknown[] } }, number]) => [
+        legend.options.title,
+        legend.options.actions,
+        pane,
+      ]
+    )
+    expect(legends).toEqual([
+      ['Equity', [], 0],
+      ['Drawdown', [], 1],
+    ])
+    // The three days spread across the plot, half a day's room at each end.
+    expect(lib.chart.setVisibleLogicalRange).toHaveBeenLastCalledWith({ from: -0.5, to: 2.5 })
     unmount()
     expect(lib.chart.destroy).toHaveBeenCalled()
+  })
+
+  it('is drawn as a report: no pan or zoom, the card for its ground, SUDARSHAN in its corner', async () => {
+    lib.made.length = 0
+    lib.createChart.mockClear()
+    render(<EquityChart equity={analytics().equity} />)
+    await waitFor(() => expect(lib.made.length).toBe(2))
+    const options = lib.createChart.mock.calls[0][1] as Record<string, unknown>
+    expect(options.navigation).toEqual({ panEnabled: false, zoomEnabled: false })
+    expect(options.branding).toBe(CHART_BRANDING)
+    expect(options.timeScale).toMatchObject({ rightOffset: 0 })
+    expect(options.shortcuts).toBe(false)
+    expect(options.timeNavigator).toBe(false)
+  })
+
+  it('draws a single day as a marked point in both panes, in the middle of the plot', async () => {
+    lib.made.length = 0
+    const equity = analytics().equity
+    render(<EquityChart equity={{ ...equity, points: equity.points.slice(0, 1) }} />)
+    await waitFor(() => expect(lib.made.length).toBe(2))
+    const [curve, under] = lib.made
+    expect([curve.type, curve.options.style.markers]).toEqual(['line', true])
+    expect([under.type, under.options.style.markers]).toEqual(['line', true])
+    expect(under.options.style.color).toBe('#C3282E')
+    expect(lib.chart.setVisibleLogicalRange).toHaveBeenLastCalledWith({ from: -0.5, to: 0.5 })
   })
 
   it('swaps the loss red for its orange in colour-blind mode', async () => {

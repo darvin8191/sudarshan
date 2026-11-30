@@ -3,7 +3,9 @@
 // since upstream 2.0.3.0 removed lightweight-charts. The engine is loaded when this widget first
 // shows, so the rest of the page does not carry it. The lines differ in weight and stroke (solid
 // and dashed) and are named under the chart, never told by colour alone. Today's point follows
-// the live value from the Overview, as the figures above it do.
+// the live value from the Overview, as the figures above it do. Drawn as a report
+// (sudarshan/reportChart.ts): a thumb on it moves nothing, a few days spread across the card, and
+// a tab's first day is a marked point.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useThemeStore } from '@/stores/themeStore'
 import { formatNumber } from '@/sudarshan/dashboard/format'
@@ -24,10 +26,18 @@ export const CHART_COLOURS = {
 const HEIGHT = 220
 const SECTION = 'rounded-[1.125rem] border bg-card px-4 py-3.5 shadow-[var(--shadow-card)]'
 
+interface Line {
+  setData: (d: Point[]) => void
+  update: (d: Point) => void
+  applyOptions: (style: { markers: boolean }) => void
+}
+
 interface Drawing {
-  value: { setData: (d: Point[]) => void; update: (d: Point) => void }
-  putIn: { setData: (d: Point[]) => void; update: (d: Point) => void }
-  chart: { destroy: () => void; fitContent: () => void }
+  value: Line
+  putIn: Line
+  chart: { destroy: () => void }
+  /** Spreads this many days across the plot (reportChart.spreadDays). */
+  spread: (count: number) => void
   length: number
   first: Day
 }
@@ -69,21 +79,22 @@ export function ValueChart({
     const el = host.current
     if (!has || !el) return
     let gone = false
-    Promise.all([import('openalgo-charts'), import('@/lib/trading/chartTheme')])
-      .then(([{ createChart }, { buildChartTheme }]) => {
+    Promise.all([
+      import('openalgo-charts'),
+      import('@/lib/trading/chartTheme'),
+      import('@/sudarshan/reportChart'),
+    ])
+      .then(([{ createChart }, { buildChartTheme }, { reportChartOptions, spreadDays }]) => {
         if (gone || !host.current) return
         const { mode, appMode } = useThemeStore.getState()
-        const chart = createChart(el, {
-          theme: buildChartTheme(mode, appMode),
-          // A read-only widget: the keyboard belongs to the page, and the hover zoom rail is
-          // chrome this chart does not need.
-          shortcuts: false,
-          timeNavigator: false,
-        })
+        const chart = createChart(el, reportChartOptions(buildChartTheme(mode, appMode)))
         const rupees = {
           type: 'custom' as const,
           formatter: (v: number) => formatNumber(Math.round(v)),
         }
+        // A line through a single value draws nothing: one day is a marked point.
+        const now = latest.current
+        const one = now.length === 1
         const putIn = chart.addSeries('line', {
           priceScaleId: 'right',
           style: {
@@ -92,6 +103,8 @@ export function ValueChart({
             lineStyle: 'dashed',
             priceLineVisible: false,
             lastValueVisible: false,
+            markers: one,
+            markerRadius: 3,
           },
           priceFormat: rupees,
         })
@@ -102,17 +115,19 @@ export function ValueChart({
             lineWidth: 3,
             priceLineVisible: false,
             lastValueVisible: false,
+            markers: one,
+            markerRadius: 4,
           },
           priceFormat: rupees,
         })
-        const now = latest.current
         value.setData(now.map((p) => pairOf(p).value))
         putIn.setData(now.map((p) => pairOf(p).putIn))
-        chart.fitContent()
+        spreadDays(chart, now.length)
         drawing.current = {
           value,
           putIn,
           chart,
+          spread: (count) => spreadDays(chart, count),
           length: now.length,
           first: now[0]?.day ?? 0,
         }
@@ -138,9 +153,12 @@ export function ValueChart({
       d.value.update(pairOf(last).value)
       d.putIn.update(pairOf(last).putIn)
     } else {
+      const one = points.length === 1
+      d.value.applyOptions({ markers: one })
+      d.putIn.applyOptions({ markers: one })
       d.value.setData(points.map((p) => pairOf(p).value))
       d.putIn.setData(points.map((p) => pairOf(p).putIn))
-      d.chart.fitContent()
+      d.spread(points.length)
     }
     d.length = points.length
     d.first = points[0]?.day ?? 0
