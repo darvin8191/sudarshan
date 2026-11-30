@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -21,6 +21,7 @@ import { LISTS_FULL as MENU_LISTS_FULL } from '../ListTabs'
 import { OPEN_GUARD } from '../openGuard'
 import { rowView } from '../rows'
 import { SectionSheets } from '../SectionMenus'
+import { LIFT_MS } from '../useDragArrange'
 import type { LiveRow } from '../useLiveRows'
 import { overlayOf, useOverlay } from '../useOverlay'
 import { WatchlistRows } from '../WatchlistRows'
@@ -245,6 +246,92 @@ describe('arranging in edit mode', () => {
     ).toEqual(['AAA', 'EEE', 'CCC', 'BBB', 'DDD'])
     for (const button of screen.getAllByRole('button'))
       expect(button.className).toMatch(/size-12|min-h-12/)
+  })
+
+  /**
+   * M8.4 N4.1: jsdom draws nothing, so every slot (header or symbol) is given as 50 px tall, the
+   * list 200 px down the screen. Drawn: AAA, EEE, [Banks], BBB, CCC, [IT], DDD.
+   */
+  async function dragBy(name: string, from: number, to: number) {
+    const boxes = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        const list = this.closest('ul')
+        const at = (top: number, height: number) =>
+          ({
+            top,
+            height,
+            bottom: top + height,
+            left: 0,
+            right: 360,
+            width: 360,
+            x: 0,
+            y: top,
+          }) as DOMRect
+        if (this.tagName === 'LI' && list)
+          return at(200 + [...list.children].indexOf(this) * 50, 50)
+        if (this.tagName === 'UL') return at(200, this.children.length * 50)
+        return at(0, 0)
+      })
+    try {
+      const handle = screen.getByRole('button', { name: `Drag ${name}` })
+      fireEvent.pointerDown(handle, { pointerId: 1, clientY: from, button: 0, isPrimary: true })
+      await act(() => new Promise((done) => setTimeout(done, LIFT_MS + 50)))
+      fireEvent.pointerMove(document.body, { pointerId: 1, clientY: to, isPrimary: true })
+      fireEvent.pointerUp(document.body, { pointerId: 1, clientY: to, isPrimary: true })
+    } finally {
+      boxes.mockRestore()
+    }
+  }
+  const item = (symbol: string, section_id: number | null) => ({
+    exchange: 'NSE',
+    symbol,
+    section_id,
+  })
+
+  it('drags a symbol onto a section header to that section top, in the draft until Save order', async () => {
+    const user = userEvent.setup()
+    setup('/watchlist', true)
+    await screen.findByRole('button', { name: 'Save order' })
+    expect(screen.getByRole('button', { name: 'Drag AAA' })).toHaveClass('size-12', 'touch-none')
+    expect(screen.queryByRole('button', { name: /Drag (Banks|IT)/ })).toBeNull() // headers do not lift
+    await dragBy('AAA', 225, 460) // AAA's middle inside the IT header
+    expect(await screen.findByText('AAA moved to 1st in IT.')).toBeInTheDocument()
+    expect(screen.getByText('The new order is not saved yet.')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Move AAA up' })).toBeDisabled() // IT's top now
+    expect(body('arrange')).toEqual([])
+    await user.click(screen.getByRole('button', { name: 'Save order' }))
+    await waitFor(() => expect(body('arrange')).toHaveLength(1))
+    expect(body('arrange')[0]).toEqual({
+      id: 1,
+      version: 'a:7',
+      sections: [10, 11],
+      items: [
+        item('EEE', null),
+        item('BBB', 10),
+        item('CCC', 10),
+        item('AAA', 11),
+        item('DDD', 11),
+      ],
+    })
+  })
+
+  it('drags a symbol above the first header out of its section, and the arrows still move it', async () => {
+    const user = userEvent.setup()
+    setup('/watchlist', true)
+    await screen.findByRole('button', { name: 'Save order' })
+    await dragBy('CCC', 425, 150) // to the very top: above every header
+    expect(await screen.findByText('CCC moved to 1st in No section.')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Move CCC down' }))
+    await user.click(screen.getByRole('button', { name: 'Save order' }))
+    await waitFor(() => expect(body('arrange')).toHaveLength(1))
+    expect((body('arrange')[0] as { items: unknown[] }).items).toEqual([
+      item('AAA', null),
+      item('CCC', null),
+      item('EEE', null),
+      item('BBB', 10),
+      item('DDD', 11),
+    ])
   })
 
   it('shows a conflict in its words and reads the list again', async () => {

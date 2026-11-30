@@ -62,6 +62,9 @@ const TITLES: Record<number, string> = Object.fromEntries(
 interface Server {
   order: number[]
   saves: number[][]
+  /** M8.4 N4.1: Watchlists v2 on, the list in sections: item id to section id. */
+  sections?: Record<number, number>
+  arranges: unknown[]
   /** The next save is refused (no answer at all, as when the phone is offline). */
   failNext: boolean
   outside: string[]
@@ -92,6 +95,41 @@ async function serve(page: Page, server: Server) {
       })),
     },
   ]
+  const view = () => ({
+    ref: 'list:1',
+    kind: 'list',
+    name: 'Core',
+    version: 'v:1',
+    locked: false,
+    as_of: null,
+    lines: [],
+    total: server.order.length,
+    missing: [],
+    sections: [
+      { id: 10, name: 'Banks', mark: 0, position: 1, count: 2 },
+      { id: 11, name: 'IT', mark: 0, position: 2, count: 2 },
+    ],
+    rows: server.order.map((id) => ({
+      item: id,
+      contract: {
+        exchange: SYMBOLS[id - 1][1],
+        symbol: SYMBOLS[id - 1][0],
+        key: `${SYMBOLS[id - 1][1]}:${SYMBOLS[id - 1][0]}`,
+        name: SYMBOLS[id - 1][0],
+        lot: null,
+        tick: 0.05,
+        expiry: null,
+        isin: null,
+      },
+      section_id: server.sections?.[id] ?? null,
+      flag: null,
+      has_note: false,
+      expired: false,
+      metric: null,
+    })),
+    follow: [],
+    pref: { sort: 'list', descending: false, basis: 'close', held: false, cols: [] },
+  })
   const answers: Record<string, (body: unknown) => ReturnType<typeof json>> = {
     '/auth/session-status': () =>
       json({
@@ -116,8 +154,20 @@ async function serve(page: Page, server: Server) {
     '/api/websocket/apikey': () => json({ status: 'success', api_key: 'test-key' }),
     '/sudarshan/risk/state': () => json({ status: 'success', data: { stage: 'off' } }),
     '/watchlist/api/lists': () => json({ status: 'success', data: lists() }),
-    // The owner's setting: Watchlists v2 off, so this is today's list.
-    '/sudarshan/watchlists/api/state': () => json({ status: 'ok', data: { enabled: false } }),
+    // The owner's setting: Watchlists v2 off, so this is today's list (N4.1's case turns it on).
+    '/sudarshan/watchlists/api/state': () =>
+      json({
+        status: 'ok',
+        data: server.sections
+          ? {
+              enabled: true,
+              versions: { lists: 'a:1', favourites: 1, flags: 1 },
+              flag_names: [],
+              favourites: [{ slot: 1, ref: 'list:1', kind: 'list', name: 'Core', count: server.order.length }],
+            }
+          : { enabled: false },
+      }),
+    '/sudarshan/watchlists/api/view': () => json({ status: 'ok', data: view() }),
     '/api/v1/multiquotes': (body) => {
       const asked = (body as { symbols: Array<{ symbol: string; exchange: string }> }).symbols
       return json({
@@ -155,6 +205,10 @@ async function serve(page: Page, server: Server) {
         }
         server.order = order
         return route.fulfill(json({ status: 'success' }))
+      }
+      if (url.pathname === '/sudarshan/watchlists/api/lists/1/arrange' && request.method() === 'PUT') {
+        server.arranges.push(request.postDataJSON())
+        return route.fulfill(json({ status: 'ok', data: { version: 'v:2', id: 1, words: null } }))
       }
       const answer = answers[url.pathname]
       if (answer) return route.fulfill(answer(request.postDataJSON()))
@@ -305,7 +359,7 @@ for (const screen of [
 
     let server: Server
     test.beforeEach(async ({ page }) => {
-      server = { order: [...FIRST], saves: [], failNext: false, outside: [] }
+      server = { order: [...FIRST], saves: [], arranges: [], failNext: false, outside: [] }
       if (screen.large)
         await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
       await serve(page, server)
@@ -441,3 +495,54 @@ for (const screen of [
     })
   })
 }
+
+/**
+ * M8.4 N4.1: Watchlists v2 on (its switch is off on the owner's server), the list in two sections.
+ * In edit mode a symbol dragged onto a section's header goes to that section's top, in the draft;
+ * Save order sends it in one arrange. Upright at 360 x 800, by touch.
+ */
+test.describe('dragging a symbol into a section, Watchlists v2 on, 360 x 800', () => {
+  test.use({ viewport: { width: 360, height: 800 }, hasTouch: true, isMobile: true })
+
+  test('a symbol dropped on a header lands at that section top, saved with Save order', async ({ page }, info) => {
+    // Short names, so every row keeps its five controls beside it and all stay mid-screen:
+    // INFY and TCS in no section, SBIN and ITC in Banks (10), LT and TITAN in IT (11).
+    const server: Server = {
+      order: [1, 2, 6, 7, 8, 11],
+      saves: [],
+      arranges: [],
+      failNext: false,
+      outside: [],
+      sections: { 6: 10, 7: 10, 8: 11, 11: 11 },
+    }
+    await serve(page, server)
+    await edit(page)
+    await expect(page.getByRole('button', { name: 'Save order' })).toBeVisible()
+    const header = await page.locator('li[data-section="10"]').boundingBox()
+    if (!header) throw new Error('the Banks header is not on screen')
+    // TCS's middle onto the middle of the Banks header right under it.
+    const cdp = await page.context().newCDPSession(page)
+    const past = header.y + header.height / 2 - (await rowMiddle(page, 'INFY'))
+    const held = await drag(page, cdp, 'TCS', 'INFY', past)
+    await page.screenshot({ path: info.outputPath('drag-v2-lifted-360.png') })
+    await held.up()
+    await expect(page.getByRole('status').filter({ hasText: 'TCS moved to 1st in Banks.' })).toBeAttached()
+    await expect(page.getByText('The new order is not saved yet.')).toBeVisible()
+    expect(server.arranges).toEqual([])
+    expect(server.saves).toEqual([])
+    await page.getByRole('button', { name: 'Save order' }).tap()
+    await expect.poll(() => server.arranges.length).toBe(1)
+    const item = (id: number, section_id: number | null) => ({
+      exchange: SYMBOLS[id - 1][1],
+      symbol: SYMBOLS[id - 1][0],
+      section_id,
+    })
+    expect(server.arranges[0]).toEqual({
+      id: 1,
+      version: 'v:1',
+      sections: [10, 11],
+      items: [item(1, null), item(2, 10), item(6, 10), item(7, 10), item(8, 11), item(11, 11)],
+    })
+    expect(server.outside, 'a request to another host').toEqual([])
+  })
+})

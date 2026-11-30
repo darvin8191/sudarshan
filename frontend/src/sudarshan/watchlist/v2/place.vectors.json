@@ -1,0 +1,36 @@
+{
+  "about": "M8.4 N4.1: a symbol dragged in v2's edit mode. The draft has two sections, 10 (Banks) and 11 (IT), in that order; symbols 1 and 5 in No section, 2 and 3 in Banks, 4 in IT. Edit mode draws No section's symbols, then each section's header and its symbols: 1, 5, [10], 2, 3, [11], 4. `place` cases put a symbol into a section before a symbol (null: at that section's end) and give each section's symbols after, or `same` when the draft is handed back unchanged. `drop` cases give where a symbol let go at an index of the drawn slots without it lands. Typed by hand from those rules; nothing here is computed by the code under test.",
+  "draft": {
+    "sections": [10, 11],
+    "rows": [
+      { "id": 1, "exchange": "NSE", "symbol": "AAA", "section": null },
+      { "id": 5, "exchange": "NSE", "symbol": "EEE", "section": null },
+      { "id": 2, "exchange": "NSE", "symbol": "BBB", "section": 10 },
+      { "id": 3, "exchange": "NSE", "symbol": "CCC", "section": 10 },
+      { "id": 4, "exchange": "NSE", "symbol": "DDD", "section": 11 }
+    ]
+  },
+  "place": [
+    { "name": "inside a section, to its end", "id": 2, "section": 10, "before": null, "groups": { "none": [1, 5], "10": [3, 2], "11": [4] } },
+    { "name": "inside No section, to its top", "id": 5, "section": null, "before": 1, "groups": { "none": [5, 1], "10": [2, 3], "11": [4] } },
+    { "name": "across, before a symbol", "id": 1, "section": 11, "before": 4, "groups": { "none": [5], "10": [2, 3], "11": [1, 4] } },
+    { "name": "across, to the end of the last section", "id": 5, "section": 11, "before": null, "groups": { "none": [1], "10": [2, 3], "11": [4, 5] } },
+    { "name": "out of a section to the top of No section", "id": 4, "section": null, "before": 1, "groups": { "none": [4, 1, 5], "10": [2, 3], "11": [] } },
+    { "name": "into a section between two of its symbols", "id": 4, "section": 10, "before": 3, "groups": { "none": [1, 5], "10": [2, 4, 3], "11": [] } },
+    { "name": "its own place (before the symbol under it)", "id": 2, "section": 10, "before": 3, "groups": "same" },
+    { "name": "its own place (already at the end)", "id": 3, "section": 10, "before": null, "groups": "same" },
+    { "name": "before itself", "id": 3, "section": 10, "before": 3, "groups": "same" },
+    { "name": "a section the list does not have", "id": 1, "section": 99, "before": null, "groups": "same" },
+    { "name": "before a symbol of another section", "id": 1, "section": 10, "before": 4, "groups": "same" },
+    { "name": "a symbol the draft does not hold", "id": 9, "section": 10, "before": null, "groups": "same" }
+  ],
+  "drop": [
+    { "name": "at the very top", "id": 4, "index": 0, "section": null, "before": 1 },
+    { "name": "right under a header: that section's top", "id": 1, "index": 2, "section": 10, "before": 2 },
+    { "name": "on the second header: that section's top", "id": 5, "index": 5, "section": 11, "before": 4 },
+    { "name": "just above a header: the end of the section above", "id": 2, "index": 4, "section": 10, "before": null },
+    { "name": "just above the first header: the end of No section", "id": 3, "index": 2, "section": null, "before": null },
+    { "name": "at the very end", "id": 3, "index": 6, "section": 11, "before": null },
+    { "name": "between two symbols of a section", "id": 4, "index": 4, "section": 10, "before": 3 }
+  ]
+}

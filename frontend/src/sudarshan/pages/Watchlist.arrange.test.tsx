@@ -214,7 +214,10 @@ describe('leaving edit mode with moves not saved', () => {
 
     await user.click(screen.getByRole('button', { name: 'Done' }))
     asked = await screen.findByRole('dialog', { name: 'Save the new order?' })
-    fireEvent.click(screen.getByRole('button', { name: 'Phone back', hidden: true }))
+    // By its text: once the question's dialog hides the page behind it (aria-hidden on this
+    // button itself), the button has no accessible name, so a query by name only found it while
+    // it ran before the dialog's effect did.
+    fireEvent.click(screen.getByText('Phone back'))
     await waitFor(() => expect(question()).toBeNull())
     expect(screen.getByText('The new order is not saved yet.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument()

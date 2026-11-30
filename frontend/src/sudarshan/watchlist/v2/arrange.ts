@@ -90,6 +90,58 @@ export function moveRow(draft: Draft, id: number, by: -1 | 1): Draft {
   return { ...draft, rows }
 }
 
+/**
+ * M8.4 N4.1: a symbol into `section` (null: No section) before the symbol `before`, or at that
+ * section's end when `before` is null. Its own place, a section the list does not have, or a
+ * `before` that is not in that section change nothing.
+ */
+export function placeRow(
+  draft: Draft,
+  id: number,
+  section: number | null,
+  before: number | null
+): Draft {
+  const row = draft.rows.find((each) => each.id === id)
+  if (!row || before === id || (section !== null && !draft.sections.includes(section))) return draft
+  const group = inGroup(draft, section)
+  const peers = group.filter((each) => each.id !== id)
+  const at = before === null ? peers.length : peers.findIndex((each) => each.id === before)
+  if (at < 0 || (row.section === section && group.indexOf(row) === at)) return draft
+  const rest = draft.rows.filter((each) => each.id !== id)
+  const index = before === null ? rest.length : rest.findIndex((each) => each.id === before)
+  return { ...draft, rows: [...rest.slice(0, index), { ...row, section }, ...rest.slice(index)] }
+}
+
+/** M8.4 N4.1: what edit mode draws, top first: No section's rows, then each header and its rows. */
+export type Slot = { row: number; section: number | null } | { header: number }
+
+export function slotsOf(draft: Draft): Slot[] {
+  return [null, ...draft.sections].flatMap((section) => [
+    ...(section === null ? [] : [{ header: section }]),
+    ...inGroup(draft, section).map((row) => ({ row: row.id, section })),
+  ])
+}
+
+/**
+ * Where symbol `id`, let go at `index` of the slots without it, lands: in the section above that
+ * place (No section at the very top), before the symbol under it when that one is in the same
+ * section, else at the section's end. Right under a header is that section's top.
+ */
+export function dropTarget(
+  draft: Draft,
+  id: number,
+  index: number
+): { section: number | null; before: number | null } {
+  const others = slotsOf(draft).filter((slot) => !('row' in slot && slot.row === id))
+  const above = others[index - 1]
+  const section = above === undefined ? null : 'header' in above ? above.header : above.section
+  const below = others[index]
+  return {
+    section,
+    before: below && 'row' in below && below.section === section ? below.row : null,
+  }
+}
+
 /** A symbol into another section (or No section), at its end. */
 export function sendRow(draft: Draft, id: number, section: number | null): Draft {
   const row = draft.rows.find((each) => each.id === id)

@@ -5,8 +5,10 @@ import type { WatchlistItem } from '@/api/watchlist'
 import { cn } from '@/lib/utils'
 import { istDay } from '@/sudarshan/dashboard/live'
 import { BottomSheet } from './BottomSheet'
+import { DragHandle, LIFTED } from './DragHandle'
 import { ListPicker } from './ListPicker'
 import { describe } from './rows'
+import { ordinal, useDragArrange } from './useDragArrange'
 import type { Overlay } from './useOverlay'
 import { callOp } from './v2/api'
 import {
@@ -14,12 +16,16 @@ import {
   arrangeReq,
   type Draft,
   draftOf,
+  dropTarget,
   fitTo,
   inGroup,
   moveRow,
   moveSection,
+  placeRow,
+  type Slot,
   sameDraft,
   sendRow,
+  slotsOf,
   writeThenRead,
 } from './v2/arrange'
 import { draftFor, dropDraft, keepDraft } from './v2/draftStore'
@@ -39,6 +45,8 @@ export interface ArrangeEdit {
   busy: boolean
   said: string | null
   onMove: (id: number, by: -1 | 1) => void
+  /** M8.4 N4.1: a symbol dragged into a section (null: No section), before a symbol or at its end. */
+  onPlace: (id: number, section: number | null, before: number | null) => void
   onSection: (id: number, by: -1 | 1) => void
   onPick: (id: number) => void
   onSave: () => void
@@ -151,6 +159,7 @@ export function useArrange({
           busy,
           said,
           onMove: (id, by) => change((d) => moveRow(d, id, by)),
+          onPlace: (id, section, before) => change((d) => placeRow(d, id, section, before)),
           onSection: (id, by) => change((d) => moveSection(d, id, by)),
           onPick: open,
           onSave: () => void save(),
@@ -173,7 +182,16 @@ export function useArrange({
   return { edit, sendTo, sectionOf, save }
 }
 
-/** Edit mode of an own list in v2: sections with up and down, and each symbol's own controls. */
+/** A slot's key for the drag: `s` and a section id for a header, `r` and an item id for a symbol. */
+const slotKey = (slot: Slot) => ('header' in slot ? `s${slot.header}` : `r${slot.row}`)
+
+/**
+ * Edit mode of an own list in v2: sections with up and down, and each symbol's own controls; M8.4
+ * N4.1: or a symbol dragged by its handle to any place, into any section (a drop on a header is
+ * that section's top, above the first header is No section). It changes the draft, saved with
+ * Save order as the arrows' moves are. A name keeps each of its parts whole, its buttons going
+ * under it where they must.
+ */
 export function ArrangeRows({
   edit,
   items,
@@ -186,9 +204,31 @@ export function ArrangeRows({
   const { draft } = edit
   const byId = new Map(items.map((item) => [item.id, item]))
   const groups: (number | null)[] = [null, ...draft.sections]
+  const keys = slotsOf(draft).map(slotKey)
+  const drag = useDragArrange({
+    keys,
+    fixed: new Set(draft.sections.map((id) => `s${id}`)),
+    onDrop: (key, index) => {
+      const id = Number(key.slice(1))
+      const row = draft.rows.find((each) => each.id === id)
+      if (!row) return undefined
+      const { section, before } = dropTarget(draft, id, index)
+      edit.onPlace(id, section, before)
+      const peers = inGroup(draft, section).filter((each) => each.id !== id)
+      const at = before === null ? peers.length : peers.findIndex((each) => each.id === before)
+      const where = section === null ? 'No section' : (edit.names.get(section) ?? '')
+      return `${describe(row.symbol, row.exchange).title} moved to ${ordinal(at + 1)} in ${where}.`
+    },
+  })
   return (
     <>
-      <ul className="divide-y divide-[color:var(--divider)]">
+      <ul
+        ref={drag.listRef}
+        className={cn(
+          'divide-y divide-[color:var(--divider)]',
+          drag.lifted !== null && 'select-none'
+        )}
+      >
         {groups.flatMap((section) => {
           const rows = inGroup(draft, section)
           const at = section === null ? -1 : draft.sections.indexOf(section)
@@ -200,6 +240,7 @@ export function ArrangeRows({
                   <li
                     key={`s${section}`}
                     data-section={section}
+                    {...drag.slot(`s${section}`)}
                     className="flex min-h-12 items-center gap-1 bg-[color:var(--surface-2)] pl-4"
                   >
                     <span className="min-w-0 flex-1 truncate text-[0.9375rem] font-bold">
@@ -229,58 +270,69 @@ export function ArrangeRows({
               const named = describe(row.symbol, row.exchange)
               const item = byId.get(row.id)
               return (
-                <li key={row.id} className="flex min-h-14 items-center py-1 pr-1 pl-4">
-                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className="truncate text-[0.9375rem] leading-tight font-semibold">
+                <li
+                  key={row.id}
+                  {...drag.slot(`r${row.id}`)}
+                  className={cn('flex min-h-14 flex-wrap items-center gap-1 py-1 pr-1', LIFTED)}
+                >
+                  <DragHandle label={`Drag ${named.title}`} {...drag.handle(`r${row.id}`)} />
+                  <span className="flex min-w-min flex-1 flex-col gap-0.5">
+                    <span className="text-[0.9375rem] leading-tight font-semibold break-words">
                       {named.title}
                     </span>
-                    <span className="truncate text-xs leading-tight font-medium text-[color:var(--text-tertiary)]">
+                    <span className="text-xs leading-tight font-medium break-words text-[color:var(--text-tertiary)]">
                       {named.detail}
                     </span>
                   </span>
-                  <button
-                    type="button"
-                    className={ICON_BUTTON}
-                    disabled={index === 0}
-                    onClick={() => edit.onMove(row.id, -1)}
-                    aria-label={`Move ${named.title} up`}
-                  >
-                    <ArrowUp aria-hidden="true" className="size-5" />
-                  </button>
-                  <button
-                    type="button"
-                    className={ICON_BUTTON}
-                    disabled={index === rows.length - 1}
-                    onClick={() => edit.onMove(row.id, 1)}
-                    aria-label={`Move ${named.title} down`}
-                  >
-                    <ArrowDown aria-hidden="true" className="size-5" />
-                  </button>
-                  {draft.sections.length > 0 && (
+                  <span className="ml-auto flex shrink-0 items-center gap-1">
                     <button
                       type="button"
-                      aria-haspopup="dialog"
                       className={ICON_BUTTON}
-                      onClick={() => edit.onPick(row.id)}
-                      aria-label={`Move ${named.title} to section`}
+                      disabled={index === 0}
+                      onClick={() => edit.onMove(row.id, -1)}
+                      aria-label={`Move ${named.title} up`}
                     >
-                      <FolderInput aria-hidden="true" className="size-5" />
+                      <ArrowUp aria-hidden="true" className="size-5" />
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    className={cn(ICON_BUTTON, 'text-[color:var(--down)]')}
-                    onClick={() => item && onRemove(item)}
-                    aria-label={`Remove ${named.title}`}
-                  >
-                    <Trash2 aria-hidden="true" className="size-5" />
-                  </button>
+                    <button
+                      type="button"
+                      className={ICON_BUTTON}
+                      disabled={index === rows.length - 1}
+                      onClick={() => edit.onMove(row.id, 1)}
+                      aria-label={`Move ${named.title} down`}
+                    >
+                      <ArrowDown aria-hidden="true" className="size-5" />
+                    </button>
+                    {draft.sections.length > 0 && (
+                      <button
+                        type="button"
+                        aria-haspopup="dialog"
+                        className={ICON_BUTTON}
+                        onClick={() => edit.onPick(row.id)}
+                        aria-label={`Move ${named.title} to section`}
+                      >
+                        <FolderInput aria-hidden="true" className="size-5" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className={cn(ICON_BUTTON, 'text-[color:var(--down)]')}
+                      onClick={() => item && onRemove(item)}
+                      aria-label={`Remove ${named.title}`}
+                    >
+                      <Trash2 aria-hidden="true" className="size-5" />
+                    </button>
+                  </span>
                 </li>
               )
             }),
           ]
         })}
       </ul>
+      {/* N4.1: after a drop, for a screen reader: "RELIANCE moved to 1st in Banks." */}
+      <output aria-live="polite" className="sr-only">
+        {drag.said}
+      </output>
       <div
         // Review M4: Save order stays on screen while the list scrolls, just above the bottom bar
         // (on a wide screen there is none). The card clips with overflow-clip in edit mode, as
