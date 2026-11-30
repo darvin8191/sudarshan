@@ -210,7 +210,7 @@ function briefed(card: GroupRow, brief: GroupBrief): GroupRow {
  */
 export function countFired(
   state: MarketAlertsState,
-  push: Pick<MarketAlertPush, 'alert_id'>
+  push: Pick<MarketAlertPush, 'alert_id' | 'fired_today'>
 ): { state: MarketAlertsState; held: boolean } {
   let held = false
   let counted = false
@@ -219,7 +219,9 @@ export function countFired(
     held = true
     if (row.status !== 'active') return row
     counted = true
-    return { ...row, fired_today: row.fired_today + 1 }
+    // A time alert's fire says its count (review L1): its card push may have counted it already.
+    const fired = typeof push.fired_today === 'number' ? push.fired_today : row.fired_today + 1
+    return { ...row, fired_today: fired }
   })
   return { state: counted ? { ...state, alerts } : state, held }
 }

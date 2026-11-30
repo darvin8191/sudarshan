@@ -148,7 +148,7 @@ class OwnerDesk:
         self._off: bool | None = None
         self._ask: dict[int, int] = {}
         runtime.on_change, runtime.on_second = self._changed, self._second
-        runtime.on_engine = self.engine_line
+        runtime.on_engine, runtime.on_time = self.engine_line, self._timed
 
     def health(self) -> dict[str, Any]:
         rt = self.rt
@@ -818,6 +818,24 @@ class OwnerDesk:
                  "status_reason": reason, "check": None,
                  "fired_today": _fired_today(rt.book.state(alert.id), rt.market.today)}  # fmt: skip
         self._push(now, [brief])
+
+    def _timed(self, alert_ids: list[int]) -> None:
+        """Time alerts whose card line moved on: sent or not sent, a new day, or their expiry days
+        read. Every open app's card follows at once, its line and today's count with it (review
+        L1: the card kept "Next: 14:45" after 14:45 while the page stayed open). One no longer
+        Active was pushed by its own stop (``_changed``)."""
+        rt = self.rt
+        now = rt.now_ms()
+        briefs = []
+        for alert_id in dict.fromkeys(alert_ids):
+            alert = rt.alert(alert_id)
+            if alert is None or alert.status != "active" or alert.cond.mode != spec.TIME:
+                continue
+            briefs.append({"id": alert.id, "version": alert.version, "status": alert.status,
+                           "status_reason": "", "check": self.check(alert, now),
+                           "fired_today": _fired_today(rt.book.state(alert.id),
+                                                       rt.market.today)})  # fmt: skip
+        self._push(now, briefs)
 
     def _second(self, now: int) -> None:
         self._group_step(now)

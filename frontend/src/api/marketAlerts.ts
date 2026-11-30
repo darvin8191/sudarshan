@@ -278,6 +278,11 @@ export interface MarketAlertPush {
   opening: boolean
   auction: boolean
   test: boolean
+  /**
+   * A time alert's fires today as the service holds them after this one (review L1): its card
+   * takes this count as it is, since the card's own push, which carries it too, may come first.
+   */
+  fired_today?: number
 }
 
 /** `sudarshan_market_alert_delivery` (contract 3): one channel's delivery of an event settled. */
