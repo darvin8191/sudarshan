@@ -29,7 +29,9 @@ portfolio page does not show them). All are GETs with ``Authorization: Bearer``,
   of that token file answered since the refused read was sent says so; else one holdings read goes,
   single flight and through the budget, and its 401 makes the refusal the token's. Only a read
   Upstox refused alone while it accepted the token says the rest of the tab is not affected; one
-  refused while that could not be told says nothing about the rest.
+  refused while that could not be told says nothing about the rest. A try refused again is
+  settled afresh the same way, never by the verdict found before it was sent: the token may have
+  stopped since (v0.18.0, two faults in a row).
 * **Asked again** (verification V2). While Upstox refuses the token itself, one holdings read is
   let through (``ask_again``) at most every 15 minutes in market hours, else at a trading day's
   08:00 or 15:45 or the next session's start, whichever comes first (the token check's job,
@@ -644,25 +646,27 @@ class UpstoxReader:
         alone: whether it was refused alone, settled before its words are chosen (v0.18.0
         verification V2), since Upstox may be refusing the token itself, first met on this read.
         A holdings or positions read of this token file answered since then (one in flight is
-        waited for), or this read already found refused alone, settles it with no call; else one
-        holdings read goes, single flight with the tab's and through the budget. "token" when
-        Upstox refuses the token (the read keeps no pause of its own, and the token line fails),
-        else "read": its pause is alone when Upstox accepted the token, and stays unsure when that
-        read could not tell (a fault, a 429 pause, an empty bucket)."""
-        if not self._settled(api, sig, sent_at):
+        waited for) settles it with no call; else one holdings read goes, single flight with the
+        tab's and through the budget. A verdict found before this read was sent never settles it:
+        a try refused again may be the token stopping since (v0.18.0, two faults in a row).
+        "token" when Upstox refuses the token (the read keeps no pause of its own, and the token
+        line fails), else "read": its pause is alone when Upstox accepted the token, and unsure
+        when that read could not tell (a fault, a 429 pause, an empty bucket)."""
+        if self.told(sig, sent_at) is None:
             for name in JUDGES:  # a read the same refresh has in flight answers first
                 async with self._memory[name].lock:
                     pass
             memory = self._memory["holdings"]
             async with memory.lock:
-                if not self._settled(api, sig, sent_at):
+                if self.told(sig, sent_at) is None:
                     await self._read("holdings", memory, principal)
-        if self._confirmed_at is not None and self._confirmed_at == sig:
+        told = self.told(sig, sent_at)
+        if told == "token":
             self._paused.pop(api, None)  # that refusal (review M1)
             return "token"
         pause = self._paused.get(api)
-        if pause is not None and pause.sig == sig and self._accepted_since(sig, sent_at):
-            self._paused[api] = pause._replace(alone=True)
+        if pause is not None and pause.sig == sig:
+            self._paused[api] = pause._replace(alone=told == "accepted")
         return "read"
 
     def _accepted_since(self, sig: tuple[int, int] | None, sent_at: int) -> bool:
@@ -671,16 +675,14 @@ class UpstoxReader:
         accepted = self._accepted
         return accepted is not None and accepted[0] == sig and accepted[1] >= sent_at - MAX_AGE_MS
 
-    def _settled(self, api: str, sig: tuple[int, int] | None, sent_at: int) -> bool:
-        """Whether Upstox's view of the token file ``sig`` is known for a read of ``api`` sent at
-        ``sent_at``: it refuses the token, this read's pause is already alone, or it answered a
-        read in JUDGES since then."""
+    def told(self, sig: tuple[int, int] | None, sent_at: int) -> str | None:
+        """What Upstox has said of the token file ``sig`` for a read sent at ``sent_at``, with no
+        call: "token" while it refuses that file at holdings or positions, "accepted" when it
+        answered a read in JUDGES of it since (``_accepted_since``), None when nothing has told
+        yet. The corporate actions' 401 is worded by it too (v0.18.0)."""
         if self._confirmed_at is not None and self._confirmed_at == sig:
-            return True
-        pause = self._paused.get(api)
-        if pause is not None and pause.sig == sig and pause.alone:
-            return True
-        return self._accepted_since(sig, sent_at)
+            return "token"
+        return "accepted" if self._accepted_since(sig, sent_at) else None
 
     def _accept(self, sig: tuple[int, int] | None, now: int) -> None:
         """Upstox answered a read in JUDGES sent with the token file ``sig``: it accepts the token
@@ -837,7 +839,9 @@ class UpstoxReader:
         if pause is None or pause.sig != sig:
             self._paused[api] = Pause(sig, self._again_at(now, daily=False))
         elif pause.tried:  # it was asked again and refused again: a real refusal
-            self._paused[api] = pause._replace(due=self._again_at(now, daily=True))
+            # Whether alone is judged afresh (v0.18.0, two faults in a row): the token may have
+            # stopped since the verdict found before this try was sent.
+            self._paused[api] = pause._replace(due=self._again_at(now, daily=True), alone=False)
             log.warning("Upstox refused the %s read again. %s", api, self._again(api, now))
         # else a read sent before the first refusal landed: that pause stands as it is
         self._say_once(
