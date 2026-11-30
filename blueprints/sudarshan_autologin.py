@@ -514,18 +514,104 @@ def _apply_token(username: str, auth_token: str) -> None:
 
     The same calls, in the same order, as ``utils.auth_utils.handle_auth_success`` (Upstox passes
     no feed token and no user id there either), minus what only exists for a browser: the Flask
-    session cookie and the cookie lifetime. ``test_autologin_parity.py`` pins both lists, so an
-    upstream change to ``handle_auth_success`` fails a test instead of drifting silently.
+    session cookie, its sign-in stamp (``mark_signed_in``) and lifetime, and the page a refused
+    login is sent to. ``test_autologin_parity.py`` pins both lists, so an upstream change to
+    ``handle_auth_success`` fails a test instead of drifting silently. Called inside the internal
+    report's request, as a manual login's store runs inside its callback's.
+
+    Since upstream 2.0.3.3 the token is written first, under the commit guard
+    (``database.auth_db.auth_commit_guard``), with the login's final checks as the write's fence
+    (``utils.auth_utils._commit_refusal``; for a login no browser started that is the rule about
+    switching brokers) and Upstox's keys published inside it (``utils.broker_keys``: the .env
+    keys, which an install logging in from .env already holds). The feed teardown and any notice
+    run once the guard is released. A refused or failed write raises, with nothing else written:
+    no session row and no login attempt, and the keys published for it are put back.
 
     The active-session row matters beyond display: the 03:00 auto-expiry of a stale browser cookie
     revokes the shared broker token unless a login after the rollover is on record
     (``utils.session._has_fresher_session``), and OpenAlgo's restart scan starts the order-update
     adapter only for such a login. The previous auto-login row is replaced, so there is one.
     """
+    from database.auth_db import AuthCommitRefused, auth_commit_guard
+    from utils.auth_utils import _commit_refusal
+    from utils.broker_keys import (
+        live_broker,
+        publish_broker_keys,
+        published_snapshot,
+        resolve,
+        restore_published,
+    )
+
+    refused = _commit_refusal(username, BROKER)
+    if refused is not None:
+        logger.error("Auto-login: the new Upstox login was refused: %s", refused[1])
+        raise AuthCommitRefused(*refused)
+
+    keys = resolve(BROKER)
+    published = {}
+    after = []
+
+    def fence():
+        # handle_auth_success's fence: the checks again, under the guard and right before the
+        # write, then the broker's keys made the process's before its token can be read.
+        refusal = _commit_refusal(username, BROKER)
+        if refusal is not None:
+            return refusal
+        if keys is not None:
+            published["snapshot"] = published_snapshot()
+            if not publish_broker_keys(keys):
+                published.pop("snapshot")
+                return "login_failed", "Another broker login completed meanwhile. Log in again."
+        return None
+
+    with auth_commit_guard():
+        previous = live_broker()
+        try:
+            inserted_id = upsert_auth(
+                username,
+                auth_token,
+                BROKER,
+                feed_token=None,
+                user_id=None,
+                fence=fence,
+                defer=after,
+            )
+        except AuthCommitRefused as exc:
+            logger.error("Auto-login: the new Upstox login was refused: %s", exc.message)
+            raise
+        except Exception:
+            logger.exception("Auto-login: could not store the Upstox session for %s", username)
+            inserted_id = None
+        if not inserted_id:
+            # Published, then not stored: the keys go back to the token that is. A commit that
+            # failed (a write lock held past the retry budget, a full disk) leaves the session
+            # unusable until it is rolled back.
+            if "snapshot" in published:
+                restore_published(published["snapshot"])
+            try:
+                auth_db_session.rollback()
+            except Exception:
+                logger.exception("Auto-login: could not roll back the failed store")
+            raise RuntimeError("upsert_auth stored nothing")
+        logger.info("Auto-login: database record upserted with ID %s", inserted_id)
+        # One broker at a time, as a manual login: another broker's session ends on every
+        # device in the same commit. Never for this install's own broker.
+        if previous and previous != BROKER:
+            from blueprints.auth import end_broker_session_for_switch
+
+            end_broker_session_for_switch(username, previous, BROKER, after=after)
+
+    # The feed teardown and the notices, once the guard is released.
+    for effect in after:
+        try:
+            effect()
+        except Exception:
+            logger.exception("Auto-login: could not finish storing the Upstox session")
+
     vault = _vault()
-    previous = vault.state().active_session_id
-    if previous:
-        remove_session(previous)
+    previous_row = vault.state().active_session_id
+    if previous_row:
+        remove_session(previous_row)
     session_id = secrets.token_hex(32)
     if not register_session(
         username=username,
@@ -548,23 +634,6 @@ def _apply_token(username: str, auth_token: str) -> None:
         login_type=LOGIN_TYPE,
         broker=BROKER,
     )
-
-    try:
-        inserted_id = upsert_auth(username, auth_token, BROKER, feed_token=None, user_id=None)
-        if not inserted_id:
-            raise RuntimeError("upsert_auth stored nothing")
-    except Exception:
-        # No login on record without the token behind it: the next wake-up would otherwise take
-        # yesterday's stored token for today's and skip the day. A commit that failed (a write
-        # lock held past the retry budget, a full disk) leaves the session unusable until it is
-        # rolled back, and remove_session would fail on it and leave the row in place.
-        try:
-            auth_db_session.rollback()
-        except Exception:
-            logger.exception("Auto-login: could not roll back the failed store")
-        remove_session(session_id)
-        vault.update_status(active_session_id=None)
-        raise
 
     should_download, reason = should_download_master_contract(BROKER)
     logger.info("Auto-login: master contract check for %s: %s", BROKER, reason)
