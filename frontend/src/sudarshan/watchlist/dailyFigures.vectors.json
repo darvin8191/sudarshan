@@ -1,0 +1,87 @@
+{
+  "about": "N4.3 the figures a watchlist row reads once a day. session: a calendar of weekday sessions 09:15 to 15:30 in India, none on the dates in `closed`; `now` is a time in India. previous: bars are [day, oi]. year: `runs` are [high, low, sessions] on consecutive days ending the day before `today`. Every figure is made up.",
+  "session": [
+    { "name": "a weekday after the open: today's session", "now": "2026-10-20 10:00", "expect": "2026-10-20" },
+    { "name": "a weekday after the close: still today's session", "now": "2026-10-20 16:30", "expect": "2026-10-20" },
+    { "name": "a weekday before the open: the last session before today", "now": "2026-10-20 08:30", "expect": "2026-10-19" },
+    { "name": "Monday before the open: Friday's", "now": "2026-10-26 08:30", "expect": "2026-10-23" },
+    { "name": "a Saturday: Friday's", "now": "2026-10-24 10:00", "expect": "2026-10-23" },
+    { "name": "a Sunday: Friday's", "now": "2026-10-25 12:00", "expect": "2026-10-23" },
+    { "name": "a weekday holiday: the session before it", "now": "2026-10-21 11:00", "closed": ["2026-10-21"], "expect": "2026-10-20" },
+    { "name": "a Saturday after a Friday holiday: Thursday's", "now": "2026-10-24 10:00", "closed": ["2026-10-23"], "expect": "2026-10-22" },
+    { "name": "no calendar: nothing is claimed", "now": "2026-10-24 10:00", "calendar": false, "expect": null }
+  ],
+  "previous": [
+    {
+      "name": "the newest bar before the session: on a Saturday, Thursday's for Friday's open interest",
+      "bars": [["2026-10-21", 1050000], ["2026-10-22", 1100000], ["2026-10-23", 1150000]],
+      "session": "2026-10-23",
+      "expect": 1100000,
+      "listed": true
+    },
+    {
+      "name": "during a session, the last session's bar",
+      "bars": [["2026-10-16", 1100000], ["2026-10-19", 1150000]],
+      "session": "2026-10-20",
+      "expect": 1150000,
+      "listed": true
+    },
+    {
+      "name": "a contract listed in the session has no previous session",
+      "bars": [["2026-10-23", 650]],
+      "session": "2026-10-23",
+      "expect": null,
+      "listed": false
+    },
+    {
+      "name": "a previous bar that carried no open interest leaves it unknown, never an older one",
+      "bars": [["2026-10-21", 1050000], ["2026-10-22", null]],
+      "session": "2026-10-23",
+      "expect": null,
+      "listed": true
+    }
+  ],
+  "change": [
+    { "name": "up since the previous session, with its percent", "now": 1206500, "previous": 1150000, "expect": { "change": 56500, "percent": 4.913043 } },
+    { "name": "down", "now": 1092500, "previous": 1150000, "expect": { "change": -57500, "percent": -5 } },
+    { "name": "no open interest before is no percent", "now": 650, "previous": 0, "expect": null },
+    { "name": "no open interest now is no change", "now": null, "previous": 1150000, "expect": null }
+  ],
+  "year": [
+    {
+      "name": "the 252 sessions before today, joined with today's live high",
+      "today": "2026-11-30",
+      "runs": [[1500, 1200, 126], [1608.95, 1114.85, 126]],
+      "live": [1612.4, 1590],
+      "expect": { "high": 1612.4, "low": 1114.85, "since": null }
+    },
+    {
+      "name": "sessions older than 252 fall out of the year",
+      "today": "2026-11-30",
+      "runs": [[2000, 900, 40], [1500, 1200, 252]],
+      "live": [null, null],
+      "expect": { "high": 1500, "low": 1200, "since": null }
+    },
+    {
+      "name": "today's live low below the year's low is the new low",
+      "today": "2026-11-30",
+      "runs": [[1500, 1200, 260]],
+      "live": [1210, 1190.5],
+      "expect": { "high": 1500, "low": 1190.5, "since": null }
+    },
+    {
+      "name": "a share listed less than a year ago says since when",
+      "today": "2026-11-30",
+      "runs": [[310, 250, 150]],
+      "live": [null, null],
+      "expect": { "high": 310, "low": 250, "since": "2026-07-03" }
+    },
+    {
+      "name": "no high or low read at all is no range",
+      "today": "2026-11-30",
+      "runs": [],
+      "live": [1600, 1500],
+      "expect": null
+    }
+  ]
+}

@@ -76,6 +76,25 @@ describe('what the screen follows', () => {
     expect(Math.max(...plan.strikes)).toBe(23_500)
   })
 
+  it('follows India VIX in LTP mode inside the cap while the IV tab asks: 85 for an index (N2.1)', () => {
+    const args = {
+      ladder: ladder(101),
+      centre: 22_500,
+      spot: 'NSE_INDEX:NIFTY',
+      spotMode: 'LTP' as const,
+      future: 'NFO:NIFTY24NOV26FUT',
+    }
+    const plan = followPlan({ ...args, context: ['NSE_INDEX:INDIAVIX'] })
+    expect(plan.ltp).toEqual(['NSE_INDEX:NIFTY', 'NSE_INDEX:INDIAVIX'])
+    expect(followed(plan)).toBe(85)
+    expect(plan.strikes.size).toBe(2 * LIVE_SIDE + 1)
+    // With a sheet that fills the cap, the context still counts: never a 101st.
+    const sheet = Array.from({ length: 30 }, (_, i) => `NFO:SHEET${i}`)
+    const full = followPlan({ ...args, context: ['NSE_INDEX:INDIAVIX'], sheet, side: 60 })
+    expect(followed(full)).toBeLessThanOrEqual(FOLLOW_CAP)
+    expect(full.ltp).toContain('NSE_INDEX:INDIAVIX')
+  })
+
   it('follows a stock’s spot in Quote mode', () => {
     const plan = followPlan({
       ladder: ladder(5),

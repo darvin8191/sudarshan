@@ -1,0 +1,171 @@
+{
+  "about": "N1.1 option combinations (owner decision C1). Legs are [exchange, symbol, side, ratio]: side 1 bought, -1 sold. Candles are [India time, open, close]; their high and low do not enter the fold. Every figure is made up.",
+  "problems": [
+    { "name": "one leg is not a combination", "legs": [["NFO", "NIFTY02DEC2625900CE", 1, 1]], "expect": "A combination has two legs at least." },
+    {
+      "name": "five legs are too many",
+      "legs": [
+        ["NFO", "NIFTY02DEC2625800CE", 1, 1],
+        ["NFO", "NIFTY02DEC2625900CE", 1, 1],
+        ["NFO", "NIFTY02DEC2626000CE", 1, 1],
+        ["NFO", "NIFTY02DEC2626100CE", 1, 1],
+        ["NFO", "NIFTY02DEC2626200CE", 1, 1]
+      ],
+      "expect": "Four legs at most."
+    },
+    {
+      "name": "legs of two underlyings",
+      "legs": [["NFO", "NIFTY02DEC2625900CE", 1, 1], ["NFO", "BANKNIFTY30DEC2658500PE", 1, 1]],
+      "expect": "A combination is of one underlying's contracts."
+    },
+    {
+      "name": "a leg twice, even on opposite sides",
+      "legs": [["NFO", "NIFTY02DEC2625900CE", 1, 1], ["NFO", "NIFTY02DEC2625900CE", -1, 1]],
+      "expect": "Each leg once."
+    },
+    { "name": "a ratio of 0", "legs": [["NFO", "NIFTY02DEC2625900CE", 1, 0], ["NFO", "NIFTY02DEC2625900PE", 1, 1]], "expect": "A ratio is a whole number from 1 to 5." },
+    { "name": "a ratio of 6", "legs": [["NFO", "NIFTY02DEC2625900CE", 1, 1], ["NFO", "NIFTY02DEC2625900PE", 1, 6]], "expect": "A ratio is a whole number from 1 to 5." },
+    { "name": "a ratio of 1.5", "legs": [["NFO", "NIFTY02DEC2625900CE", 1, 1.5], ["NFO", "NIFTY02DEC2625900PE", 1, 1]], "expect": "A ratio is a whole number from 1 to 5." },
+    { "name": "a leg with no contract", "legs": [["NFO", "", 1, 1], ["NFO", "NIFTY02DEC2625900PE", 1, 1]], "expect": "Each leg names a contract and its exchange." },
+    { "name": "a straddle is a combination", "legs": [["NFO", "NIFTY02DEC2625900CE", 1, 1], ["NFO", "NIFTY02DEC2625900PE", 1, 1]], "expect": null },
+    { "name": "a calendar of two expiries is one underlying", "legs": [["NFO", "NIFTY29DEC2625900CE", -1, 1], ["NFO", "NIFTY26JAN2725900CE", 1, 1]], "expect": null },
+    {
+      "name": "an iron condor of four legs",
+      "legs": [
+        ["NFO", "NIFTY02DEC2625600PE", 1, 1],
+        ["NFO", "NIFTY02DEC2625700PE", -1, 1],
+        ["NFO", "NIFTY02DEC2626100CE", -1, 1],
+        ["NFO", "NIFTY02DEC2626200CE", 1, 1]
+      ],
+      "expect": null
+    }
+  ],
+  "expressions": [
+    { "name": "a bought straddle adds the legs", "legs": [["NFO", "NIFTY02DEC2625900CE", 1, 1], ["NFO", "NIFTY02DEC2625900PE", 1, 1]], "expect": { "text": "A+B", "factors": [1, 1], "words": "Net premium" } },
+    { "name": "every leg sold is drawn as the legs bought, and said so", "legs": [["NFO", "NIFTY02DEC2625800PE", -1, 1], ["NFO", "NIFTY02DEC2626000CE", -1, 1]], "expect": { "text": "A+B", "factors": [1, 1], "words": "Premium of the sold legs" } },
+    { "name": "a call spread: the bought leg less the sold", "legs": [["NFO", "NIFTY02DEC2625900CE", 1, 1], ["NFO", "NIFTY02DEC2626000CE", -1, 1]], "expect": { "text": "A-B", "factors": [1, -1], "words": "Net premium" } },
+    { "name": "a put spread listed sold leg first still opens on the bought one", "legs": [["NFO", "NIFTY02DEC2625900PE", -1, 1], ["NFO", "NIFTY02DEC2625800PE", 1, 1]], "expect": { "text": "B-A", "factors": [-1, 1], "words": "Net premium" } },
+    { "name": "a 1:2 ratio", "legs": [["NFO", "NIFTY02DEC2625900CE", 1, 1], ["NFO", "NIFTY02DEC2626000CE", -1, 2]], "expect": { "text": "A-2*B", "factors": [1, -2], "words": "Net premium" } },
+    { "name": "two of the first, one of the second sold", "legs": [["NFO", "NIFTY02DEC2625900CE", 1, 2], ["NFO", "NIFTY02DEC2626000CE", -1, 1]], "expect": { "text": "2*A-B", "factors": [2, -1], "words": "Net premium" } },
+    {
+      "name": "an iron condor: the wings bought, the body sold",
+      "legs": [
+        ["NFO", "NIFTY02DEC2625700PE", -1, 1],
+        ["NFO", "NIFTY02DEC2626100CE", -1, 1],
+        ["NFO", "NIFTY02DEC2625600PE", 1, 1],
+        ["NFO", "NIFTY02DEC2626200CE", 1, 1]
+      ],
+      "expect": { "text": "C+D-A-B", "factors": [-1, -1, 1, 1], "words": "Net premium" }
+    },
+    { "name": "a calendar: the far month bought, the near sold", "legs": [["NFO", "NIFTY26JAN2725900CE", 1, 1], ["NFO", "NIFTY29DEC2625900CE", -1, 1]], "expect": { "text": "A-B", "factors": [1, -1], "words": "Net premium" } }
+  ],
+  "names": [
+    { "legs": [["NFO", "NIFTY02DEC2625900CE", 1, 1], ["NFO", "NIFTY02DEC2625900PE", 1, 1]], "expect": "NIFTY 25,900 straddle · 2 Dec" },
+    { "legs": [["NFO", "NIFTY02DEC2625900PE", -1, 1], ["NFO", "NIFTY02DEC2625900CE", -1, 1]], "expect": "NIFTY 25,900 straddle · 2 Dec" },
+    { "legs": [["NFO", "NIFTY02DEC2626000CE", 1, 1], ["NFO", "NIFTY02DEC2625800PE", 1, 1]], "expect": "NIFTY 25,800 PE / 26,000 CE strangle · 2 Dec" },
+    { "legs": [["NFO", "NIFTY02DEC2625900CE", 1, 1], ["NFO", "NIFTY02DEC2626000CE", -1, 1]], "expect": "NIFTY 25,900 / 26,000 CE spread · 2 Dec" },
+    { "legs": [["NFO", "NIFTY02DEC2625900PE", -1, 1], ["NFO", "NIFTY02DEC2625800PE", 1, 1]], "expect": "NIFTY 25,800 / 25,900 PE spread · 2 Dec" },
+    { "legs": [["NFO", "NIFTY02DEC2625900CE", 1, 1], ["NFO", "NIFTY02DEC2626000CE", -1, 2]], "expect": "NIFTY 25,900 / 26,000 CE 1:2 ratio · 2 Dec" },
+    { "legs": [["NFO", "NIFTY29DEC2625900CE", -1, 1], ["NFO", "NIFTY26JAN2725900CE", 1, 1]], "expect": "NIFTY 25,900 CE Dec / Jan calendar" },
+    { "legs": [["NFO", "NIFTY09DEC2625900PE", 1, 1], ["NFO", "NIFTY02DEC2625900PE", -1, 1]], "expect": "NIFTY 25,900 PE 2 Dec / 9 Dec calendar" },
+    { "legs": [["NFO", "NIFTY29DEC26FUT", -1, 1], ["NFO", "NIFTY26JAN27FUT", 1, 1]], "expect": "NIFTY FUT Dec / Jan calendar" },
+    { "legs": [["NFO", "VEDL29DEC26292.5CE", 1, 1], ["NFO", "VEDL29DEC26300CE", -1, 1]], "expect": "VEDL 292.5 / 300 CE spread · 29 Dec" },
+    { "legs": [["NFO", "NIFTY02DEC2625900CE", 1, 1], ["NFO", "NIFTY02DEC2625900PE", 1, 2]], "expect": "NIFTY combination of 2 legs" },
+    { "legs": [["NFO", "NIFTY02DEC2625900CE", 1, 1], ["NFO", "NIFTY02DEC2626000CE", 1, 1]], "expect": "NIFTY combination of 2 legs" },
+    {
+      "legs": [["NFO", "NIFTY02DEC2625900CE", 1, 1], ["NFO", "NIFTY02DEC2625900PE", 1, 1], ["NFO", "NIFTY02DEC2626000CE", -1, 1]],
+      "expect": "NIFTY combination of 3 legs"
+    }
+  ],
+  "fold": [
+    {
+      "name": "a straddle: open and close summed, no range claimed",
+      "factors": [1, 1],
+      "legs": [
+        [["2026-12-01 09:15", 100, 104], ["2026-12-01 09:20", 104, 101]],
+        [["2026-12-01 09:15", 90, 88], ["2026-12-01 09:20", 88, 93]]
+      ],
+      "expect": [["2026-12-01 09:15", 190, 192, 190, 192], ["2026-12-01 09:20", 192, 194, 192, 194]]
+    },
+    {
+      "name": "a leg with no trade in a later candle of the session carries its last close",
+      "factors": [1, 1],
+      "legs": [
+        [["2026-12-01 09:15", 100, 104], ["2026-12-01 09:20", 104, 101], ["2026-12-01 09:25", 101, 99]],
+        [["2026-12-01 09:15", 90, 88], ["2026-12-01 09:25", 88, 95]]
+      ],
+      "expect": [
+        ["2026-12-01 09:15", 190, 192, 190, 192],
+        ["2026-12-01 09:20", 192, 192, 189, 189],
+        ["2026-12-01 09:25", 189, 194, 189, 194]
+      ]
+    },
+    {
+      "name": "never across sessions: the next day starts once every leg has traded in it",
+      "factors": [1, 1],
+      "legs": [
+        [["2026-12-01 15:25", 100, 102], ["2026-12-02 09:15", 110, 112], ["2026-12-02 09:20", 112, 111]],
+        [["2026-12-01 15:25", 90, 91], ["2026-12-02 09:20", 80, 82]]
+      ],
+      "expect": [["2026-12-01 15:25", 190, 193, 190, 193], ["2026-12-02 09:20", 192, 193, 192, 193]]
+    },
+    {
+      "name": "a candle with a close of 0 is no trade: the last close is carried",
+      "factors": [1, 1],
+      "legs": [
+        [["2026-12-01 09:15", 100, 104], ["2026-12-01 09:20", 104, 101]],
+        [["2026-12-01 09:15", 90, 88], ["2026-12-01 09:20", 0, 0]]
+      ],
+      "expect": [["2026-12-01 09:15", 190, 192, 190, 192], ["2026-12-01 09:20", 192, 192, 189, 189]]
+    },
+    {
+      "name": "a 1:2 ratio below zero is drawn as it is",
+      "factors": [1, -2],
+      "legs": [
+        [["2026-12-01 09:15", 50, 48], ["2026-12-01 09:20", 48, 45]],
+        [["2026-12-01 09:15", 30, 31], ["2026-12-01 09:20", 31, 33]]
+      ],
+      "expect": [["2026-12-01 09:15", -10, -10, -14, -14], ["2026-12-01 09:20", -14, -14, -21, -21]]
+    },
+    {
+      "name": "four legs, the wings bought and the body sold",
+      "factors": [-1, -1, 1, 1],
+      "legs": [
+        [["2026-12-01 09:15", 40, 42]],
+        [["2026-12-01 09:15", 38, 35]],
+        [["2026-12-01 09:15", 20, 21]],
+        [["2026-12-01 09:15", 18, 16]]
+      ],
+      "expect": [["2026-12-01 09:15", -40, -40, -40, -40]]
+    }
+  ],
+  "prices": [
+    {
+      "name": "a straddle ticks once both legs have a price, stamped with the later exchange time; a price of 0 changes nothing",
+      "factors": [1, 1],
+      "steps": [
+        { "leg": 0, "price": 100, "time": 1000, "expect": null },
+        { "leg": 1, "price": 90, "time": 1005, "expect": { "price": 190, "time": 1005 } },
+        { "leg": 0, "price": 0, "time": 1010, "expect": null },
+        { "leg": 0, "price": 101.5, "time": 1003, "expect": { "price": 191.5, "time": 1005 } }
+      ]
+    },
+    {
+      "name": "a 1:2 ratio may go below zero",
+      "factors": [1, -2],
+      "steps": [
+        { "leg": 1, "price": 30, "time": null, "expect": null },
+        { "leg": 0, "price": 50, "time": 2000, "expect": { "price": -10, "time": 2000 } }
+      ]
+    },
+    {
+      "name": "each leg's running volume rides along, null until its ticks carry one",
+      "factors": [1, 1],
+      "steps": [
+        { "leg": 0, "price": 100, "time": 1000, "volume": 6500, "expect": null },
+        { "leg": 1, "price": 90, "time": 1001, "expect": { "price": 190, "time": 1001, "volumes": [6500, null] } },
+        { "leg": 1, "price": 91, "time": 1002, "volume": 1300, "expect": { "price": 191, "time": 1002, "volumes": [6500, 1300] } }
+      ]
+    }
+  ]
+}

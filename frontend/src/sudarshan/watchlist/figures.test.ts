@@ -114,6 +114,7 @@ describe('what a row draws (M8.3)', () => {
     const [atp] = cellsOf(['atp'], 'INFY', 'NSE', quote(), undefined)
     expect(atp).toEqual({
       id: 'atp',
+      row: 'NSE:INFY',
       state: 'wait',
       text: null,
       speech: 'Average price not received yet',
@@ -129,7 +130,7 @@ describe('what a row draws (M8.3)', () => {
     ['iv', 'INFY', 'NSE', 'No IV for a share'],
   ] as const)('leaves %s blank for %s on %s, and says why', (id, symbol, exchange, speech) => {
     expect(cellsOf([id], symbol, exchange, quote(), undefined)).toEqual([
-      { id, state: 'none', text: null, speech },
+      { id, row: `${exchange}:${symbol}`, state: 'none', text: null, speech },
     ])
   })
 
@@ -185,8 +186,132 @@ describe('how many show, and what they cost (M8.3, W2, T1)', () => {
       'oi',
       'atp',
       'iv',
+      'oichg', // N4.3: open interest now comes in Quote frames; the 52-week pair needs only LTP
     ])
     // A figure hidden at this width costs no data: an upright phone showing open and prev only.
     expect(needsQuote(shownFigures(['open', 'prev', 'high'], 1))).toBe(false)
+  })
+})
+
+describe('the figures read once a day (N4.3)', () => {
+  const CALL = 'NIFTY24NOV2625900CE'
+  const ok = (over: object) => ({ state: 'ok' as const, ...over })
+
+  it('draws the OI change since the previous session from the live open interest, signed, with its percent and way', () => {
+    const tick = line({ ltp: 142.3, oi: 1_206_500 }, READ_AT + 1)
+    const [up] = cellsOf(
+      ['oichg'],
+      CALL,
+      'NFO',
+      quote({ oi: 1_150_000 }),
+      tick,
+      ok({ prevOi: 1_150_000, listed: true })
+    )
+    expect(up).toMatchObject({ state: 'value', text: '+57k (+4.9%)', direction: 'up' })
+    expect(up.speech).toBe('OI change since the previous session: up 57 thousand, 4.9 percent')
+    const [down] = cellsOf(
+      ['oichg'],
+      CALL,
+      'NFO',
+      undefined,
+      line({ oi: 10_35_000 }, READ_AT),
+      ok({ prevOi: 11_50_000, listed: true })
+    )
+    expect(down).toMatchObject({ text: '−1.2L (−10.0%)', direction: 'down' })
+    expect(down.speech).toBe('OI change since the previous session: down 1.2 lakh, 10.0 percent')
+    const [flat] = cellsOf(
+      ['oichg'],
+      CALL,
+      'NFO',
+      quote({ oi: 650 }),
+      undefined,
+      ok({ prevOi: 650, listed: true })
+    )
+    expect(flat).toMatchObject({ text: '0 (0.0%)', direction: 'flat' })
+  })
+
+  it('is a dash that says why while the change is not known', () => {
+    const tick = line({ oi: 1_206_500 }, READ_AT)
+    const said = (daily?: object) =>
+      cellsOf(['oichg'], CALL, 'NFO', undefined, tick, daily as never)[0]
+    expect(said({ state: 'reading' })).toMatchObject({ state: 'wait', text: null })
+    expect(said({ state: 'reading' }).speech).toBe(
+      "OI change since the previous session: reading the last session's figures"
+    )
+    expect(said(undefined).speech).toMatch(/reading the last session's figures$/)
+    expect(said({ state: 'failed' }).speech).toMatch(
+      /not read just now; read again when the list opens$/
+    )
+    expect(said(ok({ prevOi: null, listed: false })).speech).toMatch(
+      /no previous session for a contract listed today$/
+    )
+    expect(said(ok({ prevOi: 0, listed: true })).speech).toMatch(/not known yet$/)
+    expect(
+      cellsOf(['oichg'], CALL, 'NFO', undefined, undefined, ok({ prevOi: 650, listed: true }))[0]
+        .state
+    ).toBe('wait')
+  })
+
+  it("joins a share's year with today's high and low and its price now, in the exchange's decimals", () => {
+    const year = { high: 1608.95, low: 1114.85, since: null }
+    const cells = cellsOf(
+      ['yhigh', 'ylow'],
+      'INFY',
+      'NSE',
+      quote({ high: 1590, low: 1480 }),
+      undefined,
+      ok({ year })
+    )
+    expect(cells.map((cell) => cell.text)).toEqual(['1,608.95', '1,114.85'])
+    expect(cells.every((cell) => cell.direction === undefined)).toBe(true)
+    const higher = cellsOf(
+      ['yhigh'],
+      'INFY',
+      'NSE',
+      quote({ high: 1590 }),
+      line({ ltp: 1612.4 }, READ_AT + 1),
+      ok({ year })
+    )
+    expect(higher[0]).toMatchObject({ text: '1,612.40', speech: '52-week high 1,612.40' })
+    const lower = cellsOf(['ylow'], 'INFY', 'NSE', quote({ low: 1101.1 }), undefined, ok({ year }))
+    expect(lower[0].text).toBe('1,101.10')
+  })
+
+  it('says since when for a share listed less than a year ago, and a dash with no year read', () => {
+    const recent = { high: 310, low: 250, since: '2026-03-04' }
+    const [high] = cellsOf(
+      ['yhigh'],
+      'NEWCO',
+      'NSE',
+      quote({ high: 300, low: 260 }),
+      undefined,
+      ok({ year: recent })
+    )
+    expect(high.speech).toBe('52-week high 310.00, since 4 Mar 2026: listed less than a year ago')
+    const [none] = cellsOf(['ylow'], 'NEWCO', 'NSE', quote(), undefined, ok({ year: null }))
+    expect(none).toMatchObject({
+      state: 'wait',
+      speech: '52-week low: no year of daily figures read',
+    })
+  })
+
+  it('leaves each blank where it does not apply, and says why', () => {
+    expect(cellsOf(['oichg'], 'INFY', 'NSE', quote(), undefined)[0]).toMatchObject({
+      state: 'none',
+      speech: 'No OI change for a share',
+    })
+    expect(cellsOf(['yhigh'], CALL, 'NFO', quote(), undefined)[0]).toMatchObject({
+      state: 'none',
+      speech: 'No 52-week high for an option',
+    })
+  })
+
+  it('redraws a row whose OI change turned, even at the same size', () => {
+    const tick = (oi: number) => line({ oi }, READ_AT)
+    const daily = ok({ prevOi: 1_000_000, listed: true })
+    const up = cellsOf(['oichg'], CALL, 'NFO', undefined, tick(1_000_650), daily)
+    const same = cellsOf(['oichg'], CALL, 'NFO', undefined, tick(1_000_650), daily)
+    expect(sameCells(up, same)).toBe(true)
+    expect(sameCells(up, [{ ...up[0], direction: 'down' }])).toBe(false)
   })
 })

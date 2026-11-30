@@ -27,6 +27,7 @@ interface Props {
   expiry: string | null
   marketOpen: boolean | null
   sheet?: string[]
+  vix?: boolean
   enabled?: boolean
 }
 
@@ -290,6 +291,36 @@ describe('the chain hook', () => {
     expect(result.current.line).toEqual({ kind: 'closed', stoppedAt: LISTING.expiries[0].stops_at })
     expect(result.current.model?.years).toBe(0)
     expect(result.current.model?.rows.find((row) => row.atm)?.ce?.greeks).toBeNull()
+  })
+
+  it('follows India VIX in LTP mode while the IV tab asks, 85 in all, and lets it go after (N2.1)', async () => {
+    const { result, rerender } = await mount({ vix: true })
+    expect(feed.live()).toHaveLength(85)
+    expect(feed.live().filter((key) => key.endsWith(':LTP'))).toEqual([
+      'NSE_INDEX:NIFTY:LTP',
+      'NSE_INDEX:INDIAVIX:LTP',
+    ])
+    expect(result.current.vix).toBeUndefined()
+    tick('INDIAVIX', 'NSE_INDEX', { ltp: 13.42, prev_close: 13.11 })
+    act(() => frames.flush())
+    expect(result.current.vix?.data).toMatchObject({ ltp: 13.42, prev_close: 13.11 })
+    rerender({ expiry: EXPIRY, marketOpen: true, vix: false })
+    act(() => frames.flush())
+    expect(feed.live()).toHaveLength(84)
+    expect(feed.closed).toContain('NSE_INDEX:INDIAVIX:LTP')
+    expect(result.current.vix).toBeUndefined()
+  })
+
+  it("never calls the chain real-time on India VIX's ticks alone", async () => {
+    const { result, rerender } = await mount({ vix: true })
+    tick('INDIAVIX', 'NSE_INDEX', { ltp: 13.42 })
+    act(() => frames.flush())
+    rerender({ expiry: EXPIRY, marketOpen: true, vix: true })
+    expect(result.current.vix?.data.ltp).toBe(13.42)
+    expect(result.current.line.kind).not.toBe('live')
+    tick(symbolOf(25_900, 'CE'), 'NFO', { ltp: 150 })
+    act(() => frames.flush())
+    expect(result.current.line).toEqual({ kind: 'live' })
   })
 
   it('reads and follows nothing while it is not enabled', async () => {

@@ -260,6 +260,18 @@ describe('edit mode keeps its moves across leaving the page (GA6.4)', () => {
 })
 
 describe('the page coming back to a kept draft (GA6.4)', () => {
+  // The read is made a millisecond after the page opens (`readAt: Date.now() + 1` against the
+  // hook's own `Date.now()` at its first render): a held clock keeps the two in that order however
+  // busy the machine. A CI runner once took longer than the millisecond, so the hook took the read
+  // for one made before the page opened and asked again instead of deciding.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.UTC(2026, 10, 30, 4, 30)) // Monday 30 Nov 2026, 10:00 in India
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   const run = (over: Partial<Parameters<typeof useDraftReturn>[0]> = {}) => {
     const restore = vi.fn()
     const dropped = vi.fn()

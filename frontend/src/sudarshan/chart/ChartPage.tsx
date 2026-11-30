@@ -326,7 +326,7 @@ const ChartScreen = memo(function ChartScreen({
   /** Every study on offer (C4), once the indicator tier is in, and the owner's files that failed. */
   const [catalogue, setCatalogue] = useState<CatalogueEntry[] | null>(null)
   const [scriptProblems, setScriptProblems] = useState<string[]>([])
-  /** A contract's open interest at yesterday's close (C9), for the header's change. */
+  /** A contract's open interest at the previous session's close (C9, N4.3), for the header's change. */
   const [prevOi, setPrevOi] = useState<number | null>(null)
   const [prevClose, setPrevClose] = useState<number | null>(null)
   const [status, setStatus] = useState<LiveStatus | null>(null)
@@ -468,7 +468,17 @@ const ChartScreen = memo(function ChartScreen({
     if (owner && info) owner.setTick(info.tickSize)
   }, [owner, info])
 
-  // Once per contract opened: the open interest the header's change runs from.
+  // Once per contract opened, and again each time the market opens or closes (N4.3: the session
+  // the open interest belongs to moves on at the open): the open interest the header's change runs from.
+  const openNow = status === null ? null : status.line.kind !== 'closed'
+  const wasOpen = useRef<boolean | null>(null)
+  const [turns, setTurns] = useState(0)
+  useEffect(() => {
+    if (openNow === null) return
+    if (wasOpen.current !== null && wasOpen.current !== openNow) setTurns((n) => n + 1)
+    wasOpen.current = openNow
+  }, [openNow])
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `turns` counts the opens and closes to read again at
   useEffect(() => {
     if (!config || !hasOpenInterest(exchange) || endedOn) return
     let alive = true
@@ -478,7 +488,7 @@ const ChartScreen = memo(function ChartScreen({
     return () => {
       alive = false
     }
-  }, [config, symbol, exchange, endedOn])
+  }, [config, symbol, exchange, endedOn, turns])
 
   useEffect(() => {
     if (!config) return
@@ -1408,7 +1418,7 @@ function PriceHeader({
   traded: boolean
   /** The session's close, while the forming bar would run past it. */
   closesAt: number | null
-  /** On a contract: its open interest, with the change since yesterday's close (C9). */
+  /** On a contract: its open interest, with the change since the previous session's close (C9). */
   openInterest: { prev: number | null } | null
 }) {
   const { tick, streamed, oi } = useSyncExternalStore(prices.subscribe, prices.get)
@@ -1475,7 +1485,7 @@ function PriceHeader({
 }
 
 /**
- * A contract's open interest (C9) and its change since yesterday's close,
+ * A contract's open interest (C9) and its change since the previous session's close,
  * with an arrow and a sign; said in words where either is not known yet.
  */
 function OpenInterestLine({
@@ -1513,7 +1523,9 @@ function OpenInterestLine({
               <TrendArrow direction={direction} className="size-2" />
               {sign}
               {compact.format(Math.abs(change))}
-              <span className="font-medium text-[color:var(--text-tertiary)]">since yesterday</span>
+              <span className="font-medium text-[color:var(--text-tertiary)]">
+                since the previous session
+              </span>
             </span>
           )}
         </>

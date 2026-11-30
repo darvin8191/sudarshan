@@ -94,7 +94,7 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-/** M8.3 GA6.2: the View sheet's names for the figures beside the price (W1). */
+/** M8.3 GA6.2: the View sheet's names for the figures beside the price (W1; N4.3 the last three). */
 const PICK_NAMES: Record<Figure, string> = {
   high: 'Day high',
   low: 'Day low',
@@ -104,6 +104,9 @@ const PICK_NAMES: Record<Figure, string> = {
   oi: 'Open interest (OI)',
   atp: 'Average price (ATP)',
   iv: 'IV (options)',
+  oichg: 'OI change since the previous session (futures, options)',
+  yhigh: '52-week high (shares, indices)',
+  ylow: '52-week low (shares, indices)',
 }
 // v0.17.0 review M1, L3: upright, two show only where a row has room beside its whole name and its
 // price; with Larger text or a long name that is often none, so the sheet promises no more.
@@ -111,8 +114,11 @@ export const FIGURES_HELP =
   'Pick up to six. With the phone upright the first two show where a row has room beside its name and price, so fewer with Larger text or a long name; turned on its side, up to six.'
 export const FIGURES_DATA =
   'Day high, Day low, Volume, OI, ATP and IV come with every tick and use more mobile data than the price alone. IV is Upstox’s; the strike sheet works its own out.'
+/** N4.3: how the daily figures are read. */
+export const FIGURES_DAILY =
+  'OI change and the 52-week figures are read once a day for each row; OI then moves with every tick.'
 export const FIGURES_LEFT_OUT =
-  'Not offered here: OI change, 52-week high and low, circuit limits, bid and ask (Market depth in the symbol sheet has them), Greeks and PCR (the strike sheet and the option tools), and charts in the rows.'
+  'Not offered here: circuit limits, bid and ask (Market depth in the symbol sheet has them), Greeks and PCR (the strike sheet and the option tools), and charts in the rows.'
 export const SIX_AT_MOST = 'Six figures at most. Remove one first.'
 const NOTE = 'px-3 text-[0.8125rem] font-medium text-[color:var(--text-tertiary)]'
 
@@ -160,6 +166,7 @@ function FigurePicker({
         {refused ? SIX_AT_MOST : ''}
       </output>
       <p className={cn(NOTE, 'pt-1')}>{FIGURES_DATA}</p>
+      <p className={cn(NOTE, 'pt-1')}>{FIGURES_DAILY}</p>
       <p className={cn(NOTE, 'pt-1')}>{FIGURES_LEFT_OUT}</p>
     </Group>
   )

@@ -7,6 +7,7 @@
  */
 import { type IntervalData, type IntervalGroup, intervalGroups } from '@/lib/trading/intervals'
 import type { SearchRow } from '@/lib/trading/terminal'
+import { OI_DAYS, oiSession, previousOi, shiftDay } from '@/sudarshan/watchlist/dailyFigures'
 
 export interface FeedConfig {
   apiKey: string
@@ -109,10 +110,72 @@ export async function loadIntervals(apiKey: string): Promise<IntervalGroup[] | n
 /** The date in India of an instant, YYYY-MM-DD. */
 const indiaDay = (ms: number) => new Date(ms + 19_800_000).toISOString().slice(0, 10)
 
+/** One daily candle: the date in India it belongs to, and each figure (null when not sent). */
+export interface DailyBar {
+  day: string
+  open: number | null
+  high: number | null
+  low: number | null
+  close: number | null
+  volume: number | null
+  oi: number | null
+}
+
+const figure = (value: unknown, zero = false): number | null => {
+  const n = Number(value)
+  return value !== null && value !== undefined && Number.isFinite(n) && (zero ? n >= 0 : n > 0)
+    ? n
+    : null
+}
+
 /**
- * A contract's open interest at the last close before today (C9), for the
- * header's change, from daily history: read once when the chart opens, never
- * on a timer. Null when history carries none.
+ * Daily candles from `fromDay` to `toDay` (dates in India, both included), oldest first, from
+ * `/api/v1/history`; null when they could not be read. A first snapshot, never read on a timer
+ * (rule 7). Callers end at yesterday: a day that has not closed is not a daily candle (OpenAlgo
+ * would make today's from a quote). Shared by the IV tab (N2.1) and the watchlist (N4.3).
+ */
+export async function loadDailyBars(
+  apiKey: string,
+  symbol: string,
+  exchange: string,
+  fromDay: string,
+  toDay: string
+): Promise<DailyBar[] | null> {
+  const rows = await post<Array<Record<string, unknown>>>('history', {
+    apikey: apiKey,
+    symbol,
+    exchange,
+    interval: 'D',
+    start_date: fromDay,
+    end_date: toDay,
+  })
+  if (!Array.isArray(rows)) return null
+  const bars = new Map<string, DailyBar>()
+  for (const row of rows) {
+    const stamp = Number(row.timestamp ?? row.time)
+    if (!Number.isFinite(stamp) || stamp <= 0) continue
+    const day = indiaDay(stamp > 1e12 ? stamp : stamp * 1000)
+    if (day < fromDay || day > toDay) continue
+    bars.set(day, {
+      day,
+      open: figure(row.open),
+      high: figure(row.high),
+      low: figure(row.low),
+      close: figure(row.close),
+      volume: figure(row.volume, true),
+      oi: figure(row.oi, true),
+    })
+  }
+  return [...bars.values()].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))
+}
+
+/**
+ * A contract's open interest at the close of the session before the one its open interest now
+ * belongs to (C9, N4.3): today's once today's session has opened, else the last session's, from
+ * the exchange's calendar. So on a Saturday, a holiday or before the open the header shows the
+ * last session's change, not 0 against that session's own close. Read when the chart opens and
+ * again when the market opens or closes, never on a timer. Null when history carries none, or
+ * the calendar cannot be read.
  */
 export async function loadPreviousOi(
   apiKey: string,
@@ -120,23 +183,17 @@ export async function loadPreviousOi(
   exchange: string,
   now = Date.now()
 ): Promise<number | null> {
-  const rows = await post<Array<Record<string, unknown>>>('history', {
-    apikey: apiKey,
-    symbol,
-    exchange,
-    interval: 'D',
-    start_date: indiaDay(now - 10 * 86_400_000),
-    end_date: indiaDay(now),
-  })
-  if (!Array.isArray(rows)) return null
   const today = indiaDay(now)
-  for (let i = rows.length - 1; i >= 0; i--) {
-    const stamp = Number(rows[i].timestamp ?? rows[i].time)
-    const oi = Number(rows[i].oi)
-    if (!Number.isFinite(stamp) || !(oi > 0)) continue
-    if (indiaDay(stamp > 1e12 ? stamp : stamp * 1000) < today) return oi
-  }
-  return null
+  const [bars, calendar] = await Promise.all([
+    loadDailyBars(apiKey, symbol, exchange, shiftDay(today, -OI_DAYS), shiftDay(today, -1)),
+    // Loaded here and not with the module: the watchlist and the options page read daily bars too.
+    import('@/lib/trading/sessionHours').then(
+      ({ sessionCalendarFor }) => sessionCalendarFor(exchange, apiKey),
+      () => null
+    ),
+  ])
+  const session = oiSession(now, calendar)
+  return bars && session ? previousOi(bars, session) : null
 }
 
 /** Broker symbols matching what was typed, for the shared search dialog. */

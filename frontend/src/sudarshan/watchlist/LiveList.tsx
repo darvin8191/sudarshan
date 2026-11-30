@@ -28,6 +28,7 @@ import { chainOf } from './rows'
 import { StrikePicker } from './StrikePicker' // F14
 import { StrikeRowItem, strikeNames } from './StrikeRow'
 import { StrikeSheet } from './StrikeSheet'
+import { useDailyFigures } from './useDailyFigures' // N4.3
 import {
   type ArrangeActions,
   type ChainTarget,
@@ -400,6 +401,29 @@ export const LiveList = memo(function LiveList({
     follow,
   })
   useFollowTicks(fr.core, live.lines, live.feed, followOn)
+  // N4.3: OI change and the 52-week figures, read once a day for the rows whose list draws them.
+  const dailyAsk = useMemo(
+    () => liveItems.map((each) => ({ ...each, key: keyOf(each.symbol, each.exchange) })),
+    [liveItems]
+  )
+  const daily = useDailyFigures({
+    apiKey,
+    rows: dailyAsk,
+    shown: drawnCols,
+    list: room.node,
+    listKey,
+    now: live.now,
+  })
+  const rows = useMemo(
+    () =>
+      daily.size === 0
+        ? live.rows
+        : live.rows.map((row) => {
+            const each = daily.get(row.key)
+            return each ? { ...row, daily: each } : row
+          }),
+    [live.rows, daily]
+  )
   // M8.3: counted again when what the rows draw can change: the width, the figures, the list, the first read.
   const shownKey = shownCols.join(',')
   // biome-ignore lint/correctness/useExhaustiveDependencies: each is a moment the rows' figures are laid out anew
@@ -409,8 +433,8 @@ export const LiveList = memo(function LiveList({
   )
   // The list's own rows: the follow rows' contracts are drawn by `FollowRowItem`, not sorted with them.
   const ownRows = useMemo(
-    () => (followItems.length > 0 ? live.rows.filter((row) => row.item.id > 0) : live.rows),
-    [live.rows, followItems.length]
+    () => (followItems.length > 0 ? rows.filter((row) => row.item.id > 0) : rows),
+    [rows, followItems.length]
   )
   // F6: the rows in the snapshot's order; editing arranges the list's own order.
   const sorted = useSortOrder({
@@ -467,7 +491,7 @@ export const LiveList = memo(function LiveList({
   const readFailed = apiKey !== null && live.snapshot === 'error' && ownRows.length > 0
 
   // F11: the rows that follow the price, by section; a row with no contract opens its form.
-  const liveById = useMemo(() => new Map(live.rows.map((row) => [row.item.id, row])), [live.rows])
+  const liveById = useMemo(() => new Map(rows.map((row) => [row.item.id, row])), [rows])
   const onOpenRow = followRows?.onOpenRow
   const onForm = followRows?.onForm
   const slots = useMemo<FollowSlots | undefined>(

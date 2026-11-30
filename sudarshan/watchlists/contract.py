@@ -89,8 +89,12 @@ ENUMS = {
     "RefKind": ("list", "preset", "ranked", "flag"),
     "Sort": ("list", "change", "price", "name", "exchange"),
     "Basis": ("close", "open"),
-    #: The figures a row can show beside its price (M8.3, GA6.1), in the View sheet's order.
-    "Figure": ("high", "low", "open", "prev", "volume", "oi", "atp", "iv"),
+    #: The figures a row can show beside its price (M8.3, GA6.1), in the View sheet's order; the
+    #: last three are read once a day on the phone (N4.3: OI change, 52-week high and low).
+    "Figure": (
+        *("high", "low", "open", "prev", "volume", "oi", "atp", "iv"),
+        *("oichg", "yhigh", "ylow"),
+    ),
     "FollowKind": ("atm_option", "month_future", "strike_pair"),
     "ExpiryRule": ("nearest", "next", "month", "next_month", "date"),
     "StrikeRule": ("atm", "fixed"),

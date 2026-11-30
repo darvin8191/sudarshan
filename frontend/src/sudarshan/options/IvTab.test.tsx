@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { chainOf, NOW, STOPS_AT } from './fixtures'
-import { IvTab, NO_IV_RANK, skewWords, smilePoints } from './IvTab'
+import { IvTab, skewWords, smilePoints } from './IvTab'
 import { type ChainModel, chainModel } from './model'
 import { smileScale } from './Smile'
 import { around } from './window'
@@ -19,7 +19,7 @@ function modelOf(now = NOW + 1000, edit?: (chain: ReturnType<typeof chainOf>) =>
 }
 
 describe('the IV tab', () => {
-  it('says ATM IV, the skew with its sign and the expected move, and that IV rank is not built', () => {
+  it('says ATM IV, the skew with its sign and the expected move', () => {
     const model = modelOf()
     render(<IvTab model={model} dim={false} />)
     const facts = document.querySelector('[data-iv-facts]') as HTMLElement
@@ -27,7 +27,37 @@ describe('the IV tab', () => {
     expect(facts.textContent).toMatch(/Skew[+−]?\d+\.\d/)
     const move = model.expectedMove
     expect(facts.textContent).toContain(`±${move?.premium.toFixed(2)} (${move?.pct?.toFixed(2)}%)`)
-    expect(screen.getByText(NO_IV_RANK)).toBeInTheDocument()
+  })
+
+  it('no longer says IV rank is not built: the context card stands above the smile (N2.1)', () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ status: 'success', data: [] }),
+      }))
+    )
+    const model = modelOf()
+    render(
+      <IvTab
+        model={model}
+        dim={false}
+        vol={{
+          apiKey: 'test-key',
+          underlying: { symbol: 'NIFTY', exchange: 'NSE_INDEX' },
+          vix: undefined,
+          feed: { connected: true, fallback: false, epoch: 1 },
+          marketOpen: true,
+          now: NOW,
+        }}
+      />
+    )
+    expect(screen.queryByText(/IV rank needs stored history/)).toBeNull()
+    const context = document.querySelector('[data-vol-context]') as HTMLElement
+    const smile = document.querySelector('[data-smile]') as SVGElement
+    expect(context.compareDocumentPosition(smile) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    vi.unstubAllGlobals()
   })
 
   it('draws the smile from the followed strikes only, the two lines told apart by dash and point shape', () => {

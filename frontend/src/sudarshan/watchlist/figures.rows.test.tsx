@@ -43,6 +43,11 @@ vi.mock('@/api/trading', () => ({
     }),
   },
 }))
+// N4.3: the exchange's calendar the open interest's session is read from (weekday sessions).
+vi.mock('@/lib/trading/sessionHours', async () => {
+  const { weekdayCalendar } = await import('./dailyFigures.fixtures')
+  return { sessionCalendarFor: async () => weekdayCalendar() }
+})
 vi.mock('@/api/oi-profile', () => ({
   oiProfileApi: { getUnderlyings: vi.fn(async () => ({ status: 'success', underlyings: [] })) },
 }))
@@ -55,6 +60,7 @@ import { drawnColumns } from './FigureCells'
 import { answer, pairAnswer, pairRule, rule } from './followFixtures'
 import { LiveList } from './LiveList'
 import { rowView } from './rows'
+import { resetDailyFigures } from './useDailyFigures'
 import type { LiveRow } from './useLiveRows'
 import type { Figure, FollowRow, Pref, Resolved } from './v2/types'
 import { WatchlistRows } from './WatchlistRows'
@@ -134,6 +140,18 @@ const settle = async (ms = 0) => {
   })
 }
 const row = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}`) })
+/** Settles until `check` passes: a read and the calendar's own load land in their own time. */
+async function until(check: () => void, rounds = 50) {
+  for (let round = 0; ; round += 1) {
+    try {
+      check()
+      return
+    } catch (error) {
+      if (round >= rounds) throw error
+    }
+    await settle(100)
+  }
+}
 const cells = (scope: HTMLElement) =>
   [...scope.querySelectorAll('[data-figure]')].map((cell) => cell.getAttribute('data-figure'))
 const modes = () => new Set(feed.live().map((key) => key.split(':').at(-1)))
@@ -147,6 +165,8 @@ beforeEach(() => {
   answers.clear()
   quotes.open = 1495
   quotes.reads = []
+  resetDailyFigures() // N4.3: each test starts a day with no daily figures kept
+  localStorage.clear()
   b().on('resolve', (call) => ({
     rows: (call.body as { rows: Array<{ id: number }> }).rows.map((each) =>
       (answers.get(each.id) ?? (() => answer(25900, { id: each.id })))()
@@ -358,6 +378,71 @@ describe('the figures in the rows (M8.3)', () => {
     const strike = document.querySelector('[data-strike-row="2"]') as HTMLElement
     expect(strike.querySelector('[data-figures]')).toBeNull()
     expect(feed.live()).toContain('NFO:NIFTY24NOV2625900CE:Quote')
+  })
+})
+
+describe('the figures read once a day (N4.3)', () => {
+  const CALL = 'NIFTY24NOV2625900CE'
+  /** Daily history to yesterday: a year for a share, a few days for a contract. */
+  function history() {
+    const asked: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init?: { body?: string }) => {
+        const body = JSON.parse(String(init?.body)) as { symbol: string; end_date: string }
+        asked.push(body.symbol)
+        const end = Date.parse(`${body.end_date}T00:00:00Z`) - 19_800_000
+        const count = body.symbol === CALL ? 3 : 300
+        const data = Array.from({ length: count }, (_, i) => ({
+          timestamp: (end - (count - 1 - i) * 86_400_000) / 1000,
+          high: 1600,
+          low: 1100,
+          close: 1300,
+          oi: 1_150_000,
+        }))
+        return { ok: true, status: 200, json: async () => ({ status: 'success', data }) }
+      })
+    )
+    return asked
+  }
+  const list: WatchlistItem[] = [
+    { id: 1, symbol: 'INFY', exchange: 'NSE', position: 0 },
+    { id: 2, symbol: CALL, exchange: 'NFO', position: 1 },
+  ]
+
+  it("shows an option's OI change since the previous session, signed with an arrow, and a share's 52-week high", async () => {
+    const asked = history()
+    mount({ cols: ['oichg', 'yhigh'], list })
+    await settle()
+    await settle(1000)
+    act(() => feed.push(CALL, 'NFO', { ltp: 142.3, oi: 1_206_500 }, 'websocket', Date.now()))
+    await settle()
+    const option = document.querySelector(`[data-row-key="NFO:${CALL}"]`) as HTMLElement
+    const change = option.querySelector('[data-figure="oichg"]') as HTMLElement
+    await until(() => expect(change).toHaveTextContent('OI chg+57k (+4.9%)'))
+    expect(change.querySelector('[data-direction="up"]')).not.toBeNull()
+    expect(change.querySelector('[class*="--up)"]')).not.toBeNull()
+    const share = document.querySelector('[data-row-key="NSE:INFY"]') as HTMLElement
+    await until(() =>
+      expect(share.querySelector('[data-figure="yhigh"]')).toHaveTextContent('52W H1,600.00')
+    )
+    expect(share.querySelector('[data-figure="oichg"]')).toHaveAttribute('data-state', 'none')
+    // One read for each row that draws a daily figure, and none again while the list is open.
+    await settle(30 * 60_000)
+    expect([...asked].sort()).toEqual([CALL, 'INFY'].sort())
+  })
+
+  it("is a dash that says it is reading the last session's figures before the read lands", async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise(() => {}))
+    )
+    mount({ cols: ['oichg'], list })
+    await settle()
+    const option = document.querySelector(`[data-row-key="NFO:${CALL}"]`) as HTMLElement
+    const change = option.querySelector('[data-figure="oichg"]') as HTMLElement
+    expect(change).toHaveAttribute('data-state', 'wait')
+    expect(change).toHaveTextContent("reading the last session's figures")
   })
 })
 

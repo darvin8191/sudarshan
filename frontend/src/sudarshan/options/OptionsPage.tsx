@@ -193,6 +193,7 @@ export default function OptionsPage() {
   }, [listing, expiry])
 
   const ready = access.state === 'ready'
+  const tab = tabOf(query.get('tab'))
   const live = useChainModel({
     listing,
     expiry,
@@ -200,6 +201,7 @@ export default function OptionsPage() {
     marketOpen: listing ? isOpen(listing.exchange) : null,
     now,
     sheet: follows,
+    vix: tab === 'iv', // N2.1: India VIX only while the IV tab shows
     enabled: ready,
   })
   // A leg's own sheet keeps that leg followed, as the strike sheet it came from did.
@@ -297,7 +299,6 @@ export default function OptionsPage() {
   const { status, model } = live
   const ticket = sheets.sheet?.sheet === 'ticket' ? sheets.sheet.order : null
   const dim = live.line.kind !== 'live' && live.line.kind !== 'closed' && !live.feed.connected
-  const tab = tabOf(query.get('tab'))
   const strikeAsked = Number(query.get('strike'))
   const startAt = query.get('strike') && Number.isFinite(strikeAsked) ? strikeAsked : null
   const sheetFeed = {
@@ -358,7 +359,20 @@ export default function OptionsPage() {
           {model && (
             <div role="tabpanel" id="sd-options-panel" aria-labelledby={`sd-options-tab-${tab}`}>
               {tab === 'oi' && <OiTab model={model} dim={dim} />}
-              {tab === 'iv' && <IvTab model={model} dim={dim} />}
+              {tab === 'iv' && (
+                <IvTab
+                  model={model}
+                  dim={dim}
+                  vol={{
+                    apiKey: access.apiKey,
+                    underlying: listing.spot,
+                    vix: live.vix,
+                    feed: live.feed,
+                    marketOpen: isOpen('NSE_INDEX'),
+                    now,
+                  }}
+                />
+              )}
               {tab === 'chain' && (
                 <ChainTab
                   model={model}

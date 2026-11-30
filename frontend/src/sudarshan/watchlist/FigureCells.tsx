@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { cn } from '@/lib/utils'
+import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
 import { useTextSize } from '@/sudarshan/displaySize'
 import { columnsFor, type FigureCell, specOf } from './figures'
 
@@ -69,7 +71,8 @@ export function drawnColumns(list: HTMLElement | null): Drawn | null {
  * whole wraps below the first line, which is all that is drawn, so a number is never cut either
  * (the zero-width first item lets even the first column go). Label in ink-3,
  * value in ink, no colour; grey with the row when it is stale or not followed. A figure that does
- * not apply to the row is blank, and said so to a screen reader.
+ * not apply to the row is blank, and said so to a screen reader. N4.3: the OI change is signed and
+ * carries an arrow beside its up or down colour, never colour alone.
  */
 export function FigureCells({ cells, grey }: { cells: readonly FigureCell[]; grey: boolean }) {
   if (cells.length === 0) return null
@@ -78,6 +81,7 @@ export function FigureCells({ cells, grey }: { cells: readonly FigureCell[]; gre
   return (
     <span
       data-figures="true"
+      data-row-key={cells[0].row /* N4.3: which rows are on screen */}
       className="relative -ml-3 flex h-8 min-w-0 flex-1 flex-wrap content-start justify-end overflow-hidden"
     >
       {/* As tall as a column, so a column that wraps lands below the first line, out of sight. */}
@@ -97,7 +101,16 @@ export function FigureCells({ cells, grey }: { cells: readonly FigureCell[]; gre
                   <span aria-hidden="true" className={grey ? STALE : LABEL}>
                     {specOf(cell.id).label}
                   </span>
-                  <span aria-hidden="true" className={grey ? STALE : VALUE}>
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      grey ? STALE : cell.direction ? TREND_TEXT[cell.direction] : VALUE,
+                      cell.direction && 'inline-flex items-center gap-0.5'
+                    )}
+                  >
+                    {cell.direction && cell.text && (
+                      <TrendArrow direction={cell.direction} className="size-2" />
+                    )}
                     {cell.text ?? '—'}
                   </span>
                 </>
