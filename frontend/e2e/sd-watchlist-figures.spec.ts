@@ -82,7 +82,12 @@ interface Fixture {
   live?: boolean
   /** v0.18.0: Watchlists v2 switched off (the owner's setting): plain rows, no view read. */
   v2off?: boolean
+  /** Readiness B1: five more own lists, and the built-in NIFTY 50 pinned as the seventh favourite. */
+  pinned?: boolean
 }
+
+/** B1: the other own lists, named so that seven tabs overflow the strip on a phone. */
+const MORE_LISTS = ['Swing trades', 'Banks and NBFCs', 'Pharma', 'Positional', 'Expiry day']
 
 const caught = {
   outside: [] as string[],
@@ -188,6 +193,9 @@ async function serve(page: Page, fixture: Fixture) {
               position: index,
             })),
           },
+          ...(fixture.pinned
+            ? MORE_LISTS.map((name, index) => ({ id: index + 2, name, position: index + 1, items: [] }))
+            : []),
         ],
       }),
     '/sudarshan/watchlists/api/state': () =>
@@ -195,7 +203,22 @@ async function serve(page: Page, fixture: Fixture) {
         enabled: !fixture.v2off,
         versions: { lists: 'a:1', favourites: 1, flags: 1 },
         flag_names: [],
-        favourites: [{ slot: 1, ref: 'list:1', kind: 'list', name: 'Core', count: rows.length }],
+        favourites: [
+          { slot: 1, ref: 'list:1', kind: 'list', name: 'Core', count: rows.length },
+          // B1: six own lists, then the built-in NIFTY 50 as the seventh.
+          ...(fixture.pinned
+            ? [
+                ...MORE_LISTS.map((name, index) => ({
+                  slot: index + 2,
+                  ref: `list:${index + 2}`,
+                  kind: 'list',
+                  name,
+                  count: 0,
+                })),
+                { slot: 7, ref: 'preset:nifty50', kind: 'preset', name: 'NIFTY 50', count: 50 },
+              ]
+            : []),
+        ],
       }),
     '/sudarshan/watchlists/api/view': () => ok(view()),
     // TD1: the expired contract's sheet shows its flag and note.
@@ -747,3 +770,63 @@ test.describe('an expired contract in the list, upright (M8.2 TD1)', () => {
     await page.screenshot({ path: info.outputPath('watchlist-expired-360.png') })
   })
 })
+
+/**
+ * Watchlists v2 switch-on readiness B1: the built-in NIFTY 50 pinned as the seventh favourite, its
+ * tab past the visible part of the strip. A built-in tab carries screen-reader words (", built-in,
+ * locked") that are positioned absolutely; with the strip not positioned they escaped its
+ * clipping, the page grew to 601-699 px on a phone and every bottom sheet opened partly or wholly
+ * off screen. On every screen: the page stays as wide as the phone, and a row's sheet opens with
+ * its top on screen and its whole width inside it.
+ */
+async function pageWidth(page: Page) {
+  return page.evaluate(() => ({
+    scroll: document.documentElement.scrollWidth,
+    client: document.documentElement.clientWidth,
+    inner: window.innerWidth,
+  }))
+}
+
+for (const viewport of [
+  { width: 360, height: 800 },
+  { width: 320, height: 640 },
+]) {
+  test.describe(`a built-in list pinned as the 7th favourite at ${viewport.width} x ${viewport.height} (B1)`, () => {
+    test.use({ viewport, hasTouch: true, isMobile: true })
+
+    test('keeps the page as wide as the phone, and a row’s sheet opens on screen', async ({
+      page,
+    }, info) => {
+      await serve(page, { cols: [], pinned: true })
+      const strip = page.getByRole('tablist', { name: 'Favourite lists' })
+      await expect(strip.getByRole('tab')).toHaveCount(7)
+      const pinned = strip.getByRole('tab', { name: /^NIFTY 50/ })
+      await expect(pinned).toHaveAccessibleName(/built-in, locked/)
+      // The case B1 met: the built-in tab lies past the part of the strip in view.
+      const stripBox = await strip.boundingBox()
+      const tabBox = await pinned.boundingBox()
+      expect(stripBox && tabBox && tabBox.x >= stripBox.x + stripBox.width, 'the 7th tab is past the strip’s edge').toBe(true)
+      const width = await pageWidth(page)
+      info.annotations.push({ type: 'width', description: JSON.stringify(width) })
+      // Soft, so the sheet below is checked as well on a page that widened.
+      expect.soft(width.scroll, 'sideways scroll').toBeLessThanOrEqual(width.client)
+      expect.soft(width.inner, 'the page widened past the phone').toBe(viewport.width)
+      await page.getByRole('button', { name: /^INFY/ }).tap()
+      const sheet = page.getByRole('dialog', { name: /^INFY/ })
+      await expect(sheet).toBeVisible()
+      await page.waitForTimeout(700) // the sheet's fade and its half-second guard
+      const box = await sheet.boundingBox()
+      info.annotations.push({ type: 'sheet', description: JSON.stringify(box) })
+      expect(box, 'the sheet').not.toBeNull()
+      if (!box) return
+      expect(box.y, 'the sheet’s top above the screen').toBeGreaterThanOrEqual(0)
+      expect(box.y, 'the sheet’s top below the screen').toBeLessThan(viewport.height)
+      expect(box.y + box.height, 'the sheet runs past the screen’s bottom').toBeLessThanOrEqual(viewport.height + 0.5)
+      expect(box.x + box.width, 'the sheet is wider than the screen').toBeLessThanOrEqual(viewport.width + 0.5)
+      await expect(sheet.getByRole('button', { name: 'BUY', exact: true })).toBeInViewport({ ratio: 1 })
+      const after = await pageWidth(page)
+      expect(after.scroll, 'sideways scroll with the sheet open').toBeLessThanOrEqual(after.client)
+      await page.screenshot({ path: info.outputPath(`watchlist-pinned-builtin-${viewport.width}.png`) })
+    })
+  })
+}
