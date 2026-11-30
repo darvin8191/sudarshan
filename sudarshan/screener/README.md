@@ -412,6 +412,16 @@ keeping entries), `rule_since`, `earlier`, `rows` (the newest 50: `entry_id`, `s
 caution says it is not a backtest. It reads the store and the calendar files only, within 1 s,
 else "This took too long to work out. Try again in a minute."
 
+On the phone a screen's tabs are Results, History, After entry and Edit (`?screen=<id>&tab=returns`;
+four fit one row at 360 px and wrap on a narrower phone or with Larger text). The After entry tab
+(`screener/Returns.tsx`, words in `returnsWords.ts`) shows the server's title, the line under it
+("Worked out at 14:02 from the screener's own prices.", never "Real-time"), the sample line, the
+period chips (10, 30 or 100 sessions), "Show earlier entries too" when there are some, the caution,
+one card a horizon (stacked upright, two columns from 40rem) with each figure signed and in
+`--up` or `--down`, and the newest 50 entries. It is read when the tab opens and again 2 s after
+the screen's own `sudarshan_screener_run` push or a reconnect (`useReturns.ts`), never on a timer.
+A screen that checks after the close shows only its sentence.
+
 ## Not built yet
 
 - History before today and the daily stores (open interest, implied volatility, India VIX): they

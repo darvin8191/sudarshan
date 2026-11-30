@@ -6,7 +6,8 @@ import type { WidgetKind } from './types'
  * What the Screener page has open, kept in the address so the phone's Back closes it before it
  * leaves the page, by the watchlist's rules (watchlist/useOverlay.ts). Two layers:
  *
- * - the screen: `?screen=<id>` with `&tab=results|history|edit`; with no screen the home is the
+ * - the screen: `?screen=<id>` with `&tab=results|history|returns|edit` (`returns` is the After
+ *   entry tab, M9.20); with no screen the home is the
  *   Dashboard (no `tab`), `?tab=screens` or `?tab=library`;
  * - a sheet over it: `?sheet=new|delete|settings|library|add`, a widget's options `?sheet=menu&s=&k=` (a dashboard widget's settings are
  *   `?sheet=widget&s=<screen id>&k=<kind>`, addressed by screen and kind and never by an id; a row
@@ -19,7 +20,7 @@ import type { WidgetKind } from './types'
  * replaces the entry: Back never walks back through tabs. Closing twice for one entry goes back
  * once.
  */
-export type ScreenTab = 'results' | 'history' | 'edit'
+export type ScreenTab = 'results' | 'history' | 'returns' | 'edit'
 export type HomeTab = 'dashboard' | 'screens' | 'library'
 
 /** A dashboard widget as the address names it: its screen and its kind. */
@@ -85,7 +86,7 @@ export function addressOf(params: URLSearchParams): Address {
   return {
     screen,
     draft: screen === null && params.get('new') === '1',
-    tab: tab === 'history' || tab === 'edit' ? tab : 'results',
+    tab: tab === 'history' || tab === 'returns' || tab === 'edit' ? tab : 'results',
     home:
       screen === null && tab === 'library'
         ? 'library'
