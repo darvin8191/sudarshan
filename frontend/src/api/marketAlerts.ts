@@ -42,7 +42,7 @@ export interface Limits {
 }
 
 export type AlertStatus = 'active' | 'paused' | 'stopped'
-export type AlertKind = 'price' | 'move' | 'day_break' | 'vwap'
+export type AlertKind = 'price' | 'move' | 'day_break' | 'vwap' | 'time'
 export type Frequency = 'once' | 'per_candle' | 'at_close' | 'every_time'
 export type CandleMin = 1 | 5 | 15 | 30 | 60 | 0
 export type PriceOp = 'crosses_above' | 'crosses_below' | 'crosses' | 'at_or_above' | 'at_or_below'
@@ -65,7 +65,12 @@ export interface BreakParams {
 export interface VwapParams {
   direction: 'above' | 'below' | 'either'
 }
-export type Params = PriceParams | MoveParams | BreakParams | VwapParams
+/** A time alert (M10.2 type 9): the last price at `at` ('HH:MM') on trading or expiry days. */
+export interface TimeParams {
+  at: string
+  days: 'trading' | 'expiry'
+}
+export type Params = PriceParams | MoveParams | BreakParams | VwapParams | TimeParams
 
 export interface AlertRow {
   id: number

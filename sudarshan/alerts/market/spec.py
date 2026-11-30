@@ -23,8 +23,9 @@ from sudarshan.alerts.market.grain import INDEX_TICK, PAISA, Grain, edge_down, e
 from sudarshan.autologin.schedule import IST
 
 #: How a condition fires: on a move across its level, on every value that meets it, or on each
-#: new break of a day high or low (a level check whose every hit is a new event).
-CROSS, LEVEL, BREAK = "cross", "level", "break"
+#: new break of a day high or low (a level check whose every hit is a new event); a time alert has
+#: no condition on the price, only a clock time (timed.py).
+CROSS, LEVEL, BREAK, TIME = "cross", "level", "break", "time"
 #: Which way, matching the engine's sides (-1 below, 0 at, 1 above).
 UP, DOWN, EITHER = 1, -1, 0
 ONCE, PER_CANDLE, AT_CLOSE, EVERY_TIME = "once", "per_candle", "at_close", "every_time"
@@ -100,6 +101,10 @@ class Kind:
     wait_s: int = 0
     #: Why "At candle close" makes no sense for the kind, when it does not.
     no_close: str | None = None
+    #: The only frequencies the kind takes (once per candle with the Day candle only), and the
+    #: words for any other; None: every frequency.
+    frequencies: tuple[str, ...] | None = None
+    frequency_words: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,6 +130,9 @@ class Alert:
     cond: Compiled
     #: Epoch ms this contract's alerts stop at: its segment's close on the expiry day.
     expires_at: int | None
+    #: When the definition was last set or changed (the row's ``updated_at``): a time alert set
+    #: after today's time is first due the next day (timed.py).
+    since: int | None = None
 
     @classmethod
     def of(cls, row: Mapping[str, Any]) -> Alert:
@@ -152,6 +160,7 @@ class Alert:
             note=row.get("note") or "",
             cond=KINDS[row["kind"]].compile(row["params"], grain, segment),
             expires_at=sessions.expiry_close(segment, expiry, index=index) if expiry else None,
+            since=row.get("updated_at"),
         )
 
 
@@ -197,6 +206,10 @@ def check(fields: Mapping[str, Any], now: int) -> dict[str, Any]:
             "frequency.",
         )
     candle = _candle(fields, frequency, kind)
+    if kind.frequencies is not None and (
+        frequency not in kind.frequencies or (frequency == PER_CANDLE and candle != DAY)
+    ):
+        raise SpecError("frequency", kind.frequency_words)
     wait = _wait(fields.get("cooldown_s", kind.wait_s))
     if frequency == EVERY_TIME and kind.compile(params, grain, segment).mode in (LEVEL, BREAK):
         if wait < MIN_LEVEL_WAIT_S:  # each uptick of a trending day is a new high
@@ -334,6 +347,25 @@ def _compile_vwap(params: Mapping[str, Any], grain: Grain, segment: str) -> Comp
     return Compiled(CROSS, VWAP_DIRECTIONS[params["direction"]], feed="full")
 
 
+def _check_time(params, segment: str, grain: Grain, day: date | None = None) -> dict[str, Any]:
+    params = params if isinstance(params, Mapping) else {}
+    # Strictly inside the session of the day it is set, so a trade can come before it: cash to
+    # 15:29, F&O to 15:39 (15:44 from 7 Dec 2026). A special day's own session is the card's.
+    start, end = sessions.hours(segment, day=day) if day else sessions.SEGMENTS[segment]
+    minute = _minute(params.get("at"))
+    if minute is None or not start < minute < end:
+        raise SpecError("at", f"Pick a time between {_hhmm(start + 1)} and {_hhmm(end - 1)}.")
+    days = params.get("days", "trading")
+    if days not in ("trading", "expiry"):
+        raise SpecError("days", "Pick trading days or expiry days.")
+    return {"at": _hhmm(minute), "days": days}
+
+
+def _compile_time(params: Mapping[str, Any], grain: Grain, segment: str) -> Compiled:
+    # Full mode: today's high and low come with the day candle.
+    return Compiled(TIME, 0, feed="full", extra=(_minute(params["at"]),))
+
+
 KINDS: dict[str, Kind] = {
     "price": Kind(_check_price, _compile_price, lambda p: OP_WORDS[p["op"]], ONCE),
     "move": Kind(_check_move, _compile_move, lambda p: "% move", PER_CANDLE, DAY),
@@ -347,6 +379,16 @@ KINDS: dict[str, Kind] = {
         "available for it.",
     ),
     "vwap": Kind(_check_vwap, _compile_vwap, lambda p: "Crosses VWAP", EVERY_TIME, wait_s=900),
+    "time": Kind(
+        _check_time,
+        _compile_time,
+        lambda p: f"At {p['at']}",
+        PER_CANDLE,
+        DAY,
+        frequencies=(PER_CANDLE, ONCE),
+        frequency_words="A time alert is sent once on each day you pick: choose Once a day or "
+        "Once.",
+    ),
 }
 
 

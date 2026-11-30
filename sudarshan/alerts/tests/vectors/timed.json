@@ -1,0 +1,394 @@
+{
+  "about": "Time alerts (M10.2 type 9) through the Book on a fixed clock (test_market_timed.py). Hand-typed: every figure is made up. A step is a feed frame (tick, judged at its arrival, recv, else 100 ms after its trade), the clock job at one moment or at each second of a range, the feed's health, a restart after market alerts were not running (its service pause), a snapshot frame (seed) or the owner's edit. 'told' is every fire (its Telegram line), stop and card note, at the moment it was decided.",
+  "calendar": {
+    "holidays": ["2026-11-24"],
+    "windows": {"2026-11-08": "14:05-15:40"}
+  },
+  "expiry_days": {
+    "NIFTY": ["2026-11-17", "2026-11-23", "2026-12-01", "2026-12-08", "2026-12-29"],
+    "RELIANCE": ["2026-11-23", "2026-12-29"]
+  },
+  "instruments": {
+    "NIFTY": {"instrument_key": "NSE_INDEX|Nifty 50", "symbol": "NIFTY", "exchange": "NSE_INDEX", "tick_size": null},
+    "SBIN": {"instrument_key": "NSE_EQ|INE062A01020", "symbol": "SBIN", "exchange": "NSE", "tick_size": "0.05"},
+    "RELIANCE": {"instrument_key": "NSE_EQ|INE002A01018", "symbol": "RELIANCE", "exchange": "NSE", "tick_size": "0.10"},
+    "QUIET": {"instrument_key": "NSE_EQ|INE000Q01010", "symbol": "QUIETCO", "exchange": "NSE", "tick_size": "0.01"},
+    "CE23NOV": {"instrument_key": "NSE_FO|40001", "symbol": "NIFTY23NOV2625900CE", "exchange": "NFO", "tick_size": "0.05", "expiry": "2026-11-23"},
+    "CE08DEC": {"instrument_key": "NSE_FO|40002", "symbol": "NIFTY08DEC2626000CE", "exchange": "NFO", "tick_size": "0.05", "expiry": "2026-12-08"},
+    "FUT29DEC": {"instrument_key": "NSE_FO|51714", "symbol": "NIFTY29DEC26FUT", "exchange": "NFO", "tick_size": "0.10", "expiry": "2026-12-29"}
+  },
+  "cases": [
+    {
+      "name": "09:20 on a trading day is judged at 09:20:05 on the 09:19:59 trade",
+      "instrument": "NIFTY",
+      "alert": {"at": "09:20", "days": "trading"},
+      "created": "2026-11-20 08:00:00",
+      "frame": {"cp": 25875.3, "high": 25940.1, "low": 25812.35},
+      "steps": [
+        {"tick": "2026-11-23 09:19:58", "ltp": 25899.5},
+        {"tick": "2026-11-23 09:19:59", "ltp": 25901.2},
+        {"clock": ["2026-11-23 09:20:00", "2026-11-23 09:20:08"]}
+      ],
+      "claims": ["1:v1:20261123:c0"],
+      "told": [
+        "2026-11-23 09:20:05 Alert: 09:20 NIFTY: 25,901.20 at 09:19:59, up 0.10% on the day · today's high 25,940.10, low 25,812.35 (index)"
+      ]
+    },
+    {
+      "name": "a 09:20:01 trade arriving at 09:20:03 is not in the reading; an earlier one arriving after it is",
+      "instrument": "NIFTY",
+      "alert": {"at": "09:20", "days": "trading"},
+      "created": "2026-11-20 08:00:00",
+      "frame": {"cp": 25875.3, "low": 25812.35},
+      "steps": [
+        {"tick": "2026-11-23 09:19:59", "ltp": 25901.2, "high": 25940.1},
+        {"tick": "2026-11-23 09:20:01", "recv": "2026-11-23 09:20:03", "ltp": 25960.0, "high": 25960.0},
+        {"tick": "2026-11-23 09:19:59.900", "recv": "2026-11-23 09:20:04", "ltp": 25903.0, "high": 25940.1},
+        {"clock": ["2026-11-23 09:20:00", "2026-11-23 09:20:06"]}
+      ],
+      "told": [
+        "2026-11-23 09:20:05 Alert: 09:20 NIFTY: 25,903.00 at 09:19:59, up 0.11% on the day · today's high 25,940.10, low 25,812.35 (index)"
+      ]
+    },
+    {
+      "name": "a holiday sends nothing; the next trading day sends",
+      "instrument": "NIFTY",
+      "alert": {"at": "09:20", "days": "trading"},
+      "created": "2026-11-20 08:00:00",
+      "frame": {"cp": 25875.3, "high": 25940.1, "low": 25812.35},
+      "steps": [
+        {"tick": "2026-11-24 09:19:59", "ltp": 25901.2},
+        {"clock": ["2026-11-24 09:20:00", "2026-11-24 09:20:10"]},
+        {"tick": "2026-11-25 09:19:59", "ltp": 25901.2},
+        {"clock": "2026-11-25 09:20:05"}
+      ],
+      "told": [
+        "2026-11-25 09:20:05 Alert: 09:20 NIFTY: 25,901.20 at 09:19:59, up 0.10% on the day · today's high 25,940.10, low 25,812.35 (index)"
+      ]
+    },
+    {
+      "name": "expiry days: Mon 23 Nov sends (the weekly moved for the 24 Nov holiday), Wed 25 Nov does not",
+      "instrument": "NIFTY",
+      "alert": {"at": "14:45", "days": "expiry"},
+      "fields": {"note": "Check positions that expire today"},
+      "created": "2026-11-20 08:00:00",
+      "frame": {"cp": 25801.4, "high": 25940.1, "low": 25812.35},
+      "steps": [
+        {"tick": "2026-11-23 14:44:59", "ltp": 25912.35},
+        {"clock": ["2026-11-23 14:45:00", "2026-11-23 14:45:06"]},
+        {"tick": "2026-11-25 14:44:59", "ltp": 25912.35},
+        {"clock": ["2026-11-25 14:45:00", "2026-11-25 14:45:06"]}
+      ],
+      "told": [
+        "2026-11-23 14:45:05 Alert: 14:45 NIFTY, expiry day: 25,912.35 at 14:44:59, up 0.43% on the day · today's high 25,940.10, low 25,812.35 (index) · Note: Check positions that expire today"
+      ]
+    },
+    {
+      "name": "expiry days not known (the contract list not read) send nothing",
+      "instrument": "NIFTY",
+      "alert": {"at": "14:45", "days": "expiry"},
+      "created": "2026-11-20 08:00:00",
+      "expiry_days": false,
+      "frame": {"cp": 25801.4, "high": 25940.1, "low": 25812.35},
+      "steps": [
+        {"tick": "2026-11-23 14:44:59", "ltp": 25912.35},
+        {"clock": ["2026-11-23 14:45:00", "2026-11-23 14:45:10"]}
+      ],
+      "told": []
+    },
+    {
+      "name": "an F&O contract's expiry days are its own expiry day only; it stops at its expiry close",
+      "instrument": "CE23NOV",
+      "alert": {"at": "14:45", "days": "expiry"},
+      "created": "2026-11-19 08:00:00",
+      "frame": {"cp": 214.76, "high": 220.0, "low": 208.5},
+      "steps": [
+        {"tick": "2026-11-20 14:44:58", "ltp": 120.5},
+        {"clock": ["2026-11-20 14:45:00", "2026-11-20 14:45:06"]},
+        {"tick": "2026-11-23 14:44:59", "ltp": 212.4},
+        {"clock": "2026-11-23 14:45:05"},
+        {"clock": "2026-11-23 15:40:00"}
+      ],
+      "told": [
+        "2026-11-23 14:45:05 Alert: 14:45 NIFTY 23 NOV 25900 CE, expiry day: ₹212.40 at 14:44:59, down 1.10% on the day · today's high ₹220.00, low ₹208.50 (NFO)",
+        "2026-11-23 15:40:00 stopped: Contract expired on 23 Nov"
+      ]
+    },
+    {
+      "name": "before 7 Dec an expiring index contract trades to 15:40, so its 15:35 time is sent",
+      "instrument": "CE23NOV",
+      "alert": {"at": "15:35", "days": "expiry"},
+      "created": "2026-11-19 08:00:00",
+      "frame": {"cp": 214.76, "high": 220.0, "low": 170.0},
+      "steps": [
+        {"tick": "2026-11-23 15:34:59", "ltp": 180.0},
+        {"clock": "2026-11-23 15:35:05"},
+        {"clock": "2026-11-23 15:40:00"}
+      ],
+      "told": [
+        "2026-11-23 15:35:05 Alert: 15:35 NIFTY 23 NOV 25900 CE, expiry day: ₹180.00 at 15:34:59, down 16.19% on the day · today's high ₹220.00, low ₹170.00 (NFO)",
+        "2026-11-23 15:40:00 stopped: Contract expired on 23 Nov"
+      ]
+    },
+    {
+      "name": "from 7 Dec an expiring index contract stops at 15:30, so its 15:35 time on its expiry day is not sent",
+      "instrument": "CE08DEC",
+      "alert": {"at": "15:35", "days": "expiry"},
+      "created": "2026-12-07 10:00:00",
+      "frame": {"cp": 50.0, "high": 61.0, "low": 40.0},
+      "steps": [
+        {"tick": "2026-12-08 15:29:58", "ltp": 45.2},
+        {"clock": ["2026-12-08 15:29:59", "2026-12-08 15:30:00"]},
+        {"clock": "2026-12-08 15:35:05"}
+      ],
+      "told": [
+        "2026-12-08 15:30:00 stopped: Contract expired on 8 Dec"
+      ]
+    },
+    {
+      "name": "from 7 Dec F&O trades to 15:45: a 15:42 time is sent",
+      "instrument": "FUT29DEC",
+      "alert": {"at": "15:42", "days": "trading"},
+      "created": "2026-12-07 10:00:00",
+      "frame": {"cp": 26050.0, "high": 26180.0, "low": 26010.0},
+      "steps": [
+        {"tick": "2026-12-08 15:41:59", "ltp": 26120.6},
+        {"clock": ["2026-12-08 15:42:00", "2026-12-08 15:42:06"]}
+      ],
+      "told": [
+        "2026-12-08 15:42:05 Alert: 15:42 NIFTY 29 DEC FUT: ₹26,120.60 at 15:41:59, up 0.27% on the day · today's high ₹26,180.00, low ₹26,010.00 (NFO)"
+      ]
+    },
+    {
+      "name": "a special day's window 14:05-15:40: 09:20 is outside its session, noted on the card",
+      "instrument": "NIFTY",
+      "alert": {"at": "09:20", "days": "trading"},
+      "created": "2026-11-06 08:00:00",
+      "steps": [
+        {"clock": ["2026-11-08 09:20:00", "2026-11-08 09:20:10"]}
+      ],
+      "told": [
+        "2026-11-08 09:20:05 note: Not sent today: 09:20 is outside today's session (14:20 to 15:30)"
+      ]
+    },
+    {
+      "name": "a special day's window 14:05-15:40: 14:45 is inside its session and sent",
+      "instrument": "NIFTY",
+      "alert": {"at": "14:45", "days": "trading"},
+      "created": "2026-11-06 08:00:00",
+      "frame": {"cp": 25700.0, "high": 25790.0, "low": 25690.0},
+      "steps": [
+        {"tick": "2026-11-08 14:44:59", "ltp": 25750.25},
+        {"clock": "2026-11-08 14:45:05"}
+      ],
+      "told": [
+        "2026-11-08 14:45:05 Alert: 14:45 NIFTY: 25,750.25 at 14:44:59, up 0.20% on the day · today's high 25,790.00, low 25,690.00 (index)"
+      ]
+    },
+    {
+      "name": "the feed down from 14:44 to 14:46: sent at its time with the prices not shown",
+      "instrument": "SBIN",
+      "alert": {"at": "14:45", "days": "trading"},
+      "created": "2026-11-20 08:00:00",
+      "frame": {"cp": 815.0, "high": 820.0, "low": 805.0},
+      "steps": [
+        {"tick": "2026-11-23 14:43:10", "ltp": 812.4},
+        {"feed": "down", "at": "2026-11-23 14:44:00"},
+        {"clock": ["2026-11-23 14:45:00", "2026-11-23 14:45:06"]},
+        {"feed": "up", "at": "2026-11-23 14:46:00"},
+        {"clock": "2026-11-23 14:46:05"}
+      ],
+      "told": [
+        "2026-11-23 14:45:05 Alert: 14:45 SBIN: prices not shown: the price feed is reconnecting (NSE)"
+      ]
+    },
+    {
+      "name": "market alerts not running from 14:40 to 14:48: sent at 14:48, 3 min late, once the feed and the price are heard",
+      "instrument": "SBIN",
+      "alert": {"at": "14:45", "days": "trading"},
+      "created": "2026-11-20 08:00:00",
+      "frame": {"cp": 815.0, "high": 820.0, "low": 805.0},
+      "steps": [
+        {"tick": "2026-11-23 14:39:50", "ltp": 810.0},
+        {"restart": "2026-11-23 14:48:00", "down_since": "2026-11-23 14:40:00"},
+        {"clock": "2026-11-23 14:48:00"},
+        {"feed": "up", "at": "2026-11-23 14:48:00.300"},
+        {"clock": "2026-11-23 14:48:01"},
+        {"seed": "2026-11-23 14:47:58", "ltp": 812.4},
+        {"clock": "2026-11-23 14:48:02"},
+        {"clock": "2026-11-23 14:48:03"}
+      ],
+      "told": [
+        "2026-11-23 14:48:02 Alert: 14:45 SBIN: ₹812.40 at 14:47:58, down 0.32% on the day · today's high ₹820.00, low ₹805.00 · sent at 14:48, 3 min late: market alerts were not running at 14:45 (NSE)"
+      ]
+    },
+    {
+      "name": "market alerts back at 14:51: more than 5 minutes late, not sent, and the card says so",
+      "instrument": "SBIN",
+      "alert": {"at": "14:45", "days": "trading"},
+      "created": "2026-11-20 08:00:00",
+      "frame": {"cp": 815.0, "high": 820.0, "low": 805.0},
+      "steps": [
+        {"tick": "2026-11-23 14:39:50", "ltp": 810.0},
+        {"restart": "2026-11-23 14:51:00", "down_since": "2026-11-23 14:40:00"},
+        {"clock": "2026-11-23 14:51:00"},
+        {"feed": "up", "at": "2026-11-23 14:51:00.300"},
+        {"seed": "2026-11-23 14:50:58", "ltp": 812.4},
+        {"clock": "2026-11-23 14:51:01"}
+      ],
+      "told": [
+        "2026-11-23 14:51:00 note: Not sent at 14:45: market alerts were not running then"
+      ]
+    },
+    {
+      "name": "a restart that already sent today's time sends nothing again",
+      "instrument": "SBIN",
+      "alert": {"at": "14:45", "days": "trading"},
+      "created": "2026-11-20 08:00:00",
+      "frame": {"cp": 815.0, "high": 820.0, "low": 805.0},
+      "steps": [
+        {"tick": "2026-11-23 14:44:59", "ltp": 812.4},
+        {"clock": "2026-11-23 14:45:05"},
+        {"restart": "2026-11-23 14:47:00", "down_since": "2026-11-23 14:46:00", "feed": "up"},
+        {"seed": "2026-11-23 14:46:58", "ltp": 812.6},
+        {"clock": ["2026-11-23 14:47:00", "2026-11-23 14:47:03"]}
+      ],
+      "told": [
+        "2026-11-23 14:45:05 Alert: 14:45 SBIN: ₹812.40 at 14:44:59, down 0.32% on the day · today's high ₹820.00, low ₹805.00 (NSE)"
+      ]
+    },
+    {
+      "name": "set at 14:50 for 14:45: first sent the next trading day (Tue 24 Nov is a holiday)",
+      "instrument": "SBIN",
+      "alert": {"at": "14:45", "days": "trading"},
+      "created": "2026-11-23 14:50:00",
+      "frame": {"cp": 815.0, "high": 820.0, "low": 805.0},
+      "steps": [
+        {"tick": "2026-11-23 14:50:00.500", "ltp": 812.4},
+        {"clock": ["2026-11-23 14:50:01", "2026-11-23 14:50:03"]},
+        {"tick": "2026-11-25 14:44:59", "ltp": 816.3},
+        {"clock": "2026-11-25 14:45:05"}
+      ],
+      "told": [
+        "2026-11-25 14:45:05 Alert: 14:45 SBIN: ₹816.30 at 14:44:59, up 0.16% on the day · today's high ₹820.00, low ₹805.00 (NSE)"
+      ]
+    },
+    {
+      "name": "edited to 14:35 at 14:30 (version 2): sent at 14:35, and not again at 14:45",
+      "instrument": "SBIN",
+      "alert": {"at": "14:45", "days": "trading"},
+      "created": "2026-11-20 08:00:00",
+      "frame": {"cp": 815.0, "high": 820.0, "low": 805.0},
+      "steps": [
+        {"tick": "2026-11-23 14:30:00", "ltp": 813.0},
+        {"edit": {"at": "14:35"}, "when": "2026-11-23 14:30:00"},
+        {"tick": "2026-11-23 14:34:59", "ltp": 814.5},
+        {"clock": ["2026-11-23 14:35:00", "2026-11-23 14:35:06"]},
+        {"tick": "2026-11-23 14:44:59", "ltp": 812.4},
+        {"clock": "2026-11-23 14:45:05"}
+      ],
+      "claims": ["1:v2:20261123:c0"],
+      "told": [
+        "2026-11-23 14:35:05 Alert: 14:35 SBIN: ₹814.50 at 14:34:59, down 0.06% on the day · today's high ₹820.00, low ₹805.00 (NSE)"
+      ]
+    },
+    {
+      "name": "Once is sent once and stops",
+      "instrument": "SBIN",
+      "alert": {"at": "09:20", "days": "trading"},
+      "fields": {"frequency": "once"},
+      "created": "2026-11-20 08:00:00",
+      "frame": {"cp": 815.0, "high": 820.0, "low": 805.0},
+      "steps": [
+        {"tick": "2026-11-23 09:19:59", "ltp": 815.0},
+        {"clock": "2026-11-23 09:20:05"},
+        {"tick": "2026-11-25 09:19:59", "ltp": 816.0},
+        {"clock": "2026-11-25 09:20:05"}
+      ],
+      "claims": ["1:v1:once"],
+      "told": [
+        "2026-11-23 09:20:05 Alert: 09:20 SBIN: ₹815.00 at 09:19:59, unchanged on the day · today's high ₹820.00, low ₹805.00 (NSE)",
+        "2026-11-23 09:20:05 stopped: Fired once at 09:20 on 23 Nov"
+      ]
+    },
+    {
+      "name": "no trade today: the frame's last trade is yesterday's",
+      "instrument": "QUIET",
+      "alert": {"at": "10:00", "days": "trading"},
+      "created": "2026-11-20 08:00:00",
+      "steps": [
+        {"clock": "2026-11-23 10:00:05"},
+        {"seed": "2026-11-20 15:29:40", "ltp": 41.37, "cp": 41.0},
+        {"clock": "2026-11-23 10:00:06"}
+      ],
+      "told": [
+        "2026-11-23 10:00:06 Alert: 10:00 QUIETCO: no trade yet today (NSE)"
+      ]
+    },
+    {
+      "name": "today's high and low not known yet: the day candle in the frame is yesterday's",
+      "instrument": "NIFTY",
+      "alert": {"at": "09:16", "days": "trading"},
+      "created": "2026-11-20 08:00:00",
+      "frame": {"cp": 25875.3, "high": 25990.0, "low": 25700.0, "candle": "yesterday"},
+      "steps": [
+        {"tick": "2026-11-23 09:15:59", "ltp": 25901.2},
+        {"clock": "2026-11-23 09:16:05"}
+      ],
+      "told": [
+        "2026-11-23 09:16:05 Alert: 09:16 NIFTY: 25,901.20 at 09:15:59, up 0.10% on the day · today's high and low not known yet (index)"
+      ]
+    },
+    {
+      "name": "a stock that closes by auction, at 15:25 in the first regime: its last continuous trade, in its closing auction",
+      "instrument": "RELIANCE",
+      "cas": true,
+      "alert": {"at": "15:25", "days": "trading"},
+      "created": "2026-11-20 08:00:00",
+      "frame": {"cp": 1410.0, "high": 1435.0, "low": 1402.0},
+      "steps": [
+        {"tick": "2026-11-23 15:14:58", "ltp": 1428.25, "vtt": 1000},
+        {"tick": "2026-11-23 15:21:00", "ltp": 1428.25, "vtt": 1000},
+        {"clock": "2026-11-23 15:25:05"}
+      ],
+      "told": [
+        "2026-11-23 15:25:05 Alert: 15:25 RELIANCE: closing auction · last trade ₹1,428.25 at 15:14:58 (NSE)"
+      ]
+    },
+    {
+      "name": "a stock that closes by auction, at 15:29 after its print: the closing auction price",
+      "instrument": "RELIANCE",
+      "cas": true,
+      "alert": {"at": "15:29", "days": "trading"},
+      "created": "2026-11-20 08:00:00",
+      "frame": {"cp": 1410.0, "high": 1435.0, "low": 1402.0},
+      "steps": [
+        {"tick": "2026-11-23 15:14:58", "ltp": 1428.25, "vtt": 1000},
+        {"tick": "2026-11-23 15:28:09", "ltp": 1430.1, "vtt": 1500},
+        {"clock": "2026-11-23 15:29:05"}
+      ],
+      "told": [
+        "2026-11-23 15:29:05 Alert: 15:29 RELIANCE: closing auction price ₹1,430.10 at 15:28:09, up 1.43% on the day · today's high ₹1,435.00, low ₹1,402.00 (NSE)"
+      ]
+    },
+    {
+      "name": "an end date passes: sent through its last day, stopped at midnight",
+      "instrument": "NIFTY",
+      "alert": {"at": "09:20", "days": "trading"},
+      "fields": {"ends": "2026-11-23"},
+      "created": "2026-11-20 08:00:00",
+      "frame": {"cp": 25875.3, "high": 25940.1, "low": 25812.35},
+      "steps": [
+        {"tick": "2026-11-23 09:19:59", "ltp": 25901.2},
+        {"clock": "2026-11-23 09:20:05"},
+        {"clock": "2026-11-24 00:00:00"},
+        {"tick": "2026-11-25 09:19:59", "ltp": 25901.2},
+        {"clock": "2026-11-25 09:20:05"}
+      ],
+      "told": [
+        "2026-11-23 09:20:05 Alert: 09:20 NIFTY: 25,901.20 at 09:19:59, up 0.10% on the day · today's high 25,940.10, low 25,812.35 (index)",
+        "2026-11-24 00:00:00 stopped: Ended on 23 Nov"
+      ]
+    }
+  ]
+}

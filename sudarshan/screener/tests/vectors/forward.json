@@ -1,0 +1,260 @@
+{
+  "about": "M9.20 GA7.7b: the exits of one entry (forward.exits), typed by hand. Times are IST on the case's day; prices in paise. A bar is [start, close], each with its last trade 30 s into its minute. 'out' gives each horizon {p, at} measured, or {why}. Every name is synthetic.",
+  "cases": [
+    {
+      "name": "a 15-minute entry: every horizon is the close of the candle that ends there",
+      "day": "2026-11-25",
+      "key": "NSE_EQ|INE000A01001",
+      "symbol": "STOCKA",
+      "entry": {"tf": "15", "candle_end": "10:15", "ran_at": "10:15:05", "price": 100000},
+      "bars": [["10:14", 100000], ["10:20", 100200], ["10:29", 100500], ["10:44", 100700], ["10:59", 101000], ["11:29", 99500], ["12:44", 102000], ["15:29", 101500]],
+      "pauses": [],
+      "now": null,
+      "out": {
+        "1": {"p": 100500, "at": "10:30"},
+        "3": {"p": 101000, "at": "11:00"},
+        "5": {"p": 99500, "at": "11:30"},
+        "10": {"p": 102000, "at": "12:45"},
+        "close": {"p": 101500, "at": "15:30"}
+      }
+    },
+    {
+      "name": "a late check after a restart: +1 ended before the check, +3 on are measured",
+      "day": "2026-11-25",
+      "key": "NSE_EQ|INE000A01001",
+      "symbol": "STOCKA",
+      "entry": {"tf": "15", "candle_end": "10:15", "ran_at": "10:31:00", "price": 100000},
+      "bars": [["10:14", 100000], ["10:31", 100050], ["10:59", 100800], ["11:29", 100300], ["12:40", 99900], ["15:29", 100100]],
+      "pauses": [["10:15:10", "10:30:50"]],
+      "now": null,
+      "out": {
+        "1": {"why": "late"},
+        "3": {"p": 100800, "at": "11:00"},
+        "5": {"p": 100300, "at": "11:30"},
+        "10": {"p": 99900, "at": "12:45"},
+        "close": {"p": 100100, "at": "15:30"}
+      }
+    },
+    {
+      "name": "an entry at 15:00: +3, +5 and +10 end after the close",
+      "day": "2026-11-25",
+      "key": "NSE_EQ|INE000A01001",
+      "symbol": "STOCKA",
+      "entry": {"tf": "15", "candle_end": "15:00", "ran_at": "15:00:05", "price": 50000},
+      "bars": [["14:59", 50000], ["15:14", 50250], ["15:29", 49900]],
+      "pauses": [],
+      "now": null,
+      "out": {
+        "1": {"p": 50250, "at": "15:15"},
+        "3": {"why": "after_close"},
+        "5": {"why": "after_close"},
+        "10": {"why": "after_close"},
+        "close": {"p": 49900, "at": "15:30"}
+      }
+    },
+    {
+      "name": "a feed pause after the check: every horizon that ends after it is paused",
+      "day": "2026-11-25",
+      "key": "NSE_EQ|INE000A01001",
+      "symbol": "STOCKA",
+      "entry": {"tf": "5", "candle_end": "11:00", "ran_at": "11:00:05", "price": 20000},
+      "bars": [["10:59", 20000], ["11:04", 20100], ["11:14", 20200], ["11:24", 20300], ["11:49", 20400], ["15:29", 20500]],
+      "pauses": [["11:08:00", "11:09:00"]],
+      "now": null,
+      "out": {
+        "1": {"p": 20100, "at": "11:05"},
+        "3": {"why": "paused"},
+        "5": {"why": "paused"},
+        "10": {"why": "paused"},
+        "close": {"why": "paused"}
+      }
+    },
+    {
+      "name": "an exit candle with no trade: its close is carried from the last trade before it",
+      "day": "2026-11-25",
+      "key": "NSE_EQ|INE000A01001",
+      "symbol": "STOCKA",
+      "entry": {"tf": "15", "candle_end": "10:00", "ran_at": "10:00:05", "price": 30000},
+      "bars": [["09:59", 30000], ["10:07", 30150], ["10:22", 30300], ["11:01", 30050], ["12:00", 29950], ["14:10", 30500]],
+      "pauses": [],
+      "now": null,
+      "out": {
+        "1": {"p": 30150, "at": "10:15"},
+        "3": {"p": 30300, "at": "10:45"},
+        "5": {"p": 30050, "at": "11:15"},
+        "10": {"p": 29950, "at": "12:30"},
+        "close": {"p": 30500, "at": "15:30"}
+      }
+    },
+    {
+      "name": "a stock that closes by auction: the day's close is its print in the last minute",
+      "day": "2026-11-25",
+      "key": "NSE_EQ|INE000B01002",
+      "symbol": "STOCKB",
+      "entry": {"tf": "15", "candle_end": "14:30", "ran_at": "14:30:05", "price": 120000},
+      "bars": [["14:29", 120000], ["14:44", 120600], ["15:14", 121200], ["15:29", 121800]],
+      "pauses": [],
+      "now": null,
+      "out": {
+        "1": {"p": 120600, "at": "14:45"},
+        "3": {"p": 121200, "at": "15:15"},
+        "5": {"why": "after_close"},
+        "10": {"why": "after_close"},
+        "close": {"p": 121800, "at": "15:30"}
+      }
+    },
+    {
+      "name": "an index option on its expiry day from 7 Dec 2026: it stops at 15:30, the F&O close is 15:45",
+      "day": "2026-12-08",
+      "key": "NSE_FO|900001",
+      "symbol": "NIFTY08DEC2626000CE",
+      "entry": {"tf": "15", "candle_end": "15:00", "ran_at": "15:00:05", "price": 15000},
+      "bars": [["14:59", 15000], ["15:14", 14250], ["15:29", 13800]],
+      "pauses": [],
+      "now": null,
+      "out": {
+        "1": {"p": 14250, "at": "15:15"},
+        "3": {"why": "after_close"},
+        "5": {"why": "after_close"},
+        "10": {"why": "after_close"},
+        "close": {"p": 13800, "at": "15:30"}
+      }
+    },
+    {
+      "name": "a screen that checks after the close: its entries need the next days' prices",
+      "day": "2026-11-25",
+      "key": "NSE_EQ|INE000A01001",
+      "symbol": "STOCKA",
+      "entry": {"tf": "after_close", "candle_end": "15:30", "ran_at": "16:05:05", "price": 40000},
+      "bars": [["15:29", 40000]],
+      "pauses": [],
+      "now": null,
+      "out": {
+        "1": {"why": "next_day"},
+        "3": {"why": "next_day"},
+        "5": {"why": "next_day"},
+        "10": {"why": "next_day"},
+        "close": {"why": "next_day"}
+      }
+    },
+    {
+      "name": "today: a horizon whose candle has not closed is pending, never measured",
+      "day": "2026-11-25",
+      "key": "NSE_EQ|INE000A01001",
+      "symbol": "STOCKA",
+      "entry": {"tf": "15", "candle_end": "10:15", "ran_at": "10:15:05", "price": 100000},
+      "bars": [["10:14", 100000], ["10:29", 100400], ["10:44", 100600]],
+      "pauses": [],
+      "now": "10:45:20",
+      "out": {
+        "1": {"p": 100400, "at": "10:30"},
+        "3": {"why": "pending"},
+        "5": {"why": "pending"},
+        "10": {"why": "pending"},
+        "close": {"why": "pending"}
+      }
+    },
+    {
+      "name": "today: a candle that has just closed waits until its last minute is written",
+      "day": "2026-11-25",
+      "key": "NSE_EQ|INE000A01001",
+      "symbol": "STOCKA",
+      "entry": {"tf": "15", "candle_end": "10:15", "ran_at": "10:15:05", "price": 100000},
+      "bars": [["10:14", 100000], ["10:29", 100400]],
+      "pauses": [],
+      "now": "10:30:06",
+      "out": {
+        "1": {"why": "pending"},
+        "3": {"why": "pending"},
+        "5": {"why": "pending"},
+        "10": {"why": "pending"},
+        "close": {"why": "pending"}
+      }
+    },
+    {
+      "name": "today: the day's close of a stock that closes by auction waits for its print window",
+      "day": "2026-11-25",
+      "key": "NSE_EQ|INE000B01002",
+      "symbol": "STOCKB",
+      "entry": {"tf": "15", "candle_end": "14:30", "ran_at": "14:30:05", "price": 120000},
+      "bars": [["14:44", 120600], ["15:14", 121200]],
+      "pauses": [],
+      "now": "15:31:00",
+      "out": {
+        "1": {"p": 120600, "at": "14:45"},
+        "3": {"p": 121200, "at": "15:15"},
+        "5": {"why": "after_close"},
+        "10": {"why": "after_close"},
+        "close": {"why": "pending"}
+      }
+    },
+    {
+      "name": "no price at the check: nothing is measured",
+      "day": "2026-11-25",
+      "key": "NSE_EQ|INE000A01001",
+      "symbol": "STOCKA",
+      "entry": {"tf": "15", "candle_end": "10:15", "ran_at": "10:15:05", "price": null},
+      "bars": [["10:29", 100400]],
+      "pauses": [],
+      "now": null,
+      "out": {
+        "1": {"why": "no_price"},
+        "3": {"why": "no_price"},
+        "5": {"why": "no_price"},
+        "10": {"why": "no_price"},
+        "close": {"why": "no_price"}
+      }
+    },
+    {
+      "name": "the day's bars were cleared before the entry was measured",
+      "day": "2026-11-25",
+      "key": "NSE_EQ|INE000A01001",
+      "symbol": "STOCKA",
+      "entry": {"tf": "15", "candle_end": "10:15", "ran_at": "10:15:05", "price": 100000},
+      "bars": [],
+      "pauses": [],
+      "now": null,
+      "out": {
+        "1": {"why": "no_bars"},
+        "3": {"why": "no_bars"},
+        "5": {"why": "no_bars"},
+        "10": {"why": "no_bars"},
+        "close": {"why": "no_bars"}
+      }
+    },
+    {
+      "name": "a check made after the close (held for the prints): every horizon is after the close",
+      "day": "2026-11-25",
+      "key": "NSE_EQ|INE000B01002",
+      "symbol": "STOCKB",
+      "entry": {"tf": "15", "candle_end": "15:30", "ran_at": "15:35:05", "price": 50000},
+      "bars": [["15:29", 50100]],
+      "pauses": [],
+      "now": null,
+      "out": {
+        "1": {"why": "after_close"},
+        "3": {"why": "after_close"},
+        "5": {"why": "after_close"},
+        "10": {"why": "after_close"},
+        "close": {"why": "after_close"}
+      }
+    },
+    {
+      "name": "an exit candle a restart touched before the check is not whole: paused",
+      "day": "2026-11-25",
+      "key": "NSE_EQ|INE000A01001",
+      "symbol": "STOCKA",
+      "entry": {"tf": "15", "candle_end": "10:15", "ran_at": "10:22:00", "price": 70000},
+      "bars": [["10:10", 69900], ["10:23", 70100], ["10:29", 70200], ["10:59", 70350], ["11:29", 70400], ["12:44", 70000], ["15:29", 70700]],
+      "pauses": [["10:15:30", "10:21:30"]],
+      "now": null,
+      "out": {
+        "1": {"why": "paused"},
+        "3": {"p": 70350, "at": "11:00"},
+        "5": {"p": 70400, "at": "11:30"},
+        "10": {"p": 70000, "at": "12:45"},
+        "close": {"p": 70700, "at": "15:30"}
+      }
+    }
+  ]
+}

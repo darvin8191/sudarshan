@@ -20,6 +20,7 @@ import {
   type PriceParams,
   type PriceSource,
   problemOf,
+  type TimeParams,
   type VwapParams,
 } from '@/api/marketAlerts'
 import { SymbolSearchDialog } from '@/components/trading/SymbolSearchDialog'
@@ -45,6 +46,7 @@ import { needsQuote, segmentOpen } from './measure'
 import { dropRow, PREFS_KEY, putRow, STATE_KEY } from './stateCache'
 import {
   checksAtWords,
+  EXPIRY_NOTE,
   isCovered,
   isDerivative,
   KIND_DEFAULTS,
@@ -55,6 +57,7 @@ import {
   plainNumber,
   priceNote,
   tickOf,
+  timePreview,
 } from './words'
 
 /** A new alert's instrument and price, from a watchlist symbol or the chart. */
@@ -85,6 +88,9 @@ export interface Form {
   side: BreakParams['side']
   after: string
   vwap: VwapParams['direction']
+  /** A time alert's clock time ('HH:MM') and its days. */
+  at: string
+  days: TimeParams['days']
   frequency: Frequency
   candle: Candle
   cooldown: number
@@ -108,6 +114,8 @@ export function initialForm(row: AlertRow | null, prefill: AlertPrefill | null):
     side: 'high',
     after: '09:30',
     vwap: 'above',
+    at: '09:20',
+    days: 'trading',
     frequency: 'once',
     candle: 'day',
     cooldown: 0,
@@ -129,6 +137,7 @@ export function initialForm(row: AlertRow | null, prefill: AlertPrefill | null):
   const price = row.kind === 'price' ? (params as PriceParams) : null
   const move = row.kind === 'move' ? (params as MoveParams) : null
   const broken = row.kind === 'day_break' ? (params as BreakParams) : null
+  const time = row.kind === 'time' ? (params as TimeParams) : null
   return {
     ...blank,
     instrument: { symbol: row.symbol, exchange: row.exchange, tick: row.tick_size },
@@ -142,6 +151,8 @@ export function initialForm(row: AlertRow | null, prefill: AlertPrefill | null):
     side: broken?.side ?? 'high',
     after: broken?.after ?? '09:30',
     vwap: row.kind === 'vwap' ? (params as VwapParams).direction : 'above',
+    at: time?.at ?? blank.at,
+    days: time?.days ?? blank.days,
     frequency: row.frequency,
     candle: row.candle_min === null || row.candle_min === 0 ? 'day' : row.candle_min,
     cooldown: row.cooldown_s,
@@ -157,6 +168,7 @@ export function paramsOf(form: Form): Params {
     return { base: form.base, direction: form.move, percent: form.percent.trim() }
   }
   if (form.kind === 'day_break') return { side: form.side, after: form.after }
+  if (form.kind === 'time') return { at: form.at, days: form.days }
   return { direction: form.vwap }
 }
 
@@ -172,7 +184,9 @@ function draftOf(form: Form, instrument: Picked, price: number | null): AlertDra
     note: form.note.trim(),
     channels: form.channels,
   }
-  if (form.frequency === 'per_candle' || form.frequency === 'at_close') draft.candle = form.candle
+  if (form.frequency === 'per_candle' || form.frequency === 'at_close') {
+    draft.candle = form.kind === 'time' ? 'day' : form.candle
+  }
   if (form.ends === 'date') draft.ends = form.endDate
   if (form.ends === 'none') draft.ends = null
   if (price !== null) draft.price = price
@@ -184,6 +198,12 @@ const KINDS: Array<{ value: AlertKind; label: string }> = [
   { value: 'move', label: '% move' },
   { value: 'day_break', label: 'Day high/low' },
   { value: 'vwap', label: 'VWAP' },
+  { value: 'time', label: 'Time' },
+]
+/** A time alert is sent once on each day it is due, or once (spec.py). */
+const TIME_FREQUENCIES: Array<{ value: Frequency; label: string }> = [
+  { value: 'per_candle', label: 'Once a day' },
+  { value: 'once', label: 'Once' },
 ]
 const OPS = Object.entries(OP_WORDS).map(([value, label]) => ({ value: value as PriceOp, label }))
 export const FREQUENCIES: Array<{ value: Frequency; label: string }> = [
@@ -801,6 +821,49 @@ export function AlertFormSheet({
           </>
         )}
 
+        {form.kind === 'time' && (
+          <>
+            <Field id={inputId('at')} label="At" after={errorOf('at')}>
+              <Input
+                id={inputId('at')}
+                type="time"
+                step={60}
+                value={form.at}
+                onChange={(event) => set({ at: event.target.value }, 'at')}
+                className={BOX}
+                {...invalid('at')}
+              />
+            </Field>
+            <Choices
+              legend="On"
+              value={form.days}
+              options={[
+                { value: 'trading' as const, label: 'Trading days' },
+                { value: 'expiry' as const, label: 'Expiry days' },
+              ]}
+              onPick={(days) =>
+                set(
+                  // Alerts read no positions: a new expiry-day reminder says to check them.
+                  days === 'expiry' && !row && form.note.trim() === ''
+                    ? { days, note: EXPIRY_NOTE }
+                    : { days },
+                  'days'
+                )
+              }
+              error={errorOf('days')}
+            />
+            <p className="-mt-2 text-xs font-medium text-muted-foreground">
+              For a contract, its own expiry day.
+            </p>
+            {instrument && /^\d\d:\d\d$/.test(form.at) && (
+              <p className="flex items-start gap-1.5 text-sm font-medium text-[color:var(--info)]">
+                <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                {timePreview(name, form.at, form.days, form.frequency === 'once')}
+              </p>
+            )}
+          </>
+        )}
+
         {form.kind === 'vwap' && (
           <Choices
             legend="Crosses VWAP"
@@ -818,38 +881,49 @@ export function AlertFormSheet({
         <Choices
           legend="How often"
           value={form.frequency}
-          options={FREQUENCIES.map((each) => ({
-            ...each,
-            off: each.value === 'at_close' ? atClose : undefined,
-          }))}
+          options={
+            form.kind === 'time'
+              ? TIME_FREQUENCIES
+              : FREQUENCIES.map((each) => ({
+                  ...each,
+                  off: each.value === 'at_close' ? atClose : undefined,
+                }))
+          }
           onPick={(frequency) => set({ frequency }, 'frequency')}
           error={errorOf('frequency')}
         />
-        {(form.frequency === 'per_candle' || form.frequency === 'at_close') && (
-          <Choices
-            legend="Candle"
-            value={form.candle}
-            options={CANDLES}
-            onPick={(candle) => set({ candle }, 'candle')}
-            error={errorOf('candle')}
-          />
-        )}
+        {form.kind !== 'time' &&
+          (form.frequency === 'per_candle' || form.frequency === 'at_close') && (
+            <Choices
+              legend="Candle"
+              value={form.candle}
+              options={CANDLES}
+              onPick={(candle) => set({ candle }, 'candle')}
+              error={errorOf('candle')}
+            />
+          )}
 
-        <Field id={inputId('cooldown_s')} label="Wait between alerts" after={errorOf('cooldown_s')}>
-          <select
+        {form.kind !== 'time' && (
+          <Field
             id={inputId('cooldown_s')}
-            value={form.cooldown}
-            onChange={(event) => set({ cooldown: Number(event.target.value) }, 'cooldown_s')}
-            className={SELECT}
-            {...invalid('cooldown_s')}
+            label="Wait between alerts"
+            after={errorOf('cooldown_s')}
           >
-            {waits.map((seconds) => (
-              <option key={seconds} value={seconds}>
-                {waitWords(seconds)}
-              </option>
-            ))}
-          </select>
-        </Field>
+            <select
+              id={inputId('cooldown_s')}
+              value={form.cooldown}
+              onChange={(event) => set({ cooldown: Number(event.target.value) }, 'cooldown_s')}
+              className={SELECT}
+              {...invalid('cooldown_s')}
+            >
+              {waits.map((seconds) => (
+                <option key={seconds} value={seconds}>
+                  {waitWords(seconds)}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
 
         <Choices
           legend="Ends"
@@ -1054,9 +1128,13 @@ function shownFields(form: Form): Set<string> {
     move: ['direction', 'percent', 'base'],
     day_break: ['side', 'after'],
     vwap: ['direction'],
+    time: ['at', 'days'],
   }[form.kind]
-  const candle = form.frequency === 'per_candle' || form.frequency === 'at_close' ? ['candle'] : []
-  const common = ['instrument', 'kind', 'frequency', 'cooldown_s', 'ends', 'channels', 'note']
+  const timed = form.kind === 'time'
+  const candle =
+    !timed && (form.frequency === 'per_candle' || form.frequency === 'at_close') ? ['candle'] : []
+  const common = ['instrument', 'kind', 'frequency', 'ends', 'channels', 'note']
+  if (!timed) common.push('cooldown_s')
   return new Set([...common, ...kind, ...candle])
 }
 

@@ -73,7 +73,11 @@ KEEP_OUTBOX_DAYS = 2
 OUTBOX_MAX_PENDING = 1_000
 
 #: Columns that hold JSON text; the store converts at the boundary.
-JSON_COLUMNS = frozenset({"spec", "marks", "values_json", "payload", "sort_by", "value_clauses"})
+JSON_COLUMNS = frozenset(
+    {"spec", "marks", "values_json", "payload", "sort_by", "value_clauses", "exits"}
+)
+#: The most entries one read hands back (the returns report reads at most this many, newest first).
+ENTRIES_MAX = 5_000
 FLAG_COLUMNS = frozenset(
     {"shared", "alerts_paused", "pinned", "added_by_screener", "in_list", "cas", "alerted"}
 )
@@ -956,6 +960,50 @@ class Tx:
         found = self.conn.execute(select(t).where(t.c.run_id == run_id, self._mine(t))).mappings()
         return {row["key"]: json.loads(row["values_json"]) for row in found}
 
+    # ---- entries and their exits (M9.20, GA7.7) ----
+    def entries_put(self, rows: Iterable[Mapping[str, Any]]) -> int:
+        """The entries a run made (one row each), in the run's own transaction."""
+        t = self._t("entry")
+        values = [{"principal": self.who, **self._in(row)} for row in rows]
+        if values:
+            self.conn.execute(insert(t), values)
+        return len(values)
+
+    def entries_of(
+        self, screen_id: int, since: int, limit: int = ENTRIES_MAX
+    ) -> list[dict[str, Any]]:
+        """A screen's entries of session ``since`` and later, newest first, at most ``limit``."""
+        t = self._t("entry")
+        query = (
+            select(t)
+            .where(t.c.screen_id == screen_id, t.c.session >= since, self._mine(t))
+            .order_by(t.c.ran_at.desc(), t.c.id.desc())
+            .limit(min(limit, ENTRIES_MAX))
+        )
+        return self._all(query)
+
+    def entries_open(
+        self, session: int | None = None, before: int | None = None
+    ) -> list[dict[str, Any]]:
+        """Entries whose exits are not worked out yet: of one ``session``, or of every session
+        ``before`` one; oldest first."""
+        t = self._t("entry")
+        query = select(t).where(t.c.measured_at.is_(None), self._mine(t))
+        if session is not None:
+            query = query.where(t.c.session == session)
+        if before is not None:
+            query = query.where(t.c.session < before)
+        return self._all(query.order_by(t.c.session, t.c.id))
+
+    def entry_exits_put(self, entry_id: int, exits: Mapping[str, Any], now: int) -> None:
+        """An entry's exits, worked out once: an entry measured before keeps what it has."""
+        t = self._t("entry")
+        self.conn.execute(
+            update(t)
+            .where(t.c.id == entry_id, t.c.measured_at.is_(None), self._mine(t))
+            .values(measured_at=now, **self._in({"exits": exits}))
+        )
+
     # ---- membership ----
     def memberships(
         self, screen_id: int | None = None, list_id: int | None = None
@@ -1327,22 +1375,27 @@ class Tx:
 
     # ---- retention ----
     def prune(self, now: int, keep_run_days: int) -> dict[str, int]:
-        """Runs and their changes past ``keep_run_days`` (never under 90), run values past 7
-        days, done or failed outbox rows past 2 days, and the alert marks and pauses of sessions
-        more than 7 days old (each matters for its own day only; release review LOW-1). Screens,
-        membership and the daily stores are never pruned."""
+        """Runs, their changes and their entries past ``keep_run_days`` (never under 90), run
+        values past 7 days, done or failed outbox rows past 2 days, and the alert marks and pauses
+        of sessions more than 7 days old (each matters for its own day only; release review
+        LOW-1). Screens, membership and the daily stores are never pruned."""
         days = max(keep_run_days, KEEP_RUN_DAYS_MIN)
-        run, change, value, outbox = (
+        run, change, value, outbox, entry = (
             self._t("run"),
             self._t("run_change"),
             self._t("run_value"),
             self._t("outbox"),
+            self._t("entry"),
         )
+        counts_entry = self.conn.execute(
+            delete(entry).where(entry.c.ran_at < now - days * DAY_MS, self._mine(entry))
+        ).rowcount
         old_runs = select(run.c.id).where(run.c.ran_at < now - days * DAY_MS, self._mine(run))
         counts = {
+            "entry": counts_entry,
             "run_change": self.conn.execute(
                 delete(change).where(change.c.run_id.in_(old_runs), self._mine(change))
-            ).rowcount
+            ).rowcount,
         }
         counts["run_value"] = self.conn.execute(
             delete(value).where(

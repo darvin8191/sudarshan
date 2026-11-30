@@ -259,3 +259,46 @@ describe('words for the optional fields', () => {
     expect(warmingNote(['no VWAP yet'])).toBeNull()
   })
 })
+
+describe('after entry (M9.20)', () => {
+  it('asks for its period, and earlier entries only when asked, and shows prices in rupees', async () => {
+    const answer = {
+      screen_id: 4,
+      days: 30,
+      all: false,
+      tf: '15',
+      rows: [
+        { entry_id: 1, price: 142825, moves: {}, pending: [] },
+        { entry_id: 2, price: null, moves: {}, pending: [] },
+      ],
+    }
+    http.get.mockReturnValueOnce(ok(answer))
+    const read = await screenerApi.returns(4, { days: 30, all: false })
+    expect(http.get).toHaveBeenLastCalledWith(
+      '/sudarshan/screener/api/screens/4/returns',
+      expect.objectContaining({ params: { days: 30 } })
+    )
+    expect(read.rows.map((row) => row.price)).toEqual([1428.25, null])
+    http.get.mockReturnValueOnce(ok({ ...answer, all: true, rows: [] }))
+    await screenerApi.returns(4, { days: 100, all: true })
+    expect(http.get).toHaveBeenLastCalledWith(
+      '/sudarshan/screener/api/screens/4/returns',
+      expect.objectContaining({ params: { days: 100, all: 1 } })
+    )
+  })
+
+  it('says the service sentence when the period is refused or the answer took too long', async () => {
+    http.get.mockReturnValueOnce(fail('bad_request', 'Pick 10, 30 or 100 sessions.'))
+    expect((await problem(screenerApi.returns(4, { days: 30, all: false }))).message).toBe(
+      'Pick 10, 30 or 100 sessions.'
+    )
+    http.get.mockReturnValueOnce(
+      fail('unavailable', 'This took too long to work out. Try again in a minute.')
+    )
+    const late = await problem(screenerApi.returns(4, { days: 30, all: false }))
+    expect([late.code, late.message]).toEqual([
+      'failed',
+      'This took too long to work out. Try again in a minute.',
+    ])
+  })
+})

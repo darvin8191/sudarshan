@@ -65,7 +65,7 @@ vi.setConfig({ testTimeout: 15_000 })
 import { type AlertRow, AlertsError } from '@/api/marketAlerts'
 import { createQueryClient } from '@/app/providers'
 import { useAuthStore } from '@/stores/authStore'
-import { alertRow, alertsState } from '@/test/marketAlerts'
+import { alertRow, alertsState, NOW } from '@/test/marketAlerts'
 import { feed } from '@/test/marketDataHarness'
 import { AlertFormSheet, type AlertPrefill } from './AlertForm'
 import { NO_ANSWER_HOLD_MS } from './actions'
@@ -719,5 +719,133 @@ describe('access to prices in the form', () => {
   it('ready: no notice', () => {
     const { sheet } = renderForm({ prefill: NIFTY })
     expect(sheet.querySelector('[data-access]')).toBeNull()
+  })
+})
+
+describe('a time alert (M10.2 type 9)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true })
+    vi.setSystemTime(NOW)
+  })
+
+  const pick = (sheet: HTMLElement, legend: string, name: string) =>
+    within(within(sheet).getByRole('group', { name: legend })).getByRole('button', { name })
+
+  it('has its own fields: a time, the days, Once a day or Once; no candle and no wait', async () => {
+    const user = userEvent.setup()
+    const { sheet } = renderForm({ prefill: NIFTY })
+
+    await user.click(pick(sheet, 'Alert when', 'Time'))
+    const at = within(sheet).getByLabelText('At')
+    expect(at).toHaveAttribute('type', 'time')
+    expect(at).toHaveAttribute('step', '60')
+    expect(at).toHaveValue('09:20')
+    expect(at.className).toContain('h-12') // a 48 dp target
+    expect(pressed(sheet, 'On')).toEqual(['Trading days'])
+    for (const button of within(within(sheet).getByRole('group', { name: 'On' })).getAllByRole(
+      'button'
+    ))
+      expect(button.className).toContain('min-h-12')
+    expect(
+      within(within(sheet).getByRole('group', { name: 'How often' }))
+        .getAllByRole('button')
+        .map((button) => button.textContent)
+    ).toEqual(['Once a day', 'Once'])
+    expect(pressed(sheet, 'How often')).toEqual(['Once a day'])
+    expect(within(sheet).queryByRole('group', { name: 'Candle' })).toBeNull()
+    expect(within(sheet).queryByLabelText('Wait between alerts')).toBeNull()
+    expect(within(sheet).getByText('For a contract, its own expiry day.')).toBeInTheDocument()
+    expect(
+      within(sheet).getByText(
+        'Sends at 09:20 on trading days: NIFTY’s last price, the change on the day and today’s high and low.'
+      )
+    ).toBeInTheDocument()
+  })
+
+  it('sends kind time with its params and Once a day; expiry days start with a note', async () => {
+    api.create.mockReturnValue(new Promise(() => {}))
+    const user = userEvent.setup()
+    const { sheet } = renderForm({ prefill: NIFTY })
+
+    await user.click(pick(sheet, 'Alert when', 'Time'))
+    fireEvent.change(within(sheet).getByLabelText('At'), { target: { value: '14:45' } })
+    await user.click(pick(sheet, 'On', 'Expiry days'))
+    expect(within(sheet).getByLabelText('Note (optional)')).toHaveValue(
+      'Check positions that expire today'
+    )
+    expect(
+      within(sheet).getByText(
+        'Sends at 14:45 on NIFTY’s expiry days: its last price, the change on the day and today’s high and low.'
+      )
+    ).toBeInTheDocument()
+    await user.click(within(sheet).getByRole('button', { name: 'Save' }))
+    expect(api.create).toHaveBeenCalledTimes(1)
+    expect(api.create.mock.calls[0][0]).toEqual({
+      symbol: 'NIFTY',
+      exchange: 'NSE_INDEX',
+      kind: 'time',
+      params: { at: '14:45', days: 'expiry' },
+      frequency: 'per_candle',
+      candle: 'day',
+      cooldown_s: 0,
+      note: 'Check positions that expire today',
+      channels: null,
+      price: NIFTY.price,
+    })
+  })
+
+  it('keeps a note already typed when expiry days are picked, and says Once in its preview', async () => {
+    const user = userEvent.setup()
+    const { sheet } = renderForm({ prefill: NIFTY })
+
+    await user.click(pick(sheet, 'Alert when', 'Time'))
+    await user.type(within(sheet).getByLabelText('Note (optional)'), 'roll the hedge')
+    await user.click(pick(sheet, 'On', 'Expiry days'))
+    await user.click(pick(sheet, 'How often', 'Once'))
+    expect(within(sheet).getByLabelText('Note (optional)')).toHaveValue('roll the hedge')
+    expect(
+      within(sheet).getByText(
+        'Sends once, at 09:20 on NIFTY’s next expiry day: its last price, the change on the day and today’s high and low.'
+      )
+    ).toBeInTheDocument()
+  })
+
+  it('shows the server’s refusal under the time field', async () => {
+    const sentence = 'Pick a time between 09:16 and 15:29.'
+    api.create.mockRejectedValue(
+      new AlertsError({ code: 'invalid', message: sentence, field: 'at' })
+    )
+    const user = userEvent.setup()
+    const { sheet } = renderForm({ prefill: NIFTY })
+
+    await user.click(pick(sheet, 'Alert when', 'Time'))
+    fireEvent.change(within(sheet).getByLabelText('At'), { target: { value: '15:35' } })
+    await user.click(within(sheet).getByRole('button', { name: 'Save' }))
+
+    const at = within(sheet).getByLabelText('At')
+    await waitFor(() => expect(at).toHaveAttribute('aria-invalid', 'true'))
+    expect(document.getElementById(at.getAttribute('aria-describedby') ?? '')?.textContent).toBe(
+      sentence
+    )
+  })
+
+  it('opens an edit on a time alert’s own settings', () => {
+    const row = alertRow({
+      kind: 'time',
+      symbol: 'NIFTY',
+      exchange: 'NSE_INDEX',
+      instrument_key: 'NSE_INDEX|Nifty 50',
+      params: { at: '14:45', days: 'expiry' },
+      frequency: 'once',
+      cooldown_s: 0,
+      note: '',
+    })
+    const { sheet } = renderForm({ row })
+
+    expect(pressed(sheet, 'Alert when')).toEqual(['Time'])
+    expect(within(sheet).getByLabelText('At')).toHaveValue('14:45')
+    expect(pressed(sheet, 'On')).toEqual(['Expiry days'])
+    expect(pressed(sheet, 'How often')).toEqual(['Once'])
+    expect(within(sheet).getByLabelText('Note (optional)')).toHaveValue('')
   })
 })

@@ -435,6 +435,9 @@ def test_the_master_is_read_again_at_9_and_a_bad_read_keeps_the_list(alerts, mon
         return answer
 
     monkeypatch.setattr(runtime, "fno_stocks", fno_stocks)
+    # GA10.6b: the same read gives time alerts their expiry days, kept or refused with it.
+    expiries = [{"SBIN": frozenset({20261027})}, {"NIFTY": frozenset({20261027})}]
+    monkeypatch.setattr(runtime, "expiry_days", lambda path: expiries.pop(0))
     monkeypatch.setattr(runtime, "MASTER_RETRY_S", 0.2)
 
     async def scenario():
@@ -450,16 +453,20 @@ def test_the_master_is_read_again_at_9_and_a_bad_read_keeps_the_list(alerts, mon
                 rt._read_master(ms(moment))
                 await asyncio.sleep(0.05)
 
+            assert not rt.expiry_known
             await at(ist(2026, 10, 21, 8, 40))
             await at(ist(2026, 10, 21, 8, 50))  # still before 09:00: the 08:40 read stands
             assert len(reads) == 1 and rt._fno == {"SBIN"}
+            assert rt.expiry_known and rt.market.expiry_days == {"SBIN": {20261027}}
             await at(ist(2026, 10, 21, 9, 5))  # the day's download: read again, refused
             assert len(reads) == 2 and rt._fno == {"SBIN"}  # the list it had is kept
+            assert rt.market.expiry_days == {"SBIN": {20261027}}
             await at(ist(2026, 10, 21, 9, 5, 1))  # not at once
             assert len(reads) == 2
             await asyncio.sleep(0.25)
             await at(ist(2026, 10, 21, 9, 10))
             assert len(reads) == 3 and rt._fno == {"SBIN", "INFY"}
+            assert rt.market.expiry_days == {"NIFTY": {20261027}}
             await at(ist(2026, 10, 21, 14, 0))  # settled for the day
             assert len(reads) == 3
             rt._writer.shutdown()

@@ -23,6 +23,11 @@ The page's status lines (review A7.h) are clock.status for the alert's own sessi
 closes by auction has its own) with the feed's last health in words.check_words, never a tick's
 check: an untraded option fails every tick as outside hours all day. While market alerts are
 paused (the feed down, unheard or silent), every line inside a session says so.
+
+A time alert's card (timed.py) says when it is next sent ("Next: Tue 14:45"), or today's note
+when it was not sent, or that its expiry days are not known (the contract list not read yet) or
+none are listed. Expiry days are refused for an underlying the contract list holds no futures or
+options of, once the list has been read.
 """
 
 from __future__ import annotations
@@ -32,10 +37,10 @@ import contextlib
 import logging
 from collections import Counter
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
-from sudarshan.alerts.market import clock, groups, spec, words
+from sudarshan.alerts.market import clock, groups, sessions, spec, timed, words
 from sudarshan.alerts.market.api import OWNER, SERVICE, ApiError
 from sudarshan.alerts.market.book import BASE_CHANGED
 from sudarshan.alerts.market.engine import NOT_CHECKED, NOT_JUDGED, Reason, stop_reason
@@ -121,7 +126,10 @@ WORDS = {
     "same_kind": "A list alert keeps its kind. Make a new alert to watch for something else.",
     "group_member": "This alert is part of the list alert {name}. Change it from the list alert's "
     "card.",
+    "time_list": "A time alert is set on one instrument, not on a list.",
 }
+#: A time alert's "Next:" looks this many days ahead for trading days.
+NEXT_DAYS = 15
 
 
 class OwnerDesk:
@@ -608,7 +616,7 @@ class OwnerDesk:
         rt = self._running()
         fields = _draft(message.get("alert"))
         now = rt.now_ms()
-        checked = _checked(fields, now)
+        checked = self._expiry_check(_checked(fields, now))
         deadline = asyncio.get_running_loop().time() + CHANGE_WAIT_S
         async with self._turn(deadline):
             probe = _probe(checked, 0, "active")
@@ -657,7 +665,7 @@ class OwnerDesk:
     async def _edit(self, current: dict, version: int, fields: dict, now: int,
                     deadline: float) -> dict:  # fmt: skip
         rt = self.rt
-        checked = _checked(fields, now)
+        checked = self._expiry_check(_checked(fields, now))
         if "ends" not in fields:  # an edit that does not name the end keeps it
             checked["ends_at"] = current["ends_at"]
         changed = spec.changes_condition(current, checked)
@@ -883,6 +891,8 @@ class OwnerDesk:
     def check(self, alert: spec.Alert, now: int) -> dict[str, Any] | None:
         """An Active alert's own line when it is not simply watching: its session's line, what
         it waits for from the feed, or a note from today; None while it watches."""
+        if alert.cond.mode == spec.TIME:
+            return self._time_check(alert, now)
         rt = self.rt
         cas = alert.key in rt.market.auction
         quotes = alert.cond.source != "ltp"
@@ -902,6 +912,54 @@ class OwnerDesk:
         if noted is not None and noted[0].code in NOTED and _day(noted[1]) == _day(now):
             return _line("note", words.note_words(noted[0]), True)
         return None
+
+    def _time_check(self, alert: spec.Alert, now: int) -> dict[str, Any] | None:
+        """A time alert's line: today's note when it was not sent, then its expiry days not
+        known or not listed, else when it is next sent."""
+        rt = self.rt
+        market = rt.market
+        noted = rt.note_of(alert.id)
+        if noted is not None and noted[0].code in timed.NOTES and _day(noted[1]) == _day(now):
+            session = market.sessions.get(alert.segment)
+            return _line("note", words.time_note(noted[0], session))
+        if alert.params.get("days") == "expiry" and alert.expiry is None:
+            if not rt.expiry_known:
+                return _line("waiting", words.EXPIRY_UNKNOWN)
+            if not market.expiry_days.get(alert.symbol):
+                return _line("waiting", words.no_expiry(alert.symbol))
+        at = self._next_time(alert, now)
+        return None if at is None else _line("note", words.next_time(at, now))
+
+    def _next_time(self, alert: spec.Alert, now: int) -> int | None:
+        """When a time alert is next sent: its next day (a trading day, or an expiry day) whose
+        session holds its time, after ``now``. None when none is in sight."""
+        days, first = self.rt.days, _day(now)
+        if alert.params.get("days") != "expiry":
+            candidates = [first + timedelta(days=n) for n in range(NEXT_DAYS + 1)]
+        elif alert.expiry is not None:  # a contract: its own expiry day
+            candidates = [alert.expiry]
+        else:
+            keys = self.rt.market.expiry_days.get(alert.symbol, ())
+            candidates = sorted(day for day in map(sessions.key_day, keys) if day >= first)
+        for day in candidates:
+            found = sessions.session(alert.segment, day, window=days.window(day),
+                                     trading_day=days.calendar.is_trading_day(day))  # fmt: skip
+            at = sessions.epoch_ms(day, alert.cond.extra[0])
+            if stop_reason(alert, at) is not None:  # it ends, or its contract expires, first
+                return None
+            if found is not None and found.start <= at < found.end and at > now:
+                return at
+        return None
+
+    def _expiry_check(self, checked: dict[str, Any]) -> dict[str, Any]:
+        """Expiry days for an underlying with no futures or options in the contract list are
+        refused, once the list has been read; a contract's are its own expiry day."""
+        rt, params = self.rt, checked["params"]
+        if checked["kind"] != "time" or params.get("days") != "expiry" or checked["expiry"]:
+            return checked
+        if rt.expiry_known and not rt.market.expiry_days.get(checked["symbol"]):
+            raise ApiError(400, "invalid", words.no_expiry_refusal(checked["symbol"]), "days")
+        return checked
 
     def _opens(self, cls: str, now: int) -> int | None:
         segment, _, cas = cls.partition("+")
@@ -1100,6 +1158,8 @@ def _group_fields(
     kind = draft.get("kind", base["kind"] if base else None)
     if base is not None and kind != base["kind"]:
         raise ApiError(400, "invalid", WORDS["same_kind"], "kind")
+    if kind == "time":
+        raise ApiError(400, "invalid", WORDS["time_list"], "kind")
     if kind not in groups.KINDS:
         raise ApiError(400, "invalid", groups.PRICE_LEVEL, "kind")
     name = clean(str(draft.get("name", base["name"] if base else "") or ""), GROUP_NAME_MAX)
