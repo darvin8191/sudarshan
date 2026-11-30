@@ -43,6 +43,7 @@ import { serverSentence } from '@/lib/serverSentence'
 import { buildChartTheme } from '@/lib/trading/chartTheme'
 import { type AppMode, type ThemeMode, useThemeStore } from '@/stores/themeStore'
 import { showToast } from '@/utils/toast'
+import { CHART_BRANDING } from '@/sudarshan/brand'
 
 // FNO_EXCHANGES and DEFAULT_UNDERLYINGS are now provided by useSupportedExchanges() hook
 
@@ -213,6 +214,8 @@ export default function IVChart() {
         const { theme, color } = sideTheme(mode, appMode, side)
 
         const chart = createChart(container, {
+          // SUDARSHAN (v0.19.0 phone review L4): SUDARSHAN's corner mark, never the engine's own link.
+          branding: CHART_BRANDING,
           theme,
           ariaLabel: `${title} chart`,
           // A read-only study: the keyboard belongs to the page, and the hover

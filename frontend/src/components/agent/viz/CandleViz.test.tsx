@@ -13,6 +13,7 @@
 
 import { render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { CHART_BRANDING } from '@/sudarshan/brand'
 import { CandleViz } from './CandleViz'
 
 interface SeriesStub {
@@ -276,7 +277,7 @@ describe('CandleViz', () => {
     expect(harness.createChart).not.toHaveBeenCalled()
   })
 
-  it('carries exactly one OpenAlgo mark, the one the engine draws', async () => {
+  it("carries exactly one mark, SUDARSHAN's, the one the engine draws", async () => {
     // The engine draws a corner mark by default. A host that adds its own as a
     // primitive on top of it gets two, stacked in the same corner, which is
     // what this card did. Configuring the one that is already there is the fix
@@ -287,9 +288,10 @@ describe('CandleViz', () => {
 
     const chart = harness.charts[0]
     const branding = chart.options.branding as Record<string, unknown>
-    expect(branding.src).toBe('/images/openalgo-glyph.svg')
-    expect(branding.position).toBe('bottom-left')
-    expect(branding.label).toBe('OpenAlgo Charts')
+    // SUDARSHAN (v0.19.0 phone review L4): its mark and no link, never OpenAlgo's.
+    expect(branding.src).toBe(CHART_BRANDING.src)
+    expect(branding.label).toBe('SUDARSHAN')
+    expect(branding.href).toBeUndefined()
     // No second mark, which is the whole point.
     expect(chart.primitives).toHaveLength(0)
   })

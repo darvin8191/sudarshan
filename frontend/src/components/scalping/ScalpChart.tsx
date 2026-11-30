@@ -38,6 +38,7 @@ import { buildChartTheme, quietVolumeStyle } from '@/lib/trading/chartTheme'
 import { buildChartLegend, legendHtml } from '@/lib/trading/legend'
 import { volumePoint } from '@/lib/trading/volumeSettings'
 import { useThemeStore } from '@/stores/themeStore'
+import { CHART_BRANDING } from '@/sudarshan/brand'
 
 // Matches the IST shift the backend bakes into bar times so live bars line up
 // with history bars. 5h30m = 19800s, a whole multiple of 60/300/900s.
@@ -132,6 +133,8 @@ export function ScalpChart({
     const decimals = priceDecimals(exchange)
 
     const chart = createChart(container, {
+      // SUDARSHAN (v0.19.0 phone review L4): SUDARSHAN's corner mark, never the engine's own link.
+      branding: CHART_BRANDING,
       theme: buildChartTheme(mode, appMode),
       // See the module docstring: the arrow keys belong to order entry.
       shortcuts: false,

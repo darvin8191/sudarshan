@@ -58,6 +58,7 @@ async function fetchCSRFToken(): Promise<string> {
 
 // Use html2canvas-pro which has native oklch color support
 import html2canvas from 'html2canvas-pro'
+import { CHART_BRANDING } from '@/sudarshan/brand'
 
 // PnL and drawdown are plotted in separate panes rather than sharing one price
 // scale. Drawdown is always <= 0 and usually an order of magnitude smaller than
@@ -237,6 +238,8 @@ export default function PnLTracker() {
 
     const look = chartLook(mode, appMode, lastPnlRef.current)
     const chart = createChart(container, {
+      // SUDARSHAN (v0.19.0 phone review L4): SUDARSHAN's corner mark, never the engine's own link.
+      branding: CHART_BRANDING,
       theme: look.theme,
       ariaLabel: 'Intraday PnL curve and drawdown',
       // A read-only report: the keyboard belongs to the page, and the hover

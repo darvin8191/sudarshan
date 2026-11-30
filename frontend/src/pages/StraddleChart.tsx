@@ -54,6 +54,7 @@ import { serverSentence } from '@/lib/serverSentence'
 import { buildChartTheme, isLightTheme, resolveCssColor } from '@/lib/trading/chartTheme'
 import { type AppMode, type ThemeMode, useThemeStore } from '@/stores/themeStore'
 import { showToast } from '@/utils/toast'
+import { CHART_BRANDING } from '@/sudarshan/brand'
 
 // FNO_EXCHANGES and DEFAULT_UNDERLYINGS are now provided by useSupportedExchanges() hook
 
@@ -234,6 +235,8 @@ export default function StraddleChart() {
     const initial = lookRef.current
     const shown = visibleRef.current
     const chart = createChart(host, {
+      // SUDARSHAN (v0.19.0 phone review L4): SUDARSHAN's corner mark, never the engine's own link.
+      branding: CHART_BRANDING,
       theme: chartThemeFor(initial, shown),
       // A read-only analytic chart: the keyboard belongs to the page's controls.
       shortcuts: false,
