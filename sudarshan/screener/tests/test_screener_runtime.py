@@ -74,7 +74,8 @@ def test_the_retention_runs_at_start_and_once_a_day_at_16_30(opened):
     clock = {"now": ms(DAY, "10:15:05")}
     made = runner.Runner(opened, FakeSource({}), lambda: clock["now"], Calendar())
     assert made.prune(clock["now"]) == {
-        "run_change": 0, "run_value": 0, "run": 0, "outbox": 0, "alert_state": 0, "pause": 0
+        "entry": 0, "run_change": 0, "run_value": 0, "run": 0, "outbox": 0, "alert_state": 0,
+        "pause": 0,
     }  # fmt: skip
     assert made.pruned_day == 20261028
     assert made.prune(ms(DAY, "16:29")) is None and made.prune(ms(DAY, "16:31")) is None, (

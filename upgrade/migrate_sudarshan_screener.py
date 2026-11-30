@@ -5,9 +5,11 @@ Migration: SUDARSHAN Screener (screener.db, M9)
 Brings the screener's own file, screener.db, to the schema of this release. The steps are the
 numbered ones in sudarshan/screener/migrations.py, the same the sudarshan-screener service runs
 on the file when it starts; this script is the way to run or report them from
-upgrade/migrate_all.py, as CLAUDE.md asks of every schema change. Step 5 (this release) adds two
-columns to `run`: whether a run raised an alert, and when the owner looked at it (the count of
-alerts not looked at on the Dashboard card).
+upgrade/migrate_all.py, as CLAUDE.md asks of every schema change. Step 5 added two columns to
+`run`: whether a run raised an alert, and when the owner looked at it (the count of alerts not
+looked at on the Dashboard card). Step 6 (this release) adds the `entry` table: each entry a run
+makes, with the price at its check and the screen's conditions then, and later how it moved (the
+screen's "After entry" tab), and notes in `meta` when the file began keeping them.
 
 Listed in migrate_all.py's MIGRATIONS but not in REQUIRED_MIGRATIONS, on purpose: the screener
 ships switched off, its file lives in the service's own state directory (not under db/), and the
@@ -22,7 +24,9 @@ says why, when:
 Idempotent and safe to re-run: each step checks what is there before it changes anything, runs in
 one transaction, and records itself in the file. A file written by a newer release is refused
 untouched. The backfill of step 5 is from each row's own data: a run recorded as having raised an
-alert is marked so, and as looked at (the count never showed it); no other row is touched.
+alert is marked so, and as looked at (the count never showed it); no other row is touched. Step 6
+backfills nothing: the screener kept only each instrument's current stay, so entries rebuilt from
+it would count only the survivors; its note of when counting began is written once.
 
 Usage:
     cd upgrade
@@ -46,6 +50,7 @@ STEP_WORDS = {
     3: "pause.key",
     4: "the dashboard and its widgets",
     5: "run.alerted, run.alert_seen_at (alerts not looked at), backfilled from each run",
+    6: "the entry table (each entry with its price and conditions), nothing backfilled",
 }
 
 

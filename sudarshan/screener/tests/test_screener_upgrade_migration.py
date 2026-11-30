@@ -97,10 +97,10 @@ def marks_of(path: Path) -> dict[int, tuple]:
 
 
 def test_the_step_is_the_latest_and_adds_two_columns(tmp_path):
-    assert migrations.LATEST == 5
+    assert migrations.LATEST >= 5
     made = ScreenerStore(tmp_path / "screener.db")
     try:
-        assert made.applied == [1, 2, 3, 4, 5]
+        assert made.applied == list(range(1, migrations.LATEST + 1))
     finally:
         made.close()
         store_module.stop()
@@ -122,7 +122,7 @@ def test_a_populated_file_forced_back_is_filled_in_from_its_own_runs(old_file):
     applied = _run(path)
     assert applied.returncode == 0, applied.stdout + applied.stderr
     assert "[OK] step 5" in applied.stdout and "Migration complete." in applied.stdout
-    assert _sql(path, "PRAGMA user_version") == [(5,)]
+    assert _sql(path, "PRAGMA user_version") == [(migrations.LATEST,)]
     after = marks_of(path)
     told, seen, ran = after[runs["raised"]]
     assert (told, seen) == (1, ran), "a run that raised an alert: marked, and as looked at"

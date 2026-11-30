@@ -269,10 +269,16 @@ session's, on the phone.
 
 ## Storage
 
-`screener.db` (schema 5, `migrations.py`; step 2 adds each bar's running volume `cum` and last
+`screener.db` (schema 6, `migrations.py`; step 2 adds each bar's running volume `cum` and last
 trade time `last_trade`, step 3 a pause's `key`, step 4 the dashboard and its widgets, step 5 a
 run's `alerted` and `alert_seen_at`: whether it raised an alert and when the owner looked at it;
-runs recorded before are filled in from their own alert line and taken as looked at): screens and their state, runs with their changes and values (kept 100
+runs recorded before are filled in from their own alert line and taken as looked at; step 6 the
+`entry` table, M9.20: one row for each entry a run made (membership's ENTERED, never a match back
+inside its grace, the day's first run's baseline or a match that waited for room in the list),
+with the price at its check, its candle and timeframe, and the screen's conditions then as
+`forward.rule_of` (sha256 of its universe, run and conditions), its exits once worked out, kept
+as long as the runs; nothing is backfilled, and `meta.entries_since` says when the file began
+keeping them): screens and their state, runs with their changes and values (kept 100
 and 7 days; an instrument a run could not judge has no row of its own: the run keeps them
 grouped by reason in one value row, `*not_checked`, and a not-checked instrument is never an
 "out" or a miss), membership per screen, list and instrument (`first_seen`, `last_seen`, `exited_at`,
