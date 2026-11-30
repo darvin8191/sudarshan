@@ -192,7 +192,24 @@ export const KIND_DEFAULTS: Record<
   move: { frequency: 'per_candle', candle: 'day', cooldown: 0 },
   day_break: { frequency: 'per_candle', candle: 'day', cooldown: 0 },
   vwap: { frequency: 'every_time', candle: 'day', cooldown: 900 },
+  time: { frequency: 'per_candle', candle: 'day', cooldown: 0 },
 }
+
+/**
+ * What a time alert will send, before it is saved: "Sends at 14:45 on NIFTY's expiry days: its
+ * last price, the change on the day and today's high and low."
+ */
+export function timePreview(name: string, at: string, days: 'trading' | 'expiry', once: boolean) {
+  const what = 'last price, the change on the day and today’s high and low.'
+  const when = once ? `Sends once, at ${at} on` : `Sends at ${at} on`
+  if (days === 'expiry') {
+    return `${when} ${name}’s ${once ? 'next expiry day' : 'expiry days'}: its ${what}`
+  }
+  return `${when} ${once ? 'the next trading day' : 'trading days'}: ${name}’s ${what}`
+}
+
+/** The note a new expiry-day alert starts with: alerts read no positions (owner's decision A5). */
+export const EXPIRY_NOTE = 'Check positions that expire today'
 
 /** The exchanges market alerts cover (contract 1.2). */
 export const COVERED = new Set<string>(['NSE', 'BSE', 'NFO', 'BFO', 'NSE_INDEX', 'BSE_INDEX'])

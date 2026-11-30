@@ -28,7 +28,7 @@ export interface Measure {
 export function needsQuote(row: Pick<AlertRow, 'kind' | 'params'>): boolean {
   if (row.kind === 'price') return ((row.params as PriceParams).source ?? 'ltp') !== 'ltp'
   if (row.kind === 'move') return (row.params as MoveParams).base === 'open'
-  return true
+  return row.kind !== 'time' // a time alert's card shows the price and its change on the day
 }
 
 const OPEN = new Set<LineCode>(['ok', 'closing_auction', 'feed_down'])
@@ -86,8 +86,9 @@ export function measure(row: AlertRow, data: MarketData | undefined): Measure {
         distance: value !== null && mark !== null ? apart(value, mark, 'the level') : null,
       }
     }
+    case 'time':
     case 'move': {
-      const { base = 'close' } = row.params as MoveParams
+      const base = row.kind === 'move' ? ((row.params as MoveParams).base ?? 'close') : 'close'
       const from =
         base === 'open' ? price(data?.open) : (price(data?.prev_close) ?? price(data?.cp))
       if (ltp === null || from === null) return { label: 'LTP', value: ltp, distance: null }

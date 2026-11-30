@@ -76,6 +76,7 @@ then forwards one sealed request to the service and passes its answer back. The 
 | `/membership` | GET | `membership` | `?list=&screen=` (one at least) |
 | `/membership/<id>` | PATCH | `membership_update` | `{version, action: "pin", "unpin", "dismiss", "restore"}` |
 | `/presets`, `/universes`, `/today` | GET | `presets`, `universes`, `today` | - |
+| `/screens/<id>/returns` | GET | `returns` | `?days=10\|30\|100&all=1` |
 
 Every answer is one envelope:
 
@@ -269,10 +270,16 @@ session's, on the phone.
 
 ## Storage
 
-`screener.db` (schema 5, `migrations.py`; step 2 adds each bar's running volume `cum` and last
+`screener.db` (schema 6, `migrations.py`; step 2 adds each bar's running volume `cum` and last
 trade time `last_trade`, step 3 a pause's `key`, step 4 the dashboard and its widgets, step 5 a
 run's `alerted` and `alert_seen_at`: whether it raised an alert and when the owner looked at it;
-runs recorded before are filled in from their own alert line and taken as looked at): screens and their state, runs with their changes and values (kept 100
+runs recorded before are filled in from their own alert line and taken as looked at; step 6 the
+`entry` table, M9.20: one row for each entry a run made (membership's ENTERED, never a match back
+inside its grace, the day's first run's baseline or a match that waited for room in the list),
+with the price at its check, its candle and timeframe, and the screen's conditions then as
+`forward.rule_of` (sha256 of its universe, run and conditions), its exits once worked out, kept
+as long as the runs; nothing is backfilled, and `meta.entries_since` says when the file began
+keeping them): screens and their state, runs with their changes and values (kept 100
 and 7 days; an instrument a run could not judge has no row of its own: the run keeps them
 grouped by reason in one value row, `*not_checked`, and a not-checked instrument is never an
 "out" or a miss), membership per screen, list and instrument (`first_seen`, `last_seen`, `exited_at`,
@@ -368,11 +375,59 @@ the pre-open volume is in no bar.
   read, ...", never a miss; one read with nothing listed counts "none listed". `/health` shows
   the read's state, when the portfolio last read and how many shares (`parts.exdates`).
 
+## After entry: how a screen's entries moved (M9.20)
+
+Each entry is kept with the price at its check (step 6 above). Its exits are worked out from the
+screener's own 1-minute bars of that day, never from REST or history (`forward.py`, pinned by
+`tests/vectors/forward.json`): after 1, 3, 5 and 10 of the screen's candles, the close of the
+candle that ends there (carried from the last trade before when that candle had none), and the
+day's close (which holds a closing auction's print and, from 7 Dec 2026, an index's closing value;
+an expiring contract's day ends at its own stop). A horizon is not measured, and says why, when it
+ends after the close or the check came after it (`after_close`), when it ended before a late
+check (`late`), when a pause over 10 s (the feed's, the service's or the instrument's own gap)
+touched the time from the check to it or its candle is not whole (`paused`), when the run kept no
+price (`no_price`), when the day's bars were gone (`no_bars`), and for a screen that checks after
+the close, whose exits need the next days' prices (`next_day`). Today's horizon whose candle has
+not closed is pending, never measured.
+
+The job `forward` (`forward_job.py`) keeps each day's exits from 16:15 on a trading day (after
+the 16:05 checks), and looks again each half minute that evening; a start or midnight first keeps
+the exits of every earlier day not measured yet, from the bars about to be cleared, with a stop of
+the service that day as a pause from its last seen mark. An entry with a horizon still pending is
+never kept.
+
+The op `returns` (`returns_ops.py`, the pure `forward.report`, pinned by
+`tests/vectors/forward_report.json`) answers a screen's entries in its last 10, 30 or 100 sessions
+(30 when none is named, never older than the runs kept; anything else is refused with "Pick 10, 30
+or 100 sessions."), made under its current conditions (the earlier ones are counted and shown with
+`all`), newest first, at most 5,000 read. Today's entries are measured on the fly from `bar_today`
+by the same rule, so only candles already closed count. Per horizon: `n` measured, `rose`, `fell`,
+`flat` (by the move as shown), `average`, `median`, `p25` and `p75` as decimal strings (null under
+10 measured), `missed` by reason, `pending`, and `note`: under 10 measured "6 measured: too few to
+work out a rate.", 10 to 29 "Few entries: a rough guide only.". With `screen_id`, `days`, `all`,
+`tf`, `from_session`, `to_session`, `sessions`, `entries`, `counting_since` (when the file began
+keeping entries), `rule_since`, `earlier`, `rows` (the newest 50: `entry_id`, `session`, `at`,
+`symbol`, `exchange`, `price` in paise, `moves` and `pending`) and `words` (`title`, `sample`,
+`caution`, `line`). The moves are price moves (a rise is +), before charges and slippage; the
+caution says it is not a backtest. It reads the store and the calendar files only, within 1 s,
+else "This took too long to work out. Try again in a minute."
+
+On the phone a screen's tabs are Results, History, After entry and Edit (`?screen=<id>&tab=returns`;
+four fit one row at 360 px and wrap on a narrower phone or with Larger text). The After entry tab
+(`screener/Returns.tsx`, words in `returnsWords.ts`) shows the server's title, the line under it
+("Worked out at 14:02 from the screener's own prices.", never "Real-time"), the sample line, the
+period chips (10, 30 or 100 sessions), "Show earlier entries too" when there are some, the caution,
+one card a horizon (stacked upright, two columns from 40rem) with each figure signed and in
+`--up` or `--down`, and the newest 50 entries. It is read when the tab opens and again 2 s after
+the screen's own `sudarshan_screener_run` push or a reconnect (`useReturns.ts`), never on a timer.
+A screen that checks after the close shows only its sentence.
+
 ## Not built yet
 
 - History before today and the daily stores (open interest, implied volatility, India VIX): they
   wait for the feed's REST governor (SV3, SV4). Until then a plan that needs more candles than one
   session holds reads "Not checked: needs 151 candles of 15 minutes; a day gives 25, ...", the
   eight presets that need them are not usable, and "Warming up · history loading" never shows.
-- Forward-return figures for a run's matches (how each did after it matched): they need a short
-  design first (same-day returns before the governor, multi-day ones after it).
+- Multi-day forward returns (M9.20 after G7): an entry's moves over the next days, and those of
+  a screen that checks after the close, wait for the feed's REST governor; same-day moves are
+  above.
