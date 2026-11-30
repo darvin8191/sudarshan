@@ -103,6 +103,21 @@ def clock(request, monkeypatch):
     return _Clock
 
 
+def _no_logout_on_record():
+    """No logout of every device on record: ours (SessionCutoff) and, since upstream 2.0.3.3,
+    upstream's own (SessionRevocation). An earlier test's logout stamps the real clock, later
+    than every moment this file stops the clock at, and would end each of its sessions."""
+    models = (auth_db.SessionCutoff, auth_db.SessionRevocation)
+    for model in models:  # every table first: a create waits on the session's open delete
+        model.__table__.create(auth_db.engine, checkfirst=True)
+    for model in models:
+        model.query.delete()
+    auth_db.db_session.commit()
+    auth_db.db_session.remove()
+    auth_db.session_cutoff_cache.invalidate()
+    auth_db._session_revocation_cache.invalidate()
+
+
 @pytest.fixture
 def app(monkeypatch, clock):
     """The real blueprint on a bare app, with the services behind each view replaced by fakes
@@ -120,11 +135,7 @@ def app(monkeypatch, clock):
     monkeypatch.setattr(
         auth_db, "get_api_key_for_tradingview", lambda user: FAKE_API_KEY if user == OWNER else None
     )
-    auth_db.SessionCutoff.__table__.create(auth_db.engine, checkfirst=True)
-    auth_db.SessionCutoff.query.delete()
-    auth_db.db_session.commit()
-    auth_db.db_session.remove()
-    auth_db.session_cutoff_cache.invalidate()
+    _no_logout_on_record()
 
     app = Flask("sudarshan-g5-websocket-tests")
     app.secret_key = "test-only-secret-key-" + "0" * 32  # pragma: allowlist secret
@@ -137,10 +148,7 @@ def app(monkeypatch, clock):
         user_db.db_session.remove()
 
     yield app
-    auth_db.SessionCutoff.query.delete()
-    auth_db.db_session.commit()
-    auth_db.db_session.remove()
-    auth_db.session_cutoff_cache.invalidate()
+    _no_logout_on_record()
 
 
 def browser(app, who: str, login=None):

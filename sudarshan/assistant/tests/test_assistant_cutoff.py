@@ -174,6 +174,9 @@ def test_ending_the_owners_sessions_ends_ai_access_too(risk_store, monkeypatch):
     from utils import session as sessions
 
     monkeypatch.setattr(auth_db, "set_sessions_valid_after", lambda username, when: True)
+    # Upstream's record of the same ending (since 2.0.3.3) too: written for real it stamps the
+    # real clock, and every later test's session with an earlier one reads as ended.
+    monkeypatch.setattr(auth_db, "revoke_all_sessions", lambda username: True)
     monkeypatch.setattr(auth_db, "clear_browser_sessions", lambda username: None)
     monkeypatch.setattr(auth_db, "clear_user_sessions", lambda username: None)
     reasons = []
