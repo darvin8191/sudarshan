@@ -11,11 +11,10 @@ The catch-up with OpenAlgo 2.0.3.6, its release of 26 Nov 2026 (v0.18.0 carried 
 round of fixes on top. What you will notice: **sandbox fills now pay brokerage and statutory
 charges**, on by default, with one setting for you to make; **signing in is stricter**: an Upstox
 login in the browser completes only if SUDARSHAN started it, and a password reset works once and
-lapses; **a screen left open loses its prices** whenever the Upstox login changes (at 08:35, say)
-until you open another screen or reload it; **new pages**: Order alerts, Broker Configuration, a
-rebuilt Select Broker, Sandbox Charges with its calculator, Strike Profile and Sector Rotation; and
-**the Journal's and a portfolio tab's charts** are drawn by the new chart engine, every chart with
-SUDARSHAN's mark.
+lapses; **open screens reconnect for a moment** whenever the Upstox login changes, at 08:35 for
+example; **new pages**: Order alerts, Broker Configuration, a rebuilt Select Broker, Sandbox
+Charges with its calculator, Strike Profile and Sector Rotation; and **the Journal's and a
+portfolio tab's charts** are drawn by the new chart engine, every chart with SUDARSHAN's mark.
 Auto-login works as before, with one fix. The reviews found SUDARSHAN's own order code unchanged;
 two OpenAlgo changes reach order paths, and both were checked neutral for you (below). It includes
 everything in v0.18.0. **Publish it on Tuesday 1 Dec from 15:30, once v0.18.0's first session has
@@ -31,12 +30,10 @@ ended with no fault: it installs after 16:00, and Wednesday 2 Dec is its first t
   email. A reset started before the install has to be started again.
 - **A logout or a password change on the laptop signs the phone out** at its next tap, and a copied
   sign-in that never reached the Upstox login stops working after a logout.
-- **At 08:35, and whenever you log in to Upstox by hand or log out,** OpenAlgo now closes every
-  open screen's price connection, and SUDARSHAN's screens do not yet connect again by themselves
-  after such a close: a screen left open says "Reconnecting" with the age of its prices until you
-  open another screen and come back, or reload the page (Still to check). A screen you open after
-  the change is not affected. Fills are still told on Telegram: SUDARSHAN's alerts service
-  connects again by itself.
+- **At 08:35, and whenever you log in to Upstox by hand or log out,** open screens show
+  "Reconnecting" for a moment and come back by themselves: OpenAlgo now closes every screen's price
+  connection when the Upstox login changes. Before the open nothing is lost; in market hours a fill
+  in that moment is still told on Telegram, a moment later.
 - **Order alerts** is a new page in the profile menu (`/alerts`). Your market alerts stay under
   Alerts (`/market-alerts`).
 - **The Journal's equity chart and a portfolio tab's value chart** hold still under the thumb, and
@@ -91,9 +88,9 @@ ended with no fault: it installs after 16:00, and Wednesday 2 Dec is its first t
   SUDARSHAN with yesterday's sign-in at the moment of the morning login could undo the new Upstox
   login while Telegram said it had worked; auto-login now records its login before it stores the
   token. A rarer case of the same kind remains (Still to check).
-- **When the Upstox login changes,** a screen left open loses its prices until you open another
-  screen or reload it (above). SUDARSHAN's alerts service connects again within about 2 seconds and
-  reads the order book again, so a fill in that moment is still told.
+- **When the Upstox login changes, open screens reconnect** (above). SUDARSHAN's alerts service
+  connects again within about 2 seconds and reads the order book again, so a fill in that moment is
+  still told.
 
 ### Broker Configuration and Select Broker
 - **Select Broker** (`/broker`) is OpenAlgo's rebuilt page: a card per broker with Login with
@@ -198,18 +195,16 @@ v0.16.0's notes give the steps.
   sign-in soon after the notice, before opening SUDARSHAN on the laptop (Still to check). If the
   notice says it failed, or the phone asks for the Upstox login, log in by hand from Select Broker
   (Login with Upstox) before 09:15, never from a saved Upstox link, and tell the next work session.
-  A screen left open since before 08:35 (the laptop, say) says "Reconnecting": reload it.
 - **Once, on the Sandbox Charges page:** 30 under "Per executed order" on the F&O Options row, then
   Save charges (D1).
 - **Nothing on the server.** No setting is added or changed.
 
 ### Checks after the install
 Orders in analyzer mode only; each goes to the Sandbox once.
-1. **First morning** (above), and: the Auto login page shows the 08:35 run ok; a screen left open
-   across 08:35 says "Reconnecting" until reloaded; after 09:15 prices read "Real-time" on the
-   phone and on /trading. Optional, on the server, this shows "OpenAlgo stored the new Upstox
-   login" and ends with "finished: ok (ok)":
-   `sudo journalctl -u sudarshan-autologin --since today`
+1. **First morning** (above), and: the Auto login page shows the 08:35 run ok; open screens may show
+   "Reconnecting" for a moment then; after 09:15 prices read "Real-time" on the phone and on
+   /trading. Optional, on the server: `sudo journalctl -u sudarshan-autologin --since today` shows
+   "OpenAlgo stored the new Upstox login" and ends with "finished: ok (ok)".
 2. **Once, after the close, signing in and out:** log out on the laptop: the phone is signed out
    at its next tap, and the Upstox login ends with the logout. On the phone, sign in with the
    password and open Select Broker: no sideways scroll, Sign out in view; tap Login with Upstox:
@@ -254,15 +249,6 @@ Orders in analyzer mode only; each goes to the Sandbox once.
 ### Still to check, or not modelled
 - **Nothing in this release has run on your server.** Auto-login with your real TOTP key was
   rehearsed against a simulated Upstox only: Wednesday's first-morning check is its first real run.
-- **A screen left open does not get its prices back by itself after a login change** (verifier,
-  V3). At 08:35, at a manual login or a logout, OpenAlgo closes every open screen's price
-  connection so that it signs in again with the new login; the browser reports that close as a
-  clean one, and the app's shared price connection (`lib/MarketDataManager.ts`) connects again only
-  after an unclean one. So a dashboard, watchlist or positions screen left open says "Reconnecting"
-  with the age of its prices until you open another screen and come back, or reload it; nothing is
-  shown as current. A phone app paused in the background, and every screen opened after the
-  change, are not affected; the phone chart and /trading use the chart engine's own connection,
-  not checked. The next release connects again after this close.
 - **A rarer morning case remains** (verifier, V1). If the phone opens SUDARSHAN with yesterday's
   sign-in within milliseconds of the morning login, the new Upstox login can be left without its
   login record. The 08:45 and 08:55 runs then skip it (it works), and the next device still on
@@ -302,10 +288,9 @@ Orders in analyzer mode only; each goes to the Sandbox once.
   order code is unchanged. It rehearsed the upgrade on databases built by v0.18.0, with a simulated
   Upstox: migrations, auto-login, two devices, a logout, a manual login and the rollback. Its five
   small points: auto-login stored its token before its login record (fixed); the sandbox's default
-  plan differs from the Journal's (decision D1); the GTT protection table (neutral, above); every
-  screen's price connection is closed at each login change, which it expected the screens to come
-  back from (they do not yet, below); and about 1,100 OpenAlgo tests for the parts SUDARSHAN shares
-  ran in no CI job (now one does).
+  plan differs from the Journal's (decision D1); the GTT protection table (neutral, above); screens
+  reconnect at each login change (above); and about 1,100 OpenAlgo tests for the parts SUDARSHAN
+  shares ran in no CI job (now one does).
 - **The phone review said: publish yes,** with no new order path: the ticket sends the same 53
   recorded requests. Its middle point: the Journal's and a portfolio tab's charts slid under the
   thumb, drew nothing for one day and crowded a few days into a corner (fixed). Of its ten small
@@ -321,14 +306,16 @@ Orders in analyzer mode only; each goes to the Sandbox once.
   ticket's golden test passes 53 of 53. It ran the phone checks as CI does: 153 passed, 4 skipped
   and none failed; the changed and new ones passed again with Larger text and Compact rows, and
   with international grouping (32 of 32 each). The new CI job runs all 33 files on its list (1,100
-  tests) and fails when one of them fails. Its three points are on no order path and go to the
-  next release. The middle one, found while these notes were written: SUDARSHAN's screens do not
-  connect again after OpenAlgo closes their price connection at a login change (V3, under Still to
-  check; the browser reports that close as a clean one, and the app connects again only after an
-  unclean one). The two small ones: the rarer morning case under Still to check, proved with a
-  probe (a request on yesterday's sign-in cleared the morning login's record just after its token,
-  and the next such request ended the login; the order before the fix kept the record), and the
-  gap in the check that every chart carries the mark.
+  tests) and fails when one of them fails. It found three points, none on an order path. The
+  middle one was fixed before this release was published: OpenAlgo closes every screen's price
+  connection at a login change, the browser reports that close as a clean one, and the app's
+  shared price connection came back only after an unclean one, so a screen left open across 08:35
+  would have stayed on "Reconnecting" until reloaded. It now connects again after such a close,
+  and a test that fails on the old code proves it. The two small points go to the next release:
+  the rarer morning case under Still to check, proved with a probe (a request on yesterday's
+  sign-in cleared the morning login's record just after its token, and the next such request ended
+  the login; the order before the fix kept the record), and the gap in the check that every chart
+  carries the mark.
 
 ## v0.18.0 (30 Nov 2026)
 
