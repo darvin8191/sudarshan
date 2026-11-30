@@ -118,7 +118,34 @@ test.afterEach(() => {
   expect(caught.outside, 'a request to another host').toEqual([])
 })
 
-async function serve(page: Page) {
+/**
+ * Review L5: the Results tab's rows, two long share names with a chip and two options, priced at
+ * the run (in paise, as results come) since no tick comes here.
+ */
+const NEW_CHIP = { kind: 'new', text: 'New', icon: 'circle-plus', tone: 'brand', name: 'New in this run', note: '' }
+function results() {
+  const rows = [
+    ['BAJAJ-AUTO', 'NSE', NEW_CHIP, 'RSI 61.2 · OI +4.1%', 941_250, 1.84],
+    ['BAJAJFINSV', 'NSE', NEW_CHIP, 'RSI 58.7 · OI +2.9%', 201_135, -0.62],
+    ['BANKNIFTY30DEC2658500PE', 'NFO', null, 'OI +12.4%', 104_825, 4.55],
+    ['NIFTY24NOV2625900CE', 'NFO', null, 'OI +8.0%', 13_350, 10.88],
+  ] as const
+  return {
+    screen_id: 4,
+    run: {
+      id: 70, screen_id: 4, at: NOW - 120_000, candle: '13:45 to 14:00', matches: 4, entered: 2,
+      exited: 0, marks: [],
+    },
+    rows: rows.map(([symbol, exchange, chip, values, ltp, change], index) => ({
+      member_id: 100 + index, symbol, exchange, rank: index + 1, values, forming: false, chip,
+      ltp, change_pct: change,
+    })),
+    not_checked: { count: 0, reasons: [] },
+    ex_dates: null,
+  }
+}
+
+async function serve(page: Page, { tab = 'returns' }: { tab?: 'returns' | 'results' } = {}) {
   await page.clock.install({ time: NOW })
   page.on('request', (request) => {
     const url = new URL(request.url())
@@ -151,6 +178,7 @@ async function serve(page: Page) {
       return ok(answer(url.searchParams.get('all') === '1'))
     },
     '/sudarshan/screener/api/alerts/seen': () => ok({ seen: 0, unseen_alerts: 0 }),
+    '/sudarshan/screener/api/screens/4/results': () => ok(results()),
   }
   await page.route(
     (url) => /^\/(api|auth|sudarshan|admin|socket\.io)\//.test(url.pathname),
@@ -161,9 +189,10 @@ async function serve(page: Page) {
       return route.fulfill(found ? found(url) : json({ status: 'error', message: 'not here' }, 404))
     }
   )
-  await page.goto('/screener?screen=4&tab=returns')
+  await page.goto(tab === 'results' ? '/screener?screen=4' : '/screener?screen=4&tab=returns')
   await page.clock.resume()
-  await expect(page.getByRole('heading', { name: 'How entries moved after they entered' })).toBeVisible()
+  if (tab === 'results') await expect(page.locator('[data-result]').first()).toBeVisible()
+  else await expect(page.getByRole('heading', { name: 'How entries moved after they entered' })).toBeVisible()
 }
 
 /** Sideways scroll, small targets and figures in colour alone, as the phone draws them. */
@@ -254,3 +283,62 @@ for (const shape of [
     })
   })
 }
+
+/**
+ * v0.18.0 review L5, from before this release: at 320 x 640 with Larger text a Results row cut a
+ * share's name beside its chip ("BAJAJ..."). Every name is whole, broken only between its parts,
+ * its chip and figures inside the row, and nothing scrolls sideways.
+ */
+test.describe('the Results rows at 320 x 640 with Larger text (L5)', () => {
+  test.use({ viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true })
+
+  test('show every name whole beside its chip and its figures', async ({ page }, info) => {
+    await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+    await serve(page, { tab: 'results' })
+    await expect(page.locator('[data-result]')).toHaveCount(4)
+    const found = await page.evaluate(() => {
+      const doc = document.documentElement
+      const tops = (range: Range) => new Set([...range.getClientRects()].map((at) => Math.round(at.top)))
+      const rows = [...document.querySelectorAll<HTMLElement>('[data-result] > button')].map((button) => {
+        const edge = button.getBoundingClientRect()
+        const title = button.querySelector('span[title]') as HTMLElement
+        const text = title.firstChild as Text
+        const split: string[] = []
+        let from = 0
+        for (const word of (title.textContent ?? '').split(' ')) {
+          const range = document.createRange()
+          range.setStart(text, from)
+          range.setEnd(text, from + word.length)
+          if (tops(range).size > 1) split.push(word)
+          from += word.length + 1
+        }
+        const outside = [...button.querySelectorAll<HTMLElement>('span')].filter((part) => {
+          const box = part.getBoundingClientRect()
+          return box.width > 0 && (box.left < edge.left - 0.5 || box.right > edge.right + 0.5)
+        }).length
+        const figures = button.lastElementChild as HTMLElement
+        return {
+          name: title.textContent,
+          cut: title.scrollWidth > title.clientWidth,
+          split,
+          outside,
+          crowded: title.getBoundingClientRect().right > figures.getBoundingClientRect().left + 0.5,
+        }
+      })
+      return { sideways: doc.scrollWidth > doc.clientWidth, rows }
+    })
+    info.annotations.push({ type: 'rows', description: JSON.stringify(found.rows) })
+    expect(found.sideways, 'sideways scroll').toBe(false)
+    expect(found.rows.map((row) => row.name)).toEqual(
+      expect.arrayContaining(['BAJAJ-AUTO', 'BAJAJFINSV', 'BANKNIFTY 58500 PE'])
+    )
+    for (const row of found.rows) {
+      expect.soft(row.cut, `${row.name}: the name is cut`).toBe(false)
+      expect.soft(row.split, `${row.name}: a part broken across lines`).toEqual([])
+      expect.soft(row.outside, `${row.name}: parts past the row`).toBe(0)
+      expect.soft(row.crowded, `${row.name}: the name runs into the figures`).toBe(false)
+    }
+    await page.locator('[data-result]').last().scrollIntoViewIfNeeded()
+    await page.screenshot({ path: info.outputPath('results-320-large.png') })
+  })
+})
