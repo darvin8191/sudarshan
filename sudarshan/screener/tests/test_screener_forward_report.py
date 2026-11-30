@@ -236,7 +236,9 @@ def test_the_op_answers_the_screens_entries_with_todays_measured_on_the_fly(serv
         "From 2 entries since its conditions changed (24 Nov). Earlier: 1 more. Entries are kept "
         "from 20 Nov 2026."
     )
-    assert got["words"]["line"] == "Worked out at 11:20 from the screener's own prices."
+    assert (
+        got["words"]["line"] == "Worked out at 11:20 on Wed 25 Nov from the screener's own prices."
+    )
     today = got["rows"][0]
     assert today["session"] == 20261125 and today["price"] == 100000
     assert today["moves"]["1"] == "0.50" and today["moves"]["3"] == "0.80"

@@ -97,7 +97,7 @@ function answer(all: boolean) {
         : 'From 18 entries since its conditions changed (12 Nov). Earlier: 9 more.',
       caution:
         "Not a backtest: this screen's own entries as they happened, measured from the price at its check, before charges and slippage. Past moves do not say what comes next.",
-      line: "Worked out at 14:02 from the screener's own prices.",
+      line: "Worked out at 14:02 on Wed 25 Nov from the screener's own prices.",
     },
   }
 }

@@ -136,7 +136,7 @@ function answer(extra: Record<string, unknown> = {}) {
       sample: 'From 30 entries on 3 sessions, 20 Nov to 25 Nov 2026.',
       caution:
         "Not a backtest: this screen's own entries as they happened, measured from the price at its check, before charges and slippage. Past moves do not say what comes next.",
-      line: "Worked out at 14:02 from the screener's own prices.",
+      line: "Worked out at 14:02 on Wed 25 Nov from the screener's own prices.",
     },
     ...extra,
   }
@@ -158,6 +158,29 @@ const reads = () =>
   http.get.mock.calls.filter(([url]) => String(url).endsWith('/screens/4/returns')).length
 
 describe('the After entry tab', () => {
+  it('keeps "(of 30)" on one line and gives an index its price in points (L6)', async () => {
+    const index = {
+      entry_id: 29,
+      session: 20261125,
+      at: Date.parse('2026-11-25T11:00:05+05:30'),
+      symbol: 'NIFTY',
+      exchange: 'NSE_INDEX',
+      price: 2591235,
+      moves: { '1': '0.10', '3': null, '5': null, '10': null, close: null },
+      pending: [],
+    }
+    http.get.mockImplementation(() => ok(answer({ rows: [...answer().rows, index] })))
+    render(<Returns screen={ROW} />)
+    const plain = await screen.findByRole('region', { name: 'After 1 candle (15 min)' })
+    expect(within(plain).getByText(/^Rose 20/).textContent).toBe(
+      'Rose 20 · Fell 9 · Unchanged 1 (of\u00a030)'
+    )
+    const nifty = document.querySelector('[data-entry="29"]')
+    expect(nifty).toHaveTextContent('25 Nov 11:00 · 25,912.35')
+    expect(nifty?.textContent).not.toContain('₹')
+    expect(document.querySelector('[data-entry="30"]')).toHaveTextContent('₹1,428.25')
+  })
+
   it('shows each sample band in its own words, every figure with its sign and colour', async () => {
     render(<Returns screen={ROW} />)
     const plain = await screen.findByRole('region', { name: 'After 1 candle (15 min)' })
@@ -175,7 +198,9 @@ describe('the After entry tab', () => {
     const rough = screen.getByRole('region', { name: 'After 3 candles (45 min)' })
     expect(rough).toHaveTextContent('Few entries: a rough guide only.')
     expect(rough).toHaveTextContent('Average +0.65%')
-    expect(rough).toHaveTextContent('Not measured: 18 (10 checked late, 8 screener not watching)')
+    expect(rough).toHaveTextContent(
+      'Not measured: 18 (10 checked late, 8 while the screener was not watching)'
+    )
 
     const few = screen.getByRole('region', { name: 'After 5 candles (1 h 15 min)' })
     expect(few).toHaveTextContent('6 measured: too few to work out a rate.')
@@ -213,7 +238,9 @@ describe('the After entry tab', () => {
     const { container } = render(<Returns screen={ROW} />)
     await screen.findByRole('switch', { name: 'Show earlier entries too' })
     expect(container.textContent).not.toMatch(/real-time/i)
-    expect(screen.getByText("Worked out at 14:02 from the screener's own prices.")).toBeVisible()
+    expect(
+      screen.getByText("Worked out at 14:02 on Wed 25 Nov from the screener's own prices.")
+    ).toBeVisible()
     const targets = [...screen.getAllByRole('switch'), ...screen.getAllByRole('button')]
     expect(targets.map((button) => button.textContent)).toEqual([
       'Show earlier entries too',
