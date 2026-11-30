@@ -12,6 +12,12 @@ The first test asserts that on the shared server itself, in a subprocess:
 ``init_app`` on the module-level ``socketio`` rebinds it, and this suite
 shares one interpreter. The rest use a server of their own with the same
 handler, so they can sign a session in and out.
+
+SUDARSHAN (SIO1): the default namespace's handler is the fork's stricter
+``extensions._connect_owner_only`` (the owner's valid session only; an
+admitted socket joins the room broadcasts go to), registered instead of
+upstream's ``require_signed_in_session``. The server below carries that
+handler, with the owner being the test's user.
 """
 
 from __future__ import annotations
@@ -76,6 +82,7 @@ def server(monkeypatch):
     does, so a test decides exactly what the browser's cookie holds.
     """
     import database.auth_db as auth_db
+    import database.user_db as user_db
     import extensions
     import utils.session as session_utils
 
@@ -83,6 +90,10 @@ def server(monkeypatch):
     revoked = {"at": None}
     monkeypatch.setattr(auth_db, "get_sessions_revoked_at", lambda username: revoked["at"])
     monkeypatch.setattr(auth_db, "get_pre_broker_revoked_at", lambda username: None)
+    # SUDARSHAN: the fork's handler admits the owner (the admin account) alone.
+    monkeypatch.setattr(
+        user_db, "find_user_by_username", lambda *_args: types.SimpleNamespace(username="trader")
+    )
 
     app = Flask(__name__)
     app.config["SECRET_KEY"] = "test-only"
@@ -94,7 +105,7 @@ def server(monkeypatch):
         return "ok"
 
     sio = extensions.SerializedSocketIO(async_mode="threading")
-    sio.on_event("connect", extensions.require_signed_in_session)
+    sio.on_event("connect", extensions._connect_owner_only)  # SUDARSHAN: SIO1
     sio.init_app(app)
     return types.SimpleNamespace(app=app, sio=sio, revoked=revoked)
 
