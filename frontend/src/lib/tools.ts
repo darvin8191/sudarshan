@@ -15,11 +15,13 @@ import {
   ChartColumnBig,
   FolderKanban,
   Gauge,
+  Grid3x3,
   History,
   Layers3,
   LineChart,
   type LucideIcon,
   Mountain,
+  Orbit,
   PieChart,
   PiggyBank,
   Shapes,
@@ -91,7 +93,7 @@ export const tools: Tool[] = [
     description:
       'Which NSE sectors, stocks and indices are leading, weakening, lagging or improving against a benchmark, with daily or weekly trails',
     href: '/sector-rotation',
-    color: 'bg-cyan-500',
+    icon: Orbit, // SUDARSHAN T2: an icon on the brand tint, not upstream's colour
   },
   {
     title: 'Option Chain',
@@ -155,7 +157,7 @@ export const tools: Tool[] = [
     description:
       'GEX and DEX heatmap by strike and expiry with per-expiry peaks, gamma flip, call and put walls',
     href: '/strikeprofile',
-    color: 'bg-blue-600',
+    icon: Grid3x3, // SUDARSHAN T2: an icon on the brand tint, not upstream's colour
   },
   {
     title: 'Gamma Density',
