@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { loadExpiries, loadInstrument, loadPreviousOi } from './api'
+import { loadDailyBars, loadExpiries, loadInstrument, loadPreviousOi } from './api'
 
 /** Epoch seconds of midnight in India on a day of October 2026, as daily history stamps it. */
 const day = (d: number) => Date.UTC(2026, 9, d) / 1000 - 19_800
@@ -45,6 +45,42 @@ describe("yesterday's open interest (C9)", () => {
       vi.fn(async () => Promise.reject(new Error('offline')))
     )
     expect(await loadPreviousOi('key', 'SBIN', 'NSE', now)).toBeNull()
+  })
+})
+
+describe('daily candles, read once as a first snapshot (N2.1)', () => {
+  it('asks for the days given and keeps each day once, oldest first, by its date in India', async () => {
+    const fetchMock = answer([
+      { timestamp: day(19), open: 13, high: 14, low: 12.5, close: 13.4, volume: 0, oi: 0 },
+      { timestamp: day(16), open: 12, high: 13, low: 11.5, close: 12.9, volume: 10, oi: 5 },
+      { timestamp: day(19) * 1000, close: 13.5 }, // the same day again, in milliseconds: the last wins
+      { timestamp: day(21), close: 99 }, // after the last day asked: not kept
+      { timestamp: 'x', close: 1 },
+    ])
+    const bars = await loadDailyBars('key', 'INDIAVIX', 'NSE_INDEX', '2026-10-10', '2026-10-19')
+    expect(bars).toEqual([
+      { day: '2026-10-16', open: 12, high: 13, low: 11.5, close: 12.9, volume: 10, oi: 5 },
+      { day: '2026-10-19', open: null, high: null, low: null, close: 13.5, volume: null, oi: null },
+    ])
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
+      apikey: 'key',
+      symbol: 'INDIAVIX',
+      exchange: 'NSE_INDEX',
+      interval: 'D',
+      start_date: '2026-10-10',
+      end_date: '2026-10-19',
+    })
+  })
+
+  it('answers null when history could not be read, and an empty list when it has no candles', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: false, status: 500, json: async () => ({ status: 'error' }) }))
+    )
+    expect(await loadDailyBars('key', 'NIFTY', 'NSE_INDEX', '2026-01-01', '2026-10-19')).toBeNull()
+    answer([])
+    expect(await loadDailyBars('key', 'NIFTY', 'NSE_INDEX', '2026-01-01', '2026-10-19')).toEqual([])
   })
 })
 

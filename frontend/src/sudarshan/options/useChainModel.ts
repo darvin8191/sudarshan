@@ -21,6 +21,7 @@ import { instrumentOf } from '@/sudarshan/watchlist/follow'
 import { statusLine, type TickDirection } from '@/sudarshan/watchlist/rows'
 import { type Listing, type ReadState, readChain, readFallback } from './api'
 import { type ChainModel, type ChainSnapshot, chainModel } from './model'
+import { VIX_KEY } from './volContext'
 import { atmStrike, type FollowPlan, followPlan, nextCentre, type StrikeKeys } from './window'
 
 /** The quiet re-sync while the page is in view and the market is open. */
@@ -50,6 +51,8 @@ export interface LiveChain {
   plan: FollowPlan
   lines: ReadonlyMap<string, SymbolData>
   directions: ReadonlyMap<string, TickDirection>
+  /** N2.1: India VIX's line while `vix` asks for it and a frame has come. */
+  vix: SymbolData | undefined
   refresh: () => void
 }
 
@@ -64,6 +67,7 @@ export function useChainModel({
   marketOpen,
   now,
   sheet,
+  vix = false,
   enabled = true,
 }: {
   listing: Listing | null
@@ -74,6 +78,8 @@ export function useChainModel({
   now: number
   /** The open sheet's instruments (EXCHANGE:SYMBOL), followed while it is open. */
   sheet?: readonly string[]
+  /** N2.1: follow India VIX too (LTP mode, inside the cap), while the IV tab shows. */
+  vix?: boolean
   enabled?: boolean
 }): LiveChain {
   const chainKey = listing && expiry ? `${listing.exchange}:${listing.underlying}:${expiry}` : null
@@ -113,10 +119,11 @@ export function useChainModel({
         centre: centreStrike,
         spot: spotKey,
         spotMode,
+        context: vix ? [VIX_KEY] : [],
         future: futureKey,
         sheet: sheetKey === '' ? [] : sheetKey.split(','),
       }),
-    [ladder, centreStrike, spotKey, spotMode, futureKey, sheetKey]
+    [ladder, centreStrike, spotKey, spotMode, vix, futureKey, sheetKey]
   )
   const quoteSet = useMemo(() => plan.quote.map(instrumentOf), [plan.quote])
   const ltpSet = useMemo(() => plan.ltp.map(instrumentOf), [plan.ltp])
@@ -274,8 +281,9 @@ export function useChainModel({
 
   let lastTickAt: number | null = null
   let lastUpdateAt: number | null = null
-  for (const each of [...quote.lines.values(), ...last.lines.values()]) {
-    if (each.lastUpdate === undefined) continue
+  for (const [key, each] of [...quote.lines, ...last.lines]) {
+    // India VIX ticking says nothing of the chain's own figures (N2.1).
+    if (each.lastUpdate === undefined || key === VIX_KEY) continue
     if (lastUpdateAt === null || each.lastUpdate > lastUpdateAt) lastUpdateAt = each.lastUpdate
     if (each.updateSource === 'websocket' && (lastTickAt === null || each.lastUpdate > lastTickAt))
       lastTickAt = each.lastUpdate
@@ -315,6 +323,7 @@ export function useChainModel({
     plan,
     lines: quote.lines,
     directions: quote.directions,
+    vix: vix ? last.lines.get(VIX_KEY) : undefined,
     refresh: useCallback(() => read(true), [read]),
   }
 }

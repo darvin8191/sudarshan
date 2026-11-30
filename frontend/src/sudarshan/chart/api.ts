@@ -109,6 +109,65 @@ export async function loadIntervals(apiKey: string): Promise<IntervalGroup[] | n
 /** The date in India of an instant, YYYY-MM-DD. */
 const indiaDay = (ms: number) => new Date(ms + 19_800_000).toISOString().slice(0, 10)
 
+/** One daily candle: the date in India it belongs to, and each figure (null when not sent). */
+export interface DailyBar {
+  day: string
+  open: number | null
+  high: number | null
+  low: number | null
+  close: number | null
+  volume: number | null
+  oi: number | null
+}
+
+const figure = (value: unknown, zero = false): number | null => {
+  const n = Number(value)
+  return value !== null && value !== undefined && Number.isFinite(n) && (zero ? n >= 0 : n > 0)
+    ? n
+    : null
+}
+
+/**
+ * Daily candles from `fromDay` to `toDay` (dates in India, both included), oldest first, from
+ * `/api/v1/history`; null when they could not be read. A first snapshot, never read on a timer
+ * (rule 7). Callers end at yesterday: a day that has not closed is not a daily candle (OpenAlgo
+ * would make today's from a quote). Shared by the IV tab (N2.1) and the watchlist (N4.3).
+ */
+export async function loadDailyBars(
+  apiKey: string,
+  symbol: string,
+  exchange: string,
+  fromDay: string,
+  toDay: string
+): Promise<DailyBar[] | null> {
+  const rows = await post<Array<Record<string, unknown>>>('history', {
+    apikey: apiKey,
+    symbol,
+    exchange,
+    interval: 'D',
+    start_date: fromDay,
+    end_date: toDay,
+  })
+  if (!Array.isArray(rows)) return null
+  const bars = new Map<string, DailyBar>()
+  for (const row of rows) {
+    const stamp = Number(row.timestamp ?? row.time)
+    if (!Number.isFinite(stamp) || stamp <= 0) continue
+    const day = indiaDay(stamp > 1e12 ? stamp : stamp * 1000)
+    if (day < fromDay || day > toDay) continue
+    bars.set(day, {
+      day,
+      open: figure(row.open),
+      high: figure(row.high),
+      low: figure(row.low),
+      close: figure(row.close),
+      volume: figure(row.volume, true),
+      oi: figure(row.oi, true),
+    })
+  }
+  return [...bars.values()].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))
+}
+
 /**
  * A contract's open interest at the last close before today (C9), for the
  * header's change, from daily history: read once when the chart opens, never

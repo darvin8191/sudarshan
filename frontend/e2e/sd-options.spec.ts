@@ -116,9 +116,19 @@ async function serve(page: Page, state: State, path = '/options/NFO/NIFTY') {
   }))
   const seen = { chain: 0, orders: 0, history: [] as string[], subscribed: new Map<string, string>() }
   /** A leg's candles for today, from 09:15 to now, at the interval asked: made up, flat near its price. */
-  const history = (body: { symbol?: string; interval?: string }) => {
+  const history = (body: { symbol?: string; interval?: string; end_date?: string }) => {
     const symbol = String(body.symbol ?? '')
     seen.history.push(`${symbol}:${body.interval}`)
+    // N2.1: daily closes to yesterday for the IV tab's context card, one a day, made up.
+    if (body.interval === 'D' && (symbol === 'INDIAVIX' || symbol === 'NIFTY')) {
+      const end = Date.parse(`${body.end_date}T00:00:00Z`) - IST_MS
+      const data = Array.from({ length: 300 }, (_, i) => {
+        const k = 300 - i // k = 1 is yesterday
+        const close = symbol === 'INDIAVIX' ? 10 + (k % 10) : k % 2 === 0 ? 25_000 : 25_251.25
+        return { timestamp: (end - (k - 1) * 86_400_000) / 1000, open: close, high: close, low: close, close, volume: 0 }
+      })
+      return json({ status: 'success', data })
+    }
     const strike = Number(symbol.slice(12, -2))
     if (!Number.isFinite(strike) || !/(CE|PE)$/.test(symbol)) return json({ status: 'success', data: [] })
     const of = leg(strike, symbol.endsWith('CE') ? 'CE' : 'PE')
@@ -219,6 +229,8 @@ async function serve(page: Page, state: State, path = '/options/NFO/NIFTY') {
       if (slice !== null && index % 10 !== slice) continue
       const [exchange, symbol] = key.split(':')
       if (symbol === 'NIFTY') send(symbol, exchange, { ltp: SPOT + step * 0.35, prev_close: 25_803.9 })
+      else if (symbol === 'INDIAVIX')
+        send(symbol, exchange, { ltp: 13.42 + step * 0.01, prev_close: 13.11, last_trade_time: Date.now() })
       else if (symbol === FUTURE) send(symbol, exchange, { ltp: SPOT + 48 + step * 0.35 })
       else if (mode !== 'LTP') {
         const strike = Number(symbol.slice(12, -2))
@@ -540,18 +552,39 @@ test.describe('the options screen at 360 x 800', () => {
     await page.screenshot({ path: info.outputPath('oi-tab.png'), fullPage: true })
   })
 
-  test('the IV tab: ATM IV, skew, expected move, the smile and its table', async ({ page }, info) => {
-    await serve(page, OPEN)
+  test('the IV tab: ATM IV, skew, expected move, India VIX in context, the smile and its table', async ({ page }, info) => {
+    const { seen } = await serve(page, OPEN)
     await page.getByRole('tab', { name: 'IV' }).tap()
     await expect(page.locator('[data-iv-facts]')).toContainText(/ATM IV\d+\.\d%/)
     await expect(page.locator('[data-smile] [data-line="call"]')).toBeVisible()
     await expect(page.locator('[data-iv-strike]')).toHaveCount(41)
-    await expect(page.getByText('IV rank needs stored history, which is not built yet.')).toBeVisible()
+    await expect(page.getByText('IV rank needs stored history')).toHaveCount(0)
+    // N2.1: India VIX on the page's own socket (85 in all, LTP mode), its year and NIFTY's realised.
+    const context = page.locator('[data-vol-context]')
+    await expect(context.locator('[data-vix-now]')).toContainText(/India VIX13\.\d\d\+0\.\d\d \(\+\d\.\d\d%\)/)
+    await expect(context.locator('[data-feed="live"]')).toBeVisible()
+    await expect(context.locator('[data-vix-year]')).toContainText(/\d+(st|nd|rd|th) percentile of the last year · rank \d+ · year 10\.00 to 19\.00/)
+    await expect(context.locator('[data-realised]')).toContainText(/NIFTY realised \(20 sessions\) 16\.3% · ATM IV \d+\.\d%, \d+\.\d points (above|below)/)
+    await expect(context).toContainText('VIX is real-time.')
+    await expect.poll(() => seen.subscribed.size).toBe(85)
+    expect(seen.subscribed.get('NSE_INDEX:INDIAVIX')).toBe('LTP')
+    expect(seen.history.filter((each) => each.endsWith(':D')).sort()).toEqual(['INDIAVIX:D', 'NIFTY:D'])
+    // Figures never cut: each line of the card wraps within it.
+    const cut = await context.evaluate((card) =>
+      [...card.querySelectorAll<HTMLElement>('p, span')]
+        .filter((el) => el.scrollWidth > el.clientWidth + 1 || el.getBoundingClientRect().right > card.getBoundingClientRect().right + 0.5)
+        .map((el) => el.textContent)
+    )
+    expect(cut, 'figures cut at 360 px').toEqual([])
     const checks = await pageChecks(page)
     expect(checks.sideways, 'no sideways scroll').toBe(false)
     expect(checks.small, 'targets under 48 x 48').toEqual([])
+    expect(checks.colourOnly, 'figures told by colour alone').toEqual([])
     expect(await axeFindings(page)).toEqual([])
     await page.screenshot({ path: info.outputPath('iv-tab.png'), fullPage: true })
+    // Back on the Chain tab, India VIX is let go.
+    await page.getByRole('tab', { name: 'Chain' }).tap()
+    await expect.poll(() => seen.subscribed.size).toBe(84)
   })
 
   test('follows 84 instruments, 83 of them in Quote mode, and never more than 100', async ({ page }) => {

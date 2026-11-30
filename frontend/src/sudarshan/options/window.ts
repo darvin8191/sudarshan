@@ -37,7 +37,7 @@ export interface StrikeKeys {
 export interface FollowPlan {
   /** Followed in Quote mode (Upstox `full`): the legs, the future, a stock's spot, the sheet. */
   quote: readonly string[]
-  /** Followed in LTP mode: an index's spot. */
+  /** Followed in LTP mode: an index's spot, and the context. */
   ltp: readonly string[]
   /** The strikes whose legs are all followed. */
   strikes: ReadonlySet<number>
@@ -90,14 +90,16 @@ export function nextCentre({
 }
 
 /**
- * The instruments to follow, never more than `FOLLOW_CAP`: the spot, the future, the sheet's, then
- * the window's strikes from the centre outward (the nearer first, the lower of a pair first).
+ * The instruments to follow, never more than `FOLLOW_CAP`: the spot, the context (India VIX while
+ * the IV tab shows, N2.1), the future, the sheet's, then the window's strikes from the centre
+ * outward (the nearer first, the lower of a pair first).
  */
 export function followPlan({
   ladder,
   centre,
   spot,
   spotMode,
+  context = [],
   future = null,
   sheet = [],
   side = LIVE_SIDE,
@@ -107,6 +109,8 @@ export function followPlan({
   centre: number | null
   spot: string | null
   spotMode: 'LTP' | 'Quote'
+  /** Followed in LTP mode, inside the cap, before the window. */
+  context?: readonly string[]
   future?: string | null
   sheet?: readonly string[]
   side?: number
@@ -115,6 +119,7 @@ export function followPlan({
   const ltp = new Set<string>()
   const count = () => quote.size + ltp.size
   if (spot !== null) (spotMode === 'LTP' ? ltp : quote).add(spot)
+  for (const key of context) if (!quote.has(key)) ltp.add(key)
   for (const key of [...(future === null ? [] : [future]), ...sheet]) {
     if (count() >= FOLLOW_CAP) break
     if (!ltp.has(key)) quote.add(key)

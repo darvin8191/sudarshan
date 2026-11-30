@@ -2,9 +2,8 @@ import { cn } from '@/lib/utils'
 import { formatPrice } from '@/sudarshan/dashboard/format'
 import type { ChainModel } from './model'
 import { Smile, SmileKey, type SmilePoint } from './Smile'
+import { VolContext, type VolFeed } from './VolContext'
 import { strikeWords } from './words'
-
-export const NO_IV_RANK = 'IV rank needs stored history, which is not built yet.'
 
 const dash = (
   <>
@@ -52,12 +51,12 @@ function Fact({
 }
 
 /**
- * The IV tab (M11.5, O7): ATM IV, the skew and the expected move now, the smile of the expiry, and
+ * The IV tab (M11.5, O7): ATM IV, the skew and the expected move now, volatility in context (India
+ * VIX in its year, realised volatility against ATM IV: M11.10, N2.1), the smile of the expiry, and
  * the same figures as a table. IV is worked out on the phone from the followed strikes' prices
- * (Black-76 on the forward), so it moves with ticks; the far strikes are left out. IV rank is not
- * shown: it needs stored history (M11.10), and the tab says so.
+ * (Black-76 on the forward), so it moves with ticks; the far strikes are left out.
  */
-export function IvTab({ model, dim }: { model: ChainModel; dim: boolean }) {
+export function IvTab({ model, dim, vol }: { model: ChainModel; dim: boolean; vol?: VolFeed }) {
   const points = smilePoints(model)
   const move = model.expectedMove
   const stopped = model.years <= 0
@@ -85,6 +84,7 @@ export function IvTab({ model, dim }: { model: ChainModel; dim: boolean }) {
           )}
         </Fact>
       </dl>
+      {vol && <VolContext {...vol} atmIv={model.atmIv} />}
       {points.length >= 2 ? (
         <>
           <figure className="rounded-[1.125rem] border bg-card px-2 py-3 shadow-[var(--shadow-card)]">
@@ -143,7 +143,6 @@ export function IvTab({ model, dim }: { model: ChainModel; dim: boolean }) {
             : 'IV is not worked out yet: the followed strikes have no prices.'}
         </p>
       )}
-      <p className="text-xs font-medium text-muted-foreground">{NO_IV_RANK}</p>
     </section>
   )
 }
