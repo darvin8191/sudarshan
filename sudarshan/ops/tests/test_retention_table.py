@@ -98,7 +98,10 @@ def test_the_settings_the_table_names_have_the_defaults_it_says():
     assert "| 30 days, cleared when OpenAlgo starts |" in _row(table, "logs.db")
     assert 'os.getenv("HEALTH_RETENTION_DAYS", "7")' in source("utils/health_monitor.py")
     assert "| 7 days |" in _row(table, "health.db")
-    assert "purge_old_data_logs(days=7)" in source("utils/latency_monitor.py")
+    # Since upstream 2.0.3.x the number lives with the latency groups, whose orders group is kept.
+    assert "purge_old_data_logs(days=RETENTION_DAYS)" in source("utils/latency_monitor.py")
+    assert "\nRETENTION_DAYS = 7\n" in source("database/latency_groups.py")
+    assert "KEEP_FOREVER_TYPES = ORDER_TAGS" in source("utils/latency_monitor.py")
     assert "7 days (orders: for ever)" in _row(table, "latency.db")
     logging_source = source("utils/logging.py")
     assert 'os.getenv("LOG_RETENTION", "14")' in logging_source
