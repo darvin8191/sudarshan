@@ -5,6 +5,313 @@ publish. The owner publishes each release on GitHub. The server's deploy timer t
 outside 08:30-16:00 IST on trading days (09:00-15:45 until v0.3.1), keeps backups, and rolls
 back if the app does not come up healthy.
 
+## v0.19.0 (1 Dec 2026)
+
+The catch-up with OpenAlgo 2.0.3.6, its release of 26 Nov 2026 (v0.18.0 carried 2.0.2.8), and one
+round of fixes on top. What you will notice: **sandbox fills now pay brokerage and statutory
+charges**, on by default, with one setting for you to make; **signing in is stricter**: an Upstox
+login in the browser completes only if SUDARSHAN started it, and a password reset works once and
+lapses; **open screens reconnect for a moment** whenever the Upstox login changes, at 08:35 for
+example; **new pages**: Order alerts, Broker Configuration, a rebuilt Select Broker, Sandbox
+Charges with its calculator, Strike Profile and Sector Rotation; and **the Journal's and a
+portfolio tab's charts** are drawn by the new chart engine, every chart with SUDARSHAN's mark.
+Auto-login works as before, with one fix. The reviews found SUDARSHAN's own order code unchanged;
+two OpenAlgo changes reach order paths, and both were checked neutral for you (below). It includes
+everything in v0.18.0. **Publish it on Tuesday 1 Dec from 15:30, once v0.18.0's first session has
+ended with no fault: it installs after 16:00, and Wednesday 2 Dec is its first trading day.**
+
+### What changes for you from the day you install it
+- **Analyze mode now pays charges.** Every sandbox fill pays brokerage and statutory charges, taken
+  from the sandbox's available balance; P&L stays before charges. The one setting to make is below.
+- **A manual Upstox login starts from Select Broker** (Login with Upstox). A saved Upstox sign-in
+  link, an old tab or a login left for more than ten minutes no longer completes: start it again
+  from the page.
+- **A password reset works once,** within 15 minutes for a reset by TOTP and an hour for one by
+  email. A reset started before the install has to be started again.
+- **A logout or a password change on the laptop signs the phone out** at its next tap, and a copied
+  sign-in that never reached the Upstox login stops working after a logout.
+- **At 08:35, and whenever you log in to Upstox by hand or log out,** open screens show
+  "Reconnecting" for a moment and come back by themselves: OpenAlgo now closes every screen's price
+  connection when the Upstox login changes. Before the open nothing is lost; in market hours a fill
+  in that moment is still told on Telegram, a moment later.
+- **Order alerts** is a new page in the profile menu (`/alerts`). Your market alerts stay under
+  Alerts (`/market-alerts`).
+- **The Journal's equity chart and a portfolio tab's value chart** hold still under the thumb, and
+  every chart carries SUDARSHAN's corner mark, which opens nothing when tapped.
+- **New pages from OpenAlgo:** Strike Profile, Sector Rotation, Sandbox Charges and its brokerage
+  calculator, Broker Configuration, a rebuilt Select Broker and a Broker tab on Profile. Most are
+  laid out for a wide screen (Still to check).
+- **/trading:** Pivot Points and Elliott waves, redrawn icons, and any minute interval you type
+  (25 m, say), its candles opening from the session open on the server's clock.
+- **Nothing changes in what your orders send** (Order paths, below), and no setting changes on the
+  server.
+
+### Sandbox (Analyze mode): brokerage and statutory charges
+- **Every sandbox fill pays charges:** brokerage on the plan set on the Sandbox Charges page
+  (`/sandbox/commissions`), and the statutory ones (STT or CTT, exchange charges, SEBI fee, stamp
+  duty and GST), rounded as a contract note is.
+- **They come out of the available balance** as each order fills. So in Analyze mode "available"
+  is no longer capital plus P&L less margin, and it can go below zero: the order has filled, and
+  the charge is owed.
+- **P&L stays before charges** everywhere. No SUDARSHAN figure includes them: the risk layer's daily
+  figure, Goals and the Journal read P&L before charges, as before, and the Journal keeps its own
+  estimate of each sandbox trip's charges. The charges have their own totals on the Sandbox Charges
+  page, with a report by segment and by trade. Trades made before the install are not charged.
+- **Charges are on after the install, and the default plan is not yours.** The defaults: Rs 20 for
+  each executed options order, and for futures, intraday and delivery the lower of Rs 20 or 0.03%,
+  0.1% and 2.5% of the trade value. The Journal prices the same trips at your Upstox Plus plan,
+  Rs 30 for each executed order.
+- **Decided default (D1): keep the charges on, and set options brokerage to Rs 30.** On the Sandbox
+  Charges page, in Brokerage plan, type 30 under "Per executed order" on the F&O Options row, then
+  tap Save charges. It applies from the next trade. Change another segment only if you trade it in
+  Analyze mode, to what your Upstox plan charges there.
+- **Measured** (server review, one NIFTY option round trip: 1 lot of 65 bought at 100 and sold at
+  110, intraday, Rs 650 gross): the default plan charges Rs 63.95; with options brokerage at Rs 30,
+  Rs 87.55; the Journal's estimate for the same trip is Rs 87.48 (a contract note rounds STT and
+  stamp duty to the rupee, the Journal to the paisa).
+- **To switch them off,** turn off "Charge sandbox trades" on the same page; sandbox results then
+  look better than the same trades would in Live. The page's Reset to defaults, and a reset of the
+  sandbox on Sandbox Config, put the default plan back and switch charges on.
+- **A brokerage calculator** is at `/sandbox/calculator`.
+
+### Signing in: Upstox, passwords and auto-login
+- **An Upstox login in the browser completes only if SUDARSHAN started it:** from Select Broker,
+  once, within ten minutes. An answer no login started is refused before Upstox's code is used:
+  "This broker login was not started from SUDARSHAN, or it took longer than 10 minutes. Start the
+  broker login again from this page." Upstox postbacks stay refused, as since v0.5.2.
+- **A password reset works once and lapses:** 15 minutes by TOTP, an hour by email.
+- **A logout, a password change and a reset end your other devices' sign-ins.** Each is recorded
+  twice in this release (SUDARSHAN's record and OpenAlgo's), and either record signs a device out. A
+  logout also ends the Upstox login; a password change and a reset leave it in place, as before.
+- **Auto-login works as before:** 08:35, then 08:45 and 08:55 if needed, and its Telegram notice. It
+  now stores the token through OpenAlgo's new login commit. **Fixed:** a phone that opened
+  SUDARSHAN with yesterday's sign-in at the moment of the morning login could undo the new Upstox
+  login while Telegram said it had worked; auto-login now records its login before it stores the
+  token. A rarer case of the same kind remains (Still to check).
+- **When the Upstox login changes, open screens reconnect** (above). SUDARSHAN's alerts service
+  connects again within about 2 seconds and reads the order book again, so a fill in that moment is
+  still told.
+
+### Broker Configuration and Select Broker
+- **Select Broker** (`/broker`) is OpenAlgo's rebuilt page: a card per broker with Login with
+  Upstox (Open Dashboard while its session is open), Configure and Edit keys. It fits a phone, with
+  Sign out always in view, and its messages say SUDARSHAN.
+- **Broker Configuration** (`/broker/config`) keeps keys for each broker, with one broker logged in
+  at a time. Your Upstox keys are in the server's `.env` and stay there (decision D5): auto-login
+  reads them there, and the page writes new Upstox keys into `.env` when you save them.
+- **"End session and save"** is asked when you save new keys for Upstox while logged in to it. It
+  writes the new keys and ends the Upstox session at once, on every device (this browser stays
+  signed in); strategy exits wait for the next Upstox login, which uses the new keys. Use it only
+  outside market hours, with keys Upstox has issued to you.
+- **"Sign out and forget"** is asked under Forget this broker. While the Upstox keys are in `.env`,
+  the server refuses it for Upstox ("Your Upstox keys are in the .env file. Remove the broker lines
+  there to forget them.") and nothing ends. Never use it for Upstox all the same.
+- **Both questions ignore taps for half a second after they open,** so a double tap on Save cannot
+  confirm by accident.
+
+### Order alerts, charts and the rest of OpenAlgo 2.0.3.6
+- **Order alerts** (profile menu, `/alerts`): where SUDARSHAN tells you about your orders
+  (Telegram, WhatsApp, Slack, Discord) and which orders each channel hears. Telegram stays on for
+  every order, as before, and a refused exit ("nothing was sent") is still told there.
+- **The Journal's equity chart and a portfolio tab's value chart** moved to the new chart engine, as
+  OpenAlgo dropped the old one. A thumb that lands on them while you scroll moves nothing, one day
+  shows as a dot, a few days spread across the card, and the Journal's two panes are named Equity
+  and Drawdown, the drawdown with its own scale.
+- **Every chart carries SUDARSHAN's corner mark,** and a tap on it opens nothing (OpenAlgo's mark
+  opened its website). Three small OpenAlgo charts carry no mark at all, as decided: the backtest
+  panel, the health monitor's tiles and the chart test page.
+- **The P&L Tracker, Straddle and IV charts** use OpenAlgo's new chart code; the P&L Tracker keeps
+  its live MTM, and the straddle pages keep every P&L figure signed.
+- **Also from OpenAlgo:** the Strike Profile (GEX and DEX by strike and expiry) and Sector Rotation
+  tools; OpenScript studies read any minute timeframe, and intraday reads start at the session open
+  (such studies redraw); the Latency Monitor shows orders apart from data calls; /trading's
+  watchlist shows the price change; scheduled Flow workflows keep running when the database is
+  busy; holidays you added yourself are kept by upgrades. Freeze limits are unchanged (NIFTY 1800,
+  BANKNIFTY 900, FINNIFTY 1800, MIDCPNIFTY 2800, NIFTYNXT50 600, or your own values).
+- **Upstox's live feed keeps SUDARSHAN's own adapter** (OpenAlgo's rewrite is not taken); a feed
+  mode whose instruments have all moved no longer counts against Upstox's limit per connection.
+- **The rest** is in OpenAlgo's own changelog, `docs/CHANGELOG.md` in the repository, entries
+  2.0.2.9 to 2.0.3.6. Five OpenAlgo changes after 2.0.3.6 are not taken; none is a security fix or
+  touches Upstox.
+
+### What the install does this time
+- **The install tool is the one v0.15.0 brought,** as for v0.16.0 to v0.18.0. No new timer, service,
+  nginx change or setting; your `.env` is left as it is.
+- **Python packages,** from `requirements-nginx.txt`, which the install uses (`sudarshan/
+  requirements.txt` is unchanged): the openalgo SDK 2.0.5 to 2.4.1, openscript 0.8.1 to 0.9.0,
+  litellm 1.104.0 to 1.110.1, mcp 1.28.1 to 1.30.0, pydantic 2.13.4 to 2.14.3 (pydantic-core
+  2.46.4 to 2.50.4), dnspython 2.9.0 to 2.9.2, joserfc 1.7.4 to 1.7.7, tornado 6.6 to 6.6.1 and
+  setuptools 83.0.0 to 84.1.0; new: aiohttp 3.14.5 and soupsieve 4.1. Kept: fpdf2 2.9.0, fonttools
+  4.63.0, Pillow 13.0.0, gunicorn below 26 and eventlet 0.41.2. CI installs the same pins on a Linux
+  machine with your server's kind of processor.
+- **The screens are built with** openalgo-charts 2.7.5 (was 2.6.4) and openalgo-script 0.9.0 (was
+  0.8.1); lightweight-charts is gone.
+- **New migrations,** run by the install as always: `migrate_muhurat_2026.py` (NCO's Muhurat row),
+  `migrate_broker_keys.py` (saved broker keys, sign-out records, broker logins under way),
+  `migrate_alert_channels.py` (Order alerts), `migrate_password_reset_grants.py` (single-use
+  resets) and `migrate_sandbox_charges.py` (ten charge columns, and 21 settings with charges on).
+  The last three are required: if one fails, the install rolls back. Changed:
+  `migrate_strategy_module.py` adds a run's broker account (left empty for Upstox), and
+  `migrate_market_holidays.py` is OpenAlgo's rewrite, which keeps the holidays you added.
+- **Rehearsed on a copy built as your server is** (server review): v0.18.0's code made and migrated
+  the databases (40 of 40) and filled them as you use them; the new migrations ran twice (45 of 45
+  each time) and kept your holidays, freeze limits, sessions, logout record and sandbox funds; the
+  new release then ran with a simulated Upstox.
+- **If the install rolls back,** it puts back the code, the screens and the copies of the databases
+  it took first. The rehearsal also ran v0.18.0's code on the migrated databases themselves: it read
+  and wrote them (9 of 9 checks), and its own auto-login completed.
+
+### Order paths
+- **SUDARSHAN's own order code is unchanged** from v0.18.0: place, modify, cancel, smart orders,
+  Exit and Exit all, the risk layer, the one-exit-at-a-time guard, the scalping closes and the
+  Upstox order files (a few comment lines aside). The phone's order ticket sends the same requests
+  (53 recorded cases).
+- **The strategy module now records the broker a Live run trades on** (OpenAlgo's broker binding).
+  SUDARSHAN logs in to Upstox only, so a run's orders and exits go as before; they would be
+  refused, with a sentence and the run kept managed, only while OpenAlgo was logged in to another
+  broker. A run open across the install keeps Upstox.
+- **Upstox GTT orders with a MARKET leg** take their market protection from OpenAlgo's revised table
+  (`utils/mpp_slab.py`). Checked: the same protection in all 66 cases of option, future, share and
+  index. Only a share whose symbol ends in CE or PE, when the contract list does not name it, is now
+  read as a share instead of an option, which is right.
+- **The order ticket's one change** (OpenAlgo's) applies only to /trading's chart, which passes its
+  own route.
+
+### What ships switched off
+Unchanged from v0.18.0: Watchlists v2, market alerts (with Time alerts), the screener, the TRINETRA
+view, charts across devices, a reversal judged on fills and the family view. v0.18.0's and
+v0.16.0's notes give the steps.
+
+### What you must do
+- **Publish it on Tuesday 1 Dec, from 15:30, once v0.18.0's first session has ended,** and only if
+  About shows v0.18.0 and Tuesday showed no fault. It installs after 16:00 (within about ten minutes
+  of 16:00, or of its build finishing if published later), and **Wednesday 2 Dec is its first
+  trading day.**
+- **If Tuesday is missed, publish by Wednesday 2 Dec at the latest.** The F&O close moves to 15:45
+  on Monday 7 Dec, and this release should have two sessions before that. Otherwise publish from
+  Tuesday 8 Dec, not on Thursday 3 or Friday 4 Dec.
+- **Wednesday 2 Dec, from 08:35, the first-morning check:** the auto-login's Telegram notice
+  arrives, and signing in on the phone with the password goes straight to the dashboard. Do that
+  sign-in soon after the notice, before opening SUDARSHAN on the laptop (Still to check). If the
+  notice says it failed, or the phone asks for the Upstox login, log in by hand from Select Broker
+  (Login with Upstox) before 09:15, never from a saved Upstox link, and tell the next work session.
+- **Once, on the Sandbox Charges page:** 30 under "Per executed order" on the F&O Options row, then
+  Save charges (D1).
+- **Nothing on the server.** No setting is added or changed.
+
+### Checks after the install
+Orders in analyzer mode only; each goes to the Sandbox once.
+1. **First morning** (above), and: the Auto login page shows the 08:35 run ok; open screens may show
+   "Reconnecting" for a moment then; after 09:15 prices read "Real-time" on the phone and on
+   /trading. Optional, on the server: `sudo journalctl -u sudarshan-autologin --since today` shows
+   "OpenAlgo stored the new Upstox login" and ends with "finished: ok (ok)".
+2. **Once, after the close, signing in and out:** log out on the laptop: the phone is signed out
+   at its next tap, and the Upstox login ends with the logout. On the phone, sign in with the
+   password and open Select Broker: no sideways scroll, Sign out in view; tap Login with Upstox:
+   it completes and comes back to the Dashboard. Then sign in on the laptop and change the
+   password: the phone is signed out again at its next tap, and the Upstox login stays.
+3. **Order alerts:** Telegram shows Ready, and Send test reaches Telegram. One Analyze-mode order
+   from the phone raises its Telegram alert, and so does a refused exit ("nothing was sent").
+4. **Sandbox Charges,** after setting the plan: one Analyze-mode NIFTY option round trip shows its
+   charges in the page's report, and its Journal trip shows about the same charges.
+5. **Charts on the phone:** in Journal, Analytics, put a thumb on the equity chart and drag up: the
+   line and its scale stay; Today (or Month on the 1st) shows a dot; Equity and Drawdown are named,
+   and SUDARSHAN's mark is in the corner. A portfolio tab's value chart stays the same under the
+   same drag. P&L Tracker, Straddle and IV Chart: SUDARSHAN's mark, a tap on it opens nothing, and
+   the straddle's P&L figures are signed.
+6. **Data pages:** Holidays keeps the holidays you added; Freeze limits shows NIFTY 1800, BANKNIFTY
+   900, FINNIFTY 1800, MIDCPNIFTY 2800 and NIFTYNXT50 600 (or your own values).
+7. **One Analyze-mode session** through place, modify, cancel, smart orders, Exit and Exit all,
+   scalping Close and Close all, a strategy batch run and a signal run, GTT, and the kill switch on,
+   exit and off. On the phone, held on its side, cancel one open sandbox order from the wide Order
+   Book: it asks, sends once and shows "Cancel sent". Upright, Repeat a cancelled order: the ticket
+   opens with its figures; place it once. Turn Protect on for one sandbox position and off again:
+   one change each time.
+8. **/trading on the laptop, in Analyze mode:** pick 25 m: candles open at 09:15, 09:40, 10:05 and
+   on; "Real-time" shows only while ticks arrive; the toolbar fits a 1366 px screen.
+9. **Profile:** Display still offers Larger text, Compact rows and grouping; the Broker tab names
+   Upstox as logged in.
+10. **First Live session:** read only; compare positions, orders and funds with the Upstox app.
+
+### What is refused now that used to be accepted
+- **An Upstox login in the browser that SUDARSHAN did not start:** a saved Upstox link, an old tab,
+  a login left for more than ten minutes or one already used (the sentence above).
+- **A password reset** used a second time, or after 15 minutes (TOTP) or an hour (email), and one
+  started before the install.
+- **A copy of a sign-in cookie** that never reached the Upstox login, after a logout; and such a
+  sign-in, at the 03:00 rollover.
+- **Forgetting Upstox's keys** on Broker Configuration while they are in `.env` (a new page).
+- **A Live strategy run's orders while OpenAlgo is logged in to another broker,** and a login to
+  another broker while a Live run is open; neither happens while you trade on Upstox alone.
+- Nothing else that worked before is refused. A downgrade by hand to v0.18.0 is not refused either:
+  v0.18.0's code ran on the migrated databases in the rehearsal.
+
+### Still to check, or not modelled
+- **Nothing in this release has run on your server.** Auto-login with your real TOTP key was
+  rehearsed against a simulated Upstox only: Wednesday's first-morning check is its first real run.
+- **A rarer morning case remains** (verifier, V1). If the phone opens SUDARSHAN with yesterday's
+  sign-in within milliseconds of the morning login, the new Upstox login can be left without its
+  login record. The 08:45 and 08:55 runs then skip it (it works), and the next device still on
+  yesterday's sign-in, the laptop say, ends it, at any time of the day. A sign-in on any device
+  after 08:35 closes it, which is why the first-morning check signs in on the phone first. The next
+  release fixes it at its cause.
+- **A narrower case of the same kind** (fix round): a request on yesterday's sign-in whose check
+  lands just before auto-login's record and whose ending lands just after its token still ends the
+  new login. And a manual Upstox login from Select Broker records its session after the token, as
+  OpenAlgo writes it, so it keeps the window auto-login had.
+- **The chart engine's own browser checks** (14, in the openalgo-charts repository) were not run.
+  /trading and the phone chart are covered by SUDARSHAN's tests and phone checks.
+- **Two records of each logout** are kept for this release (decision D6); the next release moves
+  SUDARSHAN's onto OpenAlgo's.
+- **From the phone review, not fixed yet:** Order alerts' boxes for each kind of order are 16 px,
+  and the page is headed "Alerts", like market alerts (L2); Strike Profile, Sector Rotation and the
+  Sandbox Charges pages are laid out for a wide screen, and Strike Profile's Auto refresh, off
+  unless you turn it on, reads prices every 60 s (L5); Broker Configuration does not carry
+  SUDARSHAN's name, and its broker banners say OpenAlgo (L6); the Broker tab's "logged in" badge is
+  white on green, hard to read in sunlight (L7); /trading's toolbar fits a 1366 px screen with 9 px
+  to spare in Analyze mode, and scrolls at 1280 px (L8); on a derived interval such as 25 m, a
+  study's higher-timeframe value is taken as final by the browser's clock (L9). Also on Select
+  Broker: 32 px buttons, the Active badge's contrast, and Documentation opening OpenAlgo's site.
+- **The charts' fix:** the portfolio value chart is checked by unit tests, not in a browser; the
+  mark sits over the drawdown pane's lower left; the equity chart's first date can be cut at the
+  left edge.
+- **The check that every chart carries the mark** catches a chart made with options but no mark,
+  not one made with no options at all (verifier, V2). Every chart today carries it.
+- **Not taken from OpenAlgo:** its changes to the Upstox adapter (a decision for later), and the
+  five changes after 2.0.3.6.
+- **Not in this release:** Live automation and Protect in Live.
+
+### Reviews
+- **The server review said: publish yes.** Family privacy holds: every new OpenAlgo route is
+  classified and refuses a family viewer, and `/alerts` shows a family phone nothing. It marked
+  order paths as changed for the two OpenAlgo changes above, both checked neutral; SUDARSHAN's own
+  order code is unchanged. It rehearsed the upgrade on databases built by v0.18.0, with a simulated
+  Upstox: migrations, auto-login, two devices, a logout, a manual login and the rollback. Its five
+  small points: auto-login stored its token before its login record (fixed); the sandbox's default
+  plan differs from the Journal's (decision D1); the GTT protection table (neutral, above); screens
+  reconnect at each login change (above); and about 1,100 OpenAlgo tests for the parts SUDARSHAN
+  shares ran in no CI job (now one does).
+- **The phone review said: publish yes,** with no new order path: the ticket sends the same 53
+  recorded requests. Its middle point: the Journal's and a portfolio tab's charts slid under the
+  thumb, drew nothing for one day and crowded a few days into a corner (fixed). Of its ten small
+  points the fix round fixed four: Select Broker's sideways scroll and words (L1), Broker
+  Configuration's two questions taking a tap in their first half second (L3), OpenAlgo's mark and
+  link on its charts (L4), and a phone check that measured before the fonts arrived (L10). The rest
+  are under Still to check.
+- **The fix round** fixed those seven points, each with a test that fails on the old code, and
+  added a CI job that runs 1,100 OpenAlgo tests for sign-in, sessions, order alerts and sandbox
+  charges. All nine CI jobs passed.
+- **A verifier then checked the fix round: publish yes.** All seven are closed, each checked with a
+  test or a run of its own. No order path changed: the round touches no order file, and the
+  ticket's golden test passes 53 of 53. It ran the phone checks as CI does: 153 passed, 4 skipped
+  and none failed; the changed and new ones passed again with Larger text and Compact rows, and
+  with international grouping (32 of 32 each). The new CI job runs all 33 files on its list (1,100
+  tests) and fails when one of them fails. Its two small points are on no order path and go to the
+  next release: the rarer morning case under Still to check, proved with a probe (a request on
+  yesterday's sign-in cleared the morning login's record just after its token, and the next such
+  request ended the login; the order before the fix kept the record), and the gap in the check
+  that every chart carries the mark.
+
 ## v0.18.0 (30 Nov 2026)
 
 Four groups of changes, and none of them sends an order of a new kind. **Upstox's read-only
