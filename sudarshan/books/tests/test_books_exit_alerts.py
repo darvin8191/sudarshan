@@ -861,28 +861,55 @@ def test_the_owner_s_analyze_mode_exit_from_the_route_to_the_alert(alert, monkey
 # -- A refusal nobody else hears of is told on Telegram (the second review's MEDIUM-6) ---------
 
 
-def test_the_telegram_subscriber_tells_only_a_failure_marked_as_sending_nothing(monkeypatch):
-    """Upstream sends nothing for a failed order, and that stays so for every other failure."""
-    import subscribers.telegram_subscriber as subscriber
+def _router_with_channels_on(monkeypatch, enabled=True):
+    """Upstream's alert router (it replaced subscribers/telegram_subscriber.py) with every
+    channel switched on or off, and no group chosen: a refusal's alert follows the switch."""
+    from services.alerts import router, settings
 
+    monkeypatch.setattr(
+        router,
+        "settings_for",
+        lambda channel: settings.ChannelSettings(enabled=enabled, categories=frozenset()),
+    )
+    return router
+
+
+def test_the_telegram_subscriber_tells_only_a_failure_marked_as_sending_nothing(monkeypatch):
+    """Upstream sends nothing for a failed order, and that stays so for every other failure. A
+    failure marked nothing_sent is an alert of its own (M6.8, services.alerts.router.NOTHING_SENT),
+    handed to Telegram alone with the arguments the old subscriber passed, and to nobody while
+    Telegram is switched off on the alerts page."""
+    import services.telegram_alert_service as alert_module
+    from events import OrderFailedEvent
+    from services.alerts.registry import CHANNELS
+    from subscribers import alert_subscriber
+
+    router = _router_with_channels_on(monkeypatch)
     told = []
-    monkeypatch.setattr(subscriber, "_send_alert", lambda *args: told.append(args))
+    monkeypatch.setattr(
+        alert_module.telegram_alert_service, "send_order_alert", lambda *args: told.append(args)
+    )
 
     def failed(response):
-        return SimpleNamespace(
+        return OrderFailedEvent(
+            mode="live",
             api_type="placesmartorder",
             request_data=dict(TV_EXIT),
             response_data=response,
             api_key="key",
         )
 
-    subscriber.on_order_failed(failed({"status": "error", "message": "margin"}))
-    subscriber.on_order_failed(failed({"status": "error", "message": "x", "nothing_sent": "yes"}))
-    subscriber.on_order_failed(failed(None))
-    assert told == []
+    assert router.alert_for(failed({"status": "error", "message": "margin"})) is None
+    assert router.alert_for(failed({"status": "error", "message": "x", "nothing_sent": "yes"})) is None
+    assert router.alert_for(failed(None)) is None
     marked = {"status": "error", "message": "busy", "nothing_sent": True}
-    subscriber.on_order_failed(failed(marked))
+    raised = router.alert_for(failed(marked))
+    assert raised is not None and raised.category == router.NOTHING_SENT
+    assert [channel.name for channel in router.receivers(raised.category, CHANNELS)] == ["telegram"]
+    alert_subscriber.deliver_alert(raised)
     assert told == [("placesmartorder", TV_EXIT, marked, "key")]
+    _router_with_channels_on(monkeypatch, enabled=False)
+    assert router.receivers(raised.category, CHANNELS) == []
 
 
 def test_a_tradingview_exit_the_guard_refused_is_told_on_telegram(alert, published, monkeypatch):

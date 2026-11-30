@@ -20,6 +20,8 @@ take a bus slot for every channel on every alert, switched off or not, under
 the same cap that order logging and Socket.IO refreshes share.
 
 Failures and validation errors raise no alert, as before: they have no group.
+SUDARSHAN M6.8: except a failure marked ``nothing_sent``, which Telegram hears
+(``services.alerts.router.NOTHING_SENT``), as it did before this router.
 """
 
 from __future__ import annotations
@@ -54,5 +56,8 @@ def deliver_alert(alert: AlertRaisedEvent) -> None:
 def register() -> None:
     """Subscribe alerts to the bus. Called once, from ``subscribers.register_all``."""
     for topic in ALERT_TOPICS:
+        bus.subscribe(topic, raise_alert, f"alerts:raise:{topic}")
+    # SUDARSHAN M6.8: a failure marked nothing_sent is told on Telegram (router.NOTHING_SENT).
+    for topic in router.NOTHING_SENT_TOPICS:
         bus.subscribe(topic, raise_alert, f"alerts:raise:{topic}")
     bus.subscribe(ALERT_TOPIC, deliver_alert, "alerts:deliver")

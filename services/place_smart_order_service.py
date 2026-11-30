@@ -315,7 +315,7 @@ def place_smart_order_with_auth(
         error_response = {"status": "error", "message": message}
         # SUDARSHAN M6.8: an exit the guard sent nothing for (another for that position is on its
         # way) is told on Telegram, which hears of no other failure
-        # (subscribers/telegram_subscriber.py).
+        # (services/alerts/router.py NOTHING_SENT).
         heard = isinstance(response_data, dict) and response_data.get("nothing_sent") is True
         bus.publish(OrderFailedEvent(
             mode="live", api_type="placesmartorder",

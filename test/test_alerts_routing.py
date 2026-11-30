@@ -362,6 +362,9 @@ def test_an_order_event_costs_the_bus_two_alert_callbacks(monkeypatch):
     assert [s.name for s in bus._subscribers[ALERT_TOPIC]] == ["alerts:deliver"]
     for topic in ALERT_TOPICS:
         assert [s.name for s in bus._subscribers[topic]] == [f"alerts:raise:{topic}"]
-    assert set(bus._subscribers) == set(ALERT_TOPICS) | {ALERT_TOPIC}
+    # SUDARSHAN M6.8: order.failed is heard too, for a failure marked nothing_sent alone.
+    for topic in router.NOTHING_SENT_TOPICS:
+        assert [s.name for s in bus._subscribers[topic]] == [f"alerts:raise:{topic}"]
+    assert set(bus._subscribers) == set(ALERT_TOPICS) | {ALERT_TOPIC} | set(router.NOTHING_SENT_TOPICS)
     assert set(CATEGORY_BY_TOPIC) == set(ALERT_TOPICS)
     assert len(CHANNELS) == 4

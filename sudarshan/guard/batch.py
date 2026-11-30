@@ -309,7 +309,7 @@ def _refused(
 
     response = {"status": "error", "message": message}
     if told is not None:
-        response["nothing_sent"] = True  # subscribers/telegram_subscriber.on_order_failed
+        response["nothing_sent"] = True  # services/alerts/router.py NOTHING_SENT
     request = {key: value for key, value in original_data.items() if key != "apikey"}
     bus.publish(
         OrderFailedEvent(
