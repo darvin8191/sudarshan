@@ -534,11 +534,15 @@ def _apply_token(username: str, auth_token: str) -> None:
     (``utils.session.revoke_user_tokens``) revokes the shared broker token unless a row from after
     the rollover is on record (``_has_fresher_session``), and it reads the rows without the guard.
     Written after the token, a stale cookie's request landing in between revoked the new token
-    while the worker reported success (v0.19.0 server review L1). Now such a teardown either finds
-    the row and spares the token, or runs before the row and revokes yesterday's token, which the
-    new one then replaces. Written outside the guard, so a teardown never waits on it and lands
-    after the token. OpenAlgo's restart scan also starts the order-update adapter only for a login
-    on record. The previous auto-login row is replaced, so there is one.
+    while the worker reported success (v0.19.0 server review L1). Now the new token is never stored
+    without its row on record: a teardown that reads the rows after the row spares it, and one that
+    runs before the row revokes yesterday's token, which the new one then replaces. The row is
+    written outside the guard: under it, a teardown that read the rows just before would wait for
+    the guard and then revoke the token stored under it. One window is the teardown's own: it does
+    not ask again under the guard, so one that reads the rows before the row and revokes after the
+    token still revokes it (upstream's code, not changed here). OpenAlgo's restart scan also starts
+    the order-update adapter only for a login on record. The previous auto-login row is replaced,
+    so there is one.
     """
     from database.auth_db import AuthCommitRefused, auth_commit_guard
     from utils.auth_utils import _commit_refusal
