@@ -177,6 +177,11 @@ export interface ManagerTransport {
   onClose?: (code: number) => void
 }
 
+// SUDARSHAN (M3.7): close codes a server sends when the client should come back: going away
+// (1001), service restart (1012, the proxy's close at a broker login change) and try again
+// later (1013).
+const SERVER_CLOSES_TO_RECONNECT: ReadonlySet<number> = new Set([1001, 1012, 1013])
+
 // Fetch CSRF token for authenticated requests
 async function fetchCSRFToken(): Promise<string> {
   const response = await fetch('/auth/csrf-token', { credentials: 'include' })
@@ -554,10 +559,18 @@ export class MarketDataManager {
           this.consecutiveFailures++
         }
 
+        // SUDARSHAN (M3.7): a clean close that the server chose still leaves the screen without
+        // prices. The proxy closes every socket with 1012 when the broker login changes (the
+        // morning auto-login, a manual login, a logout), and a server going away says 1001 or
+        // 1013, so those reconnect as a dropped socket does. A close this manager asks for
+        // (pause, disconnect) carries 1000 and is never followed by a reconnect.
+        const serverAskedBack = SERVER_CLOSES_TO_RECONNECT.has(event.code)
+
         // Auto-reconnect if not clean close and not paused
         if (
           this.autoReconnect &&
-          !event.wasClean &&
+          (!event.wasClean || serverAskedBack) &&
+          !this.userDisconnected &&
           this.connectionState !== 'paused' &&
           this.reconnectAttempts < this.maxReconnectAttempts
         ) {
