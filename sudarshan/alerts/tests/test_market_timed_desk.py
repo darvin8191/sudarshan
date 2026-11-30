@@ -12,12 +12,15 @@ import pytest
 from alerts_fakes import FakeOpenAlgo, ist, wait_until
 from market_fakes import FakeFeed, ms
 from test_market_desk import closed, heard, opened, refused
+from test_market_push import items
+from test_market_push import started as pushed
 from test_market_runtime import SBIN, Clock, create, record
 
-from sudarshan.alerts.market import clock, days, sessions, spec
+from sudarshan.alerts.market import clock, days, runtime, sessions, spec
 from sudarshan.alerts.market.api import ApiError
 from sudarshan.alerts.market.desk import OwnerDesk, _group_fields
 from sudarshan.alerts.market.engine import Reason
+from sudarshan.alerts.market.push import ALERT_EVENT, STATE_EVENT
 from sudarshan.autologin.schedule import TradingCalendar
 
 NIFTY = {"instrument_key": "NSE_INDEX|Nifty 50", "symbol": "NIFTY", "exchange": "NSE_INDEX",
@@ -96,7 +99,9 @@ def test_the_card_says_when_a_time_alert_is_next_sent(tmp_path):
         "code": "waiting", "real_time": False, "line": "Expiry days not known yet: the contract "
         "list could not be read. It is read again every 5 minutes."}  # fmt: skip
     none = time_alert(NIFTYIT, "14:45", "expiry", monday)
-    assert office.check(none, monday)["line"] == "No expiry day for NIFTYIT in the contract list"
+    assert office.check(none, monday) == {  # never sent as it stands: what to change (L3)
+        "code": "cannot_send", "real_time": False, "line": "No expiry day for NIFTYIT in the "
+        "contract list, so it is never sent. Edit it and pick Trading days."}  # fmt: skip
     # From 7 Dec an expiring index contract stops at 15:30: no 15:35 on its expiry day to wait for.
     contract = time_alert(CE08DEC, "15:35", "expiry", ms(ist(2026, 12, 7, 10, 0)))
     assert desk_on(tmp_path, date(2026, 12, 8)).check(contract, ms(ist(2026, 12, 8, 9, 30))) is None
@@ -212,6 +217,92 @@ def test_the_desk_refuses_expiry_days_through_its_create_op(alerts, quick):
             nifty = NIFTY | {"kind": "time", "params": {"at": "14:45", "days": "expiry"}}
             made = await office.call("create", {"alert": nifty})
             assert made["check"]["line"] == "Next: Tue 14:45"
+            await closed(rt, task)
+
+    asyncio.run(scenario())
+
+
+def cards(notify, line: str | None = None) -> list[dict]:
+    """The cards the open apps were pushed, oldest first; only those whose line is ``line``."""
+    found = [card for data in items(notify, STATE_EVENT) for card in data["alerts"]]
+    return [c for c in found if line is None or (c["check"] or {}).get("line") == line]
+
+
+def test_a_time_alert_card_moves_on_in_the_open_apps_at_its_fire_and_at_midnight(alerts, quick):
+    """Review L1: the card's line is pushed the moment it changes, never on a timer. At the 09:20
+    fire the card says Thursday at once, its count once (the fire's own push carries the same
+    count), and at midnight it says 09:20 again: the page left open never shows a time gone by."""
+
+    async def scenario():
+        clock_ = Clock(ist(2026, 10, 21, 9, 19, 50))
+        async with FakeFeed(clock_, beat_s=60) as feed, FakeOpenAlgo() as notify:
+            settings = alerts(notify)
+            create(settings, clock_(), kind="time", params={"at": "09:20", "days": "trading"})
+            office, rt, task = await pushed(settings, feed, clock_)
+            await heard(rt, feed)
+            await moved(rt, feed, clock_, ist(2026, 10, 21, 9, 19, 58))
+            candle = {"ts": ms(ist(2026, 10, 21)), "open": 809.0, "high": 815.5, "low": 806.25}
+            await feed.tick(SBIN, 812.4, cp=815.0, ohlc=candle, vtt=1000)
+            await wait_until(lambda: rt.book._readings.get(SBIN) is not None)
+            assert cards(notify) == []  # nothing pushed while the card's line stands
+            await moved(rt, feed, clock_, ist(2026, 10, 21, 9, 20, 5))
+            await wait_until(lambda: cards(notify, "Next: Thu 09:20"))
+            [card] = cards(notify, "Next: Thu 09:20")
+            assert card == {"id": 1, "version": card["version"], "status": "active",
+                            "status_reason": "", "fired_today": 1,
+                            "check": {"code": "note", "line": "Next: Thu 09:20",
+                                      "real_time": False}}  # fmt: skip
+            await wait_until(lambda: items(notify, ALERT_EVENT))
+            [fire] = items(notify, ALERT_EVENT)
+            assert (fire["title"], fire["fired_today"]) == ("09:20 SBIN", 1)
+            await moved(rt, feed, clock_, ist(2026, 10, 22, 0, 0, 1))
+            await wait_until(lambda: cards(notify, "Next: 09:20"))
+            assert cards(notify, "Next: 09:20")[-1]["fired_today"] == 0  # a new day's count
+            await closed(rt, task)
+
+    asyncio.run(scenario())
+
+
+def test_a_time_alert_card_says_at_once_that_it_was_not_sent(alerts, quick):
+    """Review L1: a time that could not be sent within 5 minutes (no price after a start) is said
+    on the open apps' card the moment it is decided, not at the page's next read."""
+
+    async def scenario():
+        clock_ = Clock(ist(2026, 10, 21, 9, 19, 50))
+        async with FakeFeed(clock_, beat_s=60) as feed, FakeOpenAlgo() as notify:
+            settings = alerts(notify)
+            create(settings, clock_(), kind="time", params={"at": "09:20", "days": "trading"})
+            office, rt, task = await pushed(settings, feed, clock_)
+            await moved(rt, feed, clock_, ist(2026, 10, 21, 9, 25, 6))
+            said = "Not sent at 09:20: it could not be sent within 5 minutes of its time"
+            await wait_until(lambda: cards(notify, said))
+            assert cards(notify, said)[-1]["fired_today"] == 0
+            assert items(notify, ALERT_EVENT) == []
+            await closed(rt, task)
+
+    asyncio.run(scenario())
+
+
+def test_an_expiry_day_time_alert_card_moves_on_when_the_contract_list_is_read(
+    alerts, quick, monkeypatch
+):
+    """The expiry days come with the contract list's read: the card's "not known yet" line turns
+    into the next expiry day at that read, in the open apps too."""
+
+    async def scenario():
+        clock_ = Clock(ist(2026, 10, 21, 10, 0))
+        async with FakeFeed(clock_) as feed, FakeOpenAlgo() as notify:
+            settings = alerts(notify)
+            create(settings, clock_(), **NIFTY, kind="time",
+                   params={"at": "14:45", "days": "expiry"})  # fmt: skip
+            office, rt, task = await pushed(settings, feed, clock_)
+            [card] = (await office.call("state", {"principal": "owner"}))["alerts"]
+            assert card["check"]["line"].startswith("Expiry days not known yet")
+            monkeypatch.setattr(runtime, "fno_stocks", lambda _db: frozenset())
+            monkeypatch.setattr(runtime, "expiry_days",
+                                lambda _db: {"NIFTY": frozenset({20261027})})  # fmt: skip
+            await rt._load_master(date(2026, 10, 21), True)
+            await wait_until(lambda: cards(notify, "Next: Tue 14:45"))
             await closed(rt, task)
 
     asyncio.run(scenario())

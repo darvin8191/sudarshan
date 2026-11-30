@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
+  aheadToday,
   checksAtWords,
   levelEdges,
   levelFrom,
@@ -17,6 +18,7 @@ import {
   priceNote,
   tickEdges,
   tickOf,
+  timePreview,
 } from './words'
 
 interface LevelCase {
@@ -147,5 +149,45 @@ describe('what the form says about a level', () => {
     expect(tickOf('NFO', 0.05)).toBe('0.05')
     expect(tickOf('NSE', null)).toBeNull()
     expect(tickOf('NSE', 'x')).toBeNull()
+  })
+})
+
+describe('a time alert’s preview (review L2)', () => {
+  const at1442 = Date.UTC(2026, 9, 28, 9, 12, 31) // 14:42:31 in India
+  const WHAT = 'last price, the change on the day and today’s high and low.'
+
+  it('takes a time as ahead only while it is later today in India', () => {
+    expect(aheadToday('14:45', at1442)).toBe(true)
+    expect(aheadToday('14:42', at1442)).toBe(false) // saved now, the service waits a day
+    expect(aheadToday('09:20', at1442)).toBe(false)
+    expect(aheadToday('00:30', Date.UTC(2026, 9, 27, 18, 45))).toBe(true) // 00:15 in India
+    expect(aheadToday('', at1442)).toBe(false)
+  })
+
+  it('says today for Once while the time is ahead, else the next day', () => {
+    expect(timePreview('NIFTY', '14:45', 'trading', true, { ahead: true })).toBe(
+      `Sends once, at 14:45 today, or on the next trading day if today is not one: NIFTY’s ${WHAT}`
+    )
+    expect(timePreview('NIFTY', '09:20', 'trading', true, { ahead: false })).toBe(
+      `Sends once, at 09:20 on the next trading day: NIFTY’s ${WHAT}`
+    )
+    expect(timePreview('NIFTY', '14:45', 'expiry', true, { ahead: true })).toBe(
+      `Sends once, at 14:45 on NIFTY’s next expiry day, today if it is one: its ${WHAT}`
+    )
+    expect(timePreview('NIFTY', '09:20', 'expiry', true)).toBe(
+      `Sends once, at 09:20 on NIFTY’s next expiry day: its ${WHAT}`
+    )
+    expect(timePreview('NIFTY', '14:45', 'trading', false, { ahead: true })).toBe(
+      `Sends at 14:45 on trading days: NIFTY’s ${WHAT}`
+    )
+  })
+
+  it('gives a contract its one expiry day', () => {
+    expect(timePreview('BANKNIFTY 58500 PE', '14:45', 'expiry', false, { contract: true })).toBe(
+      `Sends at 14:45 on its expiry day: BANKNIFTY 58500 PE’s ${WHAT}`
+    )
+    expect(
+      timePreview('BANKNIFTY 58500 PE', '14:45', 'expiry', true, { contract: true, ahead: true })
+    ).toBe(`Sends once, at 14:45 on its expiry day: BANKNIFTY 58500 PE’s ${WHAT}`)
   })
 })

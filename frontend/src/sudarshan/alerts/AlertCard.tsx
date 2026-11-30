@@ -146,9 +146,10 @@ export const AlertCard = memo(function AlertCard({
   return (
     <button type="button" data-alert={row.id} onClick={() => onOpen(row.id)} className={CARD}>
       <span className="flex items-start justify-between gap-2">
+        {/* Never cut (review L5: "BANKNIFTY 5850..."): it wraps between its parts. */}
         <span className="min-w-0">
-          <span className="block truncate text-[0.9375rem] font-bold">{named.title}</span>
-          <span className="block truncate text-xs font-medium text-[color:var(--text-tertiary)]">
+          <span className="block break-words text-[0.9375rem] font-bold">{named.title}</span>
+          <span className="block break-words text-xs font-medium text-[color:var(--text-tertiary)]">
             {named.detail}
           </span>
         </span>

@@ -82,7 +82,40 @@ interface Fixture {
   live?: boolean
   /** v0.18.0: Watchlists v2 switched off (the owner's setting): plain rows, no view read. */
   v2off?: boolean
+  /** Readiness B1: five more own lists, and the built-in NIFTY 50 pinned as the seventh favourite. */
+  pinned?: boolean
+  /** Readiness L1: the list also has a row that follows NIFTY's ATM call (F11). */
+  follow?: boolean
 }
+
+/** Readiness L1: the follow row's rule, and the contract the server resolves it to. */
+const FOLLOW_RULE = {
+  id: 1,
+  kind: 'atm_option',
+  section_id: null,
+  position: 1,
+  underlying: 'NIFTY',
+  underlying_exchange: 'NSE_INDEX',
+  expiry_rule: 'nearest',
+  expiry_on: null,
+  strike_rule: 'atm',
+  offset: 0,
+  strike: null,
+  opt_right: 'CE',
+}
+const FOLLOW_CONTRACT = {
+  exchange: 'NFO',
+  symbol: 'NIFTY24NOV2625900CE',
+  key: 'NFO:NIFTY24NOV2625900CE',
+  name: 'NIFTY',
+  lot: 65,
+  tick: 0.05,
+  expiry: '2026-11-24',
+  isin: null,
+}
+
+/** B1: the other own lists, named so that seven tabs overflow the strip on a phone. */
+const MORE_LISTS = ['Swing trades', 'Banks and NBFCs', 'Pharma', 'Positional', 'Expiry day']
 
 const caught = {
   outside: [] as string[],
@@ -145,7 +178,7 @@ async function serve(page: Page, fixture: Fixture) {
       expired: row === EXPIRED,
       metric: null,
     })),
-    follow: [],
+    follow: fixture.follow ? [FOLLOW_RULE] : [],
     pref,
   })
   const ok = (data: unknown) => json({ status: 'ok', data })
@@ -188,6 +221,9 @@ async function serve(page: Page, fixture: Fixture) {
               position: index,
             })),
           },
+          ...(fixture.pinned
+            ? MORE_LISTS.map((name, index) => ({ id: index + 2, name, position: index + 1, items: [] }))
+            : []),
         ],
       }),
     '/sudarshan/watchlists/api/state': () =>
@@ -195,9 +231,44 @@ async function serve(page: Page, fixture: Fixture) {
         enabled: !fixture.v2off,
         versions: { lists: 'a:1', favourites: 1, flags: 1 },
         flag_names: [],
-        favourites: [{ slot: 1, ref: 'list:1', kind: 'list', name: 'Core', count: rows.length }],
+        favourites: [
+          { slot: 1, ref: 'list:1', kind: 'list', name: 'Core', count: rows.length },
+          // B1: six own lists, then the built-in NIFTY 50 as the seventh.
+          ...(fixture.pinned
+            ? [
+                ...MORE_LISTS.map((name, index) => ({
+                  slot: index + 2,
+                  ref: `list:${index + 2}`,
+                  kind: 'list',
+                  name,
+                  count: 0,
+                })),
+                { slot: 7, ref: 'preset:nifty50', kind: 'preset', name: 'NIFTY 50', count: 50 },
+              ]
+            : []),
+        ],
       }),
     '/sudarshan/watchlists/api/view': () => ok(view()),
+    // Readiness L1: the follow row stands on NIFTY's 25,900 call.
+    '/sudarshan/watchlists/api/resolve': () =>
+      ok({
+        rows: [
+          {
+            id: 1,
+            state: 'ok',
+            ce: FOLLOW_CONTRACT,
+            pe: null,
+            future: null,
+            strike: 25900,
+            band: { low: 25875, high: 25925 },
+            valid_until: null,
+            price: 25912.35,
+            price_at: ist('11:19'),
+            words: 'Now: NIFTY 25,900 CE, 24 Nov 2026 (NIFTY at 25,912.35)',
+            rolled: false,
+          },
+        ],
+      }),
     // TD1: the expired contract's sheet shows its flag and note.
     '/sudarshan/watchlists/api/symbol': () =>
       ok({
@@ -747,3 +818,145 @@ test.describe('an expired contract in the list, upright (M8.2 TD1)', () => {
     await page.screenshot({ path: info.outputPath('watchlist-expired-360.png') })
   })
 })
+
+/**
+ * Watchlists v2 switch-on readiness B1: the built-in NIFTY 50 pinned as the seventh favourite, its
+ * tab past the visible part of the strip. A built-in tab carries screen-reader words (", built-in,
+ * locked") that are positioned absolutely; with the strip not positioned they escaped its
+ * clipping, the page grew to 601-699 px on a phone and every bottom sheet opened partly or wholly
+ * off screen. On every screen: the page stays as wide as the phone, and a row's sheet opens with
+ * its top on screen and its whole width inside it.
+ */
+async function pageWidth(page: Page) {
+  return page.evaluate(() => ({
+    scroll: document.documentElement.scrollWidth,
+    client: document.documentElement.clientWidth,
+    inner: window.innerWidth,
+  }))
+}
+
+for (const viewport of [
+  { width: 360, height: 800 },
+  { width: 320, height: 640 },
+]) {
+  test.describe(`a built-in list pinned as the 7th favourite at ${viewport.width} x ${viewport.height} (B1)`, () => {
+    test.use({ viewport, hasTouch: true, isMobile: true })
+
+    test('keeps the page as wide as the phone, and a row’s sheet opens on screen', async ({
+      page,
+    }, info) => {
+      await serve(page, { cols: [], pinned: true })
+      const strip = page.getByRole('tablist', { name: 'Favourite lists' })
+      await expect(strip.getByRole('tab')).toHaveCount(7)
+      const pinned = strip.getByRole('tab', { name: /^NIFTY 50/ })
+      await expect(pinned).toHaveAccessibleName(/built-in, locked/)
+      // The case B1 met: the built-in tab lies past the part of the strip in view.
+      const stripBox = await strip.boundingBox()
+      const tabBox = await pinned.boundingBox()
+      expect(stripBox && tabBox && tabBox.x >= stripBox.x + stripBox.width, 'the 7th tab is past the strip’s edge').toBe(true)
+      const width = await pageWidth(page)
+      info.annotations.push({ type: 'width', description: JSON.stringify(width) })
+      // Soft, so the sheet below is checked as well on a page that widened.
+      expect.soft(width.scroll, 'sideways scroll').toBeLessThanOrEqual(width.client)
+      expect.soft(width.inner, 'the page widened past the phone').toBe(viewport.width)
+      await page.getByRole('button', { name: /^INFY/ }).tap()
+      const sheet = page.getByRole('dialog', { name: /^INFY/ })
+      await expect(sheet).toBeVisible()
+      await page.waitForTimeout(700) // the sheet's fade and its half-second guard
+      const box = await sheet.boundingBox()
+      info.annotations.push({ type: 'sheet', description: JSON.stringify(box) })
+      expect(box, 'the sheet').not.toBeNull()
+      if (!box) return
+      expect(box.y, 'the sheet’s top above the screen').toBeGreaterThanOrEqual(0)
+      expect(box.y, 'the sheet’s top below the screen').toBeLessThan(viewport.height)
+      expect(box.y + box.height, 'the sheet runs past the screen’s bottom').toBeLessThanOrEqual(viewport.height + 0.5)
+      expect(box.x + box.width, 'the sheet is wider than the screen').toBeLessThanOrEqual(viewport.width + 0.5)
+      await expect(sheet.getByRole('button', { name: 'BUY', exact: true })).toBeInViewport({ ratio: 1 })
+      const after = await pageWidth(page)
+      expect(after.scroll, 'sideways scroll with the sheet open').toBeLessThanOrEqual(after.client)
+      await page.screenshot({ path: info.outputPath(`watchlist-pinned-builtin-${viewport.width}.png`) })
+    })
+  })
+}
+
+/**
+ * v0.18.0 review L4 and the Watchlists v2 readiness run's L1: at 320 x 640 with Larger text, with
+ * figures picked and without, every name is whole: a row's own ("BANKNIFTY 585..." was cut, and
+ * drew no figure, so CE could not be told from PE) and a follow row's ("NIFTY 25,9..."). A name
+ * that does not fit beside the price wraps between its parts, never inside one, and the figures
+ * give way first; every figure drawn is whole; nothing scrolls sideways.
+ */
+async function nameChecks(page: Page) {
+  return page.evaluate(() => {
+    const doc = document.documentElement
+    const tops = (range: Range) => new Set([...range.getClientRects()].map((at) => Math.round(at.top)))
+    const check = (button: HTMLElement, title: HTMLElement | null, price: Element | null, kind: string) => {
+      if (!title) return { kind, name: '(not found)', cut: true, split: [], crowded: false, outside: false, lines: 0 }
+      const text = title.firstChild as Text
+      const split: string[] = []
+      let from = 0
+      for (const word of (title.textContent ?? '').split(' ')) {
+        const range = document.createRange()
+        range.setStart(text, from)
+        range.setEnd(text, from + word.length)
+        if (tops(range).size > 1) split.push(word)
+        from += word.length + 1
+      }
+      const whole = document.createRange()
+      whole.selectNodeContents(title)
+      const box = title.getBoundingClientRect()
+      const row = button.getBoundingClientRect()
+      return {
+        kind,
+        name: title.textContent ?? '',
+        cut: title.scrollWidth > title.clientWidth,
+        split,
+        lines: tops(whole).size,
+        crowded: price ? box.right > price.getBoundingClientRect().left + 0.5 : false,
+        outside: box.left < row.left - 0.5 || box.right > row.right + 0.5,
+      }
+    }
+    const own = [...document.querySelectorAll<HTMLElement>('li > button[aria-haspopup="dialog"]')]
+      .filter((button) => !button.closest('[data-follow-row]'))
+      .map((button) => check(button, button.querySelector('span[title]'), button.lastElementChild, 'row'))
+    // A follow row: its title is the first semibold line of the button (its chip is bold).
+    const follow = [...document.querySelectorAll<HTMLElement>('[data-follow-row] > button')].map((button) =>
+      check(
+        button,
+        button.querySelector('span.font-semibold'),
+        button.firstElementChild?.lastElementChild ?? null,
+        'follow'
+      )
+    )
+    return { sideways: doc.scrollWidth > doc.clientWidth, rows: [...own, ...follow] }
+  })
+}
+
+for (const cols of [SIX, []]) {
+  test.describe(`names at 320 x 640 with Larger text, ${cols.length ? 'figures picked' : 'no figures'} (L4)`, () => {
+    test.use({ viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true })
+
+    test('keeps every name whole, a follow row’s too, and lets the figures give way', async ({ page }, info) => {
+      await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      await serve(page, { cols, follow: true })
+      const followRow = page.locator('[data-follow-row]').first()
+      await expect(followRow).toContainText('NIFTY 25,900 CE')
+      if (cols.length) await expect(page.locator('[data-figures]').first()).toBeAttached()
+      const checks = await nameChecks(page)
+      info.annotations.push({ type: 'names', description: JSON.stringify(checks.rows) })
+      expect(checks.sideways, 'sideways scroll').toBe(false)
+      expect(checks.rows.map((row) => row.name)).toEqual(expect.arrayContaining([LONG, 'NIFTY 25,900 CE']))
+      for (const row of checks.rows) {
+        expect(row.cut, `${row.kind} ${row.name}: the name is cut`).toBe(false)
+        expect(row.split, `${row.kind} ${row.name}: a part broken across lines`).toEqual([])
+        expect(row.crowded, `${row.kind} ${row.name}: the name runs into the price`).toBe(false)
+        expect(row.outside, `${row.kind} ${row.name}: the name reaches past its row`).toBe(false)
+      }
+      if (cols.length) {
+        const figures = await figureChecks(page)
+        for (const row of figures.rows) expect(row.cut, `${row.name}: a figure cut`).toEqual([])
+      }
+      await page.screenshot({ path: info.outputPath(`watchlist-names-320-large-${cols.length ? 'figures' : 'plain'}.png`) })
+    })
+  })
+}

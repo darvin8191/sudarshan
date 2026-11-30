@@ -130,6 +130,9 @@ WORDS = {
 }
 #: A time alert's "Next:" looks this many days ahead for trading days.
 NEXT_DAYS = 15
+#: A card line for an Active alert that is never sent as it stands: it says what to change, and
+#: the page draws it with a warning mark, not as waiting (review L3).
+CANNOT_SEND = "cannot_send"
 
 
 class OwnerDesk:
@@ -148,7 +151,7 @@ class OwnerDesk:
         self._off: bool | None = None
         self._ask: dict[int, int] = {}
         runtime.on_change, runtime.on_second = self._changed, self._second
-        runtime.on_engine = self.engine_line
+        runtime.on_engine, runtime.on_time = self.engine_line, self._timed
 
     def health(self) -> dict[str, Any]:
         rt = self.rt
@@ -819,6 +822,24 @@ class OwnerDesk:
                  "fired_today": _fired_today(rt.book.state(alert.id), rt.market.today)}  # fmt: skip
         self._push(now, [brief])
 
+    def _timed(self, alert_ids: list[int]) -> None:
+        """Time alerts whose card line moved on: sent or not sent, a new day, or their expiry days
+        read. Every open app's card follows at once, its line and today's count with it (review
+        L1: the card kept "Next: 14:45" after 14:45 while the page stayed open). One no longer
+        Active was pushed by its own stop (``_changed``)."""
+        rt = self.rt
+        now = rt.now_ms()
+        briefs = []
+        for alert_id in dict.fromkeys(alert_ids):
+            alert = rt.alert(alert_id)
+            if alert is None or alert.status != "active" or alert.cond.mode != spec.TIME:
+                continue
+            briefs.append({"id": alert.id, "version": alert.version, "status": alert.status,
+                           "status_reason": "", "check": self.check(alert, now),
+                           "fired_today": _fired_today(rt.book.state(alert.id),
+                                                       rt.market.today)})  # fmt: skip
+        self._push(now, briefs)
+
     def _second(self, now: int) -> None:
         self._group_step(now)
         self._tick(now)
@@ -925,8 +946,8 @@ class OwnerDesk:
         if alert.params.get("days") == "expiry" and alert.expiry is None:
             if not rt.expiry_known:
                 return _line("waiting", words.EXPIRY_UNKNOWN)
-            if not market.expiry_days.get(alert.symbol):
-                return _line("waiting", words.no_expiry(alert.symbol))
+            if not market.expiry_days.get(alert.symbol):  # never sent as it stands (review L3)
+                return _line(CANNOT_SEND, words.no_expiry(alert.symbol))
         at = self._next_time(alert, now)
         return None if at is None else _line("note", words.next_time(at, now))
 

@@ -810,6 +810,72 @@ describe('a time alert (M10.2 type 9)', () => {
     ).toBeInTheDocument()
   })
 
+  it('names today in a Once preview while today’s time is still ahead (L2)', async () => {
+    const what = 'the change on the day and today’s high and low.'
+    const user = userEvent.setup()
+    const { sheet } = renderForm({ prefill: NIFTY })
+
+    await user.click(pick(sheet, 'Alert when', 'Time'))
+    fireEvent.change(within(sheet).getByLabelText('At'), { target: { value: '14:45' } })
+    await user.click(pick(sheet, 'How often', 'Once'))
+    // 10:42 now: 14:45 is still ahead today, so the service sends it today on a trading day.
+    expect(
+      within(sheet).getByText(
+        `Sends once, at 14:45 today, or on the next trading day if today is not one: NIFTY’s last price, ${what}`
+      )
+    ).toBeInTheDocument()
+    await user.click(pick(sheet, 'On', 'Expiry days'))
+    expect(
+      within(sheet).getByText(
+        `Sends once, at 14:45 on NIFTY’s next expiry day, today if it is one: its last price, ${what}`
+      )
+    ).toBeInTheDocument()
+    // 10:00 has gone by: its next day.
+    fireEvent.change(within(sheet).getByLabelText('At'), { target: { value: '10:00' } })
+    expect(
+      within(sheet).getByText(
+        `Sends once, at 10:00 on NIFTY’s next expiry day: its last price, ${what}`
+      )
+    ).toBeInTheDocument()
+    await user.click(pick(sheet, 'On', 'Trading days'))
+    expect(
+      within(sheet).getByText(
+        `Sends once, at 10:00 on the next trading day: NIFTY’s last price, ${what}`
+      )
+    ).toBeInTheDocument()
+  })
+
+  it('gives a contract on expiry days its one expiry day (L2)', async () => {
+    const user = userEvent.setup()
+    const { sheet } = renderForm({
+      prefill: { symbol: 'BANKNIFTY30DEC2658500PE', exchange: 'NFO', tick: 0.05, price: 1048.25 },
+    })
+
+    await user.click(pick(sheet, 'Alert when', 'Time'))
+    await user.click(pick(sheet, 'On', 'Expiry days'))
+    expect(
+      within(sheet).getByText(
+        'Sends at 09:20 on its expiry day: BANKNIFTY 58500 PE’s last price, the change on the day and today’s high and low.'
+      )
+    ).toBeInTheDocument()
+  })
+
+  it('takes the filled-in expiry note out again on trading days, unless it was changed (L2)', async () => {
+    const user = userEvent.setup()
+    const { sheet } = renderForm({ prefill: NIFTY })
+
+    await user.click(pick(sheet, 'Alert when', 'Time'))
+    const note = within(sheet).getByLabelText('Note (optional)')
+    await user.click(pick(sheet, 'On', 'Expiry days'))
+    expect(note).toHaveValue('Check positions that expire today')
+    await user.click(pick(sheet, 'On', 'Trading days'))
+    expect(note).toHaveValue('')
+    await user.click(pick(sheet, 'On', 'Expiry days'))
+    await user.type(note, ' and roll the hedge')
+    await user.click(pick(sheet, 'On', 'Trading days'))
+    expect(note).toHaveValue('Check positions that expire today and roll the hedge')
+  })
+
   it('shows the server’s refusal under the time field', async () => {
     const sentence = 'Pick a time between 09:16 and 15:29.'
     api.create.mockRejectedValue(

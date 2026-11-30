@@ -101,10 +101,12 @@ export function ListStrip({
 
   return (
     <>
+      {/* Positioned, so a tab's screen-reader words (absolutely placed) stay inside the strip's
+          clipping: a built-in tab past its edge widened the whole page on a phone (B1). */}
       <div
         role="tablist"
         aria-label="Favourite lists"
-        className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="relative flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {tabs.map((tab, index) => {
           const active = tab.ref === activeRef

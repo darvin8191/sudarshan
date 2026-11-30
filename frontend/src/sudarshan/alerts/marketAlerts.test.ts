@@ -1079,6 +1079,50 @@ describe('the Alerts page’s cache', () => {
     expect(cached()?.alerts[0]).toMatchObject({ status: 'stopped', fired_today: 1 })
   })
 
+  // Review L1: a time alert's card push (its next time and its count, sent at the decision) and
+  // its fire's own push (which carries the count too) leave one fire counted, in either order.
+  const timeRow = row({
+    kind: 'time',
+    params: { at: '14:45', days: 'trading' },
+    frequency: 'per_candle',
+    fired_today: 0,
+    check: { code: 'note', line: 'Next: 14:45', real_time: false },
+  })
+  const timeCard = {
+    id: 12,
+    version: 3,
+    status: 'active' as const,
+    status_reason: '',
+    check: { code: 'note' as const, line: 'Next: Thu 14:45', real_time: false },
+    fired_today: 1,
+  }
+  const timeFire = () =>
+    push({ title: '14:45 SBIN', detail: '₹812.40 at 14:44:58', fired_today: 1 })
+
+  it('moves a time alert’s card on at its fire and counts it once: the card’s push first (L1)', async () => {
+    const { socket, cached } = await bound(state({ alerts: [timeRow] }))
+    socket.fire('sudarshan_market_alerts_state', {
+      engine: state().engine,
+      alerts: [timeCard],
+      removed: [],
+      server_time: NOW,
+    })
+    socket.fire('sudarshan_market_alert', timeFire())
+    expect(cached()?.alerts[0]).toMatchObject({ fired_today: 1, check: timeCard.check })
+  })
+
+  it('moves a time alert’s card on at its fire and counts it once: the fire’s push first (L1)', async () => {
+    const { socket, cached } = await bound(state({ alerts: [timeRow] }))
+    socket.fire('sudarshan_market_alert', timeFire())
+    socket.fire('sudarshan_market_alerts_state', {
+      engine: state().engine,
+      alerts: [timeCard],
+      removed: [],
+      server_time: NOW,
+    })
+    expect(cached()?.alerts[0]).toMatchObject({ fired_today: 1, check: timeCard.check })
+  })
+
   it('reads the state again for a fire on an alert it does not hold', async () => {
     const { socket, invalidate } = await bound()
     socket.fire('sudarshan_market_alert', push({ event_id: 346, alert_id: 99 }))

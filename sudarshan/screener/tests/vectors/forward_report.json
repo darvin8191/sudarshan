@@ -497,7 +497,7 @@
      }
     ],
     "sample": "From 30 entries on 3 sessions, 20 Nov to 25 Nov 2026. Entries are kept from 1 Nov 2026.",
-    "line": "Worked out at 14:02 from the screener's own prices.",
+    "line": "Worked out at 14:02 on Wed 25 Nov from the screener's own prices.",
     "row_ids": [
      30,
      29,
@@ -747,7 +747,7 @@
      }
     ],
     "sample": "From 3 entries since its conditions changed (12 Nov). Earlier: 2 more.",
-    "line": "Worked out at 15:10 from the screener's own prices.",
+    "line": "Worked out at 15:10 on Wed 25 Nov from the screener's own prices.",
     "row_ids": [
      5,
      4,
@@ -1008,7 +1008,7 @@
      }
     ],
     "sample": "From 5 entries on 5 sessions, 6 Nov to 20 Nov 2026.",
-    "line": "Worked out at 15:10 from the screener's own prices.",
+    "line": "Worked out at 15:10 on Wed 25 Nov from the screener's own prices.",
     "row_ids": [
      5,
      4,
@@ -1151,7 +1151,7 @@
      }
     ],
     "sample": "No entries yet in the last 10 sessions. Entries are kept from 30 Nov 2026.",
-    "line": "Worked out at 11:00 from the screener's own prices.",
+    "line": "Worked out at 11:00 on Mon 30 Nov from the screener's own prices.",
     "row_ids": []
    }
   },
@@ -1313,7 +1313,7 @@
      }
     ],
     "sample": "No entries yet since its conditions changed. Earlier: 2 more.",
-    "line": "Worked out at 15:10 from the screener's own prices.",
+    "line": "Worked out at 15:10 on Wed 25 Nov from the screener's own prices.",
     "row_ids": []
    }
   },
@@ -1475,7 +1475,7 @@
      }
     ],
     "sample": "This screen checks once a day, after the close. Its entries need the next days' prices, which come in a later release.",
-    "line": "Worked out at 09:00 from the screener's own prices.",
+    "line": "Worked out at 09:00 on Wed 25 Nov from the screener's own prices.",
     "row_ids": [
      7,
      6
@@ -1640,7 +1640,7 @@
      }
     ],
     "sample": "From 2 entries on 2 sessions, 24 Nov to 25 Nov 2026.",
-    "line": "Worked out at 10:45 from the screener's own prices.",
+    "line": "Worked out at 10:45 on Wed 25 Nov from the screener's own prices.",
     "row_ids": [
      9,
      8
