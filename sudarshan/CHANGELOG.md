@@ -8,8 +8,8 @@ back if the app does not come up healthy.
 ## v0.18.0 (30 Nov 2026)
 
 Four groups of changes, and none of them sends an order of a new kind. **Upstox's read-only
-token:** when Upstox stops accepting it, the screen you are on and the night's corporate-actions
-read now say so at once, instead of saying the rest of the Upstox tab is fine. **Small fixes you
+token:** when Upstox stops accepting it, the screen you are on, and the night's corporate-actions
+read, now say so, instead of saying the rest of the Upstox tab is fine. **Small fixes you
 meet at once:** Repeat's warning for a passed stop has its own words in Analyze and in Live, a long
 option name wraps on a narrow phone instead of being cut, a note's Save that gets no answer says
 "not confirmed", and the watchlist reads its prices again at every open and close. **Watchlists
@@ -248,6 +248,7 @@ Nothing below changes anything until you switch it on, and none of it is promise
   - Upstox tab, Funds, then the System page: Funds reads as usual and the token line says "Accepted
     ...". Nothing changes while the token works. Optional, on the server, this prints nothing:
     `sudo journalctl -u sudarshan-portfolio --since today | grep -i refused`
+    If it prints a line, send it to the next work session; the lines carry no token or key.
   - Optional, a note with no answer: turn on aeroplane mode, type a note in a symbol's sheet and tap
     Save. It says "Note not confirmed: ...". Turn the network back on, then close the symbol and
     open it again: the note is there.
