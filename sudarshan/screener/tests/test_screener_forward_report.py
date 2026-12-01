@@ -290,6 +290,7 @@ MINUTES = [
     f"{h:02d}:{m:02d}" for h in range(9, 16) for m in range(60) if (9, 15) <= (h, m) < (15, 30)
 ]
 TOO_LONG = ("unavailable", WORDS["too_long"])
+TOO_MANY = ("unavailable", WORDS["too_many"])
 
 
 def busy(svc, n_entries: int, n_keys: int) -> dict:
@@ -385,7 +386,7 @@ def test_the_loop_stays_free_while_the_op_works_on_2000_entries(service):
     finally:
         gc.enable()
     if isinstance(got, ApiError):  # a slower box spends the budget first: it must say so
-        assert (got.code, got.message) == TOO_LONG
+        assert (got.code, got.message) in (TOO_LONG, TOO_MANY)
     else:
         assert got["entries"] == 2000
     assert max(gaps) < 0.05, f"the loop stood still for {max(gaps) * 1000:.0f} ms"
@@ -411,5 +412,29 @@ def test_the_work_stops_once_the_budget_is_spent(service, monkeypatch):
     service.monotonic = lambda: 0.0 if len(threads) < 30 else 5.0  # spent after 30 entries
     with pytest.raises(ApiError) as caught:
         call(service, id=screen["id"])
-    assert (caught.value.code, caught.value.message) == TOO_LONG
+    # most of today's 200 entries were not worked out: a retry cannot do better until 16:15
+    # (v0.18.0 verifier V2; before, "Try again in a minute" all day)
+    assert (caught.value.code, caught.value.message) == TOO_MANY
+    assert caught.value.message == (
+        "This screen has too many of today's entries to work out during the day. They are "
+        "measured after 16:15."
+    )
     assert len(threads) == 30, f"{len(threads)} entries were worked out past the budget"
+
+
+def test_a_budget_spent_after_todays_entries_are_worked_out_says_try_again(service, monkeypatch):
+    """A loaded box, not a busy screen: every entry of today was worked out and the report ran
+    long, so trying again in a minute can succeed."""
+    screen = busy(service, 40, 8)
+    spent = {"now": 0.0}
+    report = forward.report
+
+    def slow(*args, **kwargs):
+        spent["now"] = 5.0
+        return report(*args, **kwargs)
+
+    monkeypatch.setattr(forward, "report", slow)
+    service.monotonic = lambda: spent["now"]
+    with pytest.raises(ApiError) as caught:
+        call(service, id=screen["id"])
+    assert (caught.value.code, caught.value.message) == TOO_LONG

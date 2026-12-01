@@ -41,6 +41,12 @@ SLICE_S = 0.01
 WORDS = {
     "period": "Pick 10, 30 or 100 sessions.",
     "too_long": "This took too long to work out. Try again in a minute.",
+    # most of today's entries were not worked out when the budget ended: a retry cannot do better
+    # until the day's job has measured and kept them (v0.18.0 verifier V2)
+    "too_many": (
+        "This screen has too many of today's entries to work out during the day. They are "
+        f"measured after {forward_job.MEASURE_AT_MIN // 60}:{forward_job.MEASURE_AT_MIN % 60:02d}."
+    ),
 }
 
 
@@ -100,14 +106,18 @@ async def measured(
     calendar: Any,
     now: int,
     check: Callable[[], None],
+    progress: dict[str, int] | None = None,
 ) -> list[dict]:
     """``found`` with each entry not measured yet worked out on the fly, a day at a time and a
     slice of its instruments at a time: their bars read on the store thread, their entries' exits
-    worked out in a worker thread."""
+    worked out in a worker thread. ``progress`` counts the entries to work out and those done."""
     open_by_day: dict[int, dict[str, list[dict]]] = {}
+    progress = {} if progress is None else progress
     for entry in found:
         if entry["measured_at"] is None:
             open_by_day.setdefault(entry["session"], {}).setdefault(entry["key"], []).append(entry)
+    progress["open"] = sum(len(e) for by_key in open_by_day.values() for e in by_key.values())
+    progress["done"] = 0
     worked: dict[int, dict] = {}
     for session, by_key in open_by_day.items():
         sessions = forward_job.sessions_on(calendar, key_day(session))
@@ -122,6 +132,7 @@ async def measured(
                 forward_job.exits_from, entries, bars, shared, own, sessions, now, check=check
             )
             worked.update((entry["id"], exits) for entry, exits in done)
+            progress["done"] = len(worked)
     return [{**e, "exits": worked[e["id"]]} if e["id"] in worked else e for e in found]
 
 
@@ -155,7 +166,15 @@ async def returns(ctx, args: Mapping[str, Any]) -> dict[str, Any]:
 
     row, found, kept, pauses = await _read(store, head)
     check()
-    found = await measured(store, found, pauses, calendar, now, check)
+    progress: dict[str, int] = {}
+    try:
+        found = await measured(store, found, pauses, calendar, now, check, progress)
+    except ApiError as exc:
+        if exc.message == WORDS["too_long"] and progress.get("done", 0) * 2 < progress.get(
+            "open", 0
+        ):
+            raise ApiError.of("unavailable", WORDS["too_many"]) from None
+        raise
     answer = await asyncio.to_thread(
         forward.report,
         found,
