@@ -771,7 +771,7 @@ class LiveSource:
         """The universes the active screens use, from the master; the keys to follow.
 
         ``outside`` are followed past the key limit: the day's closing record (``record_specs``),
-        whose keys the screener's feed quota holds beside the screens' (design N3.3.4).
+        whose keys the screener's feed quota holds beside the screens' (M9.25).
 
         A full rebuild (the day, the master) reads every universe again; while the master is being
         downloaded or is empty, the universes already built stay as they are and the master
