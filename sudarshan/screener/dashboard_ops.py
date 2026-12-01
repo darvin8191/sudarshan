@@ -59,18 +59,23 @@ from .store import (
 )
 
 
+def refusal(exc: StoreError, gone: str = words.DASH_GONE) -> ApiError:
+    """A store refusal as the contract's code, in the dashboard's words."""
+    if isinstance(exc, NotFound):
+        return ApiError.of("not_found", gone)
+    if isinstance(exc, VersionConflict):
+        return ApiError.of("version_conflict", words.DASH_CONFLICT)
+    if isinstance(exc, WidgetRefused):
+        return ApiError.of("refused", str(exc))
+    return ApiError.of("unavailable", str(exc))
+
+
 def translate(call, gone: str = words.DASH_GONE):
     """A store call; its refusals become the contract's codes, in the dashboard's words."""
     try:
         return call()
-    except NotFound:
-        raise ApiError.of("not_found", gone) from None
-    except VersionConflict:
-        raise ApiError.of("version_conflict", words.DASH_CONFLICT) from None
-    except WidgetRefused as exc:
-        raise ApiError.of("refused", str(exc)) from None
-    except StoreError as exc:
-        raise ApiError.of("unavailable", str(exc)) from None
+    except StoreError as exc:  # NotFound, VersionConflict and WidgetRefused are StoreErrors
+        raise refusal(exc, gone) from None
 
 
 def _address(args: Mapping[str, Any]) -> tuple[int, str]:
@@ -220,41 +225,43 @@ def _with_line(card: dict[str, Any], engine: words.Engine, now: int) -> dict[str
     return card
 
 
-def _read(ctx, pick):
-    """One read transaction: ``pick(tx, layout, screens, make)`` chooses the widgets and makes
-    their cards; the engine line is worked out after, outside the store thread."""
+async def _read(ctx, pick):
+    """The layout and the screens in one read, then each card ``pick(layout, make, screens)``
+    asks for in a read of its own: each read runs on the store thread while the service's loop
+    awaits it, so the loop's own writes (sealed bars, runs, alerts) go in between two cards and
+    nothing waits for the whole dashboard (v0.18.0 verifier V3: before, every card was worked out
+    inside one read the loop blocked on, up to the card budget). The engine line is worked out
+    after, outside the store thread."""
     now, store = ctx.clock(), _store(ctx)
     sessions, session = _sessions(ctx, now), _session_key(now)
 
-    def read(tx: Tx):
-        layout = tx.layout()
-        screens = {r["id"]: r for r in tx.screens()}
+    def head(tx: Tx):
+        newest = tx.runs_page_all(1)
+        return tx.layout(), {r["id"]: r for r in tx.screens()}, (newest[0]["id"] if newest else 0)
 
-        def make(widget, *, pending=False):
-            screen = screens.get(widget["screen_id"])
-            if screen is None:
-                raise NotFound()
+    async def make(widget, *, pending=False):
+        screen = screens.get(widget["screen_id"])
+        if screen is None:
+            raise NotFound()
+
+        def card(tx: Tx):
             day: dict[int, list] = {}
             if widget["kind"] == "count" and not pending:  # only a count card reads the day's runs
                 day[screen["id"]] = tx.runs_session_of(screen["id"], session)
             return _card(
-                ctx,
-                tx,
-                widget,
-                screen,
-                now=now,
-                sessions=sessions,
-                session_runs=day,
+                ctx, tx, widget, screen, now=now, sessions=sessions, session_runs=day,
                 pending=pending,
-            )
+            )  # fmt: skip
 
-        out = pick(tx, layout, make)
-        active = [sched_screen(r) for r in screens.values() if r["status"] == "active"]
-        newest = tx.runs_page_all(1)
-        waits = waits_for(ctx, [r for r in screens.values() if r["status"] == "active"])
-        return layout, out, active, (newest[0]["id"] if newest else 0), waits
+        return await store.aread(OWNER, card)
 
-    layout, out, active, last_run_id, waits = translate(lambda: store.read(OWNER, read))
+    try:
+        layout, screens, last_run_id = await store.aread(OWNER, head)
+        out = await pick(layout, make, screens)
+    except StoreError as exc:
+        raise refusal(exc) from None
+    rows = [r for r in screens.values() if r["status"] == "active"]
+    active, waits = [sched_screen(r) for r in rows], waits_for(ctx, rows)
     return now, layout, out, engine_of(ctx, now, active, sessions, waits), last_run_id
 
 
@@ -262,17 +269,17 @@ def _read(ctx, pick):
 async def dashboard(ctx, args: Mapping[str, Any]) -> dict[str, Any]:
     clock = getattr(ctx, "monotonic", None) or time.monotonic
 
-    def pick(tx, layout, make):
+    async def pick(layout, make, screens):
         started, cards = clock(), []
-        for widget in layout["widgets"]:
+        for widget in layout["widgets"]:  # the budget is checked here, on the loop, between cards
             late = bool(cards) and clock() - started >= dash.CARD_BUDGET_S
             try:
-                cards.append(make(widget, pending=late))
+                cards.append(await make(widget, pending=late))
             except NotFound:  # a widget whose screen has gone: the next write drops it
                 continue
         return cards
 
-    now, layout, cards, engine, last_run_id = _read(ctx, pick)
+    now, layout, cards, engine, last_run_id = await _read(ctx, pick)
     return {
         "version": layout["version"],
         "name": layout["name"],
@@ -288,14 +295,14 @@ async def dashboard(ctx, args: Mapping[str, Any]) -> dict[str, Any]:
 async def widget(ctx, args: Mapping[str, Any]) -> dict[str, Any]:
     screen_id, kind = _address(args)
 
-    def pick(tx, layout, make):
+    async def pick(layout, make, screens):
         for found in layout["widgets"]:
             if (found["screen_id"], found["kind"]) == (screen_id, kind):
-                return make(found)
+                return await make(found)
         # only the widget is gone while its screen is still there: the layout moved, read it again
-        raise VersionConflict() if tx.screen(screen_id) else NotFound()
+        raise VersionConflict() if screen_id in screens else NotFound()
 
-    now, _layout, card, engine, _last = _read(ctx, pick)
+    now, _layout, card, engine, _last = await _read(ctx, pick)
     return _with_line(card, engine, now)
 
 

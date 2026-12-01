@@ -376,3 +376,47 @@ def test_a_closed_day_takes_the_regular_futures_hours_of_its_own_date(day, minut
     assert _day_span(screen, closed) == 385 * 60_000  # no day: the regular hours as from 3 Aug
     assert _day_span(screen, sessions_of(day, trading_day=True)) == minutes * 60_000
 
+
+
+def test_the_loop_stays_free_while_the_dashboard_works_out_its_cards(service, monkeypatch):
+    """v0.18.0 verifier V3: every card was worked out inside one store read the service's loop
+    blocked on, so sealed bars, runs and alerts of every screen waited for the whole dashboard
+    (six 50 ms cards: 300 ms). Each card now has a read of its own on the store thread, awaited."""
+    from sudarshan.screener import dashboard_ops
+    from sudarshan.tasks import cancel_and_wait
+
+    for i in range(6):
+        named(service, f"S{i}")
+    real = dashboard_ops._card
+
+    def heavy(*args, **kwargs):
+        time.sleep(0.05)  # a card with many members and a long series, on the store thread
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(dashboard_ops, "_card", heavy)
+
+    async def main():
+        gaps: list[float] = []
+        last = [time.perf_counter()]
+
+        async def tick():
+            while True:
+                await asyncio.sleep(0.005)
+                now = time.perf_counter()
+                gaps.append(now - last[0])
+                last[0] = now
+
+        ticker = asyncio.create_task(tick())
+        try:
+            await asyncio.sleep(0.02)
+            gaps.clear()
+            last[0] = time.perf_counter()
+            got = await REGISTRY["dashboard"](service, {})
+            gaps.append(time.perf_counter() - last[0])
+            return got, gaps
+        finally:
+            await cancel_and_wait(ticker)
+
+    got, gaps = asyncio.run(main())
+    assert len(got["widgets"]) == 6 and not any(w["rows_pending"] for w in got["widgets"])
+    assert max(gaps) < 0.15, f"the loop stood still for {max(gaps) * 1000:.0f} ms"
