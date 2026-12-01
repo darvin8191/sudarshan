@@ -370,7 +370,7 @@ export default function BrokerConfig() {
                           {redirectDraft.trim() === '' || redirectDraft.trim() === redirectAutomatic
                             ? 'Automatic: your Host Server URL.'
                             : 'Custom address.'}{' '}
-                          {inOurName(broker.redirect_hint)}
+                          {broker.redirect_hint && inOurName(broker.redirect_hint)}
                         </p>
                         {redirectDraft.trim() !== redirectAutomatic && (
                           <Button
