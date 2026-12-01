@@ -9,6 +9,7 @@
  */
 import type { SeriesType } from 'openalgo-charts'
 import { intervalSeconds } from '@/lib/trading/intervals'
+import { type Combination, type ComboLeg, problem, REFUSED } from './combination'
 import { MAX_STUDIES, type StudyEntry } from './phoneStudies'
 
 /** What is pinned on a phone that has pinned nothing yet, short to long. */
@@ -277,4 +278,56 @@ export function saveLastInstrument(
 /** The phone chart's path for an instrument. */
 export function chartPath(symbol: string, exchange: string): string {
   return `/chart/${encodeURIComponent(exchange)}/${encodeURIComponent(symbol)}`
+}
+
+// ---- an option combination's address (M4.13, N1.3; technical call X1) ------------------------------
+
+/** The venues a combination's legs trade on: the derivatives exchanges. */
+export const COMBO_EXCHANGES: readonly string[] = ['NFO', 'BFO', 'MCX', 'CDS', 'BCD']
+
+/** One leg in the address: EXCHANGE:SYMBOL*ratio, the ratio signed (minus for sold), 1 if left out. */
+const LEG = /^([A-Z_]{2,12}):([A-Z0-9&_.-]{1,60})(?:\*([+-]?\d+(?:\.\d+)?))?$/
+
+/** The words a link that cannot be read says, before "Open a combination from the Options page." */
+export const ADDRESS_WORDS = {
+  none: 'This link names no legs.',
+  leg: (part: string) => `This link's leg "${part}" could not be read.`,
+  exchange: (venue: string) => `${venue} is not an exchange an option combination trades on.`,
+} as const
+
+export type ComboAddress = { combination: Combination; interval: string } | { problem: string }
+
+/**
+ * A combination's chart from its address: `/chart?legs=NFO:NIFTY02DEC2625900CE*1,NFO:NIFTY02DEC2625900PE*1&tf=5m`.
+ * A leg is EXCHANGE:SYMBOL*ratio, minus for a sold leg (`*-2`). What cannot be read is said in a
+ * trader's words, the combination's own refusals included; a timeframe not given or not read is 5m.
+ */
+export function readComboAddress(legs: string | null, tf: string | null = null): ComboAddress {
+  const parts = (legs ?? '')
+    .split(',')
+    .map((part) => part.trim())
+    .filter((part) => part !== '')
+  if (!parts.length) return { problem: ADDRESS_WORDS.none }
+  const read: ComboLeg[] = []
+  for (const part of parts) {
+    const found = LEG.exec(part.toUpperCase())
+    if (!found) return { problem: ADDRESS_WORDS.leg(part.slice(0, 80)) }
+    const [, exchange, symbol, factor] = found
+    if (!COMBO_EXCHANGES.includes(exchange)) return { problem: ADDRESS_WORDS.exchange(exchange) }
+    const signed = factor === undefined ? 1 : Number(factor)
+    if (!Number.isFinite(signed) || signed === 0) return { problem: REFUSED.ratio }
+    read.push({ exchange, symbol, side: signed < 0 ? -1 : 1, ratio: Math.abs(signed) })
+  }
+  const combination = { legs: read }
+  const refusal = problem(combination)
+  if (refusal) return { problem: refusal }
+  return { combination, interval: normalizeInterval(tf) ?? DEFAULT_INTERVAL }
+}
+
+/** The phone chart's path for a combination, at a timeframe when one is given. */
+export function comboPath(combination: Combination, interval?: string): string {
+  const legs = combination.legs
+    .map((leg) => `${leg.exchange}:${encodeURIComponent(leg.symbol)}*${leg.side * leg.ratio}`)
+    .join(',')
+  return `/chart?legs=${legs}${interval ? `&tf=${encodeURIComponent(interval)}` : ''}`
 }

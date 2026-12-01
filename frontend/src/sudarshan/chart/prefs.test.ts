@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   CHART_STYLES,
   chartPath,
+  comboPath,
   DEFAULT_INSTRUMENT,
   DEFAULT_INTERVAL,
   DEFAULT_PINNED,
@@ -12,6 +13,7 @@ import {
   isInterval,
   MAX_PINNED,
   normalizeInterval,
+  readComboAddress,
   readInterval,
   readLastInstrument,
   readPinned,
@@ -214,5 +216,68 @@ describe('chartPath', () => {
     expect(chartPath('NIFTY', 'NSE_INDEX')).toBe('/chart/NSE_INDEX/NIFTY')
     expect(chartPath('M&M', 'NSE')).toBe('/chart/NSE/M%26M')
     expect(chartPath('NIFTY 50', 'NSE_INDEX')).toBe('/chart/NSE_INDEX/NIFTY%2050')
+  })
+})
+
+describe("a combination's address (N1.3)", () => {
+  const straddle = 'NFO:NIFTY02DEC2625900CE*1,NFO:NIFTY02DEC2625900PE*1'
+
+  it('reads two legs bought once each, and the timeframe', () => {
+    expect(readComboAddress(straddle, '15m')).toEqual({
+      combination: {
+        legs: [
+          { exchange: 'NFO', symbol: 'NIFTY02DEC2625900CE', side: 1, ratio: 1 },
+          { exchange: 'NFO', symbol: 'NIFTY02DEC2625900PE', side: 1, ratio: 1 },
+        ],
+      },
+      interval: '15m',
+    })
+  })
+
+  it('reads a sold leg by its minus, a leg with no ratio as one bought, and 5m when no timeframe is read', () => {
+    const found = readComboAddress('NFO:NIFTY02DEC2625900CE*2, nfo:NIFTY02DEC2626000CE*-1', 'x')
+    expect(found).toEqual({
+      combination: {
+        legs: [
+          { exchange: 'NFO', symbol: 'NIFTY02DEC2625900CE', side: 1, ratio: 2 },
+          { exchange: 'NFO', symbol: 'NIFTY02DEC2626000CE', side: -1, ratio: 1 },
+        ],
+      },
+      interval: '5m',
+    })
+    expect(readComboAddress('NFO:M&M24NOV263000CE,NFO:M&M24NOV263000PE')).toMatchObject({
+      combination: { legs: [{ symbol: 'M&M24NOV263000CE', ratio: 1, side: 1 }, {}] },
+    })
+  })
+
+  it("says what it cannot read, the combination's own refusals included", () => {
+    expect(readComboAddress(null)).toEqual({ problem: 'This link names no legs.' })
+    expect(readComboAddress('NIFTY02DEC2625900CE,NFO:NIFTY02DEC2625900PE')).toEqual({
+      problem: 'This link\'s leg "NIFTY02DEC2625900CE" could not be read.',
+    })
+    expect(readComboAddress('NSE:NIFTY02DEC2625900CE,NSE:NIFTY02DEC2625900PE')).toEqual({
+      problem: 'NSE is not an exchange an option combination trades on.',
+    })
+    expect(readComboAddress('NFO:NIFTY02DEC2625900CE*0,NFO:NIFTY02DEC2625900PE')).toEqual({
+      problem: 'A ratio is a whole number from 1 to 5.',
+    })
+    expect(readComboAddress('NFO:NIFTY02DEC2625900CE*1.5,NFO:NIFTY02DEC2625900PE')).toEqual({
+      problem: 'A ratio is a whole number from 1 to 5.',
+    })
+    expect(readComboAddress('NFO:NIFTY02DEC2625900CE')).toEqual({
+      problem: 'A combination has two legs at least.',
+    })
+    expect(readComboAddress('NFO:NIFTY02DEC2625900CE,NFO:BANKNIFTY30DEC2652000PE')).toEqual({
+      problem: "A combination is of one underlying's contracts.",
+    })
+  })
+
+  it('writes the address it reads back, a sold leg with its minus and a symbol with & kept whole', () => {
+    const found = readComboAddress('NFO:M&M24NOV263000CE*2,NFO:M&M24NOV263100CE*-1', '1m')
+    if ('problem' in found) throw new Error(found.problem)
+    const path = comboPath(found.combination, found.interval)
+    expect(path).toBe('/chart?legs=NFO:M%26M24NOV263000CE*2,NFO:M%26M24NOV263100CE*-1&tf=1m')
+    const query = new URLSearchParams(path.split('?')[1])
+    expect(readComboAddress(query.get('legs'), query.get('tf'))).toEqual(found)
   })
 })
