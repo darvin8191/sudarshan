@@ -59,11 +59,13 @@ function placed(name: string, record: DayRecordAnswer): string {
  */
 export function useRecordedIv(name: string, exchange: string, epoch: number): RecordedIv {
   const kept = RECORDED.has(name) && exchange === 'NSE_INDEX'
+  // The socket's first sign-in (0 to 1) is no reconnect: only a later one reads again.
+  const reconnects = Math.max(epoch, 1)
   const [read, setRead] = useState<{ key: string; answer: RecordedIv }>({
     key: '',
     answer: { state: 'reading' },
   })
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `epoch` is the trigger: a reconnect reads again
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `reconnects` is the trigger: a reconnect reads again
   useEffect(() => {
     if (!kept) return
     const controller = new AbortController()
@@ -73,6 +75,6 @@ export function useRecordedIv(name: string, exchange: string, epoch: number): Re
         /* cancelled: the card has gone, or another read took its place */
       })
     return () => controller.abort()
-  }, [kept, name, epoch])
+  }, [kept, name, reconnects])
   return read.key === name ? read.answer : { state: 'reading' }
 }

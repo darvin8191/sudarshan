@@ -118,6 +118,25 @@ describe('when the record is read', () => {
     expect(readDayRecord).toHaveBeenCalledTimes(2)
   })
 
+  it("does not read again on the socket's first sign-in, which is no reconnect", async () => {
+    const { rerender } = renderHook(({ epoch }) => useRecordedIv('NIFTY', 'NSE_INDEX', epoch), {
+      initialProps: { epoch: 0 },
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    rerender({ epoch: 1 })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(readDayRecord).toHaveBeenCalledTimes(1)
+    rerender({ epoch: 2 })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(readDayRecord).toHaveBeenCalledTimes(2)
+  })
+
   it('reads nothing for an underlying the record does not keep', async () => {
     renderHook(() => useRecordedIv('SENSEX', 'BSE_INDEX', 1))
     renderHook(() => useRecordedIv('RELIANCE', 'NSE', 1))
