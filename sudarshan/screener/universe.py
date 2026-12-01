@@ -247,6 +247,12 @@ def indices(index_rows: Iterable[Listing]) -> list[Member]:
     ]
 
 
+def bench(index_rows: Iterable[Listing], symbol: str) -> list[Member]:
+    """One index key by its master symbol (NIFTY, BANKNIFTY, INDIAVIX): what a screen's relative
+    strength, option lines or India VIX lines read (chains.needs); none when the master lacks it."""
+    return [_member(row) for row in index_rows if row.symbol == symbol][:1]
+
+
 def read_list(list_id: str, directory: Path = LISTS_DIR) -> list[str]:
     """The typed list ``<id>.txt``: one symbol a line, ``#`` comments, blank lines ignored."""
     path = directory / f"{list_id}.txt"
@@ -386,6 +392,7 @@ def member_rows(
 __all__ = [
     "EDGE",
     "INDEX_SYMBOLS",
+    "bench",
     "LISTS_DIR",
     "Listing",
     "Master",

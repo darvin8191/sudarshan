@@ -202,10 +202,11 @@ class View:
 
     ``chains`` and ``iv_history`` are keyed by underlying ("NIFTY", "BANKNIFTY", ...) with the
     stored days of ATM IV oldest first and today left out; ``iv_ago`` by (underlying, timeframe);
-    the India VIX stands in for an index whose option IV is not stored.
+    the India VIX stands in for an index whose option IV is not stored. A chain that is followed
+    but has no fresh strike is its ``Why`` (chains.chain_of).
     """
 
-    chains: Mapping[str, Chain] = field(default_factory=dict)
+    chains: Mapping[str, Chain | Why] = field(default_factory=dict)
     iv_history: Mapping[str, Sequence[float]] = field(default_factory=dict)
     iv_ago: Mapping[tuple, float] = field(default_factory=dict)
     vix_now: float | None = None
@@ -222,6 +223,8 @@ class View:
         chain = self.chains.get(name) if name else None
         if chain is None:
             return Why(NO_OPTIONS, (name or "self",))
+        if isinstance(chain, Why):  # followed, but no strike's frame is fresh enough to read
+            return chain
         if what == "pcr":
             return pcr(chain)
         if what == "max_pain":

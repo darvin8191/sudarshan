@@ -1,0 +1,271 @@
+"""The index and the option chains a screen's lines read (M9.7, M9.10, M9.11): which ones the
+screener follows for them, and the figures a run reads from their frames.
+
+A line names outside data in its operands, and ``Plan.uses`` says which kinds a plan reads:
+``index`` (relative strength names NIFTY 50 or NIFTY BANK), ``options`` (PCR, max pain, ATM IV,
+IV change, the straddle, IV rank and percentile name NIFTY, BANKNIFTY or the row's own
+underlying) and ``vix`` (India VIX rank and percentile). ``needs`` turns them into universe specs
+the runtime follows beside the screens' own, so they share the key limit, the claim and the
+option window's placing:
+
+- ``{"kind": "bench", "underlying": <index symbol>}``: one index key (``NIFTY``, ``BANKNIFTY``,
+  ``INDIAVIX``), read from the master's NSE_INDEX rows;
+- ``{"kind": "options", "underlying": "NIFTY"}``: the nearest expiry's window of strikes around
+  the money, as an option strikes screen follows it, and its index beside it.
+
+The figures are built from each key's latest frame: a frame older than ``STALE_MS`` at the run is
+left out, so a strike that stopped ticking never stands in for a current one; nothing left is
+"no option price yet", never a guess. ``IvMarks`` keeps each followed underlying's ATM IV at
+every minute close of the day, so a change over one candle compares with the close before.
+
+Pure: frames, listings, clocks and stored days come in as arguments.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from typing import Any
+
+from sudarshan.alerts.market.grain import paise
+from sudarshan.regimes import underlying_of as derivative_underlying
+
+from . import catalog as cat
+from . import options
+from .types import MINUTE_TFS, NO_DATA, Math, Plan, Series, Why
+
+BENCH = "bench"
+OPTIONS = "options"
+#: Relative strength's index setting -> the index's symbol among the master's NSE_INDEX rows.
+RS_INDEX = {"NIFTY50": "NIFTY", "NIFTYBANK": "BANKNIFTY"}
+VIX = "INDIAVIX"
+#: A frame older than this at the run is left out of a chain (and of India VIX's value).
+STALE_MS = 120_000
+#: The most ATM IV marks one underlying keeps in a day (a session has 390 minutes).
+IV_MARKS_MAX = 400
+#: Universes whose rows may have NIFTY or BANKNIFTY as their own underlying ("self").
+_SELF_KINDS = frozenset({"index_futures", "indices", "watchlist"})
+
+
+def operands(plan: Plan) -> Iterator[Any]:
+    """Every operand the plan's lines and its rank read, the arguments of arithmetic too."""
+    todo = [op for line in plan.clauses for op in (line.left, line.right) if op is not None]
+    if plan.rank is not None:
+        todo.append(plan.rank)
+    while todo:
+        found = todo.pop()
+        if isinstance(found, Math):
+            todo += [found.a, found.b]
+        else:
+            yield found
+
+
+def selves(universe: Mapping[str, Any]) -> tuple[str, ...]:
+    """The option underlyings a universe's rows may be ("the row's own underlying")."""
+    kind = universe.get("kind")
+    if kind == OPTIONS:
+        return (universe["underlying"],) if universe.get("underlying") in cat.UNDERLYINGS else ()
+    return cat.UNDERLYINGS if kind in _SELF_KINDS else ()
+
+
+def bench_spec(symbol: str) -> dict[str, str]:
+    return {"kind": BENCH, "underlying": symbol}
+
+
+def needs(plan: Plan, universe: Mapping[str, Any]) -> list[dict[str, str]]:
+    """The universe specs a plan's lines need followed besides its own universe, in a fixed
+    order (indices first: an option window is placed on its index's price)."""
+    if not plan.uses & {"index", "options", "vix"}:
+        return []
+    indices: set[str] = set()
+    chains: set[str] = set()
+    for found in operands(plan):
+        if found.kind == "ind" and found.name == "rs":
+            symbol = RS_INDEX.get(dict(found.params).get("index", ""))
+            if symbol is not None:
+                indices.add(symbol)
+        elif found.kind == "opt":
+            if found.what in ("vix_rank", "vix_pct"):
+                indices.add(VIX)
+            elif found.underlying == "self":
+                chains.update(selves(universe))
+            elif found.underlying in cat.UNDERLYINGS:
+                chains.add(found.underlying)
+    indices |= chains
+    return [bench_spec(s) for s in sorted(indices)] + [
+        {"kind": OPTIONS, "underlying": u} for u in sorted(chains)
+    ]
+
+
+def uni_key(kind_spec: Mapping[str, Any]) -> str:
+    """A universe's name in the store and in the runtime (``options:NIFTY``, ``bench:INDIAVIX``)."""
+    kind = kind_spec["kind"]
+    extra = kind_spec.get("id") or kind_spec.get("underlying") or kind_spec.get("list_id")
+    return f"{kind}:{extra}" if extra is not None else kind
+
+
+def with_needs(rows: Iterable[tuple[Mapping[str, Any], Plan | None]]) -> list[Mapping[str, Any]]:
+    """Each screen's universe and then what its lines need, a name once (the first spec kept)."""
+    out: dict[str, Mapping[str, Any]] = {}
+    for universe, plan in rows:
+        out.setdefault(uni_key(universe), universe)
+        for extra in needs(plan, universe) if plan is not None else ():
+            out.setdefault(uni_key(extra), extra)
+    return list(out.values())
+
+
+def underlying_of(symbol: str, segment: str) -> str:
+    """The name a row's option chain is kept under: an index's own symbol, a derivative's
+    underlying, a share's symbol (whose chain is not followed)."""
+    if segment.endswith("_INDEX"):
+        return symbol
+    return derivative_underlying(symbol) or symbol
+
+
+# ---- figures from the frames ----------------------------------------------------------------
+def fresh(frame: Mapping[str, Any] | None, at: int) -> bool:
+    heard = (frame or {}).get("ts_recv")
+    return bool(heard) and 0 <= at - int(heard) <= STALE_MS
+
+
+def chain_of(
+    underlying: str,
+    window: Iterable[Any],
+    frames: Mapping[str, Mapping[str, Any]],
+    spot: int | None,
+    at: int,
+) -> options.Chain | Why:
+    """The followed strikes of one underlying: each call's and put's last price, OI and IV from
+    its key's latest frame (``window`` holds listings with ``key``, ``kind`` CE or PE and
+    ``strike`` in paise). A frame older than ``STALE_MS`` at ``at`` is left out."""
+    rows: dict[int, dict[str, Any]] = {}
+    for listing in window:
+        if listing.kind not in ("CE", "PE") or listing.strike is None:
+            continue
+        frame = frames.get(listing.key)
+        if not fresh(frame, at):
+            continue
+        side = "ce" if listing.kind == "CE" else "pe"
+        row = rows.setdefault(listing.strike, {})
+        oi, iv, ltp = frame.get("oi"), frame.get("iv"), paise(frame.get("ltp"))
+        row[f"{side}_oi"] = int(oi) if oi else None  # 0 is "not sent" on the feed
+        row[f"{side}_iv"] = float(iv) if iv and math.isfinite(iv) and iv > 0 else None
+        row[f"{side}_ltp"] = ltp if ltp and ltp > 0 else None
+    if not rows:
+        return Why(NO_DATA, ("option price",))
+    strikes = tuple(options.Strike(k, **v) for k, v in sorted(rows.items()))
+    return options.Chain(underlying, spot, strikes)
+
+
+class IvMarks:
+    """Each followed underlying's ATM IV at every minute close, today only."""
+
+    def __init__(self) -> None:
+        self._marks: dict[str, dict[int, float]] = {}
+        self._minute = 0
+
+    def due(self, now: int) -> int | None:
+        """The minute close to mark now, once a minute (None: already marked)."""
+        close = now - now % 60_000
+        if close <= self._minute:
+            return None
+        self._minute = close
+        return close
+
+    def mark(self, underlying: str, at: int, iv: float) -> None:
+        kept = self._marks.setdefault(underlying, {})
+        kept[at] = iv
+        while len(kept) > IV_MARKS_MAX:
+            kept.pop(min(kept))
+
+    def at(self, underlying: str, close: int) -> float | None:
+        return self._marks.get(underlying, {}).get(close)
+
+    def clear(self) -> None:
+        self._marks, self._minute = {}, 0
+
+
+def spot_of(index_keys: Mapping[str, str], frames: Mapping[str, Mapping[str, Any]], name: str):
+    frame = frames.get(index_keys.get(name, ""))
+    return paise(frame.get("ltp")) if frame else None
+
+
+def mark_minute(
+    marks: IvMarks,
+    now: int,
+    windows: Mapping[str, Sequence[Any]],
+    index_keys: Mapping[str, str],
+    frames: Mapping[str, Mapping[str, Any]],
+) -> None:
+    """At the first moment after a minute close: each followed underlying's ATM IV then."""
+    close = marks.due(now)
+    if close is None:
+        return
+    for name, window in windows.items():
+        chain = chain_of(name, window, frames, spot_of(index_keys, frames, name), now)
+        iv = options.atm_iv(chain) if isinstance(chain, options.Chain) else chain
+        if not isinstance(iv, Why):
+            marks.mark(name, close, iv)
+
+
+def view(
+    windows: Mapping[str, Sequence[Any]],
+    index_keys: Mapping[str, str],
+    frames: Mapping[str, Mapping[str, Any]],
+    *,
+    at: int,
+    boundary: int,
+    marks: IvMarks,
+    iv_history: Mapping[str, Sequence[float]] | None = None,
+    iv_before: Mapping[str, float] | None = None,
+    vix_history: Sequence[float] = (),
+) -> options.View:
+    """What a run reads about options: each followed chain now, its ATM IV at the close of the
+    candle before (minute candles from the marks, the day's from ``iv_before``), the stored days,
+    and India VIX's value when it is fresh."""
+    chains: dict[str, options.Chain | Why] = {}
+    ago: dict[tuple, float] = {}
+    for name, window in windows.items():
+        chains[name] = chain_of(name, window, frames, spot_of(index_keys, frames, name), at)
+        for tf in MINUTE_TFS:
+            found = marks.at(name, boundary - tf * 60_000)
+            if found is not None:
+                ago[(name, tf)] = found
+        if iv_before and iv_before.get(name) is not None:
+            ago[(name, "D")] = iv_before[name]
+    vix_frame = frames.get(index_keys.get(VIX, ""))
+    vix_now = None
+    if fresh(vix_frame, at) and vix_frame.get("ltp"):
+        vix_now = float(vix_frame["ltp"])
+    return options.View(chains, dict(iv_history or {}), ago, vix_now, tuple(vix_history))
+
+
+def bench(
+    index_keys: Mapping[str, str], read: Callable[[str, Any], Series | None]
+) -> Callable[[str, Any], Series | None]:
+    """``Context.bench``: relative strength's index setting to that index's candles."""
+
+    def candles(name: str, tf) -> Series | None:
+        key = index_keys.get(RS_INDEX.get(name, ""))
+        return read(key, tf) if key is not None else None
+
+    return candles
+
+
+__all__ = [
+    "BENCH",
+    "IvMarks",
+    "RS_INDEX",
+    "STALE_MS",
+    "VIX",
+    "bench",
+    "chain_of",
+    "mark_minute",
+    "needs",
+    "operands",
+    "selves",
+    "underlying_of",
+    "uni_key",
+    "view",
+    "with_needs",
+]
