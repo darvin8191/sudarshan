@@ -5,7 +5,11 @@ import type { SymbolData } from '@/lib/MarketDataManager'
 
 const made = vi.hoisted(() => ({
   charts: [] as Array<{
-    options: { callbacks: { onLoad(state: unknown): void }; apiKey: string }
+    options: {
+      callbacks: { onLoad(state: unknown): void }
+      apiKey: string
+      clock?: { seconds(): number }
+    }
     loads: Array<{
       legs: Array<{ symbol: string; exchange: string }>
       interval: string
@@ -148,8 +152,8 @@ describe('the Straddle tab', () => {
     expect(chart().loads).toEqual([
       {
         legs: [
-          { symbol: symbolOf(25_900, 'CE'), exchange: 'NFO' },
-          { symbol: symbolOf(25_900, 'PE'), exchange: 'NFO' },
+          { symbol: symbolOf(25_900, 'CE'), exchange: 'NFO', side: 1, ratio: 1 },
+          { symbol: symbolOf(25_900, 'PE'), exchange: 'NFO', side: 1, ratio: 1 },
         ],
         interval: '5m',
         name: 'NIFTY 25,900 straddle',
@@ -216,6 +220,19 @@ describe('the Straddle tab', () => {
     })
     expect(chart().ticks.at(-1)).toEqual([1, 80, Math.floor((at + 1000) / 1000)])
     expect(chart().ticks).toHaveLength(2)
+  })
+
+  it("gives the chart the server's clock, read off this screen's own frames (N1.2)", async () => {
+    // A frame stamped by the feed 90 s ahead of the phone, when it arrived.
+    const arrived = Date.now()
+    const ce = {
+      ...tickLine(25_900, 'CE', 150, arrived),
+      data: { ltp: 150, timestamp: String(arrived + 90_000) },
+    } as SymbolData
+    await show({ lines: new Map([[`NFO:${ce.symbol}`, ce]]) })
+    const clock = chart().options.clock
+    expect(clock).toBeDefined()
+    expect((clock?.seconds() ?? 0) - Date.now() / 1000).toBeGreaterThan(89)
   })
 
   it('never hands over a quote read standing in for the stream', async () => {

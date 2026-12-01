@@ -6,9 +6,11 @@
 import { type Bar, SessionCalendar } from 'openalgo-charts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChartStateView } from '@/lib/trading/chartState'
+import { ServerClock } from '@/lib/trading/liveTicks'
 import { FakeProxySocket } from '@/test/tickTape'
-import type { CombinedTick, ComputedSpec } from './computed'
-import { ComputedChart } from './computedChart'
+import type { ComboTick } from './combination'
+import type { ComputedSpec } from './computed'
+import { type ChartClock, ComputedChart } from './computedChart'
 import { historyOf, host, installHost, removeHost, setVisibility } from './testing/host'
 
 vi.mock('@/lib/trading/sessionHours', () => ({
@@ -19,9 +21,9 @@ vi.mock('@/lib/trading/sessionHours', () => ({
 
 /** UTC seconds for a time of day in India on Tuesday 20 October 2026, a trading day. */
 const ist = (h: number, mi: number, s = 0) => Date.UTC(2026, 9, 20, h, mi, s) / 1000 - 19_800
-const CE = { symbol: 'NIFTY27OCT2625900CE', exchange: 'NFO' }
-const PE = { symbol: 'NIFTY27OCT2625900PE', exchange: 'NFO' }
-const spec: ComputedSpec = { legs: [CE, PE], op: 'sum' }
+const CE = { symbol: 'NIFTY27OCT2625900CE', exchange: 'NFO', side: 1, ratio: 1 } as const
+const PE = { symbol: 'NIFTY27OCT2625900PE', exchange: 'NFO', side: 1, ratio: 1 } as const
+const spec: ComputedSpec = { legs: [CE, PE] }
 
 /** Five-minute candles from 09:15 up to the one forming at `until`, closing at `close`. */
 function legBars(until: number, close: number): Bar[] {
@@ -42,8 +44,8 @@ function answerHistory(prices: Record<string, number> = { [CE.symbol]: 140, [PE.
 }
 
 const charts: ComputedChart[] = []
-function mount() {
-  const heard = { loads: [] as ChartStateView[], values: [] as CombinedTick[] }
+function mount(clock?: ChartClock) {
+  const heard = { loads: [] as ChartStateView[], values: [] as ComboTick[] }
   const container = document.createElement('div')
   Object.defineProperty(container, 'clientWidth', { configurable: true, value: 328 })
   Object.defineProperty(container, 'clientHeight', { configurable: true, value: 260 })
@@ -53,6 +55,7 @@ function mount() {
     apiKey: 'test-key',
     appMode: 'live',
     name: 'NIFTY 25,900 straddle',
+    clock,
     callbacks: {
       onLoad: (state) => heard.loads.push(state),
       onValue: (tick) => heard.values.push(tick),
@@ -100,7 +103,7 @@ describe('ComputedChart.loadComputed', () => {
     expect(barsOf(chart).at(-1)).toMatchObject({ time: ist(10, 0), close: 233, high: 233 })
     chart.tick(1, 86, ist(10, 2, 11))
     expect(barsOf(chart).at(-1)).toMatchObject({ time: ist(10, 0), close: 229, high: 233 })
-    expect(heard.values.at(-1)).toEqual({ price: 229, time: ist(10, 2, 11) })
+    expect(heard.values.at(-1)).toEqual({ price: 229, time: ist(10, 2, 11), volumes: [null, null] })
     expect(barsOf(chart)).toHaveLength(10)
   })
 
@@ -135,13 +138,19 @@ describe('ComputedChart.loadComputed', () => {
     expect(barsOf(chart)).toHaveLength(0)
   })
 
-  it('refuses one leg or three with a sentence, without a read', async () => {
+  it('refuses one leg, five, or a leg twice with a sentence, without a read', async () => {
     const { chart, heard } = mount()
-    await chart.loadComputed({ legs: [CE], op: 'sum' }, '5m')
+    await chart.loadComputed({ legs: [CE] }, '5m')
     expect(heard.loads.at(-1)).toMatchObject({ kind: 'empty' })
-    expect(heard.loads.at(-1)?.message).toMatch(/needs two/)
-    await chart.loadComputed({ legs: [CE, PE, CE], op: 'sum' }, '5m')
-    expect(heard.loads.at(-1)?.message).toMatch(/at most 2/)
+    expect(heard.loads.at(-1)?.message).toMatch(/two legs at least/)
+    const five = [25700, 25800, 25900, 26000, 26100].map((k) => ({
+      ...CE,
+      symbol: `NIFTY27OCT26${k}CE`,
+    }))
+    await chart.loadComputed({ legs: five }, '5m')
+    expect(heard.loads.at(-1)?.message).toMatch(/Four legs at most/)
+    await chart.loadComputed({ legs: [CE, PE, CE] }, '5m')
+    expect(heard.loads.at(-1)?.message).toMatch(/Each leg once/)
     expect(historyCalls()).toHaveLength(0)
     chart.tick(0, 100, null) // nothing loaded: a tick is dropped
     expect(heard.values).toHaveLength(0)
@@ -150,10 +159,9 @@ describe('ComputedChart.loadComputed', () => {
   it('re-points to another pair: the first pair’s late answer and ticks are dropped', async () => {
     const other: ComputedSpec = {
       legs: [
-        { symbol: 'NIFTY27OCT2625950CE', exchange: 'NFO' },
-        { symbol: 'NIFTY27OCT2625950PE', exchange: 'NFO' },
+        { ...CE, symbol: 'NIFTY27OCT2625950CE' },
+        { ...PE, symbol: 'NIFTY27OCT2625950PE' },
       ],
-      op: 'sum',
     }
     answerHistory({
       [CE.symbol]: 140,
@@ -185,6 +193,66 @@ describe('ComputedChart.loadComputed', () => {
     const times = barsOf(chart).map((bar) => bar.time)
     expect(new Set(times).size).toBe(times.length)
     expect(times.at(-1)).toBe(ist(10, 0))
+  })
+})
+
+describe('ComputedChart with signed legs and the server clock (N1.2)', () => {
+  it('draws a short straddle hedged by a long strangle as its net premium, below 0 too', async () => {
+    answerHistory({
+      [CE.symbol]: 140,
+      [PE.symbol]: 90,
+      NIFTY27OCT2626100CE: 60,
+      NIFTY27OCT2625700PE: 40,
+    })
+    const fly: ComputedSpec = {
+      legs: [
+        { ...CE, symbol: 'NIFTY27OCT2626100CE' },
+        { ...PE, symbol: 'NIFTY27OCT2625700PE' },
+        { ...CE, side: -1 },
+        { ...PE, side: -1 },
+      ],
+    }
+    const { chart, heard } = mount()
+    await chart.loadComputed(fly, '5m')
+    expect(barsOf(chart).at(-1)).toMatchObject({ time: ist(10, 0), close: -130 })
+    chart.tick(2, 150, ist(10, 2, 10))
+    expect(barsOf(chart).at(-1)).toMatchObject({ close: -140, low: -140 })
+    expect(heard.values.at(-1)?.price).toBe(-140)
+    // The next candle opens on time at the line's own level, below 0.
+    await vi.advanceTimersByTimeAsync(3 * 60_000 + 2_000)
+    expect(barsOf(chart).at(-1)).toMatchObject({ time: ist(10, 5), open: -140, close: -140 })
+  })
+
+  it("opens candles on the server's minute when the phone's clock is 90 s behind", async () => {
+    // The phone reads 10:02:00; the server, by its frames, 10:03:30.
+    const server = new ServerClock()
+    server.noteStamp(Date.now() + 90_000, Date.now())
+    const { chart } = mount(server)
+    await chart.loadComputed(spec, '1m')
+    chart.tick(0, 141, null)
+    // 31 s on the phone is past the server's 10:04:00, and well before the phone's 10:03:00.
+    await vi.advanceTimersByTimeAsync(31_000)
+    expect(barsOf(chart).at(-1)?.time).toBe(ist(10, 4))
+  })
+
+  it("aims the next open again when the server's clock moves", async () => {
+    let lead = 0
+    const listeners = new Set<() => void>()
+    const clock: ChartClock = {
+      seconds: () => (Date.now() + lead) / 1000,
+      onChange: (listener) => {
+        listeners.add(listener)
+        return () => listeners.delete(listener)
+      },
+    }
+    const { chart } = mount(clock)
+    await chart.loadComputed(spec, '1m')
+    chart.tick(0, 141, null)
+    // The phone reads 10:02:00. The server is found to be 50 s ahead: its 10:03 opens in 10 s.
+    lead = 50_000
+    for (const listener of listeners) listener()
+    await vi.advanceTimersByTimeAsync(11_000)
+    expect(barsOf(chart).at(-1)?.time).toBe(ist(10, 3))
   })
 })
 

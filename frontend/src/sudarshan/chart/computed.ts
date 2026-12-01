@@ -1,50 +1,49 @@
 /**
- * A computed chart's arithmetic (M4.13, C11), free of the DOM: the sum of at most two instruments,
- * which on the phone is a straddle (call + put).
+ * A computed chart's arithmetic (M4.13, C11, N1.2), free of the DOM: an option combination of two
+ * to four legs, each bought or sold at a whole ratio (`combination.ts`, owner decision C1). A
+ * straddle is two legs bought once each.
  *
- * History. Each leg's candles are read as any instrument's and folded by the chart engine's own
- * expression evaluator (the terminal's `expressionFeed.ts` rules): a bar exists only where every
- * leg has one, its open and close are the sums of the legs', and its high and low are the higher
- * and lower of those two, because the legs' own highs need not have happened together.
+ * History. Each leg's candles are read as any instrument's, set on one clock by the combination's
+ * rule (a bucket only once every leg has traded in that session, a leg with no candle carrying its
+ * last close of that session), and folded by the chart engine's own expression evaluator on the
+ * signed expression ("A+B", "2*A-B", "A+B-C-D"): open and close are the signed sums, high and low
+ * the higher and lower of those two, because the legs' own highs need not have happened together.
  *
- * Live. One price per leg is kept, and each tick of either leg gives one combined tick: the latest
- * price of each, stamped with the later exchange time. The same live-bar builder then forms the
- * candle as it does for one instrument.
+ * Live. One price per leg is kept (`ComboPrices`), and each tick of any leg gives one combined
+ * tick: the signed sum of the latest prices, stamped with the later exchange time. The same
+ * live-bar builder then forms the candle as it does for one instrument.
  *
  * A computed chart is not an instrument: it has no order book, no volume and cannot be traded.
  */
 import type { Bar, BarsRequest, DataFeed } from 'openalgo-charts'
+import type { SymbolData } from '@/lib/MarketDataManager'
+import type { ServerClock } from '@/lib/trading/liveTicks'
+import {
+  alignLegs,
+  type Combination,
+  type ComboBar,
+  type ComboLeg,
+  expressionOf,
+  LETTERS,
+  MAX_LEGS,
+  problem,
+} from './combination'
 
-export interface ComputedLeg {
-  symbol: string
-  exchange: string
-}
-
-export interface ComputedSpec {
-  legs: readonly ComputedLeg[]
-  op: 'sum'
-}
+export type ComputedLeg = ComboLeg
+export type ComputedSpec = Combination
 
 /** The most legs a computed chart takes on the phone. */
-export const MAX_COMPUTED_LEGS = 2
-
-/** The engine's evaluator reads names; the legs are given letters, so no symbol is ever parsed. */
-const NAMES = ['A', 'B'] as const
+export const MAX_COMPUTED_LEGS = MAX_LEGS
 
 /** Why a computed chart cannot be drawn from this, in a trader's words; null when it can. */
-export function specProblem(spec: ComputedSpec): string | null {
-  if (spec.legs.length < 2) return 'A computed chart needs two instruments'
-  if (spec.legs.length > MAX_COMPUTED_LEGS)
-    return `A computed chart takes at most ${MAX_COMPUTED_LEGS} instruments on the phone`
-  if (spec.legs.some((leg) => !leg.symbol || !leg.exchange))
-    return 'One side has no contract listed'
-  const keys = new Set(spec.legs.map((leg) => `${leg.exchange}:${leg.symbol}`))
-  return keys.size === spec.legs.length ? null : 'Both sides name the same instrument'
-}
+export const specProblem = (spec: ComputedSpec): string | null => problem(spec)
 
-/** What the history owner is asked for: one name for the pair, so a load of another pair is another request. */
+/**
+ * What the history owner is asked for: one name for the combination, sides and ratios included,
+ * so a load of another one (or the same legs at another ratio) is another request.
+ */
 export function computedKey(spec: ComputedSpec): string {
-  return spec.legs.map((leg) => `${leg.exchange}:${leg.symbol}`).join('+')
+  return spec.legs.map((leg) => `${leg.side * leg.ratio}*${leg.exchange}:${leg.symbol}`).join(',')
 }
 
 type TransformTier = typeof import('openalgo-charts/transform')
@@ -65,64 +64,38 @@ export function transformTier(): Promise<TransformTier> {
   return tier
 }
 
-/** The legs' candles folded into the sum's: only the buckets every leg has. */
-export function foldBars(legBars: ReadonlyArray<readonly Bar[]>, engine: Evaluator): Bar[] {
-  if (legBars.length < 2 || legBars.length > MAX_COMPUTED_LEGS) return []
-  const names = NAMES.slice(0, legBars.length)
-  const legs: Record<string, readonly Bar[]> = {}
-  names.forEach((name, i) => {
-    legs[name] = legBars[i]
+/** The legs' candles folded into the combination's line, by the engine's evaluator. */
+export function foldBars(
+  legBars: ReadonlyArray<readonly Bar[]>,
+  spec: ComputedSpec,
+  engine: Evaluator
+): Bar[] {
+  if (legBars.length !== spec.legs.length || problem(spec)) return []
+  const named: Record<string, readonly ComboBar[]> = {}
+  alignLegs(legBars).forEach((bars, i) => {
+    named[LETTERS[i]] = bars
   })
-  return engine.evaluateExpression(engine.parseExpression(names.join('+')), legs).map((bar) => ({
-    time: bar.time,
-    open: bar.open,
-    high: bar.high,
-    low: bar.low,
-    close: bar.close,
-  }))
-}
-
-export interface CombinedTick {
-  price: number
-  /** The later of the legs' exchange times, UTC seconds; null when no leg carried one. */
-  time: number | null
+  return engine
+    .evaluateExpression(engine.parseExpression(expressionOf(spec)), named)
+    .map((bar) => ({
+      time: bar.time,
+      open: bar.open,
+      high: bar.high,
+      low: bar.low,
+      close: bar.close,
+    }))
 }
 
 /**
- * The latest price of each leg. `set` answers the combined tick, or null while a leg has no price
- * yet. A price of 0 or less is no price and changes nothing.
+ * One frame's reading of the server's clock (N1.2): the feed stamps each frame with its own time,
+ * so that stamp less the moment the frame arrived is a floor under how far the phone's clock is
+ * behind. A line that is not a tick off the stream, or carries no stamp, tells nothing.
  */
-export class LegPrices {
-  private readonly prices: Array<number | null>
-  private readonly times: Array<number | null>
-
-  constructor(legs: number) {
-    this.prices = Array.from({ length: legs }, () => null)
-    this.times = Array.from({ length: legs }, () => null)
-  }
-
-  /** Where a leg's history ended: a price for the other leg's first tick to fold with. */
-  seed(leg: number, price: number): void {
-    if (leg < 0 || leg >= this.prices.length || !(price > 0) || this.prices[leg] !== null) return
-    this.prices[leg] = price
-  }
-
-  set(leg: number, price: number, time: number | null): CombinedTick | null {
-    if (leg < 0 || leg >= this.prices.length || !Number.isFinite(price) || !(price > 0)) return null
-    this.prices[leg] = price
-    if (time !== null && time > 0) this.times[leg] = time
-    return this.combined()
-  }
-
-  combined(): CombinedTick | null {
-    let price = 0
-    for (const each of this.prices) {
-      if (each === null) return null
-      price += each
-    }
-    const times = this.times.filter((each): each is number => each !== null)
-    return { price, time: times.length ? Math.max(...times) : null }
-  }
+export function noteFrame(clock: ServerClock, line: SymbolData | undefined): void {
+  if (!line || line.updateSource !== 'websocket' || line.lastUpdate === undefined) return
+  const stamp = Number(line.data.timestamp)
+  if (!Number.isFinite(stamp) || stamp <= 0) return
+  clock.noteStamp(stamp > 1e12 ? stamp : stamp * 1000, line.lastUpdate)
 }
 
 /**
@@ -162,6 +135,6 @@ export class ComputedFeed implements DataFeed {
       })
     )
     if (this.spec === spec) this.lastCloses = legs.map((bars) => bars[bars.length - 1].close)
-    return foldBars(legs, engine)
+    return foldBars(legs, spec, engine)
   }
 }

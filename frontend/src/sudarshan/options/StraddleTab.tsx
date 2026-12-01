@@ -14,8 +14,10 @@ import { ChevronDown, ChevronUp } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { SymbolData } from '@/lib/MarketDataManager'
 import { type ChartStateView, chartStateCopy } from '@/lib/trading/chartState'
+import { ServerClock } from '@/lib/trading/liveTicks'
 import { cn } from '@/lib/utils'
 import type { AppMode } from '@/stores/themeStore'
+import { noteFrame } from '@/sudarshan/chart/computed'
 import type { ComputedChart } from '@/sudarshan/chart/computedChart'
 import { directionOf, formatPercent, formatPrice } from '@/sudarshan/dashboard/format'
 import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
@@ -135,6 +137,11 @@ export function StraddleTab({
   useEffect(() => () => onFollow([]), [onFollow])
 
   // -- the chart ---------------------------------------------------------------------------
+  // The server's clock, read off this screen's own frames: candles open on the exchange's minute.
+  const [serverClock] = useState(() => new ServerClock())
+  useEffect(() => {
+    for (const line of lines.values()) noteFrame(serverClock, line)
+  }, [lines, serverClock])
   const holder = useRef<HTMLDivElement>(null)
   const chart = useRef<ComputedChart | null>(null)
   const [ready, setReady] = useState(false)
@@ -150,6 +157,7 @@ export function StraddleTab({
           container: holder.current,
           apiKey,
           appMode: mode.current,
+          clock: serverClock,
           callbacks: { onLoad: (state) => !gone && setLoad(state) },
         })
         chart.current = made
@@ -170,7 +178,7 @@ export function StraddleTab({
       made?.destroy()
       setReady(false)
     }
-  }, [apiKey])
+  }, [apiKey, serverClock])
   useEffect(() => {
     if (ready) chart.current?.setAppMode(appMode)
   }, [ready, appMode])
@@ -183,10 +191,9 @@ export function StraddleTab({
     void chart.current?.loadComputed(
       {
         legs: [
-          { symbol: ceSymbol, exchange: legExchange },
-          { symbol: peSymbol, exchange: legExchange },
+          { symbol: ceSymbol, exchange: legExchange, side: 1, ratio: 1 },
+          { symbol: peSymbol, exchange: legExchange, side: 1, ratio: 1 },
         ],
-        op: 'sum',
       },
       interval,
       `${underlying} ${strikeWords(strike)} straddle`

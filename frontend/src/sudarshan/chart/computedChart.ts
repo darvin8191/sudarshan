@@ -1,13 +1,14 @@
 /**
- * The phone chart's host for a computed chart (M4.13, C11): the sum of two instruments as one
- * line, real-time. `loadComputed({ legs, op: 'sum' }, interval)` is its one way in.
+ * The phone chart's host for a computed chart (M4.13, C11, N1.2): an option combination of two to
+ * four signed legs as one line, real-time. `loadComputed({ legs }, interval)` is its one way in.
  *
  * Built on the pieces the phone chart and every /trading pane use, so a candle is the same candle
  * everywhere: history through the engine's loading controller (here over `ComputedFeed`, which
  * reads each leg and folds them), the forming bar from `LiveBarBuilder`, opened on the clock by
- * `LiveBarClock` and repaired from history after each close.
+ * `LiveBarClock` and repaired from history after each close. Candles open on the server's clock
+(`clock`, read off the screen's own frames), never the phone's, which can be minutes off.
  *
- * It opens no socket of its own. The screen that shows it already follows both legs on the pooled
+ * It opens no socket of its own. The screen that shows it already follows every leg on the pooled
  * connection, and hands each leg's price over with `tick`: a computed chart adds no instrument to
  * the feed. The screen also owns the feed's words ("Real-time", "Reconnecting"); it calls `resync`
  * when its connection comes back, and the chart reads the gap itself when the page returns.
@@ -47,14 +48,8 @@ import {
 import { applySessionHours, sessionCalendarFor } from '@/lib/trading/sessionHours'
 import type { AppMode } from '@/stores/themeStore'
 import { CHART_BRANDING } from '@/sudarshan/brand'
-import {
-  type CombinedTick,
-  ComputedFeed,
-  type ComputedSpec,
-  computedKey,
-  LegPrices,
-  specProblem,
-} from './computed'
+import { ComboPrices, type ComboTick, factors } from './combination'
+import { ComputedFeed, type ComputedSpec, computedKey, specProblem } from './computed'
 import { intervalLabel } from './prefs'
 
 /** Away longer than this, the candles traded meanwhile are read on coming back. */
@@ -65,12 +60,40 @@ export const COMPUTED_RESYNC_QUIET_MS = 3_000
 /** Bars in view when the chart opens. */
 export const COMPUTED_VISIBLE_BARS = 60
 
+/**
+ * The live-bar builder takes only prices above 0, and a spread's net premium may go to 0 or below.
+ * A line with a sold leg beside a bought one is therefore built this far above itself and every
+ * bar is let down again before it is drawn: the builder's bucket and volume rules are additive, so
+ * the candles are the same candles. A line that cannot go below 0 is built as it is.
+ */
+export const SIGNED_LIFT = 10_000_000
+
+const moved = (bar: Bar, by: number): Bar =>
+  by === 0
+    ? bar
+    : {
+        ...bar,
+        open: Math.round((bar.open + by) * 1e6) / 1e6,
+        high: Math.round((bar.high + by) * 1e6) / 1e6,
+        low: Math.round((bar.low + by) * 1e6) / 1e6,
+        close: Math.round((bar.close + by) * 1e6) / 1e6,
+      }
+
 export interface ComputedChartCallbacks {
   /** Loading, drawn, no bars, or failed: the same states and words as the phone chart. */
   onLoad(state: ChartStateView): void
-  /** The sum, on every combined tick. */
-  onValue?(tick: CombinedTick): void
+  /** The line's value, on every combined tick. */
+  onValue?(tick: ComboTick): void
 }
+
+/** The server's clock as the chart reads it (`ServerClock`): UTC seconds, and a word when it moves. */
+export interface ChartClock {
+  seconds(): number
+  onChange?(listener: () => void): () => void
+}
+
+/** The phone's own clock, for a screen that has nothing better. */
+const PHONE_CLOCK: ChartClock = { seconds: () => Date.now() / 1000 }
 
 export interface ComputedChartOptions {
   container: HTMLElement
@@ -79,8 +102,8 @@ export interface ComputedChartOptions {
   callbacks: ComputedChartCallbacks
   /** What the chart is called in its states ("NIFTY 25,900 straddle"). */
   name?: string
-  /** UTC seconds; the phone's clock unless the screen has a better one. */
-  now?: () => number
+  /** The server's clock; the phone's unless the screen has a better one. */
+  clock?: ChartClock
 }
 
 export class ComputedChart {
@@ -96,9 +119,11 @@ export class ComputedChart {
   private readonly data: DataLoadingController
   private readonly clock: LiveBarClock
   private builder: LiveBarBuilder | null = null
-  private prices: LegPrices | null = null
+  /** How far above itself the builder holds this line (`SIGNED_LIFT` or 0). */
+  private lift = 0
+  private prices: ComboPrices | null = null
   /** Ticks that came while history was being read: applied once the legs are seeded. */
-  private waiting: Array<{ price: number; time: number | null } | undefined> = []
+  private waiting: Array<{ price: number; time: number | null; volume?: number } | undefined> = []
   private bars: Bar[] = []
   private spec: ComputedSpec | null = null
   private key = ''
@@ -124,7 +149,8 @@ export class ComputedChart {
     this.container = opts.container
     this.appMode = opts.appMode
     this.name = opts.name ?? 'Computed chart'
-    this.now = opts.now ?? (() => Date.now() / 1000)
+    const clock = opts.clock ?? PHONE_CLOCK
+    this.now = () => clock.seconds()
     ;({ chart: this.chart, price: this.price } = this.buildChart())
     const rest = new OpenAlgoDataFeed({ baseUrl: '', apiKey: this.apiKey })
     this.feed = new ComputedFeed(withBarCache(rest, { ttlMs: 10 * 60_000 }))
@@ -142,16 +168,21 @@ export class ComputedChart {
     this.offs.push(this.data.subscribe((snapshot) => this.applySnapshot(snapshot)))
     this.clock = new LiveBarClock({
       builder: () => (this.destroyed ? null : this.builder),
-      onBar: (update) => this.applyLiveBar(update),
+      onBar: (update) => this.applyLiveBar(this.lowered(update)),
       history: () => this.whenShown,
       now: this.now,
     })
+    // The server's clock moved: the next candle's open is aimed again by it.
+    const off = clock.onChange?.(() => {
+      if (!this.destroyed && this.builder?.hasSession()) this.clock.start()
+    })
+    if (off) this.offs.push(off)
     document.addEventListener('visibilitychange', this.onVisibility)
   }
 
   /**
-   * Show the sum of two instruments at an interval. Resolves once history is drawn, or has
-   * failed; either way the line then moves with the ticks the screen hands over.
+   * Show a combination at an interval. Resolves once history is drawn, or has failed; either way
+   * the line then moves with the ticks the screen hands over.
    */
   async loadComputed(spec: ComputedSpec, chip: string, name?: string): Promise<void> {
     if (this.destroyed) return
@@ -203,22 +234,23 @@ export class ComputedChart {
 
   /**
    * One leg's price, from the screen's own subscription: `leg` is its place in the spec, `time`
-   * the exchange's time for it in UTC seconds when the feed sent one.
+   * the exchange's time for it in UTC seconds when the feed sent one, `volume` the day's running
+   * volume when the tick carries it.
    */
-  tick(leg: number, price: number, time: number | null): void {
+  tick(leg: number, price: number, time: number | null, volume?: number): void {
     if (this.destroyed || !this.spec) return
     if (!this.prices) {
-      this.waiting[leg] = { price, time }
+      this.waiting[leg] = { price, time, volume }
       return
     }
-    const combined = this.prices.set(leg, price, time)
+    const combined = this.prices.set(leg, price, time, volume)
     if (!combined) return
     this.cb.onValue?.(combined)
     const update = this.builder?.onTick({
       time: combined.time ?? this.now(),
-      price: combined.price,
+      price: combined.price + this.lift,
     })
-    if (update) this.applyLiveBar(update)
+    if (update) this.applyLiveBar(this.lowered(update))
   }
 
   /**
@@ -312,7 +344,15 @@ export class ComputedChart {
     if (snapshot.reason === 'live' || snapshot.reason === 'state') return
     if (!snapshot.bars.length) return
     let next = [...snapshot.bars]
-    if (this.builder) next = this.builder.mergeSnapshot(next, Math.floor(this.now()))
+    if (this.builder) {
+      const lift = this.lift
+      next = this.builder
+        .mergeSnapshot(
+          next.map((bar) => moved(bar, lift)),
+          Math.floor(this.now())
+        )
+        .map((bar) => moved(bar, -lift))
+    }
     const before = snapshot.reason === 'prepend' ? this.chart.getVisibleLogicalRange() : null
     const inserted = next.length - this.bars.length
     this.bars = next
@@ -347,15 +387,16 @@ export class ComputedChart {
     const builder = LiveBarBuilder.supports(this.interval)
       ? new LiveBarBuilder({ interval: this.interval, anchorSec: last?.time })
       : null
-    if (builder && last) builder.seed(last, readAt)
+    this.lift = factors(spec).some((factor) => factor < 0) ? SIGNED_LIFT : 0
+    if (builder && last) builder.seed(moved(last, this.lift), readAt)
     this.builder = builder
-    const prices = new LegPrices(spec.legs.length)
+    const prices = new ComboPrices(factors(spec))
     this.feed.lastCloses.forEach((close, leg) => {
       if (close !== null) prices.seed(leg, close)
     })
     this.prices = prices
     this.waiting.splice(0).forEach((held, leg) => {
-      if (held) this.tick(leg, held.price, held.time)
+      if (held) this.tick(leg, held.price, held.time, held.volume)
     })
     if (!builder || !exchange) return
     const mine = () => !this.destroyed && ticket === this.ticket && this.builder === builder
@@ -380,6 +421,16 @@ export class ComputedChart {
       .catch(() => {
         /* live on ticks alone, without a clock */
       })
+  }
+
+  /** A bar the builder made, let down to the line's own level. */
+  private lowered(update: LiveBarUpdate): LiveBarUpdate {
+    if (this.lift === 0) return update
+    return {
+      ...update,
+      bar: moved(update.bar, -this.lift),
+      ...(update.previous ? { previous: moved(update.previous, -this.lift) } : {}),
+    }
   }
 
   private applyLiveBar(update: LiveBarUpdate): void {
