@@ -116,9 +116,10 @@ export default function AlertsIndex() {
   return (
     <div className="container mx-auto max-w-5xl space-y-6 px-4 py-8">
       <div>
-        <h1 className="text-2xl font-bold">Alerts</h1>
+        {/* SUDARSHAN (v0.19.0 phone review L2): Order alerts, apart from the market alerts. */}
+        <h1 className="text-2xl font-bold">Order alerts</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Choose where OpenAlgo tells you about your orders, and which orders each channel hears
+          Choose where SUDARSHAN tells you about your orders, and which orders each channel hears
           about. An order that fails on its own is never sent as an alert; a basket, split or
           options alert lists any of its orders that were rejected.
         </p>
@@ -168,23 +169,26 @@ export default function AlertsIndex() {
                     // One key per channel: its saves are serialised.
                     const key = `route:${channel.name}`
                     return (
-                      <td key={channel.name} className="px-3 py-3 text-center">
-                        <Checkbox
-                          aria-label={`${category.label} on ${channel.label}`}
-                          checked={ticked}
-                          disabled={pending.has(key)}
-                          onCheckedChange={(next) =>
-                            change(
-                              channel,
-                              {
-                                categories: next
-                                  ? [...channel.categories, category.id]
-                                  : channel.categories.filter((id) => id !== category.id),
-                              },
-                              key
-                            )
-                          }
-                        />
+                      <td key={channel.name} className="px-1 py-1 text-center">
+                        {/* SUDARSHAN (L2): the whole 48 dp cell ticks the box. */}
+                        <label className="mx-auto flex size-12 cursor-pointer items-center justify-center">
+                          <Checkbox
+                            aria-label={`${category.label} on ${channel.label}`}
+                            checked={ticked}
+                            disabled={pending.has(key)}
+                            onCheckedChange={(next) =>
+                              change(
+                                channel,
+                                {
+                                  categories: next
+                                    ? [...channel.categories, category.id]
+                                    : channel.categories.filter((id) => id !== category.id),
+                                },
+                                key
+                              )
+                            }
+                          />
+                        </label>
                       </td>
                     )
                   })}
@@ -223,12 +227,15 @@ function ChannelCard({ channel, pending, onToggle, onTest }: ChannelCardProps) {
               <StatusBadge channel={channel} />
             </div>
           </div>
-          <Switch
-            aria-label={`Send alerts to ${channel.label}`}
-            checked={channel.enabled}
-            disabled={pending.has(`toggle:${channel.name}`) || (!channel.enabled && !canSwitchOn)}
-            onCheckedChange={onToggle}
-          />
+          {/* SUDARSHAN (L2): a 48 dp target around the switch. */}
+          <label className="flex size-12 shrink-0 cursor-pointer items-center justify-center">
+            <Switch
+              aria-label={`Send alerts to ${channel.label}`}
+              checked={channel.enabled}
+              disabled={pending.has(`toggle:${channel.name}`) || (!channel.enabled && !canSwitchOn)}
+              onCheckedChange={onToggle}
+            />
+          </label>
         </div>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -237,6 +244,7 @@ function ChannelCard({ channel, pending, onToggle, onTest }: ChannelCardProps) {
           <Button
             size="sm"
             variant="outline"
+            className="min-h-12"
             disabled={!channel.enabled || !status.ready || pending.has(`test:${channel.name}`)}
             onClick={onTest}
           >
@@ -247,7 +255,7 @@ function ChannelCard({ channel, pending, onToggle, onTest }: ChannelCardProps) {
             )}
             Send test
           </Button>
-          <Button size="sm" variant="ghost" asChild>
+          <Button size="sm" variant="ghost" className="min-h-12" asChild>
             <Link to={channel.setup_path}>
               {setupLabel}
               <ArrowRight className="ml-1 h-4 w-4" />
@@ -263,14 +271,18 @@ function StatusBadge({ channel }: { channel: AlertChannel }) {
   if (!channel.enabled) return <Badge variant="secondary">Off</Badge>
   if (channel.status.ready) {
     return (
-      <Badge className="bg-green-600 text-white">
+      // SUDARSHAN (L2): the D tokens' chip pairs, 6.12:1 here and 5.37:1 below.
+      <Badge className="border-[color:var(--live-border)] bg-[color:var(--live-tint)] text-[color:var(--live-ink)]">
         <CheckCircle2 className="mr-1 h-3 w-3" />
         Ready
       </Badge>
     )
   }
   return (
-    <Badge variant="outline" className="border-amber-500 text-amber-600">
+    <Badge
+      variant="outline"
+      className="border-[color:var(--gold)] bg-[color:var(--gold-tint)] text-[color:var(--gold-ink)]"
+    >
       {channel.status.configured ? 'Not ready' : 'Needs setup'}
     </Badge>
   )

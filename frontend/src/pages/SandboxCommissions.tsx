@@ -249,7 +249,8 @@ export default function SandboxCommissions() {
         value={tab}
         onValueChange={(value) => setSearchParams(value === 'plan' ? {} : { tab: value })}
       >
-        <TabsList className="mb-4">
+        {/* SUDARSHAN (v0.19.0 phone review L5): the two tabs wrap on a narrow phone. */}
+        <TabsList className="mb-4 h-auto max-w-full flex-wrap">
           <TabsTrigger value="plan" className="gap-2">
             <Settings className="h-4 w-4" />
             {words.plan}
@@ -412,6 +413,7 @@ function PlanTab({
                               min="0"
                               max={saved.limits.flat_max}
                               step="any"
+                              className="h-12" // SUDARSHAN (L5): a 48 dp target
                               aria-label={`${segment.label} amount per executed order`}
                               aria-invalid={!isAmount(typed.flat)}
                               value={typed.flat}
@@ -427,6 +429,7 @@ function PlanTab({
                               min="0"
                               max={saved.limits.percent_max}
                               step="any"
+                              className="h-12" // SUDARSHAN (L5): a 48 dp target
                               aria-label={`${segment.label} percentage of trade value`}
                               aria-invalid={!isAmount(typed.percent)}
                               value={typed.percent}
@@ -457,6 +460,7 @@ function PlanTab({
           <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
             <Button
               variant="outline"
+              className="min-h-12" // SUDARSHAN (L5)
               onClick={() => setConfirmReset(true)}
               disabled={saving || resetting}
             >
@@ -469,7 +473,11 @@ function PlanTab({
                   ? 'You have changes that are not saved.'
                   : 'Saved. Applies to the next trade.'}
               </span>
-              <Button onClick={onSave} disabled={!dirty || !valid || saving || resetting}>
+              <Button
+                className="min-h-12" // SUDARSHAN (L5)
+                onClick={onSave}
+                disabled={!dirty || !valid || saving || resetting}
+              >
                 {saving ? (
                   <Loader2 className="h-4 w-4 mr-2 animate-spin" />
                 ) : (
@@ -705,8 +713,12 @@ function ReportTab({ money, market }: { money: Money; market: ChargeMarket }) {
 
       {data && data.trades_total > 0 && (
         <>
+          {/* SUDARSHAN (L5): one figure a row on a phone, where two left a rupee total no room. */}
           <div
-            className={cn('grid grid-cols-2 gap-4', crypto ? 'lg:grid-cols-3' : 'lg:grid-cols-5')}
+            className={cn(
+              'grid grid-cols-1 gap-4 sm:grid-cols-2',
+              crypto ? 'lg:grid-cols-3' : 'lg:grid-cols-5'
+            )}
           >
             <SummaryCard
               label={crypto ? 'Total fees' : 'Total charges'}

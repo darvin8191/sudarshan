@@ -1,0 +1,161 @@
+/**
+ * A family member's Portfolio page on the phone (v0.18.0 verifier V1), in a real browser. The
+ * owner shares four portfolios, the fourth with limited detail; on a phone its tab sits past the
+ * tab row's right edge. The tab carries words for a screen reader (`sr-only`, placed absolutely),
+ * and a tab row that is not positioned let them escape its clipping: the page grew wider than the
+ * phone and the bottom bar slid below the screen. At 360 x 800, and at 320 x 640 with Larger
+ * text, the page keeps the phone's width and the bar stays on the screen. Nothing reaches a
+ * server: every answer is a fixture here. Every value is synthetic.
+ *
+ *   npx playwright test -c playwright.sd.config.ts e2e/sd-family-portfolio.spec.ts
+ */
+import { expect, type Page, test } from '@playwright/test'
+
+test.skip(({ browserName }) => browserName !== 'chromium', 'the phone specs run on Chromium only')
+
+const json = (body: unknown, status = 200) => ({
+  status,
+  contentType: 'application/json',
+  body: JSON.stringify(body),
+})
+const ok = (data: unknown) => json({ status: 'success', data })
+
+/** Requests to other hosts, and to the app's server that no fixture answers. */
+let caught = { outside: [] as string[], unrouted: [] as string[] }
+test.beforeEach(() => {
+  caught = { outside: [], unrouted: [] }
+})
+test.afterEach(() => {
+  expect(caught.outside, 'a request to another host').toEqual([])
+  expect(caught.unrouted, 'a request no fixture answers').toEqual([])
+})
+
+const NAMES = ['Long term', 'Dividend shares', 'Monthly SIP', 'Gold and silver']
+const tab = (id: number) => ({
+  id,
+  name: NAMES[id - 1],
+  kind: 'custom',
+  level: id === 4 ? 'restricted' : 'view',
+  expires_at: null,
+})
+const live = (value: number) => ({
+  rows: [],
+  totals: { value_paise: value, overall_gain_paise: value / 10, today: { paise: 500, pct: '0.5000' } },
+})
+
+const ME = {
+  member: { id: 1, handle: 'member_a', display_name: 'Member A', role: 'viewer', language: 'en' },
+  privacy: { pnl: true, qty: true, funds: false, orders: true },
+  hidden: ['funds'],
+  limited: false,
+  device: {
+    id: 'device-1',
+    label: 'Android phone',
+    created_at: 1,
+    last_seen_at: 2,
+    place: null,
+    current: true,
+    notifications: null,
+  },
+  expires_at: 9_999_999_999_999,
+}
+
+async function serve(page: Page) {
+  const now = Date.now()
+  const answers: Record<string, () => ReturnType<typeof json>> = {
+    '/family/api/me': () => ok(ME),
+    '/family/api/portfolio': () =>
+      ok({
+        read_at: now - 4_000,
+        state: 'ok',
+        words: null,
+        hidden: [],
+        tabs: [1, 2, 3, 4].map(tab),
+        summary: {
+          entries: [1, 2, 3, 4].map((id) => ({
+            tab: { id, name: NAMES[id - 1] },
+            live: live(id * 100_000_00),
+          })),
+        },
+      }),
+    '/family/api/portfolio/tabs/1': () =>
+      ok({ tab: tab(1), read_at: now - 3_000, state: 'ok', words: null, hidden: [], view: live(100_000_00) }),
+  }
+  await page.route(
+    (url) => !['localhost', '127.0.0.1'].includes(url.hostname),
+    (route) => {
+      caught.outside.push(route.request().url())
+      return route.abort()
+    }
+  )
+  await page.route(
+    (url) => /^\/(api|auth|sudarshan|socket\.io|admin|family\/api)\//.test(url.pathname),
+    (route) => {
+      const path = new URL(route.request().url()).pathname
+      const answer = answers[path]
+      if (answer) return route.fulfill(answer())
+      caught.unrouted.push(path)
+      return route.fulfill(json({ status: 'error', message: 'Not answered in this test.' }, 404))
+    }
+  )
+  // The viewer socket: it opens, and the market is closed, so it says nothing.
+  await page.routeWebSocket(
+    (url) => url.pathname === '/family/ws',
+    () => {}
+  )
+}
+
+/** The Portfolio page open on its first tab; Larger text kept on the phone before it loads. */
+async function open(page: Page, larger: boolean) {
+  if (larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+  await serve(page)
+  await page.goto('/family/portfolio')
+  await expect(page.getByRole('tab', { name: 'Long term' })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /Gold and silver/ })).toBeAttached()
+  if (larger) await expect(page.locator('html')).toHaveAttribute('data-text', 'large')
+}
+
+for (const screen of [
+  { name: '360 x 800', width: 360, height: 800, larger: false },
+  { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true },
+]) {
+  test.describe(`Family Portfolio on the phone, ${screen.name} (M2.7)`, () => {
+    test.use({
+      viewport: { width: screen.width, height: screen.height },
+      hasTouch: true,
+      isMobile: true,
+    })
+
+    test('a limited tab past the row keeps the page on the screen, and the bar too', async ({
+      page,
+    }, info) => {
+      await open(page, screen.larger)
+      const at = await page.evaluate(() => {
+        const row = document.querySelector('[role="tablist"]') as HTMLElement
+        const tabs = [...row.querySelectorAll('[role="tab"]')]
+        const last = tabs[tabs.length - 1].getBoundingClientRect()
+        const bar = (document.querySelector('nav[aria-label="Family"]') as HTMLElement).getBoundingClientRect()
+        return {
+          scroll: document.documentElement.scrollWidth,
+          client: document.documentElement.clientWidth,
+          rowRight: row.getBoundingClientRect().right,
+          lastLeft: last.left,
+          barTop: bar.top,
+          barBottom: bar.bottom,
+        }
+      })
+      // The case under test: the limited tab starts past the row's right edge.
+      expect(at.lastLeft, 'the limited tab sits past the tab row').toBeGreaterThan(at.rowRight)
+      // Soft, so a page that fails says both: how wide it is and where the bar went.
+      expect.soft(at.scroll, 'no sideways page scroll').toBeLessThanOrEqual(at.client)
+      expect.soft(at.barTop, 'the bottom bar starts on the screen').toBeGreaterThanOrEqual(0)
+      expect
+        .soft(at.barBottom, 'the bottom bar ends on the screen')
+        .toBeLessThanOrEqual(screen.height)
+      await info.attach(`family-portfolio-${screen.width}`, {
+        body: await page.screenshot(),
+        contentType: 'image/png',
+      })
+    })
+  })
+}

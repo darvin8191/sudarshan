@@ -237,7 +237,9 @@ export default function FamilyPortfolio() {
         <div
           role="tablist"
           aria-label="Shared portfolios"
-          className="flex gap-2 overflow-x-auto pb-1"
+          // relative: a limited tab's screen-reader words (sr-only, placed absolutely) stay inside
+          // this row's clipping instead of widening the page (v0.18.0 verifier V1, as B1).
+          className="relative flex gap-2 overflow-x-auto pb-1"
         >
           {tabs.map((tab) => {
             const selected = current?.id === tab.id

@@ -15,7 +15,7 @@ from typing import Any, NamedTuple
 
 import httpx
 
-from utils.httpx_client import get_httpx_client
+from utils.httpx_client import NO_READ_RETRY, get_httpx_client
 from utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -53,6 +53,8 @@ def fetch(token: str, source: str, asset: str, category: str, page_size: int) ->
             headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
             timeout=TIMEOUT,
             follow_redirects=False,
+            # Never retried: a second send would take no turn of the limiter (readiness L5).
+            extensions={NO_READ_RETRY: True},
         )  # fmt: skip
     except httpx.HTTPError as exc:
         logger.warning("Watchlists: Upstox did not answer for a ranking (%s)", type(exc).__name__)

@@ -56,7 +56,9 @@ export function TabStrip({
     <div
       role="tablist"
       aria-label="Portfolio tabs"
-      className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:px-0"
+      // relative: the tab limit's screen-reader words (sr-only, placed absolutely) stay inside
+      // this row's clipping instead of widening the page (v0.18.0 verifier V1, as B1).
+      className="relative -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:px-0"
     >
       <button
         type="button"

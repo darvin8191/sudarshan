@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BrokerKeyField, BrokerList } from '@/api/broker-config'
+import { OPEN_GUARD } from '@/sudarshan/watchlist/openGuard'
 import { brokerEntry, brokerList, saved } from '@/test/brokerList'
 import { renderWithQuery } from '@/test/queryRender'
 import { act, fireEvent, screen, waitFor } from '@/test/test-utils'
-import { OPEN_GUARD } from '@/sudarshan/watchlist/openGuard'
 import BrokerConfig from './BrokerConfig'
 
 // Broker Configuration, as in OpenAlgo Desktop. One key set per broker;
@@ -323,12 +323,12 @@ describe('Broker Configuration', () => {
     expect(await screen.findByText(/Automatic: your Host Server URL\./)).toBeInTheDocument()
   })
 
-  it('says forgetting removes the keys from OpenAlgo', async () => {
+  it('says forgetting removes the keys from SUDARSHAN', async () => {
     serve()
     renderPage('fyers')
     fireEvent.click(await screen.findByRole('button', { name: 'Forget this broker' }))
     expect(
-      await screen.findByText(/This removes the saved Fyers keys from OpenAlgo\./)
+      await screen.findByText(/This removes the saved Fyers keys from SUDARSHAN\./)
     ).toBeInTheDocument()
   })
 
@@ -408,5 +408,43 @@ describe('Broker Configuration confirmations, in their first 500 ms', () => {
         { url: '/api/broker/credentials/fyers?sign_out=true', method: 'DELETE', body: undefined },
       ])
     )
+  })
+})
+
+describe('Broker Configuration speaks as SUDARSHAN (v0.19.0 phone review L6)', () => {
+  it('carries the lockup, and no sentence on it names OpenAlgo', async () => {
+    serve()
+    list.brokers[0].fields[0] = {
+      ...list.brokers[0].fields[0],
+      hint: 'OpenAlgo sends it with every login, as OpenAlgo Desktop does.',
+    }
+    renderPage('zerodha')
+    // The server's banner says "... sends you back to OpenAlgo."
+    expect(await screen.findByTestId('broker-banner')).toHaveTextContent(
+      'Zerodha sends you back to SUDARSHAN.'
+    )
+    expect(screen.getByText('SUDARSHAN sends it with every login, as OpenAlgo Desktop does.'))
+    expect(screen.getByRole('img', { name: 'सुदर्शन' })).toBeInTheDocument()
+    expect(document.body.textContent?.replaceAll('OpenAlgo Desktop', '')).not.toMatch(/OpenAlgo/)
+  })
+
+  it("says so in a form broker's banner", async () => {
+    serve()
+    renderPage('angel')
+    expect(await screen.findByTestId('broker-banner')).toHaveTextContent(
+      'opens a short form in SUDARSHAN.'
+    )
+  })
+
+  it('says so in the end-session question', async () => {
+    serve()
+    list = brokerList([{ ...saved(brokerEntry('fyers', 'Fyers', 'redirect'), {}), active: true }])
+    renderPage('fyers')
+    fireEvent.change(await screen.findByLabelText('API Secret'), { target: { value: 'rotated' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(
+      await screen.findByText(/SUDARSHAN stops placing stop-loss and target exits for Fyers/)
+    ).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/OpenAlgo/)
   })
 })

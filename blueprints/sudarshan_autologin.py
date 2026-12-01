@@ -509,6 +509,25 @@ def internal_preflight():
     )
 
 
+def _keep_session_row(username: str, session_id: str) -> None:
+    """The auto-login's session row on record again, if a stale cookie's teardown cleared it.
+
+    Called under the commit guard, right before the token write: the teardown clears every row
+    under the same guard (v0.19.0 verifier V1), so no teardown can clear the row between this and
+    the token. The row keeps its id, which the vault already names.
+    """
+    if any(item.get("session_id") == session_id for item in get_active_sessions(username)):
+        return
+    if not register_session(
+        username=username,
+        session_id=session_id,
+        device_info=AUTOLOGIN_DEVICE,
+        ip_address=None,
+        broker=BROKER,
+    ):
+        logger.warning("Auto-login: could not record the active session for %s again", username)
+
+
 def _apply_token(username: str, auth_token: str) -> None:
     """Persist a new Upstox token as a manual Upstox login does, its session row first.
 
@@ -532,17 +551,17 @@ def _apply_token(username: str, auth_token: str) -> None:
 
     The row comes first because the 03:00 auto-expiry of a stale browser cookie
     (``utils.session.revoke_user_tokens``) revokes the shared broker token unless a row from after
-    the rollover is on record (``_has_fresher_session``), and it reads the rows without the guard.
-    Written after the token, a stale cookie's request landing in between revoked the new token
-    while the worker reported success (v0.19.0 server review L1). Now the new token is never stored
-    without its row on record: a teardown that reads the rows after the row spares it, and one that
-    runs before the row revokes yesterday's token, which the new one then replaces. The row is
-    written outside the guard: under it, a teardown that read the rows just before would wait for
-    the guard and then revoke the token stored under it. One window is the teardown's own: it does
-    not ask again under the guard, so one that reads the rows before the row and revokes after the
-    token still revokes it (upstream's code, not changed here). OpenAlgo's restart scan also starts
-    the order-update adapter only for a login on record. The previous auto-login row is replaced,
-    so there is one.
+    the rollover is on record (``_has_fresher_session``). Written after the token, a stale cookie's
+    request landing in between revoked the new token while the worker reported success (v0.19.0
+    server review L1). The teardown asks that question again, revokes and clears every row as one
+    step under the commit guard (v0.19.0 verifier V1), so it lands wholly before the token or
+    wholly after it: after it, the row is on record and the token is spared; before it, it revokes
+    yesterday's token and may clear the new row, which ``_keep_session_row`` writes again under the
+    guard, right before the token. So the token is stored with its row on record, unless the row
+    cannot be written at all (a database error, logged). The first row is written outside the
+    guard, so a teardown landing at it never waits on this login. OpenAlgo's restart scan also
+    starts the order-update adapter only for a login on record. The previous auto-login row is
+    replaced, so there is one.
     """
     from database.auth_db import AuthCommitRefused, auth_commit_guard
     from utils.auth_utils import _commit_refusal
@@ -597,6 +616,7 @@ def _apply_token(username: str, auth_token: str) -> None:
     try:
         with auth_commit_guard():
             previous = live_broker()
+            _keep_session_row(username, session_id)
             try:
                 inserted_id = upsert_auth(
                     username,

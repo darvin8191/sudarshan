@@ -107,6 +107,20 @@ describe('Profile broker summary', () => {
     expect(screen.queryByPlaceholderText(/enter new api key/i)).toBeNull()
   })
 
+  // v0.19.0 phone review L7: white on green-600 read 3.3:1; the LIVE chip pair reads 6.12:1.
+  it("names the logged-in broker in the D tokens' LIVE chip, not white on green", async () => {
+    serve(brokerList([{ ...saved(brokerEntry('upstox', 'Upstox', 'redirect'), {}), active: true }]))
+    renderBrokerTab()
+    const chip = await waitFor(() => {
+      const found = screen.getByTestId('broker-logged-in').firstElementChild as HTMLElement
+      expect(found).toHaveTextContent('Upstox')
+      return found
+    })
+    expect(chip.className).toContain('bg-[color:var(--live-tint)]')
+    expect(chip.className).toContain('text-[color:var(--live-ink)]')
+    expect(chip.className).not.toMatch(/green-|text-white/)
+  })
+
   it('says when no broker is logged in and none is configured', async () => {
     serve(brokerList([brokerEntry('fyers', 'Fyers', 'redirect')]))
     renderBrokerTab()

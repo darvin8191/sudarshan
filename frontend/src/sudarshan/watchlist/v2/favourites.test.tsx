@@ -221,6 +221,33 @@ describe('the All lists sheet', () => {
     })
   })
 
+  // Readiness L3: never pinned, the server's favourites are its suggestion (the first seven
+  // lists) at favourites version 0. The sheet said "7 of 7" and "Remove one first" for them.
+  it('before the first pin, asks him to pick instead of calling the suggestion full', async () => {
+    const user = userEvent.setup()
+    const suggestion = Array.from({ length: 7 }, (_, i) =>
+      fav(i + 1, `list:${i + 1}`, `List ${i + 1}`)
+    )
+    setup(
+      mine(8),
+      { ...on(suggestion), versions: { lists: 'a:1', favourites: 0, flags: 1 } },
+      { own: mine(8).map((l) => entry(`list:${l.id}`, 'list', l.name)) },
+      '/watchlist?sheet=lists'
+    )
+    expect(await screen.findByText(PICK_HINT)).toBeInTheDocument()
+    expect(screen.queryByText(FAVOURITES_FULL)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Add to favourites: List 1' })).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    )
+    await user.click(screen.getByRole('button', { name: 'Add to favourites: List 8' }))
+    await waitFor(() => expect(b().count('favourites')).toBe(1))
+    expect(b().calls.find((c) => c.op === 'favourites')?.body).toMatchObject({
+      version: 0,
+      slots: [{ slot: 1, ref: 'list:8' }],
+    })
+  })
+
   it('refuses an eighth favourite in words and sends nothing', async () => {
     const seven = Array.from({ length: 7 }, (_, i) => fav(i + 1, `list:${i + 1}`, `List ${i + 1}`))
     setup(
