@@ -111,7 +111,7 @@ MIGRATIONS = [
     ("migrate_sudarshan_charts.py", "SUDARSHAN Chart Documents (drawings, sets, layouts)"),
     # SUDARSHAN M9: the screener's own file, screener.db in the service's state directory. Listed,
     # not required: the service migrates it at every start, and this skips while it runs.
-    ("migrate_sudarshan_screener.py", "SUDARSHAN Screener (entries and how they moved)"),
+    ("migrate_sudarshan_screener.py", "SUDARSHAN Screener (the day's closing record)"),
 ]
 
 # Legacy migrations historically used non-zero exits for best-effort warnings,

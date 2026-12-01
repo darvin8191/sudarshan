@@ -1603,6 +1603,7 @@ setting changes it, the setting is named. "For ever" means nothing in the code r
 | `market.db`, baselines | volume baselines | 10 days | `sudarshan/alerts/market/store.py` |
 | `screener.db` | screens and watchlist memberships | for ever | - |
 | `screener.db`, runs | each run and its matches; the values behind a run; messages sent | runs 100 days (never under 90); values 7 days; sent messages 2 days | `SUDARSHAN_SCREENER_KEEP_DAYS` |
+| `screener.db`, closing record | each session's NIFTY and BANKNIFTY IV, straddle, near-money PCR and max pain (five minutes before the cash close), India VIX's close, and the open interest of the contracts followed (five minutes after the F&O close) | IV 600 days; open interest the newest 120 recorded sessions | `sudarshan/screener/store.py` |
 | `portfolio.db` | entries, closing records, Upstox's reports as read, job rows | for ever (no rule removes job rows) | - |
 | `journal.db` | fills, trades, notes, every report and its file (the Tax pack and the records pack among them) | for ever; the job log 400 days | `sudarshan/journal/jobs/catchup.py` |
 | `family.db` | members, the audit | for ever; ended sign-ins 90 days; sent messages 7 days; instrument names 30 days | `sudarshan/family/` |

@@ -164,7 +164,7 @@ def test_step_six_is_idempotent_ddl_and_notes_when_entries_began(tmp_path):
     assert "entry" in migrations.OWNER_TABLES and "exits" in store_module.JSON_COLUMNS
     made = ScreenerStore(tmp_path / "screener.db")
     try:
-        assert made.applied[-1] == 6
+        assert 6 in made.applied
         since = made.read(OWNER, lambda tx: tx.meta_get(migrations.ENTRIES_SINCE))
         assert since is not None and int(since) > ms("2026-01-01", "00:00")
     finally:
@@ -209,7 +209,7 @@ def test_a_populated_schema_five_file_gets_step_six_and_keeps_every_row(schema_f
     applied = _run(path)
     assert applied.returncode == 0, applied.stdout + applied.stderr
     assert "[OK] step 6" in applied.stdout and "Migration complete." in applied.stdout
-    assert _sql(path, "PRAGMA user_version") == [(6,)]
+    assert _sql(path, "PRAGMA user_version") == [(7,)]
     after = _dump(path)
     assert after.pop("entry") == [], "entries were made up for the runs before"
     noted = [row for row in after["meta"] if row[0] == migrations.ENTRIES_SINCE]

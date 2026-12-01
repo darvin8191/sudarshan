@@ -19,6 +19,9 @@ MEDIUM-1). Step 4 adds the dashboard and its widgets (M9.16, dashboards design 3
 a run say that it raised an alert and when the owner looked at it (M3.8, gap audit GA7.6). Step 6
 keeps each entry a run made, with its price and the conditions it was made under, and later its
 exits (M9.20, GA7.7): nothing is backfilled, so it also notes when the file began keeping them.
+Step 7 readies the day's closing record (M9.25, record.py): ``iv_daily`` may hold a figure that
+could not be measured, and gains the expiries, the nearest expiry's IV, when it was measured and
+why a figure is missing; ``oi_daily`` gains the time of the frame its OI came in.
 
 The steps are also what ``upgrade/migrate_sudarshan_screener.py`` applies (and reports with
 ``--status``) when the owner upgrades with ``upgrade/migrate_all.py``: one set of steps, two ways
@@ -410,7 +413,45 @@ def _v6(conn: Connection) -> None:
     )
 
 
-STEPS: Sequence[Step] = ((1, _v1), (2, _v2), (3, _v3), (4, _v4), (5, _v5), (6, _v6))
+V7_IV_DAILY = """CREATE TABLE iv_daily_v7 (
+        underlying TEXT NOT NULL,
+        session INTEGER NOT NULL,
+        atm_iv TEXT,
+        straddle INTEGER,
+        pcr TEXT,
+        max_pain INTEGER,
+        vix TEXT,
+        expiry INTEGER,
+        near_iv TEXT,
+        near_expiry INTEGER,
+        measured_at INTEGER,
+        missed TEXT,
+        PRIMARY KEY (underlying, session)
+    )"""
+
+
+def _v7(conn: Connection) -> None:
+    """The day's closing record. ``iv_daily.atm_iv`` was NOT NULL, and a figure the record could
+    not measure is NULL with its reason (``missed``, JSON), never a guess: SQLite cannot drop a NOT
+    NULL in place, so the table is made again with every row it holds (it was written only by
+    tests before this step). It gains ``expiry`` (the monthly expiry ``atm_iv`` is of),
+    ``near_iv`` and ``near_expiry`` (the nearest expiry's), and ``measured_at``. ``oi_daily``
+    gains ``at``, the time of the frame its OI came in. Run again, it finds ``missed`` and the
+    column and changes nothing."""
+    if "missed" not in columns(conn, "iv_daily"):
+        conn.exec_driver_sql(V7_IV_DAILY)
+        conn.exec_driver_sql(
+            "INSERT INTO iv_daily_v7 (underlying, session, atm_iv, straddle, pcr, max_pain, vix) "
+            "SELECT underlying, session, atm_iv, straddle, pcr, max_pain, vix FROM iv_daily"
+        )
+        conn.exec_driver_sql("DROP TABLE iv_daily")
+        conn.exec_driver_sql("ALTER TABLE iv_daily_v7 RENAME TO iv_daily")
+    add_column(conn, "oi_daily", "at", "INTEGER")
+
+
+STEPS: Sequence[Step] = (
+    (1, _v1), (2, _v2), (3, _v3), (4, _v4), (5, _v5), (6, _v6), (7, _v7),
+)  # fmt: skip
 LATEST = STEPS[-1][0]
 
 

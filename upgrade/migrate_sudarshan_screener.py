@@ -9,7 +9,9 @@ upgrade/migrate_all.py, as CLAUDE.md asks of every schema change. Step 5 added t
 `run`: whether a run raised an alert, and when the owner looked at it (the count of alerts not
 looked at on the Dashboard card). Step 6 (this release) adds the `entry` table: each entry a run
 makes, with the price at its check and the screen's conditions then, and later how it moved (the
-screen's "After entry" tab), and notes in `meta` when the file began keeping them.
+screen's "After entry" tab), and notes in `meta` when the file began keeping them. Step 7 (v0.20.0)
+readies the day's closing record (iv_daily and oi_daily, empty until the record is switched on):
+an IV figure the record could not measure is kept empty with its reason, never guessed.
 
 Listed in migrate_all.py's MIGRATIONS but not in REQUIRED_MIGRATIONS, on purpose: the screener
 ships switched off, its file lives in the service's own state directory (not under db/), and the
@@ -26,7 +28,9 @@ one transaction, and records itself in the file. A file written by a newer relea
 untouched. The backfill of step 5 is from each row's own data: a run recorded as having raised an
 alert is marked so, and as looked at (the count never showed it); no other row is touched. Step 6
 backfills nothing: the screener kept only each instrument's current stay, so entries rebuilt from
-it would count only the survivors; its note of when counting began is written once.
+it would count only the survivors; its note of when counting began is written once. Step 7
+backfills nothing: the two daily tables were never written outside tests; iv_daily is made again
+with every row it holds, because SQLite cannot make a column nullable in place.
 
 Usage:
     cd upgrade
@@ -51,6 +55,7 @@ STEP_WORDS = {
     4: "the dashboard and its widgets",
     5: "run.alerted, run.alert_seen_at (alerts not looked at), backfilled from each run",
     6: "the entry table (each entry with its price and conditions), nothing backfilled",
+    7: "the day's closing record: iv_daily figures may be empty with a reason, oi_daily.at",
 }
 
 

@@ -70,6 +70,9 @@ OUTBOX_STATUSES = ("pending", "done", "failed")
 KEEP_RUN_DAYS_MIN = 90
 KEEP_VALUE_DAYS = 7
 KEEP_OUTBOX_DAYS = 2
+#: The day's closing record (M9.25): recorded sessions of open interest, days of IV kept.
+KEEP_OI_SESSIONS = 120
+KEEP_IV_DAYS = 600
 #: The outbox holds at most this many pending rows; past it the oldest pushes go, never list
 #: syncs or digests (6.6).
 OUTBOX_MAX_PENDING = 1_000
@@ -1331,6 +1334,26 @@ class Tx:
         query = select(t).where(t.c[first] == name).order_by(t.c.session.desc()).limit(limit)
         return self._all(query)
 
+    # ---- the day's closing record (M9.25, record.py) ----
+    def oi_of_session(self, session: int) -> dict[str, int]:
+        """Each recorded key's open interest of one session: yesterday's OI for a run."""
+        t = self._t("oi_daily")
+        found = self.conn.execute(select(t.c.key, t.c.oi).where(t.c.session == session))
+        return {key: int(oi) for key, oi in found}
+
+    def vix_put(self, session: int, vix: str | None) -> int:
+        """India VIX's close on the session's IV rows (written at the OI instant)."""
+        t = self._t("iv_daily")
+        return self.conn.execute(update(t).where(t.c.session == session).values(vix=vix)).rowcount
+
+    def record_facts(self) -> dict[str, Any]:
+        """The newest recorded session of each table and their row counts (/health)."""
+        oi, iv = self._t("oi_daily"), self._t("iv_daily")
+        last_oi, oi_rows = self.conn.execute(select(func.max(oi.c.session), func.count())).one()
+        last_iv, iv_rows = self.conn.execute(select(func.max(iv.c.session), func.count())).one()
+        return {"last_iv_session": last_iv, "last_oi_session": last_oi,
+                "rows": {"iv_daily": iv_rows, "oi_daily": oi_rows}}  # fmt: skip
+
     def pause_open(
         self, session: int, start: int, why: str, *, end: int | None = None, key: str | None = None
     ) -> int:
@@ -1380,7 +1403,9 @@ class Tx:
         """Runs, their changes and their entries past ``keep_run_days`` (never under 90), run
         values past 7 days, done or failed outbox rows past 2 days, and the alert marks and pauses
         of sessions more than 7 days old (each matters for its own day only; release review
-        LOW-1). Screens, membership and the daily stores are never pruned."""
+        LOW-1). The day's closing record keeps ``KEEP_OI_SESSIONS`` recorded sessions of open
+        interest and ``KEEP_IV_DAYS`` days of IV (an IV rank reads a year). Screens and
+        membership are never pruned."""
         days = max(keep_run_days, KEEP_RUN_DAYS_MIN)
         run, change, value, outbox, entry = (
             self._t("run"),
@@ -1425,7 +1450,22 @@ class Tx:
             delete(told).where(told.c.session < cutoff, self._mine(told))
         ).rowcount
         counts["pause"] = self.conn.execute(delete(pause).where(pause.c.session < cutoff)).rowcount
-        return counts
+        return counts | self.record_prune(now)
+
+    def record_prune(self, now: int) -> dict[str, int]:
+        """The closing record past its retention: run with ``prune``, and after each OI record
+        (the record runs while the screener is off too, when nothing else prunes)."""
+        oi, iv = self._t("oi_daily"), self._t("iv_daily")
+        oldest_kept = (
+            select(oi.c.session).distinct().order_by(oi.c.session.desc())
+            .limit(1).offset(KEEP_OI_SESSIONS - 1).scalar_subquery()
+        )  # fmt: skip
+        return {
+            "oi_daily": self.conn.execute(delete(oi).where(oi.c.session < oldest_kept)).rowcount,
+            "iv_daily": self.conn.execute(
+                delete(iv).where(iv.c.session < _session_of(now - KEEP_IV_DAYS * DAY_MS))
+            ).rowcount,
+        }
 
     def user_version(self) -> int:
         return int(self.conn.exec_driver_sql("PRAGMA user_version").scalar() or 0)
