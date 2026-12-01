@@ -25,6 +25,7 @@ import {
   type DataLoadingSnapshot,
   OpenAlgoDataFeed,
   type SeriesApi,
+  type SeriesDataItem,
   withBarCache,
 } from 'openalgo-charts'
 import { chartMotionOptions } from '@/lib/trading/chartMotion'
@@ -48,9 +49,19 @@ import {
 import { applySessionHours, sessionCalendarFor } from '@/lib/trading/sessionHours'
 import type { AppMode } from '@/stores/themeStore'
 import { CHART_BRANDING } from '@/sudarshan/brand'
-import { ComboPrices, type ComboTick, factors } from './combination'
+import {
+  ComboPrices,
+  type ComboTick,
+  EMA_LENGTH,
+  emaOf,
+  factors,
+  istSession,
+  legSums,
+  vwapNow,
+  vwapPoints,
+} from './combination'
 import { ComputedFeed, type ComputedSpec, computedKey, specProblem } from './computed'
-import { intervalLabel } from './prefs'
+import { type ComboStudies, intervalLabel, isCalendarInterval } from './prefs'
 
 /** Away longer than this, the candles traded meanwhile are read on coming back. */
 export const COMPUTED_AWAY_MS = 5_000
@@ -59,6 +70,15 @@ export const COMPUTED_RESYNC_QUIET_MS = 3_000
 
 /** Bars in view when the chart opens. */
 export const COMPUTED_VISIBLE_BARS = 60
+
+/** A study's colour from the D tokens (gold and info), read once the page has its styles. */
+function tokenColour(name: string, fallback: string): string {
+  try {
+    return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback
+  } catch {
+    return fallback
+  }
+}
 
 /**
  * The live-bar builder takes only prices above 0, and a spread's net premium may go to 0 or below.
@@ -121,6 +141,12 @@ export class ComputedChart {
   private builder: LiveBarBuilder | null = null
   /** How far above itself the builder holds this line (`SIGNED_LIFT` or 0). */
   private lift = 0
+  /** The studies picked (N1.4): both off until picked. */
+  private studies: ComboStudies = { vwap: false, ema: false }
+  private vwapLine: SeriesApi | null = null
+  private emaLine: SeriesApi | null = null
+  /** The EMA at the bar before the forming one, for the forming bar's point. */
+  private emaBefore: number | null = null
   private prices: ComboPrices | null = null
   /** Ticks that came while history was being read: applied once the legs are seeded. */
   private waiting: Array<{ price: number; time: number | null; volume?: number } | undefined> = []
@@ -207,6 +233,7 @@ export class ComputedChart {
     this.setLoad({ kind: 'loading', symbol: this.name, interval: label })
     this.chart.destroy()
     ;({ chart: this.chart, price: this.price } = this.buildChart())
+    this.placeStudies(true)
     const exchange = sharedExchange(spec)
     applySessionHours(this.chart, exchange, this.apiKey, null)
     const to = Math.floor(this.now())
@@ -277,10 +304,20 @@ export class ComputedChart {
     const range = this.bars.length ? this.chart.getVisibleLogicalRange() : null
     this.chart.destroy()
     ;({ chart: this.chart, price: this.price } = this.buildChart())
+    this.placeStudies(true)
     if (this.spec) applySessionHours(this.chart, sharedExchange(this.spec), this.apiKey, null)
     if (!this.bars.length) return
     this.price.setData(this.bars)
+    this.drawStudies()
     if (range) this.chart.setVisibleLogicalRange(range)
+  }
+
+  /** Show or hide the combined VWAP and the EMA 20 (C2), drawn at once from what is loaded. */
+  setStudies(next: ComboStudies): void {
+    if (this.destroyed) return
+    this.studies = { vwap: next.vwap, ema: next.ema }
+    this.placeStudies(false)
+    this.drawStudies()
   }
 
   destroy(): void {
@@ -357,6 +394,7 @@ export class ComputedChart {
     const inserted = next.length - this.bars.length
     this.bars = next
     this.price.setData(this.bars)
+    this.drawStudies()
     if (snapshot.reason === 'prepend' && before && inserted > 0)
       this.chart.setVisibleLogicalRange({ from: before.from + inserted, to: before.to + inserted })
   }
@@ -434,6 +472,13 @@ export class ComputedChart {
   }
 
   private applyLiveBar(update: LiveBarUpdate): void {
+    const count = this.bars.length
+    const redrawn = this.placeLiveBar(update)
+    this.tailStudies(redrawn || this.bars.length !== count)
+  }
+
+  /** The bar drawn; true when the whole line was drawn again. */
+  private placeLiveBar(update: LiveBarUpdate): boolean {
     let redraw = false
     if (update.replaces !== undefined) redraw = removeLiveBar(this.bars, update.replaces)
     if (update.previous) {
@@ -443,13 +488,101 @@ export class ComputedChart {
     }
     if (upsertLiveBar(this.bars, update.bar) === 'skip') {
       if (redraw) this.price.setData(this.bars)
-      return
+      return redraw
     }
     if (this.loadState.kind === 'empty' && this.spec) this.setLoad(CHART_READY)
     if (!update.placeholder)
       this.data.pushBar(update.bar, update.provisional ? { provisional: true } : undefined)
     if (redraw) this.price.setData(this.bars)
     else this.price.update(update.bar)
+    return redraw
+  }
+
+  /** Each picked study's line on the chart in use; `fresh` after the chart was built anew. */
+  private placeStudies(fresh: boolean): void {
+    if (fresh) {
+      this.vwapLine = null
+      this.emaLine = null
+    }
+    const line = (color: string, dashed: boolean, title: string) =>
+      this.chart.addSeries('line', {
+        style: {
+          color,
+          lineWidth: 1.5,
+          ...(dashed ? { lineStyle: 'dashed' as const } : {}),
+          priceLineVisible: false,
+          lastValueVisible: false,
+          title,
+        },
+      })
+    if (this.studies.vwap && !this.vwapLine)
+      this.vwapLine = line(tokenColour('--gold', '#E3A21A'), true, 'VWAP')
+    if (this.studies.ema && !this.emaLine)
+      this.emaLine = line(tokenColour('--info', '#006A9D'), false, `EMA ${EMA_LENGTH}`)
+    if (!this.studies.vwap && this.vwapLine) {
+      this.vwapLine.remove()
+      this.vwapLine = null
+    }
+    if (!this.studies.ema && this.emaLine) {
+      this.emaLine.remove()
+      this.emaLine = null
+    }
+  }
+
+  /** The studies worked out again over every bar loaded. */
+  private drawStudies(): void {
+    if (this.emaLine) {
+      const ema = emaOf(this.bars.map((bar) => bar.close))
+      this.emaBefore = ema.length > 1 ? (ema[ema.length - 2] ?? null) : null
+      this.emaLine.setData(
+        this.bars.map((bar, i) => {
+          const value = ema[i]
+          return value === null ? { time: bar.time } : { time: bar.time, value }
+        })
+      )
+    }
+    this.vwapLine?.setData(this.vwapData())
+  }
+
+  /**
+   * The studies' points for the forming bar alone, as it moves; all of them again when a bar
+   * opened or the line was drawn again.
+   */
+  private tailStudies(all: boolean): void {
+    if (!this.emaLine && !this.vwapLine) return
+    const last = this.bars.at(-1)
+    if (all || !last || (this.emaLine && this.emaBefore === null)) {
+      this.drawStudies()
+      return
+    }
+    if (this.emaLine && this.emaBefore !== null) {
+      const alpha = 2 / (EMA_LENGTH + 1)
+      const value = alpha * last.close + (1 - alpha) * this.emaBefore
+      this.emaLine.update({ time: last.time, value: Math.round(value * 1e6) / 1e6 })
+    }
+    if (this.vwapLine) {
+      const tail = this.vwapData().at(-1)
+      if (tail && tail.time === last.time) this.vwapLine.update(tail)
+    }
+  }
+
+  /**
+   * The combined VWAP over the newest session's candles, and its point for the forming bar from
+   * each leg's running volume and price. Intraday timeframes only: a day's VWAP is one point.
+   */
+  private vwapData(): Array<SeriesDataItem & { time: number }> {
+    const session = this.feed.sessionLegs()
+    const last = this.bars.at(-1)
+    if (!session || !this.spec || !last || isCalendarInterval(this.interval)) return []
+    const by = factors(this.spec)
+    const points: Array<{ time: number; value: number }> = vwapPoints(session.legs, by).filter(
+      (point) => point.time < last.time
+    )
+    if (istSession(last.time) === session.day && this.prices) {
+      const now = vwapNow(legSums(session.legs), this.prices.legs(), by)
+      if (now !== null) points.push({ time: last.time, value: now })
+    }
+    return points
   }
 }
 

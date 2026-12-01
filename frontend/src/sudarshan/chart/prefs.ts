@@ -331,3 +331,34 @@ export function comboPath(combination: Combination, interval?: string): string {
     .join(',')
   return `/chart?legs=${legs}${interval ? `&tf=${encodeURIComponent(interval)}` : ''}`
 }
+
+// ---- a combination's studies (N1.4, owner decision C2) -------------------------------------------
+
+/** The combined VWAP and the EMA 20 on a combination: both off until picked. */
+export interface ComboStudies {
+  vwap: boolean
+  ema: boolean
+}
+
+const COMBO_STUDIES_KEY = 'sudarshan-combo-studies'
+export const NO_COMBO_STUDIES: ComboStudies = { vwap: false, ema: false }
+
+/** The studies picked on this phone, for every combination; none when nothing is kept. */
+export function readComboStudies(storage: Store | null = store()): ComboStudies {
+  try {
+    const saved: unknown = JSON.parse(storage?.getItem(COMBO_STUDIES_KEY) ?? 'null')
+    if (!saved || typeof saved !== 'object') return { ...NO_COMBO_STUDIES }
+    const picked = saved as { vwap?: unknown; ema?: unknown }
+    return { vwap: picked.vwap === true, ema: picked.ema === true }
+  } catch {
+    return { ...NO_COMBO_STUDIES }
+  }
+}
+
+export function saveComboStudies(studies: ComboStudies, storage: Store | null = store()): void {
+  try {
+    storage?.setItem(COMBO_STUDIES_KEY, JSON.stringify(studies))
+  } catch {
+    /* kept for this visit only */
+  }
+}

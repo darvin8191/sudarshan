@@ -24,6 +24,7 @@ import {
   type ComboBar,
   type ComboLeg,
   expressionOf,
+  istSession,
   LETTERS,
   MAX_LEGS,
   problem,
@@ -71,8 +72,17 @@ export function foldBars(
   engine: Evaluator
 ): Bar[] {
   if (legBars.length !== spec.legs.length || problem(spec)) return []
+  return foldAligned(alignLegs(legBars), spec, engine)
+}
+
+/** Legs already on one clock, folded by the engine's evaluator. */
+function foldAligned(
+  aligned: ReadonlyArray<readonly ComboBar[]>,
+  spec: ComputedSpec,
+  engine: Evaluator
+): Bar[] {
   const named: Record<string, readonly ComboBar[]> = {}
-  alignLegs(legBars).forEach((bars, i) => {
+  aligned.forEach((bars, i) => {
     named[LETTERS[i]] = bars
   })
   return engine
@@ -108,6 +118,8 @@ export class ComputedFeed implements DataFeed {
   /** Each leg's last close from the most recent read, for the first combined tick. */
   lastCloses: Array<number | null> = []
   private spec: ComputedSpec | null = null
+  /** Each leg's own candles of the newest session read, by time, for the combined VWAP (N1.4). */
+  private session: { day: string; legs: Array<Map<number, ComboBar>> } | null = null
   private readonly inner: DataFeed
 
   constructor(inner: DataFeed) {
@@ -117,6 +129,31 @@ export class ComputedFeed implements DataFeed {
   setSpec(spec: ComputedSpec): void {
     this.spec = spec
     this.lastCloses = []
+    this.session = null
+  }
+
+  /** Each leg's own candles of the newest session read, oldest first, on one clock. */
+  sessionLegs(): { day: string; legs: ComboBar[][] } | null {
+    const session = this.session
+    if (!session) return null
+    return {
+      day: session.day,
+      legs: session.legs.map((bars) => [...bars.values()].sort((a, b) => a.time - b.time)),
+    }
+  }
+
+  /** A read's candles of the newest session it covers, kept beside what earlier reads gave. */
+  private keepSession(aligned: ComboBar[][]): void {
+    const last = aligned[0]?.at(-1)
+    if (!last) return
+    const day = istSession(last.time)
+    if (!this.session || day > this.session.day)
+      this.session = { day, legs: aligned.map(() => new Map()) }
+    if (day !== this.session.day) return
+    const legs = this.session.legs
+    aligned.forEach((bars, i) => {
+      for (const bar of bars) if (istSession(bar.time) === day) legs[i].set(bar.time, bar)
+    })
   }
 
   async getBars(req: BarsRequest): Promise<Bar[]> {
@@ -134,7 +171,12 @@ export class ComputedFeed implements DataFeed {
         return bars
       })
     )
-    if (this.spec === spec) this.lastCloses = legs.map((bars) => bars[bars.length - 1].close)
-    return foldBars(legs, spec, engine)
+    if (problem(spec)) return []
+    const aligned = alignLegs(legs)
+    if (this.spec === spec) {
+      this.lastCloses = legs.map((bars) => bars[bars.length - 1].close)
+      this.keepSession(aligned)
+    }
+    return foldAligned(aligned, spec, engine)
   }
 }

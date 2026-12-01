@@ -48,9 +48,25 @@ import {
 import { type Combination, type ComboLeg, comboName, contractOf } from './combination'
 import { noteFrame } from './computed'
 import type { ComputedChart } from './computedChart'
-import { chartPath, comboPath, intervalLabel, readComboAddress, readPinned } from './prefs'
+import {
+  type ComboStudies,
+  chartPath,
+  comboPath,
+  intervalLabel,
+  isCalendarInterval,
+  readComboAddress,
+  readComboStudies,
+  readPinned,
+  saveComboStudies,
+} from './prefs'
 import { usePhoneSideways } from './usePhoneLayout'
 import { useWakeLock } from './useWakeLock'
+
+/** The studies a combination offers (C2), each with its line's look beside its name. */
+const STUDIES = [
+  { key: 'vwap', label: 'VWAP', line: 'border-dashed border-[color:var(--gold)]' },
+  { key: 'ema', label: 'EMA 20', line: 'border-solid border-[color:var(--info)]' },
+] as const
 
 const ICON =
   'inline-flex size-12 shrink-0 items-center justify-center rounded-full outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring'
@@ -125,6 +141,13 @@ function ComboScreen({ combination, interval }: { combination: Combination; inte
   const [ready, setReady] = useState(false)
   const [load, setLoad] = useState<ChartStateView | null>(null)
   const [attempt, setAttempt] = useState(0)
+  // The combined VWAP and the EMA 20 (C2): off until picked, the choice kept on this phone.
+  const [studies, setStudies] = useState<ComboStudies>(() => readComboStudies())
+  const pick = (key: keyof ComboStudies) => {
+    const next = { ...studies, [key]: !studies[key] }
+    setStudies(next)
+    saveComboStudies(next)
+  }
   const mode = useRef(appMode)
   mode.current = appMode
   useEffect(() => {
@@ -164,6 +187,9 @@ function ComboScreen({ combination, interval }: { combination: Combination; inte
   useEffect(() => {
     if (ready) chart.current?.setAppMode(appMode)
   }, [ready, appMode])
+  useEffect(() => {
+    if (ready) chart.current?.setStudies(studies)
+  }, [ready, studies])
 
   const sent = useRef<Array<SymbolData | null>>([])
   // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` is Try again
@@ -298,6 +324,27 @@ function ComboScreen({ combination, interval }: { combination: Combination; inte
               </button>
             ))}
           </fieldset>
+          <fieldset className="flex shrink-0 gap-2 bg-card px-2 pb-1">
+            <legend className="sr-only">Studies</legend>
+            {STUDIES.map(({ key, label, line: look }) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={studies[key]}
+                onClick={() => pick(key)}
+                className={cn(
+                  'inline-flex min-h-12 items-center gap-2 rounded-[0.875rem] border border-input px-3 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  studies[key] ? 'bg-[color:var(--primary-tint)] font-bold' : 'bg-card'
+                )}
+              >
+                <span aria-hidden="true" className={cn('w-4 border-t-2', look)} />
+                {label}
+                <span className="text-xs font-medium text-[color:var(--text-secondary)]">
+                  {studies[key] ? 'On' : 'Off'}
+                </span>
+              </button>
+            ))}
+          </fieldset>
         </>
       )}
       <div className="relative min-h-0 flex-1 bg-card">
@@ -307,6 +354,13 @@ function ComboScreen({ combination, interval }: { combination: Combination; inte
       {!sideways && (
         <footer className="flex shrink-0 flex-col gap-1 border-t bg-card px-4 pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
           <p className="text-xs font-medium text-[color:var(--text-tertiary)]">{CARRY_HELP}</p>
+          {studies.vwap && (
+            <p className="text-xs font-medium text-[color:var(--text-tertiary)]">
+              {isCalendarInterval(interval)
+                ? 'VWAP is drawn on intraday timeframes.'
+                : `VWAP here is worked out from each leg's candles since ${exchange === 'NFO' || exchange === 'BFO' ? '09:15' : 'the session opened'}; Upstox's average price can differ a little.`}
+            </p>
+          )}
           {wake.supported && (
             <label className="flex min-h-12 items-center gap-2 text-sm font-medium">
               <SunMedium aria-hidden="true" className="size-4 text-muted-foreground" />

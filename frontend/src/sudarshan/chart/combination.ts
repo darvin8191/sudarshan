@@ -15,6 +15,8 @@
  *   is claimed from the legs' own highs and lows, which need not have happened together).
  * - Live: each leg's latest price above 0 and its running volume; every leg tick gives one combined
  *   tick, stamped with the later exchange time.
+ * - Studies (N1.4, owner decision C2): the combined VWAP, each leg's own VWAP since the session
+ *   opened added by side and ratio, and an EMA of 20 of the line's closes.
  */
 import { formatAmount } from '@/sudarshan/dashboard/format'
 
@@ -234,6 +236,11 @@ export class ComboPrices {
     return this.combined()
   }
 
+  /** Each leg's latest price and running volume, null where none has come. */
+  legs(): Array<{ price: number | null; volume: number | null }> {
+    return this.prices.map((price, i) => ({ price, volume: this.volumes[i] }))
+  }
+
   combined(): ComboTick | null {
     let price = 0
     for (let i = 0; i < this.prices.length; i += 1) {
@@ -295,4 +302,96 @@ export function comboName(combination: Combination): string {
   const strikes = `${strikeText(a.strike ?? 0)} / ${strikeText(b.strike ?? 0)} ${a.right}`
   if (a.ratio !== b.ratio) return `${underlying} ${strikes} ${a.ratio}:${b.ratio} ratio${day}`
   return `${underlying} ${strikes} spread${day}`
+}
+
+// ---- studies on a combination (N1.4, owner decision C2) ------------------------------------------
+
+export const EMA_LENGTH = 20
+const round6 = (value: number) => Math.round(value * 1e6) / 1e6
+
+/** The EMA of closes: alpha 2 / (length + 1), seeded with the mean of the first `length`; null before. */
+export function emaOf(closes: readonly number[], length = EMA_LENGTH): Array<number | null> {
+  const alpha = 2 / (length + 1)
+  let sum = 0
+  let value = 0
+  return closes.map((close, i) => {
+    if (i < length) {
+      sum += close
+      if (i < length - 1) return null
+      value = sum / length
+    } else value = alpha * close + (1 - alpha) * value
+    return round6(value)
+  })
+}
+
+/** One leg's traded value and volume over a session's candles, at each candle's typical price. */
+export interface LegSums {
+  pv: number
+  v: number
+}
+
+const typical = (bar: ComboBar) => (bar.high + bar.low + bar.close) / 3
+
+/** Each leg's sums over its candles; a carried candle (no volume) adds nothing. */
+export function legSums(legs: ReadonlyArray<readonly ComboBar[]>): LegSums[] {
+  return legs.map((bars) =>
+    bars.reduce(
+      (sums, bar) => {
+        const volume = bar.volume ?? 0
+        return volume > 0 ? { pv: sums.pv + typical(bar) * volume, v: sums.v + volume } : sums
+      },
+      { pv: 0, v: 0 }
+    )
+  )
+}
+
+/**
+ * The combined VWAP at each candle of one session, from the legs' own candles on one clock: each
+ * leg's VWAP since the open (typical price times volume over volume), added by `by` (side times
+ * ratio). No point until every leg has traded in the session.
+ */
+export function vwapPoints(
+  legs: ReadonlyArray<readonly ComboBar[]>,
+  by: readonly number[]
+): Array<{ time: number; value: number }> {
+  if (!legs.length || legs.length !== by.length) return []
+  const sums = legs.map(() => ({ pv: 0, v: 0 }))
+  const points: Array<{ time: number; value: number }> = []
+  legs[0].forEach((first, j) => {
+    let value = 0
+    let traded = true
+    legs.forEach((bars, i) => {
+      const bar = bars[j]
+      const volume = bar?.volume ?? 0
+      if (bar && volume > 0) {
+        sums[i].pv += typical(bar) * volume
+        sums[i].v += volume
+      }
+      if (sums[i].v > 0) value += by[i] * (sums[i].pv / sums[i].v)
+      else traded = false
+    })
+    if (traded) points.push({ time: first.time, value: round6(value) })
+  })
+  return points
+}
+
+/**
+ * The combined VWAP now: each leg's session candles as read, and the volume it has traded since
+ * (its running volume less the candles' volume) at its last price. Null until every leg has traded.
+ */
+export function vwapNow(
+  sums: readonly LegSums[],
+  live: ReadonlyArray<{ price: number | null; volume: number | null }>,
+  by: readonly number[]
+): number | null {
+  if (sums.length !== by.length || live.length !== by.length) return null
+  let value = 0
+  for (let i = 0; i < by.length; i += 1) {
+    const { price, volume } = live[i]
+    const extra = price !== null && volume !== null ? Math.max(0, volume - sums[i].v) : 0
+    const v = sums[i].v + extra
+    if (v <= 0) return null
+    value += by[i] * ((sums[i].pv + extra * (price ?? 0)) / v)
+  }
+  return round6(value)
 }

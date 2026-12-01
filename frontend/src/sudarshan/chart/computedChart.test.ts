@@ -256,6 +256,64 @@ describe('ComputedChart with signed legs and the server clock (N1.2)', () => {
   })
 })
 
+describe('ComputedChart studies: the combined VWAP and the EMA 20 (N1.4)', () => {
+  type Lines = { vwapLine: { getData(): Bar[] } | null; emaLine: { getData(): Bar[] } | null }
+  const lines = (chart: ComputedChart) => chart as unknown as Lines
+  const values = (series: { getData(): Bar[] } | null) =>
+    (series?.getData() ?? []).filter((bar) => Number.isFinite(bar.close)).map((bar) => bar.close)
+
+  it('draws nothing until picked, then the VWAP of each leg since the open added', async () => {
+    const { chart } = mount()
+    await chart.loadComputed(spec, '5m')
+    expect(lines(chart).vwapLine).toBeNull()
+    expect(lines(chart).emaLine).toBeNull()
+    chart.setStudies({ vwap: true, ema: false })
+    // Each leg's candles sit at their typical price: 140 and 90, so the VWAP is 230 throughout.
+    const drawn = values(lines(chart).vwapLine)
+    expect(drawn).toHaveLength(10)
+    expect(new Set(drawn)).toEqual(new Set([230]))
+    chart.setStudies({ vwap: false, ema: false })
+    expect(lines(chart).vwapLine).toBeNull()
+  })
+
+  it("moves the VWAP's forming point with the volume a leg trades after its candles were read", async () => {
+    const { chart } = mount()
+    await chart.loadComputed(spec, '5m')
+    chart.setStudies({ vwap: true, ema: false })
+    // The call's ten candles hold 5,000; its running volume says 1,000 more traded, at 150.
+    chart.tick(0, 150, ist(10, 2, 10), 6_000)
+    const last = values(lines(chart).vwapLine).at(-1) ?? 0
+    expect(last).toBeCloseTo((140 * 5_000 + 150 * 1_000) / 6_000 + 90, 4)
+  })
+
+  it('seeds the EMA from the first 20 closes and moves its forming point with the line', async () => {
+    host.replies.history = (body) => {
+      const close = body.symbol === CE.symbol ? 140 : 90
+      const bars: Bar[] = []
+      for (let t = ist(9, 15); t <= ist(10, 2); t += 60)
+        bars.push({ time: t, open: close, high: close, low: close, close, volume: 100 })
+      return historyOf(bars)
+    }
+    const { chart } = mount()
+    await chart.loadComputed(spec, '1m')
+    chart.setStudies({ vwap: false, ema: true })
+    const drawn = values(lines(chart).emaLine)
+    expect(drawn.length).toBe(barsOf(chart).length - 19)
+    expect(drawn.at(-1)).toBe(230)
+    chart.tick(0, 150, ist(10, 2, 10))
+    expect(values(lines(chart).emaLine).at(-1)).toBeCloseTo(230 + (10 * 2) / 21, 5)
+  })
+
+  it('keeps the studies picked when Analyze mode redraws the chart', async () => {
+    const { chart } = mount()
+    await chart.loadComputed(spec, '5m')
+    chart.setStudies({ vwap: true, ema: true })
+    chart.setAppMode('analyzer')
+    expect(values(lines(chart).vwapLine)).toHaveLength(10)
+    expect(lines(chart).emaLine).not.toBeNull()
+  })
+})
+
 describe('ComputedChart after the phone sleeps', () => {
   it('reads nothing while hidden, and the gap on coming back', async () => {
     const { chart } = mount()

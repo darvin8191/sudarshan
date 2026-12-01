@@ -6,15 +6,19 @@ import {
   ComboPrices,
   comboName,
   contractOf,
+  emaOf,
   expressionOf,
   factors,
   foldCombination,
   LETTERS,
+  legSums,
   lineWords,
   problem,
+  vwapNow,
+  vwapPoints,
 } from './combination'
-import { transformTier } from './computed'
 import vectors from './combination.vectors.json'
+import { transformTier } from './computed'
 
 type Row = [string, string, number, number]
 
@@ -146,5 +150,93 @@ describe('the live price (ComboPrices)', () => {
     expect(prices.set(0, 100, 1000)).toMatchObject({ price: 180, time: 1000 })
     prices.seed(0, 5)
     expect(prices.combined()).toMatchObject({ price: 180 })
+  })
+})
+
+describe('the studies on a combination (N1.4, C2)', () => {
+  const t0 = at('2026-12-01 09:15')
+  const t1 = at('2026-12-01 09:20')
+  const candle = (time: number, high: number, low: number, close: number, volume: number) => ({
+    time,
+    open: close,
+    high,
+    low,
+    close,
+    volume,
+  })
+
+  it('seeds the EMA with the mean of the first 20 closes, then 2 / 21 of each new close', () => {
+    const closes = Array.from({ length: 25 }, (_, i) => i + 1)
+    const ema = emaOf(closes)
+    expect(ema.slice(0, 19).every((value) => value === null)).toBe(true)
+    expect(ema.slice(19)).toEqual([10.5, 11.5, 12.5, 13.5, 14.5, 15.5])
+    expect(emaOf(closes.slice(0, 19)).every((value) => value === null)).toBe(true)
+  })
+
+  it("adds each leg's own VWAP since the open by side and ratio; a carried candle adds no volume", () => {
+    const a = [candle(t0, 104, 100, 102, 100), candle(t1, 106, 102, 104, 300)]
+    const b = [candle(t0, 91, 87, 89, 200), candle(t1, 89, 89, 89, 0)]
+    expect(vwapPoints([a, b], [1, 1])).toEqual([
+      { time: t0, value: 191 },
+      { time: t1, value: 192.5 },
+    ])
+    expect(vwapPoints([a, b], [2, -1]).map((point) => point.value)).toEqual([115, 118])
+  })
+
+  it('draws no point until every leg has traded in the session', () => {
+    const a = [candle(t0, 104, 100, 102, 100), candle(t1, 106, 102, 104, 300)]
+    const b = [candle(t0, 89, 89, 89, 0), candle(t1, 91, 87, 89, 200)]
+    expect(vwapPoints([a, b], [1, 1])).toEqual([{ time: t1, value: 103.5 + 89 }])
+  })
+
+  it('counts the forming candle from the running volume less the candles read, at the last price', () => {
+    const a = [candle(t0, 104, 100, 102, 100), candle(t1, 106, 102, 104, 300)]
+    const b = [candle(t0, 91, 87, 89, 200)]
+    const sums = legSums([a, b])
+    expect(sums).toEqual([
+      { pv: 41_400, v: 400 },
+      { pv: 17_800, v: 200 },
+    ])
+    expect(
+      vwapNow(
+        sums,
+        [
+          { price: 106, volume: 500 },
+          { price: 90, volume: null },
+        ],
+        [1, 1]
+      )
+    ).toBe(193)
+    expect(
+      vwapNow(
+        sums,
+        [
+          { price: 106, volume: 500 },
+          { price: 90, volume: 260 },
+        ],
+        [1, -1]
+      )
+    ).toBeCloseTo(104 - 23_200 / 260, 5)
+    // A running volume below what the candles hold adds nothing; a leg never traded gives no point.
+    expect(
+      vwapNow(
+        sums,
+        [
+          { price: 106, volume: 10 },
+          { price: 90, volume: 0 },
+        ],
+        [1, 1]
+      )
+    ).toBe(103.5 + 89)
+    expect(
+      vwapNow(
+        [sums[0], { pv: 0, v: 0 }],
+        [
+          { price: 1, volume: null },
+          { price: 2, volume: null },
+        ],
+        [1, 1]
+      )
+    ).toBeNull()
   })
 })

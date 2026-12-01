@@ -15,6 +15,7 @@ const made = vi.hoisted(() => ({
     options: { clock?: { seconds(): number }; name?: string }
     loads: Array<{ legs: unknown[]; interval: string; name?: string }>
     ticks: Array<[number, number, number | null, number | undefined]>
+    studies: Array<{ vwap: boolean; ema: boolean }>
   }>,
   lines: new Map<string, SymbolData>(),
   feed: { connected: true, fallback: false, epoch: 1 },
@@ -33,7 +34,7 @@ vi.mock('./computedChart', () => ({
   ComputedChart: class {
     self: (typeof made.charts)[number]
     constructor(options: (typeof made.charts)[number]['options']) {
-      this.self = { options, loads: [], ticks: [] }
+      this.self = { options, loads: [], ticks: [], studies: [] }
       made.charts.push(this.self)
     }
     async loadComputed(spec: { legs: unknown[] }, interval: string, name?: string) {
@@ -43,6 +44,9 @@ vi.mock('./computedChart', () => ({
       this.self.ticks.push([leg, price, time, volume])
     }
     resync() {}
+    setStudies(studies: { vwap: boolean; ema: boolean }) {
+      this.self.studies.push({ ...studies })
+    }
     setAppMode() {}
     destroy() {}
   },
@@ -112,7 +116,10 @@ async function show(path: string, before: string[] = []) {
 }
 
 beforeEach(() => {
-  vi.useFakeTimers({ now: ist(10, 2), toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+  vi.useFakeTimers({
+    now: ist(10, 2),
+    toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+  })
   made.phoneCharts = 0
   made.charts.length = 0
   made.subscribed.length = 0
@@ -124,6 +131,8 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.useRealTimers()
+  vi.restoreAllMocks()
+  localStorage.clear()
 })
 
 describe('the branch at /chart?legs=', () => {
@@ -131,7 +140,9 @@ describe('the branch at /chart?legs=', () => {
     await show(STRADDLE)
     expect(document.querySelector('[data-combo-chart]')).not.toBeNull()
     expect(made.phoneCharts).toBe(0)
-    expect(screen.getByRole('heading', { name: 'NIFTY 25,900 straddle · 2 Dec' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: 'NIFTY 25,900 straddle · 2 Dec' })
+    ).toBeInTheDocument()
     expect(made.charts).toHaveLength(1)
     expect(made.charts[0].loads.at(-1)).toMatchObject({
       interval: '5m',
@@ -150,7 +161,10 @@ describe('the branch at /chart?legs=', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       'NSE is not an exchange an option combination trades on. Open a combination from the Options page.'
     )
-    expect(screen.getByRole('link', { name: 'Back to Options' })).toHaveAttribute('href', '/options')
+    expect(screen.getByRole('link', { name: 'Back to Options' })).toHaveAttribute(
+      'href',
+      '/options'
+    )
     expect(made.charts).toHaveLength(0)
   })
 
@@ -202,10 +216,7 @@ describe('the value and its freshness', () => {
         { exchange: 'NFO', symbol: CE, side: -1 as const, ratio: 2 },
       ],
     }
-    const lines = [
-      line('NIFTY02DEC2626000CE', 40, 35, 0),
-      line(CE, 142.35, 130, 0),
-    ]
+    const lines = [line('NIFTY02DEC2626000CE', 40, 35, 0), line(CE, 142.35, 130, 0)]
     expect(comboNow(spread, lines)).toEqual({ value: -244.7, change: -19.7, percent: null })
     expect(comboNow(spread, [lines[0], undefined])).toBeNull()
   })
@@ -230,5 +241,39 @@ describe('Trade the legs', () => {
     for (let i = 0; i < 3; i += 1) await act(async () => vi.advanceTimersByTimeAsync(10))
     expect(where.split('|')[0]).toBe(`/chart?legs=NFO%3A${CE}*1%2CNFO%3A${PE}*1&tf=15m`)
     expect(made.charts.at(-1)?.loads.at(-1)?.interval).toBe('15m')
+  })
+})
+
+describe('the studies row (N1.4, C2)', () => {
+  it('starts with both off, and keeps a pick on this phone across a reload', async () => {
+    const view = await show(STRADDLE)
+    const vwap = screen.getByRole('button', { name: /^VWAP/ })
+    expect(vwap).toHaveAttribute('aria-pressed', 'false')
+    expect(made.charts[0].studies.at(-1)).toEqual({ vwap: false, ema: false })
+    fireEvent.click(vwap)
+    await act(async () => vi.advanceTimersByTimeAsync(10))
+    expect(made.charts[0].studies.at(-1)).toEqual({ vwap: true, ema: false })
+    expect(
+      screen.getByText(/VWAP here is worked out from each leg's candles since 09:15/)
+    ).toBeInTheDocument()
+    view.unmount()
+    await show(STRADDLE)
+    expect(screen.getByRole('button', { name: /^VWAP/ })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: /^EMA 20/ })).toHaveAttribute('aria-pressed', 'false')
+    expect(made.charts.at(-1)?.studies.at(-1)).toEqual({ vwap: true, ema: false })
+  })
+
+  it('keeps a pick for the visit when the phone refuses to store it', async () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('refused')
+    })
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('refused')
+    })
+    await show(STRADDLE)
+    fireEvent.click(screen.getByRole('button', { name: /^EMA 20/ }))
+    await act(async () => vi.advanceTimersByTimeAsync(10))
+    expect(screen.getByRole('button', { name: /^EMA 20/ })).toHaveAttribute('aria-pressed', 'true')
+    expect(made.charts[0].studies.at(-1)).toEqual({ vwap: false, ema: true })
   })
 })
