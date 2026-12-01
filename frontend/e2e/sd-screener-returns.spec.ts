@@ -145,7 +145,10 @@ function results() {
   }
 }
 
-async function serve(page: Page, { tab = 'returns' }: { tab?: 'returns' | 'results' } = {}) {
+async function serve(
+  page: Page,
+  { tab = 'returns' }: { tab?: 'returns' | 'results' | 'run' } = {}
+) {
   await page.clock.install({ time: NOW })
   page.on('request', (request) => {
     const url = new URL(request.url())
@@ -179,6 +182,8 @@ async function serve(page: Page, { tab = 'returns' }: { tab?: 'returns' | 'resul
     },
     '/sudarshan/screener/api/alerts/seen': () => ok({ seen: 0, unseen_alerts: 0 }),
     '/sudarshan/screener/api/screens/4/results': () => ok(results()),
+    '/sudarshan/screener/api/screens/4/runs': () => ok({ runs: [results().run], more: false }),
+    '/sudarshan/screener/api/runs/70': () => ok({ ...results(), values_note: null }),
   }
   await page.route(
     (url) => /^\/(api|auth|sudarshan|admin|socket\.io)\//.test(url.pathname),
@@ -189,9 +194,16 @@ async function serve(page: Page, { tab = 'returns' }: { tab?: 'returns' | 'resul
       return route.fulfill(found ? found(url) : json({ status: 'error', message: 'not here' }, 404))
     }
   )
-  await page.goto(tab === 'results' ? '/screener?screen=4' : '/screener?screen=4&tab=returns')
+  await page.goto(
+    tab === 'results'
+      ? '/screener?screen=4'
+      : tab === 'run'
+        ? '/screener?screen=4&tab=history&sheet=run&run=70'
+        : '/screener?screen=4&tab=returns'
+  )
   await page.clock.resume()
   if (tab === 'results') await expect(page.locator('[data-result]').first()).toBeVisible()
+  else if (tab === 'run') await expect(page.locator('[data-run-name]').first()).toBeVisible()
   else await expect(page.getByRole('heading', { name: 'How entries moved after they entered' })).toBeVisible()
 }
 
@@ -340,5 +352,53 @@ test.describe('the Results rows at 320 x 640 with Larger text (L5)', () => {
     }
     await page.locator('[data-result]').last().scrollIntoViewIfNeeded()
     await page.screenshot({ path: info.outputPath('results-320-large.png') })
+  })
+})
+
+/**
+ * A past run's list under History (RunSheet) cut a long name with an ellipsis at 320 px (the
+ * v0.18.0 verifier's note): its rows take the Results row's shape, so every name is whole.
+ */
+test.describe("a past run's list at 320 x 640 with Larger text", () => {
+  test.use({ viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true })
+
+  test('shows every name whole beside its chip and its figures', async ({ page }, info) => {
+    await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+    await serve(page, { tab: 'run' })
+    await expect(page.locator('[role="dialog"] [data-result]')).toHaveCount(4)
+    const found = await page.evaluate(() => {
+      const doc = document.documentElement
+      const rows = [...document.querySelectorAll<HTMLElement>('[role="dialog"] [data-result]')].map(
+        (row) => {
+          const edge = row.getBoundingClientRect()
+          const title = row.querySelector('[data-run-name]') as HTMLElement
+          const outside = [...row.querySelectorAll<HTMLElement>('span')].filter((part) => {
+            const box = part.getBoundingClientRect()
+            return box.width > 0 && (box.left < edge.left - 0.5 || box.right > edge.right + 0.5)
+          }).length
+          const figures = row.lastElementChild as HTMLElement
+          return {
+            name: title.textContent,
+            cut: title.scrollWidth > title.clientWidth,
+            ellipsis: getComputedStyle(title).textOverflow === 'ellipsis',
+            outside,
+            crowded: title.getBoundingClientRect().right > figures.getBoundingClientRect().left + 0.5,
+          }
+        }
+      )
+      return { sideways: doc.scrollWidth > doc.clientWidth, rows }
+    })
+    info.annotations.push({ type: 'rows', description: JSON.stringify(found.rows) })
+    expect(found.sideways, 'sideways scroll').toBe(false)
+    expect(found.rows.map((row) => row.name)).toEqual(
+      expect.arrayContaining(['BAJAJ-AUTO', 'BAJAJFINSV', 'BANKNIFTY 58500 PE'])
+    )
+    for (const row of found.rows) {
+      expect.soft(row.cut, `${row.name}: the name is cut`).toBe(false)
+      expect.soft(row.ellipsis, `${row.name}: the name ends in an ellipsis`).toBe(false)
+      expect.soft(row.outside, `${row.name}: parts past the row`).toBe(0)
+      expect.soft(row.crowded, `${row.name}: the name runs into the figures`).toBe(false)
+    }
+    await page.screenshot({ path: info.outputPath('run-sheet-320-large.png') })
   })
 })

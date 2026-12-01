@@ -58,13 +58,19 @@ export function RunSheet({ runId, onClose }: { runId: number | null; onClose: ()
                     className="flex min-h-14 items-center gap-3 px-3 py-2"
                   >
                     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                      <span className="flex min-w-0 items-center gap-2">
-                        <span className="truncate text-[0.9375rem] font-semibold">
+                      {/* Never cut (as a Results row): the name wraps between its parts and its
+                          chip moves under it on a narrow phone or with Larger text. */}
+                      <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span
+                          data-run-name="true"
+                          className="min-w-0 break-words text-[0.9375rem] leading-tight font-semibold"
+                          title={row.symbol}
+                        >
                           {named.title}
                         </span>
                         {row.chip && <ChipMark chip={row.chip} />}
                       </span>
-                      <span className="truncate text-xs font-medium text-[color:var(--text-tertiary)]">
+                      <span className="break-words text-xs leading-tight font-medium text-[color:var(--text-tertiary)]">
                         {named.detail}
                       </span>
                       <Values row={row} />
