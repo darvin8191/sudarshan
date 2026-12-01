@@ -8,7 +8,7 @@
  * own sheet and ticket, no order code here); the timeframes; the chart. On its side the phone
  * keeps one 48 dp strip and gives the rest to the chart.
  *
- * Live: every leg on this page's own Quote subscription on the shared pooled connection (at most
+ * Ticks: every leg on this page's own Quote subscription on the shared pooled connection (at most
  * four keys, let go on leaving), each tick handed to the computed chart, candles opened on the
  * server's clock read off these frames. "Real-time" only while every leg ticks.
  */
