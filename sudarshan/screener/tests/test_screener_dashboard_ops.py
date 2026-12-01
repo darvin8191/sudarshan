@@ -387,6 +387,10 @@ def test_the_loop_stays_free_while_the_dashboard_works_out_its_cards(service, mo
 
     for i in range(6):
         named(service, f"S{i}")
+    # one read first: what a fresh service does once (the trading calendar's first load, the
+    # store thread's start) is no part of a card's read, and the service does it at its start
+    # (CI measured a 222 ms first gap from the calendar alone, then 5 ms gaps through the cards)
+    asyncio.run(REGISTRY["dashboard"](service, {}))
     real = dashboard_ops._card
 
     def heavy(*args, **kwargs):
