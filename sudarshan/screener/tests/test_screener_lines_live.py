@@ -198,3 +198,49 @@ def test_the_replay_check_judges_the_index_and_option_lines_on_a_recorded_day():
     )
     at_930 = next(line for line in lines if line.at == ms(DAY, "09:30"))
     assert (at_930.matched, at_930.not_checked) == (2, 0), check.line_words(at_930)
+
+
+def test_the_owners_replay_command_reads_the_lines_universes_from_screener_db(tmp_path):
+    """``check --from-db``: the index and the window the service followed for the lines are read
+    back from screener.db with their strikes, and the run is judged with no row Not checked."""
+    import gzip
+
+    db = tmp_path / "screener.db"
+    made = ScreenerStore(db)
+    stored = spec.check(SCREEN)
+
+    def row(key, symbol, exchange, segment, strike=None, kind=None):
+        return {"key": key, "symbol": symbol, "exchange": exchange, "segment": segment,
+                "tick_size": 5, "lot": 65, "expiry": 20261030 if kind else None,
+                "strike": strike, "opt_type": kind, "cas": False}  # fmt: skip
+
+    def fill(tx):
+        tx.screen_insert("Index lines", stored, "active", ms(DAY, "09:00"))
+        index_rows = [row(NIFTY, "NIFTY", "NSE_INDEX", "NSE_INDEX"),
+                      row(BANK, "BANKNIFTY", "NSE_INDEX", "NSE_INDEX")]  # fmt: skip
+        tx.universe_replace("indices", "indices", index_rows, ms(DAY, "09:00"))
+        tx.universe_replace("bench:NIFTY", "bench", index_rows[:1], ms(DAY, "09:00"))
+        window = [row(k, f"NIFTY30OCT26{s}{t}", "NFO", "NSE_FO", s * 100, t)
+                  for s in STRIKES for k, t in ((ce(s), "CE"), (pe(s), "PE"))]  # fmt: skip
+        tx.universe_replace("options:NIFTY", "options", window, ms(DAY, "09:16"))
+
+    made.write(OWNER, fill)
+    made.close()
+    store_module.stop()
+    recording = tmp_path / f"{DAY}.jsonl.gz"
+    with gzip.open(recording, "wt", encoding="utf-8") as handle:
+        at = ms(DAY, "09:15:01")
+        while at <= ms(DAY, "09:31:05"):
+            minute = (at - ms(DAY, "09:15:00")) // 60_000
+            for _key, body in frames_at(at, minute):
+                handle.write(json.dumps(body) + "\n")
+            at += 30_000
+    said: list[str] = []
+    code = check.main(
+        [str(recording), "--from-db", "--db", str(db), "--holidays", str(tmp_path / "none"),
+         "--extra-days", str(tmp_path / "none2")],
+        say=said.append,
+    )  # fmt: skip
+    assert code == check.CLEAN, said
+    at_930 = [line for line in said if line.startswith("09:30  Index lines")]
+    assert at_930 and "2 matched" in at_930[0] and "not checked" not in at_930[0], said
