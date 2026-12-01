@@ -23,6 +23,7 @@ checked at every 15-minute close instead. Nothing else about a preset depends on
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from sudarshan.screener import catalog as cat
@@ -46,10 +47,10 @@ WAITS_HISTORY_DAYS = (
     "Waits for the history download, not set up yet: needs 20 days of candles. NIFTY 500 is "
     "also checked only after the close."
 )
-WAITS_OI = "Waits for yesterday's open interest, which the daily store will keep: not set up yet."
-WAITS_IV = (
-    "Waits for the implied volatility history, which the daily store will keep: not set up yet."
-)
+WAITS_OI = "Waits for yesterday's open interest: the day's record keeps it from the next close."
+WAITS_IV = "Waits for the IV history: {have} of {need} sessions recorded."
+#: Sessions of IV the IV presets need recorded (options.MIN_RANK_DAYS).
+IV_SESSIONS = 20
 WAITS_SUPERTREND = (
     "Waits for the history download, not set up yet: needs 50 day candles and 49 candles of "
     "60 minutes, and a day gives 1 and 7."
@@ -321,7 +322,7 @@ PRESETS: tuple[Preset, ...] = (
             "rank": {"by": _IV_PCT, "order": "desc"},
             "alerts": _ALSO_VALUE,
         },
-        waits=WAITS_IV,
+        waits=WAITS_IV.format(have=0, need=IV_SESSIONS),
     ),
     Preset(
         key="orb_breakout",
@@ -466,20 +467,38 @@ def use(key: str, *, futures_followed: bool = False) -> dict:
     return {"name": stored["name"], "spec": stored, "status": PAUSED}
 
 
-def library(*, futures_followed: bool = False) -> tuple[dict, ...]:
+def waits_now(item: Preset, recorded: Mapping[str, int] | None = None) -> str | None:
+    """What a preset waits for now. One that reads yesterday's open interest is usable once the
+    day's record holds a session (M9.25); one that reads the IV history once it holds
+    ``IV_SESSIONS``; until then each says how far the record has come. ``recorded`` is the
+    store's ``record_counts``; without it the preset waits as listed."""
+    if recorded is None or item.waits is None:
+        return item.waits
+    if item.waits == WAITS_OI:
+        return None if recorded.get("oi_sessions", 0) >= 1 else WAITS_OI
+    if item.waits.startswith(WAITS_IV.split("{")[0]):
+        have = recorded.get("iv_sessions", 0)
+        return None if have >= IV_SESSIONS else WAITS_IV.format(have=have, need=IV_SESSIONS)
+    return item.waits
+
+
+def library(
+    *, futures_followed: bool = False, recorded: Mapping[str, int] | None = None
+) -> tuple[dict, ...]:
     """The cards of the Library tab, in the order shown."""
     cards = []
     for item in PRESETS:
+        waits = waits_now(item, recorded)
         card = {
             "key": item.key,
             "name": item.name,
             "about": item.about,
-            "usable": item.spec is not None and item.waits is None,
+            "usable": item.spec is not None and waits is None,
         }
         if item.spec is None:
             card.update(where=None, spec=None, reason=item.unavailable)
         else:
             stored = _stored(item, futures_followed)
-            card.update(where=where(stored), spec=stored, reason=item.waits)
+            card.update(where=where(stored), spec=stored, reason=waits)
         cards.append(card)
     return tuple(cards)

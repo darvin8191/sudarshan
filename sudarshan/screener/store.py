@@ -1346,6 +1346,24 @@ class Tx:
         t = self._t("iv_daily")
         return self.conn.execute(update(t).where(t.c.session == session).values(vix=vix)).rowcount
 
+    def record_counts(self) -> dict[str, int]:
+        """Sessions of the record a preset waits for: open interest recorded, and the fewest
+        sessions with an ATM IV among the underlyings."""
+        oi, iv = self._t("oi_daily"), self._t("iv_daily")
+        oi_sessions = self.conn.execute(select(func.count(oi.c.session.distinct()))).scalar()
+        per = self.conn.execute(
+            select(iv.c.underlying, func.count())
+            .where(iv.c.atm_iv.is_not(None))
+            .group_by(iv.c.underlying)
+        ).all()
+        counts = dict(per)
+        from .record import UNDERLYINGS
+
+        return {
+            "oi_sessions": int(oi_sessions or 0),
+            "iv_sessions": min(int(counts.get(u, 0)) for u in UNDERLYINGS),
+        }
+
     def record_facts(self) -> dict[str, Any]:
         """The newest recorded session of each table and their row counts (/health)."""
         oi, iv = self._t("oi_daily"), self._t("iv_daily")

@@ -42,6 +42,7 @@ from .screen_ops import (
     engine_of,
     next_check,
     over_keys,
+    recorded,
     result_rows,
     run_row,
     sched_screen,
@@ -388,8 +389,9 @@ async def widget_add(ctx, args: Mapping[str, Any]) -> dict[str, Any]:
             made = presets.use(key, futures_followed=ctx.settings.max_keys >= 700)
         except presets.Unavailable as exc:
             raise ApiError.of("refused", exc.message) from None
-        if item.waits:
-            raise ApiError.of("refused", item.waits)
+        waits = presets.waits_now(item, await recorded(ctx))
+        if waits:
+            raise ApiError.of("refused", waits)
 
     # the key limit (GA7.3): a screen that would pass it is added Paused, as for the Active limit
     over = None

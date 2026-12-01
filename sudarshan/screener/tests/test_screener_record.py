@@ -409,3 +409,40 @@ def test_the_record_keeps_120_sessions_of_oi_and_600_days_of_iv(opened):  # noqa
         20250601
     ]
     assert now - 600 * day_ms > ms("2025-01-01", "00:00")
+
+
+def test_the_oi_and_iv_presets_wait_for_the_record_and_say_how_far_it_has_come():
+    from sudarshan.screener import presets
+
+    build_up = presets.preset("long_buildup")
+    extremes = next(
+        p for p in presets.PRESETS if p.waits and p.waits.startswith("Waits for the IV")
+    )
+    nothing = {"oi_sessions": 0, "iv_sessions": 0}
+    assert presets.waits_now(build_up, nothing) == (
+        "Waits for yesterday's open interest: the day's record keeps it from the next close."
+    )
+    assert presets.waits_now(build_up, {"oi_sessions": 1, "iv_sessions": 1}) is None
+    assert presets.waits_now(extremes, {"oi_sessions": 7, "iv_sessions": 7}) == (
+        "Waits for the IV history: 7 of 20 sessions recorded."
+    )
+    assert presets.waits_now(extremes, {"oi_sessions": 20, "iv_sessions": 20}) is None
+    cards = {c["key"]: c for c in presets.library(recorded={"oi_sessions": 1, "iv_sessions": 3})}
+    assert cards["long_buildup"]["usable"] is True and cards["long_buildup"]["reason"] is None
+    assert cards[extremes.key]["usable"] is False
+    assert cards[extremes.key]["reason"] == "Waits for the IV history: 3 of 20 sessions recorded."
+
+
+def test_record_counts_reads_the_sessions_a_preset_waits_for(opened):  # noqa: F811
+    def fill(tx):
+        tx.daily_put("oi_daily", [{"key": "k", "session": 20261127, "oi": 1}])
+        tx.daily_put("iv_daily", [
+            {"underlying": "NIFTY", "session": 20261127, "atm_iv": "0.1"},
+            {"underlying": "NIFTY", "session": 20261130, "atm_iv": "0.1"},
+            {"underlying": "BANKNIFTY", "session": 20261127, "atm_iv": "0.2"},
+            {"underlying": "BANKNIFTY", "session": 20261130, "atm_iv": None},
+        ])  # fmt: skip
+
+    opened.write(OWNER, fill)
+    counts = opened.read(OWNER, lambda tx: tx.record_counts())
+    assert counts == {"oi_sessions": 1, "iv_sessions": 1}, "a session without its ATM IV is not one"

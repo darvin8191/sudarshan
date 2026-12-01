@@ -952,10 +952,22 @@ def _refusal(action: str, row: mem.Row) -> str:
     return f"{row.symbol} is not in the list any more."
 
 
+async def recorded(ctx) -> dict[str, int] | None:
+    """The day's record's sessions a preset waits for (M9.25), read off the loop; None when the
+    store cannot say (the presets then wait as listed)."""
+    if ctx.store is None:
+        return None
+    try:
+        return await ctx.store.aread(OWNER, lambda tx: tx.record_counts())
+    except StoreError:
+        return None
+
+
 @op("presets")
 async def presets_op(ctx, args: Mapping[str, Any]) -> dict[str, Any]:
     followed = ctx.settings.max_keys >= 700
-    return {"presets": list(presets.library(futures_followed=followed))}
+    found = await recorded(ctx)
+    return {"presets": list(presets.library(futures_followed=followed, recorded=found))}
 
 
 @op("universes")
