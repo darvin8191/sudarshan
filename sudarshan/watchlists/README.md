@@ -380,7 +380,7 @@ does (see the fixes below). A write sends its path fields in the body as well as
 ## F2 - seven favourite tabs and the All lists sheet
 
 With v2 on, `Watchlist.tsx` hands `ListTabs` a `ListStrip` in place of its tab row (the options menu
-stays): the favourites in slot order, up to seven, numbered by position, each at 48 dp, the open one
+stays): the favourites in slot order, up to seven (no number is drawn), each at 48 dp, the open one
 bold with a tick as well as tinted, a lock, a ranking glyph or a flag with words for a built-in,
 ranked or flag list, and the All lists button outside the scrolling part so it is reachable at every
 width. Until anything is pinned the strip shows the first seven own lists in OpenAlgo's order

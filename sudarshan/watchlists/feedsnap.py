@@ -14,7 +14,7 @@ import os
 
 import httpx
 
-from utils.httpx_client import get_httpx_client
+from utils.httpx_client import NO_READ_RETRY, get_httpx_client
 from utils.logging import get_logger
 from utils.thread_safe_cache import MISSING, LockedTTLCache
 
@@ -49,8 +49,13 @@ def read(keys: list[str]) -> dict[str, tuple[float, int | None]]:
     if not keys:
         return {}
     try:
+        # No retry: a second send would hold the request past its timeout (readiness L5).
         answer = get_httpx_client().get(
-            _url(), params={"keys": ",".join(keys)}, timeout=_TIMEOUT, follow_redirects=False
+            _url(),
+            params={"keys": ",".join(keys)},
+            timeout=_TIMEOUT,
+            follow_redirects=False,
+            extensions={NO_READ_RETRY: True},
         )
         if answer.status_code != 200:
             _warn_once("status", "Watchlists: the feed did not give its last ticks")

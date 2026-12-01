@@ -122,7 +122,13 @@ export function AllListsSheet({
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const data = lists.data
-  const pinned: Favourite[] = [...(data?.favourites ?? [])].sort((a, b) => a.slot - b.slot)
+  // Readiness L3: before the first pin (the favourites version has never moved) the favourites
+  // the server sends are its suggestion, the first seven lists. They are the tabs, not his choice,
+  // so the sheet asks him to pick, and his first star makes that list his one favourite.
+  const suggested = state !== undefined && version === 0
+  const pinned: Favourite[] = suggested
+    ? []
+    : [...(data?.favourites ?? [])].sort((a, b) => a.slot - b.slot)
   const pinnedRefs = new Set(pinned.map((fav) => fav.ref))
   const full = pinned.length >= LIMITS.favourite_slots
 
