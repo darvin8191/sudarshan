@@ -147,6 +147,8 @@ OPS = (
     OpSpec(
         "returns", "GET", "/screens/<id>/returns", "read", query=(("days", "int"), ("all", "flag"))
     ),
+    # The day's closing record of NIFTY or BANKNIFTY (M9.25): answered while only the record runs.
+    OpSpec("day_record", "GET", "/day_record", "read", query=(("underlying", "str"),)),
 )
 OP_NAMES = tuple(op.name for op in OPS)
 #: The membership moves the owner may make (PATCH /membership/<id>, ``{"action": ..., "version"}``).

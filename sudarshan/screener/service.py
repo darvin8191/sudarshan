@@ -6,6 +6,10 @@ and the sealed local API on 127.0.0.1:5584.
   bridge learns the switch from the API and the page says so (cross-design R3). Its one off-time
   job drops the feed claims an earlier run left, so nothing it no longer watches stays on the
   shared socket; a plain stop keeps them for the restart, as market alerts do.
+* **The day's record alone** (``SUDARSHAN_SCREENER`` off, ``SUDARSHAN_SCREENER_RECORD`` on): the
+  store is opened and only the feed job runs, with no screen's universe: it follows the record's
+  keys inside the record's window and nothing outside it (runtime.record_specs). The API answers
+  ``state`` as off with ``record: "on"``, and ``day_record``; every other op as off.
 * **The store** is opened once at start and closed on stop. The loop never does store work: the
   store owns its one writer thread and ``close_store`` ends it (S13).
 * **Jobs** register from their own modules with ``@job("name")`` (the run scheduler, the outbox,
@@ -107,6 +111,8 @@ class Service:
         #: Why the screener is off when the switch is on (a newer file, a store that will not
         #: open), in the owner's words; the API answers every op with it.
         self.off_reason: str | None = None
+        #: The screener is off and only the day's closing record runs (N3.4).
+        self.record_only = False
         self._jobs = JOBS if jobs is None else jobs
         # a test that names its jobs runs no off-time job unless it names those too
         self._off_jobs = (OFF_JOBS if jobs is None else {}) if off_jobs is None else off_jobs
@@ -170,6 +176,7 @@ class Service:
                 "enabled": self.enabled,
                 "state": self._state,
                 "store": "open" if self.store is not None else "closed",
+                "record": "on" if (self.enabled or self.record_only) else "off",
                 "counts": counts,
                 "jobs": {
                     name: ("running" if not t.done() else "ended")
@@ -197,10 +204,20 @@ class Service:
         try:
             if self.enabled:
                 self._open()
+            elif self.settings.record:
+                self._open_record()
             if self.enabled:
                 self._link()
                 for name, function in self._jobs.items():
                     self._tasks[name] = asyncio.create_task(function(self), name=f"job-{name}")
+            elif self.record_only:
+                log.info(
+                    "The screener is switched off; the day's closing record runs alone "
+                    "(SUDARSHAN_SCREENER_RECORD)"
+                )
+                feed = self._jobs.get("feed")
+                if feed is not None:
+                    self._tasks["feed"] = asyncio.create_task(feed(self), name="job-feed")
             else:
                 if not self.settings.enabled:
                     log.info(
@@ -244,6 +261,15 @@ class Service:
         except StoreError as exc:
             log.error("screener.db could not be opened (%s): the screener stays off", exc.cause)
             self._keep_off(str(exc))
+
+    def _open_record(self) -> None:
+        """Open the store for the day's record alone; one that will not open keeps it off too."""
+        try:
+            self.store = self._opener(self.settings)
+        except (SchemaTooNew, StoreError) as exc:
+            log.error("screener.db could not be opened (%s): the day's record does not run", exc)
+            return
+        self.record_only = True
 
     def _link(self) -> None:
         """The sealed clients: OpenAlgo's internal routes and the alerts API (outbox.py), and the

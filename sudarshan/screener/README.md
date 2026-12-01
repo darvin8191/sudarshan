@@ -35,6 +35,7 @@ do: to stop the screener for good, switch it off or remove it.
 | setting | default |
 |---|---|
 | `SUDARSHAN_SCREENER` | `off` |
+| `SUDARSHAN_SCREENER_RECORD` | `off` (the day's closing record while the screener is off) |
 | `SUDARSHAN_SCREENER_HTTP_PORT` | `5584` |
 | `SUDARSHAN_SCREENER_FEED_URL`, `SUDARSHAN_SCREENER_FEED_ZMQ` | `http://127.0.0.1:5580`, `tcp://127.0.0.1:5581` |
 | `SUDARSHAN_SCREENER_OPENALGO_URL` | `http://127.0.0.1:5000` |
@@ -319,6 +320,38 @@ nobody watched earlier in the day no longer blanks the day once a trade after it
 pause after the latest trade still does. A start before the open that hears no pre-open frame
 (Upstox sends none from 09:08 to 09:15) takes the first trade of the session as its baseline, so
 the pre-open volume is in no bar.
+
+## The day's closing record (M9.25)
+
+Upstox keeps no history of implied volatility to read back, so the screener records each session
+from the feed's ticks (`record.py`), in two writes a day, at instants taken from the market
+clock's sessions:
+
+- five minutes before the cash close (15:25), one `iv_daily` row each for NIFTY and BANKNIFTY:
+  the ATM IV of the nearest monthly expiry at least 2 sessions away (the series a rank reads), the
+  nearest expiry's ATM IV, its ATM straddle, and PCR and max pain of its 21 strikes nearest the
+  money (not of the whole expiry, as the Options page's PCR is);
+- five minutes after the F&O close (15:45 until 6 Dec 2026, 15:50 from 7 Dec; a special session
+  by its own close), one `oi_daily` row for each futures or option contract the screener follows
+  that does not expire that day: the last open interest the feed delivered by then, with its last
+  price and volume (the feed's figure, not the exchange's published one), and India VIX's last
+  value by the cash close on the IV rows.
+
+From 15:10 to a minute after the second instant it follows the two indices, India VIX, each
+underlying's nearest expiry (21 strikes), its monthly expiry's ATM strike and one each side, and
+the futures of the nearest two expiries, beside the screens' instruments and outside their key
+limit (about 100 keys inside the screener's feed quota); outside that window, nothing. A figure
+that cannot be measured is left empty with its reason (`missed`); an instant the service was not
+running at stays empty, and `/health`'s `record` part says so. A holiday writes nothing.
+
+The record runs whenever the screener is on. With the screener off, `SUDARSHAN_SCREENER_RECORD`
+on runs it alone: the store opens, only the feed job runs, no screen is judged, and the API
+answers `state` as off (with `record: "on"`) and `day_record` (one underlying's recorded
+sessions, its IV rank and percentile once 20 are recorded). It ships off.
+
+A run reads the record: "OI since yesterday's close" takes the previous session's row, IV rank and
+percentile the stored sessions before today, India VIX's rank its recorded closes, and IV change
+over a day candle the nearest expiry's ATM IV of the session before.
 
 ## What the screener follows, and when
 

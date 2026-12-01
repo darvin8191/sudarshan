@@ -879,6 +879,7 @@ protected     /sudarshan/risk/state                                             
 protected     /sudarshan/risk/status                                                    sudarshan_risk_bp.status
 protected     /sudarshan/screener/api/alerts/seen                                       sudarshan_screener.alerts_seen
 protected     /sudarshan/screener/api/dashboard                                         sudarshan_screener.dashboard
+protected     /sudarshan/screener/api/day_record                                        sudarshan_screener.day_record
 protected     /sudarshan/screener/api/dashboard/order                                   sudarshan_screener.widget_order
 protected     /sudarshan/screener/api/dashboard/widgets                                 sudarshan_screener.widget_add
 protected     /sudarshan/screener/api/dashboard/widgets/<int:id>                        sudarshan_screener.widget

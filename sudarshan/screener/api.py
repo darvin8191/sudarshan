@@ -49,6 +49,9 @@ from .contract import API_MAX_BYTES, LOCAL_HOST, OP_NAMES
 from .contract import WORDS as SHARED_WORDS
 from .ops import ApiError
 
+#: The ops answered while the screener is off and only the day's record runs (N3.4).
+RECORD_OPS = frozenset({"day_record"})
+
 log = logging.getLogger("sudarshan.screener")
 
 OWNER = "owner"
@@ -196,8 +199,12 @@ class ScreenerApi:
         if message.get("principal") != OWNER:
             self._note(op, "principal")
             raise ApiError(403, "principal", WORDS["principal"])
-        if not self.desk.enabled:
-            return {"status": "success", "data": off_data(getattr(self.desk, "off_reason", None))}
+        record_only = bool(getattr(self.desk, "record_only", False))
+        if not self.desk.enabled and not (record_only and op in RECORD_OPS):
+            data = off_data(getattr(self.desk, "off_reason", None))
+            if record_only and op == "state":  # the screener is off; the day's record runs
+                data["record"] = "on"
+            return {"status": "success", "data": data}
         handler = self.registry.get(op)
         if handler is None:
             raise ApiError(501, "not_ready", WORDS["not_ready"])

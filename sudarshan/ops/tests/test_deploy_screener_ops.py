@@ -90,7 +90,11 @@ def test_the_slice_carries_resource_limits_only_and_every_ring_unit_runs_in_it()
         for line in ENV_LIST.decode().splitlines()
         if line.strip() and not line.startswith("#")
     ]
-    assert words == [["SUDARSHAN_SCREENER", "off"], ["SUDARSHAN_SCREENER_HTTP_PORT", "5584"]]
+    assert words == [
+        ["SUDARSHAN_SCREENER", "off"],
+        ["SUDARSHAN_SCREENER_HTTP_PORT", "5584"],
+        ["SUDARSHAN_SCREENER_RECORD", "off"],  # M9.25: the record alone ships off, no old value
+    ]
 
 
 # ---- an install ---------------------------------------------------------------------------------------
@@ -123,6 +127,7 @@ def test_an_install_puts_in_the_unit_and_the_slice_makes_the_env_file_off_and_ch
     assert env_values(env_file) == {
         "SUDARSHAN_SCREENER": "off",
         "SUDARSHAN_SCREENER_HTTP_PORT": "5584",
+        "SUDARSHAN_SCREENER_RECORD": "off",
     }
     assert f"ring: made {env_file}\n" in done.stdout
     assert f"ring: {UNIT} health: running (release v1.0.1)\n" in done.stdout
@@ -143,6 +148,7 @@ def test_an_owners_switch_stays_on_and_a_silent_service_is_a_warning_never_a_rol
     assert env_values(env_file) == {
         "SUDARSHAN_SCREENER": "on",
         "SUDARSHAN_SCREENER_HTTP_PORT": "5584",
+        "SUDARSHAN_SCREENER_RECORD": "off",
     }
     assert "settings: SUDARSHAN_SCREENER left alone: the owner chose its value" in done.stdout
     assert env_file.read_text().startswith("# mine\n")
@@ -237,3 +243,22 @@ def test_remove_ring_stops_the_unit_copies_the_store_and_keeps_the_owners_settin
     assert bad.returncode == 2
     worse = box.run("--remove-ring", "../etc/passwd")
     assert worse.returncode == 2
+
+
+@whole_tool
+@pytest.mark.parametrize("owners", ["on", "'on'"])
+def test_the_record_switch_ships_off_and_an_owners_on_stays(tmp_path, owners):
+    """M9.25: a server whose file predates the record gains its line off; an owner who turned the
+    record on keeps it on through every later deploy, because the line lists no old value."""
+    box = install_box(tmp_path)
+    serve_units(box, "v1.0.1", UNIT)
+    serve_env_list(box)
+    serve_health(box, {"state": "running", "release": "v1.0.1"})
+    env_file = box.etc / "screener.env"
+    env_file.write_text(f"SUDARSHAN_SCREENER='off'\nSUDARSHAN_SCREENER_RECORD={owners}\n")
+    done = box.run()
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert env_values(env_file)["SUDARSHAN_SCREENER_RECORD"] == "on"
+    assert (
+        "settings: SUDARSHAN_SCREENER_RECORD left alone: the owner chose its value" in done.stdout
+    )

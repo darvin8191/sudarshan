@@ -536,3 +536,36 @@ export type OptOperand = Extract<Operand, { opt: string }>
 export type EventOperand = Extract<Operand, { event: string }>
 export type OiOperand = Extract<Operand, { oi: 'buildup' | 'oi_change_pct' }>
 export type FieldOperand = Extract<Operand, { field: string }>
+
+// ---- the day's closing record (M9.25, `day_record`) -----------------------------------------------
+/** One recorded session of NIFTY or BANKNIFTY; a figure not measured is null, with its reason. */
+export interface DayRecordRow {
+  /** YYYYMMDD. */
+  session: number
+  /** The ATM IV of the monthly expiry the series is worked on, in the feed's own unit. */
+  atm_iv: number | null
+  /** The nearest expiry's ATM IV. */
+  near_iv: number | null
+  /** Rupees. */
+  straddle: number | null
+  /** Of the 21 strikes nearest the money (`pcr_words`). */
+  pcr: number | null
+  /** Rupees. */
+  max_pain: number | null
+  vix: number | null
+  /** YYYYMMDD of the monthly expiry, or null. */
+  expiry: number | null
+  /** Figure name to why it is missing (`no_price`, `no_listing`). */
+  missed: Record<string, string>
+}
+
+export interface DayRecordAnswer {
+  underlying: 'NIFTY' | 'BANKNIFTY'
+  /** Oldest first, at most 252. */
+  rows: DayRecordRow[]
+  /** Of the last row against the ones before it; null until 20 sessions are recorded. */
+  iv_rank: number | null
+  iv_percentile: number | null
+  words: string
+  pcr_words: string
+}

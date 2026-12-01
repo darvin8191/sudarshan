@@ -11,6 +11,7 @@ secret is a setting: the pepper is returned by ``read_pepper`` and kept out of `
 | setting | default |
 |---|---|
 | ``SUDARSHAN_SCREENER`` | ``off`` |
+| ``SUDARSHAN_SCREENER_RECORD`` | ``off`` (the day's closing record while the screener is off) |
 | ``SUDARSHAN_SCREENER_HTTP_PORT`` | ``5584`` (127.0.0.1 only; S10) |
 | ``SUDARSHAN_SCREENER_FEED_URL`` | ``http://127.0.0.1:5580`` (loopback only) |
 | ``SUDARSHAN_SCREENER_FEED_ZMQ`` | ``tcp://127.0.0.1:5581`` (loopback only) |
@@ -135,6 +136,8 @@ def read_pepper(env: Mapping[str, str]) -> str:
 @dataclass(frozen=True)
 class Settings:
     enabled: bool
+    #: The day's closing record runs while the screener is off (it always runs while it is on).
+    record: bool = False
     http_port: int = DEFAULT_HTTP_PORT
     feed_url: str = FEED_URL
     feed_zmq: str = FEED_ZMQ
@@ -171,6 +174,7 @@ class Settings:
         state_dir = get("SUDARSHAN_SCREENER_STATE_DIR") or get("STATE_DIRECTORY") or str(STATE_DIR)
         return cls(
             enabled=_switch(env, "SUDARSHAN_SCREENER", False),
+            record=_switch(env, "SUDARSHAN_SCREENER_RECORD", False),
             http_port=_number(env, "SUDARSHAN_SCREENER_HTTP_PORT", DEFAULT_HTTP_PORT, 1, 65535),
             feed_url=_loopback_url(env, "SUDARSHAN_SCREENER_FEED_URL", FEED_URL),
             feed_zmq=_loopback_url(env, "SUDARSHAN_SCREENER_FEED_ZMQ", FEED_ZMQ, "tcp"),
