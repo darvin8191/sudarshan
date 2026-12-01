@@ -8217,7 +8217,9 @@ export class TradingTerminal {
       calendar: (request) => (capabilitiesKnown ? sessionCalendar(request) : null),
       calendarRevision: sessionCalendarRevision,
       prepare: (request) => prepareSessionHours(this.apiKey, request),
-      now: nowSec,
+      // SUDARSHAN (v0.19.0 phone review L9): a study's higher-timeframe value is final when its
+      // bucket has closed by the server's clock, the one the candles open on.
+      now: () => this.frames.clock.nowSec(),
     })
     this.exprFeed = new ExpressionFeed(this.timeframes.feed, () => this.exprLegExchange)
     // Repair follows the stream: one small refresh a moment after each bar
