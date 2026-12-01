@@ -53,7 +53,7 @@ from sudarshan.alerts.market.sessions import (
 from sudarshan.autologin.schedule import IST
 from sudarshan.feed.client_auth import auth_headers  # FL1
 
-from . import candles, chains, events, forward_job, universe
+from . import candles, chains, events, forward_job, record, universe
 from .bars import UNFOLLOWED, Bar, Bars, Followed, Sealed
 from .engine import Context, Subject, timeframes
 from .runs import Member
@@ -73,6 +73,8 @@ from .types import (
 log = logging.getLogger("sudarshan.screener")
 
 CLIENT = "sudarshan-screener"
+#: The universe kind of the day's closing record of one underlying (record.py).
+RECORD = "record"
 TICK_S = 1.0
 CLAIM_RENEW_S = 60.0
 #: How often the service writes that it is running (S14's seen mark): a restart's pause runs from
@@ -151,6 +153,16 @@ def universe_of(
         rows = master.rows("NSE_INDEX")
         listings |= {row.key: row for row in rows}
         members = universe.bench(rows, kind_spec["underlying"])
+    elif kind == RECORD:  # the day's closing record of one underlying (record.record_set)
+        ltp, sessions_to = (extra or {}).get("ltp"), (extra or {}).get("sessions_to")
+        rows = master.rows("NFO", ["CE", "PE"])
+        listings |= {row.key: row for row in rows}
+        picked = (
+            record.record_set(rows, futures, kind_spec["underlying"], ltp, today, sessions_to)
+            if ltp and sessions_to
+            else []
+        )
+        members = [Member(r.key, r.symbol, r.exchange, r.segment, False) for r in picked]
     elif kind == "index_list":
         names = universe.read_list(kind_spec["id"], lists_dir or universe.LISTS_DIR)
         members, missing = universe.index_list(names, cash, today, fno=fno)
@@ -238,6 +250,15 @@ class LiveSource:
         self.iv_history: dict[str, tuple[float, ...]] = {}
         self.vix_history: tuple[float, ...] = ()
         self.iv_before: dict[str, float] = {}
+        #: Each recorded key's open interest of the session before today (oi_daily).
+        self.prev_oi: dict[str, int] = {}
+        #: The day's closing record: today's instants, which are done, and the record's universes
+        #: (followed outside the screens' key limit while its window is open).
+        self.instants: record.Instants | None = None
+        self.record_book = record.Book()
+        self._outside: frozenset[str] = frozenset()
+        self._record_open = False
+        self.record_words: dict[str, Any] = {}
 
     # ---- runs.Source --------------------------------------------------------------------------------
     def members(self, universe_spec: Mapping[str, Any]) -> Sequence[Member]:
@@ -272,6 +293,9 @@ class LiveSource:
             expiry=events.contract_expiry(member.symbol, member.segment),
             ex_dates=self.ex_dates.of_key(member.key, self.clock()) if self.ex_dates else None,
             underlying=chains.underlying_of(member.symbol, member.segment),
+            prev_oi=self.prev_oi.get(member.key)
+            if session_of(boundary) == self.market.today
+            else None,
         )
 
     def context(self, boundary: int, session: int) -> Context:
@@ -483,7 +507,131 @@ class LiveSource:
         self._rebuild_market(now)
         self._restore(now)
         self._restore_pauses(now)
+        self._read_record(day)
         return True
+
+    # ---- the day's closing record (M9.25: record.py) -----------------------------------------------
+    def _read_record(self, day: date) -> None:
+        """Today's instants, which of them the store already holds (a restart after one), and what
+        a run reads from the record: yesterday's OI, the IV days before today, India VIX's."""
+        self.instants = record.instants(self.market.sessions)
+        today, previous = self.market.today, self.market.previous
+
+        def read(tx: Tx):
+            facts = tx.record_facts()
+            days = {u: tx.daily("iv_daily", u, 400) for u in record.UNDERLYINGS}
+            return facts, tx.oi_of_session(previous) if previous else {}, days
+
+        try:
+            facts, self.prev_oi, days = self.store.read(OWNER, read)
+        except StoreError:
+            log.exception("the day's closing record could not be read")
+            facts, self.prev_oi, days = {}, {}, {}
+        done = [
+            w
+            for w, k in (("iv", "last_iv_session"), ("oi", "last_oi_session"))
+            if facts.get(k) == today
+        ]
+        self.record_book.start(today, done)
+        self.record_words = dict(facts)
+        before = {u: [r for r in rows if r["session"] < today] for u, rows in days.items()}
+        self.iv_history = {u: _series(rows, "atm_iv") for u, rows in before.items()}
+        self.vix_history = _series(before.get(record.UNDERLYINGS[0], []), "vix")
+        self.iv_before = {
+            u: float(rows[0]["near_iv"])
+            for u, rows in before.items()
+            if rows and rows[0]["session"] == previous and rows[0]["near_iv"] is not None
+        }
+
+    def record_specs(self, now: int) -> list[dict[str, str]]:
+        """While the record's window is open (15:10 to a minute after the OI instant): the two
+        indices, India VIX and each underlying's record set."""
+        inst = self.instants
+        if inst is None or not inst.claim_from <= now < inst.claim_until:
+            return []
+        names = (*record.UNDERLYINGS, chains.VIX)
+        return [chains.bench_spec(n) for n in names] + [
+            {"kind": RECORD, "underlying": u} for u in record.UNDERLYINGS
+        ]
+
+    def record_moved(self, now: int) -> bool:
+        """Whether the record's window opened or closed since the universes were last built."""
+        return bool(self.record_specs(now)) != self._record_open
+
+    def sessions_to(self, expiry: date) -> int:
+        """Trading days after today up to ``expiry`` (the monthly rule's "sessions away")."""
+        if self._today is None or expiry <= self._today:
+            return 0
+        days, cur = 0, self._today
+        while cur < expiry and days < 40:
+            cur = date.fromordinal(cur.toordinal() + 1)
+            days += bool(self.calendar.is_trading_day(cur))
+        return days
+
+    def record_tick(self, now: int) -> None:
+        """The IV instant and the OI instant, each once a day, in one write each."""
+        inst = self.instants
+        if inst is None:
+            return
+        for what, at, measure in (
+            ("iv", inst.iv_at, self._record_iv),
+            ("oi", inst.oi_at, self._record_oi),
+        ):
+            due = self.record_book.due(what, at, now)
+            if due == "now":
+                measure(inst, now)
+            elif due == record.NOT_RUNNING:
+                log.warning(
+                    "the screener was not running at %s: today's %s record stays empty",
+                    _hms(at),
+                    what.upper(),
+                )
+
+    def _record_iv(self, inst: record.Instants, now: int) -> None:
+        index_keys, session = self.index_keys(), self.market.today
+        rows = []
+        for u in record.UNDERLYINGS:
+            members = self._universes.get(f"{RECORD}:{u}", [])
+            listings = [self._listings[m.key] for m in members if m.key in self._listings]
+            spot = chains.spot_of(index_keys, self._last, u)
+            found = record.measure_iv(
+                u, listings, self._last, spot, now, self._today, self.sessions_to
+            )
+            rows.append({**found, "session": session})
+        try:
+            self.record_words = self.store.write(
+                OWNER, lambda tx: (tx.daily_put("iv_daily", rows), tx.record_facts())[1]
+            )
+        except StoreError:
+            log.exception("today's IV record could not be written")
+            return
+        log.info("recorded today's IV of %s", ", ".join(r["underlying"] for r in rows))
+
+    def _record_oi(self, inst: record.Instants, now: int) -> None:
+        session = self.market.today
+        listings = [self._listings[k] for k in sorted(self.keys) if k in self._listings]
+        rows = [
+            {**r, "session": session}
+            for r in record.measure_oi(listings, self._last, inst, self._today)
+        ]
+        vix = record.vix_close(self._last.get(self.index_keys().get(chains.VIX, "")), inst)
+
+        def write(tx: Tx) -> dict[str, Any]:
+            tx.daily_put("oi_daily", rows)
+            tx.vix_put(session, vix)
+            tx.record_prune(now)
+            return tx.record_facts()
+
+        try:
+            self.record_words = self.store.write(OWNER, write)
+        except StoreError:
+            log.exception("today's open interest record could not be written")
+            return
+        log.info("recorded the closing open interest of %d contracts", len(rows))
+
+    def record_status(self) -> dict[str, Any]:
+        """/health's ``record`` part: the newest sessions recorded and today's misses, by code."""
+        return {**self.record_words, "missed": self.record_book.missed()}
 
     def _restore_pauses(self, now: int) -> None:
         """Today's pauses after a start (release review MEDIUM-5, S14): the feed pauses an earlier
@@ -614,8 +762,12 @@ class LiveSource:
         reuse: bool = False,
         lists: Mapping[int, Sequence[Mapping[str, Any]]] | None = None,
         rebuild: frozenset[str] | set[str] = frozenset(),
+        outside: Sequence[Mapping[str, Any]] = (),
     ) -> None:
         """The universes the active screens use, from the master; the keys to follow.
+
+        ``outside`` are followed past the key limit: the day's closing record (``record_specs``),
+        whose keys the screener's feed quota holds beside the screens' (design N3.3.4).
 
         A full rebuild (the day, the master) reads every universe again; while the master is being
         downloaded or is empty, the universes already built stay as they are and the master
@@ -638,6 +790,10 @@ class LiveSource:
         wanted: dict[str, Mapping[str, Any]] = {}
         for kind_spec in specs:
             wanted.setdefault(_uni_key(kind_spec), kind_spec)
+        outside_names = {_uni_key(s) for s in outside} - set(wanted)
+        for kind_spec in outside:
+            wanted.setdefault(_uni_key(kind_spec), kind_spec)
+        self._outside, self._record_open = frozenset(outside_names), bool(outside)
         again = (set(rebuild) | self.stale_windows(now)) & set(self._universes) if reuse else set()
         found = {
             n: self._universes[n]
@@ -655,13 +811,14 @@ class LiveSource:
                 for kind_spec in todo:
                     name = _uni_key(kind_spec)
                     extra: dict[str, Any] = {}
-                    if kind_spec["kind"] == "options":
+                    if kind_spec["kind"] in ("options", RECORD):
                         frame = self._index_frame(kind_spec["underlying"])
                         if not (frame and frame.get("ltp")):
                             waiting[name] = kind_spec  # built once the index's price comes
                             continue
                         extra["ltp"] = int(round(frame["ltp"] * 100))
                         extra["strikes"] = self.settings.option_strikes
+                        extra["sessions_to"] = self.sessions_to
                     elif kind_spec["kind"] == "watchlist":
                         items = (lists or {}).get(int(kind_spec["list_id"]))
                         if items is None:
@@ -702,13 +859,13 @@ class LiveSource:
         self._window_specs = {n: s for n, s in wanted.items() if n in self._anchors}
         keys: list[str] = []
         seen: set[str] = set()
-        for spec in wanted.values():  # an option window's index first: its price places the window
+        for name, spec in wanted.items():  # an option window's index first: its price places it
             index_key = self._index_key(spec["underlying"]) if spec["kind"] == "options" else None
-            if index_key is not None and index_key not in seen:
+            if name not in outside_names and index_key is not None and index_key not in seen:
                 seen.add(index_key)
                 keys.append(index_key)
-        for members in found.values():
-            for member in members:
+        for name, members in found.items():
+            for member in members if name not in outside_names else ():
                 if member.key not in seen:
                     seen.add(member.key)
                     keys.append(member.key)
@@ -720,6 +877,13 @@ class LiveSource:
                 self.settings.max_keys,
             )
             keys = keys[: self.settings.max_keys]
+        for name in sorted(outside_names):  # the record's keys, beside the screens' (not cut)
+            spec = wanted[name]
+            index_key = self._index_key(spec["underlying"]) if spec["kind"] == RECORD else None
+            for key in ([index_key] if index_key else []) + [m.key for m in found.get(name, [])]:
+                if key not in seen:
+                    seen.add(key)
+                    keys.append(key)
         self.keys = frozenset(keys)
         # Known only once a build has succeeded: a reuse rebuild that found the master still
         # downloading built nothing, and the claims a stop kept must stay until it can.
@@ -848,7 +1012,10 @@ class LiveSource:
             return False
         if name not in {_uni_key(s) for s in specs}:
             return False
-        self.refresh_universes(specs, now, reuse=True, lists={list_id: items}, rebuild={name})
+        self.refresh_universes(
+            specs, now, reuse=True, lists={list_id: items}, rebuild={name},
+            outside=self.record_specs(now),
+        )  # fmt: skip
         self.counts_extra["lists_reread"] += 1
         await self.claim()
         return True
@@ -963,6 +1130,7 @@ class LiveSource:
 
     def on_clock(self, now: int) -> list[Sealed]:
         self._watch(now)
+        self.record_tick(now)
         windows = self.windows()
         if windows:  # each window's ATM IV at a minute close, for a change over one candle
             chains.mark_minute(self.iv_marks, now, windows, self.index_keys(), self._last)
@@ -1136,6 +1304,7 @@ async def run_feed(service, *, tick_s: float = TICK_S) -> None:
     source.ex_dates = service.parts.get("exdates")
     service.parts["source"] = source
     service.parts["engine"] = source
+    service.parts["record"] = _RecordPart(source)
     bars_task = None
     try:
         last_master_min = -1
@@ -1150,14 +1319,16 @@ async def run_feed(service, *, tick_s: float = TICK_S) -> None:
             # a screen made, edited, resumed, paused or deleted (HIGH-2), or an option window
             # whose index's price has just come (MEDIUM-7): only what is new is built
             # ... or a window to place again at 09:16 or near its edge (GA7.1)
-            if full or moved or source.window_due(now):
-                try:
-                    specs = _active_universes(service.store)
+            if full or moved or source.window_due(now) or source.record_moved(now):
+                try:  # the record alone runs no screen (SUDARSHAN_SCREENER_RECORD, screener off)
+                    specs = [] if service_record_only(service) else _active_universes(service.store)
                 except StoreError:
                     log.exception("the active screens could not be read")
                 else:
                     lists = await _watchlists(service, specs)
-                    source.refresh_universes(specs, now, reuse=not full, lists=lists)
+                    source.refresh_universes(
+                        specs, now, reuse=not full, lists=lists, outside=source.record_specs(now)
+                    )
                 if full:
                     last_master_min = _minute(now)
                 await source.claim()
@@ -1200,6 +1371,32 @@ async def _watchlists(service, specs: Sequence[Mapping[str, Any]]) -> dict[int, 
         if found is not None:
             out[list_id] = list(found.get("items") or ())
     return out
+
+
+class _RecordPart:
+    """/health's ``record`` part."""
+
+    def __init__(self, source: LiveSource):
+        self.source = source
+
+    def status(self) -> dict[str, Any]:
+        return self.source.record_status()
+
+
+def service_record_only(service) -> bool:
+    """The screener is off and only the day's record runs (SUDARSHAN_SCREENER_RECORD)."""
+    return bool(getattr(service, "record_only", False))
+
+
+def session_of(at: int) -> int:
+    moment = datetime.fromtimestamp(at / 1000, IST)
+    return moment.year * 10000 + moment.month * 100 + moment.day
+
+
+def _series(rows: Sequence[Mapping[str, Any]], column: str) -> tuple[float, ...]:
+    """A record column's values, the 252 newest sessions oldest first (rows come newest first)."""
+    values = [float(r[column]) for r in rows if r.get(column) is not None][:252]
+    return tuple(reversed(values))
 
 
 def _take_moved(service) -> bool:
