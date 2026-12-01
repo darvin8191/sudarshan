@@ -175,6 +175,10 @@ describe('a sort is a snapshot', () => {
     await waitFor(() => expect(symbols()).toEqual(['BBB', 'EEE', 'CCC', 'DDD', 'AAA']))
   })
 
+  // A limit of its own (v0.18.0 phone fix report, left open): the case renders the page 600 times,
+  // one render per tick, which took 1.5 to 4.7 s on a shared 2-CPU box (5.7 s once, beside five
+  // other files) against vitest's 5 s default, and about 2 s on a quiet one. The time is rendering
+  // work, not a wait for anything, so a longer limit hides no race. Vitest retries nothing here.
   it('never reorders on a tick: ten minutes of them, each row changing every second', async () => {
     setFeed(rowsOf([101, 110, 105, 103, 108]))
     const { again } = await mount(pref({ sort: 'change', descending: true }))
@@ -189,7 +193,7 @@ describe('a sort is a snapshot', () => {
     expect(symbols()).toEqual(['BBB', 'EEE', 'CCC', 'DDD', 'AAA'])
     // The figures did move: AAA now shows its own price at its old place.
     expect(screen.getByText('701.00')).toBeInTheDocument()
-  })
+  }, 20_000)
 
   it('reorders once on Sort again, and the line says when', async () => {
     const user = userEvent.setup()
