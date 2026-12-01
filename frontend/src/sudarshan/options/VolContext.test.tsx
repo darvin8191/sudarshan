@@ -5,6 +5,12 @@
  */
 import { act, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('./api', async (original) => ({
+  ...(await original<typeof import('./api')>()),
+  readDayRecord: vi.fn(async () => ({ state: 'off' })),
+}))
+
 import type { SymbolData } from '@/lib/MarketDataManager'
 import { manualClock } from '@/test/frames'
 import { resetDailyCloses, STORE_PREFIX } from './useVolContext'
@@ -304,6 +310,25 @@ describe('volatility in context on the IV tab', () => {
     render(<VolContext {...feedOf()} atmIv={18} />)
     await settle()
     expect(card().querySelector('[data-vix-year]')).toHaveTextContent('· from 143 sessions')
+  })
+
+  it("says the daily record is off for NIFTY's own IV percentile, and nothing of it for a share (N2.2)", async () => {
+    serveHistory({ INDIAVIX: vixCloses, NIFTY: niftyCloses })
+    const view = render(<VolContext {...feedOf()} atmIv={13.1} />)
+    await settle()
+    expect(card().querySelector('[data-recorded-iv]')).toHaveTextContent(
+      "SUDARSHAN's daily record is off, so NIFTY's own IV percentile is not kept. India VIX above stands in for it."
+    )
+    view.unmount()
+    serveHistory({ INDIAVIX: vixCloses, RELIANCE: niftyCloses })
+    render(
+      <VolContext
+        {...feedOf({ underlying: { symbol: 'RELIANCE', exchange: 'NSE' } })}
+        atmIv={null}
+      />
+    )
+    await settle()
+    expect(card().querySelector('[data-recorded-iv]')).toBeNull()
   })
 
   it('shows the last close, said as a close, before the first frame', async () => {

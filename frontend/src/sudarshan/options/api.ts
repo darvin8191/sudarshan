@@ -7,6 +7,7 @@
 import axios from 'axios'
 import { webClient } from '@/api/client'
 import { optionChainApi } from '@/api/option-chain'
+import type { DayRecordAnswer } from '@/sudarshan/screener/types'
 import type { OptionData } from '@/types/option-chain'
 import type { ChainSnapshot, SnapLeg } from './model'
 
@@ -97,6 +98,42 @@ export function readListing(
   signal?: AbortSignal
 ): Promise<ListingAnswer> {
   return ask<ListingAnswer>('expiries', { exchange, underlying }, { listing: null }, signal)
+}
+
+/** SUDARSHAN's daily record of one underlying, as the IV tab reads it (N2.2). */
+export type DayRecordRead =
+  | { state: 'ok'; record: DayRecordAnswer }
+  /** The record is not kept on this server (`SUDARSHAN_SCREENER_RECORD` and the screener off). */
+  | { state: 'off' }
+  | { state: 'failed' }
+
+/**
+ * The screener's `day_record` op (M9.25) through OpenAlgo's screener bridge, with the owner's
+ * session: the record's rows of NIFTY or BANKNIFTY, oldest first. Never throws but for a cancel.
+ */
+export async function readDayRecord(
+  underlying: string,
+  signal?: AbortSignal
+): Promise<DayRecordRead> {
+  try {
+    const answer = await webClient.get('/sudarshan/screener/api/day_record', {
+      params: { underlying },
+      timeout: WAIT_MS,
+      signal,
+    })
+    const body = answer.data as {
+      status?: string
+      enabled?: boolean
+      data?: DayRecordAnswer | null
+    }
+    if (body?.status === 'success' && body.enabled === false) return { state: 'off' }
+    if (body?.status === 'success' && body.data && Array.isArray(body.data.rows))
+      return { state: 'ok', record: body.data }
+    return { state: 'failed' }
+  } catch (error) {
+    if (axios.isCancel(error)) throw error
+    return { state: 'failed' }
+  }
 }
 
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']

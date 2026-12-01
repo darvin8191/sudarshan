@@ -12,6 +12,7 @@ import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
 import { type FeedLine, feedLine, istDay } from '@/sudarshan/dashboard/live'
 import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
 import type { FeedState } from '@/sudarshan/live/useFrameLines'
+import { recordedWords, useRecordedIv } from './useRecordedIv'
 import { useDailyCloses } from './useVolContext'
 import { ordinal, realised, spreadWords, VIX, VIX_KEY, yearOf } from './volContext'
 import { expiryDay } from './words'
@@ -70,6 +71,10 @@ export function VolContext({ atmIv, ...feed }: VolFeed & { atmIv: number | null 
   const nifty = name === 'NIFTY' && feed.underlying.exchange === 'NSE_INDEX'
   const underKey = `${feed.underlying.exchange}:${feed.underlying.symbol}`
   const daily = useDailyCloses(feed.apiKey, [VIX, feed.underlying])
+  const recorded = recordedWords(
+    name,
+    useRecordedIv(name, feed.underlying.exchange, feed.feed.epoch)
+  )
   const vixCloses = daily.get(VIX_KEY) ?? { state: 'reading' as const }
   const underCloses = daily.get(underKey) ?? { state: 'reading' as const }
   const newest = vixCloses.state === 'ok' ? (vixCloses.closes.at(-1) ?? null) : null
@@ -166,6 +171,11 @@ export function VolContext({ atmIv, ...feed }: VolFeed & { atmIv: number | null 
                     : `ATM IV ${formatAmount(atmIv, 1)}%, ${spreadWords(atmIv, vol.value)}`
                 }`}
       </p>
+      {recorded !== null && (
+        <p data-recorded-iv="true" className={LINE}>
+          {recorded}
+        </p>
+      )}
       <p className={NOTE}>
         {nifty
           ? "India VIX is NIFTY's 30-day implied volatility."

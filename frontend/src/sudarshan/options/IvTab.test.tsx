@@ -1,5 +1,11 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
+
+vi.mock('./api', async (original) => ({
+  ...(await original<typeof import('./api')>()),
+  readDayRecord: vi.fn(async () => ({ state: 'off' })),
+}))
+
 import { chainOf, NOW, STOPS_AT } from './fixtures'
 import { IvTab, skewWords, smilePoints } from './IvTab'
 import { type ChainModel, chainModel } from './model'

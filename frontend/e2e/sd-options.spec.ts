@@ -114,7 +114,7 @@ async function serve(page: Page, state: State, path = '/options/NFO/NIFTY') {
     start_time: ist(day, window[0]),
     end_time: ist(day, window[1]),
   }))
-  const seen = { chain: 0, orders: 0, history: [] as string[], subscribed: new Map<string, string>() }
+  const seen = { chain: 0, orders: 0, record: 0, history: [] as string[], subscribed: new Map<string, string>() }
   /** A leg's candles for today, from 09:15 to now, at the interval asked: made up, flat near its price. */
   const history = (body: { symbol?: string; interval?: string; end_date?: string }) => {
     const symbol = String(body.symbol ?? '')
@@ -199,6 +199,11 @@ async function serve(page: Page, state: State, path = '/options/NFO/NIFTY') {
     },
     '/sudarshan/watchlists/api/strikes': () =>
       json({ status: 'error', code: 'off', message: 'The new watchlist features are switched off on this server.' }, 503),
+    // N2.2: SUDARSHAN's daily record, off as it ships.
+    '/sudarshan/screener/api/day_record': () => {
+      seen.record += 1
+      return json({ status: 'success', enabled: false, data: null, message: 'The screener is switched off.' })
+    },
     '/api/v1/placeorder': () => {
       seen.orders += 1
       return json({ status: 'error', message: 'no order is sent from this test' }, 400)
@@ -566,6 +571,11 @@ test.describe('the options screen at 360 x 800', () => {
     await expect(context.locator('[data-vix-year]')).toContainText(/\d+(st|nd|rd|th) percentile of the last year · rank \d+ · year 10\.00 to 19\.00/)
     await expect(context.locator('[data-realised]')).toContainText(/NIFTY realised \(20 sessions\) 16\.3% · ATM IV \d+\.\d%, \d+\.\d points (above|below)/)
     await expect(context).toContainText('VIX is real-time.')
+    // N2.2: NIFTY's own IV percentile waits for the daily record, which ships off; read once.
+    await expect(context.locator('[data-recorded-iv]')).toHaveText(
+      "SUDARSHAN's daily record is off, so NIFTY's own IV percentile is not kept. India VIX above stands in for it."
+    )
+    expect(seen.record).toBe(1)
     await expect.poll(() => seen.subscribed.size).toBe(85)
     expect(seen.subscribed.get('NSE_INDEX:INDIAVIX')).toBe('LTP')
     expect(seen.history.filter((each) => each.endsWith(':D')).sort()).toEqual(['INDIAVIX:D', 'NIFTY:D'])
