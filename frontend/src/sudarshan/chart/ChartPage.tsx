@@ -31,7 +31,9 @@ import {
 } from 'lucide-react'
 import type { Bar } from 'openalgo-charts'
 import {
+  lazy,
   memo,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -181,7 +183,21 @@ export function ChartIndex() {
 
 type WakeLock = ReturnType<typeof useWakeLock>
 
+// SUDARSHAN M4.13 N1.3: /chart?legs= is an option combination's chart, a screen of its own.
+const ComboChartPage = lazy(() => import('./ComboChartPage'))
+
 export default function ChartPage() {
+  const { search } = useLocation()
+  if (new URLSearchParams(search).has('legs'))
+    return (
+      <Suspense fallback={null}>
+        <ComboChartPage />
+      </Suspense>
+    )
+  return <InstrumentChartPage />
+}
+
+function InstrumentChartPage() {
   const params = useParams()
   // Held here, above the screen that is built anew for each instrument, so
   // switching instrument keeps the screen on.
