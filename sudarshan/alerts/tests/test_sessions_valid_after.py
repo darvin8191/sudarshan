@@ -300,7 +300,9 @@ def test_a_cookie_also_past_the_daily_expiry_takes_the_expiry_s_path_as_before(w
         pytest.skip("too close to midnight IST for 'today' to be today")
     with app.test_request_context("/"):
         session_utils.end_every_session(OWNER)  # a logout of every device, now
-        for login_time, expected in ((today, []), (yesterday, [{"revoke": True}])):
+        # The revoke hands its feed teardown back (defer), to run once the commit guard is released
+        # (v0.19.0 verifier V1); this fake stores and hands back nothing.
+        for login_time, expected in ((today, []), (yesterday, [{"revoke": True, "defer": []}])):
             revoked.clear()
             session.update(user=OWNER, logged_in=True, login_time=login_time.isoformat())
             assert not session_utils.is_session_valid()

@@ -431,6 +431,24 @@ def has_login_this_trading_session(username) -> bool:
     return _has_fresher_session(username)
 
 
+def _sign_out_only_this_device(username):
+    """SUDARSHAN (v0.19.0 verifier V1): revoke_user_tokens' multi-device guard, for a login after
+    the rollover that its check under the commit guard saw and its first check did not."""
+    logger.info(f"Auto-expiry: {username} signed in past the daily rollover meanwhile; "
+                "logging out only this stale device")
+    current_sid = session.get("session_id")
+    if current_sid:
+        from database.auth_db import remove_session
+
+        remove_session(current_sid)
+    try:
+        from blueprints.sudarshan_alerts import drop_sockets_from_before
+
+        drop_sockets_from_before(_todays_rollover_boundary())
+    except Exception:
+        logger.exception("Could not close the sockets opened before the rollover")
+
+
 def revoke_user_tokens(revoke_db_tokens=True):
     """
     Revoke auth tokens for the current user when session expires.
@@ -534,20 +552,38 @@ def revoke_user_tokens(revoke_db_tokens=True):
                 logger.exception(f"Error clearing telegram cache: {cache_error}")
 
             if revoke_db_tokens:
-                # Revoke the auth token in database
-                inserted_id = upsert_auth(username, "", "", revoke=True)
-                if inserted_id is not None:
-                    logger.info(f"Auto-expiry: Revoked auth tokens for user: {username}")
-                else:
-                    logger.error(f"Auto-expiry: Failed to revoke auth tokens for user: {username}")
+                # SUDARSHAN (v0.19.0 verifier V1): the check above asked again, the revoke and the
+                # clear as one step, under the commit guard a login's token write takes. A login
+                # then stores its token before this, with its row on record, and is spared, or
+                # after it (auto-login writes its row again if this cleared it). The feed teardown
+                # runs once the guard is released.
+                from database.auth_db import auth_commit_guard, clear_user_sessions
 
-                # Clear all active sessions for this user (tokens are invalid now)
-                try:
-                    from database.auth_db import clear_user_sessions
-                    clear_user_sessions(username)
-                    logger.info(f"Auto-expiry: Cleared active sessions for user: {username}")
-                except Exception as session_error:
-                    logger.warning(f"Error clearing active sessions: {session_error}")
+                after = []
+                with auth_commit_guard():
+                    spared = _has_fresher_session(username, session.get("session_id"))
+                    if not spared:
+                        # Revoke the auth token in database
+                        inserted_id = upsert_auth(username, "", "", revoke=True, defer=after)
+                        if inserted_id is not None:
+                            logger.info(f"Auto-expiry: Revoked auth tokens for user: {username}")
+                        else:
+                            logger.error(f"Auto-expiry: Failed to revoke auth tokens for user: {username}")
+
+                        # Clear all active sessions for this user (tokens are invalid now)
+                        try:
+                            clear_user_sessions(username)
+                            logger.info(f"Auto-expiry: Cleared active sessions for user: {username}")
+                        except Exception as session_error:
+                            logger.warning(f"Error clearing active sessions: {session_error}")
+                for effect in after:
+                    try:
+                        effect()
+                    except Exception:
+                        logger.exception("Auto-expiry: could not finish the feed teardown")
+                if spared:
+                    _sign_out_only_this_device(username)
+                    return
 
                 try:
                     from extensions import socketio

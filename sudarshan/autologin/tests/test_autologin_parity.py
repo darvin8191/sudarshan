@@ -7,7 +7,8 @@ login must not create. Two tests keep the copy honest:
 * behaviour: both run against the same recorders and must make the same calls, in the same order,
   with the same token arguments. The documented differences: the device label and type, and the
   active-session row, which the auto-login writes before the token, not after it (v0.19.0 server
-  review L1, ``test_autologin_row_window.py``);
+  review L1, ``test_autologin_row_window.py``), and writes again under the commit guard if a stale
+  cookie's teardown cleared it meanwhile (v0.19.0 verifier V1, ``test_autologin_teardown_race.py``);
 * upstream drift: the set of calls inside ``handle_auth_success`` is pinned. When OpenAlgo adds a
   step there, this fails and says what to re-check, instead of the auto-login silently skipping it.
 """
@@ -154,6 +155,7 @@ def _recorders(monkeypatch, module, log, *, should_download):
         monkeypatch.setattr(module, "log_login_attempt", attempt)
         monkeypatch.setattr(module, "socketio", socket)
         monkeypatch.setattr(module, "remove_session", Recorder("remove_session", log))
+        monkeypatch.setattr(module, "_keep_session_row", Recorder("_keep_session_row", log))
 
 
 def _manual_upstox_login(monkeypatch, *, should_download):
@@ -183,10 +185,12 @@ def _auto_login(monkeypatch, vault, *, should_download):
 
 def _row_first(names: list[str]) -> list[str]:
     """A manual login's calls with its session row moved to where the auto-login writes it:
-    after the login's first checks, before anything under the commit guard."""
+    after the login's first checks, before anything under the commit guard; and, under the
+    guard, the check that the row is still on record (written again if not)."""
     moved = [name for name in names if name != "register_session"]
     assert len(moved) == len(names) - 1, names
     moved.insert(moved.index("live_broker"), "register_session")
+    moved.insert(moved.index("live_broker") + 1, "_keep_session_row")
     return moved
 
 
@@ -227,6 +231,8 @@ def test_same_calls_same_order_same_token_arguments(monkeypatch, vault, should_d
             "socketio.emit",
         ):
             assert (args, kwargs) == by_name[name]
+        elif name == "_keep_session_row":
+            assert args[0] == OWNER and len(args[1]) == 64
         elif name == "register_session":
             manual_kwargs = by_name[name][1]
             assert kwargs["username"] == manual_kwargs["username"] == OWNER
