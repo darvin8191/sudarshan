@@ -19,6 +19,7 @@ import { cn } from '@/lib/utils'
 import type { AppMode } from '@/stores/themeStore'
 import { noteFrame } from '@/sudarshan/chart/computed'
 import type { ComputedChart } from '@/sudarshan/chart/computedChart'
+import { comboPath } from '@/sudarshan/chart/prefs'
 import { directionOf, formatPercent, formatPrice } from '@/sudarshan/dashboard/format'
 import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
 import { formatChange } from '@/sudarshan/watchlist/rows'
@@ -79,6 +80,8 @@ export interface StraddleTabProps {
   onFollow: (keys: string[]) => void
   /** Open the strike sheet, that side first. */
   onTrade: (strike: number, side: 'ce' | 'pe') => void
+  /** Open a path: the straddle on the full phone chart (M4.13, N1.5). Absent, no button. */
+  onFullChart?: (path: string) => void
 }
 
 export function StraddleTab({
@@ -94,6 +97,7 @@ export function StraddleTab({
   dim,
   onFollow,
   onTrade,
+  onFullChart,
 }: StraddleTabProps) {
   const [picked, setPicked] = useState<{ key: string; strike: number } | null>(null)
   const [followAtm, setFollowAtm] = useState(false)
@@ -403,6 +407,27 @@ export function StraddleTab({
           )}
         </div>
       </figure>
+      {onFullChart && ceSymbol && peSymbol && legExchange && (
+        <button
+          type="button"
+          onClick={() =>
+            onFullChart(
+              comboPath(
+                {
+                  legs: [
+                    { exchange: legExchange, symbol: ceSymbol, side: 1, ratio: 1 },
+                    { exchange: legExchange, symbol: peSymbol, side: 1, ratio: 1 },
+                  ],
+                },
+                interval
+              )
+            )
+          }
+          className={OUTLINED}
+        >
+          Open on full chart
+        </button>
+      )}
 
       <section aria-labelledby="sd-straddle-trade" className="flex flex-col gap-2">
         <h3 id="sd-straddle-trade" className="text-sm font-bold">

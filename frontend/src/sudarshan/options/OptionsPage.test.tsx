@@ -85,6 +85,7 @@ import { useAuthStore } from '@/stores/authStore'
 import { frames } from '@/test/frames'
 import { feed } from '@/test/marketDataHarness'
 import { readChain, readFallback, readListing } from './api'
+import { PICK_HOLD_MS } from './ChainRow'
 import { chainOf, EXPIRY, LISTING, NOW, symbolOf } from './fixtures'
 import OptionsPage, { LOGIN_NEEDED } from './OptionsPage'
 import { readLastChain, saveLastChain } from './prefs'
@@ -534,9 +535,14 @@ describe('the options page', () => {
     )
     await settle()
     const leg = screen.getByRole('dialog', { name: 'NIFTY 25900 PE' })
-    expect(within(leg).getByRole('link', { name: /Chart/ })).toHaveAttribute(
+    expect(within(leg).getByRole('link', { name: 'Chart' })).toHaveAttribute(
       'href',
       `/chart/NFO/${symbolOf(25_900, 'PE')}`
+    )
+    // N1.5: that strike's straddle on the full chart, the call and the put bought once each.
+    expect(within(leg).getByRole('link', { name: 'Chart with the other side' })).toHaveAttribute(
+      'href',
+      `/chart?legs=NFO:${symbolOf(25_900, 'CE')}*1,NFO:${symbolOf(25_900, 'PE')}*1`
     )
     expect(within(leg).getByRole('button', { name: /Set alert/ })).toBeInTheDocument()
     expect(leg).toHaveTextContent('Market depth')
@@ -596,6 +602,69 @@ describe('the options page', () => {
       exchange: 'NFO',
       action: 'SELL',
     })
+  })
+
+  it('opens the straddle on the full chart from the Straddle tab, at its timeframe (N1.5)', async () => {
+    await open('/options/NFO/NIFTY?tab=straddle')
+    fireEvent.click(screen.getByRole('button', { name: 'Open on full chart' }))
+    await settle()
+    expect(where()).toBe(
+      `/chart?legs=NFO:${symbolOf(25_900, 'CE')}*1,NFO:${symbolOf(25_900, 'PE')}*1&tf=5m`
+    )
+  })
+
+  it('picks legs by a press on the Chain tab and charts them together; a tap still opens the sheet (N1.5)', async () => {
+    await open()
+    const cell = (strike: number, side: 'CE' | 'PE') =>
+      document.querySelector(`[data-strike="${strike}"] [data-leg="${side}"]`) as HTMLElement
+    const hold = async (target: HTMLElement) => {
+      fireEvent.pointerDown(target, { clientX: 10, clientY: 10 })
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, PICK_HOLD_MS + 60))
+      })
+      fireEvent.pointerUp(target)
+      fireEvent.click(target)
+      await settle()
+    }
+    await hold(cell(25_900, 'CE'))
+    expect(screen.getByText('Picked: 25,900 CE')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).toBeNull() // the press that picked opened no sheet
+    expect(screen.queryByRole('button', { name: 'Chart together' })).toBeNull()
+    await hold(cell(26_000, 'PE'))
+    expect(screen.getByText('Picked: 25,900 CE, 26,000 PE')).toBeInTheDocument()
+    // A tap is still a tap: the strike sheet opens over the picks.
+    fireEvent.click(cell(25_950, 'CE'))
+    await settle()
+    expect(screen.getByRole('dialog', { name: 'NIFTY 25,950' })).toBeInTheDocument()
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }))
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'Chart together' }))
+    await settle()
+    expect(where()).toBe(
+      `/chart?legs=NFO:${symbolOf(25_900, 'CE')}*1,NFO:${symbolOf(26_000, 'PE')}*1`
+    )
+  })
+
+  it('lets the picks go with Clear, and a second press on a picked leg lets that one go', async () => {
+    await open()
+    const ce = document.querySelector('[data-strike="25900"] [data-leg="CE"]') as HTMLElement
+    const hold = async () => {
+      fireEvent.pointerDown(ce, { clientX: 10, clientY: 10 })
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, PICK_HOLD_MS + 60))
+      })
+      fireEvent.pointerUp(ce)
+      await settle()
+    }
+    await hold()
+    expect(ce).toHaveAttribute('data-picked', 'true')
+    await hold()
+    expect(ce).not.toHaveAttribute('data-picked')
+    await hold()
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+    await settle()
+    expect(ce).not.toHaveAttribute('data-picked')
+    expect(screen.getByText(/Press and hold a call or put to pick it/)).toBeInTheDocument()
   })
 
   it('lets every subscription go when the page is left', async () => {

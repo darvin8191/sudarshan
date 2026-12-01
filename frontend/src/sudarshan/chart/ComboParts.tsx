@@ -33,10 +33,17 @@ const SHORT_DAY = new Intl.DateTimeFormat('en-IN', {
 export const positive = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
 
-/** "25,900 CE · 2 Dec", "FUT · 30 Dec": a leg in the strip, its underlying in the title above. */
-export function legWords(leg: ComboLeg): string {
+/**
+ * "25,900 CE · 2 Dec", "FUT · 30 Dec": a leg in the strip, its underlying in the title above. When
+ * every leg shares one expiry the title carries it, and `expiry` false leaves it out: "25,900 CE".
+ */
+export function legWords(leg: ComboLeg, expiry = true): string {
   const contract = contractOf(leg.symbol)
   if (contract.expiry === null) return leg.symbol
+  if (!expiry)
+    return contract.strike === null
+      ? 'FUT'
+      : `${formatAmount(contract.strike, 0)} ${contract.right}`
   const day = SHORT_DAY.format(Date.parse(`${contract.expiry}T12:00:00Z`))
   const what =
     contract.strike === null ? 'FUT' : `${formatAmount(contract.strike, 0)} ${contract.right}`
@@ -182,6 +189,10 @@ export function ComboValue({
   )
 }
 
+/** Whether a combination's legs differ in expiry (a calendar): each leg then names its own. */
+export const mixedExpiries = (combination: Combination) =>
+  new Set(combination.legs.map((leg) => contractOf(leg.symbol).expiry)).size > 1
+
 /** Each leg with its side, ratio and price; a tap opens its strike sheet ("Trade the legs"). */
 export function LegsStrip({
   combination,
@@ -192,20 +203,23 @@ export function LegsStrip({
   lines: ReadonlyArray<SymbolData | undefined>
   onTrade: (leg: ComboLeg) => void
 }) {
+  const expiry = mixedExpiries(combination)
+  // Two to a row, so every leg is in view at 360 px and nothing scrolls sideways.
   return (
-    <ul aria-label="Trade the legs" className="flex gap-2 overflow-x-auto pb-1">
+    <ul aria-label="Trade the legs" className="grid grid-cols-2 gap-2">
       {combination.legs.map((leg, i) => {
         const ltp = positive(lines[i]?.data.ltp)
         const side = leg.side === 1 ? 'Buy' : 'Sell'
+        const words = legWords(leg, expiry)
         return (
-          <li key={leg.symbol} className="shrink-0">
+          <li key={leg.symbol} className="min-w-0">
             <button
               type="button"
               onClick={() => onTrade(leg)}
               aria-label={`Trade ${legWords(leg)}: ${side.toLowerCase()} ${leg.ratio} in the combination${ltp === null ? '' : `, at ${formatPrice(ltp)}`}`}
-              className="flex min-h-12 flex-col items-start justify-center rounded-[0.875rem] border border-input bg-card px-3 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex min-h-12 w-full flex-col items-start justify-center rounded-[0.875rem] border border-input bg-card px-3 py-1 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <span className="text-sm font-bold whitespace-nowrap">
+              <span className="text-sm font-bold">
                 <span
                   className={
                     leg.side === 1
@@ -215,7 +229,7 @@ export function LegsStrip({
                 >
                   {side} {leg.ratio} ×
                 </span>{' '}
-                {legWords(leg)}
+                {words}
               </span>
               <span className="text-xs font-semibold text-[color:var(--text-secondary)]">
                 {ltp === null ? 'no price yet' : formatPrice(ltp)}

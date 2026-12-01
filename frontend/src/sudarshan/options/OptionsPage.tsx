@@ -19,6 +19,7 @@ import { cn } from '@/lib/utils'
 import { useThemeStore } from '@/stores/themeStore'
 import { AccessNotice } from '@/sudarshan/AccessNotice'
 import { usePriceAccess } from '@/sudarshan/access'
+import { comboPath } from '@/sudarshan/chart/prefs'
 import { useMarketOpen, useNow } from '@/sudarshan/dashboard/hooks'
 import {
   CALENDAR_LOADING,
@@ -382,6 +383,7 @@ export default function OptionsPage() {
                   startAt={startAt}
                   onOpen={openStrike}
                   onStraddle={openStraddle}
+                  onCombine={(legs) => navigate(comboPath({ legs }))}
                 />
               )}
               {tab === 'straddle' && access.apiKey && (
@@ -398,6 +400,7 @@ export default function OptionsPage() {
                   dim={dim}
                   onFollow={setStraddleFollows}
                   onTrade={openStrike}
+                  onFullChart={navigate}
                 />
               )}
             </div>

@@ -10,6 +10,7 @@ import { lazy, Suspense } from 'react'
 import { useNavigate } from 'react-router'
 import type { AlertPrefill } from '@/sudarshan/alerts/AlertForm'
 import { toastAlertSet } from '@/sudarshan/alerts/AlertForm'
+import { comboPath } from '@/sudarshan/chart/prefs'
 import { describe } from '@/sudarshan/watchlist/rows'
 import { type OrderRequest, SymbolSheet } from '@/sudarshan/watchlist/SymbolSheet'
 import { AddToWatchlist } from './AddToWatchlist'
@@ -54,6 +55,22 @@ export function LegSheets({
     ? (model.rows.find((each) => each.strike === leg.strike)?.[leg.side] ?? null)
     : null
   const row = view ? liveRow(contractOf(view, expiry), view, model.asOf, feed) : null
+  // M4.13 N1.5: the leg and the other side of its strike, the straddle, on the full chart.
+  const strike = leg ? model.rows.find((each) => each.strike === leg.strike) : undefined
+  const both = strike?.ce && strike.pe ? [strike.ce, strike.pe] : null
+  const chartWith = both
+    ? {
+        label: 'Chart with the other side',
+        to: comboPath({
+          legs: both.map((each) => ({
+            exchange: each.exchange,
+            symbol: each.symbol,
+            side: 1 as const,
+            ratio: 1,
+          })),
+        }),
+      }
+    : undefined
   const added = adding
     ? (model.rows.find((each) => each.strike === adding.strike)?.[adding.side] ?? null)
     : null
@@ -70,6 +87,7 @@ export function LegSheets({
         onOrder={onOrder}
         onAlert={onAlert}
         onAddToList={leg ? () => onAddToList(leg) : undefined}
+        chartWith={chartWith}
       />
       {added && (
         <AddToWatchlist

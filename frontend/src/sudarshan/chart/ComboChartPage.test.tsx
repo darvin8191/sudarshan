@@ -191,7 +191,7 @@ describe('the value and its freshness', () => {
     made.lines.set(`NFO:${PE}`, line(PE, 88.1, 95, ist(10, 1, 46)))
     await show(STRADDLE)
     expect(screen.queryByText('Real-time')).toBeNull()
-    expect(screen.getByText(/No tick from 25,900 PE · 2 Dec for 14s/)).toBeInTheDocument()
+    expect(screen.getByText(/No tick from 25,900 PE for 14s/)).toBeInTheDocument()
   })
 
   it('says the feed is reconnecting with the age when the connection is down', async () => {

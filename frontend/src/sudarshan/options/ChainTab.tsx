@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
+import { type ComboLeg, MAX_LEGS } from '@/sudarshan/chart/combination'
 import type { TickDirection } from '@/sudarshan/watchlist/rows'
 import { ChainRow, type ChainView, rowSignature } from './ChainRow'
 import type { ChainModel } from './model'
 import { clockTime } from './TimedRefresh'
 import { around, SHOWN_SIDE } from './window'
+import { strikeWords } from './words'
 
 const VIEWS: Array<{ view: ChainView; label: string }> = [
   { view: 'price', label: 'Price' },
@@ -29,6 +31,7 @@ export function ChainTab({
   startAt = null,
   onOpen,
   onStraddle,
+  onCombine,
 }: {
   model: ChainModel
   /** Changes with the underlying or the expiry: the list starts again around the money. */
@@ -41,6 +44,8 @@ export function ChainTab({
   onOpen: (strike: number, side: 'ce' | 'pe') => void
   /** Tapping a strike opens its straddle. */
   onStraddle?: (strike: number) => void
+  /** The legs picked by a press, on the full chart together (M4.13, N1.5). Absent, no picking. */
+  onCombine?: (legs: ComboLeg[]) => void
 }) {
   const [view, setView] = useState<ChainView>('price')
   const [shown, setShown] = useState<{ key: string; stage: 'near' | 'window' | 'all' }>({
@@ -71,6 +76,31 @@ export function ChainTab({
   const hiddenLive = model.rows.some((row) => row.live && !near.has(row.strike))
   const wings = model.rows.filter((row) => !row.live).length
   const maxOi = Math.max(0, ...rows.flatMap((row) => [row.ce?.oi ?? 0, row.pe?.oi ?? 0]))
+
+  // Legs picked by a press for one chart (N1.5): kept for this chain only, four at most.
+  const [picks, setPicks] = useState<{
+    key: string
+    legs: Array<{ strike: number; side: 'ce' | 'pe' }>
+  }>({ key: chainKey, legs: [] })
+  const picked = picks.key === chainKey ? picks.legs : []
+  const pick = useCallback(
+    (strike: number, side: 'ce' | 'pe') =>
+      setPicks((before) => {
+        const legs = before.key === chainKey ? before.legs : []
+        const had = legs.some((each) => each.strike === strike && each.side === side)
+        const next = had
+          ? legs.filter((each) => each.strike !== strike || each.side !== side)
+          : [...legs, { strike, side }].slice(-MAX_LEGS)
+        return { key: chainKey, legs: next }
+      }),
+    [chainKey]
+  )
+  const pickedLegs = picked.flatMap((each) => {
+    const leg = model.rows.find((row) => row.strike === each.strike)?.[each.side]
+    return leg ? [{ ...each, leg }] : []
+  })
+  const isPicked = (strike: number, side: 'ce' | 'pe') =>
+    picked.some((each) => each.strike === strike && each.side === side)
 
   const list = useRef<HTMLUListElement>(null)
   // biome-ignore lint/correctness/useExhaustiveDependencies: once for each chain, when its rows are first drawn
@@ -108,6 +138,49 @@ export function ChainTab({
         <span className="text-center">STRIKE</span>
         <span className="text-right">PUT</span>
       </p>
+      {onCombine &&
+        (pickedLegs.length === 0 ? (
+          <p className="px-1 text-xs font-medium text-[color:var(--text-tertiary)]">
+            Press and hold a call or put to pick it; pick two to chart them together.
+          </p>
+        ) : (
+          <div
+            data-picked-bar="true"
+            className="sticky top-0 z-10 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-[0.875rem] border bg-card px-3 py-1 shadow-[var(--shadow-card)]"
+          >
+            <output className="min-w-0 flex-1 text-sm font-semibold">
+              Picked:{' '}
+              {pickedLegs
+                .map((each) => `${strikeWords(each.strike)} ${each.side === 'ce' ? 'CE' : 'PE'}`)
+                .join(', ')}
+            </output>
+            {pickedLegs.length >= 2 && (
+              <button
+                type="button"
+                onClick={() =>
+                  onCombine(
+                    pickedLegs.map(({ leg }) => ({
+                      exchange: leg.exchange,
+                      symbol: leg.symbol,
+                      side: 1,
+                      ratio: 1,
+                    }))
+                  )
+                }
+                className="inline-flex min-h-12 items-center rounded-[0.875rem] bg-primary px-3 text-sm font-semibold text-primary-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Chart together
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setPicks({ key: chainKey, legs: [] })}
+              className="inline-flex min-h-12 items-center rounded-[0.875rem] px-3 text-sm font-semibold text-primary outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Clear
+            </button>
+          </div>
+        ))}
       {view === 'oi' && model.oiFromSnapshot && (
         <p data-oi-as-of="true" className="text-xs font-semibold text-[color:var(--stale)]">
           Open interest as of {clockTime(model.asOf)} · prices move with ticks
@@ -135,6 +208,9 @@ export function ChainTab({
               {...extra}
               onOpen={onOpen}
               onStraddle={onStraddle}
+              onPick={onCombine ? pick : undefined}
+              pickedCe={isPicked(row.strike, 'ce')}
+              pickedPe={isPicked(row.strike, 'pe')}
               signature={rowSignature(row, view, extra)}
             />
           )

@@ -41,6 +41,7 @@ import {
   LegsStrip,
   legsLine,
   legWords,
+  mixedExpiries,
   NOT_TRADABLE_LINE,
   positive,
   Unreadable,
@@ -294,7 +295,8 @@ function ComboScreen({ combination, interval }: { combination: Combination; inte
             </div>
             {quiet && (
               <p className="text-xs font-semibold text-[color:var(--warning-text)]">
-                No tick from {legWords(quiet.leg)} for {ago(now - quiet.since).replace(' ago', '')}.
+                No tick from {legWords(quiet.leg, mixedExpiries(combination))} for{' '}
+                {ago(now - quiet.since).replace(' ago', '')}.
               </p>
             )}
             <p className="text-xs font-medium text-[color:var(--text-tertiary)]">

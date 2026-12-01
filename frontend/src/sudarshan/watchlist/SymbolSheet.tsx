@@ -338,6 +338,7 @@ export function SymbolSheet({
   readOnly,
   follow,
   offer,
+  chartWith,
 }: {
   row: LiveRow | null
   listName: string
@@ -366,6 +367,8 @@ export function SymbolSheet({
   follow?: FollowSheet
   /** v2 (F11): the underlying's sheet offers the two follow rows. */
   offer?: FollowOffer
+  /** M4.13 N1.5: a combination's chart beside this one ("Chart with the other side"). */
+  chartWith?: { label: string; to: string }
 }) {
   if (!row) return null
   return (
@@ -388,6 +391,7 @@ export function SymbolSheet({
       readOnly={readOnly}
       follow={follow}
       offer={offer}
+      chartWith={chartWith}
     />
   )
 }
@@ -410,6 +414,7 @@ function Sheet({
   readOnly,
   follow,
   offer,
+  chartWith,
 }: Parameters<typeof SymbolSheet>[0] & { row: LiveRow }) {
   const { item } = row
   const named = follow
@@ -543,6 +548,12 @@ function Sheet({
             <CandlestickChart aria-hidden="true" className="size-5" />
             Chart
           </Link>
+          {chartWith && (
+            <Link to={chartWith.to} className={OUTLINED}>
+              <CandlestickChart aria-hidden="true" className="size-5" />
+              {chartWith.label}
+            </Link>
+          )}
           {chain && (
             <Link to={chainPath(chain)} className={OUTLINED}>
               <Layers aria-hidden="true" className="size-5" />

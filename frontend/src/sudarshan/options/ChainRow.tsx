@@ -1,5 +1,5 @@
 import { Clock } from 'lucide-react'
-import { memo } from 'react'
+import { memo, type PointerEvent, useEffect, useRef } from 'react'
 import { cn } from '@/lib/utils'
 import { directionOf, formatPercent, formatPrice } from '@/sudarshan/dashboard/format'
 import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
@@ -123,6 +123,58 @@ function Second({ leg, view, grey }: { leg: LegView; view: ChainView; grey: bool
   )
 }
 
+/** A press this long on a call or put picks it for a combination chart (M4.13, N1.5); a tap opens its sheet. */
+export const PICK_HOLD_MS = 400
+/** How far a finger may drift, in CSS pixels, and still be pressing. */
+const PICK_SLOP_PX = 8
+
+/** The press that picks a side, or null where nothing is picked here. */
+function usePickPress(pick: (() => void) | undefined) {
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const start = useRef<{ x: number; y: number } | null>(null)
+  const fired = useRef(false)
+  const stop = () => {
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = null
+    start.current = null
+  }
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current)
+    },
+    []
+  )
+  if (!pick) return null
+  return {
+    handlers: {
+      onPointerDown: (event: PointerEvent) => {
+        fired.current = false
+        start.current = { x: event.clientX, y: event.clientY }
+        timer.current = setTimeout(() => {
+          timer.current = null
+          fired.current = true
+          pick()
+        }, PICK_HOLD_MS)
+      },
+      onPointerMove: (event: PointerEvent) => {
+        const at = start.current
+        if (at && Math.hypot(event.clientX - at.x, event.clientY - at.y) > PICK_SLOP_PX) stop()
+      },
+      onPointerUp: stop,
+      onPointerCancel: stop,
+      onPointerLeave: stop,
+      // A held finger on Android also asks for the browser's menu: the press is the pick.
+      onContextMenu: (event: { preventDefault(): void }) => event.preventDefault(),
+    },
+    /** True once after a press that picked: the click ending it is not a tap. */
+    swallow: () => {
+      const was = fired.current
+      fired.current = false
+      return was
+    },
+  }
+}
+
 function Side({
   leg,
   side,
@@ -132,7 +184,9 @@ function Side({
   grey,
   itm,
   share,
+  picked,
   onOpen,
+  onPick,
 }: {
   leg: LegView | null
   side: 'ce' | 'pe'
@@ -143,8 +197,12 @@ function Side({
   itm: boolean
   /** The strike's open interest as a share of the largest shown, 0 to 1; the bar is decoration. */
   share: number
+  /** Picked for a combination chart. */
+  picked: boolean
   onOpen: (strike: number, side: 'ce' | 'pe') => void
+  onPick?: (strike: number, side: 'ce' | 'pe') => void
 }) {
+  const press = usePickPress(onPick ? () => onPick(strike, side) : undefined)
   const call = side === 'ce'
   const name = `${strikeWords(strike)} ${call ? 'call' : 'put'}`
   if (leg === null) {
@@ -165,11 +223,16 @@ function Side({
       type="button"
       data-leg={side.toUpperCase()}
       data-itm={itm || undefined}
-      onClick={() => onOpen(strike, side)}
+      data-picked={picked || undefined}
+      {...press?.handlers}
+      onClick={() => {
+        if (!press?.swallow()) onOpen(strike, side)
+      }}
       className={cn(
-        'relative flex min-h-16 w-full flex-col justify-center gap-0.5 overflow-hidden px-2 py-1 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+        'relative flex min-h-16 w-full flex-col justify-center gap-0.5 overflow-hidden px-2 py-1 outline-none select-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
         call ? 'items-start text-left' : 'items-end text-right',
-        itm && 'bg-[color:var(--surface-2)]'
+        itm && 'bg-[color:var(--surface-2)]',
+        picked && 'ring-2 ring-[color:var(--brand)] ring-inset'
       )}
     >
       {view === 'oi' && share > 0 && (
@@ -195,7 +258,16 @@ function Side({
       <span className="sr-only">
         {name}
         {itm ? ', in the money' : ''}
+        {picked ? ', picked for a chart' : ''}
       </span>
+      {picked && (
+        <span
+          aria-hidden="true"
+          className="relative rounded bg-[color:var(--primary-tint)] px-1 text-[0.6875rem] leading-tight font-bold text-primary"
+        >
+          Picked
+        </span>
+      )}
       {/* v0.13.0 review L2: one meaning for an arrow. The premium is the figure itself, in ink;
           the arrow, sign and colour below it are the day's change, which says so with its sign
           and per cent. The last tick's arrow used to sit here, and could point down in red over
@@ -228,6 +300,11 @@ export interface ChainRowProps {
   /** The largest open interest among the rows shown. */
   maxOi: number
   onOpen: (strike: number, side: 'ce' | 'pe') => void
+  /** Which sides of this strike are picked for a combination chart (N1.5). */
+  pickedCe?: boolean
+  pickedPe?: boolean
+  /** A press on a side picks it, or lets it go (N1.5). Absent, a press is a tap. */
+  onPick?: (strike: number, side: 'ce' | 'pe') => void
   /** Tapping the strike: its straddle (O8). Absent, the strike is plain text. */
   onStraddle?: (strike: number) => void
   /** Set by the tab: `rowSignature` of everything above. */
@@ -253,6 +330,9 @@ export const ChainRow = memo(
     maxOi,
     onOpen,
     onStraddle,
+    pickedCe = false,
+    pickedPe = false,
+    onPick,
   }: ChainRowProps) {
     const iv = [row.ce?.greeks?.iv, row.pe?.greeks?.iv].filter(
       (each): each is number => !!each && each > 0
@@ -277,7 +357,9 @@ export const ChainRow = memo(
           grey={grey}
           itm={itm === 'ce'}
           share={share(row.ce)}
+          picked={pickedCe}
           onOpen={onOpen}
+          onPick={onPick}
         />
         {(() => {
           const centre = (
@@ -334,7 +416,9 @@ export const ChainRow = memo(
           grey={grey}
           itm={itm === 'pe'}
           share={share(row.pe)}
+          picked={pickedPe}
           onOpen={onOpen}
+          onPick={onPick}
         />
       </li>
     )
@@ -342,5 +426,8 @@ export const ChainRow = memo(
   (before, after) =>
     before.signature === after.signature &&
     before.onOpen === after.onOpen &&
-    before.onStraddle === after.onStraddle
+    before.onStraddle === after.onStraddle &&
+    before.pickedCe === after.pickedCe &&
+    before.pickedPe === after.pickedPe &&
+    before.onPick === after.onPick
 )
