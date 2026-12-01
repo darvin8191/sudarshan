@@ -52,7 +52,7 @@ from sudarshan.autologin.schedule import (
 )
 
 from . import alerting as al
-from . import candles, events, scheduler, spec, words
+from . import candles, chains, events, scheduler, spec, words
 from . import membership as mem
 from . import ops as _ops  # noqa: F401  (first: screen_ops and dashboard_ops import each other)
 from .bars import Bars
@@ -61,6 +61,7 @@ from .runs import Judged, Member, evaluate
 from .screen_ops import sched_screen
 from .store import OWNER, open_read_only
 from .types import DAY, HIT, MINUTE_TFS, NOT_CHECKED, Plan, RunKey, Series
+from .universe import Listing
 
 CLEAN, DIFFERENT, CANNOT = 0, 1, 2
 
@@ -89,9 +90,34 @@ class ReplaySource:
     last: dict[str, Mapping[str, Any]] = field(default_factory=dict)
     #: The exchange's sessions from the recorded day on, as the service counts them (M9.13).
     trading_days: tuple[int, ...] = ()
+    #: The universes' listings from screener.db (strike, call or put): an option window's chain.
+    listings: Mapping[str, Listing] = field(default_factory=dict)
+    iv_marks: chains.IvMarks = field(default_factory=chains.IvMarks)
 
     def members(self, universe: Mapping[str, Any]) -> Sequence[Member]:
         return self.members_by_universe.get(_uni_key(universe), [])
+
+    def windows(self) -> dict[str, list[Listing]]:
+        """Each option window the service followed for the screens, as screener.db keeps it."""
+        out: dict[str, list[Listing]] = {}
+        for name, members in self.members_by_universe.items():
+            kind, _, under = name.partition(":")
+            if kind == "options" and under:
+                out[under] = [self.listings[m.key] for m in members if m.key in self.listings]
+        return out
+
+    def index_keys(self) -> dict[str, str]:
+        return {
+            m.symbol: m.key
+            for name, members in self.members_by_universe.items()
+            if name.startswith(chains.BENCH + ":")
+            for m in members
+        }
+
+    def mark_iv(self, now: int) -> None:
+        windows = self.windows()
+        if windows:
+            chains.mark_minute(self.iv_marks, now, windows, self.index_keys(), self.last)
 
     def subject(self, member: Member, plan: Plan, boundary: int) -> Subject | None:
         frame = self.last.get(member.key)
@@ -111,11 +137,30 @@ class ReplaySource:
             auction_end=own.end if (member.cas and own is not None) else None,
             printed=self.bars.printed(member.key, self.market.today) if member.cas else False,
             expiry=events.contract_expiry(member.symbol, member.segment),
+            underlying=chains.underlying_of(member.symbol, member.segment),
         )
 
     def context(self, boundary: int, session: int) -> Context:
+        """As the live source's: the index's candles from the recording's bars, the chains from
+        each key's last recorded frame at the tick clock (the stored days are not read here)."""
         days = self.trading_days if self.trading_days[:1] == (session,) else ()
-        return Context(boundary, session, self.market.previous, trading_days=days)
+        index_keys, windows = self.index_keys(), self.windows()
+        view = None
+        if windows or chains.VIX in index_keys:
+            at = self.market.feed.heard_at or boundary
+            view = chains.view(
+                windows, index_keys, self.last, at=at, boundary=boundary, marks=self.iv_marks
+            )
+
+        def read(key: str, tf) -> Series | None:
+            if tf in MINUTE_TFS or tf == DAY:
+                return candles.read(self.bars, key, tf, self.market, boundary)
+            return None
+
+        return Context(
+            boundary, session, self.market.previous, bench=chains.bench(index_keys, read),
+            options=view, trading_days=days,
+        )  # fmt: skip
 
     def prices(self, member: Member) -> tuple[int | None, int | None]:
         frame = self.last.get(member.key)
@@ -180,10 +225,12 @@ async def replay_day(
     *,
     day: date | None = None,
     members: Mapping[int, Mapping[str, mem.Row]] | None = None,
+    listings: Mapping[str, Listing] | None = None,
 ) -> list[RunLine]:
     """The pipeline over one day's ticks, judged at each tick's arrival. ``members`` are the
     screens' members at the day's start (``--from-db``): carried from earlier days, they are not
-    entries of this day."""
+    entries of this day. ``universes`` may hold the indices and option windows the screens' lines
+    read (``bench:NIFTY``, ``options:NIFTY``, chains.needs) with their ``listings``."""
     bars = Bars()
     ticks = iter(ticks)
     first = next(ticks, None)
@@ -193,8 +240,9 @@ async def replay_day(
     auction = frozenset(m.key for members in universes.values() for m in members if m.cas)
     market = market_for(day, calendar, auction, first[1])
     source = ReplaySource(
-        bars, market, universes, trading_days=events.ahead(day, calendar.is_trading_day)
-    )
+        bars, market, universes, trading_days=events.ahead(day, calendar.is_trading_day),
+        listings=dict(listings or {}),
+    )  # fmt: skip
     plans = {row["id"]: spec.compile_plan(row["spec"]) for row in screens}
     sched = [_on_the_day(sched_screen(row), day) for row in screens]
     rows: dict[int, dict[str, mem.Row]] = {
@@ -224,6 +272,7 @@ async def replay_day(
         while clock <= ts_recv:  # the service's 1 s timer, on the recording's clock
             source.market = Market(*market[:4], Feed("replay", True, clock), (), True, auction)
             bars.on_clock(clock, source.market)
+            source.mark_iv(clock)
             await run_due(clock)
             clock += 1000
         source.market = Market(*market[:4], Feed("replay", True, ts_recv), (), True, auction)
@@ -419,11 +468,19 @@ def main(argv: Sequence[str] | None = None, say: Callable[[str], None] = _say) -
         if not screens:
             say("No active screen to replay.")
             return CANNOT
+        listings: dict[str, Listing] = {}
         if args.keys:
             members = members_from_keys(k.strip() for k in args.keys.split(",") if k.strip())
             universes = {_uni_key(row["spec"]["universe"]): members for row in screens}
         elif engine is not None:
             universes = _universes_from_db(engine, screens)
+        if engine is not None:  # the indices and option windows the lines read, as followed
+            wanted = chains.with_needs(
+                (row["spec"]["universe"], spec.compile_plan(row["spec"])) for row in screens
+            )
+            names = [chains.uni_key(s) for s in wanted if s["kind"] in ("bench", "options")]
+            found, listings = _lines_universes_from_db(engine, names)
+            universes = {**found, **universes}
         missing = [
             _uni_key(r["spec"]["universe"])
             for r in screens
@@ -452,6 +509,7 @@ def main(argv: Sequence[str] | None = None, say: Callable[[str], None] = _say) -
                 calendar,
                 day=day,
                 members=carried,
+                listings=listings,
             )  # fmt: skip
         )
         for line in lines:
@@ -524,6 +582,42 @@ def _universes_from_db(engine, screens: Sequence[Mapping[str, Any]]) -> dict[str
                     for r in found
                 ]
     return out
+
+
+def _lines_universes_from_db(
+    engine, names: Sequence[str]
+) -> tuple[dict[str, Sequence[Member]], dict[str, Listing]]:
+    """The indices and option windows the service followed for the screens' lines, as
+    screener.db keeps them, with each member's listing (strike in paise, CE or PE)."""
+    from sqlalchemy import text
+
+    found: dict[str, Sequence[Member]] = {}
+    listings: dict[str, Listing] = {}
+    with engine.connect() as conn:
+        for name in names:
+            rows = (
+                conn.execute(
+                    text(
+                        "SELECT key, symbol, exchange, segment, cas, strike, opt_type, expiry "
+                        "FROM universe_member WHERE universe = :u ORDER BY key"
+                    ),
+                    {"u": name},
+                )
+                .mappings()
+                .all()
+            )
+            if not rows:
+                continue
+            found[name] = [
+                Member(r["key"], r["symbol"], r["exchange"], r["segment"], bool(r["cas"]))
+                for r in rows
+            ]
+            for r in rows:
+                kind = r["opt_type"] or ("INDEX" if r["segment"].endswith("_INDEX") else "")
+                listings[r["key"]] = Listing(
+                    r["symbol"], r["exchange"], r["key"], kind, strike=r["strike"]
+                )
+    return found, listings
 
 
 def _members_from_db(

@@ -37,8 +37,8 @@ from sudarshan.portfolio.imports.csvutil import BOM, guard
 
 from . import alerting as al
 from . import catalog as cat
+from . import chains, presets, scheduler, spec, words
 from . import membership as mem
-from . import presets, scheduler, spec, words
 from . import runs as runs_module
 from .contract import EVENT_STATE, MEMBERSHIP_ACTIONS, SCREEN_ACTIONS, WORDS
 from .operand import SpecError
@@ -538,33 +538,44 @@ def _same_universe(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
     }
 
 
+def _needs_of(stored: Mapping[str, Any]) -> list[dict]:
+    """The indices and option windows a screen's lines read (chains.needs)."""
+    from .runtime import plan_of
+
+    plan = plan_of(stored)
+    return chains.needs(plan, stored["universe"]) if plan is not None else []
+
+
 async def over_keys(
-    ctx, universe_spec: Mapping[str, Any], screen_id: int | None
+    ctx, stored: Mapping[str, Any], screen_id: int | None
 ) -> tuple[int, int] | None:
-    """(the instruments the screener would follow, its limit) when a screen on this universe,
-    Active beside the others, would pass ``SUDARSHAN_SCREENER_MAX_KEYS``; None when it would
-    not, when it adds no instrument (another Active screen already looks at the same ones), or
-    when the count cannot be worked out now (no price source in this process, the master being
-    downloaded, a list that cannot be read): a save is never refused on a guess, and a run past
-    the limit still says "Not checked: past the N instruments" (GA7.3)."""
+    """(the instruments the screener would follow, its limit) when this screen, Active beside
+    the others, would pass ``SUDARSHAN_SCREENER_MAX_KEYS``: its universe and the indices and
+    option windows its lines read (chains.needs) are counted. None when it would not, when it
+    adds no instrument (another Active screen already looks at the same ones), or when the count
+    cannot be worked out now (no price source in this process, the master being downloaded, a
+    list that cannot be read): a save is never refused on a guess, and a run past the limit
+    still says "Not checked: past the N instruments" (GA7.3)."""
     source = ctx.parts.get("source")
     count = getattr(source, "keys_with", None)
     if not callable(count) or ctx.store is None:
         return None
+    from .runtime import plan_of
+
     try:
         others = ctx.store.read(
             OWNER,
             lambda tx: [
-                r["spec"]["universe"]
-                for r in tx.screens()
-                if r["status"] == "active" and r["id"] != screen_id
+                r["spec"] for r in tx.screens() if r["status"] == "active" and r["id"] != screen_id
             ],
         )
-        total = await count(others, universe_spec)
+        specs = chains.with_needs((s["universe"], plan_of(s)) for s in others)
+        mine = chains.with_needs([(stored["universe"], plan_of(stored))])
+        total = await count(specs, mine)
         limit = ctx.settings.max_keys
         if total is None or total <= limit:
             return None
-        without = await count(others)
+        without = await count(specs)
     except StoreError:
         return None
     if without is not None and without >= total:
@@ -572,8 +583,8 @@ async def over_keys(
     return total, limit
 
 
-async def _within_keys(ctx, universe_spec: Mapping[str, Any], screen_id: int | None) -> None:
-    over = await over_keys(ctx, universe_spec, screen_id)
+async def _within_keys(ctx, stored: Mapping[str, Any], screen_id: int | None) -> None:
+    over = await over_keys(ctx, stored, screen_id)
     if over is not None:
         raise ApiError.of("refused", words.over_keys_words(*over), "universe")
 
@@ -597,7 +608,7 @@ async def create(ctx, args: Mapping[str, Any]) -> dict[str, Any]:
             lambda: store.read(OWNER, lambda tx: tx.screen_by_request(request_id))
         )
         if not resent:
-            await _within_keys(ctx, stored["universe"], None)
+            await _within_keys(ctx, stored, None)
 
     def make(tx: Tx):
         if request_id is not None:
@@ -630,12 +641,15 @@ async def update(ctx, args: Mapping[str, Any]) -> dict[str, Any]:
         # an Active screen whose universe stays as it is adds nothing and is never refused
         held = _translate(lambda: store.read(OWNER, lambda tx: tx.screen(screen_id)))
         if held is not None and held["version"] == version:
-            wanted = (stored or held["spec"])["universe"]
+            wanted = stored or held["spec"]
             starts = action == "resume" and held["status"] != "active"
-            moves = (
+            moves = (  # a new universe, or lines that read another index or option window
                 action == "edit"
                 and held["status"] == "active"
-                and not _same_universe(held["spec"]["universe"], wanted)
+                and (
+                    not _same_universe(held["spec"]["universe"], wanted["universe"])
+                    or _needs_of(held["spec"]) != _needs_of(wanted)
+                )
             )
             if starts or moves:
                 await _within_keys(ctx, wanted, screen_id)

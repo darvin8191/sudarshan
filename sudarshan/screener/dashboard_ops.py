@@ -395,9 +395,7 @@ async def widget_add(ctx, args: Mapping[str, Any]) -> dict[str, Any]:
             )
         )
         if made or (held is not None and held["status"] == "paused"):
-            over = await over_keys(
-                ctx, (made or held)["spec"]["universe"], None if made else screen_id
-            )
+            over = await over_keys(ctx, (made or held)["spec"], None if made else screen_id)
 
     def add(tx: Tx):
         screen = (

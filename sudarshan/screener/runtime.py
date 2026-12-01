@@ -53,7 +53,7 @@ from sudarshan.alerts.market.sessions import (
 from sudarshan.autologin.schedule import IST
 from sudarshan.feed.client_auth import auth_headers  # FL1
 
-from . import candles, events, forward_job, universe
+from . import candles, chains, events, forward_job, universe
 from .bars import UNFOLLOWED, Bar, Bars, Followed, Sealed
 from .engine import Context, Subject, timeframes
 from .runs import Member
@@ -147,6 +147,10 @@ def universe_of(
         rows = master.rows("NSE_INDEX")
         listings |= {row.key: row for row in rows}
         members = universe.indices(rows)
+    elif kind == chains.BENCH:  # one index a screen's lines read (chains.needs)
+        rows = master.rows("NSE_INDEX")
+        listings |= {row.key: row for row in rows}
+        members = universe.bench(rows, kind_spec["underlying"])
     elif kind == "index_list":
         names = universe.read_list(kind_spec["id"], lists_dir or universe.LISTS_DIR)
         members, missing = universe.index_list(names, cash, today, fno=fno)
@@ -227,6 +231,13 @@ class LiveSource:
         self.ex_dates: Any = None
         self._master_asked = 0
         self.counts = {"frames": 0, "trades": 0, "sealed": 0, "late": 0}
+        #: Each followed underlying's ATM IV at the day's minute closes (chains.IvMarks).
+        self.iv_marks = chains.IvMarks()
+        #: The stored days an option rank reads, by underlying, and India VIX's (oldest first),
+        #: and each underlying's ATM IV of the session before, for a change over a day candle.
+        self.iv_history: dict[str, tuple[float, ...]] = {}
+        self.vix_history: tuple[float, ...] = ()
+        self.iv_before: dict[str, float] = {}
 
     # ---- runs.Source --------------------------------------------------------------------------------
     def members(self, universe_spec: Mapping[str, Any]) -> Sequence[Member]:
@@ -260,13 +271,60 @@ class LiveSource:
             printed=self.bars.printed(member.key, self.market.today) if member.cas else False,
             expiry=events.contract_expiry(member.symbol, member.segment),
             ex_dates=self.ex_dates.of_key(member.key, self.clock()) if self.ex_dates else None,
+            underlying=chains.underlying_of(member.symbol, member.segment),
         )
 
     def context(self, boundary: int, session: int) -> Context:
         days = self._ahead if self._ahead[:1] == (session,) else ()
+        index_keys = self.index_keys()
+        windows = self.windows()
+        view = None
+        if windows or chains.VIX in index_keys:
+            view = chains.view(
+                windows, index_keys, self._last, at=self.clock(), boundary=boundary,
+                marks=self.iv_marks, iv_history=self.iv_history, iv_before=self.iv_before,
+                vix_history=self.vix_history,
+            )  # fmt: skip
         return Context(
-            boundary, session, self.market.previous, opens=self._opens, trading_days=days
-        )
+            boundary, session, self.market.previous, opens=self._opens,
+            bench=chains.bench(index_keys, lambda key, tf: self._candles(key, tf, boundary)),
+            options=view, trading_days=days,
+        )  # fmt: skip
+
+    def _candles(self, key: str, tf, boundary: int) -> Series | None:
+        if tf in MINUTE_TFS or tf == DAY:
+            return candles.read(self.bars, key, tf, self.market, boundary)
+        return None  # weeks need history (SV3)
+
+    # ---- the index and the option chains a screen's lines read (N3.1) ------------------------------
+    def windows(self) -> dict[str, list[universe.Listing]]:
+        """Each followed option window's listings, by underlying (keys past the limit left out)."""
+        out: dict[str, list[universe.Listing]] = {}
+        for name, members in self._universes.items():
+            kind, _, under = name.partition(":")
+            if kind == "options" and under:
+                out[under] = [
+                    self._listings[m.key]
+                    for m in members
+                    if m.key in self._listings and m.key not in self._over
+                ]
+        return out
+
+    def index_keys(self) -> dict[str, str]:
+        """Index symbol -> key of each index followed for a line, and of each window's index."""
+        out = {
+            m.symbol: m.key
+            for name, members in self._universes.items()
+            if name.startswith(chains.BENCH + ":")
+            for m in members
+        }
+        for name in [*self._universes, *self._waiting]:
+            kind, _, under = name.partition(":")
+            if kind == "options" and under and under not in out:
+                key = self._index_key(under)
+                if key is not None:
+                    out[under] = key
+        return out
 
     def _opens(self, session: int) -> int | None:
         found = self.market.sessions.get("NSE_EQ")
@@ -420,6 +478,7 @@ class LiveSource:
         self._ahead = events.ahead(day, self.calendar.is_trading_day)
         self._pauses, self._open_pause, self._open_pause_id, self._last = [], None, None, {}
         self._heard = {}
+        self.iv_marks.clear()
         self._gap_rows = {}
         self._rebuild_market(now)
         self._restore(now)
@@ -796,17 +855,26 @@ class LiveSource:
 
     # ---- the key limit, asked before a screen is saved (GA7.3) ----------------------------------------
     async def keys_with(
-        self, specs: Sequence[Mapping[str, Any]], candidate: Mapping[str, Any] | None = None
+        self,
+        specs: Sequence[Mapping[str, Any]],
+        candidate: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
     ) -> int | None:
         """How many instruments the screener would follow with these universes (the active
-        screens' and, when given, one more screen's): each universe as it is built today, one
-        not built yet read from the master off the loop, an option window not placed yet counted
-        at its full size. None when that cannot be worked out now (the master being downloaded,
-        a list that cannot be read): the save is then not judged on a guess."""
+        screens' and, when given, one more screen's, with the indices and windows their lines
+        read: chains.with_needs): each universe as it is built today, one not built yet read from
+        the master off the loop, an option window not placed yet counted at its full size. None
+        when that cannot be worked out now (the master being downloaded, a list that cannot be
+        read): the save is then not judged on a guess."""
         if self._today is None:
             return None
+        if candidate is None:
+            more: list[Mapping[str, Any]] = []
+        elif isinstance(candidate, Mapping):
+            more = [candidate]
+        else:
+            more = list(candidate)
         wanted: dict[str, Mapping[str, Any]] = {}
-        for kind_spec in [*specs, *([candidate] if candidate is not None else [])]:
+        for kind_spec in [*specs, *more]:
             wanted.setdefault(_uni_key(kind_spec), kind_spec)
         keys: set[str] = set()
         for name, kind_spec in wanted.items():
@@ -895,6 +963,9 @@ class LiveSource:
 
     def on_clock(self, now: int) -> list[Sealed]:
         self._watch(now)
+        windows = self.windows()
+        if windows:  # each window's ATM IV at a minute close, for a change over one candle
+            chains.mark_minute(self.iv_marks, now, windows, self.index_keys(), self._last)
         return self.bars.on_clock(now, self.market)
 
     def settle(self, now: int) -> None:
@@ -1027,8 +1098,23 @@ def _uni_key(kind_spec: Mapping[str, Any]) -> str:
 
 
 def _active_universes(store) -> list[Mapping[str, Any]]:
+    """The active screens' universes, and the indices and option windows their lines read
+    (``Plan.uses``, chains.needs), each once."""
     rows = store.read(OWNER, lambda tx: [r for r in tx.screens() if r["status"] == "active"])
-    return [r["spec"]["universe"] for r in rows]
+    return chains.with_needs((r["spec"]["universe"], plan_of(r["spec"])) for r in rows)
+
+
+def plan_of(stored: Mapping[str, Any]) -> Plan | None:
+    """A stored screen's plan; None for one this code cannot compile (it is not run either)."""
+    from . import spec
+
+    try:
+        return spec.compile_plan(stored)
+    except ValueError:
+        log.warning(
+            "a stored screen could not be compiled; its index and option lines are not followed"
+        )
+        return None
 
 
 async def run_feed(service, *, tick_s: float = TICK_S) -> None:
