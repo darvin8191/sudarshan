@@ -90,6 +90,7 @@ def _tidy(text: object, limit: int) -> str:
 _NOUNS = {
     "prev_close": "previous close",
     "oi": "open interest",
+    "prev_oi": "record of yesterday's open interest",
     "vwap": "VWAP",
     "year_high": "52-week high",
     "year_low": "52-week low",

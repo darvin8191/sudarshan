@@ -8,6 +8,7 @@
 {"id": "W2", "why": ["no_candle"], "sentence": "No candle to read yet", "line": "Not checked: no candle to read yet"}, 
 {"id": "W3a", "why": ["no_data", "prev_close"], "sentence": "No previous close yet", "line": "Not checked: no previous close yet"}, 
 {"id": "W3b", "why": ["no_data", "oi"], "sentence": "No open interest yet", "line": "Not checked: no open interest yet"}, 
+{"id": "W3c", "why": ["no_data", "prev_oi"], "sentence": "No record of yesterday's open interest yet", "line": "Not checked: no record of yesterday's open interest yet"}, 
 {"id": "W3c", "why": ["no_data", "vwap"], "sentence": "No VWAP yet", "line": "Not checked: no VWAP yet"}, 
 {"id": "W3d", "why": ["no_data", "year_high"], "sentence": "No 52-week high yet", "line": "Not checked: no 52-week high yet"}, 
 {"id": "W3e", "why": ["no_data", "year_low"], "sentence": "No 52-week low yet", "line": "Not checked: no 52-week low yet"}, 

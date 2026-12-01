@@ -600,8 +600,8 @@ class Reading:
             oi_ref, first = self.subject.prev_oi, index
             if price_ref is None:
                 return Why(NO_DATA, ("prev_close",))
-            if oi_ref is None:
-                return Why(NO_DATA, ("oi",))
+            if oi_ref is None:  # the day's closing record holds no row of the session before
+                return Why(NO_DATA, ("prev_oi",))
         else:
             first = index - oi.window[1]
             if first < 0:
