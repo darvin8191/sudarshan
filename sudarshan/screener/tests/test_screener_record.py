@@ -446,3 +446,16 @@ def test_record_counts_reads_the_sessions_a_preset_waits_for(opened):  # noqa: F
     opened.write(OWNER, fill)
     counts = opened.read(OWNER, lambda tx: tx.record_counts())
     assert counts == {"oi_sessions": 1, "iv_sessions": 1}, "a session without its ATM IV is not one"
+
+
+def test_the_record_never_takes_the_claim_past_the_feed_quota(world, monkeypatch):
+    from sudarshan.screener import runtime
+
+    store, make, clock = world
+    monkeypatch.setattr(runtime, "FEED_QUOTA", 10)
+    source = make()
+    source.new_day(clock["now"])
+    _step(source, ms(DAY, "15:10"))
+    _feed(source, ms(DAY, "15:10:01"))
+    _step(source, ms(DAY, "15:10:02"))
+    assert len(source.keys) == 10, "a claim over the quota is refused whole by the feed"

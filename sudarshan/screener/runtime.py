@@ -55,6 +55,7 @@ from sudarshan.feed.client_auth import auth_headers  # FL1
 
 from . import candles, chains, events, forward_job, record, universe
 from .bars import UNFOLLOWED, Bar, Bars, Followed, Sealed
+from .config import MAX_KEYS_CEILING
 from .engine import Context, Subject, timeframes
 from .runs import Member
 from .store import OWNER, StoreError, Tx
@@ -75,6 +76,9 @@ log = logging.getLogger("sudarshan.screener")
 CLIENT = "sudarshan-screener"
 #: The universe kind of the day's closing record of one underlying (record.py).
 RECORD = "record"
+#: The most keys the feed lets this client claim (cross-design X10): the screens' limit can be
+#: raised to it, and the record's keys never take a claim past it.
+FEED_QUOTA = MAX_KEYS_CEILING
 TICK_S = 1.0
 CLAIM_RENEW_S = 60.0
 #: How often the service writes that it is running (S14's seen mark): a restart's pause runs from
@@ -877,11 +881,13 @@ class LiveSource:
                 self.settings.max_keys,
             )
             keys = keys[: self.settings.max_keys]
-        for name in sorted(outside_names):  # the record's keys, beside the screens' (not cut)
+        # the record's keys, beside the screens' and not cut by their limit, but never past the
+        # screener's quota at the feed (a claim over it is refused whole, the screens' keys too)
+        for name in sorted(outside_names):
             spec = wanted[name]
             index_key = self._index_key(spec["underlying"]) if spec["kind"] == RECORD else None
             for key in ([index_key] if index_key else []) + [m.key for m in found.get(name, [])]:
-                if key not in seen:
+                if key not in seen and len(keys) < FEED_QUOTA:
                     seen.add(key)
                     keys.append(key)
         self.keys = frozenset(keys)
