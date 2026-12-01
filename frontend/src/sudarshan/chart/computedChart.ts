@@ -474,7 +474,8 @@ export class ComputedChart {
   private applyLiveBar(update: LiveBarUpdate): void {
     const count = this.bars.length
     const redrawn = this.placeLiveBar(update)
-    this.tailStudies(redrawn || this.bars.length !== count)
+    // A late trade that moved the bar before the forming one moves the EMA under it too.
+    this.tailStudies(redrawn || this.bars.length !== count || update.previous !== undefined)
   }
 
   /** The bar drawn; true when the whole line was drawn again. */
