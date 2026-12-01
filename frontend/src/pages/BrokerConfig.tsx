@@ -30,6 +30,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useAuthStore } from '@/stores/authStore'
 import { useBrokerStore } from '@/stores/brokerStore'
+import { BrandLockup } from '@/sudarshan/BrandLockup' // SUDARSHAN rule 2
+import { inOurName } from '@/sudarshan/brand'
 import { useOpenGuard } from '@/sudarshan/watchlist/openGuard'
 
 /**
@@ -81,7 +83,7 @@ function FieldInput({
         placeholder={field.saved ? KEEP_HINT : `Enter ${field.label}`}
       />
       <p className="text-xs text-muted-foreground">
-        {field.hint}
+        {inOurName(field.hint)}
         {field.saved ? ` ${KEEP_HINT}` : ''}
       </p>
     </div>
@@ -267,6 +269,8 @@ export default function BrokerConfig() {
   return (
     <div className="min-h-screen bg-background py-8 px-4">
       <div className="container mx-auto max-w-2xl space-y-6">
+        {/* SUDARSHAN rule 2 (v0.19.0 phone review L6): the lockup, as on Select Broker. */}
+        <BrandLockup variant="stacked" align="start" />
         <div className="space-y-2">
           <Link
             to="/broker"
@@ -338,7 +342,7 @@ export default function BrokerConfig() {
                     className="rounded-md border bg-muted/40 p-3 text-sm text-muted-foreground"
                     data-testid="broker-banner"
                   >
-                    {broker.banner}
+                    {inOurName(broker.banner)}
                   </div>
 
                   {broker.fields.map((f) => (
@@ -366,7 +370,7 @@ export default function BrokerConfig() {
                           {redirectDraft.trim() === '' || redirectDraft.trim() === redirectAutomatic
                             ? 'Automatic: your Host Server URL.'
                             : 'Custom address.'}{' '}
-                          {broker.redirect_hint}
+                          {inOurName(broker.redirect_hint)}
                         </p>
                         {redirectDraft.trim() !== redirectAutomatic && (
                           <Button
@@ -459,7 +463,7 @@ export default function BrokerConfig() {
                   </p>
                 )}
                 <p>
-                  This removes the saved {broker?.name} keys from OpenAlgo. To use {broker?.name}{' '}
+                  This removes the saved {broker?.name} keys from SUDARSHAN. To use {broker?.name}{' '}
                   again, enter its keys here again.
                 </p>
               </div>

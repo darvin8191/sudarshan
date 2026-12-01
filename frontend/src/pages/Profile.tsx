@@ -830,7 +830,10 @@ export default function ProfilePage() {
                     {(() => {
                       const live = brokerList?.brokers.find((b) => b.active)
                       return live ? (
-                        <Badge className="bg-green-600 text-white text-base">{live.name}</Badge>
+                        // SUDARSHAN (v0.19.0 phone review L7): the LIVE chip pair, 6.12:1.
+                        <Badge className="border-[color:var(--live-border)] bg-[color:var(--live-tint)] text-base text-[color:var(--live-ink)]">
+                          {live.name}
+                        </Badge>
                       ) : (
                         <span className="text-sm text-muted-foreground">No broker logged in</span>
                       )

@@ -23,6 +23,15 @@ export const UPSTREAM = {
 } as const
 
 /**
+ * A sentence of upstream's, as a trader reads it here: the app's name is SUDARSHAN's (owner rule
+ * 2), so "OpenAlgo" becomes "SUDARSHAN". "OpenAlgo Desktop", another project's app, keeps its
+ * name. For text the server sends from upstream's tables (Broker Configuration's banners).
+ */
+export function inOurName(text: string): string {
+  return text.replace(/\bOpenAlgo\b(?! Desktop)/g, BRAND.latin)
+}
+
+/**
  * The chart's corner mark (M1.5), in place of the engine's default. The mark is
  * the wordmark as vector paths (public/images/sudarshan-wordmark.svg), because
  * an image drawn on a canvas cannot use the page's web fonts; it is served from
