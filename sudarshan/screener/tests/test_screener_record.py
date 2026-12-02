@@ -10,6 +10,7 @@ import asyncio
 import json
 import shutil
 import socket
+import time
 from contextlib import closing
 from datetime import date
 
@@ -186,17 +187,24 @@ def world(tmp_path, master_fixture):  # noqa: F811
     store_module.stop()
 
 
+def _start(source, now: int) -> None:
+    """What the feed job does on a new day: the day, then the record read on the store thread."""
+    if source.new_day(now):
+        asyncio.run(source.read_record())
+
+
 def _step(source, now: int) -> None:
-    """What the feed job does at a tick: the record's window, then the clock."""
+    """What the feed job does at a tick: the record's window, its instants, then the clock."""
     if source.record_moved(now) or source.window_due(now):
         source.refresh_universes([], now, reuse=True, outside=source.record_specs(now))
+    asyncio.run(source.record_tick(now))
     source.on_clock(now)
 
 
 def test_the_record_is_claimed_in_its_window_and_written_at_its_instants(world):
     store, make, clock = world
     source = make()
-    source.new_day(clock["now"])
+    _start(source, clock["now"])
     _step(source, ms(DAY, "15:09:59"))
     assert source.keys == frozenset(), "nothing is claimed before 15:10"
     _step(source, ms(DAY, "15:10"))
@@ -227,7 +235,7 @@ def test_the_record_is_claimed_in_its_window_and_written_at_its_instants(world):
     # the next day: yesterday's OI reaches a run, and the IV history its rank
     clock["now"] = ms("2026-10-29", "09:14")
     later = make()
-    later.new_day(clock["now"])
+    _start(later, clock["now"])
     assert later.prev_oi[FUT] == 12_000
     assert later.iv_history["NIFTY"] == (0.125,) and later.iv_before == {"NIFTY": 0.125}
 
@@ -236,7 +244,7 @@ def test_a_restart_at_1530_records_oi_and_says_iv_was_missed(world):
     store, make, clock = world
     clock["now"] = ms(DAY, "15:30")
     source = make()
-    source.new_day(clock["now"])
+    _start(source, clock["now"])
     _step(source, ms(DAY, "15:30"))
     assert source.record_status()["missed"] == {"iv": "not_running"}
     _feed(source, ms(DAY, "15:30:01"))
@@ -246,10 +254,101 @@ def test_a_restart_at_1530_records_oi_and_says_iv_was_missed(world):
     assert store.read(OWNER, lambda tx: tx.daily("iv_daily", "NIFTY")) == [], "never filled later"
     assert store.read(OWNER, lambda tx: tx.oi_of_session(20261028))[FUT] == 12_000
     again = make()
-    again.new_day(ms(DAY, "16:00"))
-    again.on_clock(ms(DAY, "16:00"))
+    _start(again, ms(DAY, "16:00"))
+    _step(again, ms(DAY, "16:00"))
     assert again.record_status()["missed"] == {"iv": "not_running"}
     assert again.record_status()["last_oi_session"] == 20261028
+
+
+class _JobFeed(FakeFeed):
+    """The fake feed as the feed job uses it: each receive moves the clock on and hands over what
+    the feed would have delivered by then."""
+
+    def __init__(self, clock: dict, script: list):
+        super().__init__()
+        self.clock, self.script = clock, list(script)
+
+    async def receive(self):
+        await asyncio.sleep(0.005)
+        if not self.script:
+            return []
+        self.clock["now"], frames = self.script.pop(0)
+        return frames
+
+    def close(self) -> None:
+        pass
+
+
+def test_the_feed_job_awaits_the_records_read_and_writes_on_the_store_thread(
+    world,
+    monkeypatch,
+    master_fixture,  # noqa: F811
+):
+    """v0.20.0 server review L1: the day-start read and the OI write ran on the screener's loop
+    (``store.read`` and ``store.write`` wait for the store thread), so every op, run and alert
+    waited for them: 218 to 310 ms for the OI write at full retention. Each is now awaited on the
+    store thread. Here the store's part of each takes 0.6 s, and the loop must tick through it."""
+    from types import SimpleNamespace
+
+    from sudarshan.screener import runtime
+    from sudarshan.screener.store import Tx
+    from sudarshan.tasks import cancel_and_wait
+
+    store, _make, clock = world
+    held: dict[str, tuple[float, float]] = {}
+
+    def slowed(name, real):
+        def run(self, *args, **kwargs):
+            start = time.perf_counter()
+            time.sleep(0.6)
+            held[name] = (start, time.perf_counter())
+            return real(self, *args, **kwargs)
+
+        return run
+
+    monkeypatch.setattr(Tx, "oi_of_session", slowed("day-start read", Tx.oi_of_session))
+    monkeypatch.setattr(Tx, "daily_put", slowed("OI write", Tx.daily_put))
+    clock["now"], heard = ms(DAY, "15:44:40"), ms(DAY, "15:44:50")
+    frames = [(HEALTH, health(heard))] + [(k, json.dumps(b).encode()) for k, b in _frames(heard)]
+    feed = _JobFeed(clock, [(heard, frames), (ms(DAY, "15:45:00") + 500, [])])
+    monkeypatch.setattr(runtime, "FeedLink", lambda *args: feed)
+    monkeypatch.setattr(runtime.universe, "Master", lambda path: master_fixture)
+    service = SimpleNamespace(
+        store=store,
+        settings=config.Settings.from_env({"SUDARSHAN_SCREENER_RECORD": "on"}),
+        clock=lambda: clock["now"],
+        ensure_calendar=Calendar,
+        parts={},
+        record_only=True,
+    )
+
+    async def main() -> list[float]:
+        ticks: list[float] = []
+
+        async def tick():
+            while True:
+                await asyncio.sleep(0.005)
+                ticks.append(time.perf_counter())
+
+        ticker = asyncio.create_task(tick())
+        job = asyncio.create_task(runtime.run_feed(service, tick_s=0.05))
+        try:
+            for _ in range(800):
+                await asyncio.sleep(0.01)
+                source = service.parts.get("source")
+                if source is not None and source.record_words.get("last_oi_session"):
+                    break
+        finally:
+            await cancel_and_wait(job, ticker)
+        return ticks
+
+    ticks = asyncio.run(main())
+    assert set(held) == {"day-start read", "OI write"}
+    for name, (start, end) in held.items():
+        points = [start, *(t for t in ticks if start < t < end), end]
+        stall = max(b - a for a, b in zip(points, points[1:], strict=False))
+        assert stall < 0.3, f"the loop stood still for {stall * 1000:.0f} ms during the {name}"
+    assert store.read(OWNER, lambda tx: tx.daily("oi_daily", FUT))[0]["oi"] == 12_000
 
 
 def test_day_record_answers_the_rows_and_waits_for_twenty_sessions():
@@ -315,6 +414,14 @@ def test_step_seven_on_a_populated_schema_six_file_keeps_every_row(schema_six):
     assert "at" in columns
     nullable = {r[1]: r[3] for r in _sql(path, "PRAGMA table_info(iv_daily)")}
     assert nullable["atm_iv"] == 0, "a figure not measured is NULL, never a guess"
+    # v0.20.0 server review L1: a session is looked up through its index, never a scan
+    assert "oi_daily_session" in {r[1] for r in _sql(path, "PRAGMA index_list(oi_daily)")}
+    plans = [_sql(path, f"EXPLAIN QUERY PLAN {query}")[-1][-1] for query in (
+        "SELECT key, oi FROM oi_daily WHERE session = 20261027",
+        "SELECT max(session) FROM oi_daily",
+        "SELECT DISTINCT session FROM oi_daily ORDER BY session DESC LIMIT 1 OFFSET 119",
+    )]  # fmt: skip
+    assert all("oi_daily_session" in plan for plan in plans), plans
     again = _run(path)
     assert again.returncode == 0 and "up to date" in again.stdout
 
@@ -454,7 +561,7 @@ def test_the_record_never_takes_the_claim_past_the_feed_quota(world, monkeypatch
     store, make, clock = world
     monkeypatch.setattr(runtime, "FEED_QUOTA", 10)
     source = make()
-    source.new_day(clock["now"])
+    _start(source, clock["now"])
     _step(source, ms(DAY, "15:10"))
     _feed(source, ms(DAY, "15:10:01"))
     _step(source, ms(DAY, "15:10:02"))
