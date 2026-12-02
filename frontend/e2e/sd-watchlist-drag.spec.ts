@@ -15,6 +15,12 @@
  * - a save that fails says so ("Could not save the new order") and puts the row back;
  * - every edit row's name is whole (its buttons go under it where they must), every control at
  *   least 48 CSS px, nothing scrolls sideways.
+ * And, at 360 x 800 and on its side at 800 x 360 with Larger text (v0.20.0 phone review M1):
+ * - a row held still at the top of the list on screen scrolls nothing and saves nothing;
+ * - on its side with Larger text, a row moved one place lands one place away.
+ *
+ * Each test keeps the text size it expects (review L6): a review stores Larger text for every
+ * spec, so a check that depends on it reads the size the page shows.
  */
 import { type CDPSession, expect, type Page, test } from '@playwright/test'
 
@@ -255,6 +261,44 @@ async function editOrder(page: Page): Promise<string[]> {
 
 const titles = (ids: number[]) => ids.map((id) => TITLES[id])
 
+/** The text size a test expects, kept before the page loads (review L6). */
+async function keepTextSize(page: Page, large: boolean) {
+  await page.addInitScript((larger) => {
+    if (larger) localStorage.setItem('sudarshan-text', 'large')
+    else localStorage.removeItem('sudarshan-text')
+  }, large)
+}
+
+/** Whether the page shows Larger text (the size it applied, whatever was stored). */
+const largerShown = (page: Page) =>
+  page.evaluate(() => document.documentElement.getAttribute('data-text') === 'large')
+
+/**
+ * Where the list shows through the window, as the drag finds it: under a bar stuck to the top
+ * (the app bar) and above one fixed to the bottom (the bottom bar), in CSS px from the top.
+ */
+async function listRoom(page: Page) {
+  return page.evaluate(() => {
+    let top = 0
+    let bottom = window.innerHeight
+    for (const bar of document.querySelectorAll<HTMLElement>('nav')) {
+      const { position } = getComputedStyle(bar)
+      const box = bar.getBoundingClientRect()
+      if ((position !== 'sticky' && position !== 'fixed') || box.height === 0) continue
+      if (box.top + box.height / 2 < window.innerHeight / 2) top = Math.max(top, box.bottom)
+      else bottom = Math.min(bottom, box.top)
+    }
+    return { top, bottom }
+  })
+}
+
+/** Scroll the page by what puts the middle of a row (edit mode) at `y` on the screen. */
+async function scrollRowMiddleTo(page: Page, title: string, y: number) {
+  const by = (await rowMiddle(page, title)) - y
+  await page.evaluate((dy) => window.scrollBy(0, dy), by)
+  await expect.poll(async () => Math.abs((await rowMiddle(page, title)) - y)).toBeLessThan(1.5)
+}
+
 /** One finger, by the browser's own touch input (it scrolls, and pointer events follow it). */
 function finger(cdp: CDPSession) {
   const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number, y: number) =>
@@ -360,8 +404,7 @@ for (const screen of [
     let server: Server
     test.beforeEach(async ({ page }) => {
       server = { order: [...FIRST], saves: [], arranges: [], failNext: false, outside: [] }
-      if (screen.large)
-        await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      await keepTextSize(page, screen.large)
       await serve(page, server)
     })
     test.afterEach(() => {
@@ -414,8 +457,9 @@ for (const screen of [
         expect(row.small, `${row.name}: controls under 48 px`).toEqual([])
         expect(row.outside, `${row.name}: parts outside the row`).toEqual([])
       }
-      // Upright at 360 every row keeps its buttons beside its name.
-      if (!screen.large) expect(checks.rows.filter((row) => row.wrapped)).toEqual([])
+      // Upright at 360 with the usual text every row keeps its buttons beside its name; with
+      // Larger text a long name puts them on a line under it, as designed (review L6).
+      if (!(await largerShown(page))) expect(checks.rows.filter((row) => row.wrapped)).toEqual([])
       await page.screenshot({ path: info.outputPath(`drag-edit-${screen.viewport.width}.png`) })
 
       // HDFCBANK, the 3rd row (on the first screen of both phones, above the bottom bar), up to
@@ -493,6 +537,87 @@ for (const screen of [
       expect(server.saves).toEqual([[2, 1, ...FIRST.slice(2)]])
       expect(server.order).toEqual(FIRST)
     })
+  })
+}
+
+/**
+ * v0.20.0 phone review M1: the list scrolls under a lifted row only once the finger moves into an
+ * edge band (or toward that edge past the slop), never from where the row lifted, and the bands
+ * leave room on a phone on its side with Larger text to move a row one place.
+ */
+for (const screen of [
+  { label: '360 x 800', viewport: { width: 360, height: 800 }, large: false },
+  { label: '800 x 360 with Larger text', viewport: { width: 800, height: 360 }, large: true },
+]) {
+  test.describe(`a row near the screen's edge in today's watchlist, ${screen.label}`, () => {
+    test.use({ viewport: screen.viewport, hasTouch: true, isMobile: true })
+
+    let server: Server
+    test.beforeEach(async ({ page }) => {
+      server = { order: [...FIRST], saves: [], arranges: [], failNext: false, outside: [] }
+      await keepTextSize(page, screen.large)
+      await serve(page, server)
+    })
+    test.afterEach(() => {
+      expect(server.outside, 'a request to another host').toEqual([])
+    })
+
+    test('a row held still at the top of the list on screen scrolls nothing and saves nothing', async ({
+      page,
+    }, info) => {
+      await edit(page)
+      // SBIN, the 6th row, scrolled up to be the first row under the app bar, as the review had it.
+      const room = await listRoom(page)
+      const sbin = page.getByRole('button', { name: 'Drag SBIN', exact: true }).locator('xpath=ancestor::li[1]')
+      const height = ((await sbin.boundingBox()) as { height: number }).height
+      await scrollRowMiddleTo(page, 'SBIN', room.top + height / 2)
+      const before = await page.evaluate(() => window.scrollY)
+      expect(before, 'the list is scrolled down').toBeGreaterThan(200)
+
+      const cdp = await page.context().newCDPSession(page)
+      const touch = finger(cdp)
+      const at = await centre(page, 'Drag SBIN')
+      info.annotations.push({ type: 'hold', description: JSON.stringify({ room, at, before }) })
+      await touch.down(at.x, at.y)
+      await expect(page.locator('li[data-lifted="true"]')).toHaveCount(1)
+      // It drifts 2 px toward the top and keeps still.
+      await touch.glide(at, { x: at.x, y: at.y - 2 }, 2)
+      await page.waitForTimeout(700)
+      const held = await page.evaluate(() => window.scrollY)
+      await touch.up(at.x, at.y - 2)
+
+      expect(held, 'the list scrolled while the row was held still').toBe(before)
+      await page.waitForTimeout(600)
+      expect(server.saves).toEqual([])
+      expect(await editOrder(page)).toEqual(titles(FIRST))
+    })
+
+    if (screen.large)
+      test('on its side with Larger text, a row moved one place lands one place away', async ({
+        page,
+      }, info) => {
+        await edit(page)
+        // As the review had it: a row taken just past the middle of the one below it, the finger
+        // ending 44 px above the screen's foot (316 px of 360), where the old 64 px band scrolled
+        // the list. SBIN past ITC, scrolled there (the review's INFY and TCS sit at the list's
+        // head, where the page cannot be scrolled to put them there).
+        const room = await listRoom(page)
+        await scrollRowMiddleTo(page, 'ITC', room.bottom - 48)
+        const cdp = await page.context().newCDPSession(page)
+        const held = await drag(page, cdp, 'SBIN', 'ITC', 4)
+        info.annotations.push({ type: 'one place', description: JSON.stringify({ room, end: held.end }) })
+        // Inside the old 64 px band, outside the band sized to this room (a sixth of it).
+        expect(held.end.y, 'the finger ends where the review had it').toBeGreaterThan(room.bottom - 64)
+        expect(held.end.y).toBeLessThan(room.bottom - (room.bottom - room.top) / 6)
+        await page.waitForTimeout(300)
+        await held.up()
+
+        const expected = [1, 2, 3, 4, 5, 7, 6, ...FIRST.slice(7)]
+        await expect.poll(() => server.saves.length).toBe(1)
+        expect(server.saves).toEqual([expected])
+        await expect.poll(() => editOrder(page)).toEqual(titles(expected))
+        await expect(page.getByRole('status').filter({ hasText: 'SBIN moved to 7th.' })).toBeAttached()
+      })
   })
 }
 

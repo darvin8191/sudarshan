@@ -14,7 +14,10 @@ import {
  * - Held still for `LIFT_MS`, the row lifts (a 10 ms buzz where the phone has one). A finger that
  *   moves first, or lifts first, does nothing at all: a tap on the handle moves nothing.
  * - The lifted row follows the finger and the rows it passes step aside, so a gap shows where it
- *   will land. Within `EDGE_PX` of the visible list's top or bottom the list scrolls.
+ *   will land. Near the visible list's top or bottom (`edgeBand`) the list scrolls, but only once
+ *   the finger has moved into that band, or toward that edge past the slop: a row held still
+ *   where it lifted, even inside a band, scrolls nothing (v0.20.0 phone review M1). The scroll
+ *   starts slow and builds up over `EDGE_RAMP_MS`.
  * - Let go: it lands in the gap, and its new place is handed over once (`onDrop`), never for its
  *   own place. A cancelled touch (`pointercancel`) or Escape puts it back where it was.
  * - Nothing is redrawn by React while it moves: the rows are shifted on the page directly, and
@@ -27,10 +30,12 @@ import {
 export const LIFT_MS = 250
 /** How far a finger may drift during the hold, in CSS pixels, and still be holding still. */
 export const SLOP_PX = 8
-/** The band at the visible list's top and bottom where a lifted row scrolls it. */
+/** The band at the visible list's top and bottom where a lifted row scrolls it, at its deepest. */
 export const EDGE_PX = 64
 /** How fast it scrolls with the finger at the very edge, in CSS pixels a frame. */
 export const EDGE_SPEED = 16
+/** How long the edge scroll takes to build up from a pixel a frame to its full speed. */
+export const EDGE_RAMP_MS = 500
 /** How long a dropped row waits for its list's new order before it lets go anyway. */
 export const SETTLE_MS = 1_500
 /**
@@ -87,12 +92,27 @@ export function landedOffset(boxes: readonly SlotBox[], from: number, to: number
   return 0
 }
 
+/**
+ * How deep each edge band is for the room the list shows through: `EDGE_PX`, or a sixth of the
+ * room where that is less, so a phone on its side with Larger text keeps room in the middle to
+ * move a row one place (review M1: 64 px bands left under two rows between them).
+ */
+export function edgeBand(band: Band): number {
+  return Math.max(0, Math.min(EDGE_PX, (band.bottom - band.top) / 6))
+}
+
 /** How fast the list scrolls with the finger at `y`: up (below 0), down, or not at all. */
-export function edgeSpeed(y: number, band: Band): number {
-  const near = (depth: number) => Math.max(1, Math.round(EDGE_SPEED * Math.min(1, depth / EDGE_PX)))
-  if (y < band.top + EDGE_PX) return -near(band.top + EDGE_PX - y)
-  if (y > band.bottom - EDGE_PX) return near(y - (band.bottom - EDGE_PX))
+export function edgeSpeed(y: number, band: Band, edge = edgeBand(band)): number {
+  const near = (depth: number) => Math.max(1, Math.round(EDGE_SPEED * Math.min(1, depth / edge)))
+  if (y < band.top + edge) return -near(band.top + edge - y)
+  if (y > band.bottom - edge) return near(y - (band.bottom - edge))
   return 0
+}
+
+/** The speed `held` ms after the scroll began: a pixel a frame at first, `speed` from EDGE_RAMP_MS. */
+export function rampedSpeed(speed: number, held: number): number {
+  const share = Number.isFinite(held) ? Math.min(1, Math.max(0, held / EDGE_RAMP_MS)) : 0
+  return Math.sign(speed) * Math.max(1, Math.round(Math.abs(speed) * share))
 }
 
 /** 1st, 2nd, 3rd, 4th, 11th, 12th, 13th, 21st, ... */
@@ -167,7 +187,18 @@ interface Lift {
   top: number
   bottom: number
   band: Band
+  /** How deep the edge bands are in this room (`edgeBand`). */
+  edge: number
+  /** Where the finger was when the row lifted. */
+  liftY: number
+  /**
+   * Whether the top and the bottom band may scroll the list yet: once the finger has been outside
+   * that band since the lift, or has moved toward that edge past the slop (review M1).
+   */
+  free: { up: boolean; down: boolean }
   speed: number
+  /** The frame time the scroll began at, for its build-up; null while it is still. */
+  rampFrom: number | null
   frame: number | null
 }
 
@@ -295,6 +326,9 @@ class Controller {
     }
     const last = boxes[boxes.length - 1]
     const list = this.list?.getBoundingClientRect()
+    const band = this.opts.band()
+    const edge = edgeBand(band)
+    const liftY = press.lastY
     this.lift = {
       key: press.key,
       pointerId: press.pointerId,
@@ -306,11 +340,16 @@ class Controller {
       keys: keys.join(' '),
       startY: press.y,
       startScroll: at,
-      y: press.lastY,
+      y: liftY,
       top: list && list.height > 0 ? list.top + at : boxes[0].top,
       bottom: list && list.height > 0 ? list.bottom + at : last.top + last.height,
-      band: this.opts.band(),
+      band,
+      edge,
+      liftY,
+      // Lifted inside a band, that band waits for the finger to say it wants to go that way.
+      free: { up: liftY >= band.top + edge, down: liftY <= band.bottom - edge },
       speed: 0,
+      rampFrom: null,
       frame: null,
     }
     window.addEventListener('keydown', this.key, true)
@@ -388,18 +427,25 @@ class Controller {
   private edge() {
     const lift = this.lift
     if (!lift) return
-    lift.speed = edgeSpeed(lift.y, lift.band)
-    if (lift.speed !== 0 && lift.frame === null) lift.frame = requestAnimationFrame(this.tick)
+    const { y, liftY, band, edge, free } = lift
+    // Out of a band, or toward its edge past the slop: from now on that band scrolls.
+    if (y >= band.top + edge || liftY - y > SLOP_PX) free.up = true
+    if (y <= band.bottom - edge || y - liftY > SLOP_PX) free.down = true
+    const speed = edgeSpeed(y, band, edge)
+    lift.speed = (speed < 0 && free.up) || (speed > 0 && free.down) ? speed : 0
+    if (lift.speed === 0) lift.rampFrom = null
+    else if (lift.frame === null) lift.frame = requestAnimationFrame(this.tick)
   }
 
-  private readonly tick = () => {
+  private readonly tick = (time: number) => {
     const lift = this.lift
     if (!lift) return
     lift.frame = null
     if (lift.speed === 0) return
+    lift.rampFrom ??= time
     const { scroller } = this.opts
     const before = scroller.y()
-    scroller.by(lift.speed)
+    scroller.by(rampedSpeed(lift.speed, time - lift.rampFrom))
     if (scroller.y() !== before) this.layout()
     lift.frame = requestAnimationFrame(this.tick)
   }
@@ -408,6 +454,7 @@ class Controller {
     if (lift.frame !== null) cancelAnimationFrame(lift.frame)
     lift.frame = null
     lift.speed = 0
+    lift.rampFrom = null
   }
 
   private drop() {

@@ -9,12 +9,16 @@ import {
   CLICK_AFTER_MS,
   dropIndex,
   EDGE_PX,
+  EDGE_RAMP_MS,
   EDGE_SPEED,
+  edgeBand,
   edgeSpeed,
   LIFT_MS,
   landedOffset,
   ordinal,
+  rampedSpeed,
   SETTLE_MS,
+  SLOP_PX,
   type SlotBox,
   shiftOf,
   useDragArrange,
@@ -153,6 +157,26 @@ describe('the rule', () => {
     expect(edgeSpeed(40, edges)).toBe(-EDGE_SPEED) // over the app bar: no faster
     expect(edgeSpeed(700 - EDGE_PX / 2, edges)).toBe(EDGE_SPEED / 2)
     expect(edgeSpeed(699, edges)).toBeGreaterThan(EDGE_SPEED / 2)
+  })
+
+  it('sizes the bands to the room: a phone on its side with Larger text keeps its middle (review M1)', () => {
+    // On its side the list shows between the app bar (126 px) and the screen's foot (360 px).
+    const sideways = { top: 126, bottom: 360 }
+    expect(edgeBand(sideways)).toBeCloseTo(39, 0)
+    expect(edgeBand({ top: 100, bottom: 700 })).toBe(EDGE_PX)
+    // The review's one-place move ended with the finger at 316 px: in the old 64 px band
+    // (from 296), outside the band now (from 321).
+    expect(edgeSpeed(316, sideways)).toBe(0)
+    expect(edgeSpeed(355, sideways)).toBeGreaterThan(0)
+  })
+
+  it('builds the speed up from a pixel a frame over half a second', () => {
+    expect(rampedSpeed(EDGE_SPEED, 0)).toBe(1)
+    expect(rampedSpeed(-EDGE_SPEED, 0)).toBe(-1)
+    expect(rampedSpeed(EDGE_SPEED, EDGE_RAMP_MS / 2)).toBe(EDGE_SPEED / 2)
+    expect(rampedSpeed(EDGE_SPEED, EDGE_RAMP_MS)).toBe(EDGE_SPEED)
+    expect(rampedSpeed(EDGE_SPEED, 5 * EDGE_RAMP_MS)).toBe(EDGE_SPEED)
+    expect(rampedSpeed(0, EDGE_RAMP_MS)).toBe(0)
   })
 
   it('says a place as a trader reads it', () => {
@@ -338,7 +362,9 @@ describe('at the edge of the list on screen', () => {
     const y = press('r1', LONG)
     await wait(LIFT_MS)
     moveTo(590) // 10 px from the bottom edge
-    await wait(16 * 10)
+    await wait(16)
+    expect(page.y).toBe(1) // slow at first
+    await wait(EDGE_RAMP_MS + 16 * 10)
     expect(page.y).toBeGreaterThan(100)
     moveTo(300) // out of the band: it stops
     const stopped = page.y
@@ -361,6 +387,52 @@ describe('at the edge of the list on screen', () => {
     moveTo(5)
     await wait(16 * 40)
     expect(page.y).toBe(0)
+    fireEvent.keyDown(window, { key: 'Escape' })
+  })
+
+  it('never scrolls for a row lifted inside a band and held there, and nothing is saved (review M1)', async () => {
+    // Scrolled so that r6 is the first row on screen, inside the top band (0 to 64 px).
+    page.y = 300
+    const onDrop = vi.fn(() => undefined)
+    render(<Harness keys={LONG} onDrop={onDrop} />)
+    const y = press('r6', LONG)
+    expect(y).toBe(25)
+    await wait(LIFT_MS)
+    moveTo(y - 2) // the finger drifts within the slop and keeps still
+    await wait(700)
+    expect(page.y).toBe(300)
+    lift(y - 2)
+    expect(onDrop).not.toHaveBeenCalled()
+    expect(LONG.map(shift).every((each) => each === '')).toBe(true)
+  })
+
+  it('scrolls from a band it lifted in once the finger moves toward that edge past the slop', async () => {
+    page.y = 300
+    render(<Harness keys={LONG} onDrop={() => undefined} />)
+    const y = press('r6', LONG)
+    await wait(LIFT_MS)
+    moveTo(y - SLOP_PX) // not yet past it
+    await wait(16 * 5)
+    expect(page.y).toBe(300)
+    moveTo(y - SLOP_PX - 2)
+    await wait(16 * 5)
+    expect(page.y).toBeLessThan(300)
+    fireEvent.keyDown(window, { key: 'Escape' })
+  })
+
+  it('scrolls once the finger has left the band it lifted in and comes back into it', async () => {
+    page.y = 300
+    render(<Harness keys={LONG} onDrop={() => undefined} />)
+    const y = press('r6', LONG)
+    await wait(LIFT_MS)
+    moveTo(y + 60) // out of the top band
+    await wait(16 * 5)
+    expect(page.y).toBe(300)
+    moveTo(y + 4) // back in: now it scrolls up, slowly at first
+    await wait(16)
+    expect(page.y).toBe(299)
+    await wait(EDGE_RAMP_MS)
+    expect(page.y).toBeLessThan(250)
     fireEvent.keyDown(window, { key: 'Escape' })
   })
 })
