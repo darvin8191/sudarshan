@@ -72,6 +72,13 @@ const STUDIES = [
 const ICON =
   'inline-flex size-12 shrink-0 items-center justify-center rounded-full outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring'
 
+/**
+ * A calendar read that failed is tried again after these waits during the visit, then every five
+ * minutes (v0.20.0 phone review L7). Each try is a look in the shared book, which asks the server
+ * again only once its own cool-off since the failure has passed: never a tight loop.
+ */
+const CALENDAR_RETRY_MS = [30_000, 60_000, 120_000, 300_000] as const
+
 export default function ComboChartPage() {
   const [query] = useSearchParams()
   const address = useMemo(() => readComboAddress(query.get('legs'), query.get('tf')), [query])
@@ -120,9 +127,25 @@ function ComboScreen({ combination, interval }: { combination: Combination; inte
   useEffect(() => {
     if (!apiKey) return
     let gone = false
-    void sessionCalendarFor(exchange, apiKey).then((read) => !gone && setCalendar(read))
+    let timer: ReturnType<typeof setTimeout> | undefined
+    // Without the hours the screen cannot say "Stale" or "Market closed": a read that failed is
+    // tried again, calmly, for as long as the screen is open (review L7).
+    const read = (tries: number) => {
+      const again = () => {
+        if (gone) return
+        const wait = CALENDAR_RETRY_MS[Math.min(tries, CALENDAR_RETRY_MS.length - 1)]
+        timer = setTimeout(() => read(tries + 1), wait)
+      }
+      void sessionCalendarFor(exchange, apiKey).then((found) => {
+        if (gone) return
+        if (found) setCalendar(found)
+        else again()
+      }, again)
+    }
+    read(0)
     return () => {
       gone = true
+      clearTimeout(timer)
     }
   }, [exchange, apiKey])
   const nowSec = serverClock.seconds()
@@ -260,13 +283,21 @@ function ComboScreen({ combination, interval }: { combination: Combination; inte
           Opens {opensAtWords(opensAt, now)}
         </span>
       )}
+      {/* On its side the strip names the quiet leg too, as the upright screen does (review L2). */}
+      {sideways && quiet && (
+        <span className="text-xs font-semibold whitespace-nowrap text-[color:var(--warning-text)]">
+          No tick from {legWords(quiet.leg, mixedExpiries(combination))}
+        </span>
+      )}
     </span>
   )
 
+  // The page scrolls when the controls above need the room, and the chart keeps a smallest
+  // height (review L1: 52 px of plot on a 320 x 640 phone with Larger text and four legs).
   return (
     <main
       data-combo-chart="true"
-      className="flex h-dvh flex-col overflow-hidden bg-[color:var(--bg-canvas)]"
+      className="flex h-dvh flex-col overflow-x-hidden overflow-y-auto bg-[color:var(--bg-canvas)]"
     >
       {sideways ? (
         <header
@@ -349,7 +380,7 @@ function ComboScreen({ combination, interval }: { combination: Combination; inte
           </fieldset>
         </>
       )}
-      <div className="relative min-h-0 flex-1 bg-card">
+      <div className="relative min-h-52 flex-1 bg-card">
         <div ref={holder} data-combo-canvas="true" className="absolute inset-0" />
         <ChartOverlay load={load} onRetry={() => setAttempt((n) => n + 1)} />
       </div>

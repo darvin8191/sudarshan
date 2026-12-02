@@ -11,6 +11,11 @@
  *
  * Each screen asserts: no sideways scroll; the header and the legs strip inside the width; every
  * link and button at least 48 x 48 CSS px; "Real-time" only once every leg has ticked.
+ *
+ * The market calendar is answered as the server answers it (v0.20.0 phone review L7): the weekly
+ * hours as offsets and an empty holiday list, so "Stale" with the quiet leg named, and "Market
+ * closed" with the next open, are seen in a browser. A size check holds under any stored text size
+ * (review L6): a floor, or the text size the test sets itself.
  */
 import { expect, type Page, test, type WebSocketRoute } from '@playwright/test'
 
@@ -47,10 +52,20 @@ function leg(strike: number, side: 'CE' | 'PE') {
   }
 }
 
-/** Answers the app's calls and plays the feed; returns a way to tick every subscribed leg. */
-async function serve(page: Page, path: string) {
-  await page.clock.install({ time: new Date(CLOCK) })
-  const now = Date.parse(CLOCK)
+/** NFO's weekly hours as `/admin/api/timings` answers them: offsets from midnight in India. */
+const HOURS = ['NSE', 'BSE', 'NFO', 'BFO', 'MCX'].map((exchange) => ({
+  exchange,
+  start_offset: 33_300_000, // 09:15
+  end_offset: 55_800_000, // 15:30
+}))
+
+/**
+ * Answers the app's calls and plays the feed; returns a way to tick the subscribed legs (all, or
+ * those `only` keeps), what was seen, and the screen's clock.
+ */
+async function serve(page: Page, path: string, clock = CLOCK) {
+  await page.clock.install({ time: new Date(clock) })
+  const now = Date.parse(clock)
   const json = (body: unknown, status = 200) => ({
     status,
     contentType: 'application/json',
@@ -93,8 +108,10 @@ async function serve(page: Page, path: string) {
     '/auth/analyzer-mode': () => json({ status: 'success', data: { analyze_mode: false } }),
     '/api/broker/capabilities': () =>
       json({ status: 'success', data: { broker_type: 'equity', leverage_config: false } }),
-    '/admin/api/timings': () => json({ status: 'success', data: [], market_status: timings }),
+    '/admin/api/timings': () => json({ status: 'success', data: HOURS, market_status: timings }),
     '/admin/api/holidays': () => json({ status: 'success', data: [] }),
+    // The holiday list the screen's calendar reads with the hours (none this year here).
+    '/api/v1/market/holidays': () => json({ status: 'success', data: [] }),
     '/api/websocket/config': () =>
       json({ status: 'success', websocket_url: `ws://${new URL(page.url()).host}${WS_PATH}` }),
     '/api/websocket/apikey': () => json({ status: 'success', api_key: 'test-key' }),
@@ -154,10 +171,11 @@ async function serve(page: Page, path: string) {
     }
   )
   const open = new Set<WebSocketRoute>()
-  const ticks = (step = 0) => {
+  const ticks = (step = 0, only: (symbol: string) => boolean = () => true) => {
     for (const socket of open)
       for (const [key, mode] of seen.subscribed) {
         const [exchange, symbol] = key.split(':')
+        if (!only(symbol)) continue
         const strike = Number(symbol.slice(12, -2))
         let data: Record<string, number>
         if (symbol === 'NIFTY') data = { ltp: SPOT + step * 0.35, prev_close: 25_803.9 }
@@ -223,6 +241,14 @@ async function screenChecks(page: Page) {
 }
 
 const STRADDLE = `/chart?legs=NFO:${symbolOf(25_900, 'CE')}*1,NFO:${symbolOf(25_900, 'PE')}*1&tf=5m`
+/** An iron condor: four legs, two of them sold. */
+const CONDOR = `/chart?legs=${[
+  `NFO:${symbolOf(25_700, 'PE')}*1`,
+  `NFO:${symbolOf(25_800, 'PE')}*-1`,
+  `NFO:${symbolOf(26_000, 'CE')}*-1`,
+  `NFO:${symbolOf(26_100, 'CE')}*1`,
+].join(',')}&tf=5m`
+const putOnly = (symbol: string) => !symbol.endsWith('PE')
 
 test.describe('a combination on the full phone chart at 360 x 800', () => {
   test.use({ viewport: { width: 360, height: 800 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true })
@@ -277,6 +303,81 @@ test.describe('a combination on the full phone chart at 360 x 800', () => {
     await page.goBack()
     await expect(page.getByRole('heading', { level: 1, name: 'NIFTY 25,900 straddle · 17 Nov' })).toBeVisible()
   })
+
+  test('names a quiet leg as stale, and says real-time again with its next tick (review L7)', async ({
+    page,
+  }) => {
+    const feed = await serve(page, STRADDLE)
+    feed.ticks(1)
+    await expect(page.getByText('Real-time')).toBeVisible()
+    // 13 s on, the call has ticked again and the put has not.
+    await page.clock.fastForward(13_000)
+    feed.ticks(2, putOnly)
+    await expect(page.getByText(/^Stale · updated 1\ds ago$/)).toBeVisible()
+    await expect(page.getByText(/^No tick from 25,900 PE for 1\ds\.$/)).toBeVisible()
+    await expect(page.getByText('Real-time')).toHaveCount(0)
+    feed.ticks(3)
+    await expect(page.getByText('Real-time')).toBeVisible()
+    await expect(page.getByText(/No tick from/)).toHaveCount(0)
+  })
+
+  test('says the market is closed after the close, with the next open, and never real-time (review L7)', async ({
+    page,
+  }) => {
+    const feed = await serve(page, STRADDLE, `${DAY}T15:47:00+05:30`)
+    await expect(page.getByText('Market closed')).toBeVisible()
+    await expect(page.getByText('Opens Tue 09:15')).toBeVisible()
+    // A stray frame after the close changes nothing.
+    feed.ticks(1)
+    await page.waitForTimeout(500)
+    await expect(page.getByText('Real-time')).toHaveCount(0)
+    await expect(page.getByText('Market closed')).toBeVisible()
+    expect(feed.seen.orders).toBe(0)
+  })
+})
+
+test.describe('four legs on a small phone with Larger text, 320 x 640', () => {
+  test.use({ viewport: { width: 320, height: 640 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true })
+
+  test('keeps the chart at its smallest height and lets the page scroll (review L1)', async ({ page }, info) => {
+    await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+    const feed = await serve(page, CONDOR)
+    await expect(page.getByRole('heading', { level: 1, name: 'NIFTY combination of 4 legs' })).toBeVisible()
+    await expect(page.locator('html')).toHaveAttribute('data-text', 'large')
+    await expect(page.locator('[data-combo-canvas] canvas').first()).toBeVisible()
+    feed.ticks(1)
+    await expect(page.getByText('Real-time')).toBeVisible()
+    await expect(page.getByRole('list', { name: 'Trade the legs' }).getByRole('button')).toHaveCount(4)
+    const sizes = () =>
+      page.evaluate(() => {
+        const main = document.querySelector('[data-combo-chart]') as HTMLElement
+        const box = (document.querySelector('[data-combo-canvas]') as HTMLElement).getBoundingClientRect()
+        return {
+          chart: box.height,
+          top: box.top,
+          bottom: box.bottom,
+          scroll: main.scrollHeight,
+          room: main.clientHeight,
+          screen: window.innerHeight,
+        }
+      })
+    const before = await sizes()
+    info.annotations.push({ type: 'sizes', description: JSON.stringify(before) })
+    await page.screenshot({ path: info.outputPath('combo-condor-320-larger.png') })
+    // At least 160 px of candles above the time axis: the review measured 52.
+    expect(before.chart).toBeGreaterThanOrEqual(192)
+    // The page scrolls instead, and scrolled to its foot the whole chart is on the screen.
+    expect(before.scroll).toBeGreaterThan(before.room)
+    await page.evaluate(() => {
+      const main = document.querySelector('[data-combo-chart]') as HTMLElement
+      main.scrollTop = main.scrollHeight
+    })
+    const after = await sizes()
+    expect(after.top).toBeGreaterThanOrEqual(0)
+    expect(after.bottom).toBeLessThanOrEqual(after.screen)
+    expect(await screenChecks(page)).toEqual({ sideways: false, small: [], outside: [] })
+    expect(feed.seen.orders).toBe(0)
+  })
 })
 
 test.describe('a combination on its side at 800 x 360', () => {
@@ -288,11 +389,32 @@ test.describe('a combination on its side at 800 x 360', () => {
     await expect(strip).toBeVisible()
     feed.ticks(1)
     await expect(page.getByText('Real-time')).toBeVisible()
-    expect((await strip.boundingBox())?.height).toBe(48)
+    // One strip: at least 48 px, and one row of 3rem at whatever text size is stored (review L6:
+    // 54 px with Larger text).
+    const strip3rem = await page.evaluate(() => 3 * Number.parseFloat(getComputedStyle(document.documentElement).fontSize))
+    const height = (await strip.boundingBox())?.height ?? 0
+    expect(height).toBeGreaterThanOrEqual(48)
+    expect(height).toBeLessThanOrEqual(strip3rem + 0.5)
     const canvas = await page.locator('[data-combo-canvas]').boundingBox()
     expect(canvas?.height ?? 0).toBeGreaterThan(280)
     const checks = await screenChecks(page)
     await page.screenshot({ path: info.outputPath('combo-sideways.png') })
     expect(checks).toEqual({ sideways: false, small: [], outside: [] })
+  })
+
+  test('names the quiet leg in the strip, as upright (review L2)', async ({ page }, info) => {
+    const feed = await serve(page, STRADDLE)
+    const strip = page.getByTestId('combo-strip')
+    feed.ticks(1)
+    await expect(strip.getByText('Real-time')).toBeVisible()
+    const oneRow = (await strip.boundingBox())?.height ?? 0
+    await page.clock.fastForward(13_000)
+    feed.ticks(2, putOnly)
+    await expect(strip.getByText(/^Stale · updated 1\ds ago$/)).toBeVisible()
+    await expect(strip.getByText('No tick from 25,900 PE', { exact: true })).toBeVisible()
+    await page.screenshot({ path: info.outputPath('combo-sideways-quiet.png') })
+    // Still the one strip.
+    expect((await strip.boundingBox())?.height).toBe(oneRow)
+    expect(await screenChecks(page)).toEqual({ sideways: false, small: [], outside: [] })
   })
 })

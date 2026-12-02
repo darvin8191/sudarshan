@@ -57,9 +57,17 @@ vi.mock('@/sudarshan/live/useFrameLines', () => ({
     return { lines: made.lines, directions: new Map(), feed: made.feed }
   },
 }))
+/** The market's hours: how many reads were made, and how many more come back empty (failed). */
+const hours = vi.hoisted(() => ({ reads: 0, failing: 0 }))
 vi.mock('@/lib/trading/sessionHours', () => ({
-  sessionCalendarFor: async () =>
-    new SessionCalendar({ timezone: 'Asia/Kolkata', sessions: ['0915-1530:23456'] }),
+  sessionCalendarFor: async () => {
+    hours.reads += 1
+    if (hours.failing > 0) {
+      hours.failing -= 1
+      return null
+    }
+    return new SessionCalendar({ timezone: 'Asia/Kolkata', sessions: ['0915-1530:23456'] })
+  },
 }))
 vi.mock('@/sudarshan/access', () => ({
   usePriceAccess: () => ({ state: 'ready', apiKey: 'test-key' }),
@@ -69,6 +77,20 @@ import ChartPage from './ChartPage'
 // Loaded before the branch asks for it, so its lazy import answers from the module cache.
 import './ComboChartPage'
 import { CARRY_HELP, comboNow, NOT_TRADABLE_LINE } from './ComboParts'
+import { SIDEWAYS_QUERY } from './usePhoneLayout'
+
+/** The phone held on its side: the screen asks the browser, as a phone answers it. Restore it. */
+function onItsSide() {
+  return vi.spyOn(window, 'matchMedia').mockImplementation(
+    (query: string) =>
+      ({
+        matches: query === SIDEWAYS_QUERY,
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }) as unknown as MediaQueryList
+  )
+}
 
 /** Epoch ms of a time in India on Tuesday 1 December 2026, a trading day. */
 const ist = (h: number, m: number, s = 0) => Date.UTC(2026, 11, 1, h, m, s) - 19_800_000
@@ -128,6 +150,8 @@ beforeEach(() => {
     [`NFO:${PE}`, line(PE, 88.1, 95, ist(10, 1, 59))],
   ])
   made.feed = { connected: true, fallback: false, epoch: 1 }
+  hours.reads = 0
+  hours.failing = 0
 })
 afterEach(() => {
   vi.useRealTimers()
@@ -207,6 +231,44 @@ describe('the value and its freshness', () => {
     expect(screen.getByText('Market closed')).toBeInTheDocument()
     expect(screen.getByText('Opens Wed 09:15')).toBeInTheDocument()
     expect(screen.queryByText('Real-time')).toBeNull()
+  })
+
+  it('names the quiet leg on its side too, in the one strip (review L2)', async () => {
+    const sideways = onItsSide()
+    try {
+      made.lines.set(`NFO:${PE}`, line(PE, 88.1, 95, ist(10, 1, 46)))
+      await show(STRADDLE)
+      const strip = screen.getByTestId('combo-strip')
+      expect(strip).toHaveTextContent(/Stale · updated 14s ago/)
+      expect(strip).toHaveTextContent('No tick from 25,900 PE')
+      expect(screen.queryByText('Real-time')).toBeNull()
+    } finally {
+      sideways.mockRestore()
+    }
+  })
+
+  it('reads the market hours again when a read fails, calmly, and stops once it has them (review L7)', async () => {
+    vi.setSystemTime(ist(16, 10))
+    hours.failing = 5
+    await show(STRADDLE)
+    expect(hours.reads).toBe(1)
+    expect(screen.queryByText('Market closed')).toBeNull()
+    // 30 s, 60 s, 120 s, 300 s apart, never sooner.
+    const reads: number[] = []
+    for (const wait of [30_000, 60_000, 120_000, 300_000]) {
+      await act(async () => vi.advanceTimersByTimeAsync(wait - 1_000))
+      reads.push(hours.reads)
+      await act(async () => vi.advanceTimersByTimeAsync(1_000))
+      reads.push(hours.reads)
+    }
+    expect(reads).toEqual([1, 2, 2, 3, 3, 4, 4, 5])
+    expect(screen.queryByText('Market closed')).toBeNull()
+    // The next try, five minutes on, has the hours: the screen says so, and asks no more.
+    await act(async () => vi.advanceTimersByTimeAsync(300_000))
+    expect(hours.reads).toBe(6)
+    expect(screen.getByText('Market closed')).toBeInTheDocument()
+    await act(async () => vi.advanceTimersByTimeAsync(3_600_000))
+    expect(hours.reads).toBe(6)
   })
 
   it('works out the line from each leg and its previous close, sold legs minus', () => {
