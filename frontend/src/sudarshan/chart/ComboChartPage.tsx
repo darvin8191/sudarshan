@@ -293,7 +293,9 @@ function ComboScreen({ combination, interval }: { combination: Combination; inte
   )
 
   // The page scrolls when the controls above need the room, and the chart keeps a smallest
-  // height (review L1: 52 px of plot on a 320 x 640 phone with Larger text and four legs).
+  // height (review L1: 52 px of plot on a 320 x 640 phone with Larger text and four legs). 12rem
+  // leaves about 180 px of candles there, and binds on no common phone that had 160 px already
+  // (360 x 740 with Larger text, Compact rows and four legs gives the chart 228 px).
   return (
     <main
       data-combo-chart="true"
@@ -380,7 +382,7 @@ function ComboScreen({ combination, interval }: { combination: Combination; inte
           </fieldset>
         </>
       )}
-      <div className="relative min-h-52 flex-1 bg-card">
+      <div className="relative min-h-48 flex-1 bg-card">
         <div ref={holder} data-combo-canvas="true" className="absolute inset-0" />
         <ChartOverlay load={load} onRetry={() => setAttempt((n) => n + 1)} />
       </div>

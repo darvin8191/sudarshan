@@ -364,8 +364,9 @@ test.describe('four legs on a small phone with Larger text, 320 x 640', () => {
     const before = await sizes()
     info.annotations.push({ type: 'sizes', description: JSON.stringify(before) })
     await page.screenshot({ path: info.outputPath('combo-condor-320-larger.png') })
-    // At least 160 px of candles above the time axis: the review measured 52.
-    expect(before.chart).toBeGreaterThanOrEqual(192)
+    // At least 160 px of candles above the time axis, which takes about 36 px with Larger text
+    // (the review's 360 x 740 figures: a 228 px chart, 192 px of candles): the review measured 52.
+    expect(before.chart).toBeGreaterThanOrEqual(160 + 36)
     // The page scrolls instead, and scrolled to its foot the whole chart is on the screen.
     expect(before.scroll).toBeGreaterThan(before.room)
     await page.evaluate(() => {
