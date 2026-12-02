@@ -2,6 +2,9 @@
  * Select Broker on the phone (v0.19.0 phone review L1), in a real browser: the page where the
  * owner starts a manual Upstox login when the morning's auto-login has failed. At 360 x 800, and
  * at 320 x 640 with Larger text, it does not scroll sideways and Sign out stays on the screen.
+ * Broker Configuration on the same two screens (v0.20.0 phone review L3): its back link, broker
+ * box, key boxes, Save and Forget this broker are 48 dp targets, each proved by a tap inside the
+ * target and outside the 36 px control it was (20 px for the back link).
  * Nothing reaches a server: every answer is a fixture here. Every value is synthetic.
  *
  *   npx playwright test -c playwright.sd.config.ts e2e/sd-broker-select.spec.ts
@@ -107,6 +110,78 @@ for (const screen of [
         body: await page.screenshot(),
         contentType: 'image/png',
       })
+    })
+  })
+}
+
+/**
+ * A tap 22 px below a control's middle: inside a 48 dp target (24 px each way, 27 with Larger
+ * text), outside the 36 px control it was (18 px each way, 20.25 with Larger text).
+ */
+async function tapBelowMiddle(page: Page, box: { x: number; y: number; width: number; height: number }) {
+  await page.touchscreen.tap(box.x + Math.min(box.width / 2, 40), box.y + box.height / 2 + 22)
+}
+
+for (const screen of [
+  { name: '360 x 800', width: 360, height: 800, larger: false },
+  { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true },
+]) {
+  test.describe(`Broker Configuration on the phone, ${screen.name} (v0.20.0 phone review L3)`, () => {
+    test.use({ viewport: { width: screen.width, height: screen.height }, hasTouch: true, isMobile: true })
+
+    test('every control is a 48 dp target, and a tap at its edge works', async ({ page }, info) => {
+      if (screen.larger)
+        await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      await serve(page)
+      await page.goto('/broker/config?broker=upstox')
+      await expect(page.getByRole('heading', { name: 'Broker Configuration' })).toBeVisible()
+      await expect(page.getByLabel('API Secret')).toBeVisible()
+
+      const small = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>('a[href], button, input, select')]
+          .filter((el) => {
+            const box = el.getBoundingClientRect()
+            if (box.width === 0 || box.height === 0) return false
+            return box.height < 47.5 || (el.tagName !== 'INPUT' && box.width < 47.5)
+          })
+          .map((el) => `${el.tagName} ${(el.textContent || el.id).trim()} ${el.getBoundingClientRect().height}`)
+      )
+      await info.attach(`broker-config-${screen.width}`, { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' })
+      expect(small, 'controls under 48 dp').toEqual([])
+      const width = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+      expect(width, 'no sideways page scroll').toBeLessThanOrEqual(0)
+
+      // Each key box takes a tap at its edge.
+      for (const id of ['broker-field-api_key', 'broker-field-api_secret', 'broker-redirect-url']) {
+        const box = page.locator(`#${id}`)
+        await box.scrollIntoViewIfNeeded()
+        await tapBelowMiddle(page, (await box.boundingBox()) as DOMRect)
+        await expect(box, `${id} takes a tap at its edge`).toBeFocused()
+      }
+
+      // Save, with a new secret for Upstox (logged in): its question opens, and nothing is sent.
+      await page.locator('#broker-field-api_secret').fill('new-secret-value')
+      const save = page.getByRole('button', { name: 'Save', exact: true })
+      await save.scrollIntoViewIfNeeded()
+      await tapBelowMiddle(page, (await save.boundingBox()) as DOMRect)
+      await expect(page.getByRole('dialog', { name: 'End your Upstox session?' })).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+
+      // Forget this broker: its question opens.
+      const forget = page.getByRole('button', { name: 'Forget this broker' })
+      await forget.scrollIntoViewIfNeeded()
+      await tapBelowMiddle(page, (await forget.boundingBox()) as DOMRect)
+      await expect(page.getByRole('dialog', { name: 'Forget Upstox?' })).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+
+      // The back link, as a 48 dp row.
+      const back = page.getByRole('link', { name: 'Back to Select Broker' })
+      await back.scrollIntoViewIfNeeded()
+      await tapBelowMiddle(page, (await back.boundingBox()) as DOMRect)
+      await expect(page).toHaveURL(/\/broker$/)
+      await expect(page.getByTestId('broker-card-upstox')).toBeVisible()
     })
   })
 }

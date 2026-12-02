@@ -46,6 +46,8 @@ import { useOpenGuard } from '@/sudarshan/watchlist/openGuard'
  */
 
 const KEEP_HINT = 'Leave blank to keep the saved value.'
+/** SUDARSHAN (v0.20.0 phone review L3): every control here is a 48 dp touch target (rules file). */
+const TARGET = 'min-h-12'
 
 type Drafts = Partial<Record<BrokerKeyName, string>>
 
@@ -81,6 +83,7 @@ function FieldInput({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={field.saved ? KEEP_HINT : `Enter ${field.label}`}
+        className={TARGET}
       />
       <p className="text-xs text-muted-foreground">
         {inOurName(field.hint)}
@@ -274,7 +277,7 @@ export default function BrokerConfig() {
         <div className="space-y-2">
           <Link
             to="/broker"
-            className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+            className={`inline-flex ${TARGET} items-center gap-1 text-sm text-muted-foreground hover:text-foreground`}
           >
             <ArrowLeft className="h-4 w-4" />
             Back to Select Broker
@@ -315,7 +318,7 @@ export default function BrokerConfig() {
                   id="broker-select"
                   value={selected}
                   onChange={(e) => chooseBroker(e.target.value)}
-                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm text-foreground shadow-xs focus-visible:border-ring focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                  className={`flex h-9 ${TARGET} w-full rounded-md border border-input bg-background px-3 py-1 text-sm text-foreground shadow-xs focus-visible:border-ring focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50`}
                 >
                   <option value="">Select a broker...</option>
                   {brokers.map((b) => (
@@ -364,6 +367,7 @@ export default function BrokerConfig() {
                         value={redirectDraft}
                         onChange={(e) => setRedirectDraft(e.target.value)}
                         placeholder={redirectAutomatic}
+                        className={TARGET}
                       />
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="text-xs text-muted-foreground">
@@ -377,7 +381,7 @@ export default function BrokerConfig() {
                             type="button"
                             variant="link"
                             size="sm"
-                            className="h-auto p-0"
+                            className={`h-auto ${TARGET} p-0`}
                             onClick={() => setRedirectDraft(redirectAutomatic)}
                           >
                             <RotateCcw className="mr-1 h-3 w-3" />
@@ -400,7 +404,7 @@ export default function BrokerConfig() {
                   )}
 
                   <div className="flex flex-wrap gap-3">
-                    <Button type="submit" disabled={saving || !hasChanges}>
+                    <Button type="submit" disabled={saving || !hasChanges} className={TARGET}>
                       {saving ? (
                         <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                       ) : (
@@ -412,7 +416,7 @@ export default function BrokerConfig() {
                       <Button
                         type="button"
                         variant="outline"
-                        className="text-destructive"
+                        className={`${TARGET} text-destructive`}
                         disabled={forgetting}
                         onClick={() => setConfirmForget(true)}
                       >
@@ -421,7 +425,7 @@ export default function BrokerConfig() {
                       </Button>
                     )}
                     {broker.configured && !broker.active && (
-                      <Button asChild type="button" variant="ghost">
+                      <Button asChild type="button" variant="ghost" className={TARGET}>
                         <Link to="/broker">Log in</Link>
                       </Button>
                     )}
