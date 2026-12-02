@@ -169,6 +169,12 @@ nothing and answers every request as switched off until it is on, and once on it
 until the letterbox's set-up has been run ("The TRINETRA view" below). The line has no old
 value, so an owner who turns it on keeps it on through later deploys.
 
+`VALID_BROKERS  upstox` (M18.2) makes Select Broker list Upstox alone: SUDARSHAN logs in to no
+other broker, and nothing it runs loads another broker's plugin. Its old values are the full lists
+OpenAlgo's `.sample.env` shipped from 8 Oct 2026, so an `.env` made from any of them gets `upstox`,
+and a list the owner wrote himself stays. An upstream merge that adds a broker to `.sample.env`
+adds the new list to the line; `test_deploy_env.py` fails until it does.
+
 ## NSE calendar lines that ship with a release (M0.1)
 
 Nobody edits the server's day files by hand either. `/etc/sudarshan/nse_holidays.txt` (days NSE is

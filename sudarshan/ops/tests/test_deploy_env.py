@@ -330,7 +330,9 @@ def test_the_shipped_list_on_a_fresh_install(tmp_path):
     assert after["MCP_OAUTH_WRITE_SCOPE_ENABLED"] == "False"
     assert after["MCP_OAUTH_REQUIRE_APPROVAL"] == "True"
     assert after["MCP_HTTP_ENABLED"] == "False"  # and remote MCP itself stays off
+    assert after["VALID_BROKERS"] == "upstox"  # M18.2: Select Broker lists Upstox only
     managed = {
+        "VALID_BROKERS",
         "SUDARSHAN_AUTOMATION",
         "SUDARSHAN_GTT_PROTECT",
         "OPENALGO_MCP_READ_ONLY",
@@ -674,3 +676,73 @@ def test_the_charts_switch_ships_off_and_an_owners_on_stays(tmp_path, owners):
     assert env.startswith(original), "the owner's line stays byte for byte"
     assert _read_by_openalgo(env)["SUDARSHAN_CHARTS_SYNC"] == owners.decode().strip("'")
     assert "SUDARSHAN_CHARTS_SYNC left alone: the owner chose its value" in out
+
+
+# -- VALID_BROKERS: Select Broker lists Upstox only -----------------------------------------------
+
+
+def _broker_line() -> list[str]:
+    (line,) = [w for w in _shipped_words() if w[0] == "VALID_BROKERS"]
+    return line
+
+
+def test_the_samples_broker_list_is_one_the_deploy_replaces():
+    """The value is upstox, and the old values are full lists OpenAlgo shipped: today's .sample.env
+    list among them, so an upstream merge that adds a broker to it fails here until its list is
+    added (an .env made from it would otherwise keep every broker)."""
+    words = _broker_line()
+    assert words[1] == "upstox"
+    sample = _read_by_openalgo((REPO / ".sample.env").read_bytes())["VALID_BROKERS"]
+    assert sample in words[2:]
+    assert all("upstox" in old.split(",") and old.count(",") >= 30 for old in words[2:])
+
+
+@pytest.mark.parametrize("index", range(4))
+def test_an_upstream_default_list_becomes_upstox(tmp_path, index):
+    """Each list .sample.env shipped since before the fork's base, written as .sample.env writes
+    it, is replaced in place; every other line stays."""
+    old = _broker_line()[2 + index]
+    original = b"APP_KEY = 'k'\nVALID_BROKERS = '" + old.encode() + b"'\nFLASK_PORT='5000'\n"
+    env, out = _applied(tmp_path, original, SHIPPED_LIST.read_bytes())
+    assert b"\nVALID_BROKERS = 'upstox'\nFLASK_PORT='5000'\n" in env
+    assert _read_by_openalgo(env)["VALID_BROKERS"] == "upstox"
+    assert "set VALID_BROKERS='upstox' in place of a default an earlier release shipped" in out
+
+
+def test_a_missing_broker_list_is_added_as_upstox(tmp_path):
+    env, out = _applied(tmp_path, b"APP_KEY='k'\n", SHIPPED_LIST.read_bytes())
+    assert _read_by_openalgo(env)["VALID_BROKERS"] == "upstox"
+    assert "added VALID_BROKERS='upstox'" in out
+
+
+@pytest.mark.parametrize("owners", [b"'upstox,zerodha'", b"'zerodha'", b"upstox,dhan"])
+def test_a_broker_list_the_owner_wrote_stays(tmp_path, owners):
+    original = b"APP_KEY='k'\nVALID_BROKERS=" + owners + b"\n"
+    env, out = _applied(tmp_path, original, SHIPPED_LIST.read_bytes())
+    assert env.startswith(original), "the owner's line stays byte for byte"
+    assert "VALID_BROKERS left alone: the owner chose its value" in out
+
+
+def test_select_broker_then_lists_upstox_alone(tmp_path, monkeypatch):
+    """What the deploy writes is what Select Broker lists (utils.broker_keys.enabled_brokers)."""
+    from utils import broker_keys
+
+    sample = (REPO / ".sample.env").read_bytes()
+    env, _out = _applied(tmp_path, sample, SHIPPED_LIST.read_bytes())
+    monkeypatch.setenv("VALID_BROKERS", _read_by_openalgo(env)["VALID_BROKERS"])
+    assert broker_keys.enabled_brokers() == ["upstox"]
+
+
+def test_sudarshan_needs_no_other_broker_plugin():
+    """Nothing SUDARSHAN ships imports another broker's plugin, so listing Upstox alone takes
+    nothing from it (OpenAlgo loads a broker's plugin only for a login to that broker)."""
+    import re
+
+    pattern = re.compile(r"(?:from|import)\s+broker\.(\w+)")
+    found = {
+        match.group(1): str(path.relative_to(REPO))
+        for path in (REPO / "sudarshan").rglob("*.py")
+        if "tests" not in path.parts
+        for match in pattern.finditer(path.read_text(encoding="utf-8"))
+    }
+    assert set(found) <= {"upstox"}, found
