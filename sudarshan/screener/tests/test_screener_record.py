@@ -231,6 +231,7 @@ def test_the_record_is_claimed_in_its_window_and_written_at_its_instants(world):
     asyncio.run(source.claim())
     assert source.feed.dropped == 1
     assert source.record_status()["missed"] == {}
+    assert source.record_status()["left_out"] == {}, "everything fitted: nothing said"
 
     # the next day: yesterday's OI reaches a run, and the IV history its rank
     clock["now"] = ms("2026-10-29", "09:14")
@@ -437,14 +438,29 @@ def test_step_seven_waits_while_the_service_holds_the_file(schema_six):
 
 
 # ---- the record alone, the screener off (N3.4) ------------------------------------------------------
-def _service(tmp_path, env: dict, jobs: dict) -> Service:
+def _service(tmp_path, env: dict, jobs: dict, **extra) -> Service:
     with closing(socket.socket()) as free:
         free.bind(("127.0.0.1", 0))
         port = str(free.getsockname()[1])
     settings = config.Settings.from_env(
         {"SUDARSHAN_SCREENER_STATE_DIR": str(tmp_path), "SUDARSHAN_SCREENER_HTTP_PORT": port, **env}
     )
-    return Service(settings, None, jobs=jobs, off_jobs={"claims": jobs["claims"]})
+    return Service(settings, None, jobs=jobs, off_jobs={"claims": jobs["claims"]}, **extra)
+
+
+def _health_once_running(service: Service, started: list) -> dict:
+    async def go():
+        task = asyncio.create_task(service.run())
+        for _ in range(100):
+            await asyncio.sleep(0.01)
+            if started:
+                break
+        health = service.health()["screener_state"]
+        service.stop()
+        await task
+        return health
+
+    return asyncio.run(go())
 
 
 @pytest.mark.parametrize(
@@ -482,6 +498,41 @@ def test_the_record_runs_alone_while_the_screener_is_off(tmp_path, env, store, r
     assert started == ran and health["store"] == store
     assert health["record"] == ("on" if env else "off") and health["enabled"] is False
     assert service.record_only is bool(env)
+
+
+@pytest.mark.parametrize(
+    ("refusal", "sentence"),
+    [
+        (
+            lambda: store_module.StoreError(store_module.WORDS["opened"], "disk I/O error"),
+            store_module.WORDS["opened"],
+        ),
+        (lambda: migrations.SchemaTooNew(8, 7), migrations.SchemaTooNew.WORDS),
+    ],
+    ids=["file_refused", "newer_release"],
+)
+def test_a_record_that_cannot_open_its_file_says_why_in_health(tmp_path, refusal, sentence):
+    """v0.20.0 server review L3: switched on with screener.db refusing to open, the record said
+    only "off" in /health, as if the switch had not taken; the cause was in the journal alone."""
+    started: list[str] = []
+
+    def job(name):
+        async def run(service):
+            started.append(name)
+            await asyncio.sleep(3600)
+
+        return run
+
+    def refuse(settings):
+        raise refusal()
+
+    jobs = {n: job(n) for n in ("feed", "runner", "outbox", "claims")}
+    service = _service(tmp_path, {"SUDARSHAN_SCREENER_RECORD": "on"}, jobs, opener=refuse)
+    health = _health_once_running(service, started)
+    store_module.stop()
+    assert (health["record"], health["store"], service.record_only) == ("off", "closed", False)
+    assert health["reason"] == f"The day's closing record does not run. {sentence}"
+    assert started == ["claims"], "the off-time claims job, as with both switches off"
 
 
 def test_the_switch_is_read_and_ships_off():
@@ -566,3 +617,30 @@ def test_the_record_never_takes_the_claim_past_the_feed_quota(world, monkeypatch
     _feed(source, ms(DAY, "15:10:01"))
     _step(source, ms(DAY, "15:10:02"))
     assert len(source.keys) == 10, "a claim over the quota is refused whole by the feed"
+
+
+def test_the_record_keys_the_quota_left_out_are_named_in_the_journal_and_health(
+    world, monkeypatch, caplog
+):
+    """v0.20.0 server review L2: with the screens' limit raised and filled, the record's keys past
+    the quota were left out in silence, and NIFTY's 15:25 and 15:50 rows stayed empty."""
+    from sudarshan.screener import runtime
+
+    store, make, clock = world
+    monkeypatch.setattr(runtime, "FEED_QUOTA", 10)
+    source = make()
+    _start(source, clock["now"])
+    _step(source, ms(DAY, "15:10"))
+    _feed(source, ms(DAY, "15:10:01"))
+    with caplog.at_level("INFO", logger="sudarshan.screener"):
+        _step(source, ms(DAY, "15:10:02"))
+        _step(source, ms(DAY, "15:10:03"))  # the same cut is said once
+    record_keys = {m.key for m in source.members({"kind": "record", "underlying": "NIFTY"})}
+    left_out = source.record_status()["left_out"]
+    assert left_out == {"NIFTY strikes and future": len(record_keys - source.keys)}
+    assert left_out["NIFTY strikes and future"] > 0
+    said = [r.getMessage() for r in caplog.records if "left out" in r.getMessage()]
+    assert len(said) == 1 and "NIFTY strikes and future" in said[0], said
+    assert "Lower SUDARSHAN_SCREENER_MAX_KEYS by at least" in said[0]
+    _step(source, ms(DAY, "15:46:01"))
+    assert source.record_status()["left_out"] == left_out, "kept for the day once the window shut"
