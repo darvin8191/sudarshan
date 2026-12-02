@@ -411,7 +411,8 @@ def test_an_account_with_no_active_segment_pauses_with_its_own_sentence(ready_va
         return request_token(client, UPSTOX_API_BASE, api_key, code, pin)
 
     link = FakeLink()
-    assert make_run(ready_vault, calendar, link=link, upstox=upstox).execute() == EXIT_FAILED
+    with client:
+        assert make_run(ready_vault, calendar, link=link, upstox=upstox).execute() == EXIT_FAILED
     state = ready_vault.state()
     assert (state.last_code, state.paused_code) == ("account_inactive", "account_inactive")
     (report,) = link.reports("failed")
