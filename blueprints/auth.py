@@ -1581,11 +1581,13 @@ def end_broker_session_for_switch(username, live, chosen, after=None):
             clear_cache_on_logout()
         except Exception:
             logger.exception("Error clearing the symbol cache on a broker switch")
+        # SUDARSHAN (v0.20.0 phone review L4): in SUDARSHAN's name, with what to do next.
         socketio.emit(
             "force_logout",
             {
-                "message": f"OpenAlgo was logged out of {broker_title(live)} because a login to "
-                f"{broker_title(chosen)} completed."
+                "message": f"SUDARSHAN ended its {broker_title(live)} session because a login to "
+                f"{broker_title(chosen)} completed. Sign in again to carry on with "
+                f"{broker_title(chosen)}."
             },
         )
 

@@ -281,8 +281,12 @@ def save_broker(broker):
     if has_keys and live_broker() == broker:
         from blueprints.auth import end_broker_session_keeping_this_browser
 
+        # SUDARSHAN (v0.20.0 phone review L4): the other devices read this, so it names SUDARSHAN,
+        # the cause and what to do next.
         end_broker_session_keeping_this_browser(
-            session["user"], f"OpenAlgo was logged out of {name}: new keys were saved for it."
+            session["user"],
+            f"SUDARSHAN ended its {name} session because new {name} keys were saved. "
+            f"Sign in again, then log in to {name} to use them.",
         )
         signed_out = True
 
@@ -337,8 +341,12 @@ def forget_broker(broker):
             return _error(refusal, 409)
         from blueprints.auth import end_broker_session_keeping_this_browser
 
+        # SUDARSHAN (v0.20.0 phone review L4): in SUDARSHAN's name, with the cause and what next.
         end_broker_session_keeping_this_browser(
-            session["user"], f"OpenAlgo was logged out of {name}: its keys were forgotten."
+            session["user"],
+            f"SUDARSHAN ended its {name} session because the {name} keys were forgotten. "
+            f"Sign in again; to trade through {name}, save its keys in Broker Configuration "
+            "and log in.",
         )
         signed_out = True
 

@@ -3827,3 +3827,66 @@ def test_only_a_browser_on_a_broker_is_held_to_it(stores):
         before_broker_login = auth_db.get_auth_token(USER)
 
     assert outside == api_request == before_broker_login == "tok"
+
+
+# --------------------------------------------------------------------------
+# SUDARSHAN (v0.20.0 phone review L4): what the other devices are told
+# --------------------------------------------------------------------------
+
+
+def _notices(monkeypatch):
+    """The force_logout sentences the other devices are sent, in order."""
+    told = []
+
+    def emit(event, data=None, **kwargs):
+        if event == "force_logout":
+            told.append(data["message"])
+
+    monkeypatch.setattr(auth_bp_module.socketio, "emit", emit)
+    return told
+
+
+def test_sudarshan_new_keys_tell_the_other_devices_why_and_what_next(
+    stores, environment, monkeypatch
+):
+    told = _notices(monkeypatch)
+    _save_fyers()
+    _logged_in("fyers")
+
+    _put(_signed_in(_app()), "fyers", sign_out=True, api_secret="new-secret")
+
+    assert told == [
+        "SUDARSHAN ended its Fyers session because new Fyers keys were saved. "
+        "Sign in again, then log in to Fyers to use them."
+    ]
+
+
+def test_sudarshan_a_forget_tells_the_other_devices_why_and_what_next(
+    stores, environment, monkeypatch
+):
+    told = _notices(monkeypatch)
+    _save_fyers()
+    _logged_in("fyers")
+
+    _forget(_signed_in(_app()), "fyers", sign_out=True)
+
+    assert told == [
+        "SUDARSHAN ended its Fyers session because the Fyers keys were forgotten. Sign in again; "
+        "to trade through Fyers, save its keys in Broker Configuration and log in."
+    ]
+
+
+def test_sudarshan_a_switch_tells_the_other_devices_why_and_what_next(
+    stores, environment, monkeypatch
+):
+    told = _notices(monkeypatch)
+    _logged_in("zerodha")
+
+    with _app().test_request_context("/"):
+        auth_bp_module.end_broker_session_for_switch(USER, "zerodha", "fyers")
+
+    assert told == [
+        "SUDARSHAN ended its Zerodha session because a login to Fyers completed. "
+        "Sign in again to carry on with Fyers."
+    ]
+    assert not any("OpenAlgo" in each for each in told)
