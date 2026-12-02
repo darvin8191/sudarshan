@@ -68,6 +68,9 @@ const LOGIN_ERRORS: Record<string, string> = {
   // was at the broker's site.
   signed_out:
     'Your SUDARSHAN sign-in ended while this broker login was in progress. Sign in and log in to the broker again.',
+  // SUDARSHAN: Upstox refused an account with no active trading segment (UDAPI100058).
+  account_inactive:
+    "Upstox reports no active trading segment on this account. This happens when an account has had no trade for 24 months (SEBI's rule), or when a segment was turned off with Upstox's kill switch. Reactivate it in the Upstox app (Trading segments, or Reactivate account), then log in again.",
 }
 const LOGIN_FAILED = 'The broker login did not complete. Try again.'
 

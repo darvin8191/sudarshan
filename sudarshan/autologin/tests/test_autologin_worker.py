@@ -16,6 +16,9 @@ from autologin_fakes import (
     FAKE_PIN,
     FAKE_TOKEN,
     FAKE_TOTP_SECRET,
+    INACTIVE_ANSWER,
+    INACTIVE_SENTENCE,
+    INACTIVE_STATUS,
     MONDAY_0835,
     FakeClock,
     FakeLink,
@@ -388,6 +391,41 @@ def test_credential_problems_pause_scheduled_runs(ready_vault, calendar, code, p
     reminders = link.reports("failed")[1:]
     assert len(reminders) == 1 and "Auto-login is paused until" in reminders[0]["telegram"]
     assert reminders[0]["telegram"].count("paused") == 1
+
+
+def test_an_account_with_no_active_segment_pauses_with_its_own_sentence(ready_vault, calendar):
+    """Field incident, Mon 30 Nov 2026: Upstox's real answer, through the real token call. The
+    notice sends the owner to the Upstox app, never to his TOTP key or PIN, and never to a login by
+    hand, which Upstox refuses too; the next trading day's reminder says the same."""
+    import httpx
+
+    from sudarshan.autologin.upstox import UPSTOX_API_BASE, request_token
+
+    client = httpx.Client(
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(INACTIVE_STATUS, json=INACTIVE_ANSWER)
+        )
+    )
+
+    def upstox(api_key, code, pin):
+        return request_token(client, UPSTOX_API_BASE, api_key, code, pin)
+
+    link = FakeLink()
+    with client:
+        assert make_run(ready_vault, calendar, link=link, upstox=upstox).execute() == EXIT_FAILED
+    state = ready_vault.state()
+    assert (state.last_code, state.paused_code) == ("account_inactive", "account_inactive")
+    (report,) = link.reports("failed")
+    assert report["telegram"] == (
+        f"सुदर्शन / SUDARSHAN\nUpstox auto-login failed. {INACTIVE_SENTENCE} Auto-login is paused "
+        "until then. Logging in by hand is refused too until the account is active again."
+    )
+    assert state.last_message == f"{INACTIVE_SENTENCE} Auto-login is paused until then."
+
+    tuesday = MONDAY_0835 + timedelta(days=1)
+    assert make_run(ready_vault, calendar, link=link, at=tuesday).execute() == EXIT_FAILED
+    reminder = link.reports("failed")[1]["telegram"]
+    assert reminder == report["telegram"], "the reminder names the same cause and step"
 
 
 def test_rate_limited_sets_a_cooldown_and_retries_at_the_next_slot(ready_vault, calendar):

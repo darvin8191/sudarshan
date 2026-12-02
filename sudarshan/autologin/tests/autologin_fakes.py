@@ -55,6 +55,36 @@ def error_payload(code: str, message: str = "error") -> dict:
     }
 
 
+#: Upstox's answer (HTTP 401) to every login from the owner's server from Mon 30 Nov 2026: the
+#: account was turned off after 24 months with no trade. A segment turned off with Upstox's kill
+#: switch is answered the same way.
+INACTIVE_STATUS = 401
+INACTIVE_ANSWER = {
+    "status": "error",
+    "errors": [
+        {
+            "errorCode": "UDAPI100058",
+            "message": (
+                "No segments for these users are active. Manual reactivation is recommended "
+                "from Upstox app/web."
+            ),
+            "propertyPath": None,
+            "invalidValue": None,
+            "error_code": "UDAPI100058",
+            "property_path": None,
+            "invalid_value": None,
+        }
+    ],
+}
+#: What the owner reads for it (the Auto login page; Telegram adds the pause and the next step).
+INACTIVE_SENTENCE = (
+    "Upstox reports no active trading segment on this account. This happens when an account has "
+    "had no trade for 24 months (SEBI's rule), or when a segment was turned off with Upstox's kill "
+    "switch. Reactivate it in the Upstox app (Trading segments, or Reactivate account), then save "
+    "the PIN again on the Auto login page."
+)
+
+
 class FakeUpstox:
     """The TOTP token endpoint on 127.0.0.1, recording every request it receives.
 

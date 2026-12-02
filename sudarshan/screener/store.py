@@ -1311,19 +1311,19 @@ class Tx:
         return self._all(query.order_by(t.c.key, t.c.tf))
 
     def daily_put(self, table: str, rows: Iterable[Mapping[str, Any]]) -> int:
-        """``oi_daily`` or ``iv_daily`` rows; a day already there is replaced."""
+        """``oi_daily`` or ``iv_daily`` rows; a day already there is replaced (its primary key is
+        the key or underlying and the session). One executemany for all of them (v0.20.0 server
+        review L1: a row at a time held the day's OI write for 700 rows); a column a row leaves out
+        is NULL, as it was for a row inserted alone."""
         if table not in ("oi_daily", "iv_daily"):
             raise ValueError(f"not a daily store: {table!r}")
-        t = self._t(table)
-        first = "key" if table == "oi_daily" else "underlying"
-        count = 0
-        for row in rows:
-            self.conn.execute(
-                delete(t).where(t.c[first] == row[first], t.c.session == row["session"])
-            )
-            self.conn.execute(insert(t).values(**row))
-            count += 1
-        return count
+        given = [dict(row) for row in rows]
+        if not given:
+            return 0
+        names = sorted(set().union(*given))
+        params = [{name: row.get(name) for name in names} for row in given]
+        self.conn.execute(insert(self._t(table)).prefix_with("OR REPLACE"), params)
+        return len(params)
 
     def daily(self, table: str, name: str, limit: int = 400) -> list[dict[str, Any]]:
         """A key's (or underlying's) days, newest first."""
@@ -1545,6 +1545,12 @@ class ScreenerStore:
         """``fn(tx)`` in one IMMEDIATE transaction on the store thread: all of it, or none."""
         who = self._who(who)
         return _on_writer(lambda: self._write_here(who, fn))
+
+    async def awrite[T](self, who: str, fn: Callable[[Tx], T]) -> T:
+        """``write``, awaited: the service's loop runs on while the store thread writes (the day's
+        record, v0.20.0 server review L1). Only plain values come back, as from ``aread``."""
+        who = self._who(who)
+        return await asyncio.wrap_future(_executor().submit(self._write_here, who, fn))
 
     def _write_here[T](self, who: str, fn: Callable[[Tx], T]) -> T:
         try:

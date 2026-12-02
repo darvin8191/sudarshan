@@ -263,6 +263,8 @@ class LiveSource:
         self._outside: frozenset[str] = frozenset()
         self._record_open = False
         self.record_words: dict[str, Any] = {}
+        #: The record's keys the feed quota left out today, by set (review L2).
+        self.record_left_out: dict[str, int] = {}
 
     # ---- runs.Source --------------------------------------------------------------------------------
     def members(self, universe_spec: Mapping[str, Any]) -> Sequence[Member]:
@@ -511,15 +513,19 @@ class LiveSource:
         self._rebuild_market(now)
         self._restore(now)
         self._restore_pauses(now)
-        self._read_record(day)
+        # today's record is read by read_record, which the feed job awaits next (review L1)
+        self.instants, self.record_left_out = None, {}
+        self.prev_oi, self.iv_history, self.vix_history, self.iv_before = {}, {}, (), {}
         return True
 
     # ---- the day's closing record (M9.25: record.py) -----------------------------------------------
-    def _read_record(self, day: date) -> None:
+    async def read_record(self) -> None:
         """Today's instants, which of them the store already holds (a restart after one), and what
-        a run reads from the record: yesterday's OI, the IV days before today, India VIX's."""
-        self.instants = record.instants(self.market.sessions)
+        a run reads from the record: yesterday's OI, the IV days before today, India VIX's. The
+        feed job awaits it after ``new_day``, on the store thread, so the screener's loop runs on
+        while it reads (v0.20.0 server review L1); until it has, nothing of the record is due."""
         today, previous = self.market.today, self.market.previous
+        instants = record.instants(self.market.sessions)
 
         def read(tx: Tx):
             facts = tx.record_facts()
@@ -527,10 +533,12 @@ class LiveSource:
             return facts, tx.oi_of_session(previous) if previous else {}, days
 
         try:
-            facts, self.prev_oi, days = self.store.read(OWNER, read)
+            facts, prev_oi, days = await self.store.aread(OWNER, read)
         except StoreError:
             log.exception("the day's closing record could not be read")
-            facts, self.prev_oi, days = {}, {}, {}
+            facts, prev_oi, days = {}, {}, {}
+        if self.market.today != today:  # a later day began meanwhile: it reads its own
+            return
         done = [
             w
             for w, k in (("iv", "last_iv_session"), ("oi", "last_oi_session"))
@@ -539,6 +547,7 @@ class LiveSource:
         self.record_book.start(today, done)
         self.record_words = dict(facts)
         before = {u: [r for r in rows if r["session"] < today] for u, rows in days.items()}
+        self.prev_oi = prev_oi
         self.iv_history = {u: _series(rows, "atm_iv") for u, rows in before.items()}
         self.vix_history = _series(before.get(record.UNDERLYINGS[0], []), "vix")
         self.iv_before = {
@@ -546,6 +555,7 @@ class LiveSource:
             for u, rows in before.items()
             if rows and rows[0]["session"] == previous and rows[0]["near_iv"] is not None
         }
+        self.instants = instants
 
     def record_specs(self, now: int) -> list[dict[str, str]]:
         """While the record's window is open (15:10 to a minute after the OI instant): the two
@@ -572,8 +582,9 @@ class LiveSource:
             days += bool(self.calendar.is_trading_day(cur))
         return days
 
-    def record_tick(self, now: int) -> None:
-        """The IV instant and the OI instant, each once a day, in one write each."""
+    async def record_tick(self, now: int) -> None:
+        """The IV instant and the OI instant, each once a day, in one write each, awaited on the
+        store thread (v0.20.0 server review L1). The feed job calls it at each of its ticks."""
         inst = self.instants
         if inst is None:
             return
@@ -583,7 +594,7 @@ class LiveSource:
         ):
             due = self.record_book.due(what, at, now)
             if due == "now":
-                measure(inst, now)
+                await measure(inst, now)
             elif due == record.NOT_RUNNING:
                 log.warning(
                     "the screener was not running at %s: today's %s record stays empty",
@@ -591,7 +602,7 @@ class LiveSource:
                     what.upper(),
                 )
 
-    def _record_iv(self, inst: record.Instants, now: int) -> None:
+    async def _record_iv(self, inst: record.Instants, now: int) -> None:
         index_keys, session = self.index_keys(), self.market.today
         rows = []
         for u in record.UNDERLYINGS:
@@ -603,7 +614,7 @@ class LiveSource:
             )
             rows.append({**found, "session": session})
         try:
-            self.record_words = self.store.write(
+            self.record_words = await self.store.awrite(
                 OWNER, lambda tx: (tx.daily_put("iv_daily", rows), tx.record_facts())[1]
             )
         except StoreError:
@@ -611,7 +622,7 @@ class LiveSource:
             return
         log.info("recorded today's IV of %s", ", ".join(r["underlying"] for r in rows))
 
-    def _record_oi(self, inst: record.Instants, now: int) -> None:
+    async def _record_oi(self, inst: record.Instants, now: int) -> None:
         session = self.market.today
         listings = [self._listings[k] for k in sorted(self.keys) if k in self._listings]
         rows = [
@@ -627,15 +638,39 @@ class LiveSource:
             return tx.record_facts()
 
         try:
-            self.record_words = self.store.write(OWNER, write)
+            self.record_words = await self.store.awrite(OWNER, write)
         except StoreError:
             log.exception("today's open interest record could not be written")
             return
         log.info("recorded the closing open interest of %d contracts", len(rows))
 
     def record_status(self) -> dict[str, Any]:
-        """/health's ``record`` part: the newest sessions recorded and today's misses, by code."""
-        return {**self.record_words, "missed": self.record_book.missed()}
+        """/health's ``record`` part: the newest sessions recorded, today's misses by code, and
+        the record's keys the feed quota left out today, by set."""
+        return {
+            **self.record_words,
+            "missed": self.record_book.missed(),
+            "left_out": dict(self.record_left_out),
+        }
+
+    def _note_left_out(self, left_out: dict[str, int]) -> None:
+        """The journal says, once per change, which of the record's sets the feed quota cut and how
+        to make room; /health shows the last such cut until the day ends."""
+        if left_out == self.record_left_out:
+            return
+        if left_out:
+            log.warning(
+                "the screener's feed quota of %d left out %d of the day's record's keys (%s): "
+                "those figures stay empty today. Lower SUDARSHAN_SCREENER_MAX_KEYS by at least %d "
+                "in /etc/sudarshan/screener.env to make room",
+                FEED_QUOTA,
+                sum(left_out.values()),
+                ", ".join(f"{label} {count}" for label, count in sorted(left_out.items())),
+                sum(left_out.values()),
+            )
+        elif self.record_left_out:
+            log.info("the day's record's keys all fit in the screener's feed quota again")
+        self.record_left_out = left_out
 
     def _restore_pauses(self, now: int) -> None:
         """Today's pauses after a start (release review MEDIUM-5, S14): the feed pauses an earlier
@@ -882,14 +917,23 @@ class LiveSource:
             )
             keys = keys[: self.settings.max_keys]
         # the record's keys, beside the screens' and not cut by their limit, but never past the
-        # screener's quota at the feed (a claim over it is refused whole, the screens' keys too)
+        # screener's quota at the feed (a claim over it is refused whole, the screens' keys too);
+        # what the quota leaves out is said (v0.20.0 server review L2)
+        left_out: dict[str, int] = {}
         for name in sorted(outside_names):
             spec = wanted[name]
             index_key = self._index_key(spec["underlying"]) if spec["kind"] == RECORD else None
             for key in ([index_key] if index_key else []) + [m.key for m in found.get(name, [])]:
-                if key not in seen and len(keys) < FEED_QUOTA:
-                    seen.add(key)
+                if key in seen:
+                    continue
+                seen.add(key)
+                if len(keys) < FEED_QUOTA:
                     keys.append(key)
+                else:
+                    label = _record_label(spec)
+                    left_out[label] = left_out.get(label, 0) + 1
+        if outside_names:
+            self._note_left_out(left_out)
         self.keys = frozenset(keys)
         # Known only once a build has succeeded: a reuse rebuild that found the master still
         # downloading built nothing, and the claims a stop kept must stay until it can.
@@ -1136,7 +1180,6 @@ class LiveSource:
 
     def on_clock(self, now: int) -> list[Sealed]:
         self._watch(now)
-        self.record_tick(now)
         windows = self.windows()
         if windows:  # each window's ATM IV at a minute close, for a change over one candle
             chains.mark_minute(self.iv_marks, now, windows, self.index_keys(), self._last)
@@ -1265,6 +1308,16 @@ def _day_holds(tf, grid) -> int | None:
     return None
 
 
+def _record_label(spec: Mapping[str, Any]) -> str:
+    """A record set as the journal and /health name it: "NIFTY strikes and future", "India VIX"."""
+    underlying = spec.get("underlying") or ""
+    if spec.get("kind") == RECORD:
+        return f"{underlying} strikes and future"
+    return {"NIFTY": "NIFTY 50", "BANKNIFTY": "NIFTY BANK", chains.VIX: "India VIX"}.get(
+        underlying, underlying
+    )
+
+
 def _uni_key(kind_spec: Mapping[str, Any]) -> str:
     kind = kind_spec["kind"]
     extra = kind_spec.get("id") or kind_spec.get("underlying") or kind_spec.get("list_id")
@@ -1317,11 +1370,10 @@ async def run_feed(service, *, tick_s: float = TICK_S) -> None:
         while True:
             now = service.clock()
             moved = _take_moved(service)
-            full = (
-                source.new_day(now)
-                or _master_due(now, last_master_min, source)
-                or source.master_changed(now)
-            )
+            new = source.new_day(now)
+            if new:  # the day's record, read on the store thread while the loop runs on (L1)
+                await source.read_record()
+            full = new or _master_due(now, last_master_min, source) or source.master_changed(now)
             # a screen made, edited, resumed, paused or deleted (HIGH-2), or an option window
             # whose index's price has just come (MEDIUM-7): only what is new is built
             # ... or a window to place again at 09:16 or near its edge (GA7.1)
@@ -1349,6 +1401,7 @@ async def run_feed(service, *, tick_s: float = TICK_S) -> None:
             sealed: list[Sealed] = []
             for topic, payload in frames:
                 sealed.extend(source.on_frame(topic, payload, now))
+            await source.record_tick(now)  # its writes awaited on the store thread (L1)
             sealed.extend(source.on_clock(now))
             source.persist(sealed)
             source.mark_seen(now)

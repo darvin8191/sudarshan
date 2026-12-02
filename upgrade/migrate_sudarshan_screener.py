@@ -11,7 +11,8 @@ looked at on the Dashboard card). Step 6 (this release) adds the `entry` table: 
 makes, with the price at its check and the screen's conditions then, and later how it moved (the
 screen's "After entry" tab), and notes in `meta` when the file began keeping them. Step 7 (v0.20.0)
 readies the day's closing record (iv_daily and oi_daily, empty until the record is switched on):
-an IV figure the record could not measure is kept empty with its reason, never guessed.
+an IV figure the record could not measure is kept empty with its reason, never guessed, and
+oi_daily gains an index on its session.
 
 Listed in migrate_all.py's MIGRATIONS but not in REQUIRED_MIGRATIONS, on purpose: the screener
 ships switched off, its file lives in the service's own state directory (not under db/), and the
@@ -55,7 +56,8 @@ STEP_WORDS = {
     4: "the dashboard and its widgets",
     5: "run.alerted, run.alert_seen_at (alerts not looked at), backfilled from each run",
     6: "the entry table (each entry with its price and conditions), nothing backfilled",
-    7: "the day's closing record: iv_daily figures may be empty with a reason, oi_daily.at",
+    7: "the day's closing record: iv_daily figures may be empty with a reason, oi_daily.at "
+    "and an index on oi_daily's session",
 }
 
 

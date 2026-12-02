@@ -25,15 +25,27 @@ def hours_on(day: date | None) -> str:
     start, end = blocked_hours_on(day)
     return f"from {start // 60:02d}:{start % 60:02d} to {end // 60:02d}:{end % 60:02d} on a trading day"
 
+
 #: Said once wherever a pause begins or is shown. Only a newly saved TOTP key or PIN ends a pause:
 #: switching auto-login off and on does not, so a refused key and PIN are not sent again by mistake.
 PAUSE_NOTE = (
     "Auto-login is paused until you save the TOTP key or the PIN again on the Auto login page."
 )
 
+#: Causes whose sentence already says what ends the pause: the note then only says it is paused.
+NAMES_ITS_RESUME = frozenset({"account_inactive"})
+#: Causes a login by hand cannot get past either: the Telegram notice does not send the owner to it.
+HAND_LOGIN_REFUSED = frozenset({"account_inactive"})
+
 # The cause only; a message that pauses gets PAUSE_NOTE added once (``paused_message``).
 MESSAGES = {
     "ok": "Logged in to Upstox.",
+    "account_inactive": (
+        "Upstox reports no active trading segment on this account. This happens when an account "
+        "has had no trade for 24 months (SEBI's rule), or when a segment was turned off with "
+        "Upstox's kill switch. Reactivate it in the Upstox app (Trading segments, or Reactivate "
+        "account), then save the PIN again on the Auto login page."
+    ),
     "invalid_credentials": "Upstox did not accept the saved TOTP key or PIN.",
     "totp_not_enabled": (
         "TOTP is not turned on for this Upstox account. Turn it on in the Upstox app, then save "
@@ -112,7 +124,8 @@ def message_for(code: str, day: date | None = None) -> str:
 
 def paused_message(paused_code: str, day: date | None = None) -> str:
     """The cause of a pause, then the pause and how to end it, each said once."""
-    return f"{message_for(paused_code, day)} {PAUSE_NOTE}"
+    note = "Auto-login is paused until then." if paused_code in NAMES_ITS_RESUME else PAUSE_NOTE
+    return f"{message_for(paused_code, day)} {note}"
 
 
 def telegram_ok(at: datetime, *, test: bool) -> str:
@@ -120,11 +133,16 @@ def telegram_ok(at: datetime, *, test: bool) -> str:
     return f"{BRAND}\n{prefix}Upstox auto-login OK ({hhmm(at)} IST)."
 
 
-def telegram_failed(reason: str, *, at: datetime, test: bool, next_try: datetime | None) -> str:
-    """Failure text: the reason, then what happens next and what the owner should do."""
+def telegram_failed(
+    reason: str, *, at: datetime, test: bool, next_try: datetime | None, cause: str | None = None
+) -> str:
+    """Failure text: the reason, then what happens next and what the owner should do. ``cause`` is
+    the code behind a pause (the same as the failure's own code when the pause begins)."""
     if test:
         return f"{BRAND}\nTest: Upstox auto-login failed. {reason}"
-    if next_try is not None:
+    if cause in HAND_LOGIN_REFUSED:
+        action = "Logging in by hand is refused too until the account is active again."
+    elif next_try is not None:
         action = (
             f"Will try again at {hhmm(next_try)}. If that fails too, please log in by hand "
             f"before {HAND_LOGIN_DEADLINE}."

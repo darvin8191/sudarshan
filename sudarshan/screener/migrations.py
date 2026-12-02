@@ -21,7 +21,8 @@ keeps each entry a run made, with its price and the conditions it was made under
 exits (M9.20, GA7.7): nothing is backfilled, so it also notes when the file began keeping them.
 Step 7 readies the day's closing record (M9.25, record.py): ``iv_daily`` may hold a figure that
 could not be measured, and gains the expiries, the nearest expiry's IV, when it was measured and
-why a figure is missing; ``oi_daily`` gains the time of the frame its OI came in.
+why a figure is missing; ``oi_daily`` gains the time of the frame its OI came in, and an index on
+its session (the day-start read, the prune and /health's facts each look a session up).
 
 The steps are also what ``upgrade/migrate_sudarshan_screener.py`` applies (and reports with
 ``--status``) when the owner upgrades with ``upgrade/migrate_all.py``: one set of steps, two ways
@@ -436,8 +437,10 @@ def _v7(conn: Connection) -> None:
     NULL in place, so the table is made again with every row it holds (it was written only by
     tests before this step). It gains ``expiry`` (the monthly expiry ``atm_iv`` is of),
     ``near_iv`` and ``near_expiry`` (the nearest expiry's), and ``measured_at``. ``oi_daily``
-    gains ``at``, the time of the frame its OI came in. Run again, it finds ``missed`` and the
-    column and changes nothing."""
+    gains ``at``, the time of the frame its OI came in, and ``oi_daily_session``, an index on its
+    session: at 120 sessions of 700 keys each the record's reads scanned 84,000 rows (v0.20.0
+    server review L1; folded into this step, which no release had shipped). Run again, it finds
+    ``missed``, the column and the index, and changes nothing."""
     if "missed" not in columns(conn, "iv_daily"):
         conn.exec_driver_sql(V7_IV_DAILY)
         conn.exec_driver_sql(
@@ -447,6 +450,7 @@ def _v7(conn: Connection) -> None:
         conn.exec_driver_sql("DROP TABLE iv_daily")
         conn.exec_driver_sql("ALTER TABLE iv_daily_v7 RENAME TO iv_daily")
     add_column(conn, "oi_daily", "at", "INTEGER")
+    conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS oi_daily_session ON oi_daily (session)")
 
 
 STEPS: Sequence[Step] = (

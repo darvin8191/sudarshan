@@ -224,6 +224,7 @@ class AutoLoginRun:
                 message=messages.paused_message(state.paused_code),
                 setup=True,
                 can_notify=not told,
+                cause=state.paused_code,
             )
         try:
             totp_secret = self.vault.get_secret(SECRET_TOTP)
@@ -373,6 +374,7 @@ class AutoLoginRun:
         setup: bool = False,
         can_notify: bool = True,
         status: dict | None = None,
+        cause: str | None = None,
     ) -> Outcome:
         state = self.vault.state()
         # A setup problem is told once per trading session, not at every wake-up.
@@ -389,7 +391,11 @@ class AutoLoginRun:
             if self.scheduled and not setup:
                 next_try = self.calendar.later_slot_today(self.now())
             text = messages.telegram_failed(
-                outcome.message, at=self.now(), test=not self.scheduled, next_try=next_try
+                outcome.message,
+                at=self.now(),
+                test=not self.scheduled,
+                next_try=next_try,
+                cause=cause or code,
             )
             self._tell(text)
         return outcome

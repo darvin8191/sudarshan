@@ -183,6 +183,7 @@ describe('A login that came back refused', () => {
     ['account_mismatch', /a different account than the client ID saved for this broker/],
     ['signed_out', /Your SUDARSHAN sign-in ended while this broker login was in progress/],
     ['account_unverified', /did not confirm which account this login is for/],
+    ['account_inactive', /Upstox reports no active trading segment on this account/],
     ['login_failed', /The broker login did not complete/],
   ])("shows the %s sentence on that broker's card", async (code, sentence) => {
     list = brokerList([saved(brokerEntry('zerodha', 'Zerodha', 'redirect'), {})])
@@ -200,6 +201,7 @@ describe('A login that came back refused', () => {
     'account_mismatch',
     'signed_out',
     'account_unverified',
+    'account_inactive',
     'login_failed',
   ])('names SUDARSHAN, never OpenAlgo, for %s', async (code) => {
     list = brokerList([saved(brokerEntry('zerodha', 'Zerodha', 'redirect'), {})])
@@ -208,6 +210,18 @@ describe('A login that came back refused', () => {
     const alert = await (await card('zerodha')).findByRole('alert')
     expect(alert.textContent).not.toMatch(/OpenAlgo/)
     expect(screen.queryByText(/OpenAlgo/)).toBeNull()
+  })
+
+  // SUDARSHAN (field incident, 30 Nov 2026): the browser login of an Upstox account with no
+  // active segment came back with the generic sentence; the owner lost two days to it.
+  it('names an Upstox account with no active segment, and how to reactivate it', async () => {
+    list = brokerList([saved(brokerEntry('upstox', 'Upstox', 'redirect'), {})])
+    serve()
+    renderPage('/broker?error=account_inactive&broker=upstox')
+    const alert = await (await card('upstox')).findByRole('alert')
+    expect(alert.textContent).toBe(
+      "Upstox reports no active trading segment on this account. This happens when an account has had no trade for 24 months (SEBI's rule), or when a segment was turned off with Upstox's kill switch. Reactivate it in the Upstox app (Trading segments, or Reactivate account), then log in again."
+    )
   })
 
   it('never shows text from the address', async () => {

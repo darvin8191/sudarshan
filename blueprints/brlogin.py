@@ -51,6 +51,13 @@ def ratelimit_handler(e):
 #: A code rather than the text, so nobody can put words of their own on the page.
 LOGIN_NOT_STARTED = "login_not_started"
 FORM_EXPIRED = "form_expired"
+# SUDARSHAN: Upstox refused an account with no active trading segment (UDAPI100058).
+UPSTOX_INACTIVE_MESSAGE = (
+    "Upstox reports no active trading segment on this account. This happens when an account has "
+    "had no trade for 24 months (SEBI's rule), or when a segment was turned off with Upstox's kill "
+    "switch. Reactivate it in the Upstox app (Trading segments, or Reactivate account), then log "
+    "in again."
+)
 
 
 def _refuse_login(code, message, status=403):
@@ -1327,6 +1334,12 @@ def _broker_callback(broker, para=None):
             # Pass just the feed token to handle_auth_success (other brokers don't have feed_token or user_id)
             return _complete_login(auth_token, session["user"], broker, feed_token=feed_token)
     else:
+        if broker == "upstox":  # SUDARSHAN: its own sentence on Select Broker, not the generic one
+            from broker.upstox.api.auth_api import ACCOUNT_INACTIVE
+
+            if error_message == ACCOUNT_INACTIVE:
+                logger.warning("Upstox refused the login: no trading segment is active")
+                return _refuse_login(ACCOUNT_INACTIVE, UPSTOX_INACTIVE_MESSAGE, status=401)
         return handle_auth_failure(error_message, forward_url=forward_url)
 
 

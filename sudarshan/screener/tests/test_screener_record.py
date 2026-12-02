@@ -10,6 +10,7 @@ import asyncio
 import json
 import shutil
 import socket
+import time
 from contextlib import closing
 from datetime import date
 
@@ -186,17 +187,24 @@ def world(tmp_path, master_fixture):  # noqa: F811
     store_module.stop()
 
 
+def _start(source, now: int) -> None:
+    """What the feed job does on a new day: the day, then the record read on the store thread."""
+    if source.new_day(now):
+        asyncio.run(source.read_record())
+
+
 def _step(source, now: int) -> None:
-    """What the feed job does at a tick: the record's window, then the clock."""
+    """What the feed job does at a tick: the record's window, its instants, then the clock."""
     if source.record_moved(now) or source.window_due(now):
         source.refresh_universes([], now, reuse=True, outside=source.record_specs(now))
+    asyncio.run(source.record_tick(now))
     source.on_clock(now)
 
 
 def test_the_record_is_claimed_in_its_window_and_written_at_its_instants(world):
     store, make, clock = world
     source = make()
-    source.new_day(clock["now"])
+    _start(source, clock["now"])
     _step(source, ms(DAY, "15:09:59"))
     assert source.keys == frozenset(), "nothing is claimed before 15:10"
     _step(source, ms(DAY, "15:10"))
@@ -223,11 +231,12 @@ def test_the_record_is_claimed_in_its_window_and_written_at_its_instants(world):
     asyncio.run(source.claim())
     assert source.feed.dropped == 1
     assert source.record_status()["missed"] == {}
+    assert source.record_status()["left_out"] == {}, "everything fitted: nothing said"
 
     # the next day: yesterday's OI reaches a run, and the IV history its rank
     clock["now"] = ms("2026-10-29", "09:14")
     later = make()
-    later.new_day(clock["now"])
+    _start(later, clock["now"])
     assert later.prev_oi[FUT] == 12_000
     assert later.iv_history["NIFTY"] == (0.125,) and later.iv_before == {"NIFTY": 0.125}
 
@@ -236,7 +245,7 @@ def test_a_restart_at_1530_records_oi_and_says_iv_was_missed(world):
     store, make, clock = world
     clock["now"] = ms(DAY, "15:30")
     source = make()
-    source.new_day(clock["now"])
+    _start(source, clock["now"])
     _step(source, ms(DAY, "15:30"))
     assert source.record_status()["missed"] == {"iv": "not_running"}
     _feed(source, ms(DAY, "15:30:01"))
@@ -246,10 +255,101 @@ def test_a_restart_at_1530_records_oi_and_says_iv_was_missed(world):
     assert store.read(OWNER, lambda tx: tx.daily("iv_daily", "NIFTY")) == [], "never filled later"
     assert store.read(OWNER, lambda tx: tx.oi_of_session(20261028))[FUT] == 12_000
     again = make()
-    again.new_day(ms(DAY, "16:00"))
-    again.on_clock(ms(DAY, "16:00"))
+    _start(again, ms(DAY, "16:00"))
+    _step(again, ms(DAY, "16:00"))
     assert again.record_status()["missed"] == {"iv": "not_running"}
     assert again.record_status()["last_oi_session"] == 20261028
+
+
+class _JobFeed(FakeFeed):
+    """The fake feed as the feed job uses it: each receive moves the clock on and hands over what
+    the feed would have delivered by then."""
+
+    def __init__(self, clock: dict, script: list):
+        super().__init__()
+        self.clock, self.script = clock, list(script)
+
+    async def receive(self):
+        await asyncio.sleep(0.005)
+        if not self.script:
+            return []
+        self.clock["now"], frames = self.script.pop(0)
+        return frames
+
+    def close(self) -> None:
+        pass
+
+
+def test_the_feed_job_awaits_the_records_read_and_writes_on_the_store_thread(
+    world,
+    monkeypatch,
+    master_fixture,  # noqa: F811
+):
+    """v0.20.0 server review L1: the day-start read and the OI write ran on the screener's loop
+    (``store.read`` and ``store.write`` wait for the store thread), so every op, run and alert
+    waited for them: 218 to 310 ms for the OI write at full retention. Each is now awaited on the
+    store thread. Here the store's part of each takes 0.6 s, and the loop must tick through it."""
+    from types import SimpleNamespace
+
+    from sudarshan.screener import runtime
+    from sudarshan.screener.store import Tx
+    from sudarshan.tasks import cancel_and_wait
+
+    store, _make, clock = world
+    held: dict[str, tuple[float, float]] = {}
+
+    def slowed(name, real):
+        def run(self, *args, **kwargs):
+            start = time.perf_counter()
+            time.sleep(0.6)
+            held[name] = (start, time.perf_counter())
+            return real(self, *args, **kwargs)
+
+        return run
+
+    monkeypatch.setattr(Tx, "oi_of_session", slowed("day-start read", Tx.oi_of_session))
+    monkeypatch.setattr(Tx, "daily_put", slowed("OI write", Tx.daily_put))
+    clock["now"], heard = ms(DAY, "15:44:40"), ms(DAY, "15:44:50")
+    frames = [(HEALTH, health(heard))] + [(k, json.dumps(b).encode()) for k, b in _frames(heard)]
+    feed = _JobFeed(clock, [(heard, frames), (ms(DAY, "15:45:00") + 500, [])])
+    monkeypatch.setattr(runtime, "FeedLink", lambda *args: feed)
+    monkeypatch.setattr(runtime.universe, "Master", lambda path: master_fixture)
+    service = SimpleNamespace(
+        store=store,
+        settings=config.Settings.from_env({"SUDARSHAN_SCREENER_RECORD": "on"}),
+        clock=lambda: clock["now"],
+        ensure_calendar=Calendar,
+        parts={},
+        record_only=True,
+    )
+
+    async def main() -> list[float]:
+        ticks: list[float] = []
+
+        async def tick():
+            while True:
+                await asyncio.sleep(0.005)
+                ticks.append(time.perf_counter())
+
+        ticker = asyncio.create_task(tick())
+        job = asyncio.create_task(runtime.run_feed(service, tick_s=0.05))
+        try:
+            for _ in range(800):
+                await asyncio.sleep(0.01)
+                source = service.parts.get("source")
+                if source is not None and source.record_words.get("last_oi_session"):
+                    break
+        finally:
+            await cancel_and_wait(job, ticker)
+        return ticks
+
+    ticks = asyncio.run(main())
+    assert set(held) == {"day-start read", "OI write"}
+    for name, (start, end) in held.items():
+        points = [start, *(t for t in ticks if start < t < end), end]
+        stall = max(b - a for a, b in zip(points, points[1:], strict=False))
+        assert stall < 0.3, f"the loop stood still for {stall * 1000:.0f} ms during the {name}"
+    assert store.read(OWNER, lambda tx: tx.daily("oi_daily", FUT))[0]["oi"] == 12_000
 
 
 def test_day_record_answers_the_rows_and_waits_for_twenty_sessions():
@@ -315,6 +415,14 @@ def test_step_seven_on_a_populated_schema_six_file_keeps_every_row(schema_six):
     assert "at" in columns
     nullable = {r[1]: r[3] for r in _sql(path, "PRAGMA table_info(iv_daily)")}
     assert nullable["atm_iv"] == 0, "a figure not measured is NULL, never a guess"
+    # v0.20.0 server review L1: a session is looked up through its index, never a scan
+    assert "oi_daily_session" in {r[1] for r in _sql(path, "PRAGMA index_list(oi_daily)")}
+    plans = [_sql(path, f"EXPLAIN QUERY PLAN {query}")[-1][-1] for query in (
+        "SELECT key, oi FROM oi_daily WHERE session = 20261027",
+        "SELECT max(session) FROM oi_daily",
+        "SELECT DISTINCT session FROM oi_daily ORDER BY session DESC LIMIT 1 OFFSET 119",
+    )]  # fmt: skip
+    assert all("oi_daily_session" in plan for plan in plans), plans
     again = _run(path)
     assert again.returncode == 0 and "up to date" in again.stdout
 
@@ -330,14 +438,29 @@ def test_step_seven_waits_while_the_service_holds_the_file(schema_six):
 
 
 # ---- the record alone, the screener off (N3.4) ------------------------------------------------------
-def _service(tmp_path, env: dict, jobs: dict) -> Service:
+def _service(tmp_path, env: dict, jobs: dict, **extra) -> Service:
     with closing(socket.socket()) as free:
         free.bind(("127.0.0.1", 0))
         port = str(free.getsockname()[1])
     settings = config.Settings.from_env(
         {"SUDARSHAN_SCREENER_STATE_DIR": str(tmp_path), "SUDARSHAN_SCREENER_HTTP_PORT": port, **env}
     )
-    return Service(settings, None, jobs=jobs, off_jobs={"claims": jobs["claims"]})
+    return Service(settings, None, jobs=jobs, off_jobs={"claims": jobs["claims"]}, **extra)
+
+
+def _health_once_running(service: Service, started: list) -> dict:
+    async def go():
+        task = asyncio.create_task(service.run())
+        for _ in range(100):
+            await asyncio.sleep(0.01)
+            if started:
+                break
+        health = service.health()["screener_state"]
+        service.stop()
+        await task
+        return health
+
+    return asyncio.run(go())
 
 
 @pytest.mark.parametrize(
@@ -375,6 +498,41 @@ def test_the_record_runs_alone_while_the_screener_is_off(tmp_path, env, store, r
     assert started == ran and health["store"] == store
     assert health["record"] == ("on" if env else "off") and health["enabled"] is False
     assert service.record_only is bool(env)
+
+
+@pytest.mark.parametrize(
+    ("refusal", "sentence"),
+    [
+        (
+            lambda: store_module.StoreError(store_module.WORDS["opened"], "disk I/O error"),
+            store_module.WORDS["opened"],
+        ),
+        (lambda: migrations.SchemaTooNew(8, 7), migrations.SchemaTooNew.WORDS),
+    ],
+    ids=["file_refused", "newer_release"],
+)
+def test_a_record_that_cannot_open_its_file_says_why_in_health(tmp_path, refusal, sentence):
+    """v0.20.0 server review L3: switched on with screener.db refusing to open, the record said
+    only "off" in /health, as if the switch had not taken; the cause was in the journal alone."""
+    started: list[str] = []
+
+    def job(name):
+        async def run(service):
+            started.append(name)
+            await asyncio.sleep(3600)
+
+        return run
+
+    def refuse(settings):
+        raise refusal()
+
+    jobs = {n: job(n) for n in ("feed", "runner", "outbox", "claims")}
+    service = _service(tmp_path, {"SUDARSHAN_SCREENER_RECORD": "on"}, jobs, opener=refuse)
+    health = _health_once_running(service, started)
+    store_module.stop()
+    assert (health["record"], health["store"], service.record_only) == ("off", "closed", False)
+    assert health["reason"] == f"The day's closing record does not run. {sentence}"
+    assert started == ["claims"], "the off-time claims job, as with both switches off"
 
 
 def test_the_switch_is_read_and_ships_off():
@@ -454,8 +612,35 @@ def test_the_record_never_takes_the_claim_past_the_feed_quota(world, monkeypatch
     store, make, clock = world
     monkeypatch.setattr(runtime, "FEED_QUOTA", 10)
     source = make()
-    source.new_day(clock["now"])
+    _start(source, clock["now"])
     _step(source, ms(DAY, "15:10"))
     _feed(source, ms(DAY, "15:10:01"))
     _step(source, ms(DAY, "15:10:02"))
     assert len(source.keys) == 10, "a claim over the quota is refused whole by the feed"
+
+
+def test_the_record_keys_the_quota_left_out_are_named_in_the_journal_and_health(
+    world, monkeypatch, caplog
+):
+    """v0.20.0 server review L2: with the screens' limit raised and filled, the record's keys past
+    the quota were left out in silence, and NIFTY's 15:25 and 15:50 rows stayed empty."""
+    from sudarshan.screener import runtime
+
+    store, make, clock = world
+    monkeypatch.setattr(runtime, "FEED_QUOTA", 10)
+    source = make()
+    _start(source, clock["now"])
+    _step(source, ms(DAY, "15:10"))
+    _feed(source, ms(DAY, "15:10:01"))
+    with caplog.at_level("INFO", logger="sudarshan.screener"):
+        _step(source, ms(DAY, "15:10:02"))
+        _step(source, ms(DAY, "15:10:03"))  # the same cut is said once
+    record_keys = {m.key for m in source.members({"kind": "record", "underlying": "NIFTY"})}
+    left_out = source.record_status()["left_out"]
+    assert left_out == {"NIFTY strikes and future": len(record_keys - source.keys)}
+    assert left_out["NIFTY strikes and future"] > 0
+    said = [r.getMessage() for r in caplog.records if "left out" in r.getMessage()]
+    assert len(said) == 1 and "NIFTY strikes and future" in said[0], said
+    assert "Lower SUDARSHAN_SCREENER_MAX_KEYS by at least" in said[0]
+    _step(source, ms(DAY, "15:46:01"))
+    assert source.record_status()["left_out"] == left_out, "kept for the day once the window shut"

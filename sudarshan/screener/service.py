@@ -263,11 +263,17 @@ class Service:
             self._keep_off(str(exc))
 
     def _open_record(self) -> None:
-        """Open the store for the day's record alone; one that will not open keeps it off too."""
+        """Open the store for the day's record alone; one that will not open keeps it off too,
+        with the owner's sentence in /health, as ``_keep_off`` keeps the screener's (v0.20.0
+        server review L3: /health said only "off", as if the switch had not taken)."""
         try:
             self.store = self._opener(self.settings)
         except (SchemaTooNew, StoreError) as exc:
-            log.error("screener.db could not be opened (%s): the day's record does not run", exc)
+            log.error(
+                "screener.db could not be opened (%s): the day's record does not run",
+                getattr(exc, "cause", None) or exc,
+            )
+            self._keep_off(f"The day's closing record does not run. {exc}")
             return
         self.record_only = True
 
