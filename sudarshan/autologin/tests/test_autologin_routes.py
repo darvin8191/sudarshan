@@ -196,6 +196,18 @@ def test_the_switch_never_ends_a_pause_but_a_saved_secret_does(setup):
     assert vault.state().paused_code == "upstox_refused"
 
 
+def test_the_page_names_an_account_with_no_active_segment(setup):
+    """Field incident, Mon 30 Nov 2026: the Auto login page names the cause and the step."""
+    from autologin_fakes import INACTIVE_SENTENCE
+
+    _, client, vault, _ = setup
+    login_session(client)
+    vault.update_status(paused_code="account_inactive")
+    status = _call(client, "get", "/sudarshan/autologin/status").get_json()["data"]
+    assert status["paused"] == {"message": INACTIVE_SENTENCE}
+    assert status["next_run"] is None
+
+
 def test_test_now_waits_for_a_new_secret_after_a_refusal(setup, monkeypatch):
     _, client, vault, _ = setup
     _ready(vault)

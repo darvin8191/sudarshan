@@ -7,9 +7,18 @@ import logging
 
 import httpx
 import pytest
-from autologin_fakes import FAKE_API_KEY, FAKE_PIN, FAKE_TOKEN, error_payload, ok_payload
+from autologin_fakes import (
+    FAKE_API_KEY,
+    FAKE_PIN,
+    FAKE_TOKEN,
+    INACTIVE_ANSWER,
+    INACTIVE_SENTENCE,
+    INACTIVE_STATUS,
+    error_payload,
+    ok_payload,
+)
 
-from sudarshan.autologin.messages import MESSAGES, paused_message
+from sudarshan.autologin.messages import MESSAGES, message_for, paused_message
 from sudarshan.autologin.upstox import (
     RATE_LIMIT_COOLDOWN_S,
     TOKEN_PATH,
@@ -122,6 +131,18 @@ def test_every_refusal_except_too_many_requests_pauses(status, payload):
     # A pause lasts until the owner saves again, so its cause never promises "a few minutes".
     assert result.code != "rate_limited"
     assert "few minutes" not in paused_message(result.code)
+
+
+def test_an_account_with_no_active_segment_is_named_and_pauses():
+    """Field incident, Mon 30 Nov 2026: Upstox's real answer read as "upstox_refused", whose
+    sentence sent the owner to his TOTP key and PIN; he lost two days before the log showed why."""
+    client, _ = _client(_answer(INACTIVE_STATUS, INACTIVE_ANSWER))
+    result = request_token(client, BASE, FAKE_API_KEY, CODE, FAKE_PIN)
+    assert (result.code, result.pause, result.cooldown_s) == ("account_inactive", True, 0)
+    assert result.upstox_codes == ("UDAPI100058",)
+    assert message_for(result.code) == INACTIVE_SENTENCE
+    assert "TOTP" not in message_for(result.code)
+    assert paused_message(result.code) == f"{INACTIVE_SENTENCE} Auto-login is paused until then."
 
 
 def test_a_refusal_with_the_too_many_requests_code_names_it():
