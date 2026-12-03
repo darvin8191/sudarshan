@@ -349,18 +349,18 @@ Orders in analyzer mode only; each goes to the Sandbox once.
   job ran a second time after the machine's package mirror failed while installing the browser,
   before any check ran.
 - **A verifier then checked both fix rounds: publish yes.** All twelve items are closed, each
-  checked with a test or a run of its own: every new test it ran fails on the code before the fix
-  and passes on this release (32 server cases and 10 screen cases). No order path changed: the
-  rounds touch no order file and add no order call, and the ticket's golden test passes 53 of 53.
-  It probed what the drag's tests did not cover, a row held still at the bottom of the screen:
-  nothing scrolled, and taken toward the edge the list scrolled slowly at first. It ran every
-  phone check once as CI does: 194 passed, 4 skipped and 2 failed, both while its machine was busy,
-  with the page still loading after 5 seconds; that file then passed 14 of 14 alone. The changed
-  and new checks passed with Larger text and Compact rows (26 of 26) and with international
-  grouping, where one waited past 5 seconds for a sheet that opened just after and then passed 8
-  of 8, twice. The STATUS row both rounds wrote to holds both notes whole. Its one small point is
-  for the next release: some code comments and status notes are worded more specifically than
-  this repository's rules ask, and will be reworded.
+  checked with a test or a run of its own: the new tests that should fail on the code before the
+  fix do (25 server cases and 10 screen cases), the guards and controls pass on both, and all pass
+  on this release. No order path changed: the rounds touch no order file and add no order call,
+  and the ticket's golden test passes 53 of 53. It probed what the drag's tests did not cover, a
+  row held still at the bottom of the screen: nothing scrolled, and taken toward the edge the list
+  scrolled slowly at first. It ran every phone check once as CI does: 194 passed, 4 skipped and 2
+  failed, both while its machine was busy, with the page still loading after 5 seconds; that file
+  then passed 14 of 14 alone. The changed and new checks passed with Larger text and Compact rows
+  (26 of 26) and with international grouping, where one waited past 5 seconds for a sheet that
+  opened just after and then passed 8 of 8, twice. The STATUS row both rounds wrote to holds both
+  notes whole. Its one small point is for the next release: some code comments and status notes
+  are worded more specifically than this repository's rules ask, and will be reworded.
 
 ## v0.19.0 (1 Dec 2026)
 
