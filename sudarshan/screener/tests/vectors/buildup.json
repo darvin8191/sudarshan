@@ -1,0 +1,259 @@
+{
+  "schema": 1,
+  "note": "The build-up board's rule (M11.11, N6.2), run by the screener's rule (screener/options.buildup) and by the phone's port (frontend/src/sudarshan/options/buildup.ts). price is [previous close, now] in paise and oi is [yesterday's record, now] in contracts' units; both are whole numbers so the two sides agree exactly. min_price and min_oi are percents, 0.1 and 1 when a case names none. A null previous OI is 'unknown' on the phone; the screener's rule is never asked (its OI change is a reason, not a number).",
+  "defaults": {
+    "min_price": "0.1",
+    "min_oi": "1"
+  },
+  "cases": [
+    {
+      "id": "B1",
+      "note": "price +1.20%, OI +5.4%: both past the minimums",
+      "price": [
+        152381,
+        154210
+      ],
+      "oi": [
+        32450000,
+        34202300
+      ],
+      "expect": "long_buildup"
+    },
+    {
+      "id": "B2",
+      "note": "price -0.80%, OI +3.0%",
+      "price": [
+        100000,
+        99200
+      ],
+      "oi": [
+        1000000,
+        1030000
+      ],
+      "expect": "short_buildup"
+    },
+    {
+      "id": "B3",
+      "note": "price up with OI down is short covering; a rule keyed on OI alone would say long unwinding",
+      "price": [
+        100000,
+        100500
+      ],
+      "oi": [
+        1000000,
+        970000
+      ],
+      "expect": "short_covering"
+    },
+    {
+      "id": "B4",
+      "note": "price -0.50%, OI -2.0%",
+      "price": [
+        100000,
+        99500
+      ],
+      "oi": [
+        1000000,
+        980000
+      ],
+      "expect": "long_unwinding"
+    },
+    {
+      "id": "B5",
+      "note": "price +0.09% is under the 0.1% minimum: no state, whatever OI did",
+      "price": [
+        100000,
+        100090
+      ],
+      "oi": [
+        1000000,
+        1100000
+      ],
+      "expect": "none"
+    },
+    {
+      "id": "B6",
+      "note": "price exactly +0.1% counts",
+      "price": [
+        100000,
+        100100
+      ],
+      "oi": [
+        1000000,
+        1100000
+      ],
+      "expect": "long_buildup"
+    },
+    {
+      "id": "B7",
+      "note": "price exactly -0.1% counts",
+      "price": [
+        100000,
+        99900
+      ],
+      "oi": [
+        1000000,
+        1100000
+      ],
+      "expect": "short_buildup"
+    },
+    {
+      "id": "B8",
+      "note": "OI +0.99% is under the 1% minimum: no state",
+      "price": [
+        100000,
+        101000
+      ],
+      "oi": [
+        1000000,
+        1009900
+      ],
+      "expect": "none"
+    },
+    {
+      "id": "B9",
+      "note": "OI exactly +1% counts",
+      "price": [
+        100000,
+        101000
+      ],
+      "oi": [
+        1000000,
+        1010000
+      ],
+      "expect": "long_buildup"
+    },
+    {
+      "id": "B10",
+      "note": "OI exactly -1% counts",
+      "price": [
+        100000,
+        101000
+      ],
+      "oi": [
+        1000000,
+        990000
+      ],
+      "expect": "short_covering"
+    },
+    {
+      "id": "B11",
+      "note": "OI unchanged: no state",
+      "price": [
+        100000,
+        102000
+      ],
+      "oi": [
+        1000000,
+        1000000
+      ],
+      "expect": "none"
+    },
+    {
+      "id": "B12",
+      "note": "price unchanged: no state",
+      "price": [
+        100000,
+        100000
+      ],
+      "oi": [
+        1000000,
+        1200000
+      ],
+      "expect": "none"
+    },
+    {
+      "id": "B13",
+      "note": "a price that does not come out exact in binary (1,542.10 against 1,540.56): +0.09997% is no state",
+      "price": [
+        154056,
+        154210
+      ],
+      "oi": [
+        1000000,
+        1100000
+      ],
+      "expect": "none"
+    },
+    {
+      "id": "B14",
+      "note": "one paisa more and it is +0.10062%",
+      "price": [
+        154055,
+        154210
+      ],
+      "oi": [
+        1000000,
+        1100000
+      ],
+      "expect": "long_buildup"
+    },
+    {
+      "id": "B15",
+      "note": "yesterday's OI was 0 and today's is not: OI is up",
+      "price": [
+        100000,
+        99000
+      ],
+      "oi": [
+        0,
+        65000
+      ],
+      "expect": "short_buildup"
+    },
+    {
+      "id": "B16",
+      "note": "no figure from yesterday: unknown, never 'none'",
+      "price": [
+        100000,
+        101000
+      ],
+      "oi": [
+        null,
+        1100000
+      ],
+      "expect": "unknown"
+    },
+    {
+      "id": "B17",
+      "note": "no figure from yesterday and a flat price: still unknown, not 'none'",
+      "price": [
+        100000,
+        100000
+      ],
+      "oi": [
+        null,
+        1100000
+      ],
+      "expect": "unknown"
+    },
+    {
+      "id": "B18",
+      "note": "a large OI in crores, -1.5%",
+      "price": [
+        2591235,
+        2600000
+      ],
+      "oi": [
+        1234567800,
+        1216049283
+      ],
+      "expect": "short_covering"
+    },
+    {
+      "id": "B19",
+      "note": "the screener's own rule with no minimums names the smallest move",
+      "price": [
+        100000,
+        100001
+      ],
+      "oi": [
+        1000000,
+        1000001
+      ],
+      "expect": "long_buildup",
+      "min_price": "0",
+      "min_oi": "0"
+    }
+  ]
+}
