@@ -1,7 +1,9 @@
 /**
  * Select Broker on the phone (v0.19.0 phone review L1), in a real browser: the page where the
  * owner starts a manual Upstox login when the morning's auto-login has failed. At 360 x 800, and
- * at 320 x 640 with Larger text, it does not scroll sideways and Sign out stays on the screen.
+ * at 320 x 640 with Larger text, it does not scroll sideways and Sign out stays on the screen;
+ * every control is a 48 dp target, and the logged-in broker's Active mark is ink on its tint with
+ * a tick (the review's leftovers).
  * Broker Configuration on the same two screens (v0.20.0 phone review L3): its back link, broker
  * box, key boxes, Save and Forget this broker are 48 dp targets, each proved by a tap inside the
  * target and outside the 36 px control it was (20 px for the back link); and so are the answers
@@ -111,6 +113,54 @@ for (const screen of [
         body: await page.screenshot(),
         contentType: 'image/png',
       })
+    })
+
+    test('every control is a 48 dp target, and the logged-in broker is marked in ink on its tint', async ({ page }) => {
+      await open(page, screen.larger)
+      const small = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>('a[href], button, input, select')]
+          .filter((el) => {
+            const box = el.getBoundingClientRect()
+            if (box.width === 0 || box.height === 0) return false
+            return box.height < 47.5 || (el.tagName !== 'INPUT' && box.width < 47.5)
+          })
+          .map((el) => `${el.tagName} ${(el.textContent || el.getAttribute('aria-label') || '').trim()} ${el.getBoundingClientRect().height}`)
+      )
+      expect(small, 'controls under 48 dp').toEqual([])
+
+      // Active: the D look's ink on its tint (6.12:1), a tick beside the word.
+      const badge = page.getByTestId('broker-card-upstox').getByText('Active')
+      const look = await badge.evaluate((el) => {
+        const style = getComputedStyle(el)
+        return { ink: style.color, fill: style.backgroundColor, tick: el.querySelector('svg') !== null }
+      })
+      const tokens = await page.evaluate(() => {
+        const probe = document.createElement('span')
+        probe.style.cssText = 'color: var(--live-ink); background-color: var(--live-tint)'
+        document.body.appendChild(probe)
+        const style = getComputedStyle(probe)
+        const found = { ink: style.color, fill: style.backgroundColor }
+        probe.remove()
+        return found
+      })
+      expect(look).toEqual({ ...tokens, tick: true })
+      await expect(page.getByRole('link', { name: 'Documentation' })).toHaveCount(0)
+
+      // Sign out, tapped at its edge, asks first.
+      const signOut = page.getByRole('button', { name: 'Sign out' })
+      await signOut.scrollIntoViewIfNeeded()
+      await tapBelowMiddle(page, (await signOut.boundingBox()) as DOMRect)
+      const asked = page.getByRole('dialog')
+      await expect(asked).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(asked).toHaveCount(0)
+
+      // A saved broker's Edit keys, tapped at its edge, opens its keys.
+      const edit = page.getByRole('link', { name: 'Edit Zerodha keys' })
+      await edit.scrollIntoViewIfNeeded()
+      await tapBelowMiddle(page, (await edit.boundingBox()) as DOMRect)
+      await expect(page).toHaveURL(/\/broker\/config\?broker=zerodha$/)
+      await expect(page.getByRole('heading', { name: 'Broker Configuration' })).toBeVisible()
     })
   })
 }

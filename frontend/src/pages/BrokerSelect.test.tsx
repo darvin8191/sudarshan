@@ -120,6 +120,24 @@ describe('Select Broker cards', () => {
     expect((await card('zerodha')).getByText('Exchanges: NSE, BSE, NFO')).toBeInTheDocument()
   })
 
+  // SUDARSHAN (v0.19.0 phone review L1): the leftovers of the phone review.
+  it('marks the logged-in broker in the D tokens with a tick, and links to no other product’s site', async () => {
+    list = brokerList([{ ...saved(brokerEntry('angel', 'Angel One', 'form'), {}), active: true }])
+    serve()
+    renderPage()
+    const badge = (await card('angel')).getByText('Active')
+    expect(badge.className).toContain('text-[color:var(--live-ink)]')
+    expect(badge.className).toContain('bg-[color:var(--live-tint)]')
+    expect(badge.className).not.toMatch(/green-|text-white/)
+    expect(badge.querySelector('svg[aria-hidden="true"]'), 'a tick beside the word').not.toBeNull()
+    expect(screen.queryByRole('link', { name: 'Documentation' })).toBeNull()
+    const outside = screen
+      .getAllByRole('link')
+      .map((link) => link.getAttribute('href') ?? '')
+      .filter((href) => /^https?:/.test(href))
+    expect(outside).toEqual([])
+  })
+
   it('offers Configure for a broker without keys, opening its configuration', async () => {
     serve()
     renderPage()
