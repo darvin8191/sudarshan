@@ -693,7 +693,7 @@ class MarketRuntime:
         reason = words.status_reason(out.reason) if out.status else ""
         channels = self._channels_of(alert.id)
         record = (self.store.record_fire, OWNER, fire, out.state)
-        value, level = words.amount(alert, fire.value), words.amount(alert, fire.level)
+        value, level = words.amounts(alert, fire)
         if alert.kind == "time":  # no level; no value when its figures were withheld
             value, level = ("" if fire.blind else value), ""
         options = {"title": title, "detail": detail, "note": alert.note, "line": line,

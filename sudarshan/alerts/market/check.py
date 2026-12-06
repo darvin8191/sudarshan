@@ -14,7 +14,10 @@ How it judges, as the service would, with what a recording cannot hold left out:
   recorded, so the feed counts as healthy and the segment as open within its session;
 - every alert that is Active now starts the day fresh (``--all`` adds the Paused and Stopped
   ones as if Active): its first value only seeds, so an opening gap from the day before is not
-  told, and no pause is marked.
+  told, and no pause is marked;
+- an open interest alert counts from the recording's first figure for its contract (the service
+  may have counted from the last figure of the day before), and an IV alert is judged only when
+  ``SUDARSHAN_FEED_IV_UNIT`` is set where this runs, as it is for the service.
 
 Compare its lines with the day's History on the Alerts page; a fire the service told and this
 did not (or the other way round) is worth a look in the journal.
@@ -31,9 +34,11 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 
+from sudarshan.alerts.config import ConfigError
 from sudarshan.alerts.market import engine, sessions, spec, words
 from sudarshan.alerts.market.book import Book
 from sudarshan.alerts.market.clock import ARRIVAL_GRACE_MS, Feed, Market
+from sudarshan.alerts.market.config import iv_unit_of
 from sudarshan.autologin.schedule import (
     EXTRA_TRADING_DAYS_FILE,
     HOLIDAYS_FILE,
@@ -63,9 +68,12 @@ def judge_day(
     found: dict[str, sessions.Session],
     previous: int,
     cas: frozenset[str] = frozenset(),
+    iv_unit: str | None = None,
 ) -> tuple[list[Told], dict[str, int]]:
-    """The engine over one day's ticks, (key, ts_recv, frame) in order, judged at ``ts_recv``."""
-    book = Book()
+    """The engine over one day's ticks, (key, ts_recv, frame) in order, judged at ``ts_recv``.
+    ``iv_unit`` is the feed's IV unit as the service has it set (None: IV alerts are not
+    judged, and each says so once)."""
+    book = Book(iv_unit)
     by_id = {}
     for alert in alerts:
         live = dataclasses.replace(alert, status="active")
@@ -114,7 +122,7 @@ def judge_day(
 
 
 #: The notes worth a line: a candle not judged at its close (the others are the card's).
-_NOTED = {"not_checked", "not_judged"}
+_NOTED = {"not_checked", "not_judged", "iv_unit_unset"}
 
 
 def read_recording(path: Path) -> Iterable[tuple[str, int, dict]]:
@@ -198,9 +206,15 @@ def main(argv: list[str] | None = None) -> int:
                       "no stock is taken to close by auction\n")  # fmt: skip
     cas = cas_keys(alerts, day, fno)
     try:
+        iv_unit = iv_unit_of()  # the service's own setting, when this runs with its file
+    except ConfigError as exc:
+        err.write(f"{exc}; IV alerts are not judged\n")
+        iv_unit = None
+    try:
         told, counts = judge_day(
-            read_recording(args.recording), alerts, day, found=found, previous=previous, cas=cas
-        )
+            read_recording(args.recording), alerts, day, found=found, previous=previous, cas=cas,
+            iv_unit=iv_unit,
+        )  # fmt: skip
     except OSError as exc:
         err.write(f"The recording could not be read: {exc.strerror or exc}\n")
         return 2

@@ -336,6 +336,8 @@ class Book:
             out = step(alert, start_state, obs, now, market.previous, pauses)
             if got is not None:
                 out = _context(alert, old, out, got)
+            elif out.fire is not None and source in figures.SOURCES:  # an IV or delta fire
+                out = out._replace(fire=out.fire._replace(price=paise(frame.get("ltp"))))
             done = None
             if printed and alert.frequency == AT_CLOSE:
                 done = _close_at_print(alert, out, obs.candle, now, pauses)

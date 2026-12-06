@@ -480,6 +480,14 @@ and one per alert (`order <id>: filled`); repeated problems at most once per 5 o
 
 Price, % move, day high or low, VWAP and time alerts the owner sets on the Alerts page, judged
 tick by tick on the price feed in this same service, and told on Telegram (and, with M10.7, in the app).
+On a futures or option contract there are three more kinds, judged on the feed's own figures
+(`market/figures.py`, vectors in `tests/vectors/figures.json`): open interest up or down by a
+percent, or one of the four build-up states (the price against the previous close with open
+interest's move); an option's IV against a level; an option's delta against a level, typed without
+its sign. Open interest change counts from the last figure this service saw near the close of the
+day before, else from the first figure of today, and every message says which, with its time. An
+IV alert needs `SUDARSHAN_FEED_IV_UNIT` (below). None of the three is judged at candle close, and
+none is offered for a list alert.
 Off until `SUDARSHAN_MARKET_ALERTS=on`; with it on, `SUDARSHAN_ORDER_ALERTS=off` stops only order
 alerts, and the service exits only when both are off. A market setting it cannot use (a mistyped
 switch, a limit out of range) keeps market alerts off with the reason on the Alerts page, and
