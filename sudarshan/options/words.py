@@ -16,6 +16,12 @@ SESSION = "Sign in to SUDARSHAN again to read option chains."
 OWNER_ONLY = "The option chain is for the owner's sign-in only."
 EXPIRIES_FAILED = "The expiries could not be read. Try again in a moment."
 BUSY = "Too many reads at once. Try again in a moment."
+FUTURES_NOT_LOADED = (
+    "Today's contract list is not loaded yet. It loads after the day's login; "
+    "open the build-up board again then."
+)
+FUTURES_FAILED = "The list of futures could not be read. Try again in a moment."
+NO_FUTURES = "No futures that still trade are listed today."
 
 
 def not_listed(underlying: str, expiry: str) -> str:

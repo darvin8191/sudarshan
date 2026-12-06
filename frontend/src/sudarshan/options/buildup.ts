@@ -85,3 +85,45 @@ export function changePct(
   if (value === null || from === null || from <= 0) return null
   return ((value - from) / from) * 100
 }
+
+/** The four states that name a build-up, in the order the board's chips show them. */
+export const NAMED: readonly BuildUp[] = [
+  'long_buildup',
+  'short_buildup',
+  'short_covering',
+  'long_unwinding',
+]
+
+/** What the board sorts, counts and filters: a state and how far open interest has moved. */
+export interface Ranked {
+  state: BuildupState
+  oiChangePct: number | null
+  /** The tie-break, so rows with the same move never swap places from frame to frame. */
+  name: string
+}
+
+export type Filter = 'all' | BuildUp
+
+/** How many rows are in each of the four states. A row with no state is in none of them. */
+export function countStates(rows: readonly Ranked[]): Record<BuildUp, number> {
+  const counts: Record<BuildUp, number> = {
+    long_buildup: 0,
+    short_buildup: 0,
+    short_covering: 0,
+    long_unwinding: 0,
+  }
+  for (const row of rows)
+    if (row.state !== 'none' && row.state !== 'unknown') counts[row.state] += 1
+  return counts
+}
+
+/**
+ * The rows of a chip, sorted. A state's rows: the largest open-interest change first (the largest
+ * rise for a build-up, the largest fall for a covering or an unwinding). "All": every row by the
+ * size of its open-interest change, those with no figure from yesterday last, by name.
+ */
+export function rankRows<Row extends Ranked>(rows: readonly Row[], filter: Filter): Row[] {
+  const kept = filter === 'all' ? [...rows] : rows.filter((row) => row.state === filter)
+  const size = (row: Row) => (row.oiChangePct === null ? -1 : Math.abs(row.oiChangePct))
+  return kept.sort((a, b) => size(b) - size(a) || a.name.localeCompare(b.name))
+}

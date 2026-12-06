@@ -100,6 +100,58 @@ export function readListing(
   return ask<ListingAnswer>('expiries', { exchange, underlying }, { listing: null }, signal)
 }
 
+/** One future the build-up board follows (M11.11, N6.3). */
+export interface BoardFuture {
+  symbol: string
+  exchange: string
+  underlying: string
+  /** ISO day. */
+  expiry: string
+  index: boolean
+}
+
+export interface FuturesAnswer {
+  state: ReadState
+  words: string | null
+  futures: BoardFuture[]
+  /** Contracts past the board's cap, counted and not followed. */
+  left_out: number
+  /** The server's clock when it answered, epoch ms. */
+  now: number
+}
+
+/**
+ * The nearest future still trading of every F&O underlying, from the master and the calendar
+ * (not market data: Upstox is not asked). Never throws but for a cancelled request.
+ */
+export function readFutures(signal?: AbortSignal): Promise<FuturesAnswer> {
+  return ask<FuturesAnswer>('futures', {}, { futures: [], left_out: 0, now: 0 }, signal)
+}
+
+/** One contract's closing open interest in SUDARSHAN's daily record. */
+export interface OiRecordRow {
+  symbol: string
+  exchange: string
+  oi: number
+  /** When the feed brought this figure, epoch ms. */
+  at: number | null
+}
+
+/** The daily record's open interest of one session, as the build-up board reads it. */
+export interface OiRecord {
+  /** The session the rows are of (YYYYMMDD); null when none is kept. */
+  session: number | null
+  /** The trading session before today (YYYYMMDD): the only one the board measures from. */
+  expected: number | null
+  rows: OiRecordRow[]
+}
+
+export type OiRecordRead =
+  | { state: 'ok'; record: OiRecord }
+  /** Stock futures' closing open interest is not kept on this server. */
+  | { state: 'off' }
+  | { state: 'failed' }
+
 /** SUDARSHAN's daily record of one underlying, as the IV tab reads it (N2.2). */
 export type DayRecordRead =
   | { state: 'ok'; record: DayRecordAnswer }

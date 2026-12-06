@@ -15,6 +15,12 @@ answers ``{"state", "words", "listing"}``: the underlying's expiries that still 
 each stops, its own symbol and its nearest future, read from the master and the calendar (Upstox
 is not asked).
 
+    GET /sudarshan/options/api/futures
+
+answers ``{"state", "words", "futures", "left_out", "now"}``: the nearest future still trading of
+every F&O underlying, for the build-up board (M11.11; ``sudarshan/options/futures.py``, the master
+and the calendar only).
+
 Read-only: it places, changes and cancels nothing, and writes nothing. Each request is checked in
 this order: an OpenAlgo session (401), the owner himself (403; a family phone has no OpenAlgo
 session at all and is refused at the first), then the limit, counted per owner so a refused caller
@@ -30,7 +36,7 @@ from flask import Blueprint, jsonify, request, session
 
 from extensions import is_owner_session
 from limiter import limiter
-from sudarshan.options import snapshot, words
+from sudarshan.options import futures, snapshot, words
 from utils.logging import get_logger
 from utils.session import is_session_valid
 
@@ -96,6 +102,17 @@ def _expiries():
     return _answer({"status": "success", "data": data})
 
 
+@limiter.limit(LIMIT, key_func=_owner_key)
+def _futures():
+    try:
+        data = futures.listing()
+    except Exception:
+        logger.exception("Options: the futures list could not be read")
+        data = {"state": "unavailable", "words": words.FUTURES_FAILED, "futures": [],
+                "left_out": 0, "now": futures.now_ms()}  # fmt: skip
+    return _answer({"status": "success", "data": data})
+
+
 def _owner_only(view):
     """The checks every route meets first: an OpenAlgo session, then the owner himself."""
     try:
@@ -117,6 +134,11 @@ def chain():
 @sudarshan_options_bp.route("/expiries", methods=["GET"])
 def expiries():
     return _owner_only(_expiries)
+
+
+@sudarshan_options_bp.route("/futures", methods=["GET"])
+def futures_list():
+    return _owner_only(_futures)
 
 
 @sudarshan_options_bp.errorhandler(429)

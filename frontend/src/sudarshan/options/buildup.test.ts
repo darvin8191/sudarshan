@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import vectors from '../../../../sudarshan/screener/tests/vectors/buildup.json'
-import { buildupState, changePct, MIN_OI_PCT, MIN_PRICE_PCT, moved, STATE_WORDS } from './buildup'
+import {
+  buildupState,
+  changePct,
+  countStates,
+  MIN_OI_PCT,
+  MIN_PRICE_PCT,
+  moved,
+  type Ranked,
+  rankRows,
+  STATE_WORDS,
+} from './buildup'
 
 interface Case {
   id: string
@@ -75,5 +85,55 @@ describe('the build-up rule on the screener’s vectors (M11.11, N6.2)', () => {
     expect(changePct(95, 0)).toBeNull()
     expect(changePct(95, null)).toBeNull()
     expect(changePct(undefined, 100)).toBeNull()
+  })
+})
+
+describe('the board’s chips and order (M11.11, N6.3)', () => {
+  const row = (name: string, state: Ranked['state'], oiChangePct: number | null): Ranked => ({
+    name,
+    state,
+    oiChangePct,
+  })
+  const rows = [
+    row('A', 'long_buildup', 2),
+    row('B', 'long_buildup', 9),
+    row('C', 'short_covering', -12),
+    row('D', 'none', 0.4),
+    row('E', 'unknown', null),
+    row('F', 'long_unwinding', -3),
+    row('G', 'short_covering', -4),
+  ]
+
+  it('counts only the rows that have one of the four states', () => {
+    expect(countStates(rows)).toEqual({
+      long_buildup: 2,
+      short_buildup: 0,
+      short_covering: 2,
+      long_unwinding: 1,
+    })
+  })
+
+  it('sorts a state by the size of its open-interest change, largest first', () => {
+    expect(rankRows(rows, 'long_buildup').map((each) => each.name)).toEqual(['B', 'A'])
+    expect(rankRows(rows, 'short_covering').map((each) => each.name)).toEqual(['C', 'G'])
+    expect(rankRows(rows, 'short_buildup')).toEqual([])
+  })
+
+  it('sorts All by the size of the change, with no figure from yesterday last', () => {
+    expect(rankRows(rows, 'all').map((each) => each.name)).toEqual([
+      'C',
+      'B',
+      'G',
+      'F',
+      'A',
+      'D',
+      'E',
+    ])
+  })
+
+  it('keeps rows with the same move in name order, so they never swap between frames', () => {
+    const same = [row('Z', 'unknown', null), row('M', 'unknown', null), row('A', 'unknown', null)]
+    expect(rankRows(same, 'all').map((each) => each.name)).toEqual(['A', 'M', 'Z'])
+    expect(same.map((each) => each.name)).toEqual(['Z', 'M', 'A'])
   })
 })
