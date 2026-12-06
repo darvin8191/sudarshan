@@ -582,7 +582,9 @@ async def over_keys(
     from .runtime import plan_of
 
     try:
-        others = ctx.store.read(
+        # awaited on the store thread: the loop seals bars and makes runs meanwhile (v0.20.0
+        # server review: this was the last store read an op made on the loop for the key limit)
+        others = await ctx.store.aread(
             OWNER,
             lambda tx: [
                 r["spec"] for r in tx.screens() if r["status"] == "active" and r["id"] != screen_id
@@ -662,10 +664,10 @@ async def update(ctx, args: Mapping[str, Any]) -> dict[str, Any]:
         if held is not None and held["version"] == version:
             wanted = stored or held["spec"]
             starts = action == "resume" and held["status"] != "active"
-            moves = (  # a new universe, or lines that read another index or option window
-                action == "edit"
             if starts:
                 _list_there(wanted)
+            moves = (  # a new universe, or lines that read another index or option window
+                action == "edit"
                 and held["status"] == "active"
                 and (
                     not _same_universe(held["spec"]["universe"], wanted["universe"])
@@ -1006,14 +1008,14 @@ async def universes(ctx, args: Mapping[str, Any]) -> dict[str, Any]:
                     }
                 )
         elif kind == "index_list":
-            for list_key, (name, followed) in cat.INDEX_LISTS.items():
-                options.append(
             from . import universe
 
             shipped = universe.shipped_lists()
-                    {
+            for list_key, (name, followed) in cat.INDEX_LISTS.items():
                 if list_key not in shipped:
                     continue  # no file in this release: not offered, and refused when saved
+                options.append(
+                    {
                         "kind": kind,
                         "id": list_key,
                         "label": name,
