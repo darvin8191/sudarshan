@@ -17,10 +17,14 @@
  *   npx playwright test e2e/sd-trading-tablet.spec.ts --project=chromium
  */
 import { expect, type Page, test } from '@playwright/test'
+import { notHere, watchUnrouted } from './sd-routes'
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'touch goes through Chromium')
 
 const NOW = Date.UTC(2026, 9, 20, 4, 30, 30)
+
+/** GA12: a request to the app's server that no fixture here answers fails the test. */
+const routes = watchUnrouted()
 
 const json = (body: unknown) => ({
   status: 200,
@@ -57,6 +61,8 @@ function history() {
 
 async function serve(page: Page, analyze: boolean) {
   await page.clock.install({ time: NOW })
+  // Registered first, so every route below wins over it.
+  await routes.catchUnrouted(page)
   let polls = 0
   await page.route('**/socket.io/**', async (route) => {
     const url = new URL(route.request().url())
@@ -144,8 +150,14 @@ async function serve(page: Page, analyze: boolean) {
         })
       )
     }
-    return route.fulfill(json({ status: 'success', data: [] }))
+    // The books and the holiday list, empty: the terminal reads them and this account has none.
+    if (['orderbook', 'positionbook', 'tradebook', 'market/holidays'].includes(path))
+      return route.fulfill(json({ status: 'success', data: [] }))
+    return routes.refuse(route)
   })
+  // GA12: read by this screen and left unanswered here on purpose, as before; listed so a new read fails.
+  for (const path of ['/admin/api/holidays', '/sudarshan/charts/api/state', '/sudarshan/risk/state'])
+    await page.route(`**${path}`, (route) => route.fulfill(notHere()))
   await page.routeWebSocket(/\/proxy$/, (ws) => {
     ws.onMessage((raw) => {
       const message = JSON.parse(String(raw)) as Record<string, unknown>

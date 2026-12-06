@@ -18,6 +18,7 @@
  * (review L6): a floor, or the text size the test sets itself.
  */
 import { expect, type Page, test, type WebSocketRoute } from '@playwright/test'
+import { notHere, watchUnrouted } from './sd-routes'
 
 const WS_PATH = '/__sd_market'
 const IST_MS = 5.5 * 3_600_000
@@ -155,6 +156,8 @@ async function serve(page: Page, path: string, clock = CLOCK) {
       }),
     '/sudarshan/watchlists/api/strikes': () =>
       json({ status: 'error', code: 'off', message: 'The new watchlist features are switched off on this server.' }, 503),
+    // GA12: read by this screen and left unanswered here on purpose, as before; listed so a new read fails.
+    '/sudarshan/session/instrument': notHere,
     '/api/v1/placeorder': () => {
       seen.orders += 1
       return json({ status: 'error', message: 'no order is sent from this test' }, 400)
@@ -167,7 +170,7 @@ async function serve(page: Page, path: string, clock = CLOCK) {
       if (url.pathname.startsWith('/socket.io/')) return route.abort()
       if (url.pathname === '/api/v1/history') return route.fulfill(history(route.request().postDataJSON() ?? {}))
       const answer = answers[url.pathname]
-      return route.fulfill(answer ? answer() : json({ status: 'error', message: 'not here' }, 404))
+      return answer ? route.fulfill(answer()) : routes.refuse(route)
     }
   )
   const open = new Set<WebSocketRoute>()
@@ -249,6 +252,9 @@ const CONDOR = `/chart?legs=${[
   `NFO:${symbolOf(26_100, 'CE')}*1`,
 ].join(',')}&tf=5m`
 const putOnly = (symbol: string) => !symbol.endsWith('PE')
+
+/** GA12: a request to the app's server that no fixture here answers fails the test. */
+const routes = watchUnrouted()
 
 test.describe('a combination on the full phone chart at 360 x 800', () => {
   test.use({ viewport: { width: 360, height: 800 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true })

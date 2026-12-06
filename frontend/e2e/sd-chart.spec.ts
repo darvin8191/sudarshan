@@ -32,6 +32,7 @@ import { expect, type Locator, type Page, test, type WebSocketRoute } from '@pla
 import { MAX_STUDIES } from '../src/sudarshan/chart/phoneStudies'
 import { textHash } from '../src/sudarshan/charts/docSync'
 import { depthFrame } from '../src/test/tickTape'
+import { notHere, watchUnrouted } from './sd-routes'
 import { ticketCuts } from './sd-ticket'
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'touch and throttling are Chromium only')
@@ -163,6 +164,27 @@ const ORDER_ADDRESSES = [
 /** The line sheet's own calls, which the tests of the sheet expect and count themselves. */
 const SHEET_ADDRESSES = ['close_position', 'cancel_order', 'modify_order']
 
+/** GA12: a request to the app's server that no fixture here answers fails the test. */
+const routes = watchUnrouted()
+
+/**
+ * Read by the phone chart or its order ticket and left unanswered here on purpose, as before;
+ * listed so that a new read fails. A test that serves one of them itself registers after this.
+ */
+const LEFT_UNANSWERED = [
+  '/admin/api/holidays',
+  '/sudarshan/charts/api/state',
+  '/sudarshan/journal/api/charges/estimate',
+  '/sudarshan/risk/state',
+  '/sudarshan/signals/api/state',
+]
+/** The catch-all and the paths above, before every other route of a page, once. */
+async function lastResort(page: Page) {
+  if (!(await routes.catchUnrouted(page))) return
+  for (const path of LEFT_UNANSWERED)
+    await page.route(`**${path}*`, (route) => route.fulfill(notHere()))
+}
+
 /** What the test in hand caught: order calls, and requests to any host but this machine. */
 let caught: { sent: Sent[]; outside: string[] } = { sent: [], outside: [] }
 test.beforeEach(() => {
@@ -192,6 +214,8 @@ async function serve(
       return route.abort()
     }
   )
+  // Registered before every route below, so each of them wins over it.
+  await lastResort(page)
   // The pages' own exit, cancel and modify calls: answered here, never sent anywhere (C6).
   for (const path of SHEET_ADDRESSES)
     await page.route(`**/${path}`, (route) => {
@@ -355,8 +379,13 @@ async function serve(
             },
           })
         )
-      default:
+      // Read by the chart or its ticket; this account has no funds line, margin or holiday here.
+      case 'funds':
+      case 'margin':
+      case 'market/holidays':
         return route.fulfill(json({ status: 'success', data: [] }))
+      default:
+        return routes.refuse(route)
     }
   })
   await page.routeWebSocket(/\/proxy$/, (ws) => {
@@ -1560,6 +1589,8 @@ async function serveCharts(
   const calls: Array<{ method: string; path: string; body: Record<string, unknown> | null }> = []
   let revision = options.revision ?? 0
   let doc = options.doc
+  // Before this route, as before every route of `serve`: each of them wins over it.
+  await lastResort(page)
   await page.route('**/sudarshan/charts/api/**', (route) => {
     const request = route.request()
     const url = new URL(request.url())
