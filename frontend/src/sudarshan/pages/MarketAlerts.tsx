@@ -247,7 +247,9 @@ export default function MarketAlerts() {
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-3">
-        <h1 className="sd-display text-[1.75rem] leading-none font-bold md:text-[2rem]">Alerts</h1>
+        <h1 className="sd-display min-w-0 text-[1.75rem] leading-none font-bold md:text-[2rem]">
+          Market alerts
+        </h1>
         <div className="flex items-center gap-2">
           <button
             type="button"

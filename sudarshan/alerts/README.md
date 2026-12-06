@@ -572,7 +572,7 @@ curl -s http://127.0.0.1:5582/health        # "market_alerts": "on", "market_sta
 journalctl -u sudarshan-alerts -n 20        # "market alerts running (0 alerts checking)"
 ```
 
-Then, in the app: the Alerts page (profile menu) says "Market closed · checks from 09:15" under
+Then, in the app: the Market alerts page (profile menu) says "Market closed · checks from 09:15" under
 its title instead of "Switched off on the server"; the settings button's test sends one line to
 Telegram and one toast to the open app, and History shows both as sent. Set one alert and look at
 its card. To go back: the same lines with `'off'`; alerts and history stay in `market.db`.

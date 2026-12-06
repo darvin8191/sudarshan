@@ -175,7 +175,7 @@ describe('the Alerts page', () => {
     renderPage()
     await settle()
 
-    expect(screen.getByRole('heading', { name: 'Alerts' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Market alerts' })).toBeInTheDocument()
     const line = screen.getByText('Watching · Real-time')
     expect(line.closest('[data-line="ok"]')?.querySelector('svg')).not.toBeNull()
     expect(screen.getByRole('button', { name: 'New' })).toBeEnabled()
