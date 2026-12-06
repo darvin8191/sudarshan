@@ -63,7 +63,6 @@ class Runner:
         day = datetime.fromtimestamp(now / 1000, IST).date()
         key = day_key(day)
         if key != self._day:
-            windows = self.calendar.windows() if hasattr(self.calendar, "windows") else {}
             self._sessions = sessions_of(
                 day,
                 trading_day=self.calendar.is_trading_day(day),

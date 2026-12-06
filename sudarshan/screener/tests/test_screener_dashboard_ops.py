@@ -377,6 +377,7 @@ def test_a_closed_day_takes_the_regular_futures_hours_of_its_own_date(day, minut
     assert _day_span(screen, sessions_of(day, trading_day=True)) == minutes * 60_000
 
 
+
 def test_the_loop_stays_free_while_the_dashboard_works_out_its_cards(service, monkeypatch):
     """v0.18.0 verifier V3: every card was worked out inside one store read the service's loop
     blocked on, so sealed bars, runs and alerts of every screen waited for the whole dashboard

@@ -521,7 +521,6 @@ class LiveSource:
         if day == self._today:
             return False
         self._today = day
-        windows = self.calendar.windows() if hasattr(self.calendar, "windows") else {}
         trading = self.calendar.is_trading_day(day)
         sessions = sessions_of(
             day, trading_day=trading, window=events.day_window(self.calendar, day)

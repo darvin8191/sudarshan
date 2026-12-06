@@ -353,6 +353,14 @@ A run reads the record: "OI since yesterday's close" takes the previous session'
 percentile the stored sessions before today, India VIX's rank its recorded closes, and IV change
 over a day candle the nearest expiry's ATM IV of the session before.
 
+IV rank and percentile compare like with like: the stored days are the monthly expiry's ATM IV,
+so today's figure is read on the same expiry. A screen with such a line follows that expiry's ATM
+strike and one each side (six keys an underlying, `monthly:NIFTY` in `/health`) and its index,
+inside the key limit and counted when the screen is saved; it does not follow the nearest
+expiry's window for it. The legs are placed on the index's price and placed again once the index
+has moved three quarters of a strike from the strike they were placed on. ATM IV, IV change, the
+straddle, PCR and max pain stay the nearest expiry's.
+
 ## What the screener follows, and when
 
 - Universes and the claim at the feed are built when the day starts, again after 09:00 and
@@ -374,6 +382,12 @@ over a day candle the nearest expiry's ATM IV of the session before.
   outermost strike, unless the chain ends there. The strikes left behind are let go and the new
   ones are followed from then (their first candle reads "Not checked"). A window that cannot be
   read again (the master being downloaded) stays where it was and is tried again after a minute.
+- A NIFTY list is offered only when this release carries its file (`universes/<id>.txt`: NIFTY 50
+  and NIFTY BANK today; NIFTY 100, 200 and 500 are named in the catalog and have none yet). A
+  screen on a list without a file is refused when it is saved, previewed or resumed ("NIFTY 500
+  cannot be used yet: this release does not carry its list of stocks. ..."), and a stored one
+  costs only itself: its universe is left out with one line in the journal, and every other
+  screen is checked as usual.
 - A screen that would take the screener past `SUDARSHAN_SCREENER_MAX_KEYS` is refused when it is
   saved Active, resumed, or edited to another universe: "With this screen the screener would
   follow 350 instruments tick by tick, 30 over its limit of 320. Pause another screen, or choose
