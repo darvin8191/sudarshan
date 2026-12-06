@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 from portfolio_ts import interfaces, members
 from test_portfolio_closed_world import MASK, answer_misses
-from test_portfolio_import_ops import NOW, OWNER
+from test_portfolio_import_ops import FERNET, NOW, OWNER
 from test_portfolio_purposes import fake as fake  # noqa: F401  (the fake Upstox fixture)
 from test_portfolio_purposes import scenario
 
@@ -326,3 +326,133 @@ async def test_a_family_member_is_given_neither_view(rig):
         status, body = await rig.family("7", name)
         assert status == 403 and body["status"] == "error", name
         assert "allocation" not in body and "data" not in body
+
+
+# ---- the class and sector of one holding, set from Allocation (N8.1) ---------------------------
+def _master(*isins):
+    from portfolio_fakes import FakeResolver
+
+    from sudarshan.portfolio.resolver import Listing
+
+    names = {TCS: ("TCS", "Tata Consultancy Services"), SMALLCO: ("SMALLCO", "Small Co")}
+    return FakeResolver(
+        {
+            (names[isin][0], "NSE"): Listing(
+                names[isin][0], "NSE", f"NSE_EQ|{isin}", names[isin][1], isin, 500
+            )
+            for isin in isins
+        }
+    )
+
+
+def _listed(rig):
+    rows = rig.svc.store.read(OWNER, lambda tx: tx.rows("asset", kind="listed"))
+    return {a["isin"]: (a["id"], a["version"], a["asset_class"], a["sector"]) for a in rows}
+
+
+@scenario
+async def test_a_holding_with_no_asset_gets_one_and_its_class_and_no_other_changes(rig, fake):
+    rig.svc.resolver = _master(TCS, SMALLCO)
+    rig.book.asset_create(
+        OWNER, "s-2", "listed", now=NOW, exchange="NSE", symbol="TCS", isin=TCS,
+        name="Tata Consultancy Services", sector="IT",
+    )  # fmt: skip
+    before = _listed(rig)
+    made = await rig.owner(
+        "upstox_classify", request_id="c-1", instrument_key=f"NSE_EQ|{SMALLCO}",
+        asset_class="equity", sector=" Chemicals ",
+    )  # fmt: skip
+    assert (made["symbol"], made["isin"], made["asset_class"], made["sector"]) == (
+        "SMALLCO", SMALLCO, "equity", "Chemicals",
+    )  # fmt: skip
+    after = _listed(rig)
+    # The one that fails if the rule were wrong: the other holding's asset is as it was.
+    assert after[TCS] == before[TCS]
+    assert set(after) == {*before, SMALLCO}
+    assert all(after[isin] == before[isin] for isin in before)
+    # It is on no tab, and the bars now count it.
+    state = await rig.owner("state")
+    assert made["id"] not in {
+        line.get("asset_id") for tab in state.get("tabs", []) for line in tab.get("lines", [])
+    }
+    data = await rig.owner("upstox_allocation")
+    assert data["classes"][1] == {
+        "instrument_key": f"NSE_EQ|{SMALLCO}", "asset_class": "equity", "sector": "Chemicals",
+    }  # fmt: skip
+    assert data["note"] is None
+    # A repeat of the same request makes nothing twice; nothing but holdings was read at Upstox.
+    await rig.owner(
+        "upstox_classify", request_id="c-1", instrument_key=f"NSE_EQ|{SMALLCO}",
+        asset_class="equity", sector="Chemicals",
+    )  # fmt: skip
+    assert _listed(rig) == after
+    assert fake.count() == fake.count("holdings") == 1
+
+
+@scenario
+async def test_a_holding_with_an_asset_is_updated_at_its_version_and_cleared_of_a_sector(rig):
+    rig.svc.resolver = _master()  # the master is not asked when the asset exists
+    tcs = rig.book.asset_create(
+        OWNER, "s-2", "listed", now=NOW, exchange="NSE", symbol="TCS", isin=TCS,
+        name="Tata Consultancy Services", sector="IT",
+    )  # fmt: skip
+    gold = dict(rig.gold)
+    done = await rig.owner(
+        "upstox_classify", request_id="c-2", instrument_key=f"NSE_EQ|{TCS}",
+        asset_class="esop", sector="",
+    )  # fmt: skip
+    assert (done["id"], done["version"]) == (tcs["id"], tcs["version"] + 1)
+    assert (done["asset_class"], done["sector"], done["name"]) == (
+        "esop", None, "Tata Consultancy Services",
+    )  # fmt: skip
+    kept = rig.svc.store.read(OWNER, lambda tx: tx.get("asset", gold["id"]))
+    assert (kept["version"], kept["asset_class"]) == (gold["version"], "gold")
+
+
+@scenario
+async def test_classify_refuses_in_words_and_writes_nothing(rig, fake):
+    rig.svc.resolver = _master(TCS)
+    ask = {"request_id": "c-3", "instrument_key": f"NSE_EQ|{SMALLCO}", "asset_class": "equity"}
+    before = _listed(rig)
+
+    async def refused(status, words, **over):
+        got, body = await rig.ask(FERNET, "owner", "upstox_classify", **{**ask, **over})
+        assert (got, body["status"]) == (status, "error"), body
+        assert body["message"].startswith(words), body
+        assert _listed(rig) == before
+
+    await refused(400, "Pick a class from the list.", asset_class="shares")
+    await refused(400, "Pick a class from the list.", asset_class=None)
+    await refused(400, "The request was incomplete.", instrument_key=None)
+    await refused(404, "This share is not among your Upstox holdings now", instrument_key="NSE_EQ|INE002A01018")  # fmt: skip
+    # Held, but the master contract does not list it: nothing is guessed about it.
+    await refused(422, "This share is not in today's list of NSE and BSE shares")
+
+
+@scenario
+async def test_classify_saves_nothing_when_the_holdings_were_never_read(rig, fake):
+    rig.svc.resolver = _master(TCS, SMALLCO)
+    fake.status["holdings"] = 500
+    before = _listed(rig)
+    status, body = await rig.ask(
+        FERNET, "owner", "upstox_classify", request_id="c-5",
+        instrument_key=f"NSE_EQ|{SMALLCO}", asset_class="equity",
+    )  # fmt: skip
+    assert status == 503 and body["status"] == "error"
+    assert body["message"].startswith("Your Upstox holdings could not be read just now")
+    assert "500" not in body["message"] and _listed(rig) == before
+
+
+@scenario
+async def test_a_family_member_and_the_journal_cannot_classify(rig):
+    rig.svc.resolver = _master(TCS, SMALLCO)
+    await rig.grant("7", [rig.tab["id"], rig.upstox_tab], level="view")
+    args = {"request_id": "c-4", "instrument_key": f"NSE_EQ|{SMALLCO}", "asset_class": "equity"}
+    before = _listed(rig)
+    status, body = await rig.family("7", "upstox_classify", **args)
+    assert status == 403 and body["status"] == "error"
+    status, body = await rig.journal("upstox_classify", **args)
+    assert status == 403 and body["status"] == "error"
+    assert _listed(rig) == before  # nothing was made and nothing changed
+    assert "upstox_classify" in kinds.OP_NAMES
+    assert "upstox_classify" not in kinds.FAMILY_OPS + kinds.JOURNAL_OPS + kinds.SCREENER_OPS

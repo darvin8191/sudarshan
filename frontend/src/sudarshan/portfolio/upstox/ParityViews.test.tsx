@@ -176,12 +176,14 @@ describe('Allocation', () => {
     ])
     // v0.16.0 phone review L5: a name is never cut ("E.." at 320 px with Larger text); where it
     // and its figures do not fit on one line, the figures go under it.
-    const name = screen.getByText('Not classified')
+    const name = within(screen.getByRole('list', { name: 'Allocation by class' })).getByText(
+      'Not classified'
+    )
     expect(name).not.toHaveClass('truncate')
     expect(name.parentElement).toHaveClass('flex-wrap')
     expect(screen.getByText('₹20,000.00')).toBeTruthy()
     expect(screen.getByText('Read 10:41:05')).toBeTruthy()
-    expect(screen.getByText(unclassifiedWords(1))).toBeTruthy()
+    expect(screen.getByText(unclassifiedWords(1, true))).toBeTruthy()
     // It reads the holdings as the Holdings view does, and the classes once.
     expect(api.call).toHaveBeenCalledWith('upstox_book', {
       parts: ['holdings'],
@@ -244,6 +246,125 @@ describe('Allocation', () => {
     show('allocation')
     expect(await screen.findByText(words)).toBeTruthy()
     expect(screen.queryByText(/₹0/)).toBeNull()
+  })
+})
+
+describe('the class and sector of a holding, set from Allocation (N8.1)', () => {
+  /** The service's classes, which follow what was saved. */
+  function serveSaving(save: (args: Record<string, unknown>) => void = () => {}) {
+    let classes = CLASSES.classes
+    serve({ upstox_allocation: () => ({ ...CLASSES, classes }) })
+    const answers = api.call.getMockImplementation() as (op: string) => Promise<unknown>
+    api.call.mockImplementation(async (op: string, args: Record<string, unknown>) => {
+      if (op !== 'upstox_classify') return answers(op)
+      save(args)
+      classes = classes.map((c) =>
+        c.instrument_key === args.instrument_key
+          ? { ...c, asset_class: args.asset_class as 'equity', sector: args.sector as string }
+          : c
+      )
+      return { enabled: true, data: {} }
+    })
+  }
+  const rowOf = (symbol: string) =>
+    within(screen.getByRole('region', { name: 'Class and sector of each holding' })).getByRole(
+      'button',
+      { name: new RegExp(`^${symbol}`) }
+    )
+  const sent = () => api.call.mock.calls.filter(([op]) => op === 'upstox_classify')
+
+  it('lists each holding with its class in words, the unclassified one first', async () => {
+    serveSaving()
+    show('allocation')
+    await screen.findByRole('list', { name: 'Allocation by class' })
+    const rows = within(
+      screen.getByRole('region', { name: 'Class and sector of each holding' })
+    ).getAllByRole('button')
+    expect(rows.map((row) => row.textContent)).toEqual([
+      'TCSNot classifiedSet',
+      'INFYEquity · ITChange',
+    ])
+    for (const row of rows) expect(row).toHaveClass('min-h-12')
+  })
+
+  it('asks for a class before it saves, then saves once and moves the bars at once', async () => {
+    serveSaving()
+    show('allocation')
+    await screen.findByRole('list', { name: 'Allocation by class' })
+    await userEvent.click(rowOf('TCS'))
+    const sheet = screen.getByRole('dialog', { name: 'Class and sector of TCS' })
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
+    expect(within(sheet).getByRole('alert')).toHaveTextContent('Pick a class from the list.')
+    expect(sent()).toEqual([])
+    await userEvent.selectOptions(within(sheet).getByRole('combobox', { name: 'Class' }), 'Equity')
+    await userEvent.type(within(sheet).getByLabelText(/^Sector/), ' Energy ')
+    await userEvent.dblClick(within(sheet).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(sent()).toEqual([
+      [
+        'upstox_classify',
+        {
+          request_id: expect.stringMatching(/.{8,}/),
+          instrument_key: TCS.instrument_key,
+          asset_class: 'equity',
+          sector: 'Energy',
+        },
+      ],
+    ])
+    expect(screen.getByText('Saved. Allocation now counts it under Equity, Energy.')).toBeTruthy()
+    await waitFor(() =>
+      expect(bars('Allocation by class')).toEqual(['Equity100.00%₹20,000.00 · 2 holdings'])
+    )
+    // The other holding is where it was: IT keeps its bar, Energy has its own.
+    await userEvent.click(screen.getByRole('button', { name: 'Sector' }))
+    expect(bars('Allocation by sector')).toEqual([
+      'IT75.00%₹15,000.00 · 1 holding',
+      'Energy25.00%₹5,000.00 · 1 holding',
+    ])
+    expect(rowOf('INFY')).toHaveTextContent('Equity · IT')
+    expect(rowOf('TCS')).toHaveTextContent('Equity · Energy')
+    expect(screen.queryByText(/no class or sector yet/)).toBeNull()
+  })
+
+  it('opens on what the holding has, and an empty sector saves as none', async () => {
+    serveSaving()
+    show('allocation')
+    await screen.findByRole('list', { name: 'Allocation by class' })
+    await userEvent.click(rowOf('INFY'))
+    const sheet = screen.getByRole('dialog', { name: 'Class and sector of INFY' })
+    expect(within(sheet).getByRole('combobox', { name: 'Class' })).toHaveValue('equity')
+    const sector = within(sheet).getByLabelText(/^Sector/)
+    expect(sector).toHaveValue('IT')
+    await userEvent.clear(sector)
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(sent()).toHaveLength(1))
+    expect(sent()[0][1]).toMatchObject({ asset_class: 'equity', sector: null })
+    expect(
+      await screen.findByText('Saved. Allocation now counts it under Equity, no sector set.')
+    ).toBeTruthy()
+  })
+
+  it('a refusal is said in the sheet in the service words, and the bars stay', async () => {
+    const words =
+      'Your Upstox holdings could not be read just now, so nothing was saved. Try again in a minute.'
+    serveSaving(() => {
+      throw new PortfolioError({ code: 'unavailable', message: words, entryId: null })
+    })
+    show('allocation')
+    await screen.findByRole('list', { name: 'Allocation by class' })
+    await userEvent.click(rowOf('TCS'))
+    const sheet = screen.getByRole('dialog', { name: 'Class and sector of TCS' })
+    await userEvent.selectOptions(
+      within(sheet).getByRole('combobox', { name: 'Class' }),
+      'Gold and silver'
+    )
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
+    expect(await within(sheet).findByRole('alert')).toHaveTextContent(words)
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }))
+    expect(bars('Allocation by class')).toEqual([
+      'Equity75.00%₹15,000.00 · 1 holding',
+      'Not classified25.00%₹5,000.00 · 1 holding',
+    ])
   })
 })
 
