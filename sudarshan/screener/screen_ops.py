@@ -98,9 +98,28 @@ def _int(args: Mapping[str, Any], name: str, *, required: bool = True) -> int | 
 
 def _spec(raw) -> tuple[dict, Any]:
     try:
-        return spec.build(raw)
+        built = spec.build(raw)
     except SpecError as exc:
         raise ApiError.of("refused", exc.message, exc.field) from None
+    _list_there(built[0])
+    return built
+
+
+def _list_there(stored: Mapping[str, Any]) -> None:
+    """A screen on a NIFTY list with no file in this release (NIFTY 100, 200 and 500 until their
+    lists ship) is refused in words when it is saved, previewed or resumed: Active, its universe
+    could never be built."""
+    where = stored["universe"]
+    if where["kind"] != "index_list":
+        return
+    from . import universe
+
+    shipped = universe.shipped_lists()
+    if where["id"] not in shipped:
+        names = [cat.INDEX_LISTS[k][0] for k in cat.INDEX_LISTS if k in shipped]
+        raise ApiError.of(
+            "refused", words.list_missing_words(cat.INDEX_LISTS[where["id"]][0], names), "universe"
+        )
 
 
 def _moved(ctx) -> None:
@@ -645,6 +664,8 @@ async def update(ctx, args: Mapping[str, Any]) -> dict[str, Any]:
             starts = action == "resume" and held["status"] != "active"
             moves = (  # a new universe, or lines that read another index or option window
                 action == "edit"
+            if starts:
+                _list_there(wanted)
                 and held["status"] == "active"
                 and (
                     not _same_universe(held["spec"]["universe"], wanted["universe"])
@@ -987,7 +1008,12 @@ async def universes(ctx, args: Mapping[str, Any]) -> dict[str, Any]:
         elif kind == "index_list":
             for list_key, (name, followed) in cat.INDEX_LISTS.items():
                 options.append(
+            from . import universe
+
+            shipped = universe.shipped_lists()
                     {
+                if list_key not in shipped:
+                    continue  # no file in this release: not offered, and refused when saved
                         "kind": kind,
                         "id": list_key,
                         "label": name,

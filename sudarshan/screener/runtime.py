@@ -55,6 +55,7 @@ from sudarshan.feed.client_auth import auth_headers  # FL1
 
 from . import candles, chains, events, forward_job, record, universe
 from .bars import UNFOLLOWED, Bar, Bars, Followed, Sealed
+from . import catalog as cat
 from .config import MAX_KEYS_CEILING
 from .engine import Context, Subject, timeframes
 from .runs import Member
@@ -236,6 +237,8 @@ class LiveSource:
         self._list_marks: dict[int, tuple] = {}
         self._list_read_at: dict[int, int] = {}
         #: Reads the owner's lists through the bridge; the feed job sets it.
+        #: The NIFTY lists with no file that were already said in the journal (once a process).
+        self._lists_told: set[str] = set()
         self.lists_reader: (
             Callable[[Sequence[Mapping[str, Any]]], Awaitable[Mapping[int, Sequence]]] | None
         ) = None
@@ -863,9 +866,22 @@ class LiveSource:
                         if items is None:
                             continue  # the list could not be read: not loaded, never empty
                         extra["items"] = items
-                    members, rows, missing = universe_of(
-                        kind_spec, self.master, self._today, extra=extra
-                    )
+                    try:
+                        members, rows, missing = universe_of(
+                            kind_spec, self.master, self._today, extra=extra
+                        )
+                    except universe.ListMissing as exc:
+                        # that list's own lack: its screen is not checked, every other universe
+                        # is built all the same (it used to read as "the master is not ready"
+                        # and stop every screen)
+                        if name not in self._lists_told:
+                            self._lists_told.add(name)
+                            log.error(
+                                "%s has no list of stocks in this release (%s is missing): the "
+                                "screens that look at it are not checked; every other screen is",
+                                cat.INDEX_LISTS.get(exc.list_id, (exc.list_id,))[0], exc,
+                            )  # fmt: skip
+                        continue
                     built[name], self._missing[name] = members, missing
                     listings |= rows
                     if kind_spec["kind"] == "options":
