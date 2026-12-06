@@ -63,7 +63,8 @@ export function BrokerAuthSignOut() {
         type="button"
         onClick={() => setShowConfirm(true)}
         disabled={isSigningOut}
-        className="text-muted-foreground hover:text-foreground hover:underline inline-flex items-center gap-1 disabled:opacity-60"
+        // SUDARSHAN (v0.19.0 phone review L1): a 48 dp touch target (rules file).
+        className="text-muted-foreground hover:text-foreground hover:underline inline-flex min-h-12 min-w-12 items-center gap-1 disabled:opacity-60"
       >
         <LogOut className="h-3 w-3" />
         {isSigningOut ? 'Signing out...' : 'Sign out'}

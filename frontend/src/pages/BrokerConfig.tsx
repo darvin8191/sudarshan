@@ -474,8 +474,8 @@ export default function BrokerConfig() {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleForget}>
+            <AlertDialogCancel className={TARGET}>Cancel</AlertDialogCancel>
+            <AlertDialogAction className={TARGET} onClick={handleForget}>
               {broker?.active ? 'Sign out and forget' : 'Forget'}
             </AlertDialogAction>
           </AlertDialogFooter>

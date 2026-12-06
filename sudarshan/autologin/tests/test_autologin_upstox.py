@@ -134,8 +134,9 @@ def test_every_refusal_except_too_many_requests_pauses(status, payload):
 
 
 def test_an_account_with_no_active_segment_is_named_and_pauses():
-    """Field incident, Mon 30 Nov 2026: Upstox's real answer read as "upstox_refused", whose
-    sentence sent the owner to his TOTP key and PIN; he lost two days before the log showed why."""
+    """Upstox's answer for an account whose segments are off is named and pauses. Read as
+    "upstox_refused", its sentence would send the reader to the TOTP key and PIN, which cannot
+    help."""
     client, _ = _client(_answer(INACTIVE_STATUS, INACTIVE_ANSWER))
     result = request_token(client, BASE, FAKE_API_KEY, CODE, FAKE_PIN)
     assert (result.code, result.pause, result.cooldown_s) == ("account_inactive", True, 0)

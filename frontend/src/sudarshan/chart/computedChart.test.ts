@@ -13,10 +13,18 @@ import type { ComputedSpec } from './computed'
 import { type ChartClock, ComputedChart } from './computedChart'
 import { historyOf, host, installHost, removeHost, setVisibility } from './testing/host'
 
+/** The market's hours: whether a read comes back empty (failed), and how many were made. */
+const hours = vi.hoisted(() => ({ failing: false, reads: 0, shaded: 0 }))
 vi.mock('@/lib/trading/sessionHours', () => ({
-  applySessionHours: () => {},
-  sessionCalendarFor: async () =>
-    new SessionCalendar({ timezone: 'Asia/Kolkata', sessions: ['0915-1530:23456'] }),
+  applySessionHours: () => {
+    hours.shaded += 1
+  },
+  sessionCalendarFor: async () => {
+    hours.reads += 1
+    return hours.failing
+      ? null
+      : new SessionCalendar({ timezone: 'Asia/Kolkata', sessions: ['0915-1530:23456'] })
+  },
 }))
 
 /** UTC seconds for a time of day in India on Tuesday 20 October 2026, a trading day. */
@@ -68,6 +76,7 @@ const barsOf = (chart: ComputedChart): Bar[] => (chart as unknown as { bars: Bar
 const historyCalls = () => host.calls.filter((call) => call.path === 'history')
 
 beforeEach(() => {
+  Object.assign(hours, { failing: false, reads: 0, shaded: 0 })
   installHost(ist(10, 2, 0) * 1000)
   answerHistory()
 })
@@ -115,6 +124,37 @@ describe('ComputedChart.loadComputed', () => {
     const last = barsOf(chart).at(-1)
     expect(last?.time).toBe(ist(10, 5))
     expect(last).toMatchObject({ open: 232, close: 232 })
+  })
+
+  it('opens candles on the minute again once the hours arrive after a failed read (no reload)', async () => {
+    hours.failing = true
+    const { chart } = mount()
+    await chart.loadComputed(spec, '5m')
+    chart.tick(0, 142, ist(10, 2, 30))
+    await vi.advanceTimersByTimeAsync(3 * 60_000 + 2_000)
+    // No hours, no candle clock: the 10:05 candle does not open without a tick.
+    expect(barsOf(chart).at(-1)?.time).toBe(ist(10, 0))
+    chart.hoursArrived() // the book still has nothing: asked once more, nothing changes
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(hours.reads).toBe(2)
+    // The screen's retry found the hours: the chart reads them and its clock starts.
+    const reads = historyCalls().length
+    hours.failing = false
+    chart.hoursArrived()
+    chart.hoursArrived() // told twice at once: one read
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(hours.reads).toBe(3)
+    expect(hours.shaded).toBe(3) // the load, and each time it was told while it had none
+    // The tail was read once (each leg), so the forming candle is the one of now, and the
+    // clock opens the next on its minute though neither leg trades.
+    expect(historyCalls()).toHaveLength(reads + 2)
+    expect(barsOf(chart).at(-1)?.time).toBe(ist(10, 5))
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    expect(barsOf(chart).at(-1)?.time).toBe(ist(10, 10))
+    // It has its hours: told again, it reads nothing.
+    chart.hoursArrived()
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(hours.reads).toBe(3)
   })
 
   it('puts a tick stamped in the next bucket into its own candle', async () => {
