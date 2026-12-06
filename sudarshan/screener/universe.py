@@ -253,11 +253,25 @@ def bench(index_rows: Iterable[Listing], symbol: str) -> list[Member]:
     return [_member(row) for row in index_rows if row.symbol == symbol][:1]
 
 
+class ListMissing(FileNotFoundError):
+    """A NIFTY list the catalog names has no file in this release (``universes/<id>.txt``). It is
+    that list's own lack, never a master that cannot be read: only its screen is not checked."""
+
+    def __init__(self, list_id: str, path: Path):
+        super().__init__(str(path))
+        self.list_id = list_id
+
+
+def shipped_lists(directory: Path = LISTS_DIR) -> frozenset[str]:
+    """The catalog's NIFTY lists this release has a file for: the ones a screen can look at."""
+    return frozenset(k for k in cat.INDEX_LISTS if (directory / f"{k}.txt").is_file())
+
+
 def read_list(list_id: str, directory: Path = LISTS_DIR) -> list[str]:
     """The typed list ``<id>.txt``: one symbol a line, ``#`` comments, blank lines ignored."""
     path = directory / f"{list_id}.txt"
     if not path.is_file():
-        raise FileNotFoundError(path)
+        raise ListMissing(list_id, path)
     names = []
     for line in path.read_text(encoding="utf-8").splitlines():
         text_line = line.split("#", 1)[0].strip().upper()

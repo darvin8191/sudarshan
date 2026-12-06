@@ -93,6 +93,40 @@ def monthly(
     return None
 
 
+def monthly_legs(
+    option_rows: Iterable[Any],
+    underlying: str,
+    ltp: int,
+    today: date,
+    sessions_to: Callable[[date], int],
+) -> list[Any]:
+    """The monthly expiry's ATM strike and one each side (calls and puts) around ``ltp`` (paise):
+    the legs the record measures the rank's ATM IV on at 15:25, and so the legs a live IV rank or
+    percentile line follows during the session (like with like)."""
+    chain = [
+        r for r in option_rows
+        if r.underlying == underlying and r.expiry and r.expiry >= today and r.strike
+    ]  # fmt: skip
+    expiry = monthly((r.expiry for r in chain), today, sessions_to) if chain else None
+    if expiry is None:
+        return []
+    rows = [r for r in chain if r.expiry == expiry]
+    levels = sorted({r.strike for r in rows})
+    at = min(range(len(levels)), key=lambda i: (abs(levels[i] - ltp), i))
+    keep = set(levels[max(0, at - 1) : at + 2])
+    return sorted((r for r in rows if r.strike in keep), key=lambda r: (r.strike, r.kind))
+
+
+def monthly_levels(option_rows: Iterable[Any], underlying: str, today: date, sessions_to) -> list:
+    """Every strike (paise, ascending) of the underlying's monthly expiry."""
+    chain = [
+        r for r in option_rows
+        if r.underlying == underlying and r.expiry and r.expiry >= today and r.strike
+    ]  # fmt: skip
+    expiry = monthly((r.expiry for r in chain), today, sessions_to) if chain else None
+    return sorted({r.strike for r in chain if r.expiry == expiry}) if expiry else []
+
+
 def record_set(
     option_rows: Iterable[Any],
     future_rows: Iterable[Any],

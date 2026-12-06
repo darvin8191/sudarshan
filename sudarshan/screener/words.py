@@ -643,6 +643,16 @@ def over_keys_words(total: int, limit: int) -> str:
     )
 
 
+def list_missing_words(name: str, shipped: list[str]) -> str:
+    """A screen on a NIFTY list this release has no file for: refused when it is saved or resumed,
+    never left to run on nothing."""
+    have = " or ".join(shipped) if shipped else "the F&O stocks"
+    return (
+        f"{name} cannot be used yet: this release does not carry its list of stocks. Choose "
+        f"{have}, the F&O stocks or one of your watchlists."
+    )
+
+
 def paused_keys_words(total: int, limit: int) -> str:
     return (
         f"Added Paused: with it the screener would follow {quantity(total)} instruments tick by "

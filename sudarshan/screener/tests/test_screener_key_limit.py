@@ -202,3 +202,51 @@ def test_a_preset_past_the_limit_is_added_paused_and_says_why(make):
     roomy = make(320)
     got = call(roomy, "widget_add", version=0, preset="vwap_reclaim")
     assert got["screen"]["status"] == "active" and got["notice"] is None
+
+
+def test_the_key_limit_is_counted_with_the_loop_left_free(make, monkeypatch):
+    """v0.20.0 server review: ``over_keys`` read the other Active screens in one blocking store
+    read on the service's loop, so a save held the bars, the runs and every other op for as long
+    as the store took. The read is awaited on the store thread now, as the other ops' are."""
+    import time
+
+    from sudarshan.screener import screen_ops
+    from sudarshan.tasks import cancel_and_wait
+
+    svc = make(40)
+    call(svc, "create", spec=on(STOCKS, "Held"))
+    stored = spec.check(on(WINDOW, "Asked"))
+    asyncio.run(screen_ops.over_keys(svc, stored, None))  # the store thread's start is not measured
+    real = ScreenerStore._read_here
+
+    def slow(self, who, fn):
+        time.sleep(0.2)  # a busy store: a run being recorded, the day's record being written
+        return real(self, who, fn)
+
+    monkeypatch.setattr(ScreenerStore, "_read_here", slow)
+
+    async def main():
+        gaps: list[float] = []
+        last = [time.perf_counter()]
+
+        async def tick():
+            while True:
+                await asyncio.sleep(0.005)
+                now = time.perf_counter()
+                gaps.append(now - last[0])
+                last[0] = now
+
+        ticker = asyncio.create_task(tick())
+        try:
+            await asyncio.sleep(0.02)
+            gaps.clear()
+            last[0] = time.perf_counter()
+            got = await screen_ops.over_keys(svc, stored, None)
+            gaps.append(time.perf_counter() - last[0])
+            return got, gaps
+        finally:
+            await cancel_and_wait(ticker)
+
+    got, gaps = asyncio.run(main())
+    assert got == (45, 40), "the count is the same: the held stocks, the window and its index"
+    assert max(gaps) < 0.12, f"the loop stood still for {max(gaps) * 1000:.0f} ms"

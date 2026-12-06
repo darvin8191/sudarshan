@@ -484,6 +484,7 @@ export const OPS: readonly OpSpec[] = [
     query: [['max_age', 'int']],
   },
   { name: 'upstox_performance', method: 'GET', route: '/upstox/performance', cls: 'upstox' },
+  { name: 'upstox_classify', method: 'PUT', route: '/upstox/classes', cls: 'write' },
   { name: 'report_years', method: 'GET', route: '/reports/years', cls: 'upstox' },
   {
     name: 'report_trades',
@@ -1684,6 +1685,17 @@ export interface UpstoxAllocationArgs {
   max_age?: number
 }
 
+/** The class and sector of one share held at Upstox (M7.15), the owner's own. */
+export interface UpstoxClassifyArgs {
+  /** Names the request, so a repeat makes nothing twice. */
+  request_id: string
+  /** The holding, as the holdings read names it. */
+  instrument_key: string
+  asset_class: AssetClass
+  /** Empty or null: no sector set. */
+  sector?: string | null
+}
+
 export interface UpstoxHistoryArgs {
   /** Days, newest last; default and most UPSTOX_HISTORY_DAYS. */
   limit?: number
@@ -2787,6 +2799,7 @@ export interface PortfolioOps {
   upstox_history: { args: UpstoxHistoryArgs; data: UpstoxHistory }
   upstox_allocation: { args: UpstoxAllocationArgs; data: UpstoxAllocation }
   upstox_performance: { args: NoArgs; data: UpstoxPerformance }
+  upstox_classify: { args: UpstoxClassifyArgs; data: Asset }
   report_years: { args: NoArgs; data: ReportYears }
   report_trades: { args: ReportArgs; data: TradesReport }
   report_pnl: { args: ReportArgs; data: PnlReport }

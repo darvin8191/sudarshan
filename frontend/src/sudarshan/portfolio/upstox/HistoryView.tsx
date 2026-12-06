@@ -15,8 +15,8 @@ const H = 120
 const PAD = 6
 
 /** A day whose holdings were read: the only kind the chart draws. */
-type ReadDay = UpstoxEodDay & { holdings_value_paise: number; holdings_cost_paise: number }
-const isRead = (d: UpstoxEodDay): d is ReadDay =>
+export type ReadDay = UpstoxEodDay & { holdings_value_paise: number; holdings_cost_paise: number }
+export const isRead = (d: UpstoxEodDay): d is ReadDay =>
   d.holdings_value_paise !== null && d.holdings_cost_paise !== null
 
 export const NOT_RECORDED = 'Not recorded at the close'
@@ -36,7 +36,7 @@ export function takenAt(newest: UpstoxEodDay): string {
 }
 
 /** Value (solid) against invested (dashed) as two lines; the legend says which is which. */
-function ValueChart({ days }: { days: ReadDay[] }) {
+export function ValueChart({ days }: { days: ReadDay[] }) {
   const values = days.flatMap((d) => [d.holdings_value_paise, d.holdings_cost_paise])
   const low = Math.min(...values)
   const high = Math.max(...values)

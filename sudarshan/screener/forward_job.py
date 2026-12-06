@@ -32,7 +32,7 @@ from sudarshan.alerts.market.clock import Pause
 from sudarshan.alerts.market.sessions import day_key, epoch_ms, key_day, segment_of, sessions_of
 from sudarshan.autologin.schedule import IST
 
-from . import forward
+from . import events, forward
 from .bars import Bar
 from .store import OWNER, StoreError, Tx
 
@@ -45,8 +45,9 @@ TICK_S = 30.0
 
 def sessions_on(calendar: Any, day) -> dict:
     """The exchange's sessions on ``day`` from the calendar files (X11)."""
-    windows = calendar.windows() if hasattr(calendar, "windows") else {}
-    return sessions_of(day, trading_day=calendar.is_trading_day(day), window=windows.get(day))
+    return sessions_of(
+        day, trading_day=calendar.is_trading_day(day), window=events.day_window(calendar, day)
+    )
 
 
 def pauses_of(tx: Tx, session: int) -> tuple[list[Pause], dict[str, list[Pause]]]:

@@ -22,6 +22,12 @@ from . import op
 from .common import OWNER, answer, caller, need, scope_now, work
 
 ASK = "The request was incomplete. Reload the page."
+CLASSIFY_WORDS = {
+    "unread": "Your Upstox holdings could not be read just now, so nothing was saved. Try again "
+    "in a minute.",
+    "not_held": "This share is not among your Upstox holdings now, so nothing was saved. Reload "
+    "the page.",
+}
 MAX_AGE_LIMIT_S = 3600
 
 
@@ -231,6 +237,46 @@ async def upstox_allocation(ctx, message):
     book = await ctx.ensure_upstox().book(["holdings"], _max_age(message))
     part = book["holdings"]
     return await answer(lambda: store.read(OWNER, lambda tx: upstox_views.allocation(tx, part)))
+
+
+@op("upstox_classify")
+async def upstox_classify(ctx, message):
+    """Set the class and sector of one share held at Upstox, from Allocation. The holding is
+    looked up in the reader's own holdings (the read the page already made), so the phone names
+    only its instrument key; the asset is found, or made from the master contract's row, by the
+    book. Owner only: it writes his own classification, and nothing is sent to Upstox."""
+    from .. import corpactions
+    from ..resolver import ResolverUnavailable
+    from .common import parts
+
+    book, _ = parts(ctx)
+    now = ctx.clock()
+    key = message.get("instrument_key")
+    if not isinstance(key, str) or not key:
+        raise ApiError(400, "bad_request", ASK, "instrument_key")
+    part = (await ctx.ensure_upstox().book(["holdings"], MAX_AGE_LIMIT_S))["holdings"]
+    rows = part.get("data")
+    if rows is None:
+        raise ApiError(503, "unavailable", CLASSIFY_WORDS["unread"])
+    row = next((r for r in rows if r["instrument_key"] == key), None)
+    if row is None:
+        raise ApiError(404, "not_found", CLASSIFY_WORDS["not_held"])
+    holding = {"instrument_key": key, "isin": row.get("isin") or corpactions.isin_of_key(key)}
+
+    def listing():
+        resolver = ctx.ensure_resolver()
+        try:
+            return None if resolver is None else resolver.by_key(key)
+        except ResolverUnavailable as exc:
+            raise ApiError(503, "unavailable", str(exc)) from None
+
+    return await answer(
+        lambda: book.upstox_classify(
+            OWNER, message.get("request_id"), holding, message.get("asset_class"),
+            message.get("sector"), listing=listing, now=now,
+        ),
+        serialize.asset,
+    )  # fmt: skip
 
 
 @op("upstox_performance")

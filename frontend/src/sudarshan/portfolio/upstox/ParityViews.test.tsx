@@ -33,10 +33,11 @@ import { createQueryClient } from '@/app/providers'
 import { useThemeStore } from '@/stores/themeStore'
 import { feed } from '@/test/marketDataHarness'
 import { PortfolioError } from '../api'
-import type { UpstoxAllocation, UpstoxPerformance } from '../types'
+import type { UpstoxAllocation, UpstoxEodDay, UpstoxHistory, UpstoxPerformance } from '../types'
 import { unclassifiedWords } from './AllocationView'
 import { holding, READ_AT } from './fixtures'
-import { closeWords } from './PerformanceView'
+import { HistoryView } from './HistoryView'
+import { closeWords, VALUE_LINE_WORDS, valueLineCaption } from './PerformanceView'
 import { UpstoxTab } from './UpstoxTab'
 
 // INFY: 10 at 1,500 is 15,000. TCS: 5 at 1,000 is 5,000.
@@ -112,11 +113,32 @@ const REPORT: UpstoxPerformance = {
   words: ['Shares and ETFs only, from Upstox’s trade history since 1 Apr 2024.'],
 }
 
+/** Closing records: 2, 3 and 4 Dec 2026, the middle one with its holdings not read. */
+const closing = (day: number, value: number | null, cost: number | null): UpstoxEodDay => ({
+  day,
+  read_at: READ_AT,
+  holdings_value_paise: value,
+  holdings_cost_paise: cost,
+  positions_pnl_paise: 0,
+  not_read: [],
+  provisional: false,
+  late: false,
+})
+const HISTORY: UpstoxHistory = {
+  days: [
+    closing(20261204, 2_100_000, 1_800_000),
+    closing(20261202, 1_900_000, 1_800_000),
+    closing(20261203, null, null),
+  ],
+  note: null,
+}
+
 function serve(over: Partial<Record<string, () => unknown>> = {}) {
   const answers: Record<string, () => unknown> = {
     upstox_book: () => BOOK,
     upstox_allocation: () => CLASSES,
     upstox_performance: () => REPORT,
+    upstox_history: () => HISTORY,
     ...over,
   }
   api.call.mockImplementation(async (op: string) => {
@@ -176,12 +198,14 @@ describe('Allocation', () => {
     ])
     // v0.16.0 phone review L5: a name is never cut ("E.." at 320 px with Larger text); where it
     // and its figures do not fit on one line, the figures go under it.
-    const name = screen.getByText('Not classified')
+    const name = within(screen.getByRole('list', { name: 'Allocation by class' })).getByText(
+      'Not classified'
+    )
     expect(name).not.toHaveClass('truncate')
     expect(name.parentElement).toHaveClass('flex-wrap')
     expect(screen.getByText('₹20,000.00')).toBeTruthy()
     expect(screen.getByText('Read 10:41:05')).toBeTruthy()
-    expect(screen.getByText(unclassifiedWords(1))).toBeTruthy()
+    expect(screen.getByText(unclassifiedWords(1, true))).toBeTruthy()
     // It reads the holdings as the Holdings view does, and the classes once.
     expect(api.call).toHaveBeenCalledWith('upstox_book', {
       parts: ['holdings'],
@@ -244,6 +268,125 @@ describe('Allocation', () => {
     show('allocation')
     expect(await screen.findByText(words)).toBeTruthy()
     expect(screen.queryByText(/₹0/)).toBeNull()
+  })
+})
+
+describe('the class and sector of a holding, set from Allocation (N8.1)', () => {
+  /** The service's classes, which follow what was saved. */
+  function serveSaving(save: (args: Record<string, unknown>) => void = () => {}) {
+    let classes = CLASSES.classes
+    serve({ upstox_allocation: () => ({ ...CLASSES, classes }) })
+    const answers = api.call.getMockImplementation() as (op: string) => Promise<unknown>
+    api.call.mockImplementation(async (op: string, args: Record<string, unknown>) => {
+      if (op !== 'upstox_classify') return answers(op)
+      save(args)
+      classes = classes.map((c) =>
+        c.instrument_key === args.instrument_key
+          ? { ...c, asset_class: args.asset_class as 'equity', sector: args.sector as string }
+          : c
+      )
+      return { enabled: true, data: {} }
+    })
+  }
+  const rowOf = (symbol: string) =>
+    within(screen.getByRole('region', { name: 'Class and sector of each holding' })).getByRole(
+      'button',
+      { name: new RegExp(`^${symbol}`) }
+    )
+  const sent = () => api.call.mock.calls.filter(([op]) => op === 'upstox_classify')
+
+  it('lists each holding with its class in words, the unclassified one first', async () => {
+    serveSaving()
+    show('allocation')
+    await screen.findByRole('list', { name: 'Allocation by class' })
+    const rows = within(
+      screen.getByRole('region', { name: 'Class and sector of each holding' })
+    ).getAllByRole('button')
+    expect(rows.map((row) => row.textContent)).toEqual([
+      'TCSNot classifiedSet',
+      'INFYEquity · ITChange',
+    ])
+    for (const row of rows) expect(row).toHaveClass('min-h-12')
+  })
+
+  it('asks for a class before it saves, then saves once and moves the bars at once', async () => {
+    serveSaving()
+    show('allocation')
+    await screen.findByRole('list', { name: 'Allocation by class' })
+    await userEvent.click(rowOf('TCS'))
+    const sheet = screen.getByRole('dialog', { name: 'Class and sector of TCS' })
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
+    expect(within(sheet).getByRole('alert')).toHaveTextContent('Pick a class from the list.')
+    expect(sent()).toEqual([])
+    await userEvent.selectOptions(within(sheet).getByRole('combobox', { name: 'Class' }), 'Equity')
+    await userEvent.type(within(sheet).getByLabelText(/^Sector/), ' Energy ')
+    await userEvent.dblClick(within(sheet).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(sent()).toEqual([
+      [
+        'upstox_classify',
+        {
+          request_id: expect.stringMatching(/.{8,}/),
+          instrument_key: TCS.instrument_key,
+          asset_class: 'equity',
+          sector: 'Energy',
+        },
+      ],
+    ])
+    expect(screen.getByText('Saved. Allocation now counts it under Equity, Energy.')).toBeTruthy()
+    await waitFor(() =>
+      expect(bars('Allocation by class')).toEqual(['Equity100.00%₹20,000.00 · 2 holdings'])
+    )
+    // The other holding is where it was: IT keeps its bar, Energy has its own.
+    await userEvent.click(screen.getByRole('button', { name: 'Sector' }))
+    expect(bars('Allocation by sector')).toEqual([
+      'IT75.00%₹15,000.00 · 1 holding',
+      'Energy25.00%₹5,000.00 · 1 holding',
+    ])
+    expect(rowOf('INFY')).toHaveTextContent('Equity · IT')
+    expect(rowOf('TCS')).toHaveTextContent('Equity · Energy')
+    expect(screen.queryByText(/no class or sector yet/)).toBeNull()
+  })
+
+  it('opens on what the holding has, and an empty sector saves as none', async () => {
+    serveSaving()
+    show('allocation')
+    await screen.findByRole('list', { name: 'Allocation by class' })
+    await userEvent.click(rowOf('INFY'))
+    const sheet = screen.getByRole('dialog', { name: 'Class and sector of INFY' })
+    expect(within(sheet).getByRole('combobox', { name: 'Class' })).toHaveValue('equity')
+    const sector = within(sheet).getByLabelText(/^Sector/)
+    expect(sector).toHaveValue('IT')
+    await userEvent.clear(sector)
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(sent()).toHaveLength(1))
+    expect(sent()[0][1]).toMatchObject({ asset_class: 'equity', sector: null })
+    expect(
+      await screen.findByText('Saved. Allocation now counts it under Equity, no sector set.')
+    ).toBeTruthy()
+  })
+
+  it('a refusal is said in the sheet in the service words, and the bars stay', async () => {
+    const words =
+      'Your Upstox holdings could not be read just now, so nothing was saved. Try again in a minute.'
+    serveSaving(() => {
+      throw new PortfolioError({ code: 'unavailable', message: words, entryId: null })
+    })
+    show('allocation')
+    await screen.findByRole('list', { name: 'Allocation by class' })
+    await userEvent.click(rowOf('TCS'))
+    const sheet = screen.getByRole('dialog', { name: 'Class and sector of TCS' })
+    await userEvent.selectOptions(
+      within(sheet).getByRole('combobox', { name: 'Class' }),
+      'Gold and silver'
+    )
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
+    expect(await within(sheet).findByRole('alert')).toHaveTextContent(words)
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }))
+    expect(bars('Allocation by class')).toEqual([
+      'Equity75.00%₹15,000.00 · 1 holding',
+      'Not classified25.00%₹5,000.00 · 1 holding',
+    ])
   })
 })
 
@@ -328,5 +471,87 @@ describe('Performance', () => {
     fail = false
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByRole('region', { name: 'Return' })).toBeTruthy()
+  })
+})
+
+describe('the value line in Performance (N8.2)', () => {
+  const line = () => screen.getByRole('region', { name: 'Value at each close' })
+  const points = (root: HTMLElement) =>
+    [...root.querySelectorAll('polyline')].map((one) => one.getAttribute('points'))
+
+  it('draws the History view own line from the same closing records, and says they are not real-time', async () => {
+    serve()
+    show('performance')
+    await screen.findByRole('region', { name: 'Return' })
+    await waitFor(() => expect(line().querySelector('svg')).not.toBeNull())
+    const drawn = points(line())
+    const name = within(line()).getByRole('img').getAttribute('aria-label')
+    expect(name).toBe(
+      'Value of your holdings against what you put in, 2 Dec 2026 to 4 Dec 2026. Now ₹21,000.00 against ₹18,000.00 invested.'
+    )
+    expect(within(line()).getByText(valueLineCaption(20261204))).toBeTruthy()
+    expect(valueLineCaption(20261204)).toBe('Closing records, not real-time. Last: 4 Dec 2026.')
+    expect(within(line()).queryByText('Real-time')).toBeNull()
+    // The same points as History draws for the same answer: one series, not a second rule.
+    const history = render(
+      <MemoryRouter>
+        <HistoryView history={HISTORY} />
+      </MemoryRouter>
+    )
+    expect(drawn).toEqual(points(history.container))
+    expect(drawn).toHaveLength(2)
+    // The day whose holdings were not read is left out, never drawn as a zero.
+    expect(drawn[0]?.split(' ')).toHaveLength(2)
+  })
+
+  it.each([
+    ['no closing record yet', { days: [], note: null }, VALUE_LINE_WORDS.none],
+    [
+      'the service own note',
+      { days: [], note: 'Closing records start on Monday.' },
+      'Closing records start on Monday.',
+    ],
+    [
+      'one record',
+      { days: [closing(20261204, 2_100_000, 1_800_000)], note: null },
+      VALUE_LINE_WORDS.one,
+    ],
+  ] as const)('%s: words, never an empty box', async (_name, history, words) => {
+    serve({ upstox_history: () => history })
+    show('performance')
+    await screen.findByRole('region', { name: 'Return' })
+    expect(await within(line()).findByText(words)).toBeTruthy()
+    expect(line().querySelector('svg, figure')).toBeNull()
+  })
+
+  it('says so when the closing records cannot be read, and keeps the return figures', async () => {
+    serve({
+      upstox_history: () => {
+        throw new PortfolioError({ code: 'unavailable', message: 'x', entryId: null })
+      },
+    })
+    show('performance')
+    await screen.findByRole('region', { name: 'Return' })
+    expect(await within(line()).findByText(VALUE_LINE_WORDS.unread)).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Return' })).toBeTruthy()
+  })
+
+  it('reads the closing records once when the view opens, never on a timer, and not for Allocation', async () => {
+    serve()
+    const reads = () => api.call.mock.calls.filter(([op]) => op === 'upstox_history').length
+    const view = show('performance')
+    await waitFor(() => expect(line().querySelector('svg')).not.toBeNull())
+    vi.useFakeTimers()
+    try {
+      await act(async () => void (await vi.advanceTimersByTimeAsync(30 * 60_000)))
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(reads()).toBe(1)
+    view.unmount()
+    api.call.mockClear()
+    show('allocation')
+    await screen.findByRole('list', { name: 'Allocation by class' })
+    expect(reads()).toBe(0)
   })
 })

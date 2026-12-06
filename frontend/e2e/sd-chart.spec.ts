@@ -32,6 +32,7 @@ import { expect, type Locator, type Page, test, type WebSocketRoute } from '@pla
 import { MAX_STUDIES } from '../src/sudarshan/chart/phoneStudies'
 import { textHash } from '../src/sudarshan/charts/docSync'
 import { depthFrame } from '../src/test/tickTape'
+import { notHere, watchUnrouted } from './sd-routes'
 import { ticketCuts } from './sd-ticket'
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'touch and throttling are Chromium only')
@@ -163,6 +164,27 @@ const ORDER_ADDRESSES = [
 /** The line sheet's own calls, which the tests of the sheet expect and count themselves. */
 const SHEET_ADDRESSES = ['close_position', 'cancel_order', 'modify_order']
 
+/** GA12: a request to the app's server that no fixture here answers fails the test. */
+const routes = watchUnrouted()
+
+/**
+ * Read by the phone chart or its order ticket and left unanswered here on purpose, as before;
+ * listed so that a new read fails. A test that serves one of them itself registers after this.
+ */
+const LEFT_UNANSWERED = [
+  '/admin/api/holidays',
+  '/sudarshan/charts/api/state',
+  '/sudarshan/journal/api/charges/estimate',
+  '/sudarshan/risk/state',
+  '/sudarshan/signals/api/state',
+]
+/** The catch-all and the paths above, before every other route of a page, once. */
+async function lastResort(page: Page) {
+  if (!(await routes.catchUnrouted(page))) return
+  for (const path of LEFT_UNANSWERED)
+    await page.route(`**${path}*`, (route) => route.fulfill(notHere()))
+}
+
 /** What the test in hand caught: order calls, and requests to any host but this machine. */
 let caught: { sent: Sent[]; outside: string[] } = { sent: [], outside: [] }
 test.beforeEach(() => {
@@ -192,6 +214,8 @@ async function serve(
       return route.abort()
     }
   )
+  // Registered before every route below, so each of them wins over it.
+  await lastResort(page)
   // The pages' own exit, cancel and modify calls: answered here, never sent anywhere (C6).
   for (const path of SHEET_ADDRESSES)
     await page.route(`**/${path}`, (route) => {
@@ -355,8 +379,13 @@ async function serve(
             },
           })
         )
-      default:
+      // Read by the chart or its ticket; this account has no funds line, margin or holiday here.
+      case 'funds':
+      case 'margin':
+      case 'market/holidays':
         return route.fulfill(json({ status: 'success', data: [] }))
+      default:
+        return routes.refuse(route)
     }
   })
   await page.routeWebSocket(/\/proxy$/, (ws) => {
@@ -1155,6 +1184,236 @@ for (const [layout, viewport] of [
   })
 
 
+/** A working buy limit three rupees under the last price, with a label to itself (N7). */
+const RESTING = {
+  symbol: SYMBOL,
+  exchange: EXCHANGE,
+  action: 'BUY',
+  quantity: 10,
+  price: Math.round((LAST - 3) * 20) / 20,
+  trigger_price: 0,
+  pricetype: 'LIMIT',
+  product: 'MIS',
+  orderid: '261020000000021',
+  order_status: 'open',
+  timestamp: '2026-10-20 09:52:10',
+}
+const DRAG_ON = { 'sudarshan-chart-drag-orders': 'on' }
+const rupees = (text: string) => [...text.matchAll(/₹([\d,]+\.\d{2})/g)].map((m) => Number(m[1].replace(/,/g, '')))
+
+/**
+ * Press a line's label with one finger for longer than the press takes, slide it `dy` pixels
+ * and keep the finger down; the caller lifts it. While it is down the page must not scroll.
+ */
+async function slideLabel(page: Page, target: Locator, dy: number) {
+  const box = (await target.boundingBox()) as DOMRect
+  const x = box.x + Math.min(box.width / 2, 40)
+  const y = box.y + box.height / 2
+  const touch = await page.context().newCDPSession(page)
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+  await page.clock.runFor(300)
+  await expect(page.locator('[data-dragging]')).toHaveCount(1)
+  for (let step = 1; step <= 5; step++) {
+    await touch.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [{ x, y: y + (dy * step) / 5 }],
+    })
+    await page.clock.runFor(50)
+  }
+  expect(
+    await page.evaluate(() => [window.scrollX, window.scrollY, document.documentElement.scrollTop]),
+    'the page does not scroll under a sliding finger'
+  ).toEqual([0, 0, 0])
+  return {
+    lift: async () => {
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await touch.detach()
+    },
+    cancel: async () => {
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] })
+      await touch.detach()
+    },
+  }
+}
+
+for (const [layout, viewport] of [
+  ['upright', { width: 360, height: 800 }],
+  ['on its side', { width: 800, height: 360 }],
+] as const)
+  test.describe(`moving an order by sliding its label ${layout}, ${viewport.width} x ${viewport.height} (N7)`, () => {
+    test.use({ viewport })
+
+    test('off until turned on: a long press that slides moves nothing and asks nothing', async ({ page }) => {
+      const served = await serve(page, { now: ist(10, 0, 30), books: { positions: [], orders: [RESTING] } })
+      await open(page)
+      await page.clock.runFor(500)
+      await tick(page, await socketOpened(served), ist(10, 0, 31), 2)
+      const resting = label(page, /BUY 10 LIMIT/)
+      await expect(resting).not.toHaveAttribute('data-movable')
+      const before = (await resting.boundingBox()) as DOMRect
+      const touch = await page.context().newCDPSession(page)
+      const at = { x: before.x + 30, y: before.y + before.height / 2 }
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] })
+      await page.clock.runFor(300)
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: at.x, y: at.y - 40 }] })
+      await page.clock.runFor(100)
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await touch.detach()
+      await page.clock.runFor(600)
+      await expect(page.locator('[data-dragging]')).toHaveCount(0)
+      await expect(page.getByTestId('move-sheet')).toHaveCount(0)
+      expect(served.sent).toEqual([])
+      if (layout === 'upright') {
+        const toggle = page.getByRole('switch', { name: /Move orders by dragging/ })
+        await expect(toggle).not.toBeChecked()
+        await toggle.click()
+        await expect(resting).toHaveAttribute('data-movable')
+        await expect(resting).toHaveAccessibleName(/press and drag to move the order/)
+        expect(await page.evaluate(() => localStorage.getItem('sudarshan-chart-drag-orders'))).toBe('on')
+        await checkScreen(page)
+      }
+    })
+
+    test('a slide asks first; Put back and a cancelled touch send nothing; Modify order sends once', async ({ page }, info) => {
+      const fixture: Fixture = { now: ist(10, 0, 30), books: { positions: [], orders: [RESTING] } }
+      const served = await serve(page, fixture)
+      const { sent } = served
+      await keep(page, DRAG_ON)
+      await open(page)
+      await page.clock.runFor(500)
+      await tick(page, await socketOpened(served), ist(10, 0, 31), 2)
+      const resting = label(page, /BUY 10 LIMIT/)
+      await expect(resting).toHaveAttribute('data-movable')
+      await checkScreen(page)
+      const start = (await resting.boundingBox()) as DOMRect
+
+      // A cancelled touch: the line goes back, nothing is asked.
+      const lost = await slideLabel(page, resting, -30)
+      await lost.cancel()
+      await page.clock.runFor(400)
+      await expect(page.locator('[data-dragging]')).toHaveCount(0)
+      await expect(page.getByTestId('move-sheet')).toHaveCount(0)
+
+      // A slide up: the label follows the finger, and lifting asks.
+      const held = await slideLabel(page, resting, -30)
+      const moved = (await resting.boundingBox()) as DOMRect
+      expect(moved.y, 'the label follows its line').toBeLessThan(start.y - 15)
+      await page.screenshot({ path: info.outputPath('sliding.png') })
+      await held.lift()
+      const sheet = page.getByRole('dialog', { name: SYMBOL })
+      await settled(page, sheet)
+      const question = (await page.getByTestId('move-sheet').locator('p').first().textContent()) ?? ''
+      expect(question).toMatch(/^Move BUY 10 LIMIT from ₹[\d,]+\.\d{2} to ₹[\d,]+\.\d{2}\?$/)
+      const [from, to] = rupees(question)
+      expect(from).toBe(RESTING.price)
+      expect(to).toBeGreaterThan(from)
+      expect(Math.abs(to * 20 - Math.round(to * 20)), 'on the 0.05 tick').toBeLessThan(1e-6)
+      expect(sent, 'nothing is sent before the answer').toEqual([])
+      await page.screenshot({ path: info.outputPath('move-question.png') })
+      await checkScreen(page)
+      await sheet.getByRole('button', { name: 'Put back' }).click()
+      await expect(sheet).toHaveCount(0)
+      await page.clock.runFor(400)
+      expect(sent).toEqual([])
+      expect(Math.abs(((await resting.boundingBox()) as DOMRect).y - start.y)).toBeLessThan(3)
+
+      // From its answer on, the order book shows what the modify asked for.
+      await page.route('**/modify_order', (route) => {
+        const body = route.request().postDataJSON() as Record<string, unknown>
+        sent.push({ path: 'modify_order', body })
+        fixture.books = { positions: [], orders: [{ ...RESTING, price: body.price }] }
+        return route.fulfill(json({ status: 'success', orderid: RESTING.orderid }))
+      })
+      // Again, and Modify order: the Orders page's own modify, once for a double tap.
+      const again = await slideLabel(page, resting, -30)
+      await again.lift()
+      await settled(page, sheet)
+      const [, next] = rupees((await page.getByTestId('move-sheet').locator('p').first().textContent()) ?? '')
+      await sheet.getByRole('button', { name: 'Modify order' }).dblclick()
+      await expect(sheet).toHaveCount(0)
+      expect(sent).toEqual([
+        {
+          path: 'modify_order',
+          body: {
+            orderid: RESTING.orderid,
+            symbol: SYMBOL,
+            exchange: EXCHANGE,
+            action: 'BUY',
+            product: 'MIS',
+            pricetype: 'LIMIT',
+            quantity: 10,
+            price: next,
+          },
+        },
+      ])
+      // The next read of the order book shows the new price: the line is the book's again.
+      await page.clock.runFor(1500)
+      await expect(resting).not.toContainText('Moving to')
+      await expect(resting).toContainText(`BUY 10 LIMIT ${next.toFixed(2)}`)
+      await expect(resting).toHaveAttribute('data-movable')
+      await checkScreen(page)
+      expect(sent).toHaveLength(1)
+    })
+
+    test("a stop-limit's trigger takes its limit along; a book that keeps the old price is said", async ({ page }, info) => {
+      const served = await serve(page, { now: ist(10, 0, 30), books: { positions: [], orders: [STOP] } })
+      const { sent } = served
+      await keep(page, DRAG_ON)
+      await open(page)
+      await page.clock.runFor(500)
+      await tick(page, await socketOpened(served), ist(10, 0, 31), 2)
+      // Trigger and limit are half a rupee apart: one label, and it slides as the trigger.
+      const stop = label(page, /SELL 10 SL trigger/)
+      await expect(stop).toHaveAttribute('data-movable')
+      const held = await slideLabel(page, stop, 24)
+      await held.lift()
+      const sheet = page.getByRole('dialog', { name: SYMBOL })
+      await settled(page, sheet)
+      const question = (await page.getByTestId('move-sheet').locator('p').first().textContent()) ?? ''
+      expect(question).toMatch(/^Move the stop of SELL 10: trigger ₹[\d,.]+ to ₹[\d,.]+, limit ₹[\d,.]+ to ₹[\d,.]+\?$/)
+      const [trigger, toTrigger, limit, toLimit] = rupees(question)
+      expect([trigger, limit]).toEqual([STOP.trigger_price, STOP.price])
+      expect(toTrigger).toBeLessThan(trigger)
+      expect(Math.round((toTrigger - toLimit) * 100)).toBe(Math.round((trigger - limit) * 100))
+      await page.screenshot({ path: info.outputPath('stop-question.png') })
+      await checkScreen(page)
+      await sheet.getByRole('button', { name: 'Modify order' }).click()
+      await expect(sheet).toHaveCount(0)
+      expect(sent.map((one) => [one.path, one.body.price, one.body.trigger_price])).toEqual([
+        ['modify_order', toLimit, toTrigger],
+      ])
+      // The book still shows the old trigger after 15 s: the line goes back and the screen says so.
+      await page.clock.runFor(16_000)
+      await expect(page.getByTestId('trip-notice')).toContainText(
+        /Upstox still shows ₹[\d,]+\.\d{2} for this order\. Open Orders to check it\./
+      )
+      await expect(stop).not.toContainText('Moving to')
+      await page.screenshot({ path: info.outputPath('kept-old-price.png') })
+      await checkScreen(page)
+      expect(sent).toHaveLength(1)
+    })
+
+    test('in Analyze mode the question says the order is the sandbox\'s', async ({ page }) => {
+      const served = await serve(page, {
+        now: ist(10, 0, 30),
+        books: { positions: [], orders: [RESTING] },
+        analyze: true,
+      })
+      await keep(page, DRAG_ON)
+      await open(page)
+      await page.clock.runFor(500)
+      await tick(page, await socketOpened(served), ist(10, 0, 31), 2)
+      const held = await slideLabel(page, label(page, /BUY 10 LIMIT/), -30)
+      await held.lift()
+      const sheet = page.getByRole('dialog', { name: SYMBOL })
+      await settled(page, sheet)
+      await expect(sheet.getByRole('button', { name: /Modify order/ })).toContainText('in the sandbox')
+      await expect(sheet).toContainText('Analyze mode is on, so nothing goes to Upstox.')
+      await checkScreen(page)
+      expect(served.sent).toEqual([])
+    })
+  })
+
 /** What the phone keeps of an instrument's drawings: each one's tool, as saved. */
 const savedTools = (page: Page) =>
   page.evaluate((key) => {
@@ -1330,6 +1589,8 @@ async function serveCharts(
   const calls: Array<{ method: string; path: string; body: Record<string, unknown> | null }> = []
   let revision = options.revision ?? 0
   let doc = options.doc
+  // Before this route, as before every route of `serve`: each of them wins over it.
+  await lastResort(page)
   await page.route('**/sudarshan/charts/api/**', (route) => {
     const request = route.request()
     const url = new URL(request.url())

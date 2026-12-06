@@ -17,6 +17,7 @@
 import { readFileSync } from 'node:fs'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, type Page, type Route, test } from '@playwright/test'
+import { notHere, watchUnrouted } from './sd-routes'
 
 interface Recorded {
   method: string
@@ -29,6 +30,9 @@ const RECORDING = JSON.parse(
 ) as { now_ms: number; later_ms: number; answers: Record<string, Recorded> }
 const ANSWERS = RECORDING.answers
 const NOW = RECORDING.now_ms // 09:05 IST, Tue 17 Nov 2026
+
+/** GA12: a request to the app's server that no fixture here answers fails the test. */
+const routes = watchUnrouted()
 const LATER = RECORDING.later_ms // 09:20
 
 const json = (body: unknown, status = 200) => ({
@@ -137,6 +141,9 @@ async function serve(page: Page, scene: Scene, path: string) {
     '/api/websocket/apikey': () => json({ status: 'success', api_key: 'test-key' }),
     '/sudarshan/risk/state': () => json({ status: 'success', data: { stage: 'off' } }),
     '/sudarshan/screener/api/state': () => json({ status: 'success', data: { enabled: false, screens: [] } }),
+    // GA12: read by this screen and left unanswered here on purpose, as before; listed so a new read fails.
+    '/sudarshan/alerts/api/state': notHere,
+    '/sudarshan/session/today': notHere,
   }
   const signals = (path: string, method: string): Recorded | undefined => {
     if (path.endsWith('/state')) return ANSWERS[scene.state]
@@ -154,12 +161,12 @@ async function serve(page: Page, scene: Scene, path: string) {
       const path = new URL(request.url()).pathname
       if (path.startsWith('/sudarshan/signals/api/')) {
         const recorded = signals(path, request.method())
-        return route.fulfill(
-          recorded ? json(recorded.answer, recorded.status) : json({ status: 'error' }, 404)
-        )
+        return recorded
+          ? route.fulfill(json(recorded.answer, recorded.status))
+          : routes.refuse(route)
       }
       const answer = answers[path]
-      return route.fulfill(answer ? answer() : json({ status: 'error', message: 'not here' }, 404))
+      return answer ? route.fulfill(answer()) : routes.refuse(route)
     }
   )
   await page.goto(path)

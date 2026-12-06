@@ -1,7 +1,8 @@
 // SUDARSHAN M7.15: the return of the Upstox account's shares. The money is Upstox's own trade
 // history and the value a closing record, so every figure here is as of that record and says so;
 // only "Holdings value now" moves with ticks. A share with no purchase in the history is listed
-// as not counted, never shown as bought for nothing. Read-only.
+// as not counted, never shown as bought for nothing. Under the return, the value at each closing
+// record against what was put in (N8.2), the History view's own line. Read-only.
 import { Clock, Info } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { formatPercent } from '@/sudarshan/dashboard/format'
@@ -9,7 +10,14 @@ import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
 import { pctNumber, Signed } from '../Signed'
 import { dayText, quantityText, rupeesText } from '../tab/format'
 import { Benchmark, INDEX_WAITING, Rate } from '../tab/Performance'
-import type { UpstoxHolding, UpstoxPart, UpstoxPerformance, UpstoxReturn } from '../types'
+import type {
+  UpstoxHistory,
+  UpstoxHolding,
+  UpstoxPart,
+  UpstoxPerformance,
+  UpstoxReturn,
+} from '../types'
+import { isRead, ValueChart } from './HistoryView'
 import { holdingNow, holdingsTotals } from './live'
 import { CARD, CHIP, Figure, NoFigures, ReadStamp } from './parts'
 import { instrumentOf, type UpstoxLive } from './useUpstoxLive'
@@ -144,14 +152,74 @@ function Return({ report, got }: { report: UpstoxPerformance; got: UpstoxReturn 
   )
 }
 
+/** What the Performance view knows of the closing records: read, being read, or not readable. */
+export type ClosingRecords = UpstoxHistory | 'reading' | 'unread'
+
+export const VALUE_LINE_WORDS = {
+  reading: 'Reading the closing records',
+  unread: 'The closing records could not be read, so no line is shown. Open History to try again.',
+  none: 'No closing records yet. The first one is taken after the close on a trading day.',
+  one: 'The line needs two closing records. The next one is taken after the next close.',
+}
+
+/** "Closing records, not real-time. Last: 4 Dec 2026." */
+export function valueLineCaption(lastDay: number): string {
+  return `Closing records, not real-time. Last: ${dayText(lastDay)}.`
+}
+
+/**
+ * N8.2: the account's value at each closing record against what was put in: the History view's
+ * own line, from the same read. A closing record is not a real-time figure, and the caption says
+ * so with the day of the last one; with fewer than two records there are words, never an empty
+ * box.
+ */
+function ValueLine({ records }: { records: ClosingRecords }) {
+  const read =
+    typeof records === 'string'
+      ? []
+      : [...records.days].sort((a, b) => a.day - b.day).filter(isRead)
+  const words =
+    typeof records === 'string'
+      ? VALUE_LINE_WORDS[records]
+      : read.length >= 2
+        ? null
+        : read.length === 1
+          ? VALUE_LINE_WORDS.one
+          : (records.note ?? VALUE_LINE_WORDS.none)
+  return (
+    <section aria-label="Value at each close" className="flex flex-col gap-2">
+      <h2 className="text-base font-bold">Value at each close</h2>
+      {words === null ? (
+        <>
+          <ValueChart days={read} />
+          <p className="flex items-center gap-1.5 text-xs font-semibold text-[color:var(--text-tertiary)]">
+            <Clock aria-hidden="true" className="size-3.5 shrink-0" />
+            {valueLineCaption(read[read.length - 1].day)}
+          </p>
+        </>
+      ) : (
+        <p
+          aria-live="polite"
+          className="rounded-[0.875rem] border border-[color:var(--border-strong)] bg-card px-3 py-2 text-sm font-medium text-[color:var(--text-secondary)]"
+        >
+          {words}
+        </p>
+      )}
+    </section>
+  )
+}
+
 export function PerformanceView({
   report,
   part,
   live,
+  records,
 }: {
   report: UpstoxPerformance
   part: UpstoxPart<UpstoxHolding[]> | undefined
   live: UpstoxLive
+  /** The closing records, for the value line; left out, no line is offered. */
+  records?: ClosingRecords
 }) {
   const got = report.data
   return (
@@ -164,6 +232,7 @@ export function PerformanceView({
       ) : (
         <Return report={report} got={got} />
       )}
+      {records !== undefined && <ValueLine records={records} />}
       {report.uncounted.length > 0 && (
         <section aria-label="Not counted" className={cn(CARD, 'flex flex-col gap-2 px-4 py-3.5')}>
           <h2 className="text-base font-bold">Not counted</h2>

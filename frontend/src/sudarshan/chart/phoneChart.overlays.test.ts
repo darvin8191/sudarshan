@@ -177,4 +177,75 @@ describe('lines over the phone chart', () => {
     const next = (chart as unknown as { markerLayer: { _markers: unknown[] } }).markerLayer
     expect(next._markers).toHaveLength(1)
   })
+  describe('a line previewed at another price (N7)', () => {
+    const ghost = (chart: PhoneChart, id: string) =>
+      (drawn(chart).get(id) as unknown as { _ghostPrice: number | null })._ghostPrice
+    const ORDER = 'order:A1:trigger'
+
+    it('stands at the preview with a faint line at its own price, and its label follows', async () => {
+      const { chart } = await opened()
+      const before = chart.overlayLayout().find((line) => line.id === ORDER)?.y ?? Number.NaN
+      chart.previewLine(ORDER, 810)
+      expect(drawn(chart).get(ORDER)?.price).toBe(810)
+      expect(ghost(chart, ORDER)).toBe(805)
+      const after = chart.overlayLayout().find((line) => line.id === ORDER)?.y ?? Number.NaN
+      expect(after).toBeLessThan(before)
+      // No other line is touched.
+      expect(drawn(chart).get('position:MIS')?.price).toBe(815)
+      expect(ghost(chart, 'position:MIS')).toBeNull()
+    })
+
+    it('is left alone by an overlay update, even one that moves the line under it', async () => {
+      const { chart } = await opened()
+      chart.previewLine(ORDER, 810)
+      chart.setOverlays({ lines: [LINES[0], { ...LINES[1], price: 806 }, LINES[2]] })
+      expect(drawn(chart).get(ORDER)?.price).toBe(810)
+      expect(ghost(chart, ORDER)).toBe(806)
+    })
+
+    it('is put back on a chart built anew', async () => {
+      const { chart } = await opened()
+      chart.previewLine(ORDER, 810)
+      const first = engine(chart)
+      await chart.load('SBIN', 'NSE', '15m')
+      expect(engine(chart)).not.toBe(first)
+      expect(drawn(chart).get(ORDER)?.price).toBe(810)
+      expect(ghost(chart, ORDER)).toBe(805)
+    })
+
+    it('cleared, the line is back at the price the book gives it, with no faint line', async () => {
+      const { chart } = await opened()
+      chart.previewLine(ORDER, 810)
+      chart.setOverlays({ lines: [LINES[0], { ...LINES[1], price: 806 }, LINES[2]] })
+      chart.previewLine(ORDER, null)
+      expect(drawn(chart).get(ORDER)?.price).toBe(806)
+      expect(ghost(chart, ORDER)).toBeNull()
+    })
+
+    it('ends when its line goes: the same id drawn again starts at its own price', async () => {
+      const { chart } = await opened()
+      chart.previewLine(ORDER, 810)
+      chart.setOverlays({ lines: [LINES[0]] })
+      chart.setOverlays({ lines: LINES })
+      expect(drawn(chart).get(ORDER)?.price).toBe(805)
+      expect(ghost(chart, ORDER)).toBeNull()
+    })
+
+    it('a preview at the line own price shows no faint line', async () => {
+      const { chart } = await opened()
+      chart.previewLine(ORDER, 805)
+      expect(ghost(chart, ORDER)).toBeNull()
+    })
+
+    it('still asks the engine for no drag of its own', async () => {
+      const drag = vi.fn()
+      const view = mountChart()
+      vi.spyOn(Object.getPrototypeOf(engine(view.chart)), 'subscribeDrag').mockImplementation(drag)
+      view.chart.setOverlays({ lines: LINES.map((line) => ({ ...line, movable: true })) })
+      await view.chart.load('SBIN', 'NSE', '5m')
+      view.chart.previewLine(ORDER, 810)
+      for (const line of drawn(view.chart).values()) expect(line.options().cursor).toBeUndefined()
+      expect(drag).not.toHaveBeenCalled()
+    })
+  })
 })

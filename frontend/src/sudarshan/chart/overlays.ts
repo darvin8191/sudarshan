@@ -7,8 +7,10 @@
  * anything is laid over the phone chart:
  *
  * - `lines` are horizontal price lines: an id, a kind, a price, a side and the
- *   words of its label. They are read-only: nothing here or in the host can
- *   drag one, and none carries a close button.
+ *   words of its label. The engine drags none of them and none carries a close
+ *   button. A working order's line may be marked `movable` by the owner's own
+ *   chart (N7): its label can then be slid, which asks before it changes
+ *   anything. A position's line and an alert's are never movable.
  * - `markers` are marks at a bar: an id, the bar's time in UTC seconds, a side,
  *   and optionally a price and a short text. The journal's trade markers
  *   (M14.8) arrive through this half; this file builds none.
@@ -42,6 +44,8 @@ export interface OverlayLine {
   stale?: boolean
   /** A short line after the label: "as of 10:42:07" on a stale one. */
   note?: string
+  /** Its label can be pressed and slid to ask for a move (N7): working orders only. */
+  movable?: boolean
 }
 
 /** One mark at a bar. */

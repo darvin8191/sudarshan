@@ -11,7 +11,12 @@ option window's placing:
 - ``{"kind": "bench", "underlying": <index symbol>}``: one index key (``NIFTY``, ``BANKNIFTY``,
   ``INDIAVIX``), read from the master's NSE_INDEX rows;
 - ``{"kind": "options", "underlying": "NIFTY"}``: the nearest expiry's window of strikes around
-  the money, as an option strikes screen follows it, and its index beside it.
+  the money, as an option strikes screen follows it, and its index beside it;
+- ``{"kind": "monthly", "underlying": "NIFTY"}``: the monthly expiry's ATM strike and one each
+  side (six keys), for IV rank and percentile: the stored days they are ranked against are that
+  expiry's ATM IV (the day's record, R3), so the live figure is read on the same legs and not
+  on the nearest expiry's window. A screen whose only option lines are ranks follows these six
+  keys and its index, not the window.
 
 The figures are built from each key's latest frame: a frame older than ``STALE_MS`` at the run is
 left out, so a strike that stopped ticking never stands in for a current one; nothing left is
@@ -36,6 +41,10 @@ from .types import MINUTE_TFS, NO_DATA, Math, Plan, Series, Why
 
 BENCH = "bench"
 OPTIONS = "options"
+#: The monthly expiry's ATM strike and one each side, which IV rank and percentile lines read.
+MONTHLY = "monthly"
+#: The option figures ranked against the stored days (the monthly expiry's ATM IV at 15:25).
+RANKED = frozenset({"iv_rank", "iv_pct"})
 #: Relative strength's index setting -> the index's symbol among the master's NSE_INDEX rows.
 RS_INDEX = {"NIFTY50": "NIFTY", "NIFTYBANK": "BANKNIFTY"}
 VIX = "INDIAVIX"
@@ -79,22 +88,26 @@ def needs(plan: Plan, universe: Mapping[str, Any]) -> list[dict[str, str]]:
         return []
     indices: set[str] = set()
     chains: set[str] = set()
+    months: set[str] = set()
     for found in operands(plan):
         if found.kind == "ind" and found.name == "rs":
             symbol = RS_INDEX.get(dict(found.params).get("index", ""))
             if symbol is not None:
                 indices.add(symbol)
         elif found.kind == "opt":
+            into = months if found.what in RANKED else chains
             if found.what in ("vix_rank", "vix_pct"):
                 indices.add(VIX)
             elif found.underlying == "self":
-                chains.update(selves(universe))
+                into.update(selves(universe))
             elif found.underlying in cat.UNDERLYINGS:
-                chains.add(found.underlying)
-    indices |= chains
-    return [bench_spec(s) for s in sorted(indices)] + [
-        {"kind": OPTIONS, "underlying": u} for u in sorted(chains)
-    ]
+                into.add(found.underlying)
+    indices |= chains | months
+    return (
+        [bench_spec(s) for s in sorted(indices)]
+        + [{"kind": OPTIONS, "underlying": u} for u in sorted(chains)]
+        + [{"kind": MONTHLY, "underlying": u} for u in sorted(months)]
+    )
 
 
 def uni_key(kind_spec: Mapping[str, Any]) -> str:
@@ -123,9 +136,18 @@ def underlying_of(symbol: str, segment: str) -> str:
 
 
 # ---- figures from the frames ----------------------------------------------------------------
-def fresh(frame: Mapping[str, Any] | None, at: int) -> bool:
+def fresh(frame: Mapping[str, Any] | None, at: int, closed_at: int | None = None) -> bool:
+    """Whether a frame may be read at ``at``: heard within ``STALE_MS`` before it. A read after
+    the instrument's session closed (``closed_at``: a check after the close at 16:05, a last
+    candle held past the F&O close) takes the figures as they stood at the close: a frame heard
+    within ``STALE_MS`` before the close, or after it (a closing value). Without this every
+    option line of an after-close screen read "no option price yet", every day."""
     heard = (frame or {}).get("ts_recv")
-    return bool(heard) and 0 <= at - int(heard) <= STALE_MS
+    if not heard:
+        return False
+    if closed_at is not None and at > closed_at:
+        return closed_at - STALE_MS <= int(heard) <= at
+    return 0 <= at - int(heard) <= STALE_MS
 
 
 def chain_of(
@@ -134,16 +156,18 @@ def chain_of(
     frames: Mapping[str, Mapping[str, Any]],
     spot: int | None,
     at: int,
+    closed_at: int | None = None,
 ) -> options.Chain | Why:
     """The followed strikes of one underlying: each call's and put's last price, OI and IV from
     its key's latest frame (``window`` holds listings with ``key``, ``kind`` CE or PE and
-    ``strike`` in paise). A frame older than ``STALE_MS`` at ``at`` is left out."""
+    ``strike`` in paise). A frame older than ``STALE_MS`` at ``at`` is left out; after the F&O
+    close (``closed_at``) the frames are read as they stood at the close (``fresh``)."""
     rows: dict[int, dict[str, Any]] = {}
     for listing in window:
         if listing.kind not in ("CE", "PE") or listing.strike is None:
             continue
         frame = frames.get(listing.key)
-        if not fresh(frame, at):
+        if not fresh(frame, at, closed_at):
             continue
         side = "ce" if listing.kind == "CE" else "pe"
         row = rows.setdefault(listing.strike, {})
@@ -219,14 +243,20 @@ def view(
     iv_history: Mapping[str, Sequence[float]] | None = None,
     iv_before: Mapping[str, float] | None = None,
     vix_history: Sequence[float] = (),
+    monthlies: Mapping[str, Sequence[Any]] | None = None,
+    fo_close: int | None = None,
+    index_close: int | None = None,
 ) -> options.View:
     """What a run reads about options: each followed chain now, its ATM IV at the close of the
     candle before (minute candles from the marks, the day's from ``iv_before``), the stored days,
-    and India VIX's value when it is fresh."""
+    each underlying's followed monthly legs (``monthlies``, for the ranks) and India VIX's value
+    when it is fresh. ``fo_close`` and ``index_close`` are the ends of the day's F&O and index
+    sessions: a run made after them reads the chains and India VIX as they stood at the close."""
     chains: dict[str, options.Chain | Why] = {}
     ago: dict[tuple, float] = {}
     for name, window in windows.items():
-        chains[name] = chain_of(name, window, frames, spot_of(index_keys, frames, name), at)
+        spot = spot_of(index_keys, frames, name)
+        chains[name] = chain_of(name, window, frames, spot, at, fo_close)
         for tf in MINUTE_TFS:
             found = marks.at(name, boundary - tf * 60_000)
             if found is not None:
@@ -235,9 +265,24 @@ def view(
             ago[(name, "D")] = iv_before[name]
     vix_frame = frames.get(index_keys.get(VIX, ""))
     vix_now = None
-    if fresh(vix_frame, at) and vix_frame.get("ltp"):
+    if fresh(vix_frame, at, index_close) and vix_frame.get("ltp"):
         vix_now = float(vix_frame["ltp"])
-    return options.View(chains, dict(iv_history or {}), ago, vix_now, tuple(vix_history))
+    monthly = {
+        name: chain_of(name, legs, frames, spot_of(index_keys, frames, name), at, fo_close)
+        for name, legs in (monthlies or {}).items()
+    }
+    return options.View(
+        chains, dict(iv_history or {}), ago, vix_now, tuple(vix_history), monthly=monthly
+    )
+
+
+def closes_of(sessions: Mapping[str, Any]) -> dict[str, int | None]:
+    """The ends of the day's F&O and index sessions, for a run made after them (chains.view)."""
+    fo, index = sessions.get("NSE_FO"), sessions.get("NSE_INDEX")
+    return {
+        "fo_close": fo.end if fo is not None else None,
+        "index_close": index.end if index is not None else None,
+    }
 
 
 def bench(
@@ -255,11 +300,14 @@ def bench(
 __all__ = [
     "BENCH",
     "IvMarks",
+    "MONTHLY",
+    "RANKED",
     "RS_INDEX",
     "STALE_MS",
     "VIX",
     "bench",
     "chain_of",
+    "closes_of",
     "mark_minute",
     "needs",
     "operands",

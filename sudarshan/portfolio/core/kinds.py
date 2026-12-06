@@ -519,6 +519,8 @@ OPS = (
     # M7.15, the Upstox-app parity views: the owner's own, never a family op.
     OpSpec("upstox_allocation", "GET", "/upstox/allocation", "upstox", query=(("max_age", "int"),)),
     OpSpec("upstox_performance", "GET", "/upstox/performance", "upstox"),
+    # M7.15 N8.1: the class and sector of one holding, the owner's own data; never a family op.
+    OpSpec("upstox_classify", "PUT", "/upstox/classes", "write"),
     OpSpec("report_years", "GET", "/reports/years", "upstox"),
     OpSpec(
         "report_trades",

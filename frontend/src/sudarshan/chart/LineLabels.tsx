@@ -12,9 +12,13 @@
  *
  * With `onOpen` a label is a 48 px touch target that opens the line's sheet
  * (C6). Lines too close for a target each share one, which opens a list.
+ *
+ * With `drag` a working order's label can also be pressed and slid (N7): it
+ * shows a grip, says so to a screen reader, and hands its press to the hook.
+ * A short tap still opens the line's sheet, where Modify does the same by typing.
  */
-import { AlertTriangle, Bell, Briefcase } from 'lucide-react'
-import { useSyncExternalStore } from 'react'
+import { AlertTriangle, Bell, Briefcase, GripVertical } from 'lucide-react'
+import { type PointerEvent as ReactPointerEvent, useSyncExternalStore } from 'react'
 import { positionPnlAt } from '@/hooks/useLivePrice'
 import type { SymbolData } from '@/lib/MarketDataManager'
 import { cn } from '@/lib/utils'
@@ -102,8 +106,11 @@ function Pill({
   bookAt,
   prices,
   quiet,
+  grip,
 }: {
   line: ChartLine
+  /** This label can be slid: a grip is drawn before its words. */
+  grip: boolean
   extra: number
   /** Its place in a target it shares; null where it has the target to itself. */
   top: number | null
@@ -123,6 +130,7 @@ function Pill({
       data-line={line.id}
       data-stale={line.stale || undefined}
     >
+      {grip && <GripVertical aria-hidden="true" className="-ml-1 size-3.5 shrink-0" />}
       <Icon line={line} />
       <span className="text-[color:var(--text-primary)]">{line.label}</span>
       {line.ref.kind === 'position' && (
@@ -152,6 +160,7 @@ export function LineLabels({
   prices,
   quiet,
   onOpen,
+  drag,
 }: {
   owner: PhoneChart
   lines: readonly ChartLine[]
@@ -163,18 +172,25 @@ export function LineLabels({
   quiet: boolean
   /** A tap on a label: the ids of the lines under it. Left out, labels are only read. */
   onOpen?: (ids: string[]) => void
+  /** Sliding a working order's label (N7): which line a label slides, and its press. */
+  drag?: {
+    targetOf: (ids: readonly string[]) => string | null
+    press: (id: string, event: ReactPointerEvent) => void
+    dragging: string | null
+  }
 }) {
   const ys = useSyncExternalStore(owner.onOverlayLayout, owner.overlayLayout)
   if (!lines.length) return null
   const byId = new Map(lines.map((line) => [line.id, line]))
   const clusters = clusterLabels(ys.filter((y) => byId.has(y.id)))
-  const body = (cluster: LabelCluster) =>
+  const body = (cluster: LabelCluster, slides: string | null = null) =>
     cluster.shown.map((shown) => {
       const line = byId.get(shown.id)
       return line ? (
         <Pill
           key={shown.id}
           line={line}
+          grip={slides !== null && line.movable === true}
           extra={shown.extra}
           top={cluster.shown.length === 1 ? null : shown.y - cluster.top - PILL / 2}
           bookAt={bookAt}
@@ -195,25 +211,33 @@ export function LineLabels({
             </div>
           )
         const alone = cluster.shown.length === 1
+        const slides = drag?.targetOf(cluster.ids) ?? null
         return (
           <button
             key={key}
             type="button"
             aria-haspopup="dialog"
             onClick={() => onOpen(cluster.ids)}
+            onPointerDown={slides ? (event) => drag?.press(slides, event) : undefined}
+            // A long press on a phone raises the browser's menu; here it starts the slide.
+            onContextMenu={slides ? (event) => event.preventDefault() : undefined}
+            data-movable={slides ? '' : undefined}
+            data-dragging={slides && drag?.dragging === slides ? '' : undefined}
             // As wide as its one label, so the chart beside it still pans; a shared one is wider.
             className={cn(
               'pointer-events-auto absolute left-0 min-w-12 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-              alone ? 'flex items-center pr-1.5' : 'w-[min(100%,17rem)]'
+              alone ? 'flex items-center pr-1.5' : 'w-[min(100%,17rem)]',
+              slides && 'touch-none select-none'
             )}
             style={style}
             {...{ [OVER_CHART]: '' }}
           >
-            {body(cluster)}
+            {body(cluster, slides)}
             <span className="sr-only">
               {cluster.ids.length === 1
                 ? '. Open its actions'
                 : `. ${cluster.ids.length} lines here: choose one`}
+              {slides ? ', or press and drag to move the order' : ''}
             </span>
           </button>
         )

@@ -15,10 +15,14 @@
  */
 import AxeBuilder from '@axe-core/playwright'
 import { expect, type Page, test } from '@playwright/test'
+import { notHere, watchUnrouted } from './sd-routes'
 
 /** The phone's width: 360 unless said (`SD_WIDTH=320`, `SD_WIDTH=412`). */
 const WIDTH = Number(process.env.SD_WIDTH) || 360
 test.use({ viewport: { width: WIDTH, height: 800 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true })
+
+/** GA12: a request to the app's server that no fixture here answers fails the test. */
+const routes = watchUnrouted()
 
 const WS_PATH = '/__sd_market'
 const IST_MS = 5.5 * 3_600_000
@@ -177,6 +181,9 @@ async function serve(page: Page, state: State) {
       }),
     '/sudarshan/screener/api/state': () =>
       json({ status: 'success', data: { enabled: false, screens: [] } }),
+    // GA12: read by this screen and left unanswered here on purpose, as before; listed so a new read fails.
+    '/sudarshan/alerts/api/state': notHere,
+    '/sudarshan/signals/api/state': notHere,
   }
   // The server can be held: it then takes the page's reads and the proxy's messages and answers
   // none of them until released, so a test can look at the screen the page drew on its own for as
@@ -199,7 +206,7 @@ async function serve(page: Page, state: State) {
       const path = new URL(route.request().url()).pathname
       if (path.startsWith('/socket.io/')) return route.abort()
       const answer = answers[path]
-      answerOrHold(() => void route.fulfill(answer ? answer() : json({ status: 'error', message: 'not here' }, 404)))
+      answerOrHold(() => void (answer ? route.fulfill(answer()) : routes.refuse(route)))
     }
   )
 

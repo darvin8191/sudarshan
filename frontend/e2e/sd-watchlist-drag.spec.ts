@@ -25,8 +25,12 @@
  * spec, so a check that depends on it reads the size the page shows.
  */
 import { type CDPSession, expect, type Page, test } from '@playwright/test'
+import { notHere, watchUnrouted } from './sd-routes'
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'the phone specs run on Chromium only')
+
+/** GA12: a request to the app's server that no fixture here answers fails the test. */
+const routes = watchUnrouted()
 
 const WS_PATH = '/__sd_market'
 const IST_MS = 5.5 * 3_600_000
@@ -191,6 +195,11 @@ async function serve(page: Page, server: Server) {
     '/api/v1/quotes': () => json({ status: 'success', data: { ltp: 1000, prev_close: 990 } }),
     '/api/v1/depth': () =>
       json({ status: 'success', data: { ltp: 1000, prev_close: 990, bids: [], asks: [] } }),
+    // GA12: read by this screen and left unanswered here on purpose, as before; listed so a new read fails.
+    '/search/api/underlyings': notHere,
+    '/sudarshan/alerts/api/state': notHere,
+    '/sudarshan/screener/api/state': notHere,
+    '/api/v1/symbol': notHere,
   }
   await page.route(
     (url) => !['localhost', '127.0.0.1'].includes(url.hostname),
@@ -221,7 +230,7 @@ async function serve(page: Page, server: Server) {
       }
       const answer = answers[url.pathname]
       if (answer) return route.fulfill(answer(request.postDataJSON()))
-      return route.fulfill(json({ status: 'error', message: 'Not answered in this test.' }, 404))
+      return routes.refuse(route)
     }
   )
   await page.routeWebSocket(

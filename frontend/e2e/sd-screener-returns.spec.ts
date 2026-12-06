@@ -12,11 +12,15 @@
  * two side by side on its side; and the earlier entries' switch reading its own figures.
  */
 import { expect, type Page, test } from '@playwright/test'
+import { notHere, watchUnrouted } from './sd-routes'
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'the phone specs run on Chromium only')
 
 const DAY = '2026-11-25'
 const NOW = Date.parse(`${DAY}T14:02:00+05:30`)
+
+/** GA12: a request to the app's server that no fixture here answers fails the test. */
+const routes = watchUnrouted()
 const at = (hhmm: string) => Date.parse(`${DAY}T${hhmm}:05+05:30`)
 
 const NONE = { late: 0, after_close: 0, paused: 0, no_price: 0, no_bars: 0, next_day: 0 }
@@ -184,6 +188,11 @@ async function serve(
     '/sudarshan/screener/api/screens/4/results': () => ok(results()),
     '/sudarshan/screener/api/screens/4/runs': () => ok({ runs: [results().run], more: false }),
     '/sudarshan/screener/api/runs/70': () => ok({ ...results(), values_note: null }),
+    // GA12: read by this screen and left unanswered here on purpose, as before; listed so a new read fails.
+    '/admin/api/holidays': notHere,
+    '/admin/api/timings': notHere,
+    '/api/websocket/config': notHere,
+    '/api/v1/multiquotes': notHere,
   }
   await page.route(
     (url) => /^\/(api|auth|sudarshan|admin|socket\.io)\//.test(url.pathname),
@@ -191,7 +200,7 @@ async function serve(
       const url = new URL(route.request().url())
       if (url.pathname.startsWith('/socket.io/')) return route.abort()
       const found = answers[url.pathname]
-      return route.fulfill(found ? found(url) : json({ status: 'error', message: 'not here' }, 404))
+      return found ? route.fulfill(found(url)) : routes.refuse(route)
     }
   )
   await page.goto(

@@ -1,7 +1,7 @@
 // SUDARSHAN M7.1-M7.4, M7.15: the Upstox tab, read-only. Holdings, Positions, Funds, Allocation,
 // Performance and History, each
 // read by the service from Upstox on the Analytics Token and moved only by ticks between reads.
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { FlaskConical, LoaderCircle, RefreshCw, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
 import { useThemeStore } from '@/stores/themeStore'
@@ -16,6 +16,7 @@ import { PortfolioError, portfolioCall, problemOf } from '../api'
 import { Segments, UPSTOX_LABELS } from '../StubViews'
 import { SECONDARY } from '../sheets/TabFields'
 import { PORTFOLIO_KEY } from '../tab/ActivityTab'
+import type { UpstoxAllocation } from '../types'
 import { UPSTOX_VIEWS, type UpstoxView } from '../usePortfolioOverlay'
 import { AllocationView } from './AllocationView'
 import { FundsView } from './FundsView'
@@ -145,12 +146,22 @@ function ParityPart({
     .map((row) => row.instrument_key)
     .sort()
     .join(',')
+  const client = useQueryClient()
   const classes = useUpstoxAnswer('upstox_allocation', [held], view === 'allocation' && !!part)
   const report = useUpstoxAnswer('upstox_performance', [], view === 'performance')
+  // N8.2: the closing records for the value line, the History view's own read (one cache).
+  const records = useUpstoxHistory(view === 'performance')
   if (view === 'performance') {
     if (report.isPending) return <Waiting />
     if (report.isError) return <Failed error={report.error} retry={() => report.refetch()} />
-    return <PerformanceView report={report.data} part={part} live={live} />
+    return (
+      <PerformanceView
+        report={report.data}
+        part={part}
+        live={live}
+        records={records.data ?? (records.isError ? 'unread' : 'reading')}
+      />
+    )
   }
   if (query.isPending) return <Waiting />
   if (query.isError && !part) return <Failed error={query.error} retry={() => query.refetch()} />
@@ -166,13 +177,29 @@ function ParityPart({
         allocation={classes.data}
         reading={classes.isPending}
         live={live}
+        // N8.1: what was saved moves the bars at once; the service's own answer follows.
+        onClassified={(saved) => {
+          client.setQueryData<UpstoxAllocation>(
+            [...PORTFOLIO_KEY, 'upstox_allocation', held],
+            (was) =>
+              was && {
+                ...was,
+                classes: [
+                  ...was.classes.filter((c) => c.instrument_key !== saved.instrument_key),
+                  saved,
+                ],
+              }
+          )
+          void classes.refetch()
+        }}
       />
     </>
   )
 }
 
-function HistoryPart() {
-  const query = useQuery({
+/** The closing records, read once when a view that shows them opens; never on a timer. */
+function useUpstoxHistory(enabled = true) {
+  return useQuery({
     queryKey: [...PORTFOLIO_KEY, 'upstox-history'],
     queryFn: async () => {
       const result = await portfolioCall('upstox_history')
@@ -183,7 +210,12 @@ function HistoryPart() {
     },
     retry: false,
     refetchOnWindowFocus: false,
+    enabled,
   })
+}
+
+function HistoryPart() {
+  const query = useUpstoxHistory()
   if (query.isPending) return <Waiting />
   if (query.isError) return <Failed error={query.error} retry={() => query.refetch()} />
   return <HistoryView history={query.data} />

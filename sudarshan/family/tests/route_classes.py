@@ -866,6 +866,7 @@ protected     /sudarshan/portfolio/api/tax/inputs                               
 protected     /sudarshan/portfolio/api/tax/inputs/<int:id>                              sudarshan_portfolio.tax_input_delete
 protected     /sudarshan/portfolio/api/upstox                                           sudarshan_portfolio.upstox_book
 protected     /sudarshan/portfolio/api/upstox/allocation                                sudarshan_portfolio.upstox_allocation
+protected     /sudarshan/portfolio/api/upstox/classes                                   sudarshan_portfolio.upstox_classify
 protected     /sudarshan/portfolio/api/upstox/history                                   sudarshan_portfolio.upstox_history
 protected     /sudarshan/portfolio/api/upstox/performance                               sudarshan_portfolio.upstox_performance
 protected     /sudarshan/portfolio/api/views/<int:id>                                   sudarshan_portfolio.view_delete

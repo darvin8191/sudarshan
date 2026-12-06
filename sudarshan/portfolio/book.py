@@ -21,7 +21,7 @@ write it guards see the same rows.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from sudarshan.portfolio.core import words
@@ -64,6 +64,11 @@ from sudarshan.portfolio.store import (
 
 WORDS = {
     "request": "This request could not be identified. Reload the page and try again.",
+    "classify_class": "Pick a class from the list.",
+    "classify_unlisted": "This share is not in today's list of NSE and BSE shares, so its class "
+    "cannot be saved here yet. Try again after the next morning's download.",
+    "classify_elsewhere": "{name} is already in your list under another ISIN. Open it in your "
+    "own portfolio and set its class there.",
     "archived": "This portfolio is archived. Bring it back before adding or changing entries.",
     "upstox_tab": "The Upstox portfolio is read-only; entries cannot be added to it.",
     "upstox_tab_change": "The Upstox portfolio is read-only; only pinning it can be changed.",
@@ -691,6 +696,62 @@ class Book:
             return _with_aliases(tx, tx.change("asset", asset_id, version, values, now))
 
         return self.store.write(scope, run)
+
+    def upstox_classify(
+        self,
+        scope: Scope,
+        request_id: str,
+        holding: Mapping[str, Any],
+        asset_class: Any,
+        sector: Any,
+        *,
+        listing: Callable[[], Any],
+        now: int,
+    ) -> dict:
+        """Set the class and sector of a share held at Upstox (M7.15): the listed asset the
+        Allocation view matches the holding to, by ISIN and then by instrument key, is updated;
+        when there is none it is made first, on no tab, from the master contract's row
+        (``listing``, asked only then). Nothing else of the asset changes, and no other asset is
+        touched. It writes the owner's own classification and never anything at Upstox."""
+        rid = _request_id(request_id)
+        if asset_class not in ASSET_CLASSES:
+            raise Invalid(WORDS["classify_class"])
+        values = {
+            "asset_class": asset_class,
+            "sector": _text(sector, "the sector", NAME_MAX, required=False),
+        }
+        key, isin = holding["instrument_key"], holding.get("isin")
+
+        def find(tx: Tx):
+            rows = tx.rows("asset", kind="listed")
+            by_isin = next((a for a in rows if isin and a.get("isin") == isin), None)
+            return by_isin or next((a for a in rows if a.get("instrument_key") == key), None)
+
+        def found_as_asked(tx: Tx):
+            row = find(tx)
+            same = row is not None and all(row.get(k) == v for k, v in values.items())
+            return row, (_with_aliases(tx, row) if same else None)
+
+        asset, as_asked = self.store.read(scope, found_as_asked)
+        if as_asked is not None:
+            return as_asked  # already so: nothing is written
+        if asset is not None:
+            return self.asset_update(scope, asset["id"], asset["version"], values, now=now)
+        found = listing()
+        if found is None or found.exchange not in ("NSE", "BSE"):
+            raise Refused(WORDS["classify_unlisted"])
+        try:
+            return self.asset_create(
+                scope, rid, "listed", now=now, exchange=found.exchange, symbol=found.symbol,
+                name=found.name, isin=found.isin or isin, instrument_key=found.key,
+                tick_size_u=found.tick_size_u, resolved_at=now, **values,
+            )  # fmt: skip
+        except Refused as exc:
+            if exc.reason != "duplicate":
+                raise
+            raise Refused(
+                WORDS["classify_elsewhere"].format(name=found.name), reason="duplicate"
+            ) from None
 
     def asset_alias_add(
         self, scope: Scope, asset_id: int, kind: str, value: str, *, now: int

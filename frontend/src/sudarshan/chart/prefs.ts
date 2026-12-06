@@ -71,6 +71,7 @@ const PINNED_KEY = 'sudarshan-chart-pinned'
 const STYLE_KEY = 'sudarshan-chart-style'
 const STUDIES_KEY = 'sudarshan-chart-studies'
 const LAST_KEY = 'sudarshan-chart-last'
+const DRAG_KEY = 'sudarshan-chart-drag-orders'
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>
 
@@ -358,6 +359,26 @@ export function readComboStudies(storage: Store | null = store()): ComboStudies 
 export function saveComboStudies(studies: ComboStudies, storage: Store | null = store()): void {
   try {
     storage?.setItem(COMBO_STUDIES_KEY, JSON.stringify(studies))
+  } catch {
+    /* kept for this visit only */
+  }
+}
+
+/**
+ * "Move orders by dragging" (M4.7, N7), on this phone: off until it is turned
+ * on here, and off again wherever the setting cannot be read.
+ */
+export function readDragOrders(storage: Store | null = store()): boolean {
+  try {
+    return storage?.getItem(DRAG_KEY) === 'on'
+  } catch {
+    return false
+  }
+}
+
+export function saveDragOrders(on: boolean, storage: Store | null = store()): void {
+  try {
+    storage?.setItem(DRAG_KEY, on ? 'on' : 'off')
   } catch {
     /* kept for this visit only */
   }
