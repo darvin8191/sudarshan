@@ -419,8 +419,8 @@ def test_the_iv_unit_setting():
 
 
 def test_the_page_is_told_whether_iv_alerts_can_be_set():
-    assert desk._iv_state(None) == {"ready": False, "reason": spec.IV_UNIT_NEEDED}
-    assert desk._iv_state("percent") == {"ready": True, "reason": ""}
+    assert desk._iv_state(None) == {"ready": False, "unit": None, "reason": spec.IV_UNIT_NEEDED}
+    assert desk._iv_state("percent") == {"ready": True, "unit": "percent", "reason": ""}
     with pytest.raises(Exception) as caught:
         desk._checked(OPTION | {"kind": "iv", "params": {"op": "crosses", "level": "20"}}, SET)
     assert caught.value.message == spec.IV_UNIT_NEEDED

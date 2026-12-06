@@ -1213,8 +1213,10 @@ def _draft(value) -> dict[str, Any]:
 
 
 def _iv_state(unit: str | None) -> dict[str, Any]:
-    """Whether IV alerts can be set, with the reason when they cannot (the form greys the kind)."""
-    return {"ready": unit is not None, "reason": "" if unit is not None else spec.IV_UNIT_NEEDED}
+    """Whether IV alerts can be set, with the reason when they cannot (the form greys the kind),
+    and the unit, so the page shows an IV from its own ticks in that unit and never guesses."""
+    return {"ready": unit is not None, "unit": unit,
+            "reason": "" if unit is not None else spec.IV_UNIT_NEEDED}  # fmt: skip
 
 
 def _checked(fields: Mapping[str, Any], now: int, iv_unit: str | None = None) -> dict[str, Any]:

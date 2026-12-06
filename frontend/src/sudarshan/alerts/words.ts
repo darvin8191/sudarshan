@@ -193,6 +193,9 @@ export const KIND_DEFAULTS: Record<
   day_break: { frequency: 'per_candle', candle: 'day', cooldown: 0 },
   vwap: { frequency: 'every_time', candle: 'day', cooldown: 900 },
   time: { frequency: 'per_candle', candle: 'day', cooldown: 0 },
+  oi: { frequency: 'per_candle', candle: 'day', cooldown: 0 },
+  iv: { frequency: 'once', candle: 'day', cooldown: 0 },
+  greek: { frequency: 'once', candle: 'day', cooldown: 0 },
 }
 
 /** India's clock: a time alert's time is a time of day there. */

@@ -1136,6 +1136,9 @@ function shownFields(form: Form): Set<string> {
     day_break: ['side', 'after'],
     vwap: ['direction'],
     time: ['at', 'days'],
+    oi: ['what', 'direction', 'percent'],
+    iv: ['op', 'level'],
+    greek: ['op', 'level'],
   }[form.kind]
   const timed = form.kind === 'time'
   const candle =

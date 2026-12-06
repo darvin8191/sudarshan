@@ -44,7 +44,7 @@ export interface Limits {
 }
 
 export type AlertStatus = 'active' | 'paused' | 'stopped'
-export type AlertKind = 'price' | 'move' | 'day_break' | 'vwap' | 'time'
+export type AlertKind = 'price' | 'move' | 'day_break' | 'vwap' | 'time' | 'oi' | 'iv' | 'greek'
 export type Frequency = 'once' | 'per_candle' | 'at_close' | 'every_time'
 export type CandleMin = 1 | 5 | 15 | 30 | 60 | 0
 export type PriceOp = 'crosses_above' | 'crosses_below' | 'crosses' | 'at_or_above' | 'at_or_below'
@@ -72,7 +72,28 @@ export interface TimeParams {
   at: string
   days: 'trading' | 'expiry'
 }
-export type Params = PriceParams | MoveParams | BreakParams | VwapParams | TimeParams
+export type BuildUp = 'long_buildup' | 'short_buildup' | 'short_covering' | 'long_unwinding'
+/** Open interest on a future or an option (M10.2 type 5): a change in percent, or a build-up. */
+export interface OiParams {
+  what: 'change' | BuildUp
+  /** A change's way; a build-up's is its own. */
+  direction?: 'up' | 'down' | 'either'
+  percent: string
+}
+/** An option's IV against a level in percent, or its delta against a level without its sign. */
+export interface FigureParams {
+  op: PriceOp
+  level: string
+  greek?: 'delta'
+}
+export type Params =
+  | PriceParams
+  | MoveParams
+  | BreakParams
+  | VwapParams
+  | TimeParams
+  | OiParams
+  | FigureParams
 
 export interface AlertRow {
   id: number
@@ -123,6 +144,8 @@ export interface MarketAlertsState {
   /** The newest event's id (0: none). */
   last_event_id: number
   server_time: number
+  /** Whether IV alerts can be set, and the server's reason when they cannot (M10.2 type 6). */
+  iv?: { ready: boolean; reason: string; unit?: 'fraction' | 'percent' | null }
 }
 
 export type GroupDelivery = 'first_then_digest' | 'each'
