@@ -152,7 +152,8 @@ class ReplaySource:
             at = self.market.feed.heard_at or boundary
             view = chains.view(
                 windows, index_keys, self.last, at=at, boundary=boundary, marks=self.iv_marks,
-                monthlies=monthlies,
+                monthlies=monthlies, iv_history=self.iv_history, iv_before=self.iv_before,
+                vix_history=self.vix_history, **chains.closes_of(self.market.sessions),
             )  # fmt: skip
 
         def read(key: str, tf) -> Series | None:

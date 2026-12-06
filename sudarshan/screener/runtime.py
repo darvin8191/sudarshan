@@ -333,6 +333,7 @@ class LiveSource:
                 windows, index_keys, self._last, at=self.clock(), boundary=boundary,
                 marks=self.iv_marks, iv_history=self.iv_history, iv_before=self.iv_before,
                 vix_history=self.vix_history, monthlies=monthlies,
+                **chains.closes_of(self.market.sessions),
             )  # fmt: skip
         return Context(
             boundary, session, self.market.previous, opens=self._opens,
