@@ -42,7 +42,9 @@ def untouched(box: Box) -> bool:
     sudo = box.web / "sudo"
     extracted = "tar -xzf -" in sudo.read_text() if sudo.exists() else False
     page = (box.app / "frontend" / "dist" / "index.html").read_text()
-    return page == "old" and (box.state / "deployed_tag").read_text() == "v1.0.0\n" and not extracted
+    return (
+        page == "old" and (box.state / "deployed_tag").read_text() == "v1.0.0\n" and not extracted
+    )
 
 
 @whole_tool

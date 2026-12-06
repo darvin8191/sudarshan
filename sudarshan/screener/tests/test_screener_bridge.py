@@ -320,6 +320,15 @@ def test_the_preview_limiter_is_six_a_minute_with_its_own_words(monkeypatch, ser
 
 
 # -- the internal routes ---------------------------------------------------------------------
+def test_internal_routes_refuse_a_browser_page(bridge):
+    """Security review v0.21.0, S3: a request that names an Origin came from a page in a browser,
+    never from this server's screener. Both routes refuse it as they refuse one nginx forwarded."""
+    origin = {"Origin": "https://example.invalid"}
+    assert internal(bridge, "push", "push", headers=origin, items=[]).status_code == 404
+    response = internal(bridge, "watchlist", "watchlist_read", headers=origin, list_id=1)
+    assert response.status_code == 404
+
+
 def test_internal_routes_refuse_a_forwarded_request_a_bad_seal_and_another_purpose(bridge):
     response = internal(
         bridge, "push", "push", headers={"X-Forwarded-For": "203.0.113.9"}, items=[]
