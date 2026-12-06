@@ -52,6 +52,7 @@ from sudarshan.alerts.market.sessions import (
 )
 from sudarshan.autologin.schedule import IST
 from sudarshan.feed.client_auth import auth_headers  # FL1
+from sudarshan.tasks import cancel_and_wait
 
 from . import candles, chains, events, forward_job, record, universe
 from .bars import UNFOLLOWED, Bar, Bars, Followed, Sealed
@@ -1409,10 +1410,16 @@ async def run_feed(service, *, tick_s: float = TICK_S) -> None:
             loop = asyncio.get_running_loop()
             if source.keys and loop.time() - source.claimed_at > CLAIM_RENEW_S:
                 await source.claim()
-            try:
-                frames = await asyncio.wait_for(feed.receive(), tick_s)
-            except TimeoutError:
-                frames = []
+            # one receive, kept across ticks until it answers: a receive cancelled at the tick
+            # (``wait_for``) could have taken a frame in the same turn of the loop, and that
+            # frame was lost (a health frame among them: two lost in a row read as a feed gap)
+            if receiving is None:
+                receiving = asyncio.ensure_future(feed.receive())
+            done, _ = await asyncio.wait({receiving}, timeout=tick_s)
+            frames = []
+            if done:
+                receiving, taken = None, receiving
+                frames = taken.result()
             now = service.clock()
             sealed: list[Sealed] = []
             for topic, payload in frames:
@@ -1442,6 +1449,7 @@ async def _watchlists(service, specs: Sequence[Mapping[str, Any]]) -> dict[int, 
             found = await link.watchlist_read(list_id)
         except Exception as exc:  # noqa: BLE001  (the link's own failure words)
             log.warning("the watchlist %s a screen looks at could not be read: %s", list_id, exc)
+    receiving: asyncio.Future | None = None
             continue
         if found is not None:
             out[list_id] = list(found.get("items") or ())
@@ -1485,6 +1493,8 @@ async def release_claims(service, *, waits: Sequence[float] = (0.0, 5.0, 30.0, 1
     earlier run claimed, so they are dropped, asked again with growing waits until the feed
     answers, as market alerts do (HIGH-2). A plain stop keeps them for the restart."""
     url = f"{service.settings.feed_url.rstrip('/')}/claims/{CLIENT}"
+        if receiving is not None:
+            await cancel_and_wait(receiving)
     async with httpx.AsyncClient(trust_env=False, follow_redirects=False) as client:
         for wait in waits:
             await asyncio.sleep(wait)

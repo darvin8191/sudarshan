@@ -460,3 +460,71 @@ def test_a_run_counts_days_on_the_days_own_calendar_and_reads_a_contracts_expiry
     assert source.subject(future, plan, ms(DAY, "09:30")).expiry == 20261124
     assert source.subject(share, plan, ms(DAY, "09:30")).expiry is None
     assert source.subject(share, plan, ms(DAY, "09:30")).ex_dates is None  # not read here yet
+
+
+# ---- the feed job never cancels a receive in flight (readiness check, v0.21.0) ------------------
+class _TakingFeed(FakeFeed):
+    """A receive that has taken a frame from the socket and is cancelled before it hands the
+    frame over has lost it: what ``asyncio.wait_for`` did to the feed link's receive whenever the
+    tick's timeout fell in the same turn of the loop as a frame's arrival."""
+
+    def __init__(self, frames):
+        super().__init__()
+        self.waiting, self.lost = list(frames), 0
+
+    async def receive(self):
+        if not self.waiting:
+            await asyncio.sleep(3600)
+        taken = self.waiting.pop(0)
+        try:
+            await asyncio.sleep(0.08)  # longer than the job's tick below
+        except asyncio.CancelledError:
+            self.lost += 1
+            raise
+        return [taken]
+
+    def close(self) -> None:
+        pass
+
+
+def test_the_feed_job_keeps_its_receive_across_ticks_and_loses_no_frame(
+    world,
+    monkeypatch,
+    master_fixture,  # noqa: F811
+):
+    """The job waited for a frame with ``asyncio.wait_for(feed.receive(), tick)``: at each quiet
+    tick the receive was cancelled, and a frame it had just taken was dropped (in the readiness
+    run about one health frame in ten at a 20 ms tick; two in a row read as a feed gap and
+    marked the candles). The receive is now kept until it answers."""
+    from types import SimpleNamespace
+
+    from sudarshan.screener import runtime
+    from sudarshan.tasks import cancel_and_wait
+
+    store, _source, clock = world
+    at = clock["now"]
+    feed = _TakingFeed([(HEALTH, health(at))] * 5)
+    monkeypatch.setattr(runtime, "FeedLink", lambda *args: feed)
+    monkeypatch.setattr(runtime.universe, "Master", lambda path: master_fixture)
+    service = SimpleNamespace(
+        store=store,
+        settings=config.Settings.from_env({"SUDARSHAN_SCREENER": "on"}),
+        clock=lambda: clock["now"],
+        ensure_calendar=Calendar,
+        parts={},
+    )
+
+    async def main() -> int:
+        job = asyncio.create_task(runtime.run_feed(service, tick_s=0.05))
+        try:
+            for _ in range(300):
+                await asyncio.sleep(0.01)
+                source = service.parts.get("source")
+                if source is not None and source.counts["frames"] >= 5:
+                    break
+        finally:
+            await cancel_and_wait(job)
+        return service.parts["source"].counts["frames"]
+
+    assert asyncio.run(main()) == 5, "every frame the receive took reached the screener"
+    assert feed.lost == 0
