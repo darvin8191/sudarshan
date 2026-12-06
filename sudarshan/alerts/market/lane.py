@@ -9,7 +9,9 @@ most PER_MINUTE a minute in all and MARKET_PER_MINUTE for this lane, and none wh
 wait, so a fill is never held back by a market storm. This lane sends from its own task.
 
 What happened to each message goes back through ``on_result(event_ids, status, reason)``:
-"sent", or "not_sent" with the reason in the owner's words. A fire that cannot go out within
+"sent", or "not_sent" with the reason in the owner's words. While it is told, ``attempts(event_id)``
+says how many messages carried the fire to Telegram (a retry and an unconfirmed try each count;
+0 for one never sent), for the delivery's record (alerts report L7). A fire that cannot go out within
 MAX_AGE (5 minutes) is not sent late: a market alert is useless once the moment has passed, and
 the Alerts page's history has it. Beyond MAX_PENDING waiting fires, the oldest are dropped and the
 next message says how many could not be listed.
@@ -131,6 +133,7 @@ class MarketLane:
         self._wake = asyncio.Event()
         self._hurry = False
         self._in_flight = 0
+        self._tries: dict[int, int] = {}  # event id -> messages that carried it, until it is told
         self.throttle = Throttle()
         self.stats = {"messages": 0, "lines": 0, "dropped": 0, "failed": 0, "digests": 0}
         # The reports lane takes no slot while this lane has messages waiting (Y18); the signals
@@ -141,6 +144,11 @@ class MarketLane:
 
     def __len__(self) -> int:
         return len(self._pending)
+
+    def attempts(self, event_id: int) -> int:
+        """How many messages carried this fire to Telegram so far. ``on_result`` reads it for the
+        fires it is told about; the lane forgets a fire once it has been told."""
+        return self._tries.get(event_id, 0)
 
     def add(self, lines: list[Line]) -> None:
         dropped = False
@@ -180,11 +188,13 @@ class MarketLane:
             batch, dropped = self._take()
             self.pacer.took(MARKET)  # no await since _slot(): the slot is still ours
             self._in_flight = len(batch)
+            ids = _ids(batch)
+            for event_id in ids:
+                self._tries[event_id] = self._tries.get(event_id, 0) + 1
             try:
                 outcome, why = await self.send(_compose(batch, dropped))
             finally:
                 self._in_flight = 0
-            ids = _ids(batch)
             if outcome == SENT:
                 failures = unconfirmed = 0
                 self.stats["messages"] += 1
@@ -372,6 +382,9 @@ class MarketLane:
             self.on_result(ids, status, reason)
         except Exception:  # the record is the runtime's; a failure there must not stop sending
             log.exception("recording what became of %d market alerts failed", len(ids))
+        finally:
+            for event_id in ids:
+                self._tries.pop(event_id, None)
 
 
 def _ids(lines: list[Line]) -> list[int]:
