@@ -362,8 +362,12 @@ running at stays empty, and `/health`'s `record` part says so. A holiday writes 
 
 The record runs whenever the screener is on. With the screener off, `SUDARSHAN_SCREENER_RECORD`
 on runs it alone: the store opens, only the feed job runs, no screen is judged, and the API
-answers `state` as off (with `record: "on"`) and `day_record` (one underlying's recorded
-sessions, its IV rank and percentile once 20 are recorded). It ships off.
+answers `state` as off (with `record: "on"`), `day_record` (one underlying's recorded
+sessions, its IV rank and percentile once 20 are recorded) and `oi_record` (the build-up
+board's yesterday: the futures' open interest of the newest recorded session before today, with
+`expected`, the trading session before today; the rows come only when the two are the same, each
+with today's OpenAlgo symbol, so a missed session is named and never measured from). It ships
+off; with both switches off the board says the record is not kept.
 
 A run reads the record: "OI since yesterday's close" takes the previous session's row, IV rank and
 percentile the stored sessions before today, India VIX's rank its recorded closes, and IV change

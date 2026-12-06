@@ -49,8 +49,8 @@ from .contract import API_MAX_BYTES, LOCAL_HOST, OP_NAMES
 from .contract import WORDS as SHARED_WORDS
 from .ops import ApiError
 
-#: The ops answered while the screener is off and only the day's record runs (N3.4).
-RECORD_OPS = frozenset({"day_record"})
+#: The ops answered while the screener is off and only the day's record runs (N3.4, N6.1).
+RECORD_OPS = frozenset({"day_record", "oi_record"})
 
 log = logging.getLogger("sudarshan.screener")
 

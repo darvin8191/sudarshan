@@ -149,6 +149,10 @@ OPS = (
     ),
     # The day's closing record of NIFTY or BANKNIFTY (M9.25): answered while only the record runs.
     OpSpec("day_record", "GET", "/day_record", "read", query=(("underlying", "str"),)),
+    # The futures' closing open interest of the session before today, for the build-up board
+    # (M11.11 N6.1): ``{session, expected, rows: [{symbol, exchange, oi, at}], words}``, the rows
+    # only when ``session`` is ``expected``; answered while only the record runs.
+    OpSpec("oi_record", "GET", "/oi_record", "read"),
 )
 OP_NAMES = tuple(op.name for op in OPS)
 #: The membership moves the owner may make (PATCH /membership/<id>, ``{"action": ..., "version"}``).

@@ -889,6 +889,7 @@ protected     /sudarshan/screener/api/dashboard/widgets/<int:id>                
 protected     /sudarshan/screener/api/dashboard/widgets/<int:id>                        sudarshan_screener.widget_update
 protected     /sudarshan/screener/api/membership                                        sudarshan_screener.membership
 protected     /sudarshan/screener/api/membership/<int:id>                               sudarshan_screener.membership_update
+protected     /sudarshan/screener/api/oi_record                                         sudarshan_screener.oi_record
 protected     /sudarshan/screener/api/presets                                           sudarshan_screener.presets
 protected     /sudarshan/screener/api/preview                                           sudarshan_screener.preview
 protected     /sudarshan/screener/api/runs/<int:id>                                     sudarshan_screener.run

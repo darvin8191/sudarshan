@@ -569,3 +569,24 @@ export interface DayRecordAnswer {
   words: string
   pcr_words: string
 }
+
+// ---- the futures' closing open interest (M9.25 N6.1, `oi_record`) --------------------------------
+/** One future's open interest at the record's close, with today's OpenAlgo symbol. */
+export interface OiRecordRow {
+  symbol: string
+  exchange: string
+  oi: number
+  /** When the feed brought this figure, epoch ms. */
+  at: number | null
+}
+
+/** The build-up board's yesterday (M11.11). */
+export interface OiRecordAnswer {
+  /** The newest session the record holds before today (YYYYMMDD); null when none is kept. */
+  session: number | null
+  /** The trading session before today (YYYYMMDD): the only one the board measures from. */
+  expected: number | null
+  /** Empty unless `session` is `expected`. */
+  rows: OiRecordRow[]
+  words: string
+}

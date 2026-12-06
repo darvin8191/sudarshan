@@ -1,30 +1,44 @@
 """The day's closing record, read (M9.25): ``day_record`` (one row a recorded session of NIFTY or
-BANKNIFTY, with the last session's IV rank and percentile against the earlier ones).
+BANKNIFTY, with the last session's IV rank and percentile against the earlier ones) and
+``oi_record`` (the futures' closing open interest of the session before today, the build-up
+board's yesterday, N6.1).
 
-It reads only screener.db, off the service's loop (``store.aread``): no OpenAlgo, feed or other
-call. It is answered while only the record runs (``SUDARSHAN_SCREENER_RECORD``, the screener off)
-as well as while the screener is on.
+They read screener.db off the service's loop (``store.aread``), and ``oi_record`` also today's
+master contract off it (OpenAlgo's symbol table, read-only, as the universes are): no OpenAlgo,
+feed or other call. Both are answered while only the record runs (``SUDARSHAN_SCREENER_RECORD``,
+the screener off) as well as while the screener is on.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Mapping, Sequence
+from datetime import date, datetime
 from typing import Any
 
+from sudarshan.alerts.market.sessions import day_key, key_day, previous_trading_day
+from sudarshan.autologin.schedule import IST
+
 from . import catalog as cat
-from . import options, record
+from . import options, record, universe
 from .ops import ApiError, op
 from .store import OWNER, StoreError
 from .types import Why
 
 #: The most sessions one answer holds (a year, what a rank reads).
 DAYS = 252
+#: Where the build-up board's futures come from (``sudarshan/options/futures.py``).
+FUTURES_ON = ("NFO", "BFO")
 WORDS = {
     "underlying": "Pick NIFTY or BANKNIFTY.",
     "unavailable": "The day's record could not be read just now. Try again in a minute.",
     "empty": "Nothing is recorded yet. The record is taken at each close from the next one.",
     "pcr": f"PCR and max pain of the {record.NEAR_STRIKES} strikes nearest the money",
+    "master": (
+        "Today's master contract is not available yet, so the record's open interest cannot be "
+        "matched to today's futures. Try again in a minute."
+    ),
 }
 
 
@@ -90,3 +104,82 @@ async def day_record(ctx, args: Mapping[str, Any]) -> dict[str, Any]:
     except StoreError:
         raise ApiError.of("refused", WORDS["unavailable"]) from None
     return answer(underlying, list(reversed(rows)))
+
+
+def _day(session: int) -> str:
+    """20261204 as "Fri 4 Dec"."""
+    found: date = key_day(session)
+    return f"{found:%a} {found.day} {found:%b}"
+
+
+def oi_answer(
+    session: int | None,
+    expected: int | None,
+    rows: Sequence[Mapping[str, Any]],
+    listed: Mapping[str, universe.Listing],
+) -> dict[str, Any]:
+    """The build-up board's yesterday (N6.1), pure. ``session`` is the newest the record holds
+    before today and ``expected`` the trading session before today: the rows are answered only
+    when the two are the same (an older record would measure several days as one), each joined
+    to today's futures (``listed``, by key) for its OpenAlgo symbol; a contract not listed today
+    (it has expired since) is left out."""
+    shown = []
+    if session is not None and session == expected:
+        for row in rows:
+            listing = listed.get(row["key"])
+            if listing is None:
+                continue
+            shown.append({"symbol": listing.symbol, "exchange": listing.exchange,
+                          "oi": int(row["oi"]), "at": row.get("at")})  # fmt: skip
+    shown.sort(key=lambda each: (each["exchange"], each["symbol"]))
+    if session is None:
+        words = WORDS["empty"]
+    elif session != expected:
+        whose = (
+            f"{_day(expected)}'s record" if expected else "The record of the session before today"
+        )
+        words = f"{whose} is missing: no open interest was recorded at its close."
+    else:
+        words = f"Open interest at the close of {_day(session)}, the session before today."
+    return {"session": session, "expected": expected, "rows": shown, "words": words}
+
+
+async def _futures_listed(ctx) -> dict[str, universe.Listing]:
+    """Today's futures by key, from the master the feed job reads (or the one the settings name),
+    off the loop."""
+    master = getattr(ctx.parts.get("source"), "master", None)
+    if master is None and getattr(ctx.settings, "openalgo_db", None):
+        master = universe.Master(ctx.settings.openalgo_db)
+    if master is None:
+        raise ApiError.of("refused", WORDS["master"])
+
+    def read() -> dict[str, universe.Listing]:
+        return {row.key: row for exchange in FUTURES_ON for row in master.rows(exchange, ["FUT"])}
+
+    try:
+        return await asyncio.to_thread(read)
+    except universe.MasterUnavailable:
+        raise ApiError.of("refused", WORDS["master"]) from None
+
+
+@op("oi_record")
+async def oi_record(ctx, args: Mapping[str, Any]) -> dict[str, Any]:
+    """The futures' closing open interest of the session before today, as the build-up board
+    measures from it (M11.11): read-only, one read when the board opens and after a reconnect."""
+    if ctx.store is None:
+        raise ApiError.of("refused", WORDS["unavailable"])
+    today = datetime.fromtimestamp(ctx.clock() / 1000, IST).date()
+    before = previous_trading_day(today, ctx.ensure_calendar().is_trading_day)
+    expected = day_key(before) if before else None
+
+    def read(tx) -> tuple[int | None, list[dict[str, Any]]]:
+        session = tx.oi_session_before(day_key(today))
+        same = session is not None and session == expected
+        return session, tx.oi_rows(session) if same else []
+
+    try:
+        session, rows = await ctx.store.aread(OWNER, read)
+    except StoreError:
+        raise ApiError.of("refused", WORDS["unavailable"]) from None
+    listed = await _futures_listed(ctx) if rows else {}
+    return oi_answer(session, expected, rows, listed)
