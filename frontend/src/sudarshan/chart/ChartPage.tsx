@@ -72,6 +72,7 @@ import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
 import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
 import { RegimeChip, regimeInstrument } from '@/sudarshan/signals' // SUDARSHAN M13.4
 import { ticketProduct } from '@/sudarshan/ticket/productPref'
+import { holdTouchMoves } from '@/sudarshan/touchHold'
 import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
 import { useOpenGuard } from '@/sudarshan/watchlist/openGuard'
 import { showToast } from '@/utils/toast'
@@ -684,6 +685,12 @@ const ChartScreen = memo(function ChartScreen({
     const id = owner.markerAt(x, y)
     if (id && trip.fillsOf(id)) openSheet({ sheet: 'fills', id })
   }
+  // The surface takes the finger (`touch-none`): it takes its touch moves too, so a pan let go
+  // while moving leaves no fling to swallow the next tap on a chip or Buy (`touchHold.ts`).
+  useEffect(() => {
+    const el = surface.current
+    return el ? holdTouchMoves(el) : undefined
+  }, [])
   useEffect(() => {
     const el = surface.current
     if (!el) return

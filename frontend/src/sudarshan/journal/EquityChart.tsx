@@ -7,6 +7,7 @@
 // chart too and the last values are in words, never told by colour alone (design 6.2, 6.5).
 import { useEffect, useRef, useState } from 'react'
 import { useThemeStore } from '@/stores/themeStore'
+import { holdTouchMoves } from '@/sudarshan/touchHold'
 import { directionOf, formatNumber } from '@/sudarshan/dashboard/format'
 import { TrendArrow } from '@/sudarshan/dashboard/Trend'
 import { tileRupees } from './analyticsWords'
@@ -59,6 +60,9 @@ export function EquityChart({ equity }: { equity: Equity }) {
     const el = host.current
     if (!has || !el) return
     let gone = false
+    // The engine makes the host take the finger: it takes its touch moves too, so a swipe let go
+    // while moving leaves no fling to swallow the next tap (`touchHold.ts`).
+    const release = holdTouchMoves(el)
     Promise.all([
       import('openalgo-charts'),
       import('@/lib/trading/chartTheme'),
@@ -137,6 +141,7 @@ export function EquityChart({ equity }: { equity: Equity }) {
       .catch(() => setFailed(true))
     return () => {
       gone = true
+      release()
       drawing.current?.chart.destroy()
       drawing.current = null
       // `destroy` releases the engine's listeners; clearing the host is what makes a redraw
