@@ -247,10 +247,13 @@ A difference on a run the service marked `late` (a restart) or `repaired` (a pau
 of a screen that counts days to an ex-date (the portfolio's ex-dates are not in a recording, so
 the replay reads that line "Not checked"), is printed as `explained: ...` and still passes. So is
 a difference in who entered or left, with the same number matched, on a screen that had members
-from an earlier day: the replay starts each such member as matching with no miss counted, and
-reads one that left and came back that day as never carried, where the service knew how each
-stood (a different number matched is never explained by this, and a screen in its first day is
-compared in full). The replay walks the clock on from the recording's last tick to the day's
+from an earlier day or ones you pinned or removed: the replay starts each such member as matching
+with no miss counted, reads one that left and came back that day as never carried, and knows
+nothing of a pin, where the service knew how each stood (a different number matched is never
+explained by this, and a screen in its first day that you did not touch is compared in full).
+A run after the feed or the service paused that day is explained the same way when the service
+left instruments Not checked in it or the same number matched, and a screen made or changed
+after the replayed day is not replayed on it. The replay walks the clock on from the recording's last tick to the day's
 last check, so the 16:05 after-close checks and a last candle held for the closing auction are
 made and compared too, for the candles that had closed when the recording ended; and it reads
 from screener.db what a run reads from the day's closing record (yesterday's open interest, the

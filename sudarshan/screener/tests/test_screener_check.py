@@ -420,7 +420,7 @@ def test_a_carried_members_entries_and_exits_are_explained_a_different_match_cou
     ]
     explained, unexplained = check.compare(lines, rows, carried=frozenset({1}))
     assert len(explained) == 1 and explained[0].startswith("1:v1:20261028:5:0")
-    assert "members from an earlier day" in explained[0]
+    assert "members from an earlier day, or ones you pinned" in explained[0]
     assert [text[:17] for text in unexplained] == ["1:v1:20261028:5:1", "2:v1:20261028:5:0"]
     # before: all three were unexplained
     assert len(check.compare(lines, rows)[1]) == 3
@@ -429,10 +429,15 @@ def test_a_carried_members_entries_and_exits_are_explained_a_different_match_cou
     at = ms(DAY, "09:20")
     explained, unexplained = check.compare(lines[1:2], paused, pauses=[(at - 600_000, at - 60_000)])
     assert (
-        not unexplained and "paused at 09:10" in explained[0] and "12 not checked" in explained[0]
+        not unexplained and "paused at 09:10" in explained[0] and "12 in this run" in explained[0]
     )
     assert check.compare(lines[1:2], paused, pauses=[(at + 60_000, None)])[1], "a later pause"
+    # with nothing left Not checked, another number matched is a difference whatever paused
     assert check.compare(lines[1:2], [{**paused[0], "not_checked": 0}], pauses=[(at - 1, at)])[1]
+    # after a pause the members' misses differ: who entered or left, the same number matched
+    after = [{**rows[0], "not_checked": 0}]
+    explained, unexplained = check.compare(lines[:1], after, pauses=[(at - 600_000, at - 60_000)])
+    assert not unexplained and "paused at 09:10" in explained[0]
 
 
 def test_a_screen_made_after_the_replayed_day_is_not_replayed_on_it():

@@ -424,8 +424,8 @@ def _paused_before(pauses: Sequence[tuple[int, int | None]], at: int) -> int | N
 
 #: Why a run's entries and exits may differ for a screen with members from earlier days.
 CARRIED = (
-    "the screen had members from an earlier day, and how each stood this morning (its misses, "
-    "a member that left and came back today) is not kept: the matches agree"
+    "the screen had members from an earlier day, or ones you pinned or removed: how each stood "
+    "this morning and what you did during the day are not in a recording; the matches agree"
 )
 
 
@@ -442,8 +442,10 @@ def compare(
     is explained (the replay starts each such member as matching, with no miss counted; the
     service knew how it stood). A different number matched is never explained by it.
     ``pauses`` are the day's stretches the service did not see (its feed down, the service
-    stopped: (start, end) in epoch ms): a run after one began, in which the service left
-    instruments Not checked, is explained, since the replay sees the recording whole."""
+    stopped: (start, end) in epoch ms): a run after one began is explained when the service left
+    instruments Not checked in it, or when the same number matched and only who entered or left
+    differs (a Not checked is never a miss, so the members' misses differ from then on); the
+    replay sees the recording whole."""
     explained, unexplained = [], []
     by_key = {row["run_key"]: row for row in live if row["status"] == "done"}
     seen = set()
@@ -471,11 +473,16 @@ def compare(
             explained.append(f"{text} ({EX_DATES})")
         elif RunKey.parse(line.run_key).screen in carried and row["matched"] == line.matched:
             explained.append(f"{text} ({CARRIED})")
-        elif row.get("not_checked") and (began := _paused_before(pauses, line.at)) is not None:
+        elif (began := _paused_before(pauses, line.at)) is not None and (
+            row.get("not_checked") or row["matched"] == line.matched
+        ):
+            # the service left what it had not seen Not checked (never a miss), so from the pause
+            # on its members' misses, and with them who enters and leaves, differ from a replay
+            # that saw the recording whole
             explained.append(
-                f"{text} (the service did not see every minute this run reads: its feed or the "
-                f"service itself paused at {words.hm(began)}, and it left "
-                f"{row['not_checked']} not checked)"
+                f"{text} (the service's feed or the service itself paused at {words.hm(began)} "
+                f"that day: it left what it had not seen not checked"
+                + (f", {row['not_checked']} in this run)" if row.get("not_checked") else ")")
             )
         elif marks.get("repaired") or marks.get("late") is not None:
             explained.append(
@@ -725,20 +732,33 @@ def _pauses_from_db(engine, session: int) -> list[tuple[int, int | None]]:
 
 
 def _carried_screens(engine, screens: Sequence[Mapping[str, Any]], start: int) -> frozenset[int]:
-    """The screens that had a member before ``start`` (the replayed day's first moment): a row
-    first seen before it, or one that has entered more than once."""
+    """The screens that had a member before ``start`` (the replayed day's first moment): a
+    membership row first seen before it, or an entry kept from before it (a member that left and
+    came back on the replayed day has a row first seen that day), or a member the owner pinned
+    or removed (a pinned one is kept through its misses, which the recording cannot say). A
+    screen in its first day that he did not touch has none, whatever came and went that day."""
     from sqlalchemy import text
+    from sqlalchemy.exc import SQLAlchemyError
 
     ids = {row["id"] for row in screens}
+    found: set[int] = set()
     with engine.connect() as conn:
-        found = conn.execute(
+        rows = conn.execute(
             text(
                 "SELECT DISTINCT screen_id FROM membership WHERE principal = :p "
-                "AND (first_seen_at < :s OR entries > 1)"
+                "AND (first_seen_at < :s OR pinned = 1 OR status = :d)"
             ),
-            {"p": OWNER, "s": start},
+            {"p": OWNER, "s": start, "d": mem.DISMISSED},
         ).all()
-    return frozenset(row[0] for row in found if row[0] in ids)
+        found.update(row[0] for row in rows)
+        try:  # the entry table came with step 6 (v0.18.0)
+            rows = conn.execute(
+                text("SELECT DISTINCT screen_id FROM entry WHERE candle_end < :s"), {"s": start}
+            ).all()
+            found.update(row[0] for row in rows)
+        except SQLAlchemyError:
+            pass
+    return frozenset(found & ids)
 
 
 def _record_from_db(engine, day: date, calendar) -> dict[str, Any]:
