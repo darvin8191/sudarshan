@@ -142,6 +142,10 @@ export function ChainTab({
         (pickedLegs.length === 0 ? (
           <p className="px-1 text-xs font-medium text-[color:var(--text-tertiary)]">
             Press and hold a call or put to pick it; pick two to chart them together.
+            <span className="sr-only">
+              {' '}
+              With a keyboard or a screen reader, use the Pick button after each call and put.
+            </span>
           </p>
         ) : (
           <div

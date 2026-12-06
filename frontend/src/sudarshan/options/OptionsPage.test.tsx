@@ -370,7 +370,7 @@ describe('the options page', () => {
   it('opens the existing strike sheet on a tapped side, without a watchlist row’s buttons', async () => {
     await open()
     expect(document.querySelectorAll('[data-strike]')).toHaveLength(21)
-    fireEvent.click(screen.getByRole('button', { name: /25,900 put/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^25,900 put/ }))
     await settle()
     const sheet = screen.getByRole('dialog', { name: 'NIFTY 25,900' })
     expect(sheet).toHaveTextContent('NFO · 17 Nov · 1d')
@@ -403,7 +403,7 @@ describe('the options page', () => {
 
   it('opens the app’s own ticket from the sheet’s Buy and Sell, with the ticket’s product rule', async () => {
     await open()
-    fireEvent.click(screen.getByRole('button', { name: /25,950 call/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^25,950 call/ }))
     await settle()
     fireEvent.click(screen.getByRole('button', { name: 'Sell CE' }))
     await settle()
@@ -665,6 +665,48 @@ describe('the options page', () => {
     await settle()
     expect(ce).not.toHaveAttribute('data-picked')
     expect(screen.getByText(/Press and hold a call or put to pick it/)).toBeInTheDocument()
+  })
+
+  it('picks legs with the Pick button after each side, for a keyboard and a screen reader', async () => {
+    await open()
+    const pickOf = (words: string) =>
+      screen.getByRole('button', { name: `Pick ${words} for a chart` })
+    const call = pickOf('25,900 call')
+    const put = pickOf('26,000 put')
+    // A real button after its side, pressed or not; the side itself still opens the sheet.
+    expect(call).toHaveAttribute('aria-pressed', 'false')
+    expect(call.previousElementSibling).toBe(
+      document.querySelector('[data-strike="25900"] [data-leg="CE"]')
+    )
+    const tabStops = [...document.querySelectorAll('[data-strike="25900"] button')].map(
+      (button) => button.getAttribute('data-pick') ?? button.getAttribute('data-leg') ?? 'strike'
+    )
+    expect(tabStops).toEqual(['CE', 'CE', 'strike', 'PE', 'PE'])
+    call.focus()
+    fireEvent.click(call) // Enter or Space on a button is its click
+    await settle()
+    expect(call).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('Picked: 25,900 CE')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.querySelector('[data-strike="25900"] [data-leg="CE"]')).toHaveAttribute(
+      'data-picked',
+      'true'
+    )
+    fireEvent.click(put)
+    await settle()
+    expect(screen.getByText('Picked: 25,900 CE, 26,000 PE')).toBeInTheDocument()
+    // Pressed again, a side is let go.
+    fireEvent.click(put)
+    await settle()
+    expect(put).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByText('Picked: 25,900 CE')).toBeInTheDocument()
+    fireEvent.click(put)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'Chart together' }))
+    await settle()
+    expect(where()).toBe(
+      `/chart?legs=NFO:${symbolOf(25_900, 'CE')}*1,NFO:${symbolOf(26_000, 'PE')}*1`
+    )
   })
 
   it('lets every subscription go when the page is left', async () => {

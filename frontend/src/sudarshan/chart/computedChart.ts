@@ -139,6 +139,8 @@ export class ComputedChart {
   private readonly data: DataLoadingController
   private readonly clock: LiveBarClock
   private builder: LiveBarBuilder | null = null
+  /** The builder whose hours are being read: one read at a time for it. */
+  private readingHours: LiveBarBuilder | null = null
   /** How far above itself the builder holds this line (`SIGNED_LIFT` or 0). */
   private lift = 0
   /** The studies picked (N1.4): both off until picked. */
@@ -437,12 +439,45 @@ export class ComputedChart {
       if (held) this.tick(leg, held.price, held.time, held.volume)
     })
     if (!builder || !exchange) return
+    this.readHours(spec, exchange, builder, ticket)
+  }
+
+  /**
+   * The exchange's hours are here now: the screen read them after an earlier read failed (it
+   * tries again; this chart's own read is made once a load). A chart whose candle clock has no
+   * hours yet reads them again from the shared book, so candles open on the minute from here on
+   * without a reload; one that has them, or is still reading, does nothing.
+   */
+  hoursArrived(): void {
+    const { spec, builder } = this
+    if (this.destroyed || !spec || !builder || builder.hasSession() || this.readingHours) return
+    const exchange = sharedExchange(spec)
+    if (!exchange) return
+    applySessionHours(this.chart, exchange, this.apiKey, null)
+    this.readHours(spec, exchange, builder, this.ticket, true)
+  }
+
+  /** The hours for the clock that opens candles, then an expiring contract's own stop. */
+  private readHours(
+    spec: ComputedSpec,
+    exchange: string,
+    builder: LiveBarBuilder,
+    ticket: number,
+    late = false
+  ): void {
     const mine = () => !this.destroyed && ticket === this.ticket && this.builder === builder
+    this.readingHours = builder
+    const done = () => {
+      if (this.readingHours === builder) this.readingHours = null
+    }
     void sessionCalendarFor(exchange, this.apiKey)
       .then((calendar) => {
         if (!mine() || !calendar) return null
         builder.setSession(calendar)
         this.clock.start()
+        // The clock only opens the candle straight after the forming one: with no clock until
+        // now and a quiet leg, that one may be minutes old. The tail is read once, as on a wake.
+        if (late) this.resync()
         return instrumentSessionFor(spec.legs[0].symbol, exchange)
       })
       .then((facts) => {
@@ -459,6 +494,7 @@ export class ComputedChart {
       .catch(() => {
         /* live on ticks alone, without a clock */
       })
+      .then(done)
   }
 
   /** A bar the builder made, let down to the line's own level. */

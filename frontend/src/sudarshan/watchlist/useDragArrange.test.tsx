@@ -334,6 +334,31 @@ describe('a press on the handle', () => {
     expect(removed).toEqual(['e', 'c'])
   })
 
+  it('takes the touch moves from the press to the drop, so the browser starts no fling (review L5)', async () => {
+    // A fling left running after a brisk drop takes the next tap to stop itself: Save order
+    // tapped just after a drop got no click. A consumed touch move never becomes a scroll.
+    const touchMove = () => {
+      const event = new Event('touchmove', { bubbles: true, cancelable: true })
+      document.body.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    render(<Harness keys={KEYS} onDrop={() => undefined} />)
+    expect(touchMove(), 'no press: the list scrolls as ever').toBe(false)
+    let y = press('a')
+    expect(touchMove(), 'pressed, not lifted yet').toBe(true)
+    await wait(LIFT_MS)
+    moveTo(y + ROW)
+    expect(touchMove(), 'lifted').toBe(true)
+    const late = new Event('touchmove', { bubbles: true, cancelable: false })
+    document.body.dispatchEvent(late) // one the browser will not let go of: left alone, no error
+    expect(late.defaultPrevented).toBe(false)
+    lift(y + ROW)
+    expect(touchMove(), 'dropped').toBe(false)
+    y = press('b')
+    moveTo(y + 40) // moved first: not a press
+    expect(touchMove(), 'the press ended').toBe(false)
+  })
+
   it('only a primary press counts', async () => {
     render(<Harness keys={KEYS} onDrop={() => undefined} />)
     fireEvent.pointerDown(handle('a'), { pointerId: 2, clientY: 25, button: 2, isPrimary: true })

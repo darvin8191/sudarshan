@@ -218,7 +218,7 @@ function Side({
       </span>
     )
   }
-  return (
+  const cell = (
     <button
       type="button"
       data-leg={side.toUpperCase()}
@@ -229,7 +229,7 @@ function Side({
         if (!press?.swallow()) onOpen(strike, side)
       }}
       className={cn(
-        'relative flex min-h-16 w-full flex-col justify-center gap-0.5 overflow-hidden px-2 py-1 outline-none select-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+        'relative flex h-full min-h-16 w-full flex-col justify-center gap-0.5 overflow-hidden px-2 py-1 outline-none select-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
         call ? 'items-start text-left' : 'items-end text-right',
         itm && 'bg-[color:var(--surface-2)]',
         picked && 'ring-2 ring-[color:var(--brand)] ring-inset'
@@ -286,6 +286,28 @@ function Side({
       </span>
     </button>
   )
+  if (!onPick) return cell
+  // The press that picks needs a finger. A keyboard and a screen reader get a button of their
+  // own after the side: not drawn and not in a finger's way until the keyboard reaches it, when
+  // it shows over its side, 48 dp. Pressed says the side is picked.
+  return (
+    <div className="relative min-w-0">
+      {cell}
+      <button
+        type="button"
+        data-pick={side.toUpperCase()}
+        aria-pressed={picked}
+        onClick={() => onPick(strike, side)}
+        className={cn(
+          'pointer-events-none absolute top-1 z-10 inline-flex min-h-12 min-w-12 items-center justify-center rounded-xl border border-[color:var(--border-strong)] bg-card px-3 text-sm font-semibold text-primary opacity-0 outline-none focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring',
+          call ? 'left-1' : 'right-1'
+        )}
+      >
+        <span aria-hidden="true">Pick</span>
+        <span className="sr-only">Pick {name} for a chart</span>
+      </button>
+    </div>
+  )
 }
 
 export interface ChainRowProps {
@@ -314,7 +336,8 @@ export interface ChainRowProps {
 /**
  * One strike of the Chain tab (M11.1, O5): 64 dp, two lines, three columns. Line 1 is last price,
  * strike, last price; line 2 follows the view. A side is one button that opens the strike sheet,
- * and the strike is one that opens its straddle ("Straddle at 25,900").
+ * and the strike is one that opens its straddle ("Straddle at 25,900"). Where sides can be picked
+ * for a chart, each has a Pick button after it for a keyboard and a screen reader.
  * The at-the-money row carries the word, a side in the money a tint, a corner mark and the words
  * for a screen reader, a move an arrow and a sign: nothing is told by colour alone, and nothing
  * flashes.
