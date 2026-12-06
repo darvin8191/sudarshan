@@ -87,6 +87,79 @@ def test_the_day_builds_universes_claims_the_keys_within_the_limit_and_restores_
     assert source.new_day(clock["now"]) is False
 
 
+def _sealed_minutes(source, clock, minutes: int = 16) -> list:
+    """Trades on RELIANCE every minute from 09:15, sealed by the clock: one bar a minute."""
+    sealed = []
+    vtt = 0
+    at = ms(DAY, "09:15:00")
+    sealed += source.on_frame(HEALTH, health(at), at)
+    for minute in range(minutes):
+        for second in (5, 35):
+            at = ms(DAY, "09:15:00") + minute * 60_000 + second * 1000
+            sealed += source.on_frame(HEALTH, health(at - 1000), at - 1000)
+            vtt += 10
+            sealed += source.on_frame(RELIANCE, frame(RELIANCE, at, 100.0 + minute, vtt), at)
+        clock["now"] = at + 30_000
+        sealed += source.on_clock(clock["now"])
+    return sealed
+
+
+def test_the_minutes_bars_are_written_with_the_loop_left_free(world, monkeypatch):
+    """Screener readiness run, left open 3: the feed job wrote each minute's bars in one blocking
+    store write on the service's loop, so frames, the runs and every op waited 0.25 to 0.7 s at a
+    minute close. ``apersist`` awaits the write on the store thread; the blocking ``persist`` (a
+    rebuild's, a run's settle) is measured beside it, so the test cannot pass vacuously."""
+    import time
+
+    from sudarshan.tasks import cancel_and_wait
+
+    store, source, clock = world
+    source.new_day(clock["now"])
+    source.refresh_universes([{"kind": "fno_stocks"}], clock["now"])
+    sealed = _sealed_minutes(source, clock)
+    first, second = sealed[:8], sealed[8:]
+    assert len(first) == len(second) == 8
+    store.read(OWNER, lambda tx: tx.bars(RELIANCE))  # the store thread's start is not measured
+    real = ScreenerStore._write_here
+
+    def slow(self, who, fn):
+        time.sleep(0.2)  # a loaded disk: the readiness run saw 0.25 to 0.7 s
+        return real(self, who, fn)
+
+    monkeypatch.setattr(ScreenerStore, "_write_here", slow)
+
+    async def longest_gap(write) -> float:
+        gaps: list[float] = []
+        last = [time.perf_counter()]
+
+        async def tick():
+            while True:
+                await asyncio.sleep(0.005)
+                now = time.perf_counter()
+                gaps.append(now - last[0])
+                last[0] = now
+
+        ticker = asyncio.create_task(tick())
+        try:
+            await asyncio.sleep(0.02)
+            gaps.clear()
+            last[0] = time.perf_counter()
+            await write()
+            await asyncio.sleep(0.02)
+            return max(gaps)
+        finally:
+            await cancel_and_wait(ticker)
+
+    async def blocking():
+        source.persist(first)
+
+    held = asyncio.run(longest_gap(blocking))
+    assert held >= 0.15, f"the blocking write held the loop only {held * 1000:.0f} ms"
+    free = asyncio.run(longest_gap(lambda: source.apersist(second)))
+    assert free < 0.12, f"the loop stood still for {free * 1000:.0f} ms"
+    assert store.read(OWNER, lambda tx: len(tx.bars(RELIANCE))) == 16, "every minute written once"
+
+
 def test_frames_become_sealed_bars_a_live_subject_and_a_run(world):
     store, source, clock = world
     source.new_day(clock["now"])
