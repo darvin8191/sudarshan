@@ -17,14 +17,28 @@ const made = vi.hoisted(() => ({
     }>
     ticks: Array<[number, number, number | null]>
     resyncs: number
+    /** How many times the chart was told the market's hours arrived. */
+    hours: number
     destroyed: boolean
   }>,
+}))
+/** The market's hours: how many reads were made, and how many more come back empty (failed). */
+const hours = vi.hoisted(() => ({ reads: 0, failing: 0 }))
+vi.mock('@/lib/trading/sessionHours', () => ({
+  sessionCalendarFor: async () => {
+    hours.reads += 1
+    if (hours.failing > 0) {
+      hours.failing -= 1
+      return null
+    }
+    return { sessionAt: () => null }
+  },
 }))
 vi.mock('@/sudarshan/chart/computedChart', () => ({
   ComputedChart: class {
     self: (typeof made.charts)[number]
     constructor(options: (typeof made.charts)[number]['options']) {
-      this.self = { options, loads: [], ticks: [], resyncs: 0, destroyed: false }
+      this.self = { options, loads: [], ticks: [], resyncs: 0, hours: 0, destroyed: false }
       made.charts.push(this.self)
     }
     async loadComputed(
@@ -39,6 +53,9 @@ vi.mock('@/sudarshan/chart/computedChart', () => ({
     }
     resync() {
       this.self.resyncs += 1
+    }
+    hoursArrived() {
+      this.self.hours += 1
     }
     setAppMode() {}
     destroy() {
@@ -118,6 +135,8 @@ const shownStrike = () =>
 
 beforeEach(() => {
   made.charts.length = 0
+  hours.reads = 0
+  hours.failing = 0
 })
 
 describe('the Straddle tab', () => {
@@ -293,6 +312,45 @@ describe('the Straddle tab', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(chart().loads).toHaveLength(2)
+  })
+
+  it('reads the market hours again when a read fails, and tells the chart once it has them', async () => {
+    vi.useFakeTimers()
+    try {
+      hours.failing = 2
+      render(
+        <StraddleTab
+          model={modelOf()}
+          chainKey={CHAIN}
+          underlying="NIFTY"
+          startAt={null}
+          followed={followedStrikes()}
+          lines={new Map()}
+          epoch={1}
+          apiKey="test-key"
+          appMode="live"
+          dim={false}
+          onFollow={() => {}}
+          onTrade={() => {}}
+        />
+      )
+      await act(async () => vi.advanceTimersByTimeAsync(0))
+      expect(chart().loads).toHaveLength(1)
+      expect(hours.reads).toBe(1)
+      // The failed read is tried again, calmly: 30 s, then a minute. Nothing is told meanwhile.
+      await act(async () => vi.advanceTimersByTimeAsync(30_000))
+      expect(hours.reads).toBe(2)
+      expect(chart().hours).toBe(0)
+      await act(async () => vi.advanceTimersByTimeAsync(60_000))
+      expect(hours.reads).toBe(3)
+      // The hours are here: the chart's candle clock is told once, and no more reads are made.
+      expect(chart().hours).toBe(1)
+      await act(async () => vi.advanceTimersByTimeAsync(3_600_000))
+      expect(hours.reads).toBe(3)
+      expect(chart().hours).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('destroys its chart on leaving', async () => {
