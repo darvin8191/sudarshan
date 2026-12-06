@@ -36,6 +36,8 @@ const ICON_BUTTON =
   'flex size-12 shrink-0 items-center justify-center rounded-xl text-[color:var(--text-secondary)] outline-none hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-35'
 const BUTTON =
   'inline-flex min-h-12 items-center justify-center gap-2 rounded-[0.875rem] px-5 text-[0.9375rem] font-semibold outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50'
+/** Under Save order while the moves are a draft not written yet. */
+const UNSAVED = 'The new order is not saved yet.'
 
 /** What edit mode draws while the arrangement is a draft (v2, an own list, the view read). */
 export interface ArrangeEdit {
@@ -353,11 +355,15 @@ export function ArrangeRows({
         >
           {edit.busy ? 'Saving' : 'Save order'}
         </button>
-        {edit.dirty && (
-          <p className="text-xs font-medium text-muted-foreground">
-            The new order is not saved yet.
-          </p>
-        )}
+        {/* v0.20.0 review L5: the line's room is kept while the order is saved (an invisible copy
+            of it, drawn by CSS, so it is not read out), so the bar, stuck to the bottom, never
+            grows when a drop makes the draft dirty: Save stays under a finger tapping it next. */}
+        <p
+          data-reserve={UNSAVED}
+          className="text-xs font-medium text-muted-foreground empty:before:invisible empty:before:content-[attr(data-reserve)]"
+        >
+          {edit.dirty ? UNSAVED : null}
+        </p>
       </div>
     </>
   )

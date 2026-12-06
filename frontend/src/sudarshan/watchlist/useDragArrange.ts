@@ -20,6 +20,11 @@ import {
  *   starts slow and builds up over `EDGE_RAMP_MS`.
  * - Let go: it lands in the gap, and its new place is handed over once (`onDrop`), never for its
  *   own place. A cancelled touch (`pointercancel`) or Escape puts it back where it was.
+ * - While the handle holds the finger its touch moves are taken (`preventDefault`), so the browser
+ *   never reads the gesture as a scroll: a row let go while still moving would otherwise leave a
+ *   fling running that scrolls nothing, and the browser gives the next tap to stopping a fling
+ *   instead of to the button under it, so a tap on Save order just after a drop did nothing
+ *   (v0.20.0 phone review L5).
  * - Nothing is redrawn by React while it moves: the rows are shifted on the page directly, and
  *   after a drop they stay where they landed until the list's new order is drawn, so the old
  *   order never shows for a frame in between.
@@ -291,13 +296,20 @@ class Controller {
     window.addEventListener('pointermove', this.move, true)
     window.addEventListener('pointerup', this.up, true)
     window.addEventListener('pointercancel', this.cancel, true)
+    window.addEventListener('touchmove', this.hold, { capture: true, passive: false })
   }
 
   private unlisten() {
     window.removeEventListener('pointermove', this.move, true)
     window.removeEventListener('pointerup', this.up, true)
     window.removeEventListener('pointercancel', this.cancel, true)
+    window.removeEventListener('touchmove', this.hold, true)
     window.removeEventListener('keydown', this.key, true)
+  }
+
+  /** The finger is the handle's from the press to the drop: no scroll gesture, so no fling (L5). */
+  private readonly hold = (event: TouchEvent) => {
+    if (event.cancelable) event.preventDefault()
   }
 
   private endPress() {

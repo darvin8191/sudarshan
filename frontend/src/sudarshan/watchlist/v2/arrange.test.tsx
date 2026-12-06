@@ -316,6 +316,27 @@ describe('arranging in edit mode', () => {
     })
   })
 
+  it('keeps the unsaved line in the bar before any move, empty, so Save never moves (review L5)', async () => {
+    const user = userEvent.setup()
+    setup('/watchlist', true)
+    await screen.findByRole('button', { name: 'Save order' })
+    const bar = document.querySelector('[data-save-bar]') as HTMLElement
+    const kids = () => [...bar.children].map((el) => el.tagName)
+    const line = bar.lastElementChild as HTMLElement
+    // The room is held by an invisible copy CSS draws from data-reserve: no text to read out.
+    expect(kids()).toEqual(['BUTTON', 'P'])
+    expect(line.dataset.reserve).toBe('The new order is not saved yet.')
+    expect(line).toBeEmptyDOMElement()
+    expect(line.className).toMatch(/empty:before:invisible/)
+    expect(line.className).toMatch(/empty:before:content-\[attr\(data-reserve\)\]/)
+    await user.click(screen.getByRole('button', { name: 'Move BBB down' }))
+    expect(kids()).toEqual(['BUTTON', 'P'])
+    expect(bar.lastElementChild).toBe(line)
+    expect(line).toHaveTextContent('The new order is not saved yet.')
+    await user.click(screen.getByRole('button', { name: 'Move BBB up' }))
+    expect(line).toBeEmptyDOMElement() // the order is back as saved: nothing to say, room kept
+  })
+
   it('drags a symbol above the first header out of its section, and the arrows still move it', async () => {
     const user = userEvent.setup()
     setup('/watchlist', true)
