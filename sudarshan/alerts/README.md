@@ -555,6 +555,37 @@ sudarshan-feed (one Upstox socket) -> ZMQ 127.0.0.1:5581 (ticks, __health__)
 | `SUDARSHAN_MARKET_ALERTS_KEEP_DAYS` | `100` | days of history kept (never under 90). An alert that fired is also kept until the end of the April after its financial year, so the year's records pack lists the whole year (about 13 months at most) |
 | `SUDARSHAN_MARKET_ALERTS_REPLAY` | `0` | tests only: trust a replay's health and judge on its ticks' clock (`python -m sudarshan.feed.replay`) |
 
+### Switching market alerts on
+
+The release ships the switch off in the service's own settings file: the deploy makes
+`/etc/sudarshan/alerts.env` (root:sudarshan 640) from `sudarshan/ops/deploy/alerts-env.conf` with
+`SUDARSHAN_MARKET_ALERTS='off'`, and never changes a value the owner set there. OpenAlgo needs no
+setting and no restart: the Alerts page asks the service whether market alerts are on.
+
+On the day, outside market hours (the restart stops order alerts for a few seconds):
+
+```bash
+sudo grep -n '^SUDARSHAN_MARKET_ALERTS=' /etc/sudarshan/alerts.env      # shows 'off'
+sudo sed -i "s/^SUDARSHAN_MARKET_ALERTS=.*/SUDARSHAN_MARKET_ALERTS='on'/" /etc/sudarshan/alerts.env
+sudo systemctl restart sudarshan-alerts
+curl -s http://127.0.0.1:5582/health        # "market_alerts": "on", "market_state": "running"
+journalctl -u sudarshan-alerts -n 20        # "market alerts running (0 alerts checking)"
+```
+
+Then, in the app: the Alerts page (profile menu) says "Market closed · checks from 09:15" under
+its title instead of "Switched off on the server"; the settings button's test sends one line to
+Telegram and one toast to the open app, and History shows both as sent. Set one alert and look at
+its card. To go back: the same lines with `'off'`; alerts and history stay in `market.db`.
+
+On the first trading day: before 09:15 the line reads "Market closed · checks from 09:15", and
+"Watching · Real-time" from the open. Keep one alert each on a cash stock, an index and a future,
+with levels close to the price, and see each on Telegram once, as a toast in the open app, and in
+History with its Telegram and App marks. A time alert at 09:20 shows the feed's own trades. Cash
+and index alerts stop at 15:30 (a stock with futures then says "Closing auction · price at about
+15:40"), F&O alerts check until 15:45, and an index's closing value may still be told until 15:45.
+In the evening the replay check below, run on the day's recording, should print the same fires as
+History.
+
 `market.db` lives beside `alerts.db` in the state directory (directory 700, file 600) and is
 migrated by the service itself at start. To see its version without touching it:
 
