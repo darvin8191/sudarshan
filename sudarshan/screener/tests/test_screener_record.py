@@ -636,9 +636,13 @@ def test_the_record_keys_the_quota_left_out_are_named_in_the_journal_and_health(
         _step(source, ms(DAY, "15:10:02"))
         _step(source, ms(DAY, "15:10:03"))  # the same cut is said once
     record_keys = {m.key for m in source.members({"kind": "record", "underlying": "NIFTY"})}
+    futures = {m.key for m in source.members({"kind": "record_futures"})}
     left_out = source.record_status()["left_out"]
-    assert left_out == {"NIFTY strikes and future": len(record_keys - source.keys)}
-    assert left_out["NIFTY strikes and future"] > 0
+    assert left_out == {
+        "NIFTY strikes and future": len(record_keys - source.keys),
+        "F&O futures": len(futures - source.keys),  # N6.1: RELIANCE's and SBIN's, placed last
+    }
+    assert left_out["NIFTY strikes and future"] > 0 and left_out["F&O futures"] == 2
     said = [r.getMessage() for r in caplog.records if "left out" in r.getMessage()]
     assert len(said) == 1 and "NIFTY strikes and future" in said[0], said
     assert "Lower SUDARSHAN_SCREENER_MAX_KEYS by at least" in said[0]

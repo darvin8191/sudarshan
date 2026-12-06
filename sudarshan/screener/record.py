@@ -11,7 +11,9 @@ feed's ticks, because Upstox keeps no IV history to read back later.
 - ``oi_daily``, one row a followed futures or option contract not expiring that day, at the OI
   instant, five minutes after the F&O close: the last open interest the feed delivered by then,
   with its last price, volume and the frame's time. It is the feed's figure, never the
-  exchange's published one.
+  exchange's published one. Beside the index sets, the record follows the nearest future of
+  every F&O underlying that does not expire that day (``futures_set``, N6.1): the build-up
+  board's yesterday, kept whether or not a screen follows them.
 
 The instants come from the market clock (``clock.Market.sessions``: the F&O close is 15:40 until
 6 Dec 2026 and 15:45 from 7 Dec, so the OI instant is 15:45, then 15:50; a special session's own
@@ -164,6 +166,21 @@ def record_set(
     return sorted(picked.values(), key=lambda r: (r.expiry, r.strike or 0, r.kind))
 
 
+def futures_set(future_rows: Iterable[Any], today: date) -> list[Any]:
+    """The nearest future of each underlying (per exchange) that does not expire ``today`` (N6.1):
+    on an expiry day the next month, which is tomorrow's nearest, so tomorrow's build-up board
+    has its yesterday; the contract that ends today is never recorded (``measure_oi``)."""
+    best: dict[tuple[str, str], Any] = {}
+    for r in future_rows:
+        under = r.underlying
+        if under is None or r.expiry is None or r.expiry <= today:
+            continue
+        have = best.get((r.exchange, under))
+        if have is None or r.expiry < have.expiry:
+            best[(r.exchange, under)] = r
+    return sorted(best.values(), key=lambda r: (r.exchange, r.underlying))
+
+
 def _fresh(frame: Mapping[str, Any] | None, at: int, within: int = FRESH_MS) -> bool:
     heard = (frame or {}).get("ts_recv")
     return bool(heard) and 0 <= at - int(heard) <= within
@@ -314,6 +331,7 @@ __all__ = [
     "Instants",
     "NEAR_STRIKES",
     "UNDERLYINGS",
+    "futures_set",
     "instants",
     "measure_iv",
     "measure_oi",
