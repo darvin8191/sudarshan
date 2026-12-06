@@ -149,10 +149,19 @@ function ParityPart({
   const client = useQueryClient()
   const classes = useUpstoxAnswer('upstox_allocation', [held], view === 'allocation' && !!part)
   const report = useUpstoxAnswer('upstox_performance', [], view === 'performance')
+  // N8.2: the closing records for the value line, the History view's own read (one cache).
+  const records = useUpstoxHistory(view === 'performance')
   if (view === 'performance') {
     if (report.isPending) return <Waiting />
     if (report.isError) return <Failed error={report.error} retry={() => report.refetch()} />
-    return <PerformanceView report={report.data} part={part} live={live} />
+    return (
+      <PerformanceView
+        report={report.data}
+        part={part}
+        live={live}
+        records={records.data ?? (records.isError ? 'unread' : 'reading')}
+      />
+    )
   }
   if (query.isPending) return <Waiting />
   if (query.isError && !part) return <Failed error={query.error} retry={() => query.refetch()} />
@@ -188,8 +197,9 @@ function ParityPart({
   )
 }
 
-function HistoryPart() {
-  const query = useQuery({
+/** The closing records, read once when a view that shows them opens; never on a timer. */
+function useUpstoxHistory(enabled = true) {
+  return useQuery({
     queryKey: [...PORTFOLIO_KEY, 'upstox-history'],
     queryFn: async () => {
       const result = await portfolioCall('upstox_history')
@@ -200,7 +210,12 @@ function HistoryPart() {
     },
     retry: false,
     refetchOnWindowFocus: false,
+    enabled,
   })
+}
+
+function HistoryPart() {
+  const query = useUpstoxHistory()
   if (query.isPending) return <Waiting />
   if (query.isError) return <Failed error={query.error} retry={() => query.refetch()} />
   return <HistoryView history={query.data} />
