@@ -1,0 +1,348 @@
+/**
+ * The build-up board (M11.11, N6.4) on the market-data harness: the list and the record answered
+ * by the test, real subscriptions, ticks pushed by hand. Every name and figure is made up.
+ */
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('@/lib/MarketDataManager', () => import('@/test/marketDataHarness'))
+vi.mock('./api', async (original) => ({
+  ...(await original<typeof import('./api')>()),
+  readFutures: vi.fn(),
+  readListing: vi.fn(),
+  readChain: vi.fn(),
+  readFallback: vi.fn(),
+}))
+const calendar = vi.hoisted(() => {
+  const state = { open: true as boolean }
+  return {
+    state,
+    value: {
+      isLoading: false,
+      error: null,
+      isMarketOpen: () => state.open,
+      isAnyMarketOpen: () => state.open,
+    },
+  }
+})
+vi.mock('@/hooks/useMarketStatus', () => ({ useMarketStatus: () => calendar.value }))
+const ticket = vi.hoisted(() => ({ props: [] as Array<Record<string, unknown>> }))
+vi.mock('@/components/trading/PlaceOrderDialog', () => ({
+  PlaceOrderDialog: (props: Record<string, unknown> & { open: boolean }) => {
+    if (!props.open) return null
+    ticket.props.push(props)
+    return <div role="dialog" aria-label="Order ticket" />
+  },
+}))
+vi.mock('@/components/auth/AuthSync', () => ({ syncSession: vi.fn(async () => {}) }))
+
+import { useAuthStore } from '@/stores/authStore'
+import { frames } from '@/test/frames'
+import { feed } from '@/test/marketDataHarness'
+import { type BoardFuture, type OiRecordRead, readChain, readFutures, readListing } from './api'
+import { BuildupBoard } from './BuildupBoard'
+import { recordWords, sessionDay } from './buildupWords'
+import { chainOf, LISTING } from './fixtures'
+import OptionsPage from './OptionsPage'
+import type { RecordReader } from './useBuildupBoard'
+
+const NOW = Date.parse('2026-12-07T05:00:00Z') // Mon 7 Dec, 10:30 in India
+const fut = (underlying: string, index = false): BoardFuture => ({
+  symbol: `${underlying}29DEC26FUT`,
+  exchange: 'NFO',
+  underlying,
+  expiry: '2026-12-29',
+  index,
+})
+const NAMES = ['NIFTY', 'ACME', 'BOLT', 'CRANE', 'DELTA', 'EMBER']
+const LIST = NAMES.map((name) => fut(name, name === 'NIFTY'))
+const YESTERDAY: OiRecordRead = {
+  state: 'ok',
+  record: {
+    session: 20261204,
+    expected: 20261204,
+    rows: ['NIFTY', 'ACME', 'BOLT', 'CRANE', 'DELTA'].map((name) => ({
+      symbol: `${name}29DEC26FUT`,
+      exchange: 'NFO',
+      oi: 1_000_000,
+      at: Date.parse('2026-12-04T10:20:00Z'), // 15:50 in India
+    })),
+  },
+}
+const kept: RecordReader = async () => YESTERDAY
+
+function Where() {
+  const location = useLocation()
+  return <output data-testid="where">{location.pathname + location.search}</output>
+}
+
+async function settle() {
+  for (let turn = 0; turn < 5; turn += 1) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+  }
+  act(() => frames.flush())
+}
+
+async function open(record?: RecordReader, path = '/options?view=buildup') {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const view = render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route
+            path="/options"
+            element={record ? <BuildupBoard record={record} /> : <OptionsPage />}
+          />
+          <Route path="/options/:exchange/:underlying" element={<OptionsPage />} />
+          <Route path="*" element={<p>another page</p>} />
+        </Routes>
+        <Where />
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  await settle()
+  return view
+}
+
+const tick = (name: string, ltp: number, oi: number) =>
+  feed.push(`${name}29DEC26FUT`, 'NFO', { ltp, prev_close: 1000, oi }, 'websocket', NOW)
+
+/** One of each state, one with no clear build-up and one the record does not list. */
+function ticks() {
+  act(() => {
+    tick('NIFTY', 1012, 1_054_000) // long build-up
+    tick('ACME', 992, 1_030_000) // short build-up
+    tick('BOLT', 1005, 880_000) // short covering
+    tick('CRANE', 995, 970_000) // long unwinding
+    tick('DELTA', 1000.5, 1_200_000) // price +0.05%: no clear build-up
+    tick('EMBER', 1010, 50_000) // not in the record
+    frames.flush()
+  })
+}
+
+const rowOf = (name: string) =>
+  document.querySelector(`[data-board-row="NFO:${name}29DEC26FUT"]`) as HTMLElement
+const order = () =>
+  [...document.querySelectorAll('[data-board-row]')].map((each) =>
+    (each.getAttribute('data-board-row') ?? '').replace('NFO:', '').replace('29DEC26FUT', '')
+  )
+
+vi.setConfig({ testTimeout: 30_000 })
+
+beforeEach(() => {
+  localStorage.clear()
+  feed.reset()
+  frames.install()
+  ticket.props = []
+  vi.spyOn(Date, 'now').mockReturnValue(NOW + 2000)
+  calendar.state.open = true
+  useAuthStore.setState({ apiKey: 'test-key', sessionChecked: true, brokerSessionExpired: false })
+  vi.mocked(readFutures)
+    .mockReset()
+    .mockResolvedValue({ state: 'ok', words: null, futures: LIST, left_out: 0, now: NOW })
+  vi.mocked(readListing)
+    .mockReset()
+    .mockResolvedValue({ state: 'ok', words: null, listing: LISTING })
+  vi.mocked(readChain).mockReset().mockResolvedValue({ state: 'ok', words: null, chain: chainOf() })
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+describe('the build-up board', () => {
+  it('is a view of the options page: /options?view=buildup, with the chain one tap away', async () => {
+    await open()
+    expect(screen.getByRole('heading', { level: 1, name: 'Build-up' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Option chain' })).toHaveAttribute('href', '/options')
+    expect(readListing).not.toHaveBeenCalled()
+    expect(readChain).not.toHaveBeenCalled()
+  })
+
+  it('has a Build-up chip on the chain’s header that opens it', async () => {
+    await open(undefined, '/options/NFO/NIFTY')
+    expect(screen.getByRole('link', { name: 'Build-up' })).toHaveAttribute(
+      'href',
+      '/options?view=buildup'
+    )
+  })
+
+  it('says honestly that yesterday’s open interest is not recorded, and names no state', async () => {
+    await open()
+    ticks()
+    const note = document.querySelector('[data-buildup-record]') as HTMLElement
+    expect(note).toHaveAttribute('data-buildup-record', 'off')
+    expect(note).toHaveTextContent(
+      "Yesterday's open interest was not recorded, so the board shows prices and open interest only."
+    )
+    expect(document.querySelectorAll('[data-board-row]')).toHaveLength(6)
+    expect(document.querySelector('[data-buildup]')).toBeNull()
+    for (const words of ['Long build-up', 'Short covering', 'No clear build-up'])
+      expect(within(screen.getByRole('list', { name: 'Futures' })).queryByText(words)).toBeNull()
+    // Prices and open interest are there, the price change with its sign and arrow.
+    expect(rowOf('NIFTY')).toHaveTextContent('NIFTY Dec FUT')
+    expect(rowOf('NIFTY')).toHaveTextContent('₹1,012.00')
+    expect(rowOf('NIFTY')).toHaveTextContent('+1.20%')
+    expect(rowOf('NIFTY')).toHaveTextContent('OI 10.5 L')
+    expect(rowOf('NIFTY').querySelector('[data-direction="up"]')).not.toBeNull()
+    // The chips carry no counts, since nothing was measured.
+    expect(screen.getByRole('button', { name: 'Long build-up' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'All 6' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('writes each state in words with its two arrows, so it reads without colour', async () => {
+    await open(kept)
+    ticks()
+    const tag = (name: string) => rowOf(name).querySelector('[data-buildup]') as HTMLElement
+    const arrows = (name: string) =>
+      [...tag(name).querySelectorAll('[data-direction]')].map((each) =>
+        each.getAttribute('data-direction')
+      )
+    expect(tag('NIFTY')).toHaveTextContent('Long build-up: price up, open interest up')
+    expect(arrows('NIFTY')).toEqual(['up', 'up'])
+    expect(tag('ACME')).toHaveTextContent('Short build-up: price down, open interest up')
+    expect(arrows('ACME')).toEqual(['down', 'up'])
+    expect(tag('BOLT')).toHaveTextContent('Short covering: price up, open interest down')
+    expect(arrows('BOLT')).toEqual(['up', 'down'])
+    expect(tag('CRANE')).toHaveTextContent('Long unwinding: price down, open interest down')
+    expect(arrows('CRANE')).toEqual(['down', 'down'])
+    expect(tag('DELTA')).toHaveTextContent('No clear build-up')
+    expect(tag('EMBER')).toHaveTextContent('new today: no figure from yesterday')
+    // The open-interest change carries its sign too.
+    expect(rowOf('BOLT')).toHaveTextContent('−12.0%')
+    expect(rowOf('NIFTY')).toHaveTextContent('+5.4%')
+    expect(document.querySelector('[data-buildup-record]')).toHaveTextContent(
+      "OI change is since the last session's record (Fri 4 Dec, 15:50). Upstox sends OI in steps, not with every trade."
+    )
+  })
+
+  it('counts the states in its chips and sorts by the size of the open-interest change', async () => {
+    await open(kept)
+    ticks()
+    expect(screen.getByRole('button', { name: 'All 6' })).toBeInTheDocument()
+    for (const words of ['Long build-up', 'Short build-up', 'Short covering', 'Long unwinding'])
+      expect(screen.getByRole('button', { name: `${words} 1` })).toBeInTheDocument()
+    // DELTA +20%, BOLT -12%, NIFTY +5.4%, ACME +3%, CRANE -3%, then EMBER with no figure.
+    expect(order()).toEqual(['DELTA', 'BOLT', 'NIFTY', 'ACME', 'CRANE', 'EMBER'])
+    fireEvent.click(screen.getByRole('button', { name: 'Short covering 1' }))
+    expect(order()).toEqual(['BOLT'])
+    expect(screen.getByTestId('where')).toHaveTextContent(
+      '/options?view=buildup&state=short_covering'
+    )
+    expect(screen.getByRole('button', { name: 'Short covering 1' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    // A tick moves a row from one state to another at once.
+    act(() => {
+      tick('ACME', 1008, 900_000)
+      frames.flush()
+    })
+    expect(order()).toEqual(['BOLT', 'ACME'])
+    expect(screen.getByRole('button', { name: 'Short covering 2' })).toBeInTheDocument()
+  })
+
+  it('opens the contract’s chart on a tap, and the row’s own sheet from More or a long press', async () => {
+    const view = await open(kept)
+    ticks()
+    expect(within(rowOf('ACME')).getByRole('link')).toHaveAttribute(
+      'href',
+      '/chart/NFO/ACME29DEC26FUT'
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'More for ACME Dec FUT' }))
+    await settle()
+    expect(screen.getByRole('dialog')).toHaveTextContent('ACME')
+    expect(ticket.props).toEqual([]) // no ticket until Buy or Sell is tapped in the sheet
+    view.unmount()
+    await open(kept)
+    ticks()
+    fireEvent.contextMenu(within(rowOf('BOLT')).getByRole('link'))
+    await settle()
+    expect(screen.getByRole('dialog')).toHaveTextContent('BOLT')
+  })
+
+  it('says Real-time only while ticks arrive, and Market closed when it is', async () => {
+    const view = await open(kept)
+    expect(screen.queryByText('Real-time')).toBeNull()
+    ticks()
+    expect(screen.getByText('Real-time')).toBeInTheDocument()
+    view.unmount()
+    calendar.state.open = false
+    await open(kept)
+    ticks()
+    expect(screen.queryByText('Real-time')).toBeNull()
+    expect(screen.getByText('Market closed')).toBeInTheDocument()
+    expect(rowOf('NIFTY')).toHaveTextContent('₹1,012.00')
+  })
+
+  it('lets every subscription go on leaving', async () => {
+    const view = await open(kept)
+    expect(feed.live()).toHaveLength(6)
+    view.unmount()
+    expect(feed.live()).toEqual([])
+  })
+
+  it('says what could not be read, with Try again, and how many it does not follow', async () => {
+    vi.mocked(readFutures).mockResolvedValue({
+      state: 'unavailable',
+      words: 'The list of futures could not be read. Try again in a moment.',
+      futures: [],
+      left_out: 0,
+      now: 0,
+    })
+    const view = await open(kept)
+    expect(screen.getByText(/could not be read\. Try again in a moment/)).toBeInTheDocument()
+    vi.mocked(readFutures).mockResolvedValue({
+      state: 'ok',
+      words: null,
+      futures: LIST,
+      left_out: 3,
+      now: NOW,
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await settle()
+    expect(document.querySelectorAll('[data-board-row]')).toHaveLength(6)
+    expect(document.querySelector('[data-buildup-left-out]')).toHaveTextContent(
+      '3 more futures are listed and not followed here: the board follows 6 at a time.'
+    )
+    view.unmount()
+  })
+
+  it('reads nothing and follows nothing while the Upstox login is missing', async () => {
+    useAuthStore.setState({ apiKey: 'test-key', sessionChecked: true, brokerSessionExpired: true })
+    await open(kept)
+    expect(readFutures).not.toHaveBeenCalled()
+    expect(feed.live()).toEqual([])
+    expect(document.querySelector('[data-board-row]')).toBeNull()
+  })
+})
+
+describe('the board’s sentences', () => {
+  it('names the session it measures from, and the one that is missing', () => {
+    expect(sessionDay(20261204)).toBe('Fri 4 Dec')
+    expect(recordWords({ kind: 'ok', session: 20261204, at: null })).toBe(
+      "OI change is since the last session's record (Fri 4 Dec). Upstox sends OI in steps, not with every trade."
+    )
+    expect(recordWords({ kind: 'missed', expected: 20261204 })).toBe(
+      "Friday's record is missing (the server was not running at 15:50), so the board shows prices and open interest only. OI change returns after the next recorded close."
+    )
+    expect(recordWords({ kind: 'missed', expected: null })).toMatch(/^The last session's record/)
+    expect(recordWords({ kind: 'failed' })).toMatch(/could not be read just now/)
+    expect(recordWords({ kind: 'reading' })).toBe("Reading yesterday's open interest.")
+  })
+
+  it('never tells the trader what to do or what comes next', () => {
+    const said = [
+      recordWords({ kind: 'off' }),
+      recordWords({ kind: 'missed', expected: 20261204 }),
+      recordWords({ kind: 'failed' }),
+      recordWords({ kind: 'ok', session: 20261204, at: 0 }),
+    ].join(' ')
+    expect(said).not.toMatch(/\b(buy|sell|bullish|bearish|will)\b/i)
+  })
+})

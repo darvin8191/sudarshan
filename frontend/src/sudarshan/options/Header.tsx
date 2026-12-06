@@ -1,5 +1,6 @@
 import { ChevronDown, RefreshCw } from 'lucide-react'
 import { memo } from 'react'
+import { Link } from 'react-router'
 import { cn } from '@/lib/utils'
 import { directionOf, formatPercent, formatPrice } from '@/sudarshan/dashboard/format'
 import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
@@ -9,6 +10,9 @@ import type { Listing } from './api'
 import { clockTime } from './TimedRefresh'
 import type { LiveChain } from './useChainModel'
 import { expiryLabel, expirySpeech, strikeWords } from './words'
+
+/** The F&O build-up board's address (M11.11): a view of the options page. */
+export const BUILDUP_PATH = '/options?view=buildup'
 
 /** The far strikes' time is said once it is this old. */
 export const WINGS_OLD_MS = 90_000
@@ -56,6 +60,13 @@ const Title = memo(function Title({
         <ChevronDown aria-hidden="true" className="size-5 text-[color:var(--text-secondary)]" />
         <span className="sr-only">Change the underlying</span>
       </button>
+      {/* SUDARSHAN (M11.11, N6.4): the build-up board, a view of this page. */}
+      <Link
+        to={BUILDUP_PATH}
+        className="ml-auto inline-flex min-h-12 shrink-0 items-center rounded-full border border-input bg-card px-4 text-sm font-semibold whitespace-nowrap text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        Build-up
+      </Link>
       {!bare && (
         <button
           type="button"
