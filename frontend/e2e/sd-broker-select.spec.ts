@@ -4,12 +4,13 @@
  * at 320 x 640 with Larger text, it does not scroll sideways and Sign out stays on the screen.
  * Broker Configuration on the same two screens (v0.20.0 phone review L3): its back link, broker
  * box, key boxes, Save and Forget this broker are 48 dp targets, each proved by a tap inside the
- * target and outside the 36 px control it was (20 px for the back link).
+ * target and outside the 36 px control it was (20 px for the back link); and so are the answers
+ * of its two questions (Cancel, End session and save, Sign out and forget).
  * Nothing reaches a server: every answer is a fixture here. Every value is synthetic.
  *
  *   npx playwright test -c playwright.sd.config.ts e2e/sd-broker-select.spec.ts
  */
-import { expect, type Page, test } from '@playwright/test'
+import { expect, type Locator, type Page, test } from '@playwright/test'
 import { brokerEntry, brokerList, saved } from '../src/test/brokerList'
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'the phone specs run on Chromium only')
@@ -122,6 +123,24 @@ async function tapBelowMiddle(page: Page, box: { x: number; y: number; width: nu
   await page.touchscreen.tap(box.x + Math.min(box.width / 2, 40), box.y + box.height / 2 + 22)
 }
 
+/**
+ * A question's answer, tapped at its edge once the question takes taps (500 ms after it opens):
+ * both answers are 48 dp targets, and the question closes on the tap.
+ */
+async function answerAtEdge(page: Page, question: Locator, answer: string) {
+  await expect(question).toBeVisible()
+  await page.waitForTimeout(600)
+  const heights = await question
+    .getByRole('button')
+    .evaluateAll((buttons) => buttons.map((el) => el.getBoundingClientRect().height))
+  expect(heights).toHaveLength(2)
+  expect(Math.min(...heights), 'both answers are 48 dp').toBeGreaterThanOrEqual(47.5)
+  const button = question.getByRole('button', { name: answer, exact: true })
+  await button.scrollIntoViewIfNeeded()
+  await tapBelowMiddle(page, (await button.boundingBox()) as DOMRect)
+  await expect(question, `${answer} takes a tap at its edge`).toHaveCount(0)
+}
+
 for (const screen of [
   { name: '360 x 800', width: 360, height: 800, larger: false },
   { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true },
@@ -133,6 +152,13 @@ for (const screen of [
       if (screen.larger)
         await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
       await serve(page)
+      // A save or a forget is refused in words here, so the page and its list stay as they are.
+      const writes: string[] = []
+      await page.route('**/api/broker/credentials/**', (route) => {
+        const url = new URL(route.request().url())
+        writes.push(`${route.request().method()} ${url.pathname}${url.search}`)
+        return route.fulfill(json({ status: 'error', message: 'Not changed in this test.' }, 409))
+      })
       await page.goto('/broker/config?broker=upstox')
       await expect(page.getByRole('heading', { name: 'Broker Configuration' })).toBeVisible()
       await expect(page.getByLabel('API Secret')).toBeVisible()
@@ -164,17 +190,28 @@ for (const screen of [
       const save = page.getByRole('button', { name: 'Save', exact: true })
       await save.scrollIntoViewIfNeeded()
       await tapBelowMiddle(page, (await save.boundingBox()) as DOMRect)
-      await expect(page.getByRole('dialog', { name: 'End your Upstox session?' })).toBeVisible()
-      await page.keyboard.press('Escape')
-      await expect(page.getByRole('dialog')).toHaveCount(0)
+      const endSession = page.getByRole('dialog', { name: 'End your Upstox session?' })
+      await answerAtEdge(page, endSession, 'Cancel')
+      expect(writes, 'Cancel sends nothing').toEqual([])
+      await tapBelowMiddle(page, (await save.boundingBox()) as DOMRect)
+      await answerAtEdge(page, endSession, 'End session and save')
+      await expect(page.getByText('Not changed in this test.')).toBeVisible()
+      expect(writes).toEqual(['PUT /api/broker/credentials/upstox?sign_out=true'])
 
       // Forget this broker: its question opens.
       const forget = page.getByRole('button', { name: 'Forget this broker' })
       await forget.scrollIntoViewIfNeeded()
       await tapBelowMiddle(page, (await forget.boundingBox()) as DOMRect)
-      await expect(page.getByRole('dialog', { name: 'Forget Upstox?' })).toBeVisible()
-      await page.keyboard.press('Escape')
-      await expect(page.getByRole('dialog')).toHaveCount(0)
+      const forgetIt = page.getByRole('dialog', { name: 'Forget Upstox?' })
+      await answerAtEdge(page, forgetIt, 'Cancel')
+      expect(writes).toHaveLength(1)
+      await forget.scrollIntoViewIfNeeded()
+      await tapBelowMiddle(page, (await forget.boundingBox()) as DOMRect)
+      await answerAtEdge(page, forgetIt, 'Sign out and forget')
+      await expect.poll(() => writes).toEqual([
+        'PUT /api/broker/credentials/upstox?sign_out=true',
+        'DELETE /api/broker/credentials/upstox?sign_out=true',
+      ])
 
       // The back link, as a 48 dp row.
       const back = page.getByRole('link', { name: 'Back to Select Broker' })
