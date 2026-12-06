@@ -90,3 +90,45 @@ export const FIGURE_NOT_PLAIN = {
   iv_level: "Type the IV in plain digits, with one '.' before any decimal, like 18.5.",
   delta_level: 'Type the delta without its sign, from 0.05 to 0.95, like 0.30.',
 } as const
+
+/** Open interest as the alert's messages say it: '3.42Cr', '14.2L', '85,300' (three figures). */
+export function oiText(count: number): string {
+  for (const [size, unit] of [
+    [10_000_000, 'Cr'],
+    [100_000, 'L'],
+  ] as const) {
+    if (count >= size) return `${Number((count / size).toPrecision(3))}${unit}`
+  }
+  return new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 }).format(count)
+}
+
+type Tick = { oi?: unknown; iv?: unknown; greeks?: { delta?: unknown } | null }
+/** A figure no tick has brought yet: a dash, and words for whoever cannot see it. */
+const NONE_YET = '\u2014 not received yet'
+const figure = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) ? value : null
+
+/**
+ * The figure an open interest, IV or delta alert watches, as the page's own Quote ticks carry it:
+ * 'OI 14.2L', 'IV 18.6%', 'Delta 0.31'; a dash with words in its place while no tick has brought
+ * it. Display only: the alert service judges on its own feed. An IV is shown only in the unit the
+ * server says the feed uses, never in a guessed one.
+ */
+export function figureNow(
+  kind: 'oi' | 'iv' | 'greek',
+  tick: Tick | undefined,
+  ivUnit: 'fraction' | 'percent' | null | undefined
+): string {
+  if (kind === 'oi') {
+    const oi = figure(tick?.oi)
+    return oi !== null && oi > 0 ? `OI ${oiText(Math.round(oi))}` : `OI ${NONE_YET}`
+  }
+  if (kind === 'iv') {
+    const iv = figure(tick?.iv)
+    if (!ivUnit) return 'IV \u2014 its unit is not set on the server'
+    if (iv === null || iv <= 0) return `IV ${NONE_YET}`
+    return `IV ${(ivUnit === 'fraction' ? iv * 100 : iv).toFixed(1)}%`
+  }
+  const delta = figure(tick?.greeks?.delta)
+  return delta === null ? `Delta ${NONE_YET}` : `Delta ${Math.abs(delta).toFixed(2)}`
+}

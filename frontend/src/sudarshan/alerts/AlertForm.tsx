@@ -747,6 +747,7 @@ export function AlertFormSheet({
               marketOpen={segmentOpen(state?.segments, {
                 instrument_key: `${SEGMENT[instrument.exchange]}|`,
               })}
+              ivUnit={state?.iv?.unit ?? null}
             />
           )}
           {errorOf('instrument')}

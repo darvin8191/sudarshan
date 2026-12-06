@@ -1,8 +1,8 @@
 /**
  * Open interest, IV and delta alerts on the form (M10.2 types 5 to 7): each kind's fields and
  * what Save sends, the kinds a share, an index or a future cannot have (off, with the reason),
- * the IV kind greyed with the server's reason until the feed's IV unit is set, and a typed level
- * read back as the service stores it.
+ * the IV kind greyed with the server's reason until the feed's IV unit is set, a typed level read
+ * back as the service stores it, and the figure the card shows from the page's own ticks.
  */
 import { QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor, within } from '@testing-library/react'
@@ -47,6 +47,9 @@ import { useAuthStore } from '@/stores/authStore'
 import { alertRow, alertsState } from '@/test/marketAlerts'
 import { feed } from '@/test/marketDataHarness'
 import { AlertFormSheet, type AlertPrefill } from './AlertForm'
+import { figureNow, oiText } from './figures'
+import { ConditionText } from './lines'
+import { measure } from './measure'
 import { STATE_KEY } from './stateCache'
 
 const CALL: AlertPrefill = {
@@ -322,5 +325,51 @@ describe('an edit', () => {
 
     expect(within(sheet).getByLabelText('Check')).toHaveValue('at_or_above')
     expect(within(sheet).getByLabelText('Delta level, without its sign')).toHaveValue('0.30')
+  })
+})
+
+describe('the figure on the card', () => {
+  const option = (kindOf: AlertRow['kind'], params: AlertRow['params']) =>
+    alertRow({ kind: kindOf, symbol: 'NIFTY15DEC2626000PE', exchange: 'NFO', params })
+
+  it('stands beside the price, in the unit the server names, with words while none has come', () => {
+    const oi = option('oi', { what: 'change', direction: 'up', percent: '10' })
+    expect(measure(oi, { ltp: 98.15, oi: 1_420_000 })).toEqual({
+      label: 'LTP',
+      value: 98.15,
+      distance: 'OI 14.2L',
+    })
+    expect(measure(oi, { ltp: 98.15 }).distance).toBe('OI \u2014 not received yet')
+    const iv = option('iv', { op: 'crosses_above', level: '18.5' })
+    expect(measure(iv, { ltp: 98.15, iv: 0.186 }, 'fraction').distance).toBe('IV 18.6%')
+    expect(measure(iv, { ltp: 98.15, iv: 18.6 }, 'percent').distance).toBe('IV 18.6%')
+    // No unit from the server: the page never guesses one.
+    expect(measure(iv, { ltp: 98.15, iv: 18.6 }, null).distance).toBe(
+      'IV \u2014 its unit is not set on the server'
+    )
+    expect(measure(iv, { ltp: 98.15 }, 'percent').distance).toBe('IV \u2014 not received yet')
+    const delta = option('greek', { greek: 'delta', op: 'crosses_above', level: '0.30' })
+    const greeks = { delta: -0.3094, gamma: null, theta: null, vega: null, rho: null }
+    expect(measure(delta, { ltp: 98.15, greeks }).distance).toBe('Delta 0.31')
+    expect(measure(delta, { ltp: 98.15 }).distance).toBe('Delta \u2014 not received yet')
+  })
+
+  it('writes open interest as the alert’s messages do', () => {
+    expect([85_300, 100_000, 1_290_000, 34_200_000].map(oiText)).toEqual([
+      '85,300',
+      '1L',
+      '12.9L',
+      '3.42Cr',
+    ])
+    expect(figureNow('oi', { oi: 0 }, null)).toBe('OI \u2014 not received yet')
+  })
+
+  it('says a condition’s way with an arrow and words, never by colour alone', () => {
+    const row = option('oi', { what: 'short_covering', direction: 'down', percent: '5' })
+    row.words = { ...row.words, condition: 'Short covering with open interest down 5% or more' }
+    render(<ConditionText row={row} />)
+    expect(
+      screen.getByText('Short covering with open interest down 5% or more')
+    ).toBeInTheDocument()
   })
 })

@@ -41,6 +41,7 @@ export interface SheetLive {
   feed: FeedState
   now: number
   marketOpen: boolean | null
+  ivUnit?: 'fraction' | 'percent' | null
 }
 
 /**
@@ -134,6 +135,7 @@ function Sheet({
             feed={live.feed}
             now={live.now}
             marketOpen={live.marketOpen}
+            ivUnit={live.ivUnit}
           />
         )}
         {row.status !== 'active' && row.status_reason && (

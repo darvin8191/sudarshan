@@ -43,6 +43,12 @@ import type { LiveRow } from './useLiveRows'
 import type { FlagName } from './v2/types'
 import { Figures, figuresOf } from './WatchlistRows'
 
+/** A second button into the alert form, opening it on `kind` (M10.2 types 5 to 7). */
+export interface AlertOn {
+  label: string
+  kind: NonNullable<AlertPrefill['kind']>
+}
+
 /** An underlying's option chain; a strike row names its expiry and strike as well. */
 export interface ChainTarget {
   exchange: string
@@ -339,6 +345,7 @@ export function SymbolSheet({
   follow,
   offer,
   chartWith,
+  alertOn,
 }: {
   row: LiveRow | null
   listName: string
@@ -369,6 +376,8 @@ export function SymbolSheet({
   offer?: FollowOffer
   /** M4.13 N1.5: a combination's chart beside this one ("Chart with the other side"). */
   chartWith?: { label: string; to: string }
+  /** M10.2: a second way into the alert form, on a kind of its own (an option leg's figures). */
+  alertOn?: AlertOn
 }) {
   if (!row) return null
   return (
@@ -392,6 +401,7 @@ export function SymbolSheet({
       follow={follow}
       offer={offer}
       chartWith={chartWith}
+      alertOn={alertOn}
     />
   )
 }
@@ -415,6 +425,7 @@ function Sheet({
   follow,
   offer,
   chartWith,
+  alertOn,
 }: Parameters<typeof SymbolSheet>[0] & { row: LiveRow }) {
   const { item } = row
   const named = follow
@@ -443,13 +454,13 @@ function Sheet({
   }
   // M10.2: market alerts cover NSE, BSE, NFO, BFO and their indices; anything else says why.
   const alertWhy = useWhyNot(isCovered(item.exchange) ? null : NOT_FOR.exchange)
-  const setAlert = () =>
-    onAlert({
-      symbol: item.symbol,
-      exchange: item.exchange,
-      tick: contract.data?.tickSize ?? null,
-      price: row.view.ltp,
-    })
+  const alertPrefill = (): AlertPrefill => ({
+    symbol: item.symbol,
+    exchange: item.exchange,
+    tick: contract.data?.tickSize ?? null,
+    price: row.view.ltp,
+  })
+  const setAlert = () => onAlert(alertPrefill())
 
   return (
     <BottomSheet
@@ -568,6 +579,16 @@ function Sheet({
             <BellPlus aria-hidden="true" className="size-5" />
             Set alert
           </button>
+          {alertOn && !alertWhy.why && (
+            <button
+              type="button"
+              onClick={() => onAlert({ ...alertPrefill(), kind: alertOn.kind })}
+              className={cn(OUTLINED, 'col-span-2')}
+            >
+              <BellPlus aria-hidden="true" className="size-5" />
+              {alertOn.label}
+            </button>
+          )}
           {onAddToList && !readOnly && (
             <button type="button" onClick={() => onAddToList(item)} className={OUTLINED}>
               <ListPlus aria-hidden="true" className="size-5" />

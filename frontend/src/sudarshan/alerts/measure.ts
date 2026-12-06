@@ -15,6 +15,7 @@ import type {
 import type { MarketData } from '@/lib/MarketDataManager'
 import { formatPercent, formatPrice, formatRupees } from '@/sudarshan/dashboard/format'
 import { isIndex } from '@/sudarshan/watchlist/rows'
+import { figureNow } from './figures'
 
 export interface Measure {
   /** The figure the alert watches: 'LTP', 'Bid' or 'Ask'. */
@@ -65,7 +66,11 @@ export function money(row: Pick<AlertRow, 'exchange'>, value: number): string {
   return isIndex(row.exchange) ? formatPrice(value) : formatRupees(value)
 }
 
-export function measure(row: AlertRow, data: MarketData | undefined): Measure {
+export function measure(
+  row: AlertRow,
+  data: MarketData | undefined,
+  ivUnit?: 'fraction' | 'percent' | null
+): Measure {
   const ltp = price(data?.ltp)
   // To the paisa, so float noise never reads as a gap: 25,903.15 against 25,900 is 3.15.
   const apart = (value: number, mark: number, what: string) => {
@@ -99,6 +104,12 @@ export function measure(row: AlertRow, data: MarketData | undefined): Measure {
         distance: `${formatPercent(((ltp - from) / from) * 100)} ${words}`,
       }
     }
+    case 'oi':
+    case 'iv':
+    case 'greek':
+      // The price keeps the freshness mark; the figure stands beside it, never called real-time
+      // by itself (open interest comes in steps).
+      return { label: 'LTP', value: ltp, distance: figureNow(row.kind, data, ivUnit) }
     case 'day_break': {
       const { side } = row.params as BreakParams
       const mark = price(side === 'low' ? data?.low : data?.high)

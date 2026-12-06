@@ -235,6 +235,7 @@ export default function MarketAlerts() {
     feed,
     now,
     marketOpen: segmentOpen(state?.segments, row),
+    ivUnit: state?.iv?.unit ?? null,
   })
   const problem = query.error
   // The engine line is as current as the page can hear. Not in the owner's room (the connection
