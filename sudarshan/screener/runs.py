@@ -120,7 +120,6 @@ async def evaluate(
 ) -> list[Judged]:
     """Judge every member at ``ctx.boundary``; a yield to the loop after each slice."""
     out: list[Judged] = []
-    memo: dict = {}
     for start in range(0, len(members), slice_size):
         for member in members[start : start + slice_size]:
             subject = source.subject(member, plan, ctx.boundary)
@@ -129,7 +128,11 @@ async def evaluate(
             elif isinstance(subject, Why):  # the source knows why it cannot be judged yet
                 outcome = Outcome(NOT_CHECKED, (subject,))
             else:
-                outcome = judge(plan, subject, ctx, memo)
+                # each instrument its own indicator memo: one memo for the run gave every
+                # instrument after the first the first one's moving averages, RSI and the rest
+                # (engine.Reading: "never for another"), and failed the run with an IndexError
+                # when two instruments held a different number of candles
+                outcome = judge(plan, subject, ctx, {})
             out.append(Judged(member, outcome, source.prices(member)))
         if start + slice_size < len(members):
             if yielder is not None:

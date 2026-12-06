@@ -37,7 +37,7 @@ from sudarshan.portfolio.imports.csvutil import BOM, guard
 
 from . import alerting as al
 from . import catalog as cat
-from . import chains, presets, scheduler, spec, words
+from . import chains, events, presets, scheduler, spec, words
 from . import membership as mem
 from . import runs as runs_module
 from .contract import EVENT_STATE, MEMBERSHIP_ACTIONS, SCREEN_ACTIONS, WORDS
@@ -98,9 +98,28 @@ def _int(args: Mapping[str, Any], name: str, *, required: bool = True) -> int | 
 
 def _spec(raw) -> tuple[dict, Any]:
     try:
-        return spec.build(raw)
+        built = spec.build(raw)
     except SpecError as exc:
         raise ApiError.of("refused", exc.message, exc.field) from None
+    _list_there(built[0])
+    return built
+
+
+def _list_there(stored: Mapping[str, Any]) -> None:
+    """A screen on a NIFTY list with no file in this release (NIFTY 100, 200 and 500 until their
+    lists ship) is refused in words when it is saved, previewed or resumed: Active, its universe
+    could never be built."""
+    where = stored["universe"]
+    if where["kind"] != "index_list":
+        return
+    from . import universe
+
+    shipped = universe.shipped_lists()
+    if where["id"] not in shipped:
+        names = [cat.INDEX_LISTS[k][0] for k in cat.INDEX_LISTS if k in shipped]
+        raise ApiError.of(
+            "refused", words.list_missing_words(cat.INDEX_LISTS[where["id"]][0], names), "universe"
+        )
 
 
 def _moved(ctx) -> None:
@@ -141,8 +160,9 @@ def _sessions(ctx, now: int):
     """Today's sessions from the calendar (an empty mapping when today does not trade)."""
     today = datetime.fromtimestamp(now / 1000, IST).date()
     calendar = ctx.ensure_calendar()
-    windows = calendar.windows() if hasattr(calendar, "windows") else {}
-    return sessions_of(today, trading_day=calendar.is_trading_day(today), window=windows.get(today))
+    return sessions_of(
+        today, trading_day=calendar.is_trading_day(today), window=events.day_window(calendar, today)
+    )
 
 
 def _session_key(now: int) -> int:
@@ -151,8 +171,9 @@ def _session_key(now: int) -> int:
 
 def _sessions_on(ctx, day):
     calendar = ctx.ensure_calendar()
-    windows = calendar.windows() if hasattr(calendar, "windows") else {}
-    return sessions_of(day, trading_day=calendar.is_trading_day(day), window=windows.get(day))
+    return sessions_of(
+        day, trading_day=calendar.is_trading_day(day), window=events.day_window(calendar, day)
+    )
 
 
 def waits_for(
@@ -563,7 +584,9 @@ async def over_keys(
     from .runtime import plan_of
 
     try:
-        others = ctx.store.read(
+        # awaited on the store thread: the loop seals bars and makes runs meanwhile (v0.20.0
+        # server review: this was the last store read an op made on the loop for the key limit)
+        others = await ctx.store.aread(
             OWNER,
             lambda tx: [
                 r["spec"] for r in tx.screens() if r["status"] == "active" and r["id"] != screen_id
@@ -643,6 +666,8 @@ async def update(ctx, args: Mapping[str, Any]) -> dict[str, Any]:
         if held is not None and held["version"] == version:
             wanted = stored or held["spec"]
             starts = action == "resume" and held["status"] != "active"
+            if starts:
+                _list_there(wanted)
             moves = (  # a new universe, or lines that read another index or option window
                 action == "edit"
                 and held["status"] == "active"
@@ -985,7 +1010,12 @@ async def universes(ctx, args: Mapping[str, Any]) -> dict[str, Any]:
                     }
                 )
         elif kind == "index_list":
+            from . import universe
+
+            shipped = universe.shipped_lists()
             for list_key, (name, followed) in cat.INDEX_LISTS.items():
+                if list_key not in shipped:
+                    continue  # no file in this release: not offered, and refused when saved
                 options.append(
                     {
                         "kind": kind,
