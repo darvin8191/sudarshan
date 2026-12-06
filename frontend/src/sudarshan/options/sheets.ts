@@ -18,6 +18,8 @@ export type Sheet =
   | { sheet: 'addToList'; strike: number; side: 'ce' | 'pe' }
   | { sheet: 'alert'; alert: AlertPrefill }
   | { sheet: 'ticket'; order: OrderRequest }
+  /** M11.11: one row's own sheet on the build-up board, by its EXCHANGE:SYMBOL. */
+  | { sheet: 'row'; key: string }
 
 export function readSheet(state: unknown): Sheet | null {
   if (!state || typeof state !== 'object') return null
@@ -27,7 +29,10 @@ export function readSheet(state: unknown): Sheet | null {
     side?: unknown
     order?: unknown
     alert?: unknown
+    key?: unknown
   }
+  if (value.sheet === 'row' && typeof value.key === 'string')
+    return { sheet: 'row', key: value.key }
   if (value.sheet === 'underlying') return { sheet: 'underlying' }
   if (
     (value.sheet === 'strike' || value.sheet === 'leg' || value.sheet === 'addToList') &&

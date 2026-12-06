@@ -33,9 +33,9 @@ describe('the Alerts page registrations', () => {
     expect(flask.indexOf(view)).toBeGreaterThan(flask.indexOf('def react_autologin():'))
   })
 
-  it('is in the menu right after Chart, as Alerts with a ringing bell', () => {
+  it('is in the menu right after Chart, as Market alerts with a ringing bell', () => {
     const index = profileMenuItems.findIndex((item) => item.href === '/market-alerts')
-    expect(profileMenuItems[index]).toMatchObject({ label: 'Alerts' })
+    expect(profileMenuItems[index]).toMatchObject({ label: 'Market alerts' })
     expect(profileMenuItems[index - 1]?.href).toBe('/chart')
     expect(profileMenuItems[index].icon.displayName).toBe('BellRing')
   })

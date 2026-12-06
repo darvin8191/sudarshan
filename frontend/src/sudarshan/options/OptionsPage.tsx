@@ -8,6 +8,9 @@
  * time. Prices, open interest, IV and the Greeks move with ticks for the followed window; the far
  * strikes are the snapshot's and say their time.
  *
+ * `/options?view=buildup` is the F&O build-up board (M11.11, `BuildupBoard.tsx`), a view of this
+ * page and not a page of its own.
+ *
  * No order code here: the tabs open the existing strike sheet and, from it, the existing ticket.
  */
 import { useQuery } from '@tanstack/react-query'
@@ -29,6 +32,7 @@ import {
 } from '@/sudarshan/dashboard/MarketCalendar'
 import type { OrderRequest } from '@/sudarshan/watchlist/SymbolSheet'
 import { readListing } from './api'
+import { BuildupBoard } from './BuildupBoard'
 import { ChainTab } from './ChainTab'
 import { Header } from './Header'
 import { IvTab } from './IvTab'
@@ -142,7 +146,13 @@ const Ticket = memo(function Ticket({
   )
 })
 
+/** SUDARSHAN (M11.11, N6.4): `/options?view=buildup` is the build-up board; anything else, the chain. */
 export default function OptionsPage() {
+  const [query] = useSearchParams()
+  return query.get('view') === 'buildup' ? <BuildupBoard /> : <ChainPage />
+}
+
+function ChainPage() {
   const params = useParams<{ exchange: string; underlying: string }>()
   const [query, setQuery] = useSearchParams()
   const navigate = useNavigate()

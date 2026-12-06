@@ -145,6 +145,33 @@ for (const screen of [
       }
     })
 
+    test('the Charge sandbox trades switch is a 48 dp target, and its label toggles it too', async ({ page }) => {
+      await open(page, screen.larger)
+      const toggle = page.getByRole('switch', { name: 'Charge sandbox trades' })
+      await expect(toggle).toBeChecked()
+      // What a tap can land on: the switch with the room around it that is its own.
+      const target = await toggle.evaluate((el) => {
+        const box = el.getBoundingClientRect()
+        const around = getComputedStyle(el, '::after')
+        const grow = (side: string) => (around.content === 'none' ? 0 : -Number.parseFloat(around.getPropertyValue(side)) || 0)
+        return {
+          width: box.width + grow('left') + grow('right'),
+          height: box.height + grow('top') + grow('bottom'),
+        }
+      })
+      expect(target.height, 'target height').toBeGreaterThanOrEqual(47.5)
+      expect(target.width, 'target width').toBeGreaterThanOrEqual(47.5)
+      // 22 px below its middle: inside the target, outside the 24 px switch (27 with Larger text).
+      await toggle.scrollIntoViewIfNeeded()
+      const box = (await toggle.boundingBox()) as DOMRect
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2 + 22)
+      await expect(toggle, 'a tap at the edge switches it off').not.toBeChecked()
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2 - 22)
+      await expect(toggle, 'and on again').toBeChecked()
+      await page.getByText('Charge sandbox trades', { exact: true }).tap()
+      await expect(toggle, 'the label toggles it').not.toBeChecked()
+    })
+
     test('one amount typed on the phone is saved', async ({ page }) => {
       const saved: unknown[] = []
       await open(page, screen.larger, saved)

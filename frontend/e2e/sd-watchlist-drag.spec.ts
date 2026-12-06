@@ -1,6 +1,6 @@
 /**
- * M8.3 N4.2: a row dragged to its place in today's watchlist (Watchlists v2 off, as the owner runs
- * it), by touch, in a real browser: on a phone upright (360 x 800) and at 320 x 640 with Larger
+ * M8.3 N4.2: a row dragged to its place in today's watchlist (Watchlists v2 off, as it ships),
+ * by touch, in a real browser: on a phone upright (360 x 800) and at 320 x 640 with Larger
  * text. Every REST call is answered here and the market-data socket is played here: nothing
  * reaches Upstox, NSE or Telegram, and no order is sent anywhere. Every name is synthetic.
  *
@@ -18,6 +18,8 @@
  * And, at 360 x 800 and on its side at 800 x 360 with Larger text (v0.20.0 phone review M1):
  * - a row held still at the top of the list on screen scrolls nothing and saves nothing;
  * - on its side with Larger text, a row moved one place lands one place away.
+ * And, Watchlists v2 on with Larger text and Compact rows (v0.20.0 phone review L5): Save order
+ * tapped 60 ms after a drop saves, and Save never moves.
  *
  * Each test keeps the text size it expects (review L6): a review stores Larger text for every
  * spec, so a check that depends on it reads the size the page shows.
@@ -101,6 +103,7 @@ async function serve(page: Page, server: Server) {
       })),
     },
   ]
+  const inSection = (id: number) => server.order.filter((item) => server.sections?.[item] === id).length
   const view = () => ({
     ref: 'list:1',
     kind: 'list',
@@ -112,8 +115,8 @@ async function serve(page: Page, server: Server) {
     total: server.order.length,
     missing: [],
     sections: [
-      { id: 10, name: 'Banks', mark: 0, position: 1, count: 2 },
-      { id: 11, name: 'IT', mark: 0, position: 2, count: 2 },
+      { id: 10, name: 'Banks', mark: 0, position: 1, count: inSection(10) },
+      { id: 11, name: 'IT', mark: 0, position: 2, count: inSection(11) },
     ],
     rows: server.order.map((id) => ({
       item: id,
@@ -160,7 +163,7 @@ async function serve(page: Page, server: Server) {
     '/api/websocket/apikey': () => json({ status: 'success', api_key: 'test-key' }),
     '/sudarshan/risk/state': () => json({ status: 'success', data: { stage: 'off' } }),
     '/watchlist/api/lists': () => json({ status: 'success', data: lists() }),
-    // The owner's setting: Watchlists v2 off, so this is today's list (N4.1's case turns it on).
+    // Watchlists v2 off, as it ships, so this is today's list (N4.1's case turns it on).
     '/sudarshan/watchlists/api/state': () =>
       json({
         status: 'ok',
@@ -622,7 +625,7 @@ for (const screen of [
 }
 
 /**
- * M8.4 N4.1: Watchlists v2 on (its switch is off on the owner's server), the list in two sections.
+ * M8.4 N4.1: Watchlists v2 on (its switch ships off), the list in two sections.
  * In edit mode a symbol dragged onto a section's header goes to that section's top, in the draft;
  * Save order sends it in one arrange. Upright at 360 x 800, by touch.
  */
@@ -668,6 +671,105 @@ test.describe('dragging a symbol into a section, Watchlists v2 on, 360 x 800', (
       sections: [10, 11],
       items: [item(1, null), item(2, 10), item(6, 10), item(7, 10), item(8, 11), item(11, 11)],
     })
+    expect(server.outside, 'a request to another host').toEqual([])
+  })
+})
+
+/**
+ * v0.20.0 phone review L5, Watchlists v2 on, with Larger text and Compact rows stored: Save order
+ * tapped about 60 ms after a drop, where the finger saw it before the drag. Two things were wrong
+ * on the old code:
+ * - the row is let go while still moving, and the browser read the handle's touch as a scroll (one
+ *   that `touch-action: none` lets scroll nothing), so it started a fling; a tap while a fling runs
+ *   stops the fling and clicks nothing (about one run in three here). The handle now takes its
+ *   touch moves, so there is no scroll gesture and no fling;
+ * - the unsaved line came in under Save at the drop and lifted it by about 27 px in a bar stuck
+ *   above the bottom bar. The bar now keeps the line's room from before the drag to after the save.
+ */
+test.describe('Save order right after a drop, Watchlists v2 on, Larger text and Compact rows, 360 x 800', () => {
+  test.use({ viewport: { width: 360, height: 800 }, hasTouch: true, isMobile: true })
+
+  test('a tap on Save 60 ms after a drop saves once, and Save never moved (review L5)', async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('sudarshan-text', 'large')
+      localStorage.setItem('sudarshan-density', 'compact')
+    })
+    // Long enough for the bar to be stuck: INFY and TCS in no section, SBIN and ITC in Banks (10),
+    // LT, TITAN and six more in IT (11).
+    const server: Server = {
+      order: [1, 2, 6, 7, 8, 11, 12, 13, 14, 15, 16, 17],
+      saves: [],
+      arranges: [],
+      failNext: false,
+      outside: [],
+      sections: { 6: 10, 7: 10, 8: 11, 11: 11, 12: 11, 13: 11, 14: 11, 15: 11, 16: 11, 17: 11 },
+    }
+    await serve(page, server)
+    expect(await largerShown(page), 'Larger text shown').toBe(true)
+    expect(await page.evaluate(() => document.documentElement.getAttribute('data-density'))).toBe('compact')
+    await edit(page)
+    const save = page.getByRole('button', { name: 'Save order' })
+    await expect(save).toBeDisabled()
+    const before = await save.boundingBox()
+    const bar = await page.locator('[data-save-bar]').boundingBox()
+    if (!before || !bar) throw new Error('Save order is not on screen')
+    const room = await listRoom(page)
+    // Stuck there, not at the list's end (the bottom bar's own edge is within a pixel of it).
+    expect(Math.abs(bar.y + bar.height - room.bottom), 'the bar sits on the bottom bar').toBeLessThan(1.5)
+
+    // Every place Save is drawn at from here to after the save: at each pointer and touch event
+    // (the drop's pointerup and touchend among them) and on every frame.
+    await page.evaluate(() => {
+      const button = [...document.querySelectorAll('button')].find((el) => el.textContent === 'Save order')
+      if (!button) throw new Error('no Save order')
+      const seen = new Set<number>()
+      const note = () => seen.add(Math.round(button.getBoundingClientRect().top * 10) / 10)
+      for (const type of ['pointerdown', 'pointerup', 'touchstart', 'touchend', 'click'])
+        window.addEventListener(type, note, { capture: true })
+      const frame = () => {
+        note()
+        requestAnimationFrame(frame)
+      }
+      frame()
+      ;(window as unknown as { saveTops: Set<number> }).saveTops = seen
+    })
+
+    const header = await page.locator('li[data-section="10"]').boundingBox()
+    if (!header) throw new Error('the Banks header is not on screen')
+    const cdp = await page.context().newCDPSession(page)
+    const past = header.y + header.height / 2 - (await rowMiddle(page, 'INFY'))
+    const held = await drag(page, cdp, 'TCS', 'INFY', past)
+    await held.up()
+    await page.waitForTimeout(60)
+    const at = { x: before.x + before.width / 2, y: before.y + before.height / 2 }
+    const touch = finger(cdp)
+    await touch.down(at.x, at.y)
+    await touch.up(at.x, at.y)
+
+    await expect.poll(() => server.arranges.length, 'the tap saved').toBe(1)
+    const item = (id: number, section_id: number | null) => ({
+      exchange: SYMBOLS[id - 1][1],
+      symbol: SYMBOLS[id - 1][0],
+      section_id,
+    })
+    expect(server.arranges[0]).toEqual({
+      id: 1,
+      version: 'v:1',
+      sections: [10, 11],
+      items: [
+        item(1, null),
+        item(2, 10),
+        item(6, 10),
+        item(7, 10),
+        ...[8, 11, 12, 13, 14, 15, 16, 17].map((id) => item(id, 11)),
+      ],
+    })
+    await expect(page.getByRole('status').filter({ hasText: 'TCS moved to 1st in Banks.' })).toBeAttached()
+    await expect(save).toBeDisabled() // saved: nothing new to save
+    await expect(page.getByText('The new order is not saved yet.')).toHaveCount(0)
+    const tops = await page.evaluate(() => [...(window as unknown as { saveTops: Set<number> }).saveTops])
+    expect(tops, 'every place Save order was drawn at').toEqual([Math.round(before.y * 10) / 10])
+    expect(server.saves).toEqual([])
     expect(server.outside, 'a request to another host').toEqual([])
   })
 })

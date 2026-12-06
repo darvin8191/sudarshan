@@ -55,9 +55,8 @@ def error_payload(code: str, message: str = "error") -> dict:
     }
 
 
-#: Upstox's answer (HTTP 401) to every login from the owner's server from Mon 30 Nov 2026: the
-#: account was turned off after 24 months with no trade. A segment turned off with Upstox's kill
-#: switch is answered the same way.
+#: Upstox's answer (HTTP 401) to every login of an account whose segments are off: an account
+#: inactive for 24 months, or a segment turned off with Upstox's kill switch.
 INACTIVE_STATUS = 401
 INACTIVE_ANSWER = {
     "status": "error",

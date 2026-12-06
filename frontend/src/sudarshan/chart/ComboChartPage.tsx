@@ -215,6 +215,12 @@ function ComboScreen({ combination, interval }: { combination: Combination; inte
     if (ready) chart.current?.setStudies(studies)
   }, [ready, studies])
 
+  // The hours a retry found also go to the chart's candle clock, whose own read was made once
+  // and failed with the screen's: candles then open on the minute without a reload.
+  useEffect(() => {
+    if (ready && calendar) chart.current?.hoursArrived()
+  }, [ready, calendar])
+
   const sent = useRef<Array<SymbolData | null>>([])
   // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` is Try again
   useEffect(() => {

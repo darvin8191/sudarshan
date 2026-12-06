@@ -120,6 +120,24 @@ describe('Select Broker cards', () => {
     expect((await card('zerodha')).getByText('Exchanges: NSE, BSE, NFO')).toBeInTheDocument()
   })
 
+  // SUDARSHAN (v0.19.0 phone review L1): the leftovers of the phone review.
+  it('marks the logged-in broker in the D tokens with a tick, and links to no other product’s site', async () => {
+    list = brokerList([{ ...saved(brokerEntry('angel', 'Angel One', 'form'), {}), active: true }])
+    serve()
+    renderPage()
+    const badge = (await card('angel')).getByText('Active')
+    expect(badge.className).toContain('text-[color:var(--live-ink)]')
+    expect(badge.className).toContain('bg-[color:var(--live-tint)]')
+    expect(badge.className).not.toMatch(/green-|text-white/)
+    expect(badge.querySelector('svg[aria-hidden="true"]'), 'a tick beside the word').not.toBeNull()
+    expect(screen.queryByRole('link', { name: 'Documentation' })).toBeNull()
+    const outside = screen
+      .getAllByRole('link')
+      .map((link) => link.getAttribute('href') ?? '')
+      .filter((href) => /^https?:/.test(href))
+    expect(outside).toEqual([])
+  })
+
   it('offers Configure for a broker without keys, opening its configuration', async () => {
     serve()
     renderPage()
@@ -212,8 +230,9 @@ describe('A login that came back refused', () => {
     expect(screen.queryByText(/OpenAlgo/)).toBeNull()
   })
 
-  // SUDARSHAN (field incident, 30 Nov 2026): the browser login of an Upstox account with no
-  // active segment came back with the generic sentence; the owner lost two days to it.
+  // SUDARSHAN: Upstox answers UDAPI100058 when an account's segments are off (an account inactive
+  // for 24 months, or a segment turned off with its kill switch). The page names that cause and
+  // the step instead of the generic "did not complete" sentence.
   it('names an Upstox account with no active segment, and how to reactivate it', async () => {
     list = brokerList([saved(brokerEntry('upstox', 'Upstox', 'redirect'), {})])
     serve()
