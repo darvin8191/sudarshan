@@ -93,6 +93,13 @@ class ReplaySource:
     #: The universes' listings from screener.db (strike, call or put): an option window's chain.
     listings: Mapping[str, Listing] = field(default_factory=dict)
     iv_marks: chains.IvMarks = field(default_factory=chains.IvMarks)
+    #: What a run reads from the day's closing record, as screener.db keeps it (``--from-db``):
+    #: yesterday's open interest by key, the stored days of each underlying's monthly ATM IV and
+    #: of India VIX before the replayed day (oldest first), and the session before's nearest IV.
+    prev_oi: Mapping[str, int] = field(default_factory=dict)
+    iv_history: Mapping[str, Sequence[float]] = field(default_factory=dict)
+    vix_history: Sequence[float] = ()
+    iv_before: Mapping[str, float] = field(default_factory=dict)
 
     def members(self, universe: Mapping[str, Any]) -> Sequence[Member]:
         return self.members_by_universe.get(_uni_key(universe), [])
@@ -139,11 +146,13 @@ class ReplaySource:
             printed=self.bars.printed(member.key, self.market.today) if member.cas else False,
             expiry=events.contract_expiry(member.symbol, member.segment),
             underlying=chains.underlying_of(member.symbol, member.segment),
+            prev_oi=self.prev_oi.get(member.key),
         )
 
     def context(self, boundary: int, session: int) -> Context:
         """As the live source's: the index's candles from the recording's bars, the chains from
-        each key's last recorded frame at the tick clock (the stored days are not read here)."""
+        each key's last recorded frame at the tick clock, and the stored days of the day's
+        closing record when screener.db was read (``--from-db``)."""
         days = self.trading_days if self.trading_days[:1] == (session,) else ()
         index_keys, windows = self.index_keys(), self.windows()
         monthlies = self.windows(chains.MONTHLY)
@@ -231,11 +240,17 @@ async def replay_day(
     day: date | None = None,
     members: Mapping[int, Mapping[str, mem.Row]] | None = None,
     listings: Mapping[str, Listing] | None = None,
+    stored: Mapping[str, Any] | None = None,
 ) -> list[RunLine]:
     """The pipeline over one day's ticks, judged at each tick's arrival. ``members`` are the
     screens' members at the day's start (``--from-db``): carried from earlier days, they are not
     entries of this day. ``universes`` may hold the indices and option windows the screens' lines
-    read (``bench:NIFTY``, ``options:NIFTY``, chains.needs) with their ``listings``."""
+    read (``bench:NIFTY``, ``options:NIFTY``, chains.needs) with their ``listings``. ``stored`` is
+    what the runs read from the day's closing record (``_record_from_db``).
+
+    The clock walks on after the last tick to the day's last check (the after-close checks at
+    16:05, a last candle held for the closing auction or an index's closing value): a recording
+    ends when the exchange stops sending, and the service made those runs all the same."""
     bars = Bars()
     ticks = iter(ticks)
     first = next(ticks, None)
@@ -246,7 +261,7 @@ async def replay_day(
     market = market_for(day, calendar, auction, first[1])
     source = ReplaySource(
         bars, market, universes, trading_days=events.ahead(day, calendar.is_trading_day),
-        listings=dict(listings or {}),
+        listings=dict(listings or {}), **dict(stored or {}),
     )  # fmt: skip
     plans = {row["id"]: spec.compile_plan(row["spec"]) for row in screens}
     sched = [_on_the_day(sched_screen(row), day) for row in screens]
@@ -259,11 +274,13 @@ async def replay_day(
     lines: list[RunLine] = []
     clock = first[1] - first[1] % 1000
 
-    async def run_due(now: int) -> None:
+    async def run_due(now: int, closed_by: int | None = None) -> None:
         market_now = Market(*market[:4], Feed("replay", True, now), (), True, auction)
         source.market = market_now
         for due in scheduler.due(sched, market_now.sessions, now, recorded.__contains__,
                                  waits=lambda s: _waits(source, screens, s)):  # fmt: skip
+            if closed_by is not None and due.boundary.end > closed_by:
+                continue  # its candle had not closed when the recording ended: not this day's
             recorded.add(str(due.key))
             row = next(r for r in screens if r["id"] == due.screen.id)
             plan = plans[row["id"]]
@@ -283,11 +300,35 @@ async def replay_day(
         source.market = Market(*market[:4], Feed("replay", True, ts_recv), (), True, auction)
         source.last[key] = frame
         bars.on_tick(frame, ts_recv, source.market)
-    for _ in range(6):  # the grace after the last tick: the last candle seals and runs
+    # the last checks may come long after the last tick: walk the clock on to them, and the
+    # grace after (at least the six seconds in which the last candle seals and runs). Only the
+    # candles that had closed when the recording ended (a minute's slack for a quiet last
+    # minute): a recording cut during the day is replayed up to there and no further.
+    closed_by = clock + _QUIET_END_MS
+    end = max([clock + 6000, *(_last_check(s, market.sessions) for s in sched)])
+    while clock <= end:
+        source.market = Market(*market[:4], Feed("replay", True, clock), (), True, auction)
         bars.on_clock(clock, source.market)
-        await run_due(clock)
+        await run_due(clock, closed_by)
         clock += 1000
     return lines
+
+
+#: After a screen's last boundary: the grace, and the longest hold of a last cash candle.
+_AFTER_LAST_MS = 20_000
+#: How long before a candle's close a recording may fall silent and still hold that candle.
+_QUIET_END_MS = 60_000
+
+
+def _last_check(screen: scheduler.Screen, sessions: Mapping[str, Any]) -> int:
+    """The latest moment a screen's last run of the day can be made: its last boundary, or the
+    end of the day's last session when that is later (a last candle held for the closing auction
+    or an index's closing value runs at that end), and a little after."""
+    found = scheduler.boundaries(screen, sessions)
+    if not found:
+        return 0
+    ends = [s.end for s in sessions.values()]
+    return max(found[-1].at, *ends) + _AFTER_LAST_MS
 
 
 def _on_the_day(screen: scheduler.Screen, day: date) -> scheduler.Screen:
@@ -507,6 +548,7 @@ def main(argv: Sequence[str] | None = None, say: Callable[[str], None] = _say) -
         day = datetime.fromtimestamp(first[1] / 1000, IST).date()
         start = epoch_ms(day, 0)
         carried = _members_from_db(engine, screens, start) if engine is not None else {}
+        stored = _record_from_db(engine, day, calendar) if engine is not None else {}
         lines = asyncio.run(
             replay_day(
                 itertools.chain([first], ticks),
@@ -516,6 +558,7 @@ def main(argv: Sequence[str] | None = None, say: Callable[[str], None] = _say) -
                 day=day,
                 members=carried,
                 listings=listings,
+                stored=stored,
             )  # fmt: skip
         )
         for line in lines:
@@ -624,6 +667,58 @@ def _lines_universes_from_db(
                     r["symbol"], r["exchange"], r["key"], kind, strike=r["strike"]
                 )
     return found, listings
+
+
+def _record_from_db(engine, day: date, calendar) -> dict[str, Any]:
+    """What a run of ``day`` reads from the day's closing record (M9.25), as the live source
+    reads it at the day's start: the open interest of the session before, each underlying's
+    stored monthly ATM IV and India VIX's closes before ``day`` (the newest 252, oldest first),
+    and the nearest expiry's ATM IV of the session before. Empty for a file without the record's
+    tables (a copy from before v0.20.0)."""
+    from sqlalchemy import text
+    from sqlalchemy.exc import SQLAlchemyError
+
+    today = day_key(day)
+    before = previous_trading_day(day, calendar.is_trading_day)
+    previous = day_key(before) if before else 0
+    try:
+        with engine.connect() as conn:
+            oi = conn.execute(
+                text("SELECT key, oi FROM oi_daily WHERE session = :s"), {"s": previous}
+            ).all()
+            days = (
+                conn.execute(
+                    text(
+                        "SELECT underlying, session, atm_iv, near_iv, vix FROM iv_daily "
+                        "WHERE session < :s ORDER BY session DESC"
+                    ),
+                    {"s": today},
+                )
+                .mappings()
+                .all()
+            )
+    except SQLAlchemyError:
+        return {}
+    by_name: dict[str, list] = {}
+    for row in days:
+        by_name.setdefault(row["underlying"], []).append(row)
+
+    def series(rows, column) -> tuple[float, ...]:
+        values = [float(r[column]) for r in rows if r[column] is not None][:252]
+        return tuple(reversed(values))
+
+    from .record import UNDERLYINGS
+
+    return {
+        "prev_oi": {key: int(value) for key, value in oi},
+        "iv_history": {name: series(rows, "atm_iv") for name, rows in by_name.items()},
+        "vix_history": series(by_name.get(UNDERLYINGS[0], []), "vix"),
+        "iv_before": {
+            name: float(rows[0]["near_iv"])
+            for name, rows in by_name.items()
+            if rows and rows[0]["session"] == previous and rows[0]["near_iv"] is not None
+        },
+    }
 
 
 def _members_from_db(
