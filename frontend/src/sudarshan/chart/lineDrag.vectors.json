@@ -1,0 +1,56 @@
+{
+  "about": "N7.1 moving a working order's line. order is [action, pricetype, quantity, price, trigger, status]; drop is [part, toPrice, tick or null, last price or null]. expect is null (no move), a problem's sentence, or [price, trigger, from, to]. Every figure is made up.",
+  "target": [
+    { "name": "a limit snaps to a 0.05 tick", "order": ["BUY", "LIMIT", 65, 102.5, 0, "open"], "drop": ["price", 104.07, 0.05, null], "expect": [104.05, 0, 102.5, 104.05] },
+    { "name": "a limit snaps to a 0.10 tick", "order": ["BUY", "LIMIT", 65, 102.5, 0, "open"], "drop": ["price", 104.07, 0.1, null], "expect": [104.1, 0, 102.5, 104.1] },
+    { "name": "a tick not known is 0.05", "order": ["SELL", "LIMIT", 30, 250, 0, "open"], "drop": ["price", 251.23, null, null], "expect": [251.25, 0, 250, 251.25] },
+    { "name": "a currency tick of 0.0025", "order": ["BUY", "LIMIT", 10, 84.25, 0, "open"], "drop": ["price", 84.2637, 0.0025, null], "expect": [84.2625, 0, 84.25, 84.2625] },
+    { "name": "under one tick is no move", "order": ["BUY", "LIMIT", 65, 102.5, 0, "open"], "drop": ["price", 102.52, 0.05, null], "expect": null },
+    { "name": "dropped on itself is no move", "order": ["BUY", "LIMIT", 65, 102.5, 0, "open"], "drop": ["price", 102.5, 0.05, null], "expect": null },
+    { "name": "never under one tick", "order": ["BUY", "LIMIT", 65, 0.3, 0, "open"], "drop": ["price", -4, 0.05, null], "expect": [0.05, 0, 0.3, 0.05] },
+    { "name": "an SL-M moves its trigger alone", "order": ["SELL", "SL-M", 65, 0, 96, "trigger pending"], "drop": ["trigger", 98.02, 0.05, null], "expect": [0, 98, 96, 98] },
+    { "name": "an SL-M has no limit line", "order": ["SELL", "SL-M", 65, 0, 96, "trigger pending"], "drop": ["price", 98, 0.05, null], "expect": null },
+    { "name": "a limit has no trigger line", "order": ["BUY", "LIMIT", 65, 102.5, 0, "open"], "drop": ["trigger", 104, 0.05, null], "expect": null },
+    { "name": "an SL buy: the limit keeps its gap over the trigger", "order": ["BUY", "SL", 65, 100.5, 100, "trigger pending"], "drop": ["trigger", 103, 0.05, null], "expect": [103.5, 103, 100, 103] },
+    { "name": "an SL sell: the limit keeps its gap under the trigger", "order": ["SELL", "SL", 65, 95.5, 96, "trigger pending"], "drop": ["trigger", 98, 0.05, null], "expect": [97.5, 98, 96, 98] },
+    { "name": "an SL sell dragged low: the limit stops at one tick", "order": ["SELL", "SL", 65, 0.2, 1.2, "trigger pending"], "drop": ["trigger", 0.6, 0.05, null], "expect": [0.05, 0.6, 1.2, 0.6] },
+    { "name": "an SL limit dragged moves the limit alone", "order": ["BUY", "SL", 65, 100.5, 100, "trigger pending"], "drop": ["price", 101.5, 0.05, null], "expect": [101.5, 100, 100.5, 101.5] },
+    { "name": "an SL buy limit under its trigger", "order": ["BUY", "SL", 65, 100.5, 100, "trigger pending"], "drop": ["price", 99.5, 0.05, null], "expect": "A buy stop's limit cannot be under its trigger." },
+    { "name": "an SL sell limit over its trigger", "order": ["SELL", "SL", 65, 95.5, 96, "trigger pending"], "drop": ["price", 96.5, 0.05, null], "expect": "A sell stop's limit cannot be over its trigger." },
+    { "name": "an SL limit onto its trigger is allowed", "order": ["BUY", "SL", 65, 100.5, 100, "trigger pending"], "drop": ["price", 100, 0.05, null], "expect": [100, 100, 100.5, 100] }
+  ],
+  "words": [
+    { "name": "a limit's question", "order": ["BUY", "LIMIT", 65, 102.5, 0, "open"], "drop": ["price", 104.05, 0.05, 104.5], "question": "Move BUY 65 LIMIT from ₹102.50 to ₹104.05?", "warnings": [] },
+    { "name": "a stop's question", "order": ["SELL", "SL", 65, 95.5, 96, "trigger pending"], "drop": ["trigger", 98, 0.05, 99], "question": "Move the stop of SELL 65: trigger ₹96.00 to ₹98.00, limit ₹95.50 to ₹97.50?", "warnings": [] },
+    { "name": "a stop's limit alone", "order": ["SELL", "SL", 65, 95.5, 96, "trigger pending"], "drop": ["price", 95, 0.05, 99], "question": "Move the limit of SELL 65 SL from ₹95.50 to ₹95.00? Its trigger stays at ₹96.00.", "warnings": [] },
+    { "name": "a large quantity is grouped the Indian way", "order": ["SELL", "LIMIT", 125000, 1542.1, 0, "open"], "drop": ["price", 1545, 0.1, null], "question": "Move SELL 1,25,000 LIMIT from ₹1,542.10 to ₹1,545.00?", "warnings": [] },
+    { "name": "a buy limit above the last price", "order": ["BUY", "LIMIT", 65, 102.5, 0, "open"], "drop": ["price", 104.05, 0.05, 103.8], "question": "Move BUY 65 LIMIT from ₹102.50 to ₹104.05?", "warnings": ["₹104.05 is above the last price ₹103.80: it may fill at once."] },
+    { "name": "a buy limit at the last price", "order": ["BUY", "LIMIT", 65, 102.5, 0, "open"], "drop": ["price", 103.8, 0.05, 103.8], "question": "Move BUY 65 LIMIT from ₹102.50 to ₹103.80?", "warnings": ["₹103.80 is at the last price ₹103.80: it may fill at once."] },
+    { "name": "a sell limit below the last price", "order": ["SELL", "LIMIT", 65, 105, 0, "open"], "drop": ["price", 103, 0.05, 103.8], "question": "Move SELL 65 LIMIT from ₹105.00 to ₹103.00?", "warnings": ["₹103.00 is below the last price ₹103.80: it may fill at once."] },
+    { "name": "a sell limit above the last price is quiet", "order": ["SELL", "LIMIT", 65, 105, 0, "open"], "drop": ["price", 106, 0.05, 103.8], "question": "Move SELL 65 LIMIT from ₹105.00 to ₹106.00?", "warnings": [] },
+    { "name": "a sell stop's trigger above the last price", "order": ["SELL", "SL-M", 65, 0, 96, "trigger pending"], "drop": ["trigger", 98, 0.05, 97.1], "question": "Move SELL 65 SL-M from ₹96.00 to ₹98.00?", "warnings": ["This trigger is on the other side of the last price ₹97.10. The broker may refuse it or act on it at once."] },
+    { "name": "a buy stop's trigger under the last price", "order": ["BUY", "SL", 65, 100.5, 100, "trigger pending"], "drop": ["trigger", 99, 0.05, 99.4], "question": "Move the stop of BUY 65: trigger ₹100.00 to ₹99.00, limit ₹100.50 to ₹99.50?", "warnings": ["This trigger is on the other side of the last price ₹99.40. The broker may refuse it or act on it at once."] },
+    { "name": "a stop-limit's limit is not warned against the last price", "order": ["BUY", "SL", 65, 100.5, 100, "trigger pending"], "drop": ["price", 101.5, 0.05, 99], "question": "Move the limit of BUY 65 SL from ₹100.50 to ₹101.50? Its trigger stays at ₹100.00.", "warnings": [] }
+  ],
+  "unmovable": [
+    { "name": "an open limit", "order": ["BUY", "LIMIT", 65, 102.5, 0, "open"], "flags": {}, "expect": null },
+    { "name": "a waiting stop", "order": ["SELL", "SL-M", 65, 0, 96, "trigger pending"], "flags": {}, "expect": null },
+    { "name": "filled", "order": ["BUY", "LIMIT", 65, 102.5, 0, "complete"], "flags": {}, "expect": "This order has filled, so it cannot be moved." },
+    { "name": "cancelled", "order": ["BUY", "LIMIT", 65, 102.5, 0, "cancelled"], "flags": {}, "expect": "This order is no longer open, so it cannot be moved." },
+    { "name": "rejected", "order": ["BUY", "LIMIT", 65, 102.5, 0, "rejected"], "flags": {}, "expect": "This order is no longer open, so it cannot be moved." },
+    { "name": "a status not known is not open", "order": ["BUY", "LIMIT", 65, 102.5, 0, "validation pending"], "flags": {}, "expect": "This order is no longer open, so it cannot be moved." },
+    { "name": "a market order", "order": ["BUY", "MARKET", 65, 0, 0, "open"], "flags": {}, "expect": "A market order has no price to move." },
+    { "name": "a cancel sent", "order": ["BUY", "LIMIT", 65, 102.5, 0, "open"], "flags": { "cancelSent": true }, "expect": "A cancel was sent for this order. Wait for Orders to show what became of it." },
+    { "name": "a move waiting", "order": ["BUY", "LIMIT", 65, 102.5, 0, "open"], "flags": { "moving": true }, "expect": "A move was sent for this order. Wait for Orders to show it." }
+  ],
+  "settle": [
+    { "name": "the book shows the new price", "move": ["price", 102.5, 104.05, 0], "order": ["BUY", "LIMIT", 65, 104.05, 0, "open"], "after": 800, "expect": "done" },
+    { "name": "the order filled meanwhile", "move": ["price", 102.5, 104.05, 0], "order": ["BUY", "LIMIT", 65, 102.5, 0, "complete"], "after": 800, "expect": "done" },
+    { "name": "the book no longer lists it", "move": ["price", 102.5, 104.05, 0], "order": null, "after": 800, "expect": "done" },
+    { "name": "one read with the old price waits", "move": ["price", 102.5, 104.05, 1], "order": ["BUY", "LIMIT", 65, 102.5, 0, "open"], "after": 3000, "expect": "moving" },
+    { "name": "two reads with the old price put it back", "move": ["price", 102.5, 104.05, 2], "order": ["BUY", "LIMIT", 65, 102.5, 0, "open"], "after": 3000, "expect": "back" },
+    { "name": "just under 15 s waits", "move": ["trigger", 96, 98, 0], "order": ["SELL", "SL-M", 65, 0, 96, "trigger pending"], "after": 14999, "expect": "moving" },
+    { "name": "15 s with the old price puts it back", "move": ["trigger", 96, 98, 0], "order": ["SELL", "SL-M", 65, 0, 96, "trigger pending"], "after": 15000, "expect": "back" },
+    { "name": "a third price is not the new one", "move": ["price", 102.5, 104.05, 2], "order": ["BUY", "LIMIT", 65, 103, 0, "open"], "after": 3000, "expect": "back" }
+  ]
+}
