@@ -41,7 +41,7 @@ describe('menu groups', () => {
     const given = [...new Set([...profileMenuItems, ...mobileSheetItems].map((item) => item.href))]
     expect([...listed].sort()).toEqual([...given].sort()) // nothing hidden, nothing twice
     expect(groups[1].items.map((item) => item.label)).toEqual([
-      'Alerts',
+      'Market alerts',
       'Screener',
       'Portfolio',
       'Journal',
