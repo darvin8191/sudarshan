@@ -13,7 +13,7 @@ import { RuleBuilder } from './RuleBuilder'
 import { AlertsSheet, TargetSheet } from './SettingsSheets'
 import { alertWords, freshTarget, targetWords } from './settings'
 import { putRow } from './stateCache'
-import { clausesOf, countOn, freshClause, groupOf } from './tree'
+import { asGroup, clausesOf, countOn, freshClause, groupOf } from './tree'
 import type {
   ScreenerState,
   ScreenRow,
@@ -43,6 +43,9 @@ export function blankSpec(): ScreenSpec {
     where: groupOf('all', [freshClause(where, 15)]),
   }
 }
+
+/** A saved screen as the editor holds it: its conditions always a group (`asGroup`). */
+const readSpec = (spec: ScreenSpec): ScreenSpec => ({ ...spec, where: asGroup(spec.where) })
 
 /** The universe a choice stands for. */
 export function universeOf(option: UniverseOption): Universe {
@@ -103,9 +106,12 @@ export function ScreenEditor({
   onSaved: (row: ScreenRow) => void
 }) {
   const client = useQueryClient()
-  const [draft, setDraft] = useState<ScreenSpec>(() => row?.spec ?? blankSpec())
+  // A screen made through the service's API may hold one bare condition: the editor reads it as a
+  // group of one, and Save stays off until the owner changes something.
+  const stored = useMemo(() => (row ? readSpec(row.spec) : null), [row])
+  const [draft, setDraft] = useState<ScreenSpec>(() => stored ?? blankSpec())
   // What the draft was started from: a newer version elsewhere stops Save once the draft is touched.
-  const [base, setBase] = useState(() => ({ spec: row?.spec ?? null, version: row?.version ?? 0 }))
+  const [base, setBase] = useState(() => ({ spec: stored, version: row?.version ?? 0 }))
   const requestId = useRef(crypto.randomUUID())
   const send = useSend()
   const listsQuery = useQuery({
@@ -127,16 +133,16 @@ export function ScreenEditor({
   // after it. Null is the owner's choice of none.
   const target = draft.target === undefined ? freshTarget(draft.name) : draft.target
   const touched = JSON.stringify(draft) !== JSON.stringify(base.spec)
-  const dirty = row ? JSON.stringify(draft) !== JSON.stringify(row.spec) : true
+  const dirty = stored ? JSON.stringify(draft) !== JSON.stringify(stored) : true
   const changedElsewhere = row !== undefined && row.version !== base.version && touched
   const check = usePreviewCheck(draft, !changedElsewhere)
 
   // A newer version of the screen takes the place of a draft that was never touched.
   useEffect(() => {
-    if (!row || row.version === base.version || touched) return
-    setBase({ spec: row.spec, version: row.version })
-    setDraft(row.spec)
-  }, [row, base.version, touched])
+    if (!row || !stored || row.version === base.version || touched) return
+    setBase({ spec: stored, version: row.version })
+    setDraft(stored)
+  }, [row, stored, base.version, touched])
 
   const problems = useMemo(() => {
     const out = new Map<string, string>()
@@ -182,8 +188,8 @@ export function ScreenEditor({
     })
     if (ok && saved) {
       const next: ScreenRow = saved
-      setBase({ spec: next.spec, version: next.version })
-      setDraft(next.spec)
+      setBase({ spec: readSpec(next.spec), version: next.version })
+      setDraft(readSpec(next.spec))
       client.setQueryData<ScreenerState>(STATE_KEY, (state) =>
         state ? putRow(state, next) : state
       )
