@@ -63,9 +63,10 @@ class Runner:
         day = datetime.fromtimestamp(now / 1000, IST).date()
         key = day_key(day)
         if key != self._day:
-            windows = self.calendar.windows() if hasattr(self.calendar, "windows") else {}
             self._sessions = sessions_of(
-                day, trading_day=self.calendar.is_trading_day(day), window=windows.get(day)
+                day,
+                trading_day=self.calendar.is_trading_day(day),
+                window=events.day_window(self.calendar, day),
             )
             self._day = key
         return self._sessions
@@ -125,6 +126,13 @@ class Runner:
         for item in due:
             await self._one(rows[item.screen.id], item)
             made += 1
+            # the loop's turn between two screens' runs: every screen due at one close was
+            # judged and recorded in one stretch, so frames, ops and pushes waited for the sum
+            # of them (the readiness run: up to 0.9 s at a 5-minute close with ten screens).
+            # Twice: after one yield this task is resumed ahead of the timers and sockets that
+            # came due meanwhile, and would start the next run before they had run.
+            await asyncio.sleep(0)
+            await asyncio.sleep(0)
         return made
 
     def _recorded_keys(self, day: int | None) -> set[str]:

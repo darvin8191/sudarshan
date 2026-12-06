@@ -306,3 +306,179 @@ def test_the_replay_counts_days_and_reads_expiries_as_the_service_does():
         "id": "c1", "left": {"event": "expiry_days"}, "op": "eq", "right": {"num": "0"}}}))  # fmt: skip
     source.last[future.key] = {"ltp": 100.0, "cp": 99.0}
     assert source.subject(future, plan, ms(DAY, "10:15")).expiry == 20261124
+
+
+# ---- the replay walks on to the day's last check, and reads the day's record (v0.21.0) ----------
+def _day_ticks(until: str, oi: bool = False) -> list[tuple[str, int, dict]]:
+    """A and B every 30 s from 09:15 to ``until``; with ``oi``, a rising open interest too."""
+    ticks, vtt = [], {A: 0, B: 0}
+    at = ms(DAY, "09:15:05")
+    while at <= ms(DAY, until):
+        for key, ltp in ((A, 101.0), (B, 80.0)):
+            vtt[key] += 10
+            frame = {"key": key, "ltp": ltp, "ltt": at, "ltq": 1, "vtt": vtt[key], "cp": 90.0,
+                     "ts_recv": at}  # fmt: skip
+            if oi:
+                frame["oi"] = 1200 if key == A else 900
+            ticks.append((key, at, frame))
+        at += 30_000
+    return ticks
+
+
+def test_the_replay_makes_the_checks_that_come_after_the_last_tick():
+    """A recording ends when the exchange stops sending (15:30 here), but the after-close check
+    is at 16:05. The replay stopped six seconds after the last tick, so the compare said "the
+    service made this run; the replay did not" for every after-close screen, and failed."""
+    after = {**SPEC, "name": "Day", "run": {"on": "after_close"}, "target": None,
+             "where": {"id": "c1", "left": {"field": "close"}, "op": "gt", "right": {"num": "100"}}}  # fmt: skip
+    after.pop("rank")
+    screens = [{"id": 1, "version": 1, "name": "Day", "spec": spec.check(after),
+                "status": "active", "updated_at": ms(DAY, "09:00")}]  # fmt: skip
+    members = [Member(A, "AAA", "NSE", "NSE_EQ"), Member(B, "BBB", "NSE", "NSE_EQ")]
+    lines = asyncio.run(
+        check.replay_day(_day_ticks("15:29:35"), screens, {"fno_stocks": members}, Calendar())
+    )
+    assert [line.run_key for line in lines] == ["1:v1:20261028:after_close:0"]
+    assert (lines[0].matched, lines[0].entered) == (1, ("AAA",))
+
+
+def test_the_replay_reads_yesterdays_open_interest_from_the_days_record(tmp_path):
+    """ "OI since yesterday's close" is judged live from the record's row of the session before;
+    the replay read no record, said Not checked for every instrument, and the compare called
+    every run of such a screen (the build-up presets) different."""
+    made = ScreenerStore(tmp_path / "screener.db")
+    made.write(
+        OWNER,
+        lambda tx: (
+            tx.daily_put("oi_daily", [{"key": A, "session": 20261027, "oi": 1000},
+                                      {"key": B, "session": 20261027, "oi": 1000},
+                                      {"key": A, "session": 20261026, "oi": 5000}]),
+            tx.daily_put("iv_daily", [
+                {"underlying": "NIFTY", "session": 20261026, "atm_iv": "0.11", "near_iv": "0.09", "vix": "12.0"},
+                {"underlying": "NIFTY", "session": 20261027, "atm_iv": "0.12", "near_iv": "0.10", "vix": "13.0"},
+                {"underlying": "NIFTY", "session": 20261028, "atm_iv": "0.50", "near_iv": "0.40", "vix": "30.0"},
+            ]),
+        ),
+    )  # fmt: skip
+    made.close()
+    store_module.stop()
+    engine = check.open_read_only(tmp_path / "screener.db")
+    try:
+        stored = check._record_from_db(engine, check.date(2026, 10, 28), Calendar())
+    finally:
+        engine.dispose()
+    assert stored["prev_oi"] == {A: 1000, B: 1000}, "the session before's rows only"
+    assert stored["iv_history"] == {"NIFTY": (0.11, 0.12)}, "the days before, oldest first"
+    assert stored["vix_history"] == (12.0, 13.0) and stored["iv_before"] == {"NIFTY": 0.10}
+
+    grew = {**SPEC, "name": "OI up", "universe": {"kind": "fno_futures"}, "target": None,
+            "where": {"id": "c1", "left": {"oi": "oi_change_pct", "window": {"kind": "day"}},
+                      "op": "gt", "right": {"num": "10"}}}  # fmt: skip
+    grew.pop("rank")
+    screens = [{"id": 1, "version": 1, "name": "OI up", "spec": spec.check(grew),
+                "status": "active", "updated_at": ms(DAY, "09:00")}]  # fmt: skip
+    members = [Member(A, "AAA", "NFO", "NSE_FO"), Member(B, "BBB", "NFO", "NSE_FO")]
+    lines = asyncio.run(
+        check.replay_day(
+            _day_ticks("09:46:05", oi=True),
+            screens,
+            {"fno_futures": members},
+            Calendar(),
+            stored=stored,
+        )  # fmt: skip
+    )
+    first = lines[0]
+    assert (first.matched, first.not_checked) == (1, 0), check.line_words(first)
+    assert first.entered == ("AAA",), "1,200 against yesterday's 1,000 is +20 %; 900 is -10 %"
+
+
+def test_a_carried_members_entries_and_exits_are_explained_a_different_match_count_never():
+    """The replay starts a member carried from an earlier day as matching, with no miss counted,
+    and reads one that left and came back on the replayed day as never carried: the service knew
+    how each stood. So on a screen with such members the two can differ in who entered or left
+    at the day's first runs with the same number matched, and the compare failed a day the
+    service got right. That difference is now explained; a different number matched is not, and
+    a screen without earlier members is compared as strictly as before."""
+
+    def line(key: str, matched: int, entered=(), exited=()) -> check.RunLine:
+        return check.RunLine(key, "S", ms(DAY, "09:20"), matched, tuple(entered), tuple(exited),
+                             0, False, "", False)  # fmt: skip
+
+    def live(key: str, matched: int, entered: int, exited: int) -> dict:
+        return {"run_key": key, "matched": matched, "entered": entered, "exited": exited,
+                "marks": {}, "status": "done", "screen_id": int(key.split(":")[0])}  # fmt: skip
+
+    lines = [
+        line("1:v1:20261028:5:0", 3, entered=("A",)),  # service: 0 entered, 1 left, 3 matched
+        line("1:v1:20261028:5:1", 2),  # service: 3 matched
+        line("2:v1:20261028:5:0", 3, entered=("A",)),  # a screen with no earlier member
+    ]
+    rows = [
+        live("1:v1:20261028:5:0", 3, 0, 1),
+        live("1:v1:20261028:5:1", 3, 0, 0),
+        live("2:v1:20261028:5:0", 3, 0, 1),
+    ]
+    explained, unexplained = check.compare(lines, rows, carried=frozenset({1}))
+    assert len(explained) == 1 and explained[0].startswith("1:v1:20261028:5:0")
+    assert "members from an earlier day, or ones you pinned" in explained[0]
+    assert [text[:17] for text in unexplained] == ["1:v1:20261028:5:1", "2:v1:20261028:5:0"]
+    # before: all three were unexplained
+    assert len(check.compare(lines, rows)[1]) == 3
+    # a run after the service's feed paused, in which it left instruments Not checked: explained
+    paused = [{**rows[1], "not_checked": 12, "matched": 0}]
+    at = ms(DAY, "09:20")
+    explained, unexplained = check.compare(lines[1:2], paused, pauses=[(at - 600_000, at - 60_000)])
+    assert (
+        not unexplained and "paused at 09:10" in explained[0] and "12 in this run" in explained[0]
+    )
+    assert check.compare(lines[1:2], paused, pauses=[(at + 60_000, None)])[1], "a later pause"
+    # with nothing left Not checked, another number matched is a difference whatever paused
+    assert check.compare(lines[1:2], [{**paused[0], "not_checked": 0}], pauses=[(at - 1, at)])[1]
+    # after a pause the members' misses differ: who entered or left, the same number matched
+    after = [{**rows[0], "not_checked": 0}]
+    explained, unexplained = check.compare(lines[:1], after, pauses=[(at - 600_000, at - 60_000)])
+    assert not unexplained and "paused at 09:10" in explained[0]
+
+
+def test_a_screen_made_after_the_replayed_day_is_not_replayed_on_it():
+    """``--from-db`` reads the screens as they are now: one made (or changed) after the replayed
+    day was replayed over that whole day, and the compare said "the service made no run" for
+    each of its checks."""
+    row = lambda sid, at: {"id": sid, "version": 1, "name": f"S{sid}", "status": "active",  # noqa: E731
+                           "spec": spec.check({**SPEC, "target": None}), "updated_at": at}  # fmt: skip
+    screens = [row(1, ms(DAY, "09:00")), row(2, ms("2026-10-29", "08:30"))]
+    members = [Member(A, "AAA", "NSE", "NSE_EQ"), Member(B, "BBB", "NSE", "NSE_EQ")]
+    lines = asyncio.run(
+        check.replay_day(_day_ticks("10:16:05"), screens, {"fno_stocks": members}, Calendar())
+    )
+    assert lines and {line.run_key.split(":")[0] for line in lines} == {"1"}
+
+
+def test_the_replay_judges_an_opening_range_line():
+    """The replay's context gave no session open, so the opening range read "no data": every
+    ORB line was Not checked there, the ORB presets never matched in the replay, and each run
+    in which the service matched one read as a difference."""
+    orb = {**SPEC, "name": "Over the range", "run": {"on": "close", "tf": 5}, "target": None,
+           "where": {"id": "c1", "left": {"field": "close", "tf": 5}, "op": "gt",
+                     "right": {"ind": "orb_high", "p": {"minutes": 15}}}}  # fmt: skip
+    orb.pop("rank")
+    screens = [{"id": 1, "version": 1, "name": "Over the range", "spec": spec.check(orb),
+                "status": "active", "updated_at": ms(DAY, "09:00")}]  # fmt: skip
+    ticks, vtt = [], 0
+    at = ms(DAY, "09:15:05")
+    while at <= ms(DAY, "09:46:05"):  # 100 through the opening range, then 103
+        vtt += 10
+        ltp = 100.0 if at < ms(DAY, "09:35") else 103.0
+        ticks.append((A, at, {"key": A, "ltp": ltp, "ltt": at, "ltq": 1, "vtt": vtt, "cp": 90.0,
+                              "ts_recv": at}))  # fmt: skip
+        at += 30_000
+    lines = asyncio.run(
+        check.replay_day(
+            ticks, screens, {"fno_stocks": [Member(A, "AAA", "NSE", "NSE_EQ")]}, Calendar()
+        )
+    )
+    by_time = {check.words.hm(line.at): line for line in lines}
+    assert (by_time["09:35"].matched, by_time["09:35"].not_checked) == (0, 0)
+    assert (by_time["09:40"].matched, by_time["09:40"].not_checked) == (1, 0), [
+        check.line_words(line) for line in lines
+    ]

@@ -245,7 +245,19 @@ Replay check: N runs compared, all match
 
 A difference on a run the service marked `late` (a restart) or `repaired` (a pause), or on a run
 of a screen that counts days to an ex-date (the portfolio's ex-dates are not in a recording, so
-the replay reads that line "Not checked"), is printed as `explained: ...` and still passes. Any other line starting `DIFFERENT:` fails the check (exit 1):
+the replay reads that line "Not checked"), is printed as `explained: ...` and still passes. So is
+a difference in who entered or left, with the same number matched, on a screen that had members
+from an earlier day or ones you pinned or removed: the replay starts each such member as matching
+with no miss counted, reads one that left and came back that day as never carried, and knows
+nothing of a pin, where the service knew how each stood (a different number matched is never
+explained by this, and a screen in its first day that you did not touch is compared in full).
+A run after the feed or the service paused that day is explained the same way when the service
+left instruments Not checked in it or the same number matched, and a screen made or changed
+after the replayed day is not replayed on it. The replay walks the clock on from the recording's last tick to the day's
+last check, so the 16:05 after-close checks and a last candle held for the closing auction are
+made and compared too, for the candles that had closed when the recording ended; and it reads
+from screener.db what a run reads from the day's closing record (yesterday's open interest, the
+stored IV days). Any other line starting `DIFFERENT:` fails the check (exit 1):
 read the journal (`journalctl -u sudarshan-screener --since today`) for that run's time. Exit 2
 means the check could not run (no recording, no screener.db, no universe yet); the message says
 which. Each screen starts the day with the members it carried from earlier days (one a check or
@@ -353,6 +365,14 @@ A run reads the record: "OI since yesterday's close" takes the previous session'
 percentile the stored sessions before today, India VIX's rank its recorded closes, and IV change
 over a day candle the nearest expiry's ATM IV of the session before.
 
+IV rank and percentile compare like with like: the stored days are the monthly expiry's ATM IV,
+so today's figure is read on the same expiry. A screen with such a line follows that expiry's ATM
+strike and one each side (six keys an underlying, `monthly:NIFTY` in `/health`) and its index,
+inside the key limit and counted when the screen is saved; it does not follow the nearest
+expiry's window for it. The legs are placed on the index's price and placed again once the index
+has moved three quarters of a strike from the strike they were placed on. ATM IV, IV change, the
+straddle, PCR and max pain stay the nearest expiry's.
+
 ## What the screener follows, and when
 
 - Universes and the claim at the feed are built when the day starts, again after 09:00 and
@@ -374,6 +394,12 @@ over a day candle the nearest expiry's ATM IV of the session before.
   outermost strike, unless the chain ends there. The strikes left behind are let go and the new
   ones are followed from then (their first candle reads "Not checked"). A window that cannot be
   read again (the master being downloaded) stays where it was and is tried again after a minute.
+- A NIFTY list is offered only when this release carries its file (`universes/<id>.txt`: NIFTY 50
+  and NIFTY BANK today; NIFTY 100, 200 and 500 are named in the catalog and have none yet). A
+  screen on a list without a file is refused when it is saved, previewed or resumed ("NIFTY 500
+  cannot be used yet: this release does not carry its list of stocks. ..."), and a stored one
+  costs only itself: its universe is left out with one line in the journal, and every other
+  screen is checked as usual.
 - A screen that would take the screener past `SUDARSHAN_SCREENER_MAX_KEYS` is refused when it is
   saved Active, resumed, or edited to another universe: "With this screen the screener would
   follow 350 instruments tick by tick, 30 over its limit of 320. Pause another screen, or choose

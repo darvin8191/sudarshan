@@ -241,3 +241,57 @@ def test_the_sealed_link_reaches_the_bridges_routes_and_a_fake_alerts_endpoint()
 
     asyncio.run(scenario())
     assert SESSION and SPEC  # the shared fixtures are what the runner test judged
+
+
+def test_the_loop_has_its_turn_between_the_runs_due_at_one_close(opened, monkeypatch):
+    """Every screen due at one candle close was judged and recorded in one stretch of the
+    service's loop: with ten screens the readiness run measured stalls of 0.3 to 0.9 s at each
+    5-minute close, during which no frame was taken and no op answered. The loop now has its turn
+    after each run, so the longest stall is one run's, not the sum."""
+    import time
+
+    from sudarshan.screener import runs as runs_module
+    from sudarshan.tasks import cancel_and_wait
+
+    for i in range(6):
+        make_screen(opened, {**SPEC, "name": f"S{i}", "target": None}, at=ms(DAY, "10:14:00"))
+    source = FakeSource({"NSE_EQ|A": 12000, "NSE_EQ|B": 9000})
+    made = runner.Runner(opened, source, lambda: ms(DAY, "10:15:05"), Calendar())
+    real = runs_module.record
+
+    def slow(*args, **kwargs):
+        time.sleep(0.05)  # a run with many members to record
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(runs_module, "record", slow)
+
+    async def main():
+        gaps: list[float] = []
+        last = [time.perf_counter()]
+
+        async def tick():
+            while True:
+                await asyncio.sleep(0.005)
+                now = time.perf_counter()
+                gaps.append(now - last[0])
+                last[0] = now
+
+        ticker = asyncio.create_task(tick())
+        try:
+            await asyncio.sleep(0.02)
+            gaps.clear()
+            began = last[0] = time.perf_counter()
+            count = await made.tick()
+            gaps.append(time.perf_counter() - last[0])
+            return count, gaps, time.perf_counter() - began
+        finally:
+            await cancel_and_wait(ticker)
+
+    count, gaps, whole = asyncio.run(main())
+    assert count == 12, "each screen: the candle closed when it was made, and the 10:15 one"
+    # the old stretch was the whole tick (twelve runs); now no stall is longer than a few runs,
+    # whatever the box's load
+    assert max(gaps) < whole / 3, (
+        f"the loop stood still for {max(gaps) * 1000:.0f} ms of the {whole * 1000:.0f} ms "
+        "twelve runs took"
+    )

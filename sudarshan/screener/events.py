@@ -125,5 +125,16 @@ def _ex_in(value: Any) -> bool:
     return False
 
 
-__all__ = ["NONE_LISTED", "REACH_DAYS", "ahead", "contract_expiry", "ex_days", "expiry_days",
-           "expiry_of_symbol", "reads_ex_dates"]  # fmt: skip
+def day_window(calendar: Any, day: date) -> tuple[int, int] | None:
+    """A special session's own window on ``day`` (minutes of the IST day, from the extra-days
+    file), or None for a usual day. The trading calendar answers it as ``day_window(day)``;
+    every screener reader of the day's sessions asks here, so a special session is judged on
+    its own times in the runs, the bars, the record, the engine line and the replay check alike.
+    (They used to ask for ``calendar.windows()``, which the calendar never had: a special
+    session was run as a full usual day.)"""
+    read = getattr(calendar, "day_window", None)
+    return read(day) if callable(read) else None
+
+
+__all__ = ["NONE_LISTED", "REACH_DAYS", "ahead", "contract_expiry", "day_window", "ex_days",
+           "expiry_days", "expiry_of_symbol", "reads_ex_dates"]  # fmt: skip
