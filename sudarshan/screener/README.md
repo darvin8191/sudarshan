@@ -245,7 +245,16 @@ Replay check: N runs compared, all match
 
 A difference on a run the service marked `late` (a restart) or `repaired` (a pause), or on a run
 of a screen that counts days to an ex-date (the portfolio's ex-dates are not in a recording, so
-the replay reads that line "Not checked"), is printed as `explained: ...` and still passes. Any other line starting `DIFFERENT:` fails the check (exit 1):
+the replay reads that line "Not checked"), is printed as `explained: ...` and still passes. So is
+a difference in who entered or left, with the same number matched, on a screen that had members
+from an earlier day: the replay starts each such member as matching with no miss counted, and
+reads one that left and came back that day as never carried, where the service knew how each
+stood (a different number matched is never explained by this, and a screen in its first day is
+compared in full). The replay walks the clock on from the recording's last tick to the day's
+last check, so the 16:05 after-close checks and a last candle held for the closing auction are
+made and compared too, for the candles that had closed when the recording ended; and it reads
+from screener.db what a run reads from the day's closing record (yesterday's open interest, the
+stored IV days). Any other line starting `DIFFERENT:` fails the check (exit 1):
 read the journal (`journalctl -u sudarshan-screener --since today`) for that run's time. Exit 2
 means the check could not run (no recording, no screener.db, no universe yet); the message says
 which. Each screen starts the day with the members it carried from earlier days (one a check or

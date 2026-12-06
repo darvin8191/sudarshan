@@ -171,9 +171,16 @@ class ReplaySource:
             return None
 
         return Context(
-            boundary, session, self.market.previous, bench=chains.bench(index_keys, read),
-            options=view, trading_days=days,
+            boundary, session, self.market.previous, opens=self._opens,
+            bench=chains.bench(index_keys, read), options=view, trading_days=days,
         )  # fmt: skip
+
+    def _opens(self, session: int) -> int | None:
+        """When the cash session of ``session`` opened, as the live source answers it: what an
+        opening range is counted from. Without it every opening-range line (ORB breakout, the
+        follow-through presets) read "no opening range" in the replay and never matched."""
+        found = self.market.sessions.get("NSE_EQ")
+        return found.start if found is not None and found.key == session else None
 
     def prices(self, member: Member) -> tuple[int | None, int | None]:
         frame = self.last.get(member.key)
@@ -263,6 +270,9 @@ async def replay_day(
         bars, market, universes, trading_days=events.ahead(day, calendar.is_trading_day),
         listings=dict(listings or {}), **dict(stored or {}),
     )  # fmt: skip
+    # a screen made or changed after the replayed day did not run on it as it is now
+    day_end = epoch_ms(day + timedelta(days=1), 0)
+    screens = [row for row in screens if sched_screen(row).since < day_end]
     plans = {row["id"]: spec.compile_plan(row["spec"]) for row in screens}
     sched = [_on_the_day(sched_screen(row), day) for row in screens]
     rows: dict[int, dict[str, mem.Row]] = {
@@ -406,13 +416,34 @@ EX_DATES = (
 )
 
 
+def _paused_before(pauses: Sequence[tuple[int, int | None]], at: int) -> int | None:
+    """When the latest pause that began before ``at`` (a run's candle end) began; None: none."""
+    began = [start for start, _end in pauses if start < at]
+    return max(began) if began else None
+
+
+#: Why a run's entries and exits may differ for a screen with members from earlier days.
+CARRIED = (
+    "the screen had members from an earlier day, and how each stood this morning (its misses, "
+    "a member that left and came back today) is not kept: the matches agree"
+)
+
+
 def compare(
     lines: Sequence[RunLine],
     live: Sequence[Mapping[str, Any]],
     ex_dates: frozenset[int] = frozenset(),
+    carried: frozenset[int] = frozenset(),
+    pauses: Sequence[tuple[int, int | None]] = (),
 ) -> tuple[list[str], list[str]]:
     """(explained, unexplained) differences between the replay and the live run rows; ``ex_dates``
-    are the screens whose lines count days to an ex-date."""
+    are the screens whose lines count days to an ex-date, ``carried`` those with members from
+    earlier days: for these a difference in who entered or left, with the same number matched,
+    is explained (the replay starts each such member as matching, with no miss counted; the
+    service knew how it stood). A different number matched is never explained by it.
+    ``pauses`` are the day's stretches the service did not see (its feed down, the service
+    stopped: (start, end) in epoch ms): a run after one began, in which the service left
+    instruments Not checked, is explained, since the replay sees the recording whole."""
     explained, unexplained = [], []
     by_key = {row["run_key"]: row for row in live if row["status"] == "done"}
     seen = set()
@@ -438,6 +469,14 @@ def compare(
         marks = row.get("marks") or {}
         if RunKey.parse(line.run_key).screen in ex_dates:
             explained.append(f"{text} ({EX_DATES})")
+        elif RunKey.parse(line.run_key).screen in carried and row["matched"] == line.matched:
+            explained.append(f"{text} ({CARRIED})")
+        elif row.get("not_checked") and (began := _paused_before(pauses, line.at)) is not None:
+            explained.append(
+                f"{text} (the service did not see every minute this run reads: its feed or the "
+                f"service itself paused at {words.hm(began)}, and it left "
+                f"{row['not_checked']} not checked)"
+            )
         elif marks.get("repaired") or marks.get("late") is not None:
             explained.append(
                 text
@@ -570,7 +609,10 @@ def main(argv: Sequence[str] | None = None, say: Callable[[str], None] = _say) -
         counting = frozenset(
             row["id"] for row in screens if events.reads_ex_dates(spec.compile_plan(row["spec"]))
         )
-        explained, unexplained = compare(lines, live, counting)
+        explained, unexplained = compare(
+            lines, live, counting, _carried_screens(engine, screens, start),
+            _pauses_from_db(engine, day_key(day)),
+        )  # fmt: skip
         for text in explained:
             say("explained: " + text)
         for text in unexplained:
@@ -669,6 +711,36 @@ def _lines_universes_from_db(
     return found, listings
 
 
+def _pauses_from_db(engine, session: int) -> list[tuple[int, int | None]]:
+    """The session's stretches the service did not see: its feed's and its own (the rows without
+    an instrument; one instrument's own gap explains nothing here)."""
+    from sqlalchemy import text
+
+    with engine.connect() as conn:
+        found = conn.execute(
+            text("SELECT start, end FROM pause WHERE session = :s AND key IS NULL ORDER BY start"),
+            {"s": session},
+        ).all()
+    return [(int(start), int(end) if end is not None else None) for start, end in found]
+
+
+def _carried_screens(engine, screens: Sequence[Mapping[str, Any]], start: int) -> frozenset[int]:
+    """The screens that had a member before ``start`` (the replayed day's first moment): a row
+    first seen before it, or one that has entered more than once."""
+    from sqlalchemy import text
+
+    ids = {row["id"] for row in screens}
+    with engine.connect() as conn:
+        found = conn.execute(
+            text(
+                "SELECT DISTINCT screen_id FROM membership WHERE principal = :p "
+                "AND (first_seen_at < :s OR entries > 1)"
+            ),
+            {"p": OWNER, "s": start},
+        ).all()
+    return frozenset(row[0] for row in found if row[0] in ids)
+
+
 def _record_from_db(engine, day: date, calendar) -> dict[str, Any]:
     """What a run of ``day`` reads from the day's closing record (M9.25), as the live source
     reads it at the day's start: the open interest of the session before, each underlying's
@@ -760,7 +832,8 @@ def _runs_from_db(engine, screens: Sequence[Mapping[str, Any]], session: int) ->
         found = (
             conn.execute(
                 text(
-                    "SELECT run_key, matched, entered, exited, marks, status, screen_id FROM run "
+                    "SELECT run_key, matched, entered, exited, marks, status, screen_id, "
+                    "not_checked FROM run "
                     "WHERE principal = :p AND session = :s"
                 ),
                 {"p": OWNER, "s": session},
