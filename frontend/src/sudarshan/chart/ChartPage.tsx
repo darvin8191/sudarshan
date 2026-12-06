@@ -24,6 +24,7 @@ import {
   ArrowLeft,
   BellPlus,
   ChevronDown,
+  GripVertical,
   RefreshCw,
   Search,
   SunMedium,
@@ -101,6 +102,7 @@ import { IndicatorSheet } from './IndicatorSheet'
 import { LineLabels } from './LineLabels'
 import { LineSheet } from './LineSheet'
 import { LongPress } from './longPress'
+import { MoveSheet } from './MoveSheet'
 import { isQuoteOnly, PhoneChart } from './phoneChart'
 import {
   type CatalogueEntry,
@@ -118,11 +120,13 @@ import {
   chartPath,
   intervalLabel,
   isCalendarInterval,
+  readDragOrders,
   readInterval,
   readLastInstrument,
   readPinned,
   readStudies,
   readStyle,
+  saveDragOrders,
   saveInterval,
   saveLastInstrument,
   savePinned,
@@ -141,6 +145,7 @@ import { TripMarkSheet } from './TripMarkSheet'
 import { TripNotice } from './TripNotice'
 import { tripIdOf, useTripMarkers } from './tripMarkers'
 import { useChartBooks, useChartLines } from './useChartLines'
+import { useLineDrag } from './useLineDrag'
 import { usePhoneSideways } from './usePhoneLayout'
 import { usePhoneSetSync } from './usePhoneSetSync' // SUDARSHAN M4.18
 import { useWakeLock } from './useWakeLock'
@@ -229,6 +234,7 @@ type Sheet =
   | { sheet: 'search' }
   | { sheet: 'alert'; id?: number }
   | { sheet: 'line'; ids: string[] }
+  | { sheet: 'move' }
   | { sheet: 'note'; id: string }
   | { sheet: 'timeframe' }
   | { sheet: 'style' }
@@ -260,6 +266,7 @@ function readSheet(state: unknown): Sheet | null {
     value.ids.every((id) => typeof id === 'string')
   )
     return { sheet: 'line', ids: value.ids as string[] }
+  if (value.sheet === 'move') return { sheet: 'move' }
   if (value.sheet === 'timeframe') return { sheet: 'timeframe' }
   if (value.sheet === 'style') return { sheet: 'style' }
   if (value.sheet === 'indicators') return { sheet: 'indicators' }
@@ -549,6 +556,20 @@ const ChartScreen = memo(function ChartScreen({
   useEffect(() => {
     owner?.setOverlays({ lines: drawn.lines })
   }, [owner, drawn.lines])
+  // SUDARSHAN M4.7 N7: with this phone's setting on, a working order's label can be pressed
+  // and slid. It asks first and sends the Orders page's own modify; not while drawing.
+  const [dragOrders, setDragOrders] = useState(readDragOrders)
+  const drag = useLineDrag({
+    owner,
+    surface,
+    lines: drawn.lines,
+    books,
+    enabled: dragOrders && !quoteOnly && !gone && !drawing,
+    tick: info?.tickSize ?? null,
+    decimals: priceDp(info?.tickSize, 0),
+    prices,
+    sandbox: appMode === 'analyzer',
+  })
 
   // SUDARSHAN M14.8: "See on chart" from a trade's sheet (?trip=<id>): its fills marked, its
   // interval chosen from its length and the view on its entry; the saved timeframe is untouched.
@@ -675,6 +696,20 @@ const ChartScreen = memo(function ChartScreen({
     navigate(-1)
   }, [location.state, navigate])
   askNote.current = (id) => openSheet({ sheet: 'note', id })
+
+  // SUDARSHAN M4.7 N7: a slid line's question is a sheet like the others, so Back closes it
+  // (and puts the line back); a sheet left in history with no question behind it is closed.
+  const moveOpen = sheet?.sheet === 'move'
+  const moveWasOpen = useRef(false)
+  const moveAsked = drag.asking !== null
+  const askedBefore = useRef(false)
+  useEffect(() => {
+    if (moveAsked && !askedBefore.current && !moveOpen) openSheet({ sheet: 'move' })
+    else if (moveOpen && !moveAsked) closeSheet()
+    else if (!moveOpen && moveWasOpen.current && moveAsked) drag.putBack()
+    moveWasOpen.current = moveOpen
+    askedBefore.current = moveAsked
+  }, [moveOpen, moveAsked, openSheet, closeSheet, drag.putBack])
 
   // SUDARSHAN M14.8 (review L4): a tap on a trade's mark opens its fills in full. The mark is
   // small, so the tap is found within a finger of it; not while drawing or reading a candle.
@@ -960,6 +995,8 @@ const ChartScreen = memo(function ChartScreen({
 
       {/* SUDARSHAN M14.8: why the trade is not shown as asked, until dismissed. */}
       {trip.notice && <TripNotice text={trip.notice} onDismiss={trip.dismiss} />}
+      {/* SUDARSHAN M4.7 N7: a moved order the book still shows at its old price. */}
+      {drag.notice && <TripNotice text={drag.notice} onDismiss={drag.dismiss} />}
       <SyncNotice />
 
       <div
@@ -979,12 +1016,13 @@ const ChartScreen = memo(function ChartScreen({
         {owner && (
           <LineLabels
             owner={owner}
-            lines={drawn.lines}
+            lines={drag.lines}
             more={drawn.more}
             bookAt={books.bookAt}
             prices={prices}
             quiet={priceQuiet(status)}
             onOpen={(ids) => openSheet({ sheet: 'line', ids })}
+            drag={drag}
           />
         )}
         {owner && drawing && <DrawRow drawings={owner.drawings} onDone={toggleDraw} />}
@@ -1041,6 +1079,31 @@ const ChartScreen = memo(function ChartScreen({
               Open in full terminal
             </Link>
           </div>
+          {!quoteOnly && !gone && (
+            <label className="flex min-h-12 items-center justify-between gap-3 text-sm font-medium">
+              <span className="flex min-w-0 items-center gap-2">
+                <GripVertical
+                  aria-hidden="true"
+                  className="size-4 shrink-0 text-muted-foreground"
+                />
+                <span className="min-w-0">
+                  Move orders by dragging
+                  <span className="block text-xs font-medium text-[color:var(--text-tertiary)]">
+                    {dragOrders
+                      ? "On: press an order's label on the chart, then slide it. It asks before it changes anything."
+                      : 'Off'}
+                  </span>
+                </span>
+              </span>
+              <Switch
+                checked={dragOrders}
+                onCheckedChange={(on) => {
+                  saveDragOrders(on)
+                  setDragOrders(on)
+                }}
+              />
+            </label>
+          )}
           {wake.refused && (
             <output
               id="chart-wake-refused"
@@ -1129,6 +1192,14 @@ const ChartScreen = memo(function ChartScreen({
           })
         }
         onEditAlert={(id) => openSheet({ sheet: 'alert', id })}
+      />
+      <MoveSheet
+        asking={drag.asking}
+        open={moveOpen}
+        busy={drag.busy}
+        sandbox={appMode === 'analyzer'}
+        onConfirm={drag.confirm}
+        onPutBack={drag.putBack}
       />
       {sheet?.sheet === 'alert' && (
         <AlertFormSheet

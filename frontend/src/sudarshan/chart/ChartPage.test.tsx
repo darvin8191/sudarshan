@@ -146,6 +146,8 @@ vi.mock('./phoneChart', () => ({
     }))
     barX = vi.fn(() => 120)
     priceAt = vi.fn(() => fakes.heldPrice)
+    /** A line shown at another price while its move is asked or sent (N7). */
+    previewLine = vi.fn()
     /** The drawings host (C7), as the page drives it. */
     drawings = (() => {
       let state = {
@@ -211,6 +213,7 @@ vi.mock('@/api/trading', () => ({
       status: 'success',
       data: { orders: fakes.orders, statistics: {} },
     })),
+    modifyOrder: vi.fn(async () => ({ status: 'success' })),
   },
 }))
 vi.mock('./api', () => ({
@@ -943,7 +946,7 @@ describe('the phone chart page at 390 px', () => {
 
   it('offers to keep the screen on only where the phone can', async () => {
     await opened()
-    expect(screen.queryByRole('switch')).toBeNull()
+    expect(screen.queryByRole('switch', { name: 'Keep screen on' })).toBeNull()
   })
 
   it('offers to keep the screen on where it can', async () => {
@@ -1883,6 +1886,94 @@ describe('the lines of the charted instrument (C5)', () => {
     )
     const form = await screen.findByRole('dialog', { name: /alert/i })
     expect(within(form).getByLabelText('Price level')).toHaveValue('830')
+  })
+
+  describe('moving an order by sliding its label (N7)', () => {
+    /** jsdom has no PointerEvent; a MouseEvent carrying the pointer fields is enough here. */
+    const pointer = (type: string, y: number) => {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientY: y })
+      Object.assign(event, { pointerId: 7, pointerType: 'touch' })
+      return event
+    }
+    const stopLabel = () => screen.getByRole('button', { name: /SELL 10 SL-M 800\.00/ })
+    async function slideStop() {
+      fakes.heldPrice = 804
+      act(() => void stopLabel().dispatchEvent(pointer('pointerdown', 300)))
+      await waitFor(() => expect(stopLabel()).toHaveAttribute('data-dragging'))
+      act(() => void window.dispatchEvent(pointer('pointermove', 280)))
+      act(() => void window.dispatchEvent(pointer('pointerup', 280)))
+    }
+
+    it('is off until this phone turns it on, and the setting is kept on this phone', async () => {
+      await withLines()
+      const toggle = screen.getByRole('switch', { name: /Move orders by dragging/ })
+      expect(toggle).not.toBeChecked()
+      expect(stopLabel()).not.toHaveAttribute('data-movable')
+      await userEvent.click(toggle)
+      expect(localStorage.getItem('sudarshan-chart-drag-orders')).toBe('on')
+      expect(stopLabel()).toHaveAttribute('data-movable')
+      expect(toggle).toHaveAccessibleName(/It asks before it changes anything/)
+      // Only a working order: the position's label and the alert's stay as they were.
+      expect(screen.getByRole('button', { name: /Buy 10 @ 810\.00/ })).not.toHaveAttribute(
+        'data-movable'
+      )
+      expect(screen.getByRole('button', { name: /Alert ≥ 830\.00/ })).not.toHaveAttribute(
+        'data-movable'
+      )
+      await userEvent.click(toggle)
+      expect(localStorage.getItem('sudarshan-chart-drag-orders')).toBe('off')
+      expect(stopLabel()).not.toHaveAttribute('data-movable')
+    })
+
+    it('is not offered on an index, which has no orders', async () => {
+      localStorage.setItem('sudarshan-chart-drag-orders', 'on')
+      await opened('/chart/NSE_INDEX/NIFTY')
+      expect(screen.queryByRole('switch', { name: /Move orders by dragging/ })).toBeNull()
+    })
+
+    it('asks in a sheet the phone Back closes, which puts the line back and sends nothing', async () => {
+      const { tradingApi } = await import('@/api/trading')
+      vi.mocked(tradingApi.modifyOrder).mockClear()
+      localStorage.setItem('sudarshan-chart-drag-orders', 'on')
+      await withLines()
+      await slideStop()
+      const sheet = await screen.findByRole('dialog', { name: 'SBIN' })
+      expect(sheet).toHaveTextContent('Move SELL 10 SL-M from ₹800.00 to ₹804.00?')
+      expect(chart().previewLine).toHaveBeenLastCalledWith('order:A1:trigger', 804)
+      // The tap that lifting the finger would make is ignored for a moment (the test's Back is a click).
+      await new Promise((resolve) => setTimeout(resolve, 400))
+      fireEvent.click(screen.getByText('Phone back'))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(chart().previewLine).toHaveBeenLastCalledWith('order:A1:trigger', null)
+      expect(tradingApi.modifyOrder).not.toHaveBeenCalled()
+      expect(screen.getByLabelText('Location')).toHaveTextContent('/chart/NSE/SBIN')
+    })
+
+    it("Modify order sends the Orders page's own modify once, and the sheet closes", async () => {
+      const { tradingApi } = await import('@/api/trading')
+      vi.mocked(tradingApi.modifyOrder).mockClear()
+      localStorage.setItem('sudarshan-chart-drag-orders', 'on')
+      await withLines()
+      await slideStop()
+      const sheet = await screen.findByRole('dialog', { name: 'SBIN' })
+      // The tap that lifting the finger would make is ignored for a moment.
+      await new Promise((resolve) => setTimeout(resolve, 400))
+      const modify = within(sheet).getByRole('button', { name: 'Modify order' })
+      fireEvent.click(modify)
+      fireEvent.click(modify)
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(tradingApi.modifyOrder).toHaveBeenCalledTimes(1)
+      expect(tradingApi.modifyOrder).toHaveBeenCalledWith('A1', {
+        symbol: 'SBIN',
+        exchange: 'NSE',
+        action: 'SELL',
+        product: 'MIS',
+        pricetype: 'SL-M',
+        quantity: 10,
+        trigger_price: 804,
+      })
+      expect(stopLabel()).toHaveTextContent(/Moving to ₹804\.00 · sent \d\d:\d\d:\d\d/)
+    })
   })
 
   it('reads no book for an index, and draws no line on it', async () => {
