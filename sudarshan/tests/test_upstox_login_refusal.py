@@ -1,10 +1,11 @@
-"""The browser login of an Upstox account with no active trading segment (field incident).
+"""The browser login of an Upstox account with no active trading segment.
 
-From Mon 30 Nov 2026 Upstox answered the token exchange of the owner's browser login with HTTP 401,
-``UDAPI100058``: "No segments for these users are active." The callback sent Select Broker the
-generic ``login_failed``, and the page said "The broker login did not complete. Try again." Upstox's
-plugin now returns ``account_inactive`` for that answer and the callback passes it on; every other
-failure keeps the generic code. No network: Upstox is an ``httpx.MockTransport``.
+Upstox answers the token exchange of an account whose segments are off (an account inactive for 24
+months, or a segment turned off with its kill switch) with HTTP 401, ``UDAPI100058``: "No segments
+for these users are active." The callback used to send Select Broker the generic ``login_failed``,
+and the page said "The broker login did not complete. Try again." Upstox's plugin now returns
+``account_inactive`` for that answer and the callback passes it on; every other failure keeps the
+generic code. No network: Upstox is an ``httpx.MockTransport``.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from flask import Flask
 import broker.upstox.api.auth_api as upstox_auth
 from blueprints import brlogin
 
-#: Upstox's answer to the owner's logins from 30 Nov 2026 (HTTP 401).
+#: Upstox's answer to the login of an account whose segments are off (HTTP 401).
 INACTIVE = {
     "status": "error",
     "errors": [

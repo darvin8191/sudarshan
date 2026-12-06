@@ -394,9 +394,9 @@ def test_credential_problems_pause_scheduled_runs(ready_vault, calendar, code, p
 
 
 def test_an_account_with_no_active_segment_pauses_with_its_own_sentence(ready_vault, calendar):
-    """Field incident, Mon 30 Nov 2026: Upstox's real answer, through the real token call. The
-    notice sends the owner to the Upstox app, never to his TOTP key or PIN, and never to a login by
-    hand, which Upstox refuses too; the next trading day's reminder says the same."""
+    """Upstox's answer for an account whose segments are off, through the real token call. The
+    notice sends the reader to the Upstox app, never to the TOTP key or PIN, and never to a login
+    by hand, which Upstox refuses too; the next trading day's reminder says the same."""
     import httpx
 
     from sudarshan.autologin.upstox import UPSTOX_API_BASE, request_token

@@ -1,6 +1,6 @@
 /**
- * M8.3 N4.2: a row dragged to its place in today's watchlist (Watchlists v2 off, as the owner runs
- * it), by touch, in a real browser: on a phone upright (360 x 800) and at 320 x 640 with Larger
+ * M8.3 N4.2: a row dragged to its place in today's watchlist (Watchlists v2 off, as it ships),
+ * by touch, in a real browser: on a phone upright (360 x 800) and at 320 x 640 with Larger
  * text. Every REST call is answered here and the market-data socket is played here: nothing
  * reaches Upstox, NSE or Telegram, and no order is sent anywhere. Every name is synthetic.
  *
@@ -160,7 +160,7 @@ async function serve(page: Page, server: Server) {
     '/api/websocket/apikey': () => json({ status: 'success', api_key: 'test-key' }),
     '/sudarshan/risk/state': () => json({ status: 'success', data: { stage: 'off' } }),
     '/watchlist/api/lists': () => json({ status: 'success', data: lists() }),
-    // The owner's setting: Watchlists v2 off, so this is today's list (N4.1's case turns it on).
+    // Watchlists v2 off, as it ships, so this is today's list (N4.1's case turns it on).
     '/sudarshan/watchlists/api/state': () =>
       json({
         status: 'ok',
@@ -622,7 +622,7 @@ for (const screen of [
 }
 
 /**
- * M8.4 N4.1: Watchlists v2 on (its switch is off on the owner's server), the list in two sections.
+ * M8.4 N4.1: Watchlists v2 on (its switch ships off), the list in two sections.
  * In edit mode a symbol dragged onto a section's header goes to that section's top, in the draft;
  * Save order sends it in one arrange. Upright at 360 x 800, by touch.
  */

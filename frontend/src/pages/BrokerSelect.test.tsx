@@ -212,8 +212,9 @@ describe('A login that came back refused', () => {
     expect(screen.queryByText(/OpenAlgo/)).toBeNull()
   })
 
-  // SUDARSHAN (field incident, 30 Nov 2026): the browser login of an Upstox account with no
-  // active segment came back with the generic sentence; the owner lost two days to it.
+  // SUDARSHAN: Upstox answers UDAPI100058 when an account's segments are off (an account inactive
+  // for 24 months, or a segment turned off with its kill switch). The page names that cause and
+  // the step instead of the generic "did not complete" sentence.
   it('names an Upstox account with no active segment, and how to reactivate it', async () => {
     list = brokerList([saved(brokerEntry('upstox', 'Upstox', 'redirect'), {})])
     serve()

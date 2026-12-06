@@ -197,7 +197,7 @@ def test_the_switch_never_ends_a_pause_but_a_saved_secret_does(setup):
 
 
 def test_the_page_names_an_account_with_no_active_segment(setup):
-    """Field incident, Mon 30 Nov 2026: the Auto login page names the cause and the step."""
+    """An account whose segments are off: the Auto login page names the cause and the step."""
     from autologin_fakes import INACTIVE_SENTENCE
 
     _, client, vault, _ = setup

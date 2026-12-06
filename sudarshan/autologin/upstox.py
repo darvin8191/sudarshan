@@ -35,8 +35,9 @@ RATE_LIMIT_COOLDOWN_S = 300
 # code -> (outcome code, pause scheduled runs until the owner acts)
 KNOWN_ERRORS = {
     # "No segments for these users are active. Manual reactivation is recommended from Upstox
-    # app/web." (HTTP 401, seen live from 30 Nov 2026): no trade for 24 months, or a segment
-    # turned off with Upstox's kill switch. Only the owner can reactivate it, in Upstox's app.
+    # app/web." (HTTP 401): Upstox's answer when an account's segments are off, an account
+    # inactive for 24 months or a segment turned off with its kill switch. Only the account
+    # holder can reactivate it, in Upstox's app.
     "UDAPI100058": ("account_inactive", True),
     "UDAPI100097": ("invalid_credentials", True),  # Invalid Credentials
     "UDAPI100098": ("totp_not_enabled", True),  # TOTP is not enabled for this user

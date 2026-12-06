@@ -8,9 +8,9 @@ from utils.logging import get_logger
 
 logger = get_logger(__name__)
 
-# SUDARSHAN: Upstox refuses the login of an account with no active trading segment (UDAPI100058:
-# 24 months with no trade, or a segment turned off with its kill switch). That refusal comes back
-# as this code, so Select Broker can name the cause and the step (field incident, 30 Nov 2026).
+# SUDARSHAN: Upstox answers UDAPI100058 when an account's segments are off: an account inactive
+# for 24 months, or a segment turned off with its kill switch. That refusal comes back as this
+# code, so Select Broker can name the cause and the step.
 ACCOUNT_INACTIVE = "account_inactive"
 INACTIVE_CODES = ("UDAPI100058",)
 
