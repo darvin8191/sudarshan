@@ -42,6 +42,53 @@ const EXPIRY = '2026-11-17'
 const SPOT = 25_912.35
 const STRIKES = Array.from({ length: 81 }, (_, i) => 23_900 + i * 50)
 const FUTURE = 'NIFTY24NOV26FUT'
+/** N6: the build-up board's futures, made up: NIFTY's and forty stocks', all expiring 24 Nov. */
+const BOARD = ['NIFTY', ...Array.from({ length: 40 }, (_, i) => `STK${String(i + 1).padStart(2, '0')}`)].map(
+  (underlying, i) => ({
+    symbol: `${underlying}24NOV26FUT`,
+    exchange: 'NFO',
+    underlying,
+    expiry: '2026-11-24',
+    index: i === 0,
+  })
+)
+/** A board future's tick: a price 0.8% either side of its close, by its place in the list. */
+function boardTick(symbol: string, step: number) {
+  const i = BOARD.findIndex((each) => each.symbol === symbol)
+  const close = 1000 + i * 10
+  return {
+    ltp: Math.round(close * (1 + ((i % 5) - 2) * 0.004) * 20) / 20 + step * 0.05,
+    prev_close: close,
+    oi: 500_000 + i * 1000 + step * 100,
+  }
+}
+
+/**
+ * N8.4 (GA12): requests to the app's server that no fixture of the test in hand answers. Each is
+ * refused and listed, and the test fails on it: a read nobody answers is a read nobody checked.
+ */
+let unrouted: string[] = []
+/**
+ * The reads this spec refuses on purpose, each with why: the screen under test must stand without
+ * them, and does. Anything else that reaches the server and finds no fixture fails the test.
+ */
+const LEFT_UNANSWERED: Record<string, string> = {
+  '/api/v1/quotes': "a sheet's first figures: the sheet shows the chain's own until its tick comes",
+  '/api/v1/depth': "a sheet's five levels: no order book is made up here",
+  '/api/v1/symbol': "a sheet's lot size: the strike sheet takes the chain's, a symbol sheet keeps Buy and Sell shut",
+  '/api/v1/funds': "the ticket's funds line: nothing is ordered",
+  '/api/v1/margin': "the ticket's margin line: nothing is ordered",
+  '/sudarshan/journal/api/charges/estimate': "the ticket's charges line: nothing is ordered",
+  '/sudarshan/session/instrument': "the ticket's session note for the contract",
+  '/search/api/underlyings': 'the underlying picker and the watchlist add: neither list is opened',
+  '/api/v1/market/holidays': "the computed chart's holiday list: its sessions are drawn from the candles",
+}
+test.beforeEach(() => {
+  unrouted = []
+})
+test.afterEach(() => {
+  expect(unrouted, 'a request no fixture answers').toEqual([])
+})
 /** How much slower than this machine a mid-range phone is taken to be (design 2.5: "CPU throttled 4x"). */
 const SLOWER = 4
 
@@ -99,7 +146,7 @@ interface State {
 }
 
 /** Answers the app's calls and plays the feed; returns ways to send the open sockets ticks. */
-async function serve(page: Page, state: State, path = '/options/NFO/NIFTY') {
+async function serve(page: Page, state: State, path = '/options/NFO/NIFTY', heading = 'NIFTY') {
   await page.clock.install({ time: new Date(state.clock) })
   const now = Date.parse(state.clock)
   const day = state.clock.slice(0, 10)
@@ -114,7 +161,7 @@ async function serve(page: Page, state: State, path = '/options/NFO/NIFTY') {
     start_time: ist(day, window[0]),
     end_time: ist(day, window[1]),
   }))
-  const seen = { chain: 0, orders: 0, record: 0, history: [] as string[], subscribed: new Map<string, string>() }
+  const seen = { chain: 0, orders: 0, record: 0, futures: 0, history: [] as string[], subscribed: new Map<string, string>() }
   /** A leg's candles for today, from 09:15 to now, at the interval asked: made up, flat near its price. */
   const history = (body: { symbol?: string; interval?: string; end_date?: string }) => {
     const symbol = String(body.symbol ?? '')
@@ -204,19 +251,26 @@ async function serve(page: Page, state: State, path = '/options/NFO/NIFTY') {
       seen.record += 1
       return json({ status: 'success', enabled: false, data: null, message: 'The screener is switched off.' })
     },
+    // N6.3: the build-up board's list, from the master and the calendar.
+    '/sudarshan/options/api/futures': () => {
+      seen.futures += 1
+      return json({ status: 'success', data: { state: 'ok', words: null, futures: BOARD, left_out: 0, now } })
+    },
     '/api/v1/placeorder': () => {
       seen.orders += 1
       return json({ status: 'error', message: 'no order is sent from this test' }, 400)
     },
   }
   await page.route(
-    (url) => /^\/(api|auth|sudarshan|admin|search|socket\.io)\//.test(url.pathname),
+    (url) => /^\/(api|auth|sudarshan|admin|search|socket\.io|custom-indicators)\//.test(url.pathname),
     (route) => {
       const url = new URL(route.request().url())
       if (url.pathname.startsWith('/socket.io/')) return route.abort()
       if (url.pathname === '/api/v1/history') return route.fulfill(history(route.request().postDataJSON() ?? {}))
       const answer = answers[url.pathname]
-      return route.fulfill(answer ? answer() : json({ status: 'error', message: 'not here' }, 404))
+      if (answer) return route.fulfill(answer())
+      if (!(url.pathname in LEFT_UNANSWERED)) unrouted.push(url.pathname)
+      return route.fulfill(json({ status: 'error', message: 'Not answered in this test.' }, 404))
     }
   )
 
@@ -236,7 +290,10 @@ async function serve(page: Page, state: State, path = '/options/NFO/NIFTY') {
       if (symbol === 'NIFTY') send(symbol, exchange, { ltp: SPOT + step * 0.35, prev_close: 25_803.9 })
       else if (symbol === 'INDIAVIX')
         send(symbol, exchange, { ltp: 13.42 + step * 0.01, prev_close: 13.11, last_trade_time: Date.now() })
+      else if (symbol === FUTURE && mode === 'Quote' && path.includes('view=buildup') && !path.includes('of='))
+        send(symbol, exchange, boardTick(symbol, step))
       else if (symbol === FUTURE) send(symbol, exchange, { ltp: SPOT + 48 + step * 0.35 })
+      else if (symbol.endsWith('FUT')) send(symbol, exchange, boardTick(symbol, step))
       else if (mode !== 'LTP') {
         const strike = Number(symbol.slice(12, -2))
         const of = leg(strike, symbol.endsWith('CE') ? 'CE' : 'PE')
@@ -295,7 +352,7 @@ async function serve(page: Page, state: State, path = '/options/NFO/NIFTY') {
   )
   await page.goto(path)
   await page.clock.resume()
-  await expect(page.getByRole('heading', { level: 1, name: 'NIFTY' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible()
   /** How many sockets the page holds open. */
   const sockets = () => open.size
   return { ticks, seen, hold, release, sockets }
@@ -756,6 +813,140 @@ test.describe('the options screen at 360 x 800', () => {
     })
     expect(cost.ticked, 'the premium followed the tape').toBe(1)
     expect(seen.subscribed.size, 'still the 84 instruments').toBe(84)
+  })
+})
+
+// M11.11 (N6.4, N6.5): the F&O build-up board, a view of this page at /options?view=buildup.
+const BOARD_PATH = '/options?view=buildup'
+const NOT_RECORDED =
+  "Yesterday's open interest was not recorded, so the board shows prices and open interest only."
+
+for (const viewport of [
+  { width: 360, height: 800 },
+  { width: 800, height: 360 },
+]) {
+  test.describe(`the build-up board at ${viewport.width} x ${viewport.height}`, () => {
+    test.use({ viewport })
+
+    test('market open: every future with its price and open interest, and no state it cannot know', async ({ page }, info) => {
+      const { seen } = await serve(page, OPEN, BOARD_PATH, 'Build-up')
+      await expect(page.locator('[data-feed="live"]').first()).toBeVisible()
+      await expect(page.locator('[data-board-row]')).toHaveCount(BOARD.length)
+      // Yesterday's open interest is not kept yet: the board says so and names no state.
+      await expect(page.getByText(NOT_RECORDED)).toBeVisible()
+      await expect(page.locator('[data-buildup]')).toHaveCount(0)
+      const first = page.locator('[data-board-row="NFO:STK0124NOV26FUT"]')
+      await expect(first).toContainText('STK01 Nov FUT')
+      await expect(first).toContainText('₹1,005.95')
+      await expect(first).toContainText('−0.40%')
+      await expect(first).toContainText('OI 5.0 L')
+      // The futures and nothing else: 41 keys in Quote mode on the page's one socket.
+      await expect.poll(() => seen.subscribed.size).toBe(BOARD.length)
+      expect([...seen.subscribed.values()].every((mode) => mode === 'Quote')).toBe(true)
+      expect(seen.futures, 'one read of the list').toBe(1)
+      expect(seen.chain, 'no chain is read for the futures').toBe(0)
+
+      const checks = await pageChecks(page)
+      expect(checks.sideways, 'no sideways scroll').toBe(false)
+      expect(checks.targets, 'targets measured').toBeGreaterThan(80)
+      expect(checks.small, 'targets under 48 x 48').toEqual([])
+      expect(checks.figures, 'up and down figures read').toBeGreaterThan(20)
+      expect(checks.colourOnly, 'figures told by colour alone').toEqual([])
+      expect(await axeFindings(page)).toEqual([])
+      await page.screenshot({ path: info.outputPath('buildup-futures.png'), fullPage: true })
+    })
+
+    test('by strike for NIFTY: each state in words with its arrows, counted in the chips', async ({ page }, info) => {
+      await serve(page, OPEN, `${BOARD_PATH}&of=NIFTY`, 'Build-up')
+      await expect(page.locator('[data-feed="live"]').first()).toBeVisible()
+      await expect(page.getByText(/NIFTY options · 17 Nov · 1d/)).toBeVisible()
+      const rows = page.locator('[data-board-row]')
+      await expect(rows).toHaveCount(82)
+      // The made-up chain holds all four states; each is read as text, with two arrows beside it.
+      for (const state of ['long_buildup', 'short_buildup', 'short_covering', 'long_unwinding']) {
+        const tag = page.locator(`[data-buildup="${state}"]`).first()
+        await expect(tag).toBeVisible()
+        await expect(tag.locator('[data-direction]')).toHaveCount(2)
+      }
+      await expect(page.locator('[data-buildup="long_buildup"]').first()).toContainText('Long build-up')
+      await expect(page.locator('[data-buildup="short_covering"]').first()).toContainText('Short covering')
+      // The chips' counts are the rows' own, and a chip shows only its state.
+      const counted = await page.locator('[data-buildup="short_covering"]').count()
+      const chip = page.getByRole('button', { name: `Short covering ${counted}` })
+      await chip.tap()
+      await expect(rows).toHaveCount(counted)
+      await expect(page).toHaveURL(/state=short_covering/)
+
+      const checks = await pageChecks(page)
+      expect(checks.sideways, 'no sideways scroll').toBe(false)
+      expect(checks.small, 'targets under 48 x 48').toEqual([])
+      expect(checks.colourOnly, 'figures told by colour alone').toEqual([])
+      expect(await axeFindings(page)).toEqual([])
+      await page.screenshot({ path: info.outputPath('buildup-strikes.png'), fullPage: true })
+    })
+  })
+}
+
+test.describe('the build-up board when it cannot be real-time', () => {
+  test('market closed: says so, never Real-time, and still no state', async ({ page }) => {
+    await serve(page, { name: 'closed', clock: '2026-11-16T16:10:00+05:30', feed: 'ticks', marketOpen: false }, BOARD_PATH, 'Build-up')
+    await expect(page.getByText('Market closed').first()).toBeVisible()
+    await expect(page.locator('[data-feed="live"]')).toHaveCount(0)
+    await expect(page.locator('[data-board-row]')).toHaveCount(BOARD.length)
+    await expect(page.getByText(NOT_RECORDED)).toBeVisible()
+    const checks = await pageChecks(page)
+    expect(checks.sideways, 'no sideways scroll').toBe(false)
+    expect(checks.small, 'targets under 48 x 48').toEqual([])
+  })
+
+  test('feed down: connecting, never Real-time, the rows without a figure', async ({ page }) => {
+    await serve(page, { name: 'down', clock: '2026-11-16T10:42:05+05:30', feed: 'down', marketOpen: true }, BOARD_PATH, 'Build-up')
+    await expect(page.getByText(/Connecting|Reconnecting/).first()).toBeVisible()
+    await expect(page.locator('[data-feed="live"]')).toHaveCount(0)
+    await expect(page.locator('[data-board-row]')).toHaveCount(BOARD.length)
+    await expect(page.locator('[data-board-row]').first()).toContainText('not available')
+  })
+
+  test('the Upstox login lapsed: nothing is read and nothing is followed', async ({ page }) => {
+    const { seen } = await serve(
+      page,
+      { name: 'lapsed', clock: '2026-11-16T07:30:00+05:30', feed: 'ticks', marketOpen: false, lapsed: true },
+      BOARD_PATH,
+      'Build-up'
+    )
+    await expect(page.getByText(/Upstox is not logged in today, so there are no prices\./)).toBeVisible()
+    await expect(page.locator('[data-board-row]')).toHaveCount(0)
+    expect(seen.futures).toBe(0)
+    expect(seen.subscribed.size).toBe(0)
+  })
+})
+
+test.describe('the build-up board and the pages around it', () => {
+  test('the chain header\'s Build-up chip opens it, and leaving lets its futures go', async ({ page }) => {
+    const { seen } = await serve(page, OPEN)
+    await expect.poll(() => seen.subscribed.size).toBe(84)
+    await page.getByRole('link', { name: 'Build-up' }).tap()
+    await expect(page.getByRole('heading', { level: 1, name: 'Build-up' })).toBeVisible()
+    await expect(page.locator('[data-board-row]')).toHaveCount(BOARD.length)
+    // The chain's window is let go and the futures followed: 41, the board's own.
+    await expect.poll(() => seen.subscribed.size).toBe(BOARD.length)
+    await page.getByRole('link', { name: 'Option chain' }).tap()
+    await expect(page.getByRole('heading', { level: 1, name: 'NIFTY' })).toBeVisible()
+    await expect.poll(() => [...seen.subscribed.keys()].filter((key) => key.includes('STK'))).toEqual([])
+    await expect.poll(() => seen.subscribed.size, { timeout: 15_000 }).toBe(84)
+  })
+
+  test('a row opens its chart address on a tap, and More opens the symbol sheet without an order', async ({ page }) => {
+    const { seen } = await serve(page, OPEN, BOARD_PATH, 'Build-up')
+    const row = page.locator('[data-board-row="NFO:STK0124NOV26FUT"]')
+    await expect(row.getByRole('link')).toHaveAttribute('href', '/chart/NFO/STK0124NOV26FUT')
+    await row.getByRole('button', { name: 'More for STK01 Nov FUT' }).tap()
+    const sheet = page.getByRole('dialog')
+    await settled(page, sheet)
+    await expect(sheet).toContainText('STK01')
+    await page.goBack()
+    await expect(sheet).toHaveCount(0)
+    expect(seen.orders, 'no order call').toBe(0)
   })
 })
 
