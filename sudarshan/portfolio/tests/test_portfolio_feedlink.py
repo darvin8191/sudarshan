@@ -50,6 +50,25 @@ def puts(feed):
     return feed.paths("PUT", "/claims/")
 
 
+def test_the_feed_is_asked_directly_whatever_proxy_the_environment_names(feed, monkeypatch):
+    """Security review v0.21.0, S7. Every call to the feed carries this service's key in its
+    Authorization header (FL1), and the feed is on this server: a proxy named in the service's
+    environment must never see a call, as the other services' loopback clients already ensure.
+    The stand-in proxy is a second fake on loopback, which records whatever reaches it."""
+    proxy = FakeFeed()
+    proxy_url = proxy.start()
+    try:
+        for name in ("NO_PROXY", "no_proxy"):
+            monkeypatch.delenv(name, raising=False)
+        for name in ("ALL_PROXY", "all_proxy", "HTTP_PROXY", "http_proxy"):
+            monkeypatch.setenv(name, proxy_url)
+        results, _ = sync(feed, [([*INDEX_KEYS], NOW)])
+        assert proxy.calls == []
+        assert results == [True] and len(puts(feed)) == 1
+    finally:
+        proxy.stop()
+
+
 def test_the_client_id_mode_and_cap_follow_the_design():
     assert CLIENT == "sudarshan-portfolio" and CLAIM_CAP == 200 and RENEW_MS == 600_000
     assert INDEX_KEYS == ("NSE_INDEX|Nifty 50", "NSE_INDEX|Nifty 500")

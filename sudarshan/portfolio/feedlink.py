@@ -57,7 +57,12 @@ class FeedClient:
     @property
     def client(self) -> httpx.AsyncClient:
         if self._client is None:
-            self._client = httpx.AsyncClient(timeout=HTTP_TIMEOUT_S)
+            # The feed is on this server and every call carries this service's key (FL1): a proxy
+            # the environment names never sees it, and no redirect is followed (security review
+            # v0.21.0, S7; the other services' loopback clients do the same).
+            self._client = httpx.AsyncClient(
+                timeout=HTTP_TIMEOUT_S, trust_env=False, follow_redirects=False
+            )
         return self._client
 
     async def aclose(self) -> None:

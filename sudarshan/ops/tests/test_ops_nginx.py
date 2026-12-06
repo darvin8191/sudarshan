@@ -61,6 +61,30 @@ def test_the_snippet_is_five_plain_locations():
     assert "~*" not in code and "location ~ " not in code, "no regex: the order cannot surprise"
 
 
+def test_no_location_hands_on_an_address_the_caller_wrote():
+    """Security review v0.21.0, S6. With TRUST_PROXY_HEADERS on, OpenAlgo believes these headers in
+    this order (utils/ip_helper.py). A location that sets any header inherits none of the server's,
+    so each one here must set X-Real-IP and X-Forwarded-For to the address nginx saw and clear the
+    other three; before, a caller of the open consent page could name any address as its own to
+    the ban list and the limits."""
+    helper = (REPO / "utils" / "ip_helper.py").read_text(encoding="utf-8")
+    believed = re.findall(r'request\.headers\.get\("([^"]+)"\)', helper)[:5]
+    assert believed == [
+        "CF-Connecting-IP", "True-Client-IP", "X-Real-IP", "X-Forwarded-For", "X-Client-IP",
+    ]  # fmt: skip
+    for key, body in _locations().items():
+        lines = {" ".join(line.split()) for line in body.splitlines() if line.strip()}
+        for needed in (
+            "proxy_set_header X-Real-IP $remote_addr;",
+            "proxy_set_header X-Forwarded-For $remote_addr;",
+            'proxy_set_header CF-Connecting-IP "";',
+            'proxy_set_header True-Client-IP "";',
+            'proxy_set_header X-Client-IP "";',
+        ):
+            assert needed in lines, (key, needed)
+        assert "$proxy_add_x_forwarded_for" not in body and "$http_" not in body, key
+
+
 def test_every_address_an_ai_app_calls_is_open_to_anthropics_range_only():
     for key in ("^~ /mcp", "^~ /oauth/", "^~ /.well-known/oauth-"):
         body = _locations()[key]

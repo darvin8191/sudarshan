@@ -766,9 +766,10 @@ file_copy_in() {   # $1 = the user, $2 = the copy, $3 = where it goes, then the 
 }
 db_copy_in() { file_copy_in "$1" "$2" "$3" "$3-wal" "$3-shm" "$3-journal"; }   # a stale journal must never meet a restored database
 dist_put() {   # $1 = a tarball (root's) holding dist/: it replaces frontend/dist, written by the service user,
-               # because the folder is the service user's to plant links in
+               # because the folder is the service user's to plant links in. Only dist/ is taken out of it
+               # (security review v0.21.0, S5): whatever else a tarball holds stays in it
     # shellcheck disable=SC2024  # root reads the tarball from its own folder and feeds it in
-    sudo -u "${SVC_USER}" -H -- sh -c 'rm -rf -- "$1/dist" && tar -xzf - -C "$1"' _ "${APP_DIR}/frontend" < "$1"
+    sudo -u "${SVC_USER}" -H -- sh -c 'rm -rf -- "$1/dist" && tar -xzf - -C "$1" dist' _ "${APP_DIR}/frontend" < "$1"
 }
 # ---- the ring services' databases (X8): each ${RING_VAR}/sudarshan-*/*.db is copied with SQLite's online
 # backup while the ring is stopped, into ${bdir}/ring/<folder>/<name>, never at the top of ${bdir}: the
@@ -1538,6 +1539,10 @@ fi
 if market_open && [[ ${FORCE} -eq 0 ]]; then notice waiting "deploy-wait-${tag}" tag="${tag}"; log "release ${tag} waiting for market close"; exit 0; fi
 [[ -n "${asset_url}" ]] || { log "release ${tag} has no ${ASSET} asset - not deploying"; exit 0; }
 sha_url="$(jq -r --arg a "${ASSET}.sha256" '.assets[]? | select(.name==$a) | .browser_download_url' <<< "${json}" | head -1)"
+# A release without its checksum is not installed (security review v0.21.0, S1): the build attaches
+# ${ASSET}.sha256 beside ${ASSET} every time, so one that is missing is a release cut off half-way or
+# made by hand, and its frontend would go in unchecked. Refused here, before anything is made or stopped.
+[[ -n "${sha_url}" ]] || { log "release ${tag} has no ${ASSET}.sha256 asset - not deploying"; exit 0; }
 ts="$(date +%Y%m%d-%H%M%S)"; bdir="/opt/sudarshan/backups/${ts}-${tag}"; mkdir -p "${bdir}"; chmod 700 "${bdir}"
 NOTICE_RUN="${ts}-${tag}"
 exec 8>&1   # where the output went before: kept for on_signal
@@ -1545,14 +1550,10 @@ exec > >(exec 9>&- 8>&-; tee -a "${STATE}/deploy-${ts}.log") 2>&1   # the writer
 log "== deploy ${deployed} -> ${tag}"
 tmp="$(mktemp -d)"; trap 'rm -rf "${tmp}"' EXIT
 curl -fsSL --max-time "${DOWNLOAD_TIMEOUT}" "${asset_url}" -o "${tmp}/${ASSET}"
-if [[ -n "${sha_url}" ]]; then
-    want="$(curl -fsSL --max-time "${FETCH_TIMEOUT}" "${sha_url}" | awk '{print $1; exit}')"
-    have="$(sha256sum "${tmp}/${ASSET}" | awk '{print $1}')"
-    [[ -n "${want}" && "${want}" == "${have}" ]] || { log "checksum mismatch for ${ASSET} - not deploying"; exit 1; }
-    log "checksum OK (${have:0:12}...)"
-else
-    log "no ${ASSET}.sha256 in the release - continuing without checksum"
-fi
+want="$(curl -fsSL --max-time "${FETCH_TIMEOUT}" "${sha_url}" | awk '{print $1; exit}')" || want=""
+have="$(sha256sum "${tmp}/${ASSET}" | awk '{print $1}')"
+[[ "${want}" =~ ^[0-9a-f]{64}$ && "${want}" == "${have}" ]] || { log "checksum mismatch for ${ASSET} - not deploying"; exit 1; }
+log "checksum OK (${have:0:12}...)"
 # (no grep -q here: with pipefail an early grep exit could SIGPIPE tar and fake a failure)
 tar -tzf "${tmp}/${ASSET}" | grep -x 'dist/index.html' > /dev/null || { log "${ASSET} has no dist/index.html - not deploying"; exit 1; }
 # ---- the .env settings of this release, fetched and checked while OpenAlgo still runs: a list that

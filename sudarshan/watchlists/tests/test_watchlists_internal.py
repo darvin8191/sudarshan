@@ -180,6 +180,19 @@ def test_the_proxy_headers_are_the_screeners(client):
     import blueprints.sudarshan_screener as screener
 
     assert internal.PROXY_HEADERS == screener.PROXY_HEADERS
+    assert internal.BROWSER_HEADERS == screener.BROWSER_HEADERS
+
+
+@pytest.mark.parametrize("origin", ["https://example.invalid", "null", "http://127.0.0.1:5000"])
+def test_a_browser_page_is_a_404_and_its_seal_stays_unused(client, origin):
+    """Security review v0.21.0, S3: a request that names an Origin came from a page in a browser,
+    never from the alerts or portfolio service. Refused before its body is read, so the seal it
+    carried is still good for the service that made it."""
+    lid, _ = make_list()
+    blob = seal(fernet(), "members", ref=f"list:{lid}")
+    send = lambda **h: client.post(URL, query_string={"op": "members"}, data=blob, headers=h)  # noqa: E731
+    assert send(Origin=origin).status_code == 404
+    assert send().status_code == 200
 
 
 def test_an_op_the_route_does_not_have_is_a_404(client):

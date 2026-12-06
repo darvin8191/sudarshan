@@ -81,6 +81,10 @@ PROXY_HEADERS = (
     "X-Forwarded-Proto",
     "X-Forwarded-Host",
 )
+#: A browser page names its origin on every cross-origin POST; the alerts and portfolio services
+#: never do. Refused like a forwarded request, before the body is read, as the screener's route
+#: refuses it (security review v0.21.0, S3).
+BROWSER_HEADERS = ("Origin",)
 internal_bp = Blueprint(
     "sudarshan_watchlists_internal", __name__, url_prefix=contract.INTERNAL_PREFIX
 )
@@ -116,7 +120,7 @@ def _error(code: str, message: str | None = None):
 
 def _open(op: str):
     """The sealed request's arguments, or the answer to give instead."""
-    if any(header in request.headers for header in PROXY_HEADERS):
+    if any(header in request.headers for header in (*PROXY_HEADERS, *BROWSER_HEADERS)):
         return None, _refused(404, "Not found")
     length = request.content_length
     if length is None:
