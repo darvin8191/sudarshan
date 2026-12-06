@@ -37,6 +37,7 @@ from __future__ import annotations
 from typing import NamedTuple
 
 from sudarshan.alerts.market.clock import ARRIVAL_GRACE_MS, Pause, paused_between, paused_during
+from sudarshan.alerts.market.figures import Base
 from sudarshan.alerts.market.spec import (
     AT_CLOSE,
     BREAK,
@@ -81,7 +82,8 @@ class State(NamedTuple):
     """What one alert carries between observations. Immutable: every step returns a new one.
 
     The first nine fields are market.db's ``alert_state`` row. ``forming`` and ``derived`` live
-    in memory only: after a restart the feed rebuilds them.
+    in memory only: after a restart the feed rebuilds them, except an open interest alert's
+    base (a figures.Base in ``derived``), which market.db keeps beside the row (step 3).
     """
 
     #: The session (YYYYMMDD) of the last observation; 0 before the first.
@@ -159,6 +161,10 @@ class Fire(NamedTuple):
     due_at: int | None = None
     late: str | None = None
     blind: str | None = None
+    #: An open interest alert (figures.py): where its base came from ("close" or "first"), when
+    #: that figure was seen, and the previous close in paise for a build-up (else None). Its
+    #: ``base`` is the base open interest and ``price`` the last price.
+    figure: tuple | None = None
 
 
 class Reason(NamedTuple):
@@ -268,8 +274,9 @@ def new_session(state: State, session: int, keep_side: bool = False) -> State:
 def resume(state: State) -> State:
     """Resumed by the owner: the next value only seeds, and a new allowance of fires starts."""
     s = state
+    kept = s.derived if s.derived.__class__ is Base else None  # the session's base stays
     return State(s.session, None, None, None, s.last_fired_at, s.last_fired_candle, s.fires,
-                 s.fires_session, s.fires_session)  # fmt: skip
+                 s.fires_session, s.fires_session, None, kept)  # fmt: skip
 
 
 def judge(

@@ -153,7 +153,7 @@ class MarketRuntime:
         self.clock = clock or self._replayed or (lambda: datetime.now(IST))
         calendar = TradingCalendar(alerts.holidays_file, alerts.extra_days_file, logger=log)
         self.days = Days(calendar)
-        self.book = Book()
+        self.book = Book(market.iv_unit)
         self.store: MarketStore | None = None
         self.link: FeedLink | None = None
         self.lane: MarketLane | None = None

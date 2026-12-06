@@ -180,8 +180,15 @@ def _v2(conn: Connection) -> None:
     conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS alert_group_id ON alert (group_id)")
 
 
+def _v3(conn: Connection) -> None:
+    """Step 3 (M10.2 types 5 to 7): what an open interest alert's change counts from in its
+    session, as JSON [session, open interest, when, origin], so it survives a restart. NULL for
+    every existing row: no alert had one, and the next figure sets it."""
+    add_column(conn, "alert_state", "base", "TEXT")
+
+
 Step = tuple[int, Callable[[Connection], None]]
-STEPS: tuple[Step, ...] = ((1, _v1), (2, _v2))
+STEPS: tuple[Step, ...] = ((1, _v1), (2, _v2), (3, _v3))
 LATEST = STEPS[-1][0]
 
 
