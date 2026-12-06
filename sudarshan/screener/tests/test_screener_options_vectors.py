@@ -237,12 +237,16 @@ def make_view() -> opt.View:
         for name, table in raw["iv_ago"].items()
         for tf, value in table.items()
     }
+    monthly = {
+        name: chain_of(item["spot"], item["strikes"], name) for name, item in raw["monthly"].items()
+    }
     return opt.View(
         chains=chains,
         iv_history=raw["iv_history"],
         iv_ago=ago,
         vix_now=raw["vix_now"],
         vix_history=raw["vix_history"],
+        monthly=monthly,
     )
 
 

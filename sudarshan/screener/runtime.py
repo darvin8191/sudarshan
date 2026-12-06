@@ -55,8 +55,8 @@ from sudarshan.feed.client_auth import auth_headers  # FL1
 from sudarshan.tasks import cancel_and_wait
 
 from . import candles, chains, events, forward_job, record, universe
-from .bars import UNFOLLOWED, Bar, Bars, Followed, Sealed
 from . import catalog as cat
+from .bars import UNFOLLOWED, Bar, Bars, Followed, Sealed
 from .config import MAX_KEYS_CEILING
 from .engine import Context, Subject, timeframes
 from .runs import Member
@@ -78,6 +78,8 @@ log = logging.getLogger("sudarshan.screener")
 CLIENT = "sudarshan-screener"
 #: The universe kind of the day's closing record of one underlying (record.py).
 RECORD = "record"
+#: The keys one underlying's monthly legs hold: three strikes, a call and a put each.
+MONTHLY_KEYS = 6
 #: The most keys the feed lets this client claim (cross-design X10): the screens' limit can be
 #: raised to it, and the record's keys never take a claim past it.
 FEED_QUOTA = MAX_KEYS_CEILING
@@ -169,6 +171,16 @@ def universe_of(
             else []
         )
         members = [Member(r.key, r.symbol, r.exchange, r.segment, False) for r in picked]
+    elif kind == chains.MONTHLY:  # the monthly legs an IV rank line reads (chains.needs)
+        ltp, sessions_to = (extra or {}).get("ltp"), (extra or {}).get("sessions_to")
+        rows = master.rows("NFO", ["CE", "PE"])
+        listings |= {row.key: row for row in rows}
+        picked = (
+            record.monthly_legs(rows, kind_spec["underlying"], ltp, today, sessions_to)
+            if ltp and sessions_to
+            else []
+        )
+        members = [Member(r.key, r.symbol, r.exchange, r.segment, False) for r in picked]
     elif kind == "index_list":
         names = universe.read_list(kind_spec["id"], lists_dir or universe.LISTS_DIR)
         members, missing = universe.index_list(names, cash, today, fno=fno)
@@ -225,6 +237,8 @@ class LiveSource:
         self.built_on: str | None = None
         #: Option windows waiting for their index's first price, by universe name.
         self._waiting: dict[str, Mapping[str, Any]] = {}
+        #: The NIFTY lists with no file that were already said in the journal (once a process).
+        self._lists_told: set[str] = set()
         #: Keys the screens follow past the key limit (``max_keys``): not claimed, not judged.
         self._over: frozenset[str] = frozenset()
         self._index_keys: dict[str, str] = {}
@@ -232,14 +246,15 @@ class LiveSource:
         self._heard: dict[str, int] = {}
         #: Each built option window, by universe name (GA7.1).
         self._anchors: dict[str, Anchor] = {}
+        #: Each built set of monthly legs, by name: (the index of the strike it was placed on,
+        #: every strike of that expiry).
+        self._months: dict[str, tuple[int, tuple[int, ...]]] = {}
         self._window_specs: dict[str, Mapping[str, Any]] = {}
         self._reanchor_after = 0
         #: What each watchlist a universe was built from held, and when it was last read (GA7.2).
         self._list_marks: dict[int, tuple] = {}
         self._list_read_at: dict[int, int] = {}
         #: Reads the owner's lists through the bridge; the feed job sets it.
-        #: The NIFTY lists with no file that were already said in the journal (once a process).
-        self._lists_told: set[str] = set()
         self.lists_reader: (
             Callable[[Sequence[Mapping[str, Any]]], Awaitable[Mapping[int, Sequence]]] | None
         ) = None
@@ -311,13 +326,13 @@ class LiveSource:
     def context(self, boundary: int, session: int) -> Context:
         days = self._ahead if self._ahead[:1] == (session,) else ()
         index_keys = self.index_keys()
-        windows = self.windows()
+        windows, monthlies = self.windows(), self.windows(chains.MONTHLY)
         view = None
-        if windows or chains.VIX in index_keys:
+        if windows or monthlies or chains.VIX in index_keys:
             view = chains.view(
                 windows, index_keys, self._last, at=self.clock(), boundary=boundary,
                 marks=self.iv_marks, iv_history=self.iv_history, iv_before=self.iv_before,
-                vix_history=self.vix_history,
+                vix_history=self.vix_history, monthlies=monthlies,
             )  # fmt: skip
         return Context(
             boundary, session, self.market.previous, opens=self._opens,
@@ -331,12 +346,13 @@ class LiveSource:
         return None  # weeks need history (SV3)
 
     # ---- the index and the option chains a screen's lines read (N3.1) ------------------------------
-    def windows(self) -> dict[str, list[universe.Listing]]:
-        """Each followed option window's listings, by underlying (keys past the limit left out)."""
+    def windows(self, of: str = "options") -> dict[str, list[universe.Listing]]:
+        """Each followed option window's listings, by underlying (keys past the limit left out);
+        ``of`` ``chains.MONTHLY``: each underlying's monthly legs, which the ranks read."""
         out: dict[str, list[universe.Listing]] = {}
         for name, members in self._universes.items():
             kind, _, under = name.partition(":")
-            if kind == "options" and under:
+            if kind == of and under:
                 out[under] = [
                     self._listings[m.key]
                     for m in members
@@ -354,7 +370,7 @@ class LiveSource:
         }
         for name in [*self._universes, *self._waiting]:
             kind, _, under = name.partition(":")
-            if kind == "options" and under and under not in out:
+            if kind in ("options", chains.MONTHLY) and under and under not in out:
                 key = self._index_key(under)
                 if key is not None:
                     out[under] = key
@@ -854,7 +870,7 @@ class LiveSource:
                 for kind_spec in todo:
                     name = _uni_key(kind_spec)
                     extra: dict[str, Any] = {}
-                    if kind_spec["kind"] in ("options", RECORD):
+                    if kind_spec["kind"] in ("options", RECORD, chains.MONTHLY):
                         frame = self._index_frame(kind_spec["underlying"])
                         if not (frame and frame.get("ltp")):
                             waiting[name] = kind_spec  # built once the index's price comes
@@ -887,6 +903,8 @@ class LiveSource:
                     listings |= rows
                     if kind_spec["kind"] == "options":
                         self._anchor(name, kind_spec, members, rows, now)
+                    elif kind_spec["kind"] == chains.MONTHLY:
+                        self._month_placed(name, kind_spec, members, rows, extra["ltp"])
                     elif kind_spec["kind"] == "watchlist":
                         self._list_marks[int(kind_spec["list_id"])] = list_mark(extra["items"])
                     if missing:
@@ -912,11 +930,13 @@ class LiveSource:
         self._universes, self._listings = found, listings
         self._waiting = waiting
         self._anchors = {n: a for n, a in self._anchors.items() if n in found}
+        self._months = {n: m for n, m in self._months.items() if n in found}
         self._window_specs = {n: s for n, s in wanted.items() if n in self._anchors}
         keys: list[str] = []
         seen: set[str] = set()
         for name, spec in wanted.items():  # an option window's index first: its price places it
-            index_key = self._index_key(spec["underlying"]) if spec["kind"] == "options" else None
+            placed_on_index = spec["kind"] in ("options", chains.MONTHLY)
+            index_key = self._index_key(spec["underlying"]) if placed_on_index else None
             if name not in outside_names and index_key is not None and index_key not in seen:
                 seen.add(index_key)
                 keys.append(index_key)
@@ -993,6 +1013,44 @@ class LiveSource:
                 strikes[0] // 100, strikes[-1] // 100,
             )  # fmt: skip
 
+    def _month_placed(self, name, kind_spec, members, rows, ltp: int) -> None:
+        """Remember where a set of monthly legs was placed: the strike nearest the index then,
+        and every strike of that expiry."""
+        expiries = {rows[m.key].expiry for m in members if rows.get(m.key) is not None}
+        levels = tuple(
+            sorted(
+                {
+                    r.strike
+                    for r in rows.values()
+                    if r.underlying == kind_spec["underlying"] and r.expiry in expiries and r.strike
+                }
+            )
+        )
+        if members and levels:
+            self._months[name] = (universe.money_at(levels, ltp), levels)
+        else:
+            self._months.pop(name, None)
+
+    def _stale_months(self) -> set[str]:
+        """The monthly legs to place again: the index has moved three quarters of a strike or
+        more from the strike they were placed on, so another strike is the money (the legs held
+        include it, one each side of the old one, so the figure is never read off the money
+        meanwhile). The quarter past the midpoint keeps a price that hovers between two strikes
+        from moving the legs at every tick."""
+        out: set[str] = set()
+        for name, (centre, levels) in self._months.items():
+            frame = self._index_frame(name.partition(":")[2])
+            if not (frame and frame.get("ltp")):
+                continue
+            ltp = int(round(frame["ltp"] * 100))
+            at = universe.money_at(levels, ltp)
+            if at == centre:
+                continue
+            step = abs(levels[at] - levels[centre]) / abs(at - centre)
+            if abs(ltp - levels[centre]) * 4 >= step * 3:
+                out.add(name)
+        return out
+
     def stale_windows(self, now: int) -> set[str]:
         """The built option windows to place again (GA7.1): one placed before the session's first
         minute was over, once that minute is over and the index has a price of the session; and
@@ -1000,7 +1058,7 @@ class LiveSource:
         if now < self._reanchor_after:
             return set()
         opened = self.market.sessions.get("NSE_FO")
-        out: set[str] = set()
+        out: set[str] = self._stale_months()
         for name, anchor in self._anchors.items():
             kind_spec = self._window_specs.get(name)
             key = self._index_key(kind_spec["underlying"]) if kind_spec else None
@@ -1113,7 +1171,7 @@ class LiveSource:
         keys: set[str] = set()
         for name, kind_spec in wanted.items():
             kind = kind_spec["kind"]
-            if kind == "options":
+            if kind in ("options", chains.MONTHLY):
                 index_key = self._index_key(kind_spec["underlying"])
                 keys.add(index_key or f"index:{kind_spec['underlying']}")
             if name in self._universes:
@@ -1123,6 +1181,9 @@ class LiveSource:
             if kind == "options":  # not placed yet: the whole window, a call and a put a strike
                 size = 2 * (2 * self.settings.option_strikes + 1)
                 keys.update(f"{name}:{i}" for i in range(size))
+                continue
+            if kind == chains.MONTHLY:  # not placed yet: the ATM strike and one each side
+                keys.update(f"{name}:{i}" for i in range(MONTHLY_KEYS))
                 continue
             if kind == "watchlist":
                 if self.lists_reader is None:
@@ -1382,6 +1443,7 @@ async def run_feed(service, *, tick_s: float = TICK_S) -> None:
     service.parts["engine"] = source
     service.parts["record"] = _RecordPart(source)
     bars_task = None
+    receiving: asyncio.Future | None = None
     try:
         last_master_min = -1
         while True:
@@ -1431,6 +1493,8 @@ async def run_feed(service, *, tick_s: float = TICK_S) -> None:
     finally:
         if bars_task is not None:
             bars_task.cancel()
+        if receiving is not None:
+            await cancel_and_wait(receiving)
         feed.close()
         await client.aclose()
 
@@ -1449,7 +1513,6 @@ async def _watchlists(service, specs: Sequence[Mapping[str, Any]]) -> dict[int, 
             found = await link.watchlist_read(list_id)
         except Exception as exc:  # noqa: BLE001  (the link's own failure words)
             log.warning("the watchlist %s a screen looks at could not be read: %s", list_id, exc)
-    receiving: asyncio.Future | None = None
             continue
         if found is not None:
             out[list_id] = list(found.get("items") or ())
@@ -1493,8 +1556,6 @@ async def release_claims(service, *, waits: Sequence[float] = (0.0, 5.0, 30.0, 1
     earlier run claimed, so they are dropped, asked again with growing waits until the feed
     answers, as market alerts do (HIGH-2). A plain stop keeps them for the restart."""
     url = f"{service.settings.feed_url.rstrip('/')}/claims/{CLIENT}"
-        if receiving is not None:
-            await cancel_and_wait(receiving)
     async with httpx.AsyncClient(trust_env=False, follow_redirects=False) as client:
         for wait in waits:
             await asyncio.sleep(wait)

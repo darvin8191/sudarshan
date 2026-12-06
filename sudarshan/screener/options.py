@@ -203,7 +203,8 @@ class View:
     ``chains`` and ``iv_history`` are keyed by underlying ("NIFTY", "BANKNIFTY", ...) with the
     stored days of ATM IV oldest first and today left out; ``iv_ago`` by (underlying, timeframe);
     the India VIX stands in for an index whose option IV is not stored. A chain that is followed
-    but has no fresh strike is its ``Why`` (chains.chain_of).
+    but has no fresh strike is its ``Why`` (chains.chain_of). IV rank and percentile read
+    ``monthly``, never ``chains``.
     """
 
     chains: Mapping[str, Chain | Why] = field(default_factory=dict)
@@ -211,6 +212,11 @@ class View:
     iv_ago: Mapping[tuple, float] = field(default_factory=dict)
     vix_now: float | None = None
     vix_history: Sequence[float] = ()
+    #: Each underlying's monthly expiry around the money (the nearest month-end expiry at least 2
+    #: sessions away): what IV rank and percentile read, because the stored days are that
+    #: expiry's ATM IV at 15:25 (the day's record). Like is ranked with like, never the nearest
+    #: weekly against a monthly history.
+    monthly: Mapping[str, Chain | Why] = field(default_factory=dict)
 
     def __call__(self, opt: Opt, own: str | None = None) -> Value:
         what = opt.what
@@ -220,7 +226,8 @@ class View:
             rank = iv_rank if what == "vix_rank" else iv_percentile
             return rank(self.vix_history, self.vix_now)
         name = own if opt.underlying == "self" else opt.underlying
-        chain = self.chains.get(name) if name else None
+        ranked = what in ("iv_rank", "iv_pct")
+        chain = (self.monthly if ranked else self.chains).get(name) if name else None
         if chain is None:
             return Why(NO_OPTIONS, (name or "self",))
         if isinstance(chain, Why):  # followed, but no strike's frame is fresh enough to read

@@ -97,12 +97,13 @@ class ReplaySource:
     def members(self, universe: Mapping[str, Any]) -> Sequence[Member]:
         return self.members_by_universe.get(_uni_key(universe), [])
 
-    def windows(self) -> dict[str, list[Listing]]:
-        """Each option window the service followed for the screens, as screener.db keeps it."""
+    def windows(self, of: str = "options") -> dict[str, list[Listing]]:
+        """Each option window the service followed for the screens, as screener.db keeps it
+        (``of`` ``chains.MONTHLY``: the monthly legs an IV rank line reads)."""
         out: dict[str, list[Listing]] = {}
         for name, members in self.members_by_universe.items():
             kind, _, under = name.partition(":")
-            if kind == "options" and under:
+            if kind == of and under:
                 out[under] = [self.listings[m.key] for m in members if m.key in self.listings]
         return out
 
@@ -145,12 +146,14 @@ class ReplaySource:
         each key's last recorded frame at the tick clock (the stored days are not read here)."""
         days = self.trading_days if self.trading_days[:1] == (session,) else ()
         index_keys, windows = self.index_keys(), self.windows()
+        monthlies = self.windows(chains.MONTHLY)
         view = None
-        if windows or chains.VIX in index_keys:
+        if windows or monthlies or chains.VIX in index_keys:
             at = self.market.feed.heard_at or boundary
             view = chains.view(
-                windows, index_keys, self.last, at=at, boundary=boundary, marks=self.iv_marks
-            )
+                windows, index_keys, self.last, at=at, boundary=boundary, marks=self.iv_marks,
+                monthlies=monthlies,
+            )  # fmt: skip
 
         def read(key: str, tf) -> Series | None:
             if tf in MINUTE_TFS or tf == DAY:
@@ -478,7 +481,8 @@ def main(argv: Sequence[str] | None = None, say: Callable[[str], None] = _say) -
             wanted = chains.with_needs(
                 (row["spec"]["universe"], spec.compile_plan(row["spec"])) for row in screens
             )
-            names = [chains.uni_key(s) for s in wanted if s["kind"] in ("bench", "options")]
+            lines = ("bench", "options", chains.MONTHLY)
+            names = [chains.uni_key(s) for s in wanted if s["kind"] in lines]
             found, listings = _lines_universes_from_db(engine, names)
             universes = {**found, **universes}
         missing = [
