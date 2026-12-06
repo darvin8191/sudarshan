@@ -1080,7 +1080,7 @@ const ChartScreen = memo(function ChartScreen({
             </Link>
           </div>
           {!quoteOnly && !gone && (
-            <label className="flex min-h-12 items-center justify-between gap-3 text-sm font-medium">
+            <label className="flex min-h-12 items-center justify-between gap-3 py-1 text-sm font-medium">
               <span className="flex min-w-0 items-center gap-2">
                 <GripVertical
                   aria-hidden="true"
