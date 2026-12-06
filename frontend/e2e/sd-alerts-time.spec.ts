@@ -177,7 +177,7 @@ async function serve(page: Page, fixture: Fixture = {}) {
   )
   await page.clock.install({ time: NOW })
   await page.goto('/market-alerts')
-  await expect(page.getByRole('heading', { name: 'Alerts', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Market alerts', level: 1 })).toBeVisible()
 }
 
 /** Sideways scroll and every target in the open form under 48 x 48 CSS px. */
