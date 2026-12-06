@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { BookOpen, Info, Loader2, Search, Settings } from 'lucide-react'
+import { CircleCheck, Info, Loader2, Search, Settings } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import {
@@ -23,6 +23,7 @@ import {
   resumeBrokerSession,
   startBrokerLogin,
 } from '@/lib/brokerProfiles'
+import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
 import { useBrokerStore } from '@/stores/brokerStore'
 import { BrandLockup } from '@/sudarshan/BrandLockup' // SUDARSHAN rule 2
@@ -78,9 +79,20 @@ function loginErrorMessage(code: string): string {
   return Object.hasOwn(LOGIN_ERRORS, code) ? LOGIN_ERRORS[code] : LOGIN_FAILED
 }
 
+/** SUDARSHAN (v0.19.0 phone review L1): every control here is a 48 dp touch target (rules file). */
+const TARGET = 'min-h-12'
+
 function StatusBadge({ broker }: { broker: BrokerEntry }) {
   const status = brokerStatus(broker)
-  if (status === 'Active') return <Badge className="bg-green-600 text-white">Active</Badge>
+  // SUDARSHAN (v0.19.0 phone review L1): the D tokens (ink on tint, 6.12:1; it was white on
+  // green-600, 3.3:1), with a tick beside the word: never colour alone.
+  if (status === 'Active')
+    return (
+      <Badge className="gap-1 border-[color:var(--live-border)] bg-[color:var(--live-tint)] text-[color:var(--live-ink)]">
+        <CircleCheck className="size-3.5" aria-hidden="true" />
+        Active
+      </Badge>
+    )
   if (status === 'Configured') return <Badge variant="secondary">Configured</Badge>
   return <Badge variant="outline">Not Configured</Badge>
 }
@@ -238,18 +250,14 @@ export default function BrokerSelect() {
           </div>
           {/* SUDARSHAN (v0.19.0 phone review L1): wraps on a phone, so Sign out stays on it. */}
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
-            <Button asChild variant="outline" size="sm">
+            <Button asChild variant="outline" className={TARGET}>
               <Link to={BROKER_SETUP_PATH}>
                 <Settings className="mr-2 h-4 w-4" />
                 Broker Configuration
               </Link>
             </Button>
-            <Button asChild variant="ghost" size="sm">
-              <a href="https://docs.openalgo.in" target="_blank" rel="noopener noreferrer">
-                <BookOpen className="mr-2 h-4 w-4" />
-                Documentation
-              </a>
-            </Button>
+            {/* SUDARSHAN (v0.19.0 phone review L1): upstream's Documentation link is not here. It
+                opened another product's site (docs.openalgo.in) under this page's name. */}
             <BrokerAuthSignOut />
           </div>
         </div>
@@ -272,7 +280,7 @@ export default function BrokerSelect() {
             placeholder="Search brokers"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
-            className="pl-9"
+            className={cn('pl-9', TARGET)}
           />
         </div>
 
@@ -315,7 +323,7 @@ export default function BrokerSelect() {
                   )}
                   {broker.active ? (
                     <Button
-                      className="w-full"
+                      className={cn('w-full', TARGET)}
                       onClick={() => openDashboard(broker)}
                       disabled={starting !== null}
                     >
@@ -330,7 +338,7 @@ export default function BrokerSelect() {
                     </Button>
                   ) : broker.configured ? (
                     <Button
-                      className="w-full"
+                      className={cn('w-full', TARGET)}
                       onClick={() => handleLogin(broker)}
                       disabled={starting !== null}
                     >
@@ -344,7 +352,7 @@ export default function BrokerSelect() {
                       )}
                     </Button>
                   ) : (
-                    <Button asChild variant="outline" className="w-full">
+                    <Button asChild variant="outline" className={cn('w-full', TARGET)}>
                       <Link to={brokerConfigPath(broker.id)}>Configure</Link>
                     </Button>
                   )}
@@ -352,7 +360,10 @@ export default function BrokerSelect() {
                     <div className="text-center text-xs">
                       <Link
                         to={brokerConfigPath(broker.id)}
-                        className="text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                        className={cn(
+                          'inline-flex min-w-12 items-center justify-center px-3 text-muted-foreground underline underline-offset-4 hover:text-foreground',
+                          TARGET
+                        )}
                         aria-label={`Edit ${broker.name} keys`}
                       >
                         Edit keys

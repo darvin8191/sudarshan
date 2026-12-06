@@ -16,6 +16,8 @@ const made = vi.hoisted(() => ({
     loads: Array<{ legs: unknown[]; interval: string; name?: string }>
     ticks: Array<[number, number, number | null, number | undefined]>
     studies: Array<{ vwap: boolean; ema: boolean }>
+    /** How many times the chart was told the market's hours arrived. */
+    hours?: number
   }>,
   lines: new Map<string, SymbolData>(),
   feed: { connected: true, fallback: false, epoch: 1 },
@@ -44,6 +46,9 @@ vi.mock('./computedChart', () => ({
       this.self.ticks.push([leg, price, time, volume])
     }
     resync() {}
+    hoursArrived() {
+      this.self.hours = (this.self.hours ?? 0) + 1
+    }
     setStudies(studies: { vwap: boolean; ema: boolean }) {
       this.self.studies.push({ ...studies })
     }
@@ -262,11 +267,14 @@ describe('the value and its freshness', () => {
       reads.push(hours.reads)
     }
     expect(reads).toEqual([1, 2, 2, 3, 3, 4, 4, 5])
+    expect(made.charts.at(-1)?.hours).toBeUndefined()
     expect(screen.queryByText('Market closed')).toBeNull()
     // The next try, five minutes on, has the hours: the screen says so, and asks no more.
     await act(async () => vi.advanceTimersByTimeAsync(300_000))
     expect(hours.reads).toBe(6)
     expect(screen.getByText('Market closed')).toBeInTheDocument()
+    // The chart's candle clock is told, once: its own read failed with the first of these.
+    expect(made.charts.at(-1)?.hours).toBe(1)
     await act(async () => vi.advanceTimersByTimeAsync(3_600_000))
     expect(hours.reads).toBe(6)
   })
