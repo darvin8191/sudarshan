@@ -276,6 +276,7 @@ message text.
 | `owner_ready`, `owner_problem` | whether the owner's OpenAlgo key was found; if not, why: `no_user`, `no_key`, `unreadable_key` or `database` |
 | `stats` | connections, order updates and alerts of the day's window; counted again from zero when the window closes |
 | `telegram` | messages and lines sent, dropped and failed, over the same period; `null` before the sender starts |
+| `night_hours` | the owner's night hours for TRINETRA's messages in words ("Night hours 22:30 to 07:00: TRINETRA's messages that can wait are sent at 07:00."), that there are none, or why the value set for them was not used |
 | `report_desk` | the report desk (Reports, above): `state` `on` (delivering), `journal_off` or `journal_down` (waiting for the journal: it delivers once the journal says it is on), `off` (no desk: order alerts off, `SUDARSHAN_JOURNAL=off` here, or no key to seal with) or `starting`; `on` true only while delivering; `reason` in words; `waiting`, the reports in the journal's file not over yet (`null` without a desk); `last_delivery_ms`, when a report last went to Telegram, since this start. The journal reads it for the Reports page |
 
 The document is built by one plain function, `health_document(service)` in `health.py`
@@ -319,6 +320,7 @@ tool starts ring services again after each release.
 | `SUDARSHAN_ORDER_ALERTS_SANDBOX` | `off` | `on`: Analyze-mode (sandbox) orders too, each line starting with "Sandbox" |
 | `SUDARSHAN_ALERTS_WINDOW` | `08:45-16:00` | IST, on trading days, its margins kept around each day's session (08:45-16:05 from 7 Dec 2026); a special day's own window gets the same margins around it. A value that is not HH:MM-HH:MM (the start first) logs a warning and the usual hours are used |
 | `SUDARSHAN_ALERTS_ALWAYS_ON` | `0` | `1`: ignore the window and the calendar (tests, an evening sandbox check) |
+| `SUDARSHAN_ALERTS_NIGHT_HOURS` | not set: none | the owner's night hours for TRINETRA's messages, IST, such as `22:30-07:00` (the night may pass midnight). Through them a message TRINETRA marks as able to wait is held to their end, and its 30 minutes count from there: "Night hours 22:30 to 07:00: TRINETRA's messages that can wait are sent at 07:00." An `act` alert never waits, and order alerts and sign-in notices never pass this hold. A value that is not two different times of day is named on `/health` (`night_hours`) and means none; it never stops the service. Restart sudarshan-alerts after changing it |
 | `SUDARSHAN_ALERTS_STATE_DIR` | systemd's `$STATE_DIRECTORY` | `/var/lib/sudarshan-alerts` |
 | `SUDARSHAN_NOTICE_SPOOLS` | the deploy tool's and the backup job's files | colon-separated files the server's notices are read from (`/var/lib/sudarshan/events.jsonl:/var/lib/sudarshan-backup/events.jsonl`) |
 | `SUDARSHAN_DEPLOYED_TAG_FILE` | `/var/lib/sudarshan/deployed_tag` | where the deploy tool records the installed release; the health page shows it as `release` |

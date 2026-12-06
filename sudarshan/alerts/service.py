@@ -197,9 +197,11 @@ class AlertService:
             notices = asyncio.create_task(self.notices.run(), name="order alerts: server notices")
             # M13.10 (AL2): TRINETRA's changes, relayed by sudarshan-signals to the one listener
             # (market/api.py), each claimed once in alerts.db and sent in the Pacer's signals lane
+            # (M10.9, M20.4: through the owner's night hours, only what TRINETRA lets wait waits)
             self.signals = SignalsDesk(
-                self.store, telegram.send, self._owner_ready, self.clock, self.outbox.pacer
-            )
+                self.store, telegram.send, self._owner_ready, self.clock, self.outbox.pacer,
+                night_hours=self.settings.night_hours,
+            )  # fmt: skip
             signals = asyncio.create_task(self.signals.run(), name="order alerts: TRINETRA")
             # M15.7: delivers while the journal says it is on; None when switched off in
             # alerts.env or unsealable (off_reason says which, on /health)

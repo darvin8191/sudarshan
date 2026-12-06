@@ -32,9 +32,11 @@ message, and the words are made here from its fields (``compose``):
         linked: never held back for later.
   Only watch and act. An ``info`` alert or a ``lapsed`` change that arrives anyway is claimed and
         never sent (``skipped``): it stays in the app.
-  Not held in market hours. Night hours are a switch (``NIGHT_HOURS``), not built yet (decision
-        14, N1); while set, an item the owner lets wait at night (``night``) is held to their end,
-        unless it is an alert of level ``act``, and its HOLD_S count from that end.
+  Night hours. The owner's own, ``SUDARSHAN_ALERTS_NIGHT_HOURS`` in alerts.env (22:30-07:00, say;
+        none unless set, decision E1; config.py): through them an item the owner lets wait at
+        night (``night``) is held to their end, unless it is an alert of level ``act``, and its
+        HOLD_S count from that end. Order alerts and sign-in notices never pass this desk, so
+        nothing here holds them.
   Plain text. OpenAlgo's /notify sends with Markdown and does not escape, so TRINETRA's text has
         every Markdown character replaced (as the order alerts do with the broker's), and its
         slashes too, so a word in it can never become a command the owner taps.
@@ -75,8 +77,6 @@ UNCONFIRMED_TRIES = 3
 #: Items waiting at most; past this the oldest message's are not sent (a burst far beyond what
 #: four a minute could tell within HOLD_S), as the other lanes bound theirs.
 MAX_WAITING = 200
-#: (start, end) in minutes of the day, IST, or None: decision 14 (22:30 to 07:00), built in N1.
-NIGHT_HOURS: tuple[int, int] | None = None
 TEXT_MAX = c.RELAY["text"]
 LABEL_MAX = c.DOC_LIMITS["label"]
 TITLE_MAX = c.DOC_LIMITS["title"]
@@ -247,6 +247,18 @@ def relayed(kind: str, fields: Mapping[str, Any]) -> bool:
     return fields["kind"] in c.RELAYED_KINDS
 
 
+def night_words(hours: tuple[int, int] | None, problem: str | None = None) -> str:
+    """The night hours as /health says them: 'Night hours 22:30 to 07:00: TRINETRA's messages
+    that can wait are sent at 07:00.', or that there are none, and why when a value set for them
+    could not be read."""
+    if problem:
+        return problem
+    if hours is None:
+        return "No night hours: TRINETRA's messages are sent at any hour."
+    start, end = (f"{minute // 60:02d}:{minute % 60:02d}" for minute in hours)
+    return f"Night hours {start} to {end}: TRINETRA's messages that can wait are sent at {end}."
+
+
 def night_end(at: datetime, hours: tuple[int, int] | None) -> datetime | None:
     """The end of the night hours ``at`` falls in, or None when it is outside them (or there are
     none). ``hours`` is (start, end) in minutes of the day, IST; the night may pass midnight."""
@@ -290,6 +302,8 @@ class SignalsDesk:
         owner_ready: True when the owner's key is loaded, reading it first if need be.
         clock: The service clock (aware datetimes).
         pacer: The process's one outbox.Pacer: this desk takes the signals lane's slots.
+        night_hours: The owner's night hours, (start, end) in minutes of the day IST
+            (config.night_hours_setting); None: none, every item goes when it is ready.
     """
 
     def __init__(
@@ -299,9 +313,10 @@ class SignalsDesk:
         owner_ready: Callable[[], bool],
         clock: Callable[[], datetime],
         pacer,
+        night_hours: tuple[int, int] | None = None,
     ):
         self.store, self.send, self.owner_ready = store, send, owner_ready
-        self.clock, self.pacer = clock, pacer
+        self.clock, self.pacer, self.night_hours = clock, pacer, night_hours
         self._queue: OrderedDict[str, _Message] = OrderedDict()
         self._wake = asyncio.Event()
         self._waiting_slot: float | None = None  # the Pacer's time a message began to wait
@@ -356,7 +371,7 @@ class SignalsDesk:
         """From when its HOLD_S count: its own time, so a change sudarshan-signals had to try
         again for a while is still never told late; the night's end when the night holds it."""
         held = fields["night"] and not (kind == "alert" and fields["level"] == "act")
-        night = night_end(now, NIGHT_HOURS) if held else None
+        night = night_end(now, self.night_hours) if held else None
         return night or min(now, datetime.fromtimestamp(fields["at_ms"] / 1000, IST))
 
     def _add(self, kind: str, fields: dict[str, Any], ready: float, seen: float) -> None:

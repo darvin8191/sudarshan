@@ -19,6 +19,10 @@ none (order alerts switched off, ``SUDARSHAN_JOURNAL=off`` in alerts.env, no key
 ``signals_desk`` (M13.10) is the signals desk's counts (``SignalsDesk.health``): items waiting,
 taken, known before, sent, dropped, skipped, stale and unsure; null before the desk is built or
 while order alerts are off. Counts only: nothing TRINETRA wrote.
+
+``night_hours`` (M10.9, M20.4) says the owner's night hours in words, from alerts.env: "Night hours
+22:30 to 07:00: TRINETRA's messages that can wait are sent at 07:00.", that there are none, or why
+a value set for them was not used.
 """
 
 from __future__ import annotations
@@ -27,6 +31,7 @@ from sudarshan.ops.release import installed_release
 
 from . import __version__
 from .reports_desk import OFF, STARTING
+from .signals_desk import night_words
 
 
 def health_document(service) -> dict:
@@ -52,6 +57,9 @@ def health_document(service) -> dict:
         "telegram": dict(outbox.stats) if outbox is not None else None,
         "report_desk": report_desk_block(service),
         "signals_desk": signals_desk_block(service),
+        "night_hours": night_words(
+            service.settings.night_hours, service.settings.night_hours_problem
+        ),
     }
 
 
