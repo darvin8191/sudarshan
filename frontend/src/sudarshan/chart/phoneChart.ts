@@ -261,6 +261,8 @@ export class PhoneChart {
   })
   /** Each line on the current chart, by its id. */
   private readonly lineApis = new Map<string, PriceLine>()
+  /** Lines shown at another price than their own while a move is asked or sent (N7). */
+  private readonly previews = new Map<string, number>()
   private markerLayer: SeriesMarkers | null = null
   /** Where each line stands on screen, as last painted, and who reads it. */
   private lineYs: readonly LineY[] = []
@@ -599,8 +601,9 @@ export class PhoneChart {
    * Lay price lines and bar marks over the candles (C5); see `overlays.ts` for
    * the shapes. A half left out stays as it is, an empty array clears it, and
    * what is set here is put back on every chart this host builds, so a caller
-   * sets a half once and again only when it changes. Lines are read-only: none
-   * can be dragged and none carries a close button.
+   * sets a half once and again only when it changes. The engine drags none of
+   * them and none carries a close button; a line is shown somewhere else only
+   * through `previewLine`.
    */
   setOverlays(next: Overlays): void {
     if (this.destroyed) return
@@ -609,6 +612,29 @@ export class PhoneChart {
       markers: next.markers ?? this.overlays.markers,
     }
     this.applyOverlays()
+  }
+
+  /**
+   * Show a line at another price than its own (N7): the line and its label
+   * stand at `price`, and a faint line stays at the price the caller's own
+   * data gives it. It is a picture only: the line's own price is untouched,
+   * an overlay update leaves the preview where it is, and it is put back on
+   * every chart this host builds. `null` ends it, and so does the line going.
+   */
+  previewLine(id: string, price: number | null): void {
+    if (this.destroyed) return
+    if (price === null || !(price > 0) || !Number.isFinite(price)) {
+      if (!this.previews.delete(id)) return
+    } else {
+      if (this.previews.get(id) === price) return
+      this.previews.set(id, price)
+    }
+    this.applyOverlays()
+  }
+
+  /** Where a line is shown: its preview, else its own price. */
+  private shownAt(line: OverlayLine): number {
+    return this.previews.get(line.id) ?? line.price
   }
 
   /** Each line's y on the candles' pane, in the chart's own pixels, for the ones in view. */
@@ -690,19 +716,25 @@ export class PhoneChart {
     for (const line of this.overlays.lines) {
       seen.add(line.id)
       const look = lineLook(line)
-      const drawn = this.lineApis.get(line.id)
+      const at = this.shownAt(line)
+      let drawn = this.lineApis.get(line.id)
       if (drawn) {
-        if (drawn.price !== line.price) drawn.setPrice(line.price)
+        if (drawn.price !== at) drawn.setPrice(at)
         drawn.setOptions(look)
       } else {
-        this.lineApis.set(line.id, chart.addPriceLine({ id: line.id, price: line.price, ...look }))
+        drawn = chart.addPriceLine({ id: line.id, price: at, ...look })
+        this.lineApis.set(line.id, drawn)
       }
+      // A previewed line leaves a faint one where the book has it.
+      drawn.setDragGhost(at === line.price ? null : line.price)
     }
     for (const [id, drawn] of this.lineApis) {
       if (seen.has(id)) continue
       chart.removePrimitive(drawn)
       this.lineApis.delete(id)
     }
+    // A line that has gone takes its preview with it.
+    for (const id of [...this.previews.keys()]) if (!seen.has(id)) this.previews.delete(id)
     if (this.overlays.markers.length || this.markerLayer) {
       this.markerLayer ??= this.price.createMarkers(() => this.bars)
       const spacing = this.chart.timeScale.barSpacing
@@ -746,7 +778,7 @@ export class PhoneChart {
     const next: LineY[] = []
     if (rect)
       for (const line of this.overlays.lines) {
-        const y = this.chart.priceToCoordinate(line.price, 0)
+        const y = this.chart.priceToCoordinate(this.shownAt(line), 0)
         if (y === null || !Number.isFinite(y) || y < rect.top || y > rect.top + rect.height)
           continue
         next.push({ id: line.id, y: Math.round(y) })
