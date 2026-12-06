@@ -522,7 +522,9 @@ class LiveSource:
         self._today = day
         windows = self.calendar.windows() if hasattr(self.calendar, "windows") else {}
         trading = self.calendar.is_trading_day(day)
-        sessions = sessions_of(day, trading_day=trading, window=windows.get(day))
+        sessions = sessions_of(
+            day, trading_day=trading, window=events.day_window(self.calendar, day)
+        )
         previous = previous_trading_day(day, self.calendar.is_trading_day)
         self.market = Market(day_key(day), sessions, day_key(previous) if previous else 0)
         self._ahead = events.ahead(day, self.calendar.is_trading_day)

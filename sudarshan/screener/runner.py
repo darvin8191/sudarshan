@@ -65,7 +65,9 @@ class Runner:
         if key != self._day:
             windows = self.calendar.windows() if hasattr(self.calendar, "windows") else {}
             self._sessions = sessions_of(
-                day, trading_day=self.calendar.is_trading_day(day), window=windows.get(day)
+                day,
+                trading_day=self.calendar.is_trading_day(day),
+                window=events.day_window(self.calendar, day),
             )
             self._day = key
         return self._sessions

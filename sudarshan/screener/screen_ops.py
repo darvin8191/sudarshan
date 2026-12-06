@@ -37,7 +37,7 @@ from sudarshan.portfolio.imports.csvutil import BOM, guard
 
 from . import alerting as al
 from . import catalog as cat
-from . import chains, presets, scheduler, spec, words
+from . import chains, events, presets, scheduler, spec, words
 from . import membership as mem
 from . import runs as runs_module
 from .contract import EVENT_STATE, MEMBERSHIP_ACTIONS, SCREEN_ACTIONS, WORDS
@@ -160,8 +160,9 @@ def _sessions(ctx, now: int):
     """Today's sessions from the calendar (an empty mapping when today does not trade)."""
     today = datetime.fromtimestamp(now / 1000, IST).date()
     calendar = ctx.ensure_calendar()
-    windows = calendar.windows() if hasattr(calendar, "windows") else {}
-    return sessions_of(today, trading_day=calendar.is_trading_day(today), window=windows.get(today))
+    return sessions_of(
+        today, trading_day=calendar.is_trading_day(today), window=events.day_window(calendar, today)
+    )
 
 
 def _session_key(now: int) -> int:
@@ -170,8 +171,9 @@ def _session_key(now: int) -> int:
 
 def _sessions_on(ctx, day):
     calendar = ctx.ensure_calendar()
-    windows = calendar.windows() if hasattr(calendar, "windows") else {}
-    return sessions_of(day, trading_day=calendar.is_trading_day(day), window=windows.get(day))
+    return sessions_of(
+        day, trading_day=calendar.is_trading_day(day), window=events.day_window(calendar, day)
+    )
 
 
 def waits_for(

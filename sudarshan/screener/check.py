@@ -199,8 +199,9 @@ def _uni_key(kind_spec: Mapping[str, Any]) -> str:
 
 
 def market_for(day: date, calendar: TradingCalendar, auction: frozenset[str], now: int) -> Market:
-    windows = calendar.windows() if hasattr(calendar, "windows") else {}
-    sessions = sessions_of(day, trading_day=calendar.is_trading_day(day), window=windows.get(day))
+    sessions = sessions_of(
+        day, trading_day=calendar.is_trading_day(day), window=events.day_window(calendar, day)
+    )
     previous = previous_trading_day(day, calendar.is_trading_day)
     return Market(
         day_key(day), sessions, day_key(previous) if previous else 0, {},
