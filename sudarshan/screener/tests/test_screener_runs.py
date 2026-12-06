@@ -298,3 +298,45 @@ def test_the_digest_seals_under_the_alerts_purpose_only_and_carries_x3_units():
     assert digests.change_pct(9875, 10000) == "-1.25" and Decimal(
         digests.change_pct(10001, 10000)
     ) == Decimal("0.01")
+
+
+# ---- each instrument is judged on its own indicators (readiness check, v0.21.0) ----------------
+class _OwnCandles:
+    """A source whose members hold different candles: A falls under its average, B rises over
+    its own, C holds one candle fewer (a candle without a trade, as after a feed outage)."""
+
+    CLOSES = {"AAA": [100, 100, 100, 100, 90], "BBB": [10, 10, 10, 10, 20], "CCC": [10, 10, 30]}
+
+    def subject(self, member, plan, boundary):
+        closes = [c * 100 for c in self.CLOSES[member.symbol]]
+        start = "09:15" if len(closes) == 5 else "09:25"
+        return Subject(member.symbol, {5: series(5, ladder("2026-10-28", start, 5, closes))})
+
+    def prices(self, member):
+        return (None, None)
+
+
+@pytest.mark.parametrize("order", [(0, 1, 2), (2, 1, 0), (1, 0, 2)])
+def test_each_instrument_is_judged_on_its_own_indicators_whatever_the_order(order):
+    """One memo for the whole run gave every instrument after the first the first one's SMA: in
+    this order B (20 against its own 13.33) read as a miss against A's 96.67, in the other A
+    read as a hit against B's; and C, with fewer candles, failed the run with an IndexError."""
+    raw = {
+        **SPEC,
+        "where": {
+            "id": "c1",
+            "left": {"field": "close", "tf": 5},
+            "op": "gt",
+            "right": {"ind": "sma", "p": {"length": 3, "source": "close"}, "tf": 5},
+        },
+        "run": {"on": "close", "tf": 5},
+    }
+    raw.pop("rank")
+    plan = spec.compile_plan(spec.check(raw))
+    members = [MEMBERS[i] for i in order]
+    ctx = Context(ms("2026-10-28", "09:40"), 20261028, 20261027)
+    judged = asyncio.run(evaluate(plan, members, _OwnCandles(), ctx))
+    found = {j.member.symbol: j.outcome for j in judged}
+    assert found["AAA"].kind == "miss", "90 is under its own average of 96.67"
+    assert found["BBB"].kind == "hit" and found["BBB"].values["c1"]["r"] == "13.33"
+    assert found["CCC"].kind == "hit" and found["CCC"].values["c1"]["r"] == "16.67"

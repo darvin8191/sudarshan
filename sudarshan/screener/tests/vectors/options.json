@@ -122,6 +122,14 @@
       "RELIANCE": {"spot": 120000, "strikes": [
         {"strike": 120000, "ce_oi": 10, "pe_oi": 5, "ce_iv": 20.0, "pe_iv": 22.0, "ce_ltp": 3000, "pe_ltp": 2500}]}
     },
+    "monthly": {
+      "NIFTY": {"spot": 2587500, "strikes": [
+        {"strike": 2585000, "ce_oi": 90000, "pe_oi": 95000, "ce_iv": 15.0, "pe_iv": 16.0, "ce_ltp": 41000, "pe_ltp": 38000},
+        {"strike": 2590000, "ce_oi": 80000, "pe_oi": 85000, "ce_iv": 14.0, "pe_iv": 15.0, "ce_ltp": 38000, "pe_ltp": 40000},
+        {"strike": 2595000, "ce_oi": 70000, "pe_oi": 75000, "ce_iv": 13.0, "pe_iv": 14.0, "ce_ltp": 35000, "pe_ltp": 43000}]},
+      "BANKNIFTY": {"spot": 5500000, "strikes": [
+        {"strike": 5500000, "ce_oi": 100, "pe_oi": 250, "ce_iv": 16.0, "pe_iv": 17.0, "ce_ltp": 90000, "pe_ltp": 88000}]}
+    },
     "iv_history": {"NIFTY": [10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0, 20.0, 21.0, 22.0, 23.0, 24.0, 25.0, 26.0, 27.0, 28.0]},
     "iv_ago": {"NIFTY": {"5": 10.0}},
     "vix_now": 14.0,
@@ -134,15 +142,20 @@
       {"id": "W5", "what": "straddle", "underlying": "NIFTY", "expect": 28000},
       {"id": "W6", "what": "iv_change", "underlying": "NIFTY", "tf": 5, "expect": 25.0},
       {"id": "W7", "what": "iv_change", "underlying": "NIFTY", "tf": 15, "expect": {"why": "no_data", "detail": ["iv"]}},
-      {"id": "W8", "what": "iv_rank", "underlying": "NIFTY", "expect": 13.88888888888889},
-      {"id": "W9", "what": "iv_pct", "underlying": "NIFTY", "expect": "300/19"},
+      {"id": "W8", "what": "iv_rank", "underlying": "NIFTY", "expect": 30.555555555555557,
+       "note": "the monthly expiry's ATM IV (15.5) among the stored days, which are that expiry's; the nearest expiry's 12.5 gave 13.89"},
+      {"id": "W9", "what": "iv_pct", "underlying": "NIFTY", "expect": "600/19",
+       "note": "six stored days are under the monthly ATM IV of 15.5; the nearest expiry's 12.5 gave 300/19"},
       {"id": "W10", "what": "pcr", "underlying": "self", "own": "RELIANCE", "expect": "1/2"},
       {"id": "W11", "what": "pcr", "underlying": "self", "own": null, "expect": {"why": "no_options", "detail": ["self"]}},
       {"id": "W12", "what": "pcr", "underlying": "self", "own": "TCS", "expect": {"why": "no_options", "detail": ["TCS"]}},
       {"id": "W13", "what": "pcr", "underlying": "BANKNIFTY", "own": "NIFTY", "expect": "5/2", "note": "a named underlying ignores the row's own"},
       {"id": "W14", "what": "iv_rank", "underlying": "BANKNIFTY", "expect": {"why": "short_store", "detail": [1, 20]}},
       {"id": "W15", "what": "vix_rank", "underlying": "NIFTY", "expect": 22.22222222222222},
-      {"id": "W16", "what": "vix_pct", "underlying": "NIFTY", "expect": "400/19"}
+      {"id": "W16", "what": "vix_pct", "underlying": "NIFTY", "expect": "400/19"},
+      {"id": "W17", "what": "iv_rank", "underlying": "self", "own": "RELIANCE", "expect": {"why": "no_options", "detail": ["RELIANCE"]},
+       "note": "its nearest window is followed, its monthly legs are not: never a rank from the nearest expiry"},
+      {"id": "W18", "what": "atm_iv", "underlying": "NIFTY", "expect": 12.5, "note": "ATM IV itself stays the nearest expiry's"}
     ]
   }
 }

@@ -280,7 +280,9 @@ def test_results_runs_run_since_membership_and_pins_read_a_recorded_run(tmp_path
             status, body = await client.op("universes")
             kinds = {u["kind"] for u in body["data"]["universes"]}
             assert "fno_stocks" in kinds and "watchlist" not in kinds
-            assert any(u["note"] for u in body["data"]["universes"] if u["kind"] == "index_list")
+            # only the NIFTY lists this release carries a file for are offered (v0.21.0)
+            lists = {u["id"] for u in body["data"]["universes"] if u["kind"] == "index_list"}
+            assert lists == {"NIFTY50", "NIFTYBANK"}
             status, body = await client.op("preview", spec=SPEC)
             assert status == 200 and body["data"]["count"] == 0 and body["data"]["label"]
             status, body = await client.op("preview", screen_id=screen["id"])

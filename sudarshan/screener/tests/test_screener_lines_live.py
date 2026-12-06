@@ -244,3 +244,39 @@ def test_the_owners_replay_command_reads_the_lines_universes_from_screener_db(tm
     assert code == check.CLEAN, said
     at_930 = [line for line in said if line.startswith("09:30  Index lines")]
     assert at_930 and "2 matched" in at_930[0] and "not checked" not in at_930[0], said
+
+
+def test_a_check_after_the_close_reads_the_chain_as_it_stood_at_the_close(world):
+    """An after-close screen is checked at 16:05, twenty minutes and more after the last option
+    frame: every frame was "older than 2 minutes", so PCR, max pain, ATM IV, the straddle and
+    the IV ranks read "no option price yet" at every such check (the IV extremes preset could
+    never have matched). A run after the F&O close reads the frames as they stood at the close."""
+    store, source, clock, _ = world
+    stored = spec.check(
+        {**SCREEN, "where": SCREEN["where"]["all"][0], "run": {"on": "after_close"}}
+    )
+    store.write(OWNER, lambda tx: tx.screen_insert("PCR", stored, "active", ms(DAY, "09:00")))
+    source.new_day(clock["now"])
+    specs = runtime._active_universes(store)
+    source.refresh_universes(specs, clock["now"])
+    at = ms(DAY, "09:15:01")
+    source.on_frame(NIFTY, json.dumps(frames_at(at, 0)[0][1]).encode(), at)
+    source.refresh_universes(specs, at, reuse=True)
+    closes = chains.closes_of(source.market.sessions)
+    last = closes["fo_close"] - 20_000  # the last frames, twenty seconds before the F&O close
+    source.on_frame(HEALTH, health(last), last)
+    for key, body in frames_at(last, 10):
+        source.on_frame(key, json.dumps(body).encode(), last)
+    found = chains.operands(spec.compile_plan(stored))
+    pcr = next(op for op in found if getattr(op, "what", "") == "pcr")
+    clock["now"] = closes["fo_close"] + 25 * 60_000  # the check after the close
+    view = source.context(closes["index_close"], source.market.today).options
+    assert str(view(pcr, None)) == "3/2", "puts 7,500 over calls 5,000, as at the close"
+    # during the session a frame older than two minutes is still left out
+    early = ms(DAY, "10:00")
+    assert not chains.fresh({"ts_recv": early}, early + chains.STALE_MS + 1, closes["fo_close"])
+    assert chains.fresh({"ts_recv": early}, early + chains.STALE_MS, closes["fo_close"])
+    # and a frame that stopped long before the close is not read as the closing figure
+    assert not chains.fresh(
+        {"ts_recv": last - 10 * 60_000}, clock["now"] + 3_600_000, closes["fo_close"]
+    )

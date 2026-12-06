@@ -146,6 +146,11 @@ is its first trading day.**
   longer makes the page wider than the phone or hides its bottom bar.
 
 ### The screener's index and option figures, and the day's closing record (both off)
+- **Leave the screener off with this release.** A full rehearsal after this release was frozen
+  found two faults, fixed in v0.21.0: every stock after the first in a run was judged on the
+  first stock's moving averages, RSI and other indicators, and one screen on NIFTY 100, 200 or 500
+  stopped every screen from being checked. Switch the screener, and the day's closing record, on
+  from v0.21.0, following its steps.
 - **The screener** (still off) can now work out index and option figures in its live checks and
   in the replay check: relative strength against NIFTY 50 or NIFTY BANK, PCR, max pain, ATM IV,
   IV change, the ATM straddle and India VIX. Until now such lines always said "Not checked". It
