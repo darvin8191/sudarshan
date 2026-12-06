@@ -355,7 +355,14 @@ function PlanTab({
                   : 'Every sandbox trade pays brokerage and statutory charges. They are taken from the available balance when the order fills.'}
             </p>
           </div>
-          <Switch id="charges-enabled" checked={enabled} onCheckedChange={onEnabled} />
+          {/* SUDARSHAN: the 44 x 24 switch takes a tap 12 px around it, a 48 dp target (rules
+              file); the label's words still toggle it. */}
+          <Switch
+            id="charges-enabled"
+            checked={enabled}
+            onCheckedChange={onEnabled}
+            className="relative after:absolute after:-inset-3 after:content-['']"
+          />
         </CardContent>
       </Card>
 
