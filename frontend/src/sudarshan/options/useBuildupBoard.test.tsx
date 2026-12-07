@@ -10,16 +10,16 @@ vi.mock('@/lib/MarketDataManager', () => import('@/test/marketDataHarness'))
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   readFutures: vi.fn(),
+  readOiRecord: vi.fn(),
 }))
 
 import { fakeClock, frames } from '@/test/frames'
 import { feed } from '@/test/marketDataHarness'
-import { type BoardFuture, type OiRecordRead, readFutures } from './api'
+import { type BoardFuture, type OiRecordRead, readFutures, readOiRecord } from './api'
 import {
   BOARD_CAP,
   boardRows,
   type RecordReader,
-  recordNotKept,
   recordOf,
   useBuildupBoard,
 } from './useBuildupBoard'
@@ -57,6 +57,7 @@ const recorded = (
       oi,
       at: T0 - 20 * 3_600_000,
     })),
+    words: 'made up',
   },
 })
 
@@ -81,6 +82,7 @@ beforeEach(() => {
   fakeClock()
   vi.setSystemTime(T0)
   vi.mocked(readFutures).mockReset().mockResolvedValue(listOf(LIST))
+  vi.mocked(readOiRecord).mockReset().mockResolvedValue({ state: 'off' })
 })
 
 afterEach(() => {
@@ -125,10 +127,14 @@ describe('what the board reads, and when', () => {
     expect(record).toHaveBeenCalledTimes(2)
   })
 
-  it('asks the server nothing for the record until the record keeps stock futures', async () => {
-    expect(await recordNotKept(new AbortController().signal)).toEqual({ state: 'off' })
+  it("reads the screener's record of open interest unless a reader is given", async () => {
+    vi.mocked(readOiRecord).mockResolvedValue(recorded(20261204, 20261204, [['ACME', 500_000]]))
     const { result } = await mount()
-    expect(result.current.record).toEqual({ kind: 'off' })
+    expect(readOiRecord).toHaveBeenCalledTimes(1)
+    expect(result.current.record).toMatchObject({ kind: 'ok', session: 20261204 })
+    vi.mocked(readOiRecord).mockClear()
+    await mount(async () => ({ state: 'off' }))
+    expect(readOiRecord).not.toHaveBeenCalled()
   })
 
   it('follows every future in Quote mode and lets them all go on leaving', async () => {
@@ -181,6 +187,7 @@ describe('the rows', () => {
       kind: 'ok',
       session: 20261204,
       at: T0 - 20 * 3_600_000,
+      yesterday: false, // Monday's session before is Friday's
     })
     act(() => {
       tick('NIFTY', { ltp: 26_130, prev_close: 26_000, oi: 1_050_000 })
@@ -193,8 +200,8 @@ describe('the rows', () => {
     expect(by().NIFTY.changePct).toBeCloseTo(0.5)
     expect(by().NIFTY.oiChangePct).toBeCloseTo(5)
     expect(by().ACME.state).toBe('long_unwinding')
-    // No figure from yesterday for a contract the record does not list: unknown, and said so.
-    expect(by().ZEDCO).toMatchObject({ state: 'unknown', prevOi: null, newToday: true })
+    // No figure in the record for a contract it does not list: unknown, and said so.
+    expect(by().ZEDCO).toMatchObject({ state: 'unknown', prevOi: null, noFigure: true })
     expect(by().ZEDCO.oi).toBe(70_000)
     act(() => {
       tick('NIFTY', { ltp: 25_900, oi: 1_050_000 })
@@ -212,13 +219,13 @@ describe('the rows', () => {
     const acme = result.current.rows.find((row) => row.underlying === 'ACME')
     expect(acme).toMatchObject({ ltp: 1010, oi: 480_000, prevOi: null, state: 'unknown' })
     expect(acme?.oiChangePct).toBeNull()
-    expect(acme?.newToday).toBe(false)
+    expect(acme?.noFigure).toBe(false)
     expect(acme?.changePct).toBeCloseTo(1)
   })
 
   it('measures nothing from a record that is not the session before today', () => {
-    const old = recordOf(recorded(20261203, 20261204, [['ACME', 500_000]]))
-    expect(old.state).toEqual({ kind: 'missed', expected: 20261204 })
+    const old = recordOf(recorded(20261203, 20261204, [['ACME', 500_000]]), '2026-12-07')
+    expect(old.state).toEqual({ kind: 'missed', expected: 20261204, yesterday: false })
     expect(old.prevOi.size).toBe(0)
     const rows = boardRows(
       [fut('ACME')],
@@ -240,14 +247,51 @@ describe('the rows', () => {
   })
 
   it('reads every other answer of the record as what it is', () => {
-    expect(recordOf(null).state).toEqual({ kind: 'reading' })
-    expect(recordOf({ state: 'off' }).state).toEqual({ kind: 'off' })
-    expect(recordOf({ state: 'failed' }).state).toEqual({ kind: 'failed' })
-    // Kept, but nothing recorded yet.
-    expect(
-      recordOf({ state: 'ok', record: { session: null, expected: 20261204, rows: [] } }).state
-    ).toEqual({ kind: 'off' })
-    expect(recordOf(recorded(20261204, 20261204, [])).state).toEqual({ kind: 'off' })
+    const monday = '2026-12-07'
+    expect(recordOf(null, monday).state).toEqual({ kind: 'reading' })
+    expect(recordOf({ state: 'off' }, monday).state).toEqual({
+      kind: 'off',
+      expected: null,
+      yesterday: false,
+    })
+    expect(recordOf({ state: 'failed' }, monday).state).toEqual({ kind: 'failed' })
+    // Kept, but nothing recorded yet: the session before today is named.
+    const nothing = { session: null, expected: 20261204, rows: [], words: 'made up' }
+    expect(recordOf({ state: 'ok', record: nothing }, monday).state).toEqual({
+      kind: 'off',
+      expected: 20261204,
+      yesterday: false,
+    })
+    // The session before today, with no figure for any of these futures: in use, every row unknown.
+    expect(recordOf(recorded(20261204, 20261204, []), monday).state).toEqual({
+      kind: 'ok',
+      session: 20261204,
+      at: null,
+      yesterday: false,
+    })
+  })
+
+  it('calls a session yesterday only when it was the calendar day before today', () => {
+    // Tuesday measures from Monday: yesterday. Monday measures from Friday: never yesterday.
+    expect(recordOf(recorded(20261207, 20261207, [['ACME', 1]]), '2026-12-08').state).toMatchObject(
+      { kind: 'ok', yesterday: true }
+    )
+    expect(recordOf(recorded(20261204, 20261204, [['ACME', 1]]), '2026-12-07').state).toMatchObject(
+      { kind: 'ok', yesterday: false }
+    )
+    // Saturday's session before is Friday, the day before: yesterday is true there.
+    expect(recordOf(recorded(20261204, 20261204, [['ACME', 1]]), '2026-12-05').state).toMatchObject(
+      { kind: 'ok', yesterday: true }
+    )
+    // A month's turn: 1 Dec measures from 30 Nov.
+    expect(recordOf(recorded(20261130, 20261130, [['ACME', 1]]), '2026-12-01').state).toMatchObject(
+      { kind: 'ok', yesterday: true }
+    )
+    expect(recordOf(recorded(20261204, 20261207, []), '2026-12-08').state).toEqual({
+      kind: 'missed',
+      expected: 20261207,
+      yesterday: true,
+    })
   })
 
   it('takes a failed read of the record as a failure, never as figures', async () => {

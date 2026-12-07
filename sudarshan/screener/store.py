@@ -1341,6 +1341,21 @@ class Tx:
         found = self.conn.execute(select(t.c.key, t.c.oi).where(t.c.session == session))
         return {key: int(oi) for key, oi in found}
 
+    def oi_session_before(self, session: int) -> int | None:
+        """The newest session the record holds before ``session`` (today), through its index:
+        the build-up board's yesterday when it is the trading session before today (N6.1)."""
+        t = self._t("oi_daily")
+        return self.conn.execute(
+            select(func.max(t.c.session)).where(t.c.session < session)
+        ).scalar()
+
+    def oi_rows(self, session: int) -> list[dict[str, Any]]:
+        """One session's rows: each key's open interest and when its frame came in."""
+        t = self._t("oi_daily")
+        return self._all(
+            select(t.c.key, t.c.oi, t.c.at).where(t.c.session == session).order_by(t.c.key)
+        )
+
     def vix_put(self, session: int, vix: str | None) -> int:
         """India VIX's close on the session's IV rows (written at the OI instant)."""
         t = self._t("iv_daily")

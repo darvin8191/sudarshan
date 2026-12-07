@@ -33,7 +33,7 @@ import { SymbolSheet } from '@/sudarshan/watchlist/SymbolSheet'
 import { Change, Chips, dash, filterOf, StateTag } from './BuildupParts'
 import { BuildupStrikes, INDEX_CHOICES, indexChoice } from './BuildupStrikes'
 import { countStates, type Filter, NAMED, rankRows, STATE_HELP, STATE_WORDS } from './buildup'
-import { futureName, recordWords, TODAY_SO_FAR } from './buildupWords'
+import { futureName, noFigureWords, recordWords, TODAY_SO_FAR } from './buildupWords'
 import { liveRow } from './StrikeEntry'
 import { useSheets } from './sheets'
 import { type BoardRow, type RecordReader, useBuildupBoard } from './useBuildupBoard'
@@ -48,7 +48,16 @@ const QUIET =
 const NOTE = 'text-sm font-semibold text-[color:var(--text-secondary)]'
 
 const Row = memo(
-  function Row({ row, onMore }: { row: BoardRow; onMore: (key: string) => void }) {
+  function Row({
+    row,
+    noFigure,
+    onMore,
+  }: {
+    row: BoardRow
+    /** What a row with no figure in the record says ("no figure from Fri 4 Dec"). */
+    noFigure: string | null
+    onMore: (key: string) => void
+  }) {
     const name = futureName(row.underlying, row.expiry)
     return (
       <li
@@ -72,7 +81,7 @@ const Row = memo(
             </span>
           </span>
           <span className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
-            <StateTag state={row.state} newToday={row.newToday} />
+            <StateTag state={row.state} noFigure={row.noFigure ? noFigure : null} />
             <span className="ml-auto inline-flex items-baseline gap-1.5 text-xs font-semibold text-[color:var(--text-secondary)]">
               <span>OI {row.oi === null ? dash : oiWords(row.oi)}</span>
               <Change value={row.oiChangePct} decimals={1} />
@@ -93,13 +102,14 @@ const Row = memo(
   },
   (before, after) =>
     before.onMore === after.onMore &&
+    before.noFigure === after.noFigure &&
     before.row.key === after.row.key &&
     before.row.ltp === after.row.ltp &&
     before.row.changePct === after.row.changePct &&
     before.row.oi === after.row.oi &&
     before.row.oiChangePct === after.row.oiChangePct &&
     before.row.state === after.row.state &&
-    before.row.newToday === after.row.newToday
+    before.row.noFigure === after.row.noFigure
 )
 
 const Calendar = memo(MarketCalendarSource)
@@ -107,7 +117,7 @@ const Calendar = memo(MarketCalendarSource)
 export function BuildupBoard({
   record,
 }: {
-  /** Reads yesterday's open interest; left out, the board asks nothing and says it is not kept. */
+  /** Reads the last session's open interest; left out, the screener's `oi_record`. */
   record?: RecordReader
 }) {
   const [query, setQuery] = useSearchParams()
@@ -125,6 +135,7 @@ export function BuildupBoard({
   const board = useBuildupBoard({ marketOpen, now, enabled: ready && index === null, record })
   const filter = filterOf(query.get('state'))
   const known = board.record.kind === 'ok'
+  const noFigure = noFigureWords(board.record)
 
   const pick = useCallback(
     (next: Filter) => {
@@ -263,7 +274,8 @@ export function BuildupBoard({
               ))}
               <li>
                 A state is named once the price has moved 0.1% from the previous close and open
-                interest 1% from the last session's record. {TODAY_SO_FAR}
+                interest 1% from the last session's record; a future that record has no figure for
+                shows none. {TODAY_SO_FAR}
               </li>
             </ul>
           </details>
@@ -277,7 +289,7 @@ export function BuildupBoard({
             <p data-buildup-empty="true" className={NOTE}>
               {known
                 ? `No future is in ${STATE_WORDS[filter === 'all' ? 'none' : filter].toLowerCase()} just now.`
-                : 'A state is named only once yesterday’s open interest is known. All shows every future.'}
+                : 'A state is named only once the last session’s open interest is known. All shows every future.'}
             </p>
           ) : (
             <ul
@@ -285,7 +297,7 @@ export function BuildupBoard({
               className="rounded-[1.125rem] border border-[color:var(--border-subtle)] bg-card shadow-[var(--shadow-card)]"
             >
               {shown.map((row) => (
-                <Row key={row.key} row={row} onMore={openRow} />
+                <Row key={row.key} row={row} noFigure={noFigure} onMore={openRow} />
               ))}
             </ul>
           )}

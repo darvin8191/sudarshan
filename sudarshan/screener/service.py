@@ -9,7 +9,7 @@ and the sealed local API on 127.0.0.1:5584.
 * **The day's record alone** (``SUDARSHAN_SCREENER`` off, ``SUDARSHAN_SCREENER_RECORD`` on): the
   store is opened and only the feed job runs, with no screen's universe: it follows the record's
   keys inside the record's window and nothing outside it (runtime.record_specs). The API answers
-  ``state`` as off with ``record: "on"``, and ``day_record``; every other op as off.
+  ``state`` as off with ``record: "on"``, ``day_record`` and ``oi_record``; every other op as off.
 * **The store** is opened once at start and closed on stop. The loop never does store work: the
   store owns its one writer thread and ``close_store`` ends it (S13).
 * **Jobs** register from their own modules with ``@job("name")`` (the run scheduler, the outbox,

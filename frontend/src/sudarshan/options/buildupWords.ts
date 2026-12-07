@@ -1,7 +1,8 @@
 /**
  * The sentences of the build-up board (M11.11, N6.4), free of React. Each says what the board
  * measures from, or why it measures nothing, and what happens next. Never an instruction, never a
- * forecast.
+ * forecast. A session is called "yesterday" only when it was the calendar day before today;
+ * otherwise it is named ("Fri 4 Dec"), and a session that is not known is "the last session".
  */
 import type { RecordState } from './useBuildupBoard'
 
@@ -11,7 +12,6 @@ const DAY = new Intl.DateTimeFormat('en-IN', {
   day: 'numeric',
   month: 'short',
 })
-const WEEKDAY = new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', weekday: 'long' })
 const MONTH = new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', month: 'short' })
 const IST_MINUTE = new Intl.DateTimeFormat('en-IN', {
   timeZone: 'Asia/Kolkata',
@@ -36,28 +36,39 @@ export function futureName(underlying: string, expiry: string): string {
 
 export const STEPS = 'Upstox sends OI in steps, not with every trade.'
 export const PRICES_ONLY = 'so the board shows prices and open interest only.'
-export const NEW_TODAY = 'new today: no figure from yesterday'
+/** When SUDARSHAN keeps the figure from: the record's first close after it is turned on. */
+export const KEPT_FROM =
+  'SUDARSHAN keeps it from the first close after the daily record is turned on.'
 export const TODAY_SO_FAR = 'It describes today so far; it does not say what comes next.'
+
+/** "Yesterday's", "Fri 4 Dec's", or "The last session's" when the session is not known. */
+function whose(session: number | null, yesterday: boolean): string {
+  if (session === null) return "The last session's"
+  return yesterday ? "Yesterday's" : `${sessionDay(session)}'s`
+}
 
 /** The line under the board's title: what OI change is measured from, or why there is none. */
 export function recordWords(record: RecordState): string {
   switch (record.kind) {
     case 'reading':
-      return "Reading yesterday's open interest."
+      return "Reading the last session's open interest."
     case 'ok': {
       const at = record.at === null ? '' : `, ${IST_MINUTE.format(record.at)}`
-      return `OI change is since the last session's record (${sessionDay(record.session)}${at}). ${STEPS}`
+      const which = record.yesterday ? "yesterday's record" : "the last session's record"
+      return `OI change is since ${which} (${sessionDay(record.session)}${at}). ${STEPS}`
     }
     case 'off':
-      return `Yesterday's open interest was not recorded, ${PRICES_ONLY} SUDARSHAN's daily record does not keep stock futures yet.`
-    case 'missed': {
-      const whose =
-        record.expected === null
-          ? "The last session's"
-          : `${WEEKDAY.format(dayOf(record.expected))}'s`
-      return `${whose} record is missing (the server was not running at 15:50), ${PRICES_ONLY} OI change returns after the next recorded close.`
-    }
+      return `${whose(record.expected, record.yesterday)} open interest was not recorded, ${PRICES_ONLY} ${KEPT_FROM}`
+    case 'missed':
+      // Named, never explained: the record cannot tell a stopped server from a switch turned off.
+      return `${whose(record.expected, record.yesterday)} record is missing, ${PRICES_ONLY} OI change returns after the next recorded close.`
     case 'failed':
-      return `Yesterday's open interest could not be read just now, ${PRICES_ONLY} It is read again when you open the board.`
+      return `The last session's open interest could not be read just now, ${PRICES_ONLY} It is read again when you open the board.`
   }
+}
+
+/** Beside a future the record in use has no figure for: which record, never a guessed reason. */
+export function noFigureWords(record: RecordState): string | null {
+  if (record.kind !== 'ok') return null
+  return `no figure from ${record.yesterday ? 'yesterday' : sessionDay(record.session)}`
 }

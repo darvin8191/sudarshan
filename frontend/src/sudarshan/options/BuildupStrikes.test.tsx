@@ -14,6 +14,7 @@ vi.mock('./api', async (original) => ({
   readListing: vi.fn(),
   readChain: vi.fn(),
   readFallback: vi.fn(),
+  readOiRecord: vi.fn(),
 }))
 const calendar = vi.hoisted(() => {
   const state = { open: true as boolean }
@@ -34,7 +35,7 @@ vi.mock('@/components/auth/AuthSync', () => ({ syncSession: vi.fn(async () => {}
 import { useAuthStore } from '@/stores/authStore'
 import { frames } from '@/test/frames'
 import { feed } from '@/test/marketDataHarness'
-import { readChain, readFallback, readFutures, readListing } from './api'
+import { readChain, readFallback, readFutures, readListing, readOiRecord } from './api'
 import { chainOf, EXPIRY, LISTING, NOW, symbolOf } from './fixtures'
 import OptionsPage from './OptionsPage'
 
@@ -85,6 +86,7 @@ beforeEach(() => {
   calendar.state.open = true
   useAuthStore.setState({ apiKey: 'test-key', sessionChecked: true, brokerSessionExpired: false })
   vi.mocked(readFutures).mockReset()
+  vi.mocked(readOiRecord).mockReset().mockResolvedValue({ state: 'off' })
   vi.mocked(readListing)
     .mockReset()
     .mockResolvedValue({ state: 'ok', words: null, listing: LISTING })

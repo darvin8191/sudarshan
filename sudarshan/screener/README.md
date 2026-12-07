@@ -350,16 +350,24 @@ clock's sessions:
   value by the cash close on the IV rows.
 
 From 15:10 to a minute after the second instant it follows the two indices, India VIX, each
-underlying's nearest expiry (21 strikes), its monthly expiry's ATM strike and one each side, and
-the futures of the nearest two expiries, beside the screens' instruments and outside their key
-limit (about 100 keys inside the screener's feed quota); outside that window, nothing. A figure
+underlying's nearest expiry (21 strikes), its monthly expiry's ATM strike and one each side, the
+futures of the nearest two expiries, and the nearest future not expiring that day of every
+underlying on NFO and of BFO's indices (about 210, the build-up board's yesterday: on an expiry
+day the next month), beside the screens' instruments and outside their key limit (about 310 keys
+inside the screener's feed quota of 700; a key a screen follows too counts once); outside that
+window, nothing. What the quota cannot hold is cut from the futures first, then the index sets,
+and the journal and `/health` (`parts.record.left_out`, by set) say how many. A figure
 that cannot be measured is left empty with its reason (`missed`); an instant the service was not
 running at stays empty, and `/health`'s `record` part says so. A holiday writes nothing.
 
 The record runs whenever the screener is on. With the screener off, `SUDARSHAN_SCREENER_RECORD`
 on runs it alone: the store opens, only the feed job runs, no screen is judged, and the API
-answers `state` as off (with `record: "on"`) and `day_record` (one underlying's recorded
-sessions, its IV rank and percentile once 20 are recorded). It ships off.
+answers `state` as off (with `record: "on"`), `day_record` (one underlying's recorded
+sessions, its IV rank and percentile once 20 are recorded) and `oi_record` (the build-up
+board's yesterday: the futures' open interest of the newest recorded session before today, with
+`expected`, the trading session before today; the rows come only when the two are the same, each
+with today's OpenAlgo symbol, so a missed session is named and never measured from). It ships
+off; with both switches off the board says the record is not kept.
 
 A run reads the record: "OI since yesterday's close" takes the previous session's row, IV rank and
 percentile the stored sessions before today, India VIX's rank its recorded closes, and IV change

@@ -64,6 +64,27 @@ function boardTick(symbol: string, step: number) {
 }
 
 /**
+ * N6.1: the record's answer on Mon 16 Nov, the session before being Fri 13 Nov. Kept: each board
+ * future's open interest at that close, about 5% under today's first figure for every other one
+ * and about 5% over it for the rest, so the made-up ticks show all four states and one with no
+ * clear build-up. Missed: the newest record is Thursday's, so nothing is measured.
+ */
+function oiRecord(kept: boolean) {
+  const rows = BOARD.map((each, i) => {
+    const today = boardTick(each.symbol, 0).oi
+    return {
+      symbol: each.symbol,
+      exchange: each.exchange,
+      oi: Math.round(i % 2 === 0 ? today / 1.05 : today * 1.05),
+      at: ist('2026-11-13', '15:50'),
+    }
+  })
+  return kept
+    ? { session: 20261113, expected: 20261113, rows, words: 'Open interest at the close of Fri 13 Nov, the session before today.' }
+    : { session: 20261112, expected: 20261113, rows: [], words: "Fri 13 Nov's record is missing: no open interest was recorded at its close." }
+}
+
+/**
  * N8.4 (GA12): requests to the app's server that no fixture of the test in hand answers. Each is
  * refused and listed, and the test fails on it: a read nobody answers is a read nobody checked.
  */
@@ -143,6 +164,8 @@ interface State {
   marketOpen: boolean
   lapsed?: boolean
   chainState?: 'ok' | 'unavailable'
+  /** N6.1: the daily record of open interest: off as it ships, kept, or Friday's missed. */
+  record?: 'off' | 'kept' | 'missed'
 }
 
 /** Answers the app's calls and plays the feed; returns ways to send the open sockets ticks. */
@@ -161,7 +184,7 @@ async function serve(page: Page, state: State, path = '/options/NFO/NIFTY', head
     start_time: ist(day, window[0]),
     end_time: ist(day, window[1]),
   }))
-  const seen = { chain: 0, orders: 0, record: 0, futures: 0, history: [] as string[], subscribed: new Map<string, string>() }
+  const seen = { chain: 0, orders: 0, record: 0, oiRecord: 0, futures: 0, history: [] as string[], subscribed: new Map<string, string>() }
   /** A leg's candles for today, from 09:15 to now, at the interval asked: made up, flat near its price. */
   const history = (body: { symbol?: string; interval?: string; end_date?: string }) => {
     const symbol = String(body.symbol ?? '')
@@ -250,6 +273,13 @@ async function serve(page: Page, state: State, path = '/options/NFO/NIFTY', head
     '/sudarshan/screener/api/day_record': () => {
       seen.record += 1
       return json({ status: 'success', enabled: false, data: null, message: 'The screener is switched off.' })
+    },
+    // N6.1: the futures' open interest at the last session's close, off as it ships.
+    '/sudarshan/screener/api/oi_record': () => {
+      seen.oiRecord += 1
+      if ((state.record ?? 'off') === 'off')
+        return json({ status: 'success', enabled: false, data: null, message: 'The screener is switched off on the server.' })
+      return json({ status: 'success', enabled: true, data: oiRecord(state.record === 'kept') })
     },
     // N6.3: the build-up board's list, from the master and the calendar.
     '/sudarshan/options/api/futures': () => {
@@ -819,7 +849,7 @@ test.describe('the options screen at 360 x 800', () => {
 // M11.11 (N6.4, N6.5): the F&O build-up board, a view of this page at /options?view=buildup.
 const BOARD_PATH = '/options?view=buildup'
 const NOT_RECORDED =
-  "Yesterday's open interest was not recorded, so the board shows prices and open interest only."
+  "The last session's open interest was not recorded, so the board shows prices and open interest only."
 
 for (const viewport of [
   { width: 360, height: 800 },
@@ -832,9 +862,11 @@ for (const viewport of [
       const { seen } = await serve(page, OPEN, BOARD_PATH, 'Build-up')
       await expect(page.locator('[data-feed="live"]').first()).toBeVisible()
       await expect(page.locator('[data-board-row]')).toHaveCount(BOARD.length)
-      // Yesterday's open interest is not kept yet: the board says so and names no state.
+      // The record ships off: the board says the last session's open interest was not recorded,
+      // names no state, and does not call Friday yesterday.
       await expect(page.getByText(NOT_RECORDED)).toBeVisible()
       await expect(page.locator('[data-buildup]')).toHaveCount(0)
+      expect(seen.oiRecord, 'one read of the record').toBe(1)
       const first = page.locator('[data-board-row="NFO:STK0124NOV26FUT"]')
       await expect(first).toContainText('STK01 Nov FUT')
       await expect(first).toContainText('₹1,005.95')
@@ -854,6 +886,39 @@ for (const viewport of [
       expect(checks.colourOnly, 'figures told by colour alone').toEqual([])
       expect(await axeFindings(page)).toEqual([])
       await page.screenshot({ path: info.outputPath('buildup-futures.png'), fullPage: true })
+    })
+
+    test('the record kept: each future\'s state in words with its arrows, and the session named', async ({ page }, info) => {
+      const { seen } = await serve(page, { ...OPEN, record: 'kept' }, BOARD_PATH, 'Build-up')
+      await expect(page.locator('[data-feed="live"]').first()).toBeVisible()
+      await expect(page.locator('[data-board-row]')).toHaveCount(BOARD.length)
+      // Monday measures from Friday's close: the session is named, never called yesterday.
+      await expect(page.locator('[data-buildup-record="ok"]')).toHaveText(
+        "OI change is since the last session's record (Fri 13 Nov, 15:50). Upstox sends OI in steps, not with every trade."
+      )
+      for (const state of ['long_buildup', 'short_buildup', 'short_covering', 'long_unwinding']) {
+        const tag = page.locator(`[data-board-row] [data-buildup="${state}"]`).first()
+        await expect(tag).toBeVisible()
+        await expect(tag.locator('[data-direction]')).toHaveCount(2)
+      }
+      await expect(page.locator('[data-board-row="NFO:STK0424NOV26FUT"] [data-buildup]')).toContainText('Long build-up')
+      await expect(page.locator('[data-board-row="NFO:STK0324NOV26FUT"] [data-buildup]')).toContainText('Short covering')
+      await expect(page.locator('[data-board-row="NFO:STK0224NOV26FUT"] [data-buildup]')).toContainText('No clear build-up')
+      await expect(page.locator('[data-board-row="NFO:STK0424NOV26FUT"]')).toContainText('+5.0%')
+      // The chips count the rows' own states, and a chip shows only its state.
+      const counted = await page.locator('[data-board-row] [data-buildup="short_covering"]').count()
+      expect(counted).toBeGreaterThan(0)
+      await page.getByRole('button', { name: `Short covering ${counted}` }).tap()
+      await expect(page.locator('[data-board-row]')).toHaveCount(counted)
+      expect(seen.oiRecord, 'one read of the record, none on a timer').toBe(1)
+      expect(seen.orders, 'no order call').toBe(0)
+
+      const checks = await pageChecks(page)
+      expect(checks.sideways, 'no sideways scroll').toBe(false)
+      expect(checks.small, 'targets under 48 x 48').toEqual([])
+      expect(checks.colourOnly, 'figures told by colour alone').toEqual([])
+      expect(await axeFindings(page)).toEqual([])
+      await page.screenshot({ path: info.outputPath('buildup-recorded.png'), fullPage: true })
     })
 
     test('by strike for NIFTY: each state in words with its arrows, counted in the chips', async ({ page }, info) => {
@@ -886,6 +951,18 @@ for (const viewport of [
     })
   })
 }
+
+test.describe('the build-up board and the daily record', () => {
+  test('a missed session is named and nothing is measured from the older record', async ({ page }) => {
+    const { seen } = await serve(page, { ...OPEN, record: 'missed' }, BOARD_PATH, 'Build-up')
+    await expect(page.locator('[data-board-row]')).toHaveCount(BOARD.length)
+    await expect(page.locator('[data-buildup-record="missed"]')).toHaveText(
+      "Fri 13 Nov's record is missing, so the board shows prices and open interest only. OI change returns after the next recorded close."
+    )
+    await expect(page.locator('[data-buildup]')).toHaveCount(0)
+    expect(seen.oiRecord).toBe(1)
+  })
+})
 
 test.describe('the build-up board when it cannot be real-time', () => {
   test('market closed: says so, never Real-time, and still no state', async ({ page }) => {

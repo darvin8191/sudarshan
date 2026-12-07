@@ -45,6 +45,7 @@ from sudarshan.alerts.market.feedlink import (
 )
 from sudarshan.alerts.market.grain import paise
 from sudarshan.alerts.market.sessions import (
+    INDEX_UNDERLYINGS,
     day_key,
     epoch_ms,
     previous_trading_day,
@@ -78,6 +79,9 @@ log = logging.getLogger("sudarshan.screener")
 CLIENT = "sudarshan-screener"
 #: The universe kind of the day's closing record of one underlying (record.py).
 RECORD = "record"
+#: The record's futures: every F&O underlying's nearest future not expiring today (record.py
+#: ``futures_set``, N6.1). Its name sorts after the index sets', so the feed quota cuts it first.
+RECORD_FUTURES = "record_futures"
 #: The keys one underlying's monthly legs hold: three strikes, a call and a put each.
 MONTHLY_KEYS = 6
 #: The most keys the feed lets this client claim (cross-design X10): the screens' limit can be
@@ -170,6 +174,11 @@ def universe_of(
             if ltp and sessions_to
             else []
         )
+        members = [Member(r.key, r.symbol, r.exchange, r.segment, False) for r in picked]
+    elif kind == RECORD_FUTURES:  # NFO's every underlying, BFO's indices (the build-up board's)
+        bfo = [r for r in master.rows("BFO", ["FUT"]) if r.underlying in INDEX_UNDERLYINGS]
+        listings |= {row.key: row for row in bfo}
+        picked = record.futures_set([*futures, *bfo], today)
         members = [Member(r.key, r.symbol, r.exchange, r.segment, False) for r in picked]
     elif kind == chains.MONTHLY:  # the monthly legs an IV rank line reads (chains.needs)
         ltp, sessions_to = (extra or {}).get("ltp"), (extra or {}).get("sessions_to")
@@ -581,13 +590,16 @@ class LiveSource:
 
     def record_specs(self, now: int) -> list[dict[str, str]]:
         """While the record's window is open (15:10 to a minute after the OI instant): the two
-        indices, India VIX and each underlying's record set."""
+        indices, India VIX, each underlying's record set and every F&O underlying's nearest
+        future not expiring today (N6.1)."""
         inst = self.instants
         if inst is None or not inst.claim_from <= now < inst.claim_until:
             return []
         names = (*record.UNDERLYINGS, chains.VIX)
-        return [chains.bench_spec(n) for n in names] + [
-            {"kind": RECORD, "underlying": u} for u in record.UNDERLYINGS
+        return [
+            *(chains.bench_spec(n) for n in names),
+            *({"kind": RECORD, "underlying": u} for u in record.UNDERLYINGS),
+            {"kind": RECORD_FUTURES},
         ]
 
     def record_moved(self, now: int) -> bool:
@@ -1405,10 +1417,13 @@ def _day_holds(tf, grid) -> int | None:
 
 
 def _record_label(spec: Mapping[str, Any]) -> str:
-    """A record set as the journal and /health name it: "NIFTY strikes and future", "India VIX"."""
+    """A record set as the journal and /health name it: "NIFTY strikes and future", "India VIX",
+    "F&O futures"."""
     underlying = spec.get("underlying") or ""
     if spec.get("kind") == RECORD:
         return f"{underlying} strikes and future"
+    if spec.get("kind") == RECORD_FUTURES:
+        return "F&O futures"
     return {"NIFTY": "NIFTY 50", "BANKNIFTY": "NIFTY BANK", chains.VIX: "India VIX"}.get(
         underlying, underlying
     )

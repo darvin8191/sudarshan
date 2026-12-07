@@ -12,10 +12,11 @@
  * in India (the master and the calendar, not market data); yesterday's record when the board
  * opens and after the socket signs in again. Prices are never read over REST here.
  *
- * Yesterday's open interest is SUDARSHAN's own daily record and nothing else. It is used only when
- * it is the record of the trading session before today; an older one would measure a change over
- * several days and call it today's. Until the record keeps stock futures (N6.1) the reader passed
- * in answers "not kept", and the board then shows prices and open interest with no state at all.
+ * Yesterday's open interest is SUDARSHAN's own daily record and nothing else: the screener's
+ * `oi_record` (N6.1), the futures' closing open interest of the session before today. It is used
+ * only when it is the record of the trading session before today; an older one would measure a
+ * change over several days and call it today's. With the record not kept on the server (the
+ * record and the screener both off) the board shows prices and open interest with no state.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { SymbolData } from '@/lib/MarketDataManager'
@@ -28,6 +29,7 @@ import {
   type OiRecordRead,
   type ReadState,
   readFutures,
+  readOiRecord,
 } from './api'
 import { type BuildupState, buildupState, changePct } from './buildup'
 
@@ -37,20 +39,18 @@ export const BOARD_CAP = 250
 export type RecordReader = (signal: AbortSignal) => Promise<OiRecordRead>
 
 /**
- * The reader until the daily record keeps stock futures (N6.1): nothing is asked of the server,
- * and the board says the record is not kept.
+ * What is known of the last session's open interest. `yesterday` says whether the session named
+ * (the record's, or the one missing) is the calendar day before today in India: only then may the
+ * words say "yesterday". On a Monday the session before is Friday's, and they name it.
  */
-export const recordNotKept: RecordReader = async () => ({ state: 'off' })
-
-/** What is known of yesterday's open interest. */
 export type RecordState =
   | { kind: 'reading' }
   /** In use: the session it is of (YYYYMMDD) and when its newest figure came in. */
-  | { kind: 'ok'; session: number; at: number | null }
-  /** Not kept on this server, or nothing recorded yet. */
-  | { kind: 'off' }
+  | { kind: 'ok'; session: number; at: number | null; yesterday: boolean }
+  /** Not kept on this server, or nothing recorded yet; `expected` when the server named it. */
+  | { kind: 'off'; expected: number | null; yesterday: boolean }
   /** The session before today was not recorded; `expected` is that session. */
-  | { kind: 'missed'; expected: number | null }
+  | { kind: 'missed'; expected: number | null; yesterday: boolean }
   | { kind: 'failed' }
 
 export interface BoardRow {
@@ -71,8 +71,12 @@ export interface BoardRow {
   prevOi: number | null
   oiChangePct: number | null
   state: BuildupState
-  /** The record is in use and has no figure for this contract: it was first listed today. */
-  newToday: boolean
+  /**
+   * The record is in use and has no figure for this contract, so no state is named. Why is not
+   * known here (listed since, a contract not followed at that close, the feed's quota), so the
+   * board never guesses one.
+   */
+  noFigure: boolean
 }
 
 export interface Board {
@@ -92,20 +96,38 @@ const positive = (value: unknown): number | null =>
 const count = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
 
-/** What a read of the record lets the board use: its state, and yesterday's figure by contract. */
-export function recordOf(read: OiRecordRead | null): {
+/** 20261204 as "2026-12-04". */
+const isoOf = (session: number) =>
+  `${Math.floor(session / 10_000)}-${String(Math.floor(session / 100) % 100).padStart(2, '0')}-${String(session % 100).padStart(2, '0')}`
+
+/** The ISO day before `today` (India keeps no summer time, so a day is always 24 hours). */
+const dayBefore = (today: string) =>
+  new Date(Date.parse(`${today}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10)
+
+/**
+ * What a read of the record lets the board use: its state, and the last session's figure by
+ * contract. `today` is the ISO day in India.
+ */
+export function recordOf(
+  read: OiRecordRead | null,
+  today: string
+): {
   state: RecordState
   prevOi: ReadonlyMap<string, number>
 } {
   const none: ReadonlyMap<string, number> = new Map()
+  const isYesterday = (session: number | null) =>
+    session !== null && isoOf(session) === dayBefore(today)
   if (read === null) return { state: { kind: 'reading' }, prevOi: none }
-  if (read.state === 'off') return { state: { kind: 'off' }, prevOi: none }
+  if (read.state === 'off')
+    return { state: { kind: 'off', expected: null, yesterday: false }, prevOi: none }
   if (read.state === 'failed') return { state: { kind: 'failed' }, prevOi: none }
   const { session, expected, rows } = read.record
+  const named = { expected, yesterday: isYesterday(expected) }
+  if (session === null) return { state: { kind: 'off', ...named }, prevOi: none }
   // B2: only the session before today counts. An older record is never measured from.
-  if (session === null) return { state: { kind: 'off' }, prevOi: none }
   if (expected === null || session !== expected)
-    return { state: { kind: 'missed', expected }, prevOi: none }
+    return { state: { kind: 'missed', ...named }, prevOi: none }
   const prevOi = new Map<string, number>()
   let at: number | null = null
   for (const row of rows) {
@@ -114,8 +136,7 @@ export function recordOf(read: OiRecordRead | null): {
     prevOi.set(keyOf(row.symbol, row.exchange), oi)
     if (typeof row.at === 'number' && (at === null || row.at > at)) at = row.at
   }
-  if (prevOi.size === 0) return { state: { kind: 'off' }, prevOi: none }
-  return { state: { kind: 'ok', session, at }, prevOi }
+  return { state: { kind: 'ok', session, at, yesterday: isYesterday(session) }, prevOi }
 }
 
 /** One row a future: the tick's figures against the previous close and yesterday's record. */
@@ -146,7 +167,7 @@ export function boardRows(
       prevOi: before,
       oiChangePct: changePct(oi, before),
       state: buildupState(ltp, close, oi, before),
-      newToday: recordInUse && before === null,
+      noFigure: recordInUse && before === null,
     }
   })
 }
@@ -155,13 +176,13 @@ export function useBuildupBoard({
   marketOpen,
   now,
   enabled = true,
-  record = recordNotKept,
+  record = readOiRecord,
 }: {
   /** Whether the futures' market is open, or null while that is not known. */
   marketOpen: boolean | null
   now: number
   enabled?: boolean
-  /** Reads yesterday's open interest; the default asks nothing and answers "not kept". */
+  /** Reads the last session's open interest: the screener's `oi_record` unless a test says. */
   record?: RecordReader
 }): Board {
   const day = istDay(now)
@@ -208,7 +229,7 @@ export function useBuildupBoard({
       })
     return () => stop.abort()
   }, [enabled, record, reconnects, day, again])
-  const held = useMemo(() => recordOf(read), [read])
+  const held = useMemo(() => recordOf(read, day), [read, day])
 
   const rows = useMemo(
     () => boardRows(futures, lines, held.prevOi, held.state.kind === 'ok'),
