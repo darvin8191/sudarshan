@@ -356,12 +356,13 @@ function PlanTab({
             </p>
           </div>
           {/* SUDARSHAN: the 44 x 24 switch takes a tap 12 px around it, a 48 dp target (rules
-              file); the label's words still toggle it. */}
+              file); the label's words still toggle it. The inset starts inside the switch's
+              2 px border, so it is 14 px (v0.21.0 phone review L1: 12 gave 64 x 44). */}
           <Switch
             id="charges-enabled"
             checked={enabled}
             onCheckedChange={onEnabled}
-            className="relative after:absolute after:-inset-3 after:content-['']"
+            className="relative after:absolute after:-inset-[14px] after:content-['']"
           />
         </CardContent>
       </Card>

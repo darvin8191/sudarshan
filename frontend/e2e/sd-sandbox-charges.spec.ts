@@ -149,24 +149,32 @@ for (const screen of [
       await open(page, screen.larger)
       const toggle = page.getByRole('switch', { name: 'Charge sandbox trades' })
       await expect(toggle).toBeChecked()
-      // What a tap can land on: the switch with the room around it that is its own.
+      // What a tap can land on, asked of the page itself: how far from the switch's middle a
+      // point still belongs to the switch. Adding the pseudo-element's inset to the box read 68 x 48
+      // while the real area was 64 x 44 (the inset starts inside the border; v0.21.0 phone review L1).
+      await toggle.evaluate((el) => el.scrollIntoView({ block: 'center' }))
       const target = await toggle.evaluate((el) => {
         const box = el.getBoundingClientRect()
-        const around = getComputedStyle(el, '::after')
-        const grow = (side: string) => (around.content === 'none' ? 0 : -Number.parseFloat(around.getPropertyValue(side)) || 0)
-        return {
-          width: box.width + grow('left') + grow('right'),
-          height: box.height + grow('top') + grow('bottom'),
+        const x = box.left + box.width / 2
+        const y = box.top + box.height / 2
+        const reach = (dx: number, dy: number) => {
+          let far = 0
+          for (let step = 0.5; step <= 60; step += 0.5) {
+            const hit = document.elementFromPoint(x + dx * step, y + dy * step)
+            if (!hit || !el.contains(hit)) break
+            far = step
+          }
+          return far
         }
+        return { width: reach(-1, 0) + reach(1, 0), height: reach(0, -1) + reach(0, 1) }
       })
       expect(target.height, 'target height').toBeGreaterThanOrEqual(47.5)
       expect(target.width, 'target width').toBeGreaterThanOrEqual(47.5)
-      // 22 px below its middle: inside the target, outside the 24 px switch (27 with Larger text).
-      await toggle.scrollIntoViewIfNeeded()
+      // 23 px from its middle: inside the 48 dp target, outside the 24 px switch (27 with Larger text).
       const box = (await toggle.boundingBox()) as DOMRect
-      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2 + 22)
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2 + 23)
       await expect(toggle, 'a tap at the edge switches it off').not.toBeChecked()
-      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2 - 22)
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2 - 23)
       await expect(toggle, 'and on again').toBeChecked()
       await page.getByText('Charge sandbox trades', { exact: true }).tap()
       await expect(toggle, 'the label toggles it').not.toBeChecked()
