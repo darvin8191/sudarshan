@@ -116,6 +116,32 @@ short, and a delivery sale of shares held before is still listed apart. Limit: a
 both in one share with unequal quantities (shorted intraday and also bought for delivery) is
 taken as delivery whole; check that share against the Upstox app.
 
+## The day's P&L, recorded (N12, M16.6)
+
+Inside the journal service, behind no switch of its own (`daywatch.py`; the rule is
+`core/daywatch.py`, vectors `tests/vectors/daywatch.json`). It needs no new socket, client or
+claim: it reads the ticks the journal already follows for MAE and MFE.
+
+- **The figure** is from the journal's own live trades, before charges: what was sold today, what
+  is still open at the last price, less what was bought today and what was held at the previous
+  close. A trade carried from an earlier day counts only what it moved today. Sandbox trades
+  never count, and neither do positions the journal did not see opened. It is not Upstox's own
+  figure: the two can differ by a carried position's mark and by positions the journal left out.
+- **The previous close** is the price feed's (`cp` on a tick), kept in `day_base` the first time
+  it is seen after the instrument's session started. Without one a carried trade is measured
+  from its entry average and the figure is marked approximate.
+- **A day starts with its market.** Nothing is recorded or judged for a carried trade between
+  midnight and its exchange's open.
+- **Fresh.** While an exchange trades, a figure counts as complete only when each open trade's
+  price is at most 60 s old: sent by the feed in that time, or vouched for by the feed's health
+  message (its market data connection heard from Upstox within 60 s, the key in the claim the
+  feed accepted). Otherwise the minute is kept as incomplete and `/health` says
+  `day_watch: "waiting for a price on N open trades"`. The journal claims at most 50 keys at the
+  feed; with more open trades than that the rest have no price and the figure stays incomplete.
+- **Rows.** `day_minute` (schema step 7) gets a row for a minute whose figure changed: the last
+  fresh figure, the count of open trades, the complete mark and the minute's high and low.
+  400 days are kept. A restart reads the day's rows and previous closes back.
+
 ## Units
 
 | what | unit | name |

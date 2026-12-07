@@ -491,8 +491,50 @@ def _v6(conn: Connection) -> None:
         conn.exec_driver_sql(sql)
 
 
+#: Step 7 (N12.2, M16.6): the day's P&L by the minute, and the previous close each carried
+#: trade's day is measured from. ``day_minute`` holds one row for a minute in which the day's
+#: figure changed: the last fresh figure, how many trades were open, whether it was fresh at the
+#: minute's end (``complete``), and the minute's own high and low with their instants; ``minute``
+#: is minutes after IST midnight. ``day_base`` is an instrument's previous close as the price
+#: feed gave it on ``day`` (``close_u``, rupees x 10^4). Two new tables with nothing to backfill:
+#: no day was recorded before this step.
+V7 = (
+    """CREATE TABLE IF NOT EXISTS day_minute (
+        principal TEXT NOT NULL,
+        mode TEXT NOT NULL,
+        day INTEGER NOT NULL,
+        minute INTEGER NOT NULL,
+        pnl_paise INTEGER NOT NULL,
+        open_trades INTEGER NOT NULL DEFAULT 0,
+        complete INTEGER NOT NULL DEFAULT 1,
+        high_paise INTEGER,
+        high_ms INTEGER,
+        low_paise INTEGER,
+        low_ms INTEGER,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (principal, mode, day, minute)
+    )""",
+    """CREATE TABLE IF NOT EXISTS day_base (
+        principal TEXT NOT NULL,
+        mode TEXT NOT NULL,
+        day INTEGER NOT NULL,
+        instrument_key TEXT NOT NULL,
+        close_u INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (principal, mode, day, instrument_key)
+    )""",
+)
+
+
+def _v7(conn: Connection) -> None:
+    for sql in V7:
+        conn.exec_driver_sql(sql)
+
+
 Step = tuple[int, Callable[[Connection], None]]
-STEPS: tuple[Step, ...] = ((1, _v1), (2, _v2), (3, _v3), (4, _v4), (5, _v5), (6, _v6))
+STEPS: tuple[Step, ...] = ((1, _v1), (2, _v2), (3, _v3), (4, _v4), (5, _v5), (6, _v6), (7, _v7))
 LATEST = STEPS[-1][0]
 
 

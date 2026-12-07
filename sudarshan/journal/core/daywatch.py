@@ -14,9 +14,9 @@ only what it moved today: a long bought at 90 that closed yesterday at 100 and t
 trade whose previous close is not known is measured from its own entry average instead and the
 figure is marked ``approximate``; the words say so. Sandbox trades never count.
 
-**Fresh.** A figure is fresh when every trade still open has a price no older than
-``STALE_MS`` (a price exactly that old still counts), or its exchange's session is closed. A
-figure that is not fresh is kept for the record, marked incomplete, and no level is judged on it.
+**Fresh.** A figure is fresh when every trade still open has a price, and that price is no
+older than ``STALE_MS`` (a price exactly that old still counts) or its exchange's session is
+closed. A figure that is not fresh is kept for the record, marked incomplete, and no level is judged on it.
 
 **Levels** (``judge``): a loss level L (the day at or below -L), a profit level P (the day at or
 above P) and "gave back": the day at or below ``best x (1 - G / 100)`` once the best has reached
@@ -112,10 +112,13 @@ def day_figure(trades: Iterable[Mapping[str, Any]], today: int, now_ms: int) -> 
             closed_trades += 1
             continue
         open_trades += 1
+        if not found["priced"]:
+            waiting += 1  # no price at all: never judged, open or closed
+            continue
         if not trade.get("session_open", True):
             continue  # its exchange is closed: the last price is the price
         tick_ms = trade.get("tick_ms")
-        if not found["priced"] or tick_ms is None or now_ms - int(tick_ms) > STALE_MS:
+        if tick_ms is None or now_ms - int(tick_ms) > STALE_MS:
             waiting += 1
     return {
         "pnl_paise": money.u_to_paise(total_u),
