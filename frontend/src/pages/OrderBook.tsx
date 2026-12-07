@@ -47,6 +47,8 @@ import { cn, makeFormatCurrency, sanitizeCSV } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
 import { onModeChange, useThemeStore } from '@/stores/themeStore'
 // SUDARSHAN M6.9: on a phone the orders are cards (src/sudarshan/books/cards).
+// SUDARSHAN M5.20 (N10.3): a closing order left with no position behind it, above the orders.
+import { OrdersCoverCard } from '@/sudarshan/books/cards/CoverCard'
 import { OrderCards } from '@/sudarshan/books/cards/OrderCards'
 // SUDARSHAN TD4: the table's Cancel and Cancel All ask first and send once, as the cards do.
 import { useOrderCancels } from '@/sudarshan/books/cards/useOrderCancels'
@@ -514,7 +516,14 @@ export default function OrderBook() {
             toolbar, stats and table below then take a tab value that never opens, so
             they are not mounted; the GTT tab and the modify dialog are the same on both. */}
         {phone && (
-          <TabsContent value="orders">
+          <TabsContent value="orders" className="flex flex-col gap-3">
+            {/* SUDARSHAN M5.20 (N10.3) */}
+            <OrdersCoverCard
+              orders={orders}
+              loading={isLoading}
+              apiKey={apiKey}
+              onCancel={handleCancelOrder}
+            />
             <OrderCards
               orders={orders}
               loading={isLoading}
@@ -532,6 +541,15 @@ export default function OrderBook() {
           </TabsContent>
         )}
         <TabsContent value={phone ? 'orders-wide' : 'orders'} className="space-y-6">
+          {/* SUDARSHAN M5.20 (N10.3) */}
+          {!phone && (
+            <OrdersCoverCard
+              orders={orders}
+              loading={isLoading}
+              apiKey={apiKey}
+              onCancel={handleCancelOrder}
+            />
+          )}
           {/* Orders tab toolbar */}
           <div className="flex items-center justify-start sm:justify-end gap-2 flex-wrap">
             {/* SUDARSHAN: where the LTP of the working orders stands. */}

@@ -55,6 +55,8 @@ import { cn, makeFormatCurrency, sanitizeCSV } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
 import { onModeChange } from '@/stores/themeStore'
 // SUDARSHAN M6.9: on a phone the positions are cards (src/sudarshan/books/cards).
+// SUDARSHAN M5.20 (N10.3): a closing order left with no position behind it, above the table.
+import { PositionsCoverCard } from '@/sudarshan/books/cards/CoverCard'
 import { PositionCards, usePositionExits } from '@/sudarshan/books/cards/PositionCards'
 import { WarningLine } from '@/sudarshan/books/cards/parts'
 // SUDARSHAN: the book re-read, status line and tick prices (src/sudarshan/books).
@@ -653,6 +655,8 @@ export default function Positions() {
 
   return (
     <div className="space-y-6">
+      {/* SUDARSHAN M5.20 (N10.3) */}
+      <PositionsCoverCard positions={positions} bookAt={bookAt} apiKey={apiKey} />
       {/* Stale Data Warning */}
       {showStaleWarning && (
         <Alert variant="default" className={WARNING_BOX}>

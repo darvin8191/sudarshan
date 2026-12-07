@@ -356,3 +356,26 @@ describe("a position's sheet: Stop, Target and Exit part", () => {
     await act(async () => answer({ status: 'success', message: 'Closed' }))
   })
 })
+
+describe('a closing order left with no position behind it (N10.3)', () => {
+  it('shows the card on the push that fills the target, before any re-read', async () => {
+    await renderPhone(LONG, BUY, STOP, TARGET)
+    expect(screen.queryByTestId('cover-card')).toBeNull()
+    const reads = [api.getOrders.mock.calls.length, api.getPositions.mock.calls.length]
+    act(() =>
+      socket.fire('order_update', { orderid: 'T1', order_status: 'complete', filled_quantity: 65 })
+    )
+    // The positions row still says 65 held; the fill the order book now shows corrects it.
+    expect([api.getOrders.mock.calls.length, api.getPositions.mock.calls.length]).toEqual(reads)
+    const shown = screen.getByRole('region', { name: '1 order has no position behind it' })
+    expect(shown).toHaveTextContent(
+      'NIFTY 25900 CE is closed, but your SELL stop for 65 (trigger ₹88.00) is still working. If it triggers it opens a new short position.'
+    )
+    expect(within(shown).getByRole('button', { name: /^Cancel order/ })).toBeEnabled()
+  })
+
+  it('shows no card for a position with its stop and target both working', async () => {
+    await renderPhone(LONG, BUY, STOP, TARGET)
+    expect(screen.queryByTestId('cover-card')).toBeNull()
+  })
+})

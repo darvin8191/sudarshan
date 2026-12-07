@@ -83,7 +83,7 @@ test.afterEach(() => {
   expect(caught.sent, 'an order call: no test here sends one').toEqual([])
 })
 
-async function serve(page: Page, orders: unknown[]) {
+async function serve(page: Page, orders: unknown[], position: unknown = POSITION) {
   await page.route(
     (url) => !['localhost', '127.0.0.1'].includes(url.hostname),
     (route) => {
@@ -160,7 +160,7 @@ async function serve(page: Page, orders: unknown[]) {
     }
     switch (path) {
       case 'positionbook':
-        return route.fulfill(json({ status: 'success', data: [POSITION] }))
+        return route.fulfill(json({ status: 'success', data: [position] }))
       case 'orderbook':
         return route.fulfill(json({ status: 'success', data: { orders, statistics: {} } }))
       case 'symbol':
@@ -204,9 +204,14 @@ async function serve(page: Page, orders: unknown[]) {
   })
 }
 
-async function open(page: Page, larger: boolean, orders: unknown[] = [BOUGHT]) {
+async function open(
+  page: Page,
+  larger: boolean,
+  orders: unknown[] = [BOUGHT],
+  position: unknown = POSITION
+) {
   if (larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
-  await serve(page, orders)
+  await serve(page, orders, position)
   await page.goto('/positions')
   await expect(page.locator(`li[data-position="NFO:${CALL}:MIS"]`)).toBeVisible()
   if (larger) await expect(page.locator('html')).toHaveAttribute('data-text', 'large')
@@ -314,6 +319,36 @@ for (const screen of [
         'At ₹88.00 this closes 65 for about ₹1,430 less than you paid.'
       )
       expect(await ticketCuts(ticket(page))).toEqual([])
+    })
+
+    test('a stop left working after the position closed is said at the top, with Cancel (N10.3)', async ({
+      page,
+    }) => {
+      const closed = { ...POSITION, quantity: 0, average_price: 0, pnl: 1430, day_sell_quantity: 65 }
+      const sold = { ...BOUGHT, action: 'SELL', orderid: 'M1', timestamp: '2026-12-07 09:40:00' }
+      await open(page, screen.larger, [BOUGHT, STOP, sold], closed)
+      const shown = page.getByRole('region', { name: '1 order has no position behind it' })
+      await expect(shown).toContainText(
+        'NIFTY 25900 CE is closed, but your SELL stop for 65 (trigger ₹88.00) is still working. If it triggers it opens a new short position.'
+      )
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(screen.width)
+      const edge = (await shown.boundingBox()) as Box
+      for (const control of [
+        shown.getByRole('button', { name: /^Cancel order/ }),
+        shown.getByRole('link', { name: 'Open in Orders' }),
+      ]) {
+        const box = (await control.boundingBox()) as Box
+        expect(box.height).toBeGreaterThanOrEqual(48)
+        expect(box.x).toBeGreaterThanOrEqual(edge.x)
+        expect(box.x + box.width).toBeLessThanOrEqual(edge.x + edge.width + 0.5)
+      }
+      await expect(shown.getByRole('link', { name: 'Open in Orders' })).toHaveAttribute(
+        'href',
+        '/orderbook?row=S1'
+      )
+      // Cancel asks first; the question is left unanswered here, so nothing is sent.
+      await shown.getByRole('button', { name: /^Cancel order/ }).tap()
+      await expect(page.getByRole('dialog', { name: 'Cancel this order?' })).toContainText('SELL')
     })
 
     test('the second tap of a double tap on Stop presses nothing in the ticket', async ({ page }) => {

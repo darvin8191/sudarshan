@@ -9,6 +9,7 @@ import { usePriceAccess, useReadWhenReady } from '@/sudarshan/access'
 import { useExitOrderReads } from '@/sudarshan/books/exitOrders'
 import { type FeedRow, useBookFeed } from '@/sudarshan/books/feed'
 import { isFinalStatus } from '@/sudarshan/books/orderFold'
+import { cancelOrderSend } from '@/sudarshan/books/orderSends'
 import type { TickDirection } from '@/sudarshan/books/prices'
 import { EXIT_STILL_PLACING } from '@/sudarshan/books/sendOutcome'
 import {
@@ -78,6 +79,8 @@ import {
   WarningLine,
   WhyNot,
 } from './parts'
+// SUDARSHAN M5.20 (N10.3): a closing order left with no position behind it (its own file).
+import { CoverCard } from './CoverCard'
 // SUDARSHAN M5.20 (N9.3): Stop, Target and Exit part, and what covers a position (its own file).
 import {
   CoverLine,
@@ -468,6 +471,13 @@ const PositionBoard = memo(function PositionBoard({
           stage={risk?.stage}
         />
         {error && <StaleBookNote text="Could not refresh just now. Showing the last figures." />}
+        <CoverCard
+          byInstrument={cover.byInstrument}
+          orders={cover.orders.rows}
+          loading={cover.state !== 'ready'}
+          onCancel={(orderid) => cancelOrderSend(orderid, () => void cover.orders.refresh())}
+          ordersLink
+        />
         {held.length > 0 ? (
           <ul aria-label="Open positions" className="flex flex-col gap-2">
             {held.map((row) => {
