@@ -365,6 +365,16 @@ export function sessionCalendarFor(
   return source.pending ? source.pending.then(read, () => null) : Promise.resolve(read())
 }
 
+/**
+ * SUDARSHAN (v0.21.0 phone review L3): when a failed fetch of today's hours may next be made
+ * (epoch ms), or null when no failure is cooling off. A screen that reads the hours again times
+ * its next look to this: a look before it asks nobody, so it only delayed the hours.
+ */
+export function sessionHoursRetryAt(): number | null {
+  if (!book || book.timings !== null || book.failedAt === null) return null
+  return book.failedAt + RETRY_AFTER_MS
+}
+
 /** Forget today's calendar. For tests. */
 export function resetSessionHours(): void {
   book = null

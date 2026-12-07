@@ -73,6 +73,8 @@ vi.mock('@/lib/trading/sessionHours', () => ({
     }
     return new SessionCalendar({ timezone: 'Asia/Kolkata', sessions: ['0915-1530:23456'] })
   },
+  // No failed fetch is cooling off in the book: the screen's own waits apply.
+  sessionHoursRetryAt: () => null,
 }))
 vi.mock('@/sudarshan/access', () => ({
   usePriceAccess: () => ({ state: 'ready', apiKey: 'test-key' }),

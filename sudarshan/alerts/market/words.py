@@ -16,6 +16,9 @@ parse_mode Markdown and does not escape.
     figure, 15:44) · price ₹112.40 (NFO)
     Alert: NIFTY 15 DEC 26000 PE delta crossed above 0.30: now 0.31 (a put's delta, without its
     sign) · price ₹98.15 (NFO)
+    Alert: TATAMOTORS volume spike: 2,45,600 in the last 5 minutes, 4.1 times the usual 59,900
+    (NSE)
+    Alert: SBIN volume spike: day's volume 46,50,000, 1.5 times the 20-day average 31,00,000 (NSE)
     10:42:05 IST
 
 A fire's words come in two halves, ``describe`` -> (title, detail): the app's toast shows them,
@@ -28,7 +31,7 @@ import types
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
-from sudarshan.alerts.market import book, clock, conditions, engine, figures, spec, timed
+from sudarshan.alerts.market import book, clock, conditions, engine, figures, spec, timed, volume
 from sudarshan.alerts.market.grain import edge_up, rupees, to_decimal
 from sudarshan.alerts.market.sessions import INDEX_SEGMENTS
 from sudarshan.alerts.market.spec import (
@@ -100,6 +103,8 @@ def describe(
         return _timed(alert, fire, name, feed)
     if alert.kind in spec.FIGURE_KINDS:
         return _figure(alert, fire, name)
+    if alert.kind == "volume":
+        return f"{name} volume spike", _spike(alert, fire)
     way = "above" if fire.direction == UP else "below"
     level, value = amount(alert, fire.level), amount(alert, fire.value)
     closed = alert.frequency == AT_CLOSE
@@ -142,6 +147,27 @@ def describe(
     return f"{name} {source}{verb} {level}", f"now {value}"
 
 
+def _last_minutes(minutes: int) -> str:
+    return "the last minute" if minutes == 1 else f"the last {minutes} minutes"
+
+
+def _spike(alert: Alert, fire: engine.Fire) -> str:
+    """'2,45,600 in the last 5 minutes, 4.1 times the usual 59,900', or "day's volume 46,50,000,
+    1.5 times the 20-day average 31,00,000": whole shares or contracts, Indian grouping."""
+    p, now = alert.params, quantity(fire.value)
+    known = bool(fire.base) and fire.figure is not None
+    times = volume.ratio(fire.value, fire.base) if known else p["times"]
+    if p["way"] == volume.DAY:
+        if not known:  # not known: say the alert's own threshold
+            return f"day's volume {now}, {times} times the {p['days']}-day average or more"
+        days = fire.figure[1]
+        return f"day's volume {now}, {times} times the {days}-day average {quantity(fire.base)}"
+    span = _last_minutes(p["window"])
+    if not known:
+        return f"{now} in {span}, {times} times the usual or more"
+    return f"{now} in {span}, {times} times the usual {quantity(fire.base)}"
+
+
 def oi_text(count: int) -> str:
     """Open interest as the owner reads it: '3.42Cr', '14.2L', '85,300' (three figures)."""
     for size, unit in ((10_000_000, "Cr"), (100_000, "L")):
@@ -163,6 +189,8 @@ def amounts(alert: Alert, fire: engine.Fire) -> tuple[str, str]:
     """A fire's value and level as History keeps them: prices, or a figure in its own unit."""
     if alert.kind in spec.FIGURE_KINDS:
         return figure_text(alert, fire.value), figure_text(alert, fire.level)
+    if alert.kind == "volume":
+        return quantity(fire.value), quantity(fire.level)
     return amount(alert, fire.value), amount(alert, fire.level)
 
 
@@ -418,6 +446,11 @@ _NOTES = {
     figures.WAITING_GREEKS: "Waiting for this option's delta",
     figures.IV_UNIT_UNSET: "Not checked: the server no longer says which unit Upstox's IV comes in",
     figures.OI_UNREACHABLE: "Open interest cannot fall this far from where it started today",
+    volume.WAITING_VOLUME: "Waiting for the day's volume from Upstox",
+    volume.WARMING_LATE: "Too little of today's session is left to work out the usual volume. It "
+    "checks again on the next trading day",
+    volume.SHORT_HISTORY: "Fewer than 5 earlier sessions with volume, so there is no average to "
+    "compare with yet",
     book.BASE_CHANGED: "The previous close changed, so the level was worked out again",
 }
 
@@ -467,6 +500,10 @@ def note_words(reason: engine.Reason) -> str:
         return f"Not checked: the price feed paused during the {_hm(reason.at)} candle"
     if reason.code == engine.NOT_JUDGED:
         return f"Not checked: the close of the {_hm(reason.at)} candle on {_day(reason.at)}"
+    if reason.code == volume.WARMING:
+        return f"Warming up until {_hm(reason.at)}"
+    if reason.code == volume.WAITING_AVERAGE:
+        return f"Waiting for the {reason.at}-day average"
     return _NOTES[reason.code]
 
 
@@ -579,6 +616,12 @@ def condition(alert: Alert) -> str:
         return f"IV {_lower(OP_WORDS[p['op']])} {p['level']}%"
     if alert.kind == "greek":
         return f"Delta {_lower(OP_WORDS[p['op']])} {p['level']}"
+    if alert.kind == "volume":
+        if p["way"] == volume.DAY:
+            return f"Day's volume {p['times']} times the {p['days']}-day average"
+        least = f", at least {quantity(p['floor'])}" if p.get("floor") else ""
+        span = "1 minute" if p["window"] == 1 else f"{p['window']} minutes"
+        return f"Volume in {span} {p['times']} times the usual{least}"
     return {"above": "Crosses above VWAP", "below": "Crosses below VWAP"}.get(
         p["direction"], "Crosses VWAP"
     )

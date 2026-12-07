@@ -152,8 +152,20 @@ for (const screen of [
       await tapBelowMiddle(page, (await signOut.boundingBox()) as DOMRect)
       const asked = page.getByRole('dialog')
       await expect(asked).toBeVisible()
-      await page.keyboard.press('Escape')
-      await expect(asked).toHaveCount(0)
+      // v0.21.0 phone review L5: the question takes no tap for 500 ms after it opens (the second
+      // tap of a double tap on Sign out), and both answers are 48 dp, tapped at the edge.
+      const cancel = asked.getByRole('button', { name: 'Cancel', exact: true })
+      await cancel.tap()
+      await page.waitForTimeout(150)
+      await expect(asked, 'a tap just after it opened does nothing').toBeVisible()
+      await page.waitForTimeout(600)
+      const heights = await asked
+        .getByRole('button')
+        .evaluateAll((buttons) => buttons.map((el) => el.getBoundingClientRect().height))
+      expect(heights).toHaveLength(2)
+      expect(Math.min(...heights), 'both answers are 48 dp').toBeGreaterThanOrEqual(47.5)
+      await tapBelowMiddle(page, (await cancel.boundingBox()) as DOMRect)
+      await expect(asked, 'Cancel takes a tap at its edge').toHaveCount(0)
 
       // A saved broker's Edit keys, tapped at its edge, opens its keys.
       const edit = page.getByRole('link', { name: 'Edit Zerodha keys' })

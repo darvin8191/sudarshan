@@ -1,127 +1,185 @@
-"""Volume in the last minutes against the session's usual (M10.2 type 4a). Pure.
+"""Volume spikes (M10.2 type 4, kind ``volume``), two ways. Pure.
 
 No I/O of any kind, as the engine and figures.py: every input is an argument, every answer a
 return value, so the service and the golden vectors (tests/vectors/volume.json) run the same code.
-The engine, the words and the form come in later PRs; nothing calls this yet.
+Both ways judge the feed's own day volume (``vtt``, the shares or contracts traded today).
 
-What an alert of this kind judges, from the feed's own day volume (``vtt``: ticks only, no REST):
+The window way: the last W minutes against the session's usual.
 
-    recent = the day volume now - the day volume at the window's start (X minutes ago)
-    usual  = (the day volume at the window's start - the day volume at the session's first
-              figure) x X / (the minutes from that first figure to the window's start)
+    volume now = the day volume now - the day volume at the start of the minute W - 1 minutes
+                 back (the minute now counts as one of the W)
+    usual      = the mean of the EARLIER windows of W minutes that end where this one starts
 
-It fires when ``recent`` is at least N times ``usual``: "volume in the last 15 minutes is 3 times
-the session's usual". The usual counts from the first figure seen in the session, so the volume
-of the pre-open auction (already in the day volume at the open) and a late start both stay out of
-it, and a message can say from when it counts. Nothing is judged until the window has a figure at
-or before its start and the usual has at least two windows behind it (``MIN_WINDOWS``): a usual
-taken from a minute or two of trading is no usual at all.
+It is met when the volume now is at least K times the usual, the usual is above 0 and the volume
+now is at least the floor. With W = 5 at 09:50:20 the window starts at 09:46:00 and the usual is
+the mean of the six windows from 09:16:00 to 09:46:00.
 
-Samples are (when in epoch ms, day volume) pairs, oldest first, the session's first figure kept
-as the first pair, and at most one pair per ``SAMPLE_MS`` after it (``keep``): a key that ticks
-ten times a second holds about 360 pairs for an hour's window, not 36,000. A window's start is
-the newest pair at or before it, so it is up to ``SAMPLE_MS`` early: the window is that much
-longer, never shorter.
+What it needs is the day volume at the start of each minute, kept from the first figure seen
+inside the session (``Marks``). A minute with no frame traded nothing, so its start is the last
+figure seen before it. The start of the minute of the first figure is not known (the figure
+came inside it), so nothing is judged until (EARLIER + 1) x W whole minutes lie after that
+minute's start: "Warming up until 09:50" for a first figure at 09:15 and W = 5. Figures from
+before the session's start (the pre-open auction's frames) are never kept, and the auction's
+volume, already in the day volume at the open, is in no difference of two starts. A service that
+starts again has no marks, and neither has a key after a pause in checking (the volume traded
+inside the pause would land in the minute of the first frame after it): both warm up again.
 
-Type 4b (against the volume of earlier sessions) needs their volume, which no tick carries: later.
+The day way: the day volume against the mean daily volume of the last N complete sessions,
+which no tick carries: the runtime reads them from OpenAlgo's history once a session and hands
+them in. It is met when the day volume reaches K times that average.
 """
 
 from __future__ import annotations
 
 import math
-from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import ROUND_CEILING, ROUND_DOWN, ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import NamedTuple
 
+#: The frame field both ways judge.
+SOURCE = "vtt"
+WINDOW, DAY = "window", "day"
 #: No day volume in the frame yet (absent, 0 or not a number).
 WAITING_VOLUME = "waiting_volume"
-#: No figure at or before the window's start yet: the window is not X minutes long yet.
-WAITING_WINDOW = "waiting_window"
-#: The usual has fewer than MIN_WINDOWS windows behind it, or no volume in them.
-WAITING_USUAL = "waiting_usual"
-#: The windows the form offers, in minutes.
-WINDOWS = (5, 15, 30, 60)
-#: The usual needs this many windows of trading behind the window's start.
-MIN_WINDOWS = 2
-#: One sample pair per this many ms at most (the session's first figure is always kept).
-SAMPLE_MS = 10_000
-#: Typed multiples: from 1.5 to 20 times the usual, one decimal.
-TIMES_RANGE = (Decimal("1.5"), Decimal(20))
+#: The window way has too few minutes behind it; the alert's detail is when it has enough.
+WARMING = "warming_up"
+#: It would have enough only after today's session has ended.
+WARMING_LATE = "warming_late"
+#: The day way has no earlier sessions' volume yet; the detail is the days asked for.
+WAITING_AVERAGE = "waiting_average"
+#: Fewer than MIN_DAYS earlier sessions exist, or none of them traded.
+SHORT_HISTORY = "short_history"
+#: The windows in minutes.
+WINDOWS = (1, 5, 15, 30, 60)
+#: The usual is the mean of this many earlier windows.
+EARLIER = 6
+#: Typed multiples, one decimal: from 1.1 to 100 times.
+TIMES_RANGE = (Decimal("1.1"), Decimal(100))
+FLOOR_MAX = 10_000_000_000
+#: The day way: N from 5 to 60 sessions, and an average needs at least MIN_DAYS of them.
+DAYS_RANGE = (5, 60)
+MIN_DAYS = 5
 MINUTE_MS = 60_000
+#: Starts kept per key: enough for the longest window.
+KEEP = (EARLIER + 1) * max(WINDOWS)
+#: An edge no value reaches.
+NEVER = 1 << 62
 
 
-class Sample(NamedTuple):
-    at: int
-    volume: int
+class Marks(NamedTuple):
+    """One key's day volume at the start of each minute, since its first figure of the session."""
+
+    #: When the first figure was seen (epoch ms), and the minute it was in (epoch minutes).
+    since_at: int
+    since: int
+    #: The minute of the last figure, and that figure.
+    minute: int
+    last: int
+    #: ``starts[-1 - j]`` is the day volume at the start of minute ``minute - j``; the newest
+    #: KEEP of them, and none for ``since`` itself.
+    starts: tuple[int, ...] = ()
+
+
+class Warming(NamedTuple):
+    """Not judged yet: enough minutes lie behind at ``until`` (epoch ms)."""
+
+    until: int
 
 
 class Judged(NamedTuple):
-    """What one figure means to an alert: the volume of the last ``minutes`` (the value), the
-    edge it must reach (``up``), the usual it was worked from (per window, rounded up), and the
-    session's first figure the usual counts from."""
+    """The volume of the last W minutes, the edge it must reach, and the usual (rounded)."""
 
     value: int
     up: int
     usual: int
-    since: Sample
 
 
 def day_volume(frame) -> int | None:
     """The frame's day volume; None when it carries none (absent, 0, or not a finite number)."""
-    value = frame.get("vtt")
+    value = frame.get(SOURCE)
     if value.__class__ not in (int, float) or not math.isfinite(value) or value <= 0:
         return None
     return round(value) or None
 
 
-def keep(samples: tuple[Sample, ...], at: int, volume: int, horizon_ms: int) -> tuple[Sample, ...]:
-    """The pairs after one more figure: the first figure kept, one pair per SAMPLE_MS after it,
-    and none older than needed for a window of ``horizon_ms`` (the newest pair at or before the
-    horizon stays: it is that window's start). The caller starts them again at each session
-    (``keep((), ...)``). A day volume lower than the last pair's cannot be compared with it (a
-    feed that started again): the pairs start again from it. A figure older than the last pair
-    changes nothing."""
-    if not samples or volume < samples[-1].volume:
-        return (Sample(at, volume),)
-    if at - samples[-1].at < SAMPLE_MS:
-        return samples
-    first, rest = samples[0], [*samples[1:], Sample(at, volume)]
-    edge = at - horizon_ms
-    while len(rest) > 1 and rest[1].at <= edge:
-        rest.pop(0)
-    return (first, *rest)
+def keep(marks: Marks | None, at: int, volume: int, opened: int) -> Marks | None:
+    """The marks after one more figure, seen at ``at`` (epoch ms) in a session that started at
+    ``opened``. A figure from before the session's start is not kept. A day volume lower than
+    the last cannot be compared with it (a feed that started again): the marks start again from
+    it. A figure of an earlier minute than the last changes nothing."""
+    if at < opened:
+        return marks
+    minute = at // MINUTE_MS
+    if marks is None or volume < marks.last:
+        return Marks(at, minute, minute, volume)
+    if minute < marks.minute:
+        return marks
+    if minute == marks.minute:
+        return marks._replace(last=volume)
+    starts = (marks.starts + (marks.last,) * (minute - marks.minute))[-KEEP:]
+    return Marks(marks.since_at, marks.since, minute, volume, starts)
 
 
-def window_start(samples: tuple[Sample, ...], at: int, minutes: int) -> Sample | None:
-    """The newest pair at or before ``minutes`` before ``at``; None when there is none."""
-    edge = at - minutes * MINUTE_MS
-    found = None
-    for sample in samples:
-        if sample.at > edge:
-            break
-        found = sample
-    return found
+def after_pause(marks: Marks | None, pauses) -> Marks | None:
+    """None when a pause in checking (clock.Pause) reaches past the marks' first figure: the
+    minutes inside it were not seen, so the key warms up again from the next figure."""
+    if marks is None:
+        return None
+    for pause in pauses:
+        if pause.end is None or pause.end > marks.since_at:
+            return None
+    return marks
 
 
-def judge(samples: tuple[Sample, ...], at: int, volume: int, minutes: int, times: Decimal):
-    """The alert's figure at ``at`` with the day volume ``volume`` (the pairs before it in
-    ``samples``): a ``Judged``, or the waiting code when it cannot be judged yet."""
-    start = window_start(samples, at, minutes)
-    if start is None:
-        return WAITING_WINDOW
-    first = samples[0]
-    behind = start.at - first.at
-    traded = start.volume - first.volume
-    if behind < MIN_WINDOWS * minutes * MINUTE_MS or traded <= 0:
-        return WAITING_USUAL
-    usual = Decimal(traded) * minutes * MINUTE_MS / behind
+def ready_at(marks: Marks, minutes: int) -> int:
+    """When a window of ``minutes`` can first be judged on these marks (epoch ms)."""
+    return (marks.since + (EARLIER + 1) * minutes) * MINUTE_MS
+
+
+def judge(marks: Marks, at: int, minutes: int, times: Decimal, floor: int = 0):
+    """The window way at ``at`` on marks that hold the figure of ``at`` (``keep`` first): a
+    ``Judged``, or a ``Warming`` while too few minutes lie behind."""
+    until = ready_at(marks, minutes)
+    need = (EARLIER + 1) * minutes
+    if at < until or len(marks.starts) < need:
+        return Warming(until)
+    start = marks.starts[-minutes]
+    behind = start - marks.starts[-need]
+    value = marks.last - start
+    if behind <= 0:  # nothing traded in the earlier windows: no usual, so nothing to reach
+        return Judged(value, NEVER, 0)
+    usual = Decimal(behind) / EARLIER
     up = int((usual * times).to_integral_value(ROUND_CEILING))
-    return Judged(volume - start.volume, max(up, 1), int(usual.to_integral_value(ROUND_CEILING)),
-                  first)  # fmt: skip
+    return Judged(value, max(up, floor, 1), int(usual.to_integral_value(ROUND_HALF_UP)))
+
+
+def average(volumes, days: int) -> tuple[int, int] | None:
+    """(the mean of the last ``days`` daily volumes, how many it took), oldest first in
+    ``volumes``; fewer are taken when fewer exist, and None under MIN_DAYS or with no volume."""
+    taken = [v for v in volumes if v.__class__ is int and v >= 0][-days:]
+    if len(taken) < MIN_DAYS or not sum(taken):
+        return None
+    mean = (Decimal(sum(taken)) / len(taken)).to_integral_value(ROUND_HALF_UP)
+    return int(mean), len(taken)
+
+
+def day_edge(mean: int, times: Decimal) -> int:
+    """The day volume that is ``times`` the average, rounded up."""
+    return max(int((Decimal(mean) * times).to_integral_value(ROUND_CEILING)), 1)
+
+
+def ratio(value: int, base: int) -> str:
+    """'4.1' for 245600 on 59900: one decimal, cut and never rounded up, no trailing zero."""
+    if base <= 0:
+        return ""
+    cut = (Decimal(value) / base).quantize(Decimal("0.1"), ROUND_DOWN)
+    return format(cut.normalize(), "f")
 
 
 def snap_times(text) -> str | None:
     """What the form shows, and the service stores, for a typed multiple: one decimal at most and
     no trailing zero ("3" is "3", "2.50" is "2.5", "2.55" is "2.6"). None: not a plain number."""
+    if isinstance(text, int | float) and not isinstance(text, bool):
+        text = str(text)
     if not isinstance(text, str):
         return None
     text = text.strip()

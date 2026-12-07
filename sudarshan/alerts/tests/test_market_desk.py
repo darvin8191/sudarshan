@@ -1094,3 +1094,39 @@ def test_an_alert_on_an_instrument_already_followed_passes_a_limit_lowered_since
                 await closed(rt, task)
 
     run(scenario)
+
+
+def test_a_volume_alert_s_card_says_until_when_it_warms_up_and_an_index_is_refused(alerts, quick):
+    """M10.2 type 4: the card of the window way, and the save-time refusal in the owner's words."""
+
+    async def scenario():
+        clock = Clock(ist(2026, 10, 21, 10, 0))
+        async with FakeFeed(clock) as feed, FakeOpenAlgo() as notify:
+            settings = alerts(notify)
+            office, rt, task = await opened(settings, feed, clock)
+            spike = await office.call("create", {"alert": draft(kind="volume", params={})})
+            assert spike["params"] == {"way": "window", "window": 5, "times": "3", "floor": 0}
+            assert (spike["frequency"], spike["cooldown_s"]) == ("every_time", 900)
+            assert spike["words"]["condition"] == "Volume in 5 minutes 3 times the usual"
+            assert feed.keys == {SBIN: "full"}  # the day volume comes in full mode only
+            day = await office.call("create", {"alert": draft(kind="volume",
+                                                              params={"way": "day"})})  # fmt: skip
+            assert day["words"]["condition"] == "Day's volume 1.5 times the 20-day average"
+            while rt.last_frame(SBIN) is None:
+                await feed.tick(SBIN, 101.0, vtt=52_000)
+                await asyncio.sleep(0.05)
+            await wait_until(lambda: rt.book.waiting(spike["id"]) is not None)
+            await wait_until(lambda: rt.book.waiting(day["id"]) is not None)
+            state = await office.call("state", {})
+            cards = {card["id"]: card for card in state["alerts"]}
+            assert cards[spike["id"]]["check"] == {
+                "code": "waiting", "real_time": True, "line": "Warming up until 10:35"}  # fmt: skip
+            assert cards[day["id"]]["check"]["line"] == "Waiting for the 20-day average"
+            error = await refused(office.call("create", {"alert": {
+                "symbol": "NIFTY", "exchange": "NSE_INDEX", "instrument_key": NIFTY,
+                "kind": "volume", "params": {}}}))  # fmt: skip
+            assert (error.status, error.field) == (400, "kind")
+            assert error.message == "An index has no traded volume. Use its future."
+            await closed(rt, task)
+
+    run(scenario)

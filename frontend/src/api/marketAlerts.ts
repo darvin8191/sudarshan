@@ -44,7 +44,16 @@ export interface Limits {
 }
 
 export type AlertStatus = 'active' | 'paused' | 'stopped'
-export type AlertKind = 'price' | 'move' | 'day_break' | 'vwap' | 'time' | 'oi' | 'iv' | 'greek'
+export type AlertKind =
+  | 'price'
+  | 'move'
+  | 'day_break'
+  | 'vwap'
+  | 'time'
+  | 'oi'
+  | 'iv'
+  | 'greek'
+  | 'volume'
 export type Frequency = 'once' | 'per_candle' | 'at_close' | 'every_time'
 export type CandleMin = 1 | 5 | 15 | 30 | 60 | 0
 export type PriceOp = 'crosses_above' | 'crosses_below' | 'crosses' | 'at_or_above' | 'at_or_below'
@@ -86,7 +95,16 @@ export interface FigureParams {
   level: string
   greek?: 'delta'
 }
+/**
+ * A volume spike: the last minutes against the session's usual (`times` the usual, and at least
+ * `floor` shares or contracts), or the day's volume against the mean of the last `days` sessions.
+ */
+export type VolumeWindow = 1 | 5 | 15 | 30 | 60
+export type VolumeParams =
+  | { way: 'window'; window: VolumeWindow; times: string; floor: number }
+  | { way: 'day'; days: number; times: string }
 export type Params =
+  | VolumeParams
   | PriceParams
   | MoveParams
   | BreakParams

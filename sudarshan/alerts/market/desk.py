@@ -833,7 +833,9 @@ class OwnerDesk:
         briefs = []
         for alert_id in dict.fromkeys(alert_ids):
             alert = rt.alert(alert_id)
-            if alert is None or alert.status != "active" or alert.cond.mode != spec.TIME:
+            if alert is None or alert.status != "active":
+                continue
+            if alert.cond.mode != spec.TIME and alert.kind != "volume":
                 continue
             briefs.append({"id": alert.id, "version": alert.version, "status": alert.status,
                            "status_reason": "", "check": self.check(alert, now),
@@ -917,7 +919,7 @@ class OwnerDesk:
             return self._time_check(alert, now)
         rt = self.rt
         cas = alert.key in rt.market.auction
-        quotes = alert.cond.source != "ltp"
+        quotes = alert.cond.source in ("bid", "ask")
         printed = cas and rt.book.printed(alert.key, rt.market.today)
         line = self.line(alert.segment + AUCTION if cas else alert.segment, now, quotes=quotes,
                          printed=printed)  # fmt: skip
@@ -925,7 +927,7 @@ class OwnerDesk:
             return line
         waiting = rt.book.waiting(alert.id)
         if waiting is not None:
-            return _line("waiting", words.note_words(Reason(waiting, now)), True)
+            return _line("waiting", words.note_words(rt.book.waiting_reason(alert.id, now)), True)
         if rt.no_prices(alert.key, now):  # design 2.3, review M7
             return _line("waiting", words.NO_PRICES, True)
         if quotes and (rt.last_frame(alert.key) or {}).get(alert.cond.source) is None:

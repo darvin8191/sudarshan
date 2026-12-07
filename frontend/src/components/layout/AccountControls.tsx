@@ -189,7 +189,11 @@ export function AccountControls({ variant = 'navbar' }: { variant?: 'navbar' | '
         <DropdownMenuContent align="end" className="w-56">
           {filteredProfileMenuItems.map((item) =>
             item.external ? (
-              <DropdownMenuItem key={item.href} asChild className="cursor-pointer">
+              <DropdownMenuItem
+                key={item.href}
+                asChild
+                className="min-h-12 cursor-pointer md:pointer-fine:min-h-0"
+              >
                 <a href={item.href} className="flex items-center">
                   <item.icon className="h-4 w-4 mr-2" />
                   {item.label}
@@ -199,7 +203,7 @@ export function AccountControls({ variant = 'navbar' }: { variant?: 'navbar' | '
               <DropdownMenuItem
                 key={item.href}
                 onSelect={() => navigate(item.href)}
-                className="cursor-pointer"
+                className="min-h-12 cursor-pointer md:pointer-fine:min-h-0" // SUDARSHAN (v0.21.0 phone review L7): 48 dp on a phone
               >
                 <item.icon className="h-4 w-4 mr-2" />
                 {item.label}
@@ -211,7 +215,7 @@ export function AccountControls({ variant = 'navbar' }: { variant?: 'navbar' | '
           <DropdownMenuSeparator />
           <DropdownMenuItem
             onClick={() => setShowLogoutDialog(true)}
-            className="text-destructive focus:text-destructive"
+            className="min-h-12 text-destructive focus:text-destructive md:pointer-fine:min-h-0" // SUDARSHAN (L7): 48 dp
           >
             <LogOut className="h-4 w-4 mr-2" />
             Logout

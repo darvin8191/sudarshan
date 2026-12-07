@@ -62,6 +62,7 @@ KINDS = frozenset(
     {
         "installed",
         "rolled_back",
+        "checksum_failed",
         "unit_refused",
         "webhooks_open",
         "waiting",

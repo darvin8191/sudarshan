@@ -160,6 +160,34 @@ def test_the_minutes_bars_are_written_with_the_loop_left_free(world, monkeypatch
     assert store.read(OWNER, lambda tx: len(tx.bars(RELIANCE))) == 16, "every minute written once"
 
 
+def test_the_seen_mark_and_the_active_screens_are_asked_on_the_store_thread(world, monkeypatch):
+    """Review v0.21.0, server L6: the feed job's seen mark and its read of the active screens were
+    blocking store calls on the service's loop. The job now awaits both; the blocking calls are
+    refused here, so a use of either on the loop fails the test."""
+    from sudarshan.screener import runtime
+
+    store, source, clock = world
+    store.write(OWNER, lambda tx: tx.screen_insert("One", spec.check(SPEC), "active", clock["now"]))
+    wanted = runtime._active_universes(store)
+    assert wanted
+
+    def blocking(self, who, fn):
+        raise AssertionError("a blocking store call on the service's loop")
+
+    async def job():
+        monkeypatch.setattr(ScreenerStore, "read", blocking)
+        monkeypatch.setattr(ScreenerStore, "write", blocking)
+        try:
+            await source.amark_seen(clock["now"])
+            await source.amark_seen(clock["now"] + 1)  # within the same stretch: nothing written
+            return await runtime._aactive_universes(store)
+        finally:
+            monkeypatch.undo()
+
+    assert asyncio.run(job()) == wanted
+    assert store.read(OWNER, lambda tx: tx.meta_get(runtime.SEEN)) == str(clock["now"])
+
+
 def test_frames_become_sealed_bars_a_live_subject_and_a_run(world):
     store, source, clock = world
     source.new_day(clock["now"])

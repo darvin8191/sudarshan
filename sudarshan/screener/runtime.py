@@ -769,6 +769,17 @@ class LiveSource:
         except StoreError:
             log.exception("the screener's seen mark could not be written")
 
+    async def amark_seen(self, now: int) -> None:
+        """``mark_seen`` for the feed job: the write is awaited on the store thread, so the loop
+        runs on while it waits behind the minute's bars (review v0.21.0, server L6)."""
+        if now - self._seen_written < SEEN_EVERY_MS:
+            return
+        self._seen_written = now
+        try:
+            await self.store.awrite(OWNER, lambda tx: tx.meta_set(SEEN, str(now), now))
+        except StoreError:
+            log.exception("the screener's seen mark could not be written")
+
     def _restore(self, now: int) -> None:
         """Today's sealed bars from the store, and nothing older (BLOCKER-1): bar_today holds one
         trading day, so every bar that starts before today's midnight (IST) is cleared in the
@@ -1219,6 +1230,11 @@ class LiveSource:
                 members, _rows, _missing = await asyncio.to_thread(
                     universe_of, kind_spec, self.master, self._today, extra=extra
                 )
+            except universe.ListMissing:
+                # a list with no file in this release follows nothing (its screen is not checked):
+                # 0 keys, so the limit still holds at save for every other screen. It is a
+                # FileNotFoundError, so it is caught before the master's (review v0.21.0, server L3)
+                continue
             except (universe.MasterUnavailable, FileNotFoundError):
                 return None
             keys.update(m.key for m in members)
@@ -1442,6 +1458,13 @@ def _active_universes(store) -> list[Mapping[str, Any]]:
     return chains.with_needs((r["spec"]["universe"], plan_of(r["spec"])) for r in rows)
 
 
+async def _aactive_universes(store) -> list[Mapping[str, Any]]:
+    """``_active_universes`` for the feed job: the rows are read on the store thread while the
+    loop runs on (review v0.21.0, server L6)."""
+    rows = await store.aread(OWNER, lambda tx: [r for r in tx.screens() if r["status"] == "active"])
+    return chains.with_needs((r["spec"]["universe"], plan_of(r["spec"])) for r in rows)
+
+
 def plan_of(stored: Mapping[str, Any]) -> Plan | None:
     """A stored screen's plan; None for one this code cannot compile (it is not run either)."""
     from . import spec
@@ -1475,7 +1498,6 @@ async def run_feed(service, *, tick_s: float = TICK_S) -> None:
     service.parts["source"] = source
     service.parts["engine"] = source
     service.parts["record"] = _RecordPart(source)
-    bars_task = None
     receiving: asyncio.Future | None = None
     try:
         last_master_min = -1
@@ -1491,7 +1513,11 @@ async def run_feed(service, *, tick_s: float = TICK_S) -> None:
             # ... or a window to place again at 09:16 or near its edge (GA7.1)
             if full or moved or source.window_due(now) or source.record_moved(now):
                 try:  # the record alone runs no screen (SUDARSHAN_SCREENER_RECORD, screener off)
-                    specs = [] if service_record_only(service) else _active_universes(service.store)
+                    specs = (
+                        []
+                        if service_record_only(service)
+                        else await _aactive_universes(service.store)
+                    )
                 except StoreError:
                     log.exception("the active screens could not be read")
                 else:
@@ -1522,10 +1548,8 @@ async def run_feed(service, *, tick_s: float = TICK_S) -> None:
             await source.record_tick(now)  # its writes awaited on the store thread (L1)
             sealed.extend(source.on_clock(now))
             await source.apersist(sealed)  # so are the minute's bars (readiness run, left open 3)
-            source.mark_seen(now)
+            await source.amark_seen(now)
     finally:
-        if bars_task is not None:
-            bars_task.cancel()
         if receiving is not None:
             await cancel_and_wait(receiving)
         feed.close()

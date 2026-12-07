@@ -1,4 +1,4 @@
-import { Clock } from 'lucide-react'
+import { Check, Clock } from 'lucide-react'
 import { memo, type PointerEvent, useEffect, useRef } from 'react'
 import { cn } from '@/lib/utils'
 import { directionOf, formatPercent, formatPrice } from '@/sudarshan/dashboard/format'
@@ -288,10 +288,12 @@ function Side({
   )
   if (!onPick) return cell
   // The press that picks needs a finger. A keyboard and a screen reader get a button of their
-  // own after the side: not drawn and not in a finger's way until the keyboard reaches it, when
-  // it shows over its side, 48 dp. Pressed says the side is picked.
+  // own after the side: not drawn and not in a finger's way until the keyboard reaches it. Then
+  // the side makes room under its figures and the button shows there, 48 dp, so the last price
+  // and the change stay readable (v0.21.0 phone review L4: it used to lie over them). Pressed
+  // says the side is picked, in a word and a tick as well as to a screen reader.
   return (
-    <div className="relative min-w-0">
+    <div className="relative min-w-0 has-[[data-pick]:focus-visible]:pb-[3.5rem]">
       {cell}
       <button
         type="button"
@@ -299,11 +301,13 @@ function Side({
         aria-pressed={picked}
         onClick={() => onPick(strike, side)}
         className={cn(
-          'pointer-events-none absolute top-1 z-10 inline-flex min-h-12 min-w-12 items-center justify-center rounded-xl border border-[color:var(--border-strong)] bg-card px-3 text-sm font-semibold text-primary opacity-0 outline-none focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring',
+          'pointer-events-none absolute bottom-1 z-10 inline-flex min-h-12 min-w-12 items-center justify-center gap-1 rounded-xl border border-[color:var(--border-strong)] bg-card px-3 text-sm font-semibold text-primary opacity-0 outline-none focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring',
+          picked && 'border-[color:var(--brand)] bg-[color:var(--primary-tint)]',
           call ? 'left-1' : 'right-1'
         )}
       >
-        <span aria-hidden="true">Pick</span>
+        {picked && <Check aria-hidden="true" className="size-4" />}
+        <span aria-hidden="true">{picked ? 'Picked' : 'Pick'}</span>
         <span className="sr-only">Pick {name} for a chart</span>
       </button>
     </div>
