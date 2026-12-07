@@ -88,7 +88,7 @@ def test_end_dates(ends, expected):
         ({**SBIN, "symbol": " "} | price(), "instrument", "Pick the instrument again"),
         ({**SBIN, "tick_size": None} | price(), "instrument", "has no tick size in the master"),
         ({**FUT, "tick_size": "0.0025"} | price(), "instrument", "steps smaller than a paisa"),
-        (SBIN | {"kind": "volume"}, "kind", "This kind of alert is not available yet."),
+        (SBIN | {"kind": "depth"}, "kind", "This kind of alert is not available yet."),
         (SBIN | price(op="touches"), "op", "Pick the check: crosses above"),
         (SBIN | price(level="0"), "level", "Enter the price level, a number above 0."),
         (SBIN | price(level="-5"), "level", "Enter the price level"),

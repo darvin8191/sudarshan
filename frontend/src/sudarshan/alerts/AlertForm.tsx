@@ -23,6 +23,8 @@ import {
   type PriceSource,
   problemOf,
   type TimeParams,
+  type VolumeParams,
+  type VolumeWindow,
   type VwapParams,
 } from '@/api/marketAlerts'
 import { SymbolSearchDialog } from '@/components/trading/SymbolSearchDialog'
@@ -56,6 +58,16 @@ import { ALERTS_PATH } from './marketAlerts'
 import { needsQuote, segmentOpen } from './measure'
 import { OptionKinds } from './OptionKinds'
 import { dropRow, PREFS_KEY, putRow, STATE_KEY } from './stateCache'
+import { VolumeKind } from './VolumeKind'
+import {
+  floorOf,
+  NO_VOLUME,
+  timesInRange,
+  VOLUME_NOT_PLAIN,
+  type VolumeWay,
+  volumeParams,
+  WAY_DEFAULTS,
+} from './volume'
 import {
   aheadToday,
   checksAtWords,
@@ -113,6 +125,12 @@ export interface Form {
   /** An option's IV level in percent, and its delta level without the sign. */
   ivLevel: string
   deltaLevel: string
+  /** A volume spike: which way, its window, the multiples of each way, and the least volume. */
+  volWay: VolumeWay
+  volWindow: VolumeWindow
+  volTimes: string
+  volDayTimes: string
+  volFloor: string
   frequency: Frequency
   candle: Candle
   cooldown: number
@@ -143,6 +161,11 @@ export function initialForm(row: AlertRow | null, prefill: AlertPrefill | null):
     oiPercent: '',
     ivLevel: '',
     deltaLevel: '',
+    volWay: 'window',
+    volWindow: 5,
+    volTimes: '3',
+    volDayTimes: '1.5',
+    volFloor: '',
     frequency: 'once',
     candle: 'day',
     cooldown: 0,
@@ -169,6 +192,7 @@ export function initialForm(row: AlertRow | null, prefill: AlertPrefill | null):
   const time = row.kind === 'time' ? (params as TimeParams) : null
   const oi = row.kind === 'oi' ? (params as OiParams) : null
   const figure = row.kind === 'iv' || row.kind === 'greek' ? (params as FigureParams) : null
+  const spike = row.kind === 'volume' ? (params as VolumeParams) : null
   return {
     ...blank,
     instrument: { symbol: row.symbol, exchange: row.exchange, tick: row.tick_size },
@@ -179,6 +203,11 @@ export function initialForm(row: AlertRow | null, prefill: AlertPrefill | null):
     oiPercent: oi?.percent ?? '',
     ivLevel: row.kind === 'iv' ? (figure?.level ?? '') : '',
     deltaLevel: row.kind === 'greek' ? (figure?.level ?? '') : '',
+    volWay: spike?.way ?? blank.volWay,
+    volWindow: spike?.way === 'window' ? spike.window : blank.volWindow,
+    volTimes: spike?.way === 'window' ? spike.times : blank.volTimes,
+    volDayTimes: spike?.way === 'day' ? spike.times : blank.volDayTimes,
+    volFloor: spike?.way === 'window' && spike.floor ? String(spike.floor) : '',
     level: price?.level ?? '',
     source: price?.source ?? 'ltp',
     move: move?.direction ?? 'up',
@@ -220,6 +249,7 @@ export function paramsOf(form: Form): Params {
     const level = snap('delta', form.deltaLevel) ?? form.deltaLevel.trim()
     return { greek: 'delta', op: form.op, level }
   }
+  if (form.kind === 'volume') return volumeParams(form)
   return { direction: form.vwap }
 }
 
@@ -236,7 +266,7 @@ function draftOf(form: Form, instrument: Picked, price: number | null): AlertDra
     channels: form.channels,
   }
   if (form.frequency === 'per_candle' || form.frequency === 'at_close') {
-    draft.candle = form.kind === 'time' ? 'day' : form.candle
+    draft.candle = onceADay(form) ? 'day' : form.candle
   }
   if (form.ends === 'date') draft.ends = form.endDate
   if (form.ends === 'none') draft.ends = null
@@ -253,7 +283,13 @@ const KINDS: Array<{ value: AlertKind; label: string }> = [
   { value: 'oi', label: 'Open interest' },
   { value: 'iv', label: 'IV' },
   { value: 'greek', label: 'Delta' },
+  { value: 'volume', label: 'Volume' },
 ]
+
+/** A time alert and the day's volume against its average: once on a day, or once. */
+function onceADay(form: Form): boolean {
+  return form.kind === 'time' || (form.kind === 'volume' && form.volWay === 'day')
+}
 /** A time alert is sent once on each day it is due, or once (spec.py). */
 const TIME_FREQUENCIES: Array<{ value: Frequency; label: string }> = [
   { value: 'per_candle', label: 'Once a day' },
@@ -541,13 +577,16 @@ export function AlertFormSheet({
       kind === 'oi' && instrument && form.oiPercent === ''
         ? { oiPercent: startPercent(instrument.symbol, instrument.exchange) }
         : {}
-    set({ ...kindDefaults(kind), ...start }, 'kind')
+    // a volume alert keeps the way last picked, with that way's own frequency
+    const way = kind === 'volume' ? WAY_DEFAULTS[form.volWay] : {}
+    set({ ...kindDefaults(kind), ...start, ...way }, 'kind')
   }
   // Open interest is a contract's and IV and delta an option's; IV also waits for its unit,
   // before any instrument is picked too (the instrument's own reason comes first once it is).
   const contract = instrument ? contractOf(instrument.symbol, instrument.exchange) : null
   const kindOff = (kind: AlertKind): string | undefined => {
     if (kind === 'vwap') return index ? NOT_FOR.indexVwap : undefined
+    if (kind === 'volume') return index ? NO_VOLUME : undefined
     if (!FIGURE_KINDS.has(kind)) return undefined
     const unit = kind === 'iv' && state?.iv && !state.iv.ready ? state.iv.reason : undefined
     if (!instrument) return unit
@@ -593,7 +632,7 @@ export function AlertFormSheet({
   const atClose =
     form.kind === 'day_break'
       ? NOT_FOR.breakAtClose
-      : FIGURE_KINDS.has(form.kind)
+      : FIGURE_KINDS.has(form.kind) || form.kind === 'volume'
         ? FIGURE_NOT_FOR.close
         : form.kind === 'price' && form.source !== 'ltp'
           ? NOT_FOR.quoteAtClose
@@ -614,7 +653,7 @@ export function AlertFormSheet({
     // A kind the new instrument has no figure for gives way to Price, as VWAP does on an index.
     const now = contractOf(String(found.symbol), exchange)
     const lost =
-      (quoted && form.kind === 'vwap') ||
+      (quoted && (form.kind === 'vwap' || form.kind === 'volume')) ||
       (form.kind === 'oi' && now === null) ||
       ((form.kind === 'iv' || form.kind === 'greek') && now !== 'option')
     set(
@@ -971,6 +1010,17 @@ export function AlertFormSheet({
           />
         )}
 
+        {form.kind === 'volume' && (
+          <VolumeKind
+            form={form}
+            set={set}
+            refuse={(field, text) => setProblem({ field, text })}
+            errorOf={errorOf}
+            invalid={invalid}
+            inputId={inputId}
+          />
+        )}
+
         {form.kind === 'vwap' && (
           <Choices
             legend="Crosses VWAP"
@@ -989,7 +1039,7 @@ export function AlertFormSheet({
           legend="How often"
           value={form.frequency}
           options={
-            form.kind === 'time'
+            onceADay(form)
               ? TIME_FREQUENCIES
               : FREQUENCIES.map((each) => ({
                   ...each,
@@ -999,18 +1049,17 @@ export function AlertFormSheet({
           onPick={(frequency) => set({ frequency }, 'frequency')}
           error={errorOf('frequency')}
         />
-        {form.kind !== 'time' &&
-          (form.frequency === 'per_candle' || form.frequency === 'at_close') && (
-            <Choices
-              legend="Candle"
-              value={form.candle}
-              options={CANDLES}
-              onPick={(candle) => set({ candle }, 'candle')}
-              error={errorOf('candle')}
-            />
-          )}
+        {!onceADay(form) && (form.frequency === 'per_candle' || form.frequency === 'at_close') && (
+          <Choices
+            legend="Candle"
+            value={form.candle}
+            options={CANDLES}
+            onPick={(candle) => set({ candle }, 'candle')}
+            error={errorOf('candle')}
+          />
+        )}
 
-        {form.kind !== 'time' && (
+        {!onceADay(form) && (
           <Field
             id={inputId('cooldown_s')}
             label="Wait between alerts"
@@ -1242,6 +1291,14 @@ function figureProblem(form: Form): { field: string; text: string } | null {
   if (form.kind === 'greek' && snap('delta', form.deltaLevel) === null) {
     return { field: 'level', text: FIGURE_NOT_PLAIN.delta_level }
   }
+  if (form.kind === 'volume') {
+    if (!timesInRange(form.volWay === 'day' ? form.volDayTimes : form.volTimes)) {
+      return { field: 'times', text: VOLUME_NOT_PLAIN.times }
+    }
+    if (form.volWay === 'window' && floorOf(form.volFloor) === null) {
+      return { field: 'floor', text: VOLUME_NOT_PLAIN.floor }
+    }
+  }
   return null
 }
 
@@ -1256,8 +1313,9 @@ function shownFields(form: Form): Set<string> {
     oi: ['what', 'direction', 'percent'],
     iv: ['op', 'level'],
     greek: ['op', 'level'],
+    volume: ['way', 'window', 'times', 'floor'],
   }[form.kind]
-  const timed = form.kind === 'time'
+  const timed = onceADay(form)
   const candle =
     !timed && (form.frequency === 'per_candle' || form.frequency === 'at_close') ? ['candle'] : []
   const common = ['instrument', 'kind', 'frequency', 'ends', 'channels', 'note']

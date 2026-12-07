@@ -1236,6 +1236,15 @@ async function slideLabel(page: Page, target: Locator, dy: number) {
   }
 }
 
+/** Until a label that was slid stands on its own line again (within 3 px of `y`). */
+async function backAt(target: Locator, y: number) {
+  await expect
+    .poll(async () => Math.abs(((await target.boundingBox()) as DOMRect).y - y), {
+      message: 'the label goes back to its line',
+    })
+    .toBeLessThan(3)
+}
+
 for (const [layout, viewport] of [
   ['upright', { width: 360, height: 800 }],
   ['on its side', { width: 800, height: 360 }],
@@ -1293,6 +1302,9 @@ for (const [layout, viewport] of [
       await page.clock.runFor(400)
       await expect(page.locator('[data-dragging]')).toHaveCount(0)
       await expect(page.getByTestId('move-sheet')).toHaveCount(0)
+      // The label is back on its line before the next press reads where it is: read while the
+      // chart was still putting it back, the finger landed 30 px above it, on the chart.
+      await backAt(resting, start.y)
 
       // A slide up: the label follows the finger, and lifting asks.
       const held = await slideLabel(page, resting, -30)
@@ -1315,7 +1327,7 @@ for (const [layout, viewport] of [
       await expect(sheet).toHaveCount(0)
       await page.clock.runFor(400)
       expect(sent).toEqual([])
-      expect(Math.abs(((await resting.boundingBox()) as DOMRect).y - start.y)).toBeLessThan(3)
+      await backAt(resting, start.y)
 
       // From its answer on, the order book shows what the modify asked for.
       await page.route('**/modify_order', (route) => {
