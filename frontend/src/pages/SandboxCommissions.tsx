@@ -223,20 +223,21 @@ export default function SandboxCommissions() {
               : 'Brokerage and statutory charges on every sandbox trade, and what they have cost so far'}
           </p>
         </div>
+        {/* SUDARSHAN (v0.21.0 phone review L6): the three links and the two tabs are 48 dp. */}
         <div className="flex flex-wrap gap-3">
-          <Button asChild>
+          <Button asChild className="min-h-12">
             <Link to="/sandbox/calculator">
               <Calculator className="h-4 w-4 mr-2" />
               {words.calculator}
             </Link>
           </Button>
-          <Button asChild variant="outline">
+          <Button asChild variant="outline" className="min-h-12">
             <Link to="/sandbox">
               <Settings className="h-4 w-4 mr-2" />
               Sandbox Config
             </Link>
           </Button>
-          <Button asChild variant="outline">
+          <Button asChild variant="outline" className="min-h-12">
             <Link to="/sandbox/mypnl">
               <BarChart3 className="h-4 w-4 mr-2" />
               My P&L
@@ -251,11 +252,11 @@ export default function SandboxCommissions() {
       >
         {/* SUDARSHAN (v0.19.0 phone review L5): the two tabs wrap on a narrow phone. */}
         <TabsList className="mb-4 h-auto max-w-full flex-wrap">
-          <TabsTrigger value="plan" className="gap-2">
+          <TabsTrigger value="plan" className="min-h-12 gap-2">
             <Settings className="h-4 w-4" />
             {words.plan}
           </TabsTrigger>
-          <TabsTrigger value="report" className="gap-2">
+          <TabsTrigger value="report" className="min-h-12 gap-2">
             <ReceiptText className="h-4 w-4" />
             Transaction Costs
           </TabsTrigger>

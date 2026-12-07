@@ -2,6 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { OPEN_GUARD } from '@/sudarshan/watchlist/openGuard'
 import { BrokerAuthSignOut } from './BrokerAuthSignOut'
 
 const navigate = vi.fn()
@@ -72,6 +73,27 @@ describe('BrokerAuthSignOut', () => {
 
     expect(await screen.findByText(/Confirm Logout/i)).toBeInTheDocument()
     expect(apiLogout).not.toHaveBeenCalled()
+  })
+
+  it('takes no answer for 500 ms after the question opens, and both answers are 48 dp', async () => {
+    // SUDARSHAN (v0.21.0 phone review L5): the second tap of a double tap on Sign out must not
+    // land on "Yes, Logout".
+    OPEN_GUARD.ms = 500
+    try {
+      renderSignOut()
+      await clickSignOut()
+      await screen.findByText(/Confirm Logout/i)
+      await confirmLogout()
+      expect(apiLogout).not.toHaveBeenCalled()
+      expect(screen.getByText(/Confirm Logout/i)).toBeInTheDocument()
+      for (const name of [/Cancel/, /Yes, Logout/])
+        expect(screen.getByRole('button', { name }).className).toContain('min-h-12')
+      await new Promise((resolve) => setTimeout(resolve, 550))
+      await confirmLogout()
+      await waitFor(() => expect(apiLogout).toHaveBeenCalledTimes(1))
+    } finally {
+      OPEN_GUARD.ms = 0
+    }
   })
 
   it('warns with the same wording the dashboard logout uses', async () => {

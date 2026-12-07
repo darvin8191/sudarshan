@@ -145,6 +145,44 @@ for (const screen of [
       }
     })
 
+    test('the top links and the two tabs are 48 dp targets (v0.21.0 phone review L6)', async ({ page }) => {
+      await open(page, screen.larger)
+      const small: string[] = []
+      for (const link of ['Brokerage Calculator', 'Sandbox Config', 'My P&L']) {
+        const box = (await page.getByRole('link', { name: link }).boundingBox()) as DOMRect
+        if (box.height < 47.5 || box.width < 47.5) small.push(`${link}: ${box.width} x ${box.height}`)
+      }
+      const tabs = page.getByRole('tab')
+      await expect(tabs).toHaveCount(2)
+      for (const tab of await tabs.all()) {
+        const box = (await tab.boundingBox()) as DOMRect
+        if (box.height < 47.5 || box.width < 47.5) small.push(`tab: ${box.width} x ${box.height}`)
+      }
+      expect(small).toEqual([])
+      expect(await sideways(page, screen.width)).toEqual({ page: screen.width, out: [] })
+      // A tap 22 px below a tab's middle, outside the 30 px tab it was, changes the tab.
+      const report = page.getByRole('tab', { name: /Transaction Costs/ })
+      // To the middle of the screen: the edge of it lies under the bottom bar.
+      await report.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+      const box = (await report.boundingBox()) as DOMRect
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2 + 22)
+      await expect(report).toHaveAttribute('aria-selected', 'true')
+    })
+
+    test('every entry of the avatar menu is a 48 dp target (v0.21.0 phone review L7)', async ({ page }) => {
+      await open(page, screen.larger)
+      await page.getByRole('button', { name: 'Open user menu' }).tap()
+      const entries = page.getByRole('menuitem')
+      await expect(entries.first()).toBeVisible()
+      const heights = await entries.evaluateAll((all) =>
+        // The laid-out height: the menu opens with a short zoom, which the box on screen follows.
+        all.map((el) => ({ name: (el.textContent ?? '').trim(), height: (el as HTMLElement).offsetHeight }))
+      )
+      expect(heights.length, 'entries measured').toBeGreaterThan(5)
+      expect(heights.map((each) => each.name)).toEqual(expect.arrayContaining(['Market alerts', 'Logout']))
+      expect(heights.filter((each) => each.height < 47.5)).toEqual([])
+    })
+
     test('the Charge sandbox trades switch is a 48 dp target, and its label toggles it too', async ({ page }) => {
       await open(page, screen.larger)
       const toggle = page.getByRole('switch', { name: 'Charge sandbox trades' })
