@@ -219,6 +219,11 @@ def test_the_quota_cuts_the_futures_first_and_says_how_many(world, monkeypatch, 
     assert left_out == {"F&O futures": len(futures - source.keys)} and left_out["F&O futures"] > 0
     said = [r.getMessage() for r in caplog.records if "left out" in r.getMessage()]
     assert said and f"F&O futures {left_out['F&O futures']}" in said[-1], said
+    # review L6: the first few are named by contract, in the journal and on /health
+    named = source.record_status()["left_out_first"]["F&O futures"]
+    cut = {m.key: m.symbol for m in source.members(FUTURES) if m.key not in source.keys}
+    assert 0 < len(named) <= runtime.LEFT_OUT_NAMED and set(named) <= set(cut.values())
+    assert f"the first left out, F&O futures: {', '.join(named)}" in said[-1]
     caplog.clear()
     with caplog.at_level("INFO", logger="sudarshan.screener"):
         again = ms(MONDAY, "15:12")
