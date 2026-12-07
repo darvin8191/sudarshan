@@ -1,0 +1,25 @@
+{
+  "about": "Made-up strikes. Each case is one step: the strikes, the spot, the strike shown before (null on first sight) and the strike to show.",
+  "ladders": {
+    "fifty": [25800, 25850, 25900, 25950, 26000, 26050, 26100],
+    "uneven": [100, 102.5, 105, 110, 120]
+  },
+  "cases": [
+    { "name": "first sight takes the nearest strike", "ladder": "fifty", "spot": 25912.4, "current": null, "show": 25900 },
+    { "name": "first sight on a tie takes the lower strike", "ladder": "fifty", "spot": 25925, "current": null, "show": 25900 },
+    { "name": "at the middle it stays", "ladder": "fifty", "spot": 25925, "current": 25900, "show": 25900 },
+    { "name": "just short of a tenth past the middle it stays", "ladder": "fifty", "spot": 25929.95, "current": 25900, "show": 25900 },
+    { "name": "a tenth of the step past the middle it moves", "ladder": "fifty", "spot": 25930, "current": 25900, "show": 25950 },
+    { "name": "back just under the middle it stays on the new strike", "ladder": "fifty", "spot": 25921, "current": 25950, "show": 25950 },
+    { "name": "a tenth past the middle on the way down it moves back", "ladder": "fifty", "spot": 25920, "current": 25950, "show": 25900 },
+    { "name": "a gap of three strikes moves at once", "ladder": "fifty", "spot": 26060, "current": 25900, "show": 26050 },
+    { "name": "a jump that lands near a middle stops at the strike before it", "ladder": "fifty", "spot": 26027, "current": 25900, "show": 26000 },
+    { "name": "a jump down lands the same way", "ladder": "fifty", "spot": 25873, "current": 26050, "show": 25900 },
+    { "name": "above the last strike it shows the last", "ladder": "fifty", "spot": 26400, "current": 25900, "show": 26100 },
+    { "name": "a strike the ladder no longer lists starts again", "ladder": "fifty", "spot": 25912.4, "current": 25875, "show": 25900 },
+    { "name": "no spot keeps what is shown", "ladder": "fifty", "spot": null, "current": 25950, "show": 25950 },
+    { "name": "no spot and nothing shown is nothing", "ladder": "fifty", "spot": null, "current": null, "show": null },
+    { "name": "the tenth is of the step between those two strikes: 0.5 of 5", "ladder": "uneven", "spot": 107.9, "current": 105, "show": 105 },
+    { "name": "uneven steps, past by a tenth", "ladder": "uneven", "spot": 108, "current": 105, "show": 110 }
+  ]
+}
