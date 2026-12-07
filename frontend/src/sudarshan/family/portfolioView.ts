@@ -5,7 +5,7 @@
 // mask. As on the books (Y24) a field the mask removed is ABSENT and a null is not known yet:
 // absent shows as Hidden, null as a dash, and neither is ever 0. Anything of a shape this reader
 // does not know is left out, never guessed.
-import { paiseToRupees } from './books'
+import { holdingFigures, type MaskedHolding, paiseToRupees, totalOf } from './books'
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -46,13 +46,69 @@ export function totalsOf(live: unknown): SharedFigures {
   }
 }
 
+/**
+ * The Upstox tab (v0.21.0 B1). Its figures are not a custom tab's `live` totals: the service
+ * sends its holdings as the summary's `upstox` part (portfolio/types.ts `UpstoxSummary`), and its
+ * tab view is an empty custom one. Reading either as a custom tab showed "Hidden" in the summary
+ * and ₹0.00 as its value, whatever the member's privacy.
+ */
+export const isUpstoxTab = (tab: unknown): boolean =>
+  isObject(tab) && (tab.kind === 'upstox' || tab.system === true)
+
+const NOT_KNOWN: SharedFigures = { value: null, gain: null, today: null, todayPct: undefined }
+
+/**
+ * The Upstox tab's figures from its holdings, by the Holdings screen's own rules
+ * (`holdingFigures`): a figure the member's mask hides in any row is hidden in the total, one not
+ * known yet in any row is not known, and a part that is still being read or could not be read is
+ * not known, never 0. As read: this screen is not real-time.
+ */
+export function upstoxFigures(part: unknown): SharedFigures {
+  if (!isObject(part) || !Array.isArray(part.holdings)) return NOT_KNOWN
+  if (part.state === 'reading' || part.state === 'unavailable') return NOT_KNOWN
+  const readAt = typeof part.read_at === 'number' ? part.read_at : null
+  const rows = part.holdings
+    .filter(isObject)
+    .map((row) => holdingFigures(row as unknown as MaskedHolding, undefined, readAt))
+  return {
+    value: totalOf(rows.map((row) => row.value)),
+    gain: totalOf(rows.map((row) => row.pnl)),
+    today: totalOf(rows.map((row) => row.today)),
+    todayPct: undefined, // the Upstox tab shows Today in rupees alone, as the owner's card does
+  }
+}
+
+/** The Upstox tab's holdings by name, as a custom tab's are listed. */
+export function upstoxHoldings(part: unknown): TabHolding[] {
+  if (!isObject(part) || !Array.isArray(part.holdings)) return []
+  const out: TabHolding[] = []
+  for (const row of part.holdings) {
+    if (!isObject(row)) continue
+    const symbol = typeof row.symbol === 'string' ? row.symbol : null
+    const name = typeof row.name === 'string' && row.name ? row.name : symbol
+    if (!name) continue
+    const key = typeof row.instrument_key === 'string' ? row.instrument_key : name
+    out.push({ key, name, symbol, age: null, old: false })
+  }
+  return out
+}
+
+/** The summary's entry for a tab: the part the service sent beside the tab. */
+export function entryOf(summary: unknown, tabId: number): Record<string, unknown> | null {
+  if (!isObject(summary) || !Array.isArray(summary.entries)) return null
+  for (const entry of summary.entries) {
+    if (isObject(entry) && isObject(entry.tab) && entry.tab.id === tabId) return entry
+  }
+  return null
+}
+
 export interface SummaryLine {
   id: number | null
   name: string
   figures: SharedFigures
 }
 
-/** One line per tab of the summary. A tab with no live part is a line of hidden figures. */
+/** One line per tab of the summary. A custom tab with no live part is a line of hidden figures. */
 export function summaryLines(summary: unknown): SummaryLine[] {
   if (!isObject(summary) || !Array.isArray(summary.entries)) return []
   const lines: SummaryLine[] = []
@@ -61,7 +117,7 @@ export function summaryLines(summary: unknown): SummaryLine[] {
     lines.push({
       id: typeof entry.tab.id === 'number' ? entry.tab.id : null,
       name: entry.tab.name,
-      figures: totalsOf(entry.live),
+      figures: isUpstoxTab(entry.tab) ? upstoxFigures(entry.upstox) : totalsOf(entry.live),
     })
   }
   return lines

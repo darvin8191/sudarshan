@@ -38,16 +38,28 @@ def fast_hasher() -> Hasher:
                                  salt_len=16, type=Type.ID))  # fmt: skip
 
 
+#: How long ``running`` waits for the service to start before it fails the test.
+START_WAIT_S = 60.0
+
+
 @contextlib.asynccontextmanager
 async def running(service: FamilyService, wait_bound: bool = True):
     """The service running in a task; stopped (and every task ended) on the way out."""
     task = asyncio.create_task(service.run())
-    for _ in range(500):
-        if task.done() or (service.listener.port if wait_bound else service.state != "starting"):
-            break
+    # Up to a minute, by the clock: on a loaded machine opening the store and warming the hasher
+    # took more than the five seconds this waited before, and the test then went on with a
+    # service that had no store yet ("'NoneType' object has no attribute 'write'").
+    loop = asyncio.get_running_loop()
+    until = loop.time() + START_WAIT_S
+    started = lambda: service.listener.port if wait_bound else service.state != "starting"  # noqa: E731
+    while not task.done() and not started() and loop.time() < until:
         await asyncio.sleep(0.01)
     if task.done():
         task.result()
+    elif not started():
+        service.stop("test")
+        await asyncio.wait_for(task, 15)
+        raise AssertionError(f"the family service did not start in {START_WAIT_S} s")
     try:
         yield service
     finally:

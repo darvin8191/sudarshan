@@ -44,7 +44,25 @@ describe('the service card', () => {
     )
     expect(screen.getByText('Off')).toBeInTheDocument()
     expect(screen.getByText('The family view is switched off on the server.')).toBeInTheDocument()
+    // switched off, the store is closed: no version and no counts are said (v0.21.0 M1)
+    expect(screen.queryByText(/Store version/)).toBeNull()
+  })
+
+  it('says the store version is not read yet while the service is on and has not said it', () => {
+    render(<ServiceCard state={stateOf({ store_version: null })} />)
     expect(screen.getByText('Store version not read yet')).toBeInTheDocument()
+  })
+
+  // v0.21.0 M1: the service's real answer while switched off is its Off record alone. The card
+  // said "Store version undefined" and "undefined members · undefined signed-in devices".
+  it('says Off with the sentence alone for the Off record the service sends, never undefined', () => {
+    const off = { enabled: false, message: 'The family view is switched off on the server.' }
+    const { container } = render(<ServiceCard state={off as unknown as AdminState} />)
+    expect(screen.getByText('Off')).toBeInTheDocument()
+    expect(screen.getByText('The family view is switched off on the server.')).toBeInTheDocument()
+    expect(container.textContent).not.toMatch(/undefined|NaN/)
+    expect(screen.queryByText(/Store version/)).toBeNull()
+    expect(screen.queryByText(/members/)).toBeNull()
   })
 
   it('says what the install check found, in a sentence, and says when it is not reported', () => {

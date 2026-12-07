@@ -203,6 +203,33 @@ describe('the Family page', () => {
     expect(await screen.findByText('Store version 5')).toBeInTheDocument()
   })
 
+  // v0.21.0 L2: the shares are named from the members. Before the members were read (a slow
+  // answer, or none), the Shares tab named a share with a member of the family "A member no
+  // longer in the family", and stopping it said so too.
+  it('waits for the members before it shows the shares, and says a problem with a way on', async () => {
+    api.memberList.mockReturnValueOnce(new Promise(() => {}))
+    const first = mount()
+    await userEvent.click(screen.getByRole('tab', { name: 'Shares' }))
+    expect(await screen.findByText('Reading the family.')).toBeInTheDocument()
+    expect(api.shareList).not.toHaveBeenCalled()
+    first.unmount()
+
+    api.memberList.mockRejectedValueOnce(
+      new OwnerError(
+        'unavailable',
+        'The family service is not answering. Nothing was changed; try again in a minute.'
+      )
+    )
+    api.memberList.mockResolvedValue([cardOf()])
+    mount()
+    await userEvent.click(screen.getByRole('tab', { name: 'Shares' }))
+    expect(await screen.findByText(/not answering/)).toBeInTheDocument()
+    expect(api.shareList).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(api.shareList).toHaveBeenCalled())
+    expect(screen.queryByText(/no longer in the family/)).toBeNull()
+  })
+
   // Review H1 (v0.12.0): the Books section leads to the switches that decide it.
   it('opens a member sheet from the Books section of Shares, on the Shares tab', async () => {
     api.memberList.mockResolvedValue([cardOf()])

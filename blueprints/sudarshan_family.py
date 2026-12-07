@@ -129,6 +129,10 @@ INTERNAL_LIMIT = "120 per minute"
 #: Set by nginx on every proxied location: the family service calls 127.0.0.1:5000 directly. L7
 #: (feat/family-c): the contract's list, so the family service's sealed doors refuse the same five.
 PROXY_HEADERS = contract.FORWARDED_HEADERS
+#: A browser page names its origin on every cross-origin POST; the family service never does
+#: (security review v0.21.0, F1): refused like a request nginx forwarded, before the body is read,
+#: as the other sealed routes refuse it.
+BROWSER_HEADERS = ("Origin",)
 #: Where the listener check looks (a test points it at tables of its own).
 TCP_TABLES = loopback.TCP_TABLES
 #: The contract's codes, and the bridge's own two.
@@ -551,7 +555,7 @@ _internal_counted = limiter.shared_limit(INTERNAL_LIMIT, scope="sudarshan-family
 
 @sudarshan_family_bp.route("/internal/watchlists", methods=["POST"])
 def internal_watchlists():
-    if any(header in request.headers for header in PROXY_HEADERS):
+    if any(header in request.headers for header in (*PROXY_HEADERS, *BROWSER_HEADERS)):
         return _refused(404, "not_found")
     length = request.content_length
     if length is None:

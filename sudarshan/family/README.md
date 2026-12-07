@@ -54,6 +54,41 @@ the deploy, the owner   -> GET  127.0.0.1:5585/health                 (counts an
 The one-time set-up that makes the account, the folders and the firewall allow-list is
 `ops/family/bootstrap.sh`; `sudarshan/README.md` says how the owner runs it.
 
+## Backing up and restoring the family data
+
+What is kept, and where:
+
+- **Before each install**, the deploy tool copies `family.db` as the family account, and a
+  rollback puts it back with the release. It copies `/etc/sudarshan-family` too, and a rollback
+  never puts that back (as for the vault).
+- **Every night**, the backup takes the copy this service leaves in its export folder,
+  `family-copy.db` (made at 16:20 and 22:20, and at a start that missed one), as
+  `ring/sudarshan-family-export/family-copy.db`. The backup's account cannot read the family's own
+  folder or `/etc/sudarshan-family`, so the family's keys are not in the nightly archive. The
+  restore drill opens the copy and refuses one newer than the installed release.
+
+**Restoring the store from an archive** (the archive unpacked as `sudarshan/README.md`,
+"Restoring", says; the copy does not go back into the export folder, where nothing reads it):
+
+```sh
+sudo systemctl stop sudarshan-family
+sudo rm -f /var/lib/sudarshan-family/family.db-wal /var/lib/sudarshan-family/family.db-shm
+sudo install -o sudarshan-family -g sudarshan-family -m 600 <unpacked folder>/ring/sudarshan-family-export/family-copy.db /var/lib/sudarshan-family/family.db
+sudo systemctl start sudarshan-family
+```
+
+Then `curl -s 127.0.0.1:5585/health` shows `"store":"open"` and the Family page lists your
+members. The store is as it was at the copy's time, so:
+
+- a member who joined after it joins again (a new invite);
+- **a member you removed, or a phone you signed out, after it is back**: remove them again on the
+  Family page before anything else.
+
+**On a new server**, do the same after the family set-up. The set-up makes a new storage key and
+a new Web Push key pair, and what the old key sealed does not open with the new one: members'
+phones stay signed in, but a sign-in needs a new invite (Reset sign-in on the member's card),
+each member links Telegram again in Settings, and each phone turns notifications on again there.
+
 ## Switching the family view on (the owner's steps, in order)
 
 The release installs with the view switched off: no family member can see anything until every
