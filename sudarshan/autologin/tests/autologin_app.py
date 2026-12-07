@@ -61,6 +61,8 @@ def use_app_state(monkeypatch, *, vault, holidays_file=None, pepper=None) -> Non
     from utils.thread_safe_cache import LockedTTLCache
 
     monkeypatch.setattr(bp_module, "_rejections_warned", LockedTTLCache(maxsize=4, ttl=600))
+    # A book of its own per test: one that fills never makes the next test's request "busy".
+    monkeypatch.setattr(bp_module, "_seen_nonces", type(bp_module._seen_nonces)(256))
     monkeypatch.setattr(bp_module, "_vault", lambda: vault)
     if holidays_file is not None:
         calendar = TradingCalendar(holidays_file)

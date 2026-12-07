@@ -420,6 +420,9 @@ MAX_PUSH_ITEMS = 8
 #: server's sudarshan-signals, which calls 127.0.0.1:5000 directly.
 PROXY_HEADERS = ("X-Forwarded-For", "X-Real-IP", "Forwarded", "X-Forwarded-Proto",
                  "X-Forwarded-Host")  # fmt: skip
+#: A browser page sets it on every cross-origin POST; the service never does (security review
+#: v0.21.0, S3): refused like a request nginx forwarded, before the body is read.
+BROWSER_HEADERS = ("Origin",)
 
 _push_fernet_lazy = LazyInit(
     lambda: fernet_for(pepper_from(os.environ), SIGNALS_PUSH_INFO), "sudarshan-signals-push"
@@ -453,7 +456,7 @@ def _refused(status: int, message: str):
 def internal_push():
     """sudarshan-signals' update for the owner's open screens: emitted to his room only, inside
     this request (safe in every runtime); the answer is the room's size. Never retried."""
-    if any(header in request.headers for header in PROXY_HEADERS):
+    if any(header in request.headers for header in (*PROXY_HEADERS, *BROWSER_HEADERS)):
         return _refused(404, "Not found")
     length = request.content_length
     if length is None:
