@@ -123,7 +123,7 @@ def test_the_minutes_bars_are_written_with_the_loop_left_free(world, monkeypatch
     real = ScreenerStore._write_here
 
     def slow(self, who, fn):
-        time.sleep(0.2)  # a loaded disk: the readiness run saw 0.25 to 0.7 s
+        time.sleep(0.4)  # a loaded disk: the readiness run saw 0.25 to 0.7 s
         return real(self, who, fn)
 
     monkeypatch.setattr(ScreenerStore, "_write_here", slow)
@@ -154,9 +154,9 @@ def test_the_minutes_bars_are_written_with_the_loop_left_free(world, monkeypatch
         source.persist(first)
 
     held = asyncio.run(longest_gap(blocking))
-    assert held >= 0.15, f"the blocking write held the loop only {held * 1000:.0f} ms"
+    assert held >= 0.3, f"the blocking write held the loop only {held * 1000:.0f} ms"
     free = asyncio.run(longest_gap(lambda: source.apersist(second)))
-    assert free < 0.12, f"the loop stood still for {free * 1000:.0f} ms"
+    assert free < 0.2, f"the loop stood still for {free * 1000:.0f} ms"
     assert store.read(OWNER, lambda tx: len(tx.bars(RELIANCE))) == 16, "every minute written once"
 
 
