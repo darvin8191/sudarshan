@@ -5,6 +5,274 @@ publish. The owner publishes each release on GitHub. The server's deploy timer t
 outside 08:30-16:00 IST on trading days (09:00-15:45 until v0.3.1), keeps backups, and rolls
 back if the app does not come up healthy.
 
+## v0.22.0 (10 Dec 2026)
+
+New screens and alert kinds, on top of v0.21.0; OpenAlgo stays at 2.0.3.6. An F&O build-up board in
+Options; market alerts on open interest and build-up, an option's IV, an option's delta, and volume
+spikes in two ways; moving a working order by sliding its label on the phone chart; setting the
+class and sector of a holding; a value line in Performance; and night hours for TRINETRA's
+messages. **Everything that needs a switch ships switched off, and the install turns nothing on.**
+Also in it: the fixes from two reviews and from the check after them. One thing changed near an
+order: how the answer to a modify is read (Order paths, below). It includes everything in v0.21.0.
+**Publish it once v0.21.0 has run one full trading day with no fault, from 15:30 that day; it
+installs after 16:00.**
+
+### What changes for you from the day you install it
+- **Options has a Build-up board.** Tap Build-up on the chain's header. It lists the nearest
+  future of every F&O stock and index with its price change and open interest, moving with ticks,
+  and each row's More button opens the row's sheet. For the futures it names no state yet: it
+  says the last session's open interest was not recorded (The build-up board, below).
+- **The same by strike, with states from the first day:** "NIFTY strikes" (or BANKNIFTY, SENSEX)
+  marks each call and put Long build-up, Short build-up, Short covering or Long unwinding, in
+  words with two arrows, against the last session's open interest as the option chain gives it.
+- **Modifying an order, from Orders and from the chart's line sheet:** if the answer is lost or
+  cannot be confirmed, the app now says the change is not confirmed and to check the order in
+  Orders, where it used to say "Failed to modify order" although Upstox may have taken it. The
+  form closes onto the order book. A refusal by Upstox still reads as a refusal, in Upstox's
+  words. Nothing is sent a second time by itself.
+- **Portfolio, Upstox, Allocation:** tap a holding to set its class and sector; the bars update
+  at once. It is your own classification: nothing goes to Upstox.
+- **Portfolio, Upstox, Performance:** a line of your holdings' value at each day's close against
+  what you put in, with the value at the first and the last close under it. These are closing
+  records, not real-time.
+- **An option's sheet on the Options screen** shows the whole strike and CE or PE in its title on
+  a small phone with Larger text (it was cut), and has "Alert on OI, IV or delta", which opens the
+  alert form on that option. The form saves only once market alerts are on.
+- **Under the phone chart there is a new switch, "Move orders by dragging", and it is off.**
+- **Nothing is switched on by the install**, and nothing changes in what an order sends.
+
+### The build-up board
+- **What it shows without any switch:** about 215 futures (at most 250; it says so if more exist)
+  with price change and open interest from ticks, and the by-strike view with its states.
+- **States for the futures need the day's closing record.** The record now also keeps the closing
+  open interest of the nearest future of every F&O stock and index (about 210 more instruments,
+  followed from 15:10 to about 15:51 each trading day). It runs whenever the screener is on; with
+  the screener off, set `SUDARSHAN_SCREENER_RECORD='on'` in `/etc/sudarshan/screener.env` and
+  `sudo systemctl restart sudarshan-screener`, outside market hours
+  (`sudarshan/screener/README.md`, "The day's closing record").
+- **From the second session after that,** each future reads Long build-up, Short build-up, Short
+  covering or Long unwinding, in words and arrows, and the board says which session's close it
+  measures from: "yesterday's record" only when that was yesterday, otherwise the day by name
+  ("Fri 4 Dec"). The first session after the switch has nothing to measure from.
+- **It never measures from an older day.** If a session was not recorded, the board names the
+  missing day and shows prices and open interest only. A future with no figure in the record says
+  so.
+- **If the feed's limit of 700 instruments cannot hold all the record's futures,** the journal and
+  the screener's health page say how many were left out and name the first five.
+- **Around the close:** the board counts no states until a price or an open interest figure has
+  come, and says they come with the next session. From the close of an expiry day it says how
+  many futures moved to the next contract and why they show no change until the next close.
+  During the morning's instrument download it says the list is not ready, instead of showing
+  that nothing was recorded.
+
+### Market alerts: five more kinds (inside the market alerts switch, which stays off)
+- **Open interest, on a future or an option:** up or down by a percent, or one of the four
+  build-up states. Every message says what the change was counted from and when: the last figure
+  of the session before, named by its day unless it was yesterday, or today's first figure.
+- **An option's IV against a level you type.** IV alerts stay off until the server is told which
+  unit Upstox's IV comes in: read one option's IV on a trading day, then set
+  `SUDARSHAN_FEED_IV_UNIT` to `fraction` (0.185) or `percent` (18.5) in
+  `/etc/sudarshan/alerts.env` and restart the alert service. Until then the form shows IV off
+  with the reason, and nothing guesses the unit.
+- **An option's delta against a level,** typed without its sign (a put's -0.30 is typed 0.30),
+  from 0.05 to 0.95. A figure outside that is refused as you type.
+- **Volume spike, last minutes:** the volume of the last 1, 5, 15 or 30 minutes against the usual
+  for that long today, alerting at 3 times it or the multiple you type, with an optional least
+  volume. It needs seven windows of the session first, and its card says "Warming up until" with
+  the time; it warms up again after a restart of the alert service, so volume traded during a
+  pause is never counted as a spike.
+- **Volume spike, day's volume:** once a day when the day's volume reaches 1.5 times its 20-day
+  average, or the multiple you type. The average is read on your server each trading day from
+  09:05; until it is read the card says "Waiting for the 20-day average" and nothing fires. A
+  read that fails is tried again in 5 minutes, and one odd row in a share's history no longer
+  stops every market alert.
+- **An index has no traded volume,** so a volume alert on NIFTY or SENSEX is refused with "Use its
+  future".
+- **On the form:** every choice is a full-size button (IV was narrow on a small phone), and each
+  wrong field of a volume alert is marked, not only the last one.
+- **To use them:** market alerts on, as v0.21.0's stanza and `sudarshan/alerts/README.md`,
+  "Switching market alerts on", say. Open interest, delta and volume alerts then work at once; IV
+  waits for its unit.
+
+### Moving a working order on the phone chart (off until you turn it on)
+- **Turn on "Move orders by dragging" under the chart,** on each phone you want it on. Then press
+  a working order's label for a quarter of a second and slide it. A shorter tap opens the line's
+  sheet as before.
+- **It always asks first.** Lifting the finger opens "Move BUY 65 LIMIT from ... to ...?" with
+  Modify order and Put back. Put back, the X, and the phone's Back send nothing and the line
+  returns. Modify order sends once however it is tapped. In Analyze mode it says the order is the
+  Sandbox's.
+- **Sliding a stop-limit's trigger takes its limit along** at the same distance.
+- **It refuses with a sentence, sending nothing,** when the order has filled, is no longer open,
+  has a cancel on its way, or changed while you were moving it.
+- **After you confirm,** the label says "Moving to ... · sent" and cannot be slid again until the
+  order book shows the new price. If the book still shows the old price after two reads or 15
+  seconds, the line goes back and the app says so.
+- **If the answer to the modify is lost,** the label says "To ... · not confirmed" and stays so,
+  not movable, until the order book shows the new price or the order final: up to 15 seconds, or
+  150 seconds when no answer came at all. Then the line goes back with a sentence telling you to
+  check Orders. Nothing is sent again by itself.
+- **It is a new way in to the existing modify, not new order code:** what is sent is exactly what
+  Modify on the Orders page sends.
+
+### Night hours for TRINETRA's messages (none unless you set them)
+- **One line in the alert service's settings,** such as `SUDARSHAN_ALERTS_NIGHT_HOURS=22:30-07:00`
+  in `/etc/sudarshan/alerts.env`, then a restart of the alert service outside 08:30 to 16:05 on a
+  trading day. A message TRINETRA marks as able to wait is then held to the end of the night.
+- **Never held:** act alerts, order alerts and sign-in notices. A change that may not wait goes at
+  once even when an earlier one of the same reading is waiting for the morning.
+- **A value that cannot be read means no night hours,** and the health page says why; it never
+  stops the alert service.
+
+### What the install does this time
+- **Nothing you have to answer for:** no new service, timer, package or settings file, and no
+  setting of OpenAlgo's changes.
+- **Only if market alerts are already on:** the alert service adds one column to its own alert
+  database when it starts, keeping every alert. After that, going back to v0.21.0 would keep
+  market alerts off (order alerts carry on) until v0.22.0 is installed again.
+
+### Order paths
+- **No order is placed, cancelled or exited by new code.** Place, cancel, smart orders, Exit and
+  Exit all, the risk layer, the one-exit-at-a-time guard, the scalping closes and the strategy
+  module are untouched.
+- **One change, in how a modify's answer is read.** On the phone, the modify shared by the Orders
+  page, the chart's line sheet and the drag now reads a lost or unconfirmed answer as "not
+  confirmed", as Exit and Cancel already do; it reads the order book again and never sends again
+  by itself. On the server, the Upstox modify now answers "not confirmed" when
+  Upstox's own answer was lost (a timeout, a dropped connection, a fault at Upstox), as the
+  cancel already did. Before, it answered that as a refusal in the failure's own words, so the
+  app could call a change that had gone through refused. What is sent to Upstox for a modify is
+  unchanged, and a real refusal by Upstox is still a refusal.
+- **Two new ways in to what you already use, and no other:** the drag (to the existing modify)
+  and a Build-up row's sheet, whose Buy and Sell open the existing order ticket. Each has an
+  Analyze-mode check below, with Modify from Orders and from the line sheet.
+
+### What you must do
+- **Publish it after v0.21.0 has run one full trading day with no fault, from 15:30 that day.** If
+  v0.21.0 goes out on Wednesday 9 Dec, that is Thursday 10 Dec at the earliest; if v0.21.0 moves,
+  this moves with it. Any later trading day from 15:30 is as good. It installs after 16:00, and
+  the next trading day is its first.
+- **Nothing on the server for the install itself.** Each switch is yours, when you choose, one at
+  a time, and none on the day of the install.
+
+### Checks after the install
+Orders in Analyze mode only; each goes to the Sandbox once.
+1. **The install:** order alerts work as before, and the Market alerts and Screener pages say
+   what they said before it. Optional, on the server: `curl -s http://127.0.0.1:5582/health`
+   reads "No night hours: TRINETRA's messages are sent at any hour."
+2. **Build-up, in market hours:** Options, Build-up: futures with prices and open interest
+   moving, "Real-time", the sentence that the last session's open interest was not recorded, and
+   no state on any future. "NIFTY strikes": states in words with two arrows, counts in the chips.
+   On a Monday it never says "yesterday".
+3. **Analyze mode, a Build-up row:** More on one row, then Buy: the usual ticket opens; place it
+   once.
+4. **Analyze mode, the drag:** turn on "Move orders by dragging". Move a LIMIT order's label and
+   tap Modify order: one modify in the Sandbox, the label reads "Moving to ... · sent" and
+   settles at the new price. Move an SL-M trigger. Move an SL order's trigger and see its limit
+   follow. Slide a label and tap Put back, and once use the phone's Back: nothing is sent.
+5. **Analyze mode, the two older ways:** Modify one order from Orders, and one from the chart's
+   line sheet. Both close onto the order book as before.
+6. **On the real phone, the drag** (only the phone can show it): the label stays under the finger
+   for the whole slide, with no page scroll, pull-to-refresh, text selection or browser menu
+   during the press.
+7. **If a modify ever times out** (it cannot be staged on purpose): the toast must say "not
+   confirmed" or "No answer came", never "Failed to modify order"; on the chart the label must say
+   "not confirmed" and not be movable until Orders shows the order.
+8. **Portfolio, Upstox:** Allocation, tap a holding: the sheet is titled with its symbol; set a
+   class and sector, Save, and the bars move. Performance: the value line, with the two "Value
+   at the close of ..." figures under it.
+9. **Options, a strike, a leg's sheet, with Larger text:** the title shows the whole strike and CE
+   or PE, and "Alert on OI, IV or delta" opens the alert form.
+10. **Once market alerts are on:** a new alert on a NIFTY option offers Open interest, IV (off,
+    with its reason) and Delta; a delta of 1.5 is refused as typed; on a stock, Volume opens at 5
+    minutes, 3 times; on NIFTY itself Volume is off with "Use its future". On the first trading
+    day: read one option's IV and set the unit; an open interest alert's Telegram line names
+    what it counted from; compare one fired volume line with a broker chart (the 5-minute volume
+    and the 20-day average); check that a future and an option leave "Waiting for the day's
+    volume from Upstox"; and after 09:05 the journal has no line saying the earlier sessions'
+    volume could not be read.
+11. **Once the day's record is on:** after the first close, `curl -s 127.0.0.1:5584/health` shows
+    the record with nothing left out (or names "F&O futures" with a count and the first five).
+    The next trading morning the board says which record it measures from and the futures carry
+    states; compare the closing open interest of three stock futures with a broker app.
+12. **Night hours, only if you set them:** the health page reads "Night hours 22:30 to 07:00:
+    TRINETRA's messages that can wait are sent at 07:00."; a message marked as able to wait at
+    23:00 arrives at 07:00; an act alert and an order alert arrive at once.
+13. **On the next expiry day after 15:30:** the board says how many futures moved to the next
+    contract. After a close with nothing from the feed, the chips show no numbers and the line
+    "They come with the next session".
+
+### What is refused now that used to be accepted
+- **Nothing that worked before.** A modify whose answer is lost is no longer called failed, which
+  is a change of words, not a refusal.
+- **A program of yours that modifies orders through the API** is now told "not confirmed", as an
+  error, where it was told a refusal with the failure's own text, when Upstox's answer was lost.
+- **Inside market alerts (off):** an IV alert until its unit is set; a delta outside 0.05 to
+  0.95; a volume alert on an index; and a 60-minute volume window, which is shown off with its
+  reason (a session is too short for it).
+- **The drag** refuses an order that has filled, closed, is being cancelled or has changed.
+- **Classifying a holding** is refused, with a sentence, for a share not in the day's list of NSE
+  and BSE shares, or one already in your own list under another ISIN.
+
+### Still to check, or not covered
+- **Nothing in this release has run on your server.** Every send in its tests is a stand-in, and
+  prices were simulated.
+- **Not seen on real data:** the unit of the feed's IV; whether Upstox sends open interest for
+  stock futures all session, and how often; whether it sends a last frame after the close (if
+  not, the board shows dashes then and says so); that a stock, a future and an option each carry
+  a day volume from the open; and how many nearest futures the instrument list holds.
+- **Only a real Android phone can show:** that the label stays under the finger during a slide;
+  Back by gesture from the move question; a long press on a board row opening its sheet and not
+  the browser's menu; the board staying smooth with about 215 futures; the Sector field's
+  suggestions and the keyboard on the alert form.
+- **The drag:** one move waits at a time. A stop-limit's two lines closer than a finger's width
+  slide as the trigger; zoom, or use the sheet's Modify, to move the limit alone. On its side the
+  phone hides the switch, so it is changed upright. Not verified: Upstox accepting a
+  trigger-only change on a part-filled stop-limit. GTT orders are not among the chart's lines.
+  After a modify that got no answer the label can stay unmovable for up to 150 seconds.
+- **The desktop trading terminal's own Modify** (OpenAlgo's /trading dock) still words a lost
+  answer its own way; it now shows the server's "not confirmed" sentence for it.
+- **The build-up board:** the first session after the record is switched on has no states. If
+  the record was already on before this release, stock futures read "no figure" for one session.
+  The closing open interest is the feed's last figure at about 15:50, not the exchange's
+  published one. Rows are sorted by open interest change, so a row can move under a finger. The
+  header takes much of a small screen. By strike shows the nearest expiry only.
+- **Volume alerts:** fewer than 20 sessions of history use what exists (at least 5) and the
+  message says the real count; under 5 there is no average. A day volume of 0 is read as not yet
+  sent, so a contract warms up from its first trade. The evening replay check cannot judge a
+  day's-volume alert. Volume, IV, delta and open interest are not offered for list alerts.
+- **Open interest alerts** count from the alert service's own last figure near the close, not the
+  exchange's published one.
+- **Night hours:** a message taken seconds before the night starts goes inside it; past 200
+  waiting messages the oldest are not sent. Whether TRINETRA's nightly items are marked as able
+  to wait was not seen live.
+- **Phone, left for later:** the chart's timeframe row runs past the edge at 320 px; the "Order
+  modified" toast still shows the order's number.
+- **Not in this release:** Live automation and Protect in Live.
+
+### Reviews
+- **The server review said: publish yes,** with everything new behind a switch that is off or
+  unset. Its two middling points are fixed, each with a test that fails on the code before: one
+  odd history row could have stopped every market alert, and a TRINETRA change that may not wait
+  could have been held to the morning. Of its eight small points seven are fixed or said where
+  you will read them, and one is partly fixed (after an expiry day's close the board says why
+  futures have no figure; it does not keep the expired contract until midnight).
+- **The phone review said: publish yes,** with the drag safe in every case it could stage. Its
+  seven middling points are fixed: the modify that said "Failed", the cut option title, the
+  narrow IV button, "Yesterday's" on a Monday, chips counting 0, the cut "Moving to" label and
+  the cut classify title. Four of its small points are fixed and three are listed above.
+- **A verifier then checked the fix round: publish yes.** Each fixed point was read in the code
+  and has its test; the tests of the three points nearest an order or a switch fail on the code
+  before the fix. Reading every caller of the modify, it found two more things and fixed them,
+  each with a test that fails on the code before: the server's answer to a modify whose Upstox
+  answer was lost (Order paths, above), and a line left drawn at the new price when a modify was
+  refused after its question had been closed. All pass on this release (1,566 server tests and
+  1,962 screen tests on the files touched). Over the whole release: no code that places, cancels
+  or exits changed; every switch ships off or unset; the only code added inside OpenAlgo is one
+  read route for the board and the modify's answer; the alert database's one new column is added
+  safely on a new, an old and an already-updated file; and a sweep of every added line found no
+  server address, account detail, key or name.
+
 ## v0.21.0 (9 Dec 2026)
 
 Switch-on readiness, on top of v0.20.0; OpenAlgo stays at 2.0.3.6. Market alerts, the screener and
