@@ -21,7 +21,7 @@ from autologin_fakes import FAKE_PIN, FAKE_TOKEN, FAKE_TOTP_SECRET
 
 import blueprints.sudarshan_autologin as bp_module
 from database import auth_db
-from sudarshan.autologin.handoff import MAX_SEALED_BYTES, seal
+from sudarshan.autologin.handoff import MAX_SEALED_BYTES, NonceBook, seal
 from sudarshan.autologin.messages import hours_on
 from sudarshan.autologin.schedule import IST, TradingCalendar
 from sudarshan.autologin.worker import EXIT_BUSY, SECRET_PIN, SECRET_TOTP
@@ -540,6 +540,9 @@ PROXIED = [
     {"X-Forwarded-Proto": "https"},
     {"X-Forwarded-Host": "example.invalid"},
     {"x-forwarded-for": "127.0.0.1"},  # any value, any spelling
+    # Security review v0.21.0, S3: a page in a browser names its origin; the worker never does.
+    {"Origin": "https://example.invalid"},
+    {"Origin": "null"},
 ]
 
 
@@ -561,6 +564,23 @@ def test_requests_that_came_through_nginx_are_not_found(setup, pepper, monkeypat
     )
     assert response.status_code == 404 and opened == []  # refused before the body was read
     assert _post_sealed(client, op, blob).status_code == 200  # its nonce was never used
+
+
+def test_a_used_nonce_is_never_forgotten_while_it_could_be_replayed(setup, pepper):
+    """Security review v0.21.0, S2. The nonces were kept in a cache of 256 that dropped its oldest
+    when full, so the first of 257 genuine requests in two minutes could be sent again and was
+    taken as new. The book refuses the 257th (busy) instead, and the first stays used."""
+    _, client, _, _ = setup
+    assert isinstance(bp_module._seen_nonces, NonceBook)
+    first = seal(fernet_for(pepper, HANDOFF_INFO), "report", outcome="failed", telegram="x")
+    assert _post_sealed(client, "report", first).status_code == 200
+    for _ in range(bp_module._seen_nonces.maxsize - 1):
+        blob = seal(fernet_for(pepper, HANDOFF_INFO), "report", outcome="failed", telegram="x")
+        assert _post_sealed(client, "report", blob).status_code == 200
+    one_more = seal(fernet_for(pepper, HANDOFF_INFO), "report", outcome="failed", telegram="x")
+    busy = _post_sealed(client, "report", one_more)
+    assert busy.status_code == 503 and set(busy.get_json()) == {"status", "message"}
+    assert _post_sealed(client, "report", first).status_code == 403  # still known, still refused
 
 
 def test_sealed_routes_need_a_declared_small_body(setup):

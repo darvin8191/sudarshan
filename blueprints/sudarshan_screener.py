@@ -86,6 +86,9 @@ PROXY_HEADERS = (
     "X-Forwarded-Proto",
     "X-Forwarded-Host",
 )
+#: A browser page sets it on every cross-origin POST; the service never does (security review
+#: v0.21.0, S3): refused like a request nginx forwarded, before the body is read.
+BROWSER_HEADERS = ("Origin",)
 MAX_INTERNAL_BYTES = contract.INTERNAL_MAX_BYTES
 MAX_LIST_CHANGES = 300
 WORDS = {
@@ -369,7 +372,7 @@ def _refused(status: int, message: str):
 
 def _open_internal(op: str):
     """The sealed request of the service, or the answer to give instead."""
-    if any(header in request.headers for header in PROXY_HEADERS):
+    if any(header in request.headers for header in (*PROXY_HEADERS, *BROWSER_HEADERS)):
         return None, _refused(404, "Not found")
     length = request.content_length
     if length is None:
