@@ -164,6 +164,25 @@
       ],
       "last_fill": null,
       "want": {"checked": false, "held": null, "stops": [], "targets": [], "covered_stop": 0, "covered_target": 0, "excess_stop": 0, "excess_target": 0, "leftover": [], "effect": null}
+    },
+    {
+      "name": "a sale from holdings counted as 0 held: a resting BUY limit is an entry, never more than is held",
+      "exchange": "NSE",
+      "held_before": {"CNC": -10},
+      "held": {"CNC": 0},
+      "orders": [
+        {"id": "B1", "side": "BUY", "remaining": 50, "pricetype": "LIMIT", "trigger": 0, "price": 1500.0, "product": "CNC", "placed_at": 50}
+      ],
+      "last_fill": {"side": "SELL", "at": 90, "quantity": 10},
+      "want": {"checked": true, "held": 0, "stops": [], "targets": [], "covered_stop": 0, "covered_target": 0, "excess_stop": 0, "excess_target": 0, "leftover": [], "effect": null}
     }
+  ],
+  "cash_held": [
+    {"name": "a cash delivery sale below zero counts as 0 held", "exchange": "NSE", "held": {"CNC": -10}, "want": {"CNC": 0}},
+    {"name": "on BSE too, and lower case, beside an intraday short that stays", "exchange": "bse", "held": {"cnc": -10, "MIS": -5}, "want": {"cnc": 0, "MIS": -5}},
+    {"name": "a delivery holding bought today stays", "exchange": "NSE", "held": {"CNC": 10}, "want": {"CNC": 10}},
+    {"name": "an F&O carried short is a position: it stays", "exchange": "NFO", "held": {"NRML": -65, "CNC": -65}, "want": {"NRML": -65, "CNC": -65}},
+    {"name": "an intraday cash short stays", "exchange": "NSE", "held": {"MIS": -10}, "want": {"MIS": -10}},
+    {"name": "unknown stays unknown", "exchange": "NSE", "held": null, "want": null}
   ]
 }

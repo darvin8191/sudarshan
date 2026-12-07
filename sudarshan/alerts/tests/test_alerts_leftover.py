@@ -163,6 +163,27 @@ def test_a_delivery_sale_from_holdings_is_left_out():
     assert len(lines(judged, TODAY)) == 1
 
 
+def test_a_sale_from_holdings_is_not_a_short_a_resting_buy_limit_is_not_more_than_is_held():
+    """v0.23.0 server review M2: INFY, a CNC row of -10 (sold from holdings today) and a BUY
+    limit for 50 resting since before. It was told as "you hold 10, but BUY limit orders for 50
+    are working"."""
+    cash = {"symbol": "INFY", "exchange": "NSE", "product": "CNC"}
+    row = position(quantity=-10, day_buy=0, day_sell=10, **cash)
+    sale = order("x1", "complete", "SELL", "10:02:00", quantity=10, **cash)
+    resting = order("b1", "open", "BUY", "09:20:00", pricetype="LIMIT", price=1500.0,
+                    quantity=50, **cash)  # fmt: skip
+    judged = judge("NSE:INFY", books([row], [sale, resting]), {}, TODAY)
+    assert judged.answer["checked"] and judged.answer["held"] == 0
+    assert judged.answer["targets"] == [] and lines(judged, TODAY) == []
+    # The same as an intraday short is a position: the BUY limit closes it, 40 too many.
+    mis = {"product": "MIS"}
+    judged = judge("NSE:INFY", books([row | mis], [sale | mis, resting | mis]), {}, TODAY)
+    assert [text for *_x, text in lines(judged, TODAY)] == [
+        "More than you are short: INFY: you are short 10, but BUY limit orders for 50 are "
+        "working. The extra 40 would open a long position. Cancel or reduce one in Orders."
+    ]
+
+
 def test_a_short_with_too_many_buy_stops_is_said_as_short_never_you_hold():
     """v0.23.0 server review L5."""
     rows = [position(quantity=-65, day_buy=0, day_sell=65)]

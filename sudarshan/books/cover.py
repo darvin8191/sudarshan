@@ -96,6 +96,23 @@ def _sign(value: int) -> int:
     return (value > 0) - (value < 0)
 
 
+CASH_EXCHANGES = frozenset({"NSE", "BSE"})
+
+
+def held_for_rule(exchange: Any, held: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
+    """What is held, as the rule is asked it (v0.23.0 server review M2). A cash (NSE, BSE)
+    delivery quantity below zero is a sale from holdings, not a short position: it counts as 0
+    held, so a resting BUY limit is never read as "more than you hold" against it. Every caller
+    passes what it holds through here first; the phone's ``heldForRule`` is the same."""
+    if held is None or _word(exchange) not in CASH_EXCHANGES:
+        return held
+    out = dict(held)
+    for product, quantity in held.items():
+        if _word(product) == "CNC" and (_number(quantity) or 0) < 0:
+            out[product] = 0
+    return out
+
+
 def cover(
     held: Mapping[str, Any] | None,
     orders: Iterable[Mapping[str, Any]],

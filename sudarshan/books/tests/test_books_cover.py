@@ -13,7 +13,9 @@ import pytest
 from sudarshan.books import cover as rule
 from sudarshan.books import fills
 
-VECTORS = json.loads((Path(__file__).parent / "vectors" / "cover.json").read_text())["cases"]
+FILE = json.loads((Path(__file__).parent / "vectors" / "cover.json").read_text())
+VECTORS = FILE["cases"]
+CASH_HELD = FILE["cash_held"]
 BY_NAME = {case["name"]: case for case in VECTORS}
 
 
@@ -22,6 +24,23 @@ def test_golden_vectors(case):
     before = copy.deepcopy(case)
     assert rule.cover(case["held"], case["orders"], case["last_fill"]) == case["want"]
     assert case == before  # the inputs are read, never changed
+
+
+@pytest.mark.parametrize("case", CASH_HELD, ids=[case["name"] for case in CASH_HELD])
+def test_a_sale_from_holdings_counts_as_nothing_held(case):
+    """v0.23.0 server review M2: what both callers pass their holdings through."""
+    before = copy.deepcopy(case)
+    assert rule.held_for_rule(case["exchange"], case["held"]) == case["want"]
+    assert case == before
+
+
+def test_the_sale_from_holdings_vector_is_what_the_rule_is_asked():
+    """The vector's ``held`` is ``held_before`` through ``held_for_rule``; asked with the sale
+    as a short, the rule would name the BUY limit as more than is held (the defect)."""
+    case = next(c for c in VECTORS if "held_before" in c)
+    assert rule.held_for_rule(case["exchange"], case["held_before"]) == case["held"]
+    wrong = rule.cover(case["held_before"], case["orders"], case["last_fill"])
+    assert wrong["targets"] == ["B1"] and wrong["excess_target"] == 40
 
 
 def test_an_order_placed_after_the_fill_is_never_named():

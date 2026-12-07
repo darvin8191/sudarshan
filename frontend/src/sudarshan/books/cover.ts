@@ -108,6 +108,26 @@ const word = (value: unknown): string =>
     .trim()
     .toUpperCase()
 
+const CASH_EXCHANGES = new Set(['NSE', 'BSE'])
+
+/**
+ * What is held, as the rule is asked it (v0.23.0 server review M2). A cash (NSE, BSE) delivery
+ * quantity below zero is a sale from holdings, not a short position: it counts as 0 held, so a
+ * resting BUY limit is never read as "more than you hold" against it. The server's
+ * `held_for_rule` is the same, on the same vectors.
+ */
+export function heldForRule<T extends Readonly<Record<string, unknown>> | null>(
+  exchange: unknown,
+  held: T
+): T {
+  if (held === null || !CASH_EXCHANGES.has(word(exchange))) return held
+  const out: Record<string, unknown> = { ...held }
+  for (const [product, quantity] of Object.entries(held)) {
+    if (word(product) === 'CNC' && (numberOf(quantity) ?? 0) < 0) out[product] = 0
+  }
+  return out as T
+}
+
 /** What one instrument's working orders mean for what is held of it. */
 export function cover(
   held: Readonly<Record<string, unknown>> | null,

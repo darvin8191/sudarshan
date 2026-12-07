@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import vectors from '../../../../sudarshan/books/tests/vectors/cover.json'
-import { type CoverFill, type CoverOrder, cover, uncovered } from './cover'
+import { type CoverFill, type CoverOrder, cover, heldForRule, uncovered } from './cover'
 
 interface Case {
   name: string
@@ -19,6 +19,33 @@ const named = (name: string): Case => {
   if (!found) throw new Error(`no vector named ${name}`)
   return found
 }
+
+describe('heldForRule: a sale from holdings is nothing held (v0.23.0 server review M2)', () => {
+  const held = vectors.cash_held as unknown as Array<{
+    name: string
+    exchange: string
+    held: Record<string, number> | null
+    want: Record<string, number> | null
+  }>
+  it.each(held)('$name', (vector) => {
+    const before = JSON.stringify(vector)
+    expect(heldForRule(vector.exchange, vector.held)).toEqual(vector.want)
+    expect(JSON.stringify(vector)).toBe(before)
+  })
+
+  it('the vector is what the rule is asked: as a short, the BUY limit read as more than is held', () => {
+    const vector = (
+      vectors.cases as unknown as Array<
+        Case & { exchange?: string; held_before?: Record<string, number> }
+      >
+    ).find((one) => one.held_before !== undefined)
+    if (!vector?.held_before || !vector.exchange) throw new Error('no such vector')
+    expect(heldForRule(vector.exchange, vector.held_before)).toEqual(vector.held)
+    const wrong = cover(vector.held_before, vector.orders, vector.last_fill)
+    expect(wrong.targets).toEqual(['B1'])
+    expect(wrong.excess_target).toBe(40)
+  })
+})
 
 describe('cover: closing orders against what is held', () => {
   it.each(cases)('$name', (vector) => {

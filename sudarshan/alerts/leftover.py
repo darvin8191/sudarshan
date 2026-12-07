@@ -48,7 +48,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 
 from sudarshan.autologin.schedule import IST
-from sudarshan.books.cover import cover
+from sudarshan.books.cover import CASH_EXCHANGES, cover, held_for_rule
 from sudarshan.books.fills import held_by_product
 
 from . import messages
@@ -69,7 +69,6 @@ LEFTOVER, EXCESS = "leftover", "excess"
 #: Instruments waiting for a look, and fill moments remembered, at most.
 MAX_WAITING = 200
 MAX_HEARD = 2000
-CASH_EXCHANGES = {"NSE", "BSE"}
 _FINAL = ("complete", "rejected", "cancelled")
 _TIME_FORMATS = (
     "%Y-%m-%d %H:%M:%S",
@@ -225,6 +224,8 @@ def judge(key: str, books: HeldBooks, heard: dict[str, float], today: date) -> J
     ]
     if not symbol and rows:
         exchange, _, symbol = key.partition(":")
+    # A cash delivery quantity below zero is a sale from holdings, not a short (review M2).
+    held = held_for_rule(key.partition(":")[0], held)
     return Judged(cover(held, inputs, last_fill), lagging, working, symbol, exchange, matched)
 
 

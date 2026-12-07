@@ -18,7 +18,7 @@
  */
 import { figure, momentOf } from '@/sudarshan/books/cards/format'
 import type { Order, Position } from '@/types/trading'
-import { type Cover, type CoverFill, type CoverOrder, cover } from './cover'
+import { type Cover, type CoverFill, type CoverOrder, cover, heldForRule } from './cover'
 import { type BookOrder, bookStatus, isFinalStatus } from './orderFold'
 
 export interface InstrumentCover {
@@ -179,7 +179,9 @@ export function coverOfBooks(
       })
     }
     if (rows.length === 0 && working.size === 0) continue
-    out.set(key, { ...name, held, answer: cover(held, inputs, lastFill), working, remaining })
+    // A cash delivery quantity below zero is a sale from holdings, not a short (server review M2).
+    const answer = cover(heldForRule(name.exchange, held), inputs, lastFill)
+    out.set(key, { ...name, held, answer, working, remaining })
   }
   return out
 }
