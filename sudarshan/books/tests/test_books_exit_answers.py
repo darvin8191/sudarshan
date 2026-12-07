@@ -242,6 +242,9 @@ class FakeClient:
     def get(self, url, **kwargs):
         return self._answer("GET", url, **kwargs)
 
+    def put(self, url, **kwargs):
+        return self._answer("PUT", url, **kwargs)
+
 
 @pytest.fixture
 def upstox_answers(monkeypatch):
@@ -291,6 +294,84 @@ def test_the_cancel_route_says_a_timed_out_cancel_is_not_confirmed(
     response = client.post("/cancel_order", json={"orderid": "251021000000001"})
     assert response.status_code == 502
     assert SECRET_DETAIL not in response.get_json()["message"]
+
+
+# -- A modify that may have reached Upstox (v0.22.0 verify) ---------------------------------------
+# The phone reads the modify's answer as it reads a cancel's (`books/orderSends.ts`
+# `modifyOrderSend`): a 5xx is "not confirmed", a 4xx is Upstox's refusal. Before this the
+# server answered a timeout, a dropped connection or an Upstox 5xx on a modify as 400 with the
+# failure's own words, so the phone called a change that may have gone a refusal.
+
+MODIFY = {
+    "orderid": "251021000000001",
+    "symbol": "SBIN",
+    "exchange": "NSE",
+    "action": "BUY",
+    "product": "MIS",
+    "pricetype": "LIMIT",
+    "quantity": 10,
+    "price": 802.1,
+    "trigger_price": 0,
+    "disclosed_quantity": 0,
+}
+
+
+def test_a_timeout_on_a_modify_is_not_confirmed(upstox_answers):
+    upstox_answers(httpx.ReadTimeout(SECRET_DETAIL))
+    assert upstox.get_api_response("/x", "token", method="PUT")["not_confirmed"] is True
+    body, code = upstox.modify_order(dict(MODIFY), "token")
+    assert code == 502
+    assert body == {
+        "status": "error",
+        "message": upstox._MODIFY_NOT_CONFIRMED,
+        "not_confirmed": True,
+    }
+    assert SECRET_DETAIL not in body["message"]
+
+
+def test_an_upstox_5xx_on_a_modify_is_not_confirmed(upstox_answers):
+    upstox_answers((503, {"status": "error", "errors": [{"message": "down"}]}))
+    body, code = upstox.modify_order(dict(MODIFY), "token")
+    assert code == 502
+    assert body["not_confirmed"] is True
+    assert body["message"] == upstox._MODIFY_NOT_CONFIRMED
+
+
+def test_an_upstox_refusal_of_a_modify_stays_a_refusal_in_its_words(upstox_answers):
+    upstox_answers((400, {"status": "error", "message": "Price is out of the day range"}))
+    body, code = upstox.modify_order(dict(MODIFY), "token")
+    assert code == 400
+    assert body == {"status": "error", "message": "Price is out of the day range"}
+
+
+def test_an_accepted_modify_answers_as_before(upstox_answers):
+    upstox_answers((200, {"status": "success", "data": {"order_id": "251021000000001"}}))
+    body, code = upstox.modify_order(dict(MODIFY), "token")
+    assert code == 200
+    assert body["status"] == "success"
+
+
+def test_the_modify_route_says_a_timed_out_modify_is_not_confirmed(
+    client, monkeypatch, upstox_answers
+):
+    import services.modify_order_service as modify_service
+
+    monkeypatch.setattr(modify_service, "get_analyze_mode", lambda: False)
+    upstox_answers(httpx.ReadTimeout(SECRET_DETAIL))
+    response = client.post("/modify_order", json=MODIFY)
+    assert response.status_code == 502  # the phone reads the app's 5xx as "not confirmed"
+    assert response.get_json()["status"] == "error"
+    assert SECRET_DETAIL not in response.get_json()["message"]
+
+
+def test_the_modify_route_keeps_an_upstox_refusal_a_refusal(client, monkeypatch, upstox_answers):
+    import services.modify_order_service as modify_service
+
+    monkeypatch.setattr(modify_service, "get_analyze_mode", lambda: False)
+    upstox_answers((400, {"status": "error", "message": "Price is out of the day range"}))
+    response = client.post("/modify_order", json=MODIFY)
+    assert response.status_code == 400
+    assert response.get_json() == {"status": "error", "message": "Price is out of the day range"}
 
 
 def _smart_exit(monkeypatch, *, position="10", broken_after_send=False):
