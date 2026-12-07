@@ -602,8 +602,13 @@ def test_the_check_is_kept_as_a_state_and_a_time_and_never_the_token(fake, token
     ProbeService(tmp_path, reader, clock)
     _reads(reader, ["holdings"])
     path = tmp_path / probe.RESULT_FILE
-    assert TOKEN not in path.read_text() and "200" not in path.read_text()
-    assert set(probe.read_result(tmp_path)) == {"at", "state", "sig"}
+    assert TOKEN not in path.read_text()
+    # The answer's status is not kept either. Asked of the fields, not of the text: the token
+    # file's signature is two whole numbers (its time in nanoseconds), and "200" is among their
+    # digits on some runs (CI, 7 Dec: 14462326962006).
+    kept = probe.read_result(tmp_path)
+    assert set(kept) == {"at", "state", "sig"} and kept["state"] == "ok"
+    assert 200 not in (kept["at"], *kept["sig"])
     assert path.stat().st_mode & 0o777 == 0o600
 
 

@@ -510,6 +510,10 @@ def test_the_same_records_make_the_same_bytes_and_nothing_is_written_or_left_ope
     seen = {str(f): {p.name: (p.stat().st_size, p.stat().st_mtime_ns) for p in f.iterdir()}
             for f in folders}  # fmt: skip
     fypack.assemble(year.svc, span, now, True)  # the store's own handles open on first use
+    # Collected before the count as well as after: a descriptor an earlier test left to the
+    # garbage collector would otherwise be let go by the collect below and read as one fewer
+    # than the count taken here (CI, 7 Dec: 38 against 39).
+    gc.collect()
     open_before = len(os.listdir("/proc/self/fd"))
     first = fypack.assemble(year.svc, span, now, True)
     again = fypack.assemble(year.svc, span, now, True)
