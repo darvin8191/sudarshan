@@ -18,6 +18,8 @@ words and never fires. Nothing is kept on disk: a service that starts again read
 from __future__ import annotations
 
 import asyncio
+import logging
+import math
 import time
 from collections.abc import Awaitable, Callable, Iterable
 from datetime import date, datetime, timedelta
@@ -28,6 +30,8 @@ from sudarshan.alerts import loopback
 from sudarshan.alerts.market import volume
 from sudarshan.alerts.market.spec import Alert
 from sudarshan.autologin.schedule import IST
+
+log = logging.getLogger(__name__)
 
 PATH = "/api/v1/history"
 TIMEOUT_S = 20.0
@@ -56,9 +60,13 @@ def volumes(rows, today: date) -> tuple[int, ...]:
         traded = row.get("volume") if isinstance(row, dict) else None
         if isinstance(stamp, bool) or not isinstance(stamp, int | float) or stamp != stamp:
             raise Unreadable("a history row has no date")
-        if isinstance(traded, bool) or not isinstance(traded, int | float) or not traded >= 0:
+        if (isinstance(traded, bool) or not isinstance(traded, int | float)
+                or not 0 <= traded < math.inf):  # fmt: skip
             raise Unreadable("a history row has no volume")
-        day = datetime.fromtimestamp(stamp, IST).date()
+        try:
+            day = datetime.fromtimestamp(stamp, IST).date()
+        except (OverflowError, ValueError, OSError):  # not a time in seconds (review M1)
+            raise Unreadable("a history row has a date that cannot be read") from None
         if day < today:
             found[day] = round(traded)
     return tuple(found[day] for day in sorted(found))
@@ -146,6 +154,11 @@ class Daily:
             except Unreadable as exc:
                 self._failed[alert.key] = (session, self._monotonic() + RETRY_S)
                 failed.append((alert.key, str(exc)))
+                continue
+            except Exception:  # one instrument's failed read, never the job's end (review M1)
+                log.exception("the earlier sessions' volume of one instrument could not be read")
+                self._failed[alert.key] = (session, self._monotonic() + RETRY_S)
+                failed.append((alert.key, "its history could not be read"))
                 continue
             self._failed.pop(alert.key, None)
             self.give(alert.key, session, found)

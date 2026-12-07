@@ -23,6 +23,7 @@ from sudarshan.autologin.schedule import IST
 
 TODAY = date(2026, 12, 8)
 SBIN = "NSE_EQ|INE062A01020"
+RELIANCE = "NSE_EQ|INE002A01018"
 DAY_WAY = {"kind": "volume", "params": {"way": "day", "times": "1.5"}}
 
 
@@ -78,6 +79,34 @@ def test_only_complete_sessions_count_oldest_first():
 def test_rows_that_cannot_be_read_are_refused(data):
     with pytest.raises(history.Unreadable):
         history.volumes(data, TODAY)
+
+
+@pytest.mark.parametrize("row", [{"timestamp": 1.8e12, "volume": 5},  # milliseconds, not seconds
+                                 {"timestamp": float("inf"), "volume": 5},
+                                 {"timestamp": -1e18, "volume": 5},
+                                 {"timestamp": 1.5e9, "volume": float("inf")}])  # fmt: skip
+def test_a_row_that_cannot_be_converted_is_unreadable_never_another_error(row):
+    """Review M1: an OverflowError here ended the daily job and with it every market alert."""
+    with pytest.raises(history.Unreadable):
+        history.volumes(rows(3) + [row], TODAY)
+
+
+def test_a_reader_that_raises_anything_else_fails_that_one_instrument_only():
+    async def scenario():
+        book = Book()
+
+        async def reader(one, today):
+            if one.symbol == "SBIN":
+                raise OverflowError("timestamp out of range for platform time_t")
+            return (5, 6, 7)
+
+        daily = history.Daily(reader, book.daily, book.set_daily, pace=history.Pace(0))
+        alerts, session = [alert(SBIN, "SBIN", 1), alert(RELIANCE, "RELIANCE", 2)], 20261208
+        done, failed = await daily.step(alerts, TODAY, session, ist(2026, 12, 8, 9, 5))
+        assert done == [RELIANCE] and failed == [(SBIN, "its history could not be read")]
+        assert await daily.step(alerts, TODAY, session, ist(2026, 12, 8, 9, 6)) == ([], [])
+
+    asyncio.run(scenario())
 
 
 # ---- the pace and what is due -----------------------------------------------------------------
