@@ -10,11 +10,19 @@
  *
  * "Trade the legs" is an entry point, not an order path: it opens the app's existing order ticket
  * for one leg at a time, every bought leg before any sold one. Each ticket is opened by its own
- * tap and sends only from its own Place; closing it without placing skips that leg. The ticket is
- * a history entry, so the phone's Back closes it and stays on the payoff. No order code here.
+ * tap and sends only from its own Place; closing it with Place never pressed skips that leg. The
+ * ticket is a history entry, so the phone's Back closes it and stays on the payoff. No order code
+ * here.
+ *
+ * A leg whose Place was pressed and got no answer, or an answer that may have reached the broker,
+ * reads "Not confirmed: check Orders" (v0.23.0 review H1), never "Skipped": its ticket closes so
+ * Place is not pressed on top of it, and the next leg is not offered until the trader says to go
+ * on. What a run placed is kept for the visit, so a second run of the same legs says which were
+ * placed already and when (review M3).
  */
-import { Wallet } from 'lucide-react'
+import { TriangleAlert, Wallet } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Link } from 'react-router'
 import { apiClient } from '@/api/client'
 import { PlaceOrderDialog } from '@/components/trading/PlaceOrderDialog'
 import { cn } from '@/lib/utils'
@@ -145,46 +153,90 @@ export function MarginAll({
   )
 }
 
-type Outcome = 'placed' | 'skipped'
+/**
+ * What became of a leg's ticket. `unconfirmed`: Place was pressed and the order may have reached
+ * the broker (no answer, or one the app could not confirm). `refused`: the app said no before
+ * anything was sent. `skipped`: closed with Place never pressed.
+ */
+export type Outcome = 'placed' | 'skipped' | 'unconfirmed' | 'refused'
 const OUTCOME_WORDS: Record<Outcome, string> = {
   placed: 'Placed: see Orders for what became of it',
   skipped: 'Skipped: no order sent',
+  unconfirmed: 'Not confirmed: check Orders before placing this leg again',
+  refused: 'Not placed: the order was refused',
 }
+
+/** What earlier runs of the same legs placed, or may have placed, and when: kept for the visit. */
+type Earlier = Record<string, { outcome: 'placed' | 'unconfirmed'; at: number }>
+const remembered = new Map<string, Earlier>()
+
+/** Tests only: forget what earlier runs placed. */
+export function resetTradeMemoryForTests(): void {
+  remembered.clear()
+}
+
+const clock = (at: number): string =>
+  new Date(at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false })
+
+const earlierWords = (was: Earlier[string]): string =>
+  was.outcome === 'placed'
+    ? `placed at ${clock(was.at)} already`
+    : `sent at ${clock(was.at)}, not confirmed`
 
 const BUTTON =
   'inline-flex min-h-12 items-center justify-center rounded-[0.875rem] px-4 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring'
 
 export function TradeLegs({ legs, sandbox }: { legs: readonly PayoffLeg[]; sandbox: boolean }) {
   const ordered = tradeOrder(legs)
-  const of = ordered.map((leg) => `${leg.key}*${leg.side * leg.lots}`).join(',')
-  const [run, setRun] = useState<{ of: string; done: Record<string, Outcome> } | null>(null)
+  const of = `${sandbox ? 'sandbox' : 'live'}:${ordered.map((leg) => `${leg.key}*${leg.side * leg.lots}`).join(',')}`
+  const [run, setRun] = useState<{
+    of: string
+    done: Record<string, Outcome>
+    /** The not-confirmed legs the trader has said to go on past. */
+    past: readonly string[]
+    /** What earlier runs had placed when this one began. */
+    earlier: Earlier
+  } | null>(null)
   // The ticket is a history entry, as every sheet of the options page is: Back closes it.
   const sheets = useSheets()
   const open = sheets.sheet?.sheet === 'payoffLeg' ? sheets.sheet.key : null
-  /** Whether the open ticket's order went: set by the ticket before it closes. */
-  const placed = useRef(false)
+  /** What the open ticket's Place came to, if it was pressed: set by the ticket's own callbacks. */
+  const result = useRef<{ key: string; outcome: Outcome | 'sending' } | null>(null)
   // Other legs are another set: what was placed or skipped of the old one is not carried over.
   const mine = run !== null && run.of === of ? run : null
   const next = mine ? (ordered.find((leg) => !(leg.key in mine.done)) ?? null) : null
   const ticket = ordered.find((leg) => leg.key === open) ?? null
+  // A leg that may be at the broker: the next is not offered until the trader says to go on.
+  const unsure = mine
+    ? ordered.filter((leg) => mine.done[leg.key] === 'unconfirmed' && !mine.past.includes(leg.key))
+    : []
+  const before = remembered.get(of) ?? {}
+  const beforeCount = Object.keys(before).length
 
   const start = (leg: PayoffLeg) => {
-    placed.current = false
+    result.current = null
     sheets.open({ sheet: 'payoffLeg', key: leg.key })
+  }
+  const settle = (key: string, outcome: Outcome, late = false) => {
+    if (outcome === 'placed' || outcome === 'unconfirmed') {
+      remembered.set(of, { ...(remembered.get(of) ?? {}), [key]: { outcome, at: Date.now() } })
+    }
+    setRun((current) =>
+      current === null || current.of !== of || (!late && key in current.done)
+        ? current
+        : { ...current, done: { ...current.done, [key]: outcome } }
+    )
   }
   // However the ticket closed (its own button, Place, the phone's Back), the leg is settled once.
   const was = useRef<string | null>(null)
   useEffect(() => {
-    const before = was.current
+    const closed = was.current
     was.current = open
-    if (before === null || open !== null) return
-    const outcome: Outcome = placed.current ? 'placed' : 'skipped'
-    setRun((current) =>
-      current === null || before in current.done
-        ? current
-        : { ...current, done: { ...current.done, [before]: outcome } }
-    )
-  }, [open])
+    if (closed === null || open !== null) return
+    const came = result.current?.key === closed ? result.current.outcome : null
+    // Closed while its Place was still on its way: the order may have gone.
+    settle(closed, came === null ? 'skipped' : came === 'sending' ? 'unconfirmed' : came)
+  })
   if (ordered.length === 0) return null
   return (
     <section
@@ -197,9 +249,25 @@ export function TradeLegs({ legs, sandbox }: { legs: readonly PayoffLeg[]; sandb
             Opens the order ticket for each leg in turn, bought legs first
             {sandbox ? ', in the sandbox' : ''}. Nothing is sent until you press Place on a ticket.
           </p>
+          {beforeCount > 0 && (
+            <p
+              data-trade-earlier
+              className="flex items-start gap-1.5 text-sm font-semibold text-[color:var(--warning-text)]"
+            >
+              <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+              <span className="min-w-0">
+                {ordered
+                  .filter((leg) => leg.key in before)
+                  .map((leg) => `${legWords(leg)} was ${earlierWords(before[leg.key])}`)
+                  .join('. ')}
+                . Trading the legs again would place {beforeCount === 1 ? 'it' : 'them'} a second
+                time.
+              </span>
+            </p>
+          )}
           <button
             type="button"
-            onClick={() => setRun({ of, done: {} })}
+            onClick={() => setRun({ of, done: {}, past: [], earlier: before })}
             className={cn(BUTTON, 'bg-primary text-primary-foreground hover:bg-primary/90')}
           >
             Trade the legs
@@ -210,6 +278,8 @@ export function TradeLegs({ legs, sandbox }: { legs: readonly PayoffLeg[]; sandb
           <ol className="flex flex-col">
             {ordered.map((leg, i) => {
               const outcome = mine.done[leg.key]
+              const earlier = mine.earlier[leg.key]
+              const waiting = leg === next ? 'Next' : 'Waiting'
               return (
                 <li
                   key={leg.key}
@@ -221,14 +291,53 @@ export function TradeLegs({ legs, sandbox }: { legs: readonly PayoffLeg[]; sandb
                     {i + 1}. {legWords(leg)}
                   </span>
                   <span className="text-sm font-semibold text-[color:var(--text-secondary)]">
-                    {outcome ? OUTCOME_WORDS[outcome] : leg === next ? 'Next' : 'Waiting'}
+                    {outcome
+                      ? OUTCOME_WORDS[outcome]
+                      : earlier
+                        ? `${waiting} · ${earlierWords(earlier)}`
+                        : waiting}
                   </span>
                 </li>
               )
             })}
           </ol>
+          {unsure.length > 0 && (
+            <p
+              data-trade-unsure
+              className="flex flex-wrap items-center gap-x-2 text-sm font-semibold text-[color:var(--warning-text)]"
+            >
+              <TriangleAlert aria-hidden="true" className="size-4 shrink-0" />
+              <span className="min-w-0 flex-1">
+                {unsure.map((leg) => legWords(leg)).join(', ')} is not confirmed: it may have
+                reached {sandbox ? 'the sandbox' : 'Upstox'}. Check Orders before
+                {next ? ' the next leg' : ' placing it again'}.
+              </span>
+              <Link
+                to="/orderbook"
+                className="inline-flex min-h-12 items-center text-[color:var(--brand)] underline underline-offset-2"
+              >
+                Open Orders
+              </Link>
+            </p>
+          )}
           <div className="flex flex-wrap gap-2">
-            {next ? (
+            {next && unsure.length > 0 ? (
+              <button
+                type="button"
+                onClick={() =>
+                  setRun(
+                    (current) =>
+                      current && {
+                        ...current,
+                        past: [...current.past, ...unsure.map((leg) => leg.key)],
+                      }
+                  )
+                }
+                className={cn(BUTTON, 'flex-1 border border-input bg-card hover:bg-accent')}
+              >
+                I have checked Orders: go on
+              </button>
+            ) : next ? (
               <button
                 type="button"
                 onClick={() => start(next)}
@@ -242,7 +351,9 @@ export function TradeLegs({ legs, sandbox }: { legs: readonly PayoffLeg[]; sandb
               </button>
             ) : (
               <p className="flex-1 self-center text-sm font-semibold">
-                Every leg has been placed or skipped.
+                {ordered.every((leg) => mine.done[leg.key] === 'placed')
+                  ? 'Every leg has been placed.'
+                  : 'Every leg has been gone through: see each line above.'}
               </p>
             )}
             <button
@@ -250,7 +361,7 @@ export function TradeLegs({ legs, sandbox }: { legs: readonly PayoffLeg[]; sandb
               onClick={() => setRun(null)}
               className={cn(BUTTON, 'border border-input bg-card hover:bg-accent')}
             >
-              {next ? 'Stop' : 'Done'}
+              {next ? 'End run' : 'Done'}
             </button>
           </div>
         </>
@@ -269,8 +380,27 @@ export function TradeLegs({ legs, sandbox }: { legs: readonly PayoffLeg[]; sandb
         tickSize={ticket?.tickSize ?? 0.05}
         product={ticket ? ticketProduct(ticket.exchange) : undefined}
         strategy="Payoff"
+        onSend={() => {
+          if (ticket) result.current = { key: ticket.key, outcome: 'sending' }
+        }}
         onSuccess={() => {
-          placed.current = true
+          const sent = result.current
+          if (!sent) return
+          sent.outcome = 'placed'
+          // The answer came after the ticket was closed: the leg's line is put right.
+          if (was.current !== sent.key) settle(sent.key, 'placed', true)
+        }}
+        onError={(_message, outcome = 'refused') => {
+          const sent = result.current
+          if (!sent) return
+          sent.outcome = outcome === 'refused' ? 'refused' : 'unconfirmed'
+          if (was.current !== sent.key) {
+            if (outcome === 'refused') settle(sent.key, 'refused', true)
+            return
+          }
+          // It may have reached the broker: the ticket closes, so Place is not pressed on top
+          // of it, and the leg reads "Not confirmed".
+          if (outcome !== 'refused') sheets.close()
         }}
       />
     </section>

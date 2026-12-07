@@ -1313,6 +1313,52 @@ test.describe('the payoff of picked legs: margin, and Trade the legs (N11.3)', (
     expect(seen.orders, 'no order was sent').toBe(0)
   })
 
+  // v0.23.0 review H1: the Place is cut with no answer, as a timeout is; the order may have
+  // reached Upstox. It read "Skipped: no order sent" and offered the sold leg.
+  for (const size of [
+    { name: '360 x 800', width: 360, height: 800, larger: false },
+    { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true },
+  ])
+    test(`${size.name}: a Place that got no answer reads Not confirmed, and the next leg waits`, async ({ page }, info) => {
+      await page.setViewportSize({ width: size.width, height: size.height })
+      if (size.larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      const { seen } = await serve(page, OPEN, PICKS_PATH, PAYOFF_HEADING)
+      let cut = 0
+      await page.route('**/api/v1/placeorder', (route) => {
+        cut += 1
+        return route.abort('timedout')
+      })
+      await page.getByRole('button', { name: 'Trade the legs' }).tap()
+      await page.getByRole('button', { name: 'Open the ticket: Buy 1 x 25,900 CE' }).tap()
+      const ticket = page.getByRole('dialog').filter({ hasText: 'NIFTY17NOV2625900CE' })
+      await expect(ticket).toBeVisible()
+      await page.clock.runFor(600)
+      await ticket.getByRole('button', { name: 'Place BUY Order' }).tap()
+      // The ticket closes by itself, and the leg says what is known.
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      const leg = page.locator('[data-trade-state="unconfirmed"]')
+      await expect(leg).toContainText('Not confirmed: check Orders before placing this leg again')
+      await expect(page.getByText(/Skipped/)).toHaveCount(0)
+      await expect(page.getByText('timeout exceeded')).toHaveCount(0)
+      await expect(page.getByRole('button', { name: /Open the ticket/ })).toHaveCount(0)
+      await expect(page.locator('[data-trade-unsure]')).toContainText(
+        'Buy 1 x 25,900 CE is not confirmed: it may have reached Upstox. Check Orders before the next leg.'
+      )
+      const checks = await pageChecks(page)
+      expect(checks.sideways, 'no sideways scroll').toBe(false)
+      expect(checks.small, 'targets under 48 x 48').toEqual([])
+      await page.screenshot({ path: info.outputPath(`payoff-trade-unconfirmed-${size.width}.png`), fullPage: true })
+      await page.getByRole('button', { name: 'I have checked Orders: go on' }).tap()
+      await expect(page.getByRole('button', { name: 'Open the ticket: Sell 1 x 26,000 CE' })).toBeVisible()
+      // The button that ends the run is not the word for a stop order (review L2).
+      await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0)
+      await page.getByRole('button', { name: 'End run' }).tap()
+      // A second run says what the first may have placed (review M3).
+      await expect(page.locator('[data-trade-earlier]')).toContainText(/Buy 1 x 25,900 CE was sent at \d\d:\d\d, not confirmed/)
+      expect(cut, 'Place was sent once').toBe(1)
+      expect(seen.orders, 'and nothing else was').toBe(0)
+    })
+
   test('at 320 px the margin line and the legs wrap whole', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 })
     await serve(page, OPEN, PICKS_PATH, PAYOFF_HEADING)
