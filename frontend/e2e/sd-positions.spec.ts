@@ -6,7 +6,8 @@
  * of a double tap on Stop presses nothing in the ticket that opened under the finger.
  *
  * Nothing reaches a server: every answer is a fixture here, an order address is counted and
- * refused, and no test presses Place. Every value is synthetic.
+ * refused, and no test presses Place but the three at the end (v0.23.0 review H2), whose Place
+ * is answered by a fixture and counted. Every value is synthetic.
  *
  *   npx playwright test -c playwright.sd.config.ts e2e/sd-positions.spec.ts
  */
@@ -83,7 +84,23 @@ test.afterEach(() => {
   expect(caught.sent, 'an order call: no test here sends one').toEqual([])
 })
 
-async function serve(page: Page, orders: unknown[], position: unknown = POSITION) {
+/** A Place the fixture answers (review H2): counted, and what the order book says after it. */
+interface Placing {
+  /** `placed`: answered with order S1. `cut`: no answer at all, as a timeout is. */
+  answer: 'placed' | 'cut'
+  /** The order book after the Place; null leaves it as it was (Upstox's book lagging). */
+  bookAfter: unknown[] | null
+  calls: number
+  /** Order book reads asked after the Place. */
+  readsAfter: number
+}
+
+async function serve(
+  page: Page,
+  orders: unknown[],
+  position: unknown = POSITION,
+  placing: Placing | null = null
+) {
   await page.route(
     (url) => !['localhost', '127.0.0.1'].includes(url.hostname),
     (route) => {
@@ -154,6 +171,17 @@ async function serve(page: Page, orders: unknown[], position: unknown = POSITION
   )
   await page.route('**/api/v1/**', (route) => {
     const path = new URL(route.request().url()).pathname.replace('/api/v1/', '')
+    if (placing && path === 'placeorder') {
+      placing.calls += 1
+      if (placing.answer === 'cut') return route.abort('timedout')
+      return route.fulfill(json({ status: 'success', orderid: 'S1' }))
+    }
+    if (placing && path === 'orderbook' && placing.calls > 0) {
+      placing.readsAfter += 1
+      return route.fulfill(
+        json({ status: 'success', data: { orders: placing.bookAfter ?? orders, statistics: {} } })
+      )
+    }
     if (ORDER_ADDRESSES.test(path)) {
       caught.sent.push(path)
       return route.fulfill(json({ status: 'error', message: 'This is a test: no order was sent.' }, 400))
@@ -210,10 +238,11 @@ async function open(
   page: Page,
   larger: boolean,
   orders: unknown[] = [BOUGHT],
-  position: unknown = POSITION
+  position: unknown = POSITION,
+  placing: Placing | null = null
 ) {
   if (larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
-  await serve(page, orders, position)
+  await serve(page, orders, position, placing)
   await page.goto('/positions')
   await expect(page.locator(`li[data-position="NFO:${CALL}:MIS"]`)).toBeVisible()
   if (larger) await expect(page.locator('html')).toHaveAttribute('data-text', 'large')
@@ -405,6 +434,78 @@ for (const screen of [
         ticket(page).getByRole('group', { name: 'Action' }).getByRole('button', { pressed: true })
       ).toHaveText('SELL')
       // The afterEach fails on any order call: none was made.
+    })
+
+    // v0.23.0 review H2. The push connection is down in every test here (`socket.io` refused),
+    // which is how the review staged it: nothing but a read tells the page about its own Place.
+    const placeStop = async (page: Page, placing: Placing) => {
+      await open(page, screen.larger, [BOUGHT], POSITION, placing)
+      await openSheet(page)
+      await sheet(page).getByRole('button', { name: 'Stop' }).tap()
+      await expect(ticket(page)).toBeVisible()
+      await page.clock.runFor(600)
+      await ticket(page).getByRole('button', { name: 'Place SELL Order' }).tap()
+      await expect(ticket(page)).toBeHidden()
+    }
+    const tapAt = async (page: Page, box: Box) =>
+      page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+
+    test('a stop just placed is read from the order book at once and offered as Modify (review H2)', async ({
+      page,
+    }) => {
+      const placing: Placing = { answer: 'placed', bookAfter: [BOUGHT, STOP], calls: 0, readsAfter: 0 }
+      await placeStop(page, placing)
+      const modify = sheet(page).getByRole('link', { name: 'Modify stop' })
+      await expect(modify).toBeVisible()
+      expect(placing.readsAfter, 'the order book was read after Place').toBeGreaterThanOrEqual(1)
+      await expect(sheet(page).getByRole('button', { name: /^Stop/ })).toHaveCount(0)
+      await expect(sheet(page).getByText('No stop')).toHaveCount(0)
+      await page.clock.runFor(25_000)
+      await expect(modify).toBeVisible()
+      expect(placing.calls, 'one stop was sent').toBe(1)
+    })
+
+    test('Stop holds as sent while the order book does not show the order yet (review H2)', async ({
+      page,
+    }) => {
+      const placing: Placing = { answer: 'placed', bookAfter: null, calls: 0, readsAfter: 0 }
+      await placeStop(page, placing)
+      const held = sheet(page).getByRole('button', { name: 'Stop sent' })
+      await expect(held).toBeDisabled()
+      await expect(sheet(page).getByText('Stop sent: waiting for your orders to show it.')).toBeVisible()
+      expect(placing.readsAfter).toBeGreaterThanOrEqual(1)
+      // The second read, a little later, and most of the hold: still held, and a tap opens nothing.
+      await page.clock.runFor(10_000)
+      expect(placing.readsAfter).toBeGreaterThanOrEqual(2)
+      await expect(held).toBeDisabled()
+      await tapAt(page, (await held.boundingBox()) as Box)
+      await page.clock.runFor(700)
+      await expect(ticket(page)).toHaveCount(0)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(screen.width)
+      expect(placing.calls, 'one stop was sent').toBe(1)
+    })
+
+    test('a Place that got no answer closes the ticket and holds Stop as not confirmed (review H2)', async ({
+      page,
+    }) => {
+      const placing: Placing = { answer: 'cut', bookAfter: null, calls: 0, readsAfter: 0 }
+      await placeStop(page, placing)
+      const held = sheet(page).getByRole('button', { name: 'Stop sent' })
+      await expect(held).toBeDisabled()
+      await expect(
+        sheet(page).getByText(
+          'Stop not confirmed: it may have reached Upstox. Check Orders before placing another.'
+        )
+      ).toBeVisible()
+      await expect(page.getByText('timeout exceeded')).toHaveCount(0)
+      expect(placing.readsAfter).toBeGreaterThanOrEqual(1)
+      // The review waited 25 s and was offered Stop again: it is still held.
+      await page.clock.runFor(25_000)
+      await expect(held).toBeDisabled()
+      await tapAt(page, (await held.boundingBox()) as Box)
+      await page.clock.runFor(700)
+      await expect(ticket(page)).toHaveCount(0)
+      expect(placing.calls, 'one stop was sent').toBe(1)
     })
   })
 }

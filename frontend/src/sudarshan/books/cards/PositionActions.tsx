@@ -14,6 +14,12 @@
  * (`useSideBook.ts`). Until the order book has been read, Stop and Target
  * wait: a second stop on top of one already working is what the rule exists
  * to prevent.
+ *
+ * A stop or a target just placed holds its button as sent (`books/sent.ts`, kind `place`;
+ * v0.23.0 review H2): the order book is read again at once, since a Place of the page's own is
+ * no order event when the push connection is down, and the button stays "Stop sent" until the
+ * book shows that order or the hold's own time ends. One that may have reached the broker
+ * without an answer closes the ticket and holds the same way, saying "not confirmed".
  */
 import { useQuery } from '@tanstack/react-query'
 import { Scissors, Shield, ShieldCheck, ShieldOff, Target, TriangleAlert } from 'lucide-react'
@@ -37,6 +43,16 @@ import {
   targetTicket,
   ticketProps,
 } from '@/sudarshan/books/positionOrders'
+import {
+  beginSends,
+  isHeld,
+  notePlacedOrders,
+  placeId,
+  placeMark,
+  type SentMark,
+  settleSends,
+  useSentMarks,
+} from '@/sudarshan/books/sent'
 import { type SideBook, useOrdersBook } from '@/sudarshan/books/useSideBook'
 import { contractOf } from '@/sudarshan/watchlist/api'
 import type { Order, Position } from '@/types/trading'
@@ -235,6 +251,38 @@ export function CoverLine({ text, state }: { text: string; state: CoverWords['st
 export const orderLink = (orderid: string): string =>
   `/orderbook?row=${encodeURIComponent(orderid)}`
 
+/** How long after a Place the order book is read once more, if it has not shown the order yet. */
+export const PLACED_REREAD_MS = 2_000
+
+/** How long after its tap a placed stop or target whose hold ran out is still spoken of. */
+export const PLACED_SAID_MS = 10 * 60_000
+
+const clock = (at: number): string =>
+  new Date(at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false })
+
+/**
+ * What a placed stop's or target's hold says under the buttons. Null when the answer named the
+ * order and the hold is still open: the button's own "Stop sent" says it.
+ */
+export function placedWords(
+  name: 'Stop' | 'Target',
+  mark: SentMark | undefined,
+  sandbox: boolean
+): string | null {
+  if (!mark || mark.state === 'sending') return null
+  const lower = name.toLowerCase()
+  const where = sandbox ? 'the sandbox' : 'Upstox'
+  if (mark.expired) {
+    // An old one says nothing: the cover line and Orders are what stand now.
+    if (Date.now() - mark.sentAt > PLACED_SAID_MS) return null
+    return mark.state === 'sent'
+      ? `The ${lower} sent at ${clock(mark.sentAt)} is not in your orders yet. Check Orders before placing another.`
+      : `The ${lower} sent at ${clock(mark.sentAt)} was not confirmed: it may have reached ${where}. Check Orders before placing another.`
+  }
+  if (mark.state === 'sent') return `${name} sent: waiting for your orders to show it.`
+  return `${name} not confirmed: it may have reached ${where}. Check Orders before placing another.`
+}
+
 const BUTTON = cn(OUTLINED, 'min-w-[5.5rem] flex-1 gap-1.5 px-2 whitespace-nowrap')
 const NOTE = 'text-xs leading-snug font-medium text-[color:var(--text-secondary)]'
 const LINK =
@@ -271,6 +319,36 @@ export function PositionActions({
   // The ticket as it stood at the tap: a tick or a book read under an open ticket changes nothing in it.
   const [ticket, setTicket] = useState<PositionOrder | null>(null)
   const placed = useRef<{ orderid: string; kind: 'stop' | 'target'; average: number } | null>(null)
+  // The hold of a stop or a target placed from here (review H2): app-wide, kept across a reload.
+  const marks = useSentMarks()
+  const holdOf = (kind: 'stop' | 'target') =>
+    placeMark(marks, sandbox, placeId(`${exchange}:${symbol}:${position.product}`, kind))
+  const stopMark = holdOf('stop')
+  const targetMark = holdOf('target')
+  const batch = useRef<string | null>(null)
+  const reread = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const refreshNow = useRef(cover.orders.refresh)
+  refreshNow.current = cover.orders.refresh
+  useEffect(
+    () => () => {
+      if (reread.current !== null) clearTimeout(reread.current)
+    },
+    []
+  )
+  // Read the order book at once, and once more a little later: Upstox's book can lag its answer.
+  const readOrdersAgain = () => {
+    void refreshNow.current()
+    if (reread.current !== null) clearTimeout(reread.current)
+    reread.current = setTimeout(() => {
+      reread.current = null
+      void refreshNow.current()
+    }, PLACED_REREAD_MS)
+  }
+  // The book shows the order that was placed: its hold ends, and the cover rule speaks for it.
+  const orderRows = cover.state === 'ready' ? cover.orders.rows : null
+  useEffect(() => {
+    if (orderRows && (stopMark?.placed || targetMark?.placed)) notePlacedOrders(sandbox, orderRows)
+  }, [orderRows, sandbox, stopMark?.placed, targetMark?.placed])
 
   // The distance of the stop or target just placed, once the book shows the order, is where the
   // next one starts (per kind of instrument, on this phone).
@@ -307,7 +385,8 @@ export function PositionActions({
     label: string,
     Icon: typeof Shield,
     order: PositionOrder | null,
-    covering: string[]
+    covering: string[],
+    mark?: SentMark
   ) => {
     // Covered in full already: its order is changed in Orders, never doubled here.
     if (order === null && covering.length > 0 && checked) {
@@ -316,6 +395,21 @@ export function PositionActions({
           <Icon aria-hidden="true" className="size-4 shrink-0" />
           Modify {label.toLowerCase()}
         </Link>
+      )
+    }
+    // Placed a moment ago and not in the book yet: held as sent, never offered a second time.
+    if (isHeld(mark)) {
+      return (
+        <button
+          type="button"
+          data-action={label}
+          data-held={mark.state}
+          disabled
+          className={BUTTON}
+        >
+          <Icon aria-hidden="true" className="size-4 shrink-0" />
+          {mark.state === 'sending' ? `Sending ${label.toLowerCase()}` : `${label} sent`}
+        </button>
       )
     }
     return (
@@ -336,10 +430,38 @@ export function PositionActions({
   return (
     <section aria-label="Protect or reduce this position" className="flex flex-col gap-1.5">
       <div className="flex flex-wrap gap-2">
-        {action('Stop', Shield, stop, stops)}
-        {action('Target', Target, target, targets)}
+        {action('Stop', Shield, stop, stops, stopMark)}
+        {action('Target', Target, target, targets, targetMark)}
         {action('Exit part', Scissors, part, [])}
       </div>
+      {(
+        [
+          ['Stop', stopMark, stops],
+          ['Target', targetMark, targets],
+        ] as const
+      ).map(([name, mark, covering]) => {
+        // Once the book shows a working order of that kind, its own line below says it.
+        const text = covering.length > 0 ? null : placedWords(name, mark, sandbox)
+        return text ? (
+          <p
+            key={name}
+            data-placed={name}
+            className={cn(
+              NOTE,
+              'flex flex-wrap items-center gap-x-2',
+              mark?.state !== 'sent' || mark.expired ? 'text-[color:var(--warning-text)]' : ''
+            )}
+          >
+            {(mark?.state !== 'sent' || mark.expired) && (
+              <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
+            )}
+            <span className="min-w-0 flex-1">{text}</span>
+            <Link to="/orderbook" className={LINK}>
+              Open Orders
+            </Link>
+          </p>
+        ) : null
+      })}
       {cover.state === 'reading' && (
         <p className={NOTE}>Reading your orders: Stop and Target wait for them.</p>
       )}
@@ -392,10 +514,36 @@ export function PositionActions({
           {...ticketProps(row, sizes, ticket)}
           warnPassedTrigger={ticket.kind === 'stop'}
           strategy="Positions"
+          onSend={() => {
+            batch.current =
+              ticket.kind === 'part'
+                ? null
+                : beginSends('place', sandbox, [
+                    {
+                      id: placeId(`${exchange}:${symbol}:${position.product}`, ticket.kind),
+                      exchange,
+                      symbol,
+                      product: position.product,
+                    },
+                  ])
+          }}
           onSuccess={(orderid) => {
             if (ticket.kind !== 'part') {
               placed.current = { orderid, kind: ticket.kind, average: position.average_price }
             }
+            if (batch.current) settleSends(batch.current, 'sent', Date.now(), orderid)
+            batch.current = null
+            // A Place of the page's own is no order event: read the book for it now.
+            readOrdersAgain()
+          }}
+          onError={(_message, outcome = 'refused') => {
+            if (batch.current) settleSends(batch.current, outcome)
+            batch.current = null
+            if (outcome === 'refused') return
+            // It may have reached the broker: the ticket closes, so Place is not pressed again
+            // on top of it, and the book is read for what became of it.
+            setTicket(null)
+            readOrdersAgain()
           }}
         />
       )}

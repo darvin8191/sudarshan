@@ -18,7 +18,10 @@ import {
   noteExitBook,
   noteExitOrders,
   noteGttBook,
+  notePlacedOrders,
   outcomeOf,
+  placeId,
+  placeMark,
   resetSentForTests,
   SENT_HOLD_MS,
   sendHeld,
@@ -734,5 +737,50 @@ describe('a reload', () => {
     fresh.beginSends('exit', false, [LONG])
     expect(fresh.isHeld(fresh.exitMark(fresh.sentMarksNow(), false, ID))).toBe(true)
     fresh.resetSentForTests()
+  })
+})
+
+// v0.23.0 review H2: a stop or a target placed from a position holds its button until an order
+// book shows the order the answer named, or its own time ends.
+describe('a stop or a target placed from a position (kind place)', () => {
+  const PLACE = placeId(ID, 'stop')
+  const mark = (sandbox = false) => placeMark(sentMarksNow(), sandbox, PLACE)
+
+  it('holds from the tap until a book lists the order the answer named, whatever its status', () => {
+    const batch = beginSends('place', false, [{ id: PLACE }])
+    expect(mark()?.state).toBe('sending')
+    settleSends(batch, 'sent', Date.now(), 'S1')
+    expect(isHeld(mark())).toBe(true)
+    expect(mark()?.placed).toBe('S1')
+    // A book without it (Upstox's lag), and the sandbox's book, change nothing.
+    notePlacedOrders(false, [{ orderid: 'B1' }])
+    notePlacedOrders(true, [{ orderid: 'S1' }])
+    expect(isHeld(mark())).toBe(true)
+    // The target of the same position is another order.
+    expect(placeMark(sentMarksNow(), false, placeId(ID, 'target'))).toBeUndefined()
+    notePlacedOrders(false, [{ orderid: 'B1' }, { orderid: 'S1' }])
+    expect(mark()).toBeUndefined()
+  })
+
+  it('ends 15 s after an answer the book never showed, and 150 s after a tap that got none', () => {
+    let batch = beginSends('place', false, [{ id: PLACE }])
+    settleSends(batch, 'sent', Date.now(), 'S1')
+    wait(SENT_HOLD_MS - 1_000)
+    expect(isHeld(mark())).toBe(true)
+    wait(2_000)
+    expect(isHeld(mark())).toBe(false)
+    expect(mark()?.expired).toBe(true)
+    batch = beginSends('place', false, [{ id: PLACE }])
+    settleSends(batch, 'unanswered')
+    wait(SENT_HOLD_MS + 5_000)
+    expect(isHeld(mark())).toBe(true)
+    wait(NO_ANSWER_HOLD_MS)
+    expect(isHeld(mark())).toBe(false)
+  })
+
+  it('a refusal lets go at once', () => {
+    const batch = beginSends('place', false, [{ id: PLACE }])
+    settleSends(batch, 'refused')
+    expect(mark()).toBeUndefined()
   })
 })

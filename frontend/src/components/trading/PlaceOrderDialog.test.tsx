@@ -179,10 +179,49 @@ describe('PlaceOrderDialog', () => {
       <PlaceOrderDialog {...nifty} place={place} onError={onError} onOpenChange={onOpenChange} />
     )
     await userEvent.click(screen.getByRole('button', { name: 'Place BUY Order' }))
-    await waitFor(() => expect(onError).toHaveBeenCalledWith(reason))
+    // SUDARSHAN (v0.23.0 review H1): with how the failure stands; a route's own error is a refusal.
+    await waitFor(() => expect(onError).toHaveBeenCalledWith(reason, 'refused'))
     expect(showToast.error).toHaveBeenCalledWith(reason, 'orders')
     expect(onOpenChange).not.toHaveBeenCalled()
     expect(placeOrder).not.toHaveBeenCalled()
+  })
+
+  // SUDARSHAN (v0.23.0 review H1, L8): the toast was the failure's own words, "timeout exceeded".
+  it('says a Place that got no answer is not confirmed, in a sentence, and tells the caller', async () => {
+    placeOrder.mockRejectedValue(
+      Object.assign(new Error('timeout exceeded'), { isAxiosError: true, code: 'ECONNABORTED' })
+    )
+    const onError = vi.fn()
+    const onSend = vi.fn()
+    render(<PlaceOrderDialog {...nifty} onError={onError} onSend={onSend} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Place BUY Order' }))
+    const sentence =
+      'No answer came for this order: it may still have reached Upstox. Check Orders before placing it again.'
+    await waitFor(() => expect(onError).toHaveBeenCalledWith(sentence, 'unanswered'))
+    expect(showToast.error).toHaveBeenCalledWith(sentence, 'orders')
+    expect(onSend).toHaveBeenCalledTimes(1)
+  })
+
+  it("says the app's own 5xx is not confirmed, and keeps a refusal's words without Upstox's code", async () => {
+    const failed = (status: number, data: unknown) =>
+      Object.assign(new Error('Request failed'), { isAxiosError: true, response: { status, data } })
+    placeOrder.mockRejectedValueOnce(failed(500, { status: 'error', message: 'Read timed out' }))
+    const onError = vi.fn()
+    render(<PlaceOrderDialog {...nifty} onError={onError} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Place BUY Order' }))
+    await waitFor(() =>
+      expect(onError).toHaveBeenCalledWith(
+        'This order is not confirmed: it may have reached Upstox. Check Orders before placing it again.',
+        'unconfirmed'
+      )
+    )
+    placeOrder.mockRejectedValueOnce(
+      failed(400, { status: 'error', message: 'Insufficient funds for this order.' })
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Place BUY Order' }))
+    await waitFor(() =>
+      expect(onError).toHaveBeenCalledWith('Insufficient funds for this order.', 'refused')
+    )
   })
 
   it('posts through the API with the key and strategy when no route is given', async () => {

@@ -31,11 +31,12 @@ import { useThemeStore } from '@/stores/themeStore'
 import { type PositionTicket, stopLimitFor } from '@/sudarshan/books/positionOrders'
 // SUDARSHAN: where the quote stands (Real-time, Reconnecting, Updated, Market closed).
 import { QuoteStatus } from '@/sudarshan/books/QuoteStatus'
+// SUDARSHAN B6 (M5.10): the journal's charges estimate for the order; it changes nothing sent.
+import { answeredHeld, type HeldOutcome, withoutCode } from '@/sudarshan/books/sendOutcome'
 // M20.3 (v0.16.0 phone review L3): quantities grouped the way Display settings ask.
 import { groupedNumber } from '@/sudarshan/dashboard/format'
 // SUDARSHAN M20.7: the kill switch's line on the ticket.
 import { KillSwitchNote } from '@/sudarshan/risk/RiskBanner'
-// SUDARSHAN B6 (M5.10): the journal's charges estimate for the order; it changes nothing sent.
 import { ChargesLine } from '@/sudarshan/ticket/ChargesLine'
 // SUDARSHAN B5 (M5.9): the margin the order needs and the funds available; it holds nothing back.
 import { MarginLine } from '@/sudarshan/ticket/MarginLine'
@@ -47,8 +48,9 @@ import { SettlementLine } from '@/sudarshan/ticket/SettlementLine'
 // SUDARSHAN B4 (M5.11): size by risk, which fills the quantity box and sends nothing.
 import { SizeByRisk } from '@/sudarshan/ticket/SizeByRisk'
 import { entryOf } from '@/sudarshan/ticket/sizeHelper'
-// SUDARSHAN M20.2 (v0.17.0 phone review L5): the symbol breaks only between its parts.
 import { TicketSymbol } from '@/sudarshan/ticket/TicketSymbol'
+// SUDARSHAN M20.2 (v0.17.0 phone review L5): the symbol breaks only between its parts.
+import { ticketFailure, ticketHeldText } from '@/sudarshan/ticket/ticketFailure'
 // SUDARSHAN M6.9: a ticket that has just opened takes no tap for half a second.
 import { useOpenGuard } from '@/sudarshan/watchlist/openGuard'
 import { showToast } from '@/utils/toast'
@@ -121,8 +123,17 @@ export interface PlaceOrderDialogProps {
    */
   fromPosition?: PositionTicket
   onSuccess?: (orderId: string) => void
-  onError?: (error: string) => void
+  /**
+   * SUDARSHAN (v0.23.0 review H1, H2): `outcome` says whether the order may have reached the
+   * broker all the same (`unconfirmed`, `unanswered`) or was refused before anything was sent.
+   */
+  onError?: (error: string, outcome?: TicketFailure) => void
+  /** SUDARSHAN (v0.23.0 review H2): Place was pressed and the order is about to be sent, once. */
+  onSend?: () => void
 }
+
+/** How a Place that did not succeed stands: refused, or possibly at the broker all the same. */
+export type TicketFailure = 'refused' | HeldOutcome
 
 /** The confirmed order, in the shape the placeorder endpoint takes. */
 export interface TicketOrder {
@@ -263,6 +274,7 @@ export function PlaceOrderDialog({
   fromPosition,
   onSuccess,
   onError,
+  onSend,
 }: PlaceOrderDialogProps) {
   const { apiKey } = useAuthStore()
   // SUDARSHAN B5: Analyze mode's funds are the sandbox's; the margin line says so.
@@ -434,6 +446,7 @@ export function PlaceOrderDialog({
     if (sending.current) return
     sending.current = true
     setIsSubmitting(true)
+    onSend?.()
     try {
       // Price types are now directly mapped to API values
       // Backend accepts: MARKET, LIMIT, SL (Stop Loss Limit), SL-M (Stop Loss Market)
@@ -472,14 +485,24 @@ export function PlaceOrderDialog({
         onSuccess?.(orderid)
         onOpenChange(false)
       } else {
-        const errorMsg = response.message || 'Order placement failed'
+        // SUDARSHAN (v0.23.0 review H1): a 2xx that is not the app's own answer, or one it marks
+        // not confirmed, may have reached the broker: said so, never as a failure.
+        const held = answeredHeld(response)
+        const errorMsg = held
+          ? ticketHeldText(held, sandbox)
+          : withoutCode(response.message) || 'Order placement failed'
         showToast.error(errorMsg, 'orders')
-        onError?.(errorMsg)
+        onError?.(errorMsg, held ?? 'refused')
       }
     } catch (err: unknown) {
       // Extract error message from axios error response or fallback to error message
       let errorMsg = 'Order placement failed'
-      if (err && typeof err === 'object') {
+      // SUDARSHAN (v0.23.0 review H1, L8): no answer, or an answer the app could not confirm, is
+      // said as "not confirmed" in a sentence, never in the failure's own words ("timeout exceeded").
+      const failure = ticketFailure(err)
+      if (failure !== 'refused') {
+        errorMsg = ticketHeldText(failure, sandbox)
+      } else if (err && typeof err === 'object') {
         const axiosError = err as { response?: { data?: { message?: string } }; message?: string }
         if (axiosError.response?.data?.message) {
           errorMsg = axiosError.response.data.message
@@ -488,7 +511,7 @@ export function PlaceOrderDialog({
         }
       }
       showToast.error(errorMsg, 'orders')
-      onError?.(errorMsg)
+      onError?.(errorMsg, failure)
     } finally {
       sending.current = false
       setIsSubmitting(false)
