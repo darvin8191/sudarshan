@@ -1083,6 +1083,46 @@ test.describe('the build-up board and the pages around it', () => {
   })
 })
 
+// v0.22.0 phone review M2: at 320 px with Larger text the leg sheet's title read "NIFTY 2590...":
+// the strike's last digit and CE or PE were cut. The title now takes a second line.
+for (const larger of [false, true]) {
+  test.describe(`the option leg sheet at 320 x 640${larger ? ', Larger text' : ''} (v0.22.0 M2)`, () => {
+    test.use({ viewport: { width: 320, height: 640 } })
+
+    test('its title is whole: the strike and CE or PE are never cut', async ({ page }, info) => {
+      if (larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      const { seen } = await serve(page, OPEN)
+      await page.locator('[data-strike="25900"] [data-leg="PE"]').tap()
+      const strike = page.getByRole('dialog', { name: 'NIFTY 25,900' })
+      await settled(page, strike)
+      await strike.getByRole('button', { name: 'PE: chart, alert, depth' }).tap()
+      const leg = page.getByRole('dialog', { name: 'NIFTY 25900 PE' })
+      await settled(page, leg)
+      const drawn = await leg.getByRole('heading', { name: 'NIFTY 25900 PE' }).evaluate((title) => {
+        const range = document.createRange()
+        range.selectNodeContents(title)
+        const box = title.getBoundingClientRect()
+        const rects = [...range.getClientRects()]
+        return {
+          lines: new Set(rects.map((each) => Math.round(each.top))).size,
+          past: rects.filter((each) => each.right > box.right + 1 || each.bottom > box.bottom + 2).length,
+          wide: title.scrollWidth - title.clientWidth,
+          ellipsis: getComputedStyle(title).textOverflow === 'ellipsis' && getComputedStyle(title).whiteSpace === 'nowrap',
+        }
+      })
+      await page.screenshot({ path: info.outputPath('leg-sheet.png') })
+      expect(drawn.past, 'parts of the title outside its box').toBe(0)
+      expect(drawn.wide, 'the title is not wider than its box').toBeLessThanOrEqual(1)
+      expect(drawn.lines).toBeLessThanOrEqual(2)
+      expect(drawn.ellipsis, 'the title is not cut to one line').toBe(false)
+      const checks = await pageChecks(page, '[role="dialog"]')
+      expect(checks.sideways, 'no sideways scroll').toBe(false)
+      expect(checks.small, 'targets under 48 x 48 in the leg sheet').toEqual([])
+      expect(seen.orders, 'no order was sent').toBe(0)
+    })
+  })
+}
+
 // v0.16.0 phone review H2: with Larger text the option ticket read "Total qty: 6" for 65 and its
 // Shares button was cut by the ticket's edge. Opened from the strike sheet; nothing is sent. On
 // the phone's side too (v0.17.0 verification V5: the title, the longest with an option's symbol).

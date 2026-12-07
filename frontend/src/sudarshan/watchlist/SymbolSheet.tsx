@@ -470,6 +470,7 @@ function Sheet({
       }}
       title={named.title}
       description={named.detail}
+      wrap
       aside={
         <div className="pt-1.5">
           <Figures {...figuresOf(row)} size="sheet" decimals={priceDecimals(item.exchange)} />

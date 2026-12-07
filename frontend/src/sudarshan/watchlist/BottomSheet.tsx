@@ -26,6 +26,7 @@ export function BottomSheet({
   children,
   className,
   step,
+  wrap,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -39,6 +40,11 @@ export function BottomSheet({
   className?: string
   /** What the sheet shows, when it swaps one step for another in place: a new step takes the half second again. */
   step?: string
+  /**
+   * The title and the line under it take two lines each where one would cut them: a contract's
+   * strike and CE or PE, a holding's symbol (v0.22.0 phone review M2, M7). Left out: one line.
+   */
+  wrap?: boolean
 }) {
   const guard = useOpenGuard(open, step)
   return (
@@ -60,11 +66,21 @@ export function BottomSheet({
           />
           <div className="flex shrink-0 items-start gap-2 pt-1 pr-1 pl-4">
             <div className="flex min-w-0 flex-1 flex-col gap-0.5 pt-2.5">
-              <Dialog.Title className="truncate text-lg leading-tight font-bold">
+              <Dialog.Title
+                className={cn(
+                  'text-lg leading-tight font-bold',
+                  wrap ? 'line-clamp-2 [overflow-wrap:anywhere]' : 'truncate'
+                )}
+              >
                 {title}
               </Dialog.Title>
               {description ? (
-                <Dialog.Description className="truncate text-[0.8125rem] font-medium text-[color:var(--text-tertiary)]">
+                <Dialog.Description
+                  className={cn(
+                    'text-[0.8125rem] font-medium text-[color:var(--text-tertiary)]',
+                    wrap ? 'line-clamp-2 [overflow-wrap:anywhere]' : 'truncate'
+                  )}
+                >
                   {description}
                 </Dialog.Description>
               ) : (
