@@ -684,3 +684,33 @@ def test_a_day_with_nothing_recorded_has_no_path_line(rig):  # noqa: F811
     (report,) = rig.svc.store.read(OWNER, lambda tx: tx.rows("report", kind="eod"))
     assert "Day's path" not in report["text"]
     assert words.day_path_line([5, 1], [5, 1], 0).endswith("never below zero")
+
+
+def test_a_level_reached_while_a_price_was_old_is_told_at_the_minute_once_the_feed_vouches(rig):  # noqa: F811
+    """No tick comes after the figure turns fresh again: the minute's end judges it."""
+    seed(rig.svc.store, [("entry", 65, 1_000_000, DAY, "10:01:00")])
+    seed(rig.svc.store, [("entry", 65, 1_000_000, DAY, "10:02:00")], key=OTHER)
+    health = {"started_at": "one", "subscriptions_live": True, "last_message_age_s": 1.0}
+
+    async def go():
+        at(rig, "10:31:05")
+        watch = await made(rig)
+        try:
+            await op(rig, "day_levels_set", version=1, loss_paise=5_000)
+            watch.on_health(health)
+            watch.on_tick(KEY, tick(100.0))
+            at(rig, "10:33:10")
+            watch.on_tick(OTHER, tick(90.0))  # past the level, the first trade's price old
+            await settle(watch)
+            before = len(notices(rig))
+            excursions_for(rig.svc).claimed = (KEY, OTHER)
+            at(rig, "10:33:50")
+            watch.on_health(health)  # the feed is delivering and holds both keys
+            at(rig, "10:34:00")
+            await watch.minute_end()
+            await settle(watch)
+            return before
+        finally:
+            await closed(rig)
+
+    assert scenario(rig, go) == 0 and len(notices(rig)) == 1

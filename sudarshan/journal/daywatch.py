@@ -384,6 +384,9 @@ class DayWatch:
             return None
         row["complete"], row["open_trades"] = bool(figure["fresh"]), int(figure["open_trades"])
         self._say(figure)
+        # a figure can turn fresh with no tick (the feed vouching for a quiet contract's price):
+        # the levels are judged here too, so one reached meanwhile waits a minute at most
+        self._judge(figure, now)
         said = (row["pnl_paise"], row["open_trades"], row["complete"])
         if said == self.written and row["high_paise"] is None:
             return None
