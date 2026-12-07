@@ -194,7 +194,9 @@ async function open(...positions: Position[]) {
 /** Exit the call: its card, the sheet's Exit, the confirmation's Exit. */
 async function exitOnce(tap: Tap) {
   await tap.click(card())
-  await tap.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit/ }))
+  await tap.click(
+    within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit(?! part)/ })
+  )
   await tap.click(
     within(screen.getByRole('dialog', { name: 'Exit NIFTY 25900 CE?' })).getByRole('button', {
       name: 'Exit',
@@ -206,7 +208,7 @@ async function exitOnce(tap: Tap) {
 /** Whether the call's sheet offers Exit now (the sheet is opened and shut again). */
 async function exitOffered(tap: Tap): Promise<boolean> {
   await tap.click(card())
-  const exit = within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit/ })
+  const exit = within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit(?! part)/ })
   const offered = !(exit as HTMLButtonElement).disabled
   await tap.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }))
   await settle()
@@ -412,7 +414,9 @@ describe('e: when its time runs out', () => {
     expect(await exitOffered(tap)).toBe(true)
 
     await tap.click(card())
-    await tap.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit/ }))
+    await tap.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit(?! part)/ })
+    )
     expect(screen.getByRole('dialog', { name: 'Exit NIFTY 25900 CE?' })).toHaveTextContent(
       /Orders shows the exit sent at 10:42:2\d cancelled: it closed nothing\. This sends a new exit\./
     )
@@ -594,7 +598,9 @@ describe('the wide table on the same page', () => {
 /** The confirmation of the call's exit, opened from its sheet. */
 async function openExitConfirmation(tap: Tap): Promise<HTMLElement> {
   await tap.click(card())
-  await tap.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit/ }))
+  await tap.click(
+    within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit(?! part)/ })
+  )
   return screen.getByRole('dialog', { name: 'Exit NIFTY 25900 CE?' })
 }
 
@@ -686,6 +692,7 @@ describe('j: a tab restored after the hold’s time', () => {
 
     vi.setSystemTime(Date.now() + 75_000)
     let answer: (value: unknown) => void = () => {}
+    const before = api.getOrders.mock.calls.length
     api.getOrders.mockReturnValue(
       new Promise((resolve) => {
         answer = resolve
@@ -697,7 +704,9 @@ describe('j: a tab restored after the hold’s time', () => {
     // The reload forgot every push: until a read says otherwise, its order counts as working.
     expect(card()).toHaveTextContent('Exit order open · check Orders')
     expect(await exitOffered(tap)).toBe(false)
-    expect(api.getOrders).toHaveBeenCalledTimes(1)
+    // Two reads: the hold's own, and the page's read of the order book beside its positions
+    // (M5.20, what covers each position), made once when the page opens.
+    expect(api.getOrders).toHaveBeenCalledTimes(before + 2)
 
     await act(async () => answer(orderBook({ ...EXIT_ORDER, order_status: 'rejected' })))
     await settle()
@@ -715,14 +724,21 @@ describe('k: an exit held by its own order, still working', () => {
     await exitOnce(tap)
     push({ ...EXIT_ORDER, order_status: 'open' })
     api.getOrders.mockResolvedValue(orderBook({ ...EXIT_ORDER, order_status: 'open' }))
-    await pass(14_000)
+    // The page reads the order book beside its positions after the push (M5.20, what covers
+    // each position); those reads are over within a few seconds and are not the hold's.
+    await pass(5_000)
+    const pageReads = api.getOrders.mock.calls.length
+    await pass(9_000)
     expect(card()).toHaveTextContent('Exit sent')
-    expect(api.getOrders).not.toHaveBeenCalled()
+    expect(api.getOrders).toHaveBeenCalledTimes(pageReads)
+    api.getOrders.mockClear()
 
     await pass(1_500)
     expect(card()).toHaveTextContent('Exit order open · check Orders')
     await tap.click(card())
-    const sheetExit = within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit/ })
+    const sheetExit = within(screen.getByRole('dialog')).getByRole('button', {
+      name: /^Exit(?! part)/,
+    })
     expect(sheetExit).toBeDisabled()
     expect(sheetExit).toHaveTextContent('Exit order open · check Orders')
     await tap.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }))
@@ -1080,7 +1096,9 @@ describe('s: the app is still placing an earlier exit (its 409)', () => {
     await pass(16_000)
     expect(await exitOffered(tap)).toBe(true)
     await tap.click(card())
-    await tap.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit/ }))
+    await tap.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit(?! part)/ })
+    )
     expect(screen.getByRole('dialog', { name: 'Exit NIFTY 25900 CE?' })).toHaveTextContent(
       /An exit for this position was still being placed at 10:42:\d\d and has not shown in the book yet\./
     )
@@ -1143,7 +1161,9 @@ describe('s: the app is still placing an earlier exit (its 409)', () => {
     expect(card()).not.toHaveTextContent('Still being placed')
     expect(await exitOffered(tap)).toBe(true)
     await tap.click(card())
-    await tap.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit/ }))
+    await tap.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit(?! part)/ })
+    )
     expect(screen.getByRole('dialog', { name: 'Exit NIFTY 25900 CE?' })).toHaveTextContent(
       /The exit sent at 10:42:2\d has not shown in the book yet\./
     )
@@ -1203,7 +1223,7 @@ describe('u: Exit all says what became of each position', () => {
   /** Whether a card's sheet offers Exit now (the sheet is opened and shut again). */
   async function offered(tap: Tap, which: () => HTMLElement): Promise<boolean> {
     await tap.click(which())
-    const exit = within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit/ })
+    const exit = within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit(?! part)/ })
     const free = !(exit as HTMLButtonElement).disabled
     await tap.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }))
     await settle()
@@ -1288,7 +1308,9 @@ describe('u: Exit all says what became of each position', () => {
     // A tap the app refuses lets go too, and what Exit all said of that row does not come back.
     api.closePosition.mockRejectedValueOnce(refusal(400, 'Market is closed'))
     await tap.click(putCard())
-    await tap.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit/ }))
+    await tap.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit(?! part)/ })
+    )
     await tap.click(
       within(screen.getByRole('dialog', { name: 'Exit BANKNIFTY 57500 PE?' })).getByRole('button', {
         name: 'Exit',

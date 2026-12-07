@@ -517,7 +517,7 @@ describe('Positions on a phone: the sheet and its actions', () => {
     const sheet = screen.getByRole('dialog', { name: 'NIFTY 25900 CE' })
     expect(sheet).toHaveTextContent('Sell 65 at market')
 
-    await tap.click(within(sheet).getByRole('button', { name: /^Exit/ }))
+    await tap.click(within(sheet).getByRole('button', { name: /^Exit(?! part)/ }))
     const confirm = screen.getByRole('dialog', { name: 'Exit NIFTY 25900 CE?' })
     expect(confirm).toHaveTextContent('Sells 65 (MIS) at market price')
     expect(api.closePosition).not.toHaveBeenCalled()
@@ -533,7 +533,9 @@ describe('Positions on a phone: the sheet and its actions', () => {
     const tap = user()
     await renderPhone(LONG, SHORT)
     await tap.click(card(/NIFTY 25900 CE/))
-    await tap.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit/ }))
+    await tap.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit(?! part)/ })
+    )
     await tap.click(
       within(screen.getByRole('dialog', { name: 'Exit NIFTY 25900 CE?' })).getByRole('button', {
         name: 'Exit',
@@ -554,7 +556,7 @@ describe('Positions on a phone: the sheet and its actions', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(screen.getByTestId('why-not')).toHaveTextContent('An exit for NIFTY 25900 CE was sent')
     await tap.click(card(/NIFTY 25900 CE/))
-    const exit = within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit/ })
+    const exit = within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit(?! part)/ })
     expect(exit).toBeDisabled()
     expect(exit).toHaveTextContent('Exit sent')
     await tap.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }))
@@ -571,7 +573,9 @@ describe('Positions on a phone: the sheet and its actions', () => {
     const tap = user()
     await renderPhone(LONG)
     await tap.click(card(/NIFTY 25900 CE/))
-    await tap.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit/ }))
+    await tap.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit(?! part)/ })
+    )
     await tap.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Exit' }))
     await settle()
     expect(card(/NIFTY 25900 CE/)).toHaveTextContent('Exit sent')
@@ -581,7 +585,9 @@ describe('Positions on a phone: the sheet and its actions', () => {
     await pass(1_500)
     expect(card(/NIFTY 25900 CE/)).not.toHaveTextContent('Exit sent')
     await tap.click(card(/NIFTY 25900 CE/))
-    expect(within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit/ })).toBeEnabled()
+    expect(
+      within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit(?! part)/ })
+    ).toBeEnabled()
   })
 
   it('holds nothing when the exit was refused, so it can be tried again', async () => {
@@ -589,7 +595,9 @@ describe('Positions on a phone: the sheet and its actions', () => {
     api.closePosition.mockResolvedValue({ status: 'error', message: 'Not now' })
     await renderPhone(LONG)
     await tap.click(card(/NIFTY 25900 CE/))
-    await tap.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit/ }))
+    await tap.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit(?! part)/ })
+    )
     await tap.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Exit' }))
     await settle()
     expect(api.closePosition).toHaveBeenCalledTimes(1)
@@ -617,12 +625,12 @@ describe('Positions on a phone: the sheet and its actions', () => {
     await renderPhone(LONG, SHORT)
     await tap.click(card(/NIFTY 25900 CE/))
     const sheet = screen.getByRole('dialog')
-    expect(within(sheet).getByRole('button', { name: /^Exit/ })).toHaveTextContent(
+    expect(within(sheet).getByRole('button', { name: /^Exit(?! part)/ })).toHaveTextContent(
       'Sell 65 in the sandbox'
     )
     const add = within(sheet).getByRole('button', { name: /^Add/ })
     expect(add).toHaveTextContent('Buy more in the sandbox')
-    await tap.click(within(sheet).getByRole('button', { name: /^Exit/ }))
+    await tap.click(within(sheet).getByRole('button', { name: /^Exit(?! part)/ }))
     expect(screen.getByRole('dialog', { name: 'Exit NIFTY 25900 CE?' })).toHaveTextContent(
       'Sells 65 (MIS) at market price in the sandbox to close this position. ' +
         'Analyze mode is on, so nothing goes to Upstox.'
@@ -643,7 +651,7 @@ describe('Positions on a phone: the sheet and its actions', () => {
     await tap.click(card(/NIFTY 25900 CE/))
     const sheet = screen.getByRole('dialog')
     expect(sheet).not.toHaveTextContent('sandbox')
-    await tap.click(within(sheet).getByRole('button', { name: /^Exit/ }))
+    await tap.click(within(sheet).getByRole('button', { name: /^Exit(?! part)/ }))
     const confirm = screen.getByRole('dialog', { name: 'Exit NIFTY 25900 CE?' })
     expect(confirm).toHaveTextContent('This cannot be undone.')
     expect(confirm).not.toHaveTextContent('sandbox')
@@ -653,7 +661,9 @@ describe('Positions on a phone: the sheet and its actions', () => {
     const tap = user()
     await renderPhone(LONG, SHORT)
     await tap.click(card(/BANKNIFTY 57500 PE/))
-    await tap.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit/ }))
+    await tap.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit(?! part)/ })
+    )
     await tap.click(
       within(screen.getByRole('dialog', { name: 'Exit BANKNIFTY 57500 PE?' })).getByRole('button', {
         name: 'Exit',
@@ -667,7 +677,9 @@ describe('Positions on a phone: the sheet and its actions', () => {
     const tap = user()
     await renderPhone(LONG)
     await tap.click(card(/NIFTY 25900 CE/))
-    await tap.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit/ }))
+    await tap.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit(?! part)/ })
+    )
     const exit = within(screen.getByRole('dialog', { name: 'Exit NIFTY 25900 CE?' })).getByRole(
       'button',
       { name: 'Exit' }
@@ -693,7 +705,9 @@ describe('Positions on a phone: the sheet and its actions', () => {
     })
     await settle()
     await tap.click(card(/NIFTY 25900 CE/))
-    await tap.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit/ }))
+    await tap.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit(?! part)/ })
+    )
     expect(screen.getByRole('dialog', { name: 'Exit NIFTY 25900 CE?' })).toBeInTheDocument()
 
     // Squared off elsewhere (the broker's app, a stop): the next read says so.
@@ -759,7 +773,9 @@ describe('Positions on a phone: the sheet and its actions', () => {
     resetSentForTests()
     await renderPhone(SHORT)
     await tap.click(card(/BANKNIFTY 57500 PE/))
-    await tap.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit/ }))
+    await tap.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit(?! part)/ })
+    )
     const confirm = screen.getByRole('dialog', { name: 'Exit BANKNIFTY 57500 PE?' })
     expect(confirm).toHaveTextContent('Buys 30 (NRML) at market price')
     await tap.click(within(confirm).getByRole('button', { name: 'Exit' }))
@@ -782,7 +798,7 @@ describe('Positions on a phone: the sheet and its actions', () => {
     expectUnavailable(screen.getByRole('button', { name: 'Exit all' }))
     await tap.click(card(/NIFTY FUT/))
     const sheet = screen.getByRole('dialog', { name: 'NIFTY FUT' })
-    expect(within(sheet).queryByRole('button', { name: /^Exit/ })).toBeNull()
+    expect(within(sheet).queryByRole('button', { name: /^Exit(?! part)/ })).toBeNull()
     expect(within(sheet).queryByRole('button', { name: /^Add/ })).toBeNull()
     expect(sheet).toHaveTextContent('Realised+₹1,200.00')
     expect(api.closePosition).not.toHaveBeenCalled()
@@ -884,7 +900,9 @@ describe('Positions on a phone and the Back button', () => {
     const tap = user()
     await renderPhone(LONG)
     await tap.click(card(/NIFTY 25900 CE/))
-    await tap.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit/ }))
+    await tap.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit(?! part)/ })
+    )
     expect(screen.getByRole('dialog', { name: 'Exit NIFTY 25900 CE?' })).toBeInTheDocument()
 
     back()

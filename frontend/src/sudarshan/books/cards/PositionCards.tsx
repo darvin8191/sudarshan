@@ -78,6 +78,15 @@ import {
   WarningLine,
   WhyNot,
 } from './parts'
+// SUDARSHAN M5.20 (N9.3): Stop, Target and Exit part, and what covers a position (its own file).
+import {
+  CoverLine,
+  coverFor,
+  coverWords,
+  PositionActions,
+  type PositionCover,
+  usePositionCover,
+} from './PositionActions'
 import { ReadOnlyPositions, type ReadOnlyPositionsProps } from './ReadOnlyPositions'
 import { useBookOverlay } from './useBookOverlay'
 import { bookRow, type PricedRow, useFramePrices } from './useFramePrices'
@@ -378,6 +387,8 @@ const PositionBoard = memo(function PositionBoard({
   const { line, now, stale } = useBookFeed(rows.map(feedRowOf), feed, marketOpen)
   const { overlay, open, swap, close } = useBookOverlay()
   const openSheet = useCallback((id: string) => open({ act: 'sheet', row: id }), [open])
+  // M5.20 (N9.3): the working orders behind each position, from the order book read beside this one.
+  const cover = usePositionCover({ positions: book, bookAt, apiKey })
   const refresh = useCallback(() => void onRefresh(true), [onRefresh])
   // No key or no Upstox login: the notice says which, never "No open positions".
   const access = usePriceAccess()
@@ -462,6 +473,7 @@ const PositionBoard = memo(function PositionBoard({
             {held.map((row) => {
               const words = exitWords(exitMark(marks, sandbox, positionId(row.item)))
               const notSent = words ? null : toldOf(told, sandbox, positionId(row.item))
+              const covered = coverWords(coverFor(cover, row.item), row.item)
               return (
                 <PositionCard
                   key={positionId(row.item)}
@@ -479,6 +491,8 @@ const PositionBoard = memo(function PositionBoard({
                   sentChip={words?.chip ?? null}
                   sentNote={words?.note ?? null}
                   notSent={notSent}
+                  coverText={covered?.text ?? null}
+                  coverState={covered?.state ?? null}
                   onOpen={openSheet}
                 />
               )
@@ -546,6 +560,7 @@ const PositionBoard = memo(function PositionBoard({
           apiKey={apiKey}
           held={exitWords(exitMark(marks, sandbox, positionId(target.item)))?.button ?? null}
           sandbox={sandbox}
+          cover={cover}
           onClose={close}
           onExit={() => swap({ act: 'exit', row: positionId(target.item) })}
           onAdd={() => swap({ act: 'add', row: positionId(target.item) })}
@@ -734,6 +749,8 @@ const PositionCard = memo(function PositionCard({
   sentChip,
   sentNote,
   notSent,
+  coverText = null,
+  coverState = null,
   onOpen,
 }: {
   id: string
@@ -753,6 +770,9 @@ const PositionCard = memo(function PositionCard({
   sentNote: string | null
   /** Exit all sent nothing for it just now: why, in the app's words. */
   notSent: string | null
+  /** M5.20: what protects it, "Stop ₹88.00 for 65" or "No stop"; null while the books cannot say. */
+  coverText?: string | null
+  coverState?: 'none' | 'ok' | 'over' | null
   onOpen: (id: string) => void
 }) {
   const named = describe(symbol, exchange)
@@ -787,6 +807,7 @@ const PositionCard = memo(function PositionCard({
         </span>
         {sentNote && <SentNote text={sentNote} />}
         {!sentNote && notSent && <SentNote text={notSent} state="not-sent" />}
+        {coverText && coverState && <CoverLine text={coverText} state={coverState} />}
         {/* SUDARSHAN B7 (M5.21): an open stock contract in its expiry week. */}
         {quantity !== 0 && <SettlementLine symbol={symbol} exchange={exchange} />}
       </button>
@@ -848,6 +869,7 @@ function PositionSheet({
   apiKey,
   held,
   sandbox,
+  cover,
   onClose,
   onExit,
   onAdd,
@@ -861,6 +883,8 @@ function PositionSheet({
   held: string | null
   /** Analyze mode: Exit and Add go to the sandbox, and say so. */
   sandbox: boolean
+  /** M5.20: the working orders behind the position, for Stop, Target and Exit part. */
+  cover: PositionCover
   onClose: () => void
   onExit: () => void
   onAdd: () => void
@@ -956,6 +980,14 @@ function PositionSheet({
                 </span>
               </button>
             </div>
+            <PositionActions
+              position={position}
+              ltp={row.ltp}
+              apiKey={apiKey}
+              sandbox={sandbox}
+              cover={cover}
+              exitHeld={held !== null}
+            />
             {contract.isPending && apiKey !== null && (
               <p className="text-xs font-medium text-muted-foreground">Reading the lot size.</p>
             )}

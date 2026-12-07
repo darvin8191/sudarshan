@@ -1,0 +1,341 @@
+/**
+ * A position's Stop, Target and Exit part on the phone (M5.20 M6.9, N9.3), in a real browser:
+ * the Positions page at 360 x 800, and at 320 x 640 with Larger text. The three actions sit in
+ * one row, or wrap whole, clear of Exit and Add, each a 48 dp target; Stop opens the app's own
+ * order ticket already filled in, with what the order would lose under it; and the second tap
+ * of a double tap on Stop presses nothing in the ticket that opened under the finger.
+ *
+ * Nothing reaches a server: every answer is a fixture here, an order address is counted and
+ * refused, and no test presses Place. Every value is synthetic.
+ *
+ *   npx playwright test -c playwright.sd.config.ts e2e/sd-positions.spec.ts
+ */
+import { expect, type Page, test } from '@playwright/test'
+import { notHere, watchUnrouted } from './sd-routes'
+import { ticketCuts } from './sd-ticket'
+
+test.skip(({ browserName }) => browserName !== 'chromium', 'the phone specs run on Chromium only')
+
+/** 10:00 on Monday 7 December 2026 in India: a market open. */
+const NOW = Date.UTC(2026, 11, 7, 4, 30, 0)
+const CALL = 'NIFTY10DEC2625900CE'
+
+const json = (body: unknown, status = 200) => ({
+  status,
+  contentType: 'application/json',
+  body: JSON.stringify(body),
+})
+
+const POSITION = {
+  symbol: CALL,
+  exchange: 'NFO',
+  product: 'MIS',
+  quantity: 65,
+  average_price: 110,
+  ltp: 118,
+  pnl: 520,
+  pnlpercent: 7.27,
+  day_buy_quantity: 65,
+  day_sell_quantity: 0,
+}
+const BOUGHT = {
+  symbol: CALL,
+  exchange: 'NFO',
+  action: 'BUY',
+  quantity: 65,
+  price: 0,
+  trigger_price: 0,
+  pricetype: 'MARKET',
+  product: 'MIS',
+  orderid: 'B1',
+  order_status: 'complete',
+  timestamp: '2026-12-07 09:20:00',
+}
+const STOP = {
+  ...BOUGHT,
+  action: 'SELL',
+  pricetype: 'SL',
+  price: 87.1,
+  trigger_price: 88,
+  orderid: 'S1',
+  order_status: 'trigger pending',
+  timestamp: '2026-12-07 09:21:00',
+}
+
+/** Every address that places, changes or cancels an order: counted, and refused. */
+const ORDER_ADDRESSES =
+  /(placeorder|placesmartorder|basketorder|splitorder|modifyorder|cancelorder|cancelallorder|closeposition|close_position|close_all_positions|cancel_order|cancel_all_orders|modify_order)$/
+
+const routes = watchUnrouted()
+/** Read by the page or its ticket and left unanswered here on purpose; a new read fails. */
+const LEFT_UNANSWERED = [
+  '/admin/api/holidays',
+  '/sudarshan/journal/api/charges/estimate',
+  '/sudarshan/risk/state',
+]
+
+let caught = { outside: [] as string[], sent: [] as string[] }
+test.beforeEach(() => {
+  caught = { outside: [], sent: [] }
+})
+test.afterEach(() => {
+  expect(caught.outside, 'a request to another host').toEqual([])
+  expect(caught.sent, 'an order call: no test here sends one').toEqual([])
+})
+
+async function serve(page: Page, orders: unknown[]) {
+  await page.route(
+    (url) => !['localhost', '127.0.0.1'].includes(url.hostname),
+    (route) => {
+      caught.outside.push(route.request().url())
+      return route.abort()
+    }
+  )
+  await routes.catchUnrouted(page)
+  for (const path of LEFT_UNANSWERED)
+    await page.route(`**${path}*`, (route) => route.fulfill(notHere()))
+  await page.route(
+    (url) => ORDER_ADDRESSES.test(url.pathname),
+    (route) => {
+      caught.sent.push(new URL(route.request().url()).pathname)
+      return route.fulfill(json({ status: 'error', message: 'This is a test: no order was sent.' }, 400))
+    }
+  )
+  await page.clock.install({ time: NOW })
+  // The app's own push connection stays down here: the page reads its books once.
+  await page.route('**/socket.io/**', (route) => route.abort())
+  await page.route('**/auth/session-status*', (route) =>
+    route.fulfill(
+      json({
+        status: 'success',
+        authenticated: true,
+        logged_in: true,
+        user: 'owner',
+        broker: 'upstox',
+        api_key: 'test-key',
+        broker_session_expired: false,
+        active_sessions: 1,
+      })
+    )
+  )
+  await page.route('**/auth/csrf-token', (route) => route.fulfill(json({ csrf_token: 'token' })))
+  await page.route('**/auth/app-info', (route) =>
+    route.fulfill(json({ status: 'success', version: 'test' }))
+  )
+  await page.route('**/auth/analyzer-mode', (route) =>
+    route.fulfill(json({ status: 'success', data: { analyze_mode: false, mode: 'live' } }))
+  )
+  await page.route('**/api/broker/capabilities', (route) =>
+    route.fulfill(json({ status: 'success', data: { broker_type: 'stock', broker_name: 'upstox' } }))
+  )
+  await page.route('**/api/websocket/apikey', (route) =>
+    route.fulfill(json({ status: 'success', api_key: 'test-key' }))
+  )
+  // A host that resolves nowhere: no market-data socket opens, and the page says so.
+  await page.route('**/api/websocket/config', (route) =>
+    route.fulfill(json({ status: 'success', websocket_url: 'ws://proxy.invalid/proxy' }))
+  )
+  await page.route('**/admin/api/timings', (route) =>
+    route.fulfill(
+      json({
+        status: 'success',
+        data: ['NSE', 'BSE', 'NFO', 'BFO'].map((exchange) => ({
+          exchange,
+          start_offset: 33_300_000,
+          end_offset: 55_800_000,
+        })),
+      })
+    )
+  )
+  await page.route('**/sudarshan/session/instrument*', (route) =>
+    route.fulfill(
+      json({ status: 'success', data: { day: '2026-12-07', stops_at: null, closing: null } })
+    )
+  )
+  await page.route('**/api/v1/**', (route) => {
+    const path = new URL(route.request().url()).pathname.replace('/api/v1/', '')
+    if (ORDER_ADDRESSES.test(path)) {
+      caught.sent.push(path)
+      return route.fulfill(json({ status: 'error', message: 'This is a test: no order was sent.' }, 400))
+    }
+    switch (path) {
+      case 'positionbook':
+        return route.fulfill(json({ status: 'success', data: [POSITION] }))
+      case 'orderbook':
+        return route.fulfill(json({ status: 'success', data: { orders, statistics: {} } }))
+      case 'symbol':
+        return route.fulfill(
+          json({ status: 'success', data: { name: 'NIFTY', lotsize: 65, tick_size: 0.05 } })
+        )
+      case 'multiquotes':
+        return route.fulfill(
+          json({
+            status: 'success',
+            results: [{ symbol: CALL, exchange: 'NFO', data: { ltp: 118, prev_close: 112 } }],
+          })
+        )
+      case 'quotes':
+        return route.fulfill(json({ status: 'success', data: { ltp: 118, prev_close: 112 } }))
+      case 'depth':
+        return route.fulfill(
+          json({
+            status: 'success',
+            data: {
+              ltp: 118,
+              prev_close: 112,
+              bids: [{ price: 117.95, quantity: 650 }],
+              asks: [{ price: 118, quantity: 1300 }],
+            },
+          })
+        )
+      case 'funds':
+      case 'margin':
+      case 'market/holidays':
+        return route.fulfill(json({ status: 'success', data: [] }))
+      default:
+        return routes.refuse(route)
+    }
+  })
+  await page.routeWebSocket(/\/proxy$/, (ws) => {
+    ws.onMessage((raw) => {
+      const message = JSON.parse(String(raw)) as Record<string, unknown>
+      if (message.action === 'authenticate') ws.send(JSON.stringify({ type: 'auth', status: 'success' }))
+    })
+  })
+}
+
+async function open(page: Page, larger: boolean, orders: unknown[] = [BOUGHT]) {
+  if (larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+  await serve(page, orders)
+  await page.goto('/positions')
+  await expect(page.locator(`li[data-position="NFO:${CALL}:MIS"]`)).toBeVisible()
+  if (larger) await expect(page.locator('html')).toHaveAttribute('data-text', 'large')
+}
+
+type Box = { x: number; y: number; width: number; height: number }
+const card = (page: Page) => page.locator(`li[data-position="NFO:${CALL}:MIS"] button`)
+const sheet = (page: Page) => page.getByRole('dialog', { name: /NIFTY 25900 CE/ })
+const ticket = (page: Page) => page.getByRole('dialog', { name: /Place Order|SELL/ })
+
+async function openSheet(page: Page) {
+  await card(page).tap()
+  await expect(sheet(page)).toBeVisible()
+  // The sheet takes no tap for its first half second.
+  await page.clock.runFor(600)
+}
+
+for (const screen of [
+  { name: '360 x 800', width: 360, height: 800, larger: false },
+  { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true },
+]) {
+  test.describe(`Stop, Target and Exit part on a position, ${screen.name} (M5.20)`, () => {
+    test.use({
+      viewport: { width: screen.width, height: screen.height },
+      hasTouch: true,
+      isMobile: true,
+    })
+
+    test('the card says what protects the position, whole', async ({ page }) => {
+      await open(page, screen.larger)
+      const line = card(page).locator('[data-cover]')
+      await expect(line).toHaveText('No stop')
+      await expect(line.locator('svg')).toBeVisible()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(screen.width)
+    })
+
+    test('a working stop is named on the card and offered as Modify, not as a second stop', async ({
+      page,
+    }) => {
+      await open(page, screen.larger, [BOUGHT, STOP])
+      await expect(card(page).locator('[data-cover]')).toHaveText('Stop ₹88.00 for 65')
+      await openSheet(page)
+      await expect(sheet(page).getByRole('button', { name: 'Stop' })).toHaveCount(0)
+      const modify = sheet(page).getByRole('link', { name: 'Modify stop' })
+      await expect(modify).toHaveAttribute('href', '/orderbook?row=S1')
+      await expect(sheet(page)).toContainText('Stop: sell 65 if it falls to ₹88.00')
+    })
+
+    test('the three actions are 48 dp targets in one row or wrapped whole, clear of Exit and Add', async ({
+      page,
+    }) => {
+      await open(page, screen.larger)
+      await openSheet(page)
+      const boxes = await sheet(page).evaluate((dialog) => {
+        const edge = dialog.getBoundingClientRect()
+        const pick = (selector: string) =>
+          [...dialog.querySelectorAll<HTMLElement>(selector)].map((el) => {
+            const box = el.getBoundingClientRect()
+            return {
+              name: (el.textContent ?? '').trim(),
+              left: box.left,
+              right: box.right,
+              top: box.top,
+              bottom: box.bottom,
+              inside: box.left >= edge.left - 0.5 && box.right <= edge.right + 0.5,
+              cut: el.scrollWidth > el.clientWidth + 1,
+            }
+          })
+        return {
+          three: pick('[data-action]'),
+          others: pick('button[aria-haspopup="dialog"]:not([data-action])'),
+        }
+      })
+      expect(boxes.three.map((box) => box.name)).toEqual(['Stop', 'Target', 'Exit part'])
+      for (const box of boxes.three) {
+        expect(box.bottom - box.top, `${box.name} height`).toBeGreaterThanOrEqual(48)
+        expect(box.right - box.left, `${box.name} width`).toBeGreaterThanOrEqual(48)
+        expect(box.inside, `${box.name} inside the sheet`).toBe(true)
+        expect(box.cut, `${box.name} whole`).toBe(false)
+      }
+      const overlap = (a: (typeof boxes.three)[number], b: (typeof boxes.three)[number]) =>
+        a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5
+      const all = [...boxes.three, ...boxes.others]
+      expect(boxes.others.length, 'Exit and Add are there').toBeGreaterThanOrEqual(2)
+      for (let i = 0; i < all.length; i++)
+        for (let j = i + 1; j < all.length; j++)
+          expect(overlap(all[i], all[j]), `${all[i].name} over ${all[j].name}`).toBe(false)
+    })
+
+    test('Stop opens the ticket filled in, with what it would lose under it, nothing cut', async ({
+      page,
+    }) => {
+      await open(page, screen.larger)
+      await openSheet(page)
+      await sheet(page).getByRole('button', { name: 'Stop' }).tap()
+      await expect(ticket(page)).toBeVisible()
+      await expect(ticket(page).getByRole('spinbutton', { name: 'Trigger Price' })).toHaveValue('88')
+      await expect(ticket(page).getByRole('spinbutton', { name: 'Price', exact: true })).toHaveValue(
+        '87.1'
+      )
+      await expect(ticket(page).getByTestId('ticket-summary')).toContainText(
+        /SELL\s*65 \(1 lot\).*SL-L 87\.10, trigger 88\.00 · MIS/
+      )
+      await expect(ticket(page).getByTestId('ticket-outcome')).toHaveText(
+        'At ₹88.00 this closes 65 for about ₹1,430 less than you paid.'
+      )
+      expect(await ticketCuts(ticket(page))).toEqual([])
+    })
+
+    test('the second tap of a double tap on Stop presses nothing in the ticket', async ({ page }) => {
+      await open(page, screen.larger)
+      await openSheet(page)
+      const stop = sheet(page).getByRole('button', { name: 'Stop' })
+      const box = (await stop.boundingBox()) as Box
+      // The page's clock stands still from here, so the half second is counted, not raced.
+      await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 5_000)
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+      await expect(ticket(page)).toBeVisible()
+      const place = ticket(page).getByRole('button', { name: 'Place SELL Order' })
+      const target = (await place.boundingBox()) as Box
+      await page.clock.runFor(120)
+      // The second tap, where Place now is: swallowed, and the ticket stays as it opened.
+      await page.touchscreen.tap(target.x + target.width / 2, target.y + target.height / 2)
+      await page.clock.runFor(300)
+      await expect(ticket(page)).toBeVisible()
+      await expect(
+        ticket(page).getByRole('group', { name: 'Action' }).getByRole('button', { pressed: true })
+      ).toHaveText('SELL')
+      // The afterEach fails on any order call: none was made.
+    })
+  })
+}

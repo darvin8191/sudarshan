@@ -169,7 +169,7 @@ const STEPS: Record<string, { book: Book; open: (tap: ReturnType<typeof user>) =
       book: 'positions',
       open: async (tap) => {
         await tap.click(card('positions'))
-        await tap.click(within(sheet()).getByRole('button', { name: /^Exit/ }))
+        await tap.click(within(sheet()).getByRole('button', { name: /^Exit(?! part)/ }))
       },
     },
     'the Add ticket': {
