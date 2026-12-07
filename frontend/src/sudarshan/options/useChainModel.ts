@@ -68,6 +68,7 @@ export function useChainModel({
   now,
   sheet,
   vix = false,
+  side,
   enabled = true,
 }: {
   listing: Listing | null
@@ -80,6 +81,8 @@ export function useChainModel({
   sheet?: readonly string[]
   /** N2.1: follow India VIX too (LTP mode, inside the cap), while the IV tab shows. */
   vix?: boolean
+  /** N11.2: strikes either side of the money to follow; left out, the chain's own window. */
+  side?: number
   enabled?: boolean
 }): LiveChain {
   const chainKey = listing && expiry ? `${listing.exchange}:${listing.underlying}:${expiry}` : null
@@ -122,8 +125,9 @@ export function useChainModel({
         context: vix ? [VIX_KEY] : [],
         future: futureKey,
         sheet: sheetKey === '' ? [] : sheetKey.split(','),
+        side,
       }),
-    [ladder, centreStrike, spotKey, spotMode, vix, futureKey, sheetKey]
+    [ladder, centreStrike, spotKey, spotMode, vix, futureKey, sheetKey, side]
   )
   const quoteSet = useMemo(() => plan.quote.map(instrumentOf), [plan.quote])
   const ltpSet = useMemo(() => plan.ltp.map(instrumentOf), [plan.ltp])

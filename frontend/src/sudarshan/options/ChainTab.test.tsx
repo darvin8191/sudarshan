@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import { rowSignature } from './ChainRow'
 import { ChainTab } from './ChainTab'
@@ -21,14 +22,16 @@ function modelOf(edit?: (chain: ReturnType<typeof chainOf>) => void): ChainModel
 function show(model = modelOf(), props: Partial<Parameters<typeof ChainTab>[0]> = {}) {
   const onOpen = vi.fn()
   const view = render(
-    <ChainTab
-      model={model}
-      chainKey="NFO:NIFTY:2026-11-17"
-      directions={new Map()}
-      dim={false}
-      onOpen={onOpen}
-      {...props}
-    />
+    <MemoryRouter>
+      <ChainTab
+        model={model}
+        chainKey="NFO:NIFTY:2026-11-17"
+        directions={new Map()}
+        dim={false}
+        onOpen={onOpen}
+        {...props}
+      />
+    </MemoryRouter>
   )
   return { ...view, onOpen }
 }
@@ -154,23 +157,27 @@ describe('the Chain tab', () => {
     const { rerender } = show()
     const walked = { ...modelOf(), atm: 26_300 }
     rerender(
-      <ChainTab
-        model={walked}
-        chainKey="NFO:NIFTY:2026-11-17"
-        directions={new Map()}
-        dim={false}
-        onOpen={() => {}}
-      />
+      <MemoryRouter>
+        <ChainTab
+          model={walked}
+          chainKey="NFO:NIFTY:2026-11-17"
+          directions={new Map()}
+          dim={false}
+          onOpen={() => {}}
+        />
+      </MemoryRouter>
     )
     expect(Number(rows()[0].dataset.strike)).toBe(25_400)
     rerender(
-      <ChainTab
-        model={walked}
-        chainKey="NFO:NIFTY:2026-11-24"
-        directions={new Map()}
-        dim={false}
-        onOpen={() => {}}
-      />
+      <MemoryRouter>
+        <ChainTab
+          model={walked}
+          chainKey="NFO:NIFTY:2026-11-24"
+          directions={new Map()}
+          dim={false}
+          onOpen={() => {}}
+        />
+      </MemoryRouter>
     )
     expect(Number(rows()[10].dataset.strike)).toBe(26_300)
   })

@@ -338,12 +338,12 @@ def test_step_5_adds_the_recounts_to_a_file_that_holds_trades_and_keeps_them(tmp
             "VALUES ('owner', 'live', 'NSE', 'ACME', 'carry', 60, 20261109, 'holdings', 1, 1, 1)"
         )
     assert migrate.main(["--status", "--path", str(where)]) == 0
-    assert "pending: [5, 6]" in capsys.readouterr().out
+    assert "pending: [5, 6" in capsys.readouterr().out
     assert raw(where, "PRAGMA user_version") == [(4,)]
     assert not raw(where, "SELECT name FROM sqlite_master WHERE name = 'key_recount'")
     opened = JournalStore(where, now=NOW)
     try:
-        assert opened.applied == [5, 6]
+        assert opened.applied[:2] == [5, 6]
         key = ("NSE", "ACME", "carry")
         assert opened.read(OWNER, lambda tx: tx.openings_of("live"))[key]["qty"] == 60
         assert opened.read(OWNER, lambda tx: tx.recounts_of("live")) == {}
@@ -733,3 +733,95 @@ def test_opening_using_and_closing_leaks_no_descriptors(path):
     watch.assert_clean()
     store.stop()
     assert not [t for t in threading.enumerate() if t.name.startswith(store.THREAD_PREFIX)]
+
+
+# ---- step 7 (N12.2): the day's P&L by the minute ----------------------------------------------
+MINUTE = {"minute": 631, "pnl_paise": -19_500, "open_trades": 1, "complete": False,
+          "high_paise": 26_000, "high_ms": 5, "low_paise": -19_500, "low_ms": 9}  # fmt: skip
+
+
+def _step_7_tables(where: Path) -> dict:
+    return {
+        name: {r[1] for r in raw(where, f"PRAGMA table_info({name})")}
+        for name in ("day_minute", "day_base")
+    }
+
+
+def test_step_7_on_an_empty_file_twice(path, made):
+    """A new file gets both tables with their owner columns; opening it again runs nothing."""
+    assert 7 in made.applied and migrations.LATEST >= 7
+    tables = _step_7_tables(path)
+    for columns in tables.values():
+        assert {"principal", "mode", "day", "created_at", "updated_at"} <= columns
+    again = JournalStore(path, now=NOW)
+    try:
+        assert again.applied == [] and _step_7_tables(path) == tables
+    finally:
+        again.close()
+
+
+def test_step_7_on_a_populated_step_6_file_and_forced_back(tmp_path, capsys):
+    """What a v0.22.0 install holds: ``--status`` names the step and changes nothing; opening
+    applies it once and every trade stays; forced back to 6 with rows in the new tables, the
+    step runs again and neither loses nor doubles a row."""
+    where = tmp_path / "old" / store.DB_FILENAME
+    _at_step(where, 5)
+    _populate_step_5(where)
+    engine = store.engine(where)
+    try:
+        migrations.migrate(engine, migrations.STEPS[:6])
+    finally:
+        engine.dispose()
+    before = snapshot(where.parent)
+    trips = raw(where, "SELECT * FROM round_trip")
+    assert trips and migrate.main(["--status", "--path", str(where)]) == 0
+    assert "pending: [7" in capsys.readouterr().out
+    assert snapshot(where.parent) == before and raw(where, "PRAGMA user_version") == [(6,)]
+    assert not raw(where, "SELECT name FROM sqlite_master WHERE name = 'day_minute'")
+
+    opened = JournalStore(where, now=NOW)
+    try:
+        assert opened.applied == [7]
+        assert raw(where, "SELECT * FROM round_trip") == trips
+        opened.write(OWNER, lambda tx: tx.day_minute_put("live", 20261109, MINUTE, NOW))
+        opened.write(OWNER, lambda tx: tx.day_bases_put("live", 20261109, {"NSE_FO|1": 7}, NOW))
+    finally:
+        opened.close()
+        store.stop()
+    raw(where, "PRAGMA user_version = 6")
+    again = JournalStore(where, now=NOW)
+    try:
+        assert again.applied == [7]
+        assert again.read(OWNER, lambda tx: tx.day_minutes("live", 20261109)) == [
+            {"mode": "live", "day": 20261109, **MINUTE, "created_at": NOW, "updated_at": NOW}
+        ]
+        assert again.read(OWNER, lambda tx: tx.day_bases("live", 20261109)) == {"NSE_FO|1": 7}
+        assert raw(where, "SELECT * FROM round_trip") == trips
+    finally:
+        again.close()
+        store.stop()
+
+
+def test_a_minute_written_twice_is_one_row_and_a_previous_close_keeps_its_first(made):
+    made.write(OWNER, lambda tx: tx.day_minute_put("live", 20261109, MINUTE, NOW))
+    made.write(OWNER, lambda tx: tx.day_minute_put(
+        "live", 20261109, {**MINUTE, "pnl_paise": 5, "complete": True}, NOW + 1))  # fmt: skip
+    (row,) = made.read(OWNER, lambda tx: tx.day_minutes("live", 20261109))
+    assert (row["pnl_paise"], row["complete"]) == (5, True)
+    made.write(OWNER, lambda tx: tx.day_bases_put("live", 20261109, {"K": 100}, NOW))
+    made.write(OWNER, lambda tx: tx.day_bases_put("live", 20261109, {"K": 999, "L": 3}, NOW))
+    assert made.read(OWNER, lambda tx: tx.day_bases("live", 20261109)) == {"K": 100, "L": 3}
+    assert made.read(OWNER, lambda tx: tx.day_minutes("sandbox", 20261109)) == []
+
+
+def test_another_principal_never_reads_the_owners_day(path):
+    both = JournalStore(path, principals=("owner", "viewer"), now=NOW)
+    try:
+        both.write(OWNER, lambda tx: tx.day_minute_put("live", 20261109, MINUTE, NOW))
+        both.write(OWNER, lambda tx: tx.day_bases_put("live", 20261109, {"K": 100}, NOW))
+        assert both.read(VIEWER, lambda tx: tx.day_minutes("live", 20261109)) == []
+        assert both.read(VIEWER, lambda tx: tx.day_bases("live", 20261109)) == {}
+        assert both.write(VIEWER, lambda tx: tx.day_minutes_forget(99999999)) == 0
+        assert len(both.read(OWNER, lambda tx: tx.day_minutes("live", 20261109))) == 1
+    finally:
+        both.close()

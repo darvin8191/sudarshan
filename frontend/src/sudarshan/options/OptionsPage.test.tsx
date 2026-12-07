@@ -3,7 +3,7 @@
  * subscriptions, ticks pushed by hand.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { type InitialEntry, MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -129,6 +129,11 @@ async function settle() {
 }
 
 const where = () => screen.getByTestId('where').textContent
+/** The picked legs' chips, as they read. */
+const picked = () =>
+  [...document.querySelectorAll('[data-pick-chip]')].map((chip) =>
+    chip.textContent?.replace(', change side or lots', '')
+  )
 const state = () =>
   document.querySelector('[data-options-state]')?.getAttribute('data-options-state')
 
@@ -629,11 +634,11 @@ describe('the options page', () => {
       await settle()
     }
     await hold(cell(25_900, 'CE'))
-    expect(screen.getByText('Picked: 25,900 CE')).toBeInTheDocument()
+    expect(picked()).toEqual(['Buy 1 x 25,900 CE'])
     expect(screen.queryByRole('dialog')).toBeNull() // the press that picked opened no sheet
     expect(screen.queryByRole('button', { name: 'Chart together' })).toBeNull()
     await hold(cell(26_000, 'PE'))
-    expect(screen.getByText('Picked: 25,900 CE, 26,000 PE')).toBeInTheDocument()
+    expect(picked()).toEqual(['Buy 1 x 25,900 CE', 'Buy 1 x 26,000 PE'])
     // A tap is still a tap: the strike sheet opens over the picks.
     fireEvent.click(cell(25_950, 'CE'))
     await settle()
@@ -694,7 +699,7 @@ describe('the options page', () => {
     expect(put.querySelector('[aria-hidden="true"]:not(svg)')?.textContent).toBe('Pick')
     expect(call.className).toContain('bottom-1')
     expect(call.parentElement?.className).toContain('has-[[data-pick]:focus-visible]:pb-[3.5rem]')
-    expect(screen.getByText('Picked: 25,900 CE')).toBeInTheDocument()
+    expect(picked()).toEqual(['Buy 1 x 25,900 CE'])
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(document.querySelector('[data-strike="25900"] [data-leg="CE"]')).toHaveAttribute(
       'data-picked',
@@ -702,12 +707,12 @@ describe('the options page', () => {
     )
     fireEvent.click(put)
     await settle()
-    expect(screen.getByText('Picked: 25,900 CE, 26,000 PE')).toBeInTheDocument()
+    expect(picked()).toEqual(['Buy 1 x 25,900 CE', 'Buy 1 x 26,000 PE'])
     // Pressed again, a side is let go.
     fireEvent.click(put)
     await settle()
     expect(put).toHaveAttribute('aria-pressed', 'false')
-    expect(screen.getByText('Picked: 25,900 CE')).toBeInTheDocument()
+    expect(picked()).toEqual(['Buy 1 x 25,900 CE'])
     fireEvent.click(put)
     await settle()
     fireEvent.click(screen.getByRole('button', { name: 'Chart together' }))
@@ -715,6 +720,99 @@ describe('the options page', () => {
     expect(where()).toBe(
       `/chart?legs=NFO:${symbolOf(25_900, 'CE')}*1,NFO:${symbolOf(26_000, 'PE')}*1`
     )
+  })
+
+  it('a picked leg takes a side and lots from its chip; the chart and the payoff get both (N11.4)', async () => {
+    await open()
+    const pickOf = (words: string) =>
+      screen.getByRole('button', { name: `Pick ${words} for a chart` })
+    fireEvent.click(pickOf('25,900 call'))
+    await settle()
+    // One leg has a payoff, though not yet a chart together.
+    expect(screen.queryByRole('button', { name: 'Chart together' })).toBeNull()
+    const call = encodeURIComponent(`NFO:${symbolOf(25_900, 'CE')}*1`)
+    expect(screen.getByRole('link', { name: 'Payoff' })).toHaveAttribute(
+      'href',
+      `/options?view=payoff&legs=${call}`
+    )
+    fireEvent.click(pickOf('26,000 call'))
+    await settle()
+
+    fireEvent.click(screen.getByRole('button', { name: /26,000 CE, change side or lots/ }))
+    await settle()
+    const sheet = screen.getByRole('dialog', { name: '26,000 CE' })
+    expect(within(sheet).getByText('1 lot = 65')).toBeInTheDocument()
+    expect(within(sheet).getByRole('button', { name: 'Buy' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Sell' }))
+    await settle()
+    fireEvent.click(within(sheet).getByRole('button', { name: 'One lot more' }))
+    await settle()
+    // The sheet stays open while it is edited.
+    expect(screen.getByRole('dialog', { name: '26,000 CE' })).toBeInTheDocument()
+    expect(
+      within(screen.getByRole('dialog')).getByRole('status', { name: 'Lots' })
+    ).toHaveTextContent('2')
+    expect(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Sell' })
+    ).toHaveAttribute('aria-pressed', 'true')
+    // Five lots at most.
+    for (let i = 0; i < 5; i += 1) {
+      fireEvent.click(
+        within(screen.getByRole('dialog')).getByRole('button', { name: 'One lot more' })
+      )
+      await settle()
+    }
+    expect(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'One lot more' })
+    ).toBeDisabled()
+    expect(
+      within(screen.getByRole('dialog')).getByRole('status', { name: 'Lots' })
+    ).toHaveTextContent('5')
+    for (let i = 0; i < 3; i += 1) {
+      fireEvent.click(
+        within(screen.getByRole('dialog')).getByRole('button', { name: 'One lot fewer' })
+      )
+      await settle()
+    }
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Done' }))
+    await settle()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    // What the sheet set is written once it has closed, however it closed.
+    expect(picked()).toEqual(['Buy 1 x 25,900 CE', 'Sell 2 x 26,000 CE'])
+
+    // The address holds them, so a reload keeps them.
+    const legs = `NFO:${symbolOf(25_900, 'CE')}*1,NFO:${symbolOf(26_000, 'CE')}*-2`
+    expect(where()).toBe(`/options/NFO/NIFTY?picks=${encodeURIComponent(legs)}`)
+    expect(screen.getByRole('link', { name: 'Payoff' })).toHaveAttribute(
+      'href',
+      `/options?view=payoff&legs=${encodeURIComponent(legs)}`
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Chart together' }))
+    await settle()
+    expect(where()).toBe(`/chart?legs=${legs}`)
+  })
+
+  it('opens with the legs its address names, and Remove in the sheet lets one go', async () => {
+    const legs = `NFO:${symbolOf(25_900, 'CE')}*1,NFO:${symbolOf(26_000, 'CE')}*-2`
+    await open(`/options/NFO/NIFTY?picks=${encodeURIComponent(legs)}`)
+    expect(picked()).toEqual(['Buy 1 x 25,900 CE', 'Sell 2 x 26,000 CE'])
+    expect(document.querySelector('[data-strike="26000"] [data-leg="CE"]')).toHaveAttribute(
+      'data-picked',
+      'true'
+    )
+    fireEvent.click(screen.getByRole('button', { name: /26,000 CE, change side or lots/ }))
+    await settle()
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }))
+    await settle()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(picked()).toEqual(['Buy 1 x 25,900 CE'])
+    // A leg of another chain in the address is not shown.
+    cleanup()
+    await open('/options/NFO/NIFTY?picks=NFO:BANKNIFTY24NOV2658000PE*1')
+    expect(picked()).toEqual([])
   })
 
   it('lets every subscription go when the page is left', async () => {

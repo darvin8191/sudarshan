@@ -1,0 +1,252 @@
+/**
+ * The strip under an index chart (M4.15, N13.2) on the market-data harness: the two reads answered
+ * by the test, real subscriptions, the chart's own price and the legs' ticks pushed by hand.
+ */
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('@/lib/MarketDataManager', () => import('@/test/marketDataHarness'))
+vi.mock('@/sudarshan/options/api', async (original) => ({
+  ...(await original<typeof import('@/sudarshan/options/api')>()),
+  readListing: vi.fn(),
+  readChain: vi.fn(),
+}))
+
+import { readChain, readListing } from '@/sudarshan/options/api'
+import { chainOf, LISTING, NOW, symbolOf } from '@/sudarshan/options/fixtures'
+import { frames } from '@/test/frames'
+import { feed } from '@/test/marketDataHarness'
+import { AtmStrip } from './AtmStrip'
+import type { PhoneTick } from './phoneChart'
+import { PriceStore } from './prices'
+
+const listingRead = vi.mocked(readListing)
+const chainRead = vi.mocked(readChain)
+const MINUS = '−'
+let clock = NOW + 2000
+let prices: PriceStore
+
+function Where() {
+  const location = useLocation()
+  return (
+    <output data-testid="where">
+      {location.pathname + location.search} {JSON.stringify(location.state)}
+    </output>
+  )
+}
+
+async function open(props: Partial<Parameters<typeof AtmStrip>[0]> = {}) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const view = render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/chart/NSE_INDEX/NIFTY']}>
+        <Routes>
+          <Route
+            path="/chart/*"
+            element={
+              <AtmStrip
+                symbol="NIFTY"
+                exchange="NSE_INDEX"
+                prices={prices}
+                enabled
+                closed={false}
+                quiet={false}
+                {...props}
+              />
+            }
+          />
+          <Route path="*" element={<Where />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  await settle()
+  return view
+}
+
+async function settle() {
+  for (let turn = 0; turn < 5; turn += 1) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+  }
+  act(() => frames.flush())
+}
+
+/** The chart's own tick of the index. */
+const spot = async (ltp: number) => {
+  act(() => prices.set({ ltp, time: null, tradeTime: null, at: clock, polled: false } as PhoneTick))
+  await settle()
+}
+const tick = (symbol: string, data: Record<string, number>, exchange = 'NFO') => {
+  act(() => feed.push(symbol, exchange, data, 'websocket', clock))
+  act(() => frames.flush())
+}
+const legs = () =>
+  [...document.querySelectorAll('[data-atm-leg]')].map((el) => el.getAttribute('data-atm-leg'))
+const pair = (strike: number) => [symbolOf(strike, 'CE'), symbolOf(strike, 'PE')]
+const followed = (strike: number) => pair(strike).map((symbol) => `NFO:${symbol}:LTP`)
+
+vi.setConfig({ testTimeout: 30_000 })
+
+beforeEach(() => {
+  localStorage.clear()
+  feed.reset()
+  frames.install()
+  clock = NOW + 2000
+  vi.spyOn(Date, 'now').mockImplementation(() => clock)
+  prices = new PriceStore((run) => run())
+  listingRead.mockReset().mockResolvedValue({ state: 'ok', words: null, listing: LISTING })
+  chainRead.mockReset().mockResolvedValue({ state: 'ok', words: null, chain: chainOf() })
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+describe('the strip under an index chart', () => {
+  it('reads the expiries and the chain once, and follows the two at-the-money legs in LTP mode', async () => {
+    const view = await open()
+    expect(listingRead.mock.calls.map((call) => call.slice(0, 2))).toEqual([['NFO', 'NIFTY']])
+    expect(chainRead.mock.calls.map((call) => call.slice(0, 3))).toEqual([
+      ['NFO', 'NIFTY', '2026-11-17'],
+    ])
+    expect(legs()).toEqual(pair(25_900))
+    expect(feed.live()).toEqual(followed(25_900))
+    expect(screen.getByText('17 Nov', { exact: false })).toBeInTheDocument()
+    // Leaving the chart lets both go: the count is back where it was.
+    view.unmount()
+    expect(feed.live()).toEqual([])
+  })
+
+  it('moves each price with its tick, the change signed beside an arrow, with no read', async () => {
+    await open()
+    const [call, put] = pair(25_900)
+    tick(call, { ltp: 110, prev_close: 100 })
+    tick(put, { ltp: 90, prev_close: 100 })
+    const chips = [...document.querySelectorAll<HTMLElement>('[data-atm-leg]')]
+    expect(chips[0].textContent).toBe('25,900 CE₹110.00+10.0%')
+    expect(chips[1].textContent).toBe(`25,900 PE₹90.00${MINUS}10.0%`)
+    expect(chips[0].querySelector('[data-direction="up"]')).not.toBeNull()
+    expect(chips[1].querySelector('[data-direction="down"]')).not.toBeNull()
+    expect(chips[0]).toHaveAttribute('data-atm-state', 'current')
+    expect(chips[0].className).toContain('h-12')
+    expect(chips[0]).toHaveAccessibleName(
+      '25,900 CE, expiry 17 Nov: ₹110.00, +10.0%. Open its sheet'
+    )
+    expect(chainRead).toHaveBeenCalledTimes(1)
+  })
+
+  it('re-points only past the middle by a tenth of the step, follows the new pair and drops the old', async () => {
+    await open()
+    await spot(25_925)
+    expect(legs()).toEqual(pair(25_900))
+    await spot(25_929)
+    expect(legs()).toEqual(pair(25_900))
+    expect(document.querySelector('[data-atm-note="moved"]')).toBeNull()
+    await spot(25_930)
+    expect(legs()).toEqual(pair(25_950))
+    expect(feed.live()).toEqual(followed(25_950))
+    expect(feed.closed).toEqual(followed(25_900))
+    // 16 Nov 2026, 10:42 in India.
+    expect(screen.getByText('ATM moved to 25,950 at 10:42')).toBeInTheDocument()
+    // Back just under the middle: a nearest-strike rule would flick back to 25,900.
+    await spot(25_921)
+    expect(legs()).toEqual(pair(25_950))
+    expect(feed.live()).toEqual(followed(25_950))
+    expect(chainRead).toHaveBeenCalledTimes(1)
+  })
+
+  it('a tap opens that strike sheet on the Options page', async () => {
+    await open()
+    fireEvent.click(document.querySelector('[data-atm-leg$="PE"]') as HTMLElement)
+    expect(screen.getByTestId('where').textContent).toBe(
+      '/options/NFO/NIFTY?expiry=2026-11-17&strike=25900 {"sheet":"strike","strike":25900,"side":"pe"}'
+    )
+  })
+
+  it('draws a leg as old, with a clock, once it has had no tick for 15 s; never colour alone', async () => {
+    await open()
+    const [call, put] = pair(25_900)
+    tick(call, { ltp: 110, prev_close: 100 })
+    tick(put, { ltp: 90, prev_close: 100 })
+    clock += 16_000
+    tick(call, { ltp: 111, prev_close: 100 })
+    await waitFor(
+      () =>
+        expect(document.querySelector(`[data-atm-leg="${put}"]`)).toHaveAttribute(
+          'data-atm-state',
+          'old'
+        ),
+      { timeout: 3000 }
+    )
+    const old = document.querySelector(`[data-atm-leg="${put}"]`) as HTMLElement
+    expect(old.className).toContain('var(--stale)')
+    expect(old.querySelector('svg.lucide-clock')).not.toBeNull()
+    expect(old).toHaveAccessibleName(/not current/)
+    expect(document.querySelector(`[data-atm-leg="${call}"]`)).toHaveAttribute(
+      'data-atm-state',
+      'current'
+    )
+  })
+
+  it('says the market is closed, with the time of the last figures, greyed', async () => {
+    await open({ closed: true })
+    expect(screen.getByText('Market closed · last 10:42')).toBeInTheDocument()
+    for (const chip of document.querySelectorAll<HTMLElement>('[data-atm-leg]')) {
+      expect(chip).toHaveAttribute('data-atm-state', 'closed')
+      expect(chip.className).toContain('var(--stale)')
+    }
+  })
+
+  it('when the chain cannot be read: one quiet line, Try again reads it once more', async () => {
+    chainRead.mockResolvedValue({ state: 'unavailable', words: 'no answer', chain: null })
+    await open()
+    expect(document.querySelector('[data-atm-strip]')).toHaveAttribute('data-atm-strip', 'unread')
+    expect(screen.getByText(/Options not read/)).toBeInTheDocument()
+    expect(feed.live()).toEqual([])
+    chainRead.mockResolvedValue({ state: 'ok', words: null, chain: chainOf() })
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await settle()
+    expect(legs()).toEqual(pair(25_900))
+    expect(chainRead).toHaveBeenCalledTimes(2)
+  })
+
+  it("on an index future's chart it follows the index too, three instruments in all", async () => {
+    await open({ symbol: 'NIFTY24NOV26FUT', exchange: 'NFO' })
+    expect([...feed.live()].sort()).toEqual([...followed(25_900), 'NSE_INDEX:NIFTY:LTP'].sort())
+    // The future's own price is not the spot: only the index moves the strip.
+    await spot(26_100)
+    expect(legs()).toEqual(pair(25_900))
+    tick('NIFTY', { ltp: 25_990 }, 'NSE_INDEX')
+    await settle()
+    expect(legs()).toEqual(pair(26_000))
+  })
+
+  it('reads and follows nothing for a share, an option, or while prices cannot be read', async () => {
+    const share = await open({ symbol: 'SBIN', exchange: 'NSE' })
+    share.unmount()
+    const option = await open({ symbol: symbolOf(25_900, 'CE'), exchange: 'NFO' })
+    option.unmount()
+    await open({ enabled: false })
+    expect(listingRead).not.toHaveBeenCalled()
+    expect(chainRead).not.toHaveBeenCalled()
+    expect(feed.opened).toEqual([])
+    expect(document.querySelector('[data-atm-strip]')).toBeNull()
+  })
+
+  it('moves to the next expiry once the first has stopped', async () => {
+    clock = LISTING.expiries[0].stops_at + 1000
+    await open()
+    expect(chainRead.mock.calls[0][2]).toBe('2026-11-24')
+  })
+
+  it('on its side: the two chips alone', async () => {
+    await open({ compact: true })
+    expect(legs()).toEqual(pair(25_900))
+    expect(document.querySelector('[data-atm-strip]')).toBeNull()
+  })
+})

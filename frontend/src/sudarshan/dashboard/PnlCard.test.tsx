@@ -356,3 +356,18 @@ describe('marginUse', () => {
     expect(marginUse(funds({ availablecash: 'n/a', utiliseddebits: '100' }))?.percent).toBe(100)
   })
 })
+
+// SUDARSHAN N12.4: the day's line is the owner's Live dashboard's alone.
+describe('PnlCard and the day line', () => {
+  it('reads nothing from the journal unless the dashboard asks for the line', () => {
+    const get = vi.fn()
+    vi.stubGlobal('fetch', get)
+    try {
+      render(<PnlCard funds={funds()} loading={false} />)
+      expect(screen.queryByTestId('day-line')).toBeNull()
+      expect(get).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+})

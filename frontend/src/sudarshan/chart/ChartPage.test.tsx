@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import {
@@ -301,6 +301,14 @@ vi.mock('@/components/trading/SymbolSearchDialog', () => ({
 
 // SUDARSHAN M10.2: the market alert form the bell opens: its own price stream and its save.
 vi.mock('@/lib/MarketDataManager', () => import('@/test/marketDataHarness'))
+// SUDARSHAN M4.15 N13.2: the strip's two reads. None listed unless a test says otherwise, so the
+// index charts of the tests above draw as they did.
+const strip = vi.hoisted(() => ({ listing: vi.fn(), chain: vi.fn() }))
+vi.mock('@/sudarshan/options/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/sudarshan/options/api')>()),
+  readListing: strip.listing,
+  readChain: strip.chain,
+}))
 const alerting = vi.hoisted(() => ({
   create: vi.fn(),
   prefs: vi.fn(async () => ({ telegram: true, app: true })),
@@ -323,6 +331,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { createQueryClient } from '@/app/providers'
 import MarketDataContext from '@/contexts/MarketDataContext'
 import { MarketDataManager } from '@/lib/MarketDataManager'
+import { feed } from '@/test/marketDataHarness'
 import ChartPage from './ChartPage'
 
 function Where() {
@@ -436,6 +445,8 @@ async function opened(path: InitialEntry = '/chart/NSE/SBIN', before: InitialEnt
 }
 
 beforeEach(() => {
+  strip.listing.mockReset().mockResolvedValue({ state: 'none', words: null, listing: null })
+  strip.chain.mockReset().mockResolvedValue({ state: 'none', words: null, chain: null })
   fakes.charts.length = 0
   fakes.config = { apiKey: 'test-key', wsUrl: 'ws://test.invalid' }
   useAuthStore.setState({ apiKey: 'test-key', sessionChecked: true, brokerSessionExpired: false })
@@ -2124,5 +2135,68 @@ describe('a trade opened from its sheet (M14.8)', () => {
     await opened('/chart/NSE/SBIN')
     expect(journal.call).not.toHaveBeenCalled()
     expect(chart().onLoaded).not.toHaveBeenCalled()
+  })
+})
+
+describe("the index's options under its chart (M4.15, N13.2)", () => {
+  const listed = async () => {
+    const { chainOf, LISTING } = await import('@/sudarshan/options/fixtures')
+    // The fixtures' expiries are in November 2026: a clock-free listing that still trades.
+    const expiries = [{ date: '2099-01-06', stops_at: Date.UTC(2099, 0, 6, 10, 0, 0) }]
+    strip.listing.mockResolvedValue({ state: 'ok', words: null, listing: { ...LISTING, expiries } })
+    strip.chain.mockResolvedValue({ state: 'ok', words: null, chain: chainOf() })
+  }
+  const legKeys = () => feed.live().filter((key) => /^NFO:NIFTY17NOV26\d+(CE|PE):LTP$/.test(key))
+
+  it('a share or an option has no strip, no switch for it, and reads nothing', async () => {
+    await listed()
+    await opened('/chart/NSE/SBIN')
+    expect(document.querySelector('[data-atm-strip]')).toBeNull()
+    expect(screen.queryByRole('switch', { name: /Options under an index chart/ })).toBeNull()
+    cleanup()
+    await opened(`/chart/NFO/${LIVE_CALL}`)
+    expect(screen.queryByRole('switch', { name: /Options under an index chart/ })).toBeNull()
+    expect(strip.listing).not.toHaveBeenCalled()
+    expect(strip.chain).not.toHaveBeenCalled()
+  })
+
+  it('an index chart shows the two legs under its header; turning it off lets them go and is kept', async () => {
+    await listed()
+    const before = feed.live().length
+    const view = await opened('/chart/NSE_INDEX/NIFTY')
+    await waitFor(() => expect(document.querySelectorAll('[data-atm-leg]')).toHaveLength(2))
+    expect(strip.chain).toHaveBeenCalledTimes(1)
+    expect(legKeys()).toHaveLength(2)
+    const toggle = screen.getByRole('switch', { name: /Options under an index chart/ })
+    expect(toggle).toBeChecked()
+
+    await userEvent.click(toggle)
+    expect(document.querySelector('[data-atm-strip]')).toBeNull()
+    expect(legKeys()).toEqual([])
+    expect(localStorage.getItem('sudarshan-chart-atm-strip')).toBe('off')
+
+    // Opened again on this phone: still off, and nothing is read or followed for it.
+    view.unmount()
+    expect(feed.live().length).toBe(before)
+    strip.listing.mockClear()
+    strip.chain.mockClear()
+    await opened('/chart/NSE_INDEX/NIFTY')
+    expect(screen.getByRole('switch', { name: /Options under an index chart/ })).not.toBeChecked()
+    expect(strip.listing).not.toHaveBeenCalled()
+    expect(strip.chain).not.toHaveBeenCalled()
+    expect(legKeys()).toEqual([])
+  })
+
+  it('on its side the two chips fold into the header strip', async () => {
+    await listed()
+    const held = phoneHeld('sideways')
+    try {
+      await opened('/chart/NSE_INDEX/NIFTY')
+      const header = screen.getByTestId('chart-strip')
+      await waitFor(() => expect(header.querySelectorAll('[data-atm-leg]')).toHaveLength(2))
+      expect(document.querySelector('[data-atm-strip]')).toBeNull()
+    } finally {
+      held.spy.mockRestore()
+    }
   })
 })

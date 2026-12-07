@@ -144,6 +144,7 @@ async function serve(page: Page, scene: Scene, path: string) {
     // GA12: read by this screen and left unanswered here on purpose, as before; listed so a new read fails.
     '/sudarshan/alerts/api/state': notHere,
     '/sudarshan/session/today': notHere,
+    '/sudarshan/journal/api/day': notHere, // N12.4: the P&L card's day line stays quiet
   }
   const signals = (path: string, method: string): Recorded | undefined => {
     if (path.endsWith('/state')) return ANSWERS[scene.state]

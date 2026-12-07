@@ -1,0 +1,219 @@
+/**
+ * The legs picked on the Chain tab (M4.13, M11.7, N11.4): each a chip that says its side and lots
+ * ("Buy 1 x 25,900 CE"), with "Chart together", "Payoff" and "Clear" beside them. A tap on a chip
+ * opens a small sheet: Buy or Sell, one to five lots, Remove. The side is a word on the chip and
+ * in the sheet; its colour only repeats it.
+ *
+ * Nothing here orders anything: the chips only say what the chart and the payoff are drawn for.
+ */
+import { Minus, Plus } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router'
+import { cn } from '@/lib/utils'
+import { type ComboLeg, MIN_LEGS } from '@/sudarshan/chart/combination'
+import { formatAmount } from '@/sudarshan/dashboard/format'
+import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
+import { legWords, MAX_LOTS, type Pick, payoffPath } from './payoff'
+import { useSheets } from './sheets'
+
+const BUTTON =
+  'inline-flex min-h-12 min-w-12 items-center justify-center rounded-[0.875rem] px-3 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring'
+const SIDE_INK = { 1: 'text-[color:var(--buy-solid)]', [-1]: 'text-[color:var(--sell-solid)]' }
+
+const keyOf = (pick: Pick) => `${pick.exchange}:${pick.symbol}`
+
+export function PickBar({
+  picks,
+  lotOf,
+  onChange,
+  onCombine,
+}: {
+  picks: readonly Pick[]
+  /** A picked contract's lot size, for the sheet's "1 lot = 65"; null when not known. */
+  lotOf: (pick: Pick) => number | null
+  onChange: (next: Pick[]) => void
+  /** The legs on one chart, with their sides and lots as ratios. Absent, no such button. */
+  onCombine?: (legs: ComboLeg[]) => void
+}) {
+  // The sheet is a history entry (Back closes it), and the picks live in the address: what is
+  // set in the sheet is held here and written once the sheet has closed, however it closed, so
+  // the entry the phone goes back to is the one that takes the change.
+  const sheets = useSheets()
+  const openKey = sheets.sheet?.sheet === 'pick' ? sheets.sheet.key : null
+  const [draft, setDraft] = useState<{ key: string; pick: Pick; remove: boolean } | null>(null)
+  const found = picks.find((each) => keyOf(each) === openKey) ?? null
+  const open = found === null ? null : draft?.key === openKey ? draft.pick : found
+  const edit = (change: Partial<Pick>, remove = false) =>
+    open && openKey && setDraft({ key: openKey, pick: { ...open, ...change }, remove })
+  const latest = useRef({ picks, onChange, draft })
+  latest.current = { picks, onChange, draft }
+  const was = useRef<string | null>(null)
+  useEffect(() => {
+    const before = was.current
+    was.current = openKey
+    if (before === null || openKey !== null) return
+    const { picks: now, onChange: write, draft: set } = latest.current
+    setDraft(null)
+    if (set === null || set.key !== before) return
+    write(
+      set.remove
+        ? now.filter((each) => keyOf(each) !== before)
+        : now.map((each) => (keyOf(each) === before ? set.pick : each))
+    )
+  }, [openKey])
+  const lot = open ? lotOf(open) : null
+  return (
+    <div
+      data-picked-bar="true"
+      className="sticky top-0 z-10 flex flex-col gap-1 rounded-[0.875rem] border bg-card px-2 py-1 shadow-[var(--shadow-card)]"
+    >
+      <ul aria-label="Picked legs" className="flex flex-wrap gap-1">
+        {picks.map((each) => (
+          <li key={keyOf(each)}>
+            <button
+              type="button"
+              data-pick-chip={each.symbol}
+              aria-haspopup="dialog"
+              onClick={() => sheets.open({ sheet: 'pick', key: keyOf(each) })}
+              className={cn(BUTTON, 'border border-input bg-card font-bold hover:bg-accent')}
+            >
+              <span className={SIDE_INK[each.side]}>{each.side === 1 ? 'Buy' : 'Sell'}</span>{' '}
+              {legWords(each).split(' ').slice(1).join(' ')}
+              <span className="sr-only">, change side or lots</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className="flex flex-wrap items-center gap-1">
+        {onCombine && picks.length >= MIN_LEGS && (
+          <button
+            type="button"
+            onClick={() =>
+              onCombine(
+                picks.map((each) => ({
+                  exchange: each.exchange,
+                  symbol: each.symbol,
+                  side: each.side,
+                  ratio: each.lots,
+                }))
+              )
+            }
+            className={cn(BUTTON, 'bg-primary text-primary-foreground')}
+          >
+            Chart together
+          </button>
+        )}
+        <Link
+          to={payoffPath({ picks })}
+          className={cn(
+            BUTTON,
+            onCombine && picks.length >= MIN_LEGS
+              ? 'border border-input bg-card text-primary hover:bg-accent'
+              : 'bg-primary text-primary-foreground'
+          )}
+        >
+          Payoff
+        </Link>
+        <button
+          type="button"
+          onClick={() => onChange([])}
+          className={cn(BUTTON, 'ml-auto text-primary hover:bg-accent')}
+        >
+          Clear
+        </button>
+      </div>
+      <BottomSheet
+        open={open !== null}
+        onOpenChange={(shown) => {
+          if (!shown) sheets.close()
+        }}
+        title={open ? legWords(open).split(' x ')[1] : ''}
+        description="Picked leg: its side and lots, for the chart and the payoff"
+      >
+        {open && (
+          <div className="flex flex-col gap-3">
+            <fieldset className="grid grid-cols-2 gap-1 rounded-[0.875rem] bg-[color:var(--surface-2)] p-1">
+              <legend className="sr-only">Side</legend>
+              {([1, -1] as const).map((side) => (
+                <button
+                  key={side}
+                  type="button"
+                  aria-pressed={open.side === side}
+                  onClick={() => edit({ side })}
+                  className={cn(
+                    BUTTON,
+                    open.side === side
+                      ? cn(
+                          'font-bold text-white underline underline-offset-4',
+                          side === 1
+                            ? 'bg-[color:var(--buy-solid)]'
+                            : 'bg-[color:var(--sell-solid)]'
+                        )
+                      : 'text-[color:var(--text-secondary)]'
+                  )}
+                >
+                  {side === 1 ? 'Buy' : 'Sell'}
+                </button>
+              ))}
+            </fieldset>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-sm font-semibold">
+                Lots
+                {lot !== null && (
+                  <span className="block text-xs font-medium text-[color:var(--text-tertiary)]">
+                    1 lot = {formatAmount(lot, 0)}
+                  </span>
+                )}
+              </span>
+              <span className="flex items-center gap-1">
+                <button
+                  type="button"
+                  aria-label="One lot fewer"
+                  disabled={open.lots <= 1}
+                  onClick={() => edit({ lots: open.lots - 1 })}
+                  className={cn(BUTTON, 'border border-input disabled:opacity-45')}
+                >
+                  <Minus aria-hidden="true" className="size-5" />
+                </button>
+                <output
+                  aria-label="Lots"
+                  className="min-w-10 text-center text-lg font-bold tabular-nums"
+                >
+                  {open.lots}
+                </output>
+                <button
+                  type="button"
+                  aria-label="One lot more"
+                  disabled={open.lots >= MAX_LOTS}
+                  onClick={() => edit({ lots: open.lots + 1 })}
+                  className={cn(BUTTON, 'border border-input disabled:opacity-45')}
+                >
+                  <Plus aria-hidden="true" className="size-5" />
+                </button>
+              </span>
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  edit({}, true)
+                  sheets.close()
+                }}
+                className={cn(BUTTON, 'flex-1 border border-input hover:bg-accent')}
+              >
+                Remove
+              </button>
+              <button
+                type="button"
+                onClick={sheets.close}
+                className={cn(BUTTON, 'flex-1 bg-primary text-primary-foreground')}
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        )}
+      </BottomSheet>
+    </div>
+  )
+}

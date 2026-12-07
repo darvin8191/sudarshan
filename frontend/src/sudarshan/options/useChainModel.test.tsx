@@ -28,6 +28,7 @@ interface Props {
   marketOpen: boolean | null
   sheet?: string[]
   vix?: boolean
+  side?: number
   enabled?: boolean
 }
 
@@ -103,6 +104,15 @@ describe('the chain hook', () => {
     await mount({ sheet })
     expect(feed.live().length).toBeLessThanOrEqual(FOLLOW_CAP)
     expect(feed.live()).toContain('NFO:OTHER39:Quote')
+  })
+
+  it('follows a narrower window when asked (N11.2): 2 strikes either side, the sheet beside them', async () => {
+    const far = `NFO:${symbolOf(26_900, 'CE')}`
+    const view = await mount({ side: 2, sheet: [far] })
+    // 5 strikes of two legs, the far leg, the future; the spot in LTP.
+    expect(feed.live().filter((each) => each.endsWith(':Quote'))).toHaveLength(12)
+    expect(feed.live()).toContain(`${far}:Quote`)
+    expect([...view.result.current.plan.strikes]).toEqual([25_900, 25_850, 25_950, 25_800, 26_000])
   })
 
   it('moves a leg on its tick within one frame: price, open interest and its change', async () => {

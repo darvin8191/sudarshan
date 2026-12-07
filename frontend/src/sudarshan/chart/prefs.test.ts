@@ -281,3 +281,27 @@ describe("a combination's address (N1.3)", () => {
     expect(readComboAddress(query.get('legs'), query.get('tf'))).toEqual(found)
   })
 })
+
+describe('options under an index chart (N13.2)', () => {
+  it('is on until it is turned off on this phone, and on where the setting cannot be read', async () => {
+    const { readAtmStrip, saveAtmStrip } = await import('./prefs')
+    const kept = new Map<string, string>()
+    const storage = {
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => void kept.set(key, value),
+    } as unknown as Storage
+    expect(readAtmStrip(storage)).toBe(true)
+    saveAtmStrip(false, storage)
+    expect(kept.get('sudarshan-chart-atm-strip')).toBe('off')
+    expect(readAtmStrip(storage)).toBe(false)
+    saveAtmStrip(true, storage)
+    expect(readAtmStrip(storage)).toBe(true)
+    const broken = {
+      getItem: () => {
+        throw new Error('blocked')
+      },
+    } as unknown as Storage
+    expect(readAtmStrip(broken)).toBe(true)
+    expect(readAtmStrip(null)).toBe(true)
+  })
+})
