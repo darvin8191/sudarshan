@@ -507,6 +507,37 @@ describe('Positions on a phone: the cards', () => {
     expect(card(/NIFTY 25900 CE/)).toBeInTheDocument()
     expect(card(/BANKNIFTY 57500 PE/)).toBeInTheDocument()
   })
+
+  it('puts positions of one underlying under a header with their subtotal and a way to the payoff (N11.5)', async () => {
+    const future = { ...LONG, symbol: FUT, quantity: -65, pnl: -200, unrealised: -200 } as Position
+    await renderPhone(SHORT, LONG, future)
+    const list = screen.getByRole('list', { name: 'Open positions' })
+    // NIFTY's two come together under their header, in the book's order; BANKNIFTY alone has none.
+    expect(
+      [...list.children].map(
+        (li) => li.getAttribute('data-position-group') ?? li.getAttribute('data-position')
+      )
+    ).toEqual([`NFO:${PUT}:NRML`, 'NIFTY', `NFO:${CALL}:MIS`, `NFO:${FUT}:MIS`])
+    expect(within(list).getByRole('heading', { level: 3 })).toHaveTextContent(
+      'NIFTY · 2 positions · +₹450.00'
+    )
+    expect(
+      within(list).getByRole('link', { name: 'Payoff of your NIFTY positions' })
+    ).toHaveAttribute('href', '/options?view=payoff&x=NFO&u=NIFTY&from=positions')
+    // The subtotal is the cards' own figures: it moves with a tick, with no read.
+    tick(CALL, { ltp: 162.5 })
+    expect(within(list).getByRole('heading', { level: 3 })).toHaveTextContent('+₹1,100.00')
+    // Each card still opens its own sheet.
+    await user().click(card(/NIFTY 27 Oct FUT|NIFTY.*FUT/))
+    expect(screen.getByRole('dialog')).toHaveTextContent('FUT')
+  })
+
+  it('leaves a day with one position of each underlying as it was: no header (N11.5)', async () => {
+    await renderPhone(LONG, SHORT)
+    const list = screen.getByRole('list', { name: 'Open positions' })
+    expect(list.querySelector('[data-position-group]')).toBeNull()
+    expect(within(list).queryByRole('link', { name: /Payoff/ })).toBeNull()
+  })
 })
 
 describe('Positions on a phone: the sheet and its actions', () => {

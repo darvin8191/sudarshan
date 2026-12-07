@@ -160,7 +160,9 @@ async function serve(page: Page, orders: unknown[], position: unknown = POSITION
     }
     switch (path) {
       case 'positionbook':
-        return route.fulfill(json({ status: 'success', data: [position] }))
+        return route.fulfill(
+          json({ status: 'success', data: Array.isArray(position) ? position : [position] })
+        )
       case 'orderbook':
         return route.fulfill(json({ status: 'success', data: { orders, statistics: {} } }))
       case 'symbol':
@@ -349,6 +351,38 @@ for (const screen of [
       // Cancel asks first; the question is left unanswered here, so nothing is sent.
       await shown.getByRole('button', { name: /^Cancel order/ }).tap()
       await expect(page.getByRole('dialog', { name: 'Cancel this order?' })).toContainText('SELL')
+    })
+
+    test('two positions of one index sit under a header with their subtotal and Payoff (N11.5)', async ({
+      page,
+    }) => {
+      const other = { ...POSITION, symbol: 'NIFTY10DEC2626000CE', quantity: -65, pnl: -1760.5 }
+      await open(page, screen.larger, [BOUGHT], [POSITION, other])
+      const header = page.locator('li[data-position-group="NIFTY"]')
+      await expect(header.getByRole('heading')).toHaveText(/NIFTY · 2 positions · −₹1,240\.50/)
+      // The header is the first row of the list, its two cards under it.
+      const rows = page.locator('ul[aria-label="Open positions"] > li')
+      await expect(rows).toHaveCount(3)
+      await expect(rows.first()).toHaveAttribute('data-position-group', 'NIFTY')
+      const payoff = header.getByRole('link', { name: 'Payoff of your NIFTY positions' })
+      await expect(payoff).toHaveAttribute(
+        'href',
+        '/options?view=payoff&x=NFO&u=NIFTY&from=positions'
+      )
+      const edge = (await header.boundingBox()) as Box
+      const link = (await payoff.boundingBox()) as Box
+      expect(link.height).toBeGreaterThanOrEqual(48)
+      expect(link.width).toBeGreaterThanOrEqual(48)
+      expect(link.x + link.width).toBeLessThanOrEqual(edge.x + edge.width + 0.5)
+      // The words and the figure are whole beside it: nothing under the link, nothing cut.
+      const words = (await header.getByRole('heading').boundingBox()) as Box
+      expect(words.x + words.width).toBeLessThanOrEqual(link.x + 0.5)
+      expect(
+        await header
+          .getByRole('heading')
+          .evaluate((node) => node.scrollWidth <= node.clientWidth + 1)
+      ).toBe(true)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(screen.width)
     })
 
     test('the second tap of a double tap on Stop presses nothing in the ticket', async ({ page }) => {

@@ -47,7 +47,19 @@ import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
 import { describe, spokenContract } from '@/sudarshan/watchlist/rows'
 import type { Position } from '@/types/trading'
 import { showToast } from '@/utils/toast'
+// SUDARSHAN M5.20 (N10.3): a closing order left with no position behind it (its own file).
+import { CoverCard } from './CoverCard'
 import { figure, sideOf, signedUnits, units } from './format'
+// SUDARSHAN M5.20 (N9.3): Stop, Target and Exit part, and what covers a position (its own file).
+import {
+  CoverLine,
+  coverFor,
+  coverWords,
+  PositionActions,
+  type PositionCover,
+  usePositionCover,
+} from './PositionActions'
+import { PositionGroups } from './PositionGroups'
 import {
   ACTION,
   BookHeading,
@@ -79,17 +91,6 @@ import {
   WarningLine,
   WhyNot,
 } from './parts'
-// SUDARSHAN M5.20 (N10.3): a closing order left with no position behind it (its own file).
-import { CoverCard } from './CoverCard'
-// SUDARSHAN M5.20 (N9.3): Stop, Target and Exit part, and what covers a position (its own file).
-import {
-  CoverLine,
-  coverFor,
-  coverWords,
-  PositionActions,
-  type PositionCover,
-  usePositionCover,
-} from './PositionActions'
 import { ReadOnlyPositions, type ReadOnlyPositionsProps } from './ReadOnlyPositions'
 import { useBookOverlay } from './useBookOverlay'
 import { bookRow, type PricedRow, useFramePrices } from './useFramePrices'
@@ -480,33 +481,36 @@ const PositionBoard = memo(function PositionBoard({
         />
         {held.length > 0 ? (
           <ul aria-label="Open positions" className="flex flex-col gap-2">
-            {held.map((row) => {
-              const words = exitWords(exitMark(marks, sandbox, positionId(row.item)))
-              const notSent = words ? null : toldOf(told, sandbox, positionId(row.item))
-              const covered = coverWords(coverFor(cover, row.item), row.item)
-              return (
-                <PositionCard
-                  key={positionId(row.item)}
-                  id={positionId(row.item)}
-                  symbol={row.item.symbol}
-                  exchange={row.item.exchange}
-                  product={row.item.product}
-                  quantity={quantityOf(row.item)}
-                  average={figure(row.item.average_price)}
-                  ltp={row.ltp}
-                  tick={row.tick}
-                  pnl={row.pnl}
-                  pnlPercent={row.pnlPercent}
-                  stale={stale(feedRowOf(row))}
-                  sentChip={words?.chip ?? null}
-                  sentNote={words?.note ?? null}
-                  notSent={notSent}
-                  coverText={covered?.text ?? null}
-                  coverState={covered?.state ?? null}
-                  onOpen={openSheet}
-                />
-              )
-            })}
+            {/* N11.5: positions of one underlying under a header with their subtotal and Payoff */}
+            <PositionGroups rows={held}>
+              {(row) => {
+                const words = exitWords(exitMark(marks, sandbox, positionId(row.item)))
+                const notSent = words ? null : toldOf(told, sandbox, positionId(row.item))
+                const covered = coverWords(coverFor(cover, row.item), row.item)
+                return (
+                  <PositionCard
+                    key={positionId(row.item)}
+                    id={positionId(row.item)}
+                    symbol={row.item.symbol}
+                    exchange={row.item.exchange}
+                    product={row.item.product}
+                    quantity={quantityOf(row.item)}
+                    average={figure(row.item.average_price)}
+                    ltp={row.ltp}
+                    tick={row.tick}
+                    pnl={row.pnl}
+                    pnlPercent={row.pnlPercent}
+                    stale={stale(feedRowOf(row))}
+                    sentChip={words?.chip ?? null}
+                    sentNote={words?.note ?? null}
+                    notSent={notSent}
+                    coverText={covered?.text ?? null}
+                    coverState={covered?.state ?? null}
+                    onOpen={openSheet}
+                  />
+                )
+              }}
+            </PositionGroups>
           </ul>
         ) : (
           <EmptyCard title="No open positions" hint="Everything taken today is closed." />
