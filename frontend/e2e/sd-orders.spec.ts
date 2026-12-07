@@ -1,0 +1,457 @@
+/**
+ * Orders on the phone (M5.7 M6.1 M6.9, N14.1 and N14.3), in a real browser: the Orders page at
+ * 360 x 800, and at 320 x 640 with Larger text. Modify opens a sheet, not the wide dialog: the
+ * order in words, the last price, minus and plus on each figure, what the new trigger would lose,
+ * and one button. Nothing of it is cut, every control is a 48 dp target, and its title is on
+ * screen. The second tap of a double tap presses nothing in it, three quick taps on its button
+ * send one modify, and a modify whose answer is lost reads "not confirmed" on the order's card.
+ *
+ * Nothing reaches a server. Every answer is a fixture here; the modify address is a fake that
+ * counts what it is sent and answers as each test says, and every other order address is
+ * refused and fails the test. Every value is synthetic.
+ *
+ *   npx playwright test -c playwright.sd.config.ts e2e/sd-orders.spec.ts
+ */
+import { expect, type Page, type Route, test } from '@playwright/test'
+import { notHere, watchUnrouted } from './sd-routes'
+import { ticketCuts } from './sd-ticket'
+
+test.skip(({ browserName }) => browserName !== 'chromium', 'the phone specs run on Chromium only')
+
+/** 10:00 on Monday 7 December 2026 in India: a market open. */
+const NOW = Date.UTC(2026, 11, 7, 4, 30, 0)
+const CALL = 'NIFTY10DEC2625900CE'
+
+const json = (body: unknown, status = 200) => ({
+  status,
+  contentType: 'application/json',
+  body: JSON.stringify(body),
+})
+
+const POSITION = {
+  symbol: CALL,
+  exchange: 'NFO',
+  product: 'MIS',
+  quantity: 65,
+  average_price: 110,
+  ltp: 118,
+  pnl: 520,
+  pnlpercent: 7.27,
+  day_buy_quantity: 65,
+  day_sell_quantity: 0,
+}
+const BOUGHT = {
+  symbol: CALL,
+  exchange: 'NFO',
+  action: 'BUY',
+  quantity: 65,
+  price: 0,
+  trigger_price: 0,
+  pricetype: 'MARKET',
+  product: 'MIS',
+  orderid: 'B1',
+  order_status: 'complete',
+  timestamp: '2026-12-07 09:20:00',
+}
+const STOP = {
+  ...BOUGHT,
+  action: 'SELL',
+  pricetype: 'SL',
+  price: 87.1,
+  trigger_price: 88,
+  orderid: 'S1',
+  order_status: 'trigger pending',
+  timestamp: '2026-12-07 09:21:00',
+}
+const REFUSED = {
+  ...BOUGHT,
+  orderid: 'R1',
+  order_status: 'rejected',
+  rejection_reason: 'RMS: margin exceeds',
+  timestamp: '2026-12-07 09:45:00',
+}
+
+/** Every address that places, changes or cancels an order. */
+const ORDER_ADDRESSES =
+  /(placeorder|placesmartorder|basketorder|splitorder|modifyorder|cancelorder|cancelallorder|closeposition|close_position|close_all_positions|cancel_order|cancel_all_orders|modify_order)$/
+
+const routes = watchUnrouted()
+/** Read by the page or its sheets and left unanswered here on purpose; a new read fails. */
+const LEFT_UNANSWERED = ['/admin/api/holidays', '/sudarshan/risk/state']
+
+/** What the fake modify address was sent, and any other order call (none is expected, ever). */
+let caught = { outside: [] as string[], modifies: [] as unknown[], others: [] as string[] }
+/** How the fake answers a modify in this test. */
+let answerModify: (route: Route) => unknown = (route) =>
+  route.fulfill(json({ status: 'error', message: 'This is a test: nothing was changed.' }, 400))
+test.beforeEach(() => {
+  caught = { outside: [], modifies: [], others: [] }
+  answerModify = (route) =>
+    route.fulfill(json({ status: 'error', message: 'This is a test: nothing was changed.' }, 400))
+})
+test.afterEach(() => {
+  expect(caught.outside, 'a request to another host').toEqual([])
+  expect(caught.others, 'an order call other than the fake modify').toEqual([])
+})
+
+async function serve(page: Page) {
+  await page.route(
+    (url) => !['localhost', '127.0.0.1'].includes(url.hostname),
+    (route) => {
+      caught.outside.push(route.request().url())
+      return route.abort()
+    }
+  )
+  await routes.catchUnrouted(page)
+  for (const path of LEFT_UNANSWERED)
+    await page.route(`**${path}*`, (route) => route.fulfill(notHere()))
+  await page.route(
+    (url) => ORDER_ADDRESSES.test(url.pathname),
+    (route) => {
+      const path = new URL(route.request().url()).pathname
+      if (path === '/modify_order') {
+        caught.modifies.push(route.request().postDataJSON())
+        return answerModify(route)
+      }
+      caught.others.push(path)
+      return route.fulfill(json({ status: 'error', message: 'This is a test: no order was sent.' }, 400))
+    }
+  )
+  await page.clock.install({ time: NOW })
+  // The app's own push connection stays down here: the page reads its books itself.
+  await page.route('**/socket.io/**', (route) => route.abort())
+  await page.route('**/auth/session-status*', (route) =>
+    route.fulfill(
+      json({
+        status: 'success',
+        authenticated: true,
+        logged_in: true,
+        user: 'owner',
+        broker: 'upstox',
+        api_key: 'test-key',
+        broker_session_expired: false,
+        active_sessions: 1,
+      })
+    )
+  )
+  await page.route('**/auth/csrf-token', (route) => route.fulfill(json({ csrf_token: 'token' })))
+  await page.route('**/auth/app-info', (route) =>
+    route.fulfill(json({ status: 'success', version: 'test' }))
+  )
+  await page.route('**/auth/analyzer-mode', (route) =>
+    route.fulfill(json({ status: 'success', data: { analyze_mode: false, mode: 'live' } }))
+  )
+  await page.route('**/api/broker/capabilities', (route) =>
+    route.fulfill(json({ status: 'success', data: { broker_type: 'stock', broker_name: 'upstox' } }))
+  )
+  await page.route('**/api/websocket/apikey', (route) =>
+    route.fulfill(json({ status: 'success', api_key: 'test-key' }))
+  )
+  // A host that resolves nowhere: no market-data socket opens, and the page says so.
+  await page.route('**/api/websocket/config', (route) =>
+    route.fulfill(json({ status: 'success', websocket_url: 'ws://proxy.invalid/proxy' }))
+  )
+  await page.route('**/admin/api/timings', (route) =>
+    route.fulfill(
+      json({
+        status: 'success',
+        data: ['NSE', 'BSE', 'NFO', 'BFO'].map((exchange) => ({
+          exchange,
+          start_offset: 33_300_000,
+          end_offset: 55_800_000,
+        })),
+      })
+    )
+  )
+  await page.route('**/sudarshan/session/instrument*', (route) =>
+    route.fulfill(
+      json({ status: 'success', data: { day: '2026-12-07', stops_at: null, closing: null } })
+    )
+  )
+  await page.route('**/api/v1/**', (route) => {
+    const path = new URL(route.request().url()).pathname.replace('/api/v1/', '')
+    if (ORDER_ADDRESSES.test(path)) {
+      caught.others.push(path)
+      return route.fulfill(json({ status: 'error', message: 'This is a test: no order was sent.' }, 400))
+    }
+    switch (path) {
+      case 'positionbook':
+        return route.fulfill(json({ status: 'success', data: [POSITION] }))
+      case 'orderbook':
+        return route.fulfill(
+          json({ status: 'success', data: { orders: [BOUGHT, STOP, REFUSED], statistics: {} } })
+        )
+      case 'symbol':
+        return route.fulfill(
+          json({ status: 'success', data: { name: 'NIFTY', lotsize: 65, tick_size: 0.05 } })
+        )
+      case 'multiquotes':
+        return route.fulfill(
+          json({
+            status: 'success',
+            results: [{ symbol: CALL, exchange: 'NFO', data: { ltp: 118, prev_close: 112 } }],
+          })
+        )
+      case 'quotes':
+        return route.fulfill(json({ status: 'success', data: { ltp: 118, prev_close: 112 } }))
+      case 'depth':
+        return route.fulfill(
+          json({
+            status: 'success',
+            data: {
+              ltp: 118,
+              prev_close: 112,
+              bids: [{ price: 117.95, quantity: 650 }],
+              asks: [{ price: 118, quantity: 1300 }],
+            },
+          })
+        )
+      case 'funds':
+      case 'margin':
+      case 'market/holidays':
+        return route.fulfill(json({ status: 'success', data: [] }))
+      default:
+        return routes.refuse(route)
+    }
+  })
+  await page.routeWebSocket(/\/proxy$/, (ws) => {
+    ws.onMessage((raw) => {
+      const message = JSON.parse(String(raw)) as Record<string, unknown>
+      if (message.action === 'authenticate') ws.send(JSON.stringify({ type: 'auth', status: 'success' }))
+    })
+  })
+}
+
+type Box = { x: number; y: number; width: number; height: number }
+const card = (page: Page, orderid = 'S1') => page.locator(`li[data-order="${orderid}"] button`)
+const orderSheet = (page: Page) => page.getByRole('dialog', { name: 'NIFTY 25900 CE', exact: true })
+const modify = (page: Page) => page.getByRole('dialog', { name: 'Modify NIFTY 25900 CE' })
+const centre = (box: Box) => [box.x + box.width / 2, box.y + box.height / 2] as const
+
+async function open(page: Page, larger: boolean) {
+  if (larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+  await serve(page)
+  await page.goto('/orderbook')
+  await expect(card(page)).toBeVisible()
+  if (larger) await expect(page.locator('html')).toHaveAttribute('data-text', 'large')
+}
+
+/** The stop's own sheet, past its half second. */
+async function openOrder(page: Page) {
+  await card(page).tap()
+  await expect(orderSheet(page)).toBeVisible()
+  await page.clock.runFor(600)
+}
+
+/** The modify sheet, past its half second, with its minus and plus ready. */
+async function openModify(page: Page) {
+  await openOrder(page)
+  await orderSheet(page).getByRole('button', { name: 'Modify' }).tap()
+  await expect(modify(page)).toBeVisible()
+  await page.clock.runFor(600)
+  await expect(modify(page).getByRole('button', { name: 'Trigger price up by 0.05' })).toBeEnabled()
+}
+
+for (const screen of [
+  { name: '360 x 800', width: 360, height: 800, larger: false },
+  { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true },
+]) {
+  test.describe(`Modify an order on the phone, ${screen.name} (N14.1)`, () => {
+    test.use({
+      viewport: { width: screen.width, height: screen.height },
+      hasTouch: true,
+      isMobile: true,
+    })
+
+    test('the sheet says the order in words, whole, with 48 dp controls and its title on screen', async ({
+      page,
+    }) => {
+      await open(page, screen.larger)
+      await openModify(page)
+      const sheet = modify(page)
+      // The wide dialog is not what opened.
+      await expect(page.getByRole('dialog', { name: /Modify Order/ })).toHaveCount(0)
+      await expect(sheet).not.toContainText(CALL)
+      await expect(sheet).toContainText('Stop-loss limit (SL) · MIS')
+      await expect(sheet.getByTestId('modify-last')).toContainText('Last price 118.00')
+      await expect(sheet.getByRole('spinbutton', { name: 'Trigger price' })).toHaveValue('88')
+      await expect(sheet.getByRole('spinbutton', { name: 'Price', exact: true })).toHaveValue('87.1')
+      await expect(sheet.getByTestId('ticket-outcome')).toHaveText(
+        'At ₹88.00 this closes 65 for about ₹1,430 less than you paid.'
+      )
+      // The trigger and the price, the two a moved stop changes, are on screen above the foot.
+      const foot = (await sheet.getByTestId('ticket-outcome').boundingBox()) as Box
+      for (const name of ['Trigger price', 'Price']) {
+        const field = (await sheet.getByRole('spinbutton', { name, exact: true }).boundingBox()) as Box
+        expect(field.y + field.height, `${name} above the foot`).toBeLessThanOrEqual(foot.y)
+      }
+
+      expect(await ticketCuts(sheet)).toEqual([])
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(screen.width)
+      const edge = (await sheet.boundingBox()) as Box
+      expect(edge.x).toBeGreaterThanOrEqual(0)
+      expect(edge.x + edge.width).toBeLessThanOrEqual(screen.width + 0.5)
+      expect(edge.y).toBeGreaterThanOrEqual(0)
+      expect(edge.y + edge.height).toBeLessThanOrEqual(screen.height + 0.5)
+      // The title is on screen, whole.
+      const title = (await sheet.getByRole('heading', { name: 'Modify NIFTY 25900 CE' }).boundingBox()) as Box
+      expect(title.y).toBeGreaterThanOrEqual(0)
+      expect(title.y + title.height).toBeLessThanOrEqual(screen.height)
+
+      // The button is on screen without scrolling the sheet, however short the phone.
+      const send = (await sheet.getByRole('button', { name: 'Modify order' }).boundingBox()) as Box
+      expect(send.y + send.height).toBeLessThanOrEqual(edge.y + edge.height + 0.5)
+      expect(send.y).toBeGreaterThanOrEqual(title.y + title.height)
+
+      // Every control: 48 dp high, the round ones 48 dp wide, inside the sheet, none over another.
+      const controls = await sheet.evaluate((dialog) =>
+        [...dialog.querySelectorAll<HTMLElement>('button, input')].map((el) => {
+          const box = el.getBoundingClientRect()
+          return {
+            name: el.getAttribute('aria-label') || el.id || (el.textContent ?? '').trim(),
+            left: box.left,
+            right: box.right,
+            top: box.top,
+            bottom: box.bottom,
+          }
+        })
+      )
+      // Close, three boxes with a minus and a plus each, and the button.
+      expect(controls).toHaveLength(11)
+      for (const box of controls) {
+        expect(box.bottom - box.top, `${box.name} height`).toBeGreaterThanOrEqual(48)
+        expect(box.right - box.left, `${box.name} width`).toBeGreaterThanOrEqual(48)
+        expect(box.left, `${box.name} inside`).toBeGreaterThanOrEqual(edge.x - 0.5)
+        expect(box.right, `${box.name} inside`).toBeLessThanOrEqual(edge.x + edge.width + 0.5)
+      }
+      // The button's foot stays put while the boxes scroll under it, so it is left out here.
+      const scrolled = controls.filter((box) => box.name !== 'Modify order')
+      expect(scrolled).toHaveLength(10)
+      for (let i = 0; i < scrolled.length; i++)
+        for (let j = i + 1; j < scrolled.length; j++) {
+          const [a, b] = [scrolled[i], scrolled[j]]
+          const over =
+            a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5
+          expect(over, `${a.name} over ${b.name}`).toBe(false)
+        }
+      expect(caught.modifies).toEqual([])
+    })
+
+    test('a tap inside the sheet’s first half second presses nothing and sends nothing', async ({ page }) => {
+      await open(page, screen.larger)
+      await openOrder(page)
+      const button = orderSheet(page).getByRole('button', { name: 'Modify' })
+      const box = (await button.boundingBox()) as Box
+      // The page's clock stands still from here, so the half second is counted, not raced.
+      await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 5_000)
+      await page.touchscreen.tap(...centre(box))
+      await expect(modify(page)).toBeVisible()
+      const plus = modify(page).getByRole('button', { name: /^Trigger price up by/ })
+      // Its lot and tick size were read for the order's own sheet: the plus is live already.
+      await expect(plus).toBeEnabled()
+      const target = (await plus.boundingBox()) as Box
+      await page.clock.runFor(120)
+      // The second tap, where the trigger's plus now is: swallowed.
+      await page.touchscreen.tap(...centre(target))
+      await page.clock.runFor(300)
+      await expect(modify(page)).toBeVisible()
+      await expect(modify(page).getByRole('spinbutton', { name: 'Trigger price' })).toHaveValue('88')
+      // And a tap where Modify order is, still inside the half second: nothing is sent.
+      const send = (await modify(page).getByRole('button', { name: 'Modify order' }).boundingBox()) as Box
+      await page.touchscreen.tap(...centre(send))
+      await page.clock.runFor(50)
+      expect(caught.modifies).toEqual([])
+    })
+
+    test('three quick taps on Modify order send one modify, with the stepped figures', async ({
+      page,
+    }) => {
+      let release: () => void = () => {}
+      const held = new Promise<void>((resolve) => (release = resolve))
+      answerModify = async (route) => {
+        await held
+        return route.fulfill(json({ status: 'success', orderid: 'S1' }))
+      }
+      await open(page, screen.larger)
+      await openModify(page)
+      const sheet = modify(page)
+      await sheet.getByRole('button', { name: 'Trigger price up by 0.05' }).tap()
+      await sheet.getByRole('button', { name: 'Trigger price up by 0.05' }).tap()
+      await expect(sheet.getByRole('spinbutton', { name: 'Trigger price' })).toHaveValue('88.1')
+      await expect(sheet.getByTestId('ticket-outcome')).toHaveText(
+        'At ₹88.10 this closes 65 for about ₹1,423.50 less than you paid.'
+      )
+
+      // Three quick taps, one modify, with the stepped trigger and nothing else changed.
+      const send = sheet.getByRole('button', { name: 'Modify order' })
+      await expect(send).toBeEnabled()
+      const now = centre((await send.boundingBox()) as Box)
+      await page.touchscreen.tap(...now)
+      await page.touchscreen.tap(...now)
+      await page.touchscreen.tap(...now)
+      await expect.poll(() => caught.modifies.length).toBe(1)
+      await expect(sheet.getByRole('button', { name: 'Modifying' })).toBeDisabled()
+      release()
+      await expect(sheet).toHaveCount(0)
+      expect(caught.modifies).toEqual([
+        {
+          orderid: 'S1',
+          symbol: CALL,
+          exchange: 'NFO',
+          action: 'SELL',
+          product: 'MIS',
+          pricetype: 'SL',
+          quantity: 65,
+          price: 87.1,
+          trigger_price: 88.1,
+        },
+      ])
+    })
+
+    test('a modify whose answer is lost reads "not confirmed", never failed, and is not sent again', async ({
+      page,
+    }) => {
+      answerModify = (route) => route.abort('connectionreset')
+      await open(page, screen.larger)
+      await openModify(page)
+      const sheet = modify(page)
+      await sheet.getByRole('button', { name: 'Trigger price down by 0.05' }).tap()
+      await sheet.getByRole('button', { name: 'Modify order' }).tap()
+      await expect(sheet).toHaveCount(0)
+      const note = card(page).locator('[data-sent="unconfirmed"]')
+      await expect(note).toContainText('Change not confirmed: no answer came')
+      await expect(page.getByText(/Failed to modify/)).toHaveCount(0)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(screen.width)
+      // The note is whole on the card.
+      const edge = (await card(page).boundingBox()) as Box
+      const words = (await note.boundingBox()) as Box
+      expect(words.x).toBeGreaterThanOrEqual(edge.x)
+      expect(words.x + words.width).toBeLessThanOrEqual(edge.x + edge.width + 0.5)
+
+      // Opened again while it is held: the sheet says so and its button waits.
+      await openModify(page)
+      await modify(page).getByRole('button', { name: 'Trigger price up by 0.05' }).tap()
+      await expect(modify(page).getByTestId('modify-unconfirmed')).toContainText('Change not confirmed')
+      await expect(modify(page).getByRole('button', { name: 'Modify order' })).toBeDisabled()
+      expect(caught.modifies).toHaveLength(1)
+    })
+
+    test('a refusal keeps the sheet, in Upstox’s words without its code', async ({ page }) => {
+      answerModify = (route) =>
+        route.fulfill(
+          json({ status: 'error', message: 'UDAPI100041: Price is out of the day range' }, 400)
+        )
+      await open(page, screen.larger)
+      await openModify(page)
+      const sheet = modify(page)
+      await sheet.getByRole('button', { name: 'Trigger price up by 0.05' }).tap()
+      await sheet.getByRole('button', { name: 'Modify order' }).tap()
+      await expect(page.getByText('Price is out of the day range')).toBeVisible()
+      await expect(page.getByText(/UDAPI100041/)).toHaveCount(0)
+      await expect(sheet).toBeVisible()
+      await expect(sheet.getByRole('spinbutton', { name: 'Trigger price' })).toHaveValue('88.05')
+      await expect(card(page).locator('[data-sent]')).toHaveCount(0)
+      expect(caught.modifies).toHaveLength(1)
+    })
+  })
+}

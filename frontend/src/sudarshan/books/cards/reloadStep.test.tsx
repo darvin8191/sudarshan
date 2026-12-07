@@ -42,9 +42,12 @@ vi.mock('@/components/trading/GttTab', async () => {
   const { createElement } = await import('react')
   return { default: () => createElement('p', null, 'GTT book') }
 })
-vi.mock('@/components/trading/PlaceOrderDialog', async () => {
+vi.mock('@/components/trading/PlaceOrderDialog', async (importOriginal) => {
   const { createElement } = await import('react')
+  // The rest as it is: the modify sheet's outcome line reads the ticket's tick rounding (N14.1).
+  const actual = await importOriginal<typeof import('@/components/trading/PlaceOrderDialog')>()
   return {
+    ...actual,
     PlaceOrderDialog: (props: Record<string, unknown>) =>
       props.open ? createElement('section', { 'aria-label': 'Order ticket' }, 'ticket') : null,
   }

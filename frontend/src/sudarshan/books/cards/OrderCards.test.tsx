@@ -26,12 +26,11 @@ vi.mock('@/sudarshan/watchlist/api', () => ({
 }))
 vi.mock('@/components/trading/PlaceOrderDialog', async (importOriginal) => {
   const { createElement } = await import('react')
-  // The ticket's own tick rounding, which Repeat uses for the price it copies (TD5).
-  const { roundToTick } = await importOriginal<
-    typeof import('@/components/trading/PlaceOrderDialog')
-  >()
+  // The ticket's own tick rounding, which Repeat uses for the price it copies (TD5), and the
+  // rest of what it exports (the modify sheet's outcome line reads its tick decimals, N14.1).
+  const actual = await importOriginal<typeof import('@/components/trading/PlaceOrderDialog')>()
   return {
-    roundToTick,
+    ...actual,
     PlaceOrderDialog: (props: Record<string, unknown>) =>
       props.open
         ? createElement(
@@ -923,13 +922,15 @@ describe('Order book on a phone: the sheet and its actions', () => {
     expect(api.cancelOrder).toHaveBeenLastCalledWith('1001')
   })
 
-  it('opens the page’s own modify dialog, and Back closes it', async () => {
+  // N14.1: on a phone the page's modify is a sheet (ModifySheet.test.tsx has its figures).
+  it('opens the modify sheet on the page’s own form, and Back closes it', async () => {
     const tap = user()
     await renderPhone(WORKING)
     await tap.click(orderCard('1001'))
     await tap.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Modify' }))
-    const dialog = screen.getByRole('dialog', { name: /Modify Order/ })
-    expect(dialog).toHaveTextContent('1001')
+    const dialog = screen.getByRole('dialog', { name: 'Modify NIFTY 25900 CE' })
+    expect(dialog).toHaveTextContent('SELL65Limit · MIS')
+    expect(dialog).not.toHaveTextContent(CALL)
     expect(within(dialog).getByLabelText('Price')).toHaveValue(168)
     expect(where()).toBe('/orderbook?act=modify&row=1001')
 
@@ -939,7 +940,7 @@ describe('Order book on a phone: the sheet and its actions', () => {
     expect(api.modifyOrder).not.toHaveBeenCalled()
   })
 
-  it('keeps the modify dialog, with what was typed, while the phone turns and back', async () => {
+  it('keeps what was typed while the phone turns (the wide dialog) and back (the sheet)', async () => {
     const tap = user()
     api.getOrders.mockResolvedValue(book(WORKING))
     const screenNow = fakeScreen('phone')
@@ -948,7 +949,8 @@ describe('Order book on a phone: the sheet and its actions', () => {
     await tap.click(orderCard('1001'))
     await tap.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Modify' }))
     const priceBox = () =>
-      within(screen.getByRole('dialog', { name: /Modify Order/ })).getByLabelText('Price')
+      within(screen.getByRole('dialog', { name: /Modify/ })).getByLabelText('Price')
+    expect(screen.getByRole('dialog', { name: 'Modify NIFTY 25900 CE' })).toBeInTheDocument()
     await tap.clear(priceBox())
     await tap.type(priceBox(), '170')
 
@@ -956,32 +958,46 @@ describe('Order book on a phone: the sheet and its actions', () => {
     act(() => screenNow.turn('wide'))
     await settle()
     expect(document.querySelector('table')).not.toBeNull()
+    expect(screen.getByRole('dialog', { name: /Modify Order/ })).toBeInTheDocument()
     expect(priceBox()).toHaveValue(170)
 
     act(() => screenNow.turn('phone'))
     await settle()
     expect(document.querySelector('li[data-order="1001"]')).not.toBeNull()
+    expect(screen.getByRole('dialog', { name: 'Modify NIFTY 25900 CE' })).toBeInTheDocument()
     expect(priceBox()).toHaveValue(170)
 
     // Back closes the dialog the trader sees, and the next Back leaves the page.
     expect(where()).toBe('/orderbook?act=modify&row=1001')
     back()
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: /Modify Order/ })).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /Modify/ })).toBeNull())
     expect(where()).toBe('/orderbook')
     back()
     expect(await screen.findByText('Dashboard page')).toBeInTheDocument()
     expect(api.modifyOrder).not.toHaveBeenCalled()
   })
 
-  it('takes the entry away when the modify dialog closes itself', async () => {
+  it('takes the entry away when the modify sheet closes itself', async () => {
     const tap = user()
     await renderPhone(WORKING)
     await tap.click(orderCard('1001'))
     await tap.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Modify' }))
-    const dialog = screen.getByRole('dialog', { name: /Modify Order/ })
-    await tap.click(within(dialog).getByRole('button', { name: 'Modify Order' }))
+    const dialog = screen.getByRole('dialog', { name: 'Modify NIFTY 25900 CE' })
+    // Nothing changed yet: there is nothing to send.
+    expect(within(dialog).getByRole('button', { name: 'Modify order' })).toBeDisabled()
+    await tap.click(await within(dialog).findByRole('button', { name: 'Price up by 0.05' }))
+    await tap.click(within(dialog).getByRole('button', { name: 'Modify order' }))
     expect(api.modifyOrder).toHaveBeenCalledTimes(1)
     expect(api.modifyOrder.mock.calls[0][0]).toBe('1001')
+    expect(api.modifyOrder.mock.calls[0][1]).toEqual({
+      symbol: CALL,
+      exchange: 'NFO',
+      action: 'SELL',
+      product: 'MIS',
+      pricetype: 'LIMIT',
+      quantity: 65,
+      price: 168.05,
+    })
     await waitFor(() => expect(where()).toBe('/orderbook'))
     back()
     expect(await screen.findByText('Dashboard page')).toBeInTheDocument()
@@ -1020,6 +1036,56 @@ describe('Order book on a phone: the sheet and its actions', () => {
     back()
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(api.cancelOrder).not.toHaveBeenCalled()
+  })
+})
+
+// N14.1 golden: the phone's sheet is another way into the page's one modify. For the same edit
+// it must hand `tradingApi.modifyOrder` exactly what the wide dialog hands it.
+describe('The modify sheet and the wide dialog', () => {
+  const EDITS = [
+    { name: 'a LIMIT order', order: WORKING, edit: { Quantity: '130', Price: '170.05' } },
+    {
+      name: 'an SL order',
+      // The wide table offers Modify on an order it shows as open.
+      order: { ...STOP, order_status: 'open' } as Order,
+      edit: { Quantity: '65', Price: '96.5', Trigger: '97.25' },
+    },
+  ]
+
+  async function sentFrom(width: 'wide' | 'phone', order: Order, edit: Record<string, string>) {
+    const tap = user()
+    api.modifyOrder.mockClear()
+    api.getOrders.mockResolvedValue(book(order))
+    fakeScreen(width)
+    const view = renderBook('/orderbook', <OrderBook />)
+    await settle()
+    if (width === 'wide') {
+      await tap.click(screen.getByRole('button', { name: `Modify order for ${order.symbol}` }))
+    } else {
+      await tap.click(orderCard(order.orderid))
+      await tap.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Modify' }))
+    }
+    const dialog = screen.getByRole('dialog', { name: /^Modify/ })
+    for (const [label, value] of Object.entries(edit)) {
+      const field =
+        label === 'Trigger'
+          ? within(dialog).getByLabelText(/^Trigger price$/i)
+          : within(dialog).getByLabelText(label)
+      fireEvent.change(field, { target: { value } })
+    }
+    await tap.click(within(dialog).getByRole('button', { name: /^Modify order$/i }))
+    expect(api.modifyOrder).toHaveBeenCalledTimes(1)
+    const sent = api.modifyOrder.mock.calls[0]
+    view.unmount()
+    return sent
+  }
+
+  it.each(EDITS)('send the same body for the same edit of $name', async ({ order, edit }) => {
+    const wide = await sentFrom('wide', order, edit)
+    const phone = await sentFrom('phone', order, edit)
+    expect(phone).toEqual(wide)
+    expect(phone[0]).toBe(order.orderid)
+    expect(phone[1]).toMatchObject({ symbol: order.symbol, pricetype: order.pricetype })
   })
 })
 

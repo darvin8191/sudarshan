@@ -27,6 +27,7 @@ import { describe } from '@/sudarshan/watchlist/rows'
 import type { Order } from '@/types/trading'
 import { showToast } from '@/utils/toast'
 import { clockOf, figure, momentOf, type OrderState, orderState, units } from './format'
+import { modifyHeldWords, modifyMark, settleModifyMarks, useModifyMarks } from './ModifySheet'
 import { RepeatButton, RepeatTicket, rejectionWords, typeText } from './OrderSheet'
 import {
   ActionWords,
@@ -325,7 +326,11 @@ const OrderBoard = memo(function OrderBoard({
     if (bookMode.current.orders !== orders) bookMode.current = { orders, sandbox }
     if (loading) return
     noteCancelBook(bookMode.current.sandbox, orders)
+    // N14.1: and a change not confirmed, which this book may show landed.
+    settleModifyMarks(bookMode.current.sandbox, orders)
   }, [orders, loading, sandbox])
+  const changes = useModifyMarks()
+  const changeOf = (orderid: string) => modifyHeldWords(modifyMark(changes, sandbox, orderid))
 
   const states = new Map(sorted.map((order) => [order.orderid, orderState(order.order_status)]))
   const counts: Record<OrderFilter, number> = {
@@ -437,7 +442,7 @@ const OrderBoard = memo(function OrderBoard({
                   stale={live ? stale(feedRowOf(live)) : false}
                   showLtp={live !== undefined}
                   sentChip={words?.chip ?? null}
-                  sentNote={words?.note ?? null}
+                  sentNote={words?.note ?? (state.working ? changeOf(order.orderid) : null)}
                   onOpen={openSheet}
                 />
               )
