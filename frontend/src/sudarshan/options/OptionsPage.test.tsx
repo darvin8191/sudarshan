@@ -63,10 +63,12 @@ vi.mock('@/sudarshan/chart/computedChart', () => ({
     async loadComputed() {}
     tick() {}
     resync() {}
+    hoursArrived() {}
     setAppMode() {}
     destroy() {}
   },
 }))
+vi.mock('@/sudarshan/chart/useSessionCalendar', () => ({ useSessionCalendar: () => null }))
 vi.mock('@/components/auth/AuthSync', () => ({ syncSession: vi.fn(async () => {}) }))
 vi.mock('@/api/client', () => ({
   webClient: {

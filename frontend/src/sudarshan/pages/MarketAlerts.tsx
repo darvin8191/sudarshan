@@ -247,11 +247,14 @@ export default function MarketAlerts() {
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="sd-display min-w-0 text-[1.75rem] leading-none font-bold md:text-[2rem]">
+      {/* The heading keeps one line (v0.21.0 alerts report: at 320 px it broke over two). It
+          steps down a size under 384 px, so it fits beside the buttons from 360 px; where they
+          still do not fit (320 px, Larger text) the buttons go under it, at the right. */}
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <h1 className="sd-display text-[1.75rem] leading-none font-bold whitespace-nowrap max-[383.98px]:text-[1.5rem] md:text-[2rem]">
           Market alerts
         </h1>
-        <div className="flex items-center gap-2">
+        <div className="ml-auto flex items-center gap-2">
           <button
             type="button"
             aria-label="Alert settings"

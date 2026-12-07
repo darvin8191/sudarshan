@@ -3,6 +3,7 @@ import { MAX_CLAUSES } from './catalog'
 import {
   addClause,
   addGroup,
+  asGroup,
   childrenOf,
   clausesOf,
   countClauses,
@@ -33,6 +34,18 @@ const clause = (id: string, over: Partial<Clause> = {}): Clause => ({
 const two: Group = groupOf('all', [clause('c1'), clause('c2')])
 
 describe('the rule tree', () => {
+  // v0.21.0 screener report, left open 4: the service takes a bare condition and `not` (spec.py),
+  // which only a screen made through its API holds; the builder reads them as groups of one.
+  it('reads a stored bare condition and a stored not as groups of one, and a group as it was', () => {
+    expect(asGroup(clause('c1'))).toEqual({ all: [clause('c1')] })
+    expect(asGroup({ not: clause('c1') })).toEqual({ none: [clause('c1')] })
+    expect(asGroup({ any: [clause('c1'), { not: { all: [clause('c2')] } }] })).toEqual({
+      any: [clause('c1'), { none: [{ all: [clause('c2')] }] }],
+    })
+    expect(JSON.stringify(asGroup(two))).toBe(JSON.stringify(two))
+    expect(clausesOf(asGroup({ not: clause('c3') })).map((c) => c.id)).toEqual(['c3'])
+  })
+
   it('adds a condition with an id no other holds, and never changes its argument', () => {
     const before = JSON.stringify(two)
     const next = addClause(two, [], 15)

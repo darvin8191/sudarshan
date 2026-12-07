@@ -1,4 +1,4 @@
-import { BarChart3, BookOpen, LogOut, Zap } from 'lucide-react'
+import { BarChart3, LogOut, Zap } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { authApi } from '@/api/auth'
@@ -206,17 +206,8 @@ export function AccountControls({ variant = 'navbar' }: { variant?: 'navbar' | '
               </DropdownMenuItem>
             )
           )}
-          <DropdownMenuItem asChild>
-            <a
-              href="https://docs.openalgo.in"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-2"
-            >
-              <BookOpen className="h-4 w-4" />
-              Docs
-            </a>
-          </DropdownMenuItem>
+          {/* SUDARSHAN (v0.21.0 polish): no Docs entry. It opened docs.openalgo.in, another
+              product's site, under a word that reads as this app's own help. */}
           <DropdownMenuSeparator />
           <DropdownMenuItem
             onClick={() => setShowLogoutDialog(true)}
