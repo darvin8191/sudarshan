@@ -61,6 +61,11 @@ vi.mock('@/hooks/useMarketStatus', async () => {
   }
 })
 const portfolio = vi.hoisted(() => ({ calls: 0 }))
+// SUDARSHAN N12.4: the P&L card's day line reads the journal's record; none is kept here.
+vi.mock('@/sudarshan/journal/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/sudarshan/journal/api')>()),
+  journalCall: vi.fn(async () => ({ enabled: false, data: null, message: 'off' })),
+}))
 vi.mock('@/sudarshan/portfolio/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/sudarshan/portfolio/api')>()),
   portfolioCall: async () => {
@@ -311,9 +316,10 @@ describe('Dashboard', () => {
     render(<Dashboard />)
     await pass(0)
     expect(reads(calls)).toBe(1)
-    // Two listeners: the P&L's, and the holdings card's (which answers only
-    // an update that can change the holdings).
-    expect(socket.listeners('order_update')).toBe(2)
+    // Three listeners: the P&L's, the holdings card's (which answers only an update that can
+    // change the holdings), and the day line's (N12.4: it reads the journal's record again a
+    // few seconds after a fill, never the broker).
+    expect(socket.listeners('order_update')).toBe(3)
 
     act(() => socket.fire('order_update', { orderid: '251020000598204', status: 'complete' }))
     await pass(600)
