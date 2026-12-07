@@ -6,8 +6,10 @@ import type { Order } from '@/types/trading'
 import {
   backWords,
   type LinePart,
+  MOVE_WAIT_MS,
   type MoveTarget,
   movingWords,
+  NO_ANSWER_WAIT_MS,
   type SentMove,
   settle,
   target,
@@ -129,7 +131,25 @@ describe('what the label and the notice say', () => {
     reads: 0,
   }
   it('a sent move', () => {
-    expect(movingWords(move, 2, () => '10:42:07')).toBe('Moving to ₹104.05 · sent 10:42:07')
+    // No time on the label: with one it ran past a 320 px screen with Larger text (review M6).
+    expect(movingWords(move, 2)).toBe('Moving to ₹104.05 · sent')
+  })
+  it('a move that may have gone is not confirmed, never failed, and waits its whole time', () => {
+    const lost: SentMove = { ...move, held: 'unanswered' }
+    expect(movingWords(lost, 2)).toBe('To ₹104.05 · not confirmed')
+    expect(backWords(lost, 2, false)).toBe(
+      'This move was not confirmed, and Upstox still shows ₹102.50 for this order. Open Orders to check it before moving it again.'
+    )
+    const old = { price: 102.5, trigger_price: 0, order_status: 'open', pricetype: 'LIMIT' }
+    // Two reads at the old price end an accepted move; a lost answer's book may not have it yet.
+    expect(settle({ ...move, reads: 2 }, old, 1000)).toBe('back')
+    expect(settle({ ...lost, reads: 2 }, old, 1000)).toBe('moving')
+    expect(settle(lost, old, NO_ANSWER_WAIT_MS - 1)).toBe('moving')
+    expect(settle(lost, old, NO_ANSWER_WAIT_MS)).toBe('back')
+    const unsure: SentMove = { ...move, held: 'unconfirmed', reads: 5 }
+    expect(settle(unsure, old, MOVE_WAIT_MS - 1)).toBe('moving')
+    expect(settle(unsure, old, MOVE_WAIT_MS)).toBe('back')
+    expect(settle(lost, { ...old, price: 104.05 }, 1000)).toBe('done')
   })
   it('a move the book did not take', () => {
     expect(backWords(move, 2, false)).toBe(

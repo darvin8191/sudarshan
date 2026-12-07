@@ -1972,7 +1972,8 @@ describe('the lines of the charted instrument (C5)', () => {
         quantity: 10,
         trigger_price: 804,
       })
-      expect(stopLabel()).toHaveTextContent(/Moving to ₹804\.00 · sent \d\d:\d\d:\d\d/)
+      expect(stopLabel()).toHaveTextContent('Moving to ₹804.00 · sent')
+      expect(stopLabel()).not.toHaveTextContent(/sent \d/) // no time: it ran past 320 px (M6)
     })
   })
 

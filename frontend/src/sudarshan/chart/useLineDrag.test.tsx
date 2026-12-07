@@ -11,7 +11,7 @@ import { resetSentForTests, sendHeld } from '@/sudarshan/books/sent'
 import { OPEN_GUARD } from '@/sudarshan/watchlist/openGuard'
 import type { Order } from '@/types/trading'
 import { LineLabels } from './LineLabels'
-import { MOVE_WAIT_MS } from './lineDrag'
+import { MOVE_WAIT_MS, NO_ANSWER_WAIT_MS } from './lineDrag'
 import { MoveSheet } from './MoveSheet'
 import { type LineY, orderLines } from './overlays'
 import type { PhoneChart } from './phoneChart'
@@ -20,7 +20,7 @@ import type { ChartBooks } from './useChartLines'
 import { PRESS_MS, useLineDrag } from './useLineDrag'
 
 const send = vi.hoisted(() => ({
-  modify: vi.fn(async (..._args: unknown[]) => true),
+  modify: vi.fn(async (..._args: unknown[]): Promise<string> => 'sent'),
   toast: vi.fn(),
 }))
 vi.mock('@/sudarshan/books/orderSends', async (importOriginal) => ({
@@ -159,7 +159,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-12-07T05:12:07Z'))
   resetSentForTests()
   send.modify.mockReset()
-  send.modify.mockResolvedValue(true)
+  send.modify.mockResolvedValue('sent')
   send.toast.mockReset()
   onOpen.mockReset()
   refresh.mockClear()
@@ -331,10 +331,10 @@ describe('a press and a slide', () => {
 
 describe('the question', () => {
   it('Modify order sends the existing modify once, however it is tapped', async () => {
-    let answer: (accepted: boolean) => void = () => {}
+    let answer: (outcome: string) => void = () => {}
     send.modify.mockImplementation(
       () =>
-        new Promise<boolean>((resolve) => {
+        new Promise<string>((resolve) => {
           answer = resolve
         })
     )
@@ -381,7 +381,7 @@ describe('the question', () => {
   })
 
   it('a refusal leaves the question up, and Modify order can be tapped again', async () => {
-    send.modify.mockResolvedValue(false)
+    send.modify.mockResolvedValue('refused')
     const chart = fakeOwner(LIMIT_Y)
     render(<Harness owner={chart.owner} books={booksOf([order()])} />)
     slide(95.95)
@@ -500,8 +500,49 @@ describe('after the modify is accepted', () => {
   it('the line stays at the new price, marked as sent, and cannot be slid again meanwhile', async () => {
     const { chart } = await moved()
     expect(chart.previews.get('order:A1:price')).toBe(104.05)
-    expect(label()).toHaveTextContent('Moving to ₹104.05 · sent 10:42:07')
+    expect(label()).toHaveTextContent('Moving to ₹104.05 · sent')
     expect(label()).not.toHaveAttribute('data-movable')
+  })
+
+  it.each([
+    ['unanswered', NO_ANSWER_WAIT_MS],
+    ['unconfirmed', MOVE_WAIT_MS],
+  ])('a modify that is %s holds the label as not confirmed until the book settles it', async (outcome, wait) => {
+    // Review M1: it read "Failed", the line went back movable, and a tap sent it again.
+    send.modify.mockResolvedValue(outcome)
+    const { chart, view } = await moved()
+    expect(screen.queryByRole('button', { name: /Modify order/ })).toBeNull() // the question closed
+    expect(chart.previews.get('order:A1:price')).toBe(104.05)
+    expect(label()).toHaveTextContent('To ₹104.05 · not confirmed')
+    expect(label()).not.toHaveAttribute('data-movable')
+    // Reads that still show the old price do not end it: the book may not have it yet.
+    for (const at of [1000, 2000, 3000])
+      view.rerender(
+        <Harness owner={chart.owner} books={booksOf([order()], { bookAt: later(at) })} />
+      )
+    expect(chart.previews.get('order:A1:price')).toBe(104.05)
+    act(() => void vi.advanceTimersByTime(wait - 1))
+    expect(label()).not.toHaveAttribute('data-movable')
+    act(() => void vi.advanceTimersByTime(1))
+    expect(chart.previews.size).toBe(0)
+    expect(screen.getByTestId('notice')).toHaveTextContent(
+      'This move was not confirmed, and Upstox still shows ₹102.50 for this order. Open Orders to check it before moving it again.'
+    )
+    expect(send.modify).toHaveBeenCalledTimes(1) // never again by itself
+  })
+
+  it('a modify not confirmed that the book then shows at the new price is settled', async () => {
+    send.modify.mockResolvedValue('unanswered')
+    const { chart, view } = await moved()
+    view.rerender(
+      <Harness
+        owner={chart.owner}
+        books={booksOf([order({ price: 104.05 })], { bookAt: later(1000) })}
+      />
+    )
+    expect(chart.previews.size).toBe(0)
+    expect(screen.queryByTestId('notice')).toBeNull()
+    expect(label()).toHaveAttribute('data-movable')
   })
 
   it('a book read that shows the new price settles it', async () => {

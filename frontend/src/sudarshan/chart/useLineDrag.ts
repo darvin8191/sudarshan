@@ -15,8 +15,9 @@
  *   looked up again in the book: one that has filled, is no longer open, has a
  *   cancel on its way or has changed since the slide is refused with a sentence.
  * - After the modify is accepted the line stays at the new price, marked as
- *   sent, until the order book shows it (`lineDrag.settle`). Nothing is sent
- *   again by itself.
+ *   sent, until the order book shows it (`lineDrag.settle`). A modify whose
+ *   answer was lost or could not be confirmed is held the same way, marked
+ *   "not confirmed", and the book is read again. Nothing is sent again by itself.
  */
 import {
   type PointerEvent as ReactPointerEvent,
@@ -33,13 +34,13 @@ import { showToast } from '@/utils/toast'
 import {
   backWords,
   type LinePart,
-  MOVE_WAIT_MS,
   type MoveTarget,
   movingWords,
   type SentMove,
   settle,
   target,
   unmovable,
+  waitOf,
 } from './lineDrag'
 import type { ChartLine } from './overlays'
 import type { PhoneChart } from './phoneChart'
@@ -56,14 +57,6 @@ const CLICK_MS = 350
 const GONE = 'This order is no longer open, so it cannot be moved.'
 const CHANGED =
   'This order changed while you were moving it, so nothing was sent. Slide it again from where it is now.'
-
-const clock = new Intl.DateTimeFormat('en-IN', {
-  timeZone: 'Asia/Kolkata',
-  hour: '2-digit',
-  minute: '2-digit',
-  second: '2-digit',
-  hourCycle: 'h23',
-})
 
 /** The question a finished slide asks. */
 export interface MoveAsk {
@@ -153,7 +146,7 @@ export function useLineDrag({
         if (line.ref.kind !== 'order') return line
         const { order, part } = line.ref
         if (sent && sent.orderid === order.orderid && sent.part === part)
-          return { ...line, note: movingWords(sent, decimals, (at) => clock.format(new Date(at))) }
+          return { ...line, note: movingWords(sent, decimals) }
         const movable =
           enabled &&
           !line.stale &&
@@ -350,8 +343,10 @@ export function useLineDrag({
     once.current = true
     setBusy(true)
     void modifyOrderSend(order, ask.move.form, () => void book.refresh())
-      .then((accepted) => {
-        if (!accepted) return
+      .then((outcome) => {
+        if (outcome === 'refused') return
+        // Accepted, or not confirmed (it may have gone): the line is held as sent either way
+        // until the book settles it, and nothing is sent again by itself (review M1).
         preview(order, ask.move)
         counted.current = null
         setSent({
@@ -361,6 +356,7 @@ export function useLineDrag({
           to: ask.move.to,
           sentAt: Date.now(),
           reads: 0,
+          ...(outcome === 'sent' ? {} : { held: outcome }),
         })
         setAsking(null)
       })
@@ -386,7 +382,7 @@ export function useLineDrag({
       if (move !== sent) setSent(move)
       const timer = setTimeout(
         () => recheck((n) => n + 1),
-        Math.max(0, sent.sentAt + MOVE_WAIT_MS - Date.now())
+        Math.max(0, sent.sentAt + waitOf(sent) - Date.now())
       )
       return () => clearTimeout(timer)
     }
