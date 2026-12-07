@@ -31,6 +31,10 @@ function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`
 }
 
+/** The three counts are there to say (a state of an older service may lack them). */
+const counted = (state: AdminState): boolean =>
+  [state.members, state.sessions, state.sockets].every((n) => typeof n === 'number')
+
 export function BotCard({ state }: { state: AdminState }) {
   const bot = botOf(state)
   let line: ReactNode = BOT_UNKNOWN
@@ -78,14 +82,21 @@ export function ServiceCard({ state }: { state: AdminState }) {
         {!state.enabled && state.message ? (
           <p className="text-[0.9375rem]">{state.message}</p>
         ) : null}
-        <p className="text-[0.9375rem] text-[color:var(--text-secondary)]">
-          {state.store_version === null
-            ? 'Store version not read yet'
-            : `Store version ${state.store_version}`}
-        </p>
-        <p className="text-[0.9375rem] text-[color:var(--text-secondary)]">
-          {`${plural(state.members, 'member', 'members')} · ${plural(state.sessions, 'signed-in device', 'signed-in devices')} · ${plural(state.sockets, 'open screen', 'open screens')}`}
-        </p>
+        {/* v0.21.0 M1: switched off, the service answers its Off record alone (enabled and the
+            sentence), so there is no store version or count to say: the card read "Store
+            version undefined" and "undefined members" on the owner's first look. */}
+        {state.enabled && (
+          <p className="text-[0.9375rem] text-[color:var(--text-secondary)]">
+            {typeof state.store_version === 'number'
+              ? `Store version ${state.store_version}`
+              : 'Store version not read yet'}
+          </p>
+        )}
+        {state.enabled && counted(state) && (
+          <p className="text-[0.9375rem] text-[color:var(--text-secondary)]">
+            {`${plural(state.members, 'member', 'members')} · ${plural(state.sessions, 'signed-in device', 'signed-in devices')} · ${plural(state.sockets, 'open screen', 'open screens')}`}
+          </p>
+        )}
         {check === null ? (
           <Line icon={<ShieldAlert className="size-4" />}>{CHECK_UNKNOWN}</Line>
         ) : check.ok ? (
