@@ -380,7 +380,11 @@ class SignalsDesk:
         if held is not None and kind == "change":
             held.items[1:] = [fields]  # the words need the first and the newest; every id settles
             held.ids.append(fields["id"])
-            held.ready = max(held.ready, ready)
+            # An item the night does not hold never takes a held one's later time (review M2):
+            # the merged message goes as soon as its newest item that may not wait.
+            now = self.clock().timestamp()
+            free = [at for at in (held.ready, ready) if at <= now]
+            held.ready = max(free or (held.ready, ready))
         else:
             self._queue[key] = _Message(kind, [fields], [fields["id"]], seen, ready)
         self._bound()
