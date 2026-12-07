@@ -1207,6 +1207,11 @@ class LiveSource:
                 members, _rows, _missing = await asyncio.to_thread(
                     universe_of, kind_spec, self.master, self._today, extra=extra
                 )
+            except universe.ListMissing:
+                # a list with no file in this release follows nothing (its screen is not checked):
+                # 0 keys, so the limit still holds at save for every other screen. It is a
+                # FileNotFoundError, so it is caught before the master's (review v0.21.0, server L3)
+                continue
             except (universe.MasterUnavailable, FileNotFoundError):
                 return None
             keys.update(m.key for m in members)
