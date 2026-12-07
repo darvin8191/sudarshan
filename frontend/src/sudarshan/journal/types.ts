@@ -87,6 +87,9 @@ export const OP_NAMES = [
   'reconcile_now',
   'charges_reconcile',
   'charges_estimate',
+  'day_curve',
+  'day_levels_get',
+  'day_levels_set',
   'delivery',
   'family_day',
   'nudge',
@@ -141,6 +144,7 @@ export type RatioState =
 export type DurationState = 'none' | 'recovered' | 'still_in_drawdown'
 export type Cls = 'read' | 'write' | 'download' | 'reconcile'
 export type NudgeKind = 'orders' | 'holdings'
+export type LevelName = 'loss' | 'profit' | 'giveback'
 
 export interface Fill {
   trade_id: string
@@ -555,6 +559,44 @@ export interface FamilyCounts {
   lost: number
 }
 
+export interface DayPoint {
+  minute: number
+  pnl_paise: number
+  complete: boolean
+}
+
+export interface DayMark {
+  pnl_paise: number
+  at_ms: number
+}
+
+export interface DayNow {
+  pnl_paise: number
+  open_trades: number
+  closed_trades: number
+  fresh: boolean
+  waiting: number
+  approximate: boolean
+  at_ms: number
+}
+
+export interface DayCurve {
+  day: number
+  points: DayPoint[]
+  best: DayMark | null
+  worst: DayMark | null
+  now: DayNow | null
+}
+
+export interface DayLevels {
+  loss_paise: number | null
+  profit_paise: number | null
+  giveback_pct: number | null
+  giveback_floor_paise: number | null
+  version: number
+  spoken: LevelName[]
+}
+
 export interface State {
   enabled: boolean
   fills_today: number
@@ -746,6 +788,9 @@ export const OPS: readonly OpSpec[] = [
   { name: 'reconcile_now', method: 'POST', route: '/reconcile', cls: 'reconcile' },
   { name: 'charges_reconcile', method: 'GET', route: '/charges/reconcile', cls: 'read' },
   { name: 'charges_estimate', method: 'GET', route: '/charges/estimate', cls: 'read' },
+  { name: 'day_curve', method: 'GET', route: '/day', cls: 'read' },
+  { name: 'day_levels_get', method: 'GET', route: '/day/levels', cls: 'read' },
+  { name: 'day_levels_set', method: 'PUT', route: '/day/levels', cls: 'write' },
 ]
 
 export type OpName = (typeof OP_NAMES)[number]
@@ -878,6 +923,18 @@ export interface ChargesEstimateReq {
   product: string
 }
 
+export type DayCurveReq = Record<string, never>
+
+export type DayLevelsGetReq = Record<string, never>
+
+export interface DayLevelsSetReq {
+  version: number
+  loss_paise?: number | null
+  profit_paise?: number | null
+  giveback_pct?: number | null
+  giveback_floor_paise?: number | null
+}
+
 export interface DeliveryReq {
   report_id: number
   channel: string
@@ -916,6 +973,9 @@ export interface JournalOps {
   reconcile_now: { req: ReconcileNowReq; res: Done }
   charges_reconcile: { req: ChargesReconcileReq; res: ChargesReconcile }
   charges_estimate: { req: ChargesEstimateReq; res: OrderCharges }
+  day_curve: { req: DayCurveReq; res: DayCurve }
+  day_levels_get: { req: DayLevelsGetReq; res: DayLevels }
+  day_levels_set: { req: DayLevelsSetReq; res: Done }
   delivery: { req: DeliveryReq; res: Done }
   family_day: { req: FamilyDayReq; res: FamilyCounts }
   nudge: { req: NudgeReq; res: Done }

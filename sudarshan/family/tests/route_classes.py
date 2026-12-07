@@ -791,6 +791,9 @@ protected     /sudarshan/family/api/state                                       
 protected     /sudarshan/journal/api/analytics                                          sudarshan_journal.analytics
 protected     /sudarshan/journal/api/charges/estimate                                   sudarshan_journal.charges_estimate
 protected     /sudarshan/journal/api/charges/reconcile                                  sudarshan_journal.charges_reconcile
+protected     /sudarshan/journal/api/day                                                sudarshan_journal.day_curve
+protected     /sudarshan/journal/api/day/levels                                         sudarshan_journal.day_levels_get
+protected     /sudarshan/journal/api/day/levels                                         sudarshan_journal.day_levels_set
 protected     /sudarshan/journal/api/playbooks                                          sudarshan_journal.playbook_create
 protected     /sudarshan/journal/api/playbooks                                          sudarshan_journal.playbooks_list
 protected     /sudarshan/journal/api/playbooks/<int:id>                                 sudarshan_journal.playbook_update

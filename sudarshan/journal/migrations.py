@@ -633,6 +633,11 @@ DEFAULT_SETTINGS = {
     "fy_on": True,
     "report_language": "en",
     "charges_plan": "plus",
+    # N12.3: the day's P&L levels; none is set until the owner types one on the phone.
+    "day_loss_paise": None,
+    "day_profit_paise": None,
+    "day_giveback_pct": None,
+    "day_giveback_floor_paise": None,
 }
 
 

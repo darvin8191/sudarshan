@@ -1087,6 +1087,22 @@ class Tx:
                                  close_u=int(close), created_at=now, updated_at=now)  # fmt: skip
             )
 
+    def day_levels_spoken(self, day: int) -> dict[str, int]:
+        """What each of the day's P&L levels was when it last spoke on ``day`` (N12.3): the
+        furthest one kept in the archive, by name. A level with no row has not spoken."""
+        t = self._t("report")
+        found = self.conn.execute(
+            select(t.c.period_key).where(
+                self._mine(t), t.c.kind == "day_level", t.c.period_key.like(f"{int(day)}-%")
+            )
+        )
+        out: dict[str, int] = {}
+        for (key,) in found:
+            _, name, level = str(key).split("-", 2)
+            if level.isdecimal():
+                out[name] = max(out.get(name, 0), int(level))
+        return out
+
     def day_trades(self, mode: str, day: int) -> list[dict[str, Any]]:
         """The trades that have a part in ``day``: every open one, and each closed on that day,
         with their legs as ``{role, qty, price_u, day}``."""

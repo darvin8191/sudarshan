@@ -84,6 +84,8 @@ async def reports_list(ctx, args):
 
     def read(tx):
         rows = tx.rows("report", order="built_ms,id", **({"kind": kind} if kind else {}))
+        # a message kept in the archive (a day's P&L level) is not a report: never listed
+        rows = [r for r in rows if r["kind"] in kinds.REPORT_KINDS]
         return [report_out(r) for r in reversed(rows)][:limit]
 
     return await work(lambda: store.read(OWNER, read))

@@ -185,6 +185,85 @@ def eod(
     )
 
 
+# ---- the day's P&L levels (N12.3, M16.6) ------------------------------------------------------
+LEVEL_WORDS = {"loss": "your loss level", "profit": "your profit level"}
+DAY_APPROXIMATE = (
+    "Approximate: a position carried from an earlier day has no previous close here, so it is "
+    "measured from its entry price."
+)
+
+
+def clock_hms(ms: int) -> str:
+    """An instant as ``11:42:07`` (IST)."""
+    h, m, sec = money.ist_clock(ms)
+    return f"{h:02d}:{m:02d}:{sec:02d}"
+
+
+def clock_hm(ms: int) -> str:
+    """An instant as ``10:42`` (IST)."""
+    return clock_hms(ms)[:5]
+
+
+def day_level(
+    name: str,
+    level: int,
+    day: int,
+    pnl_paise: int,
+    at_ms: int,
+    open_trades: int,
+    closed_trades: int,
+    charges_est_paise: int | None,
+    best: Sequence[int] | None = None,
+    approximate: bool = False,
+) -> str:
+    """The message for a level the day's P&L reached: ``level`` in paise for the loss and the
+    profit level, per cent for "gave back"; ``best`` the day's best as ``[paise, ms]``."""
+    counted = f"{plural(open_trades, 'open position')} and {closed_trades} closed"
+    if name == "giveback":
+        best_paise, best_ms = (best or (0, at_ms))[:2]
+        first = (
+            f"Today's P&L gave back {level}% of its best: best {rupees(best_paise, True)} at "
+            f"{clock_hm(best_ms)}, now {rupees(pnl_paise, True)} at {clock_hms(at_ms)}."
+        )
+        second = f"From {counted}."
+    else:
+        reached = -level if name == "loss" else level
+        first = (
+            f"Today's P&L reached {rupees(reached, True)} ({LEVEL_WORDS[name]}) at "
+            f"{clock_hms(at_ms)}."
+        )
+        second = f"Now {rupees(pnl_paise, True)} from {counted}."
+    charges = (
+        "From your fills, before charges."
+        if charges_est_paise is None
+        else f"From your fills, before charges (est. {rupees(charges_est_paise)})."
+    )
+    return _lines(
+        HEADER,
+        f"{day_label(day)}{SEP}Day's P&L",
+        first,
+        second,
+        charges,
+        DAY_APPROXIMATE if approximate else None,
+    )
+
+
+def day_path_line(
+    best: Sequence[int] | None, worst: Sequence[int] | None, under_water_min: int
+) -> str | None:
+    """The day report's line from the day's record (N12.5), or None when nothing was recorded."""
+    if best is None or worst is None:
+        return None
+    under = (
+        "never below zero" if not under_water_min
+        else f"{plural(under_water_min, 'minute')} below zero"
+    )  # fmt: skip
+    return (
+        f"Day's path: best {rupees(best[0], True)} at {clock_hm(best[1])}{SEP}worst "
+        f"{rupees(worst[0], True)} at {clock_hm(worst[1])}{SEP}{under}"
+    )
+
+
 #: The TRINETRA readings the brief names (J3), with what it calls each.
 TRINETRA_MODULES = (("regime", "regime"), ("gap_bias", "gap bias"))
 

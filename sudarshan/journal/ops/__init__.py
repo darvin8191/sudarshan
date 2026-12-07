@@ -38,6 +38,7 @@ def op(name: str, registry: dict[str, Handler] | None = None) -> Callable[[Handl
 from . import (  # noqa: E402
     analytics_ops,  # noqa: F401  (JB10: analytics)
     charges_ops,  # noqa: F401  (P7 J4: charges_reconcile; B6: charges_estimate)
+    day_ops,  # noqa: F401  (N12.3: day_curve, day_levels_get, day_levels_set)
     nudge_ops,  # noqa: F401  (JB3': nudge)
     playbook_ops,  # noqa: F401  (JB4: playbooks_list, playbook_create, playbook_update)
     report_ops,  # noqa: F401  (JB7: reports_list, report_get, report_file, report_build, delivery)

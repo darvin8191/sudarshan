@@ -141,6 +141,18 @@ claim: it reads the ticks the journal already follows for MAE and MFE.
 - **Rows.** `day_minute` (schema step 7) gets a row for a minute whose figure changed: the last
   fresh figure, the count of open trades, the complete mark and the minute's high and low.
   400 days are kept. A restart reads the day's rows and previous closes back.
+- **Levels** (`day_levels_get`, `day_levels_set`; bridge `GET` and `PUT
+  /sudarshan/journal/api/day/levels`, owner only). A loss level, a profit level and "gave back"
+  (a share of the day's best, once the best has passed a sum) sit in the owner's settings
+  document; none is set until he types one, and nothing is sent while none is set. A level is
+  judged on a fresh figure only, once the day has started, and speaks once an India date: its
+  message is a `day_level` row in the report archive (`<day>-<name>-<level>`), announced to the
+  alerts' report desk by the reports' own claim, so a restart never repeats it. A level changed
+  that day speaks again only when the new one is further out. The message goes in the reports
+  lane (the desk looks every 15 s and gives way to order and market alerts) and carries the
+  instant of the figure. A `day_level` row is never listed on the Reports page.
+- **The record on the phone** (`day_curve`, `GET /sudarshan/journal/api/day`): today's kept
+  minutes, the best and the worst, and the figure of this instant.
 
 ## Units
 
@@ -168,7 +180,8 @@ claim: it reads the ticks the journal already follows for MAE and MFE.
 
 state, trips, trip_get, trip_update, tags_list, tag_create, tag_update, playbooks_list,
 playbook_create, playbook_update, analytics, reports_list, report_get, report_file, report_build,
-settings_get, settings_set, reconcile_now, delivery, family_day. The table with methods, routes,
+settings_get, settings_set, reconcile_now, day_curve, day_levels_get, day_levels_set,
+delivery, family_day. The table with methods, routes,
 requests and answers is `OPS` in `core/kinds.py`.
 
 ## The TypeScript twin

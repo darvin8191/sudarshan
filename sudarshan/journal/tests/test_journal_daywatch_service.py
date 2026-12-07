@@ -362,3 +362,289 @@ def test_a_health_message_that_says_nothing_vouches_for_nothing(rig, doc):  # no
     watch = DayWatch(rig.svc)
     watch.on_health(doc)
     assert watch.feed_ok_ms is None
+
+
+# ---- levels (N12.3): told once, through the reports' own announce path -------------------------
+from sudarshan.journal import reports  # noqa: E402
+from sudarshan.journal.core import kinds, words  # noqa: E402
+from sudarshan.journal.errors import ApiError  # noqa: E402
+from sudarshan.journal.ops import REGISTRY  # noqa: E402
+from sudarshan.journal.ops import common as ops_common  # noqa: E402
+from sudarshan.journal.views import fields_of  # noqa: E402
+from sudarshan.ops.events import read_events  # noqa: E402
+
+
+async def op(rig, name, purpose="api", **args):  # noqa: F811
+    token = ops_common.CALLER.set(ops_common.Caller(purpose, "x"))
+    try:
+        return await REGISTRY[name](rig.svc, args)
+    finally:
+        ops_common.CALLER.reset(token)
+
+
+def notices(rig):  # noqa: F811
+    return rig.svc.store.read(OWNER, lambda tx: tx.rows("report", kind="day_level"))
+
+
+def lines(rig):  # noqa: F811
+    return [e for e in read_events(reports.spool_of(rig.svc)) if e.kind == "report"]
+
+
+async def settle(watch) -> None:
+    while watch._speaking:
+        await asyncio.gather(*list(watch._speaking))
+
+
+def test_no_level_set_sends_nothing_however_the_day_goes(rig):  # noqa: F811
+    seed(rig.svc.store, [("entry", 65, 1_000_000, DAY, "10:01:00")])
+
+    async def go():
+        at(rig, "10:31:05")
+        watch = await made(rig)
+        try:
+            for price in (40.0, 400.0, 1.0):
+                watch.on_tick(KEY, tick(price))
+            await settle(watch)
+            return await op(rig, "day_levels_get")
+        finally:
+            await closed(rig)
+
+    levels = scenario(rig, go)
+    assert levels == {"loss_paise": None, "profit_paise": None, "giveback_pct": None,
+                      "giveback_floor_paise": None, "version": 1, "spoken": []}  # fmt: skip
+    assert notices(rig) == [] and lines(rig) == []
+
+
+def test_a_loss_level_reached_is_told_once_across_ticks_and_a_restart(rig):  # noqa: F811
+    """Long 65 at 100.00, loss level 150.00. At 97.00 the day is -195.00: one message, kept
+    and announced once however many ticks follow and after the process starts again."""
+    seed(rig.svc.store, [("entry", 65, 1_000_000, DAY, "10:01:00")])
+
+    async def go():
+        at(rig, "10:31:05")
+        watch = await made(rig)
+        done = await op(rig, "day_levels_set", version=1, loss_paise=15_000)
+        assert done["version"] == 2 and watch.levels["loss_paise"] == 15_000  # read at once
+        watch.on_tick(KEY, tick(98.0))  # -130.00: not yet
+        await settle(watch)
+        assert notices(rig) == []
+        at(rig, "10:42:07")
+        watch.on_tick(KEY, tick(97.0))
+        watch.on_tick(KEY, tick(96.0))  # before the first message is even kept
+        await settle(watch)
+        watch.on_tick(KEY, tick(95.0))
+        await settle(watch)
+        spoken = (await op(rig, "day_levels_get"))["spoken"]
+        rig.svc.parts.pop("daywatch")
+        again = DayWatch(rig.svc)
+        at(rig, "10:50:00")
+        await again.sync()
+        again.on_tick(KEY, tick(90.0))
+        await settle(again)
+        return spoken, again.spoken
+
+    try:
+        spoken, kept = scenario(rig, go)
+    finally:
+        asyncio.run(closed(rig))
+    (row,) = notices(rig)
+    assert spoken == ["loss"] and kept == {"loss": 15_000}
+    assert row["period_key"] == f"{DAY}-loss-15000" and row["announced_ms"] is not None
+    assert row["text"].split("\n") == [
+        "सुदर्शन · SUDARSHAN",
+        "Mon 9 Nov · Day's P&L",
+        "Today's P&L reached −₹150.00 (your loss level) at 10:42:07.",
+        "Now −₹195.00 from 1 open position and 0 closed.",
+        row["text"].split("\n")[4],
+    ]
+    assert row["text"].split("\n")[4].startswith("From your fills, before charges (est. ₹")
+    (line,) = lines(rig)
+    assert (line.fact("report"), line.fact("report_kind")) == (str(row["id"]), "day_level")
+
+
+def test_a_level_is_never_judged_on_a_price_older_than_60_s(rig):  # noqa: F811
+    """Fails if the rule were wrong: one trade's tick takes the day far past the level while
+    the other trade's price is 2 minutes old. Nothing is told until that price is young again."""
+    seed(rig.svc.store, [("entry", 65, 1_000_000, DAY, "10:01:00")])
+    seed(rig.svc.store, [("entry", 65, 1_000_000, DAY, "10:02:00")], key=OTHER)
+
+    async def go():
+        at(rig, "10:31:05")
+        watch = await made(rig)
+        try:
+            await op(rig, "day_levels_set", version=1, loss_paise=5_000)
+            watch.on_tick(KEY, tick(100.0))
+            at(rig, "10:33:10")
+            watch.on_tick(OTHER, tick(90.0))  # -650.00, and the first trade's price is old
+            figure = dict(watch.figure)
+            await watch.minute_end()
+            await settle(watch)
+            before = len(notices(rig))
+            watch.on_tick(KEY, tick(100.0))  # the price is young again: now it may speak
+            await settle(watch)
+            return figure, before
+        finally:
+            await closed(rig)
+
+    figure, before = scenario(rig, go)
+    assert figure["pnl_paise"] == -65_000 and figure["fresh"] is False and before == 0
+    assert figure["waiting"] == 1 and len(notices(rig)) == 1
+
+
+def test_a_level_moved_further_out_speaks_again_and_a_nearer_one_does_not(rig):  # noqa: F811
+    seed(rig.svc.store, [("entry", 65, 1_000_000, DAY, "10:01:00")])
+
+    async def go():
+        at(rig, "10:31:05")
+        watch = await made(rig)
+        try:
+            await op(rig, "day_levels_set", version=1, loss_paise=10_000)
+            watch.on_tick(KEY, tick(98.0))  # -130.00
+            await settle(watch)
+            await op(rig, "day_levels_set", version=2, loss_paise=5_000)  # nearer
+            watch.on_tick(KEY, tick(97.9))
+            await settle(watch)
+            nearer = len(notices(rig))
+            await op(rig, "day_levels_set", version=3, loss_paise=20_000)  # further out
+            watch.on_tick(KEY, tick(96.0))  # -260.00
+            await settle(watch)
+            return nearer
+        finally:
+            await closed(rig)
+
+    assert scenario(rig, go) == 1
+    assert sorted(r["period_key"] for r in notices(rig)) == [
+        f"{DAY}-loss-10000", f"{DAY}-loss-20000",
+    ]  # fmt: skip
+    assert len(lines(rig)) == 2
+
+
+def test_a_message_that_could_not_be_kept_is_tried_again_and_still_goes_once(rig, monkeypatch):  # noqa: F811
+    seed(rig.svc.store, [("entry", 65, 1_000_000, DAY, "10:01:00")])
+    real, failed = reports.archive, []
+
+    async def broken(*args, **kwargs):
+        if not failed:
+            failed.append(1)
+            raise RuntimeError("the disk is full")
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(reports, "archive", broken)
+
+    async def go():
+        at(rig, "10:31:05")
+        watch = await made(rig)
+        try:
+            await op(rig, "day_levels_set", version=1, loss_paise=10_000)
+            watch.on_tick(KEY, tick(98.0))
+            await settle(watch)
+            assert watch.spoken == {} and notices(rig) == []
+            watch.on_tick(KEY, tick(98.0))  # within the pause: nothing is tried
+            await settle(watch)
+            assert notices(rig) == []
+            at(rig, "10:32:10")
+            watch.on_tick(KEY, tick(98.0))
+            await settle(watch)
+        finally:
+            await closed(rig)
+
+    scenario(rig, go)
+    assert len(notices(rig)) == 1 and len(lines(rig)) == 1
+
+
+def test_the_levels_op_checks_what_it_is_given(rig):  # noqa: F811
+    async def go():
+        refused = []
+        for args in ({"loss_paise": 0}, {"loss_paise": -500}, {"profit_paise": 99},
+                     {"giveback_pct": 100}, {"giveback_pct": 0}, {"loss_paise": True},
+                     {"giveback_pct": 40}, {"giveback_floor_paise": 300_000}):  # fmt: skip
+            try:
+                await op(rig, "day_levels_set", version=1, **args)
+            except ApiError as exc:
+                refused.append((exc.status, exc.code))
+        ok = await op(rig, "day_levels_set", version=1, giveback_pct=40,
+                      giveback_floor_paise=300_000, profit_paise=400_000)  # fmt: skip
+        try:
+            await op(rig, "day_levels_set", version=1, loss_paise=500_000)
+        except ApiError as exc:
+            refused.append((exc.status, exc.code))
+        cleared = await op(rig, "day_levels_set", version=2, profit_paise=None)
+        return refused, ok, cleared, await op(rig, "day_levels_get"), await op(rig, "settings_get")
+
+    refused, ok, cleared, levels, settings = scenario(rig, go)
+    assert refused == [(400, "bad_request")] * 6 + [(422, "refused")] * 2 + [
+        (409, "version_conflict")
+    ]
+    assert (ok["version"], cleared["version"]) == (2, 3)
+    assert levels == {"loss_paise": None, "profit_paise": None, "giveback_pct": 40,
+                      "giveback_floor_paise": 300_000, "version": 3, "spoken": []}  # fmt: skip
+    assert set(levels) == set(fields_of("DayLevels"))
+    assert settings["eod_on"] is True and settings["version"] == 3  # the reports' settings stay
+
+
+def test_the_days_curve_is_the_kept_minutes_and_the_figure_of_now(rig):  # noqa: F811
+    seed(rig.svc.store, [("entry", 65, 1_000_000, DAY, "10:01:00")])
+
+    async def go():
+        at(rig, "10:31:05")
+        empty = await op(rig, "day_curve")
+        watch = await made(rig)
+        try:
+            watch.on_tick(KEY, tick(104.0))
+            best_ms = rig.now
+            at(rig, "10:32:00")
+            await watch.minute_end()
+            at(rig, "10:32:10")
+            watch.on_tick(KEY, tick(99.0))
+            return empty, await op(rig, "day_curve"), best_ms, rig.now
+        finally:
+            await closed(rig)
+
+    empty, curve, best_ms, now = scenario(rig, go)
+    assert empty == {"day": DAY, "points": [], "best": None, "worst": None, "now": None}
+    assert curve == {
+        "day": DAY,
+        "points": [{"minute": 631, "pnl_paise": 26_000, "complete": True}],
+        "best": {"pnl_paise": 26_000, "at_ms": best_ms},
+        "worst": {"pnl_paise": -6_500, "at_ms": now},
+        "now": {"pnl_paise": -6_500, "open_trades": 1, "closed_trades": 0, "fresh": True,
+                "waiting": 0, "approximate": False, "at_ms": now},
+    }  # fmt: skip
+    assert set(curve) == set(fields_of("DayCurve"))
+    assert set(curve["now"]) == set(fields_of("DayNow"))
+
+
+def test_a_levels_message_is_never_listed_as_a_report_but_the_desk_can_read_it(rig):  # noqa: F811
+    async def go():
+        report_id, _ = await reports.archive(rig.svc, "day_level", f"{DAY}-loss-15000",
+                                             "सुदर्शन · SUDARSHAN\nx_y", {}, rig.now)  # fmt: skip
+        listed = await op(rig, "reports_list")
+        got = await op(rig, "report_get", purpose="delivery", id=report_id)
+        try:
+            await op(rig, "report_build", kind="day_level")
+        except ApiError as exc:
+            return listed, got, exc.status
+        return listed, got, None
+
+    listed, got, status = scenario(rig, go)
+    assert listed == [] and got["text"].endswith("x\\_y") and status == 400
+    assert "day_level" not in kinds.REPORT_KINDS and kinds.NOTICE_KINDS == ("day_level",)
+
+
+def test_the_levels_words():
+    assert words.day_level("profit", 400_000, DAY, 412_050, ist_ms(DAY, "11:05:09"), 2, 3,
+                           31_000).split("\n")[2:] == [
+        "Today's P&L reached +₹4,000.00 (your profit level) at 11:05:09.",
+        "Now +₹4,120.50 from 2 open positions and 3 closed.",
+        "From your fills, before charges (est. ₹310.00).",
+    ]  # fmt: skip
+    gave = words.day_level("giveback", 40, DAY, 300_000, ist_ms(DAY, "12:15:30"), 1, 0, None,
+                           [500_000, ist_ms(DAY, "10:42:11")], approximate=True).split("\n")  # fmt: skip
+    assert gave[2:] == [
+        "Today's P&L gave back 40% of its best: best +₹5,000.00 at 10:42, now +₹3,000.00 at "
+        "12:15:30.",
+        "From 1 open position and 0 closed.",
+        "From your fills, before charges.",
+        words.DAY_APPROXIMATE,
+    ]
+    assert gave[0] == words.HEADER

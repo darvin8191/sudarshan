@@ -27,6 +27,12 @@ are ``core/daywatch.py``; this module only gathers what the rule is given.
   mark changed, or a fresh figure was seen in it: at most one small row a minute while a
   position is open in market hours, none overnight. ``KEEP_DAYS`` days are kept.
 
+* **Levels** (N12.3). The owner's loss, profit and gave-back levels (his settings; none is set
+  until he types one) are judged on every fresh figure once the day has started. A level
+  reached is kept in the report archive as a ``day_level`` row for that day, name and level,
+  and announced to the alerts' report desk through the reports' own ``announce_once``: the
+  row's claim is what makes it speak once, across a restart too. Nothing else is ever sent.
+
 ``/health`` carries counts and words only (``day_watch``), never money.
 """
 
@@ -38,8 +44,10 @@ import logging
 from typing import Any
 
 from sudarshan.alerts.market import sessions
+from sudarshan.tasks import cancel_and_wait
 
 from .core import daywatch as rule
+from .core import words
 from .core.money import day_start_ms, ist_clock, ist_day, to_date, to_day
 from .feedlink import excursions_for, price_u
 from .schedule import schedule_for
@@ -56,6 +64,16 @@ FEED_QUIET_S = 60.0
 #: An instrument of a segment whose hours are not known here starts its day at this hour.
 UNKNOWN_START_HOUR = 9
 MINUTE_S = 60.0
+#: After a level could not be kept or announced, none is tried again for this long.
+SPEAK_RETRY_MS = 60_000
+NOTICE_KIND = "day_level"
+#: The rule's name of each level and the settings key that holds it.
+LEVEL_KEYS = {
+    "loss_paise": "day_loss_paise",
+    "profit_paise": "day_profit_paise",
+    "giveback_pct": "day_giveback_pct",
+    "giveback_floor_paise": "day_giveback_floor_paise",
+}
 
 
 def _thread(fn):
@@ -83,8 +101,12 @@ class DayWatch:
         self.figure: dict[str, Any] | None = None
         self.written: tuple[int, int, bool] | None = None
         self._lock = asyncio.Lock()
-        #: Called with the instant after every new figure (N12.3 judges the levels there).
-        self.on_figure: list[Any] = []
+        #: N12.3: the owner's levels, what each was when it last spoke today, and the
+        #: messages on their way.
+        self.levels: dict[str, Any] = {}
+        self.spoken: dict[str, int] = {}
+        self._speaking: set[asyncio.Task] = set()
+        self._hold_until = 0
 
     # ---- sessions ------------------------------------------------------------------------------
     def _span(self, key: str, day: int) -> tuple[int, int] | None | bool:
@@ -200,9 +222,66 @@ class DayWatch:
         self.figure = figure
         self.state = rule.observe(self.state, figure, now)
         self._say(figure)
-        for hook in self.on_figure:
-            hook(now)
+        self._judge(figure, now)
         return figure
+
+    # ---- levels (N12.3) ------------------------------------------------------------------------
+    def _judge(self, figure: dict[str, Any], now: int) -> None:
+        """Start one message for each level this figure reached and that may speak. The level is
+        noted as spoken here, before anything is awaited, so the next tick cannot start a
+        second one."""
+        if not any(self.levels.values()) or now < self._hold_until:
+            return
+        best = self.state.get("best")
+        hits = rule.judge(self.levels, figure, best[0] if best else None, self.spoken)
+        for hit in hits:
+            before = self.spoken.get(hit["name"])
+            self.spoken[hit["name"]] = hit["level"]
+            task = asyncio.get_running_loop().create_task(
+                self._speak(hit["name"], hit["level"], before, dict(figure),
+                            list(best) if best else None, now, self.day)  # fmt: skip
+            )
+            self._speaking.add(task)
+            task.add_done_callback(self._speaking.discard)
+
+    async def _speak(self, name: str, level: int, before: int | None, figure: dict[str, Any],
+                     best: list[int] | None, at_ms: int, day: int) -> None:  # fmt: skip
+        """Keep the level's message in the archive and announce it once (the row's claim). A
+        failure gives the level back, to be tried on a later figure."""
+        from .jobs.day import day_charges
+        from .reports import archive
+
+        store = self.service.store
+        try:
+            def read(tx):
+                fills = [f for f in tx.fills_of(MODE, day=day) if f["source"] != "withdrawn"]
+                refs = tx.order_refs(MODE, {f["order_id"] for f in fills})
+                return day_charges(fills, refs, tx.settings()["charges_plan"])
+
+            try:
+                charges = await _thread(lambda: store.read(OWNER, read))
+            except Exception:
+                log.exception("the day's charges estimate could not be worked out")
+                charges = None
+            text = words.day_level(
+                name, level, day, figure["pnl_paise"], at_ms, figure["open_trades"],
+                figure["closed_trades"], charges, best, figure["approximate"],
+            )  # fmt: skip
+            rows = {"name": name, "level": level, "at_ms": at_ms}
+            await archive(self.service, NOTICE_KIND, f"{day}-{name}-{level}", text, rows,
+                          self.service.clock())  # fmt: skip
+            log.info("day record: the %s level was reached and its message kept", name)
+        except Exception:
+            log.exception("a day's P&L level could not be told; it is tried again in a minute")
+            if self.spoken.get(name) == level and self.day == day:
+                if before is None:
+                    self.spoken.pop(name, None)
+                else:
+                    self.spoken[name] = before
+            self._hold_until = self.service.clock() + SPEAK_RETRY_MS
+
+    async def aclose(self) -> None:
+        await cancel_and_wait(*self._speaking)
 
     def _say(self, figure: dict[str, Any] | None) -> None:
         counts = self.service.counts
@@ -235,9 +314,12 @@ class DayWatch:
             today = ist_day(now)
             if self.day != today:
                 await self._roll(today, now)
-            self.trades = await _thread(
-                lambda: store.read(OWNER, lambda tx: tx.day_trades(MODE, today))
-            )
+
+            def read(tx):
+                return tx.day_trades(MODE, today), tx.settings()
+
+            self.trades, settings = await _thread(lambda: store.read(OWNER, read))
+            self.levels = {name: settings.get(key) for name, key in LEVEL_KEYS.items()}
             self.keys = frozenset(t["instrument_key"] for t in self.trades if t["instrument_key"])
             for key in [k for k in self.prices if k not in self.keys]:
                 del self.prices[key]
@@ -259,9 +341,11 @@ class DayWatch:
         edge = to_day(to_date(today).fromordinal(to_date(today).toordinal() - KEEP_DAYS))
 
         def read(tx):
-            return tx.day_minutes(MODE, today), tx.day_bases(MODE, today)
+            return (tx.day_minutes(MODE, today), tx.day_bases(MODE, today),
+                    tx.day_levels_spoken(today))  # fmt: skip
 
-        rows, bases = await _thread(lambda: store.read(OWNER, read))
+        rows, bases, spoken = await _thread(lambda: store.read(OWNER, read))
+        self.spoken = dict(spoken)
         gone = await _thread(lambda: store.write(OWNER, lambda tx: tx.day_minutes_forget(edge)))
         if gone:
             log.info("day record: %d rows older than %d days removed", gone, KEEP_DAYS)
