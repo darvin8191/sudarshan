@@ -313,7 +313,7 @@ export function PositionActions({
     if (order === null && covering.length > 0 && checked) {
       return (
         <Link to={orderLink(covering[0])} className={BUTTON} data-action={label}>
-          <Icon aria-hidden="true" className="size-4" />
+          <Icon aria-hidden="true" className="size-4 shrink-0" />
           Modify {label.toLowerCase()}
         </Link>
       )
@@ -327,7 +327,7 @@ export function PositionActions({
         onClick={() => setTicket(order)}
         className={BUTTON}
       >
-        <Icon aria-hidden="true" className="size-4" />
+        <Icon aria-hidden="true" className="size-4 shrink-0" />
         <ActionWords sandbox={sandbox}>{label}</ActionWords>
       </button>
     )
@@ -356,7 +356,10 @@ export function PositionActions({
           </button>
         </p>
       )}
-      {words && <CoverLine text={words.text} state={words.state} />}
+      {/* The lines below say each working order in full; the short line is for when there is no stop, or too much. */}
+      {words && (stops.length === 0 || words.state === 'over') && (
+        <CoverLine text={words.text} state={words.state} />
+      )}
       {checked && entry && (stops.length > 0 || targets.length > 0) && (
         <ul aria-label="Working orders that close this position" className="flex flex-col">
           {[

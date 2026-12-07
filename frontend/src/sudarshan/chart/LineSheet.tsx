@@ -1,7 +1,8 @@
 /**
  * A chart line's sheet (M4.7, C6): what a tap on a line's label opens.
  *
- * - a position: **Exit** and **Add**;
+ * - a position: **Exit** and **Add**, and **Stop**, **Target** and **Exit part** (N9.4), which
+ *   open the app's order ticket already filled in;
  * - a working order: **Modify** and **Cancel**;
  * - a price alert: **Edit** and **Delete**.
  *
@@ -60,6 +61,8 @@ import { describe } from '@/sudarshan/watchlist/rows'
 import type { Order, Position } from '@/types/trading'
 import { showToast } from '@/utils/toast'
 import { positionPnl } from './LineLabels'
+// M5.20 (N9.4): Stop, Target and Exit part for a position's line, as its sheet on Positions has.
+import { LinePositionActions } from './LinePositionActions'
 import type { ChartLine } from './overlays'
 import type { PriceStore } from './prices'
 import type { ChartBooks } from './useChartLines'
@@ -218,47 +221,59 @@ export function LineSheet({
         )}
 
         {position && (
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              aria-haspopup="dialog"
-              disabled={exitHeld !== null}
-              onClick={() => exits.close(position)}
-              className={cn(
-                ACTION,
-                'flex-col gap-0 py-1.5',
-                Number(position.quantity) > 0 ? SELL_FILL : BUY_FILL
-              )}
-            >
-              <span className="flex items-center gap-1.5 font-bold">
-                <LogOut aria-hidden="true" className="size-4" />
-                Exit
-              </span>
-              <span className="text-[0.71875rem] font-semibold">
-                {exitHeld ??
-                  `${Number(position.quantity) > 0 ? 'Sell' : 'Buy'} ${units(Math.abs(Number(position.quantity)))} ${sandbox ? 'in the sandbox' : 'at market'}`}
-              </span>
-            </button>
-            <button
-              type="button"
-              aria-haspopup="dialog"
-              disabled={!canAdd}
-              onClick={() => onAdd(position)}
-              className={cn(
-                ACTION,
-                'flex-col gap-0 py-1.5',
-                Number(position.quantity) > 0 ? BUY_FILL : SELL_FILL
-              )}
-            >
-              <span className="flex items-center gap-1.5 font-bold">
-                <Plus aria-hidden="true" className="size-4" />
-                Add
-              </span>
-              <span className="text-[0.71875rem] font-semibold">
-                {Number(position.quantity) > 0 ? 'Buy more' : 'Sell more'}
-                {sandbox ? ' in the sandbox' : ''}
-              </span>
-            </button>
+          <div className="flex flex-col gap-2">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                disabled={exitHeld !== null}
+                onClick={() => exits.close(position)}
+                className={cn(
+                  ACTION,
+                  'flex-col gap-0 py-1.5',
+                  Number(position.quantity) > 0 ? SELL_FILL : BUY_FILL
+                )}
+              >
+                <span className="flex items-center gap-1.5 font-bold">
+                  <LogOut aria-hidden="true" className="size-4" />
+                  Exit
+                </span>
+                <span className="text-[0.71875rem] font-semibold">
+                  {exitHeld ??
+                    `${Number(position.quantity) > 0 ? 'Sell' : 'Buy'} ${units(Math.abs(Number(position.quantity)))} ${sandbox ? 'in the sandbox' : 'at market'}`}
+                </span>
+              </button>
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                disabled={!canAdd}
+                onClick={() => onAdd(position)}
+                className={cn(
+                  ACTION,
+                  'flex-col gap-0 py-1.5',
+                  Number(position.quantity) > 0 ? BUY_FILL : SELL_FILL
+                )}
+              >
+                <span className="flex items-center gap-1.5 font-bold">
+                  <Plus aria-hidden="true" className="size-4" />
+                  Add
+                </span>
+                <span className="text-[0.71875rem] font-semibold">
+                  {Number(position.quantity) > 0 ? 'Buy more' : 'Sell more'}
+                  {sandbox ? ' in the sandbox' : ''}
+                </span>
+              </button>
+            </div>
+            {canAdd && (
+              <LinePositionActions
+                position={position}
+                books={books}
+                apiKey={apiKey}
+                sandbox={sandbox}
+                prices={prices}
+                exitHeld={exitHeld !== null}
+              />
+            )}
           </div>
         )}
 

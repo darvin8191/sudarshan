@@ -1,0 +1,48 @@
+/**
+ * Stop, Target and Exit part on a position's line on the phone chart (M5.20, M4.7; N9.4): the
+ * same three the position's sheet on Positions has, from the same file
+ * (`books/cards/PositionActions.tsx`), over the books the chart already holds. Entry points
+ * only: each opens the app's own order ticket, which sends what its boxes hold after its Place.
+ *
+ * Kept in a component of its own so that a tick redraws these three and not the whole sheet.
+ */
+import { useMemo, useSyncExternalStore } from 'react'
+import { coverFromBooks, PositionActions } from '@/sudarshan/books/cards/PositionActions'
+import type { Position } from '@/types/trading'
+import type { PriceStore } from './prices'
+import type { ChartBooks } from './useChartLines'
+
+export function LinePositionActions({
+  position,
+  books,
+  apiKey,
+  sandbox,
+  prices,
+  exitHeld,
+}: {
+  position: Position
+  books: ChartBooks
+  apiKey: string | null
+  sandbox: boolean
+  prices: PriceStore
+  /** An exit for the position is on its way: nothing more is offered for it meanwhile. */
+  exitHeld: boolean
+}) {
+  const { tick } = useSyncExternalStore(prices.subscribe, prices.get)
+  const { positions, orders, bookAt, failed, refresh } = books
+  const cover = useMemo(
+    () => coverFromBooks({ positions, orders, at: bookAt, failed, refresh }),
+    [positions, orders, bookAt, failed, refresh]
+  )
+  const last = tick?.ltp
+  return (
+    <PositionActions
+      position={position}
+      ltp={typeof last === 'number' && last > 0 ? last : null}
+      apiKey={apiKey}
+      sandbox={sandbox}
+      cover={cover}
+      exitHeld={exitHeld}
+    />
+  )
+}

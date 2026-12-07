@@ -1844,7 +1844,7 @@ describe('the lines of the charted instrument (C5)', () => {
       screen.getByRole('button', { name: /Buy 10 @ 810\.00.*Open its actions/ })
     )
     const sheet = screen.getByRole('dialog', { name: 'SBIN' })
-    expect(within(sheet).getByRole('button', { name: /^Exit/ })).toHaveTextContent(
+    expect(within(sheet).getByRole('button', { name: /^Exit(?! part)/ })).toHaveTextContent(
       'Sell 10 at market'
     )
     fireEvent.click(screen.getByText('Phone back'))

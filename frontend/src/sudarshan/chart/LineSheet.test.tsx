@@ -6,6 +6,7 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AlertRow } from '@/api/marketAlerts'
 import { createQueryClient } from '@/app/providers'
@@ -29,6 +30,24 @@ const api = vi.hoisted(() => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }))
 vi.mock('@/api/trading', () => ({ tradingApi: api }))
+// N9.4: the lot and tick the three position actions need, and a stand-in for the order ticket
+// that prints what it was opened with (the real one is exercised in the books' own tests).
+vi.mock('@/sudarshan/watchlist/api', () => ({
+  contractOf: async () => ({ lotSize: 65, tickSize: 0.05 }),
+}))
+vi.mock('@/components/trading/PlaceOrderDialog', async () => {
+  const { createElement } = await import('react')
+  return {
+    PlaceOrderDialog: (props: Record<string, unknown>) =>
+      props.open
+        ? createElement(
+            'section',
+            { 'aria-label': 'Order ticket' },
+            `${props.action} ${props.symbol} ${props.product} ${props.priceType} qty ${props.quantity} price ${props.price ?? '-'} trigger ${props.triggerPrice ?? '-'} ${props.strategy} ${props.fromPosition ? 'from a position' : 'plain'}`
+          )
+        : null,
+  }
+})
 vi.mock('@/api/marketAlerts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/marketAlerts')>()),
   marketAlertsApi: { remove: api.remove },
@@ -100,18 +119,20 @@ function sheet(ids: string[] | null, over: Partial<LineSheetProps> = {}) {
   const from = over.books ?? books()
   return (
     <QueryClientProvider client={createQueryClient()}>
-      <LineSheet
-        ids={ids}
-        lines={drawn(from)}
-        books={from}
-        apiKey="test-key"
-        tick={0.05}
-        canAdd
-        prices={new PriceStore((run) => run())}
-        quiet={false}
-        {...handlers}
-        {...over}
-      />
+      <MemoryRouter>
+        <LineSheet
+          ids={ids}
+          lines={drawn(from)}
+          books={from}
+          apiKey="test-key"
+          tick={0.05}
+          canAdd
+          prices={new PriceStore((run) => run())}
+          quiet={false}
+          {...handlers}
+          {...over}
+        />
+      </MemoryRouter>
     </QueryClientProvider>
   )
 }
@@ -141,14 +162,16 @@ describe("a position line's sheet", () => {
     const dialog = within(actions())
     expect(actions()).toHaveTextContent('Buy 65 @ 131.20')
     expect(actions()).toHaveTextContent('+₹572.00')
-    expect(dialog.getByRole('button', { name: /^Exit/ })).toHaveTextContent('Sell 65 at market')
+    expect(dialog.getByRole('button', { name: /^Exit(?! part)/ })).toHaveTextContent(
+      'Sell 65 at market'
+    )
     expect(dialog.getByRole('button', { name: /^Add/ })).toHaveTextContent('Buy more')
     expect(dialog.queryByRole('button', { name: /Modify|Cancel order/ })).toBeNull()
   })
 
   it("asks first, then sends the Positions page's own close once, in the position's product", async () => {
     render(sheet(['position:NRML']))
-    await userEvent.click(within(actions()).getByRole('button', { name: /^Exit/ }))
+    await userEvent.click(within(actions()).getByRole('button', { name: /^Exit(?! part)/ }))
     expect(api.closePosition).not.toHaveBeenCalled()
     const confirm = screen.getByRole('dialog', { name: /^Exit NIFTY.*: sell 65 at market\?$/ })
     expect(confirm).toHaveTextContent('Sells 65 (NRML) at market price to close this position.')
@@ -169,14 +192,14 @@ describe("a position line's sheet", () => {
 
   it('stays "Exit sent" after it, and a second exit cannot be sent while it is held', async () => {
     render(sheet(['position:NRML']))
-    await userEvent.click(within(actions()).getByRole('button', { name: /^Exit/ }))
+    await userEvent.click(within(actions()).getByRole('button', { name: /^Exit(?! part)/ }))
     await userEvent.click(
       within(screen.getByRole('dialog', { name: /^Exit NIFTY/ })).getByRole('button', {
         name: 'Exit',
       })
     )
     const exit = await waitFor(() => {
-      const button = within(actions()).getByRole('button', { name: /^Exit/ })
+      const button = within(actions()).getByRole('button', { name: /^Exit(?! part)/ })
       expect(button).toHaveTextContent('Exit sent')
       return button
     })
@@ -191,7 +214,7 @@ describe("a position line's sheet", () => {
       Object.assign(new Error('timeout'), { isAxiosError: true, code: 'ECONNABORTED' })
     )
     render(sheet(['position:NRML']))
-    await userEvent.click(within(actions()).getByRole('button', { name: /^Exit/ }))
+    await userEvent.click(within(actions()).getByRole('button', { name: /^Exit(?! part)/ }))
     await userEvent.click(
       within(screen.getByRole('dialog', { name: /^Exit NIFTY/ })).getByRole('button', {
         name: 'Exit',
@@ -200,17 +223,17 @@ describe("a position line's sheet", () => {
     await waitFor(() => expect(api.toast.warning).toHaveBeenCalled())
     expect(api.toast.error).not.toHaveBeenCalled()
     await waitFor(() =>
-      expect(within(actions()).getByRole('button', { name: /^Exit/ })).toBeDisabled()
+      expect(within(actions()).getByRole('button', { name: /^Exit(?! part)/ })).toBeDisabled()
     )
   })
 
   it("says the exit goes to the sandbox in Analyze mode, where the page's call sends it", async () => {
     useThemeStore.setState({ appMode: 'analyzer' })
     render(sheet(['position:NRML'], { books: books({ sandbox: true }) }))
-    expect(within(actions()).getByRole('button', { name: /^Exit/ })).toHaveTextContent(
+    expect(within(actions()).getByRole('button', { name: /^Exit(?! part)/ })).toHaveTextContent(
       'Sell 65 in the sandbox'
     )
-    await userEvent.click(within(actions()).getByRole('button', { name: /^Exit/ }))
+    await userEvent.click(within(actions()).getByRole('button', { name: /^Exit(?! part)/ }))
     expect(screen.getByRole('dialog', { name: /^Exit NIFTY/ })).toHaveTextContent(
       'Analyze mode is on, so nothing goes to Upstox.'
     )
@@ -229,7 +252,7 @@ describe("a position line's sheet", () => {
     vi.useFakeTimers()
     OPEN_GUARD.ms = 500
     render(sheet(['position:NRML']))
-    const exit = () => within(actions()).getByRole('button', { name: /^Exit/ })
+    const exit = () => within(actions()).getByRole('button', { name: /^Exit(?! part)/ })
     fireEvent.click(exit())
     expect(screen.queryByRole('dialog', { name: /^Exit NIFTY/ })).toBeNull()
     act(() => void vi.advanceTimersByTime(500))
@@ -242,6 +265,75 @@ describe("a position line's sheet", () => {
     act(() => void vi.advanceTimersByTime(500))
     fireEvent.click(yes)
     expect(api.closePosition).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("a position line's sheet: Stop, Target and Exit part (N9.4)", () => {
+  const ticket = () => screen.queryByRole('region', { name: 'Order ticket' })
+  const bare = () => books({ orders: [] })
+
+  it('opens the order ticket filled in by the rule for each, and sends nothing', async () => {
+    const prices = new PriceStore((run) => run())
+    render(sheet(['position:NRML'], { books: bare(), prices }))
+    const dialog = within(actions())
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Stop' })).toBeEnabled())
+    await userEvent.click(dialog.getByRole('button', { name: 'Stop' }))
+    // 20% under 131.20 on the tick, and the limit 1% (at least 50 paise) under that.
+    expect(ticket()).toHaveTextContent(
+      `SELL ${SYMBOL} NRML SL qty 65 price 103.9 trigger 104.95 Positions from a position`
+    )
+    expect(api.closePosition).not.toHaveBeenCalled()
+    expect(api.modifyOrder).not.toHaveBeenCalled()
+  })
+
+  it('offers Exit part once the chart has a last price, at that price for one lot', async () => {
+    const prices = new PriceStore((run) => run())
+    render(sheet(['position:NRML'], { books: bare(), prices }))
+    const dialog = within(actions())
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Target' })).toBeEnabled())
+    expect(dialog.getByRole('button', { name: 'Exit part' })).toBeDisabled()
+    act(() => prices.set({ ltp: 140.02 } as Parameters<PriceStore['set']>[0]))
+    await userEvent.click(dialog.getByRole('button', { name: 'Exit part' }))
+    expect(ticket()).toHaveTextContent('SELL')
+    expect(ticket()).toHaveTextContent('LIMIT qty 65 price 140 trigger -')
+  })
+
+  it('offers Modify for the stop that already covers the position, never a second stop', async () => {
+    render(sheet(['position:NRML']))
+    const dialog = within(actions())
+    const modify = await dialog.findByRole('link', { name: 'Modify stop' })
+    expect(modify).toHaveAttribute('href', '/orderbook?row=A1')
+    expect(dialog.queryByRole('button', { name: 'Stop' })).toBeNull()
+    expect(actions()).toHaveTextContent('Stop: sell 65 if it falls to ₹120.00')
+  })
+
+  it('keeps Stop and Target shut while the books are unread, and all three while an exit is held', async () => {
+    const { rerender } = render(
+      sheet(['position:NRML'], { books: books({ orders: [], bookAt: null, loading: true }) })
+    )
+    // Lines are drawn from the last book; the cover is not judged until one is read.
+    expect(within(actions()).getByRole('button', { name: 'Stop' })).toBeDisabled()
+    expect(within(actions()).getByRole('button', { name: 'Target' })).toBeDisabled()
+    rerender(sheet(['position:NRML'], { books: bare() }))
+    await waitFor(() =>
+      expect(within(actions()).getByRole('button', { name: 'Stop' })).toBeEnabled()
+    )
+    await userEvent.click(within(actions()).getByRole('button', { name: /^Exit(?! part)/ }))
+    await userEvent.click(
+      within(screen.getByRole('dialog', { name: /^Exit NIFTY/ })).getByRole('button', {
+        name: 'Exit',
+      })
+    )
+    await waitFor(() => expect(api.closePosition).toHaveBeenCalledTimes(1))
+    for (const name of ['Stop', 'Target', 'Exit part']) {
+      expect(within(actions()).getByRole('button', { name })).toBeDisabled()
+    }
+  })
+
+  it('is absent for an instrument that takes no orders', () => {
+    render(sheet(['position:NRML'], { canAdd: false }))
+    expect(within(actions()).queryByRole('button', { name: 'Stop' })).toBeNull()
+    expect(within(actions()).queryByRole('link', { name: 'Modify stop' })).toBeNull()
   })
 })
 
@@ -363,9 +455,9 @@ describe("an alert line's sheet, and lines that share a target", () => {
       'SELL 65 SL trigger 120.00',
       'SELL 65 SL limit 119.50',
     ])
-    expect(screen.queryByRole('button', { name: /^Exit/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Exit(?! part)/ })).toBeNull()
     await userEvent.click(list.getByRole('button', { name: 'Buy 65 @ 131.20' }))
-    expect(within(actions()).getByRole('button', { name: /^Exit/ })).toBeVisible()
+    expect(within(actions()).getByRole('button', { name: /^Exit(?! part)/ })).toBeVisible()
     expect(screen.queryByRole('button', { name: 'Cancel order' })).toBeNull()
   })
 

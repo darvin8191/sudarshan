@@ -1088,18 +1088,18 @@ for (const [layout, viewport] of [
       await checkScreen(page)
 
       const sheet = await openLine(page, /Buy 10 @/)
-      await expect(sheet.getByRole('button', { name: /^Exit/ })).toContainText('Sell 10 at market')
+      await expect(sheet.getByRole('button', { name: /^Exit(?! part)/ })).toContainText('Sell 10 at market')
       await page.screenshot({ path: info.outputPath('position-sheet.png') })
       await checkScreen(page)
-      await sheet.getByRole('button', { name: /^Exit/ }).click()
+      await sheet.getByRole('button', { name: /^Exit(?! part)/ }).click()
       const confirm = page.getByRole('dialog', { name: /^Exit .*: sell 10 at market\?$/ })
       await settled(page, confirm)
       await page.screenshot({ path: info.outputPath('exit-confirm.png') })
       await checkScreen(page)
       expect(sent, 'nothing is sent before the confirmation').toEqual([])
       await confirm.getByRole('button', { name: 'Exit' }).dblclick()
-      await expect(sheet.getByRole('button', { name: /^Exit/ })).toContainText('Exit sent')
-      await expect(sheet.getByRole('button', { name: /^Exit/ })).toBeDisabled()
+      await expect(sheet.getByRole('button', { name: /^Exit(?! part)/ })).toContainText('Exit sent')
+      await expect(sheet.getByRole('button', { name: /^Exit(?! part)/ })).toBeDisabled()
       expect(sent).toEqual([
         { path: 'close_position', body: { symbol: SYMBOL, exchange: EXCHANGE, product: 'MIS' } },
       ])
@@ -1110,6 +1110,48 @@ for (const [layout, viewport] of [
       await settled(page, ticket)
       await expect(ticket.getByRole('combobox', { name: 'Product' })).toHaveText('MIS')
       expect(sent).toHaveLength(1)
+    })
+
+    test('Stop, Target and Exit part from the position line: the ticket filled in, nothing sent (N9.4)', async ({ page }, info) => {
+      // No stop is working: all three are offered.
+      const served = await serve(page, { now: ist(10, 0, 30), books: { ...BOOKS, orders: [] } })
+      const { sent } = served
+      await open(page)
+      await page.clock.runFor(500)
+      await tick(page, await socketOpened(served), ist(10, 0, 31), 4)
+      const sheet = await openLine(page, /Buy 10 @/)
+      const three = sheet.locator('[data-action]')
+      await expect(three).toHaveText(['Stop', 'Target', 'Exit part'])
+      await expect(sheet.getByRole('button', { name: 'Stop' })).toBeEnabled()
+      await expect(sheet.locator('[data-cover]')).toHaveText('No stop')
+      await page.screenshot({ path: info.outputPath('position-actions.png') })
+      await checkScreen(page)
+      // Clear of Exit and Add, and of each other.
+      const boxes = await sheet
+        .locator('[data-action], button[aria-haspopup="dialog"]:not([data-action])')
+        .evaluateAll((all) => all.map((el) => ({ name: el.textContent, ...el.getBoundingClientRect().toJSON() })))
+      expect(boxes.length).toBeGreaterThanOrEqual(5)
+      for (let i = 0; i < boxes.length; i++)
+        for (let j = i + 1; j < boxes.length; j++) {
+          const [a, b] = [boxes[i], boxes[j]]
+          const over = a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5
+          expect(over, `${a.name} over ${b.name}`).toBe(false)
+        }
+
+      // A share: the stop is SL-M, 1% under the average, on the tick.
+      await sheet.getByRole('button', { name: 'Stop' }).click()
+      const ticket = page.getByRole('dialog', { name: `Place Order - SELL ${SYMBOL}` })
+      await settled(page, ticket)
+      const trigger = Math.floor((HELD.average_price * 0.99) / 0.05 + 1e-6) * 0.05
+      await expect(ticket.getByRole('spinbutton', { name: 'Trigger Price' })).toHaveValue(
+        String(Number(trigger.toFixed(2)))
+      )
+      await expect(ticket.getByRole('combobox', { name: 'Price Type' })).toHaveText('SL-M')
+      await expect(ticket.getByRole('combobox', { name: 'Product' })).toHaveText('MIS')
+      await expect(ticket.getByTestId('ticket-outcome')).toContainText(/this closes 10 for about ₹[\d,.]+ less than you paid\./)
+      await page.screenshot({ path: info.outputPath('stop-ticket.png') })
+      expect(await ticketCuts(ticket)).toEqual([])
+      expect(sent, 'nothing is sent by opening a ticket').toEqual([])
     })
 
     test('Modify and Cancel from an order line, each sent once', async ({ page }, info) => {
@@ -1172,11 +1214,11 @@ for (const [layout, viewport] of [
       await page.clock.runFor(500)
       await tick(page, await socketOpened(served), ist(10, 0, 31), 2)
       const sheet = await openLine(page, /Buy 10 @/)
-      await expect(sheet.getByRole('button', { name: /^Exit/ })).toContainText('Sell 10 in the sandbox')
+      await expect(sheet.getByRole('button', { name: /^Exit(?! part)/ })).toContainText('Sell 10 in the sandbox')
       await expect(sheet.getByRole('button', { name: /^Add/ })).toContainText('in the sandbox')
       await page.screenshot({ path: info.outputPath('analyze-sheet.png') })
       await checkScreen(page)
-      await sheet.getByRole('button', { name: /^Exit/ }).click()
+      await sheet.getByRole('button', { name: /^Exit(?! part)/ }).click()
       const confirm = page.getByRole('dialog', { name: /^Exit .*: sell 10 at market\?$/ })
       await settled(page, confirm)
       await expect(confirm).toContainText('Analyze mode is on, so nothing goes to Upstox.')
