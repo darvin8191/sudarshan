@@ -1,0 +1,153 @@
+{
+  "about": "Closing orders against what is held (M5.20). One file for sudarshan/books/cover.py and frontend/src/sudarshan/books/cover.ts: each case is the rule's three inputs for one instrument and the whole answer. Lots of 65, as NIFTY's.",
+  "cases": [
+    {
+      "name": "a stop and a target each cover the whole long",
+      "held": {"MIS": 65},
+      "orders": [
+        {"id": "S1", "side": "SELL", "remaining": 65, "pricetype": "SL", "trigger": 88.0, "price": 87.1, "product": "MIS", "placed_at": 100},
+        {"id": "T1", "side": "SELL", "remaining": 65, "pricetype": "LIMIT", "trigger": 0, "price": 132.0, "product": "MIS", "placed_at": 110}
+      ],
+      "last_fill": {"side": "BUY", "at": 90, "quantity": 65},
+      "want": {"checked": true, "held": 65, "stops": ["S1"], "targets": ["T1"], "covered_stop": 65, "covered_target": 65, "excess_stop": 0, "excess_target": 0, "leftover": [], "effect": null}
+    },
+    {
+      "name": "the target filled and the stop is left working",
+      "held": {"MIS": 0},
+      "orders": [
+        {"id": "S1", "side": "SELL", "remaining": 65, "pricetype": "SL", "trigger": 88.0, "price": 87.1, "product": "MIS", "placed_at": 100}
+      ],
+      "last_fill": {"side": "SELL", "at": 200, "quantity": 65},
+      "want": {"checked": true, "held": 0, "stops": [], "targets": [], "covered_stop": 0, "covered_target": 0, "excess_stop": 0, "excess_target": 0, "leftover": ["S1"], "effect": "opens_short"}
+    },
+    {
+      "name": "half exited at market and the stop is still for all of it",
+      "held": {"MIS": 65},
+      "orders": [
+        {"id": "S1", "side": "SELL", "remaining": 130, "pricetype": "SL-M", "trigger": 88.0, "price": 0, "product": "MIS", "placed_at": 100}
+      ],
+      "last_fill": {"side": "SELL", "at": 200, "quantity": 65},
+      "want": {"checked": true, "held": 65, "stops": ["S1"], "targets": [], "covered_stop": 130, "covered_target": 0, "excess_stop": 65, "excess_target": 0, "leftover": [], "effect": null}
+    },
+    {
+      "name": "flat, and a buy stop placed after the last fill is a new entry",
+      "held": {"MIS": 0},
+      "orders": [
+        {"id": "E1", "side": "BUY", "remaining": 65, "pricetype": "SL", "trigger": 140.0, "price": 141.4, "product": "MIS", "placed_at": 300}
+      ],
+      "last_fill": {"side": "BUY", "at": 200, "quantity": 65},
+      "want": {"checked": true, "held": 0, "stops": [], "targets": [], "covered_stop": 0, "covered_target": 0, "excess_stop": 0, "excess_target": 0, "leftover": [], "effect": null}
+    },
+    {
+      "name": "a short covered by a market buy leaves its older buy stop working",
+      "held": {"NRML": 0},
+      "orders": [
+        {"id": "S2", "side": "BUY", "remaining": 65, "pricetype": "SL", "trigger": 132.0, "price": 133.35, "product": "NRML", "placed_at": 100},
+        {"id": "M1", "side": "BUY", "remaining": 65, "pricetype": "MARKET", "trigger": 0, "price": 0, "product": "NRML", "placed_at": 50}
+      ],
+      "last_fill": {"side": "BUY", "at": 200, "quantity": 65},
+      "want": {"checked": true, "held": 0, "stops": [], "targets": [], "covered_stop": 0, "covered_target": 0, "excess_stop": 0, "excess_target": 0, "leftover": ["S2"], "effect": "opens_long"}
+    },
+    {
+      "name": "a long converted from MIS to NRML is still covered by its MIS stop",
+      "held": {"MIS": 0, "NRML": 65},
+      "orders": [
+        {"id": "S1", "side": "SELL", "remaining": 65, "pricetype": "SL", "trigger": 88.0, "price": 87.1, "product": "MIS", "placed_at": 100}
+      ],
+      "last_fill": {"side": "BUY", "at": 90, "quantity": 65},
+      "want": {"checked": true, "held": 65, "stops": ["S1"], "targets": [], "covered_stop": 65, "covered_target": 0, "excess_stop": 0, "excess_target": 0, "leftover": [], "effect": null}
+    },
+    {
+      "name": "positions could not be worked out",
+      "held": null,
+      "orders": [
+        {"id": "S1", "side": "SELL", "remaining": 65, "pricetype": "SL", "trigger": 88.0, "price": 87.1, "product": "MIS", "placed_at": 100}
+      ],
+      "last_fill": {"side": "SELL", "at": 200, "quantity": 65},
+      "want": {"checked": false, "held": null, "stops": [], "targets": [], "covered_stop": 0, "covered_target": 0, "excess_stop": 0, "excess_target": 0, "leftover": [], "effect": null}
+    },
+    {
+      "name": "a sale of twice the long leaves a short, and the older sell stop would add to it",
+      "held": {"MIS": -65},
+      "orders": [
+        {"id": "S1", "side": "SELL", "remaining": 65, "pricetype": "SL", "trigger": 88.0, "price": 87.1, "product": "MIS", "placed_at": 100}
+      ],
+      "last_fill": {"side": "SELL", "at": 200, "quantity": 130},
+      "want": {"checked": true, "held": -65, "stops": [], "targets": [], "covered_stop": 0, "covered_target": 0, "excess_stop": 0, "excess_target": 0, "leftover": ["S1"], "effect": "adds_short"}
+    },
+    {
+      "name": "a short added to by a sale keeps its older sell stop entry unnamed",
+      "held": {"MIS": -130},
+      "orders": [
+        {"id": "E2", "side": "SELL", "remaining": 65, "pricetype": "SL", "trigger": 88.0, "price": 87.1, "product": "MIS", "placed_at": 100}
+      ],
+      "last_fill": {"side": "SELL", "at": 200, "quantity": 65},
+      "want": {"checked": true, "held": -130, "stops": [], "targets": [], "covered_stop": 0, "covered_target": 0, "excess_stop": 0, "excess_target": 0, "leftover": [], "effect": null}
+    },
+    {
+      "name": "a short left by a fill of unknown size names nothing",
+      "held": {"MIS": -65},
+      "orders": [
+        {"id": "S1", "side": "SELL", "remaining": 65, "pricetype": "SL", "trigger": 88.0, "price": 87.1, "product": "MIS", "placed_at": 100}
+      ],
+      "last_fill": {"side": "SELL", "at": 200},
+      "want": {"checked": true, "held": -65, "stops": [], "targets": [], "covered_stop": 0, "covered_target": 0, "excess_stop": 0, "excess_target": 0, "leftover": [], "effect": null}
+    },
+    {
+      "name": "a delivery sale from holdings is nobody's leftover",
+      "held": {"MIS": 0},
+      "orders": [
+        {"id": "H1", "side": "SELL", "remaining": 10, "pricetype": "LIMIT", "trigger": 0, "price": 1650.0, "product": "CNC", "placed_at": 100, "holdings": true}
+      ],
+      "last_fill": {"side": "SELL", "at": 200, "quantity": 10},
+      "want": {"checked": true, "held": 0, "stops": [], "targets": [], "covered_stop": 0, "covered_target": 0, "excess_stop": 0, "excess_target": 0, "leftover": [], "effect": null}
+    },
+    {
+      "name": "long in one product and short in another, and the stop is the long's own",
+      "held": {"MIS": 65, "NRML": -65},
+      "orders": [
+        {"id": "S1", "side": "SELL", "remaining": 65, "pricetype": "SL", "trigger": 88.0, "price": 87.1, "product": "MIS", "placed_at": 100}
+      ],
+      "last_fill": {"side": "SELL", "at": 200, "quantity": 65},
+      "want": {"checked": true, "held": 0, "stops": [], "targets": [], "covered_stop": 0, "covered_target": 0, "excess_stop": 0, "excess_target": 0, "leftover": [], "effect": null}
+    },
+    {
+      "name": "an order placed in the same instant as the fill is not older than it",
+      "held": {"MIS": 0},
+      "orders": [
+        {"id": "S1", "side": "SELL", "remaining": 65, "pricetype": "SL", "trigger": 88.0, "price": 87.1, "product": "MIS", "placed_at": 200}
+      ],
+      "last_fill": {"side": "SELL", "at": 200, "quantity": 65},
+      "want": {"checked": true, "held": 0, "stops": [], "targets": [], "covered_stop": 0, "covered_target": 0, "excess_stop": 0, "excess_target": 0, "leftover": [], "effect": null}
+    },
+    {
+      "name": "a part-filled target counts what is left of it",
+      "held": {"MIS": 130},
+      "orders": [
+        {"id": "T1", "side": "SELL", "remaining": 65, "pricetype": "LIMIT", "trigger": 0, "price": 132.0, "product": "MIS", "placed_at": 100},
+        {"id": "T2", "side": "SELL", "remaining": 0, "pricetype": "LIMIT", "trigger": 0, "price": 135.0, "product": "MIS", "placed_at": 105},
+        {"id": "B1", "side": "BUY", "remaining": 65, "pricetype": "LIMIT", "trigger": 0, "price": 95.0, "product": "MIS", "placed_at": 108}
+      ],
+      "last_fill": {"side": "SELL", "at": 200, "quantity": 65},
+      "want": {"checked": true, "held": 130, "stops": [], "targets": ["T1"], "covered_stop": 0, "covered_target": 65, "excess_stop": 0, "excess_target": 0, "leftover": [], "effect": null}
+    },
+    {
+      "name": "an order row that names no side leaves the instrument unchecked",
+      "held": {"MIS": 65},
+      "orders": [
+        {"id": "X1", "side": "", "remaining": 65, "pricetype": "SL", "trigger": 88.0, "price": 87.1, "product": "MIS", "placed_at": 100}
+      ],
+      "last_fill": null,
+      "want": {"checked": false, "held": null, "stops": [], "targets": [], "covered_stop": 0, "covered_target": 0, "excess_stop": 0, "excess_target": 0, "leftover": [], "effect": null}
+    },
+    {
+      "name": "nothing filled today and nothing held: resting orders are entries",
+      "held": {},
+      "orders": [
+        {"id": "E1", "side": "BUY", "remaining": 65, "pricetype": "LIMIT", "trigger": 0, "price": 95.0, "product": "MIS", "placed_at": 100}
+      ],
+      "last_fill": null,
+      "want": {"checked": true, "held": 0, "stops": [], "targets": [], "covered_stop": 0, "covered_target": 0, "excess_stop": 0, "excess_target": 0, "leftover": [], "effect": null}
+    }
+  ]
+}
