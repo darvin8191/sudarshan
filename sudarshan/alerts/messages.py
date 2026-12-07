@@ -151,6 +151,64 @@ def line(kind: str, update, today: date, *, found_later: bool = False) -> str:
     return f"{label}: {body}{FOUND_LATER if found_later else ''}"
 
 
+#: Lines of the order lane that are not an order's own news: listed after those that are.
+AFTER_ORDER_ALERTS = frozenset({"leftover", "excess"})
+
+
+def _order_words(order, places: int) -> tuple[str, bool]:
+    """'SELL stop for 65 (trigger ₹88.00)' and whether it is a stop, for one working order."""
+    side = clean(order.get("action"), 8).upper() or "ORDER"
+    kind = " ".join(str(order.get("pricetype") or "").upper().replace("_", " ").split())
+    left = quantity(int(order.get("remaining") or 0))
+    if kind in STOP_TYPES:
+        trigger = float(order.get("trigger_price") or 0)
+        at = f" (trigger {money(trigger, places)})" if trigger > 0 else ""
+        return f"{side} stop for {left}{at}", True
+    price = float(order.get("price") or 0)
+    at = f" (at {money(price, places)})" if price > 0 else ""
+    return f"{side} limit order for {left}{at}", False
+
+
+def leftover_line(symbol: str, exchange: str, held: int, effect: str, orders: list, today: date):
+    """A closing order left working after the position it closed is gone or has flipped (M5.20):
+    what it would do if it filled, and where to cancel it. ``orders``: mappings with ``action``,
+    ``remaining``, ``pricetype``, ``trigger_price`` and ``price``. Nothing is cancelled here."""
+    name = instrument(symbol, today)
+    places = 4 if clean(exchange, 12).upper() in CURRENCY_EXCHANGES else 2
+    way = "long" if effect.endswith("long") else "short"
+    words = [_order_words(order, places) for order in orders]
+    one = len(words) == 1
+    if one:
+        text, stop = words[0]
+        still = f"your {'older ' if held else ''}{text} is still working"
+        when = "If it triggers" if stop else "If it fills"
+    else:
+        listed = "; ".join(text for text, _stop in words)
+        older = "older " if held else ""
+        still = f"{quantity(len(words))} of your {older}orders are still working: {listed}"
+        when = "If one fills"
+    if held:
+        start = f"you are now {way} {quantity(abs(held))} {name}, and {still}"
+        does = f"it would add to the {way} you now hold"
+    else:
+        start = f"{name} is closed, but {still}"
+        does = f"it opens a new {way} position"
+    label = "Order left working" if one else "Orders left working"
+    return f"{label}: {start}. {when} {does}. Cancel {'it' if one else 'them'} in Orders."
+
+
+def excess_line(symbol: str, held: int, stop: bool, covered: int, excess: int, today: date) -> str:
+    """Working stops (or limit orders) on the closing side that add up to more than is held."""
+    name = instrument(symbol, today)
+    side, way = ("SELL", "short") if held > 0 else ("BUY", "long")
+    kind = "stops" if stop else "limit orders"
+    return (
+        f"More than you hold: {name}: you hold {quantity(abs(held))}, but {side} {kind} for "
+        f"{quantity(covered)} are working. The extra {quantity(excess)} would open a {way} "
+        "position. Cancel or reduce one in Orders."
+    )
+
+
 #: What the order book said about a pause, and what the owner can do when it could not say.
 BOOK_AFTER_PAUSE = {
     "checked": "the order book was checked",

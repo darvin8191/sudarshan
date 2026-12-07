@@ -221,7 +221,8 @@ class FakeOpenAlgo:
 
     ``/api/v1/telegram/notify`` records each body in ``bodies`` and answers as configured;
     ``/api/v1/orderbook`` and ``/api/v1/tradebook`` serve ``orders`` and ``trades`` (with
-    ``"mode": "analyze"`` when ``analyze``), or fail with ``book_status``. The market alerts'
+    ``"mode": "analyze"`` when ``analyze``), or fail with ``book_status``;
+    ``/api/v1/positionbook`` serves ``positions`` (or fails with ``positions_status``). The market alerts'
     push (M10.7) is opened with the push key, its items recorded in ``pushes``, and answered
     with ``screens`` (or ``push_status``).
     """
@@ -241,6 +242,8 @@ class FakeOpenAlgo:
         self.default = self.SENT
         self.orders: list[dict] = []
         self.trades: list[dict] = []
+        self.positions: list[dict] = []
+        self.positions_status = 200
         self.analyze = False
         self.book_status = 200
         self.pushes: list[list[dict]] = []
@@ -284,6 +287,12 @@ class FakeOpenAlgo:
         if path == "/api/v1/telegram/notify":
             self.bodies.append(payload)
             status, answer = self.answers.pop(0) if self.answers else self.default
+        elif path == "/api/v1/positionbook":
+            if self.positions_status != 200:
+                return self.positions_status, {"status": "error", "message": "broker error"}
+            status, answer = 200, {"status": "success", "data": self.positions}
+            if self.analyze:
+                answer["mode"] = "analyze"
         elif path in ("/api/v1/orderbook", "/api/v1/tradebook"):
             if self.book_status != 200:
                 return self.book_status, {"status": "error", "message": "broker error"}

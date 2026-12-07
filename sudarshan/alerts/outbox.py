@@ -20,7 +20,7 @@ so the order lane always keeps at least PER_MINUTE - MARKET_PER_MINUTE a minute,
 during a market storm waits at most the burst pause plus one gap. Each lane sends from its own
 task: a market message waiting on Telegram never holds a fill back. A burst is merged: a message
 waits COALESCE_S after the first alert for the rest of the burst, then lists every order waiting
-(one line per order, its newest state; up to MAX_LINES lines and MAX_CHARS characters, the rest
+(one line per order, its newest state, and after them any notice about an order left working; up to MAX_LINES lines and MAX_CHARS characters, the rest
 in the next message).
 
 Bounded: at most MAX_PENDING orders wait. Beyond that the oldest are dropped, and the next message
@@ -388,7 +388,10 @@ class Outbox:
     def _take(self) -> tuple[list[Alert], int]:
         batch: list[Alert] = []
         dropped, self._dropped = self._dropped, 0
-        for key in list(self._pending):
+        # Order alerts first: a notice about an order left working (leftover.py) never takes a
+        # line, or a message, ahead of a fill that waits with it.
+        after = messages.AFTER_ORDER_ALERTS
+        for key in sorted(self._pending, key=lambda key: self._pending[key].kind in after):
             alert = self._pending[key]
             full = len(batch) >= MAX_LINES
             if batch and (full or len(self._compose([*batch, alert], dropped)) > MAX_CHARS):

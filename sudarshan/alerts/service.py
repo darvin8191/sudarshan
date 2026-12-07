@@ -4,6 +4,7 @@
       -> OpenAlgo's WebSocket proxy, ws://127.0.0.1:8765
       -> this service: authenticate (the owner's API key), subscribe_orders, order_update frames
       -> OrderTracker (orders.py): is this change worth a message? claimed once in alerts.db
+      -> LeftoverDesk (leftover.py, M5.20): after a fill, is a closing order left working?
       -> Outbox (outbox.py): merged and paced -> POST 127.0.0.1:5000/api/v1/telegram/notify
       -> OpenAlgo's Telegram bot -> the owner's linked chat
 
@@ -49,6 +50,7 @@ from sudarshan.tasks import cancel_and_wait
 from . import __version__, loopback, messages
 from .config import ConfigError, Settings, setup_logging, switched_off
 from .health import health_document  # M18.1: the health document (served by the market API)
+from .leftover import LeftoverDesk  # M5.20: a closing order left working, told once
 from .market.config import MarketSettings, feed_url_of, http_port_of, market_on  # M10.1
 from .notices import LanePace, NoticeDesk  # M18.x: the server's own notices (deploy, backup)
 from .nudge import NudgeSender, is_sandbox, nudge_kind, receivers_for
@@ -61,7 +63,7 @@ from .reports_desk import (  # M15.7: the journal's reports
     off_reason,
     report_desk_for,
 )
-from .resync import Books, BookUnavailable, read_books
+from .resync import Books, BookUnavailable, HeldBooks, read_books, read_held
 from .signals_desk import OFF as SIGNALS_OFF  # M13.10 (AL2): TRINETRA's changes
 from .signals_desk import STARTING as SIGNALS_STARTING
 from .signals_desk import SignalsDesk
@@ -144,6 +146,7 @@ class AlertService:
         self.reports: ReportDesk | None = None  # M15.7: the journal's reports, as the journal says
         self.reports_off: str | None = None  # M15.7: why no report desk runs (health.py)
         self.signals: SignalsDesk | None = None  # M13.10 (AL2): TRINETRA's changes on Telegram
+        self.leftovers: LeftoverDesk | None = None  # M5.20: orders left with no position behind
         self.client: httpx.AsyncClient | None = None
         self._stop = asyncio.Event()
         self._state, self._detail = "starting", ""
@@ -181,6 +184,10 @@ class AlertService:
             )  # fmt: skip
             sender = asyncio.create_task(self.outbox.run(), name="order alerts: Telegram")
             ticker = asyncio.create_task(self._tick(), name="order alerts: clock")
+            # M5.20: after a fill, one look at the books on a task of its own (leftover.py); the
+            # fill is queued before it starts, and its notice goes after any order alert.
+            self.leftovers = LeftoverDesk(self.store, self._read_held, self._queue, self.clock)
+            leftovers = asyncio.create_task(self.leftovers.run(), name="order alerts: leftovers")
             # M18.x: tells what the deploy tool and the backup job recorded (notices.py). It does
             # not depend on the alert window or the order stream.
             self.notices = NoticeDesk(
@@ -237,7 +244,7 @@ class AlertService:
                 if nudger is not None:
                     await self.nudges.close()
                 # A cancel lost in httpx is sent again (M15.7: the report desk's task too).
-                await cancel_and_wait(sender, ticker, notices, nudger, reports, signals)
+                await cancel_and_wait(sender, ticker, notices, nudger, reports, signals, leftovers)
                 self.store.close()
                 self._set_state("stopped")
 
@@ -542,7 +549,10 @@ class AlertService:
         if books is not None:
             now = self.clock()
             for message in books.messages:
-                found += self.tracker.on_update(message, now, found_later=True)
+                alerts = self.tracker.on_update(message, now, found_later=True)
+                found += alerts
+                if books.live:  # M5.20: a fill found later may have left an order working
+                    self._note_fill(message, alerts, heard=False)
         if books is None:
             book = "unreadable"
         elif books.live:
@@ -594,7 +604,25 @@ class AlertService:
             self._nudge(message)
             return
         self._queue(alerts)
+        self._note_fill(message, alerts)
         self._nudge(message)
+
+    def _note_fill(self, message: dict, alerts: list[Alert], *, heard: bool = True) -> None:
+        """M5.20: a fill asks for one look at what its instrument's working orders now mean.
+        Only a note in memory here; the books are read by the desk's own task, after the alert."""
+        if not alerts or self.leftovers is None:
+            return
+        try:
+            self.leftovers.note(message, alerts, heard=heard)
+        except Exception:  # the notice is an extra; it must never cost an alert
+            self._throttle(logging.ERROR, "leftover", "a fill could not be noted for a check")
+            log.debug("leftover note failed", exc_info=True)
+
+    async def _read_held(self) -> HeldBooks:
+        """M5.20: positions, then orders and trades, with the key in use (resync.read_held)."""
+        if self.owner is None:
+            raise BookUnavailable("no OpenAlgo API key")
+        return await read_held(self.client, self.settings.openalgo_url, self.owner.api_key)
 
     def _nudge(self, message: dict) -> None:
         """Y17: tell the receivers switched on that an order changed (no order data goes). Only
@@ -620,7 +648,8 @@ class AlertService:
         for alert in alerts:
             log.info("order %s: %s", alert.key, alert.kind)
         if alerts:
-            self.stats["alerts"] += sum(1 for alert in alerts if alert.kind != "gap")
+            apart = ("gap", *messages.AFTER_ORDER_ALERTS)  # counted by their own desks
+            self.stats["alerts"] += sum(1 for alert in alerts if alert.kind not in apart)
             self.outbox.add(alerts)
 
     # ---- state ---------------------------------------------------------------------------------

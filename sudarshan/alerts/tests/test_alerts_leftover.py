@@ -1,0 +1,374 @@
+"""A closing order left working after its position is gone is told once, after the fill (M5.20)."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import date
+
+import pytest
+from alerts_fakes import (
+    API_KEY,
+    OPTION,
+    OWNER,
+    FakeOpenAlgo,
+    FakeProxy,
+    RunningClock,
+    book_row,
+    ist,
+    trade_row,
+    update,
+    wait_until,
+)
+
+from sudarshan.alerts import leftover, outbox
+from sudarshan.alerts.leftover import LeftoverDesk, judge, lines, moment
+from sudarshan.alerts.orders import Alert
+from sudarshan.alerts.owner import Owner
+from sudarshan.alerts.resync import BookUnavailable, HeldBooks
+from sudarshan.alerts.service import AlertService
+from sudarshan.alerts.store import Store
+
+TODAY = date(2026, 10, 21)
+KEY = f"NFO:{OPTION}"
+NAME = "NIFTY 21 OCT 25900 CE"
+STOP_LEFT = (
+    f"Order left working: {NAME} is closed, but your SELL stop for 65 (trigger ₹88.00) is still "
+    "working. If it triggers it opens a new short position. Cancel it in Orders."
+)
+
+
+def position(quantity=0, day_buy=65, day_sell=65, **fields) -> dict:
+    row = {
+        "symbol": OPTION, "exchange": "NFO", "product": "MIS", "quantity": quantity,
+        "average_price": 100.0, "day_buy_quantity": day_buy, "day_sell_quantity": day_sell,
+    }  # fmt: skip
+    return row | fields
+
+
+def order(order_id, status, action, at, **fields) -> dict:
+    return book_row(order_id, status, action=action, timestamp=f"21-Oct-2026 {at}", **fields)
+
+
+def stop(order_id="s1", at="10:01:00", quantity=65, **fields) -> dict:
+    kind = {"pricetype": "SL", "trigger_price": 88.0, "price": 87.0, "quantity": quantity}
+    return order(order_id, "open", "SELL", at, **(kind | fields))
+
+
+def target(order_id="t1", status="complete", at="10:01:30", **fields) -> dict:
+    return order(order_id, status, "SELL", at, **({"pricetype": "LIMIT", "price": 132.0} | fields))
+
+
+ENTRY = order("e1", "complete", "BUY", "10:00:00")
+
+
+def books(positions, orders, trades=()) -> HeldBooks:
+    return HeldBooks(list(positions), list(orders), list(trades), live=True)
+
+
+def told(positions, orders, trades=(), heard=None) -> list[str]:
+    judged = judge(KEY, books(positions, orders, trades), heard or {}, TODAY)
+    return [text for _said, _ids, text in lines(judged, TODAY)]
+
+
+# ---- the rule against OpenAlgo's rows -------------------------------------------------------
+
+
+def test_the_target_fills_and_the_older_stop_is_named():
+    assert told([position()], [ENTRY, stop(), target()]) == [STOP_LEFT]
+
+
+def test_an_order_placed_after_the_last_fill_is_never_named():
+    """Would fail if every working order on a flat instrument were named: a fresh entry stop
+    placed after the exit is a new idea. The same order placed before the fill is named."""
+    fresh = stop("s2", at="10:05:00")
+    assert told([position()], [ENTRY, target(at="10:02:00"), fresh]) == []
+    older = stop("s2", at="10:01:59")
+    assert len(told([position()], [ENTRY, target(at="10:02:00"), older])) == 1
+
+
+def test_a_fill_heard_on_the_stream_dates_a_target_that_rested():
+    """The book's time for the target is when it was placed (before the stop); the moment the
+    service heard it fill is what makes the stop the older order."""
+    rested = target(at="10:00:30")
+    assert told([position()], [ENTRY, stop(), rested]) == []
+    heard = {"t1": ist(2026, 10, 21, 10, 40).timestamp()}
+    assert told([position()], [ENTRY, stop(), rested], heard=heard) == [STOP_LEFT]
+
+
+def test_a_positions_row_one_fill_late_is_corrected_by_the_fills():
+    late = position(quantity=65, day_buy=65, day_sell=0)  # the target's fill is not in the row
+    judged = judge(KEY, books([late], [ENTRY, stop(), target()]), {}, TODAY)
+    assert judged.lagging and judged.answer["held"] == 0
+    assert [text for *_x, text in lines(judged, TODAY)] == [STOP_LEFT]
+
+
+def test_closing_orders_for_more_than_is_held():
+    rows = [position(quantity=65, day_buy=130, day_sell=65)]
+    entry = order("e1", "complete", "BUY", "10:00:00", quantity=130)
+    part_exit = order("x1", "complete", "SELL", "10:03:00")
+    assert told(rows, [entry, stop(quantity=130), part_exit]) == [
+        f"More than you hold: {NAME}: you hold 65, but SELL stops for 130 are working. The extra "
+        "65 would open a short position. Cancel or reduce one in Orders."
+    ]
+
+
+def test_a_fill_through_zero_says_the_older_stop_adds_to_the_short():
+    rows = [position(quantity=-65, day_buy=65, day_sell=130)]
+    through = order("x1", "complete", "SELL", "10:03:00", quantity=130)
+    assert told(rows, [ENTRY, stop(), through]) == [
+        f"Order left working: you are now short 65 {NAME}, and your older SELL stop for 65 "
+        "(trigger ₹88.00) is still working. If it triggers it would add to the short you now "
+        "hold. Cancel it in Orders."
+    ]
+
+
+def test_two_orders_left_are_one_line():
+    limit = target("t2", "open", at="10:01:10", price=140.0)
+    exit_ = order("x1", "complete", "SELL", "10:03:00")
+    assert told([position()], [ENTRY, stop(), limit, exit_]) == [
+        f"Orders left working: {NAME} is closed, but 2 of your orders are still working: SELL "
+        "stop for 65 (trigger ₹88.00); SELL limit order for 65 (at ₹140.00). If one fills it "
+        "opens a new short position. Cancel them in Orders."
+    ]
+
+
+def test_what_cannot_be_worked_out_says_nothing():
+    no_day_figures = {k: v for k, v in position().items() if not k.startswith("day_")}
+    judged = judge(KEY, books([no_day_figures], [ENTRY, stop(), target()]), {}, TODAY)
+    assert judged.answer["checked"] is False and lines(judged, TODAY) == []
+    # The trade book unread: a working order's fill cannot be told.
+    unread = HeldBooks([position()], [ENTRY, stop(), target(), target("t9", "open")], None, True)
+    assert judge(KEY, unread, {}, TODAY).answer["checked"] is False
+
+
+def test_a_part_fill_counts_what_the_trade_book_says():
+    rows = [position(quantity=40, day_buy=65, day_sell=25)]
+    part = target("t1", "cancelled")
+    judged = judge(KEY, books(rows, [ENTRY, stop(), part], [trade_row("t1", 25, 132.0)]), {}, TODAY)
+    assert judged.answer["held"] == 40 and judged.answer["excess_stop"] == 25
+
+
+def test_a_delivery_sale_from_holdings_is_left_out():
+    cash = {"symbol": "INFY", "exchange": "NSE", "product": "CNC"}
+    bought = order(
+        "b1", "complete", "BUY", "10:00:00", product="MIS", symbol="INFY", exchange="NSE"
+    )
+    sold = order("b2", "complete", "SELL", "10:02:00", product="MIS", symbol="INFY", exchange="NSE")
+    sale = stop("h1", at="09:30:00", pricetype="LIMIT", price=1500.0, **cash)
+    row = position(symbol="INFY", exchange="NSE")
+    judged = judge("NSE:INFY", books([row], [bought, sold, sale]), {}, TODAY)
+    assert judged.answer["checked"] and lines(judged, TODAY) == []
+    intraday = {**sale, "product": "MIS"}  # the same order as an intraday one is a leftover
+    judged = judge("NSE:INFY", books([row], [bought, sold, intraday]), {}, TODAY)
+    assert len(lines(judged, TODAY)) == 1
+
+
+def test_a_books_time_is_read_as_ist_or_not_at_all():
+    at = ist(2026, 10, 21, 10, 42, 5).timestamp()
+    for text in ("21-Oct-2026 10:42:05", "2026-10-21 10:42:05", "10:42:05", "10:42:05 21-10-2026"):
+        assert moment(text, TODAY) == at
+    assert moment("soon", TODAY) is None and moment("", TODAY) is None
+
+
+# ---- the desk: once, after the fill, never in the data path ---------------------------------
+
+
+@pytest.fixture
+def quick_looks(monkeypatch):
+    monkeypatch.setattr(leftover, "SETTLE_S", 0.05)
+    monkeypatch.setattr(leftover, "AGAIN_S", 0.15)
+
+
+class Reads:
+    def __init__(self, *answers):
+        self.answers, self.calls = list(answers), 0
+
+    async def __call__(self):
+        self.calls += 1
+        answer = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+def _desk(tmp_path, read):
+    queued: list[Alert] = []
+    clock = RunningClock(ist(2026, 10, 21, 10, 40))
+    desk = LeftoverDesk(Store(tmp_path / "alerts.db"), read, queued.extend, clock)
+    return desk, queued
+
+
+FILL = [Alert("t1", "filled", 65, "Filled: ...", ist(2026, 10, 21, 10, 40))]
+FLAT = books([position()], [ENTRY, stop(), target()])
+
+
+async def _run(desk, until, timeout=3.0):
+    task = asyncio.create_task(desk.run())
+    try:
+        await wait_until(until, timeout)
+        await asyncio.sleep(0.3)
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+def test_the_desk_tells_once_and_note_reads_nothing(tmp_path, quick_looks):
+    async def scenario():
+        read = Reads(FLAT)
+        desk, queued = _desk(tmp_path, read)
+        desk.note(update("t1", action="SELL"), FILL)
+        assert read.calls == 0 and queued == []  # the data path only made a note
+        await _run(desk, lambda: queued)
+        desk.note(update("t1", action="SELL"), FILL)  # the stream replays the fill
+        await _run(desk, lambda: read.calls == 2)
+        assert [a.line for a in queued] == [STOP_LEFT] and queued[0].kind == "leftover"
+        desk.store.close()
+        # A restart: another desk on the same file finds the claim.
+        again, queued_again = _desk(tmp_path, Reads(FLAT))
+        again.note(update("t1", action="SELL"), FILL)
+        await _run(again, lambda: again.stats["looks"] == 1)
+        assert queued_again == [] and again.stats["told"] == 0
+        again.store.close()
+
+    asyncio.run(scenario())
+
+
+def test_sandbox_fills_and_other_news_start_no_look(tmp_path, quick_looks):
+    async def scenario():
+        read = Reads(FLAT)
+        desk, queued = _desk(tmp_path, read)
+        desk.note(update("t1", mode="analyze"), FILL)
+        desk.note(update("t1"), [Alert("t1", "rejected", 0, "Rejected: ...", FILL[0].at)])
+        desk.note(update("t1"), [Alert("t1", "part", 10, "Part filled: ...", FILL[0].at)])
+        assert desk.health()["waiting"] == 0
+        desk.note(update("t1"), FILL)  # live, but OpenAlgo answers from the sandbox meanwhile
+        desk.read = Reads(HeldBooks([], [], None, live=False))
+        await _run(desk, lambda: desk.stats["looks"] == 1)
+        assert queued == [] and read.calls == 0
+        desk.store.close()
+
+    asyncio.run(scenario())
+
+
+def test_books_that_cannot_be_read_send_nothing_and_are_counted(tmp_path, quick_looks, caplog):
+    async def scenario():
+        read = Reads(BookUnavailable("OpenAlgo did not answer"))
+        desk, queued = _desk(tmp_path, read)
+        desk.note(update("t1"), FILL)
+        await _run(desk, lambda: read.calls == 2)  # the look, and the one further look
+        assert queued == [] and desk.stats["unread"] == 2 and desk.health()["waiting"] == 0
+        desk.store.close()
+
+    with caplog.at_level("INFO", logger="sudarshan.alerts"):
+        asyncio.run(scenario())
+    assert "Orders left working were not checked (1 times today)" in caplog.text
+
+
+def test_one_further_look_when_the_first_could_not_be_worked_out(tmp_path, quick_looks):
+    async def scenario():
+        unknown = books([{**position(), "day_buy_quantity": None}], [ENTRY, stop(), target()])
+        read = Reads(unknown, FLAT)
+        desk, queued = _desk(tmp_path, read)
+        desk.note(update("t1"), FILL)
+        await _run(desk, lambda: queued)
+        assert read.calls == 2 and [a.line for a in queued] == [STOP_LEFT]
+        # Still unknown at the further look: nothing is said, and no third look follows.
+        read = Reads(unknown)
+        desk.read = read
+        desk.note(update("t1"), FILL)
+        await _run(desk, lambda: read.calls == 2)
+        assert read.calls == 2 and len(queued) == 1 and desk.stats["not_checked"] == 3
+        desk.store.close()
+
+    asyncio.run(scenario())
+
+
+def test_a_notice_waits_behind_every_order_alert():
+    async def scenario():
+        sent: list[str] = []
+
+        async def send(text):
+            sent.append(text)
+            return outbox.SENT
+
+        box = outbox.Outbox(send, lambda: ist(2026, 10, 21, 10, 40))
+        at = ist(2026, 10, 21, 10, 40)
+        box.add([Alert("leftover:abc", "leftover", 0, STOP_LEFT, at)])
+        box.add([Alert("o1", "filled", 65, "Filled: BUY 65", at)])
+        batch, _dropped = box._take()
+        assert [alert.kind for alert in batch] == ["filled", "leftover"]
+
+    asyncio.run(scenario())
+
+
+# ---- the whole service against fakes --------------------------------------------------------
+
+
+def _lines(openalgo: FakeOpenAlgo) -> list[str]:
+    return [line for message in openalgo.messages for line in message.split("\n")[1:-1]]
+
+
+def test_the_fill_goes_first_then_the_notice_once(settings_for, fast, quick_looks, monkeypatch):
+    from sudarshan.alerts import service
+
+    monkeypatch.setattr(service, "RESYNC_RETRY_S", (0.05, 0.05))
+
+    async def scenario():
+        async with FakeProxy() as proxy, FakeOpenAlgo() as openalgo:
+            clock = RunningClock(ist(2026, 10, 21, 10, 40))
+            settings = settings_for(proxy, openalgo)
+            svc = AlertService(settings, owner_reader=lambda: Owner(OWNER, API_KEY), clock=clock)
+            task = asyncio.create_task(svc.run())
+            await wait_until(lambda: proxy.subscribed and openalgo.book_reads() == 1)
+            # The entry fills and a stop is placed: a look, and nothing to say.
+            openalgo.positions = [position(quantity=65, day_buy=65, day_sell=0)]
+            openalgo.orders = [ENTRY, stop()]
+            openalgo.trades = [trade_row("e1")]
+            await proxy.push(update("e1", "complete"))
+            await wait_until(lambda: openalgo.paths.count("/api/v1/tradebook") == 2)  # its look
+            # The target fills; the positions row is one fill late.
+            openalgo.orders = [ENTRY, stop(), target()]
+            openalgo.trades = [trade_row("e1"), trade_row("t1", 65, 132.0)]
+            before = len(openalgo.paths)
+            fill = {"action": "SELL", "pricetype": "LIMIT", "average_price": 132.0}
+            await proxy.push(update("t1", "complete", **fill))
+            await wait_until(lambda: len(openalgo.bodies) == 3)
+            assert _lines(openalgo) == [
+                f"Filled: BUY 65 {NAME} at ₹123.45 (MIS, NFO)",
+                f"Filled: SELL 65 {NAME} at ₹132.00 (MIS, NFO)",
+                STOP_LEFT,
+            ]
+            reads = [p for p in openalgo.paths[before:] if p.endswith("book")]
+            assert reads[:3] == [  # positions first, then orders, then trades
+                "/api/v1/positionbook", "/api/v1/orderbook", "/api/v1/tradebook",
+            ]  # fmt: skip
+            # A reconnect replays the book; the fill and the notice are not told again.
+            await proxy.drop_all()
+            await wait_until(lambda: proxy.connections == 2 and openalgo.book_reads() >= 3)
+            await asyncio.sleep(0.5)
+            assert len(openalgo.bodies) == 3
+            assert svc.leftovers.health()["told"] == 1 and svc.stats["alerts"] == 2
+            svc.stop("test")
+            await asyncio.wait_for(task, 10)
+            assert openalgo.open_connections == 0
+
+    asyncio.run(scenario())
+
+
+def test_analyze_mode_is_never_told_on_telegram(settings_for, fast, quick_looks):
+    async def scenario():
+        async with FakeProxy() as proxy, FakeOpenAlgo() as openalgo:
+            settings = settings_for(proxy, openalgo, SUDARSHAN_ORDER_ALERTS_SANDBOX="on")
+            svc = AlertService(settings, owner_reader=lambda: Owner(OWNER, API_KEY))
+            task = asyncio.create_task(svc.run())
+            await wait_until(lambda: proxy.subscribed)
+            openalgo.positions = [position()]
+            openalgo.orders = [ENTRY, stop(), target()]
+            await proxy.push(update("t1", "complete", action="SELL", mode="analyze"))
+            await wait_until(lambda: openalgo.bodies)
+            await asyncio.sleep(0.4)
+            assert len(openalgo.bodies) == 1 and "/api/v1/positionbook" not in openalgo.paths
+            svc.stop("test")
+            await asyncio.wait_for(task, 10)
+
+    asyncio.run(scenario())

@@ -20,6 +20,10 @@ none (order alerts switched off, ``SUDARSHAN_JOURNAL=off`` in alerts.env, no key
 taken, known before, sent, dropped, skipped, stale and unsure; null before the desk is built or
 while order alerts are off. Counts only: nothing TRINETRA wrote.
 
+``leftover_desk`` (M5.20) is the leftover desk's counts (``LeftoverDesk.health``): looks made after
+fills, notices told, looks where what is held could not be worked out, looks where the books could
+not be read, and instruments waiting for a look; null before the desk is built. Counts only.
+
 ``night_hours`` (M10.9, M20.4) says the owner's night hours in words, from alerts.env: "Night hours
 22:30 to 07:00: TRINETRA's messages that can wait are sent at 07:00.", that there are none, or why
 a value set for them was not used.
@@ -57,6 +61,7 @@ def health_document(service) -> dict:
         "telegram": dict(outbox.stats) if outbox is not None else None,
         "report_desk": report_desk_block(service),
         "signals_desk": signals_desk_block(service),
+        "leftover_desk": leftover_desk_block(service),
         "night_hours": night_words(
             service.settings.night_hours, service.settings.night_hours_problem
         ),
@@ -81,4 +86,10 @@ def report_desk_block(service) -> dict:
 def signals_desk_block(service) -> dict | None:
     """The signals desk's counts (M13.10), or None before it is built or with order alerts off."""
     desk = getattr(service, "signals", None)
+    return desk.health() if desk is not None else None
+
+
+def leftover_desk_block(service) -> dict | None:
+    """The leftover desk's counts (M5.20), or None before it is built or with order alerts off."""
+    desk = getattr(service, "leftovers", None)
     return desk.health() if desk is not None else None

@@ -17,6 +17,16 @@ from the trade book (summed per order, the price weighted). A rejection's reason
 book when Upstox sends one (M6.9); a rejection found without one names no reason. While OpenAlgo
 is in Analyze mode both answer from the sandbox and say so (``"mode": "analyze"``): those rows
 are sandbox orders, and the live book could not be checked.
+
+For a closing order left working (leftover.py, M5.20) the positions are read too, and FIRST:
+
+  POST /api/v1/positionbook {apikey} -> data: one row per position: symbol, exchange, product,
+                                        quantity, and for Upstox day_buy_quantity and
+                                        day_sell_quantity (what the row has taken in today)
+
+then the order book and the trade book (``read_held``). A fill that lands between the reads then
+shows in the order book and not in the row, which ``sudarshan/books/fills.py`` corrects; read the
+other way round it could not.
 """
 
 from __future__ import annotations
@@ -32,6 +42,7 @@ log = logging.getLogger("sudarshan.alerts")
 
 ORDERBOOK_PATH = "/api/v1/orderbook"
 TRADEBOOK_PATH = "/api/v1/tradebook"
+POSITIONBOOK_PATH = "/api/v1/positionbook"
 TIMEOUT_S = 20.0
 #: Exchanges a cancelled re-sync left to finish on their own (each ends within TIMEOUT_S).
 _LEFT_RUNNING: set[asyncio.Future] = set()
@@ -49,6 +60,18 @@ class Books:
         self.live = live
 
 
+class HeldBooks:
+    """The positions, then the day's orders and trades, as OpenAlgo's REST gives the rows.
+    ``trades`` is None when the trade book could not be read; ``live`` is False when any of the
+    answers came from the sandbox."""
+
+    def __init__(self, positions: list, orders: list, trades: list | None, live: bool):
+        self.positions = positions
+        self.orders = orders
+        self.trades = trades
+        self.live = live
+
+
 async def _post(client: httpx.AsyncClient, base_url: str, path: str, api_key: str) -> dict:
     url = base_url.rstrip("/") + path
     refused = loopback.refusal(url)
@@ -63,7 +86,7 @@ async def _post(client: httpx.AsyncClient, base_url: str, path: str, api_key: st
     except ValueError:
         body = None
     if answer.status_code != 200 or not isinstance(body, dict) or body.get("status") != "success":
-        raise BookUnavailable("OpenAlgo answered without the order book")
+        raise BookUnavailable("OpenAlgo answered without the book asked for")
     return body
 
 
@@ -107,6 +130,30 @@ async def read_books(client: httpx.AsyncClient, base_url: str, api_key: str) -> 
         fills = fills_by_order(trades if isinstance(trades, list) else [])
     messages = [as_update(row, fills, sandbox) for row in rows if isinstance(row, dict)]
     return Books([m for m in messages if m["orderid"]], live=not sandbox)
+
+
+async def read_held(client: httpx.AsyncClient, base_url: str, api_key: str) -> HeldBooks:
+    """The positions first, then the order book, then the trade book. Raises BookUnavailable when
+    the positions or the order book cannot be read; nothing after a sandbox answer is read."""
+    held = await _post(client, base_url, POSITIONBOOK_PATH, api_key)
+    positions = held.get("data")
+    if not isinstance(positions, list):
+        raise BookUnavailable("OpenAlgo's positions came back in an unexpected shape")
+    if held.get("mode") == "analyze":
+        return HeldBooks([], [], None, live=False)
+    book = await _post(client, base_url, ORDERBOOK_PATH, api_key)
+    data = book.get("data")
+    rows = data.get("orders") if isinstance(data, dict) else None
+    if not isinstance(rows, list):
+        raise BookUnavailable("OpenAlgo's order book came back in an unexpected shape")
+    if book.get("mode") == "analyze":
+        return HeldBooks([], [], None, live=False)
+    try:
+        answer = await _post(client, base_url, TRADEBOOK_PATH, api_key)
+        trades = answer.get("data") if answer.get("mode") != "analyze" else None
+    except BookUnavailable:
+        trades = None
+    return HeldBooks(positions, rows, trades if isinstance(trades, list) else None, live=True)
 
 
 def _number(value) -> float:

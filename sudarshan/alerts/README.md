@@ -9,6 +9,8 @@ Upstox Portfolio Stream Feed -> OpenAlgo's order adapter (in gunicorn) -> event 
   -> OpenAlgo's WebSocket proxy, ws://127.0.0.1:8765
   -> sudarshan-alerts: authenticate (the owner's API key), subscribe_orders
        after every subscription: the day's order book and trade book, once (resync.py)
+       after a fill: positions, then the order book, once (leftover.py, M5.20): a closing
+       order left working with no position behind it is told once, Live only; nothing is cancelled
   -> orders.py: is this change worth a message? claimed once in /var/lib/sudarshan-alerts/alerts.db
   -> outbox.py: merged and paced -> POST 127.0.0.1:5000/api/v1/telegram/notify
   -> OpenAlgo's Telegram bot -> the owner's linked chat
