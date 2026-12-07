@@ -241,7 +241,20 @@ def test_claims_reach_the_socket_and_a_reconnect_resubscribes_them(feed_env, fas
             await ff.wait_until(lambda: svc.http is not None)
             base = f"http://127.0.0.1:{svc.http_port}"
             async with httpx.AsyncClient(base_url=base) as http:
-                await ff.wait_until(lambda: svc.health()["subscriptions_live"])
+
+                def subscribed(socket: int) -> set:
+                    if len(fake.requests) <= socket:
+                        return set()
+                    return {k for r in fake.requests[socket] for k in r["data"]["instrumentKeys"]}
+
+                # health says live as soon as the socket is up; the base keys' subscribe frames
+                # reach the fake a few milliseconds later. Counted before they all had, ``sent``
+                # was one short and the count below went past sent + 2 without ever equalling it
+                # (CI, 7 Dec 2026): wait for every base key's frame first, as after the reconnect.
+                base_keys = set(svc.subs.desired())
+                await ff.wait_until(
+                    lambda: svc.health()["subscriptions_live"] and base_keys <= subscribed(0)
+                )
                 sent = len(fake.requests[0])
                 body = {"keys": {INFY: "full", NIFTY: "full", REL: "ltpc"}}
                 ok = (await http.put(f"/claims/{A}", json=body)).json()
@@ -261,16 +274,11 @@ def test_claims_reach_the_socket_and_a_reconnect_resubscribes_them(feed_env, fas
                 assert health["claims"] == {A: 3} and health["started_at"] == svc.started_at
                 await fake.sockets[0].close()  # Upstox drops the socket: all of it is sent again
 
-                def resubscribed() -> set:
-                    if len(fake.requests) < 2:
-                        return set()
-                    return {k for r in fake.requests[1] for k in r["data"]["instrumentKeys"]}
-
                 # health says live as soon as the new socket is up; the subscribe frames follow it
                 # by a few milliseconds, so wait for them too (seen on a loaded CI runner)
                 await ff.wait_until(
                     lambda: (
-                        svc.health()["subscriptions_live"] and {INFY, NIFTY, REL} <= resubscribed()
+                        svc.health()["subscriptions_live"] and {INFY, NIFTY, REL} <= subscribed(1)
                     )
                 )
                 assert len(fake.requests) == 2
