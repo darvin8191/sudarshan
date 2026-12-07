@@ -460,10 +460,94 @@ describe('Order book on a phone: the cards', () => {
     expect(screen.getByText('No cancelled orders')).toBeInTheDocument()
   })
 
+  // N14.3: at 10:30 the two working orders were third and sixth of seven, newest first.
+  it('puts the working orders first, in a group with their count, then the rest newest first', async () => {
+    const later = { ...FILLED, orderid: '1006', timestamp: '2026-10-20 11:05:00' } as Order
+    const waiting = {
+      ...WORKING,
+      orderid: '1007',
+      order_status: 'pending',
+      timestamp: '2026-10-20 09:10:00',
+    } as Order
+    await renderPhone(...ALL, later, waiting)
+    // Newest first would be 1006, 1001, 1002, 1003, 1004, 1005, 1007.
+    expect(shownOrders()).toEqual(['1001', '1002', '1007', '1006', '1003', '1004', '1005'])
+    const working = screen.getByRole('region', { name: 'Working (3)' })
+    expect(within(working).getByRole('list', { name: 'Working orders' }).children).toHaveLength(3)
+    const done = screen.getByRole('region', { name: 'Done today (4)' })
+    expect(within(done).getByRole('list', { name: 'Orders done today' }).children).toHaveLength(4)
+    // The page's sentence under its title is gone on a phone.
+    expect(screen.getByRole('heading', { name: 'Order Book' })).toBeInTheDocument()
+    expect(screen.queryByText('View and manage your orders')).toBeNull()
+  })
+
+  it('heads only the group a filter leaves, and none when it leaves nothing', async () => {
+    const tap = user()
+    await renderPhone(...ALL)
+    await tap.click(screen.getByRole('button', { name: /^Executed/ }))
+    expect(screen.queryByRole('region', { name: /^Working/ })).toBeNull()
+    expect(screen.getByRole('region', { name: 'Done today (1)' })).toBeInTheDocument()
+    await tap.click(screen.getByRole('button', { name: /^Open/ }))
+    expect(screen.getByRole('region', { name: 'Working (2)' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: /^Done today/ })).toBeNull()
+  })
+
+  it('says how far the last price stands from a working stop and a working limit, with the side', async () => {
+    const stop = { ...STOP, symbol: CALL, trigger_price: 88, price: 87.1 } as Order
+    await renderPhone(WORKING, stop, FILLED)
+    // No price yet: no distance, never one from a guess.
+    expect(document.querySelector('[data-distance]')).toBeNull()
+    act(() => {
+      feed.push(CALL, 'NFO', { ltp: 118 })
+      frames.flush()
+    })
+    expect(orderCard('1002').querySelector('[data-distance]')).toHaveTextContent(
+      'Last price ₹30.00 (25.4%) above the SELL trigger'
+    )
+    expect(orderCard('1001').querySelector('[data-distance]')).toHaveTextContent(
+      'Last price ₹50.00 (42.4%) below the SELL limit'
+    )
+    expect(orderCard('1003').querySelector('[data-distance]')).toBeNull()
+    act(() => {
+      feed.push(CALL, 'NFO', { ltp: 88 })
+      frames.flush()
+    })
+    expect(orderCard('1002').querySelector('[data-distance]')).toHaveTextContent(
+      'Last price is at the SELL trigger'
+    )
+  })
+
   it('says plainly when there are no orders', async () => {
     await renderPhone()
     expect(screen.getByText('No orders today')).toBeInTheDocument()
     expectUnavailable(screen.getByRole('button', { name: /Cancel all/ }))
+    // Read, and empty: the counts are known, and they are 0.
+    expect(screen.getByRole('button', { name: /^All/ })).toHaveTextContent('All0')
+  })
+
+  // N14.3: a count that has not been read is a dash, never 0.
+  it('shows a dash for every count until the order book has been read', async () => {
+    api.getOrders.mockReturnValue(new Promise(() => {}))
+    fakeScreen('phone')
+    renderBook('/orderbook', <OrderBook />)
+    const chips = within(screen.getByRole('group', { name: 'Show orders' })).getAllByRole('button')
+    expect(chips.map((chip) => chip.textContent)).toEqual([
+      'All—',
+      'Open—',
+      'Executed—',
+      'Rejected—',
+      'Cancelled—',
+    ])
+    expect(chips[0]).toHaveAccessibleName('All, count not read yet')
+  })
+
+  it('shows a dash for every count when the order book could not be read', async () => {
+    api.getOrders.mockRejectedValue(new Error('network'))
+    fakeScreen('phone')
+    renderBook('/orderbook', <OrderBook />)
+    await settle()
+    expect(screen.getByRole('button', { name: /^All/ })).toHaveTextContent('All—')
+    expect(document.querySelectorAll('[data-count="unread"]')).toHaveLength(5)
   })
 
   it('says Cancel all waits for the book before it is read', async () => {
@@ -1125,6 +1209,14 @@ describe('Order book without prices', () => {
     await renderPhone()
     expect(screen.getByText('Checking your login')).toBeInTheDocument()
     expect(screen.queryByText(/API key/)).toBeNull()
+  })
+
+  it('no Upstox login: every count is a dash, never 0', async () => {
+    auth.facts = { ...auth.facts, brokerSessionExpired: true }
+    await renderPhone()
+    expect(screen.getByText(/Upstox is not logged in today/)).toBeInTheDocument()
+    expect(document.querySelectorAll('[data-count="unread"]')).toHaveLength(5)
+    expect(screen.getByRole('button', { name: /^Open/ })).not.toHaveTextContent('0')
   })
 
   it('Upstox not logged in today: says so, with Auto login and Dashboard', async () => {

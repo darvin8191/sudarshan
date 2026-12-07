@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import type { PriceSource } from '@/sudarshan/books/prices'
 import type { Holding, Order, Position } from '@/types/trading'
-import { clockOf, figure, momentOf, orderState, sideOf, signedUnits, units } from './format'
+import {
+  clockOf,
+  distanceText,
+  figure,
+  momentOf,
+  orderState,
+  sideOf,
+  signedUnits,
+  units,
+} from './format'
 import { dayChangeOf } from './HoldingCards'
 import { filledText, priceText, remainingText } from './OrderCards'
 import { addProduct, realisedOf, splitAddsUp, splitOf, unrealisedOf } from './PositionCards'
@@ -222,5 +231,44 @@ describe('the holdings’ change on the day', () => {
     expect(day?.amount).toBeCloseTo(99, 6)
     expect(day?.percent).toBeCloseTo((99 / 116952) * 100, 6)
     expect(dayChangeOf([...rows, priced(holding('TCS', 5), { ltp: 3045.6 })])).toBeNull()
+  })
+})
+
+// N14.3: a working order's card says how far the last price stands from it.
+describe('the distance from the last price to a working order', () => {
+  const stop = { action: 'SELL', pricetype: 'SL', price: 87.1, trigger_price: 88 }
+  const limit = { action: 'BUY', pricetype: 'LIMIT', price: 1432.5, trigger_price: 0 }
+
+  it('reads a stop from its trigger and a limit from its price, with the side', () => {
+    expect(distanceText(stop, 118)).toBe('Last price ₹30.00 (25.4%) above the SELL trigger')
+    expect(distanceText({ ...stop, pricetype: 'SL-M' }, 80)).toBe(
+      'Last price ₹8.00 (10.0%) below the SELL trigger'
+    )
+    expect(distanceText(limit, 1440)).toBe('Last price ₹7.50 (0.5%) above the BUY limit')
+    expect(distanceText({ ...limit, price: '1432.50' }, 1400.05)).toBe(
+      'Last price ₹32.45 (2.3%) below the BUY limit'
+    )
+    expect(distanceText({ ...stop, action: 'buy', trigger_price: 150 }, 141.2)).toBe(
+      'Last price ₹8.80 (6.2%) below the BUY trigger'
+    )
+  })
+
+  it('says so when the last price is at it, and groups a large gap the Indian way', () => {
+    expect(distanceText(stop, 88)).toBe('Last price is at the SELL trigger')
+    expect(distanceText({ ...limit, price: 100000 }, 250000)).toBe(
+      'Last price ₹1,50,000.00 (60.0%) above the BUY limit'
+    )
+    // A currency contract's four decimals.
+    expect(distanceText({ ...limit, price: 83.1 }, 83.1025, 4)).toBe(
+      'Last price ₹0.0025 (0.0%) above the BUY limit'
+    )
+  })
+
+  it('says nothing for a market order, or when a figure is missing', () => {
+    expect(distanceText({ ...limit, pricetype: 'MARKET' }, 1440)).toBeNull()
+    expect(distanceText(stop, null)).toBeNull()
+    expect(distanceText(stop, 0)).toBeNull()
+    expect(distanceText({ ...stop, trigger_price: 0 }, 118)).toBeNull()
+    expect(distanceText({ ...limit, price: undefined }, 1440)).toBeNull()
   })
 })

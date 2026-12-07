@@ -23,10 +23,18 @@ import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
 import type { FeedLine, MarketOpen } from '@/sudarshan/dashboard/live'
 import { PRODUCT_MEANING, type Product } from '@/sudarshan/ticket/productPref'
 import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
-import { describe } from '@/sudarshan/watchlist/rows'
+import { describe, priceDecimals } from '@/sudarshan/watchlist/rows'
 import type { Order } from '@/types/trading'
 import { showToast } from '@/utils/toast'
-import { clockOf, figure, momentOf, type OrderState, orderState, units } from './format'
+import {
+  clockOf,
+  distanceText,
+  figure,
+  momentOf,
+  type OrderState,
+  orderState,
+  units,
+} from './format'
 import { modifyHeldWords, modifyMark, settleModifyMarks, useModifyMarks } from './ModifySheet'
 import { RepeatButton, RepeatTicket, rejectionWords, typeText } from './OrderSheet'
 import {
@@ -47,6 +55,7 @@ import {
   SentChip,
   SentNote,
   SideChip,
+  STALE,
   StaleBookNote,
   StatusChip,
   UNAVAILABLE,
@@ -62,8 +71,11 @@ import { useHeld, useLatest } from './useLatest'
 /**
  * The order book on a phone (M6.9): filter chips, one card per order with its
  * status in words, the last price of the working ones tick by tick, and a sheet
- * per order. Modify opens the page's own modify dialog and Cancel makes its own
- * cancel call; Cancel all is its cancel-all, after the same confirmation. The
+ * per order. The working orders come first, in a group of their own with their
+ * count, each stop or limit with how far the last price stands from it; the
+ * rest follow, newest first (N14.3). Modify opens the page's own modify (a
+ * sheet on a phone, N14.1) and Cancel makes its own cancel call; Cancel all is
+ * its cancel-all, after the same confirmation. The
  * rows themselves are the page's: the broker's pushes already change them the
  * moment they arrive (`orderFold`), and its re-reads confirm them.
  */
@@ -361,6 +373,19 @@ const OrderBoard = memo(function OrderBoard({
     filter === 'all'
       ? sorted
       : sorted.filter((order) => states.get(order.orderid)?.filter === filter)
+  // N14.3: what still works (or waits to be taken) first, then the rest; each newest first.
+  const waits = (order: BookOrder) => states.get(order.orderid)?.filter === 'open'
+  const groups = [
+    { id: 'working', title: 'Working', label: 'Working orders', rows: shown.filter(waits) },
+    {
+      id: 'done',
+      title: 'Done today',
+      label: 'Orders done today',
+      rows: shown.filter((order) => !waits(order)),
+    },
+  ].filter((group) => group.rows.length > 0)
+  // Before a read has answered (still reading, it failed, or no login) a count is not known.
+  const unread = orders.length === 0 && (loading || error !== null || access.state !== 'ready')
 
   const target =
     overlay?.row != null ? (sorted.find((order) => order.orderid === overlay.row) ?? null) : null
@@ -417,37 +442,57 @@ const OrderBoard = memo(function OrderBoard({
             hint={filter === 'all' ? 'Orders you place today show here.' : undefined}
           />
         ) : (
-          <ul aria-label="Orders" className="flex flex-col gap-2">
-            {shown.map((order) => {
-              const state = states.get(order.orderid) ?? orderState(order.order_status)
-              const live = state.working
-                ? priceOf.get(`${order.exchange}:${order.symbol}`)
-                : undefined
-              const words = state.working ? cancelWords(cancelOf(order.orderid)) : null
-              return (
-                <OrderCard
-                  key={order.orderid}
-                  orderid={order.orderid}
-                  symbol={order.symbol}
-                  exchange={order.exchange}
-                  action={order.action}
-                  product={order.product}
-                  quantity={filledText(order).text}
-                  filled={filledText(order).filled}
-                  prices={priceText(order)}
-                  state={state}
-                  time={clockOf(order.timestamp)}
-                  ltp={live ? live.ltp : null}
-                  tick={live ? live.tick : null}
-                  stale={live ? stale(feedRowOf(live)) : false}
-                  showLtp={live !== undefined}
-                  sentChip={words?.chip ?? null}
-                  sentNote={words?.note ?? (state.working ? changeOf(order.orderid) : null)}
-                  onOpen={openSheet}
-                />
-              )
-            })}
-          </ul>
+          groups.map((group) => (
+            <section
+              key={group.id}
+              data-order-group={group.id}
+              aria-labelledby={`sd-orders-${group.id}`}
+              className="flex flex-col gap-2"
+            >
+              <h2
+                id={`sd-orders-${group.id}`}
+                className="px-1 text-sm font-bold text-[color:var(--text-secondary)]"
+              >
+                {group.title} ({group.rows.length})
+              </h2>
+              <ul aria-label={group.label} className="flex flex-col gap-2">
+                {group.rows.map((order) => {
+                  const state = states.get(order.orderid) ?? orderState(order.order_status)
+                  const live = state.working
+                    ? priceOf.get(`${order.exchange}:${order.symbol}`)
+                    : undefined
+                  const words = state.working ? cancelWords(cancelOf(order.orderid)) : null
+                  const away =
+                    live && state.working
+                      ? distanceText(order, live.ltp, priceDecimals(order.exchange))
+                      : null
+                  return (
+                    <OrderCard
+                      key={order.orderid}
+                      orderid={order.orderid}
+                      symbol={order.symbol}
+                      exchange={order.exchange}
+                      action={order.action}
+                      product={order.product}
+                      quantity={filledText(order).text}
+                      filled={filledText(order).filled}
+                      prices={priceText(order)}
+                      state={state}
+                      time={clockOf(order.timestamp)}
+                      ltp={live ? live.ltp : null}
+                      tick={live ? live.tick : null}
+                      stale={live ? stale(feedRowOf(live)) : false}
+                      showLtp={live !== undefined}
+                      distance={away}
+                      sentChip={words?.chip ?? null}
+                      sentNote={words?.note ?? (state.working ? changeOf(order.orderid) : null)}
+                      onOpen={openSheet}
+                    />
+                  )
+                })}
+              </ul>
+            </section>
+          ))
         )}
       </>
     )
@@ -492,6 +537,8 @@ const OrderBoard = memo(function OrderBoard({
                 key={each.value}
                 type="button"
                 aria-pressed={on}
+                // A dash is read out as nothing: the name says what it stands for.
+                aria-label={unread ? `${each.label}, count not read yet` : undefined}
                 onClick={() => setFilter(each.value)}
                 className="group flex min-h-12 shrink-0 items-center outline-none"
               >
@@ -504,7 +551,11 @@ const OrderBoard = memo(function OrderBoard({
                   )}
                 >
                   {each.label}
-                  <span className="tabular-nums">{counts[each.value]}</span>
+                  {unread ? (
+                    <span data-count="unread">—</span>
+                  ) : (
+                    <span className="tabular-nums">{counts[each.value]}</span>
+                  )}
                 </span>
               </button>
             )
@@ -617,6 +668,7 @@ const OrderCard = memo(function OrderCard({
   tick,
   stale,
   showLtp,
+  distance,
   sentChip,
   sentNote,
   onOpen,
@@ -635,6 +687,8 @@ const OrderCard = memo(function OrderCard({
   tick: TickDirection | null
   stale: boolean
   showLtp: boolean
+  /** A working stop or limit: how far the last price stands from it, in words. */
+  distance: string | null
   /** Its cancel is held: "Cancel sent". */
   sentChip: string | null
   /** Its cancel got no answer: what to do before cancelling again. */
@@ -679,6 +733,17 @@ const OrderCard = memo(function OrderCard({
             <Last value={ltp} tick={tick} stale={stale} exchange={exchange} className="shrink-0" />
           )}
         </span>
+        {distance && (
+          <span
+            data-distance="true"
+            className={cn(
+              'text-xs leading-tight font-semibold',
+              stale ? STALE : 'text-[color:var(--text-secondary)]'
+            )}
+          >
+            {distance}
+          </span>
+        )}
         {sentNote && <SentNote text={sentNote} />}
       </button>
     </li>

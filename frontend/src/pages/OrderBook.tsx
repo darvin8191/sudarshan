@@ -503,7 +503,8 @@ export default function OrderBook() {
       {/* Page Header */}
       <div>
         <h1 className="text-3xl font-bold tracking-tight">Order Book</h1>
-        <p className="text-muted-foreground">View and manage your orders</p>
+        {/* SUDARSHAN N14.3: a phone's first screen keeps this line for the orders. */}
+        {!phone && <p className="text-muted-foreground">View and manage your orders</p>}
       </div>
 
       <Tabs defaultValue="orders" className="space-y-6">

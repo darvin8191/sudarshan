@@ -5,6 +5,8 @@
  * and one button. Nothing of it is cut, every control is a 48 dp target, and its title is on
  * screen. The second tap of a double tap presses nothing in it, three quick taps on its button
  * send one modify, and a modify whose answer is lost reads "not confirmed" on the order's card.
+ * The cards put the working orders first with their count and say how far the last price stands
+ * from a working stop; a count that has not been read is a dash.
  *
  * Nothing reaches a server. Every answer is a fixture here; the modify address is a fake that
  * counts what it is sent and answers as each test says, and every other order address is
@@ -94,7 +96,7 @@ test.afterEach(() => {
   expect(caught.others, 'an order call other than the fake modify').toEqual([])
 })
 
-async function serve(page: Page) {
+async function serve(page: Page, lapsed = false) {
   await page.route(
     (url) => !['localhost', '127.0.0.1'].includes(url.hostname),
     (route) => {
@@ -129,7 +131,7 @@ async function serve(page: Page) {
         user: 'owner',
         broker: 'upstox',
         api_key: 'test-key',
-        broker_session_expired: false,
+        broker_session_expired: lapsed,
         active_sessions: 1,
       })
     )
@@ -174,6 +176,9 @@ async function serve(page: Page) {
       caught.others.push(path)
       return route.fulfill(json({ status: 'error', message: 'This is a test: no order was sent.' }, 400))
     }
+    // With no Upstox login today the books cannot be read: the server says so.
+    if (lapsed && (path === 'positionbook' || path === 'orderbook'))
+      return route.fulfill(json({ status: 'error', message: 'Broker session expired' }, 403))
     switch (path) {
       case 'positionbook':
         return route.fulfill(json({ status: 'success', data: [POSITION] }))
@@ -228,11 +233,11 @@ const orderSheet = (page: Page) => page.getByRole('dialog', { name: 'NIFTY 25900
 const modify = (page: Page) => page.getByRole('dialog', { name: 'Modify NIFTY 25900 CE' })
 const centre = (box: Box) => [box.x + box.width / 2, box.y + box.height / 2] as const
 
-async function open(page: Page, larger: boolean) {
+async function open(page: Page, larger: boolean, lapsed = false) {
   if (larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
-  await serve(page)
+  await serve(page, lapsed)
   await page.goto('/orderbook')
-  await expect(card(page)).toBeVisible()
+  if (!lapsed) await expect(card(page)).toBeVisible()
   if (larger) await expect(page.locator('html')).toHaveAttribute('data-text', 'large')
 }
 
@@ -452,6 +457,59 @@ for (const screen of [
       await expect(sheet.getByRole('spinbutton', { name: 'Trigger price' })).toHaveValue('88.05')
       await expect(card(page).locator('[data-sent]')).toHaveCount(0)
       expect(caught.modifies).toHaveLength(1)
+    })
+  })
+}
+
+for (const screen of [
+  { name: '360 x 800', width: 360, height: 800, larger: false },
+  { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true },
+]) {
+  test.describe(`The order cards on the phone, ${screen.name} (N14.3)`, () => {
+    test.use({
+      viewport: { width: screen.width, height: screen.height },
+      hasTouch: true,
+      isMobile: true,
+    })
+
+    test('the working order comes first under its count, with its distance to the last price, whole', async ({
+      page,
+    }) => {
+      await open(page, screen.larger)
+      // Newest first the stop would be last of three: it is first, in its own group.
+      const order = await page
+        .locator('li[data-order]')
+        .evaluateAll((items) => items.map((item) => item.getAttribute('data-order')))
+      expect(order).toEqual(['S1', 'R1', 'B1'])
+      await expect(page.getByRole('region', { name: 'Working (1)' })).toBeVisible()
+      await expect(page.getByRole('region', { name: 'Done today (2)' })).toBeVisible()
+      const distance = card(page).locator('[data-distance]')
+      await expect(distance).toHaveText('Last price ₹30.00 (25.4%) above the SELL trigger')
+      await expect(card(page, 'B1').locator('[data-distance]')).toHaveCount(0)
+      const edge = (await card(page).boundingBox()) as Box
+      const words = (await distance.boundingBox()) as Box
+      expect(words.x).toBeGreaterThanOrEqual(edge.x)
+      expect(words.x + words.width).toBeLessThanOrEqual(edge.x + edge.width + 0.5)
+      expect(await distance.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true)
+      // The filter chips stay, with their counts; the page's sentence under its title is gone.
+      const chips = page.getByRole('group', { name: 'Show orders' })
+      await expect(chips.getByRole('button', { name: /^All/ })).toHaveText('All3')
+      await expect(chips.getByRole('button', { name: /^Open/ })).toHaveText('Open1')
+      await expect(page.getByText('View and manage your orders')).toHaveCount(0)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(screen.width)
+      expect(caught.modifies).toEqual([])
+    })
+
+    test('with no Upstox login the counts are dashes, never 0', async ({ page }) => {
+      await open(page, screen.larger, true)
+      await expect(page.getByText(/Upstox is not logged in today/)).toBeVisible()
+      const chips = page.getByRole('group', { name: 'Show orders' }).getByRole('button')
+      await expect(chips).toHaveCount(5)
+      for (const chip of await chips.all()) {
+        await expect(chip.locator('[data-count="unread"]')).toContainText('—')
+        await expect(chip).not.toContainText('0')
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(screen.width)
     })
   })
 }
