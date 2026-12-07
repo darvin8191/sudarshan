@@ -648,3 +648,39 @@ def test_the_levels_words():
         words.DAY_APPROXIMATE,
     ]
     assert gave[0] == words.HEADER
+
+
+# ---- the day report's line (N12.5) --------------------------------------------------------------
+def test_the_day_report_says_the_days_best_worst_and_minutes_below_zero(rig):  # noqa: F811
+    best_ms, worst_ms = ist_ms(DAY, "10:42:10"), ist_ms(DAY, "09:31:40")
+    row = lambda minute, pnl, **more: {  # noqa: E731
+        "minute": minute, "pnl_paise": pnl, "open_trades": 1, "complete": True,
+        "high_paise": pnl, "high_ms": best_ms, "low_paise": pnl, "low_ms": worst_ms, **more}  # fmt: skip
+
+    def write(tx):
+        tx.day_close_put("live", DAY, {"read_at": 1, "realised_paise": 300_000,
+                                       "unrealised_paise": 0}, 1)  # fmt: skip
+        tx.day_minute_put("live", DAY, row(571, -115_000), 1)
+        tx.day_minute_put("live", DAY, row(572, -40_000, complete=False, high_paise=None,
+                                           high_ms=None, low_paise=None, low_ms=None), 1)  # fmt: skip
+        tx.day_minute_put("live", DAY, row(573, -5_000, low_ms=worst_ms + 99), 1)
+        tx.day_minute_put("live", DAY, row(642, 420_000), 1)
+
+    rig.svc.store.write(OWNER, write)
+    rig.now = ist_ms(DAY, "15:50:00")
+    scenario(rig, lambda: reports.build_eod(rig.svc, DAY, rig.now))
+    (report,) = rig.svc.store.read(OWNER, lambda tx: tx.rows("report", kind="eod"))
+    # two complete minutes ended below zero; the incomplete one is not counted
+    assert (
+        "Day's path: best +₹4,200.00 at 10:42 · worst −₹1,150.00 at 09:31 · 2 minutes below zero"
+        in report["text"].split("\n")
+    )
+
+
+def test_a_day_with_nothing_recorded_has_no_path_line(rig):  # noqa: F811
+    rig.svc.store.write(OWNER, lambda tx: tx.day_close_put("live", DAY, {"read_at": 1}, 1))
+    rig.now = ist_ms(DAY, "15:50:00")
+    scenario(rig, lambda: reports.build_eod(rig.svc, DAY, rig.now))
+    (report,) = rig.svc.store.read(OWNER, lambda tx: tx.rows("report", kind="eod"))
+    assert "Day's path" not in report["text"]
+    assert words.day_path_line([5, 1], [5, 1], 0).endswith("never below zero")

@@ -3,6 +3,7 @@ import { Check, LoaderCircle, RefreshCw } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { formatNumber, groupedNumber } from '@/sudarshan/dashboard/format'
 import { journalData, problemOf, WORDS } from '../journal/api'
+import { DayLevels } from '../journal/DayLevels'
 import { Problem } from '../journal/parts'
 import { parseRupees, riskText } from '../journal/sheetForm'
 import type { SettingsSetReq } from '../journal/types'
@@ -146,6 +147,13 @@ export function Settings() {
           )
         })}
       </section>
+
+      {/* SUDARSHAN N12.5 (M16.6): the day's P&L levels; they share the settings' version. */}
+      <DayLevels
+        version={settings.version}
+        delivering={settings.alerts_on !== false}
+        onSaved={() => queryClient.invalidateQueries({ queryKey: [...REPORTS_KEY, 'settings'] })}
+      />
 
       <section aria-label="Capital" className={`${CARD} flex flex-col gap-2`}>
         <label htmlFor="capital" className="text-base font-bold">

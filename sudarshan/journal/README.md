@@ -153,6 +153,9 @@ claim: it reads the ticks the journal already follows for MAE and MFE.
   instant of the figure. A `day_level` row is never listed on the Reports page.
 - **The record on the phone** (`day_curve`, `GET /sudarshan/journal/api/day`): today's kept
   minutes, the best and the worst, and the figure of this instant.
+- **The Day report** gains one line from the record when the day has one: "Day's path: best
+  +₹4,200.00 at 10:42 · worst −₹1,150.00 at 09:31 · 12 minutes below zero" (complete minutes
+  that ended below zero).
 
 ## Units
 
