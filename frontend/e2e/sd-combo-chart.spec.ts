@@ -293,7 +293,8 @@ test.describe('a combination on the full phone chart at 360 x 800', () => {
       await target.dispatchEvent('pointerup')
       await expect(target).toHaveAttribute('data-picked', 'true')
     }
-    await expect(page.getByText('Picked: 25,800 PE, 26,000 CE')).toBeVisible()
+    // N11.4: each pick is a chip with its side and lots.
+    await expect(page.locator('[data-pick-chip]')).toHaveText([/Buy 1 x 25,800 PE/, /Buy 1 x 26,000 CE/])
     await page.getByRole('button', { name: 'Chart together' }).click()
     await expect(page).toHaveURL(/\/chart\?legs=/)
     await expect(page.getByRole('heading', { level: 1, name: 'NIFTY 25,800 PE / 26,000 CE strangle · 17 Nov' })).toBeVisible()

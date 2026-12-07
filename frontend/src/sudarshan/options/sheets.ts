@@ -22,6 +22,8 @@ export type Sheet =
   | { sheet: 'row'; key: string }
   /** M11.7 (N11.3): the order ticket of one leg of a payoff, by its EXCHANGE:SYMBOL. */
   | { sheet: 'payoffLeg'; key: string }
+  /** M4.13 (N11.4): a picked leg's side and lots on the Chain tab, by its EXCHANGE:SYMBOL. */
+  | { sheet: 'pick'; key: string }
 
 export function readSheet(state: unknown): Sheet | null {
   if (!state || typeof state !== 'object') return null
@@ -33,7 +35,10 @@ export function readSheet(state: unknown): Sheet | null {
     alert?: unknown
     key?: unknown
   }
-  if ((value.sheet === 'row' || value.sheet === 'payoffLeg') && typeof value.key === 'string')
+  if (
+    (value.sheet === 'row' || value.sheet === 'payoffLeg' || value.sheet === 'pick') &&
+    typeof value.key === 'string'
+  )
     return { sheet: value.sheet, key: value.key }
   if (value.sheet === 'underlying') return { sheet: 'underlying' }
   if (

@@ -17,7 +17,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Unplug } from 'lucide-react'
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
-import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { PlaceOrderDialog } from '@/components/trading/PlaceOrderDialog'
 import { cn } from '@/lib/utils'
 import { useThemeStore } from '@/stores/themeStore'
@@ -162,6 +162,7 @@ function ChainPage() {
   const params = useParams<{ exchange: string; underlying: string }>()
   const [query, setQuery] = useSearchParams()
   const navigate = useNavigate()
+  const location = useLocation()
   const exchange = foExchange(params.exchange)
   const underlying = (params.underlying ?? '').toUpperCase()
   const named = exchange !== null && /^[A-Z0-9&_-]{1,40}$/.test(underlying)
@@ -253,6 +254,16 @@ function ChainPage() {
       setQuery(params, { replace: true })
     },
     [query, setQuery]
+  )
+  // N11.4: the picked legs live in the address, so a reload keeps them.
+  const pickLegs = useCallback(
+    (text: string) => {
+      const params = new URLSearchParams(query)
+      if (text) params.set('picks', text)
+      else params.delete('picks')
+      setQuery(params, { replace: true, state: location.state })
+    },
+    [query, setQuery, location.state]
   )
   const pickUnderlying = useCallback(() => sheets.open({ sheet: 'underlying' }), [sheets.open])
   const openStrike = useCallback(
@@ -400,6 +411,8 @@ function ChainPage() {
                   onOpen={openStrike}
                   onStraddle={openStraddle}
                   onCombine={(legs) => navigate(comboPath({ legs }))}
+                  picks={query.get('picks')}
+                  onPicks={pickLegs}
                 />
               )}
               {tab === 'straddle' && access.apiKey && (

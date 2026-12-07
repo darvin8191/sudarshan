@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
-import { type ComboLeg, MAX_LEGS } from '@/sudarshan/chart/combination'
+import type { ComboLeg } from '@/sudarshan/chart/combination'
 import type { TickDirection } from '@/sudarshan/watchlist/rows'
 import { ChainRow, type ChainView, rowSignature } from './ChainRow'
 import type { ChainModel } from './model'
+import { PickBar } from './PickBar'
+import { MAX_PICKS, type Pick, picksText, readPicks } from './payoff'
 import { clockTime } from './TimedRefresh'
 import { around, SHOWN_SIDE } from './window'
-import { strikeWords } from './words'
 
 const VIEWS: Array<{ view: ChainView; label: string }> = [
   { view: 'price', label: 'Price' },
@@ -32,6 +33,8 @@ export function ChainTab({
   onOpen,
   onStraddle,
   onCombine,
+  picks: asked,
+  onPicks,
 }: {
   model: ChainModel
   /** Changes with the underlying or the expiry: the list starts again around the money. */
@@ -46,6 +49,12 @@ export function ChainTab({
   onStraddle?: (strike: number) => void
   /** The legs picked by a press, on the full chart together (M4.13, N1.5). Absent, no picking. */
   onCombine?: (legs: ComboLeg[]) => void
+  /**
+   * N11.4: the picked legs as the address holds them (`payoff.ts` `picksText`), and what to do
+   * when they change, so the picks survive a reload. Left out, they are kept here for this visit.
+   */
+  picks?: string | null
+  onPicks?: (text: string) => void
 }) {
   const [view, setView] = useState<ChainView>('price')
   const [shown, setShown] = useState<{ key: string; stage: 'near' | 'window' | 'all' }>({
@@ -77,30 +86,52 @@ export function ChainTab({
   const wings = model.rows.filter((row) => !row.live).length
   const maxOi = Math.max(0, ...rows.flatMap((row) => [row.ce?.oi ?? 0, row.pe?.oi ?? 0]))
 
-  // Legs picked by a press for one chart (N1.5): kept for this chain only, four at most.
-  const [picks, setPicks] = useState<{
-    key: string
-    legs: Array<{ strike: number; side: 'ce' | 'pe' }>
-  }>({ key: chainKey, legs: [] })
-  const picked = picks.key === chainKey ? picks.legs : []
+  // Legs picked by a press (N1.5), each with a side and lots (N11.4): four at most, of this chain
+  // only. A pick whose contract this chain does not list is not shown and is dropped on the next
+  // change.
+  const [own, setOwn] = useState<{ key: string; picks: Pick[] }>({ key: chainKey, picks: [] })
+  const legOf = useMemo(() => {
+    const byKey = new Map<string, { strike: number; side: 'ce' | 'pe'; lot: number | null }>()
+    for (const row of model.rows)
+      for (const side of ['ce', 'pe'] as const) {
+        const leg = row[side]
+        if (leg) byKey.set(leg.key, { strike: row.strike, side, lot: leg.lot })
+      }
+    return (pick: Pick) => byKey.get(`${pick.exchange}:${pick.symbol}`) ?? null
+  }, [model.rows])
+  const held = onPicks ? (readPicks(asked ?? null) ?? []) : own.key === chainKey ? own.picks : []
+  const picks = held.filter((each) => legOf(each) !== null)
+  const pickedKeys = new Set(picks.map((each) => `${each.exchange}:${each.symbol}`))
+  const state = useRef({ picks, onPicks, chainKey, rows: model.rows })
+  state.current = { picks, onPicks, chainKey, rows: model.rows }
+  const setPicks = useCallback((next: Pick[]) => {
+    const now = state.current
+    if (now.onPicks) now.onPicks(picksText(next))
+    else setOwn({ key: now.chainKey, picks: next })
+  }, [])
   const pick = useCallback(
-    (strike: number, side: 'ce' | 'pe') =>
-      setPicks((before) => {
-        const legs = before.key === chainKey ? before.legs : []
-        const had = legs.some((each) => each.strike === strike && each.side === side)
-        const next = had
-          ? legs.filter((each) => each.strike !== strike || each.side !== side)
-          : [...legs, { strike, side }].slice(-MAX_LEGS)
-        return { key: chainKey, legs: next }
-      }),
-    [chainKey]
+    (strike: number, side: 'ce' | 'pe') => {
+      const now = state.current
+      const leg = now.rows.find((row) => row.strike === strike)?.[side]
+      if (!leg) return
+      const had = now.picks.some(
+        (each) => each.symbol === leg.symbol && each.exchange === leg.exchange
+      )
+      setPicks(
+        had
+          ? now.picks.filter((each) => each.symbol !== leg.symbol || each.exchange !== leg.exchange)
+          : [
+              ...now.picks,
+              { exchange: leg.exchange, symbol: leg.symbol, side: 1 as const, lots: 1 },
+            ].slice(-MAX_PICKS)
+      )
+    },
+    [setPicks]
   )
-  const pickedLegs = picked.flatMap((each) => {
-    const leg = model.rows.find((row) => row.strike === each.strike)?.[each.side]
-    return leg ? [{ ...each, leg }] : []
-  })
-  const isPicked = (strike: number, side: 'ce' | 'pe') =>
-    picked.some((each) => each.strike === strike && each.side === side)
+  const isPicked = (strike: number, side: 'ce' | 'pe') => {
+    const leg = model.rows.find((row) => row.strike === strike)?.[side]
+    return leg ? pickedKeys.has(leg.key) : false
+  }
 
   const list = useRef<HTMLUListElement>(null)
   // biome-ignore lint/correctness/useExhaustiveDependencies: once for each chain, when its rows are first drawn
@@ -139,51 +170,22 @@ export function ChainTab({
         <span className="text-right">PUT</span>
       </p>
       {onCombine &&
-        (pickedLegs.length === 0 ? (
+        (picks.length === 0 ? (
           <p className="px-1 text-xs font-medium text-[color:var(--text-tertiary)]">
-            Press and hold a call or put to pick it; pick two to chart them together.
+            Press and hold a call or put to pick it, for its payoff; pick two to chart them
+            together.
             <span className="sr-only">
               {' '}
               With a keyboard or a screen reader, use the Pick button after each call and put.
             </span>
           </p>
         ) : (
-          <div
-            data-picked-bar="true"
-            className="sticky top-0 z-10 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-[0.875rem] border bg-card px-3 py-1 shadow-[var(--shadow-card)]"
-          >
-            <output className="min-w-0 flex-1 text-sm font-semibold">
-              Picked:{' '}
-              {pickedLegs
-                .map((each) => `${strikeWords(each.strike)} ${each.side === 'ce' ? 'CE' : 'PE'}`)
-                .join(', ')}
-            </output>
-            {pickedLegs.length >= 2 && (
-              <button
-                type="button"
-                onClick={() =>
-                  onCombine(
-                    pickedLegs.map(({ leg }) => ({
-                      exchange: leg.exchange,
-                      symbol: leg.symbol,
-                      side: 1,
-                      ratio: 1,
-                    }))
-                  )
-                }
-                className="inline-flex min-h-12 items-center rounded-[0.875rem] bg-primary px-3 text-sm font-semibold text-primary-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                Chart together
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setPicks({ key: chainKey, legs: [] })}
-              className="inline-flex min-h-12 items-center rounded-[0.875rem] px-3 text-sm font-semibold text-primary outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              Clear
-            </button>
-          </div>
+          <PickBar
+            picks={picks}
+            lotOf={(each) => legOf(each)?.lot ?? null}
+            onChange={setPicks}
+            onCombine={onCombine}
+          />
         ))}
       {view === 'oi' && model.oiFromSnapshot && (
         <p data-oi-as-of="true" className="text-xs font-semibold text-[color:var(--stale)]">

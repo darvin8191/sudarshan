@@ -658,7 +658,7 @@ test.describe('the options screen at 360 x 800', () => {
       expect(after.inside, 'Picked inside the screen').toBe(true)
       await page.screenshot({ path: info.outputPath(`pick-${leg}.png`) })
     }
-    await expect(page.getByText('Picked: 25,900 CE, 25,900 PE')).toBeVisible()
+    await expect(page.locator('[data-pick-chip]')).toHaveText([/Buy 1 x 25,900 CE/, /Buy 1 x 25,900 PE/])
     await expect(page.getByRole('dialog')).toHaveCount(0)
   })
 
@@ -1282,4 +1282,49 @@ test.describe('the payoff of picked legs: margin, and Trade the legs (N11.3)', (
     expect(checks.sideways, 'no sideways scroll').toBe(false)
     expect(checks.small, 'targets under 48 x 48').toEqual([])
   })
+})
+
+test.describe('picked legs on the Chain tab: a side and lots, and Payoff (N11.4)', () => {
+  const PICKS = '/options/NFO/NIFTY?picks=NFO:NIFTY17NOV2625900CE*1,NFO:NIFTY17NOV2626000CE*1'
+
+  for (const size of [
+    { name: '360 x 800', width: 360, height: 800 },
+    { name: '320 x 640', width: 320, height: 640 },
+  ])
+    test(`${size.name}: a chip opens its sheet; Sell and two lots reach the chip, the address and the payoff`, async ({ page }, info) => {
+      await page.setViewportSize({ width: size.width, height: size.height })
+      const { seen } = await serve(page, OPEN, PICKS)
+      const chips = page.locator('[data-pick-chip]')
+      await expect(chips).toHaveText([/Buy 1 x 25,900 CE/, /Buy 1 x 26,000 CE/])
+      const bar = await pageChecks(page, '[data-picked-bar]')
+      expect(bar.small, 'targets under 48 x 48 in the bar').toEqual([])
+      expect(bar.sideways, 'no sideways scroll').toBe(false)
+      expect(await axeFindings(page, '[data-picked-bar]')).toEqual([])
+
+      await chips.nth(1).tap()
+      const sheet = page.getByRole('dialog', { name: '26,000 CE' })
+      await settled(page, sheet)
+      await sheet.getByRole('button', { name: 'Sell' }).tap()
+      await sheet.getByRole('button', { name: 'One lot more' }).tap()
+      await expect(sheet.getByRole('status', { name: 'Lots' })).toHaveText('2')
+      const inSheet = await pageChecks(page, '[role="dialog"]')
+      expect(inSheet.small, 'targets under 48 x 48 in the sheet').toEqual([])
+      expect(inSheet.sideways).toBe(false)
+      expect(await axeFindings(page, '[role="dialog"]')).toEqual([])
+      await page.screenshot({ path: info.outputPath(`pick-sheet-${size.width}.png`) })
+      // Back closes the sheet and stays on the chain; what was set is kept.
+      await page.goBack()
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      await expect(chips).toHaveText([/Buy 1 x 25,900 CE/, /Sell 2 x 26,000 CE/])
+      await expect(page).toHaveURL(/picks=NFO%3ANIFTY17NOV2625900CE\*1%2CNFO%3ANIFTY17NOV2626000CE\*-2$/)
+      // A reload keeps the picks.
+      await page.reload()
+      await expect(chips).toHaveText([/Buy 1 x 25,900 CE/, /Sell 2 x 26,000 CE/])
+
+      await page.getByRole('link', { name: 'Payoff' }).tap()
+      await expect(page.getByRole('heading', { level: 1, name: PAYOFF_HEADING })).toBeVisible()
+      await expect(page.locator('[data-payoff-leg]')).toHaveCount(2)
+      await expect(page.locator('[data-payoff-leg]').nth(1)).toContainText('Sell 2 x 26,000 CE')
+      expect(seen.orders, 'no order was sent').toBe(0)
+    })
 })
