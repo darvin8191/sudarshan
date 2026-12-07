@@ -28,8 +28,8 @@ from sudarshan.alerts.tests.test_market_figure_alerts import (
 TODAY = date(2026, 12, 8)
 
 
-def fired(book: Book, key: str, now: int, **more) -> engine.Fire:
-    out = feed(book, key, now, **more).outcomes
+def fired(book: Book, key: str, now: int, *days, **more) -> engine.Fire:
+    out = feed(book, key, now, *days, **more).outcomes
     assert out and out[0].fire is not None, out
     return out[0].fire
 
@@ -51,6 +51,24 @@ def test_an_open_interest_change_says_what_it_counted_from():
         "(yesterday's last figure, 15:44) · price ₹112.40 (NFO)"
     )
     assert words.amounts(live, fire) == ("14.2L", "14.2L")
+
+
+def test_on_a_monday_the_session_before_is_named_never_called_yesterday():
+    """Review L3: Friday's last figure was "yesterday's" on a Monday."""
+    book, key = Book(), FUTURE["instrument_key"]
+    live = alert(FUTURE, "oi", LONG)
+    book.put(live)
+    monday, friday = date(2026, 12, 7), date(2026, 12, 4)
+    days = (monday, friday)
+    feed(book, key, at(15, 38, day=friday), friday, date(2026, 12, 3), oi=32_400_000,
+         ltp=1520.0, cp=1510.0)  # fmt: skip
+    feed(book, key, at(9, 15, 3, day=monday), *days, oi=32_500_000, ltp=1525.0, cp=1523.8)
+    fire = fired(book, key, at(10, 5, day=monday), *days, oi=34_200_000, ltp=1542.1, cp=1523.8)
+    assert words.describe(live, fire, monday) == (
+        "RELIANCE 29 DEC FUT long build-up",
+        "price ₹1,542.10, up 1.2% on Fri 4 Dec's close · open interest 3.42Cr, up 5.6% from "
+        "3.24Cr (Fri 4 Dec's last figure, 15:38)",
+    )
 
 
 def test_the_first_day_says_today_s_first_figure_with_its_time():
@@ -94,7 +112,7 @@ def test_each_build_up_state_is_named(what, price, oi, title):
     assert got == f"RELIANCE 29 DEC FUT {title}"
     assert ("open interest 10.6L, up 6.0%" in detail) is (oi > 1_000_000)
     assert ("open interest 9.4L, down 6.0%" in detail) is (oi < 1_000_000)
-    assert ("down 1.6% on yesterday's close" in detail) is (price < 1523.8)
+    assert ("down 1.6% on the previous close" in detail) is (price < 1523.8)
 
 
 def test_an_iv_fire_says_whose_figure_it_is():

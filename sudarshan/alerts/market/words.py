@@ -102,7 +102,7 @@ def describe(
     if alert.kind == "time":
         return _timed(alert, fire, name, feed)
     if alert.kind in spec.FIGURE_KINDS:
-        return _figure(alert, fire, name)
+        return _figure(alert, fire, name, today)
     if alert.kind == "volume":
         return f"{name} volume spike", _spike(alert, fire)
     way = "above" if fire.direction == UP else "below"
@@ -195,7 +195,18 @@ def amounts(alert: Alert, fire: engine.Fire) -> tuple[str, str]:
 
 
 #: Where an open interest change counts from, as every message says it.
-_ORIGIN = {figures.CLOSE: "yesterday's last figure", figures.FIRST: "today's first figure"}
+_ORIGIN = {figures.FIRST: "today's first figure"}
+
+
+def _session_before(seen: int, today: date) -> str:
+    """Whose figure the session before's is: "yesterday's" only when that session was the
+    calendar day before, else its day ("Fri 4 Dec's"), as the build-up board names it."""
+    day = datetime.fromtimestamp(seen / 1000, IST).date()
+    if day == today - timedelta(days=1):
+        return "yesterday's"
+    return f"{day:%a} {day.day} {day:%b}'s"
+
+
 BUILDUP_WORDS = {
     "long_buildup": "long build-up",
     "short_buildup": "short build-up",
@@ -204,13 +215,13 @@ BUILDUP_WORDS = {
 }
 
 
-def _figure(alert: Alert, fire: engine.Fire, name: str) -> tuple[str, str]:
+def _figure(alert: Alert, fire: engine.Fire, name: str, today: date) -> tuple[str, str]:
     """An open interest, IV or delta fire: the figure, what it is measured against, and the
     option's or future's last price when the frame carried one."""
     price = f" · price {amount(alert, fire.price)}" if fire.price else ""
     now = figure_text(alert, fire.value)
     if alert.kind == "oi":
-        return _oi(alert, fire, name, now, price)
+        return _oi(alert, fire, name, now, price, today)
     way = "above" if fire.direction == UP else "below"
     verb = f"crossed {way}" if alert.cond.mode == CROSS else f"is at or {way}"
     level = figure_text(alert, fire.level)
@@ -220,7 +231,9 @@ def _figure(alert: Alert, fire: engine.Fire, name: str) -> tuple[str, str]:
     return f"{name} delta {verb} {level}", f"now {now}{put}{price}"
 
 
-def _oi(alert: Alert, fire: engine.Fire, name: str, now: str, price: str) -> tuple[str, str]:
+def _oi(
+    alert: Alert, fire: engine.Fire, name: str, now: str, price: str, today: date
+) -> tuple[str, str]:
     rise = "up" if fire.direction == UP else "down"
     what = alert.params["what"]
     if not fire.base or fire.figure is None:  # not known: say the alert's own threshold
@@ -232,14 +245,19 @@ def _oi(alert: Alert, fire: engine.Fire, name: str, now: str, price: str) -> tup
     # yesterday's figure with its minute, today's with its second (it may be the open's own)
     when = _hm(seen) if origin == figures.CLOSE else _hms(seen)
     moved = _number(abs(figures.change_percent(fire.value, fire.base)))
-    since = f"from {oi_text(fire.base)} ({_ORIGIN.get(origin, _ORIGIN[figures.FIRST])}, {when})"
+    if origin == figures.CLOSE:  # the session before: named unless it was yesterday (L3)
+        before = _session_before(seen, today)
+        since = f"from {oi_text(fire.base)} ({before} last figure, {when})"
+    else:
+        before = "the previous"  # its day is not known here
+        since = f"from {oi_text(fire.base)} ({_ORIGIN[figures.FIRST]}, {when})"
     if what == "change":
         return f"{name} open interest {rise} {moved}%", f"now {now}, {since}{price}"
     detail = f"open interest {now}, {rise} {moved}% {since}"
     if fire.price and close:
         gap = abs(Decimal(fire.price - close) / close * 100).quantize(Decimal("0.1"), ROUND_HALF_UP)
         side = "up" if fire.price > close else "down"
-        lead = f"price {amount(alert, fire.price)}, {side} {_number(gap)}% on yesterday's close"
+        lead = f"price {amount(alert, fire.price)}, {side} {_number(gap)}% on {before} close"
         detail = f"{lead} · {detail}"
     return f"{name} {BUILDUP_WORDS[what]}", detail
 
