@@ -688,6 +688,12 @@ describe('the options page', () => {
     fireEvent.click(call) // Enter or Space on a button is its click
     await settle()
     expect(call).toHaveAttribute('aria-pressed', 'true')
+    // v0.21.0 phone review L4: pressed, it reads "Picked" (it used to look the same), and it
+    // sits under the side's figures, in room the side makes for it, never over the price.
+    expect(call.querySelector('[aria-hidden="true"]:not(svg)')?.textContent).toBe('Picked')
+    expect(put.querySelector('[aria-hidden="true"]:not(svg)')?.textContent).toBe('Pick')
+    expect(call.className).toContain('bottom-1')
+    expect(call.parentElement?.className).toContain('has-[[data-pick]:focus-visible]:pb-[3.5rem]')
     expect(screen.getByText('Picked: 25,900 CE')).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(document.querySelector('[data-strike="25900"] [data-leg="CE"]')).toHaveAttribute(
