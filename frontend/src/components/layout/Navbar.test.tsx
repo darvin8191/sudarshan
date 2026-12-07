@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -167,7 +167,26 @@ describe('Navbar menu sheet groups', () => {
     const names = within(system)
       .getAllByRole('link')
       .map((link) => link.textContent)
-    expect(names).toEqual(['Profile', 'Logs', 'Docs'])
+    expect(names).toEqual(['Profile', 'Logs'])
+  })
+
+  // SUDARSHAN (v0.21.0 polish): both menus had a Docs entry that opened docs.openalgo.in,
+  // another product's site, under a word that reads as this app's own help.
+  it('links to no other product site from the menu sheet or the profile menu', async () => {
+    const user = userEvent.setup()
+    const elsewhere = () => document.querySelectorAll('a[href*="openalgo.in"]')
+
+    const sheet = await openSheet('/dashboard')
+    expect(within(sheet).queryByRole('link', { name: /docs/i })).toBeNull()
+    expect(elsewhere()).toHaveLength(0)
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    await user.click(screen.getByRole('button', { name: 'Open user menu' }))
+    const menu = await screen.findByRole('menu')
+    expect(within(menu).getByRole('menuitem', { name: 'Profile' })).toBeVisible()
+    expect(within(menu).queryByRole('menuitem', { name: /docs/i })).toBeNull()
+    expect(elsewhere()).toHaveLength(0)
   })
 
   it('opens the phone chart from Trading on a phone', async () => {

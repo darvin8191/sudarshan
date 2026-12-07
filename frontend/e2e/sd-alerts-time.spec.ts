@@ -618,3 +618,60 @@ test.describe('a volume spike on a share, upright (M10.2 type 4)', () => {
     })
   })
 })
+
+/**
+ * v0.21.0 alerts report, left open: at 320 x 640 the heading "Market alerts" took two lines beside
+ * its two buttons ("Market" over "alerts"). It reads on one line: under 384 px a size smaller, so
+ * at 360 px its buttons fit beside it; where they do not (320 px, Larger text) they go under it.
+ * Each case: one line, never cut, no sideways scroll, both buttons whole, 48 x 48 at least and
+ * never over the heading.
+ */
+for (const { width, height, text, beside } of [
+  { width: 320, height: 640, text: 'plain', beside: false },
+  { width: 320, height: 640, text: 'large', beside: false },
+  { width: 360, height: 800, text: 'plain', beside: true },
+] as const) {
+  test.describe(`the Market alerts heading at ${width} x ${height}, ${text} text`, () => {
+    test.use({ viewport: { width, height }, hasTouch: true, isMobile: true })
+
+    test('reads on one line, its buttons whole, with no sideways scroll', async ({ page }, info) => {
+      if (text === 'large') await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      await serve(page)
+      const found = await page.evaluate(() => {
+        const doc = document.documentElement
+        const heading = document.querySelector('h1') as HTMLElement
+        const range = document.createRange()
+        range.selectNodeContents(heading)
+        const lines = new Set([...range.getClientRects()].map((at) => Math.round(at.top))).size
+        const head = heading.getBoundingClientRect()
+        const buttons = ['Alert settings', 'New'].map((name) => {
+          const button = [...document.querySelectorAll('button')].find(
+            (each) => (each.getAttribute('aria-label') ?? each.textContent?.trim()) === name
+          ) as HTMLElement
+          const box = button.getBoundingClientRect()
+          return { name, left: box.left, right: box.right, top: box.top, width: box.width, height: box.height }
+        })
+        return {
+          sideways: doc.scrollWidth > doc.clientWidth,
+          width: doc.clientWidth,
+          lines,
+          cut: heading.scrollWidth > heading.clientWidth + 0.5,
+          head: { left: head.left, right: head.right, bottom: head.bottom },
+          buttons,
+        }
+      })
+      info.annotations.push({ type: 'found', description: JSON.stringify(found) })
+      expect.soft(found.sideways, 'sideways scroll').toBe(false)
+      expect.soft(found.lines, 'lines the heading takes').toBe(1)
+      expect.soft(found.cut, 'the heading is cut').toBe(false)
+      for (const button of found.buttons) {
+        expect.soft(button.right, `${button.name} reaches past the screen`).toBeLessThanOrEqual(found.width + 0.5)
+        expect.soft(button.width >= 47.5 && button.height >= 47.5, `${button.name} under 48 x 48`).toBe(true)
+        const besideIt = button.left >= found.head.right - 0.5
+        expect.soft(besideIt || button.top >= found.head.bottom - 0.5, `${button.name} over the heading`).toBe(true)
+        if (beside) expect.soft(besideIt, `${button.name} beside the heading`).toBe(true)
+      }
+      await page.screenshot({ path: info.outputPath(`alerts-heading-${width}-${text}.png`) })
+    })
+  })
+}

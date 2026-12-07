@@ -759,12 +759,15 @@ class MarketRuntime:
         return self._next_line_id(), channels
 
     def _delivered(self, ids: list[int], status: str, reason: str) -> None:
-        """The market lane's answer for each message's fires (M10.5)."""
+        """The market lane's answer for each message's fires (M10.5), with the messages that
+        carried each (alerts report L7: the record's attempts stayed 0)."""
         now = self._now()
+        lane = self.lane
         for event_id in ids:
             if event_id >= 0:
+                tries = lane.attempts(event_id) if lane is not None else None
                 self._submit(self.store.set_delivery, OWNER, event_id, "telegram", status, reason,
-                             now)  # fmt: skip
+                             now, tries)  # fmt: skip
             self._resolve(event_id, "telegram", status)
         self._push_settled([event_id for event_id in ids if event_id >= 0], "telegram")
 

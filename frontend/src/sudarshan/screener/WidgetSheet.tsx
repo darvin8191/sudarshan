@@ -8,7 +8,7 @@ import { screenerApi } from './api'
 import { guarded, noteWritten } from './dashboardWrites'
 import { DASHBOARD_KEY, STATE_KEY } from './keys'
 import { putRow } from './stateCache'
-import { clausesOf } from './tree'
+import { asGroup, clausesOf } from './tree'
 import type {
   ScreenerState,
   ScreenRow,
@@ -154,7 +154,7 @@ export function WidgetSheet({
     })
   }
 
-  const clauses = screen ? clausesOf(screen.spec.where).filter((clause) => clause.on) : []
+  const clauses = screen ? clausesOf(asGroup(screen.spec.where)).filter((clause) => clause.on) : []
   const values = card?.value_clauses ?? []
   const sort = card?.sort_by ?? null
   const kinds: Array<[WidgetKind, string]> = [

@@ -207,6 +207,58 @@ def test_what_became_of_each_message_is_reported(quick, script, expected):
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize(
+    ("script", "tries"),
+    [
+        ([], 1),
+        ([(DROP, "")], 1),
+        ([(UNCONFIRMED, "")] * 3, 3),
+        ([(RETRY, ""), (RETRY, "")], 3),
+    ],
+)
+def test_each_fire_is_told_with_the_messages_that_carried_it(quick, script, tries):
+    """Alerts report L7: a delivery's attempts stayed 0 in the record. ``attempts`` counts each
+    message that carried the fire (a retry and an unconfirmed try too) and is read while the fire
+    is told; the lane forgets it after."""
+
+    async def scenario():
+        sender, told = Sender(*script), []
+
+        def record(ids, status, reason):
+            told.extend((event_id, market.attempts(event_id)) for event_id in ids)
+
+        market = MarketLane(sender.lane(MARKET), lambda: AT, Pacer(), record)
+        market.add([line(1), line(2)])
+        tasks = await _running(market)
+        try:
+            await wait_until(lambda: told, 3)
+        finally:
+            await _cancel(tasks)
+        assert told == [(1, tries), (2, tries)]
+        assert market.attempts(1) == market.attempts(2) == 0
+
+    asyncio.run(scenario())
+
+
+def test_a_fire_too_old_before_any_message_is_told_with_no_attempt(quick):
+    async def scenario():
+        later, told = AT + lane.MAX_AGE + timedelta(seconds=1), []
+
+        def record(ids, status, reason):
+            told.extend((event_id, status, market.attempts(event_id)) for event_id in ids)
+
+        market = MarketLane(Sender().lane(MARKET), lambda: later, Pacer(), record)
+        market.add([line(1), line(2, at=later)])
+        tasks = await _running(market)
+        try:
+            await wait_until(lambda: len(told) == 2, 3)
+        finally:
+            await _cancel(tasks)
+        assert told == [(1, "not_sent", 0), (2, "sent", 1)]
+
+    asyncio.run(scenario())
+
+
 def test_a_market_alert_is_not_sent_after_5_minutes(quick):
     async def scenario():
         sender, results = Sender((RETRY, ""), (RETRY, "")), Results()

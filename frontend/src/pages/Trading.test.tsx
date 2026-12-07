@@ -380,6 +380,8 @@ describe('terminal header', () => {
     const menu = await screen.findByRole('menu')
     expect(within(menu).getByRole('menuitem', { name: 'Profile' })).toBeVisible()
     expect(within(menu).getByRole('menuitem', { name: 'Logout' })).toBeVisible()
+    // SUDARSHAN (v0.21.0 polish): no Docs entry opening another product's site.
+    expect(within(menu).queryByRole('menuitem', { name: /docs/i })).toBeNull()
   })
 })
 

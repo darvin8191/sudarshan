@@ -30,6 +30,28 @@ export function groupOf(kind: GroupKind, children: Node[]): Group {
       : { none: children }
 }
 
+/**
+ * What a stored screen's `where` can hold. The page always saves a group; the service also takes a
+ * single bare condition and `not` around one node (spec.py), which only a screen made through its
+ * API has.
+ */
+export type StoredNode = Node | { not: StoredNode }
+
+function readNode(node: StoredNode): Node {
+  if ('not' in node) return groupOf('none', [readNode(node.not)])
+  return isGroup(node) ? groupOf(kindOf(node), childrenOf(node).map(readNode)) : node
+}
+
+/**
+ * A stored `where` as the builder edits it (v0.21.0 screener report, left open 4): a bare
+ * condition is a group of one that must match, `not` a group of one that must match none. The
+ * same screen in the builder's words; a tree the page wrote comes back as it was.
+ */
+export function asGroup(where: StoredNode): Group {
+  const node = readNode(where)
+  return isGroup(node) ? node : groupOf('all', [node])
+}
+
 export function nodeAt(root: Group, path: Path): Node | null {
   let node: Node = root
   for (const index of path) {
