@@ -188,7 +188,7 @@ const BUTTON =
 
 export function TradeLegs({ legs, sandbox }: { legs: readonly PayoffLeg[]; sandbox: boolean }) {
   const ordered = tradeOrder(legs)
-  const of = `${sandbox ? 'sandbox' : 'live'}:${ordered.map((leg) => `${leg.key}*${leg.side * leg.lots}`).join(',')}`
+  const of = `${sandbox ? 'sandbox' : 'broker'}:${ordered.map((leg) => `${leg.key}*${leg.side * leg.lots}`).join(',')}`
   const [run, setRun] = useState<{
     of: string
     done: Record<string, Outcome>
