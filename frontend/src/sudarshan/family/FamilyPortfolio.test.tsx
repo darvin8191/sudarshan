@@ -108,6 +108,129 @@ describe('the reader', () => {
   })
 })
 
+// v0.21.0 B1: the Upstox tab as the service sends it, seen in the readiness run: `live: null`
+// and its holdings as the `upstox` part; its custom-tab view is empty. Two shares worth
+// ₹3,500.00 at ₹3,400.00 cost, previous close ₹3,450.00, and one worth ₹90.00.
+const upstoxTab = (level: 'view' | 'restricted' = 'view') => ({
+  id: 1,
+  name: 'Upstox',
+  kind: 'upstox',
+  level,
+  expires_at: null,
+})
+const upstoxRow = (masked = false) => ({
+  instrument_key: 'NSE_EQ|SYNTH1',
+  exchange: 'NSE',
+  symbol: 'SYNTH1',
+  name: 'Synthetic One',
+  ...(masked
+    ? {}
+    : {
+        qty_u: 1_000_000,
+        avg_price_u: 3_400 * 10_000,
+        pnl_paise: 10_000,
+      }),
+  last_price_u: 3_500 * 10_000,
+  close_price_u: 3_450 * 10_000,
+})
+const smallRow = (masked = false) => ({
+  instrument_key: 'NSE_EQ|SYNTH2',
+  exchange: 'NSE',
+  symbol: 'SYNTH2',
+  name: 'Synthetic Two',
+  ...(masked ? {} : { qty_u: 1_000_000, avg_price_u: 100 * 10_000, pnl_paise: -1_000 }),
+  last_price_u: 90 * 10_000,
+  close_price_u: 90 * 10_000,
+})
+const upstoxPortfolio = ({
+  masked = false,
+  state = 'ok',
+  level = 'view' as 'view' | 'restricted',
+} = {}) =>
+  portfolio({
+    tabs: [upstoxTab(level)],
+    summary: {
+      read_at: Date.now() - 4_000,
+      entries: [
+        {
+          tab: { id: 1, name: 'Upstox', kind: 'upstox', system: true },
+          live: null,
+          upstox: {
+            state,
+            read_at: state === 'ok' ? Date.now() - 4_000 : null,
+            note: null,
+            holdings: state === 'ok' ? [upstoxRow(masked), smallRow(masked)] : [],
+          },
+        },
+      ],
+    },
+  })
+const emptyCustomView = { rows: [], totals: live(0, 0).totals }
+
+describe('the Upstox tab (v0.21.0 B1)', () => {
+  it('is worth what its holdings are worth, in the summary and in the tab, never Hidden or 0', async () => {
+    const router = routeFetch({
+      '/family/api/portfolio/tabs/1': ok(tabAnswer(1, emptyCustomView)),
+      '/family/api/portfolio': ok(upstoxPortfolio()),
+    })
+    mount()
+    const shared = await screen.findByTestId('shared-value')
+    await waitFor(() => expect(shared.textContent).toContain('3,590.00'))
+    expect(shared.textContent).not.toContain('Hidden')
+    // today: (3,500 - 3,450) x 1 + (90 - 90) x 1
+    expect(screen.getByTestId('shared-today').textContent).toContain('50.00')
+    const value = await screen.findByTestId('tab-value')
+    expect(value.textContent).toContain('3,590.00')
+    expect(value.textContent).not.toMatch(/₹0\.00/)
+    // overall gain: 100.00 - 10.00
+    expect(screen.getByTestId('tab-gain').textContent).toContain('90.00')
+    const holdings = screen.getByRole('list', { name: 'Holdings' })
+    expect(within(holdings).getByText('Synthetic One')).toBeTruthy()
+    expect(within(holdings).getByText('Synthetic Two')).toBeTruthy()
+    expect(screen.getByRole('link', { name: /on Holdings/ }).getAttribute('href')).toBe(
+      '/family/holdings'
+    )
+    // its empty custom-tab view is never read
+    expect(router.urls().some((url) => url.startsWith('/family/api/portfolio/tabs/'))).toBe(false)
+  })
+
+  it('is Hidden for a member whose mask took the quantities and P&L', async () => {
+    routeFetch({
+      '/family/api/portfolio/tabs/1': ok(tabAnswer(1, emptyCustomView)),
+      '/family/api/portfolio': ok(upstoxPortfolio({ masked: true })),
+    })
+    mount()
+    const shared = await screen.findByTestId('shared-value')
+    await waitFor(() => expect(shared.textContent).toContain('Hidden'))
+    expect(shared.textContent).not.toMatch(/\d/)
+    const value = await screen.findByTestId('tab-value')
+    expect(value.textContent).toContain('Hidden')
+    expect(screen.getByTestId('tab-gain').textContent).toContain('Hidden')
+  })
+
+  it('is not known, never 0, while Upstox is still being read', async () => {
+    routeFetch({
+      '/family/api/portfolio/tabs/1': ok(tabAnswer(1, emptyCustomView)),
+      '/family/api/portfolio': ok(upstoxPortfolio({ state: 'reading' })),
+    })
+    mount()
+    const value = await screen.findByTestId('tab-value')
+    expect(value.textContent).toBe('-')
+    expect(screen.getByTestId('shared-value').textContent).toBe('-')
+  })
+
+  it('shared with limited detail shows the holdings by name and no money', async () => {
+    routeFetch({
+      '/family/api/portfolio/tabs/1': ok(tabAnswer(1, emptyCustomView)),
+      '/family/api/portfolio': ok(upstoxPortfolio({ masked: true, level: 'restricted' })),
+    })
+    mount()
+    expect(await screen.findByText('Synthetic One')).toBeTruthy()
+    expect(screen.queryByTestId('tab-value')).toBeNull()
+    expect(screen.getByText(/Shared with limited detail/)).toBeTruthy()
+  })
+})
+
 describe('Portfolio screen', () => {
   it('shows the summary first, with the sums', async () => {
     routeFetch({

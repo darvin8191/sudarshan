@@ -1185,6 +1185,32 @@ def test_l7_the_internal_route_and_the_family_doors_refuse_one_list_of_headers()
                                                "X-Forwarded-Proto", "X-Forwarded-Host"}  # fmt: skip
 
 
+@pytest.mark.parametrize("origin", ["https://example.invalid", "null", "http://127.0.0.1:5000"])
+def test_f1_a_browser_page_is_a_404_at_the_internal_route_and_its_seal_stays_unused(
+    bridge, lists, origin
+):
+    """Security review v0.21.0, F1: a request that names an Origin came from a page in a browser,
+    never from the family service. It is refused before its body is read, as the other sealed
+    routes refuse it, so the seal it carried is still good for the service that made it. Fails on
+    the old code: the request with an Origin was answered 200 with the shared list."""
+    import blueprints.sudarshan_screener as screener
+
+    assert bp_module.BROWSER_HEADERS == screener.BROWSER_HEADERS
+    blob = internal_seal(list_ids=[lists["swing"]])
+    refused = post_internal(bridge, blob, {"Origin": origin})
+    assert refused.status_code == 404 and b"Swing" not in refused.data
+    assert post_internal(bridge, blob).status_code == 200
+
+
+def test_the_family_service_names_no_origin_when_it_asks_for_the_lists():
+    """The other half of F1: the one caller of the route must never send what it refuses."""
+    import inspect
+
+    from sudarshan.family import internal_client
+
+    assert "origin" not in inspect.getsource(internal_client).lower()
+
+
 def test_m3_the_share_ops_and_their_note_leave_no_descriptor_open(bridge, family, lists):
     """fd-audit (F7): the note lives in the vault (its engine built once, a session per read or
     write) and the list check reads OpenAlgo's table with the session removed after."""

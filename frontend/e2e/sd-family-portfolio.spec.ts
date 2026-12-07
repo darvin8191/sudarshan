@@ -4,7 +4,9 @@
  * tab row's right edge. The tab carries words for a screen reader (`sr-only`, placed absolutely),
  * and a tab row that is not positioned let them escape its clipping: the page grew wider than the
  * phone and the bottom bar slid below the screen. At 360 x 800, and at 320 x 640 with Larger
- * text, the page keeps the phone's width and the bar stays on the screen. Nothing reaches a
+ * text, the page keeps the phone's width and the bar stays on the screen. And the shared Upstox
+ * tab (v0.21.0 B1): its worth is its holdings' (the service sends them as the summary's `upstox`
+ * part, with `live: null`), never the ₹0.00 of its empty custom-tab view. Nothing reaches a
  * server: every answer is a fixture here. Every value is synthetic.
  *
  *   npx playwright test -c playwright.sd.config.ts e2e/sd-family-portfolio.spec.ts
@@ -60,24 +62,67 @@ const ME = {
   expires_at: 9_999_999_999_999,
 }
 
-async function serve(page: Page) {
+/** The Upstox tab as the service sends it: two holdings worth ₹42,500.00 at the read. */
+const UPSTOX = { id: 9, name: 'Upstox', kind: 'upstox', level: 'view', expires_at: null }
+const holding = (symbol: string, qty: number, avg: number, last: number, close: number, pnl: number) => ({
+  instrument_key: `NSE_EQ|${symbol}`,
+  exchange: 'NSE',
+  symbol,
+  name: `${symbol} Limited`,
+  qty_u: qty * 1_000_000,
+  avg_price_u: avg * 10_000,
+  last_price_u: last * 10_000,
+  close_price_u: close * 10_000,
+  pnl_paise: pnl * 100,
+})
+
+async function serve(page: Page, upstox = false) {
   const now = Date.now()
   const answers: Record<string, () => ReturnType<typeof json>> = {
     '/family/api/me': () => ok(ME),
     '/family/api/portfolio': () =>
-      ok({
-        read_at: now - 4_000,
-        state: 'ok',
-        words: null,
-        hidden: [],
-        tabs: [1, 2, 3, 4].map(tab),
-        summary: {
-          entries: [1, 2, 3, 4].map((id) => ({
-            tab: { id, name: NAMES[id - 1] },
-            live: live(id * 100_000_00),
-          })),
-        },
-      }),
+      upstox
+        ? ok({
+            read_at: now - 4_000,
+            state: 'ok',
+            words: null,
+            hidden: ['funds'],
+            tabs: [UPSTOX],
+            summary: {
+              read_at: now - 4_000,
+              entries: [
+                {
+                  tab: { id: 9, name: 'Upstox', kind: 'upstox', system: true },
+                  live: null,
+                  upstox: {
+                    state: 'ok',
+                    read_at: now - 4_000,
+                    note: null,
+                    holdings: [
+                      holding('SYNTHA', 10, 3_400, 3_500, 3_450, 1_000),
+                      holding('SYNTHB', 5, 1_400, 1_500, 1_490, 500),
+                    ],
+                  },
+                },
+              ],
+            },
+          })
+        : ok({
+            read_at: now - 4_000,
+            state: 'ok',
+            words: null,
+            hidden: [],
+            tabs: [1, 2, 3, 4].map(tab),
+            summary: {
+              entries: [1, 2, 3, 4].map((id) => ({
+                tab: { id, name: NAMES[id - 1] },
+                live: live(id * 100_000_00),
+              })),
+            },
+          }),
+    // The Upstox tab's custom-tab view is empty: the page must not read it for the tab's worth.
+    '/family/api/portfolio/tabs/9': () =>
+      ok({ tab: UPSTOX, read_at: now - 3_000, state: 'ok', words: null, hidden: [], view: live(0) }),
     '/family/api/portfolio/tabs/1': () =>
       ok({ tab: tab(1), read_at: now - 3_000, state: 'ok', words: null, hidden: [], view: live(100_000_00) }),
   }
@@ -153,6 +198,34 @@ for (const screen of [
         .soft(at.barBottom, 'the bottom bar ends on the screen')
         .toBeLessThanOrEqual(screen.height)
       await info.attach(`family-portfolio-${screen.width}`, {
+        body: await page.screenshot(),
+        contentType: 'image/png',
+      })
+    })
+
+    test('the shared Upstox tab is worth its holdings, never ₹0.00, and fits the phone', async ({
+      page,
+    }, info) => {
+      if (screen.larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      await serve(page, true)
+      const asked: string[] = []
+      page.on('request', (request) => asked.push(new URL(request.url()).pathname))
+      await page.goto('/family/portfolio')
+      await expect(page.getByTestId('tab-value')).toContainText('42,500.00')
+      await expect(page.getByTestId('shared-value')).toContainText('42,500.00')
+      await expect(page.getByTestId('tab-gain')).toContainText('1,500.00')
+      await expect(page.getByTestId('tab-value')).not.toContainText('₹0.00')
+      await expect(page.getByRole('link', { name: /on Holdings/ })).toBeVisible()
+      expect(asked, 'the empty custom-tab view is not read').not.toContain('/family/api/portfolio/tabs/9')
+      const at = await page.evaluate(() => ({
+        scroll: document.documentElement.scrollWidth,
+        client: document.documentElement.clientWidth,
+        barBottom: (document.querySelector('nav[aria-label="Family"]') as HTMLElement).getBoundingClientRect()
+          .bottom,
+      }))
+      expect.soft(at.scroll, 'no sideways page scroll').toBeLessThanOrEqual(at.client)
+      expect.soft(at.barBottom, 'the bottom bar ends on the screen').toBeLessThanOrEqual(screen.height)
+      await info.attach(`family-portfolio-upstox-${screen.width}`, {
         body: await page.screenshot(),
         contentType: 'image/png',
       })

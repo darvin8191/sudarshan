@@ -87,6 +87,9 @@ export const ROLE_WORDS: Record<Role, { label: string; line: string }> = {
 
 export type StatusKind = 'active' | 'invited' | 'locked' | 'suspended' | 'removed'
 
+/** An invited member with no open invite link: the next step is Invite on the member's card. */
+export const NO_OPEN_LINK = 'Invited · no open link'
+
 export interface StatusChip {
   kind: StatusKind
   label: string
@@ -98,7 +101,10 @@ export function statusOf(card: MemberCard, now: number): StatusChip {
   if (card.status === 'suspended') return { kind: 'suspended', label: 'Suspended' }
   if (card.status === 'invited') {
     const end = card.invite_expires_at
-    return end !== null && end > now
+    // v0.21.0 L1: no open invite (none made yet, or one that ended and the service dropped) is
+    // not an expired link: a member just added read "link expired" before any link existed.
+    if (end === null) return { kind: 'invited', label: NO_OPEN_LINK }
+    return end > now
       ? { kind: 'invited', label: `Invited · expires ${clockOf(end)}` }
       : { kind: 'invited', label: 'Invited · link expired' }
   }
