@@ -39,6 +39,8 @@ import { KillSwitchNote } from '@/sudarshan/risk/RiskBanner'
 import { ChargesLine } from '@/sudarshan/ticket/ChargesLine'
 // SUDARSHAN B5 (M5.9): the margin the order needs and the funds available; it holds nothing back.
 import { MarginLine } from '@/sudarshan/ticket/MarginLine'
+// SUDARSHAN M5.20 (N9.2): what an order opened from a position would make or lose. Words only.
+import { OutcomeLine, outcomeText } from '@/sudarshan/ticket/OutcomeLine'
 // SUDARSHAN (v0.17.0 review L3): a Repeat of a stop the price has passed says so before Place.
 import { PassedTriggerLine, passedTriggerText } from '@/sudarshan/ticket/PassedTriggerLine'
 import { SettlementLine } from '@/sudarshan/ticket/SettlementLine'
@@ -566,6 +568,25 @@ export function PlaceOrderDialog({
         sandbox
       )
     : null
+  // SUDARSHAN M5.20 (N9.2): from the boxes as they stand, against the position's average.
+  const closes = fromPosition
+    ? outcomeText(fromPosition, {
+        action: formAction,
+        priceType: formPriceType,
+        price: formPrice,
+        trigger: formTriggerPrice,
+        quantity: formQuantity,
+        ltp: mergedData.ltp,
+        tickSize,
+      })
+    : null
+  const described = [
+    `${fieldId}-summary`,
+    passed ? `${fieldId}-passed` : '',
+    closes ? `${fieldId}-outcome` : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -936,6 +957,8 @@ export function PlaceOrderDialog({
 
         {/* SUDARSHAN (v0.17.0 review L3): outside the body, so it is on screen when Place is. */}
         {passed && <PassedTriggerLine id={`${fieldId}-passed`} text={passed} />}
+        {/* SUDARSHAN M5.20 (N9.2): beside it, what the order would make or lose from the average. */}
+        {closes && <OutcomeLine id={`${fieldId}-outcome`} outcome={closes} />}
 
         {/* SUDARSHAN (review H1): the order in one line beside its button, always on screen. */}
         <DialogFooter className="flex-col gap-2 sm:flex-row sm:items-center sm:gap-2">
@@ -960,9 +983,7 @@ export function PlaceOrderDialog({
             <Button
               onClick={handleSubmit}
               disabled={!isValid() || isSubmitting || guard.settling}
-              aria-describedby={
-                passed ? `${fieldId}-summary ${fieldId}-passed` : `${fieldId}-summary`
-              }
+              aria-describedby={described}
               className={cn(TOUCH, FOOT, 'font-bold', SIDE_FILL[formAction])}
             >
               {isSubmitting ? 'Placing...' : `Place ${formAction} Order`}
