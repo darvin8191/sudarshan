@@ -154,7 +154,12 @@ async def _futures_listed(ctx) -> dict[str, universe.Listing]:
         raise ApiError.of("refused", WORDS["master"])
 
     def read() -> dict[str, universe.Listing]:
-        return {row.key: row for exchange in FUTURES_ON for row in master.rows(exchange, ["FUT"])}
+        found = {row.key: row for exchange in FUTURES_ON for row in master.rows(exchange, ["FUT"])}
+        # During the morning download the symbol table is emptied and filled again: no futures,
+        # or only some, is "not available yet", never "none were recorded" (review L4).
+        if not found or (master.download() or ("",))[0] == "downloading":
+            raise universe.MasterUnavailable
+        return found
 
     try:
         return await asyncio.to_thread(read)
@@ -182,4 +187,7 @@ async def oi_record(ctx, args: Mapping[str, Any]) -> dict[str, Any]:
     except StoreError:
         raise ApiError.of("refused", WORDS["unavailable"]) from None
     listed = await _futures_listed(ctx) if rows else {}
-    return oi_answer(session, expected, rows, listed)
+    answer = oi_answer(session, expected, rows, listed)
+    if rows and not answer["rows"]:  # recorded, and none is in today's master: it is not whole
+        raise ApiError.of("refused", WORDS["master"])
+    return answer

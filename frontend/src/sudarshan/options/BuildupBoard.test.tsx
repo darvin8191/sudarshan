@@ -314,6 +314,39 @@ describe('the build-up board', () => {
     expect(screen.getByRole('button', { name: 'Short covering 2' })).toBeInTheDocument()
   })
 
+  it('counts nothing until something is measured, and says prices come with the next session', async () => {
+    // Review M5: market closed, the record kept, no frame from the feed: every row is a dash.
+    calendar.state.open = false
+    await open(kept)
+    expect(screen.getByRole('button', { name: 'Long build-up' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Long build-up 0' })).toBeNull()
+    expect(document.querySelector('[data-buildup-nothing-yet]')).toHaveTextContent(
+      'No price or open interest has come yet, so nothing is counted. They come with the next session.'
+    )
+    act(() => {
+      tick('NIFTY', 1012, 1_054_000)
+      frames.flush()
+    })
+    expect(screen.getByRole('button', { name: 'Long build-up 1' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Short build-up 0' })).toBeInTheDocument()
+    expect(document.querySelector('[data-buildup-nothing-yet]')).toBeNull()
+  })
+
+  it('says why futures that moved to the next contract at today’s expiry have no figure', async () => {
+    // Server review L5: the record holds the contract that stopped, not the one now listed.
+    vi.mocked(readFutures).mockResolvedValue({
+      state: 'ok',
+      words: null,
+      futures: LIST.map((each) => (each.underlying === 'EMBER' ? { ...each, rolled: true } : each)),
+      left_out: 0,
+      now: NOW,
+    })
+    await open(kept)
+    expect(document.querySelector('[data-buildup-rolled]')).toHaveTextContent(
+      "1 future has moved to the next contract after today's expiry. The record has no figure for a new contract until the next close, so no OI change shows for it till then."
+    )
+  })
+
   it('opens the contract’s chart on a tap, and the row’s own sheet from More or a long press', async () => {
     const view = await open(kept)
     ticks()

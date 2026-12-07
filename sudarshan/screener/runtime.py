@@ -79,6 +79,8 @@ log = logging.getLogger("sudarshan.screener")
 CLIENT = "sudarshan-screener"
 #: The universe kind of the day's closing record of one underlying (record.py).
 RECORD = "record"
+#: How many of the contracts the feed quota left out are named, per set.
+LEFT_OUT_NAMED = 5
 #: The record's futures: every F&O underlying's nearest future not expiring today (record.py
 #: ``futures_set``, N6.1). Its name sorts after the index sets', so the feed quota cuts it first.
 RECORD_FUTURES = "record_futures"
@@ -293,6 +295,8 @@ class LiveSource:
         self.record_words: dict[str, Any] = {}
         #: The record's keys the feed quota left out today, by set (review L2).
         self.record_left_out: dict[str, int] = {}
+        #: The first LEFT_OUT_NAMED contracts of each set the quota left out, by set.
+        self.record_left_first: dict[str, list[str]] = {}
 
     # ---- runs.Source --------------------------------------------------------------------------------
     def members(self, universe_spec: Mapping[str, Any]) -> Sequence[Member]:
@@ -545,7 +549,7 @@ class LiveSource:
         self._restore(now)
         self._restore_pauses(now)
         # today's record is read by read_record, which the feed job awaits next (review L1)
-        self.instants, self.record_left_out = None, {}
+        self.instants, self.record_left_out, self.record_left_first = None, {}, {}
         self.prev_oi, self.iv_history, self.vix_history, self.iv_before = {}, {}, (), {}
         return True
 
@@ -685,21 +689,27 @@ class LiveSource:
             **self.record_words,
             "missed": self.record_book.missed(),
             "left_out": dict(self.record_left_out),
+            "left_out_first": {k: list(v) for k, v in self.record_left_first.items()},
         }
 
-    def _note_left_out(self, left_out: dict[str, int]) -> None:
+    def _note_left_out(
+        self, left_out: dict[str, int], first: dict[str, list[str]] | None = None
+    ) -> None:
         """The journal says, once per change, which of the record's sets the feed quota cut and how
         to make room; /health shows the last such cut until the day ends."""
         if left_out == self.record_left_out:
             return
+        self.record_left_first = first = dict(first or {})
         if left_out:
+            named = "; ".join(f"{label}: {', '.join(first[label])}" for label in sorted(first))
             log.warning(
-                "the screener's feed quota of %d left out %d of the day's record's keys (%s): "
+                "the screener's feed quota of %d left out %d of the day's record's keys (%s%s): "
                 "those figures stay empty today. Lower SUDARSHAN_SCREENER_MAX_KEYS by at least %d "
                 "in /etc/sudarshan/screener.env to make room",
                 FEED_QUOTA,
                 sum(left_out.values()),
                 ", ".join(f"{label} {count}" for label, count in sorted(left_out.items())),
+                f"; the first left out, {named}" if named else "",
                 sum(left_out.values()),
             )
         elif self.record_left_out:
@@ -982,10 +992,12 @@ class LiveSource:
         # screener's quota at the feed (a claim over it is refused whole, the screens' keys too);
         # what the quota leaves out is said (v0.20.0 server review L2)
         left_out: dict[str, int] = {}
+        first: dict[str, list[str]] = {}  # the first few left out, by contract (review L6)
         for name in sorted(outside_names):
             spec = wanted[name]
             index_key = self._index_key(spec["underlying"]) if spec["kind"] == RECORD else None
-            for key in ([index_key] if index_key else []) + [m.key for m in found.get(name, [])]:
+            members = [(m.key, m.symbol) for m in found.get(name, [])]
+            for key, symbol in ([(index_key, None)] if index_key else []) + members:
                 if key in seen:
                     continue
                 seen.add(key)
@@ -994,8 +1006,10 @@ class LiveSource:
                 else:
                     label = _record_label(spec)
                     left_out[label] = left_out.get(label, 0) + 1
+                    if symbol and len(first.setdefault(label, [])) < LEFT_OUT_NAMED:
+                        first[label].append(symbol)
         if outside_names:
-            self._note_left_out(left_out)
+            self._note_left_out(left_out, first)
         self.keys = frozenset(keys)
         # Known only once a build has succeeded: a reuse rebuild that found the master still
         # downloading built nothing, and the claims a stop kept must stay until it can.

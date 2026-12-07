@@ -1468,6 +1468,80 @@ for (const [layout, viewport] of [
     })
   })
 
+/**
+ * v0.22.0 phone review M1 and M6, on the narrowest phone with Larger text. M6: the sent label ran
+ * past the screen's edge ("... sent 10:00:35" was 336 px on 320). M1: a modify whose answer was
+ * lost said "Failed to modify order" and left the line movable, though Upstox may have taken it.
+ */
+test.describe('a moved order at 320 x 640 with Larger text (v0.22.0 M1, M6)', () => {
+  test.use({ viewport: { width: 320, height: 640 } })
+
+  /** Slide the resting order up and answer Modify order; the label and the price it asked for. */
+  async function move(page: Page, served: Awaited<ReturnType<typeof serve>>) {
+    await open(page)
+    await expect(page.locator('html')).toHaveAttribute('data-text', 'large')
+    await page.clock.runFor(500)
+    await tick(page, await socketOpened(served), ist(10, 0, 31), 2)
+    const resting = label(page, /BUY 10 LIMIT/)
+    await expect(resting).toHaveAttribute('data-movable')
+    const held = await slideLabel(page, resting, -30)
+    await held.lift()
+    const sheet = page.getByRole('dialog', { name: SYMBOL })
+    await settled(page, sheet)
+    await sheet.getByRole('button', { name: 'Modify order' }).click()
+    await expect(sheet).toHaveCount(0)
+    return resting
+  }
+
+  /** The label whole on the screen: nothing of it past the right edge. */
+  async function fits(resting: Locator) {
+    const box = (await resting.boundingBox()) as DOMRect
+    expect(box.x, 'the label starts on the screen').toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width, 'the label ends on the screen').toBeLessThanOrEqual(320)
+  }
+
+  test('the sent label fits on the screen', async ({ page }, info) => {
+    await keep(page, { ...DRAG_ON, ...LARGER })
+    const served = await serve(page, { now: ist(10, 0, 30), books: { positions: [], orders: [RESTING] } })
+    const resting = await move(page, served)
+    await expect(resting).toContainText(/Moving to ₹[\d,]+\.\d{2} · sent\./)
+    await fits(resting)
+    await page.screenshot({ path: info.outputPath('moving-320-larger.png') })
+    await checkScreen(page)
+    expect(served.sent).toHaveLength(1)
+  })
+
+  test('a modify whose answer is lost is not confirmed, held as sent, and never sent again', async ({ page }, info) => {
+    await keep(page, { ...DRAG_ON, ...LARGER })
+    const served = await serve(page, { now: ist(10, 0, 30), books: { positions: [], orders: [RESTING] } })
+    const { sent } = served
+    await page.route('**/modify_order', (route) => {
+      sent.push({ path: 'modify_order', body: route.request().postDataJSON() as Record<string, unknown> })
+      return route.abort('timedout')
+    })
+    const resting = await move(page, served)
+    await expect(page.getByText(/No answer came for this change: it may still be going through\./)).toBeVisible()
+    await expect(page.getByText(/Failed to modify/)).toHaveCount(0)
+    await expect(resting).toContainText(/To ₹[\d,]+\.\d{2} · not confirmed\./)
+    await expect(resting).not.toHaveAttribute('data-movable')
+    await fits(resting)
+    await page.screenshot({ path: info.outputPath('not-confirmed-320-larger.png') })
+    await checkScreen(page)
+    // Reads of a book that still shows the old price do not end the hold, nor do 15 s.
+    await page.clock.runFor(20_000)
+    await expect(resting).toContainText('not confirmed')
+    await expect(resting).not.toHaveAttribute('data-movable')
+    // 150 s from the tap: the line goes back, the screen says so, and nothing was sent again.
+    await page.clock.runFor(131_000)
+    await expect(page.getByTestId('trip-notice')).toContainText(
+      /This move was not confirmed, and Upstox still shows ₹[\d,]+\.\d{2} for this order\. Open Orders to check it before moving it again\./
+    )
+    await expect(page.getByTestId('chart-lines')).not.toContainText('not confirmed')
+    await checkScreen(page)
+    expect(sent).toHaveLength(1)
+  })
+})
+
 /** What the phone keeps of an instrument's drawings: each one's tool, as saved. */
 const savedTools = (page: Page) =>
   page.evaluate((key) => {

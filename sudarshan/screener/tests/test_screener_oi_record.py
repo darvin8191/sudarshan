@@ -156,6 +156,25 @@ def test_a_master_that_cannot_be_read_is_said_in_words(desk, no_network, tmp_pat
     assert caught.value.message.startswith("Today's master contract is not available yet")
 
 
+@pytest.mark.parametrize("how", ["emptied", "downloading", "other futures"])
+def test_during_the_morning_master_download_it_refuses_and_never_answers_no_rows(
+        desk, no_network, monkeypatch, how):  # fmt: skip
+    """Review L4: while OpenAlgo refills its symbol table the answer had no rows and still said
+    "Open interest at the close of ...", which the board reads as nothing recorded."""
+    svc = desk("2026-10-28")
+    kept = universe.Master.rows
+    if how == "emptied":
+        monkeypatch.setattr(universe.Master, "rows", lambda self, exchange, kinds=None: [])
+    elif how == "downloading":
+        monkeypatch.setattr(universe.Master, "download", lambda self: ("downloading", None))
+    else:  # filled in part: futures, but none the record holds
+        monkeypatch.setattr(universe.Master, "rows", lambda self, exchange, kinds=None: [
+            row for row in kept(self, exchange, kinds) if row.key == "NSE_FO|2"])  # fmt: skip
+    with pytest.raises(ApiError) as caught:
+        ask(svc)
+    assert (caught.value.code, caught.value.message) == ("refused", record_ops.WORDS["master"])
+
+
 def test_the_answer_is_pure_over_its_inputs():
     listed = {"NSE_FO|1": universe.Listing("RELIANCE30OCT26FUT", "NFO", "NSE_FO|1", "FUT")}
     rows = [{"key": "NSE_FO|1", "oi": "7", "at": None}]

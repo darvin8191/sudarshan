@@ -51,7 +51,7 @@ export const FIGURE_NOT_FOR = {
 
 /** Said under an open interest alert's fields: what its change counts from (owner's decision). */
 export const OI_BASE_WORDS =
-  'Today this counts from the open interest at the moment you set it. From the next session it counts from the last figure of the day before.'
+  'Today this counts from the open interest at the moment you set it. From the next session it counts from the last figure of the session before.'
 
 /** Where screener hits are set: they are alerts too, but not made on this form. */
 export const SCREENER_WORDS = 'Screener hits are set on each screen: open the screen, then Alerts.'
@@ -78,9 +78,17 @@ export function startPercent(symbol: string, exchange: string): string {
 }
 
 /** What the form reads back under a typed level: "Checks at 18.6%", "Checks at 0.30". */
+/** Whether typed text is a delta the service takes: 0.05 to 0.95 once rounded, without a sign. */
+export function deltaInRange(text: string): boolean {
+  const shown = snap('delta', text)
+  return shown !== null && Number(shown) >= 0.05 && Number(shown) <= 0.95
+}
+
 export function checksFigure(what: 'iv' | 'delta', text: string): string | null {
   const shown = snap(what, text)
   if (shown === null) return null
+  // A delta out of range is refused, never read back as if it would be checked (review L1).
+  if (what === 'delta' && !deltaInRange(text)) return null
   return what === 'iv' ? `Checks at ${shown}%` : `Checks at ${shown}`
 }
 

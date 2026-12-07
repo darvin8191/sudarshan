@@ -213,6 +213,8 @@ class Book:
     def set_daily(self, key: str, session: int, volumes) -> None:
         """The daily volumes of the sessions before ``session`` (YYYYMMDD), oldest first: what
         a day's-volume alert on ``key`` compares with for that session."""
+        if any(held[0] != session for held in self._daily.values()):  # an earlier session's
+            self._daily = {k: held for k, held in self._daily.items() if held[0] == session}
         self._daily[key] = (session, tuple(volumes))
 
     def daily(self, key: str, session: int) -> bool:
@@ -358,6 +360,12 @@ class Book:
             elif up is None:  # a level taken from the feed (conditions.py)
                 got = conditions.edges(alert, old, frame, value, at, market)
                 if got.__class__ is str:
+                    if got == conditions.WAITING_CLOSE and alert.kind == "oi":
+                        # a build-up keeps its first-figure base while it waits (review L7)
+                        base = conditions.oi_base(alert, old, value, at, market)
+                        if base.oi > 0 and base is not old.derived:
+                            states[alert.id] = old._replace(derived=base)
+                            self._changed[alert.id] = (alert.version, states[alert.id])
                     self._wait(alert.id, got, at, outcomes)
                     continue
                 self._waiting.pop(alert.id, None)

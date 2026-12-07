@@ -314,7 +314,10 @@ describe('the class and sector of a holding, set from Allocation (N8.1)', () => 
     show('allocation')
     await screen.findByRole('list', { name: 'Allocation by class' })
     await userEvent.click(rowOf('TCS'))
-    const sheet = screen.getByRole('dialog', { name: 'Class and sector of TCS' })
+    // Review M7: the holding is the title, whole; "Class and sector" is the line under it.
+    const sheet = screen.getByRole('dialog', { name: 'TCS' })
+    expect(within(sheet).getByRole('heading', { name: 'TCS' })).toHaveClass('line-clamp-2')
+    expect(sheet).toHaveTextContent(/^TCSClass and sector/)
     await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
     expect(within(sheet).getByRole('alert')).toHaveTextContent('Pick a class from the list.')
     expect(sent()).toEqual([])
@@ -353,7 +356,7 @@ describe('the class and sector of a holding, set from Allocation (N8.1)', () => 
     show('allocation')
     await screen.findByRole('list', { name: 'Allocation by class' })
     await userEvent.click(rowOf('INFY'))
-    const sheet = screen.getByRole('dialog', { name: 'Class and sector of INFY' })
+    const sheet = screen.getByRole('dialog', { name: 'INFY' })
     expect(within(sheet).getByRole('combobox', { name: 'Class' })).toHaveValue('equity')
     const sector = within(sheet).getByLabelText(/^Sector/)
     expect(sector).toHaveValue('IT')
@@ -375,7 +378,7 @@ describe('the class and sector of a holding, set from Allocation (N8.1)', () => 
     show('allocation')
     await screen.findByRole('list', { name: 'Allocation by class' })
     await userEvent.click(rowOf('TCS'))
-    const sheet = screen.getByRole('dialog', { name: 'Class and sector of TCS' })
+    const sheet = screen.getByRole('dialog', { name: 'TCS' })
     await userEvent.selectOptions(
       within(sheet).getByRole('combobox', { name: 'Class' }),
       'Gold and silver'
@@ -491,6 +494,10 @@ describe('the value line in Performance (N8.2)', () => {
     )
     expect(within(line()).getByText(valueLineCaption(20261204))).toBeTruthy()
     expect(valueLineCaption(20261204)).toBe('Closing records, not real-time. Last: 4 Dec 2026.')
+    // Review L4: a figure at each end of the line, each with the close it is of.
+    const ends = line().querySelector('[data-value-ends]') as HTMLElement
+    expect(ends).toHaveTextContent(/Value at the close of 2 Dec 2026₹[\d,]+\.\d{2}/)
+    expect(ends).toHaveTextContent('Value at the close of 4 Dec 2026₹21,000.00')
     expect(within(line()).queryByText('Real-time')).toBeNull()
     // The same points as History draws for the same answer: one series, not a second rule.
     const history = render(

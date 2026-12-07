@@ -136,15 +136,23 @@ def previous_end(segment: str, previous: int) -> int | None:
     return sessions.epoch_ms(day, hours[1]) if hours else None
 
 
-def _oi(alert: Alert, state: State, frame: Mapping, value: int, at: int, market: Market):
-    """Open interest against the session's base (figures.py): the change rule's edges, or a
-    build-up's, which nothing reaches while the price is on the other side of the close."""
+def oi_base(alert: Alert, state: State, value: int, at: int, market: Market) -> figures.Base:
+    """The base an open interest alert counts from this session: the one it holds, else the one
+    this frame starts. The Book keeps it for a build-up that still waits for the previous close
+    (review L7), so its "first figure" stays the first."""
     derived = state.derived
     base = derived if derived.__class__ is figures.Base else None
     if base is None or base.session != market.today:
         last = (state.session, state.ref, state.seen_at)
         end = previous_end(alert.segment, market.previous)
         base = figures.oi_base(base, market.today, last, market.previous, end, value, at)
+    return base
+
+
+def _oi(alert: Alert, state: State, frame: Mapping, value: int, at: int, market: Market):
+    """Open interest against the session's base (figures.py): the change rule's edges, or a
+    build-up's, which nothing reaches while the price is on the other side of the close."""
+    base = oi_base(alert, state, value, at, market)
     percent, what = alert.cond.extra
     edges = figures.oi_edges(base.oi, percent)
     if edges is None:

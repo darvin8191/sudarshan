@@ -18,6 +18,8 @@ words and never fires. Nothing is kept on disk: a service that starts again read
 from __future__ import annotations
 
 import asyncio
+import logging
+import math
 import time
 from collections.abc import Awaitable, Callable, Iterable
 from datetime import date, datetime, timedelta
@@ -28,6 +30,8 @@ from sudarshan.alerts import loopback
 from sudarshan.alerts.market import volume
 from sudarshan.alerts.market.spec import Alert
 from sudarshan.autologin.schedule import IST
+
+log = logging.getLogger(__name__)
 
 PATH = "/api/v1/history"
 TIMEOUT_S = 20.0
@@ -45,6 +49,10 @@ class Unreadable(Exception):
     """The history could not be read; ``str()`` says why, in words for the journal."""
 
 
+class NoAnswer(Unreadable):
+    """OpenAlgo did not answer at all: the round ends there (the next would wait as long)."""
+
+
 def volumes(rows, today: date) -> tuple[int, ...]:
     """The daily volumes of the complete sessions before ``today``, oldest first, from the
     route's rows. Unreadable when the rows are not what the route sends."""
@@ -56,11 +64,17 @@ def volumes(rows, today: date) -> tuple[int, ...]:
         traded = row.get("volume") if isinstance(row, dict) else None
         if isinstance(stamp, bool) or not isinstance(stamp, int | float) or stamp != stamp:
             raise Unreadable("a history row has no date")
-        if isinstance(traded, bool) or not isinstance(traded, int | float) or not traded >= 0:
+        if (isinstance(traded, bool) or not isinstance(traded, int | float)
+                or not 0 <= traded < math.inf):  # fmt: skip
             raise Unreadable("a history row has no volume")
-        day = datetime.fromtimestamp(stamp, IST).date()
+        try:
+            day = datetime.fromtimestamp(stamp, IST).date()
+        except (OverflowError, ValueError, OSError):  # not a time in seconds (review M1)
+            raise Unreadable("a history row has a date that cannot be read") from None
         if day < today:
             found[day] = round(traded)
+    if not found:  # a success with no earlier session is a failed read, tried again (L1)
+        raise Unreadable("OpenAlgo's history has no earlier session")
     return tuple(found[day] for day in sorted(found))
 
 
@@ -78,7 +92,7 @@ async def read(client: httpx.AsyncClient, base_url: str, api_key: str, symbol: s
         answer = await client.post(url, json=body, timeout=TIMEOUT_S)
         payload = answer.json()
     except httpx.HTTPError:
-        raise Unreadable("OpenAlgo did not answer") from None
+        raise NoAnswer("OpenAlgo did not answer") from None
     except ValueError:
         raise Unreadable("OpenAlgo answered without the history") from None
     if answer.status_code != 200 or not isinstance(payload, dict) or payload.get(
@@ -138,14 +152,29 @@ class Daily:
         """Read what is due, one call a second: (the keys read, (key, why) for each that
         failed)."""
         read_keys, failed = [], []
-        for alert in self.due(alerts, session, now):
+        alerts = list(alerts)
+        held = {alert.key for alert in alerts}  # an instrument no alert is on, or an earlier
+        self._failed = {key: item for key, item in self._failed.items()  # session, is forgotten
+                        if item[0] == session and key in held}  # fmt: skip
+        due = self.due(alerts, session, now)
+        for at, alert in enumerate(due):
             await self.pace.wait()
             self.calls += 1
             try:
                 found = await self.reader(alert, today)
+            except NoAnswer as exc:  # the rest would each wait as long: all wait 5 minutes (L2)
+                again = self._monotonic() + RETRY_S
+                self._failed.update((later.key, (session, again)) for later in due[at:])
+                failed.append((alert.key, str(exc)))
+                break
             except Unreadable as exc:
                 self._failed[alert.key] = (session, self._monotonic() + RETRY_S)
                 failed.append((alert.key, str(exc)))
+                continue
+            except Exception:  # one instrument's failed read, never the job's end (review M1)
+                log.exception("the earlier sessions' volume of one instrument could not be read")
+                self._failed[alert.key] = (session, self._monotonic() + RETRY_S)
+                failed.append((alert.key, "its history could not be read"))
                 continue
             self._failed.pop(alert.key, None)
             self.give(alert.key, session, found)

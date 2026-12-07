@@ -80,8 +80,10 @@ export function ClassifySheet({
     <BottomSheet
       open={row !== null}
       onOpenChange={(next) => !next && onClose()}
-      title={`Class and sector of ${row?.symbol ?? row?.name ?? ''}`}
-      description={row?.name}
+      // The holding is the title, whole (review M7): "Class and sector of ..." cut its symbol.
+      title={row?.symbol ?? row?.name ?? ''}
+      description={row?.symbol && row.name ? `Class and sector · ${row.name}` : 'Class and sector'}
+      wrap
     >
       <form
         className="flex flex-col gap-3"

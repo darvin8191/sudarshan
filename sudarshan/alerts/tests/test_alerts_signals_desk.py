@@ -408,6 +408,46 @@ def test_a_night_item_at_23_10_waits_to_07_00_and_its_30_minutes_count_from_ther
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("first_waits", [True, False])
+def test_a_change_that_may_not_wait_never_takes_a_held_ones_time_when_merged(
+        quick, store, first_waits):  # fmt: skip
+    """Review M2: 23:10, night hours set. One change of a reading may wait (to 07:00), another
+    of the same reading may not: merged in either order, the message goes now with both."""
+    late = ist(2026, 11, 16, 23, 10)
+
+    async def scenario():
+        clock = Now(late)
+        sender = Sender()
+        desk = desk_for(store, sender, clock=clock, night_hours=NIGHT)
+        at_ms = int(late.timestamp() * 1000)
+        await desk.relay(relay_message([change(1, night=first_waits, at_ms=at_ms)]))
+        await desk.relay(relay_message([change(2, night=not first_waits, at_ms=at_ms)]))
+        (held,) = desk._queue.values()
+        assert len(held.ids) == 2 and held.ready == late.timestamp()  # never 07:00
+        task = await running(desk)
+        try:
+            await wait_until(lambda: len(sender.texts) == 1, 3)
+            assert desk.stats["sent"] == 2 and not desk._queue
+        finally:
+            await cancel_and_wait(task)
+
+    asyncio.run(scenario())
+
+
+def test_two_changes_the_night_holds_still_wait_for_its_end_when_merged(quick, store):
+    late = ist(2026, 11, 16, 23, 10)
+
+    async def scenario():
+        desk = desk_for(store, Sender(), clock=Now(late), night_hours=NIGHT)
+        at_ms = int(late.timestamp() * 1000)
+        await desk.relay(relay_message([change(1, night=True, at_ms=at_ms)]))
+        await desk.relay(relay_message([change(2, night=True, at_ms=at_ms)]))
+        (held,) = desk._queue.values()
+        assert len(held.ids) == 2 and held.ready == ist(2026, 11, 17, 7, 0).timestamp()
+
+    asyncio.run(scenario())
+
+
 async def served(**options) -> tuple[MarketApi, str]:
     server = MarketApi(OffDesk(), fernet_for(PEPPER, ALERTS_API_INFO), relay_fernet=RELAY_KEY,
                        **options)  # fmt: skip

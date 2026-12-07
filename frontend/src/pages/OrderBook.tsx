@@ -427,8 +427,9 @@ export default function OrderBook() {
   // SUDARSHAN M4.7: the call itself lives in books/orderSends.ts, as the cancel above.
   const handleModifyOrder = async () => {
     if (!modifyingOrder) return
-    const accepted = await modifyOrderSend(modifyingOrder, modifyForm, () => void fetchOrders(true))
-    if (accepted) setModifyDialogOpen(false)
+    // SUDARSHAN: a modify that may have gone (not confirmed) closes the form too, onto the book.
+    const outcome = await modifyOrderSend(modifyingOrder, modifyForm, () => void fetchOrders(true))
+    if (outcome !== 'refused') setModifyDialogOpen(false)
   }
 
   const exportToCSV = () => {

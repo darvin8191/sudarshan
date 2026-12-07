@@ -67,6 +67,16 @@ export function recordWords(record: RecordState): string {
   }
 }
 
+/** After an expiry day's close: why the futures that moved on have no figure (server L5). */
+export function rolledWords(count: number): string {
+  const which = count === 1 ? '1 future has' : `${count} futures have`
+  return `${which} moved to the next contract after today's expiry. The record has no figure for a new contract until the next close, so no OI change shows for ${count === 1 ? 'it' : 'them'} till then.`
+}
+
+/** Every row a dash (market closed, nothing from the feed yet): nothing is counted (M5). */
+export const NOTHING_YET =
+  'No price or open interest has come yet, so nothing is counted. They come with the next session.'
+
 /** Beside a future the record in use has no figure for: which record, never a guessed reason. */
 export function noFigureWords(record: RecordState): string | null {
   if (record.kind !== 'ok') return null

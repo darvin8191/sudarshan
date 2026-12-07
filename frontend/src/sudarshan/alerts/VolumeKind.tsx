@@ -7,7 +7,7 @@
 import { Info } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Input } from '@/components/ui/input'
-import { BOX, Choices, Field, type Form } from './AlertForm'
+import { BOX, Choices, Field, FieldError, type Form } from './AlertForm'
 import {
   DAY_WORDS,
   floorOf,
@@ -37,6 +37,19 @@ export function VolumeKind({
 }) {
   const day = form.volWay === 'day'
   const times = day ? form.volDayTimes : form.volTimes
+  // The form holds one refusal at a time; each of these two fields is also marked by what it
+  // holds, so a second bad field is not left unmarked until Save (v0.22.0 phone review L2).
+  const bad: Record<string, string | null> = {
+    times: times.trim() !== '' && !timesInRange(times) ? VOLUME_NOT_PLAIN.times : null,
+    floor: !day && floorOf(form.volFloor) === null ? VOLUME_NOT_PLAIN.floor : null,
+  }
+  const own = (field: string) => `${inputId(field)}-own`
+  const errorAt = (field: string) =>
+    errorOf(field) ?? (bad[field] ? <FieldError id={own(field)} text={bad[field]} /> : null)
+  const markAt = (field: string) => ({
+    ...(bad[field] ? { 'aria-invalid': true, 'aria-describedby': own(field) } : {}),
+    ...invalid(field),
+  })
   return (
     <>
       <Choices
@@ -61,7 +74,7 @@ export function VolumeKind({
       <Field
         id={inputId('times')}
         label={day ? 'Times the 20-day average' : 'Times the usual volume'}
-        after={errorOf('times')}
+        after={errorAt('times')}
       >
         <Input
           id={inputId('times')}
@@ -74,14 +87,14 @@ export function VolumeKind({
             if (text.trim() !== '' && !timesInRange(text)) refuse('times', VOLUME_NOT_PLAIN.times)
           }}
           className={BOX}
-          {...invalid('times')}
+          {...markAt('times')}
         />
       </Field>
       {!day && (
         <Field
           id={inputId('floor')}
           label="At least this volume (optional)"
-          after={errorOf('floor')}
+          after={errorAt('floor')}
         >
           <Input
             id={inputId('floor')}
@@ -95,7 +108,7 @@ export function VolumeKind({
               if (floorOf(text) === null) refuse('floor', VOLUME_NOT_PLAIN.floor)
             }}
             className={BOX}
-            {...invalid('floor')}
+            {...markAt('floor')}
           />
         </Field>
       )}

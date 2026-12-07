@@ -320,7 +320,7 @@ tool starts ring services again after each release.
 | `SUDARSHAN_ORDER_ALERTS_SANDBOX` | `off` | `on`: Analyze-mode (sandbox) orders too, each line starting with "Sandbox" |
 | `SUDARSHAN_ALERTS_WINDOW` | `08:45-16:00` | IST, on trading days, its margins kept around each day's session (08:45-16:05 from 7 Dec 2026); a special day's own window gets the same margins around it. A value that is not HH:MM-HH:MM (the start first) logs a warning and the usual hours are used |
 | `SUDARSHAN_ALERTS_ALWAYS_ON` | `0` | `1`: ignore the window and the calendar (tests, an evening sandbox check) |
-| `SUDARSHAN_ALERTS_NIGHT_HOURS` | not set: none | the owner's night hours for TRINETRA's messages, IST, such as `22:30-07:00` (the night may pass midnight). Through them a message TRINETRA marks as able to wait is held to their end, and its 30 minutes count from there: "Night hours 22:30 to 07:00: TRINETRA's messages that can wait are sent at 07:00." An `act` alert never waits, and order alerts and sign-in notices never pass this hold. A value that is not two different times of day is named on `/health` (`night_hours`) and means none; it never stops the service. Restart sudarshan-alerts after changing it |
+| `SUDARSHAN_ALERTS_NIGHT_HOURS` | not set: none | the owner's night hours for TRINETRA's messages, IST, such as `22:30-07:00` (the night may pass midnight). Through them a message TRINETRA marks as able to wait is held to their end, and its 30 minutes count from there: "Night hours 22:30 to 07:00: TRINETRA's messages that can wait are sent at 07:00." An `act` alert never waits, and order alerts and sign-in notices never pass this hold. A value that is not two different times of day is named on `/health` (`night_hours`) and means none; it never stops the service. Two bounds of the desk meet this setting: an item taken a few seconds before the night starts is merged for those seconds and can go just inside it, and at most 200 items wait at once, so past that the oldest are not sent (the app's timeline has them). Changes of one reading merge into one message, which goes with the first of them that may not wait. Restart sudarshan-alerts after changing it |
 | `SUDARSHAN_ALERTS_STATE_DIR` | systemd's `$STATE_DIRECTORY` | `/var/lib/sudarshan-alerts` |
 | `SUDARSHAN_NOTICE_SPOOLS` | the deploy tool's and the backup job's files | colon-separated files the server's notices are read from (`/var/lib/sudarshan/events.jsonl:/var/lib/sudarshan-backup/events.jsonl`) |
 | `SUDARSHAN_DEPLOYED_TAG_FILE` | `/var/lib/sudarshan/deployed_tag` | where the deploy tool records the installed release; the health page shows it as `release` |
@@ -497,7 +497,10 @@ session behind it, so its card says "Warming up until 09:50", and again after a 
 pause in checking. Or the day's volume against the mean of the last 20 complete sessions, which
 this service reads from OpenAlgo's own `/api/v1/history` on 127.0.0.1 (`market/history.py`) from
 09:05, each instrument once a session and one call a second; until that read succeeds the card
-says "Waiting for the 20-day average" and nothing fires. Neither is judged at candle close or
+says "Waiting for the 20-day average" and nothing fires. A read that fails (no answer, no
+earlier session in the answer, a row that cannot be read) is that instrument's alone and is
+tried again after 5 minutes; when OpenAlgo does not answer at all the round ends there and every
+instrument still due waits the same 5 minutes. Neither is judged at candle close or
 offered for a list alert, and the evening replay check has no history, so it never tells a
 day's-volume alert.
 Off until `SUDARSHAN_MARKET_ALERTS=on`; with it on, `SUDARSHAN_ORDER_ALERTS=off` stops only order

@@ -108,6 +108,8 @@ export interface BoardFuture {
   /** ISO day. */
   expiry: string
   index: boolean
+  /** Its earlier contract stopped today: the last session's record has no figure for this one. */
+  rolled?: boolean
 }
 
 export interface FuturesAnswer {

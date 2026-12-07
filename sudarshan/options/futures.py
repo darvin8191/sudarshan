@@ -14,6 +14,7 @@ in ``left_out`` and said on the board, never dropped in silence. No thread, time
 from __future__ import annotations
 
 import time
+from datetime import datetime, timedelta, timezone
 
 from sudarshan.options import words
 
@@ -21,6 +22,9 @@ from sudarshan.options import words
 CAP = 250
 #: Every future on NFO; on BFO only an index's (SENSEX, BANKEX): its stock futures barely trade.
 EXCHANGES = ("NFO", "BFO")
+
+
+_IST = timezone(timedelta(hours=5, minutes=30))
 
 
 def now_ms() -> int:
@@ -40,7 +44,11 @@ def _indices() -> frozenset[str]:
 
 
 def nearest(ix, now: int, indices, closes_of=None) -> list[dict]:
-    """One row an underlying and exchange: its nearest future that still trades at ``now``."""
+    """One row an underlying and exchange: its nearest future that still trades at ``now``.
+
+    A row is marked ``rolled`` when the underlying's earlier contract stopped today: from that
+    close to the next the last session's record holds the contract that stopped and no figure
+    for this one, and the board says so (v0.22.0 server review L5)."""
     from sudarshan.watchlists import dynamic
 
     closes_of = closes_of or _closes
@@ -51,17 +59,22 @@ def nearest(ix, now: int, indices, closes_of=None) -> list[dict]:
             if row.exchange == "NFO" or (row.exchange == "BFO" and index):
                 by_exchange[row.exchange].append((name, index, iso, row))
     out = []
+    today = datetime.fromtimestamp(now / 1000, _IST).date().isoformat()
     for exchange, found in by_exchange.items():
         closes = closes_of({iso for _, _, iso, _ in found}, exchange) if found else {}
         first: dict[str, tuple] = {}
+        rolled: set[str] = set()
         for name, index, iso, row in found:
             if dynamic.close_ms(iso, closes, index=index, exchange=exchange) <= now:
+                if iso == today:
+                    rolled.add(name)
                 continue
             if name not in first or iso < first[name][2]:
                 first[name] = (name, index, iso, row)
         for name, index, iso, row in first.values():
             out.append({"symbol": row.symbol, "exchange": exchange, "underlying": name,
-                        "expiry": iso, "index": index})  # fmt: skip
+                        "expiry": iso, "index": index} | ({"rolled": True} if name in rolled
+                                                          else {}))  # fmt: skip
     out.sort(key=lambda each: (not each["index"], each["underlying"], each["exchange"]))
     return out
 

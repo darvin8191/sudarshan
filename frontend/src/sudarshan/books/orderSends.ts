@@ -18,11 +18,13 @@ import { showToast } from '@/utils/toast'
 import {
   answerBody,
   answeredHeld,
+  type HeldOutcome,
   heldText,
   refusalReason,
   sentOrderIds,
   stillPlacing,
   thrownOutcome,
+  withoutCode,
 } from './sendOutcome'
 import type { SendOutcome, SentAnswer } from './sent'
 
@@ -113,14 +115,22 @@ export interface ModifyForm {
 }
 
 /**
- * Modify one working order: the Orders page's Modify Order. True once the
- * modification was accepted, which is when the caller closes its form.
+ * What became of a modify: accepted (`sent`), refused before anything went, or
+ * not a refusal (no answer, or one the app could not confirm): the broker may
+ * have taken it, so it is never called failed (v0.22.0 phone review M1).
+ */
+export type ModifyOutcome = 'sent' | 'refused' | HeldOutcome
+
+/**
+ * Modify one working order: the Orders page's Modify Order. `sent` once the
+ * modification was accepted. A caller closes its form on anything but
+ * `refused`; whatever the outcome, nothing is sent again from here.
  */
 export async function modifyOrderSend(
   order: Order,
   form: ModifyForm,
   refresh: () => void
-): Promise<boolean> {
+): Promise<ModifyOutcome> {
   const pt = form.pricetype
   const sendsPrice = pt === 'LIMIT' || pt === 'SL'
   const sendsTrigger = pt === 'SL' || pt === 'SL-M'
@@ -139,13 +149,23 @@ export async function modifyOrderSend(
     if (response.status === 'success') {
       showToast.success(`Order modified: ${order.orderid}`, 'orders')
       setTimeout(refresh, ORDER_REFRESH_MS)
-      return true
+      return 'sent'
     }
-    showToast.error(response.message || 'Failed to modify order', 'orders')
+    const held = answeredHeld(response)
+    if (held) {
+      showToast.warning(heldText('modify', held, response), 'orders')
+      setTimeout(refresh, ORDER_REFRESH_MS)
+      return held
+    }
+    showToast.error(withoutCode(response.message) || 'Failed to modify order', 'orders')
   } catch (error) {
-    const axiosError = error as { response?: { data?: { message?: string } } }
-    const message = axiosError.response?.data?.message || 'Failed to modify order'
-    showToast.error(message, 'orders')
+    const outcome = thrownOutcome(error)
+    if (outcome !== 'refused') {
+      showToast.warning(heldText('modify', outcome, answerBody(error)), 'orders')
+      setTimeout(refresh, ORDER_REFRESH_MS)
+      return outcome
+    }
+    showToast.error(withoutCode(refusalReason(error)) || 'Failed to modify order', 'orders')
   }
-  return false
+  return 'refused'
 }

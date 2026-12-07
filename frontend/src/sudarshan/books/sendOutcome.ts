@@ -36,7 +36,7 @@ import type { EachAnswer } from './sent'
 export type HeldOutcome = 'unconfirmed' | 'unanswered'
 
 /** The sends the books make, for the words their toasts use; a GTT's cancel from B1. */
-export type SendKind = 'exit' | 'exitAll' | 'cancel' | 'cancelAll' | 'gttCancel'
+export type SendKind = 'exit' | 'exitAll' | 'cancel' | 'cancelAll' | 'gttCancel' | 'modify'
 
 /** Whether a body is the app's own answer: a JSON object with its status word. */
 export function appAnswered(body: unknown): body is { status: string; message?: unknown } {
@@ -194,6 +194,8 @@ export const NOT_CONFIRMED = {
     'Cancel all is not confirmed: some cancels may have gone through. Check the orders’ status before cancelling again.',
   gttCancel:
     'This GTT cancel is not confirmed: it may have gone through. Check the GTT tab before cancelling it again.',
+  modify:
+    'This change is not confirmed: it may have gone through. Check the order in Orders before changing it again.',
 } as const
 
 /**
@@ -210,6 +212,8 @@ export const NO_ANSWER = {
     'No answer came for Cancel all: its cancels may still be going through. Wait for the orders’ status to change before cancelling again.',
   gttCancel:
     'No answer came for this GTT cancel: it may still be going through. Wait for the GTT tab to show it gone before cancelling again.',
+  modify:
+    'No answer came for this change: it may still be going through. Check the order in Orders before changing it again.',
 } as const
 
 /**

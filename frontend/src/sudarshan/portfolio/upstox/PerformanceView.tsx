@@ -192,6 +192,20 @@ function ValueLine({ records }: { records: ClosingRecords }) {
       {words === null ? (
         <>
           <ValueChart days={read} />
+          {/* A figure at each end of the value line, so the line can be read (review L4). */}
+          <dl
+            data-value-ends="true"
+            className="flex flex-wrap justify-between gap-x-4 gap-y-1 text-sm font-medium text-[color:var(--text-secondary)]"
+          >
+            {[read[0], read[read.length - 1]].map((day, at) => (
+              <div key={day.day} className={at === 1 ? 'text-right' : undefined}>
+                <dt>Value at the close of {dayText(day.day)}</dt>
+                <dd className="font-bold text-foreground tabular-nums">
+                  {rupeesText(day.holdings_value_paise)}
+                </dd>
+              </div>
+            ))}
+          </dl>
           <p className="flex items-center gap-1.5 text-xs font-semibold text-[color:var(--text-tertiary)]">
             <Clock aria-hidden="true" className="size-3.5 shrink-0" />
             {valueLineCaption(read[read.length - 1].day)}

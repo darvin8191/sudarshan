@@ -320,8 +320,8 @@ export function LineSheet({
             held={cancelHeld !== null}
             onBack={() => setStep('actions')}
             onSend={async (form) => {
-              const accepted = await modifyOrderSend(order, form, () => void books.refresh())
-              if (accepted) onClose()
+              const outcome = await modifyOrderSend(order, form, () => void books.refresh())
+              if (outcome !== 'refused') onClose()
             }}
           />
         )}

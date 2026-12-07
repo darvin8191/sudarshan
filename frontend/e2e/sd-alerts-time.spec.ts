@@ -392,6 +392,52 @@ async function noSidewaysNoSmall(page: Page, what: string) {
   expect(checks.small, `${what}: targets under 48 x 48`).toEqual([])
 }
 
+/**
+ * v0.22.0 phone review M3: "IV" on the form's choice rows was 38 px wide at 320 px and 43 at 360
+ * with Larger text, where the row wraps differently from 360 plain (the only size measured till
+ * now). Each choice of each kind's form is measured by what a tap lands on.
+ */
+for (const screen of [
+  { label: '320 x 640', viewport: { width: 320, height: 640 }, larger: false },
+  { label: '320 x 640 with Larger text', viewport: { width: 320, height: 640 }, larger: true },
+  { label: '360 x 800 with Larger text', viewport: { width: 360, height: 800 }, larger: true },
+]) {
+  test.describe(`the alert form's choices at ${screen.label} (v0.22.0 M3)`, () => {
+    test.use({ viewport: screen.viewport, hasTouch: true, isMobile: true })
+
+    test('each choice is 48 dp each way and takes a tap 23.5 px from its middle', async ({ page }, info) => {
+      if (screen.larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      await serve(page, { figures: { ivReady: true } })
+      const form = await openFigureForm(page)
+      if (screen.larger) await expect(page.locator('html')).toHaveAttribute('data-text', 'large')
+      const kinds = form.getByRole('group', { name: 'Alert when' })
+      for (const kind of ['Open interest', 'IV', 'Delta']) {
+        await kinds.getByRole('button', { name: kind, exact: true }).click()
+        const missed = await form.evaluate((sheet) => {
+          const out: string[] = []
+          for (const el of sheet.querySelectorAll<HTMLElement>('fieldset button[aria-pressed]')) {
+            el.scrollIntoView({ block: 'center' })
+            const box = el.getBoundingClientRect()
+            const name = (el.textContent ?? '').trim()
+            if (box.width < 47.5 || box.height < 47.5) out.push(`${name} is ${box.width} x ${box.height}`)
+            const x = box.left + box.width / 2
+            const y = box.top + box.height / 2
+            for (const [dx, dy] of [[-23.5, 0], [23.5, 0], [0, -23.5], [0, 23.5]]) {
+              const hit = document.elementFromPoint(x + dx, y + dy)
+              if (!hit || !el.contains(hit))
+                out.push(`${name}: a tap ${dx}, ${dy} from its middle lands on "${(hit?.textContent ?? '').trim().slice(0, 24)}"`)
+            }
+          }
+          return out
+        })
+        expect(missed, `${kind}: choices a tap can miss`).toEqual([])
+      }
+      await noSidewaysNoSmall(page, 'the form')
+      await page.screenshot({ path: info.outputPath('choices.png') })
+    })
+  })
+}
+
 test.describe('open interest, IV and delta on an option, upright (M10.2 types 5 to 7)', () => {
   test.use({ viewport: { width: 360, height: 800 }, hasTouch: true, isMobile: true })
 
@@ -412,7 +458,7 @@ test.describe('open interest, IV and delta on an option, upright (M10.2 types 5 
     await expect(form.getByRole('button', { name: 'At candle close' })).toBeDisabled()
     await expect(
       form.getByText(
-        'Today this counts from the open interest at the moment you set it. From the next session it counts from the last figure of the day before.'
+        'Today this counts from the open interest at the moment you set it. From the next session it counts from the last figure of the session before.'
       )
     ).toBeVisible()
     await expect(page.locator('main')).not.toContainText(/Real-time/)

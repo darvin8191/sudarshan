@@ -356,7 +356,8 @@ underlying on NFO and of BFO's indices (about 210, the build-up board's yesterda
 day the next month), beside the screens' instruments and outside their key limit (about 310 keys
 inside the screener's feed quota of 700; a key a screen follows too counts once); outside that
 window, nothing. What the quota cannot hold is cut from the futures first, then the index sets,
-and the journal and `/health` (`parts.record.left_out`, by set) say how many. A figure
+and the journal and `/health` (`parts.record.left_out`, by set) say how many, and name the first five
+contracts of each set (`left_out_first`). A figure
 that cannot be measured is left empty with its reason (`missed`); an instant the service was not
 running at stays empty, and `/health`'s `record` part says so. A holiday writes nothing.
 

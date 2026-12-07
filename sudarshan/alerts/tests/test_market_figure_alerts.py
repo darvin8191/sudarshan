@@ -179,6 +179,20 @@ def test_a_build_up_waits_for_the_previous_close():
     assert out.outcomes[0].note.code == "waiting_close" and book.waiting(1) == "waiting_close"
 
 
+def test_a_build_up_keeps_its_first_figure_while_it_waits_for_the_close():
+    """Review L7: the base was worked out and thrown away while the close was missing, so the
+    "first figure" became the one of the frame that brought the close."""
+    book, key = Book(), FUTURE["instrument_key"]
+    book.put(alert(FUTURE, "oi", LONG))
+    feed(book, key, T0, oi=1_000_000, ltp=1500.0)
+    assert book.waiting(1) == "waiting_close"
+    assert book.state(1).derived == figures.Base(20261208, 1_000_000, T0, "first")
+    feed(book, key, T0 + 60_000, oi=1_040_000, ltp=1530.0)  # still no close
+    fire = feed(book, key, T0 + 120_000, oi=1_060_000, ltp=1542.1, cp=1523.8).outcomes[0].fire
+    assert (fire.base, fire.level) == (1_000_000, 1_050_000)
+    assert fire.figure == ("first", T0, 152380)
+
+
 def test_open_interest_change_counts_from_the_first_figure_on_day_one():
     book, key = Book(), OPTION["instrument_key"]
     book.put(alert(OPTION, "oi", OI_UP))

@@ -17,6 +17,7 @@
  */
 import { units } from '@/sudarshan/books/cards/format'
 import type { ModifyForm } from '@/sudarshan/books/orderSends'
+import type { HeldOutcome } from '@/sudarshan/books/sendOutcome'
 import { formatPrice } from '@/sudarshan/dashboard/format'
 import type { Order } from '@/types/trading'
 
@@ -24,6 +25,8 @@ import type { Order } from '@/types/trading'
 export const DEFAULT_TICK = 0.05
 /** How long a move waits for the order book to show it, with no book read. */
 export const MOVE_WAIT_MS = 15_000
+/** How long a move with no answer at all is held: one Upstox call can take 120 s. */
+export const NO_ANSWER_WAIT_MS = 150_000
 /** How many book reads may still show the old price before the line goes back. */
 export const MOVE_READS = 2
 
@@ -168,6 +171,13 @@ export interface SentMove {
   sentAt: number
   /** Book reads asked for after `sentAt` that still showed the old price. */
   reads: number
+  /** The modify was not confirmed, or no answer came: the broker may have taken it. */
+  held?: HeldOutcome
+}
+
+/** How long a sent move waits for the book before its line goes back. */
+export function waitOf(move: Pick<SentMove, 'held'>): number {
+  return move.held === 'unanswered' ? NO_ANSWER_WAIT_MS : MOVE_WAIT_MS
 }
 
 /**
@@ -176,7 +186,9 @@ export interface SentMove {
  * - `done`: the book shows the order at the new price, or final, or no longer
  *   lists it. The book's own line is the truth again.
  * - `back`: two book reads, or 15 s, still show the old price. The line goes
- *   back and the screen says so. Nothing is sent again.
+ *   back and the screen says so. Nothing is sent again. A move that was not
+ *   confirmed waits its whole time whatever the reads show (150 s when no
+ *   answer came), because the book may not have it yet.
  * - `moving`: still waiting; the line stays at the new price, marked as sent.
  */
 export function settle(
@@ -187,16 +199,25 @@ export function settle(
   if (!order || unmovable(order) !== null) return 'done'
   const shown = whole(Number(move.part === 'price' ? order.price : order.trigger_price) || 0)
   if (shown === whole(move.to)) return 'done'
-  if (move.reads >= MOVE_READS || now - move.sentAt >= MOVE_WAIT_MS) return 'back'
+  const read = move.held === undefined && move.reads >= MOVE_READS
+  if (read || now - move.sentAt >= waitOf(move)) return 'back'
   return 'moving'
 }
 
-/** "Moving to ₹104.05 · sent 10:42:07": a sent move's label on the chart. */
-export function movingWords(move: SentMove, decimals: number, clock: (at: number) => string) {
-  return `Moving to ${rupees(move.to, decimals)} · sent ${clock(move.sentAt)}`
+/**
+ * "Moving to ₹104.05 · sent": a sent move's label on the chart, and "To ₹104.05 · not
+ * confirmed" when the modify may have gone. No time: with one the label ran past a 320 px
+ * screen with Larger text (v0.22.0 phone review M6), and the wait is seconds.
+ */
+export function movingWords(move: SentMove, decimals: number): string {
+  return move.held
+    ? `To ${rupees(move.to, decimals)} · not confirmed`
+    : `Moving to ${rupees(move.to, decimals)} · sent`
 }
 
 /** What is said when the book kept the old price. */
 export function backWords(move: SentMove, decimals: number, sandbox: boolean): string {
+  if (move.held)
+    return `This move was not confirmed, and ${sandbox ? 'the sandbox' : 'Upstox'} still shows ${rupees(move.from, decimals)} for this order. Open Orders to check it before moving it again.`
   return `${sandbox ? 'The sandbox' : 'Upstox'} still shows ${rupees(move.from, decimals)} for this order. Open Orders to check it.`
 }
