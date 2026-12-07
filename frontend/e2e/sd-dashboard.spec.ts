@@ -181,6 +181,33 @@ async function serve(page: Page, state: State) {
       }),
     '/sudarshan/screener/api/state': () =>
       json({ status: 'success', data: { enabled: false, screens: [] } }),
+    // N12.4: the day's P&L as the journal recorded it (the P&L card's line; Live mode only).
+    '/sudarshan/journal/api/day': () =>
+      json({
+        status: 'success',
+        enabled: true,
+        data: {
+          day: Number(day.replaceAll('-', '')),
+          points: [
+            { minute: 571, pnl_paise: -115_000, complete: true },
+            { minute: 605, pnl_paise: 120_000, complete: false },
+            { minute: 608, pnl_paise: 150_000, complete: true },
+            { minute: 642, pnl_paise: 420_000, complete: true },
+            { minute: 659, pnl_paise: 380_000, complete: true },
+          ],
+          best: { pnl_paise: 420_000, at_ms: ist(day, '10:42') },
+          worst: { pnl_paise: -115_000, at_ms: ist(day, '09:31') },
+          now: {
+            pnl_paise: 380_000,
+            open_trades: 1,
+            closed_trades: 2,
+            fresh: true,
+            waiting: 0,
+            approximate: false,
+            at_ms: ist(day, '11:00'),
+          },
+        },
+      }),
     // GA12: read by this screen and left unanswered here on purpose, as before; listed so a new read fails.
     '/sudarshan/alerts/api/state': notHere,
     '/sudarshan/signals/api/state': notHere,
@@ -200,11 +227,14 @@ async function serve(page: Page, state: State) {
     server.held = false
     for (const answer of server.waiting.splice(0)) answer()
   }
+  /** How many times the page asked each path. */
+  const asked = new Map<string, number>()
   await page.route(
     (url) => /^\/(api|auth|sudarshan|admin|socket\.io)\//.test(url.pathname),
     (route) => {
       const path = new URL(route.request().url()).pathname
       if (path.startsWith('/socket.io/')) return route.abort()
+      asked.set(path, (asked.get(path) ?? 0) + 1)
       const answer = answers[path]
       answerOrHold(() => void (answer ? route.fulfill(answer()) : routes.refuse(route)))
     }
@@ -258,7 +288,7 @@ async function serve(page: Page, state: State) {
   await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible()
   /** How many sockets the page holds open. */
   const sockets = () => open.size
-  return { ticks, hold, release, sockets }
+  return { ticks, tick, hold, release, sockets, asked }
 }
 
 /** The page's own checks: sideways scroll, small targets, colour-only figures. */
@@ -443,6 +473,55 @@ test.describe(`the dashboard at ${WIDTH} x 800`, () => {
       await expect(page.getByTestId('navbar-row').getByText('SUDARSHAN')).toBeVisible()
     })
   }
+
+  // N12.4 (M3.3): the day's recorded P&L under the card's total. The best and the worst each
+  // stay whole on a line, the gap is said in words, the line's end moves with a tick, and no
+  // tick asks the server for anything.
+  for (const text of ['usual', 'Larger'] as const) {
+    test(`the day's line under the P&L total, ${text} text`, async ({ page }, info) => {
+      if (text === 'Larger') await keep(page, LARGER)
+      const { tick, asked } = await serve(page, STATES[0])
+      const line = page.getByTestId('day-line')
+      await expect(line).toBeVisible()
+      if (text === 'Larger') await expect(page.locator('html')).toHaveAttribute('data-text', 'large')
+      await expect(line.getByText('Best +₹4,200.00 at 10:42')).toBeVisible()
+      await expect(line.getByText('worst −₹1,150.00 at 09:31')).toBeVisible()
+      await expect(line.getByText('No price for 3 minutes from 10:05')).toBeVisible()
+      await expect(line.getByText(/From your fills, before charges/)).toBeVisible()
+      const shape = () =>
+        line.evaluate((el) => ({
+          // each of the two is one box: a wrap moves a whole one, never half of it
+          split: [...el.querySelectorAll('p:first-of-type span')].filter(
+            (span) => span.getClientRects().length > 1
+          ).length,
+          runs: el.querySelectorAll('svg path').length,
+          wide: el.getBoundingClientRect().right > document.documentElement.clientWidth,
+          d: [...el.querySelectorAll('svg path')].map((path) => path.getAttribute('d')).join(' '),
+          name: el.querySelector('svg')?.getAttribute('aria-label') ?? '',
+        }))
+      const before = await shape()
+      expect(before.split).toBe(0)
+      expect(before.runs).toBe(2) // broken at the gap: nothing joins 10:04 to 10:08
+      expect(before.wide).toBe(false)
+      await expect(page.locator('[data-feed="live"]').first()).toBeVisible()
+      tick(POSITION, 'NFO', 165)
+      await expect.poll(async () => (await shape()).d).not.toBe(before.d)
+      expect((await shape()).name).not.toBe(before.name)
+      expect(asked.get('/sudarshan/journal/api/day')).toBe(1)
+      const checks = await pageChecks(page)
+      expect(checks.sideways).toBe(false)
+      expect(checks.colourOnly).toEqual([])
+      await page.screenshot({ path: info.outputPath(`day-line-${text}.png`) })
+    })
+  }
+
+  test('in Analyze mode the dashboard asks the journal for no day line', async ({ page }) => {
+    const { asked } = await serve(page, { ...STATES[0], analyze: true })
+    await expect(page.getByTestId('status-row')).toHaveAttribute('data-ready', 'true')
+    await expect(page.getByTestId('pnl-total')).toBeVisible()
+    await expect(page.getByTestId('day-line')).toHaveCount(0)
+    expect(asked.get('/sudarshan/journal/api/day')).toBeUndefined()
+  })
 
   // The app shell's toast (SCR-P item 6): its close button was a 20 px circle on the toast's corner
   // and a success sentence read 3.9:1 on its fill. Switching mode raises a success toast.
