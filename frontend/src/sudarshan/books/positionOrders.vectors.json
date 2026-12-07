@@ -1,0 +1,139 @@
+{
+  "about": "Where the order ticket starts for a position's Stop, Target and Exit part (M5.20 N9). Each case: the position, the contract's lot and tick, what working orders of that kind already cover, and the ticket (null when none is offered). `sends` is the request Place makes when nothing is changed. `outcomePaise` is what the order makes or loses against the average.",
+  "cases": [
+    {
+      "name": "a stop for a bought option",
+      "kind": "stop",
+      "position": {"symbol": "NIFTY10DEC2625900CE", "exchange": "NFO", "product": "MIS", "quantity": 65, "average_price": 110.0},
+      "contract": {"lotSize": 65, "tickSize": 0.05},
+      "covered": 0,
+      "ticket": {"kind": "stop", "action": "SELL", "quantity": 65, "product": "MIS", "priceType": "SL", "triggerPrice": 88.0, "price": 87.1},
+      "sends": {"symbol": "NIFTY10DEC2625900CE", "exchange": "NFO", "action": "SELL", "quantity": 65, "pricetype": "SL", "product": "MIS", "price": 87.1, "trigger_price": 88.0},
+      "outcomePaise": -143000
+    },
+    {
+      "name": "a stop for a sold option has its limit above its trigger",
+      "kind": "stop",
+      "position": {"symbol": "NIFTY10DEC2625900CE", "exchange": "NFO", "product": "NRML", "quantity": -65, "average_price": 110.0},
+      "contract": {"lotSize": 65, "tickSize": 0.05},
+      "covered": 0,
+      "ticket": {"kind": "stop", "action": "BUY", "quantity": 65, "product": "NRML", "priceType": "SL", "triggerPrice": 132.0, "price": 133.35},
+      "sends": {"symbol": "NIFTY10DEC2625900CE", "exchange": "NFO", "action": "BUY", "quantity": 65, "pricetype": "SL", "product": "NRML", "price": 133.35, "trigger_price": 132.0},
+      "outcomePaise": -143000
+    },
+    {
+      "name": "a stop for the half a working stop does not cover",
+      "kind": "stop",
+      "position": {"symbol": "NIFTY10DEC2625900CE", "exchange": "NFO", "product": "MIS", "quantity": 130, "average_price": 110.0},
+      "contract": {"lotSize": 65, "tickSize": 0.05},
+      "covered": 65,
+      "ticket": {"kind": "stop", "action": "SELL", "quantity": 65, "product": "MIS", "priceType": "SL", "triggerPrice": 88.0, "price": 87.1},
+      "sends": {"symbol": "NIFTY10DEC2625900CE", "exchange": "NFO", "action": "SELL", "quantity": 65, "pricetype": "SL", "product": "MIS", "price": 87.1, "trigger_price": 88.0},
+      "outcomePaise": -143000
+    },
+    {
+      "name": "no second stop for a position fully covered",
+      "kind": "stop",
+      "position": {"symbol": "NIFTY10DEC2625900CE", "exchange": "NFO", "product": "MIS", "quantity": 65, "average_price": 110.0},
+      "contract": {"lotSize": 65, "tickSize": 0.05},
+      "covered": 65,
+      "ticket": null
+    },
+    {
+      "name": "a stop for a long future is SL-M, 1% away",
+      "kind": "stop",
+      "position": {"symbol": "NIFTY29DEC26FUT", "exchange": "NFO", "product": "NRML", "quantity": 65, "average_price": 25900.0},
+      "contract": {"lotSize": 65, "tickSize": 0.05},
+      "covered": 0,
+      "ticket": {"kind": "stop", "action": "SELL", "quantity": 65, "product": "NRML", "priceType": "SL-M", "triggerPrice": 25641.0},
+      "sends": {"symbol": "NIFTY29DEC26FUT", "exchange": "NFO", "action": "SELL", "quantity": 65, "pricetype": "SL-M", "product": "NRML", "trigger_price": 25641.0},
+      "outcomePaise": -1683500
+    },
+    {
+      "name": "a cheap option's limit never reaches zero",
+      "kind": "stop",
+      "position": {"symbol": "NIFTY10DEC2627000CE", "exchange": "NFO", "product": "MIS", "quantity": 65, "average_price": 0.35},
+      "contract": {"lotSize": 65, "tickSize": 0.05},
+      "covered": 0,
+      "ticket": {"kind": "stop", "action": "SELL", "quantity": 65, "product": "MIS", "priceType": "SL", "triggerPrice": 0.25, "price": 0.05},
+      "sends": {"symbol": "NIFTY10DEC2627000CE", "exchange": "NFO", "action": "SELL", "quantity": 65, "pricetype": "SL", "product": "MIS", "price": 0.05, "trigger_price": 0.25},
+      "outcomePaise": -650
+    },
+    {
+      "name": "an average off the tick gives a stop on it",
+      "kind": "stop",
+      "position": {"symbol": "NIFTY10DEC2625900PE", "exchange": "NFO", "product": "MIS", "quantity": 65, "average_price": 110.03},
+      "contract": {"lotSize": 65, "tickSize": 0.05},
+      "covered": 0,
+      "ticket": {"kind": "stop", "action": "SELL", "quantity": 65, "product": "MIS", "priceType": "SL", "triggerPrice": 88.0, "price": 87.1},
+      "sends": {"symbol": "NIFTY10DEC2625900PE", "exchange": "NFO", "action": "SELL", "quantity": 65, "pricetype": "SL", "product": "MIS", "price": 87.1, "trigger_price": 88.0},
+      "outcomePaise": -143195
+    },
+    {
+      "name": "a stop for shares bought for delivery",
+      "kind": "stop",
+      "position": {"symbol": "INFY", "exchange": "NSE", "product": "CNC", "quantity": 10, "average_price": 1650.0},
+      "contract": {"lotSize": 1, "tickSize": 0.1},
+      "covered": 0,
+      "ticket": {"kind": "stop", "action": "SELL", "quantity": 10, "product": "CNC", "priceType": "SL-M", "triggerPrice": 1633.5},
+      "sends": {"symbol": "INFY", "exchange": "NSE", "action": "SELL", "quantity": 10, "pricetype": "SL-M", "product": "CNC", "trigger_price": 1633.5},
+      "outcomePaise": -16500
+    },
+    {
+      "name": "a target for a bought option",
+      "kind": "target",
+      "position": {"symbol": "NIFTY10DEC2625900CE", "exchange": "NFO", "product": "MIS", "quantity": 65, "average_price": 110.0},
+      "contract": {"lotSize": 65, "tickSize": 0.05},
+      "covered": 0,
+      "ticket": {"kind": "target", "action": "SELL", "quantity": 65, "product": "MIS", "priceType": "LIMIT", "price": 132.0},
+      "sends": {"symbol": "NIFTY10DEC2625900CE", "exchange": "NFO", "action": "SELL", "quantity": 65, "pricetype": "LIMIT", "product": "MIS", "price": 132.0},
+      "outcomePaise": 143000
+    },
+    {
+      "name": "a target for a sold option is a buy below the average",
+      "kind": "target",
+      "position": {"symbol": "NIFTY10DEC2625900CE", "exchange": "NFO", "product": "NRML", "quantity": -130, "average_price": 110.0},
+      "contract": {"lotSize": 65, "tickSize": 0.05},
+      "covered": 65,
+      "ticket": {"kind": "target", "action": "BUY", "quantity": 65, "product": "NRML", "priceType": "LIMIT", "price": 88.0},
+      "sends": {"symbol": "NIFTY10DEC2625900CE", "exchange": "NFO", "action": "BUY", "quantity": 65, "pricetype": "LIMIT", "product": "NRML", "price": 88.0},
+      "outcomePaise": 143000
+    },
+    {
+      "name": "no second target when targets already cover more than is held",
+      "kind": "target",
+      "position": {"symbol": "NIFTY10DEC2625900CE", "exchange": "NFO", "product": "MIS", "quantity": 65, "average_price": 110.0},
+      "contract": {"lotSize": 65, "tickSize": 0.05},
+      "covered": 130,
+      "ticket": null
+    },
+    {
+      "name": "exit part of a long: one lot at the last price",
+      "kind": "part",
+      "position": {"symbol": "NIFTY10DEC2625900CE", "exchange": "NFO", "product": "MIS", "quantity": 195, "average_price": 110.0},
+      "contract": {"lotSize": 65, "tickSize": 0.05},
+      "ltp": 121.52,
+      "ticket": {"kind": "part", "action": "SELL", "quantity": 65, "product": "MIS", "priceType": "LIMIT", "price": 121.5},
+      "sends": {"symbol": "NIFTY10DEC2625900CE", "exchange": "NFO", "action": "SELL", "quantity": 65, "pricetype": "LIMIT", "product": "MIS", "price": 121.5},
+      "outcomePaise": 74750
+    },
+    {
+      "name": "exit part of a short share position: one share",
+      "kind": "part",
+      "position": {"symbol": "SBIN", "exchange": "NSE", "product": "MIS", "quantity": -40, "average_price": 803.0},
+      "contract": {"lotSize": 1, "tickSize": 0.05},
+      "ltp": 799.4,
+      "ticket": {"kind": "part", "action": "BUY", "quantity": 1, "product": "MIS", "priceType": "LIMIT", "price": 799.4},
+      "sends": {"symbol": "SBIN", "exchange": "NSE", "action": "BUY", "quantity": 1, "pricetype": "LIMIT", "product": "MIS", "price": 799.4},
+      "outcomePaise": 360
+    },
+    {
+      "name": "no exit part without a last price",
+      "kind": "part",
+      "position": {"symbol": "NIFTY10DEC2625900CE", "exchange": "NFO", "product": "MIS", "quantity": 65, "average_price": 110.0},
+      "contract": {"lotSize": 65, "tickSize": 0.05},
+      "ltp": null,
+      "ticket": null
+    }
+  ]
+}

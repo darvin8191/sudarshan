@@ -27,6 +27,8 @@ import { useLiveQuote } from '@/hooks/useLiveQuote'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
 import { useThemeStore } from '@/stores/themeStore'
+// SUDARSHAN M5.20 (N9): what a ticket opened from a position is told; it changes nothing sent.
+import { type PositionTicket, stopLimitFor } from '@/sudarshan/books/positionOrders'
 // SUDARSHAN: where the quote stands (Real-time, Reconnecting, Updated, Market closed).
 import { QuoteStatus } from '@/sudarshan/books/QuoteStatus'
 // M20.3 (v0.16.0 phone review L3): quantities grouped the way Display settings ask.
@@ -109,6 +111,13 @@ export interface PlaceOrderDialogProps {
    * already passed gets a line before Place saying it would fill (or trigger) at once. Words only.
    */
   warnPassedTrigger?: boolean
+  /**
+   * SUDARSHAN M5.20 (N9): the ticket was opened from a position (Stop, Target, Exit part). For a
+   * stop-limit, the limit follows the trigger as it is edited (1% past it, at least 50 paise)
+   * until the price box is touched, then never again. A prefill only: Place sends what the boxes
+   * hold, as it always has.
+   */
+  fromPosition?: PositionTicket
   onSuccess?: (orderId: string) => void
   onError?: (error: string) => void
 }
@@ -249,6 +258,7 @@ export function PlaceOrderDialog({
   place,
   container,
   warnPassedTrigger = false,
+  fromPosition,
   onSuccess,
   onError,
 }: PlaceOrderDialogProps) {
@@ -268,6 +278,8 @@ export function PlaceOrderDialog({
   const [formProduct, setFormProduct] = useState(initialProduct)
   const [formPrice, setFormPrice] = useState(0)
   const [formTriggerPrice, setFormTriggerPrice] = useState(0)
+  // SUDARSHAN M5.20 (N9): once the price box is touched, the limit is the trader's own.
+  const priceTouched = useRef(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   // SUDARSHAN (v0.13.0 verify N1): the guard against a second Place. State is read as the last
   // render left it, so presses in one task all saw "not submitting" and each sent an order.
@@ -321,6 +333,7 @@ export function PlaceOrderDialog({
       // A supplied price survives the LTP fill below, which only writes over 0.
       setFormPrice(initialPrice ?? 0)
       setFormTriggerPrice(initialTriggerPrice ?? 0)
+      priceTouched.current = false
       setIsDepthExpanded(false)
       // Cash equity has no lots, so the quantity box must show the real share
       // count. Defaulting to 'lots' here displayed lotMultiplier (1) while
@@ -477,6 +490,24 @@ export function PlaceOrderDialog({
     } finally {
       sending.current = false
       setIsSubmitting(false)
+    }
+  }
+
+  // SUDARSHAN M5.20 (N9): the price box, by hand; and the trigger box, which takes a
+  // position's stop-limit's limit with it until then. Neither sends anything.
+  const changePrice = (next: number) => {
+    priceTouched.current = true
+    setFormPrice(next)
+  }
+  const changeTrigger = (next: number) => {
+    setFormTriggerPrice(next)
+    if (
+      fromPosition?.limitFollowsTrigger &&
+      formPriceType === 'SL' &&
+      !priceTouched.current &&
+      next > 0
+    ) {
+      setFormPrice(stopLimitFor(next, formAction, tickSize))
     }
   }
 
@@ -751,7 +782,7 @@ export function PlaceOrderDialog({
                   variant="outline"
                   className={STEP}
                   aria-label="Lower the price by one tick"
-                  onClick={() => setFormPrice(adjustPrice(formPrice, tickSize, 'down'))}
+                  onClick={() => changePrice(adjustPrice(formPrice, tickSize, 'down'))}
                 >
                   -
                 </Button>
@@ -760,7 +791,7 @@ export function PlaceOrderDialog({
                   type="number"
                   inputMode="decimal"
                   value={formPrice}
-                  onChange={(e) => setFormPrice(parseFloat(e.target.value) || 0)}
+                  onChange={(e) => changePrice(parseFloat(e.target.value) || 0)}
                   onBlur={() => setFormPrice(roundToTick(formPrice, tickSize))}
                   className="h-12 flex-1 text-center"
                   step={tickSize}
@@ -771,7 +802,7 @@ export function PlaceOrderDialog({
                   variant="outline"
                   className={STEP}
                   aria-label="Raise the price by one tick"
-                  onClick={() => setFormPrice(adjustPrice(formPrice, tickSize, 'up'))}
+                  onClick={() => changePrice(adjustPrice(formPrice, tickSize, 'up'))}
                 >
                   +
                 </Button>
@@ -791,9 +822,7 @@ export function PlaceOrderDialog({
                   variant="outline"
                   className={STEP}
                   aria-label="Lower the trigger price by one tick"
-                  onClick={() =>
-                    setFormTriggerPrice(adjustPrice(formTriggerPrice, tickSize, 'down'))
-                  }
+                  onClick={() => changeTrigger(adjustPrice(formTriggerPrice, tickSize, 'down'))}
                 >
                   -
                 </Button>
@@ -802,8 +831,8 @@ export function PlaceOrderDialog({
                   type="number"
                   inputMode="decimal"
                   value={formTriggerPrice}
-                  onChange={(e) => setFormTriggerPrice(parseFloat(e.target.value) || 0)}
-                  onBlur={() => setFormTriggerPrice(roundToTick(formTriggerPrice, tickSize))}
+                  onChange={(e) => changeTrigger(parseFloat(e.target.value) || 0)}
+                  onBlur={() => changeTrigger(roundToTick(formTriggerPrice, tickSize))}
                   className="h-12 flex-1 text-center"
                   step={tickSize}
                   min={0}
@@ -813,7 +842,7 @@ export function PlaceOrderDialog({
                   variant="outline"
                   className={STEP}
                   aria-label="Raise the trigger price by one tick"
-                  onClick={() => setFormTriggerPrice(adjustPrice(formTriggerPrice, tickSize, 'up'))}
+                  onClick={() => changeTrigger(adjustPrice(formTriggerPrice, tickSize, 'up'))}
                 >
                   +
                 </Button>
