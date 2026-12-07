@@ -118,6 +118,30 @@ def test_a_crossing_in_the_feed_reaches_telegram_once_and_is_recorded(alerts, qu
     asyncio.run(scenario())
 
 
+def test_the_record_counts_the_messages_that_carried_a_fire(alerts, quick):
+    """Alerts report L7: a delivery's attempts stayed 0. OpenAlgo fails the first message and
+    takes the second: the fire's Telegram delivery is sent, after 2 attempts."""
+
+    async def scenario():
+        clock = Clock(ist(2026, 10, 21, 10, 0))
+        async with FakeFeed(clock) as feed, FakeOpenAlgo() as notify:
+            notify.answers = [FakeOpenAlgo.DOWN]
+            settings = alerts(notify)
+            create(settings, clock())
+            rt, task = await started(settings, feed, clock)
+            await trade(feed, clock, 99.95)
+            await wait_until(lambda: rt.stats["judged"] == 1)
+            await trade(feed, clock, 100.05, ltq=2)
+            await wait_until(lambda: len(notify.bodies) == 2)
+            await wait_until(lambda: record(settings, "events")[0]["deliveries"]["telegram"][
+                "status"] == "sent")  # fmt: skip
+            await stopped(rt, task)
+            delivery = record(settings, "events")[0]["deliveries"]["telegram"]
+            assert delivery["attempts"] == 2 and delivery["reason"] == ""
+
+    asyncio.run(scenario())
+
+
 def test_an_exchange_status_pushed_by_the_feed_opens_the_gate_at_once(alerts, quick):
     """Review A7.d: the first seconds of a session are not lost to the 5 s health cycle."""
 

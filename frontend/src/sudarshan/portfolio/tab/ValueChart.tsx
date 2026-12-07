@@ -8,6 +8,7 @@
 // a tab's first day is a marked point.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useThemeStore } from '@/stores/themeStore'
+import { holdTouchMoves } from '@/sudarshan/touchHold'
 import { formatNumber } from '@/sudarshan/dashboard/format'
 import type { Day, PerformanceReport } from '../types'
 import { rupeesText } from './format'
@@ -79,6 +80,9 @@ export function ValueChart({
     const el = host.current
     if (!has || !el) return
     let gone = false
+    // The engine makes the host take the finger: it takes its touch moves too, so a swipe let go
+    // while moving leaves no fling to swallow the next tap (`touchHold.ts`).
+    const release = holdTouchMoves(el)
     Promise.all([
       import('openalgo-charts'),
       import('@/lib/trading/chartTheme'),
@@ -135,6 +139,7 @@ export function ValueChart({
       .catch(() => setFailed(true))
     return () => {
       gone = true
+      release()
       drawing.current?.chart.destroy()
       drawing.current = null
       // `destroy` releases the engine's listeners; clearing the host is what makes a redraw

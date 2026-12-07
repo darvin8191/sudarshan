@@ -1,4 +1,4 @@
-import { BookOpen, ChevronDown, Menu } from 'lucide-react'
+import { ChevronDown, Menu } from 'lucide-react'
 import { useCallback, useState, useSyncExternalStore } from 'react'
 import { Link, useLocation } from 'react-router'
 import { Button } from '@/components/ui/button'
@@ -175,18 +175,9 @@ export function Navbar({ fluid = false }: NavbarProps = {}) {
                         </Link>
                       )
                     })}
-                    {group === 'System' && (
-                      <a
-                        href="https://docs.openalgo.in"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className={cn(SHEET_LINK, SHEET_IDLE)}
-                        onClick={() => setMobileOpen(false)}
-                      >
-                        <BookOpen aria-hidden="true" className="h-4 w-4" />
-                        Docs
-                      </a>
-                    )}
+                    {/* SUDARSHAN (v0.21.0 polish): no Docs row under System. It opened
+                        docs.openalgo.in, another product's site, under a word that reads as
+                        this app's own help. */}
                   </nav>
                 )
               )}

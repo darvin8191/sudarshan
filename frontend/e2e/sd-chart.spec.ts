@@ -1487,3 +1487,62 @@ for (const [layout, viewport] of [
   })
 }
 
+
+/**
+ * v0.21.0 polish (small items report, left open 2): the chart's surface takes the finger
+ * (`touch-action: none`), and a pan let go while still moving left Chromium a fling that scrolled
+ * nothing; a tap during it went to stopping the fling and pressed nothing. Before the fix a chip
+ * tapped 60 ms after a brisk pan pressed nothing 17 times in 20 here. Now the surface takes its
+ * touch moves (`touchHold.ts`): each of ten such taps presses the chip.
+ */
+test.describe('a tap right after a brisk pan of the phone chart, 360 x 800', () => {
+  test('presses the timeframe chip every time: no fling is left to swallow it', async ({ page }) => {
+    test.setTimeout(90_000)
+    await serve(page, { now: ist(10, 0, 30) })
+    await open(page)
+    await expect(page.getByRole('button', { name: 'BUY' })).toBeEnabled()
+    await page.evaluate(() => {
+      const seen = window as unknown as { chipClicks: number }
+      seen.chipClicks = 0
+      window.addEventListener(
+        'click',
+        (event) => {
+          const button = (event.target as Element | null)?.closest?.('button')
+          if (button?.textContent?.trim() === '1h') seen.chipClicks += 1
+        },
+        true
+      )
+    })
+    const surface = (await page.getByTestId('chart-surface').boundingBox()) as DOMRect
+    const chip = (await page.getByRole('button', { name: '1h', exact: true }).boundingBox()) as DOMRect
+    const cdp = await page.context().newCDPSession(page)
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number, y: number) =>
+      cdp.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: type === 'touchEnd' ? [] : [{ x, y, radiusX: 4, radiusY: 4, force: 1, id: 1 }],
+      })
+    const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
+    const clicks = () => page.evaluate(() => (window as unknown as { chipClicks: number }).chipClicks)
+    const y = surface.y + surface.height * 0.5
+    const from = surface.x + surface.width * 0.2
+    const to = surface.x + surface.width * 0.8
+    const missed: number[] = []
+    for (let round = 1; round <= 10; round += 1) {
+      const before = await clicks()
+      // A brisk pan through history, let go while the finger still moves.
+      await touch('touchStart', from, y)
+      for (let step = 1; step <= 6; step += 1) {
+        await touch('touchMove', from + ((to - from) * step) / 6, y)
+        await wait(8)
+      }
+      await touch('touchEnd', to, y)
+      await wait(60)
+      await touch('touchStart', chip.x + chip.width / 2, chip.y + chip.height / 2)
+      await touch('touchEnd', chip.x + chip.width / 2, chip.y + chip.height / 2)
+      await wait(400)
+      if ((await clicks()) === before) missed.push(round)
+    }
+    await cdp.detach()
+    expect(missed, 'rounds whose tap pressed nothing').toEqual([])
+  })
+})

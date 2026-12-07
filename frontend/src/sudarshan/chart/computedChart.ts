@@ -49,6 +49,7 @@ import {
 import { applySessionHours, sessionCalendarFor } from '@/lib/trading/sessionHours'
 import type { AppMode } from '@/stores/themeStore'
 import { CHART_BRANDING } from '@/sudarshan/brand'
+import { holdTouchMoves } from '@/sudarshan/touchHold'
 import {
   ComboPrices,
   type ComboTick,
@@ -180,6 +181,9 @@ export class ComputedChart {
     const clock = opts.clock ?? PHONE_CLOCK
     this.now = () => clock.seconds()
     ;({ chart: this.chart, price: this.price } = this.buildChart())
+    // The engine makes the container take the finger: it takes its touch moves too, so a pan let
+    // go while moving leaves no fling to swallow the next tap (`touchHold.ts`).
+    this.offs.push(holdTouchMoves(this.container))
     const rest = new OpenAlgoDataFeed({ baseUrl: '', apiKey: this.apiKey })
     this.feed = new ComputedFeed(withBarCache(rest, { ttlMs: 10 * 60_000 }))
     this.data = new DataLoadingController(this.feed, {

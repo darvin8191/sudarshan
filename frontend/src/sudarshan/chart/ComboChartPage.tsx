@@ -13,7 +13,6 @@
  * server's clock read off these frames. "Real-time" only while every leg ticks.
  */
 import { ArrowLeft, SunMedium } from 'lucide-react'
-import type { SessionCalendar } from 'openalgo-charts'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import { Switch } from '@/components/ui/switch'
@@ -21,7 +20,6 @@ import type { SymbolData } from '@/lib/MarketDataManager'
 import type { ChartStateView } from '@/lib/trading/chartState'
 import { opensAtWords } from '@/lib/trading/liveStatus'
 import { ServerClock } from '@/lib/trading/liveTicks'
-import { sessionCalendarFor } from '@/lib/trading/sessionHours'
 import { cn } from '@/lib/utils'
 import { useThemeStore } from '@/stores/themeStore'
 import { AccessNotice } from '@/sudarshan/AccessNotice'
@@ -61,6 +59,7 @@ import {
   saveComboStudies,
 } from './prefs'
 import { usePhoneSideways } from './usePhoneLayout'
+import { useSessionCalendar } from './useSessionCalendar'
 import { useWakeLock } from './useWakeLock'
 
 /** The studies a combination offers (C2), each with its line's look beside its name. */
@@ -71,13 +70,6 @@ const STUDIES = [
 
 const ICON =
   'inline-flex size-12 shrink-0 items-center justify-center rounded-full outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring'
-
-/**
- * A calendar read that failed is tried again after these waits during the visit, then every five
- * minutes (v0.20.0 phone review L7). Each try is a look in the shared book, which asks the server
- * again only once its own cool-off since the failure has passed: never a tight loop.
- */
-const CALENDAR_RETRY_MS = [30_000, 60_000, 120_000, 300_000] as const
 
 export default function ComboChartPage() {
   const [query] = useSearchParams()
@@ -123,31 +115,9 @@ function ComboScreen({ combination, interval }: { combination: Combination; inte
   }, [lines, serverClock])
 
   // The exchange's hours: open now, or when it opens next.
-  const [calendar, setCalendar] = useState<SessionCalendar | null>(null)
-  useEffect(() => {
-    if (!apiKey) return
-    let gone = false
-    let timer: ReturnType<typeof setTimeout> | undefined
-    // Without the hours the screen cannot say "Stale" or "Market closed": a read that failed is
-    // tried again, calmly, for as long as the screen is open (review L7).
-    const read = (tries: number) => {
-      const again = () => {
-        if (gone) return
-        const wait = CALENDAR_RETRY_MS[Math.min(tries, CALENDAR_RETRY_MS.length - 1)]
-        timer = setTimeout(() => read(tries + 1), wait)
-      }
-      void sessionCalendarFor(exchange, apiKey).then((found) => {
-        if (gone) return
-        if (found) setCalendar(found)
-        else again()
-      }, again)
-    }
-    read(0)
-    return () => {
-      gone = true
-      clearTimeout(timer)
-    }
-  }, [exchange, apiKey])
+  // Without the hours the screen cannot say "Stale" or "Market closed": a read that failed is
+  // tried again, calmly, for as long as the screen is open (review L7).
+  const calendar = useSessionCalendar(exchange, apiKey)
   const nowSec = serverClock.seconds()
   const marketOpen = calendar ? calendar.sessionAt(nowSec) !== null : null
   const opensAt =

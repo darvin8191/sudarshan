@@ -52,6 +52,7 @@ import { createQueryClient } from '@/app/providers'
 import { resetScreenActionsForTests } from '@/sudarshan/screener/actions'
 import { ScreenerError } from '@/sudarshan/screener/api'
 import { resetScreenerPushForTests } from '@/sudarshan/screener/push'
+import type { Clause, ScreenSpec } from '@/sudarshan/screener/types'
 import { WORDS } from '@/sudarshan/screener/types'
 import { CHECK_AFTER_MS } from '@/sudarshan/screener/usePreviewCheck'
 import { resultRow, SPEC, screenerState, screenRow } from '@/test/screener'
@@ -362,6 +363,41 @@ describe('editing a saved screen', () => {
       expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Other')
     )
     expect(screen.queryByText(WORDS.conflict)).toBeNull()
+  })
+})
+
+// v0.21.0 screener report, left open 4: the page always saves a group, but the service also takes a
+// single bare condition or a `not` (spec.py), which only a screen made through its API holds. The
+// Edit tab said "Something went wrong" on one.
+describe('editing a screen made through the API', () => {
+  const [first, second] = (SPEC.where as { all: Clause[] }).all
+  const stored = (where: unknown) => ({ ...SPEC, where }) as unknown as ScreenSpec
+
+  it('opens a screen whose conditions are one bare condition, and saves it as a group of one', async () => {
+    api.state.mockResolvedValue(screenerState([screenRow({ spec: stored(second) })]))
+    api.change.mockResolvedValue(screenRow({ version: 2, name: 'RSI!' }))
+    renderPage(['/screener?screen=1&tab=edit'])
+    const save = await screen.findByRole('button', { name: 'Save' })
+    // Read as a group of one: nothing has changed yet, so Save stays off.
+    expect((save as HTMLButtonElement).disabled).toBe(true)
+    expect(document.querySelectorAll('[data-clause]')).toHaveLength(1)
+    expect(clauseCard('c2')).toBeTruthy()
+    await userEvent.type(screen.getByLabelText('Name'), '!')
+    await userEvent.click(save)
+    await waitFor(() => expect(api.change).toHaveBeenCalledTimes(1))
+    expect(api.change.mock.calls[0][1].spec.where).toEqual({ all: [second] })
+  })
+
+  it('opens a screen whose conditions are under not, as a group that must match none', async () => {
+    api.state.mockResolvedValue(
+      screenerState([screenRow({ spec: stored({ not: { all: [first, second] } }) })])
+    )
+    renderPage(['/screener?screen=1&tab=edit'])
+    const save = await screen.findByRole('button', { name: 'Save' })
+    expect((save as HTMLButtonElement).disabled).toBe(true)
+    expect(document.querySelectorAll('[data-clause]')).toHaveLength(2)
+    expect(clauseCard('c1')).toBeTruthy()
+    expect(clauseCard('c2')).toBeTruthy()
   })
 })
 
