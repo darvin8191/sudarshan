@@ -5,6 +5,279 @@ publish. The owner publishes each release on GitHub. The server's deploy timer t
 outside 08:30-16:00 IST on trading days (09:00-15:45 until v0.3.1), keeps backups, and rolls
 back if the app does not come up healthy.
 
+## v0.21.0 (9 Dec 2026)
+
+Switch-on readiness, on top of v0.20.0; OpenAlgo stays at 2.0.3.6. Market alerts, the screener and
+the family view were each rehearsed end to end on a test setup with simulated prices, and what the
+rehearsals found is fixed: **each is ready to switch on with this release, and all three still
+ship switched off.** The screener must not be switched on with v0.20.0. Also in it: a first tap
+after a swipe on a chart now works, Watchlists v2's Save order after a drag saves, full-size
+buttons on the pages v0.20.0 listed as short, a security review of SUDARSHAN's own server parts
+with its fixes, and the fixes from two reviews. No order code changed. It includes everything in
+v0.20.0. **Publish it once v0.20.0 has run one full trading day with no fault, from 15:30 that
+day; it installs after 16:00.**
+
+### What changes for you from the day you install it
+- **A tap right after a quick swipe on a chart works the first time,** on the phone chart, the
+  combination chart, the Straddle tab's chart, the Journal's equity chart and a Portfolio tab's
+  value chart. Before, the first tap after a swipe often did nothing.
+- **Watchlists v2, Reorder or remove:** a tap on Save order right after dropping a row saves, and
+  Save order no longer moves as the row lands.
+- **Combination chart and Straddle tab:** if the market hours could not be read at first, new
+  candles open on the minute again once they arrive, in about 5 minutes instead of eight and a
+  half, with no reload.
+- **Options, Chain tab:** calls and puts can be picked for a chart with a keyboard or a screen
+  reader, using the Pick button after each side. It sits under that side's figures and reads
+  "Picked" once pressed. A finger never sees it: press and hold picks, as before.
+- **Full-size touch targets:** Broker Configuration's two questions (Cancel, End session and save,
+  Sign out and forget); every control on Select Broker, where Active is now dark green on light
+  green with a tick; Sandbox Charges' "Charge sandbox trades" switch, its three links and two
+  tabs; the Sign out question's two answers, which also ignore a double tap; and every entry of
+  the avatar menu on a phone.
+- **The menu says "Market alerts"** where it said "Alerts", so it is not mistaken for Order
+  alerts; the page is headed the same and its heading stays on one line on a narrow phone.
+- **No "Docs" entry in the menus and no Documentation link on Select Broker:** both opened
+  OpenAlgo's website, not help for this app.
+- **Nothing changes in what your orders send** (Order paths, below), and the install switches
+  nothing on.
+
+### Market alerts: ready to switch on
+- **Rehearsed end to end:** price, % move, day high and low, VWAP, time and list alerts each reached
+  Telegram once and the open app, with order alerts still arriving first beside them. Cash and
+  index alerts stop at 15:30, F&O alerts check until 15:45, and after a restart of the alert
+  service nothing is told twice. Volume alerts are not built yet: the form does not offer them.
+- **The server now keeps the alert service's settings file,** `/etc/sudarshan/alerts.env`, made by
+  the install with market alerts off. A later release never changes a value you set there.
+- **To switch on:** one line changed in that file and a restart of the alert service, outside
+  08:30 to 16:05 on a trading day (the restart stops order alerts for a few seconds). The lines
+  to paste, what the page should then say and the first trading day's checks are in
+  `sudarshan/alerts/README.md`, "Switching market alerts on". To go back, the same lines with
+  `'off'`; your alerts and their history are kept.
+- **Also fixed:** a delivery now records how many times Telegram was tried.
+
+### The screener: ready for your two checks, and not with v0.20.0
+- **Two faults that would have spoiled the first day are fixed.** Each stock is now checked
+  against its own moving averages, RSI and other indicators; before, every stock after the first
+  in a check was compared with the first stock's figures, and after a gap in prices a whole check
+  could fail. And NIFTY 100, NIFTY 200 and NIFTY 500 are no longer offered as places to look
+  until their lists ship; before, one screen on any of them stopped every screen from being
+  checked.
+- **IV rank and IV percentile now compare like with like:** today's figure is read on the monthly
+  expiry, the one the stored days are of. Such a screen follows six more option contracts for
+  each index, inside its instrument limit.
+- **A screen checked after the close** reads PCR, max pain, ATM IV and the straddle as they stood
+  at the close; before, it always said "Not checked: no option price yet". A special session
+  (Muhurat, a weekend session) is checked on its own timings.
+- **Smaller fixes:** the instrument limit holds at save even when an old screen sits on a list
+  this release does not ship; the Edit tab opens a screen that holds a single condition made
+  outside the page (it said "Something went wrong"); opening the Screener page at a candle close
+  no longer waits for every screen's check, and the screener no longer pauses at each minute
+  close while it saves that minute's bars.
+- **The replay check** now covers opening-range screens, the 16:05 checks and "OI since
+  yesterday", and prints as "explained" what a recording cannot know: a row you pinned or removed,
+  a pause in prices, a member carried from an earlier day.
+- **The compare's strict day is the first untouched day.** A screen in its first day, which you
+  have not pinned, removed or paused, is compared in full: who entered and who left. From the
+  second day nearly every screen has carried members, and a difference in who entered or left is
+  then "explained" as long as the number matched agrees. So run the compare on the evening of the
+  first day, before you pin or remove anything in the new screen's list if you can, and treat that
+  result as the real check; later days check counts.
+- **To switch on,** on this release or a later one: first the replay check on any recorded day
+  with the screener still off (`sudarshan/screener/README.md`, "The replay check", second
+  block); then, before 09:00 on a trading day that is not an expiry day,
+  `SUDARSHAN_SCREENER='on'` in `/etc/sudarshan/screener.env` and `sudo systemctl restart
+  sudarshan-screener` ("Switch and settings" in the same file). Leave
+  `SUDARSHAN_SCREENER_RECORD` as it is: the day's closing record runs whenever the screener is on.
+  Switch market alerts on first if you want the screener's Telegram line. The live session's
+  checks are below.
+
+### The family view: ready to switch on
+- **Two faults a member would have met first are fixed.** The Portfolio screen shows the shared
+  Upstox tab with its real value and gain (it showed "Hidden" and ₹0.00), and a figure that is
+  not sent reads "Hidden" or "Not known yet", never 0. A member who has just joined goes on to
+  the next steps (home screen, notifications, Telegram) instead of reading that the invite link
+  had expired.
+- **On your Family page:** the service card says "Off" cleanly while the view is off; a member
+  with no invite yet reads "Invited · no open link"; and the Shares tab waits for the members
+  before it names a share.
+- **Rehearsed:** your set-up path as the README gives it, a member's first sign-in, and five days
+  of use, at two phone sizes. A signed-in member tried every address of the app: none let them
+  place, change or cancel anything, read what was not shared, or reach your Upstox login. Hiding
+  P&L, stopping a share, signing a phone out and removing a member each showed on the member's
+  open screen within the times the README gives.
+- **To switch on,** one evening outside market hours, with a second phone for a test member:
+  `sudarshan/family/README.md`, "Switching the family view on", steps 1 to 7. Its step 2 is the
+  one-time set-up in `sudarshan/README.md`, "The family view's one-time set-up"; do not go on
+  without `PASS.` at its end. To go back, step 5's line with `v=off`; members, shares and privacy
+  are kept. The same README now says how to restore the family's data from the nightly backup.
+
+### Security review
+- **A release whose checksum file is missing or does not match is not installed.** The server
+  waits and tries again on its next run. On a mismatch it tells you once on Telegram, changes
+  nothing, and leaves no empty backup folder behind (ten failed runs could have pushed real
+  backups out). Only the app's own pages are taken out of a release's download.
+- **This release is itself installed by v0.20.0's install tool.** The tool updates itself during
+  an install and is used from the next one, so the checksum wait, the pages-only extraction and
+  the Telegram line protect releases from the one after this on, not this one.
+- **The links between SUDARSHAN's own services on your server** refuse anything sent from a web
+  page, the family's included, and auto-login's one-time codes can never be accepted twice.
+- **The portfolio's link to the price feed** keeps its key on the server even if a proxy is ever
+  set for outside connections.
+- **If you use the AI assistant's nginx lines,** copy the new file (below): a visitor can no
+  longer give the app a made-up address to get round its ban list.
+- **No server address, account detail or name is in the public repository:** the review and this
+  release's verifier each swept it, and some older comments were reworded in general terms.
+
+### What the install does this time
+- **It makes `/etc/sudarshan/alerts.env`** with `SUDARSHAN_MARKET_ALERTS='off'`; the log says
+  "ring: made /etc/sudarshan/alerts.env". If the file is there, a line of yours stays as it is.
+- **Nothing else:** no migration, no new service, timer or package, and no setting of OpenAlgo's
+  changes. The nginx file for the AI assistant changes only when you copy it.
+
+### Order paths
+- **No order code changed** from v0.20.0: place, modify, cancel, smart orders, Exit and Exit all,
+  the risk layer, the one-exit-at-a-time guard, the scalping closes, the strategy module and the
+  Upstox order files. The one Upstox file touched has a reworded comment.
+- **No new way in to an order either.** The chart change is a touch listener; Buy on the phone
+  chart opens the same ticket. The Pick button picks legs for a chart.
+- **When you switch the screener on,** its results rows open the order ticket you already use:
+  one Analyze-mode Buy and one Sell from a results row are in the checks below.
+
+### What you must do
+- **Publish it after v0.20.0 has run one full trading day with no fault, from 15:30 that day.**
+  If v0.20.0 goes out on Tuesday 8 Dec, that is Wednesday 9 Dec at the earliest; any later
+  trading day from 15:30 is as good. It installs after 16:00, and the next trading day is its
+  first.
+- **Nothing on the server for the install itself.** Each switch-on is yours, when you choose, one
+  at a time, and none on the day of the install.
+- **Only if the AI assistant's nginx lines are installed:** copy
+  `sudarshan/ops/nginx/sudarshan-mcp.conf` again (`sudarshan/README.md`, "nginx lines for the AI
+  assistant", step 1), then `sudo nginx -t` and reload nginx.
+
+### Checks after the install
+Orders in Analyze mode only; each goes to the Sandbox once.
+1. **The install:** its log says "ring: made /etc/sudarshan/alerts.env" and order alerts work as
+   before. The Market alerts page still says market alerts are switched off on the server, the
+   Screener page that the screener is switched off, and the Family page "switched off" (or "not
+   set up") with no "undefined" on its service card. Optional, on the server: `curl -s
+   127.0.0.1:5584/health` shows the release, the screener not enabled and the record "off".
+2. **Next morning** (08:35): the auto-login's Telegram notice says ok. With the app open, order
+   alerts and a TRINETRA page update still arrive, and the Portfolio page's values move with the
+   market.
+3. **On the real phone, the tap after a swipe** (only the phone can confirm it; the test browser's
+   touch is emulated): pan the phone chart briskly, let go while it moves and tap a timeframe chip
+   or Buy at once (then close the ticket): it presses the first time. The same on a combination
+   chart, the Straddle tab's chart, the Journal's equity chart and a Portfolio tab's value chart
+   (this last one had no browser check at all). Say if a thumb landing on the equity or value
+   chart stops the page from scrolling in a way that is in your way.
+4. **Watchlists v2, if you have it on:** in Reorder or remove, drag a row, let go briskly and tap
+   Save order at once. It saves.
+5. **Buttons on the phone, at plain text:** Sandbox Charges' switch toggles from a tap near its
+   top and bottom edge, and its three links and two tabs from a tap near theirs. Select Broker:
+   Active reads clearly outdoors; tap Sign out twice quickly: the question stays open, and Cancel
+   closes it. Broker Configuration: the two questions' buttons are easy to hit (never confirm
+   Save or Forget for Upstox). The avatar menu: every entry is a full-height row, with no Docs
+   entry there or in the menu sheet; "Market alerts" opens the page headed so.
+6. **Options, Chain tab, with a keyboard or TalkBack:** Tab (or swipe) to a Pick button and press
+   it: it sits under the price and reads "Picked". Pick two, then Chart together. Say if the row
+   growing while the button has focus, or two more stops in each row under TalkBack, is in the
+   way.
+7. **Options, Straddle tab, in market hours:** a new candle opens on the minute even with no
+   tick.
+8. **The day you switch market alerts on,** and its first trading day: the README's checks. In
+   short: Send a test reaches Telegram and the open app; one alert each on a cash stock, an index
+   and a future arrives once in both and shows in History; a time alert at 09:20 arrives at
+   09:20; place one order in Analyze mode and see that order alerts still arrive; F&O cards keep
+   checking until 15:45; note whether NIFTY still sends a value after 15:30. In the evening the
+   replay check prints the same alerts as History.
+9. **The day you switch the screener on:** health shows it running with all six jobs. Before
+   09:15, Library, VWAP reclaim with a new watchlist, resume it. The line under the header says
+   "Real-time · next check HH:MM" while ticks arrive. Between 11:00 and 12:00 compare one
+   5-minute check with TradingView for two matches and two non-matches (5-minute VWAP, 20-candle
+   volume average); nothing can match before about 10:55. Pin one row of the new watchlist and
+   remove one: both stay as you left them. **In Analyze mode,** one Buy and one Sell from a
+   results row. After 16:20 run the compare (`--from-db --compare`): "all match" passes, lines
+   starting `explained:` are allowed, any `DIFFERENT:` line is a fault to send back. Run it again
+   after the second day.
+10. **The family set-up evening:** the README's steps, each with what you should see. On the
+    member's phone: every page carries the FAMILY · VIEW ONLY badge with its lock; Portfolio
+    shows Upstox with a value, never ₹0.00; Send a test brings a real notification; the server's
+    address without `/family` shows the refusal page. With their Positions open, hide P&L for
+    them (it reads "Hidden" within a minute) and sign their phone out (their screen goes to the
+    sign-in page at once). The next trading morning, a real fill of yours shows on their
+    Positions within a few seconds: an Analyze-mode order does not show there.
+
+### What is refused now that used to be accepted
+- **In the screener (off):** a screen on NIFTY 100, 200 or 500, when it is saved, previewed or
+  resumed, with a sentence saying this release does not carry that list.
+- **From the release after this one:** a release with no checksum file is not installed until it
+  has one.
+- **A request to one of SUDARSHAN's internal links that comes from a web page.** Nothing you use
+  sends one.
+- Nothing else that worked before is refused.
+
+### Still to check, or not covered
+- **Nothing in this release has run on your server,** and the rehearsals used simulated prices, a
+  stand-in for Upstox and no real Telegram. Not seen on real data: the feed's IV unit, whether
+  ticks continue past 15:45, the NIFTY lists against the exchange's own, and a real phone's touch.
+- **Family, only the set-up evening can prove:** the family account's separation and firewall
+  (the one-time set-up needs the real server), a real notification on a phone, the real family
+  bot, and the alert service's own nudge that puts a fill on a member's screen.
+- **Market alerts:** volume alerts are not built. A Telegram fault of about 8 seconds marks an
+  alert "Not sent" after 3 tries (the app's toast and History still have it). History can count a
+  screen closed up to about 85 seconds ago among "open screens". A list alert does not fit a list
+  of more than 200 symbols.
+- **Screener:** NIFTY 100, 200 and 500 wait for their lists. The build-up presets say "Not
+  checked: no record of yesterday's open interest yet" on the first day and work from the next.
+  The compare is strict only as said above. Before the first switch-on, the replay check cannot
+  judge option lines (no option prices were recorded). Two short waits remain inside the screener,
+  about a second once at 16:15 among them; no price is lost.
+- **Deploy:** a release with no checksum file waits without a Telegram line; only a mismatch is
+  told.
+- **Family, small:** after a share is stopped, Holdings can show its kept figures a few seconds
+  longer than Positions, inside the README's minute. Stop on a share asks no question. Only the
+  Portfolio screen has a phone-size check in CI. A journal screen for a member and a family
+  /trading are not built.
+- **Security, left for a decision:** TradingView sends every customer's alerts from the same few
+  addresses, so someone else's alerts aimed at your server could use up the allowance your own
+  alert links share with them for a minute; if a proxy is ever set for OpenAlgo, set it to leave
+  the server's own address alone; the price feed's list of followed instruments (no quantities)
+  can be read by any account on the server.
+- **Phone:** the Pick button's layout was checked at 360 px, not at 320 px with Larger text. Four
+  speed checks of the chart and Options pages failed on a busy test machine and are skipped in
+  CI; they were not compared with v0.20.0 on a quiet one. Other pages of OpenAlgo's still link to
+  its documentation site.
+- **Not in this release:** Live automation and Protect in Live.
+
+### Reviews
+- **The server review said: publish yes,** with no order path changed. It built a release as the
+  build makes one and installed it with this release's tool and with v0.20.0's, proved the
+  checksum wait and the rollback, and checked that the alerts' settings file is never overwritten
+  across ten starting files. Of its six small points, four are fixed (the empty backup folder
+  and the missing Telegram line, the instrument limit beside a screen on a missing list, and two
+  tidy-ups in the screener's price job); the other two are the two notes above on the install
+  tool and the compare's strict day.
+- **The phone review said: publish yes,** with no new order path. It swiped and tapped each chart
+  as a thumb does (every tap pressed) and found seven small points, all fixed: the Sandbox
+  Charges switch four pixels short, the editor offering the three missing lists while loading,
+  the slow retry of the market hours, the Pick button covering the price, and three sets of short
+  buttons carried from earlier releases.
+- **The security review** found nothing serious: two middling points (a release installed without
+  its checksum; auto-login's one-time codes) and four small ones, all fixed, each with a test that
+  fails on the code before it.
+- **A verifier then checked the fix round and the family changes, which no reviewer had read:
+  publish yes.** Each of the eleven
+  fixed points was read in the code and has its test; the server tests and the family's that
+  should fail on the code before the fix do (seven cases), and all pass on this release (2,149
+  server tests and 584 screen tests on the files touched). In the family changes it found no way
+  for a member to reach a write, an order, your Upstox login or anything not shared: the server
+  still decides what each member is sent, the pages only show it, and the one server change makes
+  the family's internal link refuse a web page. The check of every address of the app against a
+  member's sign-in passed (928 cases). Over the whole release: no order file changed, every switch
+  ships off, the only code added inside OpenAlgo is a refusal and a small in-memory list, there is
+  no change to any database's layout, and a sweep of every added line found no server address,
+  account detail, key or name. It changed no code.
+
 ## v0.20.0 (8 Dec 2026)
 
 SUDARSHAN's own work on top of v0.19.0, with one round of fixes from each review; OpenAlgo stays
