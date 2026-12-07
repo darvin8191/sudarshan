@@ -464,6 +464,11 @@ _CANCEL_NOT_CONFIRMED = (
     "This cancel is not confirmed: it may have gone through. Check the order's status before "
     "cancelling it again."
 )
+# SUDARSHAN M6.9 (v0.22.0): the same for a modify; the phone's words for it are its own copy.
+_MODIFY_NOT_CONFIRMED = (
+    "This change is not confirmed: it may have gone through. Check the order in Orders before "
+    "changing it again."
+)
 
 
 def _extract_error(response):
@@ -1560,6 +1565,11 @@ def modify_order(data, auth):
             modified_id = _extract_order_id(response_data.get("data"))
             logger.debug(f"Successfully modified order. New Order ID: {modified_id}")
             return {"status": "success", "orderid": modified_id}, 200
+        elif response_data.get("not_confirmed"):
+            # SUDARSHAN M6.9 (v0.22.0): no usable answer (a timeout, a dropped connection, an
+            # Upstox 5xx) may still have modified it, so it is not a refusal, as for a cancel.
+            logger.error(f"Modify of order {data.get('orderid')} not confirmed: {response_data}")
+            return {"status": "error", "message": _MODIFY_NOT_CONFIRMED, "not_confirmed": True}, 502
         else:
             error_msg = response_data.get("message", "Failed to modify order")
             logger.error(f"Failed to modify order: {error_msg} | Response: {response_data}")
