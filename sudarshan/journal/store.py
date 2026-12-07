@@ -1089,11 +1089,16 @@ class Tx:
 
     def day_levels_spoken(self, day: int) -> dict[str, int]:
         """What each of the day's P&L levels was when it last spoke on ``day`` (N12.3): the
-        furthest one kept in the archive, by name. A level with no row has not spoken."""
+        furthest one kept in the archive and announced, by name. A level with no row has not
+        spoken, and neither has one whose row was kept but never announced (v0.23.0 review
+        M3): it is tried again."""
         t = self._t("report")
         found = self.conn.execute(
             select(t.c.period_key).where(
-                self._mine(t), t.c.kind == "day_level", t.c.period_key.like(f"{int(day)}-%")
+                self._mine(t),
+                t.c.kind == "day_level",
+                t.c.period_key.like(f"{int(day)}-%"),
+                t.c.announced_ms.isnot(None),
             )
         )
         out: dict[str, int] = {}

@@ -266,7 +266,7 @@ class DayWatch:
         """Keep the level's message in the archive and announce it once (the row's claim). A
         failure gives the level back, to be tried on a later figure."""
         from .jobs.day import day_charges
-        from .reports import archive
+        from .reports import announce_once, archive
 
         store = self.service.store
         try:
@@ -285,9 +285,19 @@ class DayWatch:
                 figure["closed_trades"], charges, best, figure["approximate"],
             )  # fmt: skip
             rows = {"name": name, "level": level, "at_ms": at_ms}
-            await archive(self.service, NOTICE_KIND, f"{day}-{name}-{level}", text, rows,
-                          self.service.clock())  # fmt: skip
-            log.info("day record: the %s level was reached and its message kept", name)
+            now = self.service.clock()
+            report_id, _ = await archive(self.service, NOTICE_KIND, f"{day}-{name}-{level}",
+                                         text, rows, now, announce=False)  # fmt: skip
+            # Kept is not told (review M3): the row's ``announced_ms`` is the claim, so a row
+            # already kept is announced on this try, and one already announced is left alone.
+            told = report_id is not None and (
+                await announce_once(self.service, report_id, NOTICE_KIND, None, False, now)
+                or await _thread(lambda: store.read(OWNER, lambda tx: (
+                    tx.get("report", report_id) or {}).get("announced_ms") is not None))
+            )  # fmt: skip
+            if not told:
+                raise RuntimeError("the level's announcement could not be written")
+            log.info("day record: the %s level was reached and its message announced", name)
         except Exception:
             log.exception("a day's P&L level could not be told; it is tried again in a minute")
             if self.spoken.get(name) == level and self.day == day:

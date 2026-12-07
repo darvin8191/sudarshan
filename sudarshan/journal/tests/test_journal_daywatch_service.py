@@ -836,3 +836,53 @@ def test_a_kept_tick_of_an_earlier_session_gives_a_price_but_never_todays_previo
     assert early == ({}, 1_000_000)  # a price only
     assert (figure["pnl_paise"], figure["approximate"]) == (26_000, False)
     assert bases == {KEY: 1_000_000} and kept == {KEY: 1_000_000}
+
+
+def test_a_level_kept_but_not_announced_is_tried_again_also_after_a_restart(rig, monkeypatch):  # noqa: F811
+    """Review M3: the spool line could not be written. The row is kept, but the level has not
+    spoken: it is tried again after the pause, and a process that starts again in between
+    reads the row as not spoken and announces it. One line in the end."""
+    seed(rig.svc.store, [("entry", 65, 1_000_000, DAY, "10:01:00")])
+    real, refused = reports.announce_report, []
+
+    async def no_spool(*args, **kwargs):
+        if len(refused) < 2:
+            refused.append(1)
+            return False
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(reports, "announce_report", no_spool)
+
+    async def go():
+        at(rig, "10:31:05")
+        watch = await made(rig)
+        try:
+            await op(rig, "day_levels_set", version=1, loss_paise=10_000)
+            watch.on_tick(KEY, tick(98.0))
+            await settle(watch)
+            first = (dict(watch.spoken), len(notices(rig)), len(lines(rig)),
+                     notices(rig)[0]["announced_ms"], (await op(rig, "day_levels_get"))["spoken"])  # fmt: skip
+            at(rig, "10:32:10")
+            watch.on_tick(KEY, tick(98.0))  # after the pause: tried again, refused again
+            await settle(watch)
+            second = (dict(watch.spoken), len(lines(rig)))
+            # the process starts again: the row is there, but it never spoke
+            rig.svc.parts.pop("daywatch")
+            again = DayWatch(rig.svc)
+            at(rig, "10:40:00")
+            await again.sync()
+            unspoken = dict(again.spoken)
+            again.on_tick(KEY, tick(98.0))
+            await settle(again)
+            again.on_tick(KEY, tick(97.0))
+            await settle(again)
+            return first, second, unspoken, dict(again.spoken)
+        finally:
+            await closed(rig)
+
+    first, second, unspoken, spoken = scenario(rig, go)
+    assert first == ({}, 1, 0, None, [])  # kept, not announced, not spoken
+    assert second == ({}, 0)
+    assert unspoken == {} and spoken == {"loss": 10_000}
+    (row,) = notices(rig)
+    assert row["announced_ms"] is not None and len(lines(rig)) == 1
