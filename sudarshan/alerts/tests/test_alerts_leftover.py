@@ -360,10 +360,14 @@ def test_analyze_mode_is_never_told_on_telegram(settings_for, fast, quick_looks)
         async with FakeProxy() as proxy, FakeOpenAlgo() as openalgo:
             settings = settings_for(proxy, openalgo, SUDARSHAN_ORDER_ALERTS_SANDBOX="on")
             svc = AlertService(settings, owner_reader=lambda: Owner(OWNER, API_KEY))
-            task = asyncio.create_task(svc.run())
-            await wait_until(lambda: proxy.subscribed)
+            # Analyze and its books before the service starts (v0.23.0 server review M1): left
+            # in Live, the first re-sync could read these books as Live fills after they were
+            # set and tell a notice, about every second run.
+            openalgo.analyze = True
             openalgo.positions = [position()]
             openalgo.orders = [ENTRY, stop(), target()]
+            task = asyncio.create_task(svc.run())
+            await wait_until(lambda: proxy.subscribed)
             await proxy.push(update("t1", "complete", action="SELL", mode="analyze"))
             await wait_until(lambda: openalgo.bodies)
             await asyncio.sleep(0.4)
