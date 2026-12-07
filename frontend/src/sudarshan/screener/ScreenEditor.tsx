@@ -6,7 +6,7 @@ import { ACTION, OUTLINED } from '@/sudarshan/books/cards/parts'
 import { readLists, WATCHLISTS_KEY } from '@/sudarshan/watchlist/useWatchlists'
 import { toast } from '@/utils/toast'
 import { screenerApi } from './api'
-import { INDEX_LISTS, NAME_MAX, RUN_TIMEFRAMES } from './catalog'
+import { INDEX_LISTS, NAME_MAX, RUN_TIMEFRAMES, SHIPPED_LISTS } from './catalog'
 import { STATE_KEY, UNIVERSES_KEY } from './keys'
 import { PreviewSheet } from './PreviewSheet'
 import { RuleBuilder } from './RuleBuilder'
@@ -69,7 +69,7 @@ const FALLBACK: UniverseOption[] = [
   { kind: 'fno_futures', label: 'Stock futures', note: null },
   { kind: 'index_futures', label: 'Index futures', note: null },
   { kind: 'indices', label: 'Indices', note: null },
-  ...INDEX_LISTS.map((list) => ({
+  ...INDEX_LISTS.filter((list) => SHIPPED_LISTS.includes(list.id)).map((list) => ({
     kind: 'index_list' as const,
     id: list.id,
     label: list.label,
