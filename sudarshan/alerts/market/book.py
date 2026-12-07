@@ -16,6 +16,11 @@ An alert on a figure that is not a price (open interest, an option's IV, delta: 
 judges every frame that carries the figure, at the frame's arrival, inside its contract's session
 only; a frame without it leaves the alert waiting, and the page says for what.
 
+A volume spike (volume.py) judges every frame that carries the day volume, at its arrival,
+inside its session. The window way keeps the key's day volume at the start of each minute from
+the first figure of the session, and starts again after a pause in checking; the day way waits
+for the earlier sessions' volumes, which the runtime reads and hands in (``set_daily``).
+
 Which values an alert judges: one on the last price judges a new trade only (its time, price or
 quantity changed), at the trade's own time; one on the bid or ask judges every tick that carries
 it, at the tick's arrival (``ts_recv``). A tick is judged only when the gate lets it through.
@@ -55,6 +60,7 @@ from datetime import datetime
 from typing import NamedTuple
 
 from sudarshan.alerts.market import conditions, figures, timed
+from sudarshan.alerts.market import volume as spikes
 from sudarshan.alerts.market.clock import (
     AUCTION_PRINT,
     CLOSING_VALUE,
@@ -155,6 +161,13 @@ class Book:
         self._readings: dict[str, timed.Reading | None] = {}
         #: Time alert id -> (its time today, the reading as it stood before that time).
         self._marks: dict[int, tuple[int, timed.Reading | None]] = {}
+        #: Instrument key -> (the session, its day volume at each minute's start): volume.py.
+        self._minutes: dict[str, tuple[int, spikes.Marks]] = {}
+        #: Instrument key -> (the session, the daily volumes of the sessions before it, oldest
+        #: first), as the runtime read them; a key missing here has none yet.
+        self._daily: dict[str, tuple[int, tuple[int, ...]]] = {}
+        #: Alert id -> the figure its waiting words carry (when it has warmed up, the days asked).
+        self._detail: dict[int, int] = {}
 
     # ---- the alerts ------------------------------------------------------------------------
     def put(self, alert: Alert, state: State | None = None) -> None:
@@ -190,6 +203,22 @@ class Book:
     def waiting(self, alert_id: int) -> str | None:
         """What the alert waits for from the feed ("Waiting for the previous close"), if any."""
         return self._waiting.get(alert_id)
+
+    def waiting_reason(self, alert_id: int, now: int) -> Reason | None:
+        """The same as a note for the words: a volume spike's carries when it has warmed up, or
+        the days its average covers, in place of ``now``."""
+        code = self._waiting.get(alert_id)
+        return None if code is None else Reason(code, self._detail.get(alert_id, now))
+
+    def set_daily(self, key: str, session: int, volumes) -> None:
+        """The daily volumes of the sessions before ``session`` (YYYYMMDD), oldest first: what
+        a day's-volume alert on ``key`` compares with for that session."""
+        self._daily[key] = (session, tuple(volumes))
+
+    def daily(self, key: str, session: int) -> bool:
+        """Whether ``key`` holds the earlier sessions' volumes for ``session``."""
+        held = self._daily.get(key)
+        return held is not None and held[0] == session
 
     def printed(self, key: str, today: int) -> bool:
         """Whether today's closing auction print of ``key`` has come (the page's words)."""
@@ -276,7 +305,7 @@ class Book:
                 continue
             source = cond.source
             printed = last = False
-            value = None
+            value = got = None
             if source == "ltp":
                 if trade != OK and (trade not in LAST_VALUES or alert.kind not in AUCTION_KINDS):
                     continue
@@ -294,6 +323,19 @@ class Book:
                     continue
                 if cond.up is not None:
                     self._waiting.pop(alert.id, None)
+            elif source == spikes.SOURCE:  # a volume spike: the day volume, no trade
+                if quote is None:
+                    quote = gate(market, cls, recv, recv, now, trade=False)
+                if quote != OK:
+                    continue
+                at = recv
+                got = self._spike(alert, key, cls, frame, at, market)
+                if got.__class__ is str:
+                    self._wait(alert.id, got, self._detail.get(alert.id, at), outcomes)
+                    continue
+                self._waiting.pop(alert.id, None)
+                self._detail.pop(alert.id, None)
+                value = got.value
             else:
                 raw = frame.get(source)  # "bid" or "ask"
                 if raw is None:
@@ -310,8 +352,10 @@ class Book:
                     continue
             judged = True
             old = start_state = states[alert.id]
-            up, down, got = cond.up, cond.down, None
-            if up is None:  # a level taken from the feed (conditions.py)
+            up, down = cond.up, cond.down
+            if got is not None:
+                up, down = got.up, got.down
+            elif up is None:  # a level taken from the feed (conditions.py)
                 got = conditions.edges(alert, old, frame, value, at, market)
                 if got.__class__ is str:
                     self._wait(alert.id, got, at, outcomes)
@@ -333,7 +377,9 @@ class Book:
                 obs = Obs(value, at, today, up, down, k, start, end, due)
             else:
                 obs = Obs(value, at, today, up, down)
-            out = step(alert, start_state, obs, now, market.previous, pauses)
+            windowed = source == spikes.SOURCE and cond.extra[0] == spikes.WINDOW
+            # the window way starts again after a pause, so nothing of it is seen "after" one
+            out = step(alert, start_state, obs, now, market.previous, () if windowed else pauses)
             if got is not None:
                 out = _context(alert, old, out, got)
             elif out.fire is not None and source in figures.SOURCES:  # an IV or delta fire
@@ -491,6 +537,41 @@ class Book:
         self._readings[key] = timed.reading_of(frame, market, alert.segment, value, at)
         return True
 
+    def _spike(self, alert: Alert, key: str, cls: str, frame, at: int, market: Market):
+        """A volume spike's Edges on this frame, or what it waits for (volume.py)."""
+        now_volume = spikes.day_volume(frame)
+        way, span, times = alert.cond.extra[:3]
+        self._detail.pop(alert.id, None)
+        if now_volume is None:
+            return spikes.WAITING_VOLUME
+        old = self._states[alert.id]
+        if way == spikes.DAY:
+            self._detail[alert.id] = span
+            held = self._daily.get(key)
+            if held is None or held[0] != market.today:
+                return spikes.WAITING_AVERAGE
+            found = spikes.average(held[1], span)
+            if found is None:
+                return spikes.SHORT_HISTORY
+            mean, days = found
+            edge = spikes.day_edge(mean, times)
+            return conditions.Edges(now_volume, edge, edge, old.derived, mean, None, (way, days))
+        session = market.sessions[cls]
+        kept = self._minutes.get(key)
+        marks = kept[1] if kept is not None and kept[0] == market.today else None
+        if market.pauses:
+            marks = spikes.after_pause(marks, within(market.pauses, session.start, session.end))
+        marks = spikes.keep(marks, at, now_volume, session.start)
+        if marks is None:
+            return spikes.WAITING_VOLUME
+        self._minutes[key] = (market.today, marks)
+        judged = spikes.judge(marks, at, span, times, alert.cond.extra[3])
+        if judged.__class__ is spikes.Warming:
+            self._detail[alert.id] = judged.until
+            return spikes.WARMING if judged.until < session.end else spikes.WARMING_LATE
+        return conditions.Edges(judged.value, judged.up, judged.up, old.derived, judged.usual,
+                                None, (way, span))  # fmt: skip
+
     def _wait(self, alert_id: int, code: str, at: int, outcomes: list[Outcome]) -> None:
         """The feed has not sent what the alert needs; the page says so once it starts."""
         if self._waiting.get(alert_id) != code:
@@ -509,6 +590,7 @@ class Book:
     def _retire(self, alert_id: int, status: str | None = None) -> None:
         """Judge the alert no more; its state stays (a stopped one's until the next flush)."""
         self._waiting.pop(alert_id, None)
+        self._detail.pop(alert_id, None)
         self._marks.pop(alert_id, None)
         self._paused.pop(alert_id, None)
         if status == "stopped":
@@ -537,6 +619,7 @@ class Book:
             self._keys.pop(key, None)
             self._printed.pop(key, None)
             self._volumes.pop(key, None)
+            self._minutes.pop(key, None)
 
 
 def _last_until(session) -> int:

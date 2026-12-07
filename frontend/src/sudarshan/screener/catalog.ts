@@ -454,6 +454,13 @@ export const INDEX_LISTS: Array<{ id: string; label: string }> = [
   { id: 'NIFTY200', label: 'NIFTY 200' },
   { id: 'NIFTY500', label: 'NIFTY 500' },
 ]
+/**
+ * The lists whose stocks ship with this release (`sudarshan/screener/universes/<id>.txt`). The
+ * service offers only these and refuses a save on any other, so the editor's own choices, shown
+ * while the service's list is loading or could not be read, hold only these too (v0.21.0 phone
+ * review L2). `test_ui_catalog_matches.py` holds this to the files that ship.
+ */
+export const SHIPPED_LISTS: string[] = ['NIFTY50', 'NIFTYBANK']
 
 /** What a screen may hold (catalog.py): clauses, depth, distinct library indicators, name. */
 export const MAX_CLAUSES = 20

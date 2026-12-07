@@ -580,6 +580,62 @@ test.describe('the options screen at 360 x 800', () => {
     expect(seen.orders, 'no order was sent').toBe(0)
   })
 
+  test('the Pick button, reached with the keyboard, shows under its side\'s figures and reads Picked once pressed', async ({ page }, info) => {
+    // v0.21.0 phone review L4: focused, it lay over the last price and part of the change, and
+    // pressed it looked as before. It is asked of the page: what is under the price's middle.
+    await serve(page, OPEN)
+    for (const leg of ['CE', 'PE']) {
+      const side = page.locator(`[data-strike="25900"] [data-leg="${leg}"]`)
+      const pick = page.locator(`[data-strike="25900"] [data-pick="${leg}"]`)
+      await expect(pick).toHaveCSS('opacity', '0')
+      await side.focus()
+      await page.keyboard.press('Tab')
+      await expect(pick).toBeFocused()
+      await expect(pick).toHaveCSS('opacity', '1')
+      const shown = () =>
+        pick.evaluate((button) => {
+          const cell = button.previousElementSibling as HTMLElement
+          const box = button.getBoundingClientRect()
+          const words = [...cell.querySelectorAll('span')].filter(
+            (el) =>
+              !el.classList.contains('sr-only') &&
+              [...el.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? '').trim() !== '')
+          )
+          const under = words.filter((el) => {
+            const at = el.getBoundingClientRect()
+            if (at.width === 0) return false
+            const overlaps = at.bottom > box.top && at.top < box.bottom && at.right > box.left && at.left < box.right
+            const top = document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2)
+            return overlaps || (top !== null && button.contains(top))
+          })
+          return {
+            width: box.width,
+            height: box.height,
+            words: words.length,
+            covered: under.map((el) => (el.textContent ?? '').trim()),
+            inside: box.left >= 0 && box.right <= window.innerWidth,
+            label: button.querySelector('span[aria-hidden="true"]')?.textContent,
+          }
+        })
+      const before = await shown()
+      expect(before.words, 'figures of the side').toBeGreaterThanOrEqual(2)
+      expect(before.covered, 'figures under the Pick button').toEqual([])
+      expect(before.height, 'Pick height').toBeGreaterThanOrEqual(48)
+      expect(before.width, 'Pick width').toBeGreaterThanOrEqual(48)
+      expect(before.inside, 'Pick inside the screen').toBe(true)
+      expect(before.label).toBe('Pick')
+      await page.keyboard.press('Enter')
+      await expect(pick).toHaveAttribute('aria-pressed', 'true')
+      const after = await shown()
+      expect(after.label).toBe('Picked')
+      expect(after.covered, 'figures under the pressed button').toEqual([])
+      expect(after.inside, 'Picked inside the screen').toBe(true)
+      await page.screenshot({ path: info.outputPath(`pick-${leg}.png`) })
+    }
+    await expect(page.getByText('Picked: 25,900 CE, 25,900 PE')).toBeVisible()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  })
+
   test('a leg\'s own sheet adds the leg to a watchlist through the watchlists\' own add', async ({ page }, info) => {
     const PUT = symbolOf(25_900, 'PE')
     const added: Array<{ path: string; body: unknown }> = []

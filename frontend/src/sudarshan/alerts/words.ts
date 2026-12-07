@@ -196,6 +196,8 @@ export const KIND_DEFAULTS: Record<
   oi: { frequency: 'per_candle', candle: 'day', cooldown: 0 },
   iv: { frequency: 'once', candle: 'day', cooldown: 0 },
   greek: { frequency: 'once', candle: 'day', cooldown: 0 },
+  // the last minutes against the usual; the day's volume way brings its own (volume.ts)
+  volume: { frequency: 'every_time', candle: 'day', cooldown: 900 },
 }
 
 /** India's clock: a time alert's time is a time of day there. */

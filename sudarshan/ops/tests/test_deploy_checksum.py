@@ -9,6 +9,11 @@ The whole tool runs on the fake server of ``test_deploy_calendar.py``. What thes
   A checksum that cannot be fetched, is empty, is not 64 hex characters or names another file is a
   mismatch: nothing is installed, and OpenAlgo is never stopped.
   A tarball that holds more than ``dist/`` leaves nothing else in the app's frontend folder.
+
+Review v0.21.0, server L1: a run that ends at the checksum makes no backup folder (each used to
+leave an empty one, and the tool keeps the 10 newest folders: ten failed runs then pushed every real
+older backup out), an empty folder an earlier tool left is removed and never counted, and the owner
+is told once per release, not once per run.
 """
 
 from __future__ import annotations
@@ -21,7 +26,7 @@ import tarfile
 
 import pytest
 from test_deploy_calendar import Box, whole_tool
-from test_deploy_notices import install_box
+from test_deploy_notices import install_box, now_text, told
 
 pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
 
@@ -101,3 +106,58 @@ def test_only_the_dist_folder_is_taken_out_of_the_tarball(tmp_path):
     frontend = box.app / "frontend"
     assert (frontend / "dist" / "index.html").read_text() == "new"
     assert sorted(path.name for path in frontend.iterdir()) == ["dist"]
+
+
+def older_backups(box: Box, count: int = 10) -> list[str]:
+    """Real backups of earlier installs, each holding a file, oldest first."""
+    names = [f"202609{day:02d}-180000-v0.9.{day}" for day in range(1, count + 1)]
+    for name in names:
+        (box.backups / name).mkdir()
+        (box.backups / name / "prev_ref").write_text("abc\n")
+    return names
+
+
+@whole_tool
+def test_ten_failed_runs_then_an_install_keep_the_real_older_backups(tmp_path):
+    box = install_box(tmp_path)
+    real = older_backups(box)
+    good = (box.web / f"{box.key(SUM_URL)}.body").read_bytes()
+    box.serve(SUM_URL, b"0" * 64 + b"  frontend-dist.tar.gz\n")
+    for _ in range(10):
+        done = box.run()
+        assert done.returncode == 1, done.stdout + done.stderr
+        # a failed run leaves no folder behind, empty or not
+        assert sorted(path.name for path in box.backups.iterdir()) == real
+
+    # what ten failed runs of the tool before this one left: empty folders, newer than every backup
+    left = [f"20261001-0300{n:02d}-v1.0.1" for n in range(10)]
+    for name in left:
+        (box.backups / name).mkdir()
+
+    box.serve(SUM_URL, good)
+    done = box.run()
+    assert done.returncode == 0, done.stdout + done.stderr
+    kept = sorted(path.name for path in box.backups.iterdir())
+    (new,) = [name for name in kept if name not in real and name not in left]
+    assert (box.backups / new / "frontend-dist-prev.tar.gz").stat().st_size > 0
+    # the 10 newest that hold something: this install's and nine of the real older ones
+    assert kept == sorted([*real[1:], new])
+
+
+@whole_tool
+def test_a_checksum_mismatch_is_told_once_for_a_release(tmp_path):
+    box = install_box(tmp_path)
+    box.serve(SUM_URL, b"0" * 64 + b"  frontend-dist.tar.gz\n")
+    for _ in range(3):
+        assert box.run().returncode == 1
+    (event,) = told(box)
+    assert (event.kind, event.src, event.id) == (
+        "checksum_failed",
+        "deploy",
+        "deploy-checksum-v1.0.1",
+    )
+    assert dict(event.facts) == {"tag": "v1.0.1", "was": "v1.0.0"}
+    text = now_text(box, event)
+    assert "Could not install v1.0.1 at " in text
+    assert "did not match the release's own checksum" in text
+    assert "nothing was changed and v1.0.0 keeps running" in text

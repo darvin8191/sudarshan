@@ -33,6 +33,8 @@ vi.mock('@/lib/trading/sessionHours', () => ({
     }
     return { sessionAt: () => null }
   },
+  // No failed fetch is cooling off in the book: the screen's own waits apply.
+  sessionHoursRetryAt: () => null,
 }))
 vi.mock('@/sudarshan/chart/computedChart', () => ({
   ComputedChart: class {

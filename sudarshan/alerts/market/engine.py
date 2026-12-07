@@ -13,7 +13,9 @@ Sides. A crossing keeps the side its last value stood on: below (-1), at (0) or 
 level. "Crosses above" fires on a move from below to at-or-above, "crosses below" on a move from
 above to at-or-below, "crosses" on either; a move away from "at" does not fire, and the first value
 only seeds the side. A level check ("is at or above") fires on every value that meets it, the first
-included, as its frequency allows.
+included, as its frequency allows. "Reaches" (a volume spike) is a crossing upward whose first
+value counts as coming from below: it fires when the value is first at or above its edge, and
+again only after it has been below.
 
 Frequency: once (then Stopped); once per candle (judged by the observation's candle); at candle
 close (the candle's last value, judged once a later trade shows the candle has ended, or by the
@@ -46,6 +48,7 @@ from sudarshan.alerts.market.spec import (
     EITHER,
     ONCE,
     PER_CANDLE,
+    REACH,
     UP,
     Alert,
 )
@@ -291,7 +294,10 @@ def judge(
     value, up, down = obs.value, obs.up, obs.down
     direction = alert.cond.direction
     before = state.side
-    if alert.cond.mode == CROSS:
+    mode = alert.cond.mode
+    if mode == REACH and before is None:
+        before = -1  # the first value counts as coming from below
+    if mode == CROSS or mode == REACH:
         side = -1 if value < up else (1 if value > down else 0)
         event = 0
         if before is not None:
@@ -310,7 +316,7 @@ def judge(
         else:
             side = 0
         event = side
-        changed = before != side or alert.cond.mode == BREAK
+        changed = before != side or mode == BREAK
     s = state
     state = State(s.session, side, value, obs.at, s.last_fired_at, s.last_fired_candle, s.fires,
                   s.fires_session, s.quota_base, s.forming, s.derived)  # fmt: skip
