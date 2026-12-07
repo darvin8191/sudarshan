@@ -373,7 +373,7 @@ export function rangeFor(
     if (low >= lo + edge && high <= hi - edge && spot >= lo + inner && spot <= hi - inner)
       return [lo, hi]
   }
-  const half = Math.max((high - low) * 0.85, spot * 0.02)
+  const half = Math.max((high - low) * 0.85, spot * 0.006)
   const middle = (low + high) / 2
   return [Math.max(0, middle - half), middle + half]
 }
@@ -388,8 +388,12 @@ export function summary(
   now: number,
   {
     forward = null,
-    range = null,
-  }: { forward?: number | null; range?: [number, number] | null } = {}
+    keep = null,
+  }: {
+    forward?: number | null
+    /** The span drawn before: kept while everything still fits it (`rangeFor`). */
+    keep?: readonly [number, number] | null
+  } = {}
 ): PayoffSummary | null {
   if (legs.length === 0 || spot === null || !(spot > 0)) return null
   const expiries = [...new Set(legs.map((leg) => leg.contract.expiry))].sort()
@@ -414,7 +418,7 @@ export function summary(
 
   const strikes = options.flatMap((leg) => (leg.contract.strike ? [leg.contract.strike] : []))
   const first = computePayoff(mine, spot, days, 0, [spot * 0.8, spot * 1.2], 8, 0, 0, clock)
-  const span = range ?? rangeFor([...strikes, ...first.breakevens], spot)
+  const span = rangeFor([...strikes, ...first.breakevens], spot, keep)
   const result = computePayoff(mine, spot, days, 0, span, STEPS, 0, 0, clock)
   const points = result.samples
     .filter((sample) => sample.underlying >= span[0] && sample.underlying <= span[1])
@@ -494,4 +498,24 @@ export function groupsOf<T extends { symbol: string }>(
   }
   const all = [...groups.values()]
   return [...all.filter((group) => group.derivatives), ...all.filter((group) => !group.derivatives)]
+}
+
+/** The line's result at any price in its span, between the points either side of it. */
+export function resultAt(
+  points: readonly PayoffPoint[],
+  price: number
+): { expiry: number; today: number | null } | null {
+  if (points.length === 0) return null
+  const last = points.length - 1
+  if (price <= points[0].price) return { expiry: points[0].expiry, today: points[0].today }
+  if (price >= points[last].price) return { expiry: points[last].expiry, today: points[last].today }
+  const after = points.findIndex((point) => point.price >= price)
+  const a = points[after - 1]
+  const b = points[after]
+  const share = (price - a.price) / (b.price - a.price)
+  const between = (from: number, to: number) => paise(from + (to - from) * share)
+  return {
+    expiry: between(a.expiry, b.expiry),
+    today: a.today !== null && b.today !== null ? between(a.today, b.today) : null,
+  }
 }

@@ -84,6 +84,14 @@ function oiRecord(kept: boolean) {
     : { session: 20261112, expected: 20261113, rows: [], words: "Fri 13 Nov's record is missing: no open interest was recorded at its close." }
 }
 
+/** N11.2: what the payoff view finds held, made up: a bought 25,900 call against a sold 26,000 call. */
+const HELD_SPREAD = [
+  { symbol: 'NIFTY17NOV2625900CE', exchange: 'NFO', product: 'NRML', quantity: 65, average_price: 102.4, ltp: 0, pnl: 0, pnlpercent: 0 },
+  { symbol: 'NIFTY17NOV2626000CE', exchange: 'NFO', product: 'NRML', quantity: -65, average_price: 58.2, ltp: 0, pnl: 0, pnlpercent: 0 },
+]
+const PAYOFF_PATH = '/options?view=payoff&x=NFO&u=NIFTY&from=positions'
+const PAYOFF_HEADING = 'Payoff · NIFTY'
+
 /**
  * N8.4 (GA12): requests to the app's server that no fixture of the test in hand answers. Each is
  * refused and listed, and the test fails on it: a read nobody answers is a read nobody checked.
@@ -184,7 +192,7 @@ async function serve(page: Page, state: State, path = '/options/NFO/NIFTY', head
     start_time: ist(day, window[0]),
     end_time: ist(day, window[1]),
   }))
-  const seen = { chain: 0, orders: 0, record: 0, oiRecord: 0, futures: 0, history: [] as string[], subscribed: new Map<string, string>() }
+  const seen = { chain: 0, orders: 0, positions: 0, record: 0, oiRecord: 0, futures: 0, history: [] as string[], subscribed: new Map<string, string>() }
   /** A leg's candles for today, from 09:15 to now, at the interval asked: made up, flat near its price. */
   const history = (body: { symbol?: string; interval?: string; end_date?: string }) => {
     const symbol = String(body.symbol ?? '')
@@ -285,6 +293,11 @@ async function serve(page: Page, state: State, path = '/options/NFO/NIFTY', head
     '/sudarshan/options/api/futures': () => {
       seen.futures += 1
       return json({ status: 'success', data: { state: 'ok', words: null, futures: BOARD, left_out: 0, now } })
+    },
+    // N11.2: the positions book, read by the payoff view alone: a made-up call spread.
+    '/api/v1/positionbook': () => {
+      seen.positions += 1
+      return json({ status: 'success', data: HELD_SPREAD })
     },
     '/api/v1/placeorder': () => {
       seen.orders += 1
@@ -1071,3 +1084,88 @@ for (const { viewport, larger } of [
     })
   })
 }
+
+test.describe('the payoff of what is held (N11.2)', () => {
+  test('at 360 x 800: the figures, the line, real-time with ticks, and 12 instruments followed', async ({ page }, info) => {
+    const { seen } = await serve(page, OPEN, PAYOFF_PATH, PAYOFF_HEADING)
+    await expect(page.getByRole('heading', { name: 'At expiry (Tue 17 Nov)' })).toBeVisible()
+    await expect(page.getByText('25,944.20').first()).toBeVisible()
+    await expect(page.getByText('₹3,627.00')).toBeVisible()
+    await expect(page.getByText('₹2,873.00')).toBeVisible()
+    await expect(page.locator('[data-feed="live"]').first()).toBeVisible()
+    await expect(page.locator('[data-line="expiry"]')).toHaveCount(1)
+    await expect(page.locator('[data-line="today"]')).toHaveCount(1)
+    // Two strikes either side of the money (ten legs), the future, and the spot in LTP mode.
+    await expect.poll(() => seen.subscribed.size).toBe(12)
+    expect(seen.subscribed.get('NSE_INDEX:NIFTY')).toBe('LTP')
+    expect(seen.positions, 'one read of the book').toBe(1)
+    expect(seen.chain, 'one read of the chain').toBe(1)
+    expect(seen.orders).toBe(0)
+
+    const checks = await pageChecks(page)
+    expect(checks.sideways, 'no sideways scroll').toBe(false)
+    expect(checks.small, 'targets under 48 x 48').toEqual([])
+    expect(checks.figures, 'signed figures read').toBeGreaterThan(0)
+    expect(checks.colourOnly, 'figures told by colour alone').toEqual([])
+    expect(await axeFindings(page)).toEqual([])
+    // The figures stand in the app's text face with tabular digits, never the display face.
+    const face = await page.locator('dl dd').first().evaluate((el) => {
+      const style = getComputedStyle(el)
+      return { family: style.fontFamily, numeric: style.fontVariantNumeric }
+    })
+    expect(face.family).not.toMatch(/Khand/)
+    expect(face.numeric).toContain('tabular-nums')
+    await page.screenshot({ path: info.outputPath('payoff-held.png'), fullPage: true })
+  })
+
+  test('a finger on the line reads a price and does not scroll the page', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 480 })
+    await serve(page, OPEN, PAYOFF_PATH, PAYOFF_HEADING)
+    const chart = page.locator('[data-payoff-chart]')
+    await chart.scrollIntoViewIfNeeded()
+    const before = await page.evaluate(() => window.scrollY)
+    const box = (await chart.boundingBox()) as { x: number; y: number; width: number; height: number }
+    const touch = await page.context().newCDPSession(page)
+    const at = (x: number, y: number) => [{ x: Math.round(x), y: Math.round(y) }]
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(box.x + 20, box.y + 40) })
+    for (let step = 1; step <= 8; step += 1)
+      await touch.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: at(box.x + 20 + step * 30, box.y + 40 + step * 12),
+      })
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await expect(page.locator('[data-payoff-read="price"]')).toContainText(/^At [\d,]+\.\d\d: /)
+    expect(await page.evaluate(() => window.scrollY), 'the page did not move').toBe(before)
+  })
+
+  for (const size of [
+    { name: '320 px', width: 320, height: 640 },
+    { name: 'on its side', width: 800, height: 360 },
+  ])
+    test(`${size.name}: nothing runs off the side and every target is 48 dp`, async ({ page }, info) => {
+      await page.setViewportSize({ width: size.width, height: size.height })
+      await serve(page, OPEN, PAYOFF_PATH, PAYOFF_HEADING)
+      await expect(page.locator('[data-line="expiry"]')).toHaveCount(1)
+      const checks = await pageChecks(page)
+      expect(checks.sideways, 'no sideways scroll').toBe(false)
+      expect(checks.small, 'targets under 48 x 48').toEqual([])
+      const chart = (await page.locator('[data-payoff-chart]').boundingBox()) as { x: number; width: number }
+      expect(chart.x + chart.width).toBeLessThanOrEqual(size.width)
+      await page.screenshot({ path: info.outputPath(`payoff-${size.width}.png`), fullPage: true })
+    })
+
+  test('market closed: says so and never Real-time; the expiry line still stands', async ({ page }) => {
+    await serve(page, { name: 'closed', clock: '2026-11-16T16:10:00+05:30', feed: 'ticks', marketOpen: false }, PAYOFF_PATH, PAYOFF_HEADING)
+    await expect(page.getByText('Market closed').first()).toBeVisible()
+    await expect(page.locator('[data-feed="live"]')).toHaveCount(0)
+    await expect(page.locator('[data-line="expiry"]')).toHaveCount(1)
+    await expect(page.getByText('₹3,627.00')).toBeVisible()
+  })
+
+  test('feed down: connecting, never Real-time, and no line for today claimed from old prices', async ({ page }) => {
+    await serve(page, { name: 'down', clock: '2026-11-16T10:42:05+05:30', feed: 'down', marketOpen: true }, PAYOFF_PATH, PAYOFF_HEADING)
+    await expect(page.getByText(/Connecting|Reconnecting/).first()).toBeVisible()
+    await expect(page.locator('[data-feed="live"]')).toHaveCount(0)
+    await expect(page.getByText('₹3,627.00')).toBeVisible()
+  })
+})

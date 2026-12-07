@@ -1,0 +1,66 @@
+/**
+ * The positions book as the payoff reads it (M11.7, N11.2): read when the view opens and again by
+ * `useBookSync`'s rules (after an order event, on a reconnect, on return, every 45 s while a
+ * market is open), never on a timer of its own. The other mode's book is another book: nothing of
+ * this one's is shown while it is read.
+ */
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { tradingApi } from '@/api/trading'
+import { onModeChange } from '@/stores/themeStore'
+import { useBookSync, useLatestRead } from '@/sudarshan/books/useBookSync'
+import type { Position } from '@/types/trading'
+
+export interface HeldRows {
+  /** Null until a read has answered. */
+  rows: Position[] | null
+  /** The last read failed: the rows are the ones held before it, if any. */
+  failed: boolean
+  refresh: () => Promise<void>
+}
+
+export function useHeldRows({
+  apiKey,
+  enabled,
+  marketOpen,
+}: {
+  apiKey: string | null
+  enabled: boolean
+  marketOpen: () => boolean | null
+}): HeldRows {
+  const [rows, setRows] = useState<Position[] | null>(null)
+  const [failed, setFailed] = useState(false)
+  const beginRead = useLatestRead()
+  const on = enabled && apiKey !== null
+
+  const refresh = useCallback(async () => {
+    if (!on || apiKey === null) return
+    const isLatest = beginRead()
+    try {
+      const answer = await tradingApi.getPositions(apiKey)
+      if (!isLatest()) return
+      const ok = answer.status === 'success' && Array.isArray(answer.data)
+      if (ok) setRows(answer.data ?? [])
+      setFailed(!ok)
+    } catch {
+      if (isLatest()) setFailed(true)
+    }
+  }, [on, apiKey, beginRead])
+
+  useEffect(() => {
+    void refresh()
+  }, [refresh])
+  useBookSync(refresh, { enabled: on, marketOpen })
+  const again = useRef(refresh)
+  again.current = refresh
+  useEffect(
+    () =>
+      onModeChange(() => {
+        beginRead()
+        setRows(null)
+        setFailed(false)
+        void again.current()
+      }),
+    [beginRead]
+  )
+  return { rows, failed, refresh }
+}

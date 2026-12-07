@@ -8,8 +8,9 @@
  * time. Prices, open interest, IV and the Greeks move with ticks for the followed window; the far
  * strikes are the snapshot's and say their time.
  *
- * `/options?view=buildup` is the F&O build-up board (M11.11, `BuildupBoard.tsx`), a view of this
- * page and not a page of its own.
+ * `/options?view=buildup` is the F&O build-up board (M11.11, `BuildupBoard.tsx`) and
+ * `/options?view=payoff` the payoff (M11.7, `PayoffView.tsx`): views of this page, not pages of
+ * their own.
  *
  * No order code here: the tabs open the existing strike sheet and, from it, the existing ticket.
  */
@@ -38,6 +39,7 @@ import { Header } from './Header'
 import { IvTab } from './IvTab'
 import { LegSheets } from './LegSheets'
 import { OiTab } from './OiTab'
+import { PayoffView } from './PayoffView'
 import { readLastChain, saveLastChain } from './prefs'
 import { StraddleTab } from './StraddleTab'
 import { StrikeEntry } from './StrikeEntry'
@@ -146,10 +148,14 @@ const Ticket = memo(function Ticket({
   )
 })
 
-/** SUDARSHAN (M11.11, N6.4): `/options?view=buildup` is the build-up board; anything else, the chain. */
+/**
+ * SUDARSHAN (M11.11, N6.4): `/options?view=buildup` is the build-up board; `?view=payoff` the
+ * payoff of what is held or picked (M11.7, N11.2); anything else, the chain.
+ */
 export default function OptionsPage() {
   const [query] = useSearchParams()
-  return query.get('view') === 'buildup' ? <BuildupBoard /> : <ChainPage />
+  const view = query.get('view')
+  return view === 'buildup' ? <BuildupBoard /> : view === 'payoff' ? <PayoffView /> : <ChainPage />
 }
 
 function ChainPage() {
