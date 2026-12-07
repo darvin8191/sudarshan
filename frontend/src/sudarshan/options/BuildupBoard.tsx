@@ -33,7 +33,14 @@ import { SymbolSheet } from '@/sudarshan/watchlist/SymbolSheet'
 import { Change, Chips, dash, filterOf, StateTag } from './BuildupParts'
 import { BuildupStrikes, INDEX_CHOICES, indexChoice } from './BuildupStrikes'
 import { countStates, type Filter, NAMED, rankRows, STATE_HELP, STATE_WORDS } from './buildup'
-import { futureName, noFigureWords, recordWords, TODAY_SO_FAR } from './buildupWords'
+import {
+  futureName,
+  NOTHING_YET,
+  noFigureWords,
+  recordWords,
+  rolledWords,
+  TODAY_SO_FAR,
+} from './buildupWords'
 import { liveRow } from './StrikeEntry'
 import { useSheets } from './sheets'
 import { type BoardRow, type RecordReader, useBuildupBoard } from './useBuildupBoard'
@@ -158,7 +165,15 @@ export function BuildupBoard({
   )
   const openRow = useCallback((key: string) => sheets.open({ sheet: 'row', key }), [sheets.open])
 
-  const counts = useMemo(() => (known ? countStates(board.rows) : null), [known, board.rows])
+  // A count only once something is measured: every row a dash counts nothing, never 0 (M5).
+  const measured = useMemo(
+    () => board.rows.some((row) => row.ltp !== null || row.oi !== null),
+    [board.rows]
+  )
+  const counts = useMemo(
+    () => (known && measured ? countStates(board.rows) : null),
+    [known, measured, board.rows]
+  )
   const shown = useMemo(() => rankRows(board.rows, filter), [board.rows, filter])
 
   const open = sheets.sheet?.sheet === 'row' ? sheets.sheet.key : null
@@ -279,6 +294,16 @@ export function BuildupBoard({
               </li>
             </ul>
           </details>
+          {board.rows.length > 0 && !measured && !marketOpen && (
+            <p data-buildup-nothing-yet="true" className={NOTE}>
+              {NOTHING_YET}
+            </p>
+          )}
+          {known && list.rolled > 0 && (
+            <p data-buildup-rolled="true" className={NOTE}>
+              {rolledWords(list.rolled)}
+            </p>
+          )}
           {list.leftOut > 0 && (
             <p data-buildup-left-out="true" className={NOTE}>
               {list.leftOut} more {list.leftOut === 1 ? 'future is' : 'futures are'} listed and not

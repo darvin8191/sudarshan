@@ -170,6 +170,7 @@ describe('what the board reads, and when', () => {
       state: 'unavailable',
       words: 'The list of futures could not be read. Try again in a moment.',
       leftOut: 0,
+      rolled: 0,
     })
     expect(feed.live()).toEqual([])
   })

@@ -80,7 +80,13 @@ export interface BoardRow {
 }
 
 export interface Board {
-  list: { state: ReadState | 'reading'; words: string | null; leftOut: number }
+  list: {
+    state: ReadState | 'reading'
+    words: string | null
+    leftOut: number
+    /** Futures whose earlier contract stopped today (the next contract has no record yet). */
+    rolled: number
+  }
   rows: BoardRow[]
   record: RecordState
   line: FeedLine
@@ -258,6 +264,7 @@ export function useBuildupBoard({
       state: answer?.state ?? 'reading',
       words: answer?.words ?? null,
       leftOut,
+      rolled: futures.filter((each) => each.rolled === true).length,
     },
     rows,
     record: held.state,

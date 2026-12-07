@@ -148,6 +148,25 @@ def test_a_contract_stops_being_the_nearest_the_moment_its_last_session_ends(wor
     assert [each["symbol"] for each in got["futures"]] == ["NIFTY26JAN27FUT", "ZEDCO26JAN27FUT"]
 
 
+def test_from_an_expiry_days_close_the_next_contract_is_marked_rolled(world, monkeypatch):
+    """Review L5: the last session's record holds the contract that stopped today, so the next
+    month's has no figure until the next close; the board is told which ones."""
+    from datetime import datetime, timedelta, timezone
+
+    ist = timezone(timedelta(hours=5, minutes=30))
+    evening = int(datetime(2026, 12, 29, 15, 45, tzinfo=ist).timestamp() * 1000)
+    monkeypatch.setitem(STOPS, "2026-12-29", evening - 15 * 60_000)
+    monkeypatch.setitem(STOPS, "2027-01-26", evening + 28 * DAY)
+    monkeypatch.setattr(futures, "now_ms", lambda: evening)
+    got = data(sign_in(make_app().test_client()).get(PATH))
+    assert [(each["symbol"], each.get("rolled")) for each in got["futures"]] == [
+        ("NIFTY26JAN27FUT", True), ("ZEDCO26JAN27FUT", True)]  # fmt: skip
+    # the next morning nothing is marked: the record then holds the new contract
+    monkeypatch.setattr(futures, "now_ms", lambda: evening + 18 * 3_600_000)
+    got = data(sign_in(make_app().test_client()).get(PATH))
+    assert all("rolled" not in each for each in got["futures"]) and len(got["futures"]) == 2
+
+
 def test_the_list_is_held_to_the_cap_and_says_how_many_it_left_out(world, monkeypatch):
     monkeypatch.setattr(futures, "CAP", 3)
     got = data(sign_in(make_app().test_client()).get(PATH))
