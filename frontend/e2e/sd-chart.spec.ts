@@ -2093,6 +2093,10 @@ test.describe("the index's options under its chart, 360 x 800 (N13.2)", () => {
     })
     expect(Math.abs(boxes.chips[0].top - boxes.chips[1].top), 'the two chips in one row').toBeLessThan(1)
     expect(boxes.strip.height).toBeLessThanOrEqual(64)
+    // v0.23.0 phone review L7: "Expiry 27 Oct" was 11 px.
+    const expiry = page.locator('[data-atm-strip] > div > span')
+    await expect(expiry).toHaveText(/^Expiry\s*27 Oct$/)
+    expect(await expiry.evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(12)
     expect(boxes.chart.height / (boxes.chart.height + boxes.strip.height), 'the chart keeps its room').toBeGreaterThan(0.55)
 
     // A tap leaves for the Options page with that strike's own sheet open: the one the chain opens.
@@ -2185,6 +2189,59 @@ test.describe("the index's options under its chart at 320 px and on its side (N1
     const tops = await page.locator('[data-atm-leg]').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top))
     expect(Math.abs(tops[0] - tops[1])).toBeLessThan(1)
     await checkScreen(page)
+  })
+
+  // v0.23.0 phone review M1 and L7. With the strip on, the chart itself was 82 px tall here: the
+  // rows under the chart (keep screen on, the strip's own switch) took the rest.
+  test('320 x 640 with larger text: the chart keeps a usable height, the settings rows are in the Chart style sheet', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    const now = ist(10, 0, 30)
+    await serve(page, { now })
+    const strip = await serveStrip(page, now)
+    await keep(page, LARGER)
+    await open(page, '/chart/NSE_INDEX/NIFTY')
+    await expect(page.locator('[data-atm-leg]')).toHaveCount(2)
+    await expect.poll(strip.legs).toEqual(pairOf(STRIP_BASE))
+    await page.clock.runFor(500)
+    // Four-digit prices with their change: the widest a chip gets.
+    strip.index(LAST, ist(10, 0, 31))
+    strip.leg(stripLeg(STRIP_BASE, 'CE'), 1234.5, 1122.3)
+    strip.leg(stripLeg(STRIP_BASE, 'PE'), 1016.2, 1129.1)
+    await page.clock.runFor(500)
+    await expect(page.locator('[data-atm-leg]').first()).toContainText('₹1,234.50')
+    await expect(page.locator('[data-atm-leg]').first()).toContainText('+10.0%')
+    const found = await page.evaluate(() => {
+      const of = (el: Element | null) => (el as HTMLElement).getBoundingClientRect()
+      return {
+        chart: of(document.querySelector('[data-testid="chart-surface"]')).height,
+        strip: of(document.querySelector('[data-atm-strip]')).height,
+        chips: [...document.querySelectorAll<HTMLElement>('[data-atm-leg]')].map((chip) => {
+          const box = chip.getBoundingClientRect()
+          // The widest thing inside the chip against the chip's own inner box.
+          const inner = Math.max(...[...chip.querySelectorAll('span')].map((el) => el.getBoundingClientRect().right))
+          return { over: inner - (box.right - Number.parseFloat(getComputedStyle(chip).paddingRight)), height: box.height, right: box.right }
+        }),
+      }
+    })
+    expect(found.chart, 'the chart keeps a usable height').toBeGreaterThanOrEqual(160)
+    for (const chip of found.chips) {
+      expect(chip.over, 'nothing overruns the chip').toBeLessThanOrEqual(0.5)
+      expect(chip.height).toBeGreaterThanOrEqual(48)
+      expect(chip.right).toBeLessThanOrEqual(320)
+    }
+    await checkScreen(page)
+    // The settings are one tap away, in the sheet the style button opens, and work from there.
+    await expect(page.getByRole('switch', { name: /Options under an index chart/ })).toHaveCount(0)
+    await page.getByRole('button', { name: /^Chart style and settings/ }).tap()
+    const sheet = page.getByRole('dialog', { name: 'Chart style and settings' })
+    await expect(sheet).toBeVisible()
+    await page.clock.runFor(600)
+    await expect(sheet.getByRole('link', { name: 'Open in full terminal' })).toBeVisible()
+    const toggle = sheet.getByRole('switch', { name: /Options under an index chart/ })
+    await expect(toggle).toBeChecked()
+    await toggle.tap()
+    await expect(page.locator('[data-atm-strip]')).toHaveCount(0)
+    await expect.poll(strip.legs).toEqual([])
   })
 
   test('on its side the two chips fold into the header strip', async ({ page }) => {

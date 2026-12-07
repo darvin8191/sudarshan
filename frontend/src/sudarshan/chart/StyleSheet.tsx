@@ -2,8 +2,13 @@
  * The chart's style (M4.15, C2): candles, hollow candles, bars, line or Heikin
  * Ashi, one choice for every instrument on this phone. Each is drawn with the
  * chart engine's own glyph and named in words; the one in use carries a tick.
+ *
+ * On a short screen the chart's settings rows are shown here too, under the styles (v0.23.0
+ * phone review M1): the page hands them in as `children`, and the sheet says so in its title.
  */
+
 import { Check } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { ChromeIcon } from '@/lib/trading/glyphs'
 import { cn } from '@/lib/utils'
 import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
@@ -14,17 +19,20 @@ export function StyleSheet({
   onOpenChange,
   current,
   onPick,
+  children,
 }: {
   open: boolean
   onOpenChange(open: boolean): void
   current: ChartStyle
   onPick(style: ChartStyle): void
+  /** The chart's settings rows, on a screen too short to keep them under the chart. */
+  children?: ReactNode
 }) {
   return (
     <BottomSheet
       open={open}
       onOpenChange={onOpenChange}
-      title="Chart style"
+      title={children ? 'Chart style and settings' : 'Chart style'}
       description="For every instrument on this phone"
     >
       <ul className="flex flex-col">
@@ -54,6 +62,11 @@ export function StyleSheet({
       <p className="pt-2 text-xs text-muted-foreground">
         Renko, Kagi, Point and Figure and the other styles are in the full terminal.
       </p>
+      {children && (
+        <section aria-label="Settings for this chart" className="mt-2 border-t pt-1">
+          {children}
+        </section>
+      )}
     </BottomSheet>
   )
 }
