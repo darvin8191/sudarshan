@@ -383,3 +383,25 @@ export function saveDragOrders(on: boolean, storage: Store | null = store()): vo
     /* kept for this visit only */
   }
 }
+
+/**
+ * "Options under an index chart" (M4.15, N13.2), on this phone: on until it is turned off here,
+ * and on wherever the setting cannot be read. Off, nothing is read or followed for it.
+ */
+const ATM_STRIP_KEY = 'sudarshan-chart-atm-strip'
+
+export function readAtmStrip(storage: Store | null = store()): boolean {
+  try {
+    return storage?.getItem(ATM_STRIP_KEY) !== 'off'
+  } catch {
+    return true
+  }
+}
+
+export function saveAtmStrip(on: boolean, storage: Store | null = store()): void {
+  try {
+    storage?.setItem(ATM_STRIP_KEY, on ? 'on' : 'off')
+  } catch {
+    /* kept for this visit only */
+  }
+}

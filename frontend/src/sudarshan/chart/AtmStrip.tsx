@@ -1,0 +1,257 @@
+/**
+ * The index's options under its chart (M4.15, M11.1, N13.2): the at-the-money call and put of the
+ * nearest expiry, each a 48 dp chip with its name, price and signed change beside an arrow. A tap
+ * opens that strike's own sheet on the Options page (Buy, Sell, chart, straddle), the one the
+ * chain opens; nothing is ordered from here.
+ *
+ * Where the figures come from. The expiries and one chain read, when the chart opens, give the
+ * nearest expiry's strikes and contract names (names are not market data). After that the spot is
+ * the chart's own ticks, and the two legs are two more instruments on the phone's pooled
+ * connection, in LTP mode, followed while the strip is on screen and let go on leaving. A re-point
+ * (`atmStrip.ts`) follows the new pair and drops the old. An index future's chart follows the
+ * index too, a third instrument, since its own price is off the spot by the basis. No timer reads
+ * anything: the clock here only ages the figures.
+ *
+ * Words. The strip never says "Real-time" itself (the chart's header does, for the chart's feed);
+ * a leg with no tick for 15 s while the market is open is drawn grey with a clock, and a shut
+ * market says so with the time of the last figures.
+ */
+import { useQuery } from '@tanstack/react-query'
+import { Clock } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { Link } from 'react-router'
+import { cn } from '@/lib/utils'
+import { directionOf, formatPercent, formatPrice } from '@/sudarshan/dashboard/format'
+import { useNow } from '@/sudarshan/dashboard/hooks'
+import { priceOf } from '@/sudarshan/dashboard/live'
+import { useIstDay } from '@/sudarshan/dashboard/MarketCalendar'
+import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
+import { useFrameLines } from '@/sudarshan/live/useFrameLines'
+import { readChain, readListing } from '@/sudarshan/options/api'
+import type { SnapLeg } from '@/sudarshan/options/model'
+import { clockTime } from '@/sudarshan/options/TimedRefresh'
+import { expiryDay, optionsPath, strikeWords } from '@/sudarshan/options/words'
+import { movedWords, stripChain, stripExpiry, stripStrike } from './atmStrip'
+import type { PriceStore } from './prices'
+
+/** A leg with no tick for this long, while its market is open, is drawn as old. */
+export const STRIP_QUIET_MS = 15_000
+/** How long the strip says the money moved. */
+export const MOVED_SHOWN_MS = 60_000
+
+const META =
+  'px-4 pb-1 text-[0.6875rem] leading-tight font-semibold text-[color:var(--text-secondary)]'
+const positive = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
+
+export function AtmStrip({
+  symbol,
+  exchange,
+  prices,
+  enabled,
+  closed,
+  quiet,
+  compact = false,
+}: {
+  symbol: string
+  exchange: string
+  /** The chart's own price: the spot, on an index's chart. */
+  prices: PriceStore
+  /** Prices can be read (the login is good). */
+  enabled: boolean
+  /** The market is shut: the figures are the last ones, and say so. */
+  closed: boolean
+  /** The chart's own feed is not current (reconnecting, delayed, stale). */
+  quiet: boolean
+  /** On its side: the two chips alone, inside the header. */
+  compact?: boolean
+}) {
+  const chain = stripChain(symbol, exchange)
+  const day = useIstDay()
+  const now = useNow()
+  const mounted = useRef(Date.now())
+  const { tick } = useSyncExternalStore(prices.subscribe, prices.get)
+
+  const listed = useQuery({
+    queryKey: ['sd-options-listing', chain?.exchange, chain?.underlying, day],
+    queryFn: ({ signal }) => readListing(chain?.exchange ?? '', chain?.underlying ?? '', signal),
+    enabled: enabled && chain !== null,
+    staleTime: 60_000,
+    retry: false,
+  })
+  const listing = listed.data?.listing ?? null
+  const expiry = listing ? stripExpiry(listing.expiries, now) : null
+  // One read of the chain for the contract names; never again to move a price.
+  const read = useQuery({
+    queryKey: ['sd-atm-strip', chain?.exchange, chain?.underlying, expiry?.date],
+    queryFn: ({ signal }) =>
+      readChain(chain?.exchange ?? '', chain?.underlying ?? '', expiry?.date ?? '', signal),
+    enabled: enabled && chain !== null && expiry !== null,
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
+  })
+  const snapshot = read.data?.state === 'ok' ? read.data.chain : null
+  const rows = useMemo(
+    () => (snapshot?.strikes ?? []).filter((each) => each.ce && each.pe),
+    [snapshot]
+  )
+  const strikes = useMemo(() => rows.map((each) => each.strike), [rows])
+  const of = chain && expiry ? `${chain.exchange}:${chain.underlying}:${expiry.date}` : null
+
+  const [shown, setShown] = useState<{
+    of: string
+    strike: number
+    movedAt: number | null
+  } | null>(null)
+  const mine = shown !== null && shown.of === of ? shown : null
+  const row = mine ? (rows.find((each) => each.strike === mine.strike) ?? null) : null
+  const spotOf = chain?.future ? (listing?.spot ?? null) : null
+  const instruments = useMemo(
+    () => [
+      ...(row?.ce ? [{ symbol: row.ce.symbol, exchange: row.ce.exchange }] : []),
+      ...(row?.pe ? [{ symbol: row.pe.symbol, exchange: row.pe.exchange }] : []),
+      ...(spotOf && strikes.length > 0 ? [spotOf] : []),
+    ],
+    [row, spotOf, strikes.length]
+  )
+  const { lines } = useFrameLines({ instruments, mode: 'LTP', enabled })
+
+  const spot = chain?.future
+    ? (priceOf(spotOf ? lines.get(`${spotOf.exchange}:${spotOf.symbol}`) : undefined)?.ltp ??
+      positive(snapshot?.spot))
+    : (positive(tick?.ltp) ?? positive(snapshot?.spot))
+  useEffect(() => {
+    if (of === null) return
+    setShown((before) => {
+      const current = before !== null && before.of === of ? before.strike : null
+      const next = stripStrike(strikes, spot, current)
+      if (next === current) return before
+      if (next === null) return null
+      return { of, strike: next, movedAt: current === null ? null : Date.now() }
+    })
+  }, [of, strikes, spot])
+
+  if (chain === null || !enabled) return null
+  const failed =
+    listed.isError ||
+    read.isError ||
+    (listed.data !== undefined && listed.data.state !== 'ok' && listed.data.state !== 'none') ||
+    (read.data !== undefined && read.data.state !== 'ok' && read.data.state !== 'none')
+  // An index with no options listed here: nothing to show and nothing to say.
+  if (listed.data?.state === 'none' || read.data?.state === 'none') return null
+  if (listing && expiry === null) return null
+  if (failed) {
+    if (compact) return null
+    return (
+      <p
+        data-atm-strip="unread"
+        className="flex min-h-12 shrink-0 items-center gap-1 border-b bg-card px-4 text-sm font-semibold text-[color:var(--text-secondary)]"
+      >
+        Options not read ·
+        <button
+          type="button"
+          onClick={() => void (listing ? read.refetch() : listed.refetch())}
+          className="inline-flex min-h-12 min-w-12 items-center rounded-sm text-[color:var(--brand)] underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Try again
+        </button>
+      </p>
+    )
+  }
+  if (!row || !mine || !expiry) {
+    return compact ? null : (
+      <p
+        data-atm-strip="reading"
+        className="flex h-12 shrink-0 items-center border-b bg-card px-4 text-sm font-semibold text-[color:var(--text-secondary)]"
+      >
+        Reading the options
+      </p>
+    )
+  }
+
+  let latest = snapshot?.as_of ?? 0
+  const chip = (leg: SnapLeg, side: 'ce' | 'pe') => {
+    const line = lines.get(`${leg.exchange}:${leg.symbol}`)
+    const ltp = priceOf(line)?.ltp ?? positive(leg.ltp)
+    const close =
+      positive(line?.data.prev_close) ?? positive(line?.data.close) ?? positive(leg.close)
+    const percent = ltp !== null && close !== null ? ((ltp - close) / close) * 100 : null
+    const direction = percent === null ? 'flat' : directionOf(percent, 1)
+    if (line?.lastUpdate !== undefined && line.lastUpdate > latest) latest = line.lastUpdate
+    const old = !closed && (quiet || now - (line?.lastUpdate ?? mounted.current) > STRIP_QUIET_MS)
+    const grey = closed || old
+    const name = `${strikeWords(mine.strike)} ${side === 'ce' ? 'CE' : 'PE'}`
+    return (
+      <Link
+        key={side}
+        to={optionsPath(chain.exchange, chain.underlying, {
+          expiry: expiry.date,
+          strike: mine.strike,
+        })}
+        state={{ sheet: 'strike', strike: mine.strike, side }}
+        data-atm-leg={leg.symbol}
+        data-atm-state={closed ? 'closed' : old ? 'old' : 'current'}
+        aria-label={`${name}, expiry ${expiryDay(expiry.date)}: ${
+          ltp === null ? 'no price yet' : `₹${formatPrice(ltp)}`
+        }${percent === null ? '' : `, ${formatPercent(percent, 1)}`}${
+          closed ? ', market closed' : old ? ', not current' : ''
+        }. Open its sheet`}
+        className={cn(
+          'flex h-12 min-w-12 flex-col justify-center rounded-[0.75rem] px-2 leading-tight outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring',
+          compact ? 'shrink-0' : 'min-w-0 flex-1',
+          grey && 'text-[color:var(--stale)]'
+        )}
+      >
+        <span className="flex items-center gap-1 text-[0.8125rem] font-bold whitespace-nowrap">
+          {name}
+          {old && <Clock aria-hidden="true" className="size-3 shrink-0" />}
+        </span>
+        <span className="flex items-center gap-1 text-xs font-semibold whitespace-nowrap">
+          {ltp === null ? '—' : `₹${formatPrice(ltp)}`}
+          {percent !== null && !compact && (
+            <span
+              className={cn('inline-flex items-center gap-0.5', !grey && TREND_TEXT[direction])}
+            >
+              <TrendArrow direction={direction} className="size-2" />
+              {formatPercent(percent, 1)}
+            </span>
+          )}
+        </span>
+      </Link>
+    )
+  }
+  const chips = [chip(row.ce as SnapLeg, 'ce'), chip(row.pe as SnapLeg, 'pe')]
+  if (compact) return <>{chips}</>
+  const moved =
+    mine.movedAt !== null && now - mine.movedAt < MOVED_SHOWN_MS
+      ? movedWords(mine.strike, mine.movedAt)
+      : null
+  return (
+    <section
+      aria-label="At-the-money options"
+      data-atm-strip={String(mine.strike)}
+      className="shrink-0 border-b bg-card"
+    >
+      <div className="flex items-center gap-1 px-2">
+        {chips[0]}
+        <span className="shrink-0 px-1 text-center text-[0.6875rem] leading-tight font-semibold text-[color:var(--text-secondary)]">
+          Expiry
+          <br />
+          {expiryDay(expiry.date)}
+        </span>
+        {chips[1]}
+      </div>
+      {closed ? (
+        <p data-atm-note="closed" className={META}>
+          Market closed · last {clockTime(latest).slice(0, 5)}
+        </p>
+      ) : (
+        moved && (
+          <output data-atm-note="moved" className={cn(META, 'block')}>
+            {moved}
+          </output>
+        )
+      )}
+    </section>
+  )
+}

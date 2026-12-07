@@ -1807,3 +1807,267 @@ test.describe('a tap right after a brisk pan of the phone chart, 360 x 800', () 
     expect(missed, 'rounds whose tap pressed nothing').toEqual([])
   })
 })
+
+// ---- the index's options under its chart (M4.15, N13.2) ----------------------------------------
+
+/** Made-up strikes ten apart around where the made-up index stands, one expiry a week out. */
+const STRIP_BASE = Math.round(LAST / 10) * 10
+const STRIP_STRIKES = Array.from({ length: 11 }, (_, i) => STRIP_BASE - 50 + i * 10)
+const stripLeg = (strike: number, side: 'CE' | 'PE') => `NIFTY27OCT26${strike}${side}`
+const INDEX: Instrument = { symbol: 'NIFTY', exchange: 'NSE_INDEX' }
+
+/**
+ * The strip's two reads and the proxy's socket for it: what the page follows is kept by key, and
+ * a leg or the index can be sent a tick. Registered after `serve`, so these win over its own.
+ */
+async function serveStrip(page: Page, now: number, chainOk = true) {
+  const seen = { listing: 0, chain: 0, subscribed: new Map<string, string>() }
+  const sockets = new Set<WebSocketRoute>()
+  await page.route('**/sudarshan/options/api/expiries*', (route) => {
+    seen.listing += 1
+    return route.fulfill(
+      json({
+        status: 'success',
+        data: {
+          state: 'ok',
+          words: null,
+          listing: {
+            underlying: 'NIFTY',
+            exchange: 'NFO',
+            spot: INDEX,
+            future: null,
+            expiries: [{ date: '2026-10-27', stops_at: ist(15, 30, 0, 27) }],
+            now,
+          },
+        },
+      })
+    )
+  })
+  await page.route('**/sudarshan/options/api/chain*', (route) => {
+    seen.chain += 1
+    if (!chainOk && seen.chain === 1)
+      return route.fulfill(
+        json({ status: 'success', data: { state: 'unavailable', words: 'The option chain could not be read.', chain: null } })
+      )
+    const leg = (strike: number, side: 'CE' | 'PE') => ({
+      symbol: stripLeg(strike, side),
+      exchange: 'NFO',
+      lot: 65,
+      tick: 0.05,
+      ltp: 20,
+      close: 18,
+    })
+    return route.fulfill(
+      json({
+        status: 'success',
+        data: {
+          state: 'ok',
+          words: null,
+          chain: {
+            as_of: now - 1000,
+            exchange: 'NFO',
+            underlying: 'NIFTY',
+            underlying_exchange: 'NSE_INDEX',
+            expiry: '2026-10-27',
+            expiry_ts: ist(15, 30, 0, 27),
+            spot: LAST,
+            pcr: null,
+            left_out: 0,
+            by_strike: 0,
+            strikes: STRIP_STRIKES.map((strike) => ({ strike, ce: leg(strike, 'CE'), pe: leg(strike, 'PE') })),
+          },
+        },
+      })
+    )
+  })
+  await page.routeWebSocket(/\/proxy$/, (ws) => {
+    sockets.add(ws)
+    ws.onClose(() => sockets.delete(ws))
+    ws.onMessage((raw) => {
+      const message = JSON.parse(String(raw)) as Record<string, unknown> & {
+        symbols?: Array<{ symbol: string; exchange: string }>
+      }
+      if (message.action === 'authenticate') ws.send(JSON.stringify({ type: 'auth', status: 'success' }))
+      else if (message.action === 'ping')
+        ws.send(
+          JSON.stringify({
+            type: 'pong',
+            status: 'success',
+            server_timestamp: Number(message.timestamp),
+            client_timestamp: message.timestamp,
+            _pingId: message._pingId,
+          })
+        )
+      else if (message.action === 'subscribe' || message.action === 'unsubscribe') {
+        for (const each of message.symbols ?? [message as unknown as { symbol: string; exchange: string }]) {
+          const key = `${each.exchange}:${each.symbol}`
+          if (message.action === 'subscribe') seen.subscribed.set(key, String(message.mode))
+          else seen.subscribed.delete(key)
+        }
+        if (message.action === 'subscribe') ws.send(JSON.stringify({ type: 'subscribe', status: 'success' }))
+      }
+    })
+  })
+  const send = (frame: unknown) => {
+    for (const ws of sockets) ws.send(JSON.stringify(frame))
+  }
+  return {
+    seen,
+    /** The option legs the page follows now. */
+    legs: () => [...seen.subscribed.keys()].filter((key) => /(CE|PE)$/.test(key)).sort(),
+    /** One tick of the index, on every socket the page holds. */
+    index: (ltp: number, at: number) =>
+      send(depthFrame(INDEX.symbol, INDEX.exchange, { ltp, at, tradeAt: at, prevClose: PREV_CLOSE })),
+    /** One LTP tick of a leg. */
+    leg: (symbol: string, ltp: number, close: number) =>
+      send({ type: 'market_data', symbol, exchange: 'NFO', mode: 1, data: { ltp, prev_close: close, cp: close } }),
+  }
+}
+
+const pairOf = (strike: number) => [`NFO:${stripLeg(strike, 'CE')}`, `NFO:${stripLeg(strike, 'PE')}`]
+
+test.describe("the index's options under its chart, 360 x 800 (N13.2)", () => {
+  test('two chips with price, sign and arrow; two instruments followed; a tap leaves for that strike sheet', async ({ page }, info) => {
+    const now = ist(10, 0, 30)
+    await serve(page, { now })
+    const strip = await serveStrip(page, now)
+    await open(page, '/chart/NSE_INDEX/NIFTY')
+    await expect(page.locator('[data-atm-leg]')).toHaveCount(2)
+    await expect.poll(strip.legs).toEqual(pairOf(STRIP_BASE))
+    expect(strip.seen.subscribed.get(pairOf(STRIP_BASE)[0])).toMatch(/^(1|LTP)$/i)
+    await page.clock.runFor(500)
+    strip.index(LAST, ist(10, 0, 31))
+    strip.leg(stripLeg(STRIP_BASE, 'CE'), 19.8, 18)
+    strip.leg(stripLeg(STRIP_BASE, 'PE'), 16.2, 18)
+    await page.clock.runFor(500)
+    const call = page.locator(`[data-atm-leg="${stripLeg(STRIP_BASE, 'CE')}"]`)
+    const put = page.locator(`[data-atm-leg="${stripLeg(STRIP_BASE, 'PE')}"]`)
+    await expect(call).toContainText('₹19.80')
+    await expect(call).toContainText('+10.0%')
+    await expect(put).toContainText('−10.0%')
+    await expect(call.locator('[data-direction="up"]')).toHaveCount(1)
+    await expect(put.locator('[data-direction="down"]')).toHaveCount(1)
+    await expect(call).toHaveAttribute('data-atm-state', 'current')
+    expect(strip.seen.chain, 'one read of the chain').toBe(1)
+    expect(strip.seen.listing, 'one read of the expiries').toBe(1)
+    await page.screenshot({ path: info.outputPath('atm-strip.png') })
+    await checkScreen(page)
+    // The strip is one row of two chips and takes the chart no lower than 55% of the screen
+    // an index's chart had without it (it has no book strip).
+    const boxes = await page.evaluate(() => {
+      const of = (el: Element | null) => el?.getBoundingClientRect().toJSON() as DOMRect
+      return {
+        strip: of(document.querySelector('[data-atm-strip]')),
+        chips: [...document.querySelectorAll('[data-atm-leg]')].map((el) => of(el)),
+        chart: of(document.querySelector('[data-testid="chart-surface"]')),
+        screen: of(document.querySelector('[data-testid="phone-chart"]')),
+      }
+    })
+    expect(Math.abs(boxes.chips[0].top - boxes.chips[1].top), 'the two chips in one row').toBeLessThan(1)
+    expect(boxes.strip.height).toBeLessThanOrEqual(64)
+    expect(boxes.chart.height / (boxes.chart.height + boxes.strip.height), 'the chart keeps its room').toBeGreaterThan(0.55)
+
+    // A tap leaves for the Options page with that strike's own sheet open: the one the chain opens.
+    // The Options page reads two things of its own that this spec has no use for.
+    for (const path of ['/auth/app-info', '/sudarshan/watchlists/api/strikes'])
+      await page.route(`**${path}*`, (route) => route.fulfill(notHere()))
+    await put.tap()
+    await expect(page).toHaveURL(new RegExp(`/options/NFO/NIFTY\\?expiry=2026-10-27&strike=${STRIP_BASE}$`))
+    const sheet = page.getByRole('dialog', { name: `NIFTY ${STRIP_BASE}` })
+    await expect(sheet.getByRole('button', { name: 'Buy PE' })).toBeVisible()
+    expect(caught.sent, 'nothing was ordered').toEqual([])
+  })
+
+  test('re-points past the middle by a tenth of the step, says so, and follows only the new pair', async ({ page }) => {
+    const now = ist(10, 0, 30)
+    await serve(page, { now })
+    const strip = await serveStrip(page, now)
+    await open(page, '/chart/NSE_INDEX/NIFTY')
+    await expect.poll(strip.legs).toEqual(pairOf(STRIP_BASE))
+    await page.clock.runFor(500)
+    // The middle to the next strike is 5 away; a tenth of the step is 1 more.
+    strip.index(STRIP_BASE + 5.5, ist(10, 0, 31))
+    await page.clock.runFor(500)
+    await expect(page.locator('[data-atm-strip]')).toHaveAttribute('data-atm-strip', String(STRIP_BASE))
+    strip.index(STRIP_BASE + 6, ist(10, 0, 32))
+    await page.clock.runFor(500)
+    await expect(page.locator('[data-atm-strip]')).toHaveAttribute('data-atm-strip', String(STRIP_BASE + 10))
+    await expect(page.locator('[data-atm-note="moved"]')).toHaveText(/^ATM moved to [\d,]+ at 10:00$/)
+    await expect.poll(strip.legs).toEqual(pairOf(STRIP_BASE + 10))
+    // Back just under the middle: it stays.
+    strip.index(STRIP_BASE + 4.5, ist(10, 0, 33))
+    await page.clock.runFor(500)
+    await expect(page.locator('[data-atm-strip]')).toHaveAttribute('data-atm-strip', String(STRIP_BASE + 10))
+    expect(strip.seen.chain, 'no second read of the chain').toBe(1)
+    await checkScreen(page)
+  })
+
+  test('turned off in the chart\'s settings: the strip goes, its legs are let go, and it stays off', async ({ page }) => {
+    const now = ist(10, 0, 30)
+    await serve(page, { now })
+    const strip = await serveStrip(page, now)
+    await open(page, '/chart/NSE_INDEX/NIFTY')
+    await expect.poll(strip.legs).toEqual(pairOf(STRIP_BASE))
+    const toggle = page.getByRole('switch', { name: /Options under an index chart/ })
+    await expect(toggle).toBeChecked()
+    await toggle.tap()
+    await expect(page.locator('[data-atm-strip]')).toHaveCount(0)
+    await expect.poll(strip.legs).toEqual([])
+    await page.reload()
+    await expect(page.getByTestId('phone-chart')).toBeVisible()
+    await expect(page.getByRole('switch', { name: /Options under an index chart/ })).not.toBeChecked()
+    await expect(page.locator('[data-atm-strip]')).toHaveCount(0)
+    expect(strip.seen.chain, 'nothing read while it is off').toBe(1)
+  })
+
+  test('the chain cannot be read: one quiet line with Try again, and the chart unaffected', async ({ page }) => {
+    const now = ist(10, 0, 30)
+    await serve(page, { now })
+    const strip = await serveStrip(page, now, false)
+    await open(page, '/chart/NSE_INDEX/NIFTY')
+    await expect(page.locator('[data-atm-strip="unread"]')).toContainText('Options not read')
+    await expect(page.getByTestId('chart-surface')).toBeVisible()
+    expect(strip.legs()).toEqual([])
+    await checkScreen(page)
+    await page.getByRole('button', { name: 'Try again' }).tap()
+    await expect(page.locator('[data-atm-leg]')).toHaveCount(2)
+  })
+
+  test('market closed: says so with the time of the last figures, greyed, never Real-time', async ({ page }) => {
+    const now = ist(16, 30)
+    await serve(page, { now })
+    await serveStrip(page, now)
+    await open(page, '/chart/NSE_INDEX/NIFTY')
+    await expect(page.locator('[data-atm-note="closed"]')).toHaveText(/^Market closed · last \d\d:\d\d$/)
+    await expect(page.locator('[data-atm-leg]').first()).toHaveAttribute('data-atm-state', 'closed')
+    await expect(page.getByText('Real-time', { exact: true })).toHaveCount(0)
+    await checkScreen(page)
+  })
+})
+
+test.describe("the index's options under its chart at 320 px and on its side (N13.2)", () => {
+  test('320 px with larger text: one row, nothing off the side', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    const now = ist(10, 0, 30)
+    await serve(page, { now })
+    await serveStrip(page, now)
+    await keep(page, LARGER)
+    await open(page, '/chart/NSE_INDEX/NIFTY')
+    await expect(page.locator('[data-atm-leg]')).toHaveCount(2)
+    const tops = await page.locator('[data-atm-leg]').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top))
+    expect(Math.abs(tops[0] - tops[1])).toBeLessThan(1)
+    await checkScreen(page)
+  })
+
+  test('on its side the two chips fold into the header strip', async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 360 })
+    const now = ist(10, 0, 30)
+    await serve(page, { now })
+    const strip = await serveStrip(page, now)
+    await open(page, '/chart/NSE_INDEX/NIFTY')
+    await expect(page.getByTestId('chart-strip').locator('[data-atm-leg]')).toHaveCount(2)
+    await expect(page.locator('[data-atm-strip]')).toHaveCount(0)
+    await expect.poll(strip.legs).toEqual(pairOf(STRIP_BASE))
+    await checkScreen(page)
+  })
+})

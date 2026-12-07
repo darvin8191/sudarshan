@@ -121,12 +121,14 @@ import {
   chartPath,
   intervalLabel,
   isCalendarInterval,
+  readAtmStrip,
   readDragOrders,
   readInterval,
   readLastInstrument,
   readPinned,
   readStudies,
   readStyle,
+  saveAtmStrip,
   saveDragOrders,
   saveInterval,
   saveLastInstrument,
@@ -138,6 +140,8 @@ import {
 } from './prefs'
 import { changeOn, PriceStore, priceQuiet, tickLine } from './prices'
 import { SidewaysStrip } from './SidewaysStrip'
+import { AtmStrip } from './AtmStrip'
+import { stripChain } from './atmStrip'
 import { StudyLegend } from './StudyLegend'
 import { StyleSheet } from './StyleSheet'
 import { TimeframeSheet } from './TimeframeSheet'
@@ -560,6 +564,9 @@ const ChartScreen = memo(function ChartScreen({
   // SUDARSHAN M4.7 N7: with this phone's setting on, a working order's label can be pressed
   // and slid. It asks first and sends the Orders page's own modify; not while drawing.
   const [dragOrders, setDragOrders] = useState(readDragOrders)
+  // SUDARSHAN M4.15 N13.2: the index's ATM call and put under its chart, on unless turned off here.
+  const [atmStrip, setAtmStrip] = useState(readAtmStrip)
+  const hasStrip = stripChain(symbol, exchange) !== null
   const drag = useLineDrag({
     owner,
     surface,
@@ -918,6 +925,20 @@ const ChartScreen = memo(function ChartScreen({
           onOrder={(orderSide) => openTicket(orderSide)}
           drawing={drawing}
           onDraw={toggleDraw}
+          extra={
+            // On its side the strip folds into the header, where an index has no Buy and Sell.
+            hasStrip && atmStrip && quoteOnly ? (
+              <AtmStrip
+                symbol={symbol}
+                exchange={exchange}
+                prices={prices}
+                enabled={ready}
+                closed={status?.line.kind === 'closed'}
+                quiet={priceQuiet(status)}
+                compact
+              />
+            ) : null
+          }
         />
       ) : (
         <>
@@ -947,6 +968,17 @@ const ChartScreen = memo(function ChartScreen({
               decimals={dp(prices.get().tick?.ltp ?? 0)}
               quiet={bookQuiet(status)}
               onOpen={() => openSheet({ sheet: 'depth' })}
+            />
+          )}
+          {/* SUDARSHAN M4.15 N13.2: the at-the-money call and put (an index or its future only). */}
+          {hasStrip && atmStrip && !gone && (
+            <AtmStrip
+              symbol={symbol}
+              exchange={exchange}
+              prices={prices}
+              enabled={ready}
+              closed={status?.line.kind === 'closed'}
+              quiet={priceQuiet(status)}
             />
           )}
 
@@ -1107,6 +1139,23 @@ const ChartScreen = memo(function ChartScreen({
                 onCheckedChange={(on) => {
                   saveDragOrders(on)
                   setDragOrders(on)
+                }}
+              />
+            </label>
+          )}
+          {hasStrip && (
+            <label className="flex min-h-12 items-center justify-between gap-3 py-1 text-sm font-medium">
+              <span className="min-w-0">
+                Options under an index chart
+                <span className="block text-xs font-medium text-[color:var(--text-tertiary)]">
+                  {atmStrip ? 'On: the at-the-money call and put, nearest expiry' : 'Off'}
+                </span>
+              </span>
+              <Switch
+                checked={atmStrip}
+                onCheckedChange={(on) => {
+                  saveAtmStrip(on)
+                  setAtmStrip(on)
                 }}
               />
             </label>

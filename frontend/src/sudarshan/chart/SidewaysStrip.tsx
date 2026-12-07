@@ -44,6 +44,7 @@ export function SidewaysStrip({
   onOrder,
   drawing,
   onDraw,
+  extra = null,
 }: {
   symbol: string
   prices: PriceStore
@@ -64,6 +65,8 @@ export function SidewaysStrip({
   /** The drawing tools are over the chart (C7). */
   drawing: boolean
   onDraw(): void
+  /** N13.2: an index's at-the-money call and put, where it has no Buy and Sell. */
+  extra?: React.ReactNode
 }) {
   const { tick } = useSyncExternalStore(prices.subscribe, prices.get)
   const now = useNow()
@@ -153,6 +156,7 @@ export function SidewaysStrip({
       >
         {drawToolIcon('trend-line', 18)}
       </button>
+      {extra}
       {orders !== 'none' && (
         <>
           <button
