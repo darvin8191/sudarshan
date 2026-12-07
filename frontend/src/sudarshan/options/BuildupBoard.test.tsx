@@ -14,6 +14,7 @@ vi.mock('./api', async (original) => ({
   readListing: vi.fn(),
   readChain: vi.fn(),
   readFallback: vi.fn(),
+  readOiRecord: vi.fn(),
 }))
 const calendar = vi.hoisted(() => {
   const state = { open: true as boolean }
@@ -41,9 +42,16 @@ vi.mock('@/components/auth/AuthSync', () => ({ syncSession: vi.fn(async () => {}
 import { useAuthStore } from '@/stores/authStore'
 import { frames } from '@/test/frames'
 import { feed } from '@/test/marketDataHarness'
-import { type BoardFuture, type OiRecordRead, readChain, readFutures, readListing } from './api'
+import {
+  type BoardFuture,
+  type OiRecordRead,
+  readChain,
+  readFutures,
+  readListing,
+  readOiRecord,
+} from './api'
 import { BuildupBoard } from './BuildupBoard'
-import { recordWords, sessionDay } from './buildupWords'
+import { noFigureWords, recordWords, sessionDay } from './buildupWords'
 import { chainOf, LISTING } from './fixtures'
 import OptionsPage from './OptionsPage'
 import type { RecordReader } from './useBuildupBoard'
@@ -69,6 +77,7 @@ const YESTERDAY: OiRecordRead = {
       oi: 1_000_000,
       at: Date.parse('2026-12-04T10:20:00Z'), // 15:50 in India
     })),
+    words: 'Open interest at the close of Fri 4 Dec, the session before today.',
   },
 }
 const kept: RecordReader = async () => YESTERDAY
@@ -148,6 +157,7 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue({ state: 'ok', words: null, listing: LISTING })
   vi.mocked(readChain).mockReset().mockResolvedValue({ state: 'ok', words: null, chain: chainOf() })
+  vi.mocked(readOiRecord).mockReset().mockResolvedValue({ state: 'off' })
 })
 
 afterEach(() => {
@@ -172,13 +182,14 @@ describe('the build-up board', () => {
     )
   })
 
-  it('says honestly that yesterday’s open interest is not recorded, and names no state', async () => {
+  it('says honestly that the last session’s open interest is not recorded, and names no state', async () => {
     await open()
     ticks()
+    expect(readOiRecord).toHaveBeenCalledTimes(1)
     const note = document.querySelector('[data-buildup-record]') as HTMLElement
     expect(note).toHaveAttribute('data-buildup-record', 'off')
     expect(note).toHaveTextContent(
-      "Yesterday's open interest was not recorded, so the board shows prices and open interest only."
+      "The last session's open interest was not recorded, so the board shows prices and open interest only. SUDARSHAN keeps it from the first close after the daily record is turned on."
     )
     expect(document.querySelectorAll('[data-board-row]')).toHaveLength(6)
     expect(document.querySelector('[data-buildup]')).toBeNull()
@@ -212,13 +223,69 @@ describe('the build-up board', () => {
     expect(tag('CRANE')).toHaveTextContent('Long unwinding: price down, open interest down')
     expect(arrows('CRANE')).toEqual(['down', 'down'])
     expect(tag('DELTA')).toHaveTextContent('No clear build-up')
-    expect(tag('EMBER')).toHaveTextContent('new today: no figure from yesterday')
+    expect(tag('EMBER')).toHaveTextContent('no figure from Fri 4 Dec')
+    expect(tag('EMBER')).not.toHaveTextContent(/new today|yesterday/)
     // The open-interest change carries its sign too.
     expect(rowOf('BOLT')).toHaveTextContent('−12.0%')
     expect(rowOf('NIFTY')).toHaveTextContent('+5.4%')
     expect(document.querySelector('[data-buildup-record]')).toHaveTextContent(
       "OI change is since the last session's record (Fri 4 Dec, 15:50). Upstox sends OI in steps, not with every trade."
     )
+  })
+
+  it('names states from the screener’s record when the page reads it, and says which session', async () => {
+    vi.mocked(readOiRecord).mockResolvedValue(YESTERDAY)
+    await open() // the page's own board, with its own reader
+    ticks()
+    expect(readOiRecord).toHaveBeenCalledTimes(1)
+    expect(rowOf('NIFTY').querySelector('[data-buildup="long_buildup"]')).not.toBeNull()
+    expect(rowOf('BOLT').querySelector('[data-buildup="short_covering"]')).not.toBeNull()
+    expect(screen.getByRole('button', { name: 'Long build-up 1' })).toBeInTheDocument()
+    // Monday measures from Friday: the session is named, never called yesterday.
+    const note = document.querySelector('[data-buildup-record]') as HTMLElement
+    expect(note).toHaveTextContent(
+      "OI change is since the last session's record (Fri 4 Dec, 15:50)."
+    )
+    expect(note).not.toHaveTextContent(/yesterday/i)
+  })
+
+  it('says yesterday when the session before today was yesterday', async () => {
+    const tuesday = Date.parse('2026-12-08T05:00:00Z') // Tue 8 Dec, 10:30 in India
+    vi.spyOn(Date, 'now').mockReturnValue(tuesday)
+    const monday = (YESTERDAY as Extract<OiRecordRead, { state: 'ok' }>).record
+    vi.mocked(readOiRecord).mockResolvedValue({
+      state: 'ok',
+      record: {
+        ...monday,
+        session: 20261207,
+        expected: 20261207,
+        rows: monday.rows.map((row) => ({ ...row, at: Date.parse('2026-12-07T10:20:00Z') })),
+      },
+    })
+    await open()
+    ticks()
+    expect(document.querySelector('[data-buildup-record]')).toHaveTextContent(
+      "OI change is since yesterday's record (Mon 7 Dec, 15:50)."
+    )
+    expect(rowOf('EMBER').querySelector('[data-buildup]')).toHaveTextContent(
+      'no figure from yesterday'
+    )
+  })
+
+  it('names a missed session and measures nothing from the older record it has', async () => {
+    const friday = (YESTERDAY as Extract<OiRecordRead, { state: 'ok' }>).record
+    vi.mocked(readOiRecord).mockResolvedValue({
+      state: 'ok',
+      record: { ...friday, session: 20261203, rows: [], words: 'made up' },
+    })
+    await open()
+    ticks()
+    const note = document.querySelector('[data-buildup-record]') as HTMLElement
+    expect(note).toHaveAttribute('data-buildup-record', 'missed')
+    expect(note).toHaveTextContent(
+      "Fri 4 Dec's record is missing, so the board shows prices and open interest only."
+    )
+    expect(document.querySelector('[data-buildup]')).toBeNull()
   })
 
   it('counts the states in its chips and sorts by the size of the open-interest change', async () => {
@@ -325,23 +392,56 @@ describe('the build-up board', () => {
 describe('the board’s sentences', () => {
   it('names the session it measures from, and the one that is missing', () => {
     expect(sessionDay(20261204)).toBe('Fri 4 Dec')
-    expect(recordWords({ kind: 'ok', session: 20261204, at: null })).toBe(
+    const friday = { session: 20261204, at: null, yesterday: false }
+    expect(recordWords({ kind: 'ok', ...friday })).toBe(
       "OI change is since the last session's record (Fri 4 Dec). Upstox sends OI in steps, not with every trade."
     )
-    expect(recordWords({ kind: 'missed', expected: 20261204 })).toBe(
-      "Friday's record is missing (the server was not running at 15:50), so the board shows prices and open interest only. OI change returns after the next recorded close."
+    expect(recordWords({ kind: 'ok', session: 20261207, at: null, yesterday: true })).toBe(
+      "OI change is since yesterday's record (Mon 7 Dec). Upstox sends OI in steps, not with every trade."
     )
-    expect(recordWords({ kind: 'missed', expected: null })).toMatch(/^The last session's record/)
+    expect(recordWords({ kind: 'missed', expected: 20261204, yesterday: false })).toBe(
+      "Fri 4 Dec's record is missing, so the board shows prices and open interest only. OI change returns after the next recorded close."
+    )
+    expect(recordWords({ kind: 'missed', expected: 20261207, yesterday: true })).toMatch(
+      /^Yesterday's record is missing,/
+    )
+    expect(recordWords({ kind: 'missed', expected: null, yesterday: false })).toMatch(
+      /^The last session's record/
+    )
+    expect(recordWords({ kind: 'off', expected: 20261204, yesterday: false })).toBe(
+      "Fri 4 Dec's open interest was not recorded, so the board shows prices and open interest only. SUDARSHAN keeps it from the first close after the daily record is turned on."
+    )
     expect(recordWords({ kind: 'failed' })).toMatch(/could not be read just now/)
-    expect(recordWords({ kind: 'reading' })).toBe("Reading yesterday's open interest.")
+    expect(recordWords({ kind: 'reading' })).toBe("Reading the last session's open interest.")
+    expect(noFigureWords({ kind: 'ok', ...friday })).toBe('no figure from Fri 4 Dec')
+    expect(noFigureWords({ kind: 'ok', session: 20261207, at: null, yesterday: true })).toBe(
+      'no figure from yesterday'
+    )
+    expect(noFigureWords({ kind: 'off', expected: null, yesterday: false })).toBeNull()
+  })
+
+  it('never says yesterday of an older session, and never guesses why one is missing', () => {
+    const older = [
+      recordWords({ kind: 'ok', session: 20261204, at: 0, yesterday: false }),
+      recordWords({ kind: 'missed', expected: 20261204, yesterday: false }),
+      recordWords({ kind: 'off', expected: 20261204, yesterday: false }),
+      recordWords({ kind: 'off', expected: null, yesterday: false }),
+      recordWords({ kind: 'failed' }),
+      recordWords({ kind: 'reading' }),
+      noFigureWords({ kind: 'ok', session: 20261204, at: 0, yesterday: false }),
+    ].join(' ')
+    expect(older).not.toMatch(/yesterday/i)
+    expect(recordWords({ kind: 'missed', expected: 20261204, yesterday: false })).not.toMatch(
+      /server|not running|15:50/
+    )
   })
 
   it('never tells the trader what to do or what comes next', () => {
     const said = [
-      recordWords({ kind: 'off' }),
-      recordWords({ kind: 'missed', expected: 20261204 }),
+      recordWords({ kind: 'off', expected: null, yesterday: false }),
+      recordWords({ kind: 'missed', expected: 20261204, yesterday: false }),
       recordWords({ kind: 'failed' }),
-      recordWords({ kind: 'ok', session: 20261204, at: 0 }),
+      recordWords({ kind: 'ok', session: 20261204, at: 0, yesterday: false }),
     ].join(' ')
     expect(said).not.toMatch(/\b(buy|sell|bullish|bearish|will)\b/i)
   })

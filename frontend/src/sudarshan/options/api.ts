@@ -7,7 +7,7 @@
 import axios from 'axios'
 import { webClient } from '@/api/client'
 import { optionChainApi } from '@/api/option-chain'
-import type { DayRecordAnswer } from '@/sudarshan/screener/types'
+import type { DayRecordAnswer, OiRecordAnswer } from '@/sudarshan/screener/types'
 import type { OptionData } from '@/types/option-chain'
 import type { ChainSnapshot, SnapLeg } from './model'
 
@@ -128,29 +128,37 @@ export function readFutures(signal?: AbortSignal): Promise<FuturesAnswer> {
   return ask<FuturesAnswer>('futures', {}, { futures: [], left_out: 0, now: 0 }, signal)
 }
 
-/** One contract's closing open interest in SUDARSHAN's daily record. */
-export interface OiRecordRow {
-  symbol: string
-  exchange: string
-  oi: number
-  /** When the feed brought this figure, epoch ms. */
-  at: number | null
-}
-
-/** The daily record's open interest of one session, as the build-up board reads it. */
-export interface OiRecord {
-  /** The session the rows are of (YYYYMMDD); null when none is kept. */
-  session: number | null
-  /** The trading session before today (YYYYMMDD): the only one the board measures from. */
-  expected: number | null
-  rows: OiRecordRow[]
-}
+export type { OiRecordRow } from '@/sudarshan/screener/types'
+/** The daily record's open interest of the session before today, as the build-up board reads it. */
+export type OiRecord = OiRecordAnswer
 
 export type OiRecordRead =
   | { state: 'ok'; record: OiRecord }
-  /** Stock futures' closing open interest is not kept on this server. */
+  /** The record is not kept on this server (`SUDARSHAN_SCREENER_RECORD` and the screener off). */
   | { state: 'off' }
   | { state: 'failed' }
+
+/**
+ * The screener's `oi_record` op (M9.25, N6.1) through OpenAlgo's screener bridge, with the owner's
+ * session: the futures' closing open interest of the session before today. Never throws but for
+ * a cancelled request.
+ */
+export async function readOiRecord(signal?: AbortSignal): Promise<OiRecordRead> {
+  try {
+    const answer = await webClient.get('/sudarshan/screener/api/oi_record', {
+      timeout: WAIT_MS,
+      signal,
+    })
+    const body = answer.data as { status?: string; enabled?: boolean; data?: OiRecord | null }
+    if (body?.status === 'success' && body.enabled === false) return { state: 'off' }
+    if (body?.status === 'success' && body.data && Array.isArray(body.data.rows))
+      return { state: 'ok', record: body.data }
+    return { state: 'failed' }
+  } catch (error) {
+    if (axios.isCancel(error)) throw error
+    return { state: 'failed' }
+  }
+}
 
 /** SUDARSHAN's daily record of one underlying, as the IV tab reads it (N2.2). */
 export type DayRecordRead =

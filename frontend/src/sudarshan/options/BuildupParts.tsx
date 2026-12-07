@@ -7,7 +7,6 @@ import { cn } from '@/lib/utils'
 import { directionOf, formatPercent } from '@/sudarshan/dashboard/format'
 import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
 import { type BuildupState, type Filter, NAMED, STATE_WORDS } from './buildup'
-import { NEW_TODAY } from './buildupWords'
 import type { BuildUp } from './model'
 
 /** Each state's ink on its tint. The words carry the state; the colour only repeats them. */
@@ -36,12 +35,15 @@ export const dash = (
   </>
 )
 
-/** The state as words, with the two arrows (price, then open interest) in front of them. */
-export function StateTag({ state, newToday }: { state: BuildupState; newToday: boolean }) {
+/**
+ * The state as words, with the two arrows (price, then open interest) in front of them. An unknown
+ * state says `noFigure` (which record had no figure) when the board measures from a record.
+ */
+export function StateTag({ state, noFigure }: { state: BuildupState; noFigure: string | null }) {
   if (state === 'unknown')
-    return newToday ? (
+    return noFigure ? (
       <span data-buildup="unknown" className="text-xs font-semibold text-muted-foreground">
-        {NEW_TODAY}
+        {noFigure}
       </span>
     ) : null
   if (state === 'none')

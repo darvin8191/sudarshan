@@ -109,7 +109,7 @@ const Row = memo(
             </span>
           </span>
           <span className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
-            <StateTag state={row.state} newToday={false} />
+            <StateTag state={row.state} noFigure={null} />
             <span className="ml-auto inline-flex items-baseline gap-1.5 text-xs font-semibold text-[color:var(--text-secondary)]">
               <span>OI {row.oi === null ? dash : oiWords(row.oi)}</span>
               <Change value={row.oiChangePct} decimals={1} />
