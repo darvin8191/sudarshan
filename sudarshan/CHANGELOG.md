@@ -125,8 +125,9 @@ day; it installs after 16:00.**
   set for outside connections.
 - **If you use the AI assistant's nginx lines,** copy the new file (below): a visitor can no
   longer give the app a made-up address to get round its ban list.
-- **No server address, account detail or name is in the public repository:** the review and this
-  release's verifier each swept it, and some older comments were reworded in general terms.
+- **No server address, account detail or name is in the public repository:** the review swept
+  it, this release's verifier swept every line the release adds, and some older comments were
+  reworded in general terms.
 
 ### What the install does this time
 - **It makes `/etc/sudarshan/alerts.env`** with `SUDARSHAN_MARKET_ALERTS='off'`; the log says
@@ -266,9 +267,9 @@ Orders in Analyze mode only; each goes to the Sandbox once.
   its checksum; auto-login's one-time codes) and four small ones, all fixed, each with a test that
   fails on the code before it.
 - **A verifier then checked the fix round and the family changes, which no reviewer had read:
-  publish yes.** Each of the eleven
-  fixed points was read in the code and has its test; the server tests and the family's that
-  should fail on the code before the fix do (seven cases), and all pass on this release (2,149
+  publish yes.** Each of the eleven fixed points was read in the code and has its test; the server
+  tests and the family's that should fail on the code before the fix do (seven cases), and all
+  pass on this release (2,149
   server tests and 584 screen tests on the files touched). In the family changes it found no way
   for a member to reach a write, an order, your Upstox login or anything not shared: the server
   still decides what each member is sent, the pages only show it, and the one server change makes
