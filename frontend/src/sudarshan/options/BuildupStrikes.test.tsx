@@ -159,7 +159,7 @@ describe('build-up by strike', () => {
     expect(rows()).toHaveLength(1)
   })
 
-  it('names no state when the chain cannot give yesterday’s open interest', async () => {
+  it('names no state when the chain cannot give the last session’s open interest', async () => {
     vi.mocked(readChain).mockResolvedValue({
       state: 'unavailable',
       words: 'The option chain could not be read.',
@@ -168,8 +168,11 @@ describe('build-up by strike', () => {
     await open()
     expect(document.querySelector('[data-buildup]')).toBeNull()
     expect(document.querySelector('[data-buildup-record]')).toHaveTextContent(
-      "The option chain could not be read. Yesterday's open interest is not known, so no state is named."
+      "The option chain could not be read. The last session's open interest is not known, so no state is named."
     )
+    // Review M4: never "yesterday" (it may be Friday's), and no Real-time over a list with no row.
+    expect(document.body).not.toHaveTextContent(/yesterday/i)
+    expect(screen.queryByText('Real-time')).toBeNull()
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
   })
 

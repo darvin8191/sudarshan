@@ -118,7 +118,7 @@ describe('open interest', () => {
     expect(within(sheet).getByRole('button', { name: 'At candle close' })).toBeDisabled()
     expect(
       within(sheet).getByText(
-        'Today this counts from the open interest at the moment you set it. From the next session it counts from the last figure of the day before.'
+        'Today this counts from the open interest at the moment you set it. From the next session it counts from the last figure of the session before.'
       )
     ).toBeInTheDocument()
 

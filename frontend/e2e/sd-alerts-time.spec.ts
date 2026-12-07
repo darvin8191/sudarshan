@@ -412,7 +412,7 @@ test.describe('open interest, IV and delta on an option, upright (M10.2 types 5 
     await expect(form.getByRole('button', { name: 'At candle close' })).toBeDisabled()
     await expect(
       form.getByText(
-        'Today this counts from the open interest at the moment you set it. From the next session it counts from the last figure of the day before.'
+        'Today this counts from the open interest at the moment you set it. From the next session it counts from the last figure of the session before.'
       )
     ).toBeVisible()
     await expect(page.locator('main')).not.toContainText(/Real-time/)

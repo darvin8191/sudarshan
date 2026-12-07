@@ -51,7 +51,7 @@ export const FIGURE_NOT_FOR = {
 
 /** Said under an open interest alert's fields: what its change counts from (owner's decision). */
 export const OI_BASE_WORDS =
-  'Today this counts from the open interest at the moment you set it. From the next session it counts from the last figure of the day before.'
+  'Today this counts from the open interest at the moment you set it. From the next session it counts from the last figure of the session before.'
 
 /** Where screener hits are set: they are alerts too, but not made on this form. */
 export const SCREENER_WORDS = 'Screener hits are set on each screen: open the screen, then Alerts.'

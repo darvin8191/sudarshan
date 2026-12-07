@@ -198,14 +198,15 @@ export function BuildupStrikes({
           <span className={NOTE}>
             {underlying} options · {expiryLabel(expiry, now)}
           </span>
-          <LiveLine line={live.line} now={now} />
+          {/* No "Real-time" over a list with no row: nothing on screen is ticking (M4). */}
+          {rows.length > 0 && <LiveLine line={live.line} now={now} />}
         </p>
         <p data-buildup-record={known ? 'ok' : 'off'} className={NOTE}>
           {known
             ? `OI change is since the last session's close, as Upstox's chain gives it. ${STEPS}`
             : status.state === 'reading'
               ? 'Reading the option chain.'
-              : `${status.words ?? 'The option chain could not be read.'} Yesterday's open interest is not known, so no state is named.`}
+              : `${status.words ?? 'The option chain could not be read.'} The last session's open interest is not known, so no state is named.`}
         </p>
         {status.state !== 'ok' && status.state !== 'reading' && (
           <button type="button" onClick={live.refresh} className={QUIET}>
@@ -220,7 +221,7 @@ export function BuildupStrikes({
             <p data-buildup-empty="true" className={NOTE}>
               {known
                 ? `No strike is in ${STATE_WORDS[filter === 'all' ? 'none' : filter].toLowerCase()} just now.`
-                : 'A state is named only once yesterday’s open interest is known. All shows every strike.'}
+                : 'A state is named only once the last session’s open interest is known. All shows every strike.'}
             </p>
           ) : (
             <ul
