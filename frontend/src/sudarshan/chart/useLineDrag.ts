@@ -344,7 +344,12 @@ export function useLineDrag({
     setBusy(true)
     void modifyOrderSend(order, ask.move.form, () => void book.refresh())
       .then((outcome) => {
-        if (outcome === 'refused') return
+        if (outcome === 'refused') {
+          // The question was closed while the modify was on its way (Put back, or the
+          // phone's Back): nothing holds the preview any more, so the line goes back.
+          if (!now.current.asking) preview(ask.order, null)
+          return
+        }
         // Accepted, or not confirmed (it may have gone): the line is held as sent either way
         // until the book settles it, and nothing is sent again by itself (review M1).
         preview(order, ask.move)

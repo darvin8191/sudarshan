@@ -391,6 +391,30 @@ describe('the question', () => {
     expect(screen.queryByText(/Moving to/)).toBeNull()
   })
 
+  it('a refusal that comes after the question was closed puts the line back', async () => {
+    // v0.22.0 verify: Put back (or the phone's Back) while the modify was on its way left the
+    // line drawn at the new price with no mark when the modify was then refused.
+    let answer: (outcome: string) => void = () => {}
+    send.modify.mockImplementation(
+      () =>
+        new Promise<string>((resolve) => {
+          answer = resolve
+        })
+    )
+    const chart = fakeOwner(LIMIT_Y)
+    render(<Harness owner={chart.owner} books={booksOf([order()])} />)
+    slide(95.95)
+    fireEvent.click(modifyButton())
+    fireEvent.click(screen.getByRole('button', { name: 'Put back' }))
+    expect(question()).toBeNull()
+    expect(chart.previews.get('order:A1:price')).toBe(104.05) // still on its way: not undone
+    await act(async () => answer('refused'))
+    expect(chart.previews.size).toBe(0)
+    expect(label()).toHaveAttribute('data-movable')
+    expect(screen.queryByText(/Moving to|not confirmed/)).toBeNull()
+    expect(send.modify).toHaveBeenCalledTimes(1)
+  })
+
   it("in Analyze mode says the order is the sandbox's", () => {
     const chart = fakeOwner(LIMIT_Y)
     render(<Harness owner={chart.owner} books={booksOf([order()], { sandbox: true })} sandbox />)
