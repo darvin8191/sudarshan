@@ -49,6 +49,10 @@ class Unreadable(Exception):
     """The history could not be read; ``str()`` says why, in words for the journal."""
 
 
+class NoAnswer(Unreadable):
+    """OpenAlgo did not answer at all: the round ends there (the next would wait as long)."""
+
+
 def volumes(rows, today: date) -> tuple[int, ...]:
     """The daily volumes of the complete sessions before ``today``, oldest first, from the
     route's rows. Unreadable when the rows are not what the route sends."""
@@ -69,6 +73,8 @@ def volumes(rows, today: date) -> tuple[int, ...]:
             raise Unreadable("a history row has a date that cannot be read") from None
         if day < today:
             found[day] = round(traded)
+    if not found:  # a success with no earlier session is a failed read, tried again (L1)
+        raise Unreadable("OpenAlgo's history has no earlier session")
     return tuple(found[day] for day in sorted(found))
 
 
@@ -86,7 +92,7 @@ async def read(client: httpx.AsyncClient, base_url: str, api_key: str, symbol: s
         answer = await client.post(url, json=body, timeout=TIMEOUT_S)
         payload = answer.json()
     except httpx.HTTPError:
-        raise Unreadable("OpenAlgo did not answer") from None
+        raise NoAnswer("OpenAlgo did not answer") from None
     except ValueError:
         raise Unreadable("OpenAlgo answered without the history") from None
     if answer.status_code != 200 or not isinstance(payload, dict) or payload.get(
@@ -146,11 +152,21 @@ class Daily:
         """Read what is due, one call a second: (the keys read, (key, why) for each that
         failed)."""
         read_keys, failed = [], []
-        for alert in self.due(alerts, session, now):
+        alerts = list(alerts)
+        held = {alert.key for alert in alerts}  # an instrument no alert is on, or an earlier
+        self._failed = {key: item for key, item in self._failed.items()  # session, is forgotten
+                        if item[0] == session and key in held}  # fmt: skip
+        due = self.due(alerts, session, now)
+        for at, alert in enumerate(due):
             await self.pace.wait()
             self.calls += 1
             try:
                 found = await self.reader(alert, today)
+            except NoAnswer as exc:  # the rest would each wait as long: all wait 5 minutes (L2)
+                again = self._monotonic() + RETRY_S
+                self._failed.update((later.key, (session, again)) for later in due[at:])
+                failed.append((alert.key, str(exc)))
+                break
             except Unreadable as exc:
                 self._failed[alert.key] = (session, self._monotonic() + RETRY_S)
                 failed.append((alert.key, str(exc)))

@@ -109,6 +109,50 @@ def test_a_reader_that_raises_anything_else_fails_that_one_instrument_only():
     asyncio.run(scenario())
 
 
+def test_an_answer_with_no_earlier_session_is_a_failed_read():
+    """Review L1: an empty success was kept all session as "fewer than 5 sessions"."""
+    for data in ([], rows(1, 55, TODAY)):
+        with pytest.raises(history.Unreadable, match="no earlier session"):
+            history.volumes(data, TODAY)
+
+
+def test_a_round_ends_at_the_first_no_answer_and_the_maps_are_pruned():
+    """Review L2: with OpenAlgo down every due instrument waited its 20 s in turn."""
+
+    async def scenario():
+        clock, asked, book = [1000.0], [], Book()
+
+        async def reader(one, today):
+            asked.append(one.symbol)
+            raise history.NoAnswer("OpenAlgo did not answer")
+
+        daily = history.Daily(reader, book.daily, book.set_daily, pace=history.Pace(0),
+                              monotonic=lambda: clock[0])  # fmt: skip
+        alerts = [alert(SBIN, "SBIN", 1), alert(RELIANCE, "RELIANCE", 2)]
+        now = ist(2026, 12, 8, 9, 5)
+        assert await daily.step(alerts, TODAY, 20261208, now) == (
+            [], [(SBIN, "OpenAlgo did not answer")])  # fmt: skip
+        assert asked == ["SBIN"]  # RELIANCE was not asked
+        assert await daily.step(alerts, TODAY, 20261208, now) == ([], [])  # all wait 5 minutes
+        clock[0] += 301
+        await daily.step(alerts, TODAY, 20261208, now)
+        assert asked == ["SBIN", "SBIN"] and set(daily._failed) == {SBIN, RELIANCE}
+        await daily.step(alerts[:1], TODAY, 20261208, now)  # RELIANCE's alert is gone
+        assert set(daily._failed) == {SBIN}
+        await daily.step([], TODAY, 20261209, now)  # a new session
+        assert daily._failed == {}
+
+    asyncio.run(scenario())
+
+
+def test_the_book_drops_an_earlier_sessions_volumes():
+    """Kept for the session even when the alert is edited (an edit must not read again)."""
+    book = Book()
+    book.set_daily(SBIN, 20261207, [1, 2])
+    book.set_daily(RELIANCE, 20261208, [3])
+    assert set(book._daily) == {RELIANCE}
+
+
 # ---- the pace and what is due -----------------------------------------------------------------
 
 
