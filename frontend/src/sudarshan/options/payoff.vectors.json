@@ -1,0 +1,180 @@
+{
+  "about": "Made-up positions and picks of one index, lot 65. Money in rupees to the paisa; 'not limited' is a slope that never ends. Every case is also run through lib/strategyMath's computePayoff with legs written out by hand.",
+  "now": "2026-11-16T05:12:05Z",
+  "lot": 65,
+  "cases": [
+    {
+      "name": "a bought straddle",
+      "rows": [
+        {
+          "symbol": "NIFTY17NOV2625900CE",
+          "exchange": "NFO",
+          "quantity": 65,
+          "average_price": 102.4
+        },
+        {
+          "symbol": "NIFTY17NOV2625900PE",
+          "exchange": "NFO",
+          "quantity": 65,
+          "average_price": 96.1
+        }
+      ],
+      "spot": 25912.4,
+      "expect": {
+        "expiry": "2026-11-17",
+        "expiries": 1,
+        "breakevens": [
+          25701.5,
+          26098.5
+        ],
+        "maxLoss": -12902.5,
+        "maxProfit": "not limited",
+        "atSpot": -12096.5
+      }
+    },
+    {
+      "name": "a bull call spread",
+      "rows": [
+        {
+          "symbol": "NIFTY17NOV2625900CE",
+          "exchange": "NFO",
+          "quantity": 65,
+          "average_price": 102.4
+        },
+        {
+          "symbol": "NIFTY17NOV2626000CE",
+          "exchange": "NFO",
+          "quantity": -65,
+          "average_price": 58.2
+        }
+      ],
+      "spot": 25912.4,
+      "expect": {
+        "expiry": "2026-11-17",
+        "expiries": 1,
+        "breakevens": [
+          25944.2
+        ],
+        "maxLoss": -2873,
+        "maxProfit": 3627,
+        "atSpot": -2067
+      }
+    },
+    {
+      "name": "a sold strangle",
+      "rows": [
+        {
+          "symbol": "NIFTY17NOV2625700PE",
+          "exchange": "NFO",
+          "quantity": -65,
+          "average_price": 40
+        },
+        {
+          "symbol": "NIFTY17NOV2626100CE",
+          "exchange": "NFO",
+          "quantity": -65,
+          "average_price": 45
+        }
+      ],
+      "spot": 25912.4,
+      "expect": {
+        "expiry": "2026-11-17",
+        "expiries": 1,
+        "breakevens": [
+          25615,
+          26185
+        ],
+        "maxLoss": "not limited",
+        "maxProfit": 5525,
+        "atSpot": 5525
+      }
+    },
+    {
+      "name": "a future with a bought put",
+      "rows": [
+        {
+          "symbol": "NIFTY24NOV26FUT",
+          "exchange": "NFO",
+          "quantity": 65,
+          "average_price": 25950
+        },
+        {
+          "symbol": "NIFTY17NOV2625900PE",
+          "exchange": "NFO",
+          "quantity": 65,
+          "average_price": 96.1
+        }
+      ],
+      "spot": 25912.4,
+      "expect": {
+        "expiry": "2026-11-17",
+        "expiries": 2,
+        "breakevens": [
+          26046.1
+        ],
+        "maxLoss": -9496.5,
+        "maxProfit": "not limited",
+        "atSpot": -8690.5
+      }
+    },
+    {
+      "name": "two lots sold against one bought",
+      "rows": [
+        {
+          "symbol": "NIFTY17NOV2625900CE",
+          "exchange": "NFO",
+          "quantity": 65,
+          "average_price": 102.4
+        },
+        {
+          "symbol": "NIFTY17NOV2626000CE",
+          "exchange": "NFO",
+          "quantity": -130,
+          "average_price": 58.2
+        }
+      ],
+      "spot": 25912.4,
+      "expect": {
+        "expiry": "2026-11-17",
+        "expiries": 1,
+        "breakevens": [
+          26114
+        ],
+        "maxLoss": "not limited",
+        "maxProfit": 7410,
+        "atSpot": 1716
+      }
+    },
+    {
+      "name": "a quantity that is not whole lots is left out",
+      "rows": [
+        {
+          "symbol": "NIFTY17NOV2625900CE",
+          "exchange": "NFO",
+          "quantity": 100,
+          "average_price": 102.4
+        },
+        {
+          "symbol": "NIFTY17NOV2626000CE",
+          "exchange": "NFO",
+          "quantity": -65,
+          "average_price": 58.2
+        }
+      ],
+      "spot": 25912.4,
+      "leftOut": [
+        "NIFTY 25,900 CE is left out: 100 is not a whole number of lots of 65."
+      ],
+      "expect": {
+        "expiry": "2026-11-17",
+        "expiries": 1,
+        "breakevens": [
+          26058.2
+        ],
+        "maxLoss": "not limited",
+        "maxProfit": 3783,
+        "atSpot": 3783
+      }
+    }
+  ]
+}
