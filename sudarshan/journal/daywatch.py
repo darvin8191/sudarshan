@@ -14,13 +14,19 @@ are ``core/daywatch.py``; this module only gathers what the rule is given.
   until its exchange's session has started (before that the feed still shows yesterday's move),
   so nothing is recorded or judged between midnight and the open.
 * **The previous close** of a carried trade is the feed's own (``cp`` on a tick), kept in
-  ``day_base`` the first time it is seen after the session started, so a restart or a trade
-  closed since reads the same figure. Without one the trade is measured from its entry average
-  and the figure is marked approximate.
+  ``day_base`` the first time it is seen on a tick received today at or after the session's
+  start, so a restart or a trade closed since reads the same figure. A tick the feed kept from
+  an earlier session gives a price only: its ``cp`` is the close before that session (v0.23.0
+  review H2). Without a previous close an open carried trade waits while its session is open:
+  the figure measured from its entry average is marked approximate and is never judged or
+  recorded as the day's best or worst (review H1).
 * **How old a price is.** A price counts from the last time the feed sent it, or from the feed's
   last health message that says its market data connection is delivering, while the key is in
   the claim the feed accepted and was heard from since the feed last started: a contract that
   has not traded for two minutes still has its last price, a feed that went quiet does not.
+  Only a price received in today's session is vouched for, or counts at all: at the open the
+  last session's price is not the price (review H1), and after the close a price the feed last
+  sent on an earlier day is not either (review L1).
 * **A key with no price** (a restart, a trade opened a second ago) is asked of the feed's
   snapshot once: a first snapshot, never a poll.
 * **Rows.** A minute is written only when its figure, its count of open trades or its complete
@@ -135,6 +141,11 @@ class DayWatch:
             return ist_clock(now)[0] >= UNKNOWN_START_HOUR
         return span is not False and now >= span[0]
 
+    def _today(self, key: str, at: int, now: int) -> bool:
+        """Whether ``at`` is in the key's session of today or after it: the instant a price or a
+        previous close must have been received at to say anything about today."""
+        return at > 0 and ist_day(at) == ist_day(now) and self._started(key, at)
+
     def _open(self, key: str, now: int) -> bool:
         span = self._span(key, ist_day(now))
         if span is None:
@@ -184,16 +195,19 @@ class DayWatch:
         )
         self.feed_ok_ms = now if delivering else None
 
-    def _price_at(self, key: str) -> tuple[int | None, int | None]:
+    def _price_at(self, key: str, now: int) -> tuple[int | None, int | None, bool]:
+        """The key's price, the instant it counts from, and whether it was received in today's
+        session. The feed's health message vouches only for one that was (review H1)."""
         held = self.prices.get(key)
         if held is None:
-            return None, None
+            return None, None, False
         price, at = held
+        today = self._today(key, at, now)
         tracker = self.service.parts.get("excursions")
         claimed = getattr(tracker, "claimed", None) or ()
-        if self.feed_ok_ms is not None and key in claimed and at >= self.feed_since_ms:
+        if today and self.feed_ok_ms is not None and key in claimed and at >= self.feed_since_ms:
             at = max(at, self.feed_ok_ms)
-        return price, at
+        return price, at, today
 
     # ---- the figure ----------------------------------------------------------------------------
     def _inputs(self, now: int) -> list[dict[str, Any]]:
@@ -203,11 +217,11 @@ class DayWatch:
             key = trip.get("instrument_key") or ""
             if not any(leg["day"] == today for leg in trip["legs"]) and not self._started(key, now):
                 continue  # carried, and its market has not opened today
-            price, at = self._price_at(key)
+            price, at, heard_today = self._price_at(key, now)
             out.append({
                 "mode": MODE, "side": trip["side"], "legs": trip["legs"], "last_u": price,
                 "tick_ms": at, "base_u": self.bases.get(key),
-                "session_open": self._open(key, now),
+                "session_open": self._open(key, now), "price_today": heard_today,
             })  # fmt: skip
         return out
 

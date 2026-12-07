@@ -72,12 +72,39 @@
       "expect": {"pnl_paise": 0, "open_trades": 0, "closed_trades": 0, "fresh": true, "waiting": 0, "approximate": false}
     },
     {
-      "id": "D9-no-previous-close-is-approximate-from-the-entry",
+      "id": "D9-no-previous-close-waits-while-its-session-is-open",
       "trades": [
         {"mode": "live", "side": "long", "last_u": 1040000, "tick_ms": 1796620310000, "base_u": null, "session_open": true,
          "legs": [{"role": "entry", "qty": 65, "price_u": 900000, "day": 20261204}]}
       ],
+      "expect": {"pnl_paise": 91000, "open_trades": 1, "closed_trades": 0, "fresh": false, "waiting": 1, "approximate": true}
+    },
+    {
+      "id": "D13-no-previous-close-on-a-closed-exchange-is-approximate-from-the-entry",
+      "trades": [
+        {"mode": "live", "side": "long", "last_u": 1040000, "tick_ms": 1796620310000, "base_u": null, "session_open": false,
+         "price_today": true,
+         "legs": [{"role": "entry", "qty": 65, "price_u": 900000, "day": 20261204}]}
+      ],
       "expect": {"pnl_paise": 91000, "open_trades": 1, "closed_trades": 0, "fresh": true, "waiting": 0, "approximate": true}
+    },
+    {
+      "id": "D14-a-price-of-an-earlier-session-waits-at-the-open-however-young-it-is-vouched",
+      "trades": [
+        {"mode": "live", "side": "long", "last_u": 1040000, "tick_ms": 1796620310000, "base_u": 1000000, "session_open": true,
+         "price_today": false,
+         "legs": [{"role": "entry", "qty": 65, "price_u": 900000, "day": 20261204}]}
+      ],
+      "expect": {"pnl_paise": 26000, "open_trades": 1, "closed_trades": 0, "fresh": false, "waiting": 1, "approximate": false}
+    },
+    {
+      "id": "D15-a-price-of-an-earlier-session-waits-after-the-close-too",
+      "trades": [
+        {"mode": "live", "side": "long", "last_u": 1040000, "tick_ms": 1796300000000, "base_u": 1000000, "session_open": false,
+         "price_today": false,
+         "legs": [{"role": "entry", "qty": 65, "price_u": 900000, "day": 20261204}]}
+      ],
+      "expect": {"pnl_paise": 26000, "open_trades": 1, "closed_trades": 0, "fresh": false, "waiting": 1, "approximate": false}
     },
     {
       "id": "D10-no-price-yet-moves-nothing-and-waits",
