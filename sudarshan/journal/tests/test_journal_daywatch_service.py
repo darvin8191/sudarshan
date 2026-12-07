@@ -808,3 +808,31 @@ def test_after_the_close_a_price_last_heard_on_an_earlier_day_is_not_todays(rig)
 
     figure = scenario(rig, go)
     assert figure["fresh"] is False and figure["waiting"] == 1 and notices(rig) == []
+
+
+def test_a_kept_tick_of_an_earlier_session_gives_a_price_but_never_todays_previous_close(rig):  # noqa: F811
+    """Review H2, the reviewer's probe. Thursday closed 95, Friday 100. The journal starts on
+    Monday at 08:00 and the feed's kept tick is Friday's (ltp 100, cp 95). Its ``cp`` is the
+    close before Friday: not today's. The first tick of today (104, cp 100) gives it."""
+    seed(rig.svc.store, [("entry", 65, 900_000, BEFORE, "10:00:00")])
+    rig.feed.down = False
+    rig.feed.ticks[KEY] = {"ltp": 100.0, "cp": 95.0, "ts_recv": ist_ms(BEFORE, "15:29:50")}
+
+    async def go():
+        at(rig, "08:00:00")
+        watch = await made(rig)
+        try:
+            early = (dict(watch.bases), watch.prices.get(KEY, (None,))[0])
+            at(rig, "09:15:05")
+            watch.on_tick(KEY, tick(104.0, cp=100.0))
+            at(rig, "09:16:00")
+            await watch.minute_end()
+            kept = rig.svc.store.read(OWNER, lambda tx: tx.day_bases("live", DAY))
+            return early, dict(watch.figure), dict(watch.bases), dict(kept)
+        finally:
+            await closed(rig)
+
+    early, figure, bases, kept = scenario(rig, go)
+    assert early == ({}, 1_000_000)  # a price only
+    assert (figure["pnl_paise"], figure["approximate"]) == (26_000, False)
+    assert bases == {KEY: 1_000_000} and kept == {KEY: 1_000_000}

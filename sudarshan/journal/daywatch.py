@@ -153,8 +153,10 @@ class DayWatch:
         return span is not False and span[0] <= now < span[1]
 
     # ---- ticks ---------------------------------------------------------------------------------
-    def _take(self, key: str, tick: Any, at: int) -> bool:
-        """One tick's price and previous close; True when something was taken."""
+    def _take(self, key: str, tick: Any, at: int, now: int | None = None) -> bool:
+        """One tick's price and previous close; True when something was taken. ``at`` is when
+        the tick was received: a previous close is taken only from one received today at or
+        after the session's start (review H2)."""
         if not isinstance(tick, dict):
             return False
         price = price_u(tick.get("ltp"))
@@ -162,7 +164,8 @@ class DayWatch:
             return False
         self.prices[key] = (price, at)
         close = price_u(tick.get("cp"))
-        if close is not None and key not in self.bases and self._started(key, at):
+        today = self._today(key, at, at if now is None else now)
+        if close is not None and key not in self.bases and today:
             self.bases[key] = close
             self._unsaved[key] = close
         return True
@@ -345,7 +348,9 @@ class DayWatch:
                     tick = ticks.get(key)
                     if key not in self.prices and isinstance(tick, dict):
                         at = tick.get("ts_recv")
-                        self._take(key, tick, at if isinstance(at, int) and 0 < at <= now else 0)
+                        # a kept tick of an earlier session gives a price only (review H2)
+                        heard = at if isinstance(at, int) and 0 < at <= now else 0
+                        self._take(key, tick, heard, now)
             return True
 
     async def _roll(self, today: int, now: int) -> None:
