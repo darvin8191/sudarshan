@@ -69,6 +69,9 @@ export const KEY_NOT_COPIED = 'This phone did not allow copying. Type the key in
 
 type Step = 'welcome' | 'sign-in' | 'code' | 'after'
 
+/** The second part of the invite query's key (`['family', 'join', <code>]`). */
+const INVITE_KEY = 'join'
+
 function Frame({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4 py-6">
@@ -85,7 +88,7 @@ export default function FamilyJoin() {
   const { code = '' } = useParams()
   const client = useQueryClient()
   const info = useQuery({
-    queryKey: ['family', 'join', code],
+    queryKey: ['family', INVITE_KEY, code],
     queryFn: () => familyApi.joinInfo(code),
     retry: false,
     // The invite carries a secret: it is read once and never kept for a later visit.
@@ -109,6 +112,9 @@ export default function FamilyJoin() {
   useEffect(() => {
     void registerFamilyWorker()
   }, [])
+
+  // Joined: what follows needs nothing more of the invite, which the service now calls used.
+  if (step === 'after') return <AfterJoin />
 
   if (info.isPending) {
     return (
@@ -187,8 +193,10 @@ export default function FamilyJoin() {
         totp: totp.replace(/\s+/g, ''),
       })
       // The session is made: the shell reads it from here instead of asking again, and nothing
-      // the page held for another member before shows for this one (review M5).
-      forgetMember(client)
+      // the page held for another member before shows for this one (review M5). The invite's own
+      // query stays (v0.21.0 B2): removed, it asked the service again for the invite just used,
+      // and the member who had joined read "This invite link has expired or was already used".
+      forgetMember(client, false, (key) => key[1] === INVITE_KEY && key[2] === code)
       client.setQueryData(ME_KEY, me)
       setPassword('')
       setTotp('')

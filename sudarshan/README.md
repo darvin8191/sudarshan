@@ -45,7 +45,7 @@ never a move to another port.
 | 5582 | `sudarshan-alerts`: the market alerts' sealed local API, and `GET /health` (the release installed and what the service is doing; the one listener, no other port) |
 | 5583 | `sudarshan-portfolio`: its sealed local API, and `GET /health` (the release installed and what the service is doing; the one listener, no other port; a taken port is tried again every minute) |
 | 5584 | `sudarshan-screener`: its sealed local API |
-| 5585 | `sudarshan-family` (P6, not built yet): the family view's one listener: the viewer API and its WebSocket that nginx forwards (`/family/api/`, `/family/ws`), the sealed admin and nudge routes, and `GET /health`. It runs as its own account, `sudarshan-family` |
+| 5585 | `sudarshan-family` (P6, shipped switched off; `family/README.md` says how to switch it on): the family view's one listener: the viewer API and its WebSocket that nginx forwards (`/family/api/`, `/family/ws`), the sealed admin and nudge routes, and `GET /health`. It runs as its own account, `sudarshan-family` |
 | 5586 | `sudarshan-journal`: its sealed local API (OpenAlgo's bridge for the Journal and Reports pages, the alerts' report desk and their nudges), and `GET /health` (the release installed and what the journal is doing, `journal_state`; the one listener, no other port; a taken port is tried again every minute while its jobs carry on) |
 | 5587 | reserved for `sudarshan-protect` (later) |
 | 5588 | `sudarshan-signals`: the TRINETRA view's sealed local API (OpenAlgo's bridge for the TRINETRA page, the journal's reads), and `GET /health` (the release installed, whether the view is switched on and set up, how fresh TRINETRA's readings are, never TRINETRA's text; the one listener, no other port; a taken port is tried again every minute while the letterbox is still read) |
@@ -662,7 +662,10 @@ tool's own backup, and never puts the vault back):
 3. Put each file back where its name says: `db/...` into OpenAlgo's `db/`, `ring/<folder>/<name>`
    into `/var/lib/<folder>/`, `etc/sudarshan/...` into `/etc/sudarshan/`, `app/openalgo.env` as
    OpenAlgo's `.env`; owner and modes as in the archive; remove the old `-wal` and `-shm` files
-   beside each restored database first.
+   beside each restored database first. The one exception is the family view's store: its copy,
+   `ring/sudarshan-family-export/family-copy.db`, goes back as `/var/lib/sudarshan-family/family.db`
+   (`family/README.md`, "Backing up and restoring the family data", says how and what a new
+   server loses).
 4. Restore the vault and `openalgo.env` of the same archive together (the vault's key comes from
    the `.env`), start the services and look at `/health`.
 
@@ -906,9 +909,10 @@ Tests: `sudarshan/ops/tests/test_watch_checks.py` (the vectors), `test_watch_run
 
 The family view (family members see the books, view only, with no way to place an order) runs as
 its own account on the server, `sudarshan-family`, which can read none of the owner's secrets:
-not OpenAlgo's `.env`, `db/` or `log/`, not the sealed vault and not `/etc/sudarshan`. Its own
-release comes later, switched off. This release (v0.10.0) only puts the pieces in place, and on a
-server where the set-up below has not been run none of them does anything:
+not OpenAlgo's `.env`, `db/` or `log/`, not the sealed vault and not `/etc/sudarshan`. The
+service itself ships switched off; switching it on is `family/README.md`, "Switching the family
+view on", whose step 2 is the set-up below. On a server where the set-up has not been run, none of
+these pieces does anything:
 
 - `ops/family/bootstrap.sh`, the set-up the owner runs once (below);
 - `python -m sudarshan.family.derive`, which the deploy tool runs as `sudarshan` to get the family
@@ -974,8 +978,8 @@ From then on the deploy tool keeps the keys and copies in place at every run (ev
 makes the family view's settings file `family.env` if it is missing (with the view switched off;
 a value you chose in it is never changed), and runs the check again; a check that fails stops the family view until it passes again and is
 told on Telegram once. The install backup keeps a copy of `/etc/sudarshan-family` (a rollback never
-puts it back, as for the vault). The family view itself, its bot and its nginx lines come in a later
-release, switched off; nothing more is needed until then.
+puts it back, as for the vault). The family view itself, its bot and its nginx lines are in the
+release, switched off: `family/README.md` has the steps that follow this one.
 
 To take it out again: `systemctl disable --now nft-sudarshan-family.service`, `nft delete table
 inet sudarshan_family`, remove `/etc/systemd/system/nft-sudarshan-family.service`,

@@ -95,8 +95,9 @@ describe('the status chip', () => {
     const invited = cardOf({ status: 'invited', handle: null, invite_expires_at: NOW + 3_000_000 })
     expect(statusOf(invited, NOW).label).toBe('Invited · expires 16:20')
     expect(statusOf(invited, NOW + 3_000_000).label).toBe('Invited · link expired')
+    // v0.21.0 L1: no open invite is not an expired link (a member just added has none yet)
     expect(statusOf({ ...invited, invite_expires_at: null }, NOW).label).toBe(
-      'Invited · link expired'
+      'Invited · no open link'
     )
   })
   it('says a lock only while it lasts', () => {

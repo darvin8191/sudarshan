@@ -152,7 +152,24 @@ export default function FamilyMembers() {
             )}
           </TabsContent>
           <TabsContent value="shares">
-            <Shares members={cards} now={now} onOpenMember={setSelected} />
+            {/* v0.21.0 L2: the shares are named from the members, so they wait for them. With
+                the members not read yet (or not readable), a share with a member who is in the
+                family was shown as one with "A member no longer in the family". */}
+            {members.data ? (
+              <Shares members={cards} now={now} onOpenMember={setSelected} />
+            ) : members.isPending ? (
+              <output className={`${CARD} flex items-center gap-2 text-[0.9375rem]`}>
+                <Loader2 aria-hidden="true" className="size-4 animate-spin" />
+                Reading the family.
+              </output>
+            ) : (
+              <div className={`${CARD} flex flex-col gap-3`} role="alert">
+                <p className="text-[0.9375rem]">{members.error?.message}</p>
+                <Button type="button" className="h-12" onClick={() => members.refetch()}>
+                  Try again
+                </Button>
+              </div>
+            )}
           </TabsContent>
           <TabsContent value="audit">
             <AuditList members={cards} now={now} />

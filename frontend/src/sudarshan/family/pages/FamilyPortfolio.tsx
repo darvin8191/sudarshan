@@ -5,7 +5,7 @@
 // the page and every 45 s while the market is open. A tab shared as restricted shows holdings and allocation by count only.
 import { useQuery } from '@tanstack/react-query'
 import { Check, Clock, Lock } from 'lucide-react'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { cn } from '@/lib/utils'
 import { Hidden } from '@/sudarshan/books/cards/Hidden'
 import { ProblemCard } from '@/sudarshan/books/cards/parts'
@@ -19,7 +19,19 @@ import {
 import { RESYNC_MS } from '@/sudarshan/dashboard/live'
 import { FamilyError, familyApi, NO_ANSWER } from '../api'
 import { useFamilyFeed } from '../familyManager'
-import { allocationOf, holdingsOf, summaryLines, sumOf, totalsOf } from '../portfolioView'
+import {
+  allocationOf,
+  entryOf,
+  holdingsOf,
+  isUpstoxTab,
+  type SharedFigures,
+  summaryLines,
+  sumOf,
+  type TabHolding,
+  totalsOf,
+  upstoxFigures,
+  upstoxHoldings,
+} from '../portfolioView'
 import type { SharedTab } from '../types'
 import { useFamilyScreen } from '../useBook'
 
@@ -99,6 +111,128 @@ function Summary() {
   )
 }
 
+/** A tab's value, overall gain and today's change: Hidden where the mask took one, never 0. */
+function TabFigures({ figures }: { figures: SharedFigures }) {
+  return (
+    <dl className={cn(CARD, 'grid grid-cols-2 gap-x-3 gap-y-2')}>
+      <div className="flex flex-col gap-px">
+        <dt className="text-xs font-semibold text-muted-foreground">Value</dt>
+        <dd data-testid="tab-value" className="text-[0.9375rem] font-bold">
+          <Plain value={figures.value} />
+        </dd>
+      </div>
+      <div className="flex flex-col gap-px">
+        <dt className="text-xs font-semibold text-muted-foreground">Overall gain</dt>
+        <dd data-testid="tab-gain" className="text-[0.9375rem] font-bold">
+          <Figure value={figures.gain} />
+        </dd>
+      </div>
+      <div className="col-span-2 flex flex-col gap-px">
+        <dt className="text-xs font-semibold text-muted-foreground">Today</dt>
+        <dd className="flex items-baseline gap-1.5 text-[0.9375rem] font-bold">
+          <Figure value={figures.today} />
+          <Share pct={figures.todayPct} />
+        </dd>
+      </div>
+    </dl>
+  )
+}
+
+/** The holdings of a tab by name, with how old each price is where the service says. */
+function HoldingNames({ holdings }: { holdings: TabHolding[] }) {
+  if (holdings.length === 0) return null
+  return (
+    <ul aria-label="Holdings" className={cn(CARD, 'gap-1')}>
+      {holdings.map((holding) => (
+        <li key={holding.key} className="flex min-h-12 flex-col justify-center">
+          <span className="text-sm font-semibold">{holding.name}</span>
+          {holding.symbol && holding.symbol !== holding.name && (
+            <span className="text-xs text-muted-foreground">{holding.symbol}</span>
+          )}
+          {(holding.age || holding.old) && (
+            // How old the price is: shown whatever the member's privacy hides. An old
+            // one carries an icon and the word, never colour alone (rule 6).
+            <span
+              data-testid="holding-age"
+              data-old={holding.old ? '' : undefined}
+              className={cn(
+                'flex items-center gap-1 text-xs',
+                holding.old
+                  ? 'font-semibold text-[color:var(--warning-text)]'
+                  : 'text-muted-foreground'
+              )}
+            >
+              {holding.old && <Clock aria-hidden="true" className="size-3.5 shrink-0" />}
+              {holding.old && <span className="sr-only">Old price: </span>}
+              {holding.age ?? 'Old price'}
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/**
+ * The Upstox tab (v0.21.0 B1): its figures and holdings come with the summary the page has
+ * already read (the service sends them as its `upstox` part), by the Holdings screen's rules.
+ * Its custom-tab view is empty, so it is never asked for: that read showed its value as ₹0.00.
+ */
+function UpstoxTabBody({ tab }: { tab: SharedTab }) {
+  const closed = useFamilyFeed().state === 'closed'
+  const query = useQuery({
+    queryKey: ['family', 'portfolio'],
+    queryFn: ({ signal }) => familyApi.portfolio(signal),
+    retry: false,
+    refetchOnMount: 'always',
+    staleTime: 0,
+    refetchInterval: closed ? false : RESYNC_MS,
+  })
+  const data = query.data
+  const entry = entryOf(data?.summary, tab.id)
+  const part = entry?.upstox
+  const restricted = tab.level === 'restricted'
+  const note =
+    part && typeof part === 'object' && 'note' in part && typeof part.note === 'string'
+      ? part.note
+      : null
+  const readAt =
+    part && typeof part === 'object' && 'read_at' in part && typeof part.read_at === 'number'
+      ? part.read_at
+      : (data?.read_at ?? null)
+  return (
+    <section aria-label={tab.name} className="flex flex-col gap-3">
+      {restricted && (
+        <p className="flex items-center gap-2 rounded-[1rem] border bg-card px-3 py-2.5 text-[0.8125rem] font-medium text-[color:var(--text-secondary)]">
+          <Lock aria-hidden="true" className="size-4 shrink-0" />
+          Shared with limited detail: holdings and how many sit in each group.
+        </p>
+      )}
+      {data && <ServiceWords state={data.state} words={data.words} />}
+      {note && <p className="text-sm text-[color:var(--text-secondary)]">{note}</p>}
+      {query.isPending ? (
+        <p className="text-sm text-muted-foreground">Reading the portfolio</p>
+      ) : query.error && !data ? (
+        <ProblemCard message={wordsOf(query.error)} onRetry={() => void query.refetch()} />
+      ) : data?.state === 'not_shared' ? (
+        <p className="text-sm text-[color:var(--text-secondary)]">{NOT_SHARED}</p>
+      ) : (
+        <>
+          {!restricted && <TabFigures figures={upstoxFigures(part)} />}
+          <HoldingNames holdings={upstoxHoldings(part)} />
+          <Link
+            to="/family/holdings"
+            className="flex min-h-12 items-center rounded-[1rem] border bg-card px-4 text-sm font-semibold text-[color:var(--brand)] underline-offset-2 hover:underline"
+          >
+            Each holding, with its price moving, is on Holdings
+          </Link>
+        </>
+      )}
+      <ReadStamp part="Portfolio" readAt={readAt} closed={closed} />
+    </section>
+  )
+}
+
 function TabBody({ tab }: { tab: SharedTab }) {
   const feed = useFamilyFeed().state
   const query = useQuery({
@@ -131,29 +265,7 @@ function TabBody({ tab }: { tab: SharedTab }) {
         <p className="text-sm text-[color:var(--text-secondary)]">{NOT_SHARED}</p>
       ) : (
         <>
-          {!restricted && (
-            <dl className={cn(CARD, 'grid grid-cols-2 gap-x-3 gap-y-2')}>
-              <div className="flex flex-col gap-px">
-                <dt className="text-xs font-semibold text-muted-foreground">Value</dt>
-                <dd data-testid="tab-value" className="text-[0.9375rem] font-bold">
-                  <Plain value={figures.value} />
-                </dd>
-              </div>
-              <div className="flex flex-col gap-px">
-                <dt className="text-xs font-semibold text-muted-foreground">Overall gain</dt>
-                <dd data-testid="tab-gain" className="text-[0.9375rem] font-bold">
-                  <Figure value={figures.gain} />
-                </dd>
-              </div>
-              <div className="col-span-2 flex flex-col gap-px">
-                <dt className="text-xs font-semibold text-muted-foreground">Today</dt>
-                <dd className="flex items-baseline gap-1.5 text-[0.9375rem] font-bold">
-                  <Figure value={figures.today} />
-                  <Share pct={figures.todayPct} />
-                </dd>
-              </div>
-            </dl>
-          )}
+          {!restricted && <TabFigures figures={figures} />}
           {allocation.length > 0 && (
             <ul aria-label="Allocation" className={CARD}>
               {allocation.map((row) => (
@@ -177,36 +289,7 @@ function TabBody({ tab }: { tab: SharedTab }) {
               ))}
             </ul>
           )}
-          {holdings.length > 0 && (
-            <ul aria-label="Holdings" className={cn(CARD, 'gap-1')}>
-              {holdings.map((holding) => (
-                <li key={holding.key} className="flex min-h-12 flex-col justify-center">
-                  <span className="text-sm font-semibold">{holding.name}</span>
-                  {holding.symbol && holding.symbol !== holding.name && (
-                    <span className="text-xs text-muted-foreground">{holding.symbol}</span>
-                  )}
-                  {(holding.age || holding.old) && (
-                    // How old the price is: shown whatever the member's privacy hides. An old
-                    // one carries an icon and the word, never colour alone (rule 6).
-                    <span
-                      data-testid="holding-age"
-                      data-old={holding.old ? '' : undefined}
-                      className={cn(
-                        'flex items-center gap-1 text-xs',
-                        holding.old
-                          ? 'font-semibold text-[color:var(--warning-text)]'
-                          : 'text-muted-foreground'
-                      )}
-                    >
-                      {holding.old && <Clock aria-hidden="true" className="size-3.5 shrink-0" />}
-                      {holding.old && <span className="sr-only">Old price: </span>}
-                      {holding.age ?? 'Old price'}
-                    </span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
+          <HoldingNames holdings={holdings} />
         </>
       )}
       <ReadStamp part="Portfolio" readAt={data?.read_at ?? null} closed={feed === 'closed'} />
@@ -267,7 +350,12 @@ export default function FamilyPortfolio() {
           })}
         </div>
       )}
-      {current && <TabBody key={current.id} tab={current} />}
+      {current &&
+        (isUpstoxTab(current) ? (
+          <UpstoxTabBody key={current.id} tab={current} />
+        ) : (
+          <TabBody key={current.id} tab={current} />
+        ))}
       {!list.isPending && !list.error && tabs.length === 0 && (
         <p className="rounded-[1.125rem] border bg-card px-4 py-5 text-sm text-[color:var(--text-secondary)]">
           {list.data?.words ?? 'Nothing is shared with you here yet.'}

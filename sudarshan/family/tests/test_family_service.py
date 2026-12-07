@@ -571,3 +571,29 @@ def test_descriptors_stay_flat_over_a_hundred_rounds(tmp_path):
             assert len(service.registry) == 0 and len(service.listener._connections) == 0
 
     run(scenario())
+
+
+def test_a_service_that_has_not_started_fails_the_test_instead_of_running_it(tmp_path, monkeypatch):
+    """Family switch-on readiness (v0.21.0): ``running`` waited five seconds for the service and
+    then handed it to the test whether or not it had started; on a loaded machine two socket tests
+    went on with no store and failed on ``None.write``. It now waits by the clock and, when the
+    service still has not started, stops it and says so. Fails on the old helper: nothing raised."""
+    import family_net
+
+    monkeypatch.setattr(family_net, "START_WAIT_S", 0.2)
+    service = service_for(tmp_path)
+    opened = service._open
+
+    async def slow_open():
+        await asyncio.sleep(8)
+        await opened()
+
+    monkeypatch.setattr(service, "_open", slow_open)
+
+    async def go():
+        with pytest.raises(AssertionError, match="did not start"):
+            async with running(service):
+                raise RuntimeError("the test body ran with a service that had not started")
+        assert service.store is None and service.state == "stopping"
+
+    run(go())
