@@ -199,7 +199,11 @@ describe("the wide order book's row Cancel (TD4)", () => {
     await settle()
     expect(api.cancelOrder).toHaveBeenCalledTimes(1)
     expect(api.cancelOrder).toHaveBeenCalledWith('2001')
-    expect(toast.success).toHaveBeenCalledWith('Order cancelled: 2001', 'orders')
+    // v0.23.0 phone review L8: a sentence, never the order's id
+    expect(toast.success).toHaveBeenCalledWith(
+      'Cancel sent. The order shows as cancelled once Orders has it.',
+      'orders'
+    )
     // Held: the row's Cancel says why and asks nothing, while the book still shows it working.
     await tap.click(screen.getByRole('button', { name: 'Cancel order 2001' }))
     expect(screen.queryByRole('dialog', { name: 'Cancel this order?' })).toBeNull()

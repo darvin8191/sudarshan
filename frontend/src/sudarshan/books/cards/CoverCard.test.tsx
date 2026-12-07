@@ -115,6 +115,19 @@ describe('what the card says', () => {
     )
   })
 
+  // v0.23.0 phone review L1: two rows read "SELL 65 · SL" and nothing else.
+  it('tells two stops under one sentence apart by their triggers, with no price-type code', () => {
+    const other = { ...STOP, orderid: 'S2', trigger_price: 92, price: 91 } as Order
+    show([row({ quantity: 65, average_price: 110 })], [BUY, STOP, other])
+    const card = screen.getByRole('region', { name: 'Closing orders for more than you hold' })
+    expect(card).toHaveTextContent('SELL 65 · stop, trigger ₹88.00')
+    expect(card).toHaveTextContent('SELL 65 · stop, trigger ₹92.00')
+    expect(card).not.toHaveTextContent('· SL')
+    expect(
+      within(card).getByRole('button', { name: 'Cancel order: SELL 65 · stop, trigger ₹92.00' })
+    ).toBeInTheDocument()
+  })
+
   it('shows nothing for a stop placed after the last fill: a new entry is not a leftover', () => {
     // A rule that named every working order on a flat instrument would show a card here.
     const exit = order({ orderid: 'M1', timestamp: '2026-12-07 09:40:00' })

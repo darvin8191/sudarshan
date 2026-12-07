@@ -297,6 +297,21 @@ describe('Stop, Target and Exit part through the real ticket', () => {
     expect(screen.getByRole('button', { name: 'Target' })).toBeDisabled()
     expect(screen.getByText(/Reading your orders/)).toBeInTheDocument()
   })
+
+  // v0.23.0 phone review L5: with one lot held, "Exit part" opened a ticket for all of it unsaid.
+  it('says before the tap that Exit part on one lot is an order for all of it', async () => {
+    const view = show(position)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Exit part' })).toBeEnabled())
+    expect(
+      screen.getByText('You hold one lot: Exit part opens a limit order for all of it.')
+    ).toBeInTheDocument()
+    cleanup()
+    void view
+    const two = { ...position, quantity: 130 } as Position
+    show(two)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Exit part' })).toBeEnabled())
+    expect(screen.queryByText(/You hold one lot/)).toBeNull()
+  })
 })
 
 describe('the cover line', () => {

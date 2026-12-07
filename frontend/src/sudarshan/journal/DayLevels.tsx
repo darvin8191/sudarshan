@@ -93,9 +93,13 @@ export function DayLevels({ version, delivering, onSaved }: DayLevelsProps) {
     shown.current = key
   }, [levels])
 
+  // Claimed in the handler, before anything redraws (v0.23.0 phone review L3): state is read as
+  // the last render left it, so two taps in one task both saw "not saving" and each wrote.
+  const saving = useRef(false)
   const save = useMutation({
     mutationFn: (change: LevelChange) => journalData('day_levels_set', { ...change, version }),
     onSettled: () => {
+      saving.current = false
       queryClient.invalidateQueries({ queryKey: DAY_LEVELS_KEY })
       onSaved()
     },
@@ -174,7 +178,11 @@ export function DayLevels({ version, delivering, onSaved }: DayLevelsProps) {
         type="button"
         className={BUTTON}
         disabled={!changed || !sound || save.isPending}
-        onClick={() => save.mutate(change)}
+        onClick={() => {
+          if (saving.current) return
+          saving.current = true
+          save.mutate(change)
+        }}
       >
         {save.isPending ? 'Saving' : changed ? 'Save levels' : 'No changes to save'}
       </button>

@@ -72,11 +72,12 @@ describe('the outcome sentence', () => {
   it('turns round for a short: buying back higher costs more than was received, and loses', () => {
     // A rule that read a short as a long would call this buy at 132 a gain.
     expect(outcomeText(short, fields({ action: 'BUY', trigger: 132, price: 133.35 }))).toEqual({
-      text: 'At ₹132.00 this closes 65 for about ₹1,430 more than you received.',
+      // review L4: a loss, said in words; "more than you received" alone reads like a gain
+      text: 'At ₹132.00 this closes 65 for about ₹1,430 more than you received, a loss.',
       tone: 'down',
     })
     expect(outcomeText(short, fields({ action: 'BUY', priceType: 'LIMIT', price: 88 }))).toEqual({
-      text: 'At ₹88.00 this closes 65 for about ₹1,430 less than you received.',
+      text: 'At ₹88.00 this closes 65 for about ₹1,430 less than you received, a profit.',
       tone: 'up',
     })
   })
@@ -93,7 +94,7 @@ describe('the outcome sentence', () => {
       'At ₹88.00 this closes 65 for about ₹1,430 less than you paid. You hold 65: the other 65 would open a new short position.'
     )
     expect(outcomeText(short, fields({ action: 'BUY', trigger: 132, quantity: 195 }))?.text).toBe(
-      'At ₹132.00 this closes 65 for about ₹1,430 more than you received. You hold 65: the other 130 would open a new long position.'
+      'At ₹132.00 this closes 65 for about ₹1,430 more than you received, a loss. You hold 65: the other 130 would open a new long position.'
     )
   })
 

@@ -337,6 +337,12 @@ for (const screen of [
     }) => {
       await open(page, screen.larger)
       await openSheet(page)
+      // v0.23.0 phone review L6: the sheet's title was cut to "NIFTY 259…" at 320 px, Larger text.
+      const title = sheet(page).getByRole('heading', { name: 'NIFTY 25900 CE' })
+      expect(
+        await title.evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1),
+        'the title is whole'
+      ).toBe(true)
       await sheet(page).getByRole('button', { name: 'Stop' }).tap()
       await expect(ticket(page)).toBeVisible()
       await expect(ticket(page).getByRole('spinbutton', { name: 'Trigger Price' })).toHaveValue('88')

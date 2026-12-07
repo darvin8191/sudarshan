@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -53,6 +53,24 @@ describe('DayLevels', () => {
     await user.click(screen.getByRole('button', { name: 'Save levels' }))
     await waitFor(() => expect(saved).toHaveBeenCalledTimes(1))
     expect(journalData).toHaveBeenCalledWith('day_levels_set', { loss_paise: 500_000, version: 7 })
+  })
+
+  // v0.23.0 phone review L3: two taps in one task both saw "not saving" and each wrote, with
+  // the same version.
+  it('writes once for a double tap on Save', async () => {
+    serve(levels())
+    const saved = vi.fn()
+    const user = userEvent.setup()
+    render(<DayLevels version={7} delivering onSaved={saved} />)
+    await user.type(await screen.findByLabelText("Tell me when today's loss reaches (₹)"), '5000')
+    const button = screen.getByRole('button', { name: 'Save levels' })
+    // Both clicks before React draws the button as saving.
+    act(() => {
+      fireEvent.click(button)
+      fireEvent.click(button)
+    })
+    await waitFor(() => expect(saved).toHaveBeenCalledTimes(1))
+    expect(journalData.mock.calls.filter(([op]) => op === 'day_levels_set')).toHaveLength(1)
   })
 
   it('does not save half of gave back, and says which box to fill', async () => {

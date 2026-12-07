@@ -44,6 +44,19 @@ function orderWords(order: BookOrder, remaining: number): string {
     : `${order.action} limit order for ${units(remaining)} (at ${rupee(order.price, order.exchange)})`
 }
 
+/**
+ * One order among several under a sentence, told apart by what it is and where it stands
+ * (v0.23.0 phone review L1): "SELL 65 · stop, trigger ₹88.00", "BUY 65 · limit at ₹132.00".
+ * Never the bare price-type code.
+ */
+export function rowWords(order: BookOrder): string {
+  const lead = `${order.action} ${units(Number(order.quantity) || 0)}`
+  const stop = order.pricetype === 'SL' || order.pricetype === 'SL-M'
+  return stop
+    ? `${lead} · stop, trigger ${rupee(order.trigger_price, order.exchange)}`
+    : `${lead} · limit at ${rupee(order.price, order.exchange)}`
+}
+
 /** What each named order would do, in a trader's words, for every instrument the rule checked. */
 export function coverRows(byInstrument: Map<string, InstrumentCover>): CoverRow[] {
   const rows: CoverRow[] = []
@@ -139,16 +152,14 @@ export function CoverCard({
                   data-order={orderid}
                 >
                   {group.length > 1 && (
-                    <span className="min-w-0 flex-1 text-xs font-semibold">
-                      {order.action} {units(Number(order.quantity) || 0)} · {order.pricetype}
-                    </span>
+                    <span className="min-w-0 flex-1 text-xs font-semibold">{rowWords(order)}</span>
                   )}
                   {cancels.mark(orderid)}
                   {!held && (
                     <button
                       type="button"
                       aria-haspopup="dialog"
-                      aria-label={`Cancel order: ${order.action} ${units(Number(order.quantity) || 0)} ${order.pricetype}`}
+                      aria-label={`Cancel order: ${rowWords(order)}`}
                       onClick={() => cancels.ask(order)}
                       className={cn(OUTLINED, 'border-destructive text-destructive')}
                     >

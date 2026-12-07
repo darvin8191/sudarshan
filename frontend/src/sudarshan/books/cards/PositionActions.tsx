@@ -462,6 +462,13 @@ export function PositionActions({
           </p>
         ) : null
       })}
+      {/* One lot has no part to leave (v0.23.0 phone review L5): its ticket is for all of it, and says so here first. */}
+      {part !== null && part.quantity >= Math.abs(Number(row.quantity) || 0) && (
+        <p className={NOTE} data-part-note="true">
+          You hold one {(sizes?.lotSize ?? 1) > 1 ? 'lot' : 'share'}: Exit part opens a limit order
+          for all of it.
+        </p>
+      )}
       {cover.state === 'reading' && (
         <p className={NOTE}>Reading your orders: Stop and Target wait for them.</p>
       )}

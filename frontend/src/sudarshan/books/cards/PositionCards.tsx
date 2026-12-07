@@ -927,6 +927,8 @@ function PositionSheet({
       }}
       title={named.title}
       description={named.detail}
+      // Two lines where one would cut the contract's name (v0.23.0 phone review L6: "NIFTY 259…").
+      wrap
       aside={
         <div className="flex flex-col items-end gap-0.5 pt-2">
           <Money
