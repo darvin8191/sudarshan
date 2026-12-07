@@ -247,6 +247,37 @@ describe('Join', () => {
 
   // Review M5 (v0.12.0): Finish answered that the invite had ended and the page went back to the
   // welcome step with no words; Continue led round the same loop. Fails on the old page.
+  // v0.21.0 B2: a member who had just joined read "This invite link has expired or was already
+  // used": forgetting the earlier member's queries removed the page's own invite, which asked the
+  // service again for the invite the join had used up (410 from then on). Fails on the old page.
+  it('goes on to the steps after joining, though the invite now answers as used', async () => {
+    const used =
+      'This invite link has expired or was already used. Ask the account owner for a new one.'
+    let joined = false
+    const router = routeFetch({
+      '/family/api/join/abc123': () => (joined ? fail('invite_gone', used) : ok(INFO)),
+      '/family/api/join': () => {
+        joined = true
+        return ok(meOf('viewer'))
+      },
+    })
+    const user = userEvent.setup()
+    const { client } = mountFamily('/family/join/abc123', <FamilyJoin />, '/family/join/:code')
+    await toCodeStep(user)
+    await user.type(screen.getByLabelText('Enter the 6-digit code it shows'), '123456')
+    await user.click(screen.getByRole('button', { name: 'Finish' }))
+    expect(
+      await screen.findByText(
+        'This phone stays signed in for 30 days. Sign out any time in Settings.'
+      )
+    ).toBeTruthy()
+    // the invite is not asked for again, so the used invite's sentence never shows
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(router.urls().filter((url) => url === '/family/api/join/abc123')).toHaveLength(1)
+    expect(screen.queryByText(used)).toBeNull()
+    expect(client.getQueryData(['family', 'me'])).toBeTruthy()
+  })
+
   it('says the invite has ended when it ends during joining, and offers no Continue', async () => {
     const sentence =
       'This invite link has expired or was already used. Ask the account owner for a new one.'

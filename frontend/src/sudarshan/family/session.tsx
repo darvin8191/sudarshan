@@ -34,10 +34,15 @@ const filledFor = new WeakMap<QueryClient, number>()
  * before cannot land after. `keepSession` keeps the session's own query, for the shell that is
  * still on screen and reads it (removing it there would only make it ask again at once).
  */
-export function forgetMember(client: QueryClient, keepSession = false): void {
-  const mine = keepSession
-    ? (query: { queryKey: readonly unknown[] }) => query.queryKey[1] !== ME_KEY[1]
-    : () => true
+export function forgetMember(
+  client: QueryClient,
+  keepSession = false,
+  keep: (key: readonly unknown[]) => boolean = () => false
+): void {
+  // `keep`: a query of the page doing the forgetting that holds nobody's figures (the join page's
+  // own invite, v0.21.0 B2). Removing a query a mounted page still reads makes it ask again.
+  const mine = (query: { queryKey: readonly unknown[] }) =>
+    !keep(query.queryKey) && (!keepSession || query.queryKey[1] !== ME_KEY[1])
   void client.cancelQueries({ queryKey: FAMILY_KEY, predicate: mine })
   client.removeQueries({ queryKey: FAMILY_KEY, predicate: mine })
   filledFor.delete(client)
