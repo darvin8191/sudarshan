@@ -33,7 +33,8 @@ export function Layout() {
     <SocketProvider>
       <div className="min-h-screen bg-background flex flex-col">
         {/* One sticky header, so the Analyze banner stays in view with the navbar. */}
-        <div className="sticky top-0 z-50">
+        {/* SUDARSHAN (v0.23.0 review H3): marked, so a bar that sticks inside a page can stick below it. */}
+        <div data-sd-header="true" className="sticky top-0 z-50">
           <AnalyzeBanner />
           {/* SUDARSHAN M20.7: the kill switch, when it is on */}
           <RiskBanner />

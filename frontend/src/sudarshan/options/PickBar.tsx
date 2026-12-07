@@ -4,6 +4,11 @@
  * opens a small sheet: Buy or Sell, one to five lots, Remove. The side is a word on the chip and
  * in the sheet; its colour only repeats it.
  *
+ * The bar sticks below the app's header, never under it (v0.23.0 review H3): the chips are where
+ * a leg's side and lots are read before Payoff and Trade the legs. It is kept short (review M2):
+ * the chips two to a row, their words wrapping inside them, the three actions in one row, and
+ * every target 48 px tall whatever the text size.
+ *
  * Nothing here orders anything: the chips only say what the chart and the payoff are drawn for.
  */
 import { Minus, Plus } from 'lucide-react'
@@ -12,12 +17,16 @@ import { Link } from 'react-router'
 import { cn } from '@/lib/utils'
 import { type ComboLeg, MIN_LEGS } from '@/sudarshan/chart/combination'
 import { formatAmount } from '@/sudarshan/dashboard/format'
+import { useHeaderHeight } from '@/sudarshan/layout/headerHeight'
 import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
 import { legWords, MAX_LOTS, type Pick, payoffPath } from './payoff'
 import { useSheets } from './sheets'
 
 const BUTTON =
   'inline-flex min-h-12 min-w-12 items-center justify-center rounded-[0.875rem] px-3 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring'
+/** In the bar: 48 px whatever the text size, and the words may wrap inside. */
+const IN_BAR =
+  'inline-flex min-h-[48px] min-w-12 items-center justify-center rounded-[0.875rem] px-2 text-center text-sm leading-tight font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring'
 const SIDE_INK = { 1: 'text-[color:var(--buy-solid)]', [-1]: 'text-[color:var(--sell-solid)]' }
 
 const keyOf = (pick: Pick) => `${pick.exchange}:${pick.symbol}`
@@ -62,29 +71,39 @@ export function PickBar({
     )
   }, [openKey])
   const lot = open ? lotOf(open) : null
+  const under = useHeaderHeight()
   return (
     <div
       data-picked-bar="true"
-      className="sticky top-0 z-10 flex flex-col gap-1 rounded-[0.875rem] border bg-card px-2 py-1 shadow-[var(--shadow-card)]"
+      style={{ top: under }}
+      className="sticky z-10 flex flex-col gap-1 rounded-[0.875rem] border bg-card px-2 py-1 shadow-[var(--shadow-card)]"
     >
-      <ul aria-label="Picked legs" className="flex flex-wrap gap-1">
+      <ul aria-label="Picked legs" className="grid grid-cols-2 gap-1">
         {picks.map((each) => (
-          <li key={keyOf(each)}>
+          <li key={keyOf(each)} className="min-w-0">
             <button
               type="button"
               data-pick-chip={each.symbol}
               aria-haspopup="dialog"
               onClick={() => sheets.open({ sheet: 'pick', key: keyOf(each) })}
-              className={cn(BUTTON, 'border border-input bg-card font-bold hover:bg-accent')}
+              className={cn(
+                IN_BAR,
+                'w-full flex-wrap gap-x-1 border border-input bg-card font-bold hover:bg-accent'
+              )}
             >
-              <span className={SIDE_INK[each.side]}>{each.side === 1 ? 'Buy' : 'Sell'}</span>{' '}
-              {legWords(each).split(' ').slice(1).join(' ')}
+              <span className="whitespace-nowrap">
+                <span className={SIDE_INK[each.side]}>{each.side === 1 ? 'Buy' : 'Sell'}</span>{' '}
+                {legWords(each).split(' ').slice(1, 3).join(' ')}
+              </span>{' '}
+              <span className="whitespace-nowrap">
+                {legWords(each).split(' ').slice(3).join(' ')}
+              </span>
               <span className="sr-only">, change side or lots</span>
             </button>
           </li>
         ))}
       </ul>
-      <div className="flex flex-wrap items-center gap-1">
+      <div className="flex items-stretch gap-1">
         {onCombine && picks.length >= MIN_LEGS && (
           <button
             type="button"
@@ -98,7 +117,7 @@ export function PickBar({
                 }))
               )
             }
-            className={cn(BUTTON, 'bg-primary text-primary-foreground')}
+            className={cn(IN_BAR, 'min-w-0 flex-1 bg-primary text-primary-foreground')}
           >
             Chart together
           </button>
@@ -106,7 +125,8 @@ export function PickBar({
         <Link
           to={payoffPath({ picks })}
           className={cn(
-            BUTTON,
+            IN_BAR,
+            'flex-1',
             onCombine && picks.length >= MIN_LEGS
               ? 'border border-input bg-card text-primary hover:bg-accent'
               : 'bg-primary text-primary-foreground'
@@ -117,7 +137,7 @@ export function PickBar({
         <button
           type="button"
           onClick={() => onChange([])}
-          className={cn(BUTTON, 'ml-auto text-primary hover:bg-accent')}
+          className={cn(IN_BAR, 'text-primary hover:bg-accent')}
         >
           Clear
         </button>
