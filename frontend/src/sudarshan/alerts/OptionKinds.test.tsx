@@ -195,6 +195,16 @@ describe('IV and delta', () => {
     expect(within(sheet).getByRole('alert')).toHaveTextContent(
       'Type the delta without its sign, from 0.05 to 0.95, like 0.30.'
     )
+    // Review L1: 1.5 was read back as "Checks at 1.50" above "From 0.05 to 0.95".
+    for (const outside of ['1.5', '0.04', '0.96', '0']) {
+      await user.clear(level)
+      await user.type(level, outside)
+      expect(within(sheet).getByRole('alert')).toHaveTextContent(
+        'Type the delta without its sign, from 0.05 to 0.95, like 0.30.'
+      )
+      expect(level).toHaveAttribute('aria-invalid', 'true')
+      expect(within(sheet).queryByText(/^Checks at/)).toBeNull()
+    }
     await user.clear(level)
     await user.type(level, '0.3')
     expect(within(sheet).queryByRole('alert')).toBeNull()

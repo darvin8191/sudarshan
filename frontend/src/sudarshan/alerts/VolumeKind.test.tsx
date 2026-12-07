@@ -138,6 +138,32 @@ describe('the last minutes against the usual', () => {
   })
 })
 
+describe('two fields that are both wrong', () => {
+  it('marks each of them while typing, not only the one typed last (review L2)', async () => {
+    const user = userEvent.setup()
+    const { sheet } = renderForm({ prefill: FUTURE })
+    await user.click(kind(sheet, 'Volume'))
+    const times = within(sheet).getByLabelText('Times the usual volume')
+    const floor = within(sheet).getByLabelText('At least this volume (optional)')
+    await user.clear(times)
+    await user.type(times, '0.5')
+    await user.type(floor, '1.5')
+    expect(times).toHaveAttribute('aria-invalid', 'true')
+    expect(floor).toHaveAttribute('aria-invalid', 'true')
+    const said = within(sheet)
+      .getAllByRole('alert')
+      .map((each) => each.textContent ?? '')
+    expect(said).toHaveLength(2)
+    expect(said[0]).toMatch(/Type how many times in plain digits/)
+    expect(said[1]).toMatch(/Type the least volume as a whole number/)
+    for (const input of [times, floor])
+      expect(document.getElementById(input.getAttribute('aria-describedby') ?? '')).not.toBeNull()
+    await user.clear(floor)
+    expect(within(sheet).getAllByRole('alert')).toHaveLength(1)
+    expect(times).toHaveAttribute('aria-invalid', 'true')
+  })
+})
+
 describe('the day’s volume against its average', () => {
   it('is once a day or once, at 1.5 times, with no window, floor, candle or wait', async () => {
     const user = userEvent.setup()

@@ -13,6 +13,7 @@ import {
   BUILD_UP_MEANS,
   BUILD_UPS,
   checksFigure,
+  deltaInRange,
   FIGURE_NOT_PLAIN,
   OI_BASE_WORDS,
   snap,
@@ -136,7 +137,8 @@ export function OptionKinds({
           onChange={(event) => {
             const typed = event.target.value
             set(iv ? { ivLevel: typed } : { deltaLevel: typed }, 'level')
-            if (typed.trim() !== '' && snap(iv ? 'iv' : 'delta', typed) === null)
+            if (typed.trim() === '') return
+            if (iv ? snap('iv', typed) === null : !deltaInRange(typed))
               refuse('level', iv ? FIGURE_NOT_PLAIN.iv_level : FIGURE_NOT_PLAIN.delta_level)
           }}
           className={BOX}

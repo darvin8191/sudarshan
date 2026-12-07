@@ -46,6 +46,7 @@ import { PriceLine } from './AlertCard'
 import { NO_ANSWER_HOLD_MS, noteDropped } from './actions'
 import {
   contractOf,
+  deltaInRange,
   FIGURE_KINDS,
   FIGURE_NOT_FOR,
   FIGURE_NOT_PLAIN,
@@ -371,7 +372,8 @@ export function Choices<T extends string | number>({
               disabled={option.off !== undefined}
               onClick={() => onPick(option.value)}
               className={cn(
-                'flex min-h-12 grow items-center justify-center rounded-[0.6875rem] px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50',
+                // At least 48 dp wide too: "IV" alone was 38 px at 320 (v0.22.0 phone review M3).
+                'flex min-h-12 min-w-12 grow items-center justify-center rounded-[0.6875rem] px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50',
                 on
                   ? 'border border-primary bg-card font-bold text-primary shadow-[var(--shadow-card)]'
                   : 'font-semibold text-[color:var(--text-secondary)]'
@@ -1288,7 +1290,7 @@ function figureProblem(form: Form): { field: string; text: string } | null {
   if (form.kind === 'iv' && snap('iv', form.ivLevel) === null) {
     return { field: 'level', text: FIGURE_NOT_PLAIN.iv_level }
   }
-  if (form.kind === 'greek' && snap('delta', form.deltaLevel) === null) {
+  if (form.kind === 'greek' && !deltaInRange(form.deltaLevel)) {
     return { field: 'level', text: FIGURE_NOT_PLAIN.delta_level }
   }
   if (form.kind === 'volume') {
