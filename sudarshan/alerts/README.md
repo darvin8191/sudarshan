@@ -490,6 +490,16 @@ its sign. Open interest change counts from the last figure this service saw near
 day before, else from the first figure of today, and every message says which, with its time. An
 IV alert needs `SUDARSHAN_FEED_IV_UNIT` (below). None of the three is judged at candle close, and
 none is offered for a list alert.
+A volume spike (`market/volume.py`, vectors in `tests/vectors/volume.json`) is judged on the
+feed's day volume on a stock or a contract, never an index, in one of two ways. The last 1, 5,
+15 or 30 minutes against the mean of the six windows before them: it needs seven windows of this
+session behind it, so its card says "Warming up until 09:50", and again after a restart or a
+pause in checking. Or the day's volume against the mean of the last 20 complete sessions, which
+this service reads from OpenAlgo's own `/api/v1/history` on 127.0.0.1 (`market/history.py`) from
+09:05, each instrument once a session and one call a second; until that read succeeds the card
+says "Waiting for the 20-day average" and nothing fires. Neither is judged at candle close or
+offered for a list alert, and the evening replay check has no history, so it never tells a
+day's-volume alert.
 Off until `SUDARSHAN_MARKET_ALERTS=on`; with it on, `SUDARSHAN_ORDER_ALERTS=off` stops only order
 alerts, and the service exits only when both are off. A market setting it cannot use (a mistyped
 switch, a limit out of range) keeps market alerts off with the reason on the Alerts page, and

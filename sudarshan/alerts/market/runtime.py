@@ -73,6 +73,8 @@ from sudarshan.alerts.market.feedlink import (
     Health,
     parse_health,
 )
+from sudarshan.alerts.market.history import Daily, Unreadable
+from sudarshan.alerts.market.history import read as read_history
 from sudarshan.alerts.market.lane import Line, MarketLane
 from sudarshan.alerts.market.members import MembersSource, OpenAlgoMembers
 from sudarshan.alerts.market.push import (
@@ -110,6 +112,8 @@ RECORD_RETRY_S = (0.5, 1.0, 2.0)
 LATE_MS = 5 * 60_000
 STOP_FLUSH_S = 5.0
 PUSH_FLUSH_S = 1.0
+#: How often the daily volumes' job looks for an instrument to read (it reads from 09:05).
+DAILY_CHECK_S = 20.0
 #: How long after a failed or empty read of OpenAlgo's master contract it is read again.
 MASTER_RETRY_S = 300.0
 RESTARTED = "The alert service restarted before it was sent; it is in the alert history"
@@ -216,6 +220,10 @@ class MarketRuntime:
         self._flight: asyncio.Future | None = None  # the flush whose outcome is not in yet
         self._pruned_on: date | None = None
         self._claims_wake = asyncio.Event()
+        #: The earlier sessions' daily volumes for day's-volume alerts (history.py), read by the
+        #: ``daily`` job: woken when an alert is set, and looked at every DAILY_CHECK_S.
+        self.daily = Daily(self._read_daily, self.book.daily, self.book.set_daily)
+        self._daily_wake = asyncio.Event()
         #: Held while the claims are put at the feed, and by an owner's change from its claim to
         #: its place in the Book, so a renewal never drops a key being added (desk.py).
         self._claims_lock = asyncio.Lock()
@@ -314,7 +322,7 @@ class MarketRuntime:
                 self.link = FeedLink(self.config.feed_zmq, self.config.feed_url, client)
                 self._set_state("running", f"{len(self.book.alerts())} alerts checking")
                 for name, job in (("ticks", self._frames()), ("clock", self._ticks()),
-                                  ("claims", self._claims())):  # fmt: skip
+                                  ("claims", self._claims()), ("daily", self._daily())):  # fmt: skip
                     jobs.append(asyncio.create_task(self._guard(name, job),
                                                     name=f"market alerts: {name}"))  # fmt: skip
                 await self._stop.wait()
@@ -386,6 +394,7 @@ class MarketRuntime:
         if alert.status == "active" and (fresh or reset or resume):
             self._to_seed.add(alert.id)
         self._claims_wake.set()
+        self._daily_wake.set()
         self._rebuild()
         return alert
 
@@ -1025,6 +1034,32 @@ class MarketRuntime:
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._claims_wake.wait(), CLAIM_RENEW_S)
             await asyncio.sleep(0.2)  # a burst of changes is one claim
+
+    async def _daily(self) -> None:
+        """Day's-volume alerts' earlier sessions (history.py): from 09:05 on a trading day, each
+        instrument once a session, one call a second; at once for an alert set later."""
+        while True:
+            self._daily_wake.clear()
+            today = self._today
+            if today is not None and self._sessions:
+                moment, session = self.clock().astimezone(IST), sessions.day_key(today)
+                if moment.date() == today:
+                    done, failed = await self.daily.step(self.book.alerts(), today, session, moment)
+                    for _key, why in failed:
+                        self._throttle(logging.WARNING, "daily", "The earlier sessions' volume "
+                                       "could not be read from OpenAlgo (%s); day's-volume alerts "
+                                       "wait and it is read again in 5 minutes", why)  # fmt: skip
+                    if done:  # their cards stop saying "Waiting for the 20-day average"
+                        self._time_moved([a.id for a in self.book.alerts() if a.key in done])
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._daily_wake.wait(), DAILY_CHECK_S)
+
+    async def _read_daily(self, alert: spec.Alert, today: date) -> tuple[int, ...]:
+        owner = self._owner()
+        if owner is None or self.client is None:
+            raise Unreadable("OpenAlgo's API key could not be read")
+        return await read_history(self.client, self.settings.openalgo_url, owner.api_key,
+                                  alert.symbol, alert.exchange, today)  # fmt: skip
 
     async def _seed(self) -> None:
         """New and resumed alerts take their side from a current frame (design 2.3): one this
