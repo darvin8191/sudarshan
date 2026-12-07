@@ -170,3 +170,22 @@ describe('EquityChart', () => {
     expect(screen.getByText('The curve starts with your first closed trade.')).toBeTruthy()
   })
 })
+
+describe('EquityChart and the finger', () => {
+  // v0.21.0 polish: the engine makes the host take the finger (`touch-action: none`), and a swipe
+  // let go while moving left Chromium a fling that swallowed the next tap on the page.
+  it('takes the touch moves of a finger on the chart while it shows, and lets go with the widget', async () => {
+    lib.createChart.mockClear()
+    const { unmount } = render(<EquityChart equity={analytics().equity} />)
+    await waitFor(() => expect(lib.createChart).toHaveBeenCalled())
+    const host = lib.createChart.mock.calls[0][0] as HTMLElement
+    const moved = () => {
+      const event = new Event('touchmove', { bubbles: true, cancelable: true })
+      host.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    expect(moved()).toBe(true)
+    unmount()
+    expect(moved()).toBe(false)
+  })
+})

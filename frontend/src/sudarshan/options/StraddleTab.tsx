@@ -20,6 +20,7 @@ import type { AppMode } from '@/stores/themeStore'
 import { noteFrame } from '@/sudarshan/chart/computed'
 import type { ComputedChart } from '@/sudarshan/chart/computedChart'
 import { comboPath } from '@/sudarshan/chart/prefs'
+import { useSessionCalendar } from '@/sudarshan/chart/useSessionCalendar'
 import { directionOf, formatPercent, formatPrice } from '@/sudarshan/dashboard/format'
 import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
 import { formatChange } from '@/sudarshan/watchlist/rows'
@@ -216,6 +217,14 @@ export function StraddleTab({
       chart.current?.tick(leg, tick.price, tick.time)
     })
   }, [ready, ceLine, peLine])
+
+  // The legs' market hours, read again when a read fails. The chart's own read is made once a
+  // load: what a later try finds goes to its candle clock, so candles open on the minute again
+  // without a reload (a chart that has its hours does nothing).
+  const hours = useSessionCalendar(legExchange, apiKey)
+  useEffect(() => {
+    if (ready && hours) chart.current?.hoursArrived()
+  }, [ready, hours])
 
   const lastEpoch = useRef(epoch)
   useEffect(() => {

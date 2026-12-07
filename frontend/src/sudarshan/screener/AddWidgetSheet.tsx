@@ -12,7 +12,7 @@ import { guarded, noteWritten, pausedAddWords } from './dashboardWrites'
 import { DASHBOARD_KEY, STATE_KEY } from './keys'
 import { usePresets } from './Library'
 import { putRow } from './stateCache'
-import { clausesOf } from './tree'
+import { asGroup, clausesOf } from './tree'
 import type {
   Clause,
   Operand,
@@ -41,7 +41,7 @@ const leaves = (operand: Operand): Operand[] =>
  */
 export function dayOnlySpec(spec: ScreenSpec): boolean {
   const used: Operand[] = [
-    ...clausesOf(spec.where).flatMap((clause: Clause) => [
+    ...clausesOf(asGroup(spec.where)).flatMap((clause: Clause) => [
       clause.left,
       clause.right ?? { num: '0' },
     ]),
@@ -255,7 +255,7 @@ function Body({
         <>
           <Group title="What it checks">
             <ul className="flex list-disc flex-col gap-1 pl-5 text-[0.875rem] font-medium">
-              {clausesOf(spec.where)
+              {clausesOf(asGroup(spec.where))
                 .filter((clause) => clause.on)
                 .map((clause) => (
                   <li key={clause.id}>{clauseSentence(clause)}</li>

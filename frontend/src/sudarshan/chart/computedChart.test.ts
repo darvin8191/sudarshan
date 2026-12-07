@@ -236,6 +236,26 @@ describe('ComputedChart.loadComputed', () => {
   })
 })
 
+// v0.21.0 polish: the engine makes the container take the finger (`touch-action: none`), and a
+// pan let go while moving left Chromium a fling that swallowed the next tap on the screen.
+describe('ComputedChart and the finger', () => {
+  it('takes the touch moves of a finger on it while it lives, and lets go once destroyed', async () => {
+    const { chart } = mount()
+    await chart.loadComputed(spec, '5m')
+    const container = (chart as unknown as { container: HTMLElement }).container
+    const drawn = container.querySelector('canvas') ?? container
+    const moved = (on: Element) => {
+      const event = new Event('touchmove', { bubbles: true, cancelable: true })
+      on.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    expect(moved(drawn)).toBe(true)
+    expect(moved(document.body), 'a touch begun elsewhere is left to the page').toBe(false)
+    chart.destroy()
+    expect(moved(drawn)).toBe(false)
+  })
+})
+
 describe('ComputedChart with signed legs and the server clock (N1.2)', () => {
   it('draws a short straddle hedged by a long strangle as its net premium, below 0 too', async () => {
     answerHistory({

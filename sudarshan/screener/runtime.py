@@ -1369,11 +1369,9 @@ class LiveSource:
             rows.pop(key, None)
         rows.update(opened)
 
-    def persist(self, sealed: Sequence[Sealed]) -> None:
-        if not sealed:
-            return
+    def _bar_rows(self, sealed: Sequence[Sealed]) -> list[dict[str, Any]]:
         self.counts["sealed"] += len(sealed)
-        rows = [
+        return [
             {
                 "key": s.key, "start": s.bar.start, "o": s.bar.o, "h": s.bar.h, "l": s.bar.low,
                 "c": s.bar.c, "v": s.bar.v, "oi": None if s.bar.oi < 0 else s.bar.oi,
@@ -1382,8 +1380,26 @@ class LiveSource:
             }
             for s in sealed
         ]  # fmt: skip
+
+    def persist(self, sealed: Sequence[Sealed]) -> None:
+        if not sealed:
+            return
+        rows = self._bar_rows(sealed)
         try:
             self.store.write(OWNER, lambda tx: tx.bars_put(rows))
+        except StoreError:
+            log.exception("%d sealed bars could not be written", len(rows))
+
+    async def apersist(self, sealed: Sequence[Sealed]) -> None:
+        """``persist``, awaited on the store thread: the feed job's minute's bars no longer hold
+        the loop while they are written (0.25 to 0.7 s at a minute close in the readiness run).
+        The store thread takes its work in order, so a read or write asked after this one still
+        sees these bars; the run loop judges the bars held in memory, never these rows."""
+        if not sealed:
+            return
+        rows = self._bar_rows(sealed)
+        try:
+            await self.store.awrite(OWNER, lambda tx: tx.bars_put(rows))
         except StoreError:
             log.exception("%d sealed bars could not be written", len(rows))
 
@@ -1505,7 +1521,7 @@ async def run_feed(service, *, tick_s: float = TICK_S) -> None:
                 sealed.extend(source.on_frame(topic, payload, now))
             await source.record_tick(now)  # its writes awaited on the store thread (L1)
             sealed.extend(source.on_clock(now))
-            source.persist(sealed)
+            await source.apersist(sealed)  # so are the minute's bars (readiness run, left open 3)
             source.mark_seen(now)
     finally:
         if bars_task is not None:
