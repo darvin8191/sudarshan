@@ -100,6 +100,7 @@ UNIT = re.compile(r"sudarshan-[a-z0-9-]+\.(?:service|timer)")
 KIND_ORDER = (
     "installed",
     "rolled_back",
+    "checksum_failed",
     "unit_refused",
     "backup_failed",
     "webhooks_open",
@@ -214,6 +215,20 @@ def _rolled_back(event: Event, now: datetime) -> list[str]:
     was = _release(event.fact("was"))
     back = f"{was} is back" if was else "the earlier version is back"
     return [f"{start}, so {back}. Nothing for you to do; the release will be looked at."]
+
+
+def _checksum_failed(event: Event, now: datetime) -> list[str]:
+    """The release's files did not match the checksum it publishes: nothing was installed. Recorded
+    once per release by the deploy tool, however many runs find it so."""
+    tag = _release(event.fact("tag")) or "the new release"
+    was = _release(event.fact("was"))
+    runs = f"{was} keeps running" if was else "the version you have keeps running"
+    return [
+        f"Could not install {tag} at {_when(event.at, now)}: the files downloaded for it did not "
+        f"match the release's own checksum, so nothing was changed and {runs}. The server tries "
+        "again by itself. If it is still not installed tomorrow, the release needs to be built "
+        "again."
+    ]
 
 
 def _unit_words(unit: str) -> str:
@@ -885,6 +900,7 @@ def run_lines(events: list[Event], now: datetime) -> list[str]:
         make = {
             "installed": _installed,
             "rolled_back": _rolled_back,
+            "checksum_failed": _checksum_failed,
             "waiting": _waiting,
             "webhooks_open": _webhooks_open,
         }[kind]

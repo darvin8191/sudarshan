@@ -145,28 +145,74 @@ for (const screen of [
       }
     })
 
+    test('the top links and the two tabs are 48 dp targets (v0.21.0 phone review L6)', async ({ page }) => {
+      await open(page, screen.larger)
+      const small: string[] = []
+      for (const link of ['Brokerage Calculator', 'Sandbox Config', 'My P&L']) {
+        const box = (await page.getByRole('link', { name: link }).boundingBox()) as DOMRect
+        if (box.height < 47.5 || box.width < 47.5) small.push(`${link}: ${box.width} x ${box.height}`)
+      }
+      const tabs = page.getByRole('tab')
+      await expect(tabs).toHaveCount(2)
+      for (const tab of await tabs.all()) {
+        const box = (await tab.boundingBox()) as DOMRect
+        if (box.height < 47.5 || box.width < 47.5) small.push(`tab: ${box.width} x ${box.height}`)
+      }
+      expect(small).toEqual([])
+      expect(await sideways(page, screen.width)).toEqual({ page: screen.width, out: [] })
+      // A tap 22 px below a tab's middle, outside the 30 px tab it was, changes the tab.
+      const report = page.getByRole('tab', { name: /Transaction Costs/ })
+      // To the middle of the screen: the edge of it lies under the bottom bar.
+      await report.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+      const box = (await report.boundingBox()) as DOMRect
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2 + 22)
+      await expect(report).toHaveAttribute('aria-selected', 'true')
+    })
+
+    test('every entry of the avatar menu is a 48 dp target (v0.21.0 phone review L7)', async ({ page }) => {
+      await open(page, screen.larger)
+      await page.getByRole('button', { name: 'Open user menu' }).tap()
+      const entries = page.getByRole('menuitem')
+      await expect(entries.first()).toBeVisible()
+      const heights = await entries.evaluateAll((all) =>
+        // The laid-out height: the menu opens with a short zoom, which the box on screen follows.
+        all.map((el) => ({ name: (el.textContent ?? '').trim(), height: (el as HTMLElement).offsetHeight }))
+      )
+      expect(heights.length, 'entries measured').toBeGreaterThan(5)
+      expect(heights.map((each) => each.name)).toEqual(expect.arrayContaining(['Market alerts', 'Logout']))
+      expect(heights.filter((each) => each.height < 47.5)).toEqual([])
+    })
+
     test('the Charge sandbox trades switch is a 48 dp target, and its label toggles it too', async ({ page }) => {
       await open(page, screen.larger)
       const toggle = page.getByRole('switch', { name: 'Charge sandbox trades' })
       await expect(toggle).toBeChecked()
-      // What a tap can land on: the switch with the room around it that is its own.
+      // What a tap can land on, asked of the page itself: how far from the switch's middle a
+      // point still belongs to the switch. Adding the pseudo-element's inset to the box read 68 x 48
+      // while the real area was 64 x 44 (the inset starts inside the border; v0.21.0 phone review L1).
+      await toggle.evaluate((el) => el.scrollIntoView({ block: 'center' }))
       const target = await toggle.evaluate((el) => {
         const box = el.getBoundingClientRect()
-        const around = getComputedStyle(el, '::after')
-        const grow = (side: string) => (around.content === 'none' ? 0 : -Number.parseFloat(around.getPropertyValue(side)) || 0)
-        return {
-          width: box.width + grow('left') + grow('right'),
-          height: box.height + grow('top') + grow('bottom'),
+        const x = box.left + box.width / 2
+        const y = box.top + box.height / 2
+        const reach = (dx: number, dy: number) => {
+          let far = 0
+          for (let step = 0.5; step <= 60; step += 0.5) {
+            const hit = document.elementFromPoint(x + dx * step, y + dy * step)
+            if (!hit || !el.contains(hit)) break
+            far = step
+          }
+          return far
         }
+        return { width: reach(-1, 0) + reach(1, 0), height: reach(0, -1) + reach(0, 1) }
       })
       expect(target.height, 'target height').toBeGreaterThanOrEqual(47.5)
       expect(target.width, 'target width').toBeGreaterThanOrEqual(47.5)
-      // 22 px below its middle: inside the target, outside the 24 px switch (27 with Larger text).
-      await toggle.scrollIntoViewIfNeeded()
+      // 23 px from its middle: inside the 48 dp target, outside the 24 px switch (27 with Larger text).
       const box = (await toggle.boundingBox()) as DOMRect
-      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2 + 22)
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2 + 23)
       await expect(toggle, 'a tap at the edge switches it off').not.toBeChecked()
-      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2 - 22)
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2 - 23)
       await expect(toggle, 'and on again').toBeChecked()
       await page.getByText('Charge sandbox trades', { exact: true }).tap()
       await expect(toggle, 'the label toggles it').not.toBeChecked()

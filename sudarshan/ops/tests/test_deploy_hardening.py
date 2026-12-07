@@ -220,6 +220,7 @@ def test_old_backups_are_pruned_by_the_tools_own_names_and_nothing_else(tmp_path
     ours = [f"202610{day:02d}-120000-v0.9.{day}" for day in range(1, 13)]
     for name in ours:
         (box.backups / name).mkdir()
+        (box.backups / name / "prev_ref").write_text("abc\n")  # a backup holds something
     others = [box.backups / "keep me", box.backups / "notes", box.backups / "20261001-120000.bak"]
     for folder in others:
         folder.mkdir()

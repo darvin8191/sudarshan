@@ -18,14 +18,15 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sudarshan.alerts.market import figures, sessions
+from sudarshan.alerts.market import figures, sessions, volume
 from sudarshan.alerts.market.grain import INDEX_TICK, PAISA, Grain, edge_down, edge_up, to_decimal
 from sudarshan.autologin.schedule import IST
 
 #: How a condition fires: on a move across its level, on every value that meets it, or on each
 #: new break of a day high or low (a level check whose every hit is a new event); a time alert has
-#: no condition on the price, only a clock time (timed.py).
-CROSS, LEVEL, BREAK, TIME = "cross", "level", "break", "time"
+#: no condition on the price, only a clock time (timed.py). A volume spike fires when its value
+#: first reaches its edge (engine.py: a crossing upward whose first value counts as from below).
+CROSS, LEVEL, BREAK, TIME, REACH = "cross", "level", "break", "time", "reach"
 #: Which way, matching the engine's sides (-1 below, 0 at, 1 above).
 UP, DOWN, EITHER = 1, -1, 0
 ONCE, PER_CANDLE, AT_CLOSE, EVERY_TIME = "once", "per_candle", "at_close", "every_time"
@@ -195,6 +196,8 @@ def check(fields: Mapping[str, Any], now: int, *, iv_unit: str | None = None) ->
     today = datetime.fromtimestamp(now / 1000, IST).date()
     contract = _contract(fields.get("kind", "price"), segment, symbol.strip(), iv_unit)
     params = kind.check(fields.get("params"), segment, grain, today)
+    if kind is KINDS["volume"] and params["way"] == volume.DAY:
+        kind = VOLUME_DAY  # its own defaults: once a day
     if contract is not None and fields.get("kind") == "oi":
         params["contract"] = contract  # a future's open interest comes in full mode only
     _reachable(kind, params, to_decimal(fields.get("price")), segment)
@@ -474,6 +477,67 @@ def _oi_words(params: Mapping[str, Any]) -> str:
     return "Open interest change" if params["what"] == "change" else "Build-up"
 
 
+NO_VOLUME = "An index has no traded volume. Use its future."
+VOLUME_WAYS = (
+    "Pick what to compare: the last minutes with the session's usual, or the day's volume with "
+    "its average."
+)
+
+
+def _times(params: Mapping[str, Any], default: str) -> str:
+    snapped = volume.snap_times(params.get("times", default))
+    times = to_decimal(snapped)
+    if times is None or not volume.in_range(times):
+        raise SpecError("times", "Enter how many times the usual volume, from 1.1 to 100.")
+    return snapped
+
+
+def _span_words(minutes: int) -> str:
+    hours, rest = divmod(minutes, 60)
+    parts = (f"{hours} h" if hours else "", f"{rest} min" if rest else "")
+    return " ".join(part for part in parts if part)
+
+
+def _check_volume(params, segment: str, grain: Grain, day: date | None = None) -> dict[str, Any]:
+    params = params if isinstance(params, Mapping) else {}
+    if segment in sessions.INDEX_SEGMENTS:
+        raise SpecError("kind", NO_VOLUME)
+    way = params.get("way", volume.WINDOW)
+    if way == volume.DAY:
+        days = params.get("days", 20)
+        low, high = volume.DAYS_RANGE
+        if isinstance(days, bool) or not isinstance(days, int) or not low <= days <= high:
+            raise SpecError("days", f"Pick how many sessions the average covers, {low} to {high}.")
+        return {"way": way, "days": days, "times": _times(params, "1.5")}
+    if way != volume.WINDOW:
+        raise SpecError("way", VOLUME_WAYS)
+    window = params.get("window", 5)
+    if isinstance(window, bool) or window not in volume.WINDOWS:
+        raise SpecError("window", "Pick a window of 1, 5, 15, 30 or 60 minutes.")
+    start, end = sessions.hours(segment, day=day) if day else sessions.SEGMENTS[segment]
+    need = (volume.EARLIER + 1) * window
+    if need > end - start:  # it would warm up past the close every day, and never be judged
+        raise SpecError(
+            "window",
+            f"A {window}-minute window needs {_span_words(need)} of trading before it can be "
+            f"checked, and this market trades for {_span_words(end - start)} a day. Pick a "
+            "shorter window.",
+        )
+    floor = params.get("floor", 0)
+    if isinstance(floor, bool) or not isinstance(floor, int) or not 0 <= floor <= volume.FLOOR_MAX:
+        raise SpecError("floor", "Enter the least volume as a whole number, or 0 for none.")
+    return {"way": way, "window": int(window), "times": _times(params, "3"), "floor": floor}
+
+
+def _compile_volume(params: Mapping[str, Any], grain: Grain, segment: str) -> Compiled:
+    times = to_decimal(params["times"])
+    if params["way"] == volume.DAY:
+        extra = (volume.DAY, params["days"], times)
+    else:
+        extra = (volume.WINDOW, params["window"], times, params.get("floor", 0))
+    return Compiled(REACH, UP, volume.SOURCE, feed="full", extra=extra)  # vtt: full mode only
+
+
 KINDS: dict[str, Kind] = {
     "price": Kind(_check_price, _compile_price, lambda p: OP_WORDS[p["op"]], ONCE),
     "move": Kind(_check_move, _compile_move, lambda p: "% move", PER_CANDLE, DAY),
@@ -519,7 +583,26 @@ KINDS: dict[str, Kind] = {
         ONCE,
         no_close=_NO_CLOSE.format("Delta"),
     ),  # fmt: skip
+    "volume": Kind(
+        _check_volume,
+        _compile_volume,
+        lambda p: "Volume spike",
+        EVERY_TIME,
+        wait_s=900,
+        no_close=_NO_CLOSE.format("Volume"),
+    ),  # fmt: skip
 }
+#: The day's volume passes K times its average once a day at most.
+VOLUME_DAY = Kind(
+    _check_volume,
+    _compile_volume,
+    lambda p: "Volume spike",
+    PER_CANDLE,
+    DAY,
+    frequencies=(PER_CANDLE, ONCE),
+    frequency_words="The day's volume passes its average once a day at most: choose Once a day "
+    "or Once.",
+)
 
 
 def _reachable(kind: Kind, params: Mapping[str, Any], price, segment: str) -> None:

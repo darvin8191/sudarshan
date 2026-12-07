@@ -6,6 +6,7 @@ import {
   ArrowUpRight,
   ArrowUpToLine,
   Ban,
+  BarChart3,
   BellRing,
   CalendarX2,
   CircleStop,
@@ -161,6 +162,8 @@ function wayOf(row: Pick<AlertRow, 'kind' | 'params'>): { way: Way; icon: Lucide
         : { way: 'up', icon: ArrowUpToLine }
     case 'time':
       return { way: 'either', icon: Clock }
+    case 'volume':
+      return { way: 'up', icon: BarChart3 }
     case 'oi': {
       // A build-up's way is its open interest's: up for a build-up, down for covering, unwinding.
       const { what, direction } = row.params as OiParams

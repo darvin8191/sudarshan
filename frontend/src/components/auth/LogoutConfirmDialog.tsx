@@ -8,6 +8,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { useOpenGuard } from '@/sudarshan/watchlist/openGuard'
 
 interface LogoutConfirmDialogProps {
   open: boolean
@@ -16,9 +17,12 @@ interface LogoutConfirmDialogProps {
 }
 
 export function LogoutConfirmDialog({ open, onOpenChange, onConfirm }: LogoutConfirmDialogProps) {
+  // SUDARSHAN (v0.21.0 phone review L5): it takes no tap for 500 ms after it opens, so the second
+  // tap of a double tap on Sign out never lands on an answer (rules file).
+  const guard = useOpenGuard(open)
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
+      <AlertDialogContent {...guard.handlers} data-settling={guard.settling ? '' : undefined}>
         <AlertDialogHeader>
           <AlertDialogTitle>Confirm Logout</AlertDialogTitle>
           <AlertDialogDescription asChild>
@@ -39,10 +43,11 @@ export function LogoutConfirmDialog({ open, onOpenChange, onConfirm }: LogoutCon
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          {/* SUDARSHAN: both answers are 48 dp touch targets (rules file). */}
+          <AlertDialogCancel className="min-h-12">Cancel</AlertDialogCancel>
           <AlertDialogAction
             onClick={onConfirm}
-            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            className="min-h-12 bg-destructive text-destructive-foreground hover:bg-destructive/90"
           >
             Yes, Logout
           </AlertDialogAction>

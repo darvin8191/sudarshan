@@ -17,6 +17,10 @@
  * build-up's words, no candle close, a typed level read back as the service stores it, Save
  * sending the open interest alert's params, the IV kind off with the server's reason until the
  * feed's IV unit is set, and the same sideways and 48 x 48 checks on every form.
+ *
+ * M10.2 type 4 (a volume spike) on a share, upright: the card's condition with "Warming up until"
+ * beside its mark, the form's two ways with their fields, the hour's window off with its reason,
+ * Save sending each way's params, and the same sideways and 48 x 48 checks.
  */
 import { expect, type Locator, type Page, test } from '@playwright/test'
 
@@ -102,6 +106,28 @@ const FIGURE_ROW = {
   check: null,
 }
 
+/** M10.2 type 4: a volume spike alert on a share, still warming up. */
+const VOLUME_ROW = {
+  ...ROW,
+  id: 11,
+  kind: 'volume',
+  symbol: 'TATAMOTORS',
+  exchange: 'NSE',
+  instrument_key: 'NSE_EQ|INE155A01022',
+  tick_size: '0.05',
+  params: { way: 'window', window: 5, times: '3', floor: 0 },
+  frequency: 'every_time',
+  candle_min: null,
+  cooldown_s: 900,
+  note: '',
+  words: {
+    condition: 'Volume in 5 minutes 3 times the usual',
+    meta: 'Every time · wait 15 min · ends 19 Jan 2027',
+    checks_at: null,
+  },
+  check: { code: 'waiting', line: 'Warming up until 10:35', real_time: false },
+}
+
 const IV_WAITS =
   'IV alerts wait for one check of Upstox’s IV figures on a trading day. Price, OI and delta alerts work now.'
 
@@ -112,6 +138,8 @@ interface Fixture {
   contract?: boolean
   /** M10.2: the open interest alert as well, and whether the server has the feed's IV unit. */
   figures?: { ivReady: boolean }
+  /** M10.2 type 4: the volume spike alert as well. */
+  volume?: boolean
 }
 
 const caught = { outside: [] as string[], unrouted: [] as string[], changes: [] as unknown[] }
@@ -164,7 +192,7 @@ async function serve(page: Page, fixture: Fixture = {}) {
           segments: { NSE_INDEX: CLOSED, NSE_FO: CLOSED },
           limits: { instruments: 200, instruments_used: 1, active: 500, active_used: 1 },
           prefs: { telegram: true, app: true },
-          alerts: [ROW, ...(fixture.contract ? [CONTRACT_ROW] : []), ...(fixture.figures ? [FIGURE_ROW] : [])],
+          alerts: [ROW, ...(fixture.contract ? [CONTRACT_ROW] : []), ...(fixture.figures ? [FIGURE_ROW] : []), ...(fixture.volume ? [VOLUME_ROW] : [])],
           ...(fixture.figures && {
             iv: fixture.figures.ivReady
               ? { ready: true, unit: 'percent', reason: '' }
@@ -183,6 +211,11 @@ async function serve(page: Page, fixture: Fixture = {}) {
       caught.changes.push(body)
       const params = (body as { alert: { params: unknown } }).alert.params
       return json({ status: 'success', data: { ...FIGURE_ROW, version: 3, params } })
+    },
+    '/sudarshan/alerts/api/alerts/11': (body) => {
+      caught.changes.push(body)
+      const params = (body as { alert: { params: unknown } }).alert.params
+      return json({ status: 'success', data: { ...VOLUME_ROW, version: 3, params } })
     },
     '/sudarshan/alerts/api/alerts/7': (body) => {
       caught.changes.push(body)
@@ -497,6 +530,92 @@ test.describe('the Alerts page at 320 x 640 with Larger text (L5)', () => {
       expect.soft(each.split, `${each.name}: a part broken across lines`).toEqual([])
     }
     await page.screenshot({ path: info.outputPath('alerts-320-large.png') })
+  })
+})
+
+test.describe('a volume spike on a share, upright (M10.2 type 4)', () => {
+  test.use({ viewport: { width: 360, height: 800 }, hasTouch: true, isMobile: true })
+
+  async function openVolumeForm(page: Page) {
+    const card = page.locator('[data-alert="11"]')
+    await expect(card).toContainText('Volume in 5 minutes 3 times the usual')
+    await expect(card.locator('[data-line="waiting"]')).toContainText('Warming up until 10:35')
+    await expect(card.locator('[data-line="waiting"] svg')).toHaveCount(1) // never colour alone
+    await card.click()
+    const edit = page.getByRole('dialog').getByRole('button', { name: 'Edit' })
+    await settled(page, edit)
+    await edit.click()
+    const form = page.getByRole('dialog')
+    await settled(page, form.getByRole('heading', { name: 'Edit alert' }))
+    return form
+  }
+
+  test('the last minutes: a window, how many times, a least volume, and Save sends them', async ({
+    page,
+  }, info) => {
+    await serve(page, { volume: true })
+    const form = await openVolumeForm(page)
+    const kinds = form.getByRole('group', { name: 'Alert when' })
+    await expect(kinds.getByRole('button', { name: 'Volume' })).toHaveAttribute('aria-pressed', 'true')
+    const windows = form.getByRole('group', { name: 'Window' })
+    await expect(windows.getByRole('button', { name: '5 min', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(windows.getByRole('button', { name: '60 min' })).toBeDisabled()
+    await expect(
+      form.getByText(
+        'A 60-minute window needs 7 hours of trading before it can be checked, longer than a day’s session.'
+      )
+    ).toBeVisible()
+    await expect(form.getByLabel('Times the usual volume')).toHaveValue('3')
+    await expect(form.getByRole('button', { name: 'At candle close' })).toBeDisabled()
+    await expect(page.locator('main')).not.toContainText(/Real-time/)
+    await noSidewaysNoSmall(page, 'volume, the last minutes')
+    await page.screenshot({ path: info.outputPath('volume-form-360.png') })
+
+    await windows.getByRole('button', { name: '15 min' }).click()
+    await form.getByLabel('Times the usual volume').fill('2.50')
+    await form.getByLabel('At least this volume (optional)').fill('20000')
+    await noSidewaysNoSmall(page, 'volume, filled in')
+    await form.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByRole('heading', { name: 'Edit alert' })).toHaveCount(0)
+    expect(caught.changes).toHaveLength(1)
+    expect(caught.changes[0]).toMatchObject({
+      version: 2,
+      action: 'edit',
+      alert: {
+        symbol: 'TATAMOTORS',
+        exchange: 'NSE',
+        kind: 'volume',
+        params: { way: 'window', window: 15, times: '2.5', floor: 20000 },
+        frequency: 'every_time',
+        cooldown_s: 900,
+      },
+    })
+  })
+
+  test('the day’s volume: how many times its 20-day average, once a day, and Save sends it', async ({
+    page,
+  }) => {
+    await serve(page, { volume: true })
+    const form = await openVolumeForm(page)
+    await form.getByRole('group', { name: 'Compare' }).getByRole('button', { name: 'Day’s volume' }).click()
+    await expect(form.getByLabel('Times the 20-day average')).toHaveValue('1.5')
+    await expect(form.getByRole('group', { name: 'Window' })).toHaveCount(0)
+    await expect(form.getByRole('group', { name: 'Candle' })).toHaveCount(0)
+    const often = form.getByRole('group', { name: 'How often' })
+    await expect(often.getByRole('button')).toHaveText(['Once a day', 'Once'])
+    await expect(often.getByRole('button', { name: 'Once a day' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(form.getByText(/read each trading day at 09:05/)).toBeVisible()
+    await noSidewaysNoSmall(page, 'volume, the day')
+    await form.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByRole('heading', { name: 'Edit alert' })).toHaveCount(0)
+    expect(caught.changes[0]).toMatchObject({
+      alert: {
+        kind: 'volume',
+        params: { way: 'day', days: 20, times: '1.5' },
+        frequency: 'per_candle',
+        candle: 'day',
+      },
+    })
   })
 })
 

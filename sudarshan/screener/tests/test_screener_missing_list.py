@@ -1,7 +1,11 @@
 """A shipped list whose file is not there (NIFTY 100, 200 and 500 are offered and have no file
 yet) must cost only its own screen. Before, ``universe.read_list`` raised FileNotFoundError inside
 the build, the build read it as "the master is not ready", and every other screen's universe was
-dropped with it: no screen was checked while one such screen was Active."""
+dropped with it: no screen was checked while one such screen was Active.
+
+Review v0.21.0, server L3: the key count asked at save read the same lack as "cannot count", so the
+key limit was not enforced for any screen while one Active screen sat on such a list. Such a list
+counts 0 keys."""
 
 from __future__ import annotations
 
@@ -83,3 +87,16 @@ def test_a_list_with_no_file_is_not_offered_and_is_refused_when_saved():
         assert (error.code, error.field) == ("refused", "universe")
         assert catalog.INDEX_LISTS[list_id][0] in error.message and "NIFTY 50" in error.message
     screen_ops._spec({**STOCKS, "universe": {"kind": "index_list", "id": "NIFTY50"}})
+
+
+def test_a_list_with_no_file_counts_no_key_so_the_limit_holds_at_save(world):
+    store, source, now = world
+    missing = {"kind": "index_list", "id": "NIFTY500"}
+    assert "NIFTY500" in _missing_lists(), "this test is to be dropped once the list ships"
+    source.new_day(now)
+    stocks = asyncio.run(source.keys_with([{"kind": "fno_stocks"}]))
+    assert stocks == 2  # RELIANCE and SBIN
+    # an Active screen on the missing list beside it: still counted, and the list adds nothing
+    assert asyncio.run(source.keys_with([{"kind": "fno_stocks"}, missing])) == stocks
+    assert asyncio.run(source.keys_with([missing], {"kind": "fno_stocks"})) == stocks
+    assert asyncio.run(source.keys_with([missing])) == 0

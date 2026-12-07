@@ -310,6 +310,15 @@ describe('the rule builder', () => {
 })
 
 describe('editing a saved screen', () => {
+  it('offers only the lists that ship while the service has listed none (v0.21.0 phone review L2)', async () => {
+    // beforeEach: the service's list of places is empty, as while it loads or after a failed read
+    renderPage(['/screener?screen=1&tab=edit'])
+    const where = (await screen.findByLabelText('Where it looks')) as HTMLSelectElement
+    const offered = [...where.options].map((option) => option.textContent)
+    expect(offered).toEqual(expect.arrayContaining(['F&O stocks', 'NIFTY 50', 'NIFTY BANK']))
+    expect(offered.filter((label) => /NIFTY (100|200|500)/.test(label ?? ''))).toEqual([])
+  })
+
   it('saves with the version it was opened at, and keeps Save off until something changed', async () => {
     api.change.mockResolvedValue(screenRow({ version: 2, name: 'Renamed' }))
     renderPage(['/screener?screen=1&tab=edit'])

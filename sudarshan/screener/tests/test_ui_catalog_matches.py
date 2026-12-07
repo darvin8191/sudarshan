@@ -11,15 +11,11 @@ import re
 from pathlib import Path
 
 from sudarshan.screener import catalog as cat
+from sudarshan.screener import universe
 
-TS = (
-    Path(__file__).resolve().parents[3]
-    / "frontend"
-    / "src"
-    / "sudarshan"
-    / "screener"
-    / "catalog.ts"
-).read_text(encoding="utf-8")
+UI = Path(__file__).resolve().parents[3] / "frontend" / "src" / "sudarshan" / "screener"
+TS = (UI / "catalog.ts").read_text(encoding="utf-8")
+EDITOR = (UI / "ScreenEditor.tsx").read_text(encoding="utf-8")
 
 
 def _block(name: str) -> str:
@@ -74,6 +70,12 @@ def test_states_lists_and_limits_match():
     assert re.findall(r"'([^']+)'", states) == list(cat.BUILDUP_STATES)
     lists = re.search(r"INDEX_LISTS: [^=]*= \[(.*?)\n\]", TS, re.S).group(1)
     assert re.findall(r"id: '([^']+)'", lists) == list(cat.INDEX_LISTS)
+    # the editor's own choices (shown while the service's list loads or fails) are the lists that
+    # ship, in the catalog's order: v0.21.0 phone review L2
+    shipped = re.search(r"SHIPPED_LISTS: [^=]*= \[([^\]]*)\]", TS).group(1)
+    files = {path.stem for path in universe.LISTS_DIR.glob("*.txt")}
+    assert re.findall(r"'([^']+)'", shipped) == [k for k in cat.INDEX_LISTS if k in files]
+    assert "INDEX_LISTS.filter((list) => SHIPPED_LISTS.includes(list.id))" in EDITOR
     for name, value in (
         ("MAX_CLAUSES", cat.MAX_CLAUSES),
         ("MAX_DEPTH", cat.MAX_DEPTH),

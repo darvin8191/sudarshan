@@ -288,7 +288,7 @@ describe('a new alert', () => {
     await user.click(within(sheet).getByRole('button', { name: 'VWAP' }))
     expect(pressed(sheet, 'How often')).toEqual(['Every time'])
     expect(within(sheet).getByLabelText('Wait between alerts')).toHaveValue('900')
-    expect(within(sheet).queryByRole('button', { name: 'Volume' })).toBeNull()
+    expect(within(sheet).getByRole('button', { name: 'Volume' })).toBeEnabled()
   })
 
   it('turns off what an index cannot have, and says why', () => {
