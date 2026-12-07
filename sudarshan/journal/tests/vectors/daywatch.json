@@ -1,0 +1,136 @@
+{
+  "note": "Synthetic. Days are YYYYMMDD, prices price_u (rupees x 10^4), money paise, instants epoch ms. today 20261207; now 1796620320000 is 7 Dec 2026 10:42:00 IST.",
+  "today": 20261207,
+  "now_ms": 1796620320000,
+  "figures": [
+    {
+      "id": "D1-opened-and-closed-today-is-its-gross",
+      "trades": [
+        {"mode": "live", "side": "long", "last_u": null, "tick_ms": null, "base_u": null, "session_open": true,
+         "legs": [{"role": "entry", "qty": 65, "price_u": 1000000, "day": 20261207},
+                  {"role": "exit", "qty": 65, "price_u": 1125000, "day": 20261207}]}
+      ],
+      "expect": {"pnl_paise": 81250, "open_trades": 0, "closed_trades": 1, "fresh": true, "waiting": 0, "approximate": false}
+    },
+    {
+      "id": "D2-carried-long-is-the-days-own-move",
+      "why": "entry 90, yesterday's close 100, now 104: 4 a unit today (26000 paise for 65), never 14 (91000)",
+      "trades": [
+        {"mode": "live", "side": "long", "last_u": 1040000, "tick_ms": 1796620310000, "base_u": 1000000, "session_open": true,
+         "legs": [{"role": "entry", "qty": 65, "price_u": 900000, "day": 20261204}]}
+      ],
+      "expect": {"pnl_paise": 26000, "open_trades": 1, "closed_trades": 0, "fresh": true, "waiting": 0, "approximate": false}
+    },
+    {
+      "id": "D3-carried-short-mirrors-it",
+      "trades": [
+        {"mode": "live", "side": "short", "last_u": 1040000, "tick_ms": 1796620310000, "base_u": 1000000, "session_open": true,
+         "legs": [{"role": "entry", "qty": 65, "price_u": 900000, "day": 20261204}]}
+      ],
+      "expect": {"pnl_paise": -26000, "open_trades": 1, "closed_trades": 0, "fresh": true, "waiting": 0, "approximate": false}
+    },
+    {
+      "id": "D4-carried-half-closed-today",
+      "why": "130 held at a close of 100; 65 sold today at 106 (+6 x 65), 65 still open at 104 (+4 x 65)",
+      "trades": [
+        {"mode": "live", "side": "long", "last_u": 1040000, "tick_ms": 1796620300000, "base_u": 1000000, "session_open": true,
+         "legs": [{"role": "entry", "qty": 130, "price_u": 900000, "day": 20261204},
+                  {"role": "exit", "qty": 65, "price_u": 1060000, "day": 20261207}]}
+      ],
+      "expect": {"pnl_paise": 65000, "open_trades": 1, "closed_trades": 0, "fresh": true, "waiting": 0, "approximate": false}
+    },
+    {
+      "id": "D5-a-price-61-seconds-old-is-not-fresh",
+      "trades": [
+        {"mode": "live", "side": "long", "last_u": 1040000, "tick_ms": 1796620259000, "base_u": 1000000, "session_open": true,
+         "legs": [{"role": "entry", "qty": 65, "price_u": 900000, "day": 20261204}]}
+      ],
+      "expect": {"pnl_paise": 26000, "open_trades": 1, "closed_trades": 0, "fresh": false, "waiting": 1, "approximate": false}
+    },
+    {
+      "id": "D6-a-price-exactly-60-seconds-old-still-counts",
+      "trades": [
+        {"mode": "live", "side": "long", "last_u": 1040000, "tick_ms": 1796620260000, "base_u": 1000000, "session_open": true,
+         "legs": [{"role": "entry", "qty": 65, "price_u": 900000, "day": 20261204}]}
+      ],
+      "expect": {"pnl_paise": 26000, "open_trades": 1, "closed_trades": 0, "fresh": true, "waiting": 0, "approximate": false}
+    },
+    {
+      "id": "D7-an-old-price-on-a-closed-exchange-is-the-price",
+      "trades": [
+        {"mode": "live", "side": "long", "last_u": 1040000, "tick_ms": 1796600000000, "base_u": 1000000, "session_open": false,
+         "legs": [{"role": "entry", "qty": 65, "price_u": 900000, "day": 20261204}]}
+      ],
+      "expect": {"pnl_paise": 26000, "open_trades": 1, "closed_trades": 0, "fresh": true, "waiting": 0, "approximate": false}
+    },
+    {
+      "id": "D8-a-sandbox-trade-is-ignored",
+      "trades": [
+        {"mode": "sandbox", "side": "long", "last_u": 2000000, "tick_ms": 1796620310000, "base_u": null, "session_open": true,
+         "legs": [{"role": "entry", "qty": 65, "price_u": 1000000, "day": 20261207}]}
+      ],
+      "expect": {"pnl_paise": 0, "open_trades": 0, "closed_trades": 0, "fresh": true, "waiting": 0, "approximate": false}
+    },
+    {
+      "id": "D9-no-previous-close-is-approximate-from-the-entry",
+      "trades": [
+        {"mode": "live", "side": "long", "last_u": 1040000, "tick_ms": 1796620310000, "base_u": null, "session_open": true,
+         "legs": [{"role": "entry", "qty": 65, "price_u": 900000, "day": 20261204}]}
+      ],
+      "expect": {"pnl_paise": 91000, "open_trades": 1, "closed_trades": 0, "fresh": true, "waiting": 0, "approximate": true}
+    },
+    {
+      "id": "D10-no-price-yet-moves-nothing-and-waits",
+      "trades": [
+        {"mode": "live", "side": "long", "last_u": null, "tick_ms": null, "base_u": null, "session_open": true,
+         "legs": [{"role": "entry", "qty": 65, "price_u": 1000000, "day": 20261207}]}
+      ],
+      "expect": {"pnl_paise": 0, "open_trades": 1, "closed_trades": 0, "fresh": false, "waiting": 1, "approximate": false}
+    },
+    {
+      "id": "D11-a-trade-closed-before-today-has-no-part",
+      "trades": [
+        {"mode": "live", "side": "long", "last_u": null, "tick_ms": null, "base_u": null, "session_open": true,
+         "legs": [{"role": "entry", "qty": 65, "price_u": 900000, "day": 20261203},
+                  {"role": "exit", "qty": 65, "price_u": 990000, "day": 20261204}]}
+      ],
+      "expect": {"pnl_paise": 0, "open_trades": 0, "closed_trades": 0, "fresh": true, "waiting": 0, "approximate": false}
+    },
+    {
+      "id": "D12-added-to-today-and-a-short-opened-today",
+      "why": "long: 65 carried at close 100 plus 65 bought today at 102, all 130 at 104: 4 x 65 + 2 x 65 = 390.00; short 30 sold today at 250 now 262.5: -375.00",
+      "trades": [
+        {"mode": "live", "side": "long", "last_u": 1040000, "tick_ms": 1796620310000, "base_u": 1000000, "session_open": true,
+         "legs": [{"role": "entry", "qty": 65, "price_u": 900000, "day": 20261204},
+                  {"role": "entry", "qty": 65, "price_u": 1020000, "day": 20261207}]},
+        {"mode": "live", "side": "short", "last_u": 2625000, "tick_ms": 1796620315000, "base_u": null, "session_open": true,
+         "legs": [{"role": "entry", "qty": 30, "price_u": 2500000, "day": 20261207}]}
+      ],
+      "expect": {"pnl_paise": 1500, "open_trades": 2, "closed_trades": 0, "fresh": true, "waiting": 0, "approximate": false}
+    }
+  ],
+  "levels": [
+    {"id": "L1-loss-met-exactly", "levels": {"loss_paise": 500000}, "pnl_paise": -500000, "fresh": true, "best": 0, "spoken": {},
+     "expect": [{"name": "loss", "level": 500000}]},
+    {"id": "L2-loss-one-paisa-short", "levels": {"loss_paise": 500000}, "pnl_paise": -499999, "fresh": true, "best": 0, "spoken": {},
+     "expect": []},
+    {"id": "L3-loss-met-twice-speaks-once", "levels": {"loss_paise": 500000}, "pnl_paise": -620000, "fresh": true, "best": 0,
+     "spoken": {"loss": 500000}, "expect": []},
+    {"id": "L4-a-level-moved-further-out-speaks-again", "levels": {"loss_paise": 800000}, "pnl_paise": -810000, "fresh": true, "best": 0,
+     "spoken": {"loss": 500000}, "expect": [{"name": "loss", "level": 800000}]},
+    {"id": "L5-a-level-moved-nearer-does-not", "levels": {"loss_paise": 300000}, "pnl_paise": -810000, "fresh": true, "best": 0,
+     "spoken": {"loss": 500000}, "expect": []},
+    {"id": "L6-profit-met", "levels": {"profit_paise": 400000}, "pnl_paise": 400000, "fresh": true, "best": 400000, "spoken": {},
+     "expect": [{"name": "profit", "level": 400000}]},
+    {"id": "L7-gave-back-40-of-5000-speaks-at-3000-00", "levels": {"giveback_pct": 40, "giveback_floor_paise": 300000},
+     "pnl_paise": 300000, "fresh": true, "best": 500000, "spoken": {}, "expect": [{"name": "giveback", "level": 40}]},
+    {"id": "L8-gave-back-not-at-3000-05", "levels": {"giveback_pct": 40, "giveback_floor_paise": 300000},
+     "pnl_paise": 300005, "fresh": true, "best": 500000, "spoken": {}, "expect": []},
+    {"id": "L9-gave-back-waits-for-the-floor", "levels": {"giveback_pct": 40, "giveback_floor_paise": 300000},
+     "pnl_paise": 100000, "fresh": true, "best": 299999, "spoken": {}, "expect": []},
+    {"id": "L10-a-stale-figure-is-never-judged", "levels": {"loss_paise": 500000, "profit_paise": 100, "giveback_pct": 1, "giveback_floor_paise": 1},
+     "pnl_paise": -900000, "fresh": false, "best": 500000, "spoken": {}, "expect": []},
+    {"id": "L11-no-level-set-says-nothing", "levels": {"loss_paise": null, "profit_paise": null, "giveback_pct": null, "giveback_floor_paise": null},
+     "pnl_paise": -900000, "fresh": true, "best": 500000, "spoken": {}, "expect": []}
+  ]
+}
