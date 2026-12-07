@@ -12,6 +12,11 @@
  * candle or wait; Save sends kind time with its params; the service's refusal stands under the
  * time field; the phone's Back closes the form onto the cards; no sideways scroll; every target in
  * the form at least 48 x 48 CSS px; and nothing says "Real-time".
+ *
+ * M10.2 types 5 to 7 (open interest, IV, delta) on an option, upright: each kind's fields, a
+ * build-up's words, no candle close, a typed level read back as the service stores it, Save
+ * sending the open interest alert's params, the IV kind off with the server's reason until the
+ * feed's IV unit is set, and the same sideways and 48 x 48 checks on every form.
  */
 import { expect, type Locator, type Page, test } from '@playwright/test'
 
@@ -76,11 +81,37 @@ const CONTRACT_ROW = {
   check: null,
 }
 
+/** M10.2 types 5 to 7: an open interest alert on a NIFTY call. */
+const FIGURE_ROW = {
+  ...ROW,
+  id: 9,
+  kind: 'oi',
+  symbol: 'NIFTY15DEC2626000CE',
+  exchange: 'NFO',
+  instrument_key: 'NSE_FO|45450',
+  tick_size: '0.05',
+  expiry: '2026-12-15',
+  params: { what: 'change', direction: 'up', percent: '10', contract: 'option' },
+  frequency: 'per_candle',
+  note: '',
+  words: {
+    condition: 'Open interest up 10% or more',
+    meta: 'Once a day · until expiry 15 Dec',
+    checks_at: null,
+  },
+  check: null,
+}
+
+const IV_WAITS =
+  'IV alerts wait for one check of Upstox’s IV figures on a trading day. Price, OI and delta alerts work now.'
+
 interface Fixture {
   /** The answer to a change: the saved row, or a refusal. */
   refuse?: { message: string; field: string }
   /** Review L5: the BANKNIFTY contract's alert as well. */
   contract?: boolean
+  /** M10.2: the open interest alert as well, and whether the server has the feed's IV unit. */
+  figures?: { ivReady: boolean }
 }
 
 const caught = { outside: [] as string[], unrouted: [] as string[], changes: [] as unknown[] }
@@ -130,10 +161,15 @@ async function serve(page: Page, fixture: Fixture = {}) {
         data: {
           enabled: true,
           engine: CLOSED,
-          segments: { NSE_INDEX: CLOSED },
+          segments: { NSE_INDEX: CLOSED, NSE_FO: CLOSED },
           limits: { instruments: 200, instruments_used: 1, active: 500, active_used: 1 },
           prefs: { telegram: true, app: true },
-          alerts: fixture.contract ? [ROW, CONTRACT_ROW] : [ROW],
+          alerts: [ROW, ...(fixture.contract ? [CONTRACT_ROW] : []), ...(fixture.figures ? [FIGURE_ROW] : [])],
+          ...(fixture.figures && {
+            iv: fixture.figures.ivReady
+              ? { ready: true, unit: 'percent', reason: '' }
+              : { ready: false, unit: null, reason: IV_WAITS },
+          }),
           groups: [],
           groups_by_ref: {},
           last_event_id: 0,
@@ -143,6 +179,11 @@ async function serve(page: Page, fixture: Fixture = {}) {
     '/sudarshan/alerts/api/prefs': () => json({ status: 'success', data: { telegram: true, app: true } }),
     '/sudarshan/alerts/api/events': () =>
       json({ status: 'success', data: { events: [], more: false } }),
+    '/sudarshan/alerts/api/alerts/9': (body) => {
+      caught.changes.push(body)
+      const params = (body as { alert: { params: unknown } }).alert.params
+      return json({ status: 'success', data: { ...FIGURE_ROW, version: 3, params } })
+    },
     '/sudarshan/alerts/api/alerts/7': (body) => {
       caught.changes.push(body)
       if (fixture.refuse)
@@ -298,6 +339,108 @@ for (const screen of [
     })
   })
 }
+
+/** The open interest alert's card, its sheet and Edit. */
+async function openFigureForm(page: Page) {
+  const card = page.locator('[data-alert="9"]')
+  await expect(card).toContainText('Open interest up 10% or more')
+  await card.click()
+  const edit = page.getByRole('dialog').getByRole('button', { name: 'Edit' })
+  await settled(page, edit)
+  await edit.click()
+  const form = page.getByRole('dialog')
+  await settled(page, form.getByRole('heading', { name: 'Edit alert' }))
+  return form
+}
+
+async function noSidewaysNoSmall(page: Page, what: string) {
+  const checks = await formChecks(page)
+  expect(checks.sideways, `${what}: sideways scroll`).toBe(false)
+  expect(checks.small, `${what}: targets under 48 x 48`).toEqual([])
+}
+
+test.describe('open interest, IV and delta on an option, upright (M10.2 types 5 to 7)', () => {
+  test.use({ viewport: { width: 360, height: 800 }, hasTouch: true, isMobile: true })
+
+  test('the open interest form: a change, a build-up, no candle close, and Save sends them', async ({
+    page,
+  }, info) => {
+    await serve(page, { figures: { ivReady: true } })
+    const form = await openFigureForm(page)
+    const kinds = form.getByRole('group', { name: 'Alert when' })
+    await expect(kinds.getByRole('button', { name: 'Open interest' })).toHaveAttribute('aria-pressed', 'true')
+    const watch = form.getByRole('group', { name: 'Watch' })
+    await expect(watch.getByRole('button', { name: 'OI change' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(form.getByRole('group', { name: 'Way' }).getByRole('button', { name: 'Up' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    await expect(form.getByLabel('Open interest change, in %')).toHaveValue('10')
+    await expect(form.getByRole('button', { name: 'At candle close' })).toBeDisabled()
+    await expect(
+      form.getByText(
+        'Today this counts from the open interest at the moment you set it. From the next session it counts from the last figure of the day before.'
+      )
+    ).toBeVisible()
+    await expect(page.locator('main')).not.toContainText(/Real-time/)
+    await noSidewaysNoSmall(page, 'open interest')
+    await page.screenshot({ path: info.outputPath('oi-form-360.png') })
+
+    await watch.getByRole('button', { name: 'Long build-up' }).click()
+    await expect(form.getByRole('group', { name: 'Way' })).toHaveCount(0)
+    await expect(form.getByText('Price above the previous close and open interest up by:')).toBeVisible()
+    await form.getByLabel('Open interest change, in %').fill('5')
+    await noSidewaysNoSmall(page, 'build-up')
+    await form.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByRole('heading', { name: 'Edit alert' })).toHaveCount(0)
+    expect(caught.changes).toHaveLength(1)
+    expect(caught.changes[0]).toMatchObject({
+      version: 2,
+      action: 'edit',
+      alert: {
+        symbol: 'NIFTY15DEC2626000CE',
+        exchange: 'NFO',
+        kind: 'oi',
+        params: { what: 'long_buildup', percent: '5' },
+        frequency: 'per_candle',
+        candle: 'day',
+      },
+    })
+  })
+
+  test('IV and delta: each its check and its level read back as the service stores it', async ({ page }, info) => {
+    await serve(page, { figures: { ivReady: true } })
+    const form = await openFigureForm(page)
+    const kinds = form.getByRole('group', { name: 'Alert when' })
+    await kinds.getByRole('button', { name: 'IV' }).click()
+    await expect(form.getByRole('group', { name: 'How often' }).getByRole('button', { name: 'Once', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    await form.getByLabel('IV level, in %').fill('18.55')
+    await expect(form.getByText('Checks at 18.6%')).toBeVisible()
+    await expect(form.getByText('IV is Upstox’s own figure for this option, in percent.')).toBeVisible()
+    await noSidewaysNoSmall(page, 'IV')
+    await page.screenshot({ path: info.outputPath('iv-form-360.png') })
+
+    await kinds.getByRole('button', { name: 'Delta' }).click()
+    await form.getByLabel('Delta level, without its sign').fill('0.3')
+    await expect(form.getByText('Checks at 0.30')).toBeVisible()
+    await expect(form.getByText('From 0.05 to 0.95. A put’s -0.30 is typed 0.30.')).toBeVisible()
+    await noSidewaysNoSmall(page, 'delta')
+    await page.screenshot({ path: info.outputPath('delta-form-360.png') })
+  })
+
+  test('the IV kind is off with the server’s reason until the feed’s IV unit is set', async ({ page }) => {
+    await serve(page, { figures: { ivReady: false } })
+    const form = await openFigureForm(page)
+    const kinds = form.getByRole('group', { name: 'Alert when' })
+    await expect(kinds.getByRole('button', { name: 'IV' })).toBeDisabled()
+    await expect(kinds.getByText(IV_WAITS)).toBeVisible()
+    await expect(kinds.getByRole('button', { name: 'Delta' })).toBeEnabled()
+    await noSidewaysNoSmall(page, 'IV off')
+  })
+})
 
 /**
  * v0.18.0 review L5, from before this release: at 320 x 640 with Larger text the page scrolled

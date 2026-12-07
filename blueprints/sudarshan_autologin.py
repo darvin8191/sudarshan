@@ -51,8 +51,9 @@ from sudarshan.autologin import messages
 from sudarshan.autologin.config import is_loopback_url
 from sudarshan.autologin.handoff import (
     MAX_SEALED_BYTES,
-    SEAL_TTL_S,
     HandoffRejected,
+    NonceBook,
+    NoncesFull,
     open_sealed,
 )
 from sudarshan.autologin.launcher import run_test_child
@@ -74,6 +75,7 @@ from sudarshan.autologin.worker import (
     rate_refusal,
 )
 from sudarshan.vault import HANDOFF_INFO, Vault, fernet_for, move_legacy_vault, pepper_from
+from utils import real_threading
 from utils.auth_utils import (
     should_download_master_contract,
     try_start_cached_master_contract_load,
@@ -116,8 +118,15 @@ PROXY_HEADERS = (
     "X-Forwarded-Host",
 )
 
-# Nonces of accepted hand-off requests, kept past their expiry so none is accepted twice.
-_seen_nonces = LockedTTLCache(maxsize=256, ttl=2 * SEAL_TTL_S)
+#: A browser page sets it on every cross-origin POST; the worker never does (security review
+#: v0.21.0, S3): refused like a request nginx forwarded, before the body is read.
+BROWSER_HEADERS = ("Origin",)
+
+# Nonces of accepted hand-off requests, kept past their expiry so none is accepted twice. A full
+# book answers busy (503) and never forgets a nonce that could still be replayed (security review
+# v0.21.0, S2: the cache this replaces dropped its oldest nonce at 256). A real lock, as the other
+# sealed routes' books have: in-memory bookkeeping only under it.
+_seen_nonces = NonceBook(256, lock=real_threading.RLock())
 # Which sealed routes have warned about a rejected request in the last 10 minutes.
 _rejections_warned = LockedTTLCache(maxsize=4, ttl=600)
 # Built once on first use. Each factory only constructs (derives a key, stores a path); the vault
@@ -476,7 +485,7 @@ def _open_sealed_request(op: str):
     behind nginx every client shares one address, so a limit would let anyone use it up and
     block the worker; a forged request costs one HMAC check and is refused.
     """
-    if any(header in request.headers for header in PROXY_HEADERS):
+    if any(header in request.headers for header in (*PROXY_HEADERS, *BROWSER_HEADERS)):
         return None, (jsonify({"status": "error", "message": "Not found"}), 404)
     length = request.content_length
     if length is None:
@@ -485,6 +494,9 @@ def _open_sealed_request(op: str):
         return None, (jsonify({"status": "error", "message": "Too large"}), 413)
     try:
         message = open_sealed(_handoff(), request.get_data(cache=False), op=op, seen=_seen_nonces)
+    except NoncesFull:
+        _note_rejection(op, "too many requests in two minutes")
+        return None, (jsonify({"status": "error", "message": "Busy"}), 503)
     except HandoffRejected as exc:
         _note_rejection(op, str(exc))
         return None, (jsonify({"status": "error", "message": "Forbidden"}), 403)

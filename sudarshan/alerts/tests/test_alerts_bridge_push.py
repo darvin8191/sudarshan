@@ -127,6 +127,18 @@ def test_only_this_server_s_service_may_push(room):
     assert len(received(owner)) == 1
 
 
+def test_a_browser_page_cannot_push(room):
+    """Security review v0.21.0, S3: a request that names an Origin came from a page in a browser,
+    never from this server's service. Refused before its body is read, so its seal stays unused."""
+    app, client = room
+    http, owner, _ = client()
+    body = sealed([{"event": ALERT_EVENT, "data": FIRE}])
+    for origin in ("https://example.invalid", "null", "http://127.0.0.1:5000"):
+        assert http.post(PUSH, data=body, headers={"Origin": origin}).status_code == 404
+    assert received(owner) == []
+    assert http.post(PUSH, data=body).status_code == 200  # its nonce was never used
+
+
 def test_a_full_nonce_book_answers_busy(room, monkeypatch):
     app, client = room
     http, owner, _ = client()

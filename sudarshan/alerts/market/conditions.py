@@ -33,6 +33,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import NamedTuple
 
+from sudarshan.alerts.market import figures, sessions
 from sudarshan.alerts.market.clock import Market
 from sudarshan.alerts.market.engine import State
 from sudarshan.alerts.market.grain import edge_down, edge_up, paise, to_decimal
@@ -60,6 +61,8 @@ class Edges(NamedTuple):
     base: int | None = None
     #: The last trade, when ``value`` is not it (a day high taken from the feed's own high).
     price: int | None = None
+    #: An open interest alert's words (engine.Fire.figure).
+    figure: tuple | None = None
 
 
 def edges(alert: Alert, state: State, frame: Mapping, value: int, at: int, market: Market):
@@ -69,6 +72,8 @@ def edges(alert: Alert, state: State, frame: Mapping, value: int, at: int, marke
         return _move(alert, state, frame, value, market)
     if kind == "day_break":
         return _break(alert, state, frame, value, at, market)
+    if kind == "oi":
+        return _oi(alert, state, frame, value, at, market)
     atp = frame.get("atp")  # vwap
     if paise(atp) is None:  # not sent yet, 0, or not a number
         return WAITING_VWAP
@@ -120,3 +125,38 @@ def _break(alert: Alert, state: State, frame: Mapping, value: int, at: int, mark
     if high:
         return Edges(max(seen), remembered + 1 if live else NEVER, -NEVER, None, remembered, value)
     return Edges(min(seen), NEVER, remembered - 1 if live else -NEVER, None, remembered, value)
+
+
+def previous_end(segment: str, previous: int) -> int | None:
+    """The end of ``segment``'s session on the trading day before (YYYYMMDD; 0: not known)."""
+    if not previous:
+        return None
+    day = sessions.key_day(previous)
+    hours = sessions.hours(segment, day=day)
+    return sessions.epoch_ms(day, hours[1]) if hours else None
+
+
+def _oi(alert: Alert, state: State, frame: Mapping, value: int, at: int, market: Market):
+    """Open interest against the session's base (figures.py): the change rule's edges, or a
+    build-up's, which nothing reaches while the price is on the other side of the close."""
+    derived = state.derived
+    base = derived if derived.__class__ is figures.Base else None
+    if base is None or base.session != market.today:
+        last = (state.session, state.ref, state.seen_at)
+        end = previous_end(alert.segment, market.previous)
+        base = figures.oi_base(base, market.today, last, market.previous, end, value, at)
+    percent, what = alert.cond.extra
+    edges = figures.oi_edges(base.oi, percent)
+    if edges is None:
+        return figures.WAITING_OI
+    price, close = paise(frame.get("ltp")), None
+    if what == "change":
+        up, down = edges
+        if alert.cond.direction == DOWN and down == -figures.NEVER:
+            return figures.OI_UNREACHABLE
+    else:
+        close = paise(frame.get("cp"))
+        if close is None or price is None:
+            return WAITING_CLOSE
+        up, down = figures.buildup_edges(what, edges, figures.price_side(price, close))
+    return Edges(value, up, down, base, base.oi, price, (base.origin, base.at, close))

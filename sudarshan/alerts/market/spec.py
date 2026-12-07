@@ -18,7 +18,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sudarshan.alerts.market import sessions
+from sudarshan.alerts.market import figures, sessions
 from sudarshan.alerts.market.grain import INDEX_TICK, PAISA, Grain, edge_down, edge_up, to_decimal
 from sudarshan.autologin.schedule import IST
 
@@ -83,7 +83,8 @@ class Compiled:
     #: Fixed edges in paise (a price level); None when a condition derives them from the feed.
     up: int | None = None
     down: int | None = None
-    #: The feed mode the alert needs: "ltpc" (last price and previous close) or "full".
+    #: The feed mode the alert needs: "ltpc" (last price and previous close), "option_greeks"
+    #: (an option's open interest, IV and Greeks) or "full".
     feed: str = "ltpc"
     #: A kind's own numbers (conditions.py): a % move's factors, a day break's start offset.
     extra: tuple = ()
@@ -164,8 +165,10 @@ class Alert:
         )
 
 
-def check(fields: Mapping[str, Any], now: int) -> dict[str, Any]:
-    """The definition as stored, defaults filled in; ``now`` (epoch ms) dates the defaults."""
+def check(fields: Mapping[str, Any], now: int, *, iv_unit: str | None = None) -> dict[str, Any]:
+    """The definition as stored, defaults filled in; ``now`` (epoch ms) dates the defaults.
+    ``iv_unit`` is the feed's IV unit as the owner set it (None: not set, so an IV alert is
+    refused: its level could not be compared with a figure whose unit is not known)."""
     key = fields.get("instrument_key")
     segment = sessions.segment_of(key) if isinstance(key, str) else ""
     exchange = fields.get("exchange")
@@ -190,7 +193,10 @@ def check(fields: Mapping[str, Any], now: int) -> dict[str, Any]:
     if kind is None:
         raise SpecError("kind", "This kind of alert is not available yet.")
     today = datetime.fromtimestamp(now / 1000, IST).date()
+    contract = _contract(fields.get("kind", "price"), segment, symbol.strip(), iv_unit)
     params = kind.check(fields.get("params"), segment, grain, today)
+    if contract is not None and fields.get("kind") == "oi":
+        params["contract"] = contract  # a future's open interest comes in full mode only
     _reachable(kind, params, to_decimal(fields.get("price")), segment)
     frequency = fields.get("frequency") or kind.frequency
     if frequency not in FREQUENCIES:
@@ -366,6 +372,108 @@ def _compile_time(params: Mapping[str, Any], grain: Grain, segment: str) -> Comp
     return Compiled(TIME, 0, feed="full", extra=(_minute(params["at"]),))
 
 
+#: The kinds judged on a figure that is not a price (figures.py), and what each is called.
+FIGURE_KINDS = {"oi": "Open interest", "iv": "IV", "greek": "Delta"}
+OI_WAYS = {"up": UP, "down": DOWN, "either": EITHER}
+NOT_A_CONTRACT = "Open interest exists on futures and options. Pick a contract."
+NOT_AN_OPTION = "IV and delta are an option's. Pick a call or a put."
+IV_UNIT_NEEDED = (
+    "IV alerts wait for one check of Upstox's IV figures on a trading day. Price, OI and delta "
+    "alerts work now."
+)
+_NO_CLOSE = (
+    "{} is not a trade in a candle, so 'At candle close' is not available for it. Pick another "
+    "frequency."
+)
+
+
+def _contract(kind: str, segment: str, symbol: str, iv_unit: str | None) -> str | None:
+    """'future' or 'option' for a kind judged on a figure (None for the others); SpecError when
+    the instrument has no such figure, or an IV alert's unit is not set."""
+    if kind not in FIGURE_KINDS:
+        return None
+    name = symbol.upper()
+    option = segment in sessions.FO_SEGMENTS and name.endswith(("CE", "PE"))
+    future = segment in sessions.FO_SEGMENTS and name.endswith("FUT")
+    if kind == "oi":
+        if not (option or future):
+            raise SpecError("instrument", NOT_A_CONTRACT)
+        return "option" if option else "future"
+    if not option:
+        raise SpecError("instrument", NOT_AN_OPTION)
+    if kind == "iv" and iv_unit not in figures.IV_UNITS:
+        raise SpecError("kind", IV_UNIT_NEEDED)
+    return "option"
+
+
+def _check_oi(params, segment: str, grain: Grain, day: date | None = None) -> dict[str, Any]:
+    params = params if isinstance(params, Mapping) else {}
+    what = params.get("what", "change")
+    if what != "change" and what not in figures.BUILDUPS:
+        raise SpecError(
+            "what",
+            "Pick what to watch: a change in open interest, long build-up, short build-up, "
+            "short covering or long unwinding.",
+        )
+    snapped = figures.snap("percent", params.get("percent"))
+    percent = to_decimal(snapped)
+    if percent is None or percent <= 0:
+        raise SpecError("percent", "Enter the open interest change in %, a number above 0.")
+    direction = params.get("direction")
+    if what != "change":
+        direction = "up" if figures.BUILDUPS[what][1] == UP else "down"
+    if direction not in OI_WAYS:
+        raise SpecError("direction", "Pick the way: up, down or either way.")
+    if direction != "up" and percent >= 100:
+        raise SpecError("percent", "A fall in open interest can be at most 99.99%.")
+    if percent > MAX_RISE:
+        raise SpecError("percent", "A rise in open interest can be at most 1,000%.")
+    return {"what": what, "direction": direction, "percent": snapped}
+
+
+def _compile_oi(params: Mapping[str, Any], grain: Grain, segment: str) -> Compiled:
+    feed = "option_greeks" if params.get("contract") == "option" else "full"
+    extra = (to_decimal(params["percent"]), params["what"])
+    return Compiled(LEVEL, OI_WAYS[params["direction"]], figures.OI, feed=feed, extra=extra)
+
+
+def _check_level(what: str, low: str, high: str):
+    name = FIGURE_KINDS["iv" if what == figures.IV else "greek"]
+
+    def check(params, segment: str, grain: Grain, day: date | None = None) -> dict[str, Any]:
+        params = params if isinstance(params, Mapping) else {}
+        op = params.get("op")
+        if op not in PRICE_OPS:
+            raise SpecError(
+                "op",
+                "Pick the check: crosses above, crosses below, crosses, is at or above, or is at "
+                "or below.",
+            )
+        snapped = figures.snap(what, params.get("level"))
+        level = to_decimal(snapped)
+        if level is None or not figures.in_range(what, level):
+            hint = "" if what == figures.IV else " (a put's -0.30 is typed 0.30)"
+            raise SpecError("level", f"Enter the {name} level, from {low} to {high}{hint}.")
+        if what == figures.IV:
+            return {"op": op, "level": snapped}
+        return {"greek": "delta", "op": op, "level": snapped}
+
+    return check
+
+
+def _compile_level(what: str):
+    def compile(params: Mapping[str, Any], grain: Grain, segment: str) -> Compiled:
+        mode, direction = PRICE_OPS[params["op"]]
+        up, down = figures.level_edges(what, to_decimal(params["level"]))
+        return Compiled(mode, direction, what, up, down, "option_greeks")
+
+    return compile
+
+
+def _oi_words(params: Mapping[str, Any]) -> str:
+    return "Open interest change" if params["what"] == "change" else "Build-up"
+
+
 KINDS: dict[str, Kind] = {
     "price": Kind(_check_price, _compile_price, lambda p: OP_WORDS[p["op"]], ONCE),
     "move": Kind(_check_move, _compile_move, lambda p: "% move", PER_CANDLE, DAY),
@@ -389,6 +497,28 @@ KINDS: dict[str, Kind] = {
         frequency_words="A time alert is sent once on each day you pick: choose Once a day or "
         "Once.",
     ),
+    "oi": Kind(
+        _check_oi,
+        _compile_oi,
+        _oi_words,
+        PER_CANDLE,
+        DAY,
+        no_close=_NO_CLOSE.format("Open interest"),
+    ),  # fmt: skip
+    "iv": Kind(
+        _check_level(figures.IV, "1", "300"),
+        _compile_level(figures.IV),
+        lambda p: f"IV {OP_WORDS[p['op']].lower()}",
+        ONCE,
+        no_close=_NO_CLOSE.format("IV"),
+    ),  # fmt: skip
+    "greek": Kind(
+        _check_level(figures.DELTA, "0.05", "0.95"),
+        _compile_level(figures.DELTA),
+        lambda p: f"Delta {OP_WORDS[p['op']].lower()}",
+        ONCE,
+        no_close=_NO_CLOSE.format("Delta"),
+    ),  # fmt: skip
 }
 
 

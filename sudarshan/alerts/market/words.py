@@ -12,6 +12,10 @@ parse_mode Markdown and does not escape.
     Alert: SBIN broke today's high ₹812.40: now ₹812.55 (NSE) · Note: book half
     Alert: 09:20 NIFTY: 25,901.20 at 09:19:59, up 0.10% on the day · today's high 25,940.10, low
     25,812.35 (index)
+    Alert: NIFTY 15 DEC 26000 CE open interest up 10.1%: now 14.2L, from 12.9L (yesterday's last
+    figure, 15:44) · price ₹112.40 (NFO)
+    Alert: NIFTY 15 DEC 26000 PE delta crossed above 0.30: now 0.31 (a put's delta, without its
+    sign) · price ₹98.15 (NFO)
     10:42:05 IST
 
 A fire's words come in two halves, ``describe`` -> (title, detail): the app's toast shows them,
@@ -24,7 +28,7 @@ import types
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
-from sudarshan.alerts.market import book, clock, conditions, engine, timed
+from sudarshan.alerts.market import book, clock, conditions, engine, figures, spec, timed
 from sudarshan.alerts.market.grain import edge_up, rupees, to_decimal
 from sudarshan.alerts.market.sessions import INDEX_SEGMENTS
 from sudarshan.alerts.market.spec import (
@@ -94,6 +98,8 @@ def describe(
     name = instrument(alert.symbol, today)
     if alert.kind == "time":
         return _timed(alert, fire, name, feed)
+    if alert.kind in spec.FIGURE_KINDS:
+        return _figure(alert, fire, name)
     way = "above" if fire.direction == UP else "below"
     level, value = amount(alert, fire.level), amount(alert, fire.value)
     closed = alert.frequency == AT_CLOSE
@@ -134,6 +140,80 @@ def describe(
         verb = way if alert.cond.mode == CROSS else f"at or {way}"
         return f"{lead} {verb} {level}", _close_detail(alert, fire, value)
     return f"{name} {source}{verb} {level}", f"now {value}"
+
+
+def oi_text(count: int) -> str:
+    """Open interest as the owner reads it: '3.42Cr', '14.2L', '85,300' (three figures)."""
+    for size, unit in ((10_000_000, "Cr"), (100_000, "L")):
+        if count >= size:
+            return f"{float(f'{count / size:.3g}'):g}{unit}"
+    return quantity(count)
+
+
+def figure_text(alert: Alert, value: int) -> str:
+    """A figure in its own unit: open interest '14.2L', an IV '18.6%', a delta '0.31'."""
+    if alert.kind == "oi":
+        return oi_text(value)
+    if alert.kind == "iv":
+        return f"{(Decimal(value) / 100).quantize(Decimal('0.1'), rounding=ROUND_HALF_UP)}%"
+    return str((Decimal(value) / 10_000).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+
+def amounts(alert: Alert, fire: engine.Fire) -> tuple[str, str]:
+    """A fire's value and level as History keeps them: prices, or a figure in its own unit."""
+    if alert.kind in spec.FIGURE_KINDS:
+        return figure_text(alert, fire.value), figure_text(alert, fire.level)
+    return amount(alert, fire.value), amount(alert, fire.level)
+
+
+#: Where an open interest change counts from, as every message says it.
+_ORIGIN = {figures.CLOSE: "yesterday's last figure", figures.FIRST: "today's first figure"}
+BUILDUP_WORDS = {
+    "long_buildup": "long build-up",
+    "short_buildup": "short build-up",
+    "short_covering": "short covering",
+    "long_unwinding": "long unwinding",
+}
+
+
+def _figure(alert: Alert, fire: engine.Fire, name: str) -> tuple[str, str]:
+    """An open interest, IV or delta fire: the figure, what it is measured against, and the
+    option's or future's last price when the frame carried one."""
+    price = f" · price {amount(alert, fire.price)}" if fire.price else ""
+    now = figure_text(alert, fire.value)
+    if alert.kind == "oi":
+        return _oi(alert, fire, name, now, price)
+    way = "above" if fire.direction == UP else "below"
+    verb = f"crossed {way}" if alert.cond.mode == CROSS else f"is at or {way}"
+    level = figure_text(alert, fire.level)
+    if alert.kind == "iv":
+        return f"{name} IV {verb} {level}", f"now {now}{price} · IV is Upstox's figure"
+    put = " (a put's delta, without its sign)" if alert.symbol.upper().endswith("PE") else ""
+    return f"{name} delta {verb} {level}", f"now {now}{put}{price}"
+
+
+def _oi(alert: Alert, fire: engine.Fire, name: str, now: str, price: str) -> tuple[str, str]:
+    rise = "up" if fire.direction == UP else "down"
+    what = alert.params["what"]
+    if not fire.base or fire.figure is None:  # not known: say the alert's own threshold
+        return (
+            f"{name} open interest {rise} {alert.params['percent']}% or more",
+            f"now {now}{price}",
+        )
+    origin, seen, close = fire.figure
+    # yesterday's figure with its minute, today's with its second (it may be the open's own)
+    when = _hm(seen) if origin == figures.CLOSE else _hms(seen)
+    moved = _number(abs(figures.change_percent(fire.value, fire.base)))
+    since = f"from {oi_text(fire.base)} ({_ORIGIN.get(origin, _ORIGIN[figures.FIRST])}, {when})"
+    if what == "change":
+        return f"{name} open interest {rise} {moved}%", f"now {now}, {since}{price}"
+    detail = f"open interest {now}, {rise} {moved}% {since}"
+    if fire.price and close:
+        gap = abs(Decimal(fire.price - close) / close * 100).quantize(Decimal("0.1"), ROUND_HALF_UP)
+        side = "up" if fire.price > close else "down"
+        lead = f"price {amount(alert, fire.price)}, {side} {_number(gap)}% on yesterday's close"
+        detail = f"{lead} · {detail}"
+    return f"{name} {BUILDUP_WORDS[what]}", detail
 
 
 #: A segment the exchange has not opened or has closed: its last trade, then why.
@@ -333,6 +413,11 @@ _NOTES = {
     conditions.WAITING_OPEN: "Waiting for today's open",
     conditions.WAITING_VWAP: "Waiting for the day's VWAP",
     conditions.UNREACHABLE: "This fall would take the price below 0.01, so it cannot happen today",
+    figures.WAITING_OI: "Waiting for open interest from Upstox",
+    figures.WAITING_IV: "Waiting for this option's IV",
+    figures.WAITING_GREEKS: "Waiting for this option's delta",
+    figures.IV_UNIT_UNSET: "Not checked: the server no longer says which unit Upstox's IV comes in",
+    figures.OI_UNREACHABLE: "Open interest cannot fall this far from where it started today",
     book.BASE_CHANGED: "The previous close changed, so the level was worked out again",
 }
 
@@ -452,7 +537,7 @@ def checks_at(alert: Alert) -> str | None:
     """'Checks at ₹100.05 (nearest tick)' when a fixed level is off the tick the master gave
     when the alert was set; None on it. A hint only: the engine checks the level itself."""
     cond = alert.cond
-    if cond.up is None:
+    if cond.up is None or alert.kind != "price":
         return None
     level = to_decimal(alert.params["level"])
     up, down = alert.grain.up(level), alert.grain.down(level)
@@ -484,9 +569,23 @@ def condition(alert: Alert) -> str:
         return f"Breaks today's {p['side']} after {p['after']}"
     if alert.kind == "time":
         return f"At {p['at']} on {'expiry' if p.get('days') == 'expiry' else 'trading'} days"
+    if alert.kind == "oi":
+        if p["what"] == "change":
+            way = {"up": "up", "down": "down", "either": "up or down"}[p["direction"]]
+            return f"Open interest {way} {p['percent']}% or more"
+        state = BUILDUP_WORDS[p["what"]]
+        return f"{state.capitalize()} with open interest {p['direction']} {p['percent']}% or more"
+    if alert.kind == "iv":
+        return f"IV {_lower(OP_WORDS[p['op']])} {p['level']}%"
+    if alert.kind == "greek":
+        return f"Delta {_lower(OP_WORDS[p['op']])} {p['level']}"
     return {"above": "Crosses above VWAP", "below": "Crosses below VWAP"}.get(
         p["direction"], "Crosses VWAP"
     )
+
+
+def _lower(text: str) -> str:
+    return f"{text[0].lower()}{text[1:]}"
 
 
 def level(alert: Alert) -> str:

@@ -147,6 +147,9 @@ PROXY_HEADERS = (
     "X-Forwarded-Proto",
     "X-Forwarded-Host",
 )
+#: A browser page sets it on every cross-origin POST; the service never does (security review
+#: v0.21.0, S3): refused like a request nginx forwarded, before the body is read.
+BROWSER_HEADERS = ("Origin",)
 
 # The service is on this server: its calls never go through a proxy the environment names, and
 # no redirect is followed.
@@ -607,7 +610,7 @@ def internal_push():
     """sudarshan-alerts' items for the open apps: each emitted to the owner's room only, inside
     this request, which is safe in every runtime (extensions.emit_from_any_thread); the answer is
     the room's size. Never retried by the service: a late toast is no use."""
-    if any(header in request.headers for header in PROXY_HEADERS):
+    if any(header in request.headers for header in (*PROXY_HEADERS, *BROWSER_HEADERS)):
         return _refused(404, "Not found")
     length = request.content_length
     if length is None:

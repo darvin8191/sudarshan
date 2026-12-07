@@ -12,6 +12,10 @@ A tick is a feed frame as the bus carries it (sudarshan/feed/protocol.py): the k
 state as a dict. The Book reads only the fields the alerts on that key need, and checks each where
 it uses it, so a frame is never converted whole.
 
+An alert on a figure that is not a price (open interest, an option's IV, delta: figures.py)
+judges every frame that carries the figure, at the frame's arrival, inside its contract's session
+only; a frame without it leaves the alert waiting, and the page says for what.
+
 Which values an alert judges: one on the last price judges a new trade only (its time, price or
 quantity changed), at the trade's own time; one on the bid or ask judges every tick that carries
 it, at the tick's arrival (``ts_recv``). A tick is judged only when the gate lets it through.
@@ -50,7 +54,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import NamedTuple
 
-from sudarshan.alerts.market import conditions, timed
+from sudarshan.alerts.market import conditions, figures, timed
 from sudarshan.alerts.market.clock import (
     AUCTION_PRINT,
     CLOSING_VALUE,
@@ -122,7 +126,10 @@ class TickResult(NamedTuple):
 
 
 class Book:
-    def __init__(self) -> None:
+    def __init__(self, iv_unit: str | None = None) -> None:
+        #: The unit of the feed's IV as the owner set it ("fraction" or "percent"); None: not
+        #: set, and an IV alert is then never judged (figures.IV_UNIT_UNSET).
+        self.iv_unit = iv_unit
         self._active: dict[int, Alert] = {}
         self._states: dict[int, State] = {}
         #: Instrument key -> its Active alerts, by id; ``_keys`` holds the same as tuples.
@@ -193,13 +200,17 @@ class Book:
         return sorted(self._active.values(), key=lambda alert: alert.id)
 
     def modes(self, full: frozenset[str] = frozenset()) -> dict[str, str]:
-        """Instrument key -> the feed mode its Active alerts need: the alert service's claim.
-        A key in ``full`` (a CAS key: its print is known by its volume, X6i) is claimed in full
-        mode whatever its alerts need."""
+        """Instrument key -> the feed mode its Active alerts need: the alert service's claim,
+        the highest any of them asks for by the feed's own rank (a price alert and a delta
+        alert on one option claim option_greeks, whichever was set first). A key in ``full`` (a
+        CAS key: its print is known by its volume, X6i) is claimed in full mode whatever its
+        alerts need."""
         modes: dict[str, str] = {}
         for alert in self._active.values():
-            if modes.get(alert.key) != "full":
-                modes[alert.key] = "full" if alert.key in full else alert.cond.feed
+            key = alert.key
+            wanted = "full" if key in full else alert.cond.feed
+            held = modes.get(key)
+            modes[key] = wanted if held is None else figures.highest((held, wanted))
         return modes
 
     def changed(self) -> dict[int, tuple[int, State]]:
@@ -265,11 +276,24 @@ class Book:
                 continue
             source = cond.source
             printed = last = False
+            value = None
             if source == "ltp":
                 if trade != OK and (trade not in LAST_VALUES or alert.kind not in AUCTION_KINDS):
                     continue
                 raw, at, printed = ltp, ltt, trade == AUCTION_PRINT
                 last = printed or trade == CLOSING_VALUE  # the day's last candle takes it
+            elif source in figures.SOURCES:  # open interest, IV, delta: no price, no trade
+                if quote is None:
+                    quote = gate(market, cls, recv, recv, now, trade=False)
+                if quote != OK:
+                    continue
+                at = recv
+                value = figures.value(source, frame, self.iv_unit)
+                if value.__class__ is str:  # the frame carries no such figure yet
+                    self._wait(alert.id, value, at, outcomes)
+                    continue
+                if cond.up is not None:
+                    self._waiting.pop(alert.id, None)
             else:
                 raw = frame.get(source)  # "bid" or "ask"
                 if raw is None:
@@ -279,10 +303,11 @@ class Book:
                 if quote != OK:
                     continue
                 at = recv
-            value = paise(raw)
             if value is None:
-                bad = True
-                continue
+                value = paise(raw)
+                if value is None:
+                    bad = True
+                    continue
             judged = True
             old = start_state = states[alert.id]
             up, down, got = cond.up, cond.down, None
@@ -301,7 +326,9 @@ class Book:
                 due = None
                 if cls != segment and end == grid.end and alert.kind in AUCTION_KINDS:
                     due = market.sessions[cls].auction_until + CLOSE_CHECK_MS  # waits for it
-                elif grid.close_until is not None and end == grid.end and alert.kind in AUCTION_KINDS:
+                elif (
+                    grid.close_until is not None and end == grid.end and alert.kind in AUCTION_KINDS
+                ):
                     due = grid.close_until + CLOSE_CHECK_MS  # an index's closing value (M2)
                 obs = Obs(value, at, today, up, down, k, start, end, due)
             else:
@@ -309,6 +336,8 @@ class Book:
             out = step(alert, start_state, obs, now, market.previous, pauses)
             if got is not None:
                 out = _context(alert, old, out, got)
+            elif out.fire is not None and source in figures.SOURCES:  # an IV or delta fire
+                out = out._replace(fire=out.fire._replace(price=paise(frame.get("ltp"))))
             done = None
             if printed and alert.frequency == AT_CLOSE:
                 done = _close_at_print(alert, out, obs.candle, now, pauses)
@@ -365,7 +394,11 @@ class Book:
         if alert.cond.mode not in (CROSS, BREAK):
             return False
         source = alert.cond.source
-        value = paise(frame.get(source))
+        if source in figures.SOURCES:
+            value = figures.value(source, frame, self.iv_unit)
+            value = None if value.__class__ is str else value
+        else:
+            value = paise(frame.get(source))
         at = _ms(frame.get("ltt" if source == "ltp" else "ts_recv"))
         if value is None or at is None:
             return False
@@ -543,7 +576,8 @@ def _session_pauses(market: Market, segment: str) -> tuple:
 def _context(alert: Alert, old: State, out: Outcome, got: conditions.Edges) -> Outcome:
     """A condition's words on its fire (a % move's base, the high broken), and its notes."""
     if out.fire is not None and (got.base is not None or got.price is not None):
-        out = out._replace(fire=out.fire._replace(base=got.base, price=got.price))
+        fire = out.fire._replace(base=got.base, price=got.price, figure=got.figure)
+        out = out._replace(fire=fire)
     derived = old.derived
     if (
         alert.kind == "move"

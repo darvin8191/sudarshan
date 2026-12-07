@@ -276,6 +276,7 @@ message text.
 | `owner_ready`, `owner_problem` | whether the owner's OpenAlgo key was found; if not, why: `no_user`, `no_key`, `unreadable_key` or `database` |
 | `stats` | connections, order updates and alerts of the day's window; counted again from zero when the window closes |
 | `telegram` | messages and lines sent, dropped and failed, over the same period; `null` before the sender starts |
+| `night_hours` | the owner's night hours for TRINETRA's messages in words ("Night hours 22:30 to 07:00: TRINETRA's messages that can wait are sent at 07:00."), that there are none, or why the value set for them was not used |
 | `report_desk` | the report desk (Reports, above): `state` `on` (delivering), `journal_off` or `journal_down` (waiting for the journal: it delivers once the journal says it is on), `off` (no desk: order alerts off, `SUDARSHAN_JOURNAL=off` here, or no key to seal with) or `starting`; `on` true only while delivering; `reason` in words; `waiting`, the reports in the journal's file not over yet (`null` without a desk); `last_delivery_ms`, when a report last went to Telegram, since this start. The journal reads it for the Reports page |
 
 The document is built by one plain function, `health_document(service)` in `health.py`
@@ -319,6 +320,7 @@ tool starts ring services again after each release.
 | `SUDARSHAN_ORDER_ALERTS_SANDBOX` | `off` | `on`: Analyze-mode (sandbox) orders too, each line starting with "Sandbox" |
 | `SUDARSHAN_ALERTS_WINDOW` | `08:45-16:00` | IST, on trading days, its margins kept around each day's session (08:45-16:05 from 7 Dec 2026); a special day's own window gets the same margins around it. A value that is not HH:MM-HH:MM (the start first) logs a warning and the usual hours are used |
 | `SUDARSHAN_ALERTS_ALWAYS_ON` | `0` | `1`: ignore the window and the calendar (tests, an evening sandbox check) |
+| `SUDARSHAN_ALERTS_NIGHT_HOURS` | not set: none | the owner's night hours for TRINETRA's messages, IST, such as `22:30-07:00` (the night may pass midnight). Through them a message TRINETRA marks as able to wait is held to their end, and its 30 minutes count from there: "Night hours 22:30 to 07:00: TRINETRA's messages that can wait are sent at 07:00." An `act` alert never waits, and order alerts and sign-in notices never pass this hold. A value that is not two different times of day is named on `/health` (`night_hours`) and means none; it never stops the service. Restart sudarshan-alerts after changing it |
 | `SUDARSHAN_ALERTS_STATE_DIR` | systemd's `$STATE_DIRECTORY` | `/var/lib/sudarshan-alerts` |
 | `SUDARSHAN_NOTICE_SPOOLS` | the deploy tool's and the backup job's files | colon-separated files the server's notices are read from (`/var/lib/sudarshan/events.jsonl:/var/lib/sudarshan-backup/events.jsonl`) |
 | `SUDARSHAN_DEPLOYED_TAG_FILE` | `/var/lib/sudarshan/deployed_tag` | where the deploy tool records the installed release; the health page shows it as `release` |
@@ -480,6 +482,14 @@ and one per alert (`order <id>: filled`); repeated problems at most once per 5 o
 
 Price, % move, day high or low, VWAP and time alerts the owner sets on the Alerts page, judged
 tick by tick on the price feed in this same service, and told on Telegram (and, with M10.7, in the app).
+On a futures or option contract there are three more kinds, judged on the feed's own figures
+(`market/figures.py`, vectors in `tests/vectors/figures.json`): open interest up or down by a
+percent, or one of the four build-up states (the price against the previous close with open
+interest's move); an option's IV against a level; an option's delta against a level, typed without
+its sign. Open interest change counts from the last figure this service saw near the close of the
+day before, else from the first figure of today, and every message says which, with its time. An
+IV alert needs `SUDARSHAN_FEED_IV_UNIT` (below). None of the three is judged at candle close, and
+none is offered for a list alert.
 Off until `SUDARSHAN_MARKET_ALERTS=on`; with it on, `SUDARSHAN_ORDER_ALERTS=off` stops only order
 alerts, and the service exits only when both are off. A market setting it cannot use (a mistyped
 switch, a limit out of range) keeps market alerts off with the reason on the Alerts page, and
@@ -553,6 +563,7 @@ sudarshan-feed (one Upstox socket) -> ZMQ 127.0.0.1:5581 (ticks, __health__)
 | `SUDARSHAN_MARKET_ALERTS_MAX_INSTRUMENTS` | `200` | instruments followed at once (the feed's quota is 300) |
 | `SUDARSHAN_MARKET_ALERTS_MAX_ACTIVE` | `500` | Active alerts at once |
 | `SUDARSHAN_MARKET_ALERTS_KEEP_DAYS` | `100` | days of history kept (never under 90). An alert that fired is also kept until the end of the April after its financial year, so the year's records pack lists the whole year (about 13 months at most) |
+| `SUDARSHAN_FEED_IV_UNIT` | not set | the unit Upstox's feed sends an option's IV in: `fraction` (0.185) or `percent` (18.5). Not set, an IV alert is refused when it is saved, with the reason on the form; nothing guesses the unit. Set it after reading one option's IV on a trading day, then restart the service. `/health` names it (`feed_iv_unit`) |
 | `SUDARSHAN_MARKET_ALERTS_REPLAY` | `0` | tests only: trust a replay's health and judge on its ticks' clock (`python -m sudarshan.feed.replay`) |
 
 ### Switching market alerts on

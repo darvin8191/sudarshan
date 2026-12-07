@@ -29,6 +29,7 @@ import type {
   BreakParams,
   LineCode,
   MoveParams,
+  OiParams,
   PriceParams,
   StatusLine,
   VwapParams,
@@ -138,6 +139,8 @@ type Way = 'up' | 'down' | 'either'
 /** Which way an alert's condition looks, and the arrow that says so. */
 function wayOf(row: Pick<AlertRow, 'kind' | 'params'>): { way: Way; icon: LucideIcon } {
   switch (row.kind) {
+    case 'iv':
+    case 'greek':
     case 'price': {
       const { op } = row.params as PriceParams
       if (op === 'crosses_above') return { way: 'up', icon: ArrowUpRight }
@@ -158,6 +161,13 @@ function wayOf(row: Pick<AlertRow, 'kind' | 'params'>): { way: Way; icon: Lucide
         : { way: 'up', icon: ArrowUpToLine }
     case 'time':
       return { way: 'either', icon: Clock }
+    case 'oi': {
+      // A build-up's way is its open interest's: up for a build-up, down for covering, unwinding.
+      const { what, direction } = row.params as OiParams
+      const down = what === 'short_covering' || what === 'long_unwinding' || direction === 'down'
+      if (what === 'change' && direction === 'either') return { way: 'either', icon: ArrowUpDown }
+      return down ? { way: 'down', icon: TrendingDown } : { way: 'up', icon: TrendingUp }
+    }
     default: {
       const { direction } = row.params as VwapParams
       if (direction === 'above') return { way: 'up', icon: ArrowUpRight }

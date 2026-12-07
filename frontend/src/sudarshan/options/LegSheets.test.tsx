@@ -1,7 +1,8 @@
 /**
  * A leg's own sheet on the options screen (M11.1, design 5.5): its Buy and Sell stay shut until the
- * leg's lot size is read, as on every symbol sheet, and "Add to watchlist" adds the leg through the
- * watchlists' own add. Every read is answered here; nothing is sent anywhere.
+ * leg's lot size is read, as on every symbol sheet, "Add to watchlist" adds the leg through the
+ * watchlists' own add, and "Alert on OI, IV or delta" opens the alert form on the leg's open
+ * interest (M10.2). Every read is answered here; nothing is sent anywhere.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -53,6 +54,7 @@ vi.mock('@/utils/toast', async (original) => ({
   toast: { success: (words: string) => said.success.push(words) },
 }))
 
+import type { AlertPrefill } from '@/sudarshan/alerts/AlertForm'
 import type { OrderRequest } from '@/sudarshan/watchlist/SymbolSheet'
 import { chainOf, EXPIRY, NOW, symbolOf } from './fixtures'
 import { LegSheets } from './LegSheets'
@@ -69,6 +71,7 @@ const feed: Feed = {
 }
 const PUT = symbolOf(25_900, 'PE')
 const orders: OrderRequest[] = []
+const alerts: AlertPrefill[] = []
 
 /** The page's part: which of the two sheets is open. */
 function Host() {
@@ -85,7 +88,7 @@ function Host() {
       feed={feed}
       onClose={() => setOpen(null)}
       onOrder={(order) => orders.push(order)}
-      onAlert={() => {}}
+      onAlert={(alert) => alerts.push(alert)}
       onAddToList={() => setOpen('add')}
     />
   )
@@ -121,6 +124,7 @@ beforeEach(() => {
   lists.refuse = null
   said.success = []
   orders.length = 0
+  alerts.length = 0
 })
 
 describe('a leg’s own sheet', () => {
@@ -188,5 +192,17 @@ describe('a leg’s own sheet', () => {
     )
     expect(within(sheet).getByRole('button', { name: /Swing/ })).toBeEnabled()
     expect(said.success).toEqual([])
+  })
+
+  it('opens the alert form on the leg’s open interest, beside the plain Set alert', () => {
+    show()
+    const sheet = screen.getByRole('dialog', { name: 'NIFTY 25900 PE' })
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Alert on OI, IV or delta' }))
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Set alert' }))
+    expect(alerts).toHaveLength(2)
+    expect(alerts[0]).toMatchObject({ symbol: PUT, exchange: 'NFO', kind: 'oi' })
+    // The plain button opens the form as before: on Price, with no kind of its own.
+    expect(alerts[1]).toMatchObject({ symbol: PUT, exchange: 'NFO' })
+    expect(alerts[1].kind).toBeUndefined()
   })
 })

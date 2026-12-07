@@ -10,10 +10,12 @@ import {
   type AlertsError,
   type BreakParams,
   type Candle,
+  type FigureParams,
   type Frequency,
   type MarketAlertsState,
   type MoveParams,
   marketAlertsApi,
+  type OiParams,
   type Params,
   type Prefs,
   type PriceOp,
@@ -40,9 +42,19 @@ import { describe, isIndex } from '@/sudarshan/watchlist/rows'
 import { toast } from '@/utils/toast'
 import { PriceLine } from './AlertCard'
 import { NO_ANSWER_HOLD_MS, noteDropped } from './actions'
+import {
+  contractOf,
+  FIGURE_KINDS,
+  FIGURE_NOT_FOR,
+  FIGURE_NOT_PLAIN,
+  SCREENER_WORDS,
+  snap,
+  startPercent,
+} from './figures'
 import { BusyIcon, HELD } from './lines'
 import { ALERTS_PATH } from './marketAlerts'
 import { needsQuote, segmentOpen } from './measure'
+import { OptionKinds } from './OptionKinds'
 import { dropRow, PREFS_KEY, putRow, STATE_KEY } from './stateCache'
 import {
   aheadToday,
@@ -69,6 +81,8 @@ export interface AlertPrefill {
   tick: string | number | null
   /** The live price when the form opened: the level starts from it, snapped to the paisa. */
   price: number | null
+  /** The kind the form opens on (an option leg's "Alert on OI, IV or delta"); else Price. */
+  kind?: AlertKind
 }
 
 interface Picked {
@@ -92,6 +106,13 @@ export interface Form {
   /** A time alert's clock time ('HH:MM') and its days. */
   at: string
   days: TimeParams['days']
+  /** Open interest: a change or a build-up state, a change's way, and the percent. */
+  oiWhat: OiParams['what']
+  oiWay: 'up' | 'down' | 'either'
+  oiPercent: string
+  /** An option's IV level in percent, and its delta level without the sign. */
+  ivLevel: string
+  deltaLevel: string
   frequency: Frequency
   candle: Candle
   cooldown: number
@@ -117,6 +138,11 @@ export function initialForm(row: AlertRow | null, prefill: AlertPrefill | null):
     vwap: 'above',
     at: '09:20',
     days: 'trading',
+    oiWhat: 'change',
+    oiWay: 'up',
+    oiPercent: '',
+    ivLevel: '',
+    deltaLevel: '',
     frequency: 'once',
     candle: 'day',
     cooldown: 0,
@@ -132,6 +158,8 @@ export function initialForm(row: AlertRow | null, prefill: AlertPrefill | null):
       ...blank,
       instrument: { symbol: prefill.symbol, exchange, tick: tickOf(exchange, prefill.tick) },
       level: levelFrom(prefill.price),
+      oiPercent: startPercent(prefill.symbol, exchange),
+      ...(prefill.kind ? kindDefaults(prefill.kind) : {}),
     }
   }
   const params = row.params
@@ -139,11 +167,18 @@ export function initialForm(row: AlertRow | null, prefill: AlertPrefill | null):
   const move = row.kind === 'move' ? (params as MoveParams) : null
   const broken = row.kind === 'day_break' ? (params as BreakParams) : null
   const time = row.kind === 'time' ? (params as TimeParams) : null
+  const oi = row.kind === 'oi' ? (params as OiParams) : null
+  const figure = row.kind === 'iv' || row.kind === 'greek' ? (params as FigureParams) : null
   return {
     ...blank,
     instrument: { symbol: row.symbol, exchange: row.exchange, tick: row.tick_size },
     kind: row.kind,
-    op: price?.op ?? blank.op,
+    op: price?.op ?? figure?.op ?? blank.op,
+    oiWhat: oi?.what ?? 'change',
+    oiWay: oi?.direction ?? 'up',
+    oiPercent: oi?.percent ?? '',
+    ivLevel: row.kind === 'iv' ? (figure?.level ?? '') : '',
+    deltaLevel: row.kind === 'greek' ? (figure?.level ?? '') : '',
     level: price?.level ?? '',
     source: price?.source ?? 'ltp',
     move: move?.direction ?? 'up',
@@ -170,6 +205,21 @@ export function paramsOf(form: Form): Params {
   }
   if (form.kind === 'day_break') return { side: form.side, after: form.after }
   if (form.kind === 'time') return { at: form.at, days: form.days }
+  // A typed figure goes as the service stores it ("18.55" is "18.6"), so a save whose answer was
+  // lost is found again by the same params.
+  if (form.kind === 'oi') {
+    const percent = snap('percent', form.oiPercent) ?? form.oiPercent.trim()
+    return form.oiWhat === 'change'
+      ? { what: 'change', direction: form.oiWay, percent }
+      : { what: form.oiWhat, percent }
+  }
+  if (form.kind === 'iv') {
+    return { op: form.op, level: snap('iv', form.ivLevel) ?? form.ivLevel.trim() }
+  }
+  if (form.kind === 'greek') {
+    const level = snap('delta', form.deltaLevel) ?? form.deltaLevel.trim()
+    return { greek: 'delta', op: form.op, level }
+  }
   return { direction: form.vwap }
 }
 
@@ -200,6 +250,9 @@ const KINDS: Array<{ value: AlertKind; label: string }> = [
   { value: 'day_break', label: 'Day high/low' },
   { value: 'vwap', label: 'VWAP' },
   { value: 'time', label: 'Time' },
+  { value: 'oi', label: 'Open interest' },
+  { value: 'iv', label: 'IV' },
+  { value: 'greek', label: 'Delta' },
 ]
 /** A time alert is sent once on each day it is due, or once (spec.py). */
 const TIME_FREQUENCIES: Array<{ value: Frequency; label: string }> = [
@@ -483,7 +536,23 @@ export function AlertFormSheet({
   }
   // A kind brings its own defaults only when it changes: the one already pressed keeps the rest.
   const pickKind = (kind: AlertKind) => {
-    if (kind !== form.kind) set(kindDefaults(kind), 'kind')
+    if (kind === form.kind) return
+    const start =
+      kind === 'oi' && instrument && form.oiPercent === ''
+        ? { oiPercent: startPercent(instrument.symbol, instrument.exchange) }
+        : {}
+    set({ ...kindDefaults(kind), ...start }, 'kind')
+  }
+  // Open interest is a contract's and IV and delta an option's; IV also waits for its unit,
+  // before any instrument is picked too (the instrument's own reason comes first once it is).
+  const contract = instrument ? contractOf(instrument.symbol, instrument.exchange) : null
+  const kindOff = (kind: AlertKind): string | undefined => {
+    if (kind === 'vwap') return index ? NOT_FOR.indexVwap : undefined
+    if (!FIGURE_KINDS.has(kind)) return undefined
+    const unit = kind === 'iv' && state?.iv && !state.iv.ready ? state.iv.reason : undefined
+    if (!instrument) return unit
+    if (kind === 'oi') return contract ? undefined : FIGURE_NOT_FOR.contract
+    return contract === 'option' ? unit : FIGURE_NOT_FOR.option
   }
   // A refusal marks its field where the field is on screen, and shows above Save otherwise.
   const shown = shownFields(form)
@@ -524,9 +593,11 @@ export function AlertFormSheet({
   const atClose =
     form.kind === 'day_break'
       ? NOT_FOR.breakAtClose
-      : form.kind === 'price' && form.source !== 'ltp'
-        ? NOT_FOR.quoteAtClose
-        : undefined
+      : FIGURE_KINDS.has(form.kind)
+        ? FIGURE_NOT_FOR.close
+        : form.kind === 'price' && form.source !== 'ltp'
+          ? NOT_FOR.quoteAtClose
+          : undefined
   const waits = WAITS.includes(form.cooldown)
     ? WAITS
     : [...WAITS, form.cooldown].sort((a, b) => a - b)
@@ -540,6 +611,12 @@ export function AlertFormSheet({
     }
     typedLevel.current = false
     const quoted = isIndex(exchange) // no VWAP, no bid or ask
+    // A kind the new instrument has no figure for gives way to Price, as VWAP does on an index.
+    const now = contractOf(String(found.symbol), exchange)
+    const lost =
+      (quoted && form.kind === 'vwap') ||
+      (form.kind === 'oi' && now === null) ||
+      ((form.kind === 'iv' || form.kind === 'greek') && now !== 'option')
     set(
       {
         instrument: {
@@ -548,7 +625,10 @@ export function AlertFormSheet({
           tick: tickOf(exchange, found.tick_size),
         },
         level: '',
-        ...(quoted && form.kind === 'vwap' ? kindDefaults('price') : {}),
+        ...(form.kind === 'oi' && !row
+          ? { oiPercent: startPercent(String(found.symbol), exchange) }
+          : {}),
+        ...(lost ? kindDefaults('price') : {}),
         ...(quoted ? { source: 'ltp' as const } : {}),
       },
       'instrument'
@@ -565,6 +645,11 @@ export function AlertFormSheet({
     const typed = form.kind === 'price' ? 'level' : form.kind === 'move' ? 'percent' : null
     if (typed && !plainNumber(form[typed])) {
       setProblem({ field: typed, text: NOT_PLAIN[typed] })
+      return
+    }
+    const figure = figureProblem(form)
+    if (figure) {
+      setProblem(figure)
       return
     }
     once.current = true
@@ -662,6 +747,7 @@ export function AlertFormSheet({
               marketOpen={segmentOpen(state?.segments, {
                 instrument_key: `${SEGMENT[instrument.exchange]}|`,
               })}
+              ivUnit={state?.iv?.unit ?? null}
             />
           )}
           {errorOf('instrument')}
@@ -670,13 +756,16 @@ export function AlertFormSheet({
         <Choices
           legend="Alert when"
           value={form.kind}
-          options={KINDS.map((kind) => ({
-            ...kind,
-            off: kind.value === 'vwap' && index ? NOT_FOR.indexVwap : undefined,
-          }))}
+          options={KINDS.map((kind) => ({ ...kind, off: kindOff(kind.value) }))}
           onPick={pickKind}
           error={errorOf('kind')}
         />
+        {!row && (
+          <p className="-mt-2 flex items-start gap-1.5 text-xs font-medium text-muted-foreground">
+            <Info aria-hidden="true" className="mt-px size-3.5 shrink-0" />
+            {SCREENER_WORDS}
+          </p>
+        )}
 
         {form.kind === 'price' && (
           <>
@@ -869,6 +958,17 @@ export function AlertFormSheet({
               />
             )}
           </>
+        )}
+
+        {FIGURE_KINDS.has(form.kind) && (
+          <OptionKinds
+            form={form}
+            set={set}
+            refuse={(field, text) => setProblem({ field, text })}
+            errorOf={errorOf}
+            invalid={invalid}
+            inputId={inputId}
+          />
         )}
 
         {form.kind === 'vwap' && (
@@ -1079,6 +1179,9 @@ function sameParams(a: Params, b: Params): boolean {
   for (const key of keys) {
     const x = (a as unknown as Record<string, unknown>)[key]
     const y = (b as unknown as Record<string, unknown>)[key]
+    // What the service adds to a draft's params (an open interest alert's contract, a build-up's
+    // own way) is not a difference.
+    if (y === undefined && (key === 'contract' || key === 'direction')) continue
     if (key === 'level' || key === 'percent') {
       const number = (value: unknown) => Number(String(value).replace(/,/g, ''))
       if (number(x) !== number(y)) return false
@@ -1128,6 +1231,20 @@ export function kindDefaults(kind: AlertKind): Partial<Form> {
   return { kind, frequency: start.frequency, candle: start.candle, cooldown: start.cooldown }
 }
 
+/** A figure kind's typed text that is not a plain number: the field and the form's sentence. */
+function figureProblem(form: Form): { field: string; text: string } | null {
+  if (form.kind === 'oi' && snap('percent', form.oiPercent) === null) {
+    return { field: 'percent', text: FIGURE_NOT_PLAIN.oi_percent }
+  }
+  if (form.kind === 'iv' && snap('iv', form.ivLevel) === null) {
+    return { field: 'level', text: FIGURE_NOT_PLAIN.iv_level }
+  }
+  if (form.kind === 'greek' && snap('delta', form.deltaLevel) === null) {
+    return { field: 'level', text: FIGURE_NOT_PLAIN.delta_level }
+  }
+  return null
+}
+
 /** The fields on screen for the form as it stands, which a refusal can mark. */
 function shownFields(form: Form): Set<string> {
   const kind = {
@@ -1136,6 +1253,9 @@ function shownFields(form: Form): Set<string> {
     day_break: ['side', 'after'],
     vwap: ['direction'],
     time: ['at', 'days'],
+    oi: ['what', 'direction', 'percent'],
+    iv: ['op', 'level'],
+    greek: ['op', 'level'],
   }[form.kind]
   const timed = form.kind === 'time'
   const candle =

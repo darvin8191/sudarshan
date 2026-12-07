@@ -1,7 +1,8 @@
 /**
  * One leg's own sheet on the options screen (M11.1, design 5.5): the watchlist's symbol sheet, as
  * it is, for the call or the put of a strike, reached from the strike sheet. It gives the leg's
- * chart, a market alert on it, its five-level depth, "Add to watchlist" (`AddToWatchlist.tsx`), and
+ * chart, a market alert on it (and one on its open interest, IV or delta, M10.2), its five-level
+ * depth, "Add to watchlist" (`AddToWatchlist.tsx`), and
  * Buy and Sell through the app's own ticket. Buy and Sell stay shut until the leg's lot size is
  * read, as on every symbol sheet: the sheet reads it itself and never takes the chain's figure for
  * an order. No order code here: an entry point, not an order path.
@@ -20,6 +21,9 @@ import { contractOf, type Feed, liveRow } from './StrikeEntry'
 const AlertFormSheet = lazy(() =>
   import('@/sudarshan/alerts/AlertForm').then((module) => ({ default: module.AlertFormSheet }))
 )
+
+/** M10.2 types 5 to 7: the alert form on this option, opened on its open interest. */
+const ALERT_ON = { label: 'Alert on OI, IV or delta', kind: 'oi' } as const
 
 export function LegSheets({
   model,
@@ -88,6 +92,7 @@ export function LegSheets({
         onAlert={onAlert}
         onAddToList={leg ? () => onAddToList(leg) : undefined}
         chartWith={chartWith}
+        alertOn={ALERT_ON}
       />
       {added && (
         <AddToWatchlist

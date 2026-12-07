@@ -1,0 +1,58 @@
+{
+  "about": "Hand-typed golden vectors for market/volume.py (M10.2 type 4a): the volume of the last X minutes against the session's usual X-minute volume, from the feed's day volume (vtt). A pair is [seconds after 09:15:00 IST on 8 Dec 2026, day volume]; the test turns seconds into epoch ms. The snap group is what the form will show for a typed multiple.",
+  "day_volume": [
+    {"id": "V1", "vtt": 1250000, "volume": 1250000},
+    {"id": "V2", "why": "0 is 'not sent'", "vtt": 0, "volume": null},
+    {"id": "V3", "vtt": "NaN", "volume": null},
+    {"id": "V4", "why": "a bool is not a figure", "vtt": true, "volume": null},
+    {"id": "V5", "vtt": -5, "volume": null},
+    {"id": "V6", "vtt": 12.6, "volume": 13},
+    {"id": "V7", "why": "no vtt in the frame (an ltpc frame)", "vtt": null, "volume": null}
+  ],
+  "keep": [
+    {"id": "K1", "why": "the session's first figure", "samples": [], "at": 0, "volume": 1000, "horizon_s": 300,
+     "kept": [[0, 1000]]},
+    {"id": "K2", "why": "within 10 s of the last pair: nothing kept", "samples": [[0, 1000]], "at": 5, "volume": 1100, "horizon_s": 300,
+     "kept": [[0, 1000]]},
+    {"id": "K3", "samples": [[0, 1000]], "at": 10, "volume": 1100, "horizon_s": 300,
+     "kept": [[0, 1000], [10, 1100]]},
+    {"id": "K4", "why": "older than the window: dropped, but the first figure and the window's start stay",
+     "samples": [[0, 1000], [10, 1100], [20, 1200], [30, 1300], [40, 1400], [50, 1500]], "at": 100, "volume": 2000, "horizon_s": 60,
+     "kept": [[0, 1000], [40, 1400], [50, 1500], [100, 2000]]},
+    {"id": "K5", "why": "a lower day volume cannot be compared: the pairs start again", "samples": [[0, 1000], [10, 1100]], "at": 20, "volume": 900, "horizon_s": 300,
+     "kept": [[20, 900]]},
+    {"id": "K6", "why": "a figure older than the last pair changes nothing", "samples": [[0, 1000], [10, 1100]], "at": 8, "volume": 1200, "horizon_s": 300,
+     "kept": [[0, 1000], [10, 1100]]}
+  ],
+  "judge": [
+    {"id": "J1", "why": "the window is not 5 minutes long yet", "samples": [[0, 1000]], "at": 240, "volume": 9000, "minutes": 5, "times": "3",
+     "waiting": "waiting_window"},
+    {"id": "J2", "why": "one window behind the window's start is no usual", "samples": [[0, 1000], [300, 6000]], "at": 600, "volume": 30000, "minutes": 5, "times": "3",
+     "waiting": "waiting_usual"},
+    {"id": "J3", "why": "10,000 a window before it, 30,000 in it: 3 times, on the edge", "samples": [[0, 1000], [600, 21000]], "at": 900, "volume": 51000, "minutes": 5, "times": "3",
+     "value": 30000, "up": 30000, "usual": 10000, "since": [0, 1000], "meets": true},
+    {"id": "J4", "why": "one short of the edge", "samples": [[0, 1000], [600, 21000]], "at": 900, "volume": 50999, "minutes": 5, "times": "3",
+     "value": 29999, "up": 30000, "usual": 10000, "since": [0, 1000], "meets": false},
+    {"id": "J5", "why": "the edge rounds up: 5,000.5 x 2.5 is 12,501.25", "samples": [[0, 1000], [600, 11001]], "at": 900, "volume": 23503, "minutes": 5, "times": "2.5",
+     "value": 12502, "up": 12502, "usual": 5001, "since": [0, 1000], "meets": true},
+    {"id": "J6", "why": "no volume traded before the window: no usual", "samples": [[0, 1000], [600, 1000]], "at": 900, "volume": 5000, "minutes": 5, "times": "2",
+     "waiting": "waiting_usual"},
+    {"id": "J7", "why": "the window starts at the newest pair at or before it (10 s early at most)", "samples": [[0, 1000], [690, 24000], [710, 25000]], "at": 1000, "volume": 55000, "minutes": 5, "times": "3",
+     "value": 31000, "up": 30000, "usual": 10000, "since": [0, 1000], "meets": true},
+    {"id": "J8", "why": "the pre-open auction's 5,00,000 in the open's first figure stays out of the usual", "samples": [[0, 500000], [600, 520000]], "at": 900, "volume": 550000, "minutes": 5, "times": "3",
+     "value": 30000, "up": 30000, "usual": 10000, "since": [0, 500000], "meets": true},
+    {"id": "J9", "why": "a 15-minute window counts its own usual", "samples": [[0, 1000], [1800, 61000]], "at": 2700, "volume": 121000, "minutes": 15, "times": "2",
+     "value": 60000, "up": 60000, "usual": 30000, "since": [0, 1000], "meets": true}
+  ],
+  "snap": [
+    {"id": "S1", "typed": "3", "shown": "3"},
+    {"id": "S2", "typed": "2.50", "shown": "2.5"},
+    {"id": "S3", "typed": "2.55", "shown": "2.6"},
+    {"id": "S4", "typed": "20", "shown": "20"},
+    {"id": "S5", "typed": " 4 ", "shown": "4"},
+    {"id": "S6", "typed": "1e2", "shown": null},
+    {"id": "S7", "typed": "-3", "shown": null},
+    {"id": "S8", "typed": "", "shown": null},
+    {"id": "S9", "typed": "1.2.3", "shown": null}
+  ]
+}

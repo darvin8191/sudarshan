@@ -156,7 +156,8 @@ class OwnerDesk:
     def health(self) -> dict[str, Any]:
         rt = self.rt
         return {"service": SERVICE, "market_alerts": "on", "market_state": rt.state,
-                "alerts_active": len(rt.book.alerts()), "instruments": len(rt.book.modes())}  # fmt: skip
+                "alerts_active": len(rt.book.alerts()), "instruments": len(rt.book.modes()),
+                "feed_iv_unit": rt.config.iv_unit or "not set"}  # fmt: skip
 
     async def call(self, op: str, message: Mapping[str, Any]) -> Any:
         return await getattr(self, f"_{op}")(message)
@@ -575,7 +576,7 @@ class OwnerDesk:
         now = rt.now_ms()
         state = {"enabled": True, "engine": self.engine_line(now), "segments": {},
                  "limits": self._limits(), "prefs": rt.prefs, "alerts": [], "last_event_id": 0,
-                 "server_time": now}  # fmt: skip
+                 "server_time": now, "iv": _iv_state(rt.config.iv_unit)}  # fmt: skip
         if not self._running(raising=False):
             return state
         store = rt.store
@@ -619,7 +620,7 @@ class OwnerDesk:
         rt = self._running()
         fields = _draft(message.get("alert"))
         now = rt.now_ms()
-        checked = self._expiry_check(_checked(fields, now))
+        checked = self._expiry_check(_checked(fields, now, self.rt.config.iv_unit))
         deadline = asyncio.get_running_loop().time() + CHANGE_WAIT_S
         async with self._turn(deadline):
             probe = _probe(checked, 0, "active")
@@ -668,7 +669,7 @@ class OwnerDesk:
     async def _edit(self, current: dict, version: int, fields: dict, now: int,
                     deadline: float) -> dict:  # fmt: skip
         rt = self.rt
-        checked = self._expiry_check(_checked(fields, now))
+        checked = self._expiry_check(_checked(fields, now, self.rt.config.iv_unit))
         if "ends" not in fields:  # an edit that does not name the end keeps it
             checked["ends_at"] = current["ends_at"]
         changed = spec.changes_condition(current, checked)
@@ -1211,9 +1212,16 @@ def _draft(value) -> dict[str, Any]:
     return {name: value[name] for name in DRAFT if name in value}
 
 
-def _checked(fields: Mapping[str, Any], now: int) -> dict[str, Any]:
+def _iv_state(unit: str | None) -> dict[str, Any]:
+    """Whether IV alerts can be set, with the reason when they cannot (the form greys the kind),
+    and the unit, so the page shows an IV from its own ticks in that unit and never guesses."""
+    return {"ready": unit is not None, "unit": unit,
+            "reason": "" if unit is not None else spec.IV_UNIT_NEEDED}  # fmt: skip
+
+
+def _checked(fields: Mapping[str, Any], now: int, iv_unit: str | None = None) -> dict[str, Any]:
     try:
-        return spec.check(fields, now)
+        return spec.check(fields, now, iv_unit=iv_unit)
     except spec.SpecError as exc:
         raise ApiError(400, "invalid", exc.message, exc.field) from None
 

@@ -62,14 +62,17 @@ export function PriceLine({
   feed,
   now,
   marketOpen,
+  ivUnit,
 }: {
   row: AlertRow
   line: SymbolData | undefined
   feed: FeedState
   now: number
   marketOpen: boolean | null
+  /** The unit the server says the feed's IV comes in; an IV is shown only when it is known. */
+  ivUnit?: 'fraction' | 'percent' | null
 }) {
-  const figure = measure(row, line?.data)
+  const figure = measure(row, line?.data, ivUnit)
   const tick = priceOf(line)
   const auction = auctionShown(row, feed, now)
   const fresh = statusLine({
@@ -121,6 +124,7 @@ export const AlertCard = memo(function AlertCard({
   feed,
   now,
   marketOpen,
+  ivUnit,
   engine,
   onOpen,
 }: {
@@ -131,6 +135,7 @@ export const AlertCard = memo(function AlertCard({
   feed: FeedState
   now: number
   marketOpen: boolean | null
+  ivUnit?: 'fraction' | 'percent' | null
   engine: StatusLine | null
   onOpen: (id: number) => void
 }) {
@@ -157,7 +162,14 @@ export const AlertCard = memo(function AlertCard({
       </span>
       <ConditionText row={row} className="text-sm" />
       {followed && (
-        <PriceLine row={row} line={line} feed={feed} now={now} marketOpen={marketOpen} />
+        <PriceLine
+          row={row}
+          line={line}
+          feed={feed}
+          now={now}
+          marketOpen={marketOpen}
+          ivUnit={ivUnit}
+        />
       )}
       {meta && (
         <span className="text-xs font-medium text-[color:var(--text-tertiary)]">{meta}</span>

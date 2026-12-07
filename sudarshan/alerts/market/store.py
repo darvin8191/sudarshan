@@ -80,6 +80,7 @@ from database.engine_factory import create_db_engine
 from sudarshan.alerts.market import migrations, spec
 from sudarshan.alerts.market.clock import Pause
 from sudarshan.alerts.market.engine import Fire, State, stop_reason
+from sudarshan.alerts.market.figures import Base
 from sudarshan.alerts.owner import _file_state
 from sudarshan.alerts.store import _cause, _private_file
 
@@ -150,6 +151,7 @@ alert_state = Table(
     "alert_state", meta,
     Column("alert_id", Integer, primary_key=True), Column("principal", String),
     *(Column(name, Integer) for name in STATE_FIELDS), Column("updated_at", Integer),
+    Column("base", String),  # step 3: an open interest alert's base for its session, as JSON
 )  # fmt: skip
 alert_event = Table(
     "alert_event", meta,
@@ -611,7 +613,7 @@ class MarketStore:
         query = select(alert_state).where(alert_state.c.principal == self._who(principal))
         with self._read() as conn:
             rows = conn.execute(query).mappings().all()
-        return {row["alert_id"]: State(*(row[name] for name in STATE_FIELDS)) for row in rows}
+        return {row["alert_id"]: _state(row) for row in rows}
 
     def save_states(self, principal: str, states: Mapping[int, tuple[int, State]], now: int) -> int:
         """The 1 s flush (Book.changed): alert id -> (the version it was judged at, its state).
@@ -1173,8 +1175,22 @@ def _deliveries_of(conn, who: str, ids: list[int]) -> dict[int, dict[str, dict[s
     return found
 
 
+def _state(row) -> State:
+    """A stored row as the engine's state, with an open interest alert's base when it has one
+    (a value this release cannot read is no base: the next figure sets one)."""
+    state = State(*(row[name] for name in STATE_FIELDS))
+    try:
+        kept = json.loads(row["base"]) if row["base"] else None
+        base = Base(int(kept[0]), int(kept[1]), int(kept[2]), str(kept[3])) if kept else None
+    except (ValueError, TypeError, IndexError, KeyError):
+        base = None
+    return state._replace(derived=base) if base is not None else state
+
+
 def _put_state(conn, who: str, alert_id: int, state: State, now: int) -> None:
-    values = dict(zip(STATE_FIELDS, state[:9], strict=True)) | {"updated_at": now}
+    base = state.derived if state.derived.__class__ is Base else None
+    values = dict(zip(STATE_FIELDS, state[:9], strict=True)) | {
+        "updated_at": now, "base": json.dumps(list(base)) if base is not None else None}  # fmt: skip
     stmt = sqlite_insert(alert_state).values(alert_id=alert_id, principal=who, **values)
     conn.execute(stmt.on_conflict_do_update(index_elements=["alert_id"], set_=values))
 

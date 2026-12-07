@@ -16,6 +16,7 @@ A value here the service cannot use keeps market alerts off and never stops orde
 | ``SUDARSHAN_MARKET_ALERTS_MAX_ACTIVE`` | ``500`` |
 | ``SUDARSHAN_MARKET_ALERTS_KEEP_DAYS`` | ``100`` (never under 90) |
 | ``SUDARSHAN_MARKET_ALERTS_REPLAY`` | ``0`` (tests only: trust a replay's health) |
+| ``SUDARSHAN_FEED_IV_UNIT`` | not set: IV alerts are refused when saved. ``fraction`` when the feed sends an option's IV as 0.185, ``percent`` when it sends 18.5; set it after reading one option's IV on a trading day |
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 from sudarshan.alerts.config import ConfigError, _switch, is_loopback_url
+from sudarshan.alerts.market.figures import IV_UNITS
 
 FEED_URL = "http://127.0.0.1:5580"
 FEED_ZMQ = "tcp://127.0.0.1:5581"
@@ -53,6 +55,17 @@ def http_port_of(env: Mapping[str, str] | None = None) -> int:
     return int(raw) if raw.isdigit() and 0 < int(raw) < 65536 else HTTP_PORT
 
 
+def iv_unit_of(env: Mapping[str, str] | None = None) -> str | None:
+    """The unit of the feed's IV, set by the owner and never guessed: "fraction" or "percent";
+    None when it is not set. ConfigError for any other value."""
+    raw = ((os.environ if env is None else env).get("SUDARSHAN_FEED_IV_UNIT") or "").strip().lower()
+    if not raw:
+        return None
+    if raw not in IV_UNITS:
+        raise ConfigError("SUDARSHAN_FEED_IV_UNIT must be fraction or percent, or left out")
+    return raw
+
+
 def _number(env: Mapping[str, str], name: str, default: int, low: int, high: int) -> int:
     raw = (env.get(name) or "").strip()
     if not raw:
@@ -76,6 +89,8 @@ class MarketSettings:
     max_active: int = 500
     keep_days: int = 100
     replay: bool = False
+    #: The feed's IV unit ("fraction" or "percent"); None: not set, IV alerts are refused.
+    iv_unit: str | None = None
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> MarketSettings:
@@ -100,4 +115,5 @@ class MarketSettings:
             max_active=_number(env, "SUDARSHAN_MARKET_ALERTS_MAX_ACTIVE", 500, 1, 2000),
             keep_days=_number(env, "SUDARSHAN_MARKET_ALERTS_KEEP_DAYS", 100, 90, 3650),
             replay=_switch(env, "SUDARSHAN_MARKET_ALERTS_REPLAY", False),
+            iv_unit=iv_unit_of(env),
         )

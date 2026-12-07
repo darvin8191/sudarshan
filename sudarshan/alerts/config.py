@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -33,6 +34,10 @@ LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost"}
 #: Which cancellations are sent: every one, or only those of an order that was part filled.
 CANCELLED_CHOICES = ("all", "part-filled")
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
+#: The owner's night hours for TRINETRA's messages (M10.9, M20.4): none unless alerts.env sets
+#: them, such as 22:30-07:00 (decision E1).
+NIGHT_HOURS = "SUDARSHAN_ALERTS_NIGHT_HOURS"
+_TIME_OF_DAY = re.compile(r"([01]?[0-9]|2[0-3]):([0-5][0-9])")
 _ON = {"1", "on", "true", "yes"}
 _OFF = {"0", "off", "false", "no"}
 
@@ -75,6 +80,32 @@ def _unless_off(env: Mapping[str, str], name: str) -> bool:
     """A switch that is on unless it clearly says off: another switch decides the rest, and this
     one can only take this service's part away. A mistyped one is on, never an error."""
     return (env.get(name) or "").strip().lower() not in _OFF
+
+
+def night_hours_setting(raw: str | None) -> tuple[tuple[int, int] | None, str | None]:
+    """The owner's night hours, (start, end) in minutes of the day IST (the night may pass
+    midnight), and the problem in words when the value cannot be read. Unset or empty: none, and
+    no problem. A value that cannot be read means none too, never an error: a setting of
+    TRINETRA's messages must not stop the order alerts."""
+    text = (raw or "").strip()
+    if not text:
+        return None, None
+    start, dash, end = text.partition("-")
+    first, last = _TIME_OF_DAY.fullmatch(start.strip()), _TIME_OF_DAY.fullmatch(end.strip())
+    if not dash or first is None or last is None:
+        return None, (
+            f"{NIGHT_HOURS}={text} is not two times of day, such as 22:30-07:00, so no night "
+            "hours are kept: TRINETRA's messages are sent at any hour. Correct it in alerts.env "
+            "and restart sudarshan-alerts."
+        )
+    hours = tuple(int(match[1]) * 60 + int(match[2]) for match in (first, last))
+    if hours[0] == hours[1]:
+        return None, (
+            f"{NIGHT_HOURS}={text} starts and ends at the same time, so no night hours are kept: "
+            "TRINETRA's messages are sent at any hour. Give two different times, such as "
+            "22:30-07:00, in alerts.env and restart sudarshan-alerts."
+        )
+    return (hours[0], hours[1]), None
 
 
 def switched_off(env: Mapping[str, str] | None = None) -> bool:
@@ -121,6 +152,11 @@ class Settings:
     #: sets; the desk reads it from the journal's /health), so this is on unless alerts.env says
     #: ``SUDARSHAN_JOURNAL=off``, which takes both away whatever the journal says.
     journal: bool = True
+    #: The owner's night hours (night_hours_setting): TRINETRA's messages that may wait are held
+    #: through them, never an order alert. None: none (the default, decision E1).
+    night_hours: tuple[int, int] | None = None
+    #: Why a night hours value set in alerts.env was not used, in words (shown on /health).
+    night_hours_problem: str | None = None
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
@@ -144,6 +180,9 @@ class Settings:
         window = window_setting(
             "SUDARSHAN_ALERTS_WINDOW", get("SUDARSHAN_ALERTS_WINDOW"), DEFAULT_WINDOW, log
         )
+        night_hours, night_problem = night_hours_setting(get(NIGHT_HOURS))
+        if night_problem:
+            log.warning(night_problem)
         return cls(
             enabled=_switch(env, "SUDARSHAN_ORDER_ALERTS", True),
             cancelled=cancelled,
@@ -161,6 +200,8 @@ class Settings:
             deployed_tag_file=Path(get("SUDARSHAN_DEPLOYED_TAG_FILE") or DEPLOYED_TAG_FILE),
             nudge_family=_soft_switch(env, "SUDARSHAN_FAMILY"),
             journal=_unless_off(env, "SUDARSHAN_JOURNAL"),
+            night_hours=night_hours,
+            night_hours_problem=night_problem,
         )
 
 

@@ -153,7 +153,7 @@ class MarketRuntime:
         self.clock = clock or self._replayed or (lambda: datetime.now(IST))
         calendar = TradingCalendar(alerts.holidays_file, alerts.extra_days_file, logger=log)
         self.days = Days(calendar)
-        self.book = Book()
+        self.book = Book(market.iv_unit)
         self.store: MarketStore | None = None
         self.link: FeedLink | None = None
         self.lane: MarketLane | None = None
@@ -693,7 +693,7 @@ class MarketRuntime:
         reason = words.status_reason(out.reason) if out.status else ""
         channels = self._channels_of(alert.id)
         record = (self.store.record_fire, OWNER, fire, out.state)
-        value, level = words.amount(alert, fire.value), words.amount(alert, fire.level)
+        value, level = words.amounts(alert, fire)
         if alert.kind == "time":  # no level; no value when its figures were withheld
             value, level = ("" if fire.blind else value), ""
         options = {"title": title, "detail": detail, "note": alert.note, "line": line,

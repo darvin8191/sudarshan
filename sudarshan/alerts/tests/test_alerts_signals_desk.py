@@ -72,8 +72,9 @@ def store(tmp_path):
     held.close()
 
 
-def desk_for(store, sender, clock=None, pacer=None) -> SignalsDesk:
-    return SignalsDesk(store, sender, lambda: True, clock or Now(), pacer or Pacer())
+def desk_for(store, sender, clock=None, pacer=None, night_hours=None) -> SignalsDesk:
+    return SignalsDesk(store, sender, lambda: True, clock or Now(), pacer or Pacer(),
+                       night_hours=night_hours)  # fmt: skip
 
 
 async def running(desk):
@@ -307,12 +308,13 @@ def test_a_signal_gives_way_to_waiting_order_alerts(quick, store):
     asyncio.run(scenario())
 
 
-def test_night_hours_are_off_until_they_are_built(quick, store):
-    assert signals_desk.NIGHT_HOURS is None
+def test_no_night_hours_unless_they_are_set(quick, store):
+    """SUDARSHAN_ALERTS_NIGHT_HOURS not set (decision E1): a night item goes at night too."""
 
     async def scenario():
         sender = Sender()
         desk = desk_for(store, sender, clock=Now(NIGHT_AT))
+        assert desk.night_hours is None
         task = await running(desk)
         try:
             await desk.relay(relay_message([change(1, night=True, at_ms=NIGHT_MS)]))
@@ -323,13 +325,11 @@ def test_night_hours_are_off_until_they_are_built(quick, store):
     asyncio.run(scenario())
 
 
-def test_with_night_hours_set_all_but_act_alerts_wait_for_the_morning(quick, store, monkeypatch):
-    monkeypatch.setattr(signals_desk, "NIGHT_HOURS", NIGHT)
-
+def test_with_night_hours_set_all_but_act_alerts_wait_for_the_morning(quick, store):
     async def scenario():
         clock = Now(NIGHT_AT)
         sender = Sender()
-        desk = desk_for(store, sender, clock=clock)
+        desk = desk_for(store, sender, clock=clock, night_hours=NIGHT)
         task = await running(desk)
         try:
             await desk.relay(relay_message(
@@ -346,6 +346,61 @@ def test_with_night_hours_set_all_but_act_alerts_wait_for_the_morning(quick, sto
             clock.at = ist(2026, 11, 17, 7, 0, 1)  # morning: the held ones go, the 30 minutes
             desk._wake.set()  # counting from 07:00, not from 23:30
             await wait_until(lambda: len(sender.texts) == 4, 3)
+            assert desk.stats["stale"] == 0
+        finally:
+            await cancel_and_wait(task)
+
+    asyncio.run(scenario())
+
+
+def test_an_item_at_06_59_waits_one_minute_not_a_day(quick, store):
+    """M10.9, M20.4: the night ends at 07:00 of the same morning. A rule that read 06:59 as the
+    start of a night would hold it to 07:00 of the next day, and the item would never go."""
+    before = ist(2026, 11, 17, 6, 59)
+
+    async def scenario():
+        clock = Now(before)
+        sender = Sender()
+        desk = desk_for(store, sender, clock=clock, night_hours=NIGHT)
+        task = await running(desk)
+        try:
+            at_ms = int(before.timestamp() * 1000)
+            await desk.relay(relay_message([change(1, night=True, at_ms=at_ms)]))
+            (held,) = desk._queue.values()
+            assert held.ready == ist(2026, 11, 17, 7, 0).timestamp()
+            await asyncio.sleep(0.2)
+            assert sender.texts == []
+            clock.at = ist(2026, 11, 17, 7, 0, 1)
+            desk._wake.set()
+            await wait_until(lambda: len(sender.texts) == 1, 3)
+            assert desk.stats["stale"] == 0
+        finally:
+            await cancel_and_wait(task)
+
+    asyncio.run(scenario())
+
+
+def test_a_night_item_at_23_10_waits_to_07_00_and_its_30_minutes_count_from_there(quick, store):
+    late = ist(2026, 11, 16, 23, 10)
+
+    async def scenario():
+        clock = Now(late)
+        sender = Sender()
+        desk = desk_for(store, sender, clock=clock, night_hours=NIGHT)
+        task = await running(desk)
+        try:
+            at_ms = int(late.timestamp() * 1000)
+            await desk.relay(relay_message(
+                [change(1, night=True, at_ms=at_ms)],
+                [alert("a-act", night=True, at_ms=at_ms)],
+            ))  # fmt: skip
+            await wait_until(lambda: len(sender.texts) == 1, 3)  # the act alert, at once
+            assert sender.texts[0].split("\n")[1].endswith("Act: FII selling quickens")
+            held = next(m for m in desk._queue.values() if m.kind == "change")
+            assert held.ready == ist(2026, 11, 17, 7, 0).timestamp()
+            clock.at = ist(2026, 11, 17, 7, 29)  # eight hours after it, 29 minutes after 07:00
+            desk._wake.set()
+            await wait_until(lambda: len(sender.texts) == 2, 3)
             assert desk.stats["stale"] == 0
         finally:
             await cancel_and_wait(task)
