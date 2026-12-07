@@ -148,6 +148,22 @@
       ],
       "last_fill": null,
       "want": {"checked": true, "held": 0, "stops": [], "targets": [], "covered_stop": 0, "covered_target": 0, "excess_stop": 0, "excess_target": 0, "leftover": [], "effect": null}
+    },
+    {
+      "name": "a quantity held that is not a finite number is not checked",
+      "held": {"MIS": "Infinity"},
+      "orders": [],
+      "last_fill": null,
+      "want": {"checked": false, "held": null, "stops": [], "targets": [], "covered_stop": 0, "covered_target": 0, "excess_stop": 0, "excess_target": 0, "leftover": [], "effect": null}
+    },
+    {
+      "name": "an order's remaining quantity that is not a finite number is not checked",
+      "held": {"MIS": 65},
+      "orders": [
+        {"id": "S1", "side": "SELL", "remaining": "-Infinity", "pricetype": "SL", "trigger": 88.0, "price": 87.1, "product": "MIS", "placed_at": 100}
+      ],
+      "last_fill": null,
+      "want": {"checked": false, "held": null, "stops": [], "targets": [], "covered_stop": 0, "covered_target": 0, "excess_stop": 0, "excess_target": 0, "leftover": [], "effect": null}
     }
   ]
 }

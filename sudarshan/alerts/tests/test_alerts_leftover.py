@@ -163,6 +163,27 @@ def test_a_delivery_sale_from_holdings_is_left_out():
     assert len(lines(judged, TODAY)) == 1
 
 
+def test_a_short_with_too_many_buy_stops_is_said_as_short_never_you_hold():
+    """v0.23.0 server review L5."""
+    rows = [position(quantity=-65, day_buy=0, day_sell=65)]
+    sold = order("e1", "complete", "SELL", "10:00:00")
+    cover_stop = order("s1", "open", "BUY", "10:01:00", pricetype="SL", trigger_price=132.0,
+                       price=133.0, quantity=130)  # fmt: skip
+    assert told(rows, [sold, cover_stop]) == [
+        f"More than you are short: {NAME}: you are short 65, but BUY stops for 130 are working. "
+        "The extra 65 would open a long position. Cancel or reduce one in Orders."
+    ]
+
+
+def test_a_quantity_that_is_not_a_finite_number_is_not_checked():
+    """v0.23.0 server review L2: ``int(float("inf"))`` raised, and the look was lost."""
+    for bad in ("inf", "-Infinity", float("inf")):
+        odd = judge(KEY, books([position(quantity=bad)], [ENTRY, stop(), target()]), {}, TODAY)
+        assert odd.answer["checked"] is False and lines(odd, TODAY) == []
+        odd = judge(KEY, books([position()], [ENTRY, stop(quantity=bad), target()]), {}, TODAY)
+        assert odd.answer["checked"] is False and lines(odd, TODAY) == []
+
+
 def test_a_books_time_is_read_as_ist_or_not_at_all():
     at = ist(2026, 10, 21, 10, 42, 5).timestamp()
     for text in ("21-Oct-2026 10:42:05", "2026-10-21 10:42:05", "10:42:05", "10:42:05 21-10-2026"):
@@ -261,7 +282,27 @@ def test_books_that_cannot_be_read_send_nothing_and_are_counted(tmp_path, quick_
 
     with caplog.at_level("INFO", logger="sudarshan.alerts"):
         asyncio.run(scenario())
-    assert "Orders left working were not checked (1 times today)" in caplog.text
+    # review L6: the count is since the service started, and says so
+    assert "Orders left working were not checked (1 times since this service started)" in caplog.text
+    assert "times today" not in caplog.text
+
+
+def test_a_fill_whose_instrument_the_books_do_not_name_is_not_checked(tmp_path, quick_looks, caplog):
+    """v0.23.0 server review L7: the stream's symbol fell back to the broker's own, so no book
+    row matched; the look answered "checked, nothing" and nothing counted on /health."""
+
+    async def scenario():
+        read = Reads(FLAT)
+        desk, queued = _desk(tmp_path, read)
+        desk.note(update("t1", symbol="NIFTY 25900 CE 21 OCT 26"), FILL)
+        await _run(desk, lambda: read.calls == 2)  # the look, and the one further look
+        assert queued == [] and desk.health()["not_checked"] == 2
+        assert desk.health()["waiting"] == 0
+        desk.store.close()
+
+    with caplog.at_level("INFO", logger="sudarshan.alerts"):
+        asyncio.run(scenario())
+    assert "was not found in the order book under the name the stream gave" in caplog.text
 
 
 def test_one_further_look_when_the_first_could_not_be_worked_out(tmp_path, quick_looks):

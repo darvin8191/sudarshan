@@ -72,7 +72,8 @@ def _whole(value: Any) -> int | None:
         number = float(value)
     except (TypeError, ValueError):
         return None
-    if number != number or number != int(number):
+    # not a finite number (v0.23.0 server review L2: int(inf) raises): not checked
+    if number != number or abs(number) == float("inf") or number != int(number):
         return None
     return int(number)
 
