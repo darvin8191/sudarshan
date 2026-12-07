@@ -2,7 +2,7 @@ import { AlertTriangle } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { tradingApi } from '@/api/trading'
-import { onModeChange } from '@/stores/themeStore'
+import { onModeChange, useThemeStore } from '@/stores/themeStore'
 import { AccessNotice } from '@/sudarshan/AccessNotice'
 import { usePriceAccess } from '@/sudarshan/access'
 import { useBookSync } from '@/sudarshan/books/useBookSync'
@@ -81,6 +81,7 @@ export default function Dashboard() {
   const [market, setMarket] = useState<MarketCalendar>(CALENDAR_LOADING)
   const day = useIstDay()
   const { isOpen: marketOpen, anyOpen } = useMarketOpen(market)
+  const appMode = useThemeStore((state) => state.appMode) // SUDARSHAN N12.4
   const portfolioCard = usePortfolioCard() // SUDARSHAN M3.11
   const anyMarketOpen = useRef(anyOpen)
   useEffect(() => {
@@ -278,6 +279,8 @@ export default function Dashboard() {
               syncFailed={error !== null}
               onRetry={fetchFundsData}
               marketOpen={marketOpen}
+              // SUDARSHAN N12.4: the journal's day record is Live only
+              dayLine={appMode === 'live'}
             />
           )}
           {/* SUDARSHAN M3.11: the Portfolio card, beside the Holdings card while the owner's

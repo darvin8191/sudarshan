@@ -112,7 +112,8 @@ def test_every_op_of_the_table_has_its_route():
         "state", "trips", "trip_get", "trip_update", "tags_list", "tag_create", "tag_update",
         "playbooks_list", "playbook_create", "playbook_update", "analytics", "reports_list",
         "report_get", "report_file", "report_build", "settings_get", "settings_set",
-        "reconcile_now", "charges_reconcile", "charges_estimate",
+        "reconcile_now", "charges_reconcile", "charges_estimate", "day_curve",
+        "day_levels_get", "day_levels_set",
     }  # fmt: skip
 
 
@@ -766,3 +767,33 @@ def test_the_owner_is_the_admin_user():
     from database.user_db import find_user_by_username
 
     assert find_user_by_username().username == OWNER
+
+
+# ---- N12: the day's recorded P&L and its levels -------------------------------------------------
+DAY_OPS = [spec for spec in OPS if spec.name in ("day_curve", "day_levels_get", "day_levels_set")]
+
+
+def test_the_days_three_routes_are_the_owners_alone(bridge, journal):
+    """A family viewer's session is refused on each of the three (403), reading included, and
+    nothing reaches the service; the owner's goes through as its op."""
+    assert [(s.method, s.route, s.cls) for s in DAY_OPS] == [
+        ("GET", "/day", "read"), ("GET", "/day/levels", "read"), ("PUT", "/day/levels", "write"),
+    ]  # fmt: skip
+    login_session(bridge, VIEWER)
+    headers = csrf_headers(bridge)
+    for spec in DAY_OPS:
+        response = send(bridge, spec, headers, json=body_of(spec))
+        assert response.status_code == 403, spec.name
+        assert error_of(response)["code"] == "forbidden"
+    assert journal.calls == []
+    headers = as_owner(bridge)
+    for spec in DAY_OPS:
+        assert send(bridge, spec, headers, json=body_of(spec)).status_code == 200, spec.name
+    assert [op for op, _ in journal.calls] == [s.name for s in DAY_OPS]
+
+
+def test_setting_a_level_needs_the_csrf_token(bridge, journal):
+    login_session(bridge)
+    (spec,) = [s for s in DAY_OPS if s.method == "PUT"]
+    response = send(bridge, spec, json={"version": 1, "loss_paise": 500_000})
+    assert response.status_code == 400 and journal.calls == []

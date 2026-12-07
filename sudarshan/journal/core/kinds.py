@@ -121,6 +121,11 @@ TAG_KINDS = ("mistake", "label")
 TAG_COLOURS = ("brand", "gold", "info", "neutral", "loss")
 REPORT_KINDS = ("brief", "eod", "weekly", "monthly", "fy", "records")
 REPORT_STATUSES = ("ready", "sent", "text_only", "not_sent")
+#: Kept in the report archive and sent by the report desk, but a message, not a report: never
+#: listed on the Reports page and never built on request (N12.3: a day's P&L level reached).
+NOTICE_KINDS = ("day_level",)
+#: The day's P&L levels (N12.3): each speaks once a day.
+LEVEL_NAMES = ("loss", "profit", "giveback")
 #: ``options_exercise``: an option exercised or assigned (its own STT rate; last, so the first
 #: four stay the traded segments every statutory row covers).
 CHARGE_SEGMENTS = (
@@ -183,6 +188,9 @@ OP_NAMES = (
     "reconcile_now",
     "charges_reconcile",
     "charges_estimate",
+    "day_curve",
+    "day_levels_get",
+    "day_levels_set",
     "delivery",
     "family_day",
     "nudge",
@@ -215,6 +223,7 @@ ENUMS = {
     "DurationState": DURATION_STATES,
     "Cls": tuple(LIMITS_PER_MIN),
     "NudgeKind": NUDGE_KINDS,
+    "LevelName": LEVEL_NAMES,
 }
 
 RECORDS = {
@@ -334,6 +343,20 @@ RECORDS = {
     # closed on that day; won and lost are those whose net (after est. charges) is above or
     # below zero, so a flat trade is in ``trades`` and in neither of the other two.
     "FamilyCounts": "day:int, trades:int, won:int, lost:int",
+    # The day's P&L as the journal recorded it (N12): from the owner's fills, before charges,
+    # Live only. ``points`` are the kept minutes (``minute`` after IST midnight); a minute with
+    # no row carries the one before it, and one that is not ``complete`` had a price older than
+    # 60 s (drawn as a gap, never a zero). ``now`` is the figure of this instant, or null when
+    # today has none; ``waiting`` how many open trades have no price young enough.
+    "DayPoint": "minute:int, pnl_paise:int, complete:bool",
+    "DayMark": "pnl_paise:int, at_ms:int",
+    "DayNow": "pnl_paise:int, open_trades:int, closed_trades:int, fresh:bool, waiting:int, "
+    "approximate:bool, at_ms:int",
+    "DayCurve": "day:int, points:DayPoint[], best:DayMark|null, worst:DayMark|null, "
+    "now:DayNow|null",
+    # The levels the owner typed (null: not set), and which of them have spoken today.
+    "DayLevels": "loss_paise:int|null, profit_paise:int|null, giveback_pct:int|null, "
+    "giveback_floor_paise:int|null, version:int, spoken:LevelName[]",
     "State": "enabled:bool, fills_today:int, open_trips:int, last_reconcile_ms:int|null, "
     "limits:Limits",
     "Limits": ", ".join(f"{k}:int" for k in LIMITS),
@@ -482,6 +505,12 @@ OPS = (
     OpSpec("charges_estimate", "GET", "/charges/estimate", "read",
            "exchange:string, symbol:string, action:Action, quantity:int, price_u:int, "
            "product:string", "OrderCharges"),
+    # N12: the day's recorded P&L, and the levels it is told at (owner only, as every route).
+    OpSpec("day_curve", "GET", "/day", "read", "", "DayCurve"),
+    OpSpec("day_levels_get", "GET", "/day/levels", "read", "", "DayLevels"),
+    OpSpec("day_levels_set", "PUT", "/day/levels", "write",
+           "version:int, loss_paise?:int|null, profit_paise?:int|null, "
+           "giveback_pct?:int|null, giveback_floor_paise?:int|null", "Done"),
 )  # fmt: skip
 #: Ops that no route of the bridge carries: the alerts desk, the family service and the alerts'
 #: nudge call them. A nudge's three fields sit in the seal itself, beside ``op`` (alerts/nudge.py).

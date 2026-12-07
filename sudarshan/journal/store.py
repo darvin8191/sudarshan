@@ -79,6 +79,7 @@ FLAG_COLUMNS = frozenset(
         "approximate",
         "charges_modelled",
         "announced_partial",
+        "complete",
     }
 )
 #: Never leave the store in a row: who owns it, the client's retry key, and a report's file
@@ -1030,6 +1031,99 @@ class Tx:
             .distinct()
         )  # fmt: skip
         return {int(day): str(basis) for day, basis in self.conn.execute(query)}
+
+    # ---- the day's P&L by the minute, and the previous closes it is measured from (N12.2) ----
+    def day_minutes(self, mode: str, day: int) -> list[dict[str, Any]]:
+        """The kept minutes of a day, in order."""
+        t = self._t("day_minute")
+        found = self.conn.execute(
+            select(t).where(self._mine(t), t.c.mode == mode, t.c.day == day).order_by(t.c.minute)
+        ).mappings()
+        return [self.out(row) for row in found]
+
+    def day_minute_put(self, mode: str, day: int, row: Mapping[str, Any], now: int) -> None:
+        """One minute's row; a second write of the same minute replaces it."""
+        t = self._t("day_minute")
+        self.conn.execute(
+            delete(t).where(
+                self._mine(t), t.c.mode == mode, t.c.day == day, t.c.minute == row["minute"]
+            )
+        )
+        self.conn.execute(
+            insert(t).values(**row, principal=self.who, mode=mode, day=day, created_at=now,
+                             updated_at=now)  # fmt: skip
+        )
+
+    def day_minutes_forget(self, before_day: int) -> int:
+        """Retention: the minutes and the previous closes of days before ``before_day`` go."""
+        gone = 0
+        for name in ("day_minute", "day_base"):
+            t = self._t(name)
+            gone += int(
+                self.conn.execute(delete(t).where(self._mine(t), t.c.day < before_day)).rowcount
+                or 0
+            )
+        return gone
+
+    def day_bases(self, mode: str, day: int) -> dict[str, int]:
+        """Each instrument's previous close as the feed gave it on ``day``."""
+        t = self._t("day_base")
+        found = self.conn.execute(
+            select(t.c.instrument_key, t.c.close_u).where(
+                self._mine(t), t.c.mode == mode, t.c.day == day
+            )
+        )
+        return {str(key): int(close) for key, close in found}
+
+    def day_bases_put(self, mode: str, day: int, closes: Mapping[str, int], now: int) -> None:
+        """Keep each instrument's previous close for ``day``; the first one kept stays."""
+        t = self._t("day_base")
+        have = self.day_bases(mode, day)
+        for key, close in closes.items():
+            if key in have:
+                continue
+            self.conn.execute(
+                insert(t).values(principal=self.who, mode=mode, day=day, instrument_key=key,
+                                 close_u=int(close), created_at=now, updated_at=now)  # fmt: skip
+            )
+
+    def day_levels_spoken(self, day: int) -> dict[str, int]:
+        """What each of the day's P&L levels was when it last spoke on ``day`` (N12.3): the
+        furthest one kept in the archive, by name. A level with no row has not spoken."""
+        t = self._t("report")
+        found = self.conn.execute(
+            select(t.c.period_key).where(
+                self._mine(t), t.c.kind == "day_level", t.c.period_key.like(f"{int(day)}-%")
+            )
+        )
+        out: dict[str, int] = {}
+        for (key,) in found:
+            _, name, level = str(key).split("-", 2)
+            if level.isdecimal():
+                out[name] = max(out.get(name, 0), int(level))
+        return out
+
+    def day_trades(self, mode: str, day: int) -> list[dict[str, Any]]:
+        """The trades that have a part in ``day``: every open one, and each closed on that day,
+        with their legs as ``{role, qty, price_u, day}``."""
+        t = self._t("round_trip")
+        found = self.conn.execute(
+            select(t).where(
+                self._mine(t),
+                t.c.mode == mode,
+                (t.c.status == "open") | ((t.c.status == "closed") & (t.c.close_day == day)),
+            ).order_by(t.c.id)
+        ).mappings()
+        out = []
+        for row in found:
+            trip = self.out(row)
+            trip["legs"] = [
+                {"role": leg["leg_role"], "qty": leg["leg_qty"], "price_u": leg["price_u"],
+                 "day": leg["day"]}
+                for leg in self.legs_of(trip["id"])
+            ]  # fmt: skip
+            out.append(trip)
+        return out
 
     # ---- the job log (shared: belongs to no one) ----
     def job_get(self, name: str, day: int) -> dict[str, Any] | None:

@@ -4,6 +4,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useMarketData } from '@/hooks/useMarketData'
 import { cn } from '@/lib/utils'
 import { istTime } from '@/sudarshan/books/time'
+import { DayLine } from '@/sudarshan/journal/DayLine'
 import { directionOf, formatRupees, toNumber } from './format'
 import { useNow } from './hooks'
 import { LiveLine } from './LiveLine'
@@ -72,6 +73,11 @@ interface PnlCardProps {
   /** What a family member's mask hides in the position rows (design 7). */
   mask?: RowMask
   marketOpen?: MarketOpen
+  /**
+   * SUDARSHAN N12.4: draw the day's recorded P&L (the journal's, from the owner's fills) under
+   * the total. The owner's Live dashboard alone sets it; without it nothing is read.
+   */
+  dayLine?: boolean
 }
 
 const NOT_KNOWN: MarketOpen = () => null
@@ -96,6 +102,7 @@ export function PnlCard({
   onRetry,
   mask,
   marketOpen = NOT_KNOWN,
+  dayLine = false,
 }: PnlCardProps) {
   const held = useMemo(() => openPositions(positions?.positions ?? []), [positions])
   const symbols = useMemo(() => held.map(({ symbol, exchange }) => ({ symbol, exchange })), [held])
@@ -183,6 +190,20 @@ export function PnlCard({
             </strong>
           </span>
         </p>
+      )}
+
+      {/* SUDARSHAN N12.4 (M3.3): the day's path as the journal recorded it; its end moves with ticks. */}
+      {showFigures && dayLine && (
+        <DayLine
+          cardPnl={pnl}
+          ticking={line.kind === 'live'}
+          at={latest(move.lastTickAt, syncedAt) ?? now}
+          marketOpen={() =>
+            held.length > 0
+              ? anyOpen(held.map((position) => marketOpen(position.exchange)))
+              : marketOpen('NSE')
+          }
+        />
       )}
 
       {showFigures && positions && held.length === 0 && (

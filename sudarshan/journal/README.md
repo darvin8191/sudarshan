@@ -116,6 +116,47 @@ short, and a delivery sale of shares held before is still listed apart. Limit: a
 both in one share with unequal quantities (shorted intraday and also bought for delivery) is
 taken as delivery whole; check that share against the Upstox app.
 
+## The day's P&L, recorded (N12, M16.6)
+
+Inside the journal service, behind no switch of its own (`daywatch.py`; the rule is
+`core/daywatch.py`, vectors `tests/vectors/daywatch.json`). It needs no new socket, client or
+claim: it reads the ticks the journal already follows for MAE and MFE.
+
+- **The figure** is from the journal's own live trades, before charges: what was sold today, what
+  is still open at the last price, less what was bought today and what was held at the previous
+  close. A trade carried from an earlier day counts only what it moved today. Sandbox trades
+  never count, and neither do positions the journal did not see opened. It is not Upstox's own
+  figure: the two can differ by a carried position's mark and by positions the journal left out.
+- **The previous close** is the price feed's (`cp` on a tick), kept in `day_base` the first time
+  it is seen after the instrument's session started. Without one a carried trade is measured
+  from its entry average and the figure is marked approximate.
+- **A day starts with its market.** Nothing is recorded or judged for a carried trade between
+  midnight and its exchange's open.
+- **Fresh.** While an exchange trades, a figure counts as complete only when each open trade's
+  price is at most 60 s old: sent by the feed in that time, or vouched for by the feed's health
+  message (its market data connection heard from Upstox within 60 s, the key in the claim the
+  feed accepted). Otherwise the minute is kept as incomplete and `/health` says
+  `day_watch: "waiting for a price on N open trades"`. The journal claims at most 50 keys at the
+  feed; with more open trades than that the rest have no price and the figure stays incomplete.
+- **Rows.** `day_minute` (schema step 7) gets a row for a minute whose figure changed: the last
+  fresh figure, the count of open trades, the complete mark and the minute's high and low.
+  400 days are kept. A restart reads the day's rows and previous closes back.
+- **Levels** (`day_levels_get`, `day_levels_set`; bridge `GET` and `PUT
+  /sudarshan/journal/api/day/levels`, owner only). A loss level, a profit level and "gave back"
+  (a share of the day's best, once the best has passed a sum) sit in the owner's settings
+  document; none is set until he types one, and nothing is sent while none is set. A level is
+  judged on a fresh figure only, once the day has started, and speaks once an India date: its
+  message is a `day_level` row in the report archive (`<day>-<name>-<level>`), announced to the
+  alerts' report desk by the reports' own claim, so a restart never repeats it. A level changed
+  that day speaks again only when the new one is further out. The message goes in the reports
+  lane (the desk looks every 15 s and gives way to order and market alerts) and carries the
+  instant of the figure. A `day_level` row is never listed on the Reports page.
+- **The record on the phone** (`day_curve`, `GET /sudarshan/journal/api/day`): today's kept
+  minutes, the best and the worst, and the figure of this instant.
+- **The Day report** gains one line from the record when the day has one: "Day's path: best
+  +₹4,200.00 at 10:42 · worst −₹1,150.00 at 09:31 · 12 minutes below zero" (complete minutes
+  that ended below zero).
+
 ## Units
 
 | what | unit | name |
@@ -142,7 +183,8 @@ taken as delivery whole; check that share against the Upstox app.
 
 state, trips, trip_get, trip_update, tags_list, tag_create, tag_update, playbooks_list,
 playbook_create, playbook_update, analytics, reports_list, report_get, report_file, report_build,
-settings_get, settings_set, reconcile_now, delivery, family_day. The table with methods, routes,
+settings_get, settings_set, reconcile_now, day_curve, day_levels_get, day_levels_set,
+delivery, family_day. The table with methods, routes,
 requests and answers is `OPS` in `core/kinds.py`.
 
 ## The TypeScript twin

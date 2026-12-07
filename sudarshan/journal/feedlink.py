@@ -141,6 +141,22 @@ class FeedLink:
                 out.append((topic, frame[1]))
         return out
 
+    async def snapshot(self, keys: Iterable[str]) -> dict[str, Any]:
+        """The feed's last tick of each key (N12.2: one read for a key with no price yet, a
+        first snapshot and never a poll); {} when the feed does not answer."""
+        wanted = sorted(set(keys))
+        if not wanted:
+            return {}
+        try:
+            answer = await self.client.get(
+                f"{self.http_url}/snapshot", params={"keys": ",".join(wanted)},
+                follow_redirects=False,
+            )  # fmt: skip
+            ticks = answer.json().get("ticks") if answer.status_code == 200 else None
+        except (httpx.HTTPError, ValueError, AttributeError):
+            return {}
+        return ticks if isinstance(ticks, dict) else {}
+
     async def put_claims(self, keys: Iterable[str]) -> None:
         await self._call("PUT", {"keys": dict.fromkeys(keys, MODE)})
 
@@ -261,6 +277,9 @@ class Excursions:
         self.due = asyncio.Event()
         self._said: dict[str, float] = {}
         self._sync_lock = asyncio.Lock()
+        #: N12.2: called with every tick of a followed key, and with every health document.
+        self.tick_taps: list[Any] = []
+        self.health_taps: list[Any] = []
 
     # ---- the open trips ------------------------------------------------------------------------
     async def sync(self, mode: str | None = None, days: set[int] | None = None) -> None:
@@ -314,6 +333,8 @@ class Excursions:
 
     # ---- ticks ---------------------------------------------------------------------------------
     def on_tick(self, key: str, payload: bytes) -> None:
+        for tap in self.tick_taps:  # N12.2: the day's P&L reads the same ticks
+            tap(key, payload)
         point = tick_point(payload)
         if point is None:
             return
@@ -331,6 +352,8 @@ class Excursions:
             doc = json.loads(payload)
         except ValueError:
             return
+        for tap in self.health_taps:  # N12.2
+            tap(doc)
         started = doc.get("started_at") if isinstance(doc, dict) else None
         if isinstance(started, str) and started != self.started_at:
             if self.started_at is not None:

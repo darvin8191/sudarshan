@@ -17,6 +17,8 @@ Routes, all under /sudarshan/journal/api (design 7.3; the op names are the journ
     GET    /playbooks             playbooks_list   POST   /reconcile         reconcile_now
     POST   /playbooks             playbook_create  GET    /charges/reconcile charges_reconcile
     PATCH  /playbooks/<id>        playbook_update  GET    /charges/estimate  charges_estimate
+    GET    /day                   day_curve        GET    /day/levels        day_levels_get
+    PUT    /day/levels            day_levels_set
 
 Each route is checked in this order: an OpenAlgo session (401), the owner himself (403 for any
 other session, reading included), CSRF on writes (the app's CSRFProtect), and a limiter on the
@@ -144,6 +146,10 @@ OPS = (
     OpSpec("reconcile_now", "POST", "/reconcile", "reconcile"),
     OpSpec("charges_reconcile", "GET", "/charges/reconcile", "read", (("fy", "int"),)),
     OpSpec("charges_estimate", "GET", "/charges/estimate", "read", _ESTIMATE_QUERY),
+    # N12: the day's recorded P&L and the levels it is told at (owner only, as every route)
+    OpSpec("day_curve", "GET", "/day", "read"),
+    OpSpec("day_levels_get", "GET", "/day/levels", "read"),
+    OpSpec("day_levels_set", "PUT", "/day/levels", "write"),
 )
 
 #: The codes the page acts on. ``not_confirmed``, ``unauthorized``, ``forbidden`` and
