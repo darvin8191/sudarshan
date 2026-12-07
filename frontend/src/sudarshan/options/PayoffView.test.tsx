@@ -32,6 +32,8 @@ vi.mock('@/components/auth/AuthSync', () => ({ syncSession: vi.fn(async () => {}
 vi.mock('@/components/socket/SocketProvider', () => ({
   useSocketContext: () => ({ playAlertSound: () => {}, socket: null }),
 }))
+const post = vi.hoisted(() => vi.fn())
+vi.mock('@/api/client', () => ({ apiClient: { post }, webClient: {} }))
 const book = vi.hoisted(() => ({ getPositions: vi.fn() }))
 vi.mock('@/api/trading', () => ({ tradingApi: { getPositions: book.getPositions } }))
 
@@ -108,6 +110,7 @@ beforeEach(() => {
   listingRead.mockReset().mockResolvedValue({ state: 'ok', words: null, listing: LISTING })
   chainRead.mockReset().mockResolvedValue({ state: 'ok', words: null, chain: chainOf() })
   vi.mocked(readFallback).mockReset().mockResolvedValue(null)
+  post.mockReset().mockResolvedValue({ data: { status: 'error' } })
   book.getPositions.mockReset().mockResolvedValue({ status: 'success', data: SPREAD })
 })
 
@@ -127,6 +130,9 @@ describe('the payoff of what is held', () => {
     // 25,912.35 is 12.35 over the bought strike: (12.35 - 102.40 + 58.20) x 65.
     expect(figure(/If it stops at 25,912.35/)).toBe(`${MINUS}₹2,070.25`)
     expect(document.querySelectorAll('[data-payoff-leg]')).toHaveLength(2)
+    // What is held is already traded: no margin line and no tickets.
+    expect(document.querySelector('[data-payoff-margin]')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Trade the legs' })).toBeNull()
     expect(screen.getByText(/at ₹102.40/)).toBeInTheDocument()
     expect(chainRead.mock.calls[0].slice(0, 3)).toEqual(['NFO', 'NIFTY', '2026-11-17'])
   })
@@ -281,6 +287,9 @@ describe('the payoff of picked legs', () => {
     expect(screen.getByText(/2 x 25,900 PE/)).toBeInTheDocument()
     expect(figure('Most it can make')).toBe('not limited')
     expect(book.getPositions).not.toHaveBeenCalled()
+    // N11.3: a picked set says its margin and offers its tickets.
+    expect(document.querySelector('[data-payoff-margin]')).not.toBeNull()
+    expect(screen.getByRole('button', { name: 'Trade the legs' })).toBeEnabled()
   })
 
   it('a link that names no legs says where to pick them', async () => {

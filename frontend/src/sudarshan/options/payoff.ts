@@ -49,6 +49,8 @@ export interface PayoffLeg {
   iv: number | null
   /** When the contract stops trading, epoch ms; null takes 15:30 in India on its expiry day. */
   stopsAt: number | null
+  /** The contract's tick size, for the ticket a leg opens; null when not read. */
+  tickSize: number | null
 }
 
 /** A row that could not become a leg, with why in a trader's words. */
@@ -65,6 +67,7 @@ export interface Legs {
 /** What the chain knows of a contract that the positions book does not. */
 export interface LegFacts {
   lot: number | null
+  tick?: number | null
   last?: number | null
   iv?: number | null
   stopsAt?: number | null
@@ -146,6 +149,7 @@ export function legsOfPositions(
       last: positive(facts?.last) ?? positive(toNumber(row.ltp)),
       iv: positive(facts?.iv),
       stopsAt: facts?.stopsAt ?? null,
+      tickSize: positive(facts?.tick),
     })
   }
   return { legs, leftOut }
@@ -198,6 +202,7 @@ export function legsOfPicks(
       last,
       iv: positive(facts?.iv),
       stopsAt: facts?.stopsAt ?? null,
+      tickSize: positive(facts?.tick),
     })
   }
   return { legs, leftOut }
@@ -518,4 +523,40 @@ export function resultAt(
     expiry: between(a.expiry, b.expiry),
     today: a.today !== null && b.today !== null ? between(a.today, b.today) : null,
   }
+}
+
+// ---- trading picked legs, and their margin (N11.3) -------------------------------------------------
+
+/** The order the legs' tickets open in: every bought leg before any sold one, each in its place. */
+export function tradeOrder<T extends { side: 1 | -1 }>(legs: readonly T[]): T[] {
+  return [...legs.filter((leg) => leg.side === 1), ...legs.filter((leg) => leg.side === -1)]
+}
+
+/** One leg as the margin calculator takes it: a market order for its quantity. */
+export interface MarginRow {
+  symbol: string
+  exchange: string
+  action: 'BUY' | 'SELL'
+  quantity: string
+  product: string
+  pricetype: 'MARKET'
+  price: '0'
+  trigger_price: '0'
+}
+
+/** The legs as one list for the margin calculator, so a hedge is priced with what it hedges. */
+export function marginRows(
+  legs: readonly PayoffLeg[],
+  productOf: (exchange: string) => string | undefined
+): MarginRow[] {
+  return legs.map((leg) => ({
+    symbol: leg.symbol,
+    exchange: leg.exchange,
+    action: leg.side === 1 ? 'BUY' : 'SELL',
+    quantity: String(leg.lots * leg.lotSize),
+    product: productOf(leg.exchange) ?? 'NRML',
+    pricetype: 'MARKET',
+    price: '0',
+    trigger_price: '0',
+  }))
 }

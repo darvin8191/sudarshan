@@ -91,6 +91,7 @@ const HELD_SPREAD = [
 ]
 const PAYOFF_PATH = '/options?view=payoff&x=NFO&u=NIFTY&from=positions'
 const PAYOFF_HEADING = 'Payoff · NIFTY'
+const PICKS_PATH = '/options?view=payoff&legs=NFO:NIFTY17NOV2626000CE*-1,NFO:NIFTY17NOV2625900CE*1'
 
 /**
  * N8.4 (GA12): requests to the app's server that no fixture of the test in hand answers. Each is
@@ -192,7 +193,7 @@ async function serve(page: Page, state: State, path = '/options/NFO/NIFTY', head
     start_time: ist(day, window[0]),
     end_time: ist(day, window[1]),
   }))
-  const seen = { chain: 0, orders: 0, positions: 0, record: 0, oiRecord: 0, futures: 0, history: [] as string[], subscribed: new Map<string, string>() }
+  const seen = { chain: 0, orders: 0, positions: 0, margins: 0, record: 0, oiRecord: 0, futures: 0, history: [] as string[], subscribed: new Map<string, string>() }
   /** A leg's candles for today, from 09:15 to now, at the interval asked: made up, flat near its price. */
   const history = (body: { symbol?: string; interval?: string; end_date?: string }) => {
     const symbol = String(body.symbol ?? '')
@@ -294,6 +295,18 @@ async function serve(page: Page, state: State, path = '/options/NFO/NIFTY', head
       seen.futures += 1
       return json({ status: 'success', data: { state: 'ok', words: null, futures: BOARD, left_out: 0, now } })
     },
+    // N11.3: the margin for a list of legs and the funds, answered for the payoff view only (the
+    // chain's own ticket keeps its lines unread, as before).
+    ...(path.includes('view=payoff')
+      ? {
+          '/api/v1/margin': () => {
+            seen.margins += 1
+            return json({ status: 'success', data: { total_margin_required: 48_200 } })
+          },
+          '/api/v1/funds': () =>
+            json({ status: 'success', data: { availablecash: '120000.00', collateral: '0.00', utiliseddebits: '0.00', m2mrealized: '0.00', m2munrealized: '0.00' } }),
+        }
+      : {}),
     // N11.2: the positions book, read by the payoff view alone: a made-up call spread.
     '/api/v1/positionbook': () => {
       seen.positions += 1
@@ -1167,5 +1180,50 @@ test.describe('the payoff of what is held (N11.2)', () => {
     await expect(page.getByText(/Connecting|Reconnecting/).first()).toBeVisible()
     await expect(page.locator('[data-feed="live"]')).toHaveCount(0)
     await expect(page.getByText('₹3,627.00')).toBeVisible()
+  })
+})
+
+test.describe('the payoff of picked legs: margin, and Trade the legs (N11.3)', () => {
+  test('one margin read for both legs; the tickets open one by one, the bought leg first, and send nothing', async ({ page }, info) => {
+    const { seen, ticks } = await serve(page, OPEN, PICKS_PATH, PAYOFF_HEADING)
+    await expect(page.getByText('Picked legs, at their last prices')).toBeVisible()
+    await expect(page.locator('[data-payoff-margin="read"]')).toHaveText(
+      'Margin for all legs together ₹48,200.00 · available ₹1,20,000.00'
+    )
+    expect(seen.margins, 'one read for the list').toBe(1)
+    // Ticks move the legs' prices; the margin is not asked again for them.
+    for (let step = 1; step <= 5; step += 1) ticks(step)
+    await page.clock.fastForward(2_000)
+    expect(seen.margins, 'no read on a tick').toBe(1)
+    expect(seen.positions, 'picked legs read no book').toBe(0)
+
+    await page.getByRole('button', { name: 'Trade the legs' }).tap()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    const checks = await pageChecks(page)
+    expect(checks.sideways, 'no sideways scroll').toBe(false)
+    expect(checks.small, 'targets under 48 x 48').toEqual([])
+    expect(await axeFindings(page)).toEqual([])
+    await page.screenshot({ path: info.outputPath('payoff-trade.png'), fullPage: true })
+
+    await page.getByRole('button', { name: 'Open the ticket: Buy 1 x 25,900 CE' }).tap()
+    const ticket = page.getByRole('dialog').filter({ hasText: 'NIFTY17NOV2625900CE' })
+    await expect(ticket).toBeVisible()
+    expect(await ticketCuts(ticket), 'parts of the ticket that are cut').toEqual([])
+    // Back closes the ticket and stays on the payoff: that leg is skipped, nothing was sent.
+    await page.goBack()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.locator('[data-trade-state="skipped"]')).toContainText('Skipped: no order sent')
+    await expect(page.getByRole('button', { name: 'Open the ticket: Sell 1 x 26,000 CE' })).toBeVisible()
+    expect(seen.orders, 'no order was sent').toBe(0)
+  })
+
+  test('at 320 px the margin line and the legs wrap whole', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    await serve(page, OPEN, PICKS_PATH, PAYOFF_HEADING)
+    await expect(page.locator('[data-payoff-margin="read"]')).toBeVisible()
+    await page.getByRole('button', { name: 'Trade the legs' }).tap()
+    const checks = await pageChecks(page)
+    expect(checks.sideways, 'no sideways scroll').toBe(false)
+    expect(checks.small, 'targets under 48 x 48').toEqual([])
   })
 })

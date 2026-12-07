@@ -20,6 +20,8 @@ export type Sheet =
   | { sheet: 'ticket'; order: OrderRequest }
   /** M11.11: one row's own sheet on the build-up board, by its EXCHANGE:SYMBOL. */
   | { sheet: 'row'; key: string }
+  /** M11.7 (N11.3): the order ticket of one leg of a payoff, by its EXCHANGE:SYMBOL. */
+  | { sheet: 'payoffLeg'; key: string }
 
 export function readSheet(state: unknown): Sheet | null {
   if (!state || typeof state !== 'object') return null
@@ -31,8 +33,8 @@ export function readSheet(state: unknown): Sheet | null {
     alert?: unknown
     key?: unknown
   }
-  if (value.sheet === 'row' && typeof value.key === 'string')
-    return { sheet: 'row', key: value.key }
+  if ((value.sheet === 'row' || value.sheet === 'payoffLeg') && typeof value.key === 'string')
+    return { sheet: value.sheet, key: value.key }
   if (value.sheet === 'underlying') return { sheet: 'underlying' }
   if (
     (value.sheet === 'strike' || value.sheet === 'leg' || value.sheet === 'addToList') &&
@@ -74,7 +76,7 @@ export function useSheets(): {
   useEffect(() => {
     closing.current = false
   }, [location.key])
-  const restored = useRef(sheet?.sheet === 'ticket')
+  const restored = useRef(sheet?.sheet === 'ticket' || sheet?.sheet === 'payoffLeg')
   useEffect(() => {
     if (!restored.current) return
     restored.current = false

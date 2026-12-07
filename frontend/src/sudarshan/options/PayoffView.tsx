@@ -10,12 +10,14 @@
  * and quantities are the positions book's, read by the books' own rules. Nothing is read on a
  * timer to move a price.
  *
- * No order code here.
+ * No order code here: under picked legs, "Trade the legs" (`PayoffTrade.tsx`) opens the app's
+ * existing ticket leg by leg.
  */
 import { useQuery } from '@tanstack/react-query'
 import { memo, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { cn } from '@/lib/utils'
+import { useThemeStore } from '@/stores/themeStore'
 import { AccessNotice } from '@/sudarshan/AccessNotice'
 import { usePriceAccess } from '@/sudarshan/access'
 import { directionOf, formatPrice, formatRupees } from '@/sudarshan/dashboard/format'
@@ -31,6 +33,7 @@ import {
 import { TREND_TEXT } from '@/sudarshan/dashboard/Trend'
 import { readListing } from './api'
 import { PayoffChart } from './PayoffChart'
+import { MarginAll, TradeLegs } from './PayoffTrade'
 import {
   dayStop,
   derivativeOf,
@@ -94,6 +97,7 @@ export function PayoffView() {
   const named = exchange !== null && exchange !== 'MCX' && /^[A-Z0-9&_-]{1,40}$/.test(underlying)
 
   const access = usePriceAccess()
+  const appMode = useThemeStore((state) => state.appMode)
   const ready = access.state === 'ready'
   const [market, setMarket] = useState<MarketCalendar>(CALENDAR_LOADING)
   const day = useIstDay()
@@ -160,7 +164,12 @@ export function PayoffView() {
         if (!leg) continue
         chainLot ??= leg.lot
         if (keys.includes(leg.key))
-          byKey.set(leg.key, { lot: leg.lot, last: leg.ltp, iv: row.live ? leg.greeks?.iv : null })
+          byKey.set(leg.key, {
+            lot: leg.lot,
+            tick: leg.tick,
+            last: leg.ltp,
+            iv: row.live ? leg.greeks?.iv : null,
+          })
       }
     for (const each of wanted) {
       const known = byKey.get(each.key)
@@ -179,7 +188,7 @@ export function PayoffView() {
               now,
             }))
       // A future, or an option of another expiry, takes the chain's lot: one underlying, one lot.
-      byKey.set(each.key, { lot: known?.lot ?? chainLot, last, iv, stopsAt })
+      byKey.set(each.key, { lot: known?.lot ?? chainLot, tick: known?.tick, last, iv, stopsAt })
     }
     return (key: string) => byKey.get(key) ?? null
   }, [model, ticks.lines, wanted, keys, stops, minute])
@@ -345,6 +354,13 @@ export function PayoffView() {
             ))}
           </ul>
         </section>
+        {/* N11.3: what a picked set needs, and the way to trade it. Held legs are already traded. */}
+        {!held && (
+          <>
+            <MarginAll apiKey={access.apiKey} legs={legs} sandbox={appMode === 'analyzer'} />
+            <TradeLegs legs={legs} sandbox={appMode === 'analyzer'} />
+          </>
+        )}
       </>
     )
   }
