@@ -1,8 +1,9 @@
 /**
  * The index's options under its chart (M4.15, M11.1, N13.2): the at-the-money call and put of the
  * nearest expiry, each a 48 dp chip with its name, price and signed change beside an arrow. A tap
- * opens that strike's own sheet on the Options page (Buy, Sell, chart, straddle), the one the
- * chain opens; nothing is ordered from here.
+ * opens that strike's own sheet over the chart (N15.2, `StripSheet.tsx`: the one the chain opens,
+ * with Buy and Sell on each leg), a history entry the page keeps, so the phone's Back closes it;
+ * nothing is ordered from here.
  *
  * Where the figures come from. The expiries and one chain read, when the chart opens, give the
  * nearest expiry's strikes and contract names (names are not market data). After that the spot is
@@ -19,7 +20,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Clock } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { Link } from 'react-router'
 import { cn } from '@/lib/utils'
 import { directionOf, formatPercent, formatPrice } from '@/sudarshan/dashboard/format'
 import { useNow } from '@/sudarshan/dashboard/hooks'
@@ -30,9 +30,11 @@ import { useFrameLines } from '@/sudarshan/live/useFrameLines'
 import { readChain, readListing } from '@/sudarshan/options/api'
 import type { SnapLeg } from '@/sudarshan/options/model'
 import { clockTime } from '@/sudarshan/options/TimedRefresh'
-import { expiryDay, optionsPath, strikeWords } from '@/sudarshan/options/words'
+import { expiryDay, strikeWords } from '@/sudarshan/options/words'
+import type { OrderRequest } from '@/sudarshan/watchlist/SymbolSheet'
 import { movedWords, stripChain, stripExpiry, stripStrike } from './atmStrip'
 import type { PriceStore } from './prices'
+import { StripSheet } from './StripSheet'
 
 /** A leg with no tick for this long, while its market is open, is drawn as old. */
 export const STRIP_QUIET_MS = 15_000
@@ -44,6 +46,18 @@ const META =
 const positive = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
 
+/** A strike's sheet over the chart (N15.2): which is open, as the page's history entry holds it. */
+export interface StripSheetState {
+  open: { strike: number; side: 'ce' | 'pe' } | null
+  /** Whether the market is open, as the chart's feed knows it; null until it does. */
+  marketOpen: boolean | null
+  /** Open a strike's sheet; one already open is swapped for it. */
+  onOpen: (strike: number, side: 'ce' | 'pe') => void
+  onClose: () => void
+  /** Buy or Sell on a leg: the page opens the app's own order ticket for it. */
+  onOrder: (order: OrderRequest) => void
+}
+
 export function AtmStrip({
   symbol,
   exchange,
@@ -51,6 +65,7 @@ export function AtmStrip({
   enabled,
   closed,
   quiet,
+  sheet,
   compact = false,
 }: {
   symbol: string
@@ -63,6 +78,8 @@ export function AtmStrip({
   closed: boolean
   /** The chart's own feed is not current (reconnecting, delayed, stale). */
   quiet: boolean
+  /** The strike's sheet a chip opens over the chart. */
+  sheet: StripSheetState
   /** On its side: the two chips alone, inside the header. */
   compact?: boolean
 }) {
@@ -182,13 +199,11 @@ export function AtmStrip({
     const grey = closed || old
     const name = `${strikeWords(mine.strike)} ${side === 'ce' ? 'CE' : 'PE'}`
     return (
-      <Link
+      <button
         key={side}
-        to={optionsPath(chain.exchange, chain.underlying, {
-          expiry: expiry.date,
-          strike: mine.strike,
-        })}
-        state={{ sheet: 'strike', strike: mine.strike, side }}
+        type="button"
+        onClick={() => sheet.onOpen(mine.strike, side)}
+        aria-haspopup="dialog"
         data-atm-leg={leg.symbol}
         data-atm-state={closed ? 'closed' : old ? 'old' : 'current'}
         aria-label={`${name}, expiry ${expiryDay(expiry.date)}: ${
@@ -219,11 +234,35 @@ export function AtmStrip({
             </span>
           )}
         </span>
-      </Link>
+      </button>
     )
   }
   const chips = [chip(row.ce as SnapLeg, 'ce'), chip(row.pe as SnapLeg, 'pe')]
-  if (compact) return <>{chips}</>
+  const opened = sheet.open && (
+    <StripSheet
+      underlying={chain.underlying}
+      exchange={chain.exchange}
+      expiry={expiry.date}
+      rows={rows}
+      strike={sheet.open.strike}
+      side={sheet.open.side}
+      atm={mine.strike}
+      asOf={snapshot?.as_of ?? 0}
+      strip={lines}
+      now={now}
+      marketOpen={sheet.marketOpen}
+      onShow={(strike) => sheet.open && sheet.onOpen(strike, sheet.open.side)}
+      onClose={sheet.onClose}
+      onOrder={sheet.onOrder}
+    />
+  )
+  if (compact)
+    return (
+      <>
+        {chips}
+        {opened}
+      </>
+    )
   const moved =
     mine.movedAt !== null && now - mine.movedAt < MOVED_SHOWN_MS
       ? movedWords(mine.strike, mine.movedAt)
@@ -257,6 +296,7 @@ export function AtmStrip({
           </output>
         )
       )}
+      {opened}
     </section>
   )
 }

@@ -946,11 +946,38 @@ describe('the phone chart page at 390 px', () => {
     )
   })
 
-  it('keeps Buy and Sell off for an index, and says why', async () => {
+  // N15.2: no dead Buy and Sell on an index: what can be traded instead.
+  it('draws no Buy or Sell on an index: its option chain, and its future once the listing names it', async () => {
     await opened('/chart/NSE_INDEX/NIFTY')
-    expect(screen.getByRole('button', { name: 'BUY' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'SELL' })).toBeDisabled()
-    expect(screen.getByText(/An index is not traded/)).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'BUY' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'SELL' })).toBeNull()
+    const footer = document.querySelector('footer') as HTMLElement
+    // The listing names no future here: the chain alone, the whole row.
+    expect(
+      within(footer)
+        .getAllByRole('link')
+        .map((each) => each.getAttribute('href'))
+    ).toEqual(['/options/NFO/NIFTY'])
+    expect(within(footer).getByRole('link', { name: 'NIFTY option chain' })).toHaveTextContent(
+      'Option chain'
+    )
+    cleanup()
+    const { LISTING } = await import('@/sudarshan/options/fixtures')
+    strip.listing.mockResolvedValue({ state: 'ok', words: null, listing: LISTING })
+    await opened('/chart/NSE_INDEX/NIFTY')
+    const future = await screen.findByRole('link', { name: 'NIFTY future, 24 Nov: its chart' })
+    expect(future).toHaveTextContent('Future · 24 Nov')
+    expect(future).toHaveAttribute('href', '/chart/NFO/NIFTY24NOV26FUT')
+    expect(within(document.querySelector('footer') as HTMLElement).queryByRole('button')).toBeNull()
+  })
+
+  it('says an index with no options here is not traded, with nothing to press', async () => {
+    await opened('/chart/NSE_INDEX/INDIAVIX')
+    const footer = document.querySelector('footer') as HTMLElement
+    expect(within(footer).getByText('An index is not traded.')).toBeVisible()
+    expect(within(footer).queryAllByRole('button')).toEqual([])
+    expect(within(footer).queryAllByRole('link')).toEqual([])
+    expect(strip.listing).not.toHaveBeenCalled()
   })
 
   it('links to the full terminal for the same instrument, from the settings sheet', async () => {
@@ -2251,7 +2278,8 @@ describe("the index's options under its chart (M4.15, N13.2)", () => {
     expect(legKeys()).toEqual([])
     expect(localStorage.getItem('sudarshan-chart-atm-strip')).toBe('off')
 
-    // Opened again on this phone: still off, and nothing is read or followed for it.
+    // Opened again on this phone: still off, and nothing is read or followed for it. The listing
+    // is still read once, by the footer, for the future's link (N15.2): names, not market data.
     view.unmount()
     expect(feed.live().length).toBe(before)
     strip.listing.mockClear()
@@ -2260,9 +2288,75 @@ describe("the index's options under its chart (M4.15, N13.2)", () => {
     expect(
       within(await openSettings()).getByRole('switch', { name: /Options under an index chart/ })
     ).not.toBeChecked()
-    expect(strip.listing).not.toHaveBeenCalled()
+    expect(strip.listing).toHaveBeenCalledTimes(1)
     expect(strip.chain).not.toHaveBeenCalled()
     expect(legKeys()).toEqual([])
+  })
+
+  // N15.2: the call under the chart is two taps from its ticket, and the chart stays.
+  it("a chip opens its strike's sheet over the chart; its Buy opens the app's ticket for that call; Back closes it", async () => {
+    await listed()
+    const { symbolOf } = await import('@/sudarshan/options/fixtures')
+    const call = symbolOf(25_900, 'CE')
+    await opened('/chart/NSE_INDEX/NIFTY')
+    await waitFor(() => expect(document.querySelectorAll('[data-atm-leg]')).toHaveLength(2))
+    await userEvent.click(document.querySelector(`[data-atm-leg="${call}"]`) as HTMLElement)
+    const sheet = await screen.findByRole('dialog', { name: 'NIFTY 25,900' })
+    expect(screen.getByLabelText('Location')).toHaveTextContent('/chart/NSE_INDEX/NIFTY')
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Buy CE' }))
+    expect(screen.getByRole('dialog', { name: 'Order ticket' })).toHaveTextContent(
+      `BUY ${call} NFO MIS 65 chart-trading MARKET no price`
+    )
+    expect(screen.queryByRole('dialog', { name: 'NIFTY 25,900' })).toBeNull()
+    expect(screen.getByLabelText('Location')).toHaveTextContent('/chart/NSE_INDEX/NIFTY')
+    // The ticket took the sheet's place: the phone's Back leaves both, onto the chart.
+    fireEvent.click(screen.getByText('Phone back'))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(screen.getByLabelText('Location')).toHaveTextContent('/chart/NSE_INDEX/NIFTY')
+    expect(document.querySelectorAll('[data-atm-leg]')).toHaveLength(2)
+  })
+
+  it('opens the ticket on the product picked for options on this phone', async () => {
+    await listed()
+    rememberProduct('NFO', 'NRML')
+    const { symbolOf } = await import('@/sudarshan/options/fixtures')
+    await opened('/chart/NSE_INDEX/NIFTY')
+    await waitFor(() => expect(document.querySelectorAll('[data-atm-leg]')).toHaveLength(2))
+    await userEvent.click(
+      document.querySelector(`[data-atm-leg="${symbolOf(25_900, 'PE')}"]`) as HTMLElement
+    )
+    const sheet = await screen.findByRole('dialog', { name: 'NIFTY 25,900' })
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Sell PE' }))
+    expect(screen.getByRole('dialog', { name: 'Order ticket' })).toHaveTextContent(
+      `SELL ${symbolOf(25_900, 'PE')} NFO NRML 65 chart-trading`
+    )
+  })
+
+  it("never brings a leg's ticket back with the page: it opens only from a tap", async () => {
+    await listed()
+    // What a reload, or the phone bringing the app back, finds in history: a leg's ticket.
+    await opened(
+      {
+        pathname: '/chart/NSE_INDEX/NIFTY',
+        state: {
+          sheet: 'leg',
+          order: {
+            symbol: 'NIFTY17NOV2625900CE',
+            exchange: 'NFO',
+            action: 'BUY',
+            lot: 65,
+            tick: 0.05,
+          },
+        },
+      },
+      ['/chart/NSE_INDEX/NIFTY']
+    )
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Order ticket' })).toBeNull())
+    expect(screen.getByRole('status', { name: 'Location' })).toHaveTextContent(
+      '/chart/NSE_INDEX/NIFTY'
+    )
+    await waitFor(() => expect(document.querySelectorAll('[data-atm-leg]')).toHaveLength(2))
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('on its side the two chips fold into the header strip', async () => {

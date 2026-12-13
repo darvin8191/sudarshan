@@ -66,7 +66,7 @@ import { holdTouchMoves } from '@/sudarshan/touchHold'
 import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
 import { useOpenGuard } from '@/sudarshan/watchlist/openGuard'
 import { showToast } from '@/utils/toast'
-import { AtmStrip } from './AtmStrip'
+import { AtmStrip, type StripSheetState } from './AtmStrip'
 import {
   type FeedConfig,
   type InstrumentInfo,
@@ -90,6 +90,7 @@ import {
   ListLoadingNotice,
 } from './ExpiredNotice' // SUDARSHAN TD2, M2
 import { expiredOn, isDerivative } from './expired'
+import { IndexActions } from './IndexActions'
 import { IndicatorSettingsSheet } from './IndicatorSettingsSheet'
 import { IndicatorSheet } from './IndicatorSheet'
 import { LineLabels } from './LineLabels'
@@ -239,6 +240,40 @@ type Sheet =
   | { sheet: 'study'; index: number }
   | { sheet: 'depth' }
   | { sheet: 'fills'; id: string }
+  /** N15.2: a strike's sheet over an index chart, opened from a chip of the strip under it. */
+  | { sheet: 'strike'; strike: number; side: 'ce' | 'pe' }
+  /** N15.2: the order ticket of one leg of that sheet: the app's own ticket, for the option. */
+  | { sheet: 'leg'; order: LegOrder }
+
+/** What the ticket of a strike sheet's leg is opened with (N15.2). */
+interface LegOrder {
+  symbol: string
+  exchange: string
+  action: 'BUY' | 'SELL'
+  lot: number
+  tick: number
+  product?: Product
+}
+
+const positiveNumber = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0
+
+function readLegOrder(value: unknown): LegOrder | null {
+  if (!value || typeof value !== 'object') return null
+  const order = value as Record<string, unknown>
+  if (typeof order.symbol !== 'string' || typeof order.exchange !== 'string') return null
+  if (order.action !== 'BUY' && order.action !== 'SELL') return null
+  if (!positiveNumber(order.lot) || !positiveNumber(order.tick)) return null
+  const product = PRODUCTS.find((one) => one === order.product)
+  return {
+    symbol: order.symbol,
+    exchange: order.exchange,
+    action: order.action,
+    lot: order.lot,
+    tick: order.tick,
+    ...(product ? { product } : {}),
+  }
+}
 
 function readSheet(state: unknown): Sheet | null {
   if (!state || typeof state !== 'object') return null
@@ -269,6 +304,17 @@ function readSheet(state: unknown): Sheet | null {
   if (value.sheet === 'settings') return { sheet: 'settings' }
   if (value.sheet === 'indicators') return { sheet: 'indicators' }
   if (value.sheet === 'depth') return { sheet: 'depth' }
+  const strike = (value as { strike?: unknown }).strike
+  if (
+    value.sheet === 'strike' &&
+    positiveNumber(strike) &&
+    (value.side === 'ce' || value.side === 'pe')
+  )
+    return { sheet: 'strike', strike, side: value.side }
+  if (value.sheet === 'leg') {
+    const order = readLegOrder((value as { order?: unknown }).order)
+    if (order) return { sheet: 'leg', order }
+  }
   const index = (value as { index?: unknown }).index
   if (value.sheet === 'study' && typeof index === 'number' && Number.isInteger(index) && index >= 0)
     return { sheet: 'study', index }
@@ -747,8 +793,10 @@ const ChartScreen = memo(function ChartScreen({
   // SUDARSHAN M10.2: an alert form restored with the page (a reload, the phone bringing the app
   // back) is not reopened: it opens only from a tap, as the watchlist's does. An order ticket
   // the same (v0.13.0 review M1): its history entry carries a limit price and a product, and
-  // the phone can bring the page back the next morning with both.
-  const restoredForm = useRef(sheet?.sheet === 'alert' || sheet?.sheet === 'ticket')
+  // the phone can bring the page back the next morning with both. A strike leg's ticket too.
+  const restoredForm = useRef(
+    sheet?.sheet === 'alert' || sheet?.sheet === 'ticket' || sheet?.sheet === 'leg'
+  )
   useEffect(() => {
     if (!restoredForm.current) return
     restoredForm.current = false
@@ -877,6 +925,26 @@ const ChartScreen = memo(function ChartScreen({
       setCatalogue(owner.catalogue())
     })
   }
+  // SUDARSHAN M4.15 N15.2: a chip of the strip opens its strike's sheet over the chart, and that
+  // sheet's Buy and Sell open the app's own ticket for the leg: an entry point, no order code.
+  const stripSheet: StripSheetState = {
+    open: sheet?.sheet === 'strike' ? { strike: sheet.strike, side: sheet.side } : null,
+    marketOpen: status === null ? null : status.line.kind !== 'closed',
+    onOpen: (strike, at) => openSheet({ sheet: 'strike', strike, side: at }),
+    onClose: closeSheet,
+    onOrder: (order) =>
+      openSheet({
+        sheet: 'leg',
+        order: {
+          symbol: order.item.symbol,
+          exchange: order.item.exchange,
+          action: order.action,
+          lot: order.contract.lotSize,
+          tick: order.contract.tickSize,
+          ...(order.product ? { product: order.product } : {}),
+        },
+      }),
+  }
   const openTimeframes = () => {
     setPinNotice(null)
     openSheet({ sheet: 'timeframe' })
@@ -928,6 +996,7 @@ const ChartScreen = memo(function ChartScreen({
                 enabled={ready}
                 closed={status?.line.kind === 'closed'}
                 quiet={priceQuiet(status)}
+                sheet={stripSheet}
                 compact
               />
             ) : null
@@ -972,6 +1041,7 @@ const ChartScreen = memo(function ChartScreen({
               enabled={ready}
               closed={status?.line.kind === 'closed'}
               quiet={priceQuiet(status)}
+              sheet={stripSheet}
             />
           )}
 
@@ -1059,34 +1129,37 @@ const ChartScreen = memo(function ChartScreen({
 
       {!sideways && (
         <footer className="shrink-0 border-t bg-card px-3 pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              disabled={ordersOff}
-              onClick={() => openTicket('BUY')}
-              className="h-12 rounded-xl bg-[color:var(--buy-solid)] text-base font-bold tracking-[0.06em] text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-45"
-            >
-              BUY
-            </button>
-            <button
-              type="button"
-              disabled={ordersOff}
-              onClick={() => openTicket('SELL')}
-              className="h-12 rounded-xl bg-[color:var(--sell-solid)] text-base font-bold tracking-[0.06em] text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-45"
-            >
-              SELL
-            </button>
-          </div>
           {quoteOnly ? (
-            <p className="mt-1 text-center text-xs font-medium text-muted-foreground">
-              An index is not traded. Open its future or an option to place an order.
-            </p>
-          ) : info === null ? (
-            <p className="mt-1 text-center text-xs font-medium text-muted-foreground">
-              The contract details did not load, so ordering is off here. Open the chart again to
-              retry.
-            </p>
-          ) : null}
+            // SUDARSHAN M4.15 N15.2: an index is quoted, not traded: what can be traded instead.
+            <IndexActions symbol={symbol} exchange={exchange} enabled={ready} />
+          ) : (
+            <>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={ordersOff}
+                  onClick={() => openTicket('BUY')}
+                  className="h-12 rounded-xl bg-[color:var(--buy-solid)] text-base font-bold tracking-[0.06em] text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-45"
+                >
+                  BUY
+                </button>
+                <button
+                  type="button"
+                  disabled={ordersOff}
+                  onClick={() => openTicket('SELL')}
+                  className="h-12 rounded-xl bg-[color:var(--sell-solid)] text-base font-bold tracking-[0.06em] text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-45"
+                >
+                  SELL
+                </button>
+              </div>
+              {info === null && (
+                <p className="mt-1 text-center text-xs font-medium text-muted-foreground">
+                  The contract details did not load, so ordering is off here. Open the chart again
+                  to retry.
+                </p>
+              )}
+            </>
+          )}
         </footer>
       )}
 
@@ -1107,6 +1180,20 @@ const ChartScreen = memo(function ChartScreen({
           // From a candle reading: a limit at the price held (C10); the product rule is the same.
           priceType={heldPrice === undefined ? undefined : 'LIMIT'}
           price={heldPrice}
+          strategy={STRATEGY}
+        />
+      )}
+      {/* SUDARSHAN M4.15 N15.2: the ticket of a strike sheet's leg, mounted while open only. */}
+      {sheet?.sheet === 'leg' && (
+        <PlaceOrderDialog
+          open
+          onOpenChange={(open) => !open && closeSheet()}
+          symbol={sheet.order.symbol}
+          exchange={sheet.order.exchange}
+          action={sheet.order.action}
+          lotSize={sheet.order.lot}
+          tickSize={sheet.order.tick}
+          product={sheet.order.product ?? ticketProduct(sheet.order.exchange) ?? 'MIS'}
           strategy={STRATEGY}
         />
       )}

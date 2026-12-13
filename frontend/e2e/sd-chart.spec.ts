@@ -1974,8 +1974,9 @@ const INDEX: Instrument = { symbol: 'NIFTY', exchange: 'NSE_INDEX' }
  * The strip's two reads and the proxy's socket for it: what the page follows is kept by key, and
  * a leg or the index can be sent a tick. Registered after `serve`, so these win over its own.
  */
-async function serveStrip(page: Page, now: number, chainOk = true) {
-  const seen = { listing: 0, chain: 0, subscribed: new Map<string, string>() }
+async function serveStrip(page: Page, now: number, chainOk = true, future: string | null = null) {
+  /** What the page follows, by key, with every mode it follows it in (N15.2: a sheet adds Quote). */
+  const seen = { listing: 0, chain: 0, subscribed: new Map<string, Set<string>>() }
   const sockets = new Set<WebSocketRoute>()
   await page.route('**/sudarshan/options/api/expiries*', (route) => {
     seen.listing += 1
@@ -1989,7 +1990,7 @@ async function serveStrip(page: Page, now: number, chainOk = true) {
             underlying: 'NIFTY',
             exchange: 'NFO',
             spot: INDEX,
-            future: null,
+            future: future === null ? null : { symbol: future, exchange: 'NFO', expiry: '2026-10-27' },
             expiries: [{ date: '2026-10-27', stops_at: ist(15, 30, 0, 27) }],
             now,
           },
@@ -2055,7 +2056,11 @@ async function serveStrip(page: Page, now: number, chainOk = true) {
       else if (message.action === 'subscribe' || message.action === 'unsubscribe') {
         for (const each of message.symbols ?? [message as unknown as { symbol: string; exchange: string }]) {
           const key = `${each.exchange}:${each.symbol}`
-          if (message.action === 'subscribe') seen.subscribed.set(key, String(message.mode))
+          const modes = seen.subscribed.get(key) ?? new Set<string>()
+          if (message.action === 'subscribe') modes.add(String(message.mode))
+          // An unsubscribe names the mode it lets go of; the others stay.
+          else modes.delete(String(message.mode))
+          if (modes.size > 0) seen.subscribed.set(key, modes)
           else seen.subscribed.delete(key)
         }
         if (message.action === 'subscribe') ws.send(JSON.stringify({ type: 'subscribe', status: 'success' }))
@@ -2067,8 +2072,10 @@ async function serveStrip(page: Page, now: number, chainOk = true) {
   }
   return {
     seen,
-    /** The option legs the page follows now. */
+    /** The option legs the page follows now, in any mode. */
     legs: () => [...seen.subscribed.keys()].filter((key) => /(CE|PE)$/.test(key)).sort(),
+    /** The modes a leg is followed in now. */
+    modes: (key: string) => [...(seen.subscribed.get(key) ?? [])].sort(),
     /** One tick of the index, on every socket the page holds. */
     index: (ltp: number, at: number) =>
       send(depthFrame(INDEX.symbol, INDEX.exchange, { ltp, at, tradeAt: at, prevClose: PREV_CLOSE })),
@@ -2080,15 +2087,40 @@ async function serveStrip(page: Page, now: number, chainOk = true) {
 
 const pairOf = (strike: number) => [`NFO:${stripLeg(strike, 'CE')}`, `NFO:${stripLeg(strike, 'PE')}`]
 
+/** A finger at a target's own centre, once what is there has been checked to be the target. */
+async function tapCentre(page: Page, target: Locator, name: string) {
+  const box = (await target.boundingBox()) as DOMRect
+  const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  expect(
+    await target.evaluate((el, at) => {
+      const hit = document.elementFromPoint(at.x, at.y)
+      return hit !== null && (hit === el || el.contains(hit))
+    }, centre),
+    `what is at the centre of ${name} is ${name}`
+  ).toBe(true)
+  await page.touchscreen.tap(centre.x, centre.y)
+}
+
+/**
+ * N15.2: tap a chip of the strip at its own centre, with nothing scrolled for it (what is there
+ * must be the chip), and wait for its strike's sheet over the chart, past its first half second.
+ */
+async function tapStripChip(page: Page, chip: Locator, strike: number) {
+  await tapCentre(page, chip, 'the chip')
+  const sheet = page.getByRole('dialog', { name: `NIFTY ${strike.toLocaleString('en-IN')}` })
+  await settled(page, sheet)
+  return sheet
+}
+
 test.describe("the index's options under its chart, 360 x 800 (N13.2)", () => {
-  test('two chips with price, sign and arrow; two instruments followed; a tap leaves for that strike sheet', async ({ page }, info) => {
+  test("two chips with price, sign and arrow; two instruments followed; a tap opens that strike's sheet over the chart", async ({ page }, info) => {
     const now = ist(10, 0, 30)
     await serve(page, { now })
     const strip = await serveStrip(page, now)
     await open(page, '/chart/NSE_INDEX/NIFTY')
     await expect(page.locator('[data-atm-leg]')).toHaveCount(2)
     await expect.poll(strip.legs).toEqual(pairOf(STRIP_BASE))
-    expect(strip.seen.subscribed.get(pairOf(STRIP_BASE)[0])).toMatch(/^(1|LTP)$/i)
+    expect(strip.modes(pairOf(STRIP_BASE)[0])).toEqual([expect.stringMatching(/^(1|LTP)$/i)])
     await page.clock.runFor(500)
     strip.index(LAST, ist(10, 0, 31))
     strip.leg(stripLeg(STRIP_BASE, 'CE'), 19.8, 18)
@@ -2125,15 +2157,66 @@ test.describe("the index's options under its chart, 360 x 800 (N13.2)", () => {
     expect(await expiry.evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(12)
     expect(boxes.chart.height / (boxes.chart.height + boxes.strip.height), 'the chart keeps its room').toBeGreaterThan(0.55)
 
-    // A tap leaves for the Options page with that strike's own sheet open: the one the chain opens.
-    // The Options page reads two things of its own that this spec has no use for.
-    for (const path of ['/auth/app-info', '/sudarshan/watchlists/api/strikes'])
-      await page.route(`**${path}*`, (route) => route.fulfill(notHere()))
-    await put.tap()
-    await expect(page).toHaveURL(new RegExp(`/options/NFO/NIFTY\\?expiry=2026-10-27&strike=${STRIP_BASE}$`))
-    const sheet = page.getByRole('dialog', { name: `NIFTY ${STRIP_BASE}` })
+    // N15.2: a tap at the put's own centre opens that strike's sheet over the chart, the one the
+    // chain opens, put first; the chart stays where it is, and the sheet's legs are followed in
+    // Quote mode too while it is open.
+    const sheet = await tapStripChip(page, put, STRIP_BASE)
+    await expect(page).toHaveURL(/\/chart\/NSE_INDEX\/NIFTY$/)
+    await expect(sheet.locator('[data-leg="PE"]').first()).toBeVisible()
     await expect(sheet.getByRole('button', { name: 'Buy PE' })).toBeVisible()
+    await expect.poll(() => strip.modes(pairOf(STRIP_BASE)[1]).length, { message: 'the put in Quote mode too' }).toBe(2)
+    await page.screenshot({ path: info.outputPath('strike-sheet.png') })
+    await checkScreen(page)
+    // Back closes it: the chart, its strip, and the legs back in LTP mode alone.
+    await page.goBack()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page).toHaveURL(/\/chart\/NSE_INDEX\/NIFTY$/)
+    await expect.poll(() => strip.modes(pairOf(STRIP_BASE)[1]).length).toBe(1)
     expect(caught.sent, 'nothing was ordered').toEqual([])
+  })
+
+  // N15.2: the call under the chart is two taps from its ticket: the chip, then Buy CE.
+  test("the strip's call is two taps from its ticket, without leaving the chart; nothing is sent", async ({ page }, info) => {
+    const now = ist(10, 0, 30)
+    await serve(page, { now })
+    await serveStrip(page, now)
+    await open(page, '/chart/NSE_INDEX/NIFTY')
+    const call = page.locator(`[data-atm-leg="${stripLeg(STRIP_BASE, 'CE')}"]`)
+    const sheet = await tapStripChip(page, call, STRIP_BASE)
+    await tapCentre(page, sheet.getByRole('button', { name: 'Buy CE' }), 'Buy CE')
+    const ticket = page.getByRole('dialog', { name: `Place Order - BUY ${stripLeg(STRIP_BASE, 'CE')}` })
+    await settled(page, ticket)
+    await expect(page).toHaveURL(/\/chart\/NSE_INDEX\/NIFTY$/)
+    await expect(ticket.getByRole('combobox', { name: 'Product' })).toHaveText('MIS')
+    await expect(ticket.getByText('Lot size: 65')).toBeVisible()
+    expect(await ticketCuts(ticket), 'parts of the ticket that are cut').toEqual([])
+    await page.screenshot({ path: info.outputPath('strip-ticket.png') })
+    await checkScreen(page)
+    // Back closes the ticket onto the chart, not onto the sheet it replaced.
+    await page.goBack()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.locator('[data-atm-leg]')).toHaveCount(2)
+    expect(caught.sent, 'nothing was ordered').toEqual([])
+  })
+
+  // N15.2: no Buy or Sell drawn dead on an index: the option chain and the nearest future.
+  test('an index has no Buy or Sell: its option chain and its future, each a 48 dp link', async ({ page }, info) => {
+    const now = ist(10, 0, 30)
+    await serve(page, { now })
+    await serveStrip(page, now, true, 'NIFTY27OCT26FUT')
+    await open(page, '/chart/NSE_INDEX/NIFTY')
+    const footer = page.getByTestId('phone-chart').locator('footer')
+    await expect(footer.getByRole('link', { name: 'NIFTY future, 27 Oct: its chart' })).toBeVisible()
+    await expect(page.getByRole('button', { name: /^(BUY|SELL)$/ })).toHaveCount(0)
+    await expect(footer.getByRole('link')).toHaveCount(2)
+    await expect(footer.getByRole('link', { name: 'NIFTY option chain' })).toHaveAttribute('href', '/options/NFO/NIFTY')
+    await expect(footer.getByRole('link', { name: 'NIFTY future, 27 Oct: its chart' })).toHaveAttribute(
+      'href',
+      '/chart/NFO/NIFTY27OCT26FUT'
+    )
+    await expect(footer).not.toContainText('not traded')
+    await page.screenshot({ path: info.outputPath('index-footer.png') })
+    await checkScreen(page)
   })
 
   test('re-points past the middle by a tenth of the step, says so, and follows only the new pair', async ({ page }) => {
@@ -2268,6 +2351,63 @@ test.describe("the index's options under its chart at 320 px and on its side (N1
     await toggle.tap()
     await expect(page.locator('[data-atm-strip]')).toHaveCount(0)
     await expect.poll(strip.legs).toEqual([])
+  })
+
+  // N15.2 at the smallest size: the index's two links whole, the strike's sheet and its ticket
+  // whole, every target 48 dp, a tap at a chip's own centre.
+  test('320 x 640 with larger text: the links, the strike sheet and its ticket whole', async ({ page }, info) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    const now = ist(10, 0, 30)
+    await serve(page, { now })
+    await serveStrip(page, now, true, 'NIFTY27OCT26FUT')
+    await keep(page, LARGER)
+    await open(page, '/chart/NSE_INDEX/NIFTY')
+    const footer = page.getByTestId('phone-chart').locator('footer')
+    await expect(footer.getByRole('link')).toHaveCount(2)
+    const links = await footer.getByRole('link').evaluateAll((els) =>
+      els.map((el) => {
+        const box = el.getBoundingClientRect()
+        return {
+          name: (el.textContent ?? '').trim(),
+          height: box.height,
+          right: box.right,
+          cut: el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1,
+        }
+      })
+    )
+    expect(links.map((each) => each.name)).toEqual(['Option chain', 'Future · 27 Oct'])
+    for (const each of links) {
+      expect(each.height, `${each.name}: 48 dp`).toBeGreaterThanOrEqual(48)
+      expect(each.right, `${each.name}: on the screen`).toBeLessThanOrEqual(320)
+      expect(each.cut, `${each.name}: whole`).toBe(false)
+    }
+    const surface = (await page.getByTestId('chart-surface').boundingBox()) as DOMRect
+    expect(surface.height, 'the chart keeps a usable height (v0.23.0 M1)').toBeGreaterThanOrEqual(160)
+    await checkScreen(page)
+
+    const sheet = await tapStripChip(page, page.locator(`[data-atm-leg="${stripLeg(STRIP_BASE, 'CE')}"]`), STRIP_BASE)
+    const title = sheet.getByRole('heading', { name: `NIFTY ${STRIP_BASE}` })
+    expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'the title is whole').toBe(true)
+    const small = await sheet.evaluate((dialog) =>
+      [...dialog.querySelectorAll('button, a[href]')]
+        .filter((el) => {
+          const box = el.getBoundingClientRect()
+          return box.width > 0 && (box.width < 47.5 || box.height < 47.5 || box.right > window.innerWidth)
+        })
+        .map((el) => (el.textContent ?? '').trim())
+    )
+    expect(small, 'targets under 48 dp or off the screen in the sheet').toEqual([])
+    await page.screenshot({ path: info.outputPath('strike-sheet-320L.png') })
+    // The sheet is scrolled to Buy as a finger would; what is then at its centre must be it.
+    const buy = sheet.getByRole('button', { name: 'Buy CE' })
+    await buy.scrollIntoViewIfNeeded()
+    await tapCentre(page, buy, 'Buy CE')
+    const ticket = page.getByRole('dialog', { name: `Place Order - BUY ${stripLeg(STRIP_BASE, 'CE')}` })
+    await settled(page, ticket)
+    expect(await ticketCuts(ticket), 'parts of the ticket that are cut').toEqual([])
+    await page.screenshot({ path: info.outputPath('strip-ticket-320L.png') })
+    await checkScreen(page)
+    expect(caught.sent, 'nothing was ordered').toEqual([])
   })
 
   test('on its side the two chips fold into the header strip', async ({ page }) => {

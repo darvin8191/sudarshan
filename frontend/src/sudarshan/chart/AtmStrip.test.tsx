@@ -3,7 +3,8 @@
  * by the test, real subscriptions, the chart's own price and the legs' ticks pushed by hand.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { useState } from 'react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -16,6 +17,7 @@ vi.mock('@/sudarshan/options/api', async (original) => ({
 
 import { readChain, readListing } from '@/sudarshan/options/api'
 import { chainOf, LISTING, NOW, symbolOf } from '@/sudarshan/options/fixtures'
+import type { OrderRequest } from '@/sudarshan/watchlist/SymbolSheet'
 import { frames } from '@/test/frames'
 import { feed } from '@/test/marketDataHarness'
 import { AtmStrip } from './AtmStrip'
@@ -37,26 +39,39 @@ function Where() {
   )
 }
 
+/** What the strike sheet's Buy and Sell handed to the page (N15.2). */
+let ordered: OrderRequest[] = []
+
+/** The strip with its sheet's state held as the chart page holds it (one open strike, or none). */
+function Host(props: Partial<Parameters<typeof AtmStrip>[0]>) {
+  const [open, setOpen] = useState<{ strike: number; side: 'ce' | 'pe' } | null>(null)
+  return (
+    <AtmStrip
+      symbol="NIFTY"
+      exchange="NSE_INDEX"
+      prices={prices}
+      enabled
+      closed={false}
+      quiet={false}
+      sheet={{
+        open,
+        marketOpen: true,
+        onOpen: (strike, side) => setOpen({ strike, side }),
+        onClose: () => setOpen(null),
+        onOrder: (order) => ordered.push(order),
+      }}
+      {...props}
+    />
+  )
+}
+
 async function open(props: Partial<Parameters<typeof AtmStrip>[0]> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const view = render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/chart/NSE_INDEX/NIFTY']}>
         <Routes>
-          <Route
-            path="/chart/*"
-            element={
-              <AtmStrip
-                symbol="NIFTY"
-                exchange="NSE_INDEX"
-                prices={prices}
-                enabled
-                closed={false}
-                quiet={false}
-                {...props}
-              />
-            }
-          />
+          <Route path="/chart/*" element={<Host {...props} />} />
           <Route path="*" element={<Where />} />
         </Routes>
       </MemoryRouter>
@@ -98,6 +113,7 @@ beforeEach(() => {
   clock = NOW + 2000
   vi.spyOn(Date, 'now').mockImplementation(() => clock)
   prices = new PriceStore((run) => run())
+  ordered = []
   listingRead.mockReset().mockResolvedValue({ state: 'ok', words: null, listing: LISTING })
   chainRead.mockReset().mockResolvedValue({ state: 'ok', words: null, chain: chainOf() })
 })
@@ -160,12 +176,69 @@ describe('the strip under an index chart', () => {
     expect(chainRead).toHaveBeenCalledTimes(1)
   })
 
-  it('a tap opens that strike sheet on the Options page', async () => {
+  // N15.2: the sheet opens over the chart, which stays where it is; Buy and Sell hand the leg to
+  // the page, which opens the app's own ticket for it.
+  it("a tap opens that strike's sheet over the chart, the tapped side first; Buy and Sell hand the leg over", async () => {
     await open()
-    fireEvent.click(document.querySelector('[data-atm-leg$="PE"]') as HTMLElement)
-    expect(screen.getByTestId('where').textContent).toBe(
-      '/options/NFO/NIFTY?expiry=2026-11-17&strike=25900 {"sheet":"strike","strike":25900,"side":"pe"}'
+    const put = document.querySelector('[data-atm-leg$="PE"]') as HTMLElement
+    expect(put).toHaveAttribute('aria-haspopup', 'dialog')
+    fireEvent.click(put)
+    const sheet = await screen.findByRole('dialog', { name: 'NIFTY 25,900' })
+    expect(screen.queryByTestId('where')).toBeNull()
+    expect(within(sheet).getByText('ATM')).toBeInTheDocument()
+    expect(within(sheet).getByText(/NFO · 17 Nov/)).toBeInTheDocument()
+    const actions = within(sheet)
+      .getAllByRole('button')
+      .map((each) => each.textContent)
+      .filter((words) => /^(Buy|Sell) (CE|PE)$/.test(words ?? ''))
+    expect(actions).toEqual(['Buy PE', 'Sell PE', 'Buy CE', 'Sell CE'])
+    expect(within(sheet).getByRole('link', { name: 'Open option chain' })).toHaveAttribute(
+      'href',
+      '/options/NFO/NIFTY?expiry=2026-11-17&strike=25900'
     )
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Buy CE' }))
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Sell PE' }))
+    expect(
+      ordered.map((each) => [
+        each.action,
+        each.item.symbol,
+        each.item.exchange,
+        each.contract,
+        each.product,
+      ])
+    ).toEqual([
+      ['BUY', symbolOf(25_900, 'CE'), 'NFO', { lotSize: 65, tickSize: 0.05 }, 'MIS'],
+      ['SELL', symbolOf(25_900, 'PE'), 'NFO', { lotSize: 65, tickSize: 0.05 }, 'MIS'],
+    ])
+  })
+
+  it('the sheet follows its two legs in Quote mode while it is open and lets them go when it closes', async () => {
+    await open()
+    fireEvent.click(document.querySelector('[data-atm-leg$="CE"]') as HTMLElement)
+    const sheet = await screen.findByRole('dialog', { name: 'NIFTY 25,900' })
+    await settle()
+    const quoted = pair(25_900).map((symbol) => `NFO:${symbol}:Quote`)
+    expect([...feed.live()].sort()).toEqual([...followed(25_900), ...quoted].sort())
+    // Open interest and the price come with the Quote ticks.
+    tick(symbolOf(25_900, 'CE'), { ltp: 120, prev_close: 100, oi: 650_000 })
+    await settle()
+    expect(within(sheet).getByText('6,50,000')).toBeInTheDocument()
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(feed.live()).toEqual(followed(25_900))
+  })
+
+  it('stays on its strike when the strip moves to another, and says so with Show', async () => {
+    await open()
+    fireEvent.click(document.querySelector('[data-atm-leg$="CE"]') as HTMLElement)
+    const sheet = await screen.findByRole('dialog', { name: 'NIFTY 25,900' })
+    await spot(25_930)
+    expect(legs()).toEqual(pair(25_950))
+    expect(screen.getByRole('dialog', { name: 'NIFTY 25,900' })).toBe(sheet)
+    expect(within(sheet).getByText('ATM −1')).toBeInTheDocument()
+    expect(within(sheet).getByText('ATM moved to 25,950')).toBeInTheDocument()
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Show' }))
+    expect(await screen.findByRole('dialog', { name: 'NIFTY 25,950' })).toBeInTheDocument()
   })
 
   it('draws a leg as old, with a clock, once it has had no tick for 15 s; never colour alone', async () => {
