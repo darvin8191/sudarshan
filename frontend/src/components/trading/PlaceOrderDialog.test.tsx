@@ -705,3 +705,48 @@ describe('PlaceOrderDialog: size by risk (B4)', () => {
     expect(screen.getByLabelText('Risk (₹)')).toHaveValue(3000)
   })
 })
+
+// SUDARSHAN M5.11 N17.4 (design F11): minus and plus beside the quantity, as price and trigger
+// have. What they send is pinned against the golden bodies in PlaceOrderDialog.title.test.tsx.
+describe('PlaceOrderDialog: the quantity steps (N17.4)', () => {
+  it('steps one lot on a contract, in Lots and in Shares, never below one, and says it beside Place', async () => {
+    render(<PlaceOrderDialog {...nifty} quantity={75} />)
+    const box = screen.getByRole('spinbutton', { name: 'Quantity' })
+    const lower = screen.getByRole('button', { name: 'Lower the quantity by one lot' })
+    const raise = screen.getByRole('button', { name: 'Raise the quantity by one lot' })
+    for (const step of [lower, raise]) expect(step.className).toMatch(/(^|\s)size-12(\s|$)/)
+    expect(box).toHaveValue(1)
+    await userEvent.click(lower)
+    expect(box).toHaveValue(1)
+    expect(screen.getByText('Total qty: 75')).toBeInTheDocument()
+    await userEvent.click(raise)
+    await userEvent.click(raise)
+    expect(box).toHaveValue(3)
+    expect(screen.getByText('Total qty: 225')).toBeInTheDocument()
+    expect(screen.getByTestId('ticket-summary')).toHaveTextContent(/^BUY 225 \(3 lots\) /)
+    await userEvent.click(screen.getByRole('button', { name: 'Shares' }))
+    expect(box).toHaveValue(225)
+    await userEvent.click(lower)
+    expect(box).toHaveValue(150)
+    expect(screen.getByTestId('ticket-summary')).toHaveTextContent(/^BUY 150 \(2 lots\) /)
+  })
+
+  it('steps one share in cash, and an empty box steps to one', async () => {
+    render(<PlaceOrderDialog {...nifty} symbol="SBIN" exchange="NSE" lotSize={1} quantity={10} />)
+    const box = screen.getByRole('spinbutton', { name: 'Quantity' })
+    await userEvent.click(screen.getByRole('button', { name: 'Raise the quantity by one share' }))
+    expect(box).toHaveValue(11)
+    fireEvent.change(box, { target: { value: '' } })
+    await userEvent.click(screen.getByRole('button', { name: 'Lower the quantity by one share' }))
+    expect(box).toHaveValue(1)
+    expect(screen.queryByRole('button', { name: /by one lot/ })).toBeNull()
+  })
+
+  it('sends nothing when stepped: only Place sends', async () => {
+    placeOrder.mockReset()
+    render(<PlaceOrderDialog {...nifty} />)
+    for (const name of ['Raise the quantity by one lot', 'Lower the quantity by one lot'])
+      await userEvent.click(screen.getByRole('button', { name }))
+    expect(placeOrder).not.toHaveBeenCalled()
+  })
+})

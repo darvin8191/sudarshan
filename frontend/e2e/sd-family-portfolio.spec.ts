@@ -76,6 +76,72 @@ const holding = (symbol: string, qty: number, avg: number, last: number, close: 
   pnl_paise: pnl * 100,
 })
 
+/** N17.3: one position of the owner's, as the service sends it to a member shown everything. */
+const KEY = 'NSE_FO|43919'
+const CALL = {
+  instrument_key: KEY,
+  exchange: 'NFO',
+  symbol: 'NIFTY08DEC2625900CE',
+  name: 'NIFTY 25900 CE 08 DEC 26',
+  product: 'I',
+  side: 'long',
+  qty_u: 65_000_000,
+  overnight_qty_u: 0,
+  day_buy_qty_u: 65_000_000,
+  day_sell_qty_u: 0,
+  avg_price_u: 1_100_000,
+  buy_price_u: 1_100_000,
+  sell_price_u: 0,
+  last_price_u: 1_180_000,
+  close_price_u: 1_020_000,
+  multiplier: 1,
+  pnl_paise: 520_000,
+  realised_paise: 0,
+  unrealised_paise: 520_000,
+  value_paise: 7_670_000,
+}
+const order = (id: string, fields: Record<string, unknown>) => ({
+  order_id: id,
+  instrument_key: KEY,
+  exchange: 'NFO',
+  symbol: 'NIFTY08DEC2625900CE',
+  product: 'I',
+  transaction_type: 'BUY',
+  status_message: null,
+  is_amo: false,
+  qty_u: 65_000_000,
+  ...fields,
+})
+const ENTRY = order('261208000000011', {
+  order_type: 'MARKET',
+  status: 'complete',
+  filled_qty_u: 65_000_000,
+  pending_qty_u: 0,
+  price_u: 0,
+  trigger_price_u: 0,
+  avg_price_u: 1_100_000,
+  placed_at: Date.parse('2026-12-08T10:00:00+05:30'),
+})
+const STOP = order('261208000000012', {
+  order_type: 'SL',
+  transaction_type: 'SELL',
+  status: 'trigger pending',
+  filled_qty_u: 0,
+  pending_qty_u: 65_000_000,
+  price_u: 870_000,
+  trigger_price_u: 880_000,
+  avg_price_u: 0,
+})
+
+const book = (part: string, now: number, rows: unknown[]) => ({
+  part,
+  read_at: now - 4_000,
+  state: 'ok',
+  words: null,
+  hidden: ['funds'],
+  rows,
+})
+
 async function serve(page: Page, upstox = false) {
   const now = Date.now()
   const answers: Record<string, () => ReturnType<typeof json>> = {
@@ -120,6 +186,10 @@ async function serve(page: Page, upstox = false) {
               })),
             },
           }),
+    // N17.3: the member's positions and orders (a bought NIFTY call with its stop working).
+    '/family/api/books/positions': () => ok(book('positions', now, [CALL])),
+    '/family/api/books/orders': () =>
+      ok(book('orders', now, [ENTRY, { ...STOP, placed_at: now - 60_000 }])),
     // The Upstox tab's custom-tab view is empty: the page must not read it for the tab's worth.
     '/family/api/portfolio/tabs/9': () =>
       ok({ tab: UPSTOX, read_at: now - 3_000, state: 'ok', words: null, hidden: [], view: live(0) }),
@@ -226,6 +296,47 @@ for (const screen of [
       expect.soft(at.scroll, 'no sideways page scroll').toBeLessThanOrEqual(at.client)
       expect.soft(at.barBottom, 'the bottom bar ends on the screen').toBeLessThanOrEqual(screen.height)
       await info.attach(`family-portfolio-upstox-${screen.width}`, {
+        body: await page.screenshot(),
+        contentType: 'image/png',
+      })
+    })
+
+    test('a position says what protects it and when it was read; nothing on it acts (N17.3)', async ({
+      page,
+    }, info) => {
+      if (screen.larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      await serve(page)
+      const sent: string[] = []
+      page.on('request', (request) => {
+        if (request.method() !== 'GET') sent.push(`${request.method()} ${new URL(request.url()).pathname}`)
+      })
+      await page.goto('/family/positions')
+      const card = page.getByRole('button', { name: /NIFTY 25900 CE/ })
+      await expect(card.locator('[data-cover]')).toHaveText('Stop ₹88.00 for 65')
+      await expect(page.getByText(/^Read at \d{2}:\d{2}:\d{2}\. It updates when an order changes\.$/)).toBeVisible()
+      await expect(page.getByText(/every 45 s/)).toHaveCount(0)
+      const at = await card.evaluate((button) => {
+        const line = button.querySelector('[data-cover]') as HTMLElement
+        const box = button.getBoundingClientRect()
+        const inner = line.getBoundingClientRect()
+        return {
+          height: box.height,
+          inside: inner.left >= box.left - 0.5 && inner.right <= box.right + 0.5,
+          clipped: line.scrollWidth > line.clientWidth + 1,
+          scroll: document.documentElement.scrollWidth,
+          client: document.documentElement.clientWidth,
+          names: [...document.querySelectorAll('button, a, [role="button"]')].map(
+            (el) => (el.getAttribute('aria-label') || el.textContent || '').trim()
+          ),
+        }
+      })
+      expect.soft(at.height, 'the card is a 48 dp target').toBeGreaterThanOrEqual(48)
+      expect.soft(at.inside && !at.clipped, 'the cover line is whole, inside its card').toBe(true)
+      expect.soft(at.scroll, 'no sideways page scroll').toBeLessThanOrEqual(at.client)
+      const acts = /^(exit|exit all|add|buy|buy more|sell|place|cancel|modify|square)/i
+      expect(at.names.filter((name) => acts.test(name)), 'nothing order-capable').toEqual([])
+      expect(sent, 'nothing but reads').toEqual([])
+      await info.attach(`family-positions-${screen.width}`, {
         body: await page.screenshot(),
         contentType: 'image/png',
       })

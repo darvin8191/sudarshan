@@ -162,6 +162,42 @@ const CASES: Array<[string, Props, Step[], Record<string, unknown>]> = [
   ],
 ]
 
+/**
+ * SUDARSHAN M5.11 N17.4: the minus and plus beside the quantity reach the bodies above, written
+ * down before the steps existed, and nothing else: the ticket sends what it always sent.
+ */
+const was = (name: string) => CASES.find(([each]) => each === name) as (typeof CASES)[number]
+const raise = (unit: string) => () => press(`Raise the quantity by one ${unit}`)
+const lower = (unit: string) => () => press(`Lower the quantity by one ${unit}`)
+const STEPPED: typeof CASES = [
+  ['NIFTY 3 lots by two pluses', nifty, [raise('lot'), raise('lot')], was('NIFTY 3 lots')[3]],
+  ['NIFTY, a minus at one lot stays one', nifty, [lower('lot')], was('NIFTY as opened')[3]],
+  [
+    'NIFTY 130 shares by a plus in Shares',
+    nifty,
+    [() => press('Shares'), raise('lot')],
+    was('NIFTY 130 shares')[3],
+  ],
+  [
+    'NIFTY sell 2 lots by a plus',
+    nifty,
+    [() => press('SELL'), raise('lot')],
+    was('NIFTY sell 2 lots')[3],
+  ],
+  [
+    'NIFTY SL-M 10 lots, 9 typed and a plus',
+    was('NIFTY SL-M 10 lots')[1],
+    [() => type('Quantity', '9'), raise('lot')],
+    was('NIFTY SL-M 10 lots')[3],
+  ],
+  [
+    'SBIN 1,234 by a plus and a minus',
+    sbin,
+    [raise('share'), lower('share')],
+    was('SBIN limit 1,234')[3],
+  ],
+]
+
 describe.each([
   ['indian', 'normal', 412],
   ['indian', 'large', 320],
@@ -182,7 +218,10 @@ describe.each([
     cleanup()
   })
 
-  it.each(CASES)('%s: sends what it sent before', async (_name, props, steps, body) => {
+  it.each([
+    ...CASES,
+    ...STEPPED,
+  ])('%s: sends what it sent before', async (_name, props, steps, body) => {
     placeOrder.mockReset()
     placeOrder.mockResolvedValue({ status: 'success', orderid: 'ORD-1' } as never)
     const onSuccess = vi.fn()
@@ -202,5 +241,16 @@ describe.each([
     const lead = ticket.querySelector('.sd-ticket-lead')
     expect(lead?.textContent).toBe('Place Order -')
     expect(lead?.closest('h2')?.textContent).toBe('Place Order -BUYSBIN')
+  })
+
+  // SUDARSHAN M20.2 N17.4 (design F11): a contract is named in words, its code under them.
+  it('names a contract in words above its code, the whole title still its name', () => {
+    render(<PlaceOrderDialog {...nifty} />)
+    const words = /NIFTY 25,900 CE · 17 Nov( 2026)?/
+    const ticket = screen.getByRole('dialog', {
+      name: new RegExp(`^Place Order - ?BUY ?${words.source} ?NIFTY17NOV2625900CE$`),
+    })
+    expect(ticket.querySelector('[data-testid="ticket-contract"]')?.textContent).toMatch(words)
+    expect(ticket.querySelector('h2 > span:last-of-type')?.textContent).toBe('NIFTY17NOV2625900CE')
   })
 })
