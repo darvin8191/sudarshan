@@ -10,12 +10,16 @@ M15.1, M15.2, M15.10; design 3.5 and 3.6 as amended by cross-design Y8 and Y22).
 * **Announced once a build** (review M2). A build is announced unless the report was announced
   already, or it was and that was a part period (built on request before its time) and this
   build is the whole: so the Build button never stops the scheduled report from going, and the
-  same build never goes twice. The row is claimed in the transaction that decides, and released
-  if the line could not be written, so a fault after the build announces on the retry.
+  same build never goes twice. The row is claimed in the transaction that decides, and the line
+  is written inside it before the claim commits (v0.23.0 audit d): a line that could not be
+  written takes the claim back with it, so a fault after the build announces on the retry, and
+  a stop leaves no claim without its line.
 * **The announcement** is one line in the journal's spool for the alerts' report desk
   (``ops/events.py``): its id, src ``journal``, kind ``report``, the report's id, its kind and the
-  sha256 of its file, never its text (Y8). The desk asks for the text and the file with the
-  delivery purpose and tells the outcome back (``delivery``).
+  sha256 of its file, never its text (Y8). The id names the announcement, ``report-<id>-part`` or
+  ``report-<id>-whole``, not the build, so a try after a stop that left the line without its
+  claim writes the same line again, which the spool takes as there already. The desk asks for
+  the text and the file with the delivery purpose and tells the outcome back (``delivery``).
 * **Telegram Markdown**: the text the desk sends goes through OpenAlgo's /notify in Markdown, so
   under the delivery purpose ``_``, ``*``, a backquote and ``[`` are escaped (a strategy name
   ``my_orb`` would otherwise turn into formatting); the archive and the page keep the plain text.
@@ -107,52 +111,54 @@ async def archive(service: Any, kind: str, period_key: str, text: str, rows: Map
     return report_id, new
 
 
+class _NoLine(Exception):
+    """The spool line could not be written: the claim beside it is rolled back."""
+
+
 async def announce_once(service: Any, report_id: int, kind: str, sha256: str | None,
                         partial: bool, now: int) -> bool:  # fmt: skip
     """Announce this build of a report to the desk when it is due (review M2): never announced
     yet, or last announced as a part period and this build is the whole one. The row is marked
-    in the transaction that decides (two builds at once announce once) and the mark is put back
-    if the spool line could not be written (the next build or retry announces). True when a line
-    was written."""
+    in the transaction that decides (two builds at once announce once), and the spool line is
+    written inside it before the mark commits (v0.23.0 audit d): a line that could not be
+    written rolls the mark back (the next build or retry announces), and a stop between the two
+    leaves the line without the mark, never the mark without the line; the retry's line has the
+    same id, so it is not written twice. True when a line was written."""
 
     def claim(tx):
         row = tx.get("report", report_id)
         if row is None:
-            return None
+            return False
         before = (row.get("announced_ms"), bool(row.get("announced_partial")))
         if before[0] is not None and not (before[1] and not partial):
-            return None
+            return False
         tx.touch("report", report_id, {"announced_ms": now, "announced_partial": partial}, now)
-        return row["built_ms"], before
+        if not announce_report(service, report_id, kind, row["built_ms"], sha256, partial):
+            raise _NoLine
+        return True
 
-    claimed = await _thread(lambda: service.store.write(OWNER, claim))
-    if claimed is None:
+    try:
+        return await _thread(lambda: service.store.write(OWNER, claim))
+    except _NoLine:
         return False
-    built_ms, (was_ms, was_partial) = claimed
-    done = await announce_report(service, report_id, kind, built_ms, sha256)
-    if not done:
-        await _thread(lambda: service.store.write(OWNER, lambda tx: tx.touch(
-            "report", report_id, {"announced_ms": was_ms, "announced_partial": was_partial},
-            now)))  # fmt: skip
-    return done
 
 
-async def announce_report(service: Any, report_id: int, kind: str, built_ms: int,
-                          sha256: str | None) -> bool:  # fmt: skip
-    """One line in the spool for the report desk: ids only, never the text (Y8)."""
-    event_id = f"report-{report_id}-{built_ms}"
-    done = await _thread(
-        lambda: record(
-            spool_of(service),
-            kind="report",
-            event_id=event_id,
-            at=built_ms / 1000,
-            run=event_id,
-            src="journal",
-            report=str(report_id),
-            report_kind=kind,
-            sha256=sha256 or "",
-        )  # fmt: skip
+def announce_report(service: Any, report_id: int, kind: str, built_ms: int,
+                    sha256: str | None, partial: bool) -> bool:  # fmt: skip
+    """One line in the spool for the report desk: ids only, never the text (Y8). Its id names
+    the announcement, the part period's or the whole's (at most one of each per report), never
+    the build, so the same announcement made again is the same line (``record`` keeps one)."""
+    event_id = f"report-{report_id}-{'part' if partial else 'whole'}"
+    done = record(
+        spool_of(service),
+        kind="report",
+        event_id=event_id,
+        at=built_ms / 1000,
+        run=event_id,
+        src="journal",
+        report=str(report_id),
+        report_kind=kind,
+        sha256=sha256 or "",
     )
     if not done:
         log.warning("a %s report was kept but its line for the report desk could not be written",

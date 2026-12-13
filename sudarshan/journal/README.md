@@ -147,7 +147,9 @@ claim: it reads the ticks the journal already follows for MAE and MFE.
   document; none is set until he types one, and nothing is sent while none is set. A level is
   judged on a fresh figure only, once the day has started, and speaks once an India date: its
   message is a `day_level` row in the report archive (`<day>-<name>-<level>`), announced to the
-  alerts' report desk by the reports' own claim, so a restart never repeats it. A level changed
+  alerts' report desk by the reports' own claim, so a restart never repeats it; the claim and
+  its line for the desk are written in one transaction, so a stop as it is told never loses it
+  (the line is written first, under an id the next try writes again). A level changed
   that day speaks again only when the new one is further out. The message goes in the reports
   lane (the desk looks every 15 s and gives way to order and market alerts) and carries the
   instant of the figure. A `day_level` row is never listed on the Reports page.

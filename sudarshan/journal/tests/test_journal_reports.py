@@ -79,7 +79,8 @@ def test_the_day_report_is_kept_once_and_announced_with_ids_only(rig):
         "journal", "report", str(report["id"]), "eod",
     )  # fmt: skip
     assert event.fact("sha256") == "" and "text" not in event.facts  # Y8: no text in the spool
-    assert event.id == f"report-{report['id']}-{report['built_ms']}"
+    # the id names the announcement, not the build (v0.23.0 audit d); its time is the build's
+    assert event.id == f"report-{report['id']}-whole" and event.at == round(report["built_ms"] / 1000)
 
 
 def test_the_close_check_rewrites_the_kept_day_report_and_sends_nothing_again(rig):

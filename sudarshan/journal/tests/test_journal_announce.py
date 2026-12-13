@@ -1,8 +1,9 @@
 """A scheduled report reaches the report desk even when the Build button already made its row,
 and the same build never goes twice (review M2): a build is announced when the report was never
 announced, or was announced as a part period and this build is the whole one; the row is claimed
-before the line is written and released when the line could not be, so a fault after the build
-announces on the retry. Against the journal's rig; every value is synthetic."""
+with its line in one transaction and the claim rolled back when the line could not be written, so
+a fault after the build announces on the retry. Against the journal's rig; every value is
+synthetic."""
 
 from __future__ import annotations
 
@@ -38,7 +39,7 @@ def test_a_month_built_on_request_is_still_sent_whole_by_the_job_on_the_first(ri
     assert whole["id"] == first["id"] and whole["rows"]["partial"] is False
     lines = spool(rig)
     assert len(lines) == 2  # before, the row existed and nothing went
-    assert lines[1].id == f"report-{whole['id']}-{whole['built_ms']}" != lines[0].id
+    assert (lines[0].id, lines[1].id) == (f"report-{whole['id']}-part", f"report-{whole['id']}-whole")
     assert lines[1].fact("sha256") == whole["file_sha256"]
 
 

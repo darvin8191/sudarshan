@@ -846,11 +846,11 @@ def test_a_level_kept_but_not_announced_is_tried_again_also_after_a_restart(rig,
     seed(rig.svc.store, [("entry", 65, 1_000_000, DAY, "10:01:00")])
     real, refused = reports.announce_report, []
 
-    async def no_spool(*args, **kwargs):
+    def no_spool(*args, **kwargs):  # written in the claim's own transaction (audit d)
         if len(refused) < 2:
             refused.append(1)
             return False
-        return await real(*args, **kwargs)
+        return real(*args, **kwargs)
 
     monkeypatch.setattr(reports, "announce_report", no_spool)
 
@@ -932,3 +932,55 @@ def test_a_first_read_that_fails_leaves_the_job_running_and_the_next_minute_read
     assert len(gaps) == 2 and min(gaps) >= 0.04
     faults = [r for r in caplog.records if r.exc_info and r.levelno == logging.ERROR]
     assert any("could not be read when the job started" in r.getMessage() for r in faults)
+
+
+class Stopped(BaseException):
+    """The process ends here: what was written before it stays, nothing after it runs."""
+
+
+@pytest.mark.parametrize("where", ["before the line", "after the line"])
+def test_a_stop_at_the_levels_line_still_tells_it_once_after_the_restart(rig, monkeypatch, where):  # noqa: F811
+    """v0.23.0 audit (d): the process stops as the level's line for the report desk is written,
+    just before it or just after it, and starts again. Before, the claim was written on its own
+    first: stopped before the line, the level read as told and was never told. Now no claim
+    stands without its line, and the next try finds a line already written. Told once."""
+    seed(rig.svc.store, [("entry", 65, 1_000_000, DAY, "10:01:00")])
+    real, stops = reports.record, []
+
+    def stop_once(*args, **kwargs):
+        if stops:
+            return real(*args, **kwargs)
+        stops.append(where)
+        if where == "after the line":
+            assert real(*args, **kwargs)
+        raise Stopped
+
+    monkeypatch.setattr(reports, "record", stop_once)
+
+    async def go():
+        at(rig, "10:31:05")
+        watch = await made(rig)
+        try:
+            await op(rig, "day_levels_set", version=1, loss_paise=10_000)
+            watch.on_tick(KEY, tick(98.0))
+            with pytest.raises(Stopped):
+                await settle(watch)
+            stopped = (len(lines(rig)), notices(rig)[0]["announced_ms"])
+            # the process starts again, on the same journal.db and the same spool
+            rig.svc.parts.pop("daywatch")
+            again = DayWatch(rig.svc)
+            at(rig, "10:40:00")
+            await again.sync()
+            again.on_tick(KEY, tick(98.0))
+            await settle(again)
+            return stopped, dict(again.spoken)
+        finally:
+            await closed(rig)
+
+    (line_count, claimed), spoken = scenario(rig, go)
+    assert stops == [where]
+    assert claimed is None or line_count == 1  # a claim never stands without its line
+    assert spoken == {"loss": 10_000}
+    (row,) = notices(rig)
+    (line,) = lines(rig)
+    assert row["announced_ms"] is not None and line.fact("report") == str(row["id"])
