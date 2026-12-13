@@ -41,6 +41,18 @@ function AutoLoginLine() {
 }
 
 /**
+ * The card's Reconnect: a manual Upstox login, from the broker page. N16.2: every screen's notice
+ * carries it too, so a screen that cannot read without today's login reconnects from there.
+ */
+export function ReconnectLink() {
+  return (
+    <Link to="/broker" className={ACTION}>
+      Reconnect
+    </Link>
+  )
+}
+
+/**
  * SUDARSHAN M3.4 (D3): what stands where the index strip and the P&L card are while prices cannot
  * be read (decision 3: no dead end). The rest of the dashboard stays with its own lines: the
  * Portfolio card reads Upstox through the service, and the alerts and the screener through theirs.
@@ -69,9 +81,7 @@ export function Lapsed({ reason }: { reason: NoPrices }) {
       </p>
       {loggedOut ? (
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
-          <Link to="/broker" className={ACTION}>
-            Reconnect
-          </Link>
+          <ReconnectLink />
           <AutoLoginLine />
         </div>
       ) : (
