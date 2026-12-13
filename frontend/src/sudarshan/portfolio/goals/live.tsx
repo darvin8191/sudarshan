@@ -25,7 +25,9 @@ export function lineKey(line: FeedLine): string {
   const stale = 'stale' in line ? line.stale : false
   const again = line.kind === 'connecting' ? line.again : false
   const stopped = line.kind === 'closed' ? (line.stoppedAt ?? null) : null
-  return JSON.stringify([line.kind, at, stale, again, stopped])
+  // N16.1: "not connected" is its own state, though its kind is still connecting.
+  const unreached = line.kind === 'connecting' && line.unreached === true
+  return JSON.stringify([line.kind, at, stale, again, stopped, unreached])
 }
 
 /** Whether two reports of a tab say the same: its value, and where its feed stands. */

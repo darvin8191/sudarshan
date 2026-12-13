@@ -265,6 +265,15 @@ export function socketWait(connected: boolean, at: number = Date.now()): number 
   return socketDownSince
 }
 
+/**
+ * When the tab's wait stops being a first connect's 10 s and "Connecting" turns into "not
+ * connected", or null while nothing is waited for: a screen that re-reads its line only on events
+ * (a chart's marker) sets a timer for it. Reads the wait and never starts or ends it.
+ */
+export function firstConnectDue(): number | null {
+  return socketDownSince === null ? null : socketDownSince + FIRST_CONNECT_MS
+}
+
 /** What the live line beside a figure says. Each kind is a word as well as a mark. */
 export type FeedLine =
   | { kind: 'live' }

@@ -214,6 +214,10 @@ describe('the words and the sums', () => {
     expect(lineKey(a)).not.toBe(lineKey({ ...a, stale: true } as TabNow['line']))
     expect(lineKey(a)).not.toBe(lineKey({ ...a, at: 6 } as TabNow['line']))
     expect(lineKey(CLOSED)).not.toBe(lineKey({ kind: 'closed', stoppedAt: 9 }))
+    // N16.1: "not connected" is its own state, though its kind is still connecting.
+    expect(lineKey({ kind: 'connecting', at: 5, stale: true, again: false })).not.toBe(
+      lineKey({ kind: 'connecting', at: 5, stale: true, again: false, unreached: true })
+    )
     expect(lineKey({ kind: 'connecting', at: null, stale: false, again: false })).not.toBe(
       lineKey({ kind: 'connecting', at: null, stale: false, again: true })
     )
