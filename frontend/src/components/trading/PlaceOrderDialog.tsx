@@ -45,12 +45,15 @@ import { MarginLine } from '@/sudarshan/ticket/MarginLine'
 import { OutcomeLine, outcomeText } from '@/sudarshan/ticket/OutcomeLine'
 // SUDARSHAN (v0.17.0 review L3): a Repeat of a stop the price has passed says so before Place.
 import { PassedTriggerLine, passedTriggerText } from '@/sudarshan/ticket/PassedTriggerLine'
+// SUDARSHAN M5.11 N17.4: minus and plus on the quantity, one lot (one share in cash) a step.
+import { QuantitySteps, steppedQuantity } from '@/sudarshan/ticket/QuantitySteps'
 import { SettlementLine } from '@/sudarshan/ticket/SettlementLine'
 // SUDARSHAN B4 (M5.11): size by risk, which fills the quantity box and sends nothing.
 import { SizeByRisk } from '@/sudarshan/ticket/SizeByRisk'
 import { entryOf } from '@/sudarshan/ticket/sizeHelper'
-// SUDARSHAN M20.2 (v0.17.0 phone review L5): the symbol breaks only between its parts.
-import { TicketSymbol } from '@/sudarshan/ticket/TicketSymbol'
+// SUDARSHAN M20.2 (v0.17.0 phone review L5, N17.4): a contract in words above its code, which
+// breaks only between its parts.
+import { TicketTitleSymbol } from '@/sudarshan/ticket/TicketSymbol'
 // SUDARSHAN (v0.23.0 review H1, L8): a Place that may have gone reads "not confirmed". Words only.
 import { ticketFailure, ticketHeldText } from '@/sudarshan/ticket/ticketFailure'
 // SUDARSHAN M6.9: a ticket that has just opened takes no tap for half a second.
@@ -553,6 +556,13 @@ export function PlaceOrderDialog({
     }
   }
 
+  // SUDARSHAN M5.11 N17.4: a step changes the box and the order together, as typing does.
+  const stepQuantity = (step: 1 | -1) => {
+    const next = steppedQuantity(formQuantity, lotSize, step)
+    setFormQuantity(next.quantity)
+    setLotMultiplier(next.lots)
+  }
+
   // Get display quantity based on mode
   const displayQuantity = quantityMode === 'lots' ? lotMultiplier : formQuantity
 
@@ -634,9 +644,8 @@ export function PlaceOrderDialog({
           <DialogTitle className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pr-10 text-left">
             <span className="sd-ticket-lead">Place Order -</span>
             <span className={SIDE_INK[formAction]}>{formAction}</span>
-            <span className="min-w-0 text-muted-foreground font-normal text-sm break-words">
-              <TicketSymbol symbol={symbol} exchange={exchange} />
-            </span>
+            {/* SUDARSHAN M20.2 N17.4: "NIFTY 25,900 CE · 8 Dec" over its code; a share as before. */}
+            <TicketTitleSymbol symbol={symbol} exchange={exchange} />
           </DialogTitle>
         </DialogHeader>
         {/* SUDARSHAN (review M2): the close button at 48 dp, over the title row's corner. */}
@@ -723,16 +732,23 @@ export function PlaceOrderDialog({
                 </div>
               )}
             </div>
-            <div className="flex gap-2">
-              <Input
-                id={`${fieldId}-quantity`}
-                type="number"
-                inputMode="numeric"
-                value={displayQuantity}
-                onChange={(e) => handleQuantityChange(e.target.value)}
-                min={1}
-                className="h-12 min-w-0 flex-1"
-              />
+            {/* SUDARSHAN M5.11 N17.4: the box between its minus and plus; where the row is too
+                narrow for the Lots and Shares pair beside them, the pair goes under. */}
+            <div className="flex flex-wrap gap-2">
+              <QuantitySteps
+                unit={usesLots ? 'lot' : isEquityExchange ? 'share' : 'unit'}
+                onStep={stepQuantity}
+              >
+                <Input
+                  id={`${fieldId}-quantity`}
+                  type="number"
+                  inputMode="numeric"
+                  value={displayQuantity}
+                  onChange={(e) => handleQuantityChange(e.target.value)}
+                  min={1}
+                  className="h-12 min-w-0 flex-1"
+                />
+              </QuantitySteps>
               {/* Cash equity trades in shares - there is no lot. Showing a
                   Lots/Shares toggle and "Lot size: 1" on NSE/BSE is noise that
                   implies a concept the segment does not have. */}

@@ -142,6 +142,64 @@ describe('Positions', () => {
     expect(within(sheet).queryAllByRole('link')).toHaveLength(0)
   })
 
+  // N17.3 (design F15): the card says what protects it, from the orders the member may see,
+  // read through the viewer's own route and never sent anywhere. Fails on the old card.
+  const STOP = {
+    order_id: '261208000000041',
+    exchange: 'NSE',
+    symbol: 'SYNTH',
+    product: 'MIS',
+    order_type: 'SL',
+    transaction_type: 'SELL',
+    status: 'trigger pending',
+    qty_u: qty(10),
+    filled_qty_u: 0,
+    pending_qty_u: qty(10),
+    trigger_price_u: px(95),
+    price_u: px(94.5),
+    placed_at: Date.now() - 60_000,
+  }
+
+  it("says each position's stop from the member's orders, and reads them with a GET only", async () => {
+    const router = routeFetch({
+      '/family/api/books/positions': ok(bookOf('positions', [FULL_POSITION])),
+      '/family/api/books/orders': ok(bookOf('orders', [STOP])),
+    })
+    mount('/family/positions', <FamilyPositions />)
+    const card = await screen.findByRole('button', { name: /SYNTH/ })
+    await waitFor(() =>
+      expect(card.querySelector('[data-cover]')?.textContent).toBe('Stop ₹95.00 for 10')
+    )
+    expect(card.querySelector('[data-cover] svg')).not.toBeNull() // a sign beside the words
+    expect(router.calls.every((call) => call.method === 'GET')).toBe(true)
+    expect(router.urls().filter((url) => !url.startsWith('/family/api/'))).toEqual([])
+    for (const button of screen.getAllByRole('button')) {
+      expect(button.getAttribute('aria-label') ?? button.textContent ?? '').not.toMatch(FORBIDDEN)
+    }
+  })
+
+  it('says No stop when none works, and nothing where orders are not shared', async () => {
+    routeFetch({
+      '/family/api/books/positions': ok(bookOf('positions', [FULL_POSITION])),
+      '/family/api/books/orders': ok(bookOf('orders', [{ ...STOP, status: 'cancelled' }])),
+    })
+    const first = mount('/family/positions', <FamilyPositions />)
+    const card = await screen.findByRole('button', { name: /SYNTH/ })
+    await waitFor(() => expect(card.querySelector('[data-cover]')?.textContent).toBe('No stop'))
+    first.unmount()
+    const router = routeFetch({
+      '/family/api/books/positions': ok(
+        bookOf('positions', [FULL_POSITION], { hidden: ['orders'] })
+      ),
+      '/family/api/books/orders': ok(bookOf('orders', [STOP])),
+    })
+    mount('/family/positions', <FamilyPositions />)
+    const hidden = await screen.findByRole('button', { name: /SYNTH/ })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(hidden.querySelector('[data-cover]')).toBeNull()
+    expect(router.urls().some((url) => url.includes('/books/orders'))).toBe(false)
+  })
+
   it('ignores ?act=exit in the address: no sheet, nothing sent', async () => {
     const router = routeFetch({
       '/family/api/books/positions': ok(bookOf('positions', [FULL_POSITION])),
@@ -469,19 +527,22 @@ describe('a part that was not read is not an empty account', () => {
 // Review L4 (v0.12.0): "refresh on every order and every 45 s" was said while the market was
 // closed, when no timed read runs. Fails on the old stamp.
 describe('the read stamp', () => {
-  it('promises the 45 s refresh only while a market is open', async () => {
+  // N17.3 (design F15): under the positions, a member's words and not the machine's schedule;
+  // and still (review L4) no promise of a read while the market is closed. Fails on the old line.
+  it('says when the positions were read and that they update when an order changes', async () => {
     routeFetch({ '/family/api/books/positions': ok(bookOf('positions', [FULL_POSITION])) })
     mount('/family/positions', <FamilyPositions />)
     expect(
-      await screen.findByText(/Positions from .* · refresh on every order and every 45 s/)
+      await screen.findByText(/^Read at \d{2}:\d{2}:\d{2}\. It updates when an order changes\.$/)
     ).toBeTruthy()
+    expect(screen.queryByText(/every 45 s|Positions from/)).toBeNull()
     await waitFor(() => expect(FakeSocket.instances.length).toBeGreaterThan(0))
     act(() => {
       FakeSocket.last().open()
       FakeSocket.last().say({ type: 'feed_state', state: 'closed', since: Date.now() })
     })
-    expect(await screen.findByText(/Positions from .* · market closed/)).toBeTruthy()
-    expect(screen.queryByText(/every 45 s/)).toBeNull()
+    expect(await screen.findByText(/^Read at \d{2}:\d{2}:\d{2}\. Market closed\.$/)).toBeTruthy()
+    expect(screen.queryByText(/It updates when an order changes/)).toBeNull()
   })
 
   it('says market closed for a read the service marks closed', async () => {

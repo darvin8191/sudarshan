@@ -4,7 +4,8 @@
       -> OpenAlgo's WebSocket proxy, ws://127.0.0.1:8765
       -> this service: authenticate (the owner's API key), subscribe_orders, order_update frames
       -> OrderTracker (orders.py): is this change worth a message? claimed once in alerts.db
-      -> LeftoverDesk (leftover.py, M5.20): after a fill, is a closing order left working?
+      -> LeftoverDesk (leftover.py, M5.20): after a fill, is a closing order left working? And
+         (N17.1) what the fill left of the position, on a line after the fill's own
       -> Outbox (outbox.py): merged and paced -> POST 127.0.0.1:5000/api/v1/telegram/notify
       -> OpenAlgo's Telegram bot -> the owner's linked chat
 
@@ -553,6 +554,7 @@ class AlertService:
                 found += alerts
                 if books.live:  # M5.20: a fill found later may have left an order working
                     self._note_fill(message, alerts, heard=False)
+                    self._learn(message)  # N17.1: after the note, so a new fill counts as told
         if books is None:
             book = "unreadable"
         elif books.live:
@@ -617,6 +619,17 @@ class AlertService:
         except Exception:  # the notice is an extra; it must never cost an alert
             self._throttle(logging.ERROR, "leftover", "a fill could not be noted for a check")
             log.debug("leftover note failed", exc_info=True)
+
+    def _learn(self, message: dict) -> None:
+        """N17.1: what the order book showed filled after a pause, so a fill told later can say
+        what it left. Only a note in memory; it must never cost an alert either."""
+        if self.leftovers is None:
+            return
+        try:
+            self.leftovers.learn(message)
+        except Exception:
+            self._throttle(logging.ERROR, "learn", "the order book's fills could not be noted")
+            log.debug("leftover learn failed", exc_info=True)
 
     async def _read_held(self) -> HeldBooks:
         """M5.20: positions, then orders and trades, with the key in use (resync.read_held)."""

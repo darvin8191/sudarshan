@@ -151,8 +151,32 @@ def line(kind: str, update, today: date, *, found_later: bool = False) -> str:
     return f"{label}: {body}{FOUND_LATER if found_later else ''}"
 
 
-#: Lines of the order lane that are not an order's own news: listed after those that are.
-AFTER_ORDER_ALERTS = frozenset({"leftover", "excess"})
+#: Lines of the order lane that are not an order's own news: listed after those that are (N17.1:
+#: "held", what a fill left of its position, is one of them).
+AFTER_ORDER_ALERTS = frozenset({"leftover", "excess", "held"})
+
+
+def held_line(symbol: str, before: int, after: int, today: date) -> str | None:
+    """What fills left of their position (N17.1), the line sent after the fills' own once the
+    positions were read: closed, new, larger, smaller, or turned short or long, with its size.
+    ``before`` and ``after``: the signed quantity held, in units, before the fills and after them.
+    None when nothing changed. Never a money figure: the journal's close-of-day figures stay the
+    one source of P&L (owner decision O9). A short is said as a trader says it, never "you hold"."""
+    if before == after:
+        return None
+    name = instrument(symbol, today)
+    if after == 0:
+        return f"Position closed: {name}."
+    now = (
+        f"you now hold {quantity(after)}" if after > 0 else f"you are now short {quantity(-after)}"
+    )
+    if before == 0:
+        label = "New position"
+    elif (before > 0) != (after > 0):
+        label = f"Position turned {'long' if after > 0 else 'short'}"
+    else:
+        label = "Position larger" if abs(after) > abs(before) else "Position smaller"
+    return f"{label}: {name}, {now}."
 
 
 def _order_words(order, places: int) -> tuple[str, bool]:

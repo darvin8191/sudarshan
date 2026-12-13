@@ -32,6 +32,17 @@ bought today behind it sells from holdings, which no positions row backs: it is 
 
 When a fill happened: the moment this service heard it on the stream when it did, else the
 order's and its trades' own times from the books. A working order's time is the book's.
+
+What the fills left (N17.1). The same look says what is held now, on a line after the fill's own
+(the fill's line is never held back for it): "Position closed: ...", "Position turned short: ...,
+you are now short 65." The desk keeps, in memory and for today only, every fill it was told
+(``note``: the stream, part fills too, or the order book after a pause) and what the book showed
+filled after a pause (``learn``), and per instrument the signed quantity the fills told since its
+last look moved. Held before = held now less that. It is said only when the books show exactly the
+fills told, no more and no less (``held_tail``): one the stream has not told yet, or one the books
+have not taken yet, means "before" cannot be read off the books, so nothing is said (the second
+case is looked at again once). Never for a delivery holding on NSE or BSE (holdings are not read),
+nor while one product of the instrument is long and another short, nor in Analyze mode.
 """
 
 from __future__ import annotations
@@ -44,7 +55,7 @@ import math
 import time
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 
 from sudarshan.autologin.schedule import IST
@@ -52,7 +63,7 @@ from sudarshan.books.cover import CASH_EXCHANGES, cover, held_for_rule
 from sudarshan.books.fills import held_by_product
 
 from . import messages
-from .orders import Alert, state_of
+from .orders import Alert, classify, parse, state_of
 from .outbox import Throttle
 from .resync import BookUnavailable, HeldBooks, fills_by_order
 from .store import Store, StoreFailed
@@ -65,7 +76,9 @@ SETTLE_S = 2.0
 AGAIN_S = 60.0
 #: Alert kinds that change what is held for good (a part fill still working changes it again).
 FILL_KINDS = ("filled", "part_cancelled")
-LEFTOVER, EXCESS = "leftover", "excess"
+#: N17.1: alert kinds that carry an order's filled quantity (a rejection can follow a part fill).
+TOLD_KINDS = ("filled", "part", "part_cancelled", "rejected")
+LEFTOVER, EXCESS, HELD = "leftover", "excess", "held"
 #: Instruments waiting for a look, and fill moments remembered, at most.
 MAX_WAITING = 200
 MAX_HEARD = 2000
@@ -140,6 +153,10 @@ class Judged:
     #: Whether the books name this instrument at all (review L7): a fill was just told for it,
     #: so its own order must be there. False: the stream's name is not the books' name.
     matched: bool = True
+    #: N17.1: each of its orders' filled quantity as the books show it (None: cannot be told).
+    fills: dict[str, int | None] = field(default_factory=dict)
+    #: N17.1: what is held in each product, as worked out before the cover rule's reading of it.
+    by_product: dict[str, int] | None = None
 
 
 def judge(key: str, books: HeldBooks, heard: dict[str, float], today: date) -> Judged:
@@ -161,7 +178,7 @@ def judge(key: str, books: HeldBooks, heard: dict[str, float], today: date) -> J
         for row in books.positions
         if isinstance(row, dict) and instrument_key(row.get("exchange"), row.get("symbol")) == key
     ]
-    raw, working, last_fill = [], {}, None
+    raw, working, last_fill, fills_shown = [], {}, None, {}
     symbol = exchange = ""
     matched = bool(rows)
     for order in books.orders:
@@ -182,6 +199,7 @@ def judge(key: str, books: HeldBooks, heard: dict[str, float], today: date) -> J
             filled = _count(order.get("filled_quantity"))
         else:
             filled = None if fills is None else fills.get(order_id, (0, 0.0))[0]
+        fills_shown[order_id] = filled
         raw.append(
             {
                 "instrument_token": key,
@@ -224,9 +242,43 @@ def judge(key: str, books: HeldBooks, heard: dict[str, float], today: date) -> J
     ]
     if not symbol and rows:
         exchange, _, symbol = key.partition(":")
+    by_product = None if held is None else dict(held)
     # A cash delivery quantity below zero is a sale from holdings, not a short (review M2).
     held = held_for_rule(key.partition(":")[0], held)
-    return Judged(cover(held, inputs, last_fill), lagging, working, symbol, exchange, matched)
+    answer = cover(held, inputs, last_fill)
+    return Judged(answer, lagging, working, symbol, exchange, matched, fills_shown, by_product)
+
+
+def held_tail(
+    judged: Judged, told: dict[str, int], moved: int | None, today: date
+) -> tuple[str | None, bool]:
+    """N17.1: the line saying what the fills told since the instrument's last look left of its
+    position, and whether a further look may still say it. Pure.
+
+    ``told``: every fill this desk knows of the instrument's orders today, by order id (told, or
+    learned from the book after a pause); ``moved``: the signed units the fills told since its last
+    look moved (None: a fill whose side could not be read). Held before is held now less ``moved``,
+    so the books must show exactly the fills known: one more (the stream has not told it yet) and
+    what was held before cannot be read off them; one fewer (the books have not taken it yet) and
+    a further look may say it."""
+    answer = judged.answer
+    if not moved or not judged.matched or not answer["checked"]:
+        return None, False
+    shown = {order_id: filled for order_id, filled in judged.fills.items() if filled != 0}
+    known = {order_id: filled for order_id, filled in told.items() if filled}
+    if any(filled is None for filled in shown.values()):
+        return None, False
+    if any(shown.get(order_id, 0) < filled for order_id, filled in known.items()):
+        return None, True
+    if shown != known:
+        return None, False
+    products = judged.by_product or {}
+    if _word(judged.exchange) in CASH_EXCHANGES and "CNC" in products:
+        return None, False  # a delivery holding: what is held in holdings is not read here
+    if len({quantity > 0 for quantity in products.values() if quantity}) > 1:
+        return None, False  # long in one product, short in another: not one position
+    after = answer["held"]
+    return messages.held_line(judged.symbol, after - moved, after, today), False
 
 
 def _readable(rows: list[dict]) -> bool:
@@ -290,20 +342,28 @@ class LeftoverDesk:
         self.store, self.read, self.queue, self.clock = store, read, queue, clock
         self._due: dict[str, _Look] = {}
         self._heard: OrderedDict[str, float] = OrderedDict()
+        # N17.1: today's fills known, by order id (instrument key, filled), and per instrument the
+        # signed units the fills told since its last look moved (None: a side not read).
+        self._known: OrderedDict[str, tuple[str, int]] = OrderedDict()
+        self._moved: dict[str, int | None] = {}
+        self._day: date | None = None
         self._wake = asyncio.Event()
         self.throttle = Throttle(300.0)
-        self.stats = {"looks": 0, "told": 0, "not_checked": 0, "unread": 0}
+        self.stats = {"looks": 0, "told": 0, "not_checked": 0, "unread": 0, "held": 0}
 
     def note(self, message: dict, alerts: list[Alert], *, heard: bool = True) -> None:
         """A fill was told: look at its instrument soon. Bookkeeping only (no I/O, no await), so
         the data path is not held. ``heard``: it came on the stream now, not from the book."""
-        if not any(alert.kind in FILL_KINDS for alert in alerts):
-            return
         if str(message.get("mode") or "").lower() == "analyze":
             return  # Telegram speaks of Live only; the phone's card shows the sandbox's
         key = instrument_key(message.get("exchange"), message.get("symbol"))
         order_id = str(message.get("orderid") or "")
         if key == ":" or not order_id:
+            return
+        told = [alert.filled for alert in alerts if alert.kind in TOLD_KINDS]
+        if told:  # N17.1: a part fill too, though it starts no look
+            self._know(key, order_id, max(told), _word(message.get("action")))
+        if not any(alert.kind in FILL_KINDS for alert in alerts):
             return
         if heard:
             self._heard[order_id] = self.clock().timestamp()
@@ -316,6 +376,42 @@ class LeftoverDesk:
             return
         self._due[key] = _Look(time.monotonic() + SETTLE_S, again=False)
         self._wake.set()
+
+    def learn(self, message: dict) -> None:
+        """N17.1: what the order book shows filled after a pause, known before anything told from
+        now on (a fill it shows that the tracker found new was noted first). Bookkeeping only."""
+        update = parse(message)
+        if update is None or update.sandbox:
+            return
+        decision = classify(update, "all")
+        key = instrument_key(message.get("exchange"), message.get("symbol"))
+        order_id = str(message.get("orderid") or "")
+        if decision and decision[1] and key != ":" and order_id:
+            self._know(key, order_id, decision[1], None)
+
+    def _know(self, key: str, order_id: str, filled: int, side: str | None) -> None:
+        """Keep a fill known. ``side`` None: learned, not told, so it moves nothing."""
+        today = self.clock().astimezone(IST).date()
+        if today != self._day:
+            self._known.clear()
+            self._moved.clear()
+            self._day = today
+        before = self._known.get(order_id, (key, 0))[1]
+        if filled <= before:
+            return
+        self._known[order_id] = (key, filled)
+        self._known.move_to_end(order_id)
+        while len(self._known) > MAX_HEARD:
+            self._known.popitem(last=False)
+        if side is not None:
+            sign = {"BUY": 1, "SELL": -1}.get(side)
+            moved = self._moved.get(key, 0)
+            self._moved[key] = (
+                None if sign is None or moved is None else moved + sign * (filled - before)
+            )
+
+    def _known_of(self, key: str) -> dict[str, int]:
+        return {order_id: filled for order_id, (k, filled) in self._known.items() if k == key}
 
     def health(self) -> dict:
         return {**self.stats, "waiting": len(self._due)}
@@ -351,8 +447,10 @@ class LeftoverDesk:
                 self.stats["unread"], exc,
             )  # fmt: skip
             self._again(ready)
+            self._forget(key for key, look in ready.items() if look.again)  # N17.1: unsaid
             return
         if not books.live:
+            self._forget(ready)
             return
         # No await from here to the queue: a cancelled desk must not leave a notice claimed in
         # the store and never queued.
@@ -361,6 +459,18 @@ class LeftoverDesk:
         again, told = {}, []
         for key, look in ready.items():
             judged = judge(key, books, self._heard, today)
+            # N17.1: the window is taken after the read, so it and the fills known are both as
+            # they stand now; a further look gets it back when this one could not say it.
+            moved = self._moved.pop(key, 0)
+            tail, retry = held_tail(judged, self._known_of(key), moved, today)
+            unsaid = retry or not judged.matched or not judged.answer["checked"]
+            if unsaid and (not look.again or key in self._due) and moved != 0:
+                self._moved[key] = moved
+            if retry:
+                again[key] = look
+            if tail:
+                self.stats["held"] += 1
+                told.append(Alert(f"{HELD}:{key}", HELD, 0, tail, now))
             if not judged.matched:
                 # The stream named the instrument in a way the books do not (review L7): that
                 # is "not checked", counted and said, never "checked, nothing left".
@@ -393,8 +503,14 @@ class LeftoverDesk:
                     told.append(Alert(name, said.partition("_")[0], 0, text, now))
         self._again(again)
         if told:
-            self.stats["told"] += len(told)
+            self.stats["told"] += sum(1 for alert in told if alert.kind != HELD)
             self.queue(told)
+
+    def _forget(self, keys) -> None:
+        """N17.1: what these instruments' fills moved will not be said (no further look), unless a
+        newer fill has asked for its own look meanwhile, which then says it with its own."""
+        for key in [key for key in keys if key not in self._due]:
+            self._moved.pop(key, None)
 
     def _again(self, looks: dict[str, _Look]) -> None:
         """The one further look, unless a newer fill has asked for its own already."""
