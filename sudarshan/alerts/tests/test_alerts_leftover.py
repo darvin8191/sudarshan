@@ -725,17 +725,19 @@ STRIKES = ((OPTION, "25900"), ("NIFTY21OCT2626000CE", "26000"), ("NIFTY21OCT2626
 def test_a_position_line_never_spends_the_order_lane_s_minute(
     settings_for, fast, quick_looks, monkeypatch
 ):
-    """Review M2, through the whole service, on a shrunk budget: 4 messages in 3 s for the whole
+    """Review M2, through the whole service, on a shrunk budget: 4 messages in 6 s for the whole
     process, all of them the order lane's. Three fills on three contracts, each followed by what
-    it left. In the order lane the Position lines spent that budget and the third fill's own line
-    waited for the next "minute" (the old code); in their own lane each fill's line goes at once,
-    and the three Position lines follow in the slot the other lanes share."""
+    it left. In the order lane the Position lines spent that budget: the order lane started five
+    or six messages and the third fill's own line waited for the next "minute", about 5 s (the
+    old code). In their own lane the order lane starts one message per fill, each fill's line
+    goes at once, and the three Position lines follow in the slot the other lanes share. The
+    count of starts decides; the waits are bounded loosely, so a busy machine cannot fail it."""
     from sudarshan.alerts import service
 
     monkeypatch.setattr(service, "RESYNC_RETRY_S", (0.05, 0.05))
     monkeypatch.setattr(outbox, "PER_MINUTE", 4)
     monkeypatch.setattr(outbox, "MARKET_PER_MINUTE", 0)
-    monkeypatch.setattr(outbox, "MINUTE_S", 3.0)
+    monkeypatch.setattr(outbox, "MINUTE_S", 6.0)
 
     async def scenario():
         async with FakeProxy() as proxy, FakeOpenAlgo() as openalgo:
@@ -745,6 +747,9 @@ def test_a_position_line_never_spends_the_order_lane_s_minute(
             task = asyncio.create_task(svc.run())
             await wait_until(lambda: proxy.subscribed and openalgo.book_reads() >= 1)
             await asyncio.sleep(0.3)
+            pacer, starts = svc.outbox.pacer, []
+            took = pacer.took
+            pacer.took = lambda lane, slots=1: (starts.append(lane), took(lane, slots))[1]
             waits = []
             for n, (symbol, strike) in enumerate(STRIKES):
                 openalgo.positions = [*openalgo.positions,
@@ -756,13 +761,15 @@ def test_a_position_line_never_spends_the_order_lane_s_minute(
                 await proxy.push(update(f"e{n}", "complete", symbol=symbol))
                 own = f"Filled: BUY 65 NIFTY 21 OCT {strike} CE"
                 await wait_until(lambda s=sent, o=own: any(o in m for m in openalgo.messages[s:]),
-                                 6.0)  # fmt: skip
-                waits.append(time.monotonic() - pushed)
+                                 10.0)  # fmt: skip
+                waits.append(round(time.monotonic() - pushed, 2))
                 await asyncio.sleep(0.5)  # its Position line is made meanwhile
             await wait_until(lambda: sum(line.startswith("New position")
-                                         for line in _lines(openalgo)) == 3, 8.0)  # fmt: skip
-            assert max(waits) < 1.0, waits
-            assert svc.positions.stats["lines"] == 3
+                                         for line in _lines(openalgo)) == 3, 15.0)  # fmt: skip
+            said = (starts, waits, _lines(openalgo))
+            assert starts.count(outbox.ORDERS) == 3, said  # one message per fill, nothing else
+            assert starts.count(outbox.POSITIONS) >= 1 and svc.positions.stats["lines"] == 3, said
+            assert max(waits) < 3.0, said
             svc.stop("test")
             await asyncio.wait_for(task, 10)
 
