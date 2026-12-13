@@ -539,7 +539,7 @@ def test_the_fill_goes_first_then_the_notice_once(settings_for, fast, quick_look
 def test_the_fill_line_is_never_held_back(settings_for, fast, quick_looks, monkeypatch):
     """N17.1: the fill's line goes at once in a message of its own; what it left follows once
     the positions were read, and with positions that cannot be read nothing follows it."""
-    monkeypatch.setattr(leftover, "SETTLE_S", 0.4)
+    monkeypatch.setattr(leftover, "SETTLE_S", 1.0)  # well past the burst pause, even when busy
 
     async def scenario():
         async with FakeProxy() as proxy, FakeOpenAlgo() as openalgo:
@@ -570,9 +570,24 @@ def test_the_fill_line_is_never_held_back(settings_for, fast, quick_looks, monke
     asyncio.run(scenario())
 
 
-def test_after_a_restart_the_book_makes_the_days_fills_known(settings_for, fast, quick_looks):
+def test_after_a_restart_the_book_makes_the_days_fills_known(
+    settings_for, fast, quick_looks, monkeypatch
+):
     """N17.1: the entry was told before a restart. The new run's re-sync reads the book (the
-    entry is claimed, so it is not told again) and the target's line can then say what it left."""
+    entry is claimed, so it is not told again) and the target's line can then say what it left.
+    The second re-sync is held back 0.6 s after its read, as a busy machine did: a fixed sleep
+    before the target's fill lost that race (the fill came before the book was known, so its
+    line rightly said nothing), so the test waits for the book to be known."""
+    from sudarshan.alerts import service
+
+    real, held = service.read_books, {"s": 0.0}
+
+    async def read_books(*args):
+        books = await real(*args)
+        await asyncio.sleep(held["s"])
+        return books
+
+    monkeypatch.setattr(service, "read_books", read_books)
 
     async def scenario():
         async with FakeProxy() as proxy, FakeOpenAlgo() as openalgo:
@@ -583,13 +598,19 @@ def test_after_a_restart_the_book_makes_the_days_fills_known(settings_for, fast,
                 clock = RunningClock(ist(2026, 10, 21, 10, 40))
                 svc = AlertService(settings, owner_reader=lambda: Owner(OWNER, API_KEY),
                                    clock=clock)  # fmt: skip
+                # Its own re-sync's read: the first run's look read the order book too, so a
+                # count of reads equal to the run's number was met before this run read at all,
+                # or never, when the second run's read came first (seen once in six runs).
+                before = openalgo.book_reads()
                 task = asyncio.create_task(svc.run())
                 await wait_until(lambda run=run: proxy.connections == run and proxy.subscribed)
-                await wait_until(lambda run=run: openalgo.book_reads() == run)
+                await wait_until(lambda before=before: openalgo.book_reads() > before)
                 if run == 1:  # told once, found by the first run's re-sync, with what it left
                     await wait_until(lambda: len(_lines(openalgo)) == 2)
                     svc.stop("restart")
                     await asyncio.wait_for(task, 10)
+                    held["s"] = 0.6
+            await wait_until(lambda: svc.leftovers._known_of(KEY) == {"e1": 65})
             await asyncio.sleep(0.3)
             assert _lines(openalgo)[1:] == [f"New position: {NAME}, you now hold 65."]
             openalgo.orders = [ENTRY, stop(), target()]
