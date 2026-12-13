@@ -381,7 +381,8 @@ class Excursions:
     async def run_claims(self) -> None:
         """Put the claim when it is due (a change, the feed restarted), renew it every 10
         minutes, read the open trips again every minute; a refusal is said and tried again, and
-        so is a read that fails (the claim last put is renewed meanwhile)."""
+        so is a read that fails: the claim last put is renewed meanwhile, and while none has been
+        put yet nothing is put or dropped (trips not read are not "no trips open")."""
         renewed = 0.0
         while True:
             try:
@@ -392,6 +393,8 @@ class Excursions:
                 except Exception:
                     log.exception("the open trips could not be read again; they are read "
                                   "again in a minute")  # fmt: skip
+                    if self.claimed is None:
+                        continue  # never read yet: not knowing the trips is not "none open"
             if self.due.is_set() or time.monotonic() - renewed >= RENEW_S:
                 self.due.clear()
                 if await self.claim():

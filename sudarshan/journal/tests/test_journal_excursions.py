@@ -313,7 +313,8 @@ class QuietLink:
 def test_a_read_that_fails_leaves_the_ticks_and_claims_jobs_running(rig, monkeypatch, caplog):  # noqa: F811
     """journal.db did not answer the ticks job's first read of the open trips, nor the claims
     job's first minute. Both jobs stay up and log each fault; the open trips are read again on
-    the claims job's minute (RESYNC_S), never in a tight loop, and then claimed and followed."""
+    the claims job's minute (RESYNC_S), never in a tight loop, and then claimed and followed.
+    Nothing is dropped at the feed meanwhile: trips not read are not "no trips"."""
     rig.answer_trades([trade_row("t1", "o1", at=T0)])
     monkeypatch.setattr(feedlink, "RESYNC_S", 0.1)
     store, tries = rig.svc.store, []
@@ -337,13 +338,14 @@ def test_a_read_that_fails_leaves_the_ticks_and_claims_jobs_running(rig, monkeyp
             assert not any(j.done() for j in jobs), "a job ended on the failed read"
             await link.frames.put((KEY, tick(KEY, T0 + 1_000, 100.0)))
             await wait_until(lambda: KEY in ex.recent or jobs[0].done())
-            return [j.done() for j in jobs], link.topics, list(tries)
+            return [j.done() for j in jobs], link.topics, list(tries), list(link.puts)
         finally:
             await cancel_and_wait(*jobs)
 
     with caplog.at_level(logging.ERROR, logger="sudarshan.journal"):
-        done, topics, attempts = scenario(rig, go)
+        done, topics, attempts, puts = scenario(rig, go)
     assert done == [False, False] and topics == {KEY}
+    assert puts == [(KEY,)]  # the first call to the feed is the claim, never a drop
     assert 3 <= len(attempts) <= 5 and attempts[2] - attempts[1] >= 0.08  # the claims minute
     faults = [r for r in caplog.records if r.exc_info and "open trips could not be read" in
               r.getMessage()]  # fmt: skip
