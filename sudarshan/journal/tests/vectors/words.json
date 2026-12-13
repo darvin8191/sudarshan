@@ -494,6 +494,35 @@
    "text": "सुदर्शन · SUDARSHAN\nThu 12 Nov · Day report\nRealised +₹200.00 · Unrealised ₹0.00 · Net +₹200.00 (before charges, est. ₹486.20) · after est. charges −₹286.20\nTrades 2 · won 1, lost 1\nBy strategy: Manual +₹200.00 (2)\nCarried overnight: none\nKill switch off · Daily loss limit not reached\nFills: 4 recorded live; the day's book is checked at 15:50."
   },
   {
+   "id": "W18",
+   "fn": "eod",
+   "note": "v0.24.0 review L1: Upstox's positions not read at the close: unrealised is not known, so no net after charges is said",
+   "args": {
+    "day": 20261112,
+    "realised_paise": 81250,
+    "unrealised_paise": 0,
+    "charges_est_paise": 8779,
+    "trades": 1,
+    "wins": 1,
+    "losses": 0,
+    "flats": 0,
+    "by_strategy": [
+     {
+      "name": "Manual",
+      "net_paise": 81250,
+      "trades": 1
+     }
+    ],
+    "carried": [],
+    "kill_switch": false,
+    "daily_lock_at": null,
+    "fills_recorded": 3,
+    "check_at": "15:50",
+    "positions_read": false
+   },
+   "text": "सुदर्शन · SUDARSHAN\nThu 12 Nov · Day report\nRealised +₹812.50 · Unrealised ₹0.00 · Net +₹812.50 (before charges, est. ₹87.79)\nTrades 1 · won 1, lost 0\nBy strategy: Manual +₹812.50 (1)\nCarried overnight: none\nKill switch off · Daily loss limit not reached\nFills: 3 recorded live; the day's book is checked at 15:50."
+  },
+  {
    "id": "F1",
    "fn": "family_line",
    "note": "all shown",

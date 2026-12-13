@@ -219,6 +219,7 @@ def eod_text(day: int, close: Mapping[str, Any], trips: list[Mapping[str, Any]],
         check_at=None if check or extra else check_at,
         close_check=check,
         left_out=left_out,
+        positions_read=close.get("read_at") is not None,  # review L1
     )
     lines = [text]
     best, worst = day_rule.extremes(minutes or [])

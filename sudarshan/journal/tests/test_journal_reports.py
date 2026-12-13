@@ -144,11 +144,15 @@ def test_a_switched_off_day_report_is_not_built(rig):
 
 
 def test_unread_positions_are_said_in_the_day_report(rig):
+    """Review L1: the old report said "after est. charges +..." beside "Unrealised ₹0.00" while its
+    last line said unrealised is not known: no net after charges is said without the positions."""
     record(rig, live_rows())
     answer_positions(rig, None, state="unavailable")
     scenario(rig, lambda: day.close_day(rig.svc, DAY, CLOSE, False))
     (report,) = kept(rig, "eod")
     assert report["text"].endswith(reports.NOT_READ_LINE)
+    assert "(before charges, est. ₹" in report["text"]
+    assert "after est. charges" not in report["text"]
 
 
 # ---- the morning brief -------------------------------------------------------------------------
