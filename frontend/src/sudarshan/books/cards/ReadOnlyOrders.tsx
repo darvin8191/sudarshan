@@ -291,6 +291,7 @@ export function ReadOnlyOrders({
           part="Orders"
           readAt={readAt}
           closed={readState === 'closed' || marketOpen('') === false}
+          onEveryOrder
         />
       )}
       {overlay?.act === 'sheet' && target && (

@@ -193,6 +193,7 @@ export default function FamilyDashboard() {
           part="Positions"
           readAt={positions.readAt}
           closed={feed === 'closed' || positions.state === 'closed'}
+          onEveryOrder
         />
       </section>
     </div>
