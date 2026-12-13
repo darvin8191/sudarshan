@@ -4,7 +4,7 @@
  * props it was opened with (the real one is exercised in positionOrders.ticket.test.tsx and
  * PositionActions.test.tsx): what matters here is what the page hands it, and that nothing is sent.
  */
-import { act, screen, within } from '@testing-library/react'
+import { act, fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Position } from '@/types/trading'
@@ -436,6 +436,29 @@ describe('what an exit and Exit all leave behind, in their questions (N14.4)', (
       'This closes 1 of your 2 open positions at market price: sell 20 RELIANCE. This cannot be undone.'
     )
     expect(stays(all)).toEqual([LEFT_OPEN, 'Your working order is not cancelled.'])
+  })
+
+  // v0.24.0 phone review L3: in Live, with the one position kept open by its stop, Exit all
+  // closes nothing. Its question said so and then "This cannot be undone.", and still offered
+  // Exit all. Now it says only what is so, Exit all is not offered, and nothing is sent.
+  it('Exit all that would close nothing says so plainly, offers no Exit all and sends nothing', async () => {
+    const tap = user()
+    await renderAt('phone', [LONG], BUY, STOP)
+    await tap.click(screen.getByRole('button', { name: 'Exit all' }))
+    const all = asked('Exit all positions?')
+    expect(all).toHaveTextContent(
+      'This closes nothing: an order is working to close your open position. Cancel it in Orders first.'
+    )
+    expect(all).not.toHaveTextContent('This cannot be undone.')
+    const exitAll = within(all).getByRole('button', { name: 'Exit all' })
+    expect(exitAll).toBeDisabled()
+    fireEvent.click(exitAll)
+    await settle()
+    expect(api.closeAllPositions).not.toHaveBeenCalled()
+    await tap.click(within(all).getByRole('button', { name: 'Close' }))
+    await settle()
+    expect(screen.queryByRole('dialog', { name: 'Exit all positions?' })).toBeNull()
+    expect(api.closeAllPositions).not.toHaveBeenCalled()
   })
 
   it('in Analyze, Exit all closes both and says the stop is left working', async () => {

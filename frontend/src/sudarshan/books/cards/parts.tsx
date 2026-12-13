@@ -564,6 +564,7 @@ export function Confirm({
   cancelLabel = 'Cancel',
   confirmLabel,
   confirmClassName = DANGER_FILL,
+  confirmDisabled = false,
   onConfirm,
   onClose,
 }: {
@@ -573,6 +574,8 @@ export function Confirm({
   cancelLabel?: string
   confirmLabel: string
   confirmClassName?: string
+  /** The question says there is nothing to send (Exit all that would close nothing). */
+  confirmDisabled?: boolean
   onConfirm: () => void
   onClose: () => void
 }) {
@@ -604,9 +607,9 @@ export function Confirm({
           </button>
           <button
             type="button"
-            disabled={sent || guard.settling}
+            disabled={sent || guard.settling || confirmDisabled}
             onClick={() => {
-              if (once.current) return
+              if (once.current || confirmDisabled) return
               once.current = true
               setSent(true)
               onConfirm()

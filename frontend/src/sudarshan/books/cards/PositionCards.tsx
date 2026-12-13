@@ -94,7 +94,7 @@ import {
 } from './parts'
 import { ReadOnlyPositions, type ReadOnlyPositionsProps } from './ReadOnlyPositions'
 // SUDARSHAN M6.9 (N14.4): what an exit and Exit all leave behind, in their questions.
-import { exitAllWords, exitStays } from './stays'
+import { type ExitAllWords, exitAllWords, exitStays } from './stays'
 import { useBookOverlay } from './useBookOverlay'
 import { bookRow, type PricedRow, useFramePrices } from './useFramePrices'
 import { useHeld, useLatest } from './useLatest'
@@ -559,6 +559,14 @@ const PositionBoard = memo(function PositionBoard({
   const exitStaysText = exitShown
     ? exitStays(coverFor(cover, exitShown.item), exitShown.item)
     : null
+  // Review L3: Exit all that would close nothing, worked out only while its question is open.
+  const nothingToClose =
+    overlay?.act === 'exitall' &&
+    exitAllQuestionWords(
+      held.map((row) => row.item),
+      cover,
+      sandbox
+    ).closesNothing
 
   return (
     <div className="flex flex-col gap-3">
@@ -638,6 +646,10 @@ const PositionBoard = memo(function PositionBoard({
             sandbox={sandbox}
           />
         }
+        // Review L3: in Live, with every position kept open by an order working to close it, Exit
+        // all would close nothing; it is not offered, and the other answer only closes the question.
+        cancelLabel={nothingToClose ? 'Close' : undefined}
+        confirmDisabled={nothingToClose}
         confirmLabel="Exit all"
         onConfirm={() => {
           const first = marksOf(sentMarksNow(), 'exit', sandbox).find(isHeld)
@@ -1154,21 +1166,33 @@ function ExitAllQuestion({
   cover?: PositionCover
   sandbox: boolean
 }) {
+  const words = exitAllQuestionWords(held, cover, sandbox)
+  return (
+    <>
+      {earlier && <WarningLine text={earlier} />}
+      {/* Closing nothing, it has nothing to undo either (v0.24.0 phone review L3). */}
+      {words.closesNothing
+        ? words.sends
+        : `${words.sends} ${sandbox ? SANDBOX_SENTENCE : 'This cannot be undone.'}`}
+      {words.leftOpen && <StaysLine text={words.leftOpen} />}
+      {words.stays && <StaysLine text={words.stays} />}
+    </>
+  )
+}
+
+/** Exit all's words for the books as read; worked out only while its question is open. */
+function exitAllQuestionWords(
+  held: Position[],
+  cover: PositionCover | undefined,
+  sandbox: boolean
+): ExitAllWords {
   const read = cover?.state === 'ready'
-  const words = exitAllWords({
+  return exitAllWords({
     held,
     orders: read && cover ? cover.orders.rows : null,
     byInstrument: read && cover ? cover.byInstrument : null,
     sandbox,
   })
-  return (
-    <>
-      {earlier && <WarningLine text={earlier} />}
-      {`${words.sends} ${sandbox ? SANDBOX_SENTENCE : 'This cannot be undone.'}`}
-      {words.leftOpen && <StaysLine text={words.leftOpen} />}
-      {words.stays && <StaysLine text={words.stays} />}
-    </>
-  )
 }
 
 /** What an exit sends, as its confirmation says it. */

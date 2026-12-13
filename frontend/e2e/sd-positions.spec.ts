@@ -485,6 +485,34 @@ for (const screen of [
       await expect(all).toHaveCount(0)
     })
 
+    // v0.24.0 phone review L3: in Live, with the one position kept open by its stop, Exit all
+    // closes nothing. The question said so, then "This cannot be undone.", and offered Exit all.
+    test('Exit all that would close nothing says only that, and offers no Exit all (review L3)', async ({
+      page,
+    }) => {
+      await open(page, screen.larger, [BOUGHT, STOP])
+      const button = page.getByRole('button', { name: 'Exit all' })
+      const at = (await button.boundingBox()) as Box
+      await page.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2)
+      const all = page.getByRole('dialog', { name: 'Exit all positions?' })
+      await expect(all).toContainText(
+        'This closes nothing: an order is working to close your open position. Cancel it in Orders first.'
+      )
+      await expect(all).not.toContainText('This cannot be undone.')
+      await page.clock.runFor(600)
+      await wholeOnScreen(all)
+      const exitAll = all.getByRole('button', { name: 'Exit all' })
+      await expect(exitAll).toBeDisabled()
+      const press = (await exitAll.boundingBox()) as Box
+      await page.touchscreen.tap(press.x + press.width / 2, press.y + press.height / 2)
+      await expect(all).toBeVisible()
+      const close = all.getByRole('button', { name: 'Close' })
+      const shut = (await close.boundingBox()) as Box
+      await page.touchscreen.tap(shut.x + shut.width / 2, shut.y + shut.height / 2)
+      await expect(all).toHaveCount(0)
+      // afterEach: no order call reached any address.
+    })
+
     // N14.5 (design F8 a): the title, the export and Refresh row and the total card took 216 px at
     // 360 x 800 and 299 px at 320 x 640 with Larger text between the title and the first position
     // (v0.24.0 before N14.5, this fixture). Two rows now, and nothing they showed is lost.
