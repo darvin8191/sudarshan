@@ -361,8 +361,14 @@ class Excursions:
             self.started_at = started
 
     async def run_ticks(self) -> None:
-        """The SUB's loop: frames as they come, a burst at most DRAIN at a time."""
-        await self.sync()
+        """The SUB's loop: frames as they come, a burst at most DRAIN at a time. A first read of
+        the open trips that fails ends nothing (v0.23.0 audit c): the claims job reads them
+        again on its minute (RESYNC_S) and the capture's hook after a pairing."""
+        try:
+            await self.sync()
+        except Exception:
+            log.exception("the open trips could not be read when the ticks job started; they "
+                          "are read again within a minute")  # fmt: skip
         while True:
             for topic, payload in await self.link.receive():
                 if topic == HEALTH:
@@ -374,13 +380,18 @@ class Excursions:
     # ---- claims --------------------------------------------------------------------------------
     async def run_claims(self) -> None:
         """Put the claim when it is due (a change, the feed restarted), renew it every 10
-        minutes, read the open trips again every minute; a refusal is said and tried again."""
+        minutes, read the open trips again every minute; a refusal is said and tried again, and
+        so is a read that fails (the claim last put is renewed meanwhile)."""
         renewed = 0.0
         while True:
             try:
                 await asyncio.wait_for(self.due.wait(), RESYNC_S)
             except TimeoutError:
-                await self.sync()
+                try:
+                    await self.sync()
+                except Exception:
+                    log.exception("the open trips could not be read again; they are read "
+                                  "again in a minute")  # fmt: skip
             if self.due.is_set() or time.monotonic() - renewed >= RENEW_S:
                 self.due.clear()
                 if await self.claim():

@@ -436,8 +436,13 @@ class DayWatch:
 
     async def run(self) -> None:
         """The minute's loop: a row at each minute's end, whatever went wrong the minute
-        before."""
-        await self.sync()
+        before. A first read that fails ends nothing (v0.23.0 audit c): ``minute_end`` reads
+        the day again at the next minute's end, so it is tried once a minute, never in a loop."""
+        try:
+            await self.sync()
+        except Exception:
+            log.exception("the day's P&L could not be read when the job started; it is read "
+                          "again at the next minute's end")  # fmt: skip
         while True:
             seconds = (self.service.clock() / 1000) % MINUTE_S
             await asyncio.sleep(MINUTE_S - seconds + 0.05)

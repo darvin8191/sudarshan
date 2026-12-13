@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import gzip
 import json
+import logging
 import time
 from pathlib import Path
 
@@ -28,7 +29,7 @@ from sudarshan.journal.feedlink import (
     tick_point,
 )
 from sudarshan.journal.jobs import excursion as fallback
-from sudarshan.journal.store import Scope
+from sudarshan.journal.store import Scope, StoreError
 from sudarshan.tasks import cancel_and_wait
 from sudarshan.tests.fdwatch import FdWatch
 
@@ -279,3 +280,71 @@ def test_the_link_and_the_scanner_leak_no_descriptor(rig, tmp_path):
 def test_recording_file_names_are_the_feeds(tmp_path):
     assert Path(fallback.__file__).name == "excursion.py"
     assert fallback.STOP_EVERY == 10_000 and fallback.LOWEST == 19
+
+
+# ---- a read that fails does not end the jobs (v0.23.0 audit c) --------------------------------
+class QuietLink:
+    """A feed link with no socket and no HTTP: frames come from a queue, claims are noted."""
+
+    def __init__(self):
+        self.frames: asyncio.Queue = asyncio.Queue()
+        self.topics: frozenset[str] = frozenset()
+        self.puts: list[tuple[str, ...]] = []
+
+    def follow(self, keys):
+        self.topics = frozenset(keys)
+
+    async def receive(self):
+        return [await self.frames.get()]
+
+    async def snapshot(self, keys):
+        return {}
+
+    async def put_claims(self, keys):
+        self.puts.append(tuple(keys))
+
+    async def drop_claims(self):
+        self.puts.append(())
+
+    async def aclose(self):
+        pass
+
+
+def test_a_read_that_fails_leaves_the_ticks_and_claims_jobs_running(rig, monkeypatch, caplog):  # noqa: F811
+    """journal.db did not answer the ticks job's first read of the open trips, nor the claims
+    job's first minute. Both jobs stay up and log each fault; the open trips are read again on
+    the claims job's minute (RESYNC_S), never in a tight loop, and then claimed and followed."""
+    rig.answer_trades([trade_row("t1", "o1", at=T0)])
+    monkeypatch.setattr(feedlink, "RESYNC_S", 0.1)
+    store, tries = rig.svc.store, []
+    real = store.read
+
+    def failing(scope, fn):
+        tries.append(time.monotonic())
+        if len(tries) <= 2:
+            raise StoreError("The journal could not be read.", "database is locked")
+        return real(scope, fn)
+
+    async def go():
+        await rig.capture.read_live()  # one open trip on KEY
+        monkeypatch.setattr(store, "read", failing)
+        link = QuietLink()
+        ex = Excursions(rig.svc, link)
+        jobs = [asyncio.create_task(ex.run_ticks(), name="job-ticks"),
+                asyncio.create_task(ex.run_claims(), name="job-claims")]  # fmt: skip
+        try:
+            await wait_until(lambda: (KEY,) in link.puts or any(j.done() for j in jobs))
+            assert not any(j.done() for j in jobs), "a job ended on the failed read"
+            await link.frames.put((KEY, tick(KEY, T0 + 1_000, 100.0)))
+            await wait_until(lambda: KEY in ex.recent or jobs[0].done())
+            return [j.done() for j in jobs], link.topics, list(tries)
+        finally:
+            await cancel_and_wait(*jobs)
+
+    with caplog.at_level(logging.ERROR, logger="sudarshan.journal"):
+        done, topics, attempts = scenario(rig, go)
+    assert done == [False, False] and topics == {KEY}
+    assert 3 <= len(attempts) <= 5 and attempts[2] - attempts[1] >= 0.08  # the claims minute
+    faults = [r for r in caplog.records if r.exc_info and "open trips could not be read" in
+              r.getMessage()]  # fmt: skip
+    assert len(faults) == 2

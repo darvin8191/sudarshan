@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 
 import pytest
@@ -16,7 +17,7 @@ from test_journal_capture import rig as rig  # noqa: F401  (a fixture)
 from sudarshan.journal import daywatch as watch_module
 from sudarshan.journal.daywatch import DayWatch, daywatch_for
 from sudarshan.journal.feedlink import excursions_for
-from sudarshan.journal.store import JournalStore, Scope
+from sudarshan.journal.store import JournalStore, Scope, StoreError
 from sudarshan.tasks import cancel_and_wait
 
 OWNER = Scope.owner()
@@ -886,3 +887,48 @@ def test_a_level_kept_but_not_announced_is_tried_again_also_after_a_restart(rig,
     assert unspoken == {} and spoken == {"loss": 10_000}
     (row,) = notices(rig)
     assert row["announced_ms"] is not None and len(lines(rig)) == 1
+
+
+def test_a_first_read_that_fails_leaves_the_job_running_and_the_next_minute_reads_again(  # noqa: F811
+    rig, monkeypatch, caplog
+):
+    """v0.23.0 audit (c): journal.db did not answer the job's first read, nor the read at the
+    first minute's end. The job stays up, says so in the log with the fault, and reads the day
+    again at each minute's end, never in a tight loop: the third try reads the trade."""
+    seed(rig.svc.store, [("entry", 65, 1_000_000, DAY, "10:01:00")])
+    monkeypatch.setattr(watch_module, "MINUTE_S", 0.2)
+    store, tries = rig.svc.store, []
+    real = store.read
+
+    def failing(scope, fn):
+        tries.append(time.monotonic())
+        if len(tries) <= 2:
+            raise StoreError("The journal could not be read.", "database is locked")
+        return real(scope, fn)
+
+    monkeypatch.setattr(store, "read", failing)
+
+    async def go():
+        at(rig, "10:31:05")
+        watch = daywatch_for(rig.svc)
+        job = asyncio.create_task(watch.run(), name="job-daywatch")
+        try:
+            deadline = time.monotonic() + 10
+            while watch.day != DAY or watch.keys != {KEY}:
+                assert not job.done(), "the job ended on the failed read"
+                assert time.monotonic() < deadline, "the day was never read again"
+                await asyncio.sleep(0.02)
+            await asyncio.sleep(0.3)  # and it goes on: a minute's row or not, the job is up
+            return job.done(), list(tries)
+        finally:
+            await cancel_and_wait(job)
+            await closed(rig)
+
+    with caplog.at_level(logging.ERROR, logger="sudarshan.journal"):
+        done, attempts = scenario(rig, go)
+    assert done is False
+    # the two reads that failed, then the one that worked, each a minute's end apart
+    gaps = [later - earlier for earlier, later in zip(attempts, attempts[1:3], strict=False)]
+    assert len(gaps) == 2 and min(gaps) >= 0.04
+    faults = [r for r in caplog.records if r.exc_info and r.levelno == logging.ERROR]
+    assert any("could not be read when the job started" in r.getMessage() for r in faults)
