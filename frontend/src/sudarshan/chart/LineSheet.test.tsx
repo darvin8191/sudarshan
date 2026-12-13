@@ -569,3 +569,73 @@ describe("an alert line's sheet, and lines that share a target", () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 })
+
+// N14.4 on the chart: Exit and Cancel say what they leave behind, in the Positions and Orders
+// pages' own words (`books/cards/stays.ts`). Words only: each sends what it sent before.
+describe('what the questions leave behind (N14.4)', () => {
+  const stays = (dialog: HTMLElement) =>
+    [...dialog.querySelectorAll('[data-stays]')].map((line) => line.textContent)
+
+  it('Exit with the stop working says the stop stays working, and sends the same close', async () => {
+    render(sheet(['position:NRML']))
+    await userEvent.click(within(actions()).getByRole('button', { name: /^Exit(?! part)/ }))
+    const confirm = screen.getByRole('dialog', { name: /^Exit NIFTY.*: sell 65 at market\?$/ })
+    expect(stays(confirm)).toEqual([
+      'Your stop for 65 (trigger ₹120.00) stays working. Cancel it in Orders after.',
+    ])
+    expect(api.cancelOrder).not.toHaveBeenCalled()
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Exit' }))
+    await waitFor(() => expect(api.closePosition).toHaveBeenCalledTimes(1))
+    expect(api.closePosition).toHaveBeenCalledWith(SYMBOL, 'NFO', 'NRML')
+    expect(api.cancelOrder).not.toHaveBeenCalled()
+  })
+
+  it('Cancel of the position’s only stop says it is left with none, and sends the same cancel', async () => {
+    render(sheet(['order:A1:trigger']))
+    await userEvent.click(within(actions()).getByRole('button', { name: 'Cancel order' }))
+    const confirm = screen.getByRole('dialog', { name: 'Cancel this order?' })
+    expect(stays(confirm)).toEqual([
+      'This is the only stop on your +65 NIFTY 25900 CE: once it is cancelled, the position has no stop.',
+    ])
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel order' }))
+    await waitFor(() => expect(api.cancelOrder).toHaveBeenCalledTimes(1))
+    expect(api.cancelOrder).toHaveBeenCalledWith('A1')
+    expect(api.closePosition).not.toHaveBeenCalled()
+  })
+
+  it('says nothing more when no order works on the position, or it is not the only stop', async () => {
+    const { unmount } = render(sheet(['position:NRML'], { books: books({ orders: [] }) }))
+    await userEvent.click(within(actions()).getByRole('button', { name: /^Exit(?! part)/ }))
+    expect(stays(screen.getByRole('dialog', { name: /^Exit NIFTY/ }))).toEqual([])
+    unmount()
+    const second = { ...stop, orderid: 'A2', trigger_price: 115, price: 114.5 }
+    const twice = books({ positions: [{ ...held, quantity: 130 }], orders: [stop, second] })
+    render(sheet(['order:A1:trigger'], { books: twice }))
+    await userEvent.click(within(actions()).getByRole('button', { name: 'Cancel order' }))
+    expect(stays(screen.getByRole('dialog', { name: 'Cancel this order?' }))).toEqual([])
+  })
+
+  it.each([
+    ['the last read failed', { failed: true }],
+    ['the books are the sandbox’s and the screen is in Live', { sandbox: true }],
+  ])('says nothing of orders when %s', async (_why, over) => {
+    const { unmount } = render(sheet(['position:NRML'], { books: books(over) }))
+    await userEvent.click(within(actions()).getByRole('button', { name: /^Exit(?! part)/ }))
+    const confirm = screen.getByRole('dialog', { name: /^Exit NIFTY/ })
+    expect(confirm).toHaveTextContent('Sells 65 (NRML) at market price to close this position.')
+    expect(stays(confirm)).toEqual([])
+    unmount()
+    render(sheet(['order:A1:trigger'], { books: books(over) }))
+    await userEvent.click(within(actions()).getByRole('button', { name: 'Cancel order' }))
+    expect(stays(screen.getByRole('dialog', { name: 'Cancel this order?' }))).toEqual([])
+  })
+
+  it('says it in Analyze mode too, from the sandbox’s books', async () => {
+    useThemeStore.setState({ appMode: 'analyzer' })
+    render(sheet(['position:NRML'], { books: books({ sandbox: true }) }))
+    await userEvent.click(within(actions()).getByRole('button', { name: /^Exit(?! part)/ }))
+    expect(stays(screen.getByRole('dialog', { name: /^Exit NIFTY/ }))).toEqual([
+      'Your stop for 65 (trigger ₹120.00) stays working. Cancel it in Orders after.',
+    ])
+  })
+})

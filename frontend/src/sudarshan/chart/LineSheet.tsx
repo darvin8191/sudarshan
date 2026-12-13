@@ -15,12 +15,18 @@
  * where the pages' go, to the sandbox, and say so. The sheet, each confirmation
  * and the form take no tap for their first half second (`openGuard.ts`).
  *
+ * Exit and Cancel say what they leave behind, in the Positions and Orders
+ * pages' own words (N14.4, `books/cards/stays.ts`): the stop or target an exit
+ * leaves working, a position a cancel leaves with no stop. Words only, from the
+ * books the chart holds; while its last read failed, or the books are the other
+ * mode's, nothing is said of orders.
+ *
  * Lines too close on the chart to have a touch target each open here as a list
  * to pick from first.
  */
 import { useQueryClient } from '@tanstack/react-query'
 import { Bell, Briefcase, LogOut, Pencil, Plus, Trash2, X } from 'lucide-react'
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { sendChange } from '@/sudarshan/alerts/actions'
@@ -32,6 +38,7 @@ import {
   priceText,
   remainingText,
 } from '@/sudarshan/books/cards/OrderCards'
+import { coverFromBooks } from '@/sudarshan/books/cards/PositionActions'
 import { exitWords, positionId, usePositionExits } from '@/sudarshan/books/cards/PositionCards'
 import {
   ACTION,
@@ -42,9 +49,11 @@ import {
   OUTLINED,
   SANDBOX_SENTENCE,
   SELL_FILL,
+  StaysLine,
   useSandbox,
   WarningLine,
 } from '@/sudarshan/books/cards/parts'
+import { cancelLeaves } from '@/sudarshan/books/cards/stays'
 import type { BookOrder } from '@/sudarshan/books/orderFold'
 import { cancelOrderSend, closePositionSend, modifyOrderSend } from '@/sudarshan/books/orderSends'
 import {
@@ -111,6 +120,16 @@ export function LineSheet({
   const sandbox = useSandbox()
   const client = useQueryClient()
   const marks = useSentMarks()
+  const open = ids !== null
+  // N14.4: what covers each position, for the questions' words only, worked out while the sheet
+  // is open; nothing while the last read failed or the books are the other mode's.
+  const { positions, orders, bookAt, failed, refresh } = books
+  const fresh = open && bookAt !== null && !failed && books.sandbox === sandbox
+  const cover = useMemo(
+    () =>
+      fresh ? coverFromBooks({ positions, orders, at: bookAt, failed: false, refresh }) : undefined,
+    [fresh, positions, orders, bookAt, refresh]
+  )
   // The exit hold's side of this screen, as on the Positions page: each book read is told
   // to the hold, an exit waiting on its own order has the order book read for it, and Exit
   // asks first. The page's own call is what it sends.
@@ -121,13 +140,13 @@ export function LineSheet({
     bookAt: books.bookAt,
     loading: books.loading,
     apiKey,
+    cover,
   })
   // Each order book read tells the cancels sent in it, as the Orders page's cards do.
   useEffect(() => {
     if (books.bookAt !== null) noteCancelBook(books.sandbox, books.orders)
   }, [books.orders, books.bookAt, books.sandbox])
 
-  const open = ids !== null
   const here = open ? lines.filter((line) => ids.includes(line.id)) : []
   const [picked, setPicked] = useState<string | null>(null)
   const [step, setStep] = useState<'actions' | 'modify'>('actions')
@@ -152,6 +171,8 @@ export function LineSheet({
   const alert = ref?.kind === 'alert' ? ref.alert : null
   const cancelOf = order ? cancelMark(marks, sandbox, order.orderid) : undefined
   const cancelHeld = cancelWords(cancelOf)?.button ?? null
+  // A position's only stop says so before it is cancelled (N14.4).
+  const cancelLeft = order && cover ? cancelLeaves(order, cover.byInstrument) : null
   const exitHeld = position
     ? (exitWords(exitMark(marks, sandbox, positionId(position)))?.button ?? null)
     : null
@@ -360,6 +381,7 @@ export function LineSheet({
             <>
               {cancelWarning(cancelOf) && <WarningLine text={cancelWarning(cancelOf) ?? ''} />}
               {`${order.action} ${remainingText(order as BookOrder)} ${named?.title ?? ''} · ${priceText(order as BookOrder)}. ${sandbox ? `The order stops working in the sandbox. ${SANDBOX_SENTENCE}` : 'The order stops working at the exchange.'}`}
+              {cancelLeft && <StaysLine text={cancelLeft} />}
             </>
           ) : (
             ''
