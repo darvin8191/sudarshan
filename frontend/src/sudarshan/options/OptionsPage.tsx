@@ -47,6 +47,7 @@ import { useSheets } from './sheets'
 import { clockTime } from './TimedRefresh'
 import { UnderlyingSheet } from './UnderlyingSheet'
 import { useChainModel } from './useChainModel'
+import { heldMarks, useHeldRows } from './useHeldRows'
 import { foExchange, optionsPath } from './words'
 
 const ACTION =
@@ -222,6 +223,16 @@ function ChainPage() {
     vix: tab === 'iv', // N2.1: India VIX only while the IV tab shows
     enabled: ready,
   })
+  // SUDARSHAN M11.1 N15.4: the legs held are marked on the Chain tab, from the positions book the
+  // payoff reads, read when the chain is drawn, after an order event, on a reconnect and on
+  // return; no timer of its own (no 45 s re-read here).
+  const book = useHeldRows({
+    apiKey: access.apiKey,
+    enabled: ready && tab === 'chain' && live.model !== null,
+    marketOpen: () => (listing ? isOpen(listing.exchange) : null),
+    resync: false,
+  })
+  const held = useMemo(() => heldMarks(book.rows), [book.rows])
   // A leg's own sheet keeps that leg followed, as the strike sheet it came from did.
   const legOpen = sheets.sheet?.sheet === 'leg' ? sheets.sheet : null
   const legKey =
@@ -405,6 +416,13 @@ function ChainPage() {
                 <ChainTab
                   model={model}
                   chainKey={`${listing.exchange}:${listing.underlying}:${expiry}`}
+                  context={{
+                    underlying: listing.underlying,
+                    expiry,
+                    spot: live.spot,
+                    line: live.line,
+                    now,
+                  }}
                   directions={live.directions}
                   dim={dim}
                   startAt={startAt}
@@ -413,6 +431,8 @@ function ChainPage() {
                   onCombine={(legs) => navigate(comboPath({ legs }))}
                   picks={query.get('picks')}
                   onPicks={pickLegs}
+                  heldLegs={held}
+                  heldUnread={book.failed}
                 />
               )}
               {tab === 'straddle' && access.apiKey && (

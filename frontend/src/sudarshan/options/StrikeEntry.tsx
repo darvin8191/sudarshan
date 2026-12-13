@@ -44,8 +44,16 @@ export interface Feed {
   marketOpen: boolean | null
 }
 
-/** One instrument as the sheet's figures read it: the chain's own figure until its tick comes. */
-export function liveRow(contract: Contract, seed: LegView | null, at: number, feed: Feed): LiveRow {
+/**
+ * One instrument as the sheet's figures read it: the chain's own figure until its tick comes. The
+ * seed is any leg the chain read, a strike row's here or the strip's under an index chart (N15.2).
+ */
+export function liveRow(
+  contract: Contract,
+  seed: Pick<LegView, 'ltp' | 'close'> | null,
+  at: number,
+  feed: Feed
+): LiveRow {
   const line = feed.lines.get(contract.key)
   const snapshot: Snapshot | undefined =
     seed?.ltp != null

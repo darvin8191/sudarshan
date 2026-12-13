@@ -158,6 +158,8 @@ async function serve(page: Page, path: string, clock = CLOCK) {
       json({ status: 'error', code: 'off', message: 'The new watchlist features are switched off on this server.' }, 503),
     // GA12: read by this screen and left unanswered here on purpose, as before; listed so a new read fails.
     '/sudarshan/session/instrument': notHere,
+    // N15.4: the Chain tab reads the positions to mark the legs held: none are held here.
+    '/api/v1/positionbook': () => json({ status: 'success', data: [] }),
     '/api/v1/placeorder': () => {
       seen.orders += 1
       return json({ status: 'error', message: 'no order is sent from this test' }, 400)

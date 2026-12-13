@@ -1496,3 +1496,178 @@ test.describe('picked legs on the Chain tab: a side and lots, and Payoff (N11.4)
       expect(seen.orders, 'no order was sent').toBe(0)
     })
 })
+
+/**
+ * N15.3: the chain opens scrolled to the money, where the header is out of sight. Its bar keeps
+ * the spot, the expiry, the feed's state and which side is calls and which is puts on screen:
+ * stuck below the app bar (never under it), below the picked legs' bar when there is one, and
+ * whole at 320 px with Larger text. Nothing is scrolled for a check: what is at the bar's own
+ * points must be the bar.
+ */
+test.describe("the chain's bar, once scrolled (N15.3)", () => {
+  const PICKS = '/options/NFO/NIFTY?picks=NFO:NIFTY17NOV2625900CE*1,NFO:NIFTY17NOV2626000CE*1'
+  for (const size of [
+    { name: '360 x 800', width: 360, height: 800, larger: false },
+    { name: '360 x 800 with Larger text', width: 360, height: 800, larger: true },
+    { name: '320 x 640', width: 320, height: 640, larger: false },
+    { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true },
+  ])
+    for (const picked of [false, true])
+      test(`${size.name}${picked ? ', two legs picked' : ''}: the spot, the expiry, the state and the sides stay on screen, whole`, async ({ page }, info) => {
+        await page.setViewportSize({ width: size.width, height: size.height })
+        if (size.larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+        await serve(page, OPEN, picked ? PICKS : '/options/NFO/NIFTY')
+        await expect(page.locator('[data-strike]')).toHaveCount(21)
+        await expect(page.locator('[data-chain-bar] [data-feed="live"]')).toHaveText('Real-time')
+        // Scroll further, so the bar is surely stuck, whatever the chain opened on.
+        await page.evaluate(() => window.scrollBy(0, 400))
+        await page.clock.runFor(300)
+        // The app's header grows when a banner comes ("Order updates · Connecting" here, the push
+        // connection being refused), and the bar follows it within a frame: the page is read until
+        // one reading finds the bar right under what is above it, and that reading is checked.
+        const measure = () => {
+          const header = document.querySelector('nav') as HTMLElement
+          const bar = document.querySelector('[data-chain-bar]') as HTMLElement
+          const pickedBar = document.querySelector('[data-picked-bar]') as HTMLElement | null
+          const box = bar.getBoundingClientRect()
+          const mine = (x: number, y: number) => {
+            const hit = document.elementFromPoint(x, y)
+            return hit !== null && bar.contains(hit)
+          }
+          const heads = [...bar.querySelectorAll('p[aria-hidden="true"] > span')].map((el) => el.getBoundingClientRect())
+          const row = document.querySelector('[data-strike]') as HTMLElement
+          const strike = (row.children[1] as HTMLElement).getBoundingClientRect()
+          return {
+            scrolled: window.scrollY,
+            headerBottom: header.getBoundingClientRect().bottom,
+            pickedBottom: pickedBar ? pickedBar.getBoundingClientRect().bottom : null,
+            spotInView: (document.querySelector('[data-spot]') as HTMLElement).getBoundingClientRect().bottom > header.getBoundingClientRect().bottom,
+            top: box.top,
+            height: box.height,
+            right: box.right,
+            text: (bar.textContent ?? '').replace(/\s+/g, ' ').trim(),
+            points: [
+              [box.left + box.width / 2, box.top + box.height / 2],
+              [box.left + 3, box.top + box.height / 2],
+              [box.right - 3, box.top + box.height / 2],
+              [box.left + box.width / 2, box.top + 3],
+              [box.left + box.width / 2, box.bottom - 3],
+            ].every(([x, y]) => mine(x, y)),
+            cut: [bar, ...bar.querySelectorAll<HTMLElement>('p, span')]
+              .filter((el) => el.getBoundingClientRect().width > 0 && !el.classList.contains('sr-only'))
+              .filter((el) => el.scrollWidth > el.clientWidth + 1 || el.getBoundingClientRect().right > window.innerWidth + 0.5)
+              .map((el) => (el.textContent ?? '').trim()),
+            // STRIKE's middle over the rows' strike column.
+            strikeOff: Math.abs((heads[1].left + heads[1].right) / 2 - (strike.left + strike.right) / 2),
+            sideways: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+          }
+        }
+        const seen: { found: ReturnType<typeof measure> | null } = { found: null }
+        await expect
+          .poll(
+            async () => {
+              const found = await page.evaluate(measure)
+              seen.found = found
+              return Math.abs(found.top - (found.pickedBottom ?? found.headerBottom)) < 1
+            },
+            { message: 'the bar stands right under what is above it' }
+          )
+          .toBe(true)
+        const found = seen.found as NonNullable<typeof seen.found>
+        await page.screenshot({ path: info.outputPath(`chain-bar-${size.width}${size.larger ? 'L' : ''}${picked ? '-picked' : ''}.png`) })
+        expect(found.scrolled, 'the page is scrolled').toBeGreaterThan(100)
+        expect(found.spotInView, "the header's spot is out of sight").toBe(false)
+        const under = found.pickedBottom ?? found.headerBottom
+        expect(found.top, picked ? 'below the picked legs' : 'below the app bar').toBeGreaterThanOrEqual(under - 0.5)
+        expect(found.top, 'and stuck right under it').toBeLessThan(under + 2)
+        expect(found.points, "what is at the bar's own points is the bar").toBe(true)
+        // The spot, its change with a sign (and an arrow, checked by the page checks), the expiry
+        // with the days left, the feed's state in words, then the sides in the rows' columns.
+        expect(found.text).toMatch(/^NIFTY 25,9\d\d\.\d\d[+−]0\.\d\d%Expiry 17 Nov · 1dReal-timeCALLSTRIKEPUT$/)
+        expect(found.cut, 'nothing in the bar is cut or off the screen').toEqual([])
+        expect(found.right, 'inside the screen').toBeLessThanOrEqual(size.width)
+        expect(found.strikeOff, 'STRIKE stands over the strikes').toBeLessThan(4)
+        expect(found.sideways, 'no sideways scroll').toBe(false)
+        expect(found.height, 'a slim bar').toBeLessThanOrEqual(size.larger ? 96 : 72)
+        if (picked) expect(found.pickedBottom, 'the picked bar is still on screen').not.toBeNull()
+      })
+
+  // The words are the header's own line's: "Connecting" in the first 10 s, then (N16.1) "Not
+  // connected to prices" with the time the figures were read.
+  test('the bar says what the header says when the feed is down, and never Real-time', async ({ page }) => {
+    await serve(page, { ...OPEN, feed: 'down' })
+    await expect(page.locator('[data-strike]')).toHaveCount(21)
+    const words = page.locator('[data-chain-bar] [data-feed]')
+    await expect(words).toHaveText(/^(Connecting|Reconnecting|Not connected to prices)/)
+    await expect(page.locator('[data-feed="live"]')).toHaveCount(0)
+    await expect(page.locator('[data-chain-spot]')).toHaveClass(/var\(--stale\)/)
+    // Ten seconds on, still nothing connected: the header and the bar say the same, with a time.
+    await page.clock.fastForward(11_000)
+    await expect(words).toHaveText(/^Not connected to prices/)
+    const header = page.locator('[data-options-page] header [data-feed]')
+    await expect(header).toHaveText((await words.textContent()) ?? '')
+  })
+})
+
+/**
+ * N15.4: a strike held is marked in the chain, from the positions book the payoff view reads:
+ * the leg's signed quantity and LONG or SHORT, in the side's ink, never the colour alone. The
+ * book is read when the chain is drawn, after an order event, a reconnect or a return to the
+ * page, and never on a timer: a minute on, with the market open, nothing more is read.
+ */
+test.describe('the legs held, on the Chain tab (N15.4)', () => {
+  for (const size of [
+    { name: '360 x 800', width: 360, height: 800, larger: false },
+    { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true },
+  ])
+    test(`${size.name}: a held leg says its signed quantity and LONG or SHORT, from one read and no timer`, async ({ page }, info) => {
+      await page.setViewportSize({ width: size.width, height: size.height })
+      if (size.larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      const { seen } = await serve(page, OPEN)
+      await expect(page.locator('[data-strike]')).toHaveCount(21)
+      await expect(page.locator('[data-held]')).toHaveCount(2)
+      await expect(page.locator('[data-strike="25900"] [data-leg="CE"] [data-held]')).toHaveText('+65 LONG')
+      await expect(page.locator('[data-strike="26000"] [data-leg="CE"] [data-held]')).toHaveText('−65 SHORT')
+      await expect(page.locator('[data-strike="25900"] [data-leg="CE"]')).toHaveAccessibleName(/, held long 65$/)
+      await expect(page.locator('[data-strike="26000"] [data-leg="CE"]')).toHaveAccessibleName(/, held short 65$/)
+      await expect(page.locator('[data-strike="25900"] [data-leg="PE"]')).not.toHaveAccessibleName(/held/)
+      await page.locator('[data-strike="26000"]').scrollIntoViewIfNeeded()
+      const marks = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>('[data-held]')].map((mark) => {
+          const cell = (mark.closest('[data-leg]') as HTMLElement).getBoundingClientRect()
+          const box = mark.getBoundingClientRect()
+          return {
+            inside: box.left >= cell.left - 0.5 && box.right <= cell.right + 0.5,
+            whole: mark.scrollWidth <= mark.clientWidth + 1,
+            ink: getComputedStyle(mark).color,
+          }
+        })
+      )
+      expect(marks.map((each) => [each.inside, each.whole])).toEqual([
+        [true, true],
+        [true, true],
+      ])
+      // The side's own ink: buy for the long, sell for the short.
+      const inks = await page.evaluate(() =>
+        ['--buy-solid', '--sell-solid'].map((token) => {
+          const probe = document.createElement('i')
+          probe.style.color = `var(${token})`
+          document.body.append(probe)
+          const ink = getComputedStyle(probe).color
+          probe.remove()
+          return ink
+        })
+      )
+      expect(marks.map((each) => each.ink)).toEqual(inks)
+      const checks = await pageChecks(page)
+      expect(checks.sideways, 'no sideways scroll').toBe(false)
+      expect(checks.small, 'targets under 48 x 48').toEqual([])
+      expect(checks.colourOnly, 'figures told by colour alone').toEqual([])
+      expect(await axeFindings(page)).toEqual([])
+      await page.screenshot({ path: info.outputPath(`held-${size.width}${size.larger ? 'L' : ''}.png`) })
+      expect(seen.positions, 'one read when the chain is drawn').toBe(1)
+      await page.clock.fastForward(60_000)
+      await page.clock.runFor(1000)
+      expect(seen.positions, 'no read on a timer').toBe(1)
+    })
+})
