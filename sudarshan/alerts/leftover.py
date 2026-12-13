@@ -16,6 +16,8 @@ two books and writes one line.
 
 What starts a look is an order event; there is no timer of its own. One more look AGAIN_S later is
 made only when the first could not be worked out or the positions row had not taken the fill yet.
+At most MAX_WAITING instruments wait for a look or are being looked at, the further looks among
+them; a fill on one more is not looked at, and the log says to open Orders.
 
 Told when a fill leaves the instrument flat or flipped while an older order on the fill's side
 still works, and when working stops (or working limit orders) on the closing side add up to more
@@ -79,7 +81,8 @@ FILL_KINDS = ("filled", "part_cancelled")
 #: N17.1: alert kinds that carry an order's filled quantity (a rejection can follow a part fill).
 TOLD_KINDS = ("filled", "part", "part_cancelled", "rejected")
 LEFTOVER, EXCESS, HELD = "leftover", "excess", "held"
-#: Instruments waiting for a look, and fill moments remembered, at most.
+#: Instruments waiting for a look or being looked at, and fill moments remembered, at most. A
+#: further look is never refused: it takes the place its instrument kept while it was looked at.
 MAX_WAITING = 200
 MAX_HEARD = 2000
 _FINAL = ("complete", "rejected", "cancelled")
@@ -341,6 +344,9 @@ class LeftoverDesk:
     ):
         self.store, self.read, self.queue, self.clock = store, read, queue, clock
         self._due: dict[str, _Look] = {}
+        #: The instruments of the look under way (v0.23.0 audit a): they keep their places under
+        #: MAX_WAITING while the books are read, so a further look put back never passes it.
+        self._looking: frozenset[str] = frozenset()
         self._heard: OrderedDict[str, float] = OrderedDict()
         # N17.1: today's fills known, by order id (instrument key, filled), and per instrument the
         # signed units the fills told since its last look moved (None: a side not read).
@@ -370,7 +376,7 @@ class LeftoverDesk:
             self._heard.move_to_end(order_id)
             while len(self._heard) > MAX_HEARD:
                 self._heard.popitem(last=False)
-        if key not in self._due and len(self._due) >= MAX_WAITING:
+        if key not in self._due and key not in self._looking and self._in_care() >= MAX_WAITING:
             self.throttle(logging.WARNING, "full", "Too many fills at once to check each for "
                           "orders left working; open Orders in the app to check")  # fmt: skip
             return
@@ -429,11 +435,14 @@ class LeftoverDesk:
                 continue
             for key in ready:
                 del self._due[key]
+            self._looking = frozenset(ready)
             try:
                 await self._look(ready)
             except Exception:  # a bug must cost one look, never the desk
                 self.throttle(logging.ERROR, "look", "checking for orders left working failed")
                 log.debug("leftover look failed", exc_info=True)
+            finally:
+                self._looking = frozenset()
 
     async def _look(self, ready: dict[str, _Look]) -> None:
         self.stats["looks"] += 1
@@ -513,10 +522,15 @@ class LeftoverDesk:
             self._moved.pop(key, None)
 
     def _again(self, looks: dict[str, _Look]) -> None:
-        """The one further look, unless a newer fill has asked for its own already."""
+        """The one further look, unless a newer fill has asked for its own already. It takes the
+        place the instrument kept while it was looked at, so the count stays within the cap."""
         for key, look in looks.items():
             if not look.again and key not in self._due:
                 self._due[key] = _Look(time.monotonic() + AGAIN_S, again=True)
+
+    def _in_care(self) -> int:
+        """Instruments waiting for a look or being looked at: what MAX_WAITING bounds."""
+        return len(self._due) + sum(1 for key in self._looking if key not in self._due)
 
     def _claim(self, name: str, said: str, now: datetime) -> bool:
         for _try in (1, 2):  # after StoreFailed the store answers from memory: once more

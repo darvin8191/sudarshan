@@ -404,6 +404,58 @@ def test_one_further_look_when_the_first_could_not_be_worked_out(tmp_path, quick
     asyncio.run(scenario())
 
 
+def test_the_cap_holds_while_a_look_is_out_and_no_further_look_is_dropped(
+    tmp_path, quick_looks, monkeypatch, caplog
+):
+    """v0.23.0 audit (a), with a cap of 3: three instruments are being looked at and fills on
+    three others arrive meanwhile. Before, nothing waited during the look, so the three were
+    taken, and the further looks went back on top: six waiting. Now the three being looked at
+    keep their places: the newcomers are refused with the warning, the count never passes the
+    cap, and each of the three still gets its one further look."""
+    monkeypatch.setattr(leftover, "MAX_WAITING", 3)
+    # wide enough that the waiting count is read before anything put back is looked at again
+    monkeypatch.setattr(leftover, "SETTLE_S", 0.4)
+    monkeypatch.setattr(leftover, "AGAIN_S", 0.5)
+
+    def fill(n):
+        return update(f"o{n}", symbol=f"NIFTY21OCT26{25000 + 100 * n}CE")
+
+    async def scenario():
+        calls, out, back = [], asyncio.Event(), asyncio.Event()
+
+        async def read():  # the first look is held until the newcomers are in
+            calls.append(1)
+            if len(calls) == 1:
+                out.set()
+                await back.wait()
+            raise BookUnavailable("OpenAlgo did not answer")
+
+        desk, queued = _desk(tmp_path, read)
+        for n in range(3):
+            desk.note(fill(n), FILL)
+        task = asyncio.create_task(desk.run())
+        try:
+            await asyncio.wait_for(out.wait(), 5)
+            for n in range(3, 6):
+                desk.note(fill(n), FILL)
+            back.set()
+            await wait_until(lambda: desk.stats["unread"] == 1)
+            waiting = desk.health()["waiting"]
+            assert waiting <= 3, f"{waiting} waiting, past the cap of 3"
+            await wait_until(lambda: desk.stats["unread"] == 2 and desk.health()["waiting"] == 0)
+            await asyncio.sleep(0.3)  # nothing else was taken: no third look
+            return len(calls), dict(desk.stats), list(queued)
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            desk.store.close()
+
+    with caplog.at_level("WARNING", logger="sudarshan.alerts"):
+        reads, stats, queued = asyncio.run(scenario())
+    assert reads == 2 and stats["unread"] == 2 and stats["looks"] == 2 and queued == []
+    assert "Too many fills at once to check each for orders left working" in caplog.text
+
+
 def test_the_desk_says_what_the_fills_left_once_after_its_look(tmp_path, quick_looks):
     """N17.1: a part fill and then the rest are told; the look says what they left, before the
     notice about the stop, and a replay of the fill says nothing more. The entry was told before
