@@ -86,6 +86,10 @@ interface Fixture {
   pinned?: boolean
   /** Readiness L1: the list also has a row that follows NIFTY's ATM call (F11). */
   follow?: boolean
+  /** N16.1: the price socket is refused at every try, so no first connect ever comes. */
+  down?: boolean
+  /** N16.2: today's Upstox login has lapsed (the server's session check says so). */
+  lapsed?: boolean
 }
 
 /** Readiness L1: the follow row's rule, and the contract the server resolves it to. */
@@ -191,7 +195,7 @@ async function serve(page: Page, fixture: Fixture) {
         broker: 'upstox',
         user: 'owner',
         api_key: 'test-key',
-        broker_session_expired: false,
+        broker_session_expired: fixture.lapsed === true,
         active_sessions: 1,
       }),
     '/auth/csrf-token': () => json({ csrf_token: 'test' }),
@@ -365,6 +369,10 @@ async function serve(page: Page, fixture: Fixture) {
   await page.routeWebSocket(
     (url) => url.pathname === WS_PATH,
     (socket) => {
+      if (fixture.down) {
+        socket.close({ code: 1011, reason: 'feed down' })
+        return
+      }
       open.add(socket)
       socket.onClose(() => open.delete(socket))
       socket.onMessage((raw) => {
@@ -558,6 +566,53 @@ for (const v2off of [true, false]) {
       await page.screenshot({
         path: info.outputPath(`watchlist-plain-320-large-v2-${v2off ? 'off' : 'on'}.png`),
       })
+    })
+  })
+}
+
+/**
+ * N16.1 and N16.2 on the list (v2 off, as the owner runs it), at 360 x 800 and at 320 x 640 with
+ * Larger text: a price socket refused from the start says "Connecting" for 10 s only, then "Not
+ * connected to prices" with the time the figures were read, and never Real-time; with no Upstox
+ * login today the notice says the list has no prices and carries Reconnect, 48 dp, to the broker
+ * page. Whole on the screen, nothing sideways.
+ */
+for (const viewport of [
+  { width: 360, height: 800 },
+  { width: 320, height: 640 },
+]) {
+  const large = viewport.width === 320
+  test.describe(`the list's states at ${viewport.width} x ${viewport.height}${large ? ', Larger text' : ''} (N16.1, N16.2)`, () => {
+    test.use({ viewport, hasTouch: true, isMobile: true })
+
+    test('a socket that never connects: Connecting, then not connected with the read time', async ({ page }, info) => {
+      if (large) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      await serve(page, { cols: [], v2off: true, down: true })
+      // The price line in the page (the order-updates line above it has its own words).
+      await expect(page.locator('main [data-feed]').first()).toHaveText('Connecting')
+      await page.clock.fastForward(11_000)
+      const line = page.locator('main [data-feed="not-connected"]').first()
+      await expect(line).toHaveText(/^Not connected to prices · figures read 11:20:\d\d$/)
+      await expect(page.locator('[data-feed="live"]')).toHaveCount(0)
+      const box = await line.boundingBox()
+      expect(box && box.x >= 0 && box.x + box.width <= viewport.width + 0.5, 'the line on screen').toBe(true)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth), 'sideways scroll').toBe(false)
+      await page.screenshot({ path: info.outputPath(`watchlist-not-connected-${viewport.width}.png`) })
+    })
+
+    test('no Upstox login today: says the list has no prices, and reconnects from here', async ({ page }, info) => {
+      if (large) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      await serve(page, { cols: [], v2off: true, lapsed: true })
+      const notice = page.locator('[data-access="upstox-logged-out"]')
+      await expect(notice).toContainText('Upstox is not logged in today, so your watchlist has no prices.')
+      const reconnect = notice.getByRole('link', { name: 'Reconnect' })
+      await expect(reconnect).toHaveAttribute('href', '/broker')
+      const box = await reconnect.boundingBox()
+      expect(box?.width, 'Reconnect width').toBeGreaterThanOrEqual(47.5)
+      expect(box?.height, 'Reconnect height').toBeGreaterThanOrEqual(47.5)
+      expect(box && box.x + box.width <= viewport.width + 0.5, 'Reconnect on screen').toBe(true)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth), 'sideways scroll').toBe(false)
+      await page.screenshot({ path: info.outputPath(`watchlist-lapsed-${viewport.width}.png`) })
     })
   })
 }

@@ -122,7 +122,8 @@ describe('Archive', () => {
     const items = await screen.findAllByTestId('report')
     expect(items).toHaveLength(2)
     expect(within(items[0]).getByText('Day report')).toBeTruthy()
-    expect(within(items[0]).getByText('Mon 9 Nov 2026')).toBeTruthy()
+    // N16.4: a day as every other screen writes one; its year only when it is not this year's.
+    expect(within(items[0]).getByText(/^Mon 9 Nov( 2026)?$/)).toBeTruthy()
     expect(within(items[0]).getByTestId('delivery').textContent).toBe('Sent')
     expect(within(items[0]).getByRole('button', { name: /Download Day report/ })).toBeTruthy()
     expect(within(items[1]).getByTestId('delivery').textContent).toMatch(/^Text only/)
@@ -284,7 +285,7 @@ describe('Archive', () => {
     serve([])
     renderBook('/reports', <Reports />)
     const empty =
-      "No reports yet. The Day report is built at 15:45 on each trading day. You can also build the tax pack or this month's statement above."
+      "No reports yet. The Day report is built at 15:45 on each trading day. You can also build the tax pack or this month's statement below."
     expect(await screen.findByText(empty)).toBeTruthy()
   })
 
@@ -317,6 +318,13 @@ describe('Archive', () => {
     serve()
     renderBook('/reports', <Reports />)
     await screen.findAllByTestId('report')
+    // N16.4: the builds wait under one row at the foot, after the reports.
+    const pack = screen.getByRole('button', { name: 'Build a pack' })
+    expect(pack).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('button', { name: 'Build the FY pack now' })).toBeNull()
+    const [last] = screen.getAllByTestId('report').slice(-1)
+    expect(last.compareDocumentPosition(pack) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await user.click(pack)
     await user.click(screen.getByRole('button', { name: 'Build the FY pack now' }))
     await waitFor(() => expect(calls('report_build')).toHaveLength(1))
     expect(calls('report_build')[0][1]).toEqual({ kind: 'fy' })

@@ -12,6 +12,8 @@
  * two side by side on its side; and the earlier entries' switch reading its own figures.
  */
 import { expect, type Page, test } from '@playwright/test'
+import type { WidgetCard } from '../src/sudarshan/screener/types'
+import { dashboard, resultRow, runRow, widgetCard } from '../src/test/screener'
 import { notHere, watchUnrouted } from './sd-routes'
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'the phone specs run on Chromium only')
@@ -151,7 +153,14 @@ function results() {
 
 async function serve(
   page: Page,
-  { tab = 'returns' }: { tab?: 'returns' | 'results' | 'run' } = {}
+  {
+    tab = 'returns',
+    widgets = [],
+  }: {
+    tab?: 'returns' | 'results' | 'run' | 'home'
+    /** N16.4: the widgets the dashboard holds, for the home. */
+    widgets?: WidgetCard[]
+  } = {}
 ) {
   await page.clock.install({ time: NOW })
   page.on('request', (request) => {
@@ -188,6 +197,8 @@ async function serve(
     '/sudarshan/screener/api/screens/4/results': () => ok(results()),
     '/sudarshan/screener/api/screens/4/runs': () => ok({ runs: [results().run], more: false }),
     '/sudarshan/screener/api/runs/70': () => ok({ ...results(), values_note: null }),
+    '/sudarshan/screener/api/dashboard': () =>
+      ok(dashboard(widgets, { version: widgets.length > 0 ? 3 : 0, suggested: false, server_time: NOW })),
     // GA12: read by this screen and left unanswered here on purpose, as before; listed so a new read fails.
     '/admin/api/holidays': notHere,
     '/admin/api/timings': notHere,
@@ -204,14 +215,17 @@ async function serve(
     }
   )
   await page.goto(
-    tab === 'results'
-      ? '/screener?screen=4'
-      : tab === 'run'
-        ? '/screener?screen=4&tab=history&sheet=run&run=70'
-        : '/screener?screen=4&tab=returns'
+    tab === 'home'
+      ? '/screener'
+      : tab === 'results'
+        ? '/screener?screen=4'
+        : tab === 'run'
+          ? '/screener?screen=4&tab=history&sheet=run&run=70'
+          : '/screener?screen=4&tab=returns'
   )
   await page.clock.resume()
-  if (tab === 'results') await expect(page.locator('[data-result]').first()).toBeVisible()
+  if (tab === 'home') await expect(page.getByRole('tablist', { name: 'Screener' })).toBeVisible()
+  else if (tab === 'results') await expect(page.locator('[data-result]').first()).toBeVisible()
   else if (tab === 'run') await expect(page.locator('[data-run-name]').first()).toBeVisible()
   else await expect(page.getByRole('heading', { name: 'How entries moved after they entered' })).toBeVisible()
 }
@@ -411,3 +425,52 @@ test.describe("a past run's list at 320 x 640 with Larger text", () => {
     await page.screenshot({ path: info.outputPath('run-sheet-320-large.png') })
   })
 })
+
+/**
+ * N16.4 (F13): the Screener's home opens on Screens while the dashboard holds no widget, never on
+ * "Nothing on the dashboard yet" with a screen's matches one tab away; the Dashboard tab still
+ * opens the empty dashboard; with a widget saved it opens on the Dashboard as before. Upright and
+ * at 320 x 640 with Larger text.
+ */
+for (const size of [
+  { width: 360, height: 800, large: false },
+  { width: 320, height: 640, large: true },
+]) {
+  test.describe(`the Screener's home at ${size.width} x ${size.height}${size.large ? ', Larger text' : ''} (N16.4)`, () => {
+    test.use({ viewport: { width: size.width, height: size.height }, hasTouch: true, isMobile: true })
+
+    test('opens on Screens with no widget saved; the Dashboard tab still opens it', async ({ page }, info) => {
+      if (size.large) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      await serve(page, { tab: 'home' })
+      await expect(page.getByRole('tab', { name: 'Screens' })).toHaveAttribute('aria-selected', 'true')
+      await expect(page.getByText('Above hundred').first()).toBeVisible()
+      await expect(page.getByText('Nothing on the dashboard yet')).toHaveCount(0)
+      await expect(page).toHaveURL(/[?&]tab=screens/)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth), 'sideways scroll').toBe(false)
+      for (const tab of await page.getByRole('tab').all()) {
+        const box = await tab.boundingBox()
+        expect(box?.height, 'a tab under 48 dp').toBeGreaterThanOrEqual(47.5)
+      }
+      await page.screenshot({ path: info.outputPath(`screener-home-empty-${size.width}.png`) })
+      await page.getByRole('tab', { name: 'Dashboard' }).tap()
+      await expect(page.getByRole('tab', { name: 'Dashboard' })).toHaveAttribute('aria-selected', 'true')
+      await expect(page.getByText('Nothing on the dashboard yet')).toBeVisible()
+    })
+
+    test('opens on the Dashboard with a widget saved', async ({ page }) => {
+      if (size.large) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      const card = widgetCard({
+        screen_id: 4,
+        name: 'Above hundred',
+        run: runRow(70, { screen_id: 4 }),
+        rows_shown: [resultRow('STOCKA', { rank: 1 })],
+        matches: 1,
+        list: null,
+      })
+      await serve(page, { tab: 'home', widgets: [card] })
+      await expect(page.getByRole('tab', { name: 'Dashboard' })).toHaveAttribute('aria-selected', 'true')
+      await expect(page.getByText('Nothing on the dashboard yet')).toHaveCount(0)
+      await expect(page).not.toHaveURL(/tab=screens/)
+    })
+  })
+}

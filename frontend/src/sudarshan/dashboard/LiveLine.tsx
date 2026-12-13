@@ -1,5 +1,6 @@
-import { Clock, Moon, RefreshCw } from 'lucide-react'
+import { Clock, Moon, RefreshCw, WifiOff } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { istTime } from '@/sudarshan/books/time'
 import { ago, type FeedLine } from './live'
 
 const TEXT = 'inline-flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap'
@@ -10,6 +11,14 @@ const IST_MINUTE = new Intl.DateTimeFormat('en-IN', {
   minute: '2-digit',
   hourCycle: 'h23',
 })
+
+/** N16.1: what a screen says once its first connect to prices has not come in 10 s. */
+export const NOT_CONNECTED = 'Not connected to prices'
+
+/** "figures read 10:30:05": when the figures of a screen not connected to prices were read. */
+export function readAtWords(at: number): string {
+  return `figures read ${istTime(at)}`
+}
 
 /** "Stopped trading at 15:30": a contract that stopped on its expiry day (review M3). */
 export function stoppedWords(stoppedAt: number): string {
@@ -35,6 +44,8 @@ export function feedWords(
     case 'polling':
       return `${line.stale ? 'Stale' : 'Delayed'} · updated ${ago(now - line.at)}`
     case 'connecting':
+      if (line.unreached)
+        return line.at === null ? NOT_CONNECTED : `${NOT_CONNECTED} · ${readAtWords(line.at)}`
       if (!line.again) return 'Connecting'
       return line.at === null ? 'Reconnecting' : `Reconnecting · updated ${ago(now - line.at)}`
   }
@@ -44,7 +55,9 @@ export function feedWords(
  * Where a set of figures stands: "Real-time" while their ticks are arriving (not
  * "Live", which the app bar already uses for the live trading mode), and
  * otherwise what is happening instead: (re)connecting, how old the figures are
- * ("Stale" when ticks are due and have stopped), or that the market is closed.
+ * ("Stale" when ticks are due and have stopped), that no connection to prices
+ * came in the first ten seconds (with the time the figures were read, in two
+ * parts a narrow phone may put on two lines), or that the market is closed.
  * Always a word, with a mark beside it, never a coloured dot alone. Not a live
  * region: the age changes every second, and announcing that would drown
  * everything else. Nothing at all where nothing is held (`idle`): no price is
@@ -60,6 +73,29 @@ export function LiveLine({
   className?: string
 }) {
   if (line.kind === 'idle') return null
+  if (line.kind === 'connecting' && line.unreached) {
+    return (
+      <span
+        data-feed="not-connected"
+        className={cn(
+          'inline-flex flex-wrap items-center gap-x-1.5 text-xs font-semibold text-[color:var(--warning-text)]',
+          className
+        )}
+      >
+        <WifiOff aria-hidden="true" className="size-3.5 shrink-0" />
+        <span className="whitespace-nowrap">
+          {NOT_CONNECTED}
+          {line.at !== null && ' ·'}
+        </span>
+        {line.at !== null && (
+          <>
+            {' '}
+            <span className="whitespace-nowrap">{readAtWords(line.at)}</span>
+          </>
+        )}
+      </span>
+    )
+  }
   if (line.kind === 'live') {
     return (
       <span data-feed="live" className={cn(TEXT, 'text-[color:var(--live-ink)]', className)}>

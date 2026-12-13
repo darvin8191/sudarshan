@@ -137,10 +137,13 @@ export const QUIET_RESYNC_MS = 60_000
  * socket: "Real-time" while their ticks come; "Connecting" or "Reconnecting"
  * with the figures' age while the socket is down, stale once ticks are due and
  * old; and only the age while the socket is up but nothing has traded, which
- * is not staleness (the dashboard's "no ticks due"). Upstream's REST fallback
- * moves figures while the socket is down; those are not ticks, so the line
- * says "Delayed" with their age (the chart's `polling` line), even before the
- * first tick of the visit, and "Stale" once they stop coming too.
+ * is not staleness (the dashboard's "no ticks due"). "Connecting" lasts the
+ * first 10 seconds of the tab's wait (N16.1): a first connect that has not come
+ * by then reads "Not connected to prices · figures read 10:30:05", as on the
+ * books and the dashboard. Upstream's REST fallback moves figures while the
+ * socket is down; those are not ticks, so the line says "Delayed" with their
+ * age (the chart's `polling` line), even before the first tick of the visit,
+ * and "Stale" once they stop coming too.
  */
 export function statusLine({
   now,

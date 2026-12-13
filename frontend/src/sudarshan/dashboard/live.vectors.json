@@ -1,0 +1,202 @@
+{
+  "about": "N16.1 (decision O3): the feed line while the price socket is down, by how long the screen has waited for its first connect. FIRST_CONNECT_MS is 10 s. Times are Mon 7 Dec 2026 in India: 1796619604000 is 10:30:04, when the screen began waiting; 1796619605000 is 10:30:05, when its figures were read.",
+  "lines": [
+    {
+      "name": "inside the first 10 s: Connecting, the figures not greyed",
+      "input": {
+        "now": 1796619613000,
+        "marketOpen": true,
+        "lastTickAt": null,
+        "lastUpdateAt": 1796619605000,
+        "connected": false,
+        "waitingSince": 1796619604000
+      },
+      "line": { "kind": "connecting", "at": 1796619605000, "stale": false, "again": false }
+    },
+    {
+      "name": "exactly 10 s is still the first 10 s",
+      "input": {
+        "now": 1796619614000,
+        "marketOpen": true,
+        "lastTickAt": null,
+        "lastUpdateAt": 1796619605000,
+        "connected": false,
+        "waitingSince": 1796619604000
+      },
+      "line": { "kind": "connecting", "at": 1796619605000, "stale": false, "again": false }
+    },
+    {
+      "name": "past 10 s with no connection: not connected, greyed, with the time the figures were read",
+      "input": {
+        "now": 1796619614001,
+        "marketOpen": true,
+        "lastTickAt": null,
+        "lastUpdateAt": 1796619605000,
+        "connected": false,
+        "waitingSince": 1796619604000
+      },
+      "line": {
+        "kind": "connecting",
+        "at": 1796619605000,
+        "stale": true,
+        "again": false,
+        "unreached": true
+      }
+    },
+    {
+      "name": "a minute on, just after a fresh read: still not connected, still greyed",
+      "input": {
+        "now": 1796619664000,
+        "marketOpen": true,
+        "lastTickAt": null,
+        "lastUpdateAt": 1796619659000,
+        "connected": false,
+        "waitingSince": 1796619604000
+      },
+      "line": {
+        "kind": "connecting",
+        "at": 1796619659000,
+        "stale": true,
+        "again": false,
+        "unreached": true
+      }
+    },
+    {
+      "name": "nothing read yet: said without a time",
+      "input": {
+        "now": 1796619624000,
+        "marketOpen": true,
+        "lastTickAt": null,
+        "lastUpdateAt": null,
+        "connected": false,
+        "waitingSince": 1796619604000
+      },
+      "line": { "kind": "connecting", "at": null, "stale": true, "again": false, "unreached": true }
+    },
+    {
+      "name": "the market's hours not known: still said, still greyed",
+      "input": {
+        "now": 1796619624000,
+        "marketOpen": null,
+        "lastTickAt": null,
+        "lastUpdateAt": 1796619605000,
+        "connected": false,
+        "waitingSince": 1796619604000
+      },
+      "line": {
+        "kind": "connecting",
+        "at": 1796619605000,
+        "stale": true,
+        "again": false,
+        "unreached": true
+      }
+    },
+    {
+      "name": "the market closed: closed, whatever the socket",
+      "input": {
+        "now": 1796619664000,
+        "marketOpen": false,
+        "lastTickAt": null,
+        "lastUpdateAt": 1796619605000,
+        "connected": false,
+        "waitingSince": 1796619604000
+      },
+      "line": { "kind": "closed" }
+    },
+    {
+      "name": "a tick came before the drop: Reconnecting with the age, never not connected",
+      "input": {
+        "now": 1796619664000,
+        "marketOpen": true,
+        "lastTickAt": 1796619605000,
+        "lastUpdateAt": 1796619605000,
+        "connected": false,
+        "waitingSince": 1796619604000
+      },
+      "line": { "kind": "connecting", "at": 1796619605000, "stale": true, "again": true }
+    },
+    {
+      "name": "the slow quote read fills in: Delayed with its age",
+      "input": {
+        "now": 1796619616000,
+        "marketOpen": true,
+        "lastTickAt": null,
+        "lastUpdateAt": 1796619614000,
+        "connected": false,
+        "polling": true,
+        "waitingSince": 1796619604000
+      },
+      "line": { "kind": "polling", "at": 1796619614000, "stale": false }
+    },
+    {
+      "name": "nothing held: no price is due, so no wait is said",
+      "input": {
+        "now": 1796619664000,
+        "marketOpen": true,
+        "lastTickAt": null,
+        "lastUpdateAt": 1796619605000,
+        "ticksDue": false,
+        "held": false,
+        "connected": false,
+        "waitingSince": 1796619604000
+      },
+      "line": { "kind": "delayed", "at": 1796619605000, "stale": false }
+    },
+    {
+      "name": "how long it has waited not known: Connecting, as before",
+      "input": {
+        "now": 1796619664000,
+        "marketOpen": true,
+        "lastTickAt": null,
+        "lastUpdateAt": 1796619605000,
+        "connected": false,
+        "waitingSince": null
+      },
+      "line": { "kind": "connecting", "at": 1796619605000, "stale": true, "again": false }
+    },
+    {
+      "name": "the socket up: the wait counts for nothing",
+      "input": {
+        "now": 1796619664000,
+        "marketOpen": true,
+        "lastTickAt": null,
+        "lastUpdateAt": 1796619605000,
+        "connected": true,
+        "waitingSince": 1796619604000
+      },
+      "line": { "kind": "delayed", "at": 1796619605000, "stale": true }
+    }
+  ],
+  "words": [
+    {
+      "name": "not connected, with the time the figures were read",
+      "line": {
+        "kind": "connecting",
+        "at": 1796619605000,
+        "stale": true,
+        "again": false,
+        "unreached": true
+      },
+      "now": 1796619664000,
+      "words": "Not connected to prices · figures read 10:30:05"
+    },
+    {
+      "name": "not connected, nothing read yet",
+      "line": { "kind": "connecting", "at": null, "stale": true, "again": false, "unreached": true },
+      "now": 1796619664000,
+      "words": "Not connected to prices"
+    },
+    {
+      "name": "the first 10 s",
+      "line": { "kind": "connecting", "at": 1796619605000, "stale": false, "again": false },
+      "now": 1796619613000,
+      "words": "Connecting"
+    },
+    {
+      "name": "a drop after ticks",
+      "line": { "kind": "connecting", "at": 1796619605000, "stale": true, "again": true },
+      "now": 1796619665000,
+      "words": "Reconnecting · updated 1m ago"
+    }
+  ]
+}

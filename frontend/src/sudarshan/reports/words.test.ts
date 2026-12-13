@@ -121,7 +121,12 @@ describe('names and periods', () => {
   })
 
   it('words each key', () => {
-    expect(periodWords('20261109')).toBe('Mon 9 Nov 2026')
+    // N16.4: a day as every other screen writes one, its year only when it is not this year's.
+    const DEC_2026 = Date.parse('2026-12-07T10:30:00+05:30')
+    expect(periodWords('20261109', DEC_2026)).toBe('Mon 9 Nov')
+    expect(periodWords('2026-11-09', DEC_2026)).toBe('Mon 9 Nov')
+    expect(periodWords('20251110', DEC_2026)).toBe('Mon 10 Nov 2025')
+    expect(periodWords('20261109', Date.parse('2027-01-04T10:30:00+05:30'))).toBe('Mon 9 Nov 2026')
     expect(periodWords('2026W45')).toBe('Week 45, 2026')
     expect(periodWords('202610')).toBe('October 2026')
     expect(periodWords('FY2627')).toBe('FY 2026-27')

@@ -111,6 +111,12 @@ const pressed = (sheet: HTMLElement, legend: string) =>
     .filter((button) => button.getAttribute('aria-pressed') === 'true')
     .map((button) => button.textContent)
 
+/** N16.3: How often, Wait, Ends, Send to and Note fold under "More choices" for a new alert. */
+const more = (sheet: HTMLElement) => {
+  const row = within(sheet).getByRole('button', { name: /^More choices/ })
+  if (row.getAttribute('aria-expanded') !== 'true') fireEvent.click(row)
+}
+
 beforeEach(() => {
   feed.reset()
   for (const fn of Object.values(api)) fn.mockReset()
@@ -130,6 +136,7 @@ const unanswered = () =>
 describe('a new alert', () => {
   it('opens on the contract’s defaults, its level the live price snapped to the paisa', async () => {
     const { sheet } = renderForm({ prefill: NIFTY })
+    more(sheet)
 
     expect(within(sheet).getByRole('heading', { name: 'New alert' })).toBeInTheDocument()
     expect(within(sheet).getByLabelText('Price level')).toHaveValue('25903.15')
@@ -149,6 +156,7 @@ describe('a new alert', () => {
       })
     )
     const { sheet } = renderForm({ prefill: SBIN }, false)
+    more(sheet)
 
     expect(within(sheet).getByText('Reading your alert settings')).toBeInTheDocument()
     expect(within(sheet).queryByRole('switch')).toBeNull()
@@ -170,6 +178,7 @@ describe('a new alert', () => {
       })
     )
     const { sheet } = renderForm({ prefill: SBIN })
+    more(sheet)
 
     expect(within(sheet).getByRole('switch', { name: 'Telegram' })).toBeDisabled()
     expect(within(sheet).getByText('Reading your alert settings')).toBeInTheDocument()
@@ -186,6 +195,7 @@ describe('a new alert', () => {
       new AlertsError({ code: 'not_answering', message: sentence, field: null })
     )
     const { sheet } = renderForm({ prefill: SBIN }, false)
+    more(sheet)
 
     expect(
       await within(sheet).findByText(`${sentence} This alert follows your alert settings.`)
@@ -198,6 +208,7 @@ describe('a new alert', () => {
     const { sheet } = renderForm({
       prefill: { symbol: 'NIFTY25NOV26FUT', exchange: 'NFO', tick: 0.1, price: 26010.1 },
     })
+    more(sheet)
     expect(pressed(sheet, 'Ends')).toEqual(['At expiry'])
   })
 
@@ -274,6 +285,7 @@ describe('a new alert', () => {
   it('gives each kind its own defaults', async () => {
     const user = userEvent.setup()
     const { sheet } = renderForm({ prefill: SBIN })
+    more(sheet)
 
     await user.click(within(sheet).getByRole('button', { name: '% move' }))
     expect(pressed(sheet, 'How often')).toEqual(['Once per candle'])
@@ -320,6 +332,7 @@ describe('a new alert', () => {
   it('offers no "At candle close" on the bid or the ask, and says why', async () => {
     const user = userEvent.setup()
     const { sheet } = renderForm({ prefill: SBIN })
+    more(sheet)
     expect(within(sheet).getByRole('button', { name: 'At candle close' })).toBeEnabled()
 
     await user.click(within(sheet).getByRole('button', { name: 'Ask' }))
@@ -334,6 +347,7 @@ describe('a new alert', () => {
   it('keeps a note to 120 characters', async () => {
     const user = userEvent.setup()
     const { sheet } = renderForm({ prefill: SBIN })
+    more(sheet)
 
     await user.type(within(sheet).getByLabelText('Note (optional)'), 'n'.repeat(125))
     expect(within(sheet).getByLabelText('Note (optional)')).toHaveValue('n'.repeat(120))
@@ -734,6 +748,7 @@ describe('a time alert (M10.2 type 9)', () => {
   it('has its own fields: a time, the days, Once a day or Once; no candle and no wait', async () => {
     const user = userEvent.setup()
     const { sheet } = renderForm({ prefill: NIFTY })
+    more(sheet)
 
     await user.click(pick(sheet, 'Alert when', 'Time'))
     const at = within(sheet).getByLabelText('At')
@@ -766,6 +781,7 @@ describe('a time alert (M10.2 type 9)', () => {
     api.create.mockReturnValue(new Promise(() => {}))
     const user = userEvent.setup()
     const { sheet } = renderForm({ prefill: NIFTY })
+    more(sheet)
 
     await user.click(pick(sheet, 'Alert when', 'Time'))
     fireEvent.change(within(sheet).getByLabelText('At'), { target: { value: '14:45' } })
@@ -797,6 +813,7 @@ describe('a time alert (M10.2 type 9)', () => {
   it('keeps a note already typed when expiry days are picked, and says Once in its preview', async () => {
     const user = userEvent.setup()
     const { sheet } = renderForm({ prefill: NIFTY })
+    more(sheet)
 
     await user.click(pick(sheet, 'Alert when', 'Time'))
     await user.type(within(sheet).getByLabelText('Note (optional)'), 'roll the hedge')
@@ -814,6 +831,7 @@ describe('a time alert (M10.2 type 9)', () => {
     const what = 'the change on the day and today’s high and low.'
     const user = userEvent.setup()
     const { sheet } = renderForm({ prefill: NIFTY })
+    more(sheet)
 
     await user.click(pick(sheet, 'Alert when', 'Time'))
     fireEvent.change(within(sheet).getByLabelText('At'), { target: { value: '14:45' } })
@@ -863,6 +881,7 @@ describe('a time alert (M10.2 type 9)', () => {
   it('takes the filled-in expiry note out again on trading days, unless it was changed (L2)', async () => {
     const user = userEvent.setup()
     const { sheet } = renderForm({ prefill: NIFTY })
+    more(sheet)
 
     await user.click(pick(sheet, 'Alert when', 'Time'))
     const note = within(sheet).getByLabelText('Note (optional)')
@@ -913,5 +932,130 @@ describe('a time alert (M10.2 type 9)', () => {
     expect(pressed(sheet, 'On')).toEqual(['Expiry days'])
     expect(pressed(sheet, 'How often')).toEqual(['Once'])
     expect(within(sheet).getByLabelText('Note (optional)')).toHaveValue('')
+  })
+})
+
+describe('saving from where you are (N16.3, decision O12)', () => {
+  it('folds How often, Wait, Ends, Send to and Note under one row that says what is set', async () => {
+    const { sheet } = renderForm({ prefill: SBIN })
+    const row = within(sheet).getByRole('button', { name: /^More choices/ })
+
+    expect(row).toHaveAttribute('aria-expanded', 'false')
+    expect(within(sheet).queryByRole('group', { name: 'How often' })).toBeNull()
+    expect(within(sheet).queryByLabelText('Wait between alerts')).toBeNull()
+    expect(within(sheet).queryByRole('group', { name: 'Ends' })).toBeNull()
+    expect(within(sheet).queryByLabelText('Note (optional)')).toBeNull()
+    await waitFor(() =>
+      expect(within(sheet).getByTestId('more-words')).toHaveTextContent(
+        'Once · ends in 60 days · Telegram and app'
+      )
+    )
+
+    fireEvent.click(row)
+    expect(row).toHaveAttribute('aria-expanded', 'true')
+    expect(document.getElementById(row.getAttribute('aria-controls') ?? '')).toBeInTheDocument()
+    expect(pressed(sheet, 'How often')).toEqual(['Once'])
+    expect(within(sheet).getByLabelText('Wait between alerts')).toHaveValue('0')
+    expect(pressed(sheet, 'Ends')).toEqual(['In 60 days'])
+    expect(within(sheet).getByLabelText('Note (optional)')).toHaveValue('')
+  })
+
+  it('says each choice as it is set, in the row', async () => {
+    const user = userEvent.setup()
+    api.prefs.mockResolvedValue({ telegram: true, app: false })
+    const { sheet } = renderForm({
+      prefill: { symbol: 'NIFTY25NOV26FUT', exchange: 'NFO', tick: 0.1, price: 26010.1 },
+    })
+    const words = () => within(sheet).getByTestId('more-words')
+    await waitFor(() => expect(words()).toHaveTextContent('Once · ends at expiry · Telegram only'))
+
+    more(sheet)
+    await user.click(
+      within(within(sheet).getByRole('group', { name: 'How often' })).getByRole('button', {
+        name: 'Every time',
+      })
+    )
+    await user.selectOptions(within(sheet).getByLabelText('Wait between alerts'), '900')
+    await user.click(
+      within(within(sheet).getByRole('group', { name: 'Ends' })).getByRole('button', {
+        name: 'No end',
+      })
+    )
+    await user.type(within(sheet).getByLabelText('Note (optional)'), 'trail it')
+    expect(words()).toHaveTextContent(
+      'Every time · 15 min between · no end · Telegram only · with a note'
+    )
+  })
+
+  it('is reached by the keyboard: the row is a button that Enter and Space open', async () => {
+    const user = userEvent.setup()
+    const { sheet } = renderForm({ prefill: SBIN })
+    const row = within(sheet).getByRole('button', { name: /^More choices/ })
+
+    row.focus()
+    await user.keyboard('{Enter}')
+    expect(row).toHaveAttribute('aria-expanded', 'true')
+    await user.tab()
+    expect(
+      within(within(sheet).getByRole('group', { name: 'How often' })).getByRole('button', {
+        name: 'Once',
+      })
+    ).toHaveFocus()
+    row.focus()
+    await user.keyboard(' ')
+    expect(row).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('opens an edit with every choice shown', () => {
+    const { sheet } = renderForm({ row: alertRow({ frequency: 'every_time', cooldown_s: 300 }) })
+
+    expect(within(sheet).getByRole('button', { name: /^More choices/ })).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    )
+    expect(pressed(sheet, 'How often')).toEqual(['Every time'])
+  })
+
+  it('opens the fold on a refusal of a choice in it, and it stays open', async () => {
+    const sentence = 'Type a note of 120 characters at most.'
+    api.create.mockRejectedValue(
+      new AlertsError({ code: 'invalid', message: sentence, field: 'note' })
+    )
+    const user = userEvent.setup()
+    const { sheet } = renderForm({ prefill: SBIN })
+
+    await user.click(within(sheet).getByRole('button', { name: 'Save' }))
+    const note = await within(sheet).findByLabelText('Note (optional)')
+    expect(note).toHaveAttribute('aria-invalid', 'true')
+    expect(within(sheet).getByRole('button', { name: /^More choices/ })).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    )
+    await user.type(note, 'x')
+    expect(within(sheet).getByLabelText('Note (optional)')).not.toHaveAttribute('aria-invalid')
+  })
+
+  it('keeps Save and Cancel in a foot that stays on the sheet as it scrolls', () => {
+    const { sheet } = renderForm({ prefill: SBIN })
+    const foot = within(sheet).getByTestId('form-foot')
+
+    expect(foot.className).toContain('sticky')
+    expect(foot.className).toContain('bottom-0')
+    expect(within(foot).getByRole('button', { name: 'Save' })).toBeEnabled()
+    expect(within(foot).getByRole('button', { name: 'Cancel' })).toBeEnabled()
+  })
+
+  it('starts the level empty with the last price as its hint, so it opens on no caution', async () => {
+    const user = userEvent.setup()
+    const { sheet } = renderForm()
+
+    await user.click(within(sheet).getByRole('button', { name: /Pick an instrument/ }))
+    await user.click(screen.getByRole('button', { name: 'SBIN on NSE' }))
+    act(() => feed.push('SBIN', 'NSE', { ltp: 812.4 }))
+    const level = within(sheet).getByLabelText('Price level')
+    await waitFor(() => expect(level).toHaveAttribute('placeholder', '812.40'))
+    expect(level).toHaveValue('')
+    expect(within(sheet).queryByText(/is already at or above/)).toBeNull()
+    expect(within(sheet).getByRole('button', { name: 'Save' })).toBeEnabled()
   })
 })
