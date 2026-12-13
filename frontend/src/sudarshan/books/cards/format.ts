@@ -110,3 +110,29 @@ export function clockOf(timestamp: string | null | undefined): string {
   const [, hours, minutes, seconds] = match
   return `${hours.padStart(2, '0')}:${minutes}${seconds ? `:${seconds}` : ''}`
 }
+
+/**
+ * How far the last price stands from where a working order waits (N14.3): a stop from its
+ * trigger, a limit from its price, in rupees and as a share of the last price, with the order's
+ * side. "Last price ₹30.00 (25.4%) above the SELL trigger". Null for a market order, and
+ * whenever a figure is missing: a distance is never worked out from a guess.
+ */
+export function distanceText(
+  order: { action: unknown; pricetype: unknown; price: unknown; trigger_price: unknown },
+  ltp: number | null,
+  decimals = 2
+): string | null {
+  const type = String(order.pricetype ?? '').toUpperCase()
+  const stop = type === 'SL' || type === 'SL-M'
+  if (!stop && type !== 'LIMIT') return null
+  const level = figure(stop ? order.trigger_price : order.price)
+  if (level === null || !(level > 0) || ltp === null || !(ltp > 0)) return null
+  const side = String(order.action ?? '').toUpperCase() === 'SELL' ? 'SELL' : 'BUY'
+  const what = `the ${side} ${stop ? 'trigger' : 'limit'}`
+  // In the smallest unit shown, so 118 less 88 is 30.00 and never 29.999999999999996.
+  const unit = 10 ** decimals
+  const gap = Math.round(ltp * unit) - Math.round(level * unit)
+  if (gap === 0) return `Last price is at ${what}`
+  const percent = ((Math.abs(gap) / unit / ltp) * 100).toFixed(1)
+  return `Last price ₹${formatAmount(Math.abs(gap) / unit, decimals)} (${percent}%) ${gap > 0 ? 'above' : 'below'} ${what}`
+}

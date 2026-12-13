@@ -453,15 +453,37 @@ describe('Positions on a phone: the cards', () => {
   it.each([
     ['live', 'live'],
     ['analyze', 'analyzer'],
-  ])('waits for no prices in %s mode when every position is closed: the summary has no feed line', async (_mode, appMode) => {
+  ])('waits for no prices in %s mode when every position is closed: the page has no feed line', async (_mode, appMode) => {
     theme.appMode = appMode
     await renderPhone(CLOSED, CLOSED_CARRIED)
     const summary = screen.getByRole('region', { name: 'Total P&L' })
     expect(summary).toHaveTextContent('No open positions')
-    expect(summary.querySelector('[data-feed]')).toBeNull()
+    // N14.5: the line sits under the page's title now; there is none anywhere.
+    expect(document.querySelector('[data-feed]')).toBeNull()
     await pass(60_000)
+    expect(document.querySelector('[data-feed]')).toBeNull()
+    expect(document.body).not.toHaveTextContent('Waiting for prices')
+  })
+
+  // N14.5 (design F8 a): the title, the export and Refresh row and the total card took 290 px
+  // at 360 x 800 before the first position. The phone spec measures it; here, what is where.
+  it('heads the page in two rows, and loses nothing the header showed', async () => {
+    await renderPhone(LONG, SHORT)
+    const title = screen.getByRole('heading', { name: 'Positions', level: 1 })
+    // Where the figures stand is said under the title, in its row.
+    expect(title.parentElement?.querySelector('[data-feed]')).not.toBeNull()
+    // Export and Refresh are named 48 dp icons.
+    for (const name of ['Export positions', 'Refresh']) {
+      const icon = screen.getByRole('button', { name })
+      expect(icon).toHaveClass('w-12')
+      expect(icon.textContent?.trim()).toBe('')
+    }
+    // The total, its count and Exit all, in the card's one row.
+    const summary = screen.getByRole('region', { name: 'Total P&L' })
+    expect(summary).toHaveTextContent('Total P&L· 2 open positions')
+    const row = screen.getByTestId('positions-total').parentElement?.parentElement
+    expect(row && within(row).getByRole('button', { name: 'Exit all' })).toBeTruthy()
     expect(summary.querySelector('[data-feed]')).toBeNull()
-    expect(summary).not.toHaveTextContent('Waiting for prices')
   })
 
   it('shows Exit all as unavailable with nothing open, and says why when tapped or focused', async () => {
@@ -670,8 +692,10 @@ describe('Positions on a phone: the sheet and its actions', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
     await tap.click(screen.getByRole('button', { name: 'Exit all' }))
+    // N14.4: and it names what it closes, by position, side and size.
     expect(screen.getByRole('dialog', { name: 'Exit all positions?' })).toHaveTextContent(
-      'This closes all 2 open positions at market price in the sandbox. ' +
+      'This closes all 2 open positions at market price in the sandbox: ' +
+        'sell 65 NIFTY 25900 CE and buy 30 BANKNIFTY 57500 PE. ' +
         'Analyze mode is on, so nothing goes to Upstox.'
     )
   })

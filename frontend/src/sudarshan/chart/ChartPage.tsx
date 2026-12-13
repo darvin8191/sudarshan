@@ -19,17 +19,7 @@
  * This file is layout and wiring only. A tick re-renders the price header and
  * nothing else: the price lives in a small store outside React's tree.
  */
-import {
-  AlertTriangle,
-  ArrowLeft,
-  BellPlus,
-  ChevronDown,
-  GripVertical,
-  RefreshCw,
-  Search,
-  SunMedium,
-  X,
-} from 'lucide-react'
+import { AlertTriangle, ArrowLeft, BellPlus, ChevronDown, RefreshCw, Search, X } from 'lucide-react'
 import type { Bar } from 'openalgo-charts'
 import {
   lazy,
@@ -42,11 +32,10 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react'
-import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router'
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router'
 import { PlaceOrderDialog } from '@/components/trading/PlaceOrderDialog'
 import { SymbolSearchDialog } from '@/components/trading/SymbolSearchDialog'
 import { Input } from '@/components/ui/input'
-import { Switch } from '@/components/ui/switch'
 import { chartHref } from '@/lib/trading/chartLink'
 import { type ChartStateView, chartStateCopy, createChartStateGate } from '@/lib/trading/chartState'
 import { drawToolIcon } from '@/lib/trading/drawTools'
@@ -77,7 +66,7 @@ import { holdTouchMoves } from '@/sudarshan/touchHold'
 import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
 import { useOpenGuard } from '@/sudarshan/watchlist/openGuard'
 import { showToast } from '@/utils/toast'
-import { AtmStrip } from './AtmStrip'
+import { AtmStrip, type StripSheetState } from './AtmStrip'
 import {
   type FeedConfig,
   type InstrumentInfo,
@@ -89,6 +78,7 @@ import {
 } from './api'
 import { stripChain } from './atmStrip'
 import { ChainLink } from './ChainLink'
+import { ChartSettingsSheet } from './ChartSettingsSheet'
 import { DepthSheet, DepthStrip } from './DepthStrip'
 import { DrawingSheet } from './DrawingSheet'
 import { DRAW_ROW, DrawRow } from './DrawRow'
@@ -100,6 +90,7 @@ import {
   ListLoadingNotice,
 } from './ExpiredNotice' // SUDARSHAN TD2, M2
 import { expiredOn, isDerivative } from './expired'
+import { IndexActions } from './IndexActions'
 import { IndicatorSettingsSheet } from './IndicatorSettingsSheet'
 import { IndicatorSheet } from './IndicatorSheet'
 import { LineLabels } from './LineLabels'
@@ -144,7 +135,6 @@ import { changeOn, PriceStore, priceQuiet, tickLine } from './prices'
 import { SidewaysStrip } from './SidewaysStrip'
 import { StudyLegend } from './StudyLegend'
 import { StyleSheet } from './StyleSheet'
-import { useShortScreen } from './shortScreen'
 import { TimeframeSheet } from './TimeframeSheet'
 // SUDARSHAN M14.8: a trade opened from its sheet, marked on the chart.
 import { TripMarkSheet } from './TripMarkSheet'
@@ -244,10 +234,46 @@ type Sheet =
   | { sheet: 'note'; id: string }
   | { sheet: 'timeframe' }
   | { sheet: 'style' }
+  /** N15.1: the chart's settings, which used to be rows under it. */
+  | { sheet: 'settings' }
   | { sheet: 'indicators' }
   | { sheet: 'study'; index: number }
   | { sheet: 'depth' }
   | { sheet: 'fills'; id: string }
+  /** N15.2: a strike's sheet over an index chart, opened from a chip of the strip under it. */
+  | { sheet: 'strike'; strike: number; side: 'ce' | 'pe' }
+  /** N15.2: the order ticket of one leg of that sheet: the app's own ticket, for the option. */
+  | { sheet: 'leg'; order: LegOrder }
+
+/** What the ticket of a strike sheet's leg is opened with (N15.2). */
+interface LegOrder {
+  symbol: string
+  exchange: string
+  action: 'BUY' | 'SELL'
+  lot: number
+  tick: number
+  product?: Product
+}
+
+const positiveNumber = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0
+
+function readLegOrder(value: unknown): LegOrder | null {
+  if (!value || typeof value !== 'object') return null
+  const order = value as Record<string, unknown>
+  if (typeof order.symbol !== 'string' || typeof order.exchange !== 'string') return null
+  if (order.action !== 'BUY' && order.action !== 'SELL') return null
+  if (!positiveNumber(order.lot) || !positiveNumber(order.tick)) return null
+  const product = PRODUCTS.find((one) => one === order.product)
+  return {
+    symbol: order.symbol,
+    exchange: order.exchange,
+    action: order.action,
+    lot: order.lot,
+    tick: order.tick,
+    ...(product ? { product } : {}),
+  }
+}
 
 function readSheet(state: unknown): Sheet | null {
   if (!state || typeof state !== 'object') return null
@@ -275,8 +301,20 @@ function readSheet(state: unknown): Sheet | null {
   if (value.sheet === 'move') return { sheet: 'move' }
   if (value.sheet === 'timeframe') return { sheet: 'timeframe' }
   if (value.sheet === 'style') return { sheet: 'style' }
+  if (value.sheet === 'settings') return { sheet: 'settings' }
   if (value.sheet === 'indicators') return { sheet: 'indicators' }
   if (value.sheet === 'depth') return { sheet: 'depth' }
+  const strike = (value as { strike?: unknown }).strike
+  if (
+    value.sheet === 'strike' &&
+    positiveNumber(strike) &&
+    (value.side === 'ce' || value.side === 'pe')
+  )
+    return { sheet: 'strike', strike, side: value.side }
+  if (value.sheet === 'leg') {
+    const order = readLegOrder((value as { order?: unknown }).order)
+    if (order) return { sheet: 'leg', order }
+  }
   const index = (value as { index?: unknown }).index
   if (value.sheet === 'study' && typeof index === 'number' && Number.isInteger(index) && index >= 0)
     return { sheet: 'study', index }
@@ -568,7 +606,6 @@ const ChartScreen = memo(function ChartScreen({
   // SUDARSHAN M4.15 N13.2: the index's ATM call and put under its chart, on unless turned off here.
   const [atmStrip, setAtmStrip] = useState(readAtmStrip)
   const hasStrip = stripChain(symbol, exchange) !== null
-  const shortScreen = useShortScreen()
   const drag = useLineDrag({
     owner,
     surface,
@@ -756,8 +793,10 @@ const ChartScreen = memo(function ChartScreen({
   // SUDARSHAN M10.2: an alert form restored with the page (a reload, the phone bringing the app
   // back) is not reopened: it opens only from a tap, as the watchlist's does. An order ticket
   // the same (v0.13.0 review M1): its history entry carries a limit price and a product, and
-  // the phone can bring the page back the next morning with both.
-  const restoredForm = useRef(sheet?.sheet === 'alert' || sheet?.sheet === 'ticket')
+  // the phone can bring the page back the next morning with both. A strike leg's ticket too.
+  const restoredForm = useRef(
+    sheet?.sheet === 'alert' || sheet?.sheet === 'ticket' || sheet?.sheet === 'leg'
+  )
   useEffect(() => {
     if (!restoredForm.current) return
     restoredForm.current = false
@@ -886,6 +925,26 @@ const ChartScreen = memo(function ChartScreen({
       setCatalogue(owner.catalogue())
     })
   }
+  // SUDARSHAN M4.15 N15.2: a chip of the strip opens its strike's sheet over the chart, and that
+  // sheet's Buy and Sell open the app's own ticket for the leg: an entry point, no order code.
+  const stripSheet: StripSheetState = {
+    open: sheet?.sheet === 'strike' ? { strike: sheet.strike, side: sheet.side } : null,
+    marketOpen: status === null ? null : status.line.kind !== 'closed',
+    onOpen: (strike, at) => openSheet({ sheet: 'strike', strike, side: at }),
+    onClose: closeSheet,
+    onOrder: (order) =>
+      openSheet({
+        sheet: 'leg',
+        order: {
+          symbol: order.item.symbol,
+          exchange: order.item.exchange,
+          action: order.action,
+          lot: order.contract.lotSize,
+          tick: order.contract.tickSize,
+          ...(order.product ? { product: order.product } : {}),
+        },
+      }),
+  }
   const openTimeframes = () => {
     setPinNotice(null)
     openSheet({ sheet: 'timeframe' })
@@ -907,81 +966,6 @@ const ChartScreen = memo(function ChartScreen({
           },
         }
       : null
-  // SUDARSHAN (v0.23.0 phone review M1): the settings rows under the chart. On a short screen
-  // they are shown in the Chart style sheet instead, so the chart keeps a usable height.
-  const settingsRows = (
-    <>
-      <div className="flex min-h-12 items-center justify-between gap-3">
-        {wake.supported ? (
-          <label className="flex min-h-12 items-center gap-2 text-sm font-medium">
-            <SunMedium aria-hidden="true" className="size-4 text-muted-foreground" />
-            Keep screen on
-            <Switch
-              checked={wake.on}
-              onCheckedChange={wake.setOn}
-              aria-describedby={wake.refused ? 'chart-wake-refused' : undefined}
-            />
-          </label>
-        ) : (
-          <span />
-        )}
-        <Link
-          to={chartHref(symbol, exchange)}
-          className="inline-flex min-h-12 items-center text-sm font-semibold text-primary underline-offset-4 hover:underline"
-        >
-          Open in full terminal
-        </Link>
-      </div>
-      {!quoteOnly && !gone && (
-        <label className="flex min-h-12 items-center justify-between gap-3 py-1 text-sm font-medium">
-          <span className="flex min-w-0 items-center gap-2">
-            <GripVertical aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-            <span className="min-w-0">
-              Move orders by dragging
-              <span className="block text-xs font-medium text-[color:var(--text-tertiary)]">
-                {dragOrders
-                  ? "On: press an order's label on the chart, then slide it. It asks before it changes anything."
-                  : 'Off'}
-              </span>
-            </span>
-          </span>
-          <Switch
-            checked={dragOrders}
-            onCheckedChange={(on) => {
-              saveDragOrders(on)
-              setDragOrders(on)
-            }}
-          />
-        </label>
-      )}
-      {hasStrip && (
-        <label className="flex min-h-12 items-center justify-between gap-3 py-1 text-sm font-medium">
-          <span className="min-w-0">
-            Options under an index chart
-            <span className="block text-xs font-medium text-[color:var(--text-tertiary)]">
-              {atmStrip ? 'On: the at-the-money call and put, nearest expiry' : 'Off'}
-            </span>
-          </span>
-          <Switch
-            checked={atmStrip}
-            onCheckedChange={(on) => {
-              saveAtmStrip(on)
-              setAtmStrip(on)
-            }}
-          />
-        </label>
-      )}
-      {wake.refused && (
-        <output
-          id="chart-wake-refused"
-          className="block pb-2 text-xs font-medium text-[color:var(--warning-text)]"
-        >
-          The phone would not keep the screen on. If battery saver is on, turn it off, then switch
-          this on again.
-        </output>
-      )}
-    </>
-  )
   return (
     <Screen>
       {sideways ? (
@@ -1012,6 +996,7 @@ const ChartScreen = memo(function ChartScreen({
                 enabled={ready}
                 closed={status?.line.kind === 'closed'}
                 quiet={priceQuiet(status)}
+                sheet={stripSheet}
                 compact
               />
             ) : null
@@ -1056,6 +1041,7 @@ const ChartScreen = memo(function ChartScreen({
               enabled={ready}
               closed={status?.line.kind === 'closed'}
               quiet={priceQuiet(status)}
+              sheet={stripSheet}
             />
           )}
 
@@ -1066,46 +1052,15 @@ const ChartScreen = memo(function ChartScreen({
             onMore={openTimeframes}
           />
 
-          <div
-            className="flex shrink-0 gap-1 border-b bg-card px-1 py-0.5"
-            data-testid="chart-tools"
-          >
-            <button
-              type="button"
-              onClick={openIndicators}
-              className="inline-flex h-12 min-w-12 items-center gap-1.5 rounded-full px-3 text-sm font-semibold hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <ChromeIcon id="indicators" size={18} className="shrink-0" />
-              Indicators{' '}
-              {studies.length > 0 && (
-                <span className="rounded-full bg-[color:var(--primary-tint)] px-1.5 text-xs font-bold text-primary">
-                  {studies.length} <span className="sr-only">on the chart</span>
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => openSheet({ sheet: 'style' })}
-              aria-label={`${shortScreen ? 'Chart style and settings' : 'Chart style'}: ${styleOf(style).label}`}
-              className="inline-flex h-12 min-w-12 items-center gap-1.5 rounded-full px-3 text-sm font-semibold hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <ChromeIcon id={styleOf(style).glyph} size={18} className="shrink-0" />
-              {styleOf(style).label}
-              <ChevronDown aria-hidden="true" className="size-3.5 shrink-0" />
-            </button>
-            <button
-              type="button"
-              onClick={toggleDraw}
-              aria-pressed={drawing}
-              className={cn(
-                'inline-flex h-12 min-w-12 items-center gap-1.5 rounded-full px-3 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                drawing ? 'bg-[color:var(--primary-tint)] text-primary' : 'hover:bg-accent'
-              )}
-            >
-              {drawToolIcon('trend-line', 18, 'shrink-0')}
-              Draw
-            </button>
-          </div>
+          <ToolsRow
+            studies={studies.length}
+            style={style}
+            drawing={drawing}
+            onIndicators={openIndicators}
+            onStyle={() => openSheet({ sheet: 'style' })}
+            onDraw={toggleDraw}
+            onSettings={() => openSheet({ sheet: 'settings' })}
+          />
         </>
       )}
 
@@ -1173,36 +1128,38 @@ const ChartScreen = memo(function ChartScreen({
       </div>
 
       {!sideways && (
-        <footer className="shrink-0 border-t bg-card px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-          {!shortScreen && settingsRows}
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              disabled={ordersOff}
-              onClick={() => openTicket('BUY')}
-              className="h-12 rounded-xl bg-[color:var(--buy-solid)] text-base font-bold tracking-[0.06em] text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-45"
-            >
-              BUY
-            </button>
-            <button
-              type="button"
-              disabled={ordersOff}
-              onClick={() => openTicket('SELL')}
-              className="h-12 rounded-xl bg-[color:var(--sell-solid)] text-base font-bold tracking-[0.06em] text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-45"
-            >
-              SELL
-            </button>
-          </div>
+        <footer className="shrink-0 border-t bg-card px-3 pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
           {quoteOnly ? (
-            <p className="mt-1 text-center text-xs font-medium text-muted-foreground">
-              An index is not traded. Open its future or an option to place an order.
-            </p>
-          ) : info === null ? (
-            <p className="mt-1 text-center text-xs font-medium text-muted-foreground">
-              The contract details did not load, so ordering is off here. Open the chart again to
-              retry.
-            </p>
-          ) : null}
+            // SUDARSHAN M4.15 N15.2: an index is quoted, not traded: what can be traded instead.
+            <IndexActions symbol={symbol} exchange={exchange} enabled={ready} />
+          ) : (
+            <>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={ordersOff}
+                  onClick={() => openTicket('BUY')}
+                  className="h-12 rounded-xl bg-[color:var(--buy-solid)] text-base font-bold tracking-[0.06em] text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-45"
+                >
+                  BUY
+                </button>
+                <button
+                  type="button"
+                  disabled={ordersOff}
+                  onClick={() => openTicket('SELL')}
+                  className="h-12 rounded-xl bg-[color:var(--sell-solid)] text-base font-bold tracking-[0.06em] text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-45"
+                >
+                  SELL
+                </button>
+              </div>
+              {info === null && (
+                <p className="mt-1 text-center text-xs font-medium text-muted-foreground">
+                  The contract details did not load, so ordering is off here. Open the chart again
+                  to retry.
+                </p>
+              )}
+            </>
+          )}
         </footer>
       )}
 
@@ -1223,6 +1180,20 @@ const ChartScreen = memo(function ChartScreen({
           // From a candle reading: a limit at the price held (C10); the product rule is the same.
           priceType={heldPrice === undefined ? undefined : 'LIMIT'}
           price={heldPrice}
+          strategy={STRATEGY}
+        />
+      )}
+      {/* SUDARSHAN M4.15 N15.2: the ticket of a strike sheet's leg, mounted while open only. */}
+      {sheet?.sheet === 'leg' && (
+        <PlaceOrderDialog
+          open
+          onOpenChange={(open) => !open && closeSheet()}
+          symbol={sheet.order.symbol}
+          exchange={sheet.order.exchange}
+          action={sheet.order.action}
+          lotSize={sheet.order.lot}
+          tickSize={sheet.order.tick}
+          product={sheet.order.product ?? ticketProduct(sheet.order.exchange) ?? 'MIS'}
           strategy={STRATEGY}
         />
       )}
@@ -1343,9 +1314,36 @@ const ChartScreen = memo(function ChartScreen({
           saveStyle(next)
           closeSheet()
         }}
-      >
-        {shortScreen && !sideways ? settingsRows : null}
-      </StyleSheet>
+      />
+      {/* SUDARSHAN M4.15 N15.1: the rows that sat under the chart, in one sheet. */}
+      <ChartSettingsSheet
+        open={sheet?.sheet === 'settings'}
+        onOpenChange={(open) => !open && closeSheet()}
+        wake={wake}
+        drag={
+          quoteOnly
+            ? null
+            : {
+                on: dragOrders,
+                onChange: (on) => {
+                  saveDragOrders(on)
+                  setDragOrders(on)
+                },
+              }
+        }
+        strip={
+          hasStrip
+            ? {
+                on: atmStrip,
+                onChange: (on) => {
+                  saveAtmStrip(on)
+                  setAtmStrip(on)
+                },
+              }
+            : null
+        }
+        terminal={chartHref(symbol, exchange)}
+      />
       <TimeframeSheet
         open={sheet?.sheet === 'timeframe'}
         onOpenChange={(open) => !open && closeSheet()}
@@ -1460,6 +1458,93 @@ function TimeframeRow({
         <ChevronDown aria-hidden="true" className="size-3 shrink-0" />
       </button>
     </fieldset>
+  )
+}
+
+/** A tool's 48 dp target: its glyph, and its word where the row has room for it. */
+const TOOL =
+  'inline-flex h-12 min-w-12 items-center justify-center gap-1.5 rounded-full px-3 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+
+/**
+ * Indicators, the chart style, Draw and, at the row's end, the chart's settings (N15.1). The row
+ * is a container, and on a narrow one the words give way in this order, each still read to a
+ * screen reader: the style's name (its glyph shows it; a row of 30 root font sizes keeps it),
+ * Draw, then Indicators. The widths are in root font sizes, measured with the app's own fonts
+ * (360 and 320 px, usual and Larger text, with and without the indicators' count) plus a few
+ * pixels to spare: Larger text grows the root size, so the words give way sooner and nothing
+ * runs past its button at 320 px.
+ */
+function ToolsRow({
+  studies,
+  style,
+  drawing,
+  onIndicators,
+  onStyle,
+  onDraw,
+  onSettings,
+}: {
+  /** How many indicators the set holds. */
+  studies: number
+  style: ChartStyle
+  drawing: boolean
+  onIndicators(): void
+  onStyle(): void
+  onDraw(): void
+  onSettings(): void
+}) {
+  const look = styleOf(style)
+  return (
+    <div
+      className="@container flex shrink-0 items-center gap-1 border-b bg-card px-1 py-0.5"
+      data-testid="chart-tools"
+    >
+      <button type="button" onClick={onIndicators} className={cn(TOOL, 'hover:bg-accent')}>
+        <ChromeIcon id="indicators" size={18} className="shrink-0" />
+        <span className={studies > 0 ? '@max-[19.375rem]:sr-only' : '@max-[17.75rem]:sr-only'}>
+          Indicators
+        </span>{' '}
+        {studies > 0 && (
+          <span className="rounded-full bg-[color:var(--primary-tint)] px-1.5 text-xs font-bold text-primary">
+            {studies} <span className="sr-only">on the chart</span>
+          </span>
+        )}
+      </button>
+      <button
+        type="button"
+        onClick={onStyle}
+        aria-label={`Chart style: ${look.label}`}
+        className={cn(TOOL, 'gap-1 hover:bg-accent')}
+      >
+        <ChromeIcon id={look.glyph} size={18} className="shrink-0" />
+        <span aria-hidden="true" className="hidden @min-[30rem]:inline">
+          {look.label}
+        </span>
+        <ChevronDown aria-hidden="true" className="size-3.5 shrink-0" />
+      </button>
+      <button
+        type="button"
+        onClick={onDraw}
+        aria-pressed={drawing}
+        className={cn(
+          TOOL,
+          drawing ? 'bg-[color:var(--primary-tint)] text-primary' : 'hover:bg-accent'
+        )}
+      >
+        {drawToolIcon('trend-line', 18, 'shrink-0')}
+        <span className={studies > 0 ? '@max-[21.375rem]:sr-only' : '@max-[19.75rem]:sr-only'}>
+          Draw
+        </span>
+      </button>
+      <button
+        type="button"
+        onClick={onSettings}
+        aria-label="Chart settings"
+        aria-haspopup="dialog"
+        className={cn(TOOL, 'ml-auto px-0 hover:bg-accent')}
+      >
+        <ChromeIcon id="settings" size={18} className="shrink-0" />
+      </button>
+    </div>
   )
 }
 

@@ -347,6 +347,18 @@ export function WarningLine({ text }: { text: string }) {
   )
 }
 
+/**
+ * A question's line on what stays behind it (N14.4): a working stop an exit leaves, a position a
+ * cancel leaves with no stop, the orders Exit all does not cancel. Plain ink, on a line of its own.
+ */
+export function StaysLine({ text }: { text: string }) {
+  return (
+    <span data-stays="true" className="mt-2 block font-semibold text-[color:var(--text-primary)]">
+      {text}
+    </span>
+  )
+}
+
 /** Refresh as a 48dp icon, for a row with no room for its word. */
 export function RefreshIcon({
   refreshing,
@@ -378,21 +390,39 @@ export function BookHeading({
   refreshing,
   onRefresh,
   extra,
+  status,
+  compact = false,
 }: {
   title: string
   refreshing: boolean
   onRefresh: () => void
   extra?: ReactNode
+  /** N14.5: a short line under the title (where the page's figures stand), in the same row. */
+  status?: ReactNode
+  /** N14.5: Refresh as a 48dp icon named "Refresh", so the row stays one row at 320 px. */
+  compact?: boolean
 }) {
+  const heading = <h1 className="sd-display text-[1.75rem] leading-none font-bold">{title}</h1>
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <h1 className="sd-display text-[1.75rem] leading-none font-bold">{title}</h1>
+      {status ? (
+        <div className="flex min-w-0 flex-col items-start gap-0.5">
+          {heading}
+          {status}
+        </div>
+      ) : (
+        heading
+      )}
       <div className="ml-auto flex shrink-0 items-center gap-2">
         {extra}
-        <button type="button" onClick={onRefresh} disabled={refreshing} className={OUTLINED}>
-          <RefreshCw aria-hidden="true" className={cn('size-4', refreshing && 'animate-spin')} />
-          {refreshing ? 'Refreshing' : 'Refresh'}
-        </button>
+        {compact ? (
+          <RefreshIcon refreshing={refreshing} onRefresh={onRefresh} />
+        ) : (
+          <button type="button" onClick={onRefresh} disabled={refreshing} className={OUTLINED}>
+            <RefreshCw aria-hidden="true" className={cn('size-4', refreshing && 'animate-spin')} />
+            {refreshing ? 'Refreshing' : 'Refresh'}
+          </button>
+        )}
       </div>
     </div>
   )

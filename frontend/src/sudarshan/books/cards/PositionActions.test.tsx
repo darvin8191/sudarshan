@@ -7,12 +7,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { tradingApi } from '@/api/trading'
 import { coverOfBooks } from '@/sudarshan/books/coverBooks'
+import { modifyOrderSend } from '@/sudarshan/books/orderSends'
 import vectors from '@/sudarshan/books/positionOrders.vectors.json'
 import { NO_ANSWER_HOLD_MS, resetSentForTests, SENT_HOLD_MS } from '@/sudarshan/books/sent'
 import { OPEN_GUARD } from '@/sudarshan/watchlist/openGuard'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@/test/test-utils'
 import type { Order, Position } from '@/types/trading'
 import { showToast } from '@/utils/toast'
+import { resetModifyMarksForTests } from './ModifySheet'
 import {
   coverWords,
   DISTANCE_KEY,
@@ -26,9 +28,14 @@ vi.mock('@/sudarshan/watchlist/api', () => ({
 }))
 vi.mock('@/api/trading', async () => {
   const actual = await vi.importActual<typeof import('@/api/trading')>('@/api/trading')
-  return { ...actual, tradingApi: { ...actual.tradingApi, placeOrder: vi.fn() } }
+  return {
+    ...actual,
+    tradingApi: { ...actual.tradingApi, placeOrder: vi.fn(), modifyOrder: vi.fn() },
+  }
 })
-vi.mock('@/utils/toast', () => ({ showToast: { error: vi.fn(), success: vi.fn() } }))
+vi.mock('@/utils/toast', () => ({
+  showToast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() },
+}))
 vi.mock('@/stores/authStore', () => ({ useAuthStore: () => ({ apiKey: 'test-api-key' }) }))
 vi.mock('@/hooks/useLiveQuote', () => ({
   useLiveQuote: () => ({
@@ -40,10 +47,19 @@ vi.mock('@/hooks/useLiveQuote', () => ({
     isFallbackMode: false,
     dataSource: 'none',
     refresh: async () => {},
+    // N14.2: the modify sheet's status line reads where the quote stands.
+    feed: { lastTickAt: null, lastUpdateAt: null, due: 1, connected: true, noTrade: false },
+    calendar: {
+      isLoading: false,
+      error: null,
+      isMarketOpen: () => true,
+      isAnyMarketOpen: () => true,
+    },
   }),
 }))
 
 const placeOrder = vi.mocked(tradingApi.placeOrder)
+const modifyOrder = vi.mocked(tradingApi.modifyOrder)
 const vector = vectors.cases[0]
 const position = { ...vector.position, ltp: 118, pnl: 520, pnlpercent: 7.27 } as Position
 const short = { ...vectors.cases[1].position, ltp: 118, pnl: -520, pnlpercent: -7.27 } as Position
@@ -71,7 +87,8 @@ function coverOf(held: Position, orders: Order[] = [], state: PositionCover['sta
   } satisfies PositionCover
 }
 
-function show(held: Position, cover = coverOf(held)) {
+/** The actions as the Positions sheet shows them; `modifyHere` false is the chart's line sheet. */
+function show(held: Position, cover = coverOf(held), modifyHere = true) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const tree = (with_: PositionCover) => (
     <QueryClientProvider client={client}>
@@ -82,6 +99,7 @@ function show(held: Position, cover = coverOf(held)) {
         sandbox={false}
         cover={with_}
         exitHeld={false}
+        modifyHere={modifyHere}
       />
     </QueryClientProvider>
   )
@@ -91,9 +109,12 @@ function show(held: Position, cover = coverOf(held)) {
 
 beforeEach(() => {
   resetSentForTests()
+  resetModifyMarksForTests()
   localStorage.clear()
   placeOrder.mockReset()
   placeOrder.mockResolvedValue({ status: 'success', orderid: 'ORD-9' } as never)
+  modifyOrder.mockReset()
+  modifyOrder.mockResolvedValue({ status: 'success', orderid: 'ORD-9' } as never)
 })
 
 afterEach(() => {
@@ -212,10 +233,10 @@ describe('Stop, Target and Exit part through the real ticket', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Stop sent' }))
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(placeOrder).toHaveBeenCalledTimes(1)
-    // The book shows the order: the hold ends and the stop is changed in Orders, never doubled.
+    // The book shows the order: the hold ends and the stop is modified, never doubled (N14.2).
     view.rerender(coverOf(position, [stopOrder()]))
-    const modify = await screen.findByRole('link', { name: 'Modify stop' })
-    expect(modify).toHaveAttribute('href', '/orderbook?row=ORD-9')
+    const modify = await screen.findByRole('button', { name: 'Modify stop' })
+    expect(modify).toBeEnabled()
     expect(screen.queryByRole('button', { name: /^Stop/ })).toBeNull()
   })
 
@@ -311,6 +332,175 @@ describe('Stop, Target and Exit part through the real ticket', () => {
     show(two)
     await waitFor(() => expect(screen.getByRole('button', { name: 'Exit part' })).toBeEnabled())
     expect(screen.queryByText(/You hold one lot/)).toBeNull()
+  })
+})
+
+// N14.2 (design F1): Modify stop was a link to Orders, then the order, then Modify: four taps to
+// move a stop. With one order covering the position it now opens that order's modify sheet here.
+describe('Modify stop opens the covering order’s modify sheet (N14.2)', () => {
+  const coverWith = (orders: Order[], refresh = async () => {}) => ({
+    ...coverOf(position, orders),
+    orders: { rows: orders, at: 1, failed: false, refresh },
+  })
+  const sheet = () => screen.getByRole('dialog', { name: /^Modify NIFTY/ })
+  beforeEach(() => {
+    vi.mocked(showToast.error).mockClear()
+    vi.mocked(showToast.warning).mockClear()
+  })
+
+  it.each([
+    ['stop', stopOrder(), 'Trigger price up by 0.05', { trigger_price: 99.05 }],
+    [
+      'target',
+      stopOrder({
+        orderid: 'T-4',
+        pricetype: 'LIMIT',
+        price: 132,
+        trigger_price: 0,
+        order_status: 'open',
+      }),
+      'Price up by 0.05',
+      { price: 132.05 },
+    ],
+  ] as const)('Modify %s opens its sheet here and sends what the Orders page sends for the same edit, once', async (kind, working, plus, edit) => {
+    const refresh = vi.fn(async () => {})
+    show(position, coverWith([working], refresh))
+    // A button that opens a sheet over the position, not a link away from it.
+    expect(screen.queryByRole('link', { name: `Modify ${kind}` })).toBeNull()
+    fireEvent.click(await screen.findByRole('button', { name: `Modify ${kind}` }))
+    expect(sheet()).toBeInTheDocument()
+    fireEvent.click(await within(sheet()).findByRole('button', { name: plus }))
+    const send = within(sheet()).getByRole('button', { name: 'Modify order' })
+    fireEvent.click(send)
+    fireEvent.click(send)
+    fireEvent.click(send)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(modifyOrder).toHaveBeenCalledTimes(1)
+    const sent = modifyOrder.mock.calls[0]
+    // The Orders page's own handler, for the same edit of its form (`openModifyDialog`).
+    modifyOrder.mockClear()
+    await modifyOrderSend(
+      working,
+      {
+        quantity: working.quantity,
+        price: working.price,
+        trigger_price: working.trigger_price,
+        pricetype: working.pricetype,
+        ...edit,
+      },
+      () => {}
+    )
+    expect(sent).toEqual(modifyOrder.mock.calls[0])
+    expect(sent).toEqual([
+      working.orderid,
+      {
+        symbol: position.symbol,
+        exchange: 'NFO',
+        action: 'SELL',
+        product: 'MIS',
+        pricetype: working.pricetype,
+        quantity: 65,
+        ...(kind === 'stop' ? { price: 98, trigger_price: 99.05 } : { price: 132.05 }),
+      },
+    ])
+    // The book is read for it a second after the answer, as the Orders page reads its own.
+    await waitFor(() => expect(refresh).toHaveBeenCalled(), { timeout: 3_000 })
+    expect(placeOrder).not.toHaveBeenCalled()
+  })
+
+  it('takes no tap for half a second after the sheet opens', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      OPEN_GUARD.ms = 500
+      show(position, coverWith([stopOrder()]))
+      // The lot and tick size are read (Exit part waits for them), so the sheet's plus is live.
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Exit part' })).toBeEnabled())
+      fireEvent.click(screen.getByRole('button', { name: 'Modify stop' }))
+      const up = within(sheet()).getByRole('button', { name: 'Trigger price up by 0.05' })
+      // The second tap of a double tap lands where the plus now is: nothing moves.
+      fireEvent.pointerDown(up)
+      fireEvent.click(up)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100)
+      })
+      expect(within(sheet()).getByRole('spinbutton', { name: 'Trigger price' })).toHaveValue(99)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(600)
+      })
+      fireEvent.click(up)
+      expect(within(sheet()).getByRole('spinbutton', { name: 'Trigger price' })).toHaveValue(99.05)
+      expect(modifyOrder).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('says a change whose answer was lost on the stop’s line, and holds the sheet until the book shows it', async () => {
+    modifyOrder.mockRejectedValueOnce(
+      Object.assign(new Error('timeout exceeded'), { isAxiosError: true, code: 'ECONNABORTED' })
+    )
+    const view = show(position, coverWith([stopOrder()]))
+    fireEvent.click(await screen.findByRole('button', { name: 'Modify stop' }))
+    fireEvent.click(
+      await within(sheet()).findByRole('button', { name: 'Trigger price up by 0.05' })
+    )
+    fireEvent.click(within(sheet()).getByRole('button', { name: 'Modify order' }))
+    // It may have gone: the sheet closes onto the position, never "failed".
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(vi.mocked(showToast.error)).not.toHaveBeenCalled()
+    expect(vi.mocked(showToast.warning)).toHaveBeenCalledTimes(1)
+    const line = await screen.findByText(/^Change not confirmed: no answer came/)
+    expect(line.closest('[data-sent="unconfirmed"]')).not.toBeNull()
+    // Opened again meanwhile: the same words, and its button waits.
+    fireEvent.click(screen.getByRole('button', { name: 'Modify stop' }))
+    expect(within(sheet()).getByTestId('modify-unconfirmed')).toHaveTextContent(
+      'Change not confirmed'
+    )
+    expect(within(sheet()).getByRole('button', { name: 'Modify order' })).toBeDisabled()
+    fireEvent.click(within(sheet()).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    // The book shows the new trigger: the change landed, and nothing is said any more.
+    view.rerender(coverWith([stopOrder({ trigger_price: 99.05 })]))
+    await waitFor(() => expect(screen.queryByText(/Change not confirmed/)).toBeNull())
+    expect(modifyOrder).toHaveBeenCalledTimes(1)
+  })
+
+  it('links to Orders when two stops cover the position, where they stand together', async () => {
+    show(
+      { ...position, quantity: 130 } as Position,
+      coverOf({ ...position, quantity: 130 } as Position, [
+        stopOrder(),
+        stopOrder({ orderid: 'ORD-10', trigger_price: 95, price: 94 }),
+      ])
+    )
+    const modify = await screen.findByRole('link', { name: 'Modify stop' })
+    expect(modify).toHaveAttribute('href', '/orderbook?row=ORD-9')
+    expect(screen.queryByRole('button', { name: 'Modify stop' })).toBeNull()
+  })
+
+  it('links to that order in Orders where the screen does not take it up (the chart line sheet)', async () => {
+    show(position, coverWith([stopOrder()]), false)
+    const modify = await screen.findByRole('link', { name: 'Modify stop' })
+    expect(modify).toHaveAttribute('href', '/orderbook?row=ORD-9')
+    expect(screen.queryByRole('button', { name: 'Modify stop' })).toBeNull()
+  })
+
+  it('waits while an exit for the position is on its way', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <PositionActions
+          position={position}
+          ltp={118}
+          apiKey="test-api-key"
+          sandbox={false}
+          cover={coverWith([stopOrder()])}
+          exitHeld
+          modifyHere
+        />
+      </QueryClientProvider>
+    )
+    expect(await screen.findByRole('button', { name: 'Modify stop' })).toBeDisabled()
   })
 })
 

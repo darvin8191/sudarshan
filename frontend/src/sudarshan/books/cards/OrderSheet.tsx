@@ -39,8 +39,8 @@ export function rejectionWords(reason: unknown): string {
   return withoutCode(reasonOf(reason))
 }
 
-/** The lot and tick size a ticket for this instrument needs, read once and shared. */
-function useContract(apiKey: string | null, symbol: string, exchange: string) {
+/** The lot and tick size a ticket for this instrument needs, read once and shared (the modify sheet's steps too). */
+export function useContract(apiKey: string | null, symbol: string, exchange: string) {
   return useQuery({
     queryKey: ['sudarshan', 'contract', exchange, symbol],
     queryFn: () => contractOf(apiKey ?? '', symbol, exchange),

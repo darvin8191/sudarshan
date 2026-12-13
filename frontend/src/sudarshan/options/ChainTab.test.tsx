@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import { rowSignature } from './ChainRow'
-import { ChainTab } from './ChainTab'
+import { type ChainContext, ChainTab } from './ChainTab'
 import { chainOf, NOW } from './fixtures'
 import { type ChainModel, chainModel } from './model'
 import { around } from './window'
@@ -19,6 +19,15 @@ function modelOf(edit?: (chain: ReturnType<typeof chainOf>) => void): ChainModel
   })
 }
 
+/** What the bar over the rows says (N15.3): NIFTY at 25,912.35, up 0.42%, real-time. */
+const CONTEXT: ChainContext = {
+  underlying: 'NIFTY',
+  expiry: '2026-11-17',
+  spot: { ltp: 25_912.35, change: 108.45, changePct: 0.42 },
+  line: { kind: 'live' },
+  now: NOW,
+}
+
 function show(model = modelOf(), props: Partial<Parameters<typeof ChainTab>[0]> = {}) {
   const onOpen = vi.fn()
   const view = render(
@@ -26,6 +35,7 @@ function show(model = modelOf(), props: Partial<Parameters<typeof ChainTab>[0]> 
       <ChainTab
         model={model}
         chainKey="NFO:NIFTY:2026-11-17"
+        context={CONTEXT}
         directions={new Map()}
         dim={false}
         onOpen={onOpen}
@@ -36,10 +46,71 @@ function show(model = modelOf(), props: Partial<Parameters<typeof ChainTab>[0]> 
   return { ...view, onOpen }
 }
 
+const bar = () => document.querySelector('[data-chain-bar]') as HTMLElement
+
 const rows = () => [...document.querySelectorAll<HTMLElement>('[data-strike]')]
 const row = (strike: number) => document.querySelector(`[data-strike="${strike}"]`) as HTMLElement
 
 vi.setConfig({ testTimeout: 30_000 })
+
+describe("the Chain tab's bar (N15.3)", () => {
+  it('heads the rows with the spot, its change by sign and arrow, the expiry, the state and the sides', () => {
+    show()
+    expect(bar()).toHaveTextContent('NIFTY 25,912.35')
+    expect(bar()).toHaveTextContent('+0.42%')
+    expect(bar().querySelector('[data-direction="up"]')).not.toBeNull()
+    expect(bar().querySelector('[data-chain-expiry]')).toHaveTextContent('Expiry 17 Nov · 1d')
+    expect(within(bar()).getByText('Real-time')).toBeInTheDocument()
+    const heads = bar().querySelector('p[aria-hidden="true"]') as HTMLElement
+    expect([...heads.children].map((each) => each.textContent)).toEqual(['CALL', 'STRIKE', 'PUT'])
+    // It sticks, and before the rows: the heading of the list, wherever the list stands.
+    expect(bar().className).toContain('sticky')
+    expect(
+      bar().compareDocumentPosition(row(25_900)) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+  })
+
+  it('stands below the picked legs, never between them and the rows', () => {
+    show(modelOf(), {
+      onCombine: vi.fn(),
+      picks: 'NFO:NIFTY17NOV2625900CE*1,NFO:NIFTY17NOV2626000CE*1',
+      onPicks: vi.fn(),
+    })
+    const picked = document.querySelector('[data-picked-bar]') as HTMLElement
+    expect(picked.compareDocumentPosition(bar()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(
+      bar().compareDocumentPosition(row(25_900)) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+  })
+
+  it('says when the figures are not current, greys the spot and its change, and never says Real-time', () => {
+    show(modelOf(), {
+      dim: true,
+      context: {
+        ...CONTEXT,
+        spot: { ltp: 25_912.35, change: -20.5, changePct: -0.08 },
+        line: { kind: 'delayed', at: NOW - 120_000, stale: true },
+      },
+    })
+    expect(bar()).toHaveTextContent('Stale · updated 2m ago')
+    expect(within(bar()).queryByText('Real-time')).toBeNull()
+    expect((bar().querySelector('[data-chain-spot]') as HTMLElement).className).toContain(
+      'var(--stale)'
+    )
+    const change = within(bar()).getByText('−0.08%')
+    expect(change.className).toContain('var(--stale)')
+    expect(change.className).not.toContain('var(--down)')
+    expect(change.querySelector('[data-direction="down"]')).not.toBeNull()
+  })
+
+  it('says no price yet in words where the spot has none', () => {
+    show(modelOf(), {
+      context: { ...CONTEXT, spot: { ltp: null, change: null, changePct: null } },
+    })
+    expect(bar().querySelector('[data-chain-spot]')).toHaveTextContent('not available')
+    expect(bar().querySelector('[data-direction]')).toBeNull()
+  })
+})
 
 describe('the Chain tab', () => {
   it('draws ten strikes either side of the money, then the window, then the far strikes with their time', () => {
@@ -161,6 +232,7 @@ describe('the Chain tab', () => {
         <ChainTab
           model={walked}
           chainKey="NFO:NIFTY:2026-11-17"
+          context={CONTEXT}
           directions={new Map()}
           dim={false}
           onOpen={() => {}}
@@ -173,6 +245,7 @@ describe('the Chain tab', () => {
         <ChainTab
           model={walked}
           chainKey="NFO:NIFTY:2026-11-24"
+          context={CONTEXT}
           directions={new Map()}
           dim={false}
           onOpen={() => {}}
@@ -222,5 +295,79 @@ describe('the Chain tab', () => {
   it('leaves the strike plain text when nothing opens a straddle', () => {
     show()
     expect(screen.queryByRole('button', { name: /Straddle at/ })).toBeNull()
+  })
+})
+
+describe('the Chain tab marks the legs held (N15.4)', () => {
+  const spread = new Map([
+    ['NFO:NIFTY17NOV2625900CE', [{ quantity: 65, product: 'NRML' }]],
+    ['NFO:NIFTY17NOV2626000CE', [{ quantity: -65, product: 'NRML' }]],
+  ])
+
+  it('says +65 LONG and −65 SHORT on the legs held, in the side’s ink, and in the side’s name', () => {
+    show(modelOf(), { heldLegs: spread })
+    const long = within(row(25_900)).getByRole('button', {
+      name: /^25,900 call, in the money\d.*, held long 65$/,
+    })
+    const longMark = long.querySelector('[data-held]') as HTMLElement
+    expect(longMark).toHaveTextContent('+65 LONG')
+    expect(longMark.className).toContain('var(--buy-solid)')
+    const short = within(row(26_000)).getByRole('button', {
+      name: /^26,000 call\d.*, held short 65$/,
+    })
+    const shortMark = short.querySelector('[data-held]') as HTMLElement
+    expect(shortMark).toHaveTextContent('−65 SHORT')
+    expect(shortMark.className).toContain('var(--sell-solid)')
+    // Read once: the marks are drawn for the eye, the words are in the side's name.
+    expect(longMark.closest('[aria-hidden="true"]')).not.toBeNull()
+    expect(document.querySelectorAll('[data-held]')).toHaveLength(2)
+    expect(
+      within(row(25_900)).getByRole('button', { name: /25,900 put/ })
+    ).not.toHaveAccessibleName(/held/)
+  })
+
+  it('names the product where a leg is held in two', () => {
+    show(modelOf(), {
+      heldLegs: new Map([
+        [
+          'NFO:NIFTY17NOV2625900PE',
+          [
+            { quantity: -130, product: 'MIS' },
+            { quantity: 65, product: 'NRML' },
+          ],
+        ],
+      ]),
+    })
+    const marks = [...row(25_900).querySelectorAll('[data-held]')].map((each) => each.textContent)
+    expect(marks).toEqual(['−130 SHORT · MIS', '+65 LONG · NRML'])
+    expect(within(row(25_900)).getByRole('button', { name: /25,900 put/ })).toHaveAccessibleName(
+      /^25,900 put\d.*, held short 130 MIS, held long 65 NRML$/
+    )
+  })
+
+  it('draws a row again when what is held on it changes, and only then', () => {
+    const view = show(modelOf(), { heldLegs: spread })
+    expect(row(25_900).querySelector('[data-held]')).not.toBeNull()
+    view.rerender(
+      <MemoryRouter>
+        <ChainTab
+          model={modelOf()}
+          chainKey="NFO:NIFTY:2026-11-17"
+          context={CONTEXT}
+          directions={new Map()}
+          dim={false}
+          onOpen={view.onOpen}
+          heldLegs={new Map()}
+        />
+      </MemoryRouter>
+    )
+    expect(document.querySelectorAll('[data-held]')).toHaveLength(0)
+  })
+
+  it('says when the positions could not be read, so a held strike may not be marked', () => {
+    show(modelOf(), { heldUnread: true })
+    expect(document.querySelector('[data-held-note]')).toHaveTextContent(
+      'Your positions could not be read, so a strike you hold may not be marked. Check Positions.'
+    )
   })
 })

@@ -20,9 +20,9 @@ import { type BookOrder, pushedStatuses } from '@/sudarshan/books/orderFold'
 import { cancelOrderSend } from '@/sudarshan/books/orderSends'
 import { usePositionsBook } from '@/sudarshan/books/useSideBook'
 import { describe } from '@/sudarshan/watchlist/rows'
-import type { Order, Position } from '@/types/trading'
+import type { Order } from '@/types/trading'
 import { figure, units } from './format'
-import { orderLink, usePositionCover } from './PositionActions'
+import { orderLink, type PositionCover } from './PositionActions'
 import { ActionWords, OUTLINED, price, useSandbox } from './parts'
 import { useOrderCancels } from './useOrderCancels'
 
@@ -124,7 +124,13 @@ export function CoverCard({
 }) {
   const sandbox = useSandbox()
   const rows = useMemo(() => coverRows(byInstrument), [byInstrument])
-  const cancels = useOrderCancels({ orders, loading, onCancel, onCancelAll: () => 'refused' })
+  const cancels = useOrderCancels({
+    orders,
+    loading,
+    onCancel,
+    onCancelAll: () => 'refused',
+    cover: byInstrument,
+  })
   if (rows.length === 0) return cancels.dialog
   // One paragraph per sentence: orders that share a sentence (an excess) are listed under it.
   const groups = new Map<string, CoverRow[]>()
@@ -188,17 +194,8 @@ function heardFilled(orderid: string): number | null {
   return pushed && pushed.order_status === 'complete' ? pushed.at : null
 }
 
-/** The card on the wide Positions page, which reads the order book for it. */
-export function PositionsCoverCard({
-  positions,
-  bookAt,
-  apiKey,
-}: {
-  positions: readonly Position[]
-  bookAt: number | null
-  apiKey: string | null
-}) {
-  const cover = usePositionCover({ positions, bookAt, apiKey })
+/** The card on the wide Positions page, over the order book the page reads beside it (N14.4). */
+export function PositionsCoverCard({ cover }: { cover: PositionCover }) {
   return (
     <CoverCard
       byInstrument={cover.byInstrument}
@@ -210,25 +207,40 @@ export function PositionsCoverCard({
   )
 }
 
-/** The card on the Orders page, which reads the positions for it. */
-export function OrdersCoverCard({
+/**
+ * The positions beside the Orders page's book, read once for its leftover card and its Cancel
+ * question (N14.4: which says when an order is a position's only stop). Empty until both are read.
+ */
+export function useOrdersCover({
   orders,
   loading,
   apiKey,
-  onCancel,
 }: {
   orders: Order[]
   loading: boolean
   apiKey: string | null
-  /** The page's own cancel call. */
-  onCancel: (orderid: string) => unknown
-}) {
+}): Map<string, InstrumentCover> {
   const positions = usePositionsBook({ apiKey })
   const read = positions.at !== null && !loading
-  const byInstrument = useMemo(
+  return useMemo(
     () => coverOfBooks(read ? positions.rows : null, read ? orders : null, heardFilled),
     [read, positions.rows, orders]
   )
+}
+
+/** The card on the Orders page, over the positions the page reads beside its book. */
+export function OrdersCoverCard({
+  orders,
+  loading,
+  byInstrument,
+  onCancel,
+}: {
+  orders: Order[]
+  loading: boolean
+  byInstrument: Map<string, InstrumentCover>
+  /** The page's own cancel call. */
+  onCancel: (orderid: string) => unknown
+}) {
   return (
     <CoverCard byInstrument={byInstrument} orders={orders} loading={loading} onCancel={onCancel} />
   )
