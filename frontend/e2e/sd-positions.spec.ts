@@ -421,7 +421,12 @@ for (const screen of [
     const wholeOnScreen = async (dialog: Locator) => {
       // Measured once its opening animation (a small zoom) has finished.
       await dialog.evaluate((node) =>
-        Promise.all(node.getAnimations({ subtree: true }).map((each) => each.finished))
+        Promise.all(
+          node
+            .getAnimations({ subtree: true })
+            .filter((each) => each.effect?.getComputedTiming().iterations !== Infinity)
+            .map((each) => each.finished)
+        )
       )
       const edge = (await dialog.boundingBox()) as Box
       expect(edge.x).toBeGreaterThanOrEqual(0)

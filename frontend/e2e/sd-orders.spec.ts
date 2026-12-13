@@ -513,6 +513,15 @@ for (const screen of [
         'This is the only stop on your +65 NIFTY 25900 CE: once it is cancelled, the position has no stop.',
       ])
       await page.clock.runFor(600)
+      // Measured once its opening animation (a small zoom, on the browser's own clock) has ended.
+      await asked.evaluate((node) =>
+        Promise.all(
+          node
+            .getAnimations({ subtree: true })
+            .filter((each) => each.effect?.getComputedTiming().iterations !== Infinity)
+            .map((each) => each.finished)
+        )
+      )
       const edge = (await asked.boundingBox()) as Box
       expect(edge.y).toBeGreaterThanOrEqual(0)
       expect(edge.y + edge.height).toBeLessThanOrEqual(screen.height + 0.5)
