@@ -145,11 +145,19 @@ export function PnlCard({
       aria-busy={loading || undefined}
       className="flex flex-col gap-1 rounded-[1.125rem] border bg-card px-4 py-3.5 shadow-[var(--shadow-card)]"
     >
-      <div className="flex min-h-5 items-center justify-between gap-3">
-        <h2 id="sd-pnl-title" className="text-[0.84375rem] font-semibold text-muted-foreground">
+      {/* The title keeps one line. The feed line sits beside it, its two parts on two lines
+          there if they must, and goes under it when even its widest part has no room beside
+          it (320 px with Larger text), never over it or outside the card. */}
+      <div className="flex min-h-5 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <h2
+          id="sd-pnl-title"
+          className="shrink-0 text-[0.84375rem] font-semibold whitespace-nowrap text-muted-foreground"
+        >
           Today&apos;s P&amp;L
         </h2>
-        {showFigures && <LiveLine line={line} now={now} />}
+        {showFigures && (
+          <LiveLine line={line} now={now} className="min-w-min grow basis-0 justify-end" />
+        )}
       </div>
 
       {showFigures ? (

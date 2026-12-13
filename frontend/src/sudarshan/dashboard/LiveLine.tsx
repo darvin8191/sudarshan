@@ -57,7 +57,8 @@ export function feedWords(
  * otherwise what is happening instead: (re)connecting, how old the figures are
  * ("Stale" when ticks are due and have stopped), that no connection to prices
  * came in the first ten seconds (with the time the figures were read, in two
- * parts a narrow phone may put on two lines), or that the market is closed.
+ * parts a narrow phone may put on two lines, the mark staying with the first),
+ * or that the market is closed.
  * Always a word, with a mark beside it, never a coloured dot alone. Not a live
  * region: the age changes every second, and announcing that would drown
  * everything else. Nothing at all where nothing is held (`idle`): no price is
@@ -82,8 +83,8 @@ export function LiveLine({
           className
         )}
       >
-        <WifiOff aria-hidden="true" className="size-3.5 shrink-0" />
-        <span className="whitespace-nowrap">
+        <span className="inline-flex items-center gap-x-1.5 whitespace-nowrap">
+          <WifiOff aria-hidden="true" className="size-3.5 shrink-0" />
           {NOT_CONNECTED}
           {line.at !== null && ' ·'}
         </span>
