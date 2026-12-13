@@ -31,12 +31,13 @@ import { useThemeStore } from '@/stores/themeStore'
 import { type PositionTicket, stopLimitFor } from '@/sudarshan/books/positionOrders'
 // SUDARSHAN: where the quote stands (Real-time, Reconnecting, Updated, Market closed).
 import { QuoteStatus } from '@/sudarshan/books/QuoteStatus'
-// SUDARSHAN B6 (M5.10): the journal's charges estimate for the order; it changes nothing sent.
+// SUDARSHAN (v0.23.0 review H1): how an answer short of success stands; it changes nothing sent.
 import { answeredHeld, type HeldOutcome, withoutCode } from '@/sudarshan/books/sendOutcome'
 // M20.3 (v0.16.0 phone review L3): quantities grouped the way Display settings ask.
 import { groupedNumber } from '@/sudarshan/dashboard/format'
 // SUDARSHAN M20.7: the kill switch's line on the ticket.
 import { KillSwitchNote } from '@/sudarshan/risk/RiskBanner'
+// SUDARSHAN B6 (M5.10): the journal's charges estimate for the order; it changes nothing sent.
 import { ChargesLine } from '@/sudarshan/ticket/ChargesLine'
 // SUDARSHAN B5 (M5.9): the margin the order needs and the funds available; it holds nothing back.
 import { MarginLine } from '@/sudarshan/ticket/MarginLine'
@@ -50,8 +51,10 @@ import { SettlementLine } from '@/sudarshan/ticket/SettlementLine'
 // SUDARSHAN B4 (M5.11): size by risk, which fills the quantity box and sends nothing.
 import { SizeByRisk } from '@/sudarshan/ticket/SizeByRisk'
 import { entryOf } from '@/sudarshan/ticket/sizeHelper'
-// SUDARSHAN M20.2 N17.4: a contract in words above its code, which breaks only between its parts.
+// SUDARSHAN M20.2 (v0.17.0 phone review L5, N17.4): a contract in words above its code, which
+// breaks only between its parts.
 import { TicketTitleSymbol } from '@/sudarshan/ticket/TicketSymbol'
+// SUDARSHAN (v0.23.0 review H1, L8): a Place that may have gone reads "not confirmed". Words only.
 import { ticketFailure, ticketHeldText } from '@/sudarshan/ticket/ticketFailure'
 // SUDARSHAN M6.9: a ticket that has just opened takes no tap for half a second.
 import { useOpenGuard } from '@/sudarshan/watchlist/openGuard'
