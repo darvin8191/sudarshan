@@ -48,7 +48,7 @@ import { useAuthStore } from '@/stores/authStore'
 import { onModeChange, useThemeStore } from '@/stores/themeStore'
 // SUDARSHAN M6.9: on a phone the orders are cards (src/sudarshan/books/cards).
 // SUDARSHAN M5.20 (N10.3): a closing order left with no position behind it, above the orders.
-import { OrdersCoverCard } from '@/sudarshan/books/cards/CoverCard'
+import { OrdersCoverCard, useOrdersCover } from '@/sudarshan/books/cards/CoverCard'
 // SUDARSHAN N14.1 (M5.7): on a phone Modify is a sheet over this page's own form and handler.
 import { ModifySheet } from '@/sudarshan/books/cards/ModifySheet'
 import { OrderCards } from '@/sudarshan/books/cards/OrderCards'
@@ -405,12 +405,16 @@ export default function OrderBook() {
     return 'refused'
   }
 
+  // SUDARSHAN N14.4: the positions beside the orders, read once for the leftover card and the
+  // Cancel question, which says when an order is a position's only stop.
+  const ordersCover = useOrdersCover({ orders, loading: isLoading, apiKey })
   // SUDARSHAN TD4 (M6.9): the question and the hold only; the two calls above are unchanged.
   const cancels = useOrderCancels({
     orders,
     loading: isLoading,
     onCancel: handleCancelOrder,
     onCancelAll: handleCancelAllOrders,
+    cover: ordersCover,
   })
 
   const openModifyDialog = async (order: Order) => {
@@ -527,7 +531,7 @@ export default function OrderBook() {
             <OrdersCoverCard
               orders={orders}
               loading={isLoading}
-              apiKey={apiKey}
+              byInstrument={ordersCover}
               onCancel={handleCancelOrder}
             />
             <OrderCards
@@ -543,6 +547,7 @@ export default function OrderBook() {
               onModify={openModifyDialog}
               modifyOpen={modifyDialogOpen}
               onModifyOpenChange={setModifyDialogOpen}
+              cover={ordersCover}
             />
           </TabsContent>
         )}
@@ -552,7 +557,7 @@ export default function OrderBook() {
             <OrdersCoverCard
               orders={orders}
               loading={isLoading}
-              apiKey={apiKey}
+              byInstrument={ordersCover}
               onCancel={handleCancelOrder}
             />
           )}

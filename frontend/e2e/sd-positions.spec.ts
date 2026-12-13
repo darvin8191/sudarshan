@@ -8,6 +8,8 @@
  * Modify stop, with one stop working, opens that stop's own modify sheet over the position
  * (N14.2): whole and on screen at both sizes, a double tap presses nothing in it, three quick taps
  * send one modify, and a modify whose answer is lost reads "not confirmed" on the stop's line.
+ * Exit with a stop working says the stop stays working, and Exit all names what it closes and what
+ * it leaves (N14.4), each question whole and on screen.
  *
  * Nothing reaches a server: every answer is a fixture here, an order address is counted and
  * refused, and no test presses Place but the three at the end (v0.23.0 review H2), whose Place
@@ -16,7 +18,7 @@
  *
  *   npx playwright test -c playwright.sd.config.ts e2e/sd-positions.spec.ts
  */
-import { expect, type Page, type Route, test } from '@playwright/test'
+import { expect, type Locator, type Page, type Route, test } from '@playwright/test'
 import { notHere, watchUnrouted } from './sd-routes'
 import { ticketCuts } from './sd-ticket'
 
@@ -411,6 +413,65 @@ for (const screen of [
       )
       await expect(modifySheet(page).getByRole('button', { name: 'Modify order' })).toBeDisabled()
       expect(caught.modifies).toHaveLength(1)
+    })
+
+    // N14.4 (design F4): Exit, and Exit all, say what they leave behind; nothing is sent here.
+    const wholeOnScreen = async (dialog: Locator) => {
+      const edge = (await dialog.boundingBox()) as Box
+      expect(edge.x).toBeGreaterThanOrEqual(0)
+      expect(edge.y).toBeGreaterThanOrEqual(0)
+      expect(edge.x + edge.width).toBeLessThanOrEqual(screen.width + 0.5)
+      expect(edge.y + edge.height).toBeLessThanOrEqual(screen.height + 0.5)
+      const buttons = await dialog.getByRole('button').all()
+      expect(buttons.length).toBeGreaterThanOrEqual(2)
+      for (const button of buttons) {
+        const box = (await button.boundingBox()) as Box
+        expect(box.height).toBeGreaterThanOrEqual(48)
+        expect(box.y + box.height).toBeLessThanOrEqual(edge.y + edge.height + 0.5)
+      }
+      for (const line of await dialog.locator('[data-stays]').all())
+        expect(await line.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true)
+      expect(await dialog.page().evaluate(() => document.documentElement.scrollWidth)).toBe(screen.width)
+    }
+
+    test('Exit says the stop stays working, and Exit all names what it closes and what stays (N14.4)', async ({
+      page,
+    }) => {
+      const shares = {
+        ...POSITION,
+        symbol: 'RELIANCE',
+        exchange: 'NSE',
+        quantity: 20,
+        average_price: 1400,
+        ltp: 1410,
+        pnl: 200,
+        day_buy_quantity: 20,
+      }
+      await open(page, screen.larger, [BOUGHT, STOP], [POSITION, shares])
+      await openSheet(page)
+      await sheet(page).getByRole('button', { name: /^Exit(?! part)/ }).tap()
+      const exit = page.getByRole('dialog', { name: 'Exit NIFTY 25900 CE?' })
+      await expect(exit.locator('[data-stays]')).toHaveText([
+        'Your stop for 65 (trigger ₹88.00) stays working. Cancel it in Orders after.',
+      ])
+      await page.clock.runFor(600)
+      await wholeOnScreen(exit)
+      await exit.getByRole('button', { name: 'Keep it' }).tap()
+      await expect(exit).toHaveCount(0)
+
+      await page.getByRole('button', { name: 'Exit all' }).tap()
+      const all = page.getByRole('dialog', { name: 'Exit all positions?' })
+      await expect(all).toContainText(
+        'This closes 1 of your 2 open positions at market price: sell 20 RELIANCE. This cannot be undone.'
+      )
+      await expect(all.locator('[data-stays]')).toHaveText([
+        'NIFTY 25900 CE stays open: an order is working to close it. Cancel that order in Orders first to close it here.',
+        'Your working order is not cancelled.',
+      ])
+      await page.clock.runFor(600)
+      await wholeOnScreen(all)
+      await all.getByRole('button', { name: 'Cancel' }).tap()
+      await expect(all).toHaveCount(0)
     })
 
     test('the three actions are 48 dp targets in one row or wrapped whole, clear of Exit and Add', async ({

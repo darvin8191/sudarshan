@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils'
 import { useThemeStore } from '@/stores/themeStore'
 import { AccessNotice } from '@/sudarshan/AccessNotice'
 import { usePriceAccess, useReadWhenReady } from '@/sudarshan/access'
+import type { InstrumentCover } from '@/sudarshan/books/coverBooks'
 import { type FeedRow, useBookFeed } from '@/sudarshan/books/feed'
 import { type BookOrder, isFinalStatus } from '@/sudarshan/books/orderFold'
 import type { TickDirection } from '@/sudarshan/books/prices'
@@ -58,12 +59,15 @@ import {
   STALE,
   StaleBookNote,
   StatusChip,
+  StaysLine,
   UNAVAILABLE,
   useWhyNot,
   WarningLine,
   WhyNot,
 } from './parts'
 import { ReadOnlyOrders, type ReadOnlyOrdersProps } from './ReadOnlyOrders'
+// SUDARSHAN M6.9 (N14.4): a cancel of a position's only stop says the position is left with none.
+import { cancelLeaves } from './stays'
 import { useBookOverlay, usePageDialog } from './useBookOverlay'
 import { type PricedRow, useFramePrices } from './useFramePrices'
 import { useHeld, useLatest } from './useLatest'
@@ -112,6 +116,8 @@ export interface OrderCardsProps {
   /** Whether the page's modify dialog is open. */
   modifyOpen: boolean
   onModifyOpenChange: (open: boolean) => void
+  /** N14.4: the cover rule's answer over the page's two books, for what a cancel leaves. */
+  cover?: ReadonlyMap<string, InstrumentCover>
 }
 
 /**
@@ -284,6 +290,7 @@ const OrderBoard = memo(function OrderBoard({
   onModify,
   modifyOpen,
   onModifyOpenChange,
+  cover,
 }: OrderCardsProps) {
   const appMode = useThemeStore((state) => state.appMode)
   const [filter, setFilter] = useState<OrderFilter>('all')
@@ -419,6 +426,7 @@ const OrderBoard = memo(function OrderBoard({
   const cancelling = overlay?.act === 'cancel' && targetState?.working ? target : null
   const cancelShown = useHeld(cancelling)
   const cancelEarlier = cancelWarning(cancelShown ? cancelOf(cancelShown.orderid) : undefined)
+  const cancelLeft = cancelShown ? cancelLeaves(cancelShown, cover) : null
   const allEarlier = cancelWarning(
     marksOf(marks, 'cancel', sandbox)
       .filter((mark) => mark.expired && cancellableIds.includes(mark.id))
@@ -609,6 +617,7 @@ const OrderBoard = memo(function OrderBoard({
             <>
               {cancelEarlier && <WarningLine text={cancelEarlier} />}
               {cancelSentence(cancelShown, sandbox)}
+              {cancelLeft && <StaysLine text={cancelLeft} />}
             </>
           ) : (
             ''

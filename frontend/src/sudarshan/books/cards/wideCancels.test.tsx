@@ -14,6 +14,8 @@ vi.mock('@/lib/MarketDataManager', () => import('@/test/marketDataHarness'))
 
 const api = vi.hoisted(() => ({
   getOrders: vi.fn(),
+  // N14.4: the positions the page reads beside its book; unread unless a test says otherwise.
+  getPositions: vi.fn(),
   getMultiQuotes: vi.fn(),
   cancelOrder: vi.fn(),
   cancelAllOrders: vi.fn(),
@@ -22,6 +24,7 @@ const api = vi.hoisted(() => ({
 vi.mock('@/api/trading', () => ({
   tradingApi: {
     getOrders: (...args: unknown[]) => api.getOrders(...args),
+    getPositions: (...args: unknown[]) => api.getPositions(...args),
     getMultiQuotes: (...args: unknown[]) => api.getMultiQuotes(...args),
     getQuotes: vi.fn().mockResolvedValue({ status: 'success', data: {} }),
     getDepth: vi.fn().mockResolvedValue({ status: 'success', data: { bids: [], asks: [] } }),
@@ -145,6 +148,7 @@ beforeEach(() => {
   resetSentForTests()
   resetOrderMemoryForTests()
   api.getOrders.mockReset()
+  api.getPositions.mockReset().mockResolvedValue({ status: 'error', message: 'not read here' })
   api.getMultiQuotes.mockReset().mockResolvedValue({ status: 'success', results: [] })
   api.cancelOrder.mockReset().mockResolvedValue({ status: 'success' })
   api.cancelAllOrders.mockReset().mockResolvedValue({ status: 'success', message: 'Done' })
@@ -326,5 +330,41 @@ describe("the wide order book's Cancel All (TD4)", () => {
     expect(question('Cancel all open orders?')).toHaveTextContent(
       'This will cancel all 1 open order. This cannot be undone.'
     )
+  })
+})
+
+// N14.4: the wide row's Cancel asks in the same words as the phone's card.
+describe("the wide order book's Cancel of a position's only stop (N14.4)", () => {
+  const held = () =>
+    api.getPositions.mockResolvedValue({
+      status: 'success',
+      data: [
+        { symbol: STOP.symbol, exchange: 'NFO', product: 'MIS', quantity: 65, average_price: 120 },
+      ],
+    })
+
+  it('says the position is left with no stop', async () => {
+    const tap = user()
+    held()
+    await open(STOP, LIMIT)
+    await tap.click(screen.getByRole('button', { name: 'Cancel order 2001' }))
+    const asked = question('Cancel this order?')
+    expect([...asked.querySelectorAll('[data-stays]')].map((line) => line.textContent)).toEqual([
+      'This is the only stop on your +65 NIFTY 25800 PE: once it is cancelled, the position has no stop.',
+    ])
+  })
+
+  // Words only: this passes on the code before N14.4 as well.
+  it('sends the same cancel for it as before', async () => {
+    const tap = user()
+    held()
+    await open(STOP, LIMIT)
+    await tap.click(screen.getByRole('button', { name: 'Cancel order 2001' }))
+    await settled()
+    await tap.click(
+      within(question('Cancel this order?')).getByRole('button', { name: 'Cancel order' })
+    )
+    await settle()
+    expect(api.cancelOrder.mock.calls).toEqual([['2001']])
   })
 })

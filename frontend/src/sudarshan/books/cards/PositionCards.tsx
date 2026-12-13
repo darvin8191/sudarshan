@@ -85,6 +85,7 @@ import {
   SignedPercent,
   STALE,
   StaleBookNote,
+  StaysLine,
   UNAVAILABLE,
   useSandbox,
   useWhyNot,
@@ -92,6 +93,8 @@ import {
   WhyNot,
 } from './parts'
 import { ReadOnlyPositions, type ReadOnlyPositionsProps } from './ReadOnlyPositions'
+// SUDARSHAN M6.9 (N14.4): what an exit and Exit all leave behind, in their questions.
+import { exitAllWords, exitStays } from './stays'
 import { useBookOverlay } from './useBookOverlay'
 import { bookRow, type PricedRow, useFramePrices } from './useFramePrices'
 import { useHeld, useLatest } from './useLatest'
@@ -554,6 +557,10 @@ const PositionBoard = memo(function PositionBoard({
       .filter((mark) => mark.expired && held.some((row) => positionId(row.item) === mark.id))
       .sort((a, b) => b.sentAt - a.sentAt)[0]
   )
+  // N14.4: what each question leaves behind, from the books as read (nothing while unread).
+  const exitStaysText = exitShown
+    ? exitStays(coverFor(cover, exitShown.item), exitShown.item)
+    : null
 
   return (
     <div className="flex flex-col gap-3">
@@ -589,6 +596,7 @@ const PositionBoard = memo(function PositionBoard({
             <>
               {exitEarlier && <WarningLine text={exitEarlier} />}
               {exitSentence(exitShown.item, sandbox)}
+              {exitStaysText && <StaysLine text={exitStaysText} />}
             </>
           ) : (
             ''
@@ -613,10 +621,12 @@ const PositionBoard = memo(function PositionBoard({
         open={overlay?.act === 'exitall'}
         title="Exit all positions?"
         description={
-          <>
-            {allEarlier && <WarningLine text={allEarlier} />}
-            {`This closes all ${held.length} open ${held.length === 1 ? 'position' : 'positions'} at market price${sandbox ? ` in the sandbox. ${SANDBOX_SENTENCE}` : '. This cannot be undone.'}`}
-          </>
+          <ExitAllQuestion
+            earlier={allEarlier}
+            held={held.map((row) => row.item)}
+            cover={cover}
+            sandbox={sandbox}
+          />
         }
         confirmLabel="Exit all"
         onConfirm={() => {
@@ -1111,6 +1121,41 @@ function AddTicket({
   )
 }
 
+/**
+ * Exit all's question, on the phone and on the wide page alike (N14.4): an earlier exit whose time
+ * ran out, what it closes by position, what it leaves open in Live, and what it does not cancel.
+ * Its words are worked out only while it is shown: a frame of ticks never names every card.
+ */
+function ExitAllQuestion({
+  earlier,
+  held,
+  cover,
+  sandbox,
+}: {
+  earlier: string | null
+  /** The open positions, as the page shows them. */
+  held: Position[]
+  /** The order book beside them; left out, or unread, nothing is said of orders. */
+  cover?: PositionCover
+  sandbox: boolean
+}) {
+  const read = cover?.state === 'ready'
+  const words = exitAllWords({
+    held,
+    orders: read && cover ? cover.orders.rows : null,
+    byInstrument: read && cover ? cover.byInstrument : null,
+    sandbox,
+  })
+  return (
+    <>
+      {earlier && <WarningLine text={earlier} />}
+      {`${words.sends} ${sandbox ? SANDBOX_SENTENCE : 'This cannot be undone.'}`}
+      {words.leftOpen && <StaysLine text={words.leftOpen} />}
+      {words.stays && <StaysLine text={words.stays} />}
+    </>
+  )
+}
+
 /** What an exit sends, as its confirmation says it. */
 function exitSentence(position: Position, sandbox: boolean): string {
   const quantity = quantityOf(position)
@@ -1135,6 +1180,7 @@ export function usePositionExits({
   bookAt,
   loading,
   apiKey,
+  cover,
 }: {
   onClose: (position: Position) => unknown
   onCloseAll: () => unknown
@@ -1143,10 +1189,14 @@ export function usePositionExits({
   bookAt: number | null
   loading: boolean
   apiKey: string | null
+  /** N14.4: the order book beside the positions; given, Close and Close All say what stays. */
+  cover?: PositionCover
 }): {
   close: (position: Position) => void
   closeAll: () => void
   allWarning: string | null
+  /** N14.4: Close All's question in full, as the phone's Exit all says it. */
+  allQuestion: ReactNode
   dialog: ReactNode
 } {
   const sandbox = useSandbox()
@@ -1183,6 +1233,7 @@ export function usePositionExits({
     if (asking !== null && askedPosition === null && !loading) setAsking(null)
   }, [asking, askedPosition, loading])
   const asked = asking ? exitMark(marks, sandbox, asking) : undefined
+  const read = cover?.state === 'ready'
 
   return {
     close: (position) => {
@@ -1199,10 +1250,14 @@ export function usePositionExits({
       void sendHeld('exit', sandbox, open.map(exitTarget), () => onCloseAll())
     },
     allWarning,
+    allQuestion: (
+      <ExitAllQuestion earlier={allWarning} held={open} cover={cover} sandbox={sandbox} />
+    ),
     dialog: (
       <TableExitConfirm
         position={askedPosition}
         warning={exitWarning(asked)}
+        cover={read ? cover : undefined}
         sandbox={sandbox}
         onConfirm={(position) => {
           const mark = exitMark(sentMarksNow(), sandbox, positionId(position))
@@ -1219,17 +1274,21 @@ export function usePositionExits({
 function TableExitConfirm({
   position,
   warning,
+  cover,
   sandbox,
   onConfirm,
   onClose,
 }: {
   position: Position | null
   warning: string | null
+  /** N14.4: the books as read, for the working stop or target the exit leaves (the phone's words). */
+  cover?: PositionCover
   sandbox: boolean
   onConfirm: (position: Position) => void
   onClose: () => void
 }) {
   const shown = useHeld(position)
+  const stays = shown && cover ? exitStays(coverFor(cover, shown), shown) : null
   // Gone with the table (the phone turned upright): never reopened by a turn back.
   const close = useLatest(onClose)
   useEffect(() => () => close(), [close])
@@ -1246,6 +1305,7 @@ function TableExitConfirm({
           <>
             {warning && <WarningLine text={warning} />}
             {exitSentence(shown, sandbox)}
+            {stays && <StaysLine text={stays} />}
           </>
         ) : (
           ''

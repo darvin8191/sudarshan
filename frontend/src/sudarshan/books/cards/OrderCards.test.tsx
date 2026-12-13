@@ -14,6 +14,8 @@ vi.mock('@/lib/MarketDataManager', () => import('@/test/marketDataHarness'))
 
 const api = vi.hoisted(() => ({
   getOrders: vi.fn(),
+  // N14.4: the positions the page reads beside its book; unread unless a test says otherwise.
+  getPositions: vi.fn(),
   getMultiQuotes: vi.fn(),
   cancelOrder: vi.fn(),
   cancelAllOrders: vi.fn(),
@@ -55,6 +57,7 @@ vi.mock('@/components/trading/PlaceOrderDialog', async (importOriginal) => {
 vi.mock('@/api/trading', () => ({
   tradingApi: {
     getOrders: (...args: unknown[]) => api.getOrders(...args),
+    getPositions: (...args: unknown[]) => api.getPositions(...args),
     getMultiQuotes: (...args: unknown[]) => api.getMultiQuotes(...args),
     getQuotes: vi.fn().mockResolvedValue({ status: 'success', data: {} }),
     getDepth: vi.fn().mockResolvedValue({ status: 'success', data: { bids: [], asks: [] } }),
@@ -299,6 +302,7 @@ beforeEach(() => {
   resetSentForTests()
   theme.appMode = 'live'
   api.getOrders.mockReset()
+  api.getPositions.mockReset().mockResolvedValue({ status: 'error', message: 'not read here' })
   api.getMultiQuotes.mockReset().mockResolvedValue({ status: 'success', results: [] })
   api.cancelOrder.mockReset().mockResolvedValue({ status: 'success' })
   api.cancelAllOrders.mockReset().mockResolvedValue({ status: 'success', message: 'Done' })
@@ -1236,5 +1240,70 @@ describe('Order book without prices', () => {
   it('ready: no notice', async () => {
     await renderPhone()
     expect(document.querySelector('[data-access]')).toBeNull()
+  })
+})
+
+// N14.4 (design F4): "Cancel this order? ... The order stops working at the exchange." for the only
+// stop on a position did not say the position is then without one.
+describe('Cancel of a position’s only stop says it is left with none (N14.4)', () => {
+  /** Held +65 of the put the stop closes. */
+  const HELD = { symbol: PUT, exchange: 'NFO', product: 'MIS', quantity: 65, average_price: 110 }
+  const TARGET = {
+    ...STOP,
+    orderid: '1006',
+    pricetype: 'LIMIT',
+    price: 132,
+    trigger_price: 0,
+    order_status: 'open',
+  } as Order
+  const leaves = () =>
+    [
+      ...screen
+        .getByRole('dialog', { name: 'Cancel this order?' })
+        .querySelectorAll('[data-stays]'),
+    ].map((line) => line.textContent)
+  async function askCancel(orderid: string) {
+    const tap = user()
+    await tap.click(orderCard(orderid))
+    await tap.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel order' })
+    )
+    return tap
+  }
+
+  it('says so with the position’s side and size', async () => {
+    api.getPositions.mockResolvedValue({ status: 'success', data: [HELD] })
+    await renderPhone(STOP, TARGET)
+    await askCancel('1002')
+    expect(leaves()).toEqual([
+      'This is the only stop on your +65 NIFTY 25800 PE: once it is cancelled, the position has no stop.',
+    ])
+  })
+
+  // Words only: this passes on the code before N14.4 as well.
+  it('sends the same cancel for it as before', async () => {
+    api.getPositions.mockResolvedValue({ status: 'success', data: [HELD] })
+    await renderPhone(STOP, TARGET)
+    const tap = await askCancel('1002')
+    await tap.click(
+      within(screen.getByRole('dialog', { name: 'Cancel this order?' })).getByRole('button', {
+        name: 'Cancel order',
+      })
+    )
+    await settle()
+    expect(api.cancelOrder.mock.calls).toEqual([['1002']])
+  })
+
+  it('says nothing more for the target', async () => {
+    api.getPositions.mockResolvedValue({ status: 'success', data: [HELD] })
+    await renderPhone(STOP, TARGET)
+    await askCancel('1006')
+    expect(leaves()).toEqual([])
+  })
+
+  it('says nothing more while the positions are unread (never guessed)', async () => {
+    await renderPhone(STOP)
+    await askCancel('1002')
+    expect(leaves()).toEqual([])
   })
 })

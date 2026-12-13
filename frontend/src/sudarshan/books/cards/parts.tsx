@@ -347,6 +347,18 @@ export function WarningLine({ text }: { text: string }) {
   )
 }
 
+/**
+ * A question's line on what stays behind it (N14.4): a working stop an exit leaves, a position a
+ * cancel leaves with no stop, the orders Exit all does not cancel. Plain ink, on a line of its own.
+ */
+export function StaysLine({ text }: { text: string }) {
+  return (
+    <span data-stays="true" className="mt-2 block font-semibold text-[color:var(--text-primary)]">
+      {text}
+    </span>
+  )
+}
+
 /** Refresh as a 48dp icon, for a row with no room for its word. */
 export function RefreshIcon({
   refreshing,

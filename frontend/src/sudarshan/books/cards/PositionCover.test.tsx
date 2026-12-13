@@ -380,3 +380,114 @@ describe('a closing order left with no position behind it (N10.3)', () => {
     expect(screen.queryByTestId('cover-card')).toBeNull()
   })
 })
+
+// N14.4 (design F4): the exit and Exit all questions said nothing of what they leave behind: after
+// the exit the stop was a leftover, and Exit all named no position and no order.
+describe('what an exit and Exit all leave behind, in their questions (N14.4)', () => {
+  const SHARES = {
+    symbol: 'RELIANCE',
+    exchange: 'NSE',
+    product: 'MIS',
+    quantity: 20,
+    average_price: 1400,
+    ltp: 1410,
+    pnl: 200,
+    pnlpercent: 0.71,
+  } as Position
+
+  async function renderAt(width: 'phone' | 'wide', positions: Position[], ...book: unknown[]) {
+    api.getPositions.mockResolvedValue({ status: 'success', data: positions })
+    api.getOrders.mockResolvedValue(orders(...book))
+    fakeScreen(width)
+    renderBook('/positions', <Positions />)
+    await settle()
+  }
+  const asked = (name: string | RegExp) => screen.getByRole('dialog', { name })
+  const stays = (dialog: HTMLElement) =>
+    [...dialog.querySelectorAll('[data-stays]')].map((line) => line.textContent)
+  const STOP_STAYS = 'Your stop for 65 (trigger ₹88.00) stays working. Cancel it in Orders after.'
+  const LEFT_OPEN =
+    'NIFTY 25900 CE stays open: an order is working to close it. Cancel that order in Orders first to close it here.'
+
+  it('Exit with a stop working says it stays working and where to cancel it', async () => {
+    const tap = user()
+    await renderAt('phone', [LONG], BUY, STOP)
+    await tap.click(card())
+    await tap.click(within(sheet()).getByRole('button', { name: /^Exit(?! part)/ }))
+    const exit = asked('Exit NIFTY 25900 CE?')
+    expect(exit).toHaveTextContent('Sells 65 (MIS) at market price to close this position.')
+    expect(stays(exit)).toEqual([STOP_STAYS])
+  })
+
+  it('Exit with no stop or target working adds nothing', async () => {
+    const tap = user()
+    await renderAt('phone', [LONG], BUY)
+    await tap.click(card())
+    await tap.click(within(sheet()).getByRole('button', { name: /^Exit(?! part)/ }))
+    expect(stays(asked('Exit NIFTY 25900 CE?'))).toEqual([])
+  })
+
+  it('Exit all names what it closes, the position a stop keeps open in Live, and cancels nothing', async () => {
+    const tap = user()
+    await renderAt('phone', [LONG, SHARES], BUY, STOP)
+    await tap.click(screen.getByRole('button', { name: 'Exit all' }))
+    const all = asked('Exit all positions?')
+    expect(all).toHaveTextContent(
+      'This closes 1 of your 2 open positions at market price: sell 20 RELIANCE. This cannot be undone.'
+    )
+    expect(stays(all)).toEqual([LEFT_OPEN, 'Your working order is not cancelled.'])
+  })
+
+  it('in Analyze, Exit all closes both and says the stop is left working', async () => {
+    const tap = user()
+    theme.appMode = 'analyzer'
+    await renderAt('phone', [LONG, SHARES], BUY, STOP)
+    await tap.click(screen.getByRole('button', { name: 'Exit all' }))
+    const all = asked('Exit all positions?')
+    expect(all).toHaveTextContent(
+      'This closes all 2 open positions at market price in the sandbox: sell 65 NIFTY 25900 CE and sell 20 RELIANCE.'
+    )
+    expect(stays(all)).toEqual([
+      'Your working order is not cancelled. Your stop for 65 (trigger ₹88.00) on NIFTY 25900 CE stays working after the exit: cancel it in Orders after.',
+    ])
+  })
+
+  it('on a wide screen, Close and Close All say the same', async () => {
+    const tap = user()
+    await renderAt('wide', [LONG, SHARES], BUY, STOP)
+    await tap.click(screen.getByRole('button', { name: `Close ${CALL} position` }))
+    const exit = asked(/^Exit .*: sell 65 at market\?$/)
+    expect(stays(exit)).toEqual([STOP_STAYS])
+    await tap.click(within(exit).getByRole('button', { name: 'Keep it' }))
+    await settle()
+    await tap.click(screen.getByRole('button', { name: /Close All/ }))
+    const all = asked('Close All Positions?')
+    expect(all).toHaveTextContent(
+      'This closes 1 of your 2 open positions at market price: sell 20 RELIANCE. This cannot be undone.'
+    )
+    expect(stays(all)).toEqual([LEFT_OPEN, 'Your working order is not cancelled.'])
+  })
+
+  // Words only: what each question sends is what it sent before, stop or no stop. These pass on
+  // the code before N14.4 as well.
+  it.each([
+    ['no order working', [BUY]],
+    ['a stop working', [BUY, STOP]],
+  ])('Exit and Exit all send what they always sent, with %s', async (_case, book) => {
+    const tap = user()
+    await renderAt('phone', [LONG, SHARES], ...book)
+    await tap.click(screen.getByRole('button', { name: /NIFTY 25900 CE/ }))
+    await tap.click(within(sheet()).getByRole('button', { name: /^Exit(?! part)/ }))
+    await tap.click(within(asked('Exit NIFTY 25900 CE?')).getByRole('button', { name: 'Exit' }))
+    await settle()
+    expect(api.closePosition.mock.calls).toEqual([[CALL, 'NFO', 'MIS']])
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200_000)
+    })
+    await settle()
+    await tap.click(screen.getByRole('button', { name: 'Exit all' }))
+    await tap.click(within(asked('Exit all positions?')).getByRole('button', { name: 'Exit all' }))
+    await settle()
+    expect(api.closeAllPositions.mock.calls).toEqual([[]])
+  })
+})

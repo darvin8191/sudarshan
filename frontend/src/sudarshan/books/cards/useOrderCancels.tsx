@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
+import type { InstrumentCover } from '@/sudarshan/books/coverBooks'
 import type { BookOrder } from '@/sudarshan/books/orderFold'
 import {
   cancelMark,
@@ -21,7 +22,9 @@ import {
   EVERY_CANCEL_SENT,
   NOTHING_TO_CANCEL,
 } from './OrderCards'
-import { Confirm, SentChip, SentNote, useSandbox, WarningLine } from './parts'
+import { Confirm, SentChip, SentNote, StaysLine, useSandbox, WarningLine } from './parts'
+// SUDARSHAN M6.9 (N14.4): a cancel of a position's only stop says the position is left with none.
+import { cancelLeaves } from './stays'
 import { useHeld } from './useLatest'
 
 /**
@@ -35,6 +38,7 @@ export function useOrderCancels({
   loading,
   onCancel,
   onCancelAll,
+  cover,
 }: {
   orders: Order[]
   loading: boolean
@@ -42,6 +46,8 @@ export function useOrderCancels({
   onCancel: (orderid: string) => unknown
   /** The page's cancel-all call. */
   onCancelAll: () => unknown
+  /** N14.4: the cover rule's answer over both books, when the page has read them. */
+  cover?: ReadonlyMap<string, InstrumentCover>
 }): {
   ask: (order: Order) => void
   askAll: () => void
@@ -76,6 +82,7 @@ export function useOrderCancels({
   }, [asking, asked, loading])
   const shown = useHeld(asked)
   const earlier = cancelWarning(shown ? cancelMark(marks, sandbox, shown.orderid) : undefined)
+  const leaves = shown ? cancelLeaves(shown, cover) : null
   const allEarlier = cancelWarning(
     marksOf(marks, 'cancel', sandbox)
       .filter((mark) => mark.expired && cancellable.some((order) => order.orderid === mark.id))
@@ -115,6 +122,7 @@ export function useOrderCancels({
               <>
                 {earlier && <WarningLine text={earlier} />}
                 {cancelSentence(shown, sandbox)}
+                {leaves && <StaysLine text={leaves} />}
               </>
             ) : (
               ''

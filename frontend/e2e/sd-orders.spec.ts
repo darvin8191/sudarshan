@@ -6,7 +6,8 @@
  * screen. The second tap of a double tap presses nothing in it, three quick taps on its button
  * send one modify, and a modify whose answer is lost reads "not confirmed" on the order's card.
  * The cards put the working orders first with their count and say how far the last price stands
- * from a working stop; a count that has not been read is a dash.
+ * from a working stop; a count that has not been read is a dash. Cancel of a position's only stop
+ * says the position is then left with none (N14.4), whole and on screen.
  *
  * Nothing reaches a server. Every answer is a fixture here; the modify address is a fake that
  * counts what it is sent and answers as each test says, and every other order address is
@@ -498,6 +499,32 @@ for (const screen of [
       await expect(page.getByText('View and manage your orders')).toHaveCount(0)
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(screen.width)
       expect(caught.modifies).toEqual([])
+    })
+
+    // N14.4 (design F4): Cancel of a position's only stop says the position is then without one.
+    test('Cancel of the only stop says the position is left with no stop, whole and on screen (N14.4)', async ({
+      page,
+    }) => {
+      await open(page, screen.larger)
+      await openOrder(page)
+      await orderSheet(page).getByRole('button', { name: 'Cancel order' }).tap()
+      const asked = page.getByRole('dialog', { name: 'Cancel this order?' })
+      await expect(asked.locator('[data-stays]')).toHaveText([
+        'This is the only stop on your +65 NIFTY 25900 CE: once it is cancelled, the position has no stop.',
+      ])
+      await page.clock.runFor(600)
+      const edge = (await asked.boundingBox()) as Box
+      expect(edge.y).toBeGreaterThanOrEqual(0)
+      expect(edge.y + edge.height).toBeLessThanOrEqual(screen.height + 0.5)
+      expect(edge.x + edge.width).toBeLessThanOrEqual(screen.width + 0.5)
+      for (const button of await asked.getByRole('button').all()) {
+        const box = (await button.boundingBox()) as Box
+        expect(box.height).toBeGreaterThanOrEqual(48)
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(screen.width)
+      // Keep order: nothing is sent (the afterEach fails on any order call).
+      await asked.getByRole('button', { name: 'Keep order' }).tap()
+      await expect(asked).toHaveCount(0)
     })
 
     test('with no Upstox login the counts are dashes, never 0', async ({ page }) => {

@@ -670,8 +670,10 @@ describe('Positions on a phone: the sheet and its actions', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
     await tap.click(screen.getByRole('button', { name: 'Exit all' }))
+    // N14.4: and it names what it closes, by position, side and size.
     expect(screen.getByRole('dialog', { name: 'Exit all positions?' })).toHaveTextContent(
-      'This closes all 2 open positions at market price in the sandbox. ' +
+      'This closes all 2 open positions at market price in the sandbox: ' +
+        'sell 65 NIFTY 25900 CE and buy 30 BANKNIFTY 57500 PE. ' +
         'Analyze mode is on, so nothing goes to Upstox.'
     )
   })

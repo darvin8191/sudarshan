@@ -57,8 +57,9 @@ import { onModeChange } from '@/stores/themeStore'
 // SUDARSHAN M6.9: on a phone the positions are cards (src/sudarshan/books/cards).
 // SUDARSHAN M5.20 (N10.3): a closing order left with no position behind it, above the table.
 import { PositionsCoverCard } from '@/sudarshan/books/cards/CoverCard'
+// SUDARSHAN N14.4: the order book beside the table, read once for the card and the questions.
+import { usePositionCover } from '@/sudarshan/books/cards/PositionActions'
 import { PositionCards, usePositionExits } from '@/sudarshan/books/cards/PositionCards'
-import { WarningLine } from '@/sudarshan/books/cards/parts'
 // SUDARSHAN: the book re-read, status line and tick prices (src/sudarshan/books).
 import { useBookFeed } from '@/sudarshan/books/feed'
 import { TickPrice } from '@/sudarshan/books/LiveFigures'
@@ -508,6 +509,9 @@ export default function Positions() {
   // SUDARSHAN M6.9: the exit hold's side of this page: each book read is told to it, and
   // the table's Close and Close All hold as the phone's Exit does (a phone turned on its
   // side shows this table).
+  // SUDARSHAN N14.4: and its questions say what stays, from the order book read beside it (none
+  // on a phone, whose cards read their own).
+  const tableCover = usePositionCover({ positions, bookAt, apiKey: phone ? null : apiKey })
   const tableExits = usePositionExits({
     onClose: handleClosePosition,
     onCloseAll: handleCloseAllPositions,
@@ -515,6 +519,7 @@ export default function Positions() {
     bookAt,
     loading: isLoading,
     apiKey,
+    cover: tableCover,
   })
 
   const exportToCSV = () => {
@@ -656,7 +661,7 @@ export default function Positions() {
   return (
     <div className="space-y-6">
       {/* SUDARSHAN M5.20 (N10.3) */}
-      <PositionsCoverCard positions={positions} bookAt={bookAt} apiKey={apiKey} />
+      <PositionsCoverCard cover={tableCover} />
       {/* Stale Data Warning */}
       {showStaleWarning && (
         <Alert variant="default" className={WARNING_BOX}>
@@ -821,10 +826,9 @@ export default function Positions() {
               <AlertDialogHeader>
                 <AlertDialogTitle>Close All Positions?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  {/* SUDARSHAN M6.9: what became of an earlier exit whose time ran out. */}
-                  {tableExits.allWarning && <WarningLine text={tableExits.allWarning} />}
-                  This will close all {stats.total} open positions at market price. This action
-                  cannot be undone.
+                  {/* SUDARSHAN M6.9, N14.4: an earlier exit whose time ran out, what this closes
+                      by position, what it leaves open and what it does not cancel. */}
+                  {tableExits.allQuestion}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
