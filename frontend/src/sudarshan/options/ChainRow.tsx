@@ -125,7 +125,7 @@ function Second({ leg, view, grey }: { leg: LegView; view: ChainView; grey: bool
 }
 
 /** A held leg's quantity as the cell writes it: a sign, a true minus, the app's grouping. */
-const heldFigure = (quantity: number) =>
+export const heldFigure = (quantity: number) =>
   `${quantity > 0 ? '+' : '−'}${formatAmount(Math.abs(quantity), 0)}`
 
 /**

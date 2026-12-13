@@ -1671,3 +1671,129 @@ test.describe('the legs held, on the Chain tab (N15.4)', () => {
       expect(seen.positions, 'no read on a timer').toBe(1)
     })
 })
+
+/**
+ * v0.24.0 phone review H1: an order on something already held uses its product. The held spread's
+ * bought 25,900 call is NRML: its strike sheet says so, and Sell opens the ticket in NRML (it
+ * opened in MIS, which Upstox keeps apart, leaving the long overnight beside a new intraday
+ * short). A leg not held opens and sends exactly as before. With the push connection down (this
+ * spec has none), a Place is read back into the marks a moment later, and the mark follows the
+ * book. Every tap lands where a finger would: on screen, on the element under its own centre.
+ */
+test.describe("a held leg's ticket opens in its product (v0.24.0 phone review H1)", () => {
+  /** A finger's tap on what is under the target's centre, which must be the target, on screen. */
+  async function fingerTap(page: Page, target: Locator) {
+    await expect(target).toBeVisible()
+    const box = (await target.boundingBox()) as DOMRect
+    const view = page.viewportSize() as { width: number; height: number }
+    const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    expect(at.y > 0 && at.y < view.height && at.x > 0 && at.x < view.width, 'its centre is on screen').toBe(true)
+    const under = await target.evaluate((el, point) => {
+      const hit = document.elementFromPoint(point.x, point.y)
+      return hit !== null && (hit === el || el.contains(hit))
+    }, at)
+    expect(under, 'the target is what is under the finger').toBe(true)
+    await page.touchscreen.tap(at.x, at.y)
+  }
+  /** A thumb's scroll of the sheet until the button is whole on screen; no tap of its own. */
+  async function bringUp(target: Locator) {
+    await target.evaluate((el) => el.scrollIntoView({ block: 'nearest' }))
+  }
+
+  for (const size of [
+    { name: '360 x 800', width: 360, height: 800, larger: false },
+    { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true },
+  ])
+    test(`${size.name}: Sell on the +65 NRML leg says the holding, opens and sends in NRML, and the mark follows`, async ({ page }, info) => {
+      await page.setViewportSize({ width: size.width, height: size.height })
+      if (size.larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      const { seen } = await serve(page, OPEN)
+      // The book, and the book once the order has gone: the bought call closed, its row at 0.
+      let positions: unknown[] = HELD_SPREAD
+      let reads = 0
+      await page.route('**/api/v1/positionbook', (route) => {
+        reads += 1
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'success', data: positions }) })
+      })
+      const bodies: Array<Record<string, unknown>> = []
+      await page.route('**/api/v1/placeorder', (route) => {
+        bodies.push(route.request().postDataJSON())
+        positions = [{ ...HELD_SPREAD[0], quantity: 0 }, HELD_SPREAD[1]]
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'success', orderid: 'P1' }) })
+      })
+      await expect(page.locator('[data-strike]')).toHaveCount(21)
+      const held = page.locator('[data-strike="25900"] [data-leg="CE"] [data-held]')
+      await expect(held).toHaveText('+65 LONG')
+      expect(reads + seen.positions, 'one read when the chain is drawn').toBe(1)
+
+      // A leg not held first: its ticket opens in the ticket's own product and sends as before.
+      await fingerTap(page, page.locator('[data-strike="25950"] [data-leg="CE"]'))
+      let sheet = page.getByRole('dialog', { name: 'NIFTY 25,950' })
+      await settled(page, sheet)
+      await expect(sheet.getByText(/You hold/)).toHaveCount(0)
+      let action = sheet.getByRole('button', { name: 'Buy CE' })
+      await bringUp(action)
+      await fingerTap(page, action)
+      let ticket = page.getByRole('dialog').filter({ hasText: 'NIFTY17NOV2625950CE' })
+      await settled(page, ticket)
+      await expect(ticket.getByTestId('ticket-summary')).toHaveText(/^BUY 65 \(1 lot\) NIFTY17NOV2625950CE · MARKET · MIS$/)
+      let place = ticket.getByRole('button', { name: 'Place BUY Order' })
+      await bringUp(place)
+      await fingerTap(page, place)
+      await expect.poll(() => bodies.length).toBe(1)
+      expect(bodies[0], 'a leg not held sends what it always sent').toEqual({
+        apikey: 'test-key',
+        strategy: 'Options',
+        exchange: 'NFO',
+        symbol: 'NIFTY17NOV2625950CE',
+        action: 'BUY',
+        quantity: 65,
+        pricetype: 'MARKET',
+        product: 'MIS',
+      })
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      positions = HELD_SPREAD // that order changed nothing held
+      await page.clock.runFor(3_000)
+      await expect.poll(() => reads + seen.positions, 'the marks read again after the Place').toBe(2)
+      await expect(held).toHaveText('+65 LONG')
+
+      // The held leg: the sheet says what is held, and Sell opens in its product.
+      await fingerTap(page, page.locator('[data-strike="25900"] [data-leg="CE"]'))
+      sheet = page.getByRole('dialog', { name: 'NIFTY 25,900' })
+      await settled(page, sheet)
+      await expect(sheet.getByText('You hold CE +65 (NRML): its ticket opens in NRML.')).toBeVisible()
+      await page.screenshot({ path: info.outputPath(`held-sheet-${size.width}${size.larger ? 'L' : ''}.png`) })
+      action = sheet.getByRole('button', { name: 'Sell CE' })
+      await bringUp(action)
+      await fingerTap(page, action)
+      ticket = page.getByRole('dialog').filter({ hasText: 'NIFTY17NOV2625900CE' })
+      await settled(page, ticket)
+      await expect(ticket.getByTestId('ticket-summary')).toHaveText(/^SELL 65 \(1 lot\) NIFTY17NOV2625900CE · MARKET · NRML$/)
+      await page.screenshot({ path: info.outputPath(`held-ticket-${size.width}${size.larger ? 'L' : ''}.png`) })
+      expect(await ticketCuts(ticket), 'parts of the ticket that are cut').toEqual([])
+      place = ticket.getByRole('button', { name: 'Place SELL Order' })
+      await bringUp(place)
+      await fingerTap(page, place)
+      await expect.poll(() => bodies.length).toBe(2)
+      expect(bodies[1], 'the held leg closes in the product that holds it').toEqual({
+        ...bodies[0],
+        symbol: 'NIFTY17NOV2625900CE',
+        action: 'SELL',
+        product: 'NRML',
+      })
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+
+      // No order event comes (the push connection is down): the marks are read again a moment
+      // later, and the bought call's mark goes with the book's row at 0.
+      await expect(held).toHaveText('+65 LONG')
+      await page.clock.runFor(3_000)
+      await expect.poll(() => reads + seen.positions).toBe(3)
+      await expect(held).toHaveCount(0)
+      await expect(page.locator('[data-strike="26000"] [data-leg="CE"] [data-held]')).toHaveText('−65 SHORT')
+      await page.screenshot({ path: info.outputPath(`held-after-place-${size.width}${size.larger ? 'L' : ''}.png`) })
+      // And nothing on a timer after that.
+      await page.clock.fastForward(60_000)
+      await page.clock.runFor(1_000)
+      expect(reads + seen.positions, 'no read on a timer').toBe(3)
+    })
+})

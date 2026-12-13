@@ -16,15 +16,17 @@
  */
 import { useQuery } from '@tanstack/react-query'
 import { Unplug } from 'lucide-react'
-import { memo, useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { PlaceOrderDialog } from '@/components/trading/PlaceOrderDialog'
 import { cn } from '@/lib/utils'
 import { useThemeStore } from '@/stores/themeStore'
 import { AccessNotice } from '@/sudarshan/AccessNotice'
 import { usePriceAccess } from '@/sudarshan/access'
+import { CONFIRM_MS } from '@/sudarshan/books/useBookSync'
 import { comboPath } from '@/sudarshan/chart/prefs'
 import { useMarketOpen, useNow } from '@/sudarshan/dashboard/hooks'
+import { keyOf } from '@/sudarshan/dashboard/live'
 import {
   CALENDAR_LOADING,
   type MarketCalendar,
@@ -47,8 +49,15 @@ import { useSheets } from './sheets'
 import { clockTime } from './TimedRefresh'
 import { UnderlyingSheet } from './UnderlyingSheet'
 import { useChainModel } from './useChainModel'
-import { heldMarks, useHeldRows } from './useHeldRows'
+import { heldMarks, heldProduct, useHeldRows } from './useHeldRows'
 import { foExchange, optionsPath } from './words'
+
+/**
+ * How long after a Place from the chain the positions are read again for the held marks: the
+ * books' own wait for the broker's book to show a fill (`CONFIRM_MS`). With the push connection
+ * down no order event comes, so this read is what moves the mark (v0.24.0 phone review H1).
+ */
+export const HELD_REREAD_MS = CONFIRM_MS
 
 const ACTION =
   'inline-flex min-h-12 items-center justify-center rounded-[0.875rem] bg-primary px-6 text-base font-semibold text-primary-foreground outline-none hover:bg-primary/90 focus-visible:ring-[3px] focus-visible:ring-ring/50'
@@ -124,13 +133,19 @@ const TabStrip = memo(function TabStrip({ tab, onPick }: { tab: Tab; onPick: (ta
   )
 })
 
-/** The app's own order ticket, opened by the strike sheet's Buy and Sell: no order code here. */
+/**
+ * The app's own order ticket, opened by the strike sheet's Buy and Sell: no order code here. A
+ * Place that went, or may have gone (not confirmed), is told to the page (`onPlaced`), which
+ * reads the held marks again; what the ticket sends is its own, unchanged.
+ */
 const Ticket = memo(function Ticket({
   order,
   onClose,
+  onPlaced,
 }: {
   order: OrderRequest | null
   onClose: () => void
+  onPlaced: () => void
 }) {
   return (
     <PlaceOrderDialog
@@ -145,6 +160,10 @@ const Ticket = memo(function Ticket({
       tickSize={order?.contract.tickSize ?? 0.05}
       product={order?.product}
       strategy="Options"
+      onSuccess={onPlaced}
+      onError={(_message, outcome) => {
+        if (outcome !== undefined && outcome !== 'refused') onPlaced()
+      }}
     />
   )
 })
@@ -225,14 +244,45 @@ function ChainPage() {
   })
   // SUDARSHAN M11.1 N15.4: the legs held are marked on the Chain tab, from the positions book the
   // payoff reads, read when the chain is drawn, after an order event, on a reconnect and on
-  // return; no timer of its own (no 45 s re-read here).
+  // return; no timer of its own (no 45 s re-read here). H1: also while a strike sheet or its
+  // ticket is open over another tab (the Straddle tab's Trade the legs), for the product below.
+  const ordering = sheets.sheet?.sheet === 'strike' || sheets.sheet?.sheet === 'ticket'
   const book = useHeldRows({
     apiKey: access.apiKey,
-    enabled: ready && tab === 'chain' && live.model !== null,
+    enabled: ready && (tab === 'chain' || ordering) && live.model !== null,
     marketOpen: () => (listing ? isOpen(listing.exchange) : null),
     resync: false,
   })
   const held = useMemo(() => heldMarks(book.rows), [book.rows])
+  // H1 (v0.24.0 phone review): an order on something already held uses its product, so Buy and
+  // Sell on a leg held in one product open the ticket in that product (a leg held in two, or
+  // not held, keeps the ticket's own rule). The strike sheet says which (`heldSheetWords`).
+  const heldOrder = useCallback(
+    (order: OrderRequest): OrderRequest => {
+      const { symbol, exchange } = order.item
+      const product = heldProduct(held.get(keyOf(symbol, exchange)), exchange)
+      return product ? { ...order, product } : order
+    },
+    [held]
+  )
+  // H1: a Place from the chain is read back into the marks once the broker's book should show
+  // it; with the push connection down no order event comes to do it.
+  const readHeld = useRef(book.refresh)
+  readHeld.current = book.refresh
+  const reread = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(
+    () => () => {
+      if (reread.current !== null) clearTimeout(reread.current)
+    },
+    []
+  )
+  const readHeldAgain = useCallback(() => {
+    if (reread.current !== null) clearTimeout(reread.current)
+    reread.current = setTimeout(() => {
+      reread.current = null
+      void readHeld.current()
+    }, HELD_REREAD_MS)
+  }, [])
   // A leg's own sheet keeps that leg followed, as the strike sheet it came from did.
   const legOpen = sheets.sheet?.sheet === 'leg' ? sheets.sheet : null
   const legKey =
@@ -480,13 +530,15 @@ function ChainPage() {
               onLeg={(side) => openLeg(strike, side)}
               feed={sheetFeed}
               onClose={sheets.close}
-              onOrder={(order) => sheets.open({ sheet: 'ticket', order })}
+              onOrder={(order) => sheets.open({ sheet: 'ticket', order: heldOrder(order) })}
               onFollow={setSheetFollows}
+              held={held}
+              heldUnread={book.failed}
             />
           )}
         </>
       )}
-      <Ticket order={ticket} onClose={sheets.close} />
+      <Ticket order={ticket} onClose={sheets.close} onPlaced={readHeldAgain} />
       {sheet}
     </div>
   )

@@ -12,6 +12,7 @@ import { tradingApi } from '@/api/trading'
 import { onModeChange } from '@/stores/themeStore'
 import { useBookSync, useLatestRead } from '@/sudarshan/books/useBookSync'
 import { keyOf } from '@/sudarshan/dashboard/live'
+import { type Product, productsFor } from '@/sudarshan/ticket/productPref'
 import type { Position } from '@/types/trading'
 
 /** One product's open quantity of a contract, signed: + held long, − held short (N15.4). */
@@ -49,6 +50,21 @@ export function heldMarks(rows: readonly Position[] | null): ReadonlyMap<string,
       )
   }
   return marks
+}
+
+/**
+ * The product a held leg's ticket opens with (v0.24.0 phone review H1): an order on something
+ * already held uses its product, so a leg held in one product opens in it. Null for a leg not
+ * held, one held in two products, or a product the exchange's ticket does not take: the ticket's
+ * own rule (`ticketProduct`) then stands.
+ */
+export function heldProduct(
+  marks: readonly HeldMark[] | undefined,
+  exchange: string
+): Product | null {
+  if (!marks || marks.length !== 1) return null
+  const product = marks[0].product as Product
+  return productsFor(exchange).includes(product) ? product : null
 }
 
 export interface HeldRows {

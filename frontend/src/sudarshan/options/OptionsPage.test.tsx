@@ -92,7 +92,7 @@ import { feed } from '@/test/marketDataHarness'
 import { readChain, readFallback, readListing } from './api'
 import { PICK_HOLD_MS } from './ChainRow'
 import { chainOf, EXPIRY, LISTING, NOW, symbolOf } from './fixtures'
-import OptionsPage, { LOGIN_NEEDED } from './OptionsPage'
+import OptionsPage, { HELD_REREAD_MS, LOGIN_NEEDED } from './OptionsPage'
 import { readLastChain, saveLastChain } from './prefs'
 
 const listingRead = vi.mocked(readListing)
@@ -215,6 +215,181 @@ describe('the legs held, on the Chain tab (N15.4)', () => {
         'Your positions could not be read'
       )
     )
+    expect(document.querySelectorAll('[data-held]')).toHaveLength(0)
+  })
+})
+
+/**
+ * v0.24.0 phone review H1: an order on something already held uses its product. Buy and Sell in
+ * the strike sheet of a leg held in one product open the ticket in that product, and the sheet
+ * says what is held; a leg held in two says both and opens as every ticket does, saying so; a
+ * leg not held opens exactly as before. A Place from the chain reads the marks again.
+ */
+describe('a held leg’s ticket, from the strike sheet (v0.24.0 phone review H1)', () => {
+  const position = (strike: number, side: 'CE' | 'PE', quantity: number, product = 'NRML') => ({
+    symbol: symbolOf(strike, side),
+    exchange: 'NFO',
+    product,
+    quantity,
+    average_price: 100,
+    ltp: 0,
+    pnl: 0,
+    pnlpercent: 0,
+  })
+  /** The page's clock, moved on for each sheet opened. */
+  let at = NOW + 2000
+  beforeEach(() => {
+    at = NOW + 2000
+  })
+  /** The strike sheet of a side, opened by a tap and past its first half second. */
+  const sheetOf = async (strike: number, side: 'CE' | 'PE') => {
+    at += 2000
+    vi.mocked(Date.now).mockReturnValue(at)
+    fireEvent.click(
+      document.querySelector(`[data-strike="${strike}"] [data-leg="${side}"]`) as HTMLElement
+    )
+    await settle()
+    vi.mocked(Date.now).mockReturnValue(at + 1000) // past the 500 ms guard
+    return screen.getByRole('dialog', { name: /^NIFTY \d/ })
+  }
+  const closeTicket = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Close ticket' }))
+    await settle()
+  }
+  /** What the ticket was opened with: the fields that decide what its Place sends. */
+  const opened = () => {
+    const { symbol, exchange, action, lotSize, tickSize, product, strategy } = ticket.props.at(
+      -1
+    ) as Record<string, unknown>
+    return { symbol, exchange, action, lotSize, tickSize, product, strategy }
+  }
+
+  it('opens a leg held in one product in that product, says so, and leaves a leg not held as it was', async () => {
+    book.getPositions.mockResolvedValue({
+      status: 'success',
+      data: [position(25_900, 'CE', 65), position(26_000, 'CE', -65)],
+    })
+    await open()
+    await waitFor(() => expect(document.querySelectorAll('[data-held]')).toHaveLength(2))
+
+    const sheet = await sheetOf(25_900, 'CE')
+    expect(sheet).toHaveTextContent('You hold CE +65 (NRML): its ticket opens in NRML.')
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Sell CE' }))
+    await settle()
+    expect(opened()).toEqual({
+      symbol: symbolOf(25_900, 'CE'),
+      exchange: 'NFO',
+      action: 'SELL',
+      lotSize: 65,
+      tickSize: 0.05,
+      product: 'NRML',
+      strategy: 'Options',
+    })
+    await closeTicket()
+
+    // Buy on it adds to it: the same product.
+    fireEvent.click(within(await sheetOf(25_900, 'CE')).getByRole('button', { name: 'Buy CE' }))
+    await settle()
+    expect(opened()).toMatchObject({ action: 'BUY', product: 'NRML' })
+    await closeTicket()
+
+    // The strike's put is not held: the ticket's own rule, exactly as before.
+    const put = await sheetOf(25_900, 'PE')
+    expect(put).toHaveTextContent('You hold CE +65 (NRML)')
+    fireEvent.click(within(put).getByRole('button', { name: 'Sell PE' }))
+    await settle()
+    expect(opened()).toEqual({
+      symbol: symbolOf(25_900, 'PE'),
+      exchange: 'NFO',
+      action: 'SELL',
+      lotSize: 65,
+      tickSize: 0.05,
+      product: 'MIS',
+      strategy: 'Options',
+    })
+    await closeTicket()
+
+    // A strike with nothing held says nothing of it.
+    expect(await sheetOf(25_950, 'CE')).not.toHaveTextContent('You hold')
+    expect(book.getPositions).toHaveBeenCalledTimes(1)
+  })
+
+  it('says both products of a leg held in two, and opens it as every ticket opens, saying so', async () => {
+    book.getPositions.mockResolvedValue({
+      status: 'success',
+      data: [position(26_000, 'CE', -65, 'NRML'), position(26_000, 'CE', 130, 'MIS')],
+    })
+    await open()
+    await waitFor(() => expect(document.querySelectorAll('[data-held]')).toHaveLength(2))
+    const sheet = await sheetOf(26_000, 'CE')
+    expect(sheet).toHaveTextContent(
+      'You hold CE +130 (MIS) and −65 (NRML): its ticket opens in MIS as usual, so check the product.'
+    )
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Sell CE' }))
+    await settle()
+    expect(opened()).toMatchObject({ symbol: symbolOf(26_000, 'CE'), product: 'MIS' })
+  })
+
+  it('opens the leg from the Straddle tab in its product too, reading the positions for it', async () => {
+    book.getPositions.mockResolvedValue({ status: 'success', data: [position(25_900, 'PE', -65)] })
+    await open('/options/NFO/NIFTY?tab=straddle')
+    expect(book.getPositions).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '25,900 put' }))
+    await settle()
+    const sheet = screen.getByRole('dialog', { name: 'NIFTY 25,900' })
+    await waitFor(() => expect(sheet).toHaveTextContent('You hold PE −65 (NRML)'))
+    vi.mocked(Date.now).mockReturnValue(NOW + 3000) // past the 500 ms guard
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Buy PE' }))
+    await settle()
+    expect(opened()).toMatchObject({ symbol: symbolOf(25_900, 'PE'), product: 'NRML' })
+    expect(book.getPositions).toHaveBeenCalledTimes(1)
+  })
+
+  it('says what is not known when the positions could not be read', async () => {
+    book.getPositions.mockRejectedValue(new Error('no answer'))
+    await open()
+    await waitFor(() => expect(document.querySelector('[data-held-note]')).not.toBeNull())
+    expect(await sheetOf(25_900, 'CE')).toHaveTextContent(
+      'Your positions could not be read just now, so check the product in the ticket.'
+    )
+  })
+
+  it('reads the marks again a moment after a Place that went or may have gone, never after a refusal', async () => {
+    book.getPositions
+      .mockResolvedValueOnce({ status: 'success', data: [position(25_900, 'CE', 65)] })
+      .mockResolvedValue({ status: 'success', data: [] })
+    await open()
+    await waitFor(() => expect(document.querySelectorAll('[data-held]')).toHaveLength(1))
+    const wait = async (ms: number) => {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, ms))
+      })
+      await settle()
+    }
+
+    // Refused: nothing reached the broker, nothing is read.
+    fireEvent.click(within(await sheetOf(25_900, 'CE')).getByRole('button', { name: 'Sell CE' }))
+    await settle()
+    act(() =>
+      (ticket.props.at(-1)?.onError as (m: string, o: string) => void)('No funds', 'refused')
+    )
+    await closeTicket()
+    await wait(HELD_REREAD_MS + 150)
+    expect(book.getPositions).toHaveBeenCalledTimes(1)
+
+    // Placed, with the push connection down: one read, the books' moment later, and the mark
+    // follows what it shows.
+    fireEvent.click(within(await sheetOf(25_900, 'CE')).getByRole('button', { name: 'Sell CE' }))
+    await settle()
+    act(() => {
+      ;(ticket.props.at(-1)?.onSuccess as (orderid: string) => void)('P1')
+      ;(ticket.props.at(-1)?.onOpenChange as (open: boolean) => void)(false)
+    })
+    await settle()
+    expect(book.getPositions).toHaveBeenCalledTimes(1)
+    expect(document.querySelectorAll('[data-held]')).toHaveLength(1)
+    await wait(HELD_REREAD_MS + 150)
+    expect(book.getPositions).toHaveBeenCalledTimes(2)
     expect(document.querySelectorAll('[data-held]')).toHaveLength(0)
   })
 })
