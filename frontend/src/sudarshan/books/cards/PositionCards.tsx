@@ -690,29 +690,14 @@ function Summary({
       aria-labelledby="sd-positions-total"
       className="flex flex-col gap-1 rounded-[1.125rem] border bg-card px-4 py-3 shadow-[var(--shadow-card)]"
     >
-      {/* The figure and the buttons share a row; where they do not fit, the buttons go under. */}
-      <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2">
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <div className="flex flex-wrap items-baseline gap-x-1.5 text-[0.84375rem] font-semibold text-muted-foreground">
-            <h2 id="sd-positions-total">Total P&amp;L</h2>
-            <span className="text-[0.78125rem] font-medium text-[color:var(--text-tertiary)]">
-              <span aria-hidden="true">· </span>
-              {openCount(open)}
-            </span>
-          </div>
-          <p
-            data-testid="positions-total"
-            data-stale={stale || undefined}
-            className={cn('flex items-center gap-2', stale ? STALE : TREND_TEXT[direction])}
-          >
-            <TrendArrow direction={direction} className="size-[0.9375rem]" />
-            <span className="sd-display text-[2rem] leading-[1.05] font-bold">
-              {formatRupees(total, { signed: true })}
-            </span>
-            {stale && <span className="sr-only">Stale</span>}
-          </p>
-        </div>
-        <span className="ml-auto flex items-center gap-2">
+      {/*
+        Exit all (and the kill switch) stand at the card's top right, floated: the label and the
+        figure flow beside them where they fit, and where the figure does not (320 px, Larger
+        text, a long figure) it goes under them at the card's whole width. Exit all never falls
+        under the total (it did at 320 x 640 with Larger text), and nothing overlaps.
+      */}
+      <div>
+        <span className="float-right mb-1 ml-3 flex flex-wrap items-center justify-end gap-2">
           {killSwitch === 'on' && (
             <Link to="/risk" className={cn(OUTLINED, 'sd-risk-chip')}>
               <OctagonX aria-hidden="true" className="size-4" />
@@ -744,6 +729,28 @@ function Summary({
             Exit all
           </button>
         </span>
+        <div className="flex flex-wrap items-baseline gap-x-1.5 text-[0.84375rem] font-semibold text-muted-foreground">
+          <h2 id="sd-positions-total">Total P&amp;L</h2>
+          <span className="text-[0.78125rem] font-medium text-[color:var(--text-tertiary)]">
+            <span aria-hidden="true">· </span>
+            {openCount(open)}
+          </span>
+        </div>
+        {/* A plain block holding one unbreakable inline box: a line that cannot take it beside
+            the float moves under the float (a flex box here would sit beside it and overflow). */}
+        <p
+          data-testid="positions-total"
+          data-stale={stale || undefined}
+          className={cn('mt-0.5 leading-none', stale ? STALE : TREND_TEXT[direction])}
+        >
+          <span data-figure="" className="inline-flex items-center gap-2 align-top">
+            <TrendArrow direction={direction} className="size-[0.9375rem]" />
+            <span className="sd-display text-[2rem] leading-[1.05] font-bold whitespace-nowrap">
+              {formatRupees(total, { signed: true })}
+            </span>
+          </span>
+          {stale && <span className="sr-only">Stale</span>}
+        </p>
       </div>
       {split && (
         <p className="flex flex-wrap gap-x-3.5 gap-y-0.5 text-[0.8125rem] text-muted-foreground">

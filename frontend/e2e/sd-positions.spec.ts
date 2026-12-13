@@ -519,12 +519,22 @@ for (const screen of [
         const box = (await icon.boundingBox()) as Box
         expect(box.y).toBeLessThan(top.y + top.height)
       }
-      // At 360 the total and Exit all share a row.
-      if (!screen.larger) {
-        const figure = (await page.getByTestId('positions-total').boundingBox()) as Box
-        const exit = (await controls[2].boundingBox()) as Box
-        expect(exit.y).toBeLessThan(figure.y + figure.height)
-      }
+      // Exit all never falls under the total (lane v0240-polish; at 320 x 640 with Larger text it
+      // did): it stands at the card's top right, the figure beside it where it fits and under it,
+      // at the card's whole width, where it does not. Nothing overlaps, and the figure is whole.
+      const total = page.getByTestId('positions-total')
+      const figure = (await total.locator('[data-figure]').boundingBox()) as Box
+      const exit = (await controls[2].boundingBox()) as Box
+      test.info().annotations.push({ type: 'total row', description: JSON.stringify({ figure, exit }) })
+      expect(exit.y, 'Exit all beside or above the total, never under it').toBeLessThan(figure.y + figure.height)
+      const apart =
+        exit.x >= figure.x + figure.width - 0.5 ||
+        exit.x + exit.width <= figure.x + 0.5 ||
+        exit.y + exit.height <= figure.y + 0.5 ||
+        exit.y >= figure.y + figure.height - 0.5
+      expect(apart, 'Exit all and the total do not overlap').toBe(true)
+      expect(await total.evaluate((node) => node.scrollWidth <= node.clientWidth + 1), 'the total whole').toBe(true)
+      await page.screenshot({ path: test.info().outputPath(`header-${screen.width}.png`) })
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(screen.width)
     })
 
@@ -752,3 +762,4 @@ for (const screen of [
     })
   })
 }
+
