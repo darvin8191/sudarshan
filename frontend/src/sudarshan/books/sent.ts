@@ -51,6 +51,13 @@ import {
  * A GTT's cancel (B1) is a kind of its own, `gtt`, keyed by its trigger id: the
  * GTT book settles it (`noteGttBook`), and an order book never does, since a
  * trigger is not an order and is never in one.
+ *
+ * A stop or a target placed from a position (v0.23.0 review H2) is a kind of
+ * its own too, `place`, keyed by the position and which of the two it is. It
+ * holds its button from the tap on Place: until an order book shows the order
+ * the answer named (then the cover rule speaks for it), and otherwise by the
+ * same clocks as the rest (15 s after an answer, 150 s from the tap when none
+ * came). A refusal lets go at once. Nothing is ever sent again by itself.
  */
 
 /** How long a sent exit or cancel holds its button after the answer or the book's last change. */
@@ -82,7 +89,7 @@ const ORDERS_KEPT = 20
 
 const STORAGE_KEY = 'sudarshan-sent-v1'
 
-export type SentKind = 'exit' | 'cancel' | 'gtt'
+export type SentKind = 'exit' | 'cancel' | 'gtt' | 'place'
 export type SentState = 'sending' | 'sent' | 'unconfirmed'
 /**
  * What became of a send: it went, the app could not confirm it, no answer came
@@ -156,6 +163,8 @@ export interface SentMark {
   previous?: SentMark
   /** When the app last said an exit for this row was still being placed (its 409). */
   placingAt?: number
+  /** A placed stop's or target's own order, when the answer named it. */
+  placed?: string
 }
 
 export interface SendTarget {
@@ -218,6 +227,20 @@ export function gttMark(
   return all.get(keyOf('gtt', sandbox, triggerId))
 }
 
+/** A stop or a target placed from a position: `kind` says which of the two. */
+export function placeId(positionId: string, kind: 'stop' | 'target'): string {
+  return `${positionId}:${kind}`
+}
+
+/** The hold of a stop or a target placed from a position, by `placeId`. */
+export function placeMark(
+  all: ReadonlyMap<string, SentMark>,
+  sandbox: boolean,
+  id: string
+): SentMark | undefined {
+  return all.get(keyOf('place', sandbox, id))
+}
+
 /** Every mark of one kind in one book. */
 export function marksOf(
   all: ReadonlyMap<string, SentMark>,
@@ -240,7 +263,7 @@ function valid(mark: unknown): mark is SentMark {
   if (typeof mark !== 'object' || mark === null) return false
   const m = mark as Partial<SentMark>
   return (
-    (m.kind === 'exit' || m.kind === 'cancel' || m.kind === 'gtt') &&
+    (m.kind === 'exit' || m.kind === 'cancel' || m.kind === 'gtt' || m.kind === 'place') &&
     typeof m.sandbox === 'boolean' &&
     typeof m.id === 'string' &&
     (m.state === 'sending' || m.state === 'sent' || m.state === 'unconfirmed') &&
@@ -278,6 +301,7 @@ function load(now: number): Map<string, SentMark> {
         pinned: item.pinned === true,
         previous: undefined,
         placingAt: typeof item.placingAt === 'number' ? item.placingAt : undefined,
+        placed: typeof item.placed === 'string' ? item.placed : undefined,
       }
       const mark: SentMark =
         kept.state === 'sending'
@@ -479,6 +503,7 @@ export function settleSends(
       settled.orders = rowPlaced.slice(0, ORDERS_KEPT).map((id) => ({ id, at: now }))
       settled.pinned = true
     }
+    if (rowPlaced.length > 0 && mark.kind === 'place') settled.placed = rowPlaced[0]
     next.set(key, settled)
   }
   if (next) commit(next, nextTold)
@@ -613,6 +638,28 @@ export function noteGttBook(
       next ??= new Map(marks)
       next.delete(key)
     }
+  }
+  if (next) commit(next)
+}
+
+/**
+ * An order book as shown (read, or with a pushed order folded in): a placed
+ * stop or target whose own order it lists lets go, whatever the order's
+ * status. From there the book speaks for it: working, it is offered as Modify;
+ * rejected, the button opens again.
+ */
+export function notePlacedOrders(
+  sandbox: boolean,
+  orders: ReadonlyArray<{ orderid: unknown }>
+): void {
+  let listed: Set<string> | null = null
+  let next: Map<string, SentMark> | null = null
+  for (const [key, mark] of marks) {
+    if (mark.kind !== 'place' || mark.sandbox !== sandbox || !mark.placed) continue
+    listed ??= new Set(orders.map((order) => String(order.orderid ?? '').trim()))
+    if (!listed.has(mark.placed)) continue
+    next ??= new Map(marks)
+    next.delete(key)
   }
   if (next) commit(next)
 }

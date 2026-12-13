@@ -115,6 +115,16 @@ def day_figure(trades: Iterable[Mapping[str, Any]], today: int, now_ms: int) -> 
         if not found["priced"]:
             waiting += 1  # no price at all: never judged, open or closed
             continue
+        if not trade.get("price_today", True):
+            # its price was last received in an earlier session: at the open it is not the
+            # price yet (v0.23.0 review H1), and after the close it is not today's (L1)
+            waiting += 1
+            continue
+        if found["approximate"] and trade.get("session_open", True):
+            # carried, with no previous close yet, in market hours: the figure from its entry
+            # is the whole profit since then, not the day's move (review H1). It waits.
+            waiting += 1
+            continue
         if not trade.get("session_open", True):
             continue  # its exchange is closed: the last price is the price
         tick_ms = trade.get("tick_ms")

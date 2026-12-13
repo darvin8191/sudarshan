@@ -40,6 +40,7 @@ import asyncio
 import contextlib
 import hashlib
 import logging
+import math
 import time
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
@@ -47,7 +48,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 
 from sudarshan.autologin.schedule import IST
-from sudarshan.books.cover import cover
+from sudarshan.books.cover import CASH_EXCHANGES, cover, held_for_rule
 from sudarshan.books.fills import held_by_product
 
 from . import messages
@@ -68,7 +69,6 @@ LEFTOVER, EXCESS = "leftover", "excess"
 #: Instruments waiting for a look, and fill moments remembered, at most.
 MAX_WAITING = 200
 MAX_HEARD = 2000
-CASH_EXCHANGES = {"NSE", "BSE"}
 _FINAL = ("complete", "rejected", "cancelled")
 _TIME_FORMATS = (
     "%Y-%m-%d %H:%M:%S",
@@ -107,7 +107,9 @@ def _count(value) -> int | None:
         number = float(value)
     except (TypeError, ValueError):
         return None
-    return int(number) if number == number and number >= 0 and number == int(number) else None
+    if not math.isfinite(number):  # v0.23.0 server review L2: int(inf) raises
+        return None
+    return int(number) if number >= 0 and number == int(number) else None
 
 
 def moment(text, today: date) -> float | None:
@@ -135,6 +137,9 @@ class Judged:
     working: dict[str, dict]
     symbol: str
     exchange: str
+    #: Whether the books name this instrument at all (review L7): a fill was just told for it,
+    #: so its own order must be there. False: the stream's name is not the books' name.
+    matched: bool = True
 
 
 def judge(key: str, books: HeldBooks, heard: dict[str, float], today: date) -> Judged:
@@ -158,12 +163,14 @@ def judge(key: str, books: HeldBooks, heard: dict[str, float], today: date) -> J
     ]
     raw, working, last_fill = [], {}, None
     symbol = exchange = ""
+    matched = bool(rows)
     for order in books.orders:
         if not isinstance(order, dict):
             continue
         if instrument_key(order.get("exchange"), order.get("symbol")) != key:
             continue
         symbol, exchange = str(order.get("symbol") or ""), str(order.get("exchange") or "")
+        matched = True
         order_id = str(order.get("orderid") or "")
         state = state_of(order.get("order_status"))
         total = _count(order.get("quantity"))
@@ -193,7 +200,10 @@ def judge(key: str, books: HeldBooks, heard: dict[str, float], today: date) -> J
             continue
         left = None if total is None or filled is None or filled > total else total - filled
         working[order_id] = {**order, "remaining": left, "placed_at": placed}
-    held = held_by_product(rows, raw, key)
+    try:
+        held = held_by_product(rows, raw, key)
+    except OverflowError:  # a quantity that is not a finite number (review L2): not checked
+        held = None
     as_read = sum(row["quantity"] for row in rows) if _readable(rows) else None
     lagging = held is not None and as_read is not None and sum(held.values()) != as_read
     inputs = [
@@ -214,7 +224,9 @@ def judge(key: str, books: HeldBooks, heard: dict[str, float], today: date) -> J
     ]
     if not symbol and rows:
         exchange, _, symbol = key.partition(":")
-    return Judged(cover(held, inputs, last_fill), lagging, working, symbol, exchange)
+    # A cash delivery quantity below zero is a sale from holdings, not a short (review M2).
+    held = held_for_rule(key.partition(":")[0], held)
+    return Judged(cover(held, inputs, last_fill), lagging, working, symbol, exchange, matched)
 
 
 def _readable(rows: list[dict]) -> bool:
@@ -335,7 +347,7 @@ class LeftoverDesk:
             self.stats["unread"] += 1
             self.throttle(
                 logging.INFO, "unread",
-                "Orders left working were not checked (%d times today): %s",
+                "Orders left working were not checked (%d times since this service started): %s",
                 self.stats["unread"], exc,
             )  # fmt: skip
             self._again(ready)
@@ -349,13 +361,27 @@ class LeftoverDesk:
         again, told = {}, []
         for key, look in ready.items():
             judged = judge(key, books, self._heard, today)
+            if not judged.matched:
+                # The stream named the instrument in a way the books do not (review L7): that
+                # is "not checked", counted and said, never "checked, nothing left".
+                self.stats["not_checked"] += 1
+                again[key] = look
+                if look.again:
+                    self.throttle(
+                        logging.INFO, "not-named",
+                        "A fill's instrument was not found in the order book under the name the "
+                        "stream gave (%d not checked since this service started): nothing is "
+                        "said about orders left working", self.stats["not_checked"],
+                    )  # fmt: skip
+                continue
             if not judged.answer["checked"]:
                 self.stats["not_checked"] += 1
                 again[key] = look
                 if look.again:
                     self.throttle(
                         logging.INFO, "not-checked",
-                        "What is held could not be worked out from the books (%d times today): "
+                        "What is held could not be worked out from the books (%d times since "
+                        "this service started): "
                         "nothing is said about orders left working", self.stats["not_checked"],
                     )  # fmt: skip
                 continue

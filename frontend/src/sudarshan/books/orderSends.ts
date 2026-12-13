@@ -83,7 +83,8 @@ export async function cancelOrderSend(orderid: string, refresh: () => void): Pro
   try {
     const response = await tradingApi.cancelOrder(orderid)
     if (response.status === 'success') {
-      showToast.success(`Order cancelled: ${orderid}`, 'orders')
+      // A sentence, never the order's id (v0.23.0 phone review L8): the row itself says which.
+      showToast.success('Cancel sent. The order shows as cancelled once Orders has it.', 'orders')
       setTimeout(refresh, ORDER_REFRESH_MS)
       return 'sent'
     }

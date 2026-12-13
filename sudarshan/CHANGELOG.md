@@ -5,7 +5,7 @@ publish. The owner publishes each release on GitHub. The server's deploy timer t
 outside 08:30-16:00 IST on trading days (09:00-15:45 until v0.3.1), keeps backups, and rolls
 back if the app does not come up healthy.
 
-## v0.22.0 (10 Dec 2026)
+## v0.22.0 (7 Dec 2026)
 
 New screens and alert kinds, on top of v0.21.0; OpenAlgo stays at 2.0.3.6. An F&O build-up board in
 Options; market alerts on open interest and build-up, an option's IV, an option's delta, and volume
@@ -14,8 +14,9 @@ class and sector of a holding; a value line in Performance; and night hours for 
 messages. **Everything that needs a switch ships switched off, and the install turns nothing on.**
 Also in it: the fixes from two reviews and from the check after them. One thing changed near an
 order: how the answer to a modify is read (Order paths, below). It includes everything in v0.21.0.
-**Publish it once v0.21.0 has run one full trading day with no fault, from 15:30 that day; it
-installs after 16:00.**
+**Published on 7 Dec 2026 with v0.20.0 and v0.21.0 inside it: neither went out on its own. Read
+their stanzas below as well; their checks and switch-on steps apply as written. It installs
+outside 08:30-16:00 on a trading day.**
 
 ### What changes for you from the day you install it
 - **Options has a Build-up board.** Tap Build-up on the chain's header. It lists the nearest
@@ -148,10 +149,10 @@ installs after 16:00.**
   Analyze-mode check below, with Modify from Orders and from the line sheet.
 
 ### What you must do
-- **Publish it after v0.21.0 has run one full trading day with no fault, from 15:30 that day.** If
-  v0.21.0 goes out on Wednesday 9 Dec, that is Thursday 10 Dec at the earliest; if v0.21.0 moves,
-  this moves with it. Any later trading day from 15:30 is as good. It installs after 16:00, and
-  the next trading day is its first.
+- **Publish it once; it brings v0.20.0 and v0.21.0 with it.** The trading day between releases was
+  waived on 7 Dec 2026, so the three go in one install. The deploy tool installs it outside
+  08:30-16:00 on a trading day, after a build of about 40 minutes, and the next trading day is the
+  first for all three: their first-day checks are below and in their own stanzas.
 - **Nothing on the server for the install itself.** Each switch is yours, when you choose, one at
   a time, and none on the day of the install.
 
@@ -273,7 +274,7 @@ Orders in Analyze mode only; each goes to the Sandbox once.
   safely on a new, an old and an already-updated file; and a sweep of every added line found no
   server address, account detail, key or name.
 
-## v0.21.0 (9 Dec 2026)
+## v0.21.0 (in v0.22.0, 7 Dec 2026)
 
 Switch-on readiness, on top of v0.20.0; OpenAlgo stays at 2.0.3.6. Market alerts, the screener and
 the family view were each rehearsed end to end on a test setup with simulated prices, and what the
@@ -282,8 +283,7 @@ ship switched off.** The screener must not be switched on with v0.20.0. Also in 
 after a swipe on a chart now works, Watchlists v2's Save order after a drag saves, full-size
 buttons on the pages v0.20.0 listed as short, a security review of SUDARSHAN's own server parts
 with its fixes, and the fixes from two reviews. No order code changed. It includes everything in
-v0.20.0. **Publish it once v0.20.0 has run one full trading day with no fault, from 15:30 that
-day; it installs after 16:00.**
+v0.20.0. **Not published on its own: it went out inside v0.22.0 on 7 Dec 2026.**
 
 ### What changes for you from the day you install it
 - **A tap right after a quick swipe on a chart works the first time,** on the phone chart, the
@@ -547,7 +547,7 @@ Orders in Analyze mode only; each goes to the Sandbox once.
   no change to any database's layout, and a sweep of every added line found no server address,
   account detail, key or name. It changed no code.
 
-## v0.20.0 (8 Dec 2026)
+## v0.20.0 (in v0.22.0, 7 Dec 2026)
 
 SUDARSHAN's own work on top of v0.19.0, with one round of fixes from each review; OpenAlgo stays
 at 2.0.3.6. What you will notice: **option combinations on the full phone chart** (a straddle,
@@ -558,9 +558,9 @@ Configuration, Sandbox Charges and the family Portfolio. Auto-login is fixed: a 
 still on yesterday's sign-in can no longer undo the morning's login. The screener can now work
 out index and option figures, and SUDARSHAN can keep a record of each day's close; both ship
 switched off. The reviews found no order path changed. It includes everything in v0.19.0.
-**Publish it on Tuesday 8 Dec or later, from 15:30, once v0.19.0 has run Monday 7 Dec's new
-timings with no fault and your Upstox login works: it installs after 16:05, and Wednesday 9 Dec
-is its first trading day.**
+**Not published on its own: it went out inside v0.22.0 on 7 Dec 2026, before Monday 7 Dec's new
+timings and the Upstox login could be checked on v0.19.0, as this note had asked. Those checks are
+now first-day checks of v0.22.0.**
 
 ### What changes for you from the day you install it
 - **Option combination charts.** From the Options page, a straddle, strangle, spread, ratio or

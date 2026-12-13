@@ -11,6 +11,8 @@ const ticket = vi.hoisted(() => ({
   now: null as null | {
     onOpenChange(open: boolean): void
     onSuccess?(id: string): void
+    onSend?(): void
+    onError?(message: string, outcome?: 'refused' | 'unconfirmed' | 'unanswered'): void
   },
 }))
 vi.mock('@/components/trading/PlaceOrderDialog', () => ({
@@ -29,7 +31,7 @@ vi.mock('@/components/trading/PlaceOrderDialog', () => ({
 }))
 
 import { MARGIN_SETTLE_MS } from '@/sudarshan/ticket/MarginLine'
-import { MarginAll, TradeLegs } from './PayoffTrade'
+import { MarginAll, resetTradeMemoryForTests, TradeLegs } from './PayoffTrade'
 import { legsOfPicks, type Pick, tradeOrder } from './payoff'
 
 const C = 'NIFTY17NOV2625900CE'
@@ -56,6 +58,7 @@ beforeEach(() => {
   localStorage.clear()
   ticket.shown = []
   ticket.now = null
+  resetTradeMemoryForTests()
   post
     .mockReset()
     .mockImplementation(async (path: string) =>
@@ -157,6 +160,7 @@ describe('Trade the legs', () => {
     })
     // He presses Place: the ticket says the order went, then closes.
     act(() => {
+      ticket.now?.onSend?.()
       ticket.now?.onSuccess?.('1')
       ticket.now?.onOpenChange(false)
     })
@@ -172,9 +176,99 @@ describe('Trade the legs', () => {
     const done = screen.getAllByRole('listitem')[1]
     expect(done).toHaveAttribute('data-trade-state', 'skipped')
     expect(within(done).getByText('Skipped: no order sent')).toBeInTheDocument()
-    expect(screen.getByText('Every leg has been placed or skipped.')).toBeInTheDocument()
+    expect(
+      screen.getByText('Every leg has been gone through: see each line above.')
+    ).toBeInTheDocument()
     // This file sends nothing itself: no request at all was made here.
     expect(post).not.toHaveBeenCalled()
+  })
+
+  // v0.23.0 review H1: Place pressed, no answer (the order may have reached Upstox), the ticket
+  // closed. The leg read "Skipped: no order sent" and the sold leg was offered.
+  it('reads a leg whose Place got no answer as not confirmed, and waits before the next leg', () => {
+    render(routed(<TradeLegs legs={legsOf(SPREAD)} sandbox={false} />))
+    fireEvent.click(screen.getByRole('button', { name: 'Trade the legs' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open the ticket: Buy 1 x 25,900 CE' }))
+    act(() => {
+      ticket.now?.onSend?.()
+      ticket.now?.onError?.('No answer came for this order', 'unanswered')
+    })
+    // The ticket closes by itself: Place is not pressed on top of an order that may have gone.
+    expect(ticket.now).toBeNull()
+    const row = screen.getAllByRole('listitem')[0]
+    expect(row).toHaveAttribute('data-trade-state', 'unconfirmed')
+    expect(
+      within(row).getByText('Not confirmed: check Orders before placing this leg again')
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Skipped/)).toBeNull()
+    // The sold leg is not offered until he says he has looked.
+    expect(screen.queryByRole('button', { name: /Open the ticket/ })).toBeNull()
+    expect(
+      screen.getByText(/Buy 1 x 25,900 CE is not confirmed: it may have\s+reached Upstox/)
+    ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open Orders' })).toHaveAttribute('href', '/orderbook')
+    fireEvent.click(screen.getByRole('button', { name: 'I have checked Orders: go on' }))
+    expect(
+      screen.getByRole('button', { name: 'Open the ticket: Sell 2 x 26,000 CE' })
+    ).toBeInTheDocument()
+    expect(ticket.shown).toHaveLength(1)
+  })
+
+  it('a ticket closed while its Place is on its way is not confirmed; the late answer puts it right', () => {
+    render(routed(<TradeLegs legs={legsOf(SPREAD)} sandbox={false} />))
+    fireEvent.click(screen.getByRole('button', { name: 'Trade the legs' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open the ticket: Buy 1 x 25,900 CE' }))
+    const open = ticket.now
+    act(() => {
+      open?.onSend?.()
+      // The phone's Back, before any answer.
+      open?.onOpenChange(false)
+    })
+    expect(screen.getAllByRole('listitem')[0]).toHaveAttribute('data-trade-state', 'unconfirmed')
+    act(() => open?.onSuccess?.('1'))
+    expect(screen.getAllByRole('listitem')[0]).toHaveAttribute('data-trade-state', 'placed')
+    expect(
+      screen.getByRole('button', { name: 'Open the ticket: Sell 2 x 26,000 CE' })
+    ).toBeInTheDocument()
+  })
+
+  it('a refusal the app answered, then the ticket closed, reads as not placed', () => {
+    render(routed(<TradeLegs legs={legsOf(SPREAD)} sandbox={false} />))
+    fireEvent.click(screen.getByRole('button', { name: 'Trade the legs' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open the ticket: Buy 1 x 25,900 CE' }))
+    act(() => {
+      ticket.now?.onSend?.()
+      ticket.now?.onError?.('Not enough funds', 'refused')
+    })
+    // Nothing was sent: the ticket stays, to put the figures right.
+    expect(ticket.now).not.toBeNull()
+    act(() => ticket.now?.onOpenChange(false))
+    const row = screen.getAllByRole('listitem')[0]
+    expect(within(row).getByText('Not placed: the order was refused')).toBeInTheDocument()
+  })
+
+  // Review M3 and L2.
+  it('remembers what a run placed: a second run of the same legs says which and when', () => {
+    vi.setSystemTime(new Date(2026, 11, 7, 10, 42, 0))
+    render(routed(<TradeLegs legs={legsOf(SPREAD)} sandbox={false} />))
+    fireEvent.click(screen.getByRole('button', { name: 'Trade the legs' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open the ticket: Buy 1 x 25,900 CE' }))
+    act(() => {
+      ticket.now?.onSend?.()
+      ticket.now?.onSuccess?.('1')
+      ticket.now?.onOpenChange(false)
+    })
+    // The button that ends a run is not the word for a stop order.
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'End run' }))
+    expect(
+      screen.getByText(/Buy 1 x 25,900 CE was placed at 10:42 already\. Trading the legs again/)
+    ).toBeInTheDocument()
+    vi.setSystemTime(new Date(2026, 11, 7, 10, 44, 0))
+    fireEvent.click(screen.getByRole('button', { name: 'Trade the legs' }))
+    const rows = screen.getAllByRole('listitem')
+    expect(within(rows[0]).getByText('Next · placed at 10:42 already')).toBeInTheDocument()
+    expect(within(rows[1]).getByText('Waiting')).toBeInTheDocument()
   })
 
   it('other legs start again: nothing placed of the old set is carried over', () => {

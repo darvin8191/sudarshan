@@ -77,6 +77,7 @@ import { holdTouchMoves } from '@/sudarshan/touchHold'
 import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
 import { useOpenGuard } from '@/sudarshan/watchlist/openGuard'
 import { showToast } from '@/utils/toast'
+import { AtmStrip } from './AtmStrip'
 import {
   type FeedConfig,
   type InstrumentInfo,
@@ -86,6 +87,7 @@ import {
   loadPreviousOi,
   searchSymbols,
 } from './api'
+import { stripChain } from './atmStrip'
 import { ChainLink } from './ChainLink'
 import { DepthSheet, DepthStrip } from './DepthStrip'
 import { DrawingSheet } from './DrawingSheet'
@@ -140,10 +142,9 @@ import {
 } from './prefs'
 import { changeOn, PriceStore, priceQuiet, tickLine } from './prices'
 import { SidewaysStrip } from './SidewaysStrip'
-import { AtmStrip } from './AtmStrip'
-import { stripChain } from './atmStrip'
 import { StudyLegend } from './StudyLegend'
 import { StyleSheet } from './StyleSheet'
+import { useShortScreen } from './shortScreen'
 import { TimeframeSheet } from './TimeframeSheet'
 // SUDARSHAN M14.8: a trade opened from its sheet, marked on the chart.
 import { TripMarkSheet } from './TripMarkSheet'
@@ -567,6 +568,7 @@ const ChartScreen = memo(function ChartScreen({
   // SUDARSHAN M4.15 N13.2: the index's ATM call and put under its chart, on unless turned off here.
   const [atmStrip, setAtmStrip] = useState(readAtmStrip)
   const hasStrip = stripChain(symbol, exchange) !== null
+  const shortScreen = useShortScreen()
   const drag = useLineDrag({
     owner,
     surface,
@@ -905,6 +907,81 @@ const ChartScreen = memo(function ChartScreen({
           },
         }
       : null
+  // SUDARSHAN (v0.23.0 phone review M1): the settings rows under the chart. On a short screen
+  // they are shown in the Chart style sheet instead, so the chart keeps a usable height.
+  const settingsRows = (
+    <>
+      <div className="flex min-h-12 items-center justify-between gap-3">
+        {wake.supported ? (
+          <label className="flex min-h-12 items-center gap-2 text-sm font-medium">
+            <SunMedium aria-hidden="true" className="size-4 text-muted-foreground" />
+            Keep screen on
+            <Switch
+              checked={wake.on}
+              onCheckedChange={wake.setOn}
+              aria-describedby={wake.refused ? 'chart-wake-refused' : undefined}
+            />
+          </label>
+        ) : (
+          <span />
+        )}
+        <Link
+          to={chartHref(symbol, exchange)}
+          className="inline-flex min-h-12 items-center text-sm font-semibold text-primary underline-offset-4 hover:underline"
+        >
+          Open in full terminal
+        </Link>
+      </div>
+      {!quoteOnly && !gone && (
+        <label className="flex min-h-12 items-center justify-between gap-3 py-1 text-sm font-medium">
+          <span className="flex min-w-0 items-center gap-2">
+            <GripVertical aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+            <span className="min-w-0">
+              Move orders by dragging
+              <span className="block text-xs font-medium text-[color:var(--text-tertiary)]">
+                {dragOrders
+                  ? "On: press an order's label on the chart, then slide it. It asks before it changes anything."
+                  : 'Off'}
+              </span>
+            </span>
+          </span>
+          <Switch
+            checked={dragOrders}
+            onCheckedChange={(on) => {
+              saveDragOrders(on)
+              setDragOrders(on)
+            }}
+          />
+        </label>
+      )}
+      {hasStrip && (
+        <label className="flex min-h-12 items-center justify-between gap-3 py-1 text-sm font-medium">
+          <span className="min-w-0">
+            Options under an index chart
+            <span className="block text-xs font-medium text-[color:var(--text-tertiary)]">
+              {atmStrip ? 'On: the at-the-money call and put, nearest expiry' : 'Off'}
+            </span>
+          </span>
+          <Switch
+            checked={atmStrip}
+            onCheckedChange={(on) => {
+              saveAtmStrip(on)
+              setAtmStrip(on)
+            }}
+          />
+        </label>
+      )}
+      {wake.refused && (
+        <output
+          id="chart-wake-refused"
+          className="block pb-2 text-xs font-medium text-[color:var(--warning-text)]"
+        >
+          The phone would not keep the screen on. If battery saver is on, turn it off, then switch
+          this on again.
+        </output>
+      )}
+    </>
+  )
   return (
     <Screen>
       {sideways ? (
@@ -1009,7 +1086,7 @@ const ChartScreen = memo(function ChartScreen({
             <button
               type="button"
               onClick={() => openSheet({ sheet: 'style' })}
-              aria-label={`Chart style: ${styleOf(style).label}`}
+              aria-label={`${shortScreen ? 'Chart style and settings' : 'Chart style'}: ${styleOf(style).label}`}
               className="inline-flex h-12 min-w-12 items-center gap-1.5 rounded-full px-3 text-sm font-semibold hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <ChromeIcon id={styleOf(style).glyph} size={18} className="shrink-0" />
@@ -1097,78 +1174,7 @@ const ChartScreen = memo(function ChartScreen({
 
       {!sideways && (
         <footer className="shrink-0 border-t bg-card px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-          <div className="flex min-h-12 items-center justify-between gap-3">
-            {wake.supported ? (
-              <label className="flex min-h-12 items-center gap-2 text-sm font-medium">
-                <SunMedium aria-hidden="true" className="size-4 text-muted-foreground" />
-                Keep screen on
-                <Switch
-                  checked={wake.on}
-                  onCheckedChange={wake.setOn}
-                  aria-describedby={wake.refused ? 'chart-wake-refused' : undefined}
-                />
-              </label>
-            ) : (
-              <span />
-            )}
-            <Link
-              to={chartHref(symbol, exchange)}
-              className="inline-flex min-h-12 items-center text-sm font-semibold text-primary underline-offset-4 hover:underline"
-            >
-              Open in full terminal
-            </Link>
-          </div>
-          {!quoteOnly && !gone && (
-            <label className="flex min-h-12 items-center justify-between gap-3 py-1 text-sm font-medium">
-              <span className="flex min-w-0 items-center gap-2">
-                <GripVertical
-                  aria-hidden="true"
-                  className="size-4 shrink-0 text-muted-foreground"
-                />
-                <span className="min-w-0">
-                  Move orders by dragging
-                  <span className="block text-xs font-medium text-[color:var(--text-tertiary)]">
-                    {dragOrders
-                      ? "On: press an order's label on the chart, then slide it. It asks before it changes anything."
-                      : 'Off'}
-                  </span>
-                </span>
-              </span>
-              <Switch
-                checked={dragOrders}
-                onCheckedChange={(on) => {
-                  saveDragOrders(on)
-                  setDragOrders(on)
-                }}
-              />
-            </label>
-          )}
-          {hasStrip && (
-            <label className="flex min-h-12 items-center justify-between gap-3 py-1 text-sm font-medium">
-              <span className="min-w-0">
-                Options under an index chart
-                <span className="block text-xs font-medium text-[color:var(--text-tertiary)]">
-                  {atmStrip ? 'On: the at-the-money call and put, nearest expiry' : 'Off'}
-                </span>
-              </span>
-              <Switch
-                checked={atmStrip}
-                onCheckedChange={(on) => {
-                  saveAtmStrip(on)
-                  setAtmStrip(on)
-                }}
-              />
-            </label>
-          )}
-          {wake.refused && (
-            <output
-              id="chart-wake-refused"
-              className="block pb-2 text-xs font-medium text-[color:var(--warning-text)]"
-            >
-              The phone would not keep the screen on. If battery saver is on, turn it off, then
-              switch this on again.
-            </output>
-          )}
+          {!shortScreen && settingsRows}
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -1337,7 +1343,9 @@ const ChartScreen = memo(function ChartScreen({
           saveStyle(next)
           closeSheet()
         }}
-      />
+      >
+        {shortScreen && !sideways ? settingsRows : null}
+      </StyleSheet>
       <TimeframeSheet
         open={sheet?.sheet === 'timeframe'}
         onOpenChange={(open) => !open && closeSheet()}

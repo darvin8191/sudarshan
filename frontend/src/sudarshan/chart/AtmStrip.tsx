@@ -197,7 +197,9 @@ export function AtmStrip({
           closed ? ', market closed' : old ? ', not current' : ''
         }. Open its sheet`}
         className={cn(
-          'flex h-12 min-w-12 flex-col justify-center rounded-[0.75rem] px-2 leading-tight outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring',
+          // px-1 and the tighter gaps here: a four-digit price with its change fits the chip at
+          // 320 px with Larger text (v0.23.0 phone review L7; it overran by 2 px).
+          'flex h-12 min-w-12 flex-col justify-center rounded-[0.75rem] px-1 leading-tight outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring',
           compact ? 'shrink-0' : 'min-w-0 flex-1',
           grey && 'text-[color:var(--stale)]'
         )}
@@ -206,7 +208,7 @@ export function AtmStrip({
           {name}
           {old && <Clock aria-hidden="true" className="size-3 shrink-0" />}
         </span>
-        <span className="flex items-center gap-1 text-xs font-semibold whitespace-nowrap">
+        <span className="flex items-center gap-0.5 text-xs font-semibold whitespace-nowrap">
           {ltp === null ? '—' : `₹${formatPrice(ltp)}`}
           {percent !== null && !compact && (
             <span
@@ -232,9 +234,12 @@ export function AtmStrip({
       data-atm-strip={String(mine.strike)}
       className="shrink-0 border-b bg-card"
     >
-      <div className="flex items-center gap-1 px-2">
+      <div className="flex items-center gap-0.5 px-1">
         {chips[0]}
-        <span className="shrink-0 px-1 text-center text-[0.6875rem] leading-tight font-semibold text-[color:var(--text-secondary)]">
+        <span
+          data-atm-expiry="true"
+          className="shrink-0 px-0.5 text-center text-xs leading-tight font-semibold text-[color:var(--text-secondary)]"
+        >
           Expiry
           <br />
           {expiryDay(expiry.date)}

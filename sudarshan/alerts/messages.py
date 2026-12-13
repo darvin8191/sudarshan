@@ -202,8 +202,11 @@ def excess_line(symbol: str, held: int, stop: bool, covered: int, excess: int, t
     name = instrument(symbol, today)
     side, way = ("SELL", "short") if held > 0 else ("BUY", "long")
     kind = "stops" if stop else "limit orders"
+    # A short is said as a trader says it (v0.23.0 server review L5), never "you hold".
+    have = f"you hold {quantity(abs(held))}" if held > 0 else f"you are short {quantity(abs(held))}"
+    label = "More than you hold" if held > 0 else "More than you are short"
     return (
-        f"More than you hold: {name}: you hold {quantity(abs(held))}, but {side} {kind} for "
+        f"{label}: {name}: {have}, but {side} {kind} for "
         f"{quantity(covered)} are working. The extra {quantity(excess)} would open a {way} "
         "position. Cancel or reduce one in Orders."
     )

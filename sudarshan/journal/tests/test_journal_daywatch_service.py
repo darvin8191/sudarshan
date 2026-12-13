@@ -714,3 +714,175 @@ def test_a_level_reached_while_a_price_was_old_is_told_at_the_minute_once_the_fe
             await closed(rig)
 
     assert scenario(rig, go) == 0 and len(notices(rig)) == 1
+
+
+# ---- v0.23.0 server review: H1, H2, L1, M3 ----------------------------------------------------
+HEALTH = {"started_at": "one", "subscriptions_live": True, "last_message_age_s": 1.0}
+
+
+def test_a_last_session_price_is_not_fresh_at_the_open_and_no_level_is_judged_on_it(rig):  # noqa: F811
+    """Review H1, the reviewer's own probe. Long 65 from 90.00 on Friday, last heard at 104.00
+    at Friday's close; the journal ran over the weekend and the feed never restarted. Levels:
+    profit 800.00, gave back 50% once above 500.00. On Monday the 09:15 minute ends before the
+    first tick: the figure from the entry (+910.00) is not fresh, is not the day's best and
+    tells nothing. The first tick (104.00, previous close 100.00) makes the day +260.00."""
+    seed(rig.svc.store, [("entry", 65, 900_000, BEFORE, "10:00:00")])
+
+    async def go():
+        rig.now = ist_ms(BEFORE, "15:29:00")
+        watch = await made(rig)
+        try:
+            await op(rig, "day_levels_set", version=1, profit_paise=80_000, giveback_pct=50,
+                     giveback_floor_paise=50_000)  # fmt: skip
+            excursions_for(rig.svc).claimed = (KEY,)
+            watch.on_health(HEALTH)
+            rig.now = ist_ms(BEFORE, "15:29:30")
+            watch.on_tick(KEY, tick(104.0, cp=95.0))
+            await settle(watch)
+            friday = len(notices(rig))
+            at(rig, "09:15:20")
+            watch.on_health(HEALTH)  # the feed is delivering and holds the key
+            at(rig, "09:16:00")
+            row = await watch.minute_end()
+            await settle(watch)
+            opening = (dict(watch.figure or {}), watch.state["best"], row, len(notices(rig)))
+            at(rig, "09:16:10")
+            watch.on_tick(KEY, tick(104.0, cp=100.0))
+            await settle(watch)
+            return friday, opening, dict(watch.figure), watch.state["best"], len(notices(rig))
+        finally:
+            await closed(rig)
+
+    friday, (figure, best, row, told), first, best_after, told_after = scenario(rig, go)
+    assert figure == {} or figure["fresh"] is False
+    assert best is None and told == friday  # nothing judged, nothing recorded as the best
+    assert row is None or (row["complete"] is False and row["high_paise"] is None)
+    assert (first["pnl_paise"], first["fresh"], first["approximate"]) == (26_000, True, False)
+    assert best_after[0] == 26_000 and told_after == friday
+
+
+def test_two_carried_trades_one_ticked_the_other_still_at_the_last_sessions_price(rig):  # noqa: F811
+    """Review H1, the usual morning: the first tick of one refreshes the figure while the
+    other still holds Friday's price, vouched by the feed's health message. It waits."""
+    seed(rig.svc.store, [("entry", 65, 900_000, BEFORE, "10:00:00")])
+    seed(rig.svc.store, [("entry", 65, 900_000, BEFORE, "10:00:00")], key=OTHER)
+
+    async def go():
+        rig.now = ist_ms(BEFORE, "15:29:30")
+        watch = await made(rig)
+        try:
+            excursions_for(rig.svc).claimed = (KEY, OTHER)
+            watch.on_health(HEALTH)
+            watch.on_tick(KEY, tick(104.0, cp=95.0))
+            watch.on_tick(OTHER, tick(104.0, cp=95.0))
+            at(rig, "09:15:02")
+            await watch.sync()
+            watch.on_health(HEALTH)
+            watch.on_tick(KEY, tick(104.0, cp=100.0))
+            return dict(watch.figure), watch.state["best"], rig.svc.counts["day_watch"]
+        finally:
+            await closed(rig)
+
+    figure, best, said = scenario(rig, go)
+    assert figure["fresh"] is False and figure["waiting"] == 1 and best is None
+    assert said == "waiting for a price on 1 open trade"
+
+
+def test_after_the_close_a_price_last_heard_on_an_earlier_day_is_not_todays(rig):  # noqa: F811
+    """Review L1: the feed was down across the session. After the close the only price is
+    Friday's: the figure waits, and no level is judged on it."""
+    seed(rig.svc.store, [("entry", 65, 900_000, BEFORE, "10:00:00")])
+    rig.feed.down = False
+    rig.feed.ticks[KEY] = {"ltp": 40.0, "cp": 95.0, "ts_recv": ist_ms(BEFORE, "15:29:50")}
+
+    async def go():
+        at(rig, "16:10:00")
+        watch = await made(rig)
+        try:
+            await op(rig, "day_levels_set", version=1, loss_paise=5_000)
+            figure = watch.refresh(rig.now)
+            await settle(watch)
+            return figure
+        finally:
+            await closed(rig)
+
+    figure = scenario(rig, go)
+    assert figure["fresh"] is False and figure["waiting"] == 1 and notices(rig) == []
+
+
+def test_a_kept_tick_of_an_earlier_session_gives_a_price_but_never_todays_previous_close(rig):  # noqa: F811
+    """Review H2, the reviewer's probe. Thursday closed 95, Friday 100. The journal starts on
+    Monday at 08:00 and the feed's kept tick is Friday's (ltp 100, cp 95). Its ``cp`` is the
+    close before Friday: not today's. The first tick of today (104, cp 100) gives it."""
+    seed(rig.svc.store, [("entry", 65, 900_000, BEFORE, "10:00:00")])
+    rig.feed.down = False
+    rig.feed.ticks[KEY] = {"ltp": 100.0, "cp": 95.0, "ts_recv": ist_ms(BEFORE, "15:29:50")}
+
+    async def go():
+        at(rig, "08:00:00")
+        watch = await made(rig)
+        try:
+            early = (dict(watch.bases), watch.prices.get(KEY, (None,))[0])
+            at(rig, "09:15:05")
+            watch.on_tick(KEY, tick(104.0, cp=100.0))
+            at(rig, "09:16:00")
+            await watch.minute_end()
+            kept = rig.svc.store.read(OWNER, lambda tx: tx.day_bases("live", DAY))
+            return early, dict(watch.figure), dict(watch.bases), dict(kept)
+        finally:
+            await closed(rig)
+
+    early, figure, bases, kept = scenario(rig, go)
+    assert early == ({}, 1_000_000)  # a price only
+    assert (figure["pnl_paise"], figure["approximate"]) == (26_000, False)
+    assert bases == {KEY: 1_000_000} and kept == {KEY: 1_000_000}
+
+
+def test_a_level_kept_but_not_announced_is_tried_again_also_after_a_restart(rig, monkeypatch):  # noqa: F811
+    """Review M3: the spool line could not be written. The row is kept, but the level has not
+    spoken: it is tried again after the pause, and a process that starts again in between
+    reads the row as not spoken and announces it. One line in the end."""
+    seed(rig.svc.store, [("entry", 65, 1_000_000, DAY, "10:01:00")])
+    real, refused = reports.announce_report, []
+
+    async def no_spool(*args, **kwargs):
+        if len(refused) < 2:
+            refused.append(1)
+            return False
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(reports, "announce_report", no_spool)
+
+    async def go():
+        at(rig, "10:31:05")
+        watch = await made(rig)
+        try:
+            await op(rig, "day_levels_set", version=1, loss_paise=10_000)
+            watch.on_tick(KEY, tick(98.0))
+            await settle(watch)
+            first = (dict(watch.spoken), len(notices(rig)), len(lines(rig)),
+                     notices(rig)[0]["announced_ms"], (await op(rig, "day_levels_get"))["spoken"])  # fmt: skip
+            at(rig, "10:32:10")
+            watch.on_tick(KEY, tick(98.0))  # after the pause: tried again, refused again
+            await settle(watch)
+            second = (dict(watch.spoken), len(lines(rig)))
+            # the process starts again: the row is there, but it never spoke
+            rig.svc.parts.pop("daywatch")
+            again = DayWatch(rig.svc)
+            at(rig, "10:40:00")
+            await again.sync()
+            unspoken = dict(again.spoken)
+            again.on_tick(KEY, tick(98.0))
+            await settle(again)
+            again.on_tick(KEY, tick(97.0))
+            await settle(again)
+            return first, second, unspoken, dict(again.spoken)
+        finally:
+            await closed(rig)
+
+    first, second, unspoken, spoken = scenario(rig, go)
+    assert first == ({}, 1, 0, None, [])  # kept, not announced, not spoken
+    assert second == ({}, 0)
+    assert unspoken == {} and spoken == {"loss": 10_000}
+    (row,) = notices(rig)
+    assert row["announced_ms"] is not None and len(lines(rig)) == 1

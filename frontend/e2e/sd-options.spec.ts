@@ -1313,6 +1313,52 @@ test.describe('the payoff of picked legs: margin, and Trade the legs (N11.3)', (
     expect(seen.orders, 'no order was sent').toBe(0)
   })
 
+  // v0.23.0 review H1: the Place is cut with no answer, as a timeout is; the order may have
+  // reached Upstox. It read "Skipped: no order sent" and offered the sold leg.
+  for (const size of [
+    { name: '360 x 800', width: 360, height: 800, larger: false },
+    { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true },
+  ])
+    test(`${size.name}: a Place that got no answer reads Not confirmed, and the next leg waits`, async ({ page }, info) => {
+      await page.setViewportSize({ width: size.width, height: size.height })
+      if (size.larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      const { seen } = await serve(page, OPEN, PICKS_PATH, PAYOFF_HEADING)
+      let cut = 0
+      await page.route('**/api/v1/placeorder', (route) => {
+        cut += 1
+        return route.abort('timedout')
+      })
+      await page.getByRole('button', { name: 'Trade the legs' }).tap()
+      await page.getByRole('button', { name: 'Open the ticket: Buy 1 x 25,900 CE' }).tap()
+      const ticket = page.getByRole('dialog').filter({ hasText: 'NIFTY17NOV2625900CE' })
+      await expect(ticket).toBeVisible()
+      await page.clock.runFor(600)
+      await ticket.getByRole('button', { name: 'Place BUY Order' }).tap()
+      // The ticket closes by itself, and the leg says what is known.
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      const leg = page.locator('[data-trade-state="unconfirmed"]')
+      await expect(leg).toContainText('Not confirmed: check Orders before placing this leg again')
+      await expect(page.getByText(/Skipped/)).toHaveCount(0)
+      await expect(page.getByText('timeout exceeded')).toHaveCount(0)
+      await expect(page.getByRole('button', { name: /Open the ticket/ })).toHaveCount(0)
+      await expect(page.locator('[data-trade-unsure]')).toContainText(
+        'Buy 1 x 25,900 CE is not confirmed: it may have reached Upstox. Check Orders before the next leg.'
+      )
+      const checks = await pageChecks(page)
+      expect(checks.sideways, 'no sideways scroll').toBe(false)
+      expect(checks.small, 'targets under 48 x 48').toEqual([])
+      await page.screenshot({ path: info.outputPath(`payoff-trade-unconfirmed-${size.width}.png`), fullPage: true })
+      await page.getByRole('button', { name: 'I have checked Orders: go on' }).tap()
+      await expect(page.getByRole('button', { name: 'Open the ticket: Sell 1 x 26,000 CE' })).toBeVisible()
+      // The button that ends the run is not the word for a stop order (review L2).
+      await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0)
+      await page.getByRole('button', { name: 'End run' }).tap()
+      // A second run says what the first may have placed (review M3).
+      await expect(page.locator('[data-trade-earlier]')).toContainText(/Buy 1 x 25,900 CE was sent at \d\d:\d\d, not confirmed/)
+      expect(cut, 'Place was sent once').toBe(1)
+      expect(seen.orders, 'and nothing else was').toBe(0)
+    })
+
   test('at 320 px the margin line and the legs wrap whole', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 })
     await serve(page, OPEN, PICKS_PATH, PAYOFF_HEADING)
@@ -1326,6 +1372,88 @@ test.describe('the payoff of picked legs: margin, and Trade the legs (N11.3)', (
 
 test.describe('picked legs on the Chain tab: a side and lots, and Payoff (N11.4)', () => {
   const PICKS = '/options/NFO/NIFTY?picks=NFO:NIFTY17NOV2625900CE*1,NFO:NIFTY17NOV2626000CE*1'
+
+  // v0.23.0 review H3 and M2. The bar stuck at the very top, under the app bar, and the cases
+  // below passed because Playwright scrolls a chip into view before it taps. Here nothing is
+  // scrolled for the check: what is at each target's own centre must be that target.
+  for (const size of [
+    { name: '360 x 800', width: 360, height: 800, larger: false },
+    { name: '360 x 800 with Larger text', width: 360, height: 800, larger: true },
+    { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true },
+  ])
+    test(`${size.name}: the picked bar sticks below the app bar, its chips and actions whole at their own centres`, async ({ page }, info) => {
+      await page.setViewportSize({ width: size.width, height: size.height })
+      if (size.larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      await serve(page, OPEN, PICKS)
+      await expect(page.locator('[data-pick-chip]')).toHaveCount(2)
+      // The chain opens scrolled to the money; scroll further so the bar is surely stuck.
+      await page.evaluate(() => window.scrollBy(0, 400))
+      await page.clock.runFor(300)
+      const found = await page.evaluate(() => {
+        // The app bar is the last thing in the app's sticky header: its bottom is the header's.
+        const header = document.querySelector('nav') as HTMLElement
+        const bar = document.querySelector('[data-picked-bar]') as HTMLElement
+        const headerBottom = header.getBoundingClientRect().bottom
+        const box = bar.getBoundingClientRect()
+        const targets = [...bar.querySelectorAll<HTMLElement>('[data-pick-chip], :scope > div > button, :scope > div > a')]
+        return {
+          scrolled: window.scrollY,
+          headerBottom,
+          top: box.top,
+          height: box.height,
+          targets: targets.map((el) => {
+            const r = el.getBoundingClientRect()
+            const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+            // Every corner of the target, a pixel inside it, is the target too: none of it is covered.
+            const corners = [
+              [r.left + 1, r.top + 1],
+              [r.right - 1, r.top + 1],
+              [r.left + 1, r.bottom - 1],
+              [r.right - 1, r.bottom - 1],
+            ].every(([x, y]) => {
+              const hit = document.elementFromPoint(x, y)
+              return hit !== null && (hit === el || el.contains(hit) || bar.contains(hit))
+            })
+            return {
+              name: (el.textContent ?? '').replace(/\s+/g, ' ').trim(),
+              centre: at !== null && (at === el || el.contains(at)),
+              corners,
+              top: r.top,
+              right: r.right,
+              width: r.width,
+              height: r.height,
+              cut: el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1,
+            }
+          }),
+        }
+      })
+      await page.screenshot({ path: info.outputPath(`picked-bar-${size.width}${size.larger ? 'L' : ''}.png`) })
+      expect(found.scrolled, 'the page is scrolled').toBeGreaterThan(100)
+      expect(found.top, 'the bar is below the app bar').toBeGreaterThanOrEqual(found.headerBottom - 0.5)
+      expect(found.top, 'and stuck right under it').toBeLessThan(found.headerBottom + 2)
+      expect(found.targets.map((each) => each.name)).toEqual([
+        'Buy 1 x 25,900 CE, change side or lots',
+        'Buy 1 x 26,000 CE, change side or lots',
+        'Chart together',
+        'Payoff',
+        'Clear',
+      ])
+      for (const each of found.targets) {
+        expect(each.centre, `${each.name}: what is at its centre is itself`).toBe(true)
+        expect(each.corners, `${each.name}: no corner is covered`).toBe(true)
+        expect(each.top, `${each.name}: below the app bar`).toBeGreaterThanOrEqual(found.headerBottom - 0.5)
+        expect(each.right, `${each.name}: inside the screen`).toBeLessThanOrEqual(size.width)
+        expect(each.height, `${each.name}: 48 px tall`).toBeGreaterThanOrEqual(48)
+        expect(each.width, `${each.name}: 48 px wide`).toBeGreaterThanOrEqual(48)
+        expect(each.cut, `${each.name}: its words are whole`).toBe(false)
+      }
+      // Review M2: far less than a third of the screen (it was 241 px of 640).
+      expect(found.height, 'the bar is short').toBeLessThanOrEqual(size.height * 0.2)
+      // A tap at a chip's own centre, with nothing scrolled for it, opens that chip's sheet.
+      const chip = (await page.locator('[data-pick-chip]').nth(1).boundingBox()) as { x: number; y: number; width: number; height: number }
+      await page.touchscreen.tap(chip.x + chip.width / 2, chip.y + chip.height / 2)
+      await expect(page.getByRole('dialog', { name: '26,000 CE' })).toBeVisible()
+    })
 
   for (const size of [
     { name: '360 x 800', width: 360, height: 800 },

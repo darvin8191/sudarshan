@@ -14,13 +14,19 @@ are ``core/daywatch.py``; this module only gathers what the rule is given.
   until its exchange's session has started (before that the feed still shows yesterday's move),
   so nothing is recorded or judged between midnight and the open.
 * **The previous close** of a carried trade is the feed's own (``cp`` on a tick), kept in
-  ``day_base`` the first time it is seen after the session started, so a restart or a trade
-  closed since reads the same figure. Without one the trade is measured from its entry average
-  and the figure is marked approximate.
+  ``day_base`` the first time it is seen on a tick received today at or after the session's
+  start, so a restart or a trade closed since reads the same figure. A tick the feed kept from
+  an earlier session gives a price only: its ``cp`` is the close before that session (v0.23.0
+  review H2). Without a previous close an open carried trade waits while its session is open:
+  the figure measured from its entry average is marked approximate and is never judged or
+  recorded as the day's best or worst (review H1).
 * **How old a price is.** A price counts from the last time the feed sent it, or from the feed's
   last health message that says its market data connection is delivering, while the key is in
   the claim the feed accepted and was heard from since the feed last started: a contract that
   has not traded for two minutes still has its last price, a feed that went quiet does not.
+  Only a price received in today's session is vouched for, or counts at all: at the open the
+  last session's price is not the price (review H1), and after the close a price the feed last
+  sent on an earlier day is not either (review L1).
 * **A key with no price** (a restart, a trade opened a second ago) is asked of the feed's
   snapshot once: a first snapshot, never a poll.
 * **Rows.** A minute is written only when its figure, its count of open trades or its complete
@@ -135,6 +141,11 @@ class DayWatch:
             return ist_clock(now)[0] >= UNKNOWN_START_HOUR
         return span is not False and now >= span[0]
 
+    def _today(self, key: str, at: int, now: int) -> bool:
+        """Whether ``at`` is in the key's session of today or after it: the instant a price or a
+        previous close must have been received at to say anything about today."""
+        return at > 0 and ist_day(at) == ist_day(now) and self._started(key, at)
+
     def _open(self, key: str, now: int) -> bool:
         span = self._span(key, ist_day(now))
         if span is None:
@@ -142,8 +153,10 @@ class DayWatch:
         return span is not False and span[0] <= now < span[1]
 
     # ---- ticks ---------------------------------------------------------------------------------
-    def _take(self, key: str, tick: Any, at: int) -> bool:
-        """One tick's price and previous close; True when something was taken."""
+    def _take(self, key: str, tick: Any, at: int, now: int | None = None) -> bool:
+        """One tick's price and previous close; True when something was taken. ``at`` is when
+        the tick was received: a previous close is taken only from one received today at or
+        after the session's start (review H2)."""
         if not isinstance(tick, dict):
             return False
         price = price_u(tick.get("ltp"))
@@ -151,7 +164,8 @@ class DayWatch:
             return False
         self.prices[key] = (price, at)
         close = price_u(tick.get("cp"))
-        if close is not None and key not in self.bases and self._started(key, at):
+        today = self._today(key, at, at if now is None else now)
+        if close is not None and key not in self.bases and today:
             self.bases[key] = close
             self._unsaved[key] = close
         return True
@@ -184,16 +198,19 @@ class DayWatch:
         )
         self.feed_ok_ms = now if delivering else None
 
-    def _price_at(self, key: str) -> tuple[int | None, int | None]:
+    def _price_at(self, key: str, now: int) -> tuple[int | None, int | None, bool]:
+        """The key's price, the instant it counts from, and whether it was received in today's
+        session. The feed's health message vouches only for one that was (review H1)."""
         held = self.prices.get(key)
         if held is None:
-            return None, None
+            return None, None, False
         price, at = held
+        today = self._today(key, at, now)
         tracker = self.service.parts.get("excursions")
         claimed = getattr(tracker, "claimed", None) or ()
-        if self.feed_ok_ms is not None and key in claimed and at >= self.feed_since_ms:
+        if today and self.feed_ok_ms is not None and key in claimed and at >= self.feed_since_ms:
             at = max(at, self.feed_ok_ms)
-        return price, at
+        return price, at, today
 
     # ---- the figure ----------------------------------------------------------------------------
     def _inputs(self, now: int) -> list[dict[str, Any]]:
@@ -203,11 +220,11 @@ class DayWatch:
             key = trip.get("instrument_key") or ""
             if not any(leg["day"] == today for leg in trip["legs"]) and not self._started(key, now):
                 continue  # carried, and its market has not opened today
-            price, at = self._price_at(key)
+            price, at, heard_today = self._price_at(key, now)
             out.append({
                 "mode": MODE, "side": trip["side"], "legs": trip["legs"], "last_u": price,
                 "tick_ms": at, "base_u": self.bases.get(key),
-                "session_open": self._open(key, now),
+                "session_open": self._open(key, now), "price_today": heard_today,
             })  # fmt: skip
         return out
 
@@ -249,7 +266,7 @@ class DayWatch:
         """Keep the level's message in the archive and announce it once (the row's claim). A
         failure gives the level back, to be tried on a later figure."""
         from .jobs.day import day_charges
-        from .reports import archive
+        from .reports import announce_once, archive
 
         store = self.service.store
         try:
@@ -268,9 +285,19 @@ class DayWatch:
                 figure["closed_trades"], charges, best, figure["approximate"],
             )  # fmt: skip
             rows = {"name": name, "level": level, "at_ms": at_ms}
-            await archive(self.service, NOTICE_KIND, f"{day}-{name}-{level}", text, rows,
-                          self.service.clock())  # fmt: skip
-            log.info("day record: the %s level was reached and its message kept", name)
+            now = self.service.clock()
+            report_id, _ = await archive(self.service, NOTICE_KIND, f"{day}-{name}-{level}",
+                                         text, rows, now, announce=False)  # fmt: skip
+            # Kept is not told (review M3): the row's ``announced_ms`` is the claim, so a row
+            # already kept is announced on this try, and one already announced is left alone.
+            told = report_id is not None and (
+                await announce_once(self.service, report_id, NOTICE_KIND, None, False, now)
+                or await _thread(lambda: store.read(OWNER, lambda tx: (
+                    tx.get("report", report_id) or {}).get("announced_ms") is not None))
+            )  # fmt: skip
+            if not told:
+                raise RuntimeError("the level's announcement could not be written")
+            log.info("day record: the %s level was reached and its message announced", name)
         except Exception:
             log.exception("a day's P&L level could not be told; it is tried again in a minute")
             if self.spoken.get(name) == level and self.day == day:
@@ -331,7 +358,9 @@ class DayWatch:
                     tick = ticks.get(key)
                     if key not in self.prices and isinstance(tick, dict):
                         at = tick.get("ts_recv")
-                        self._take(key, tick, at if isinstance(at, int) and 0 < at <= now else 0)
+                        # a kept tick of an earlier session gives a price only (review H2)
+                        heard = at if isinstance(at, int) and 0 < at <= now else 0
+                        self._take(key, tick, heard, now)
             return True
 
     async def _roll(self, today: int, now: int) -> None:

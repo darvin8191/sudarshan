@@ -124,6 +124,55 @@ describe('the books through the rule', () => {
     expect(backed?.answer.targets).toEqual(['H1'])
   })
 
+  // v0.23.0 server review M2: the sale read as a short of 10, and the card said "BUY limit
+  // orders for 50, 40 more than you hold".
+  it('reads a sale from holdings as nothing held: a resting BUY limit is not more than is held', () => {
+    const sold = row({
+      symbol: 'INFY',
+      exchange: 'NSE',
+      product: 'CNC',
+      quantity: -10,
+      day_buy_quantity: 0,
+      day_sell_quantity: 10,
+    })
+    const sale = order({
+      symbol: 'INFY',
+      exchange: 'NSE',
+      product: 'CNC',
+      action: 'SELL',
+      pricetype: 'MARKET',
+      quantity: 10,
+      orderid: 'X1',
+      order_status: 'complete',
+    })
+    const resting = order({
+      symbol: 'INFY',
+      exchange: 'NSE',
+      product: 'CNC',
+      action: 'BUY',
+      pricetype: 'LIMIT',
+      price: 1500,
+      quantity: 50,
+      orderid: 'B1',
+      order_status: 'open',
+    })
+    const entry = coverOfBooks([sold], [sale, resting]).get(instrumentKey('NSE', 'INFY'))
+    expect(entry?.answer.checked).toBe(true)
+    expect(entry?.answer.held).toBe(0)
+    expect(entry?.answer.targets).toEqual([])
+    expect(entry?.answer.excess_target).toBe(0)
+    // The same row as an intraday short is a position, and the BUY limit closes it.
+    const short = coverOfBooks(
+      [{ ...sold, product: 'MIS' }],
+      [
+        { ...sale, product: 'MIS' },
+        { ...resting, product: 'MIS' },
+      ]
+    ).get(instrumentKey('NSE', 'INFY'))
+    expect(short?.answer.targets).toEqual(['B1'])
+    expect(short?.answer.excess_target).toBe(40)
+  })
+
   it('counts a row only against its own product when two products hold the instrument', () => {
     const both = [
       row({ day_buy_quantity: undefined }),

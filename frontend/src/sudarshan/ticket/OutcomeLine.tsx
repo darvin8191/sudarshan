@@ -59,10 +59,13 @@ export function outcomeText(from: PositionTicket, order: OutcomeFields): Outcome
   // A long sold higher brings in more than was paid; a short bought back higher costs more
   // than was received.
   const more = long ? paise > 0 : paise < 0
+  // For a short, "more than you received" is the loss and "less" the profit: said in words too
+  // (v0.23.0 phone review L4), since it reads the other way round from a long.
+  const named = long ? '' : paise > 0 ? ', a profit' : ', a loss'
   const result =
     paise === 0
       ? `for about what ${basis}`
-      : `for about ${rupees(paise)} ${more ? 'more' : 'less'} than ${basis}`
+      : `for about ${rupees(paise)} ${more ? 'more' : 'less'} than ${basis}${named}`
   const extra = order.quantity - closes
   const beyond =
     extra > 0
