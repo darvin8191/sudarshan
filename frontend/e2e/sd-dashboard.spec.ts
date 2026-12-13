@@ -590,6 +590,15 @@ test.describe(`the dashboard at ${WIDTH} x 800`, () => {
     })
   }
 
+  // N16.1 (decision O3): a price socket refused from the start says "Connecting" for 10 s only;
+  // then the P&L card and the index strip say they are not connected to prices, with the time
+  // their figures were read, and the total is greyed, keeping its sign and arrow.
+  test('feed down past the first 10 s: not connected, with the read time, the total greyed', async ({ page }, info) => {
+    await serve(page, STATES[2])
+    await expect(page.getByTestId('status-row')).toHaveAttribute('data-ready', 'true')
+    await notConnectedChecks(page, info.outputPath('feed-down-not-connected.png'))
+  })
+
   test('back from sleep: reconnecting from the first frame, real-time again with the ticks', async ({ page }, info) => {
     const { ticks, hold, release, sockets } = await serve(page, STATES[0])
     await expect(page.locator('[data-feed="live"]').first()).toBeVisible()
@@ -621,6 +630,46 @@ test.describe(`the dashboard at ${WIDTH} x 800`, () => {
     ticks()
     await expect(page.locator('[data-feed="live"]').first()).toBeVisible()
     await expect(page.getByText(/Open · closes 15:30/)).toBeVisible()
+  })
+})
+
+/**
+ * N16.1: the first 10 s say "Connecting"; past them the P&L card's line and the index strip's say
+ * "Not connected to prices · figures read HH:MM:SS", the total greyed with its sign, nothing says
+ * Real-time, the line stays whole inside the screen and nothing scrolls sideways.
+ */
+async function notConnectedChecks(page: Page, shot: string) {
+  const card = page.locator('section[aria-labelledby="sd-pnl-title"]')
+  await expect(card.locator('[data-feed="connecting"]')).toHaveText('Connecting')
+  await expect(page.getByTestId('pnl-total')).not.toHaveClass(/text-muted-foreground/)
+  await page.clock.fastForward(11_000)
+  const line = card.locator('[data-feed="not-connected"]')
+  await expect(line).toHaveText(/^Not connected to prices · figures read 11:00:\d\d$/)
+  await expect(page.locator('section[aria-label="Indices"] [data-feed="not-connected"]')).toHaveText(
+    /^Not connected to prices · figures read 11:00:\d\d$/
+  )
+  await expect(page.getByTestId('pnl-total')).toHaveClass(/text-muted-foreground/)
+  await expect(page.getByTestId('pnl-total')).toContainText('+₹')
+  await expect(page.locator('[data-feed="live"]')).toHaveCount(0)
+  const box = await line.boundingBox()
+  const cardBox = await card.boundingBox()
+  expect(box && cardBox && box.x + box.width <= cardBox.x + cardBox.width + 0.5, 'the line inside its card').toBe(true)
+  const checks = await pageChecks(page)
+  expect(checks.sideways, 'no sideways scroll').toBe(false)
+  expect(checks.small, 'targets under 48 x 48').toEqual([])
+  expect(checks.colourOnly, 'figures told by colour alone').toEqual([])
+  await page.screenshot({ path: shot, fullPage: true })
+}
+
+test.describe('the feed down past the first 10 s at 320 x 640 with Larger text (N16.1)', () => {
+  test.use({ viewport: { width: 320, height: 640 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true })
+
+  test('not connected, with the read time, whole on a narrow phone', async ({ page }, info) => {
+    await keep(page, LARGER)
+    await serve(page, STATES[2])
+    await expect(page.getByTestId('status-row')).toHaveAttribute('data-ready', 'true')
+    await expect(page.locator('html')).toHaveAttribute('data-text', 'large')
+    await notConnectedChecks(page, info.outputPath('feed-down-not-connected-320-large.png'))
   })
 })
 

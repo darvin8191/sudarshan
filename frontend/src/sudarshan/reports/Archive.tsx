@@ -3,6 +3,7 @@ import {
   CalendarDays,
   CalendarRange,
   CheckCheck,
+  ChevronDown,
   CircleHelp,
   CircleSlash,
   Clock,
@@ -16,7 +17,8 @@ import {
   Sunrise,
   Sunset,
 } from 'lucide-react'
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
+import { cn } from '@/lib/utils'
 import { journalData, problemOf, reportFile, saveFile } from '../journal/api'
 import { Problem } from '../journal/parts'
 import type { ReportKind } from '../journal/types'
@@ -215,56 +217,80 @@ export function Archive({ onOpen }: { onOpen: (id: number) => void }) {
   const desk = deskOf(settings.data)
   const deskWords = desk ? DESK_WORDS[desk] : null
   const rows = archive.data
+  // N16.4 (F14): the builds on request wait under one row at the page's foot, so today's report
+  // is the first thing on the page.
+  const [building, setBuilding] = useState(false)
+  const packs = useId()
 
-  return (
-    <div className="flex flex-col gap-3">
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-        <button
-          type="button"
-          className={BUTTON}
-          disabled={build.isPending}
-          onClick={() => build.mutate('fy')}
-        >
-          {build.isPending && build.variables === 'fy' ? (
-            <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
-          ) : (
-            <FileType2 aria-hidden="true" className="size-4" />
-          )}
-          Build the FY pack now
-        </button>
-        <button
-          type="button"
-          className={BUTTON}
-          disabled={build.isPending}
-          onClick={() => build.mutate('monthly')}
-        >
-          {build.isPending && build.variables === 'monthly' ? (
-            <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
-          ) : (
-            <CalendarDays aria-hidden="true" className="size-4" />
-          )}
-          Build this month&rsquo;s statement now
-        </button>
-        <button
-          type="button"
-          className={BUTTON}
-          disabled={build.isPending}
-          onClick={() => build.mutate('records')}
-        >
-          {build.isPending && build.variables === 'records' ? (
-            <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
-          ) : (
-            <FolderArchive aria-hidden="true" className="size-4" />
-          )}
-          Build the records pack now
-        </button>
-      </div>
+  const builds = (
+    <section aria-label="Build a pack" className="flex flex-col gap-2">
+      <button
+        type="button"
+        aria-expanded={building}
+        aria-controls={packs}
+        onClick={() => setBuilding(!building)}
+        className={cn(BUTTON, 'w-full justify-between')}
+      >
+        <span className="inline-flex items-center gap-2">
+          <FolderArchive aria-hidden="true" className="size-4" />
+          Build a pack
+        </span>
+        <ChevronDown aria-hidden="true" className={cn('size-4', building && 'rotate-180')} />
+      </button>
+      {building && (
+        <div id={packs} className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <button
+            type="button"
+            className={BUTTON}
+            disabled={build.isPending}
+            onClick={() => build.mutate('fy')}
+          >
+            {build.isPending && build.variables === 'fy' ? (
+              <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+            ) : (
+              <FileType2 aria-hidden="true" className="size-4" />
+            )}
+            Build the FY pack now
+          </button>
+          <button
+            type="button"
+            className={BUTTON}
+            disabled={build.isPending}
+            onClick={() => build.mutate('monthly')}
+          >
+            {build.isPending && build.variables === 'monthly' ? (
+              <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+            ) : (
+              <CalendarDays aria-hidden="true" className="size-4" />
+            )}
+            Build this month&rsquo;s statement now
+          </button>
+          <button
+            type="button"
+            className={BUTTON}
+            disabled={build.isPending}
+            onClick={() => build.mutate('records')}
+          >
+            {build.isPending && build.variables === 'records' ? (
+              <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+            ) : (
+              <FolderArchive aria-hidden="true" className="size-4" />
+            )}
+            Build the records pack now
+          </button>
+        </div>
+      )}
       {build.isError && <Problem>{problemOf(build.error).message}</Problem>}
       {asked && !build.isError && (
         <output className="block text-sm text-[color:var(--text-secondary)]">
-          Asked for the {ASKED[asked] ?? 'report'}. It appears below when it is ready.
+          Asked for the {ASKED[asked] ?? 'report'}. It appears in the list when it is ready.
         </output>
       )}
+    </section>
+  )
+
+  return (
+    <div className="flex flex-col gap-3">
       {desk && desk !== 'on' && deskWords && (
         <p
           className="flex items-start gap-1.5 text-sm text-[color:var(--text-secondary)]"
@@ -300,6 +326,7 @@ export function Archive({ onOpen }: { onOpen: (id: number) => void }) {
             ))}
         </ul>
       )}
+      {builds}
     </div>
   )
 }

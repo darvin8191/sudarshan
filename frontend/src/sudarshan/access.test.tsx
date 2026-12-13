@@ -45,9 +45,9 @@ describe('priceAccessOf', () => {
 })
 
 describe('AccessNotice', () => {
-  const show = (state: 'checking' | 'upstox-logged-out' | 'no-api-key' | 'ready') =>
+  const show = (state: 'checking' | 'upstox-logged-out' | 'no-api-key' | 'ready', path = '/') =>
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>
         <AccessNotice
           access={state === 'ready' ? { state, apiKey: 'k' } : { state, apiKey: null }}
         />
@@ -59,16 +59,34 @@ describe('AccessNotice', () => {
     expect(screen.getByText('Checking your login')).toBeInTheDocument()
     expect(screen.queryByText(/API key/)).toBeNull()
   })
-  it('Upstox logged out: says so, with Auto login and Dashboard links', () => {
+  it('Upstox logged out: says so, and reconnects from here, with Auto login and Dashboard links', () => {
     show('upstox-logged-out')
-    expect(screen.getByText(/Upstox is not logged in today/)).toBeInTheDocument()
+    expect(
+      screen.getByText('Upstox is not logged in today, so there are no prices.')
+    ).toBeInTheDocument()
+    // N16.2: the dashboard card's own Reconnect, on the screen itself.
+    expect(screen.getByRole('link', { name: 'Reconnect' })).toHaveAttribute('href', '/broker')
     expect(screen.getByRole('link', { name: 'Auto login' })).toHaveAttribute('href', '/autologin')
     expect(screen.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('href', '/dashboard')
     expect(screen.queryByText(/needs an API key/)).toBeNull()
   })
-  it('no API key: the existing message and link', () => {
-    show('no-api-key')
+  it.each([
+    ['/positions', 'Upstox is not logged in today, so your positions cannot be read.'],
+    ['/orderbook', 'Upstox is not logged in today, so your orders cannot be read.'],
+    ['/tradebook', 'Upstox is not logged in today, so your trades cannot be read.'],
+    ['/holdings', 'Upstox is not logged in today, so your holdings cannot be read.'],
+    ['/watchlist', 'Upstox is not logged in today, so your watchlist has no prices.'],
+    ['/chart/NSE/SBIN', 'Upstox is not logged in today, so there are no prices.'],
+    ['/positionsx', 'Upstox is not logged in today, so there are no prices.'],
+  ])('Upstox logged out on %s: says what that screen cannot read (N16.2)', (path, words) => {
+    show('upstox-logged-out', path)
+    expect(screen.getByText(words)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Reconnect' })).toHaveAttribute('href', '/broker')
+  })
+  it('no API key: the existing message and link, on every screen', () => {
+    show('no-api-key', '/positions')
     expect(screen.getByText('Prices and search need an API key.')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Reconnect' })).toBeNull()
     expect(screen.getByRole('link', { name: 'Create one under API Key' })).toHaveAttribute(
       'href',
       '/apikey'

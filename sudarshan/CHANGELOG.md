@@ -5,6 +5,277 @@ publish. The owner publishes each release on GitHub. The server's deploy timer t
 outside 08:30-16:00 IST on trading days (09:00-15:45 until v0.3.1), keeps backups, and rolls
 back if the app does not come up healthy.
 
+## v0.23.0 (14 Dec 2026)
+
+Protecting and closing a position from the phone, on top of v0.22.0; OpenAlgo stays at 2.0.3.6.
+Stop, Target and Exit part on a position; a card and one Telegram line when a closing order is
+left working with no position behind it; the payoff of what you hold or pick, with Trade the legs;
+today's P&L path with loss, profit and gave-back levels; and the at-the-money call and put under an
+index chart. Also in it: the fixes from two reviews and from the check after them. **No new order
+code: every new button opens the order ticket you already use, or the Orders page's own Cancel,
+and nothing is sent until you press Place or confirm.** No switch is added and none changes, but
+several things are on from the day of the install (below).
+
+### What changes for you from the day you install it
+- **A position's sheet has Stop, Target and Exit part** beside Exit and Add, on Positions and on a
+  position's line on the phone chart. Each opens the usual order ticket filled in for that
+  position, and sends nothing until you press Place (Stop, Target and Exit part, below).
+- **Each position's card says what protects it:** "Stop ₹88.00 for 65 · Target ₹132.00 for 65",
+  "Stop ₹88.00 covers 65 of 130", or "No stop". Positions now reads your order book beside your
+  positions for it, and Orders your positions beside its orders: on open, after an order event,
+  a reconnect and a return, never on a timer.
+- **A closing order left working is named** on a card at the top of Positions and Orders, with its
+  Cancel, and once on Telegram after the fill (Orders left working, below). Order alerts are on
+  by default, so the Telegram line starts with the install. Nothing is cancelled for you.
+- **Positions of one underlying sit together** under a header with their count, their P&L added
+  up, and Payoff when one of them is an option or a future. A single position has no header.
+  Underlyings that hold a derivative now come first, so the cards can sit in a new order.
+- **Options, the chain's picked legs:** each is a chip that says its side and lots ("Buy 1 x
+  25,900 CE"); a tap sets Buy or Sell and one to five lots. Payoff sits beside Chart together.
+  The bar stays under the app bar when the chain scrolls.
+- **The dashboard's P&L card** (Live) has a small line of today's path, with the day's best and
+  worst and their times, worked out from your own fills before charges. Upstox's own figure stays
+  the total above it.
+- **Reports, Settings has "Day's P&L levels":** a loss, a profit and a gave-back level, each told
+  once a day on Telegram. **None is set until you type one.**
+- **An index's chart (and an index future's) shows the at-the-money call and put** of the nearest
+  expiry under its price. It is on by default on each phone; "Options under an index chart" under
+  the chart turns it off there.
+- **On a short screen** (640 px tall, or 800 px with Larger text) the switches under the phone
+  chart, "Move orders by dragging" among them, are in the Chart style button's sheet, now titled
+  "Chart style and settings", so the chart keeps its height.
+- **Every order ticket, wherever it opens:** a Place that got no answer now says "No answer came
+  for this order: it may still have reached Upstox. Check Orders before placing it again." where
+  it said "timeout exceeded", and an answer the app cannot confirm says the order is not
+  confirmed. A refusal still reads as a refusal, in Upstox's words. What a ticket sends is
+  unchanged.
+- **A cancel from Orders or from the chart's line sheet** now says "Cancel sent. The order shows
+  as cancelled once Orders has it." where it showed the order's number.
+
+### Stop, Target and Exit part from a position
+- **Where each ticket starts:** the closing side, the position's own product, and what you hold
+  less what working orders of that kind already cover, in whole lots. A stop starts 20% from your
+  average on an option and 1% on a future or a share (or the distance you last used for that kind
+  of instrument): a stop-limit on an option, its limit 1% past the trigger and at least 50 paise
+  past it, and SL-M on a future or a share. A target starts the same distance the other way. Exit
+  part is a LIMIT at the last price for one lot. Every box can be changed before Place; on an
+  option's stop the limit follows the trigger until you touch the price box.
+- **Under the ticket, one line says what the order would make or lose** against your average, from
+  the boxes as they stand: "At ₹88.00 this closes 65 for about ₹1,430 less than you paid". For a
+  short it says "than you received" and then "a loss" or "a profit". An order for more than you
+  hold says the rest would open a position the other way.
+- **A position covered in full offers "Modify stop"** (a link to that order in Orders), never a
+  second stop. While the order book has not been read, Stop and Target stay shut with a sentence
+  and Try again. None of the three is offered while an exit of the position is on its way.
+- **After Place,** the button reads "Stop sent" (or "Target sent") and the order book is read at
+  once and again 2 seconds later, so the card moves to the new stop even when order updates are
+  not arriving. If the book has not shown the order 15 seconds after the answer, Stop opens again
+  with "The stop sent at 10:42 is not in your orders yet. Check Orders before placing another."
+- **If Place got no answer,** the ticket closes and the sheet says "Stop not confirmed: it may have
+  reached Upstox. Check Orders before placing another."; Stop stays held for 150 seconds from the
+  tap. Nothing is sent again by itself.
+- **Exit part with one lot held** says first that its ticket is for all of it.
+
+### Orders left working
+- **What is named:** an order on the closing side that was working before a fill left the position
+  flat or turned it ("NIFTY 25900 CE is closed, but your SELL stop for 65 (trigger ₹88.00) is still
+  working. If it triggers it opens a new short position."); one that would add to the position a
+  larger fill left; and stops or limit orders that add up to more than you hold. An order you
+  placed after the last fill is never named, and a sale from your holdings is not read as a short.
+- **On the phone:** a card at the top of Positions and Orders, with Cancel order beside each order.
+  It is the Orders page's own cancel: asked first, sent once however it is tapped, and "Cancel
+  sent" until Orders shows the order final. In Analyze mode the card names the sandbox's orders.
+- **On Telegram, Live orders only, once:** after the fill's own message, "Order left working: ...
+  Cancel it in Orders." (or "More than you hold: ..."). It is looked at after a fill, never on a
+  timer, so a second stop placed by mistake is told at the next fill on that instrument.
+- **No switch of its own:** it rides order alerts. Nothing is ever cancelled for you.
+
+### The payoff on the phone
+- **Two ways in:** Payoff on the chain's picked legs (from one leg up), with each leg's side and
+  lots; and Payoff on a Positions group, for what you hold of that underlying.
+- **What it shows:** the break-evens, the most it can make and lose ("not limited" where there is
+  no end), the result if the underlying stays where it is, and a line at expiry with a dashed
+  estimate for today: profit above a zero line, loss below it, hatched and labelled. A finger on
+  the line reads one price without scrolling the page. Prices come from ticks; a leg with no tick
+  for 15 seconds greys today's line and is named; without an IV it says why.
+- **Margin for all legs together,** from the app's calculator, read once for the whole list ("not
+  read", never ₹0, when it cannot be read). It holds nothing back.
+- **Trade the legs,** under picked legs only, opens the usual ticket for one leg at a time, bought
+  legs first, each sent only by its own Place. A ticket closed without Place reads "Skipped: no
+  order sent". A Place that got no answer reads "Not confirmed: check Orders before placing this
+  leg again", and the next leg waits until you tap "I have checked Orders: go on". A second run of
+  the same legs says which were placed already and when. "End run" ends a run.
+
+### Today's P&L and its levels
+- **The journal now keeps today's P&L by the minute,** from your Live fills and the prices it
+  already follows, before charges. A position carried from an earlier day counts from its previous
+  close, so the figure is the day's own move. It is the journal's figure, never Upstox's.
+- **A level is judged only on a fresh figure:** every open position has a price from today's
+  session and, while its market is open, one the price feed sent or vouched for in the last 60
+  seconds. At the open a carried position waits for its first tick of the day, so no level speaks
+  on the last session's prices; the card says it is waiting meanwhile.
+- **Each level speaks once a day on Telegram** ("Today's P&L reached +₹800.00 (your profit level)
+  at 11:42:07 ..."), again that day only if you move it further out. A message that could not be
+  handed over is tried again, also after a restart. It can arrive about 20 seconds after the tick.
+- **The Day report** gains a line: "Day's path:" with the best, the worst and the minutes below
+  zero.
+
+### The options under an index chart
+- **Under the price of an index's chart** (or an index future's): the at-the-money call and put of
+  the nearest expiry still trading, each with its price and signed change, and the expiry between
+  them. A tap opens that strike's sheet on the Options page, whose Buy and Sell open the usual
+  ticket.
+- **It follows the money:** once the index is a tenth of a step past the middle to the next
+  strike, it moves there and says "ATM moved to 25,950 at 11:02" for a minute. A leg with no tick
+  for 15 seconds greys, with a clock; a shut market says "Market closed · last 15:30".
+- **No new connection to Upstox:** two reads (the expiries and the chain) when the chart opens,
+  then the two legs as two more instruments on the price connection you already have (three on a
+  future's chart), let go when you leave. Turned off, it reads and follows nothing.
+
+### What the install does this time
+- **The journal adds two tables to its own file** (`journal.db` step 7) when it starts, keeping
+  every trade; the deploy log shows the step pending (`sudarshan.journal.migrate --status`) just
+  before. If the install rolls itself back, the file is put back as it was. Going back to v0.22.0
+  by hand later would keep the journal off, saying "Your trade journal was written by a newer
+  release", until v0.23.0 is installed again.
+- **Nothing else for you to answer for:** no new service, timer, package or settings file, no
+  setting of OpenAlgo's changes, and no new connection to Upstox.
+
+### Order paths
+- **No order is placed, cancelled, modified or exited by new code.** Place, Cancel, Modify, smart
+  orders, Exit and Exit all, the risk layer, the one-exit-at-a-time guard, the scalping closes and
+  the strategy module are untouched. The server's new parts (the day's P&L and the leftover
+  notice) only read the books.
+- **New ways in to what you already use, and no other:** Stop, Target and Exit part, on a
+  position's sheet and on its chart line, to the order ticket; Trade the legs to the order ticket,
+  one leg per tap, with the sides and lots the payoff's legs were given; the strip's chips to the
+  strike's sheet, whose Buy and Sell open the order ticket; and the card's Cancel order to the
+  Orders page's cancel. Each has an Analyze-mode check below.
+- **The ticket itself** now tells the screen that opened it when Place is pressed and how a
+  failure stands, takes its first boxes from a position, and words a Place that may have gone
+  through as not confirmed. What Place sends is unchanged (Reviews, below).
+
+### What you must do
+- **Publish it on Mon 14 Dec from 15:30, once v0.22.0 has run the day with no fault.** The deploy
+  tool installs it after 16:00, after a build of about 40 minutes. Tue 15 Dec is its first
+  trading day.
+- **Nothing on the server.** There is no switch to turn on, and every switch stays as it is. A
+  level speaks only once you type it in Reports, Settings.
+
+### Checks after the install
+Orders in Analyze mode only; each goes to the Sandbox once.
+1. **The install:** order alerts work as before. Optional, on the server:
+   `curl -s http://127.0.0.1:5586/health` shows `day_watch` ("no live trade today" until your
+   first Live trade), and `curl -s http://127.0.0.1:5582/health` shows `leftover_desk`.
+2. **Analyze mode, Stop:** Positions, a position with no stop, its sheet, Stop: the ticket opens on
+   the closing side in the position's product, with the line under it. Place once. The button
+   reads "Stop sent", then the card reads "Stop ₹... for ..." and the sheet offers "Modify stop",
+   not Stop.
+3. **Analyze mode, Target:** the same, once.
+4. **Analyze mode, Exit part:** on a position of two lots or more, a LIMIT for one lot; place it
+   once. On a one-lot position the sheet says first that the ticket is for all of it.
+5. **Analyze mode, the chart line:** on the phone chart, a position's line, Stop: the same ticket;
+   place it once.
+6. **Analyze mode, the payoff's legs:** Options, Chain, pick two strikes; tap one chip and set Sell
+   and 2 lots; Payoff shows both legs as set, with the margin for both.
+7. **Analyze mode, Trade the legs:** the first ticket is the bought leg; place it once. The second
+   opens as SELL for 2 lots; close it without Place: "Skipped: no order sent". End run, then Trade
+   the legs again: it says the first leg was placed and when.
+8. **Analyze mode, the strip:** NIFTY's chart, tap the call: the strike's sheet; Buy, place once.
+9. **Analyze mode, an order left working:** a position with its stop (check 2); Exit the position.
+   The card names the stop with Cancel order, and Telegram says nothing in Analyze mode. Cancel it
+   once: it asks first, then reads "Cancel sent".
+10. **Positions with two NIFTY positions:** the header with their count and Payoff, which opens the
+    payoff of what you hold. **The chain scrolled with two legs picked:** both chips stay under the
+    app bar and open their sheet. **NIFTY's chart with Larger text:** tall enough to read, with
+    its switches in the Chart style sheet.
+11. **The first trading morning with a carried position:** the dashboard's day line says it is
+    waiting until each carried contract's first tick, and no level message comes at 09:15. Then
+    compare the journal's day figure for it with Upstox's day figure: they should be close. If
+    they are far apart, clear your levels until that is fixed (Still to check, below).
+12. **Reports, Settings:** type a small loss level (100, say): one Telegram message when the day
+    reaches it, with the time, and no repeat. At the close the Day report has its "Day's path:"
+    line.
+13. **The first Live session with a stop and a target on one position:** when one fills, Telegram
+    shows the fill, then one "Order left working" line naming the other, and the card says the
+    same; cancel it yourself in Orders. On the server, `curl -s http://127.0.0.1:5582/health`:
+    under `leftover_desk`, `looks` rises with fills and `not_checked` stays 0. If `not_checked`
+    rises with every fill, Upstox's positions are not passing the day's bought and sold
+    quantities through, and no such line can be sent until that is fixed.
+14. **A sale from holdings while a BUY limit for the same share rests:** no "More than you hold"
+    line and no card.
+
+### What is refused now that used to be accepted
+- **Nothing that worked before.**
+- **A second stop or target** on a position already covered in full is not offered: Modify stop,
+  in Orders, changes the one that works.
+- **Stop and Target wait** while the order book is unread, and none of the three is offered while
+  an exit is on its way.
+- **Trade the legs** does not offer the next leg after one that is not confirmed until you say you
+  have checked Orders.
+- **On the levels card:** a level under ₹1, a share outside 1 to 99, and gave back with only one of
+  its two boxes filled.
+
+### Still to check, or not covered
+- **Nothing in this release has run on your server.** Every send in its tests is a stand-in, and
+  prices were simulated.
+- **Not seen on real data:** whether the feed's previous close on an option in expiry week is the
+  last session's close (a carried position's day figure rests on it: check 11); whether Upstox's
+  positions carry the day's bought and sold quantities through to the notice (check 13); and
+  whether an order's time in the book is when it was placed (a fill found only after a pause or a
+  restart is dated by it, so an order placed close to it can be named or missed wrongly).
+- **The leftover notice:** looked at only after a fill, never when an order is placed; a restart
+  within 2 seconds of a fill (60 for its second look) loses that one notice; a part fill whose rest
+  Upstox rejected can read "not checked" until the positions catch up. Telegram names the contract
+  with its expiry ("NIFTY 21 OCT 25900 CE"), the card without it.
+- **"Stop sent"** holds until the book shows the order, at most 15 seconds after the answer (150
+  seconds from the tap when none came); after that the sheet says for 10 minutes that the stop is
+  not in your orders yet, then nothing. Exit part, and tickets from every other screen, are not
+  held this way: after a "not confirmed" toast, check Orders before pressing Place again.
+- **Today's figure:** your Live fills only, before charges; a position the journal did not see
+  opened is not in it, and with more than 50 open trades it stays incomplete and no level speaks.
+- **The payoff:** today's line only when every option has an IV; a quantity that is not whole lots
+  is left out, and says so.
+- **Only a real Android phone can show:** the picked bar under the app bar while Chrome's address
+  bar shows and hides; a finger on the payoff line without the page scrolling; the strip's chips
+  under a thumb; a ticket at 320 px with the keyboard up, its line and Place in view; the phone's
+  Back from a leg ticket and from a position's ticket; "Stop sent" after the phone wakes; and the
+  small lines in sunlight.
+- **The desktop trading terminal's own Cancel** (OpenAlgo's /trading dock) still names the order's
+  number in its toast.
+- **Not in this release:** cancelling an order left working by itself; Live automation and Protect
+  in Live.
+
+### Reviews
+- **The phone review said: publish no, not yet,** for three things on the way to an order. Trade
+  the legs read a Place that got no answer as "Skipped: no order sent" and offered the next leg;
+  after Place from Stop or Target the order book was not read while order updates were not
+  arriving, so "No stop" stayed and a second stop could be sent; and the picked legs' bar sat
+  under the app bar, hiding the chips that say Buy or Sell and the lots. All three are fixed, each
+  with a test that fails on the code before, as are its three middling points (the index chart 82
+  px tall on a small phone with Larger text, the picked bar taking 241 px of 640, and Trade the
+  legs forgetting what it placed) and its eight small ones.
+- **The server review said: publish no, not as it stands,** for two faults in today's P&L: at the
+  open a carried position's price from the last session counted as fresh, so a false "profit
+  level reached" and a false best could come at 09:16; and a tick kept from an earlier session
+  could set today's previous close, a wrong figure all day. Both are fixed, with its three
+  middling points: a test that failed about every second run, a sale from holdings read as a
+  short (a false "More than you hold"), and a level whose message could not be handed over that
+  was never sent. Five of its seven small points are fixed and two are listed above. It found
+  nothing touching an order path.
+- **A verifier then checked the fix round: publish yes.** Each fixed point was read in the code
+  and its own tests run again. The tests of the server's two faults and of the lost level
+  message fail on the code before the fix (8 of 9; the ninth pins what did not change); the
+  flaky test passed 20 runs of 20; the phone's three points and the chart's height were run on a
+  production build at the review's sizes (12 cases). The ticket's own tests from v0.22.0, run
+  against this ticket, pass but for one that now also expects how a failure stands: what Place
+  sends is unchanged. Every new way in was read to the ticket or handler it opens, and the
+  server's new parts to the books they read. A sweep of every added line found no server
+  address, account detail, key or name, none of the words kept off the screens, no dark style,
+  no colour outside the tokens and no target under 48 dp. It fixed one small thing: two code
+  marks in the ticket's imports had slid onto the wrong lines. All pass on this release (5,107
+  server tests and 1,278 screen tests on the files touched, and 12 phone cases on that build).
+
 ## v0.22.0 (7 Dec 2026)
 
 New screens and alert kinds, on top of v0.21.0; OpenAlgo stays at 2.0.3.6. An F&O build-up board in

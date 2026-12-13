@@ -3,7 +3,7 @@
  * each way, an index refused in the server's words, and typed text the form refuses itself.
  */
 import { QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -57,7 +57,11 @@ function renderForm(props: FormProps) {
       </MemoryRouter>
     </QueryClientProvider>
   )
-  return { sheet: screen.getByRole('dialog'), onSaved }
+  const sheet = screen.getByRole('dialog')
+  // N16.3: How often, Wait, Ends, Send to and Note fold under "More choices": shown here.
+  const more = within(sheet).getByRole('button', { name: /^More choices/ })
+  if (more.getAttribute('aria-expanded') !== 'true') fireEvent.click(more)
+  return { sheet, onSaved }
 }
 
 const kind = (sheet: HTMLElement, name: string) =>

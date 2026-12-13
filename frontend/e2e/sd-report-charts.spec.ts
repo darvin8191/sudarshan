@@ -94,8 +94,8 @@ test.afterEach(() => {
   expect(caught.unrouted, 'a request no fixture answers').toEqual([])
 })
 
-/** The app's answers for the journal, with `equity` in its analytics. */
-async function serve(page: Page, equity: Equity) {
+/** The app's answers for the journal, with `equity` in its analytics and `reports` in its archive. */
+async function serve(page: Page, equity: Equity, reports: unknown[] = []) {
   await page.route(
     (url) => !['localhost', '127.0.0.1'].includes(url.hostname),
     (route) => {
@@ -173,6 +173,19 @@ async function serve(page: Page, equity: Equity) {
     const path = new URL(route.request().url()).pathname.replace('/sudarshan/journal/api', '')
     if (path === '/analytics')
       return route.fulfill(json({ status: 'success', enabled: true, data: analytics({ equity }) }))
+    if (path === '/reports') return route.fulfill(json({ status: 'success', enabled: true, data: reports }))
+    if (path === '/settings')
+      return route.fulfill(
+        json({
+          status: 'success',
+          enabled: true,
+          data: {
+            desk_state: 'on',
+            alerts_on: true,
+            times: { brief: '08:45', eod: '15:45', check: '16:05', weekly: 'Sunday 18:00', monthly: null, fy: null },
+          },
+        })
+      )
     if (path === '/state')
       return route.fulfill(
         json({
@@ -339,3 +352,71 @@ test.describe('the journal equity chart on the phone, 360 x 800 (M14.3)', () => 
     })
   })
 })
+
+/** N16.4: the archive's rows, Mon 7 Dec 2026 in India: today's day report and brief, Friday's report. */
+const IST_DAY = (day: string, hhmm: string) => Date.parse(`${day}T${hhmm}:00+05:30`)
+function reportRow(id: number, kind: 'eod' | 'brief', day: string, built: number) {
+  return {
+    id,
+    kind,
+    period_key: day.replaceAll('-', ''),
+    built_ms: built,
+    status: 'sent',
+    text: 'Made-up report text.',
+    file_name: `report-${id}.pdf`,
+    file_mime: 'application/pdf',
+    file_sha256: null,
+    reconciled_at: null,
+    version: 1,
+    reason: null,
+  }
+}
+const ARCHIVE = [
+  reportRow(3, 'eod', '2026-12-04', IST_DAY('2026-12-04', '15:45')),
+  reportRow(4, 'brief', '2026-12-07', IST_DAY('2026-12-07', '08:45')),
+  reportRow(5, 'eod', '2026-12-07', IST_DAY('2026-12-07', '15:45')),
+]
+
+/**
+ * N16.4 (F14): the Reports archive opens on today's report, the three builds on request wait under
+ * one "Build a pack" row at the page's foot, and a day reads "Mon 7 Dec" as every other screen
+ * writes one. Upright and at 320 x 640 with Larger text: whole, 48 dp, nothing sideways.
+ */
+for (const size of [
+  { width: 360, height: 800, large: false },
+  { width: 320, height: 640, large: true },
+]) {
+  test.describe(`the Reports archive at ${size.width} x ${size.height}${size.large ? ', Larger text' : ''} (N16.4)`, () => {
+    test.use({ viewport: { width: size.width, height: size.height } })
+
+    test("today's report first, the builds under one row at the foot, days in words", async ({ page }, info) => {
+      if (size.large) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      await page.clock.install({ time: IST_DAY('2026-12-07', '19:00') })
+      await serve(page, equityOf(3), ARCHIVE)
+      await page.goto('/reports')
+      await page.clock.resume()
+      const rows = page.getByTestId('report')
+      await expect(rows).toHaveCount(3)
+      await expect(rows.first()).toContainText('Day report')
+      await expect(rows.first().getByText('Mon 7 Dec', { exact: true })).toBeVisible()
+      await expect(rows.nth(2).getByText('Fri 4 Dec', { exact: true })).toBeVisible()
+      await expect(page.getByText(/20261207|2026-12-07/)).toHaveCount(0)
+      // Nothing to build stands above the reports: one row at the foot, and its buttons only when asked.
+      const build = page.getByRole('button', { name: 'Build a pack' })
+      await expect(build).toHaveAttribute('aria-expanded', 'false')
+      await expect(page.getByRole('button', { name: 'Build the FY pack now' })).toHaveCount(0)
+      const [first, last, foot] = await Promise.all([rows.first().boundingBox(), rows.nth(2).boundingBox(), build.boundingBox()])
+      expect((first?.y ?? 0) < (foot?.y ?? 0), 'the first report above the build row').toBe(true)
+      expect((last?.y ?? 0) < (foot?.y ?? 0), 'every report above the build row').toBe(true)
+      await build.click()
+      await expect(build).toHaveAttribute('aria-expanded', 'true')
+      for (const name of ['Build the FY pack now', /Build this month.s statement now/, 'Build the records pack now']) {
+        const box = await page.getByRole('button', { name }).boundingBox()
+        expect(box?.height, `${name}: under 48 dp`).toBeGreaterThanOrEqual(47.5)
+        expect((box?.x ?? 0) + (box?.width ?? 0), `${name}: off the screen`).toBeLessThanOrEqual(size.width + 0.5)
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth), 'sideways scroll').toBe(false)
+      await page.screenshot({ path: info.outputPath(`reports-archive-${size.width}.png`), fullPage: true })
+    })
+  })
+}
