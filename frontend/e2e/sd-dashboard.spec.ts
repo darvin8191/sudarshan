@@ -576,6 +576,7 @@ test.describe(`the dashboard at ${WIDTH} x 800`, () => {
       for (const words of state.words) {
         await expect(page.getByText(words).first()).toBeVisible()
       }
+      if (!state.lapsed) await titleAndLine(page)
       if (state.live) await expect(page.locator('[data-feed="live"]').first()).toBeVisible()
       else await expect(page.locator('[data-feed="live"]')).toHaveCount(0)
 
@@ -600,38 +601,80 @@ test.describe(`the dashboard at ${WIDTH} x 800`, () => {
   })
 
   test('back from sleep: reconnecting from the first frame, real-time again with the ticks', async ({ page }, info) => {
-    const { ticks, hold, release, sockets } = await serve(page, STATES[0])
-    await expect(page.locator('[data-feed="live"]').first()).toBeVisible()
-
-    // The phone sleeps for 12 minutes: the shared socket closes 5 s after the page hides.
-    await page.evaluate(() => {
-      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
-      document.dispatchEvent(new Event('visibilitychange'))
-    })
-    await page.clock.fastForward('12:00')
-    // v0.16.0 phone review M2 (found in the options spec; this one raced the same way): the page
-    // wakes only once that socket has closed. The 5 s are set when the page has taken the hide
-    // in, which a busy machine can do after the jump; the wait is for the close itself.
-    await expect.poll(sockets, { message: 'the socket closes while the page is hidden', timeout: 15_000 }).toBe(0)
-    // The server answers nothing until the waking screen has been read. Waking, the page reads
-    // its prices again while the socket is down and signs a new socket in, and either answer can
-    // land, and change the words below, before a slow machine has looked at them.
-    hold()
-    await page.evaluate(() => {
-      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
-      document.dispatchEvent(new Event('visibilitychange'))
-    })
-    // Within a frame of the wake nothing says Real-time over the old figures.
-    await expect(page.getByText(/Reconnecting · updated (12|11)m ago/).first()).toBeVisible()
-    await expect(page.locator('[data-feed="live"]')).toHaveCount(0)
-    await page.screenshot({ path: info.outputPath('waking.png') })
-    // The socket comes back, signs in and subscribes; the next ticks make it real-time again.
-    release()
-    ticks()
-    await expect(page.locator('[data-feed="live"]').first()).toBeVisible()
-    await expect(page.getByText(/Open · closes 15:30/)).toBeVisible()
+    await wake(page, info.outputPath('waking.png'))
   })
 })
+
+/** Back from 12 minutes asleep: "Reconnecting" with the age of the figures, then real-time. */
+async function wake(page: Page, shot: string) {
+  const { ticks, hold, release, sockets } = await serve(page, STATES[0])
+  await expect(page.locator('[data-feed="live"]').first()).toBeVisible()
+  await titleAndLine(page, /^Real-time$/)
+
+  // The phone sleeps for 12 minutes: the shared socket closes 5 s after the page hides.
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await page.clock.fastForward('12:00')
+  // v0.16.0 phone review M2 (found in the options spec; this one raced the same way): the page
+  // wakes only once that socket has closed. The 5 s are set when the page has taken the hide
+  // in, which a busy machine can do after the jump; the wait is for the close itself.
+  await expect.poll(sockets, { message: 'the socket closes while the page is hidden', timeout: 15_000 }).toBe(0)
+  // The server answers nothing until the waking screen has been read. Waking, the page reads
+  // its prices again while the socket is down and signs a new socket in, and either answer can
+  // land, and change the words below, before a slow machine has looked at them.
+  hold()
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  // Within a frame of the wake nothing says Real-time over the old figures.
+  await expect(page.getByText(/Reconnecting · updated (12|11)m ago/).first()).toBeVisible()
+  await expect(page.locator('[data-feed="live"]')).toHaveCount(0)
+  // The widest line the card says with ticks due: whole, and the title still on one line.
+  await titleAndLine(page, /^Reconnecting · updated (12|11)m ago$/)
+  await page.screenshot({ path: shot })
+  // The socket comes back, signs in and subscribes; the next ticks make it real-time again.
+  release()
+  ticks()
+  await expect(page.locator('[data-feed="live"]').first()).toBeVisible()
+  await expect(page.getByText(/Open · closes 15:30/)).toBeVisible()
+}
+
+/**
+ * Left open 4 of N16.1: the P&L card's title keeps one line whatever its feed line says (it
+ * wrapped beside "Not connected to prices"), and every piece of the feed line is inside the card
+ * and clear of the title, beside it or under it.
+ */
+async function titleAndLine(page: Page, words?: RegExp) {
+  const card = page.locator('section[aria-labelledby="sd-pnl-title"]')
+  if (words) await expect(card.locator('[data-feed]')).toHaveText(words)
+  const seen = await card.evaluate(async (section) => {
+    await document.fonts.ready
+    const range = document.createRange()
+    const title = section.querySelector('#sd-pnl-title') as HTMLElement
+    range.selectNodeContents(title)
+    const lines = new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size
+    const head = title.getBoundingClientRect()
+    const edge = section.getBoundingClientRect()
+    const feed = section.querySelector('[data-feed]')
+    if (feed) range.selectNodeContents(feed)
+    const pieces = feed ? [...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0) : []
+    return {
+      lines,
+      outside: pieces.filter((rect) => rect.left < edge.left - 0.5 || rect.right > edge.right + 0.5).length,
+      over: pieces.filter(
+        (rect) => rect.left < head.right && rect.right > head.left && rect.top < head.bottom && rect.bottom > head.top
+      ).length,
+    }
+  })
+  expect(seen, `the title on one line; the feed line inside the card and clear of the title`).toEqual({
+    lines: 1,
+    outside: 0,
+    over: 0,
+  })
+}
 
 /**
  * N16.1: the first 10 s say "Connecting"; past them the P&L card's line and the index strip's say
@@ -642,9 +685,11 @@ async function notConnectedChecks(page: Page, shot: string) {
   const card = page.locator('section[aria-labelledby="sd-pnl-title"]')
   await expect(card.locator('[data-feed="connecting"]')).toHaveText('Connecting')
   await expect(page.getByTestId('pnl-total')).not.toHaveClass(/text-muted-foreground/)
+  await titleAndLine(page, /^Connecting$/)
   await page.clock.fastForward(11_000)
   const line = card.locator('[data-feed="not-connected"]')
   await expect(line).toHaveText(/^Not connected to prices · figures read 11:00:\d\d$/)
+  await titleAndLine(page, /^Not connected to prices · figures read 11:00:\d\d$/)
   await expect(page.locator('section[aria-label="Indices"] [data-feed="not-connected"]')).toHaveText(
     /^Not connected to prices · figures read 11:00:\d\d$/
   )
@@ -661,7 +706,7 @@ async function notConnectedChecks(page: Page, shot: string) {
   await page.screenshot({ path: shot, fullPage: true })
 }
 
-test.describe('the feed down past the first 10 s at 320 x 640 with Larger text (N16.1)', () => {
+test.describe('the P&L card at 320 x 640 with Larger text (N16.1)', () => {
   test.use({ viewport: { width: 320, height: 640 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true })
 
   test('not connected, with the read time, whole on a narrow phone', async ({ page }, info) => {
@@ -670,6 +715,12 @@ test.describe('the feed down past the first 10 s at 320 x 640 with Larger text (
     await expect(page.getByTestId('status-row')).toHaveAttribute('data-ready', 'true')
     await expect(page.locator('html')).toHaveAttribute('data-text', 'large')
     await notConnectedChecks(page, info.outputPath('feed-down-not-connected-320-large.png'))
+  })
+
+  test('back from sleep: reconnecting, whole beside or under a one-line title', async ({ page }, info) => {
+    await keep(page, LARGER)
+    await wake(page, info.outputPath('waking-320-large.png'))
+    await expect(page.locator('html')).toHaveAttribute('data-text', 'large')
   })
 })
 

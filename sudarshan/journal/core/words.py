@@ -146,8 +146,15 @@ def eod(
     left_out: Mapping[str, int] | None = None,
 ) -> str:
     """The day report (M15.2). ``by_strategy`` rows are ``{name, net_paise, trades}``;
-    ``left_out`` the counts the trade count leaves out (``unmatched``, ``expired``, ``unclosed``)."""
+    ``left_out`` the counts the trade count leaves out (``unmatched``, ``expired``, ``unclosed``).
+    N17.2: beside the net before charges, the net after the charges the journal estimated for the
+    day's fills, so the subtraction is not left to the reader; with no charges there is none."""
     net = realised_paise + unrealised_paise
+    after = (
+        f"{SEP}after est. charges {rupees(net - charges_est_paise, True)}"
+        if charges_est_paise
+        else ""
+    )
     trades_line = _trades_line(trades, wins, losses, flats) if trades else "No trades today"
     strategies = SEP.join(
         f"{s['name']} {rupees(s['net_paise'], True)} ({s['trades']})" for s in by_strategy
@@ -170,7 +177,7 @@ def eod(
         HEADER,
         f"{day_label(day)}{SEP}Day report",
         f"Realised {rupees(realised_paise, True)}{SEP}Unrealised {rupees(unrealised_paise, True)}"
-        f"{SEP}Net {rupees(net, True)} (before charges, est. {rupees(charges_est_paise)})",
+        f"{SEP}Net {rupees(net, True)} (before charges, est. {rupees(charges_est_paise)}){after}",
         trades_line,
         f"By strategy: {strategies}" if strategies and trades else None,
         left_out_line(

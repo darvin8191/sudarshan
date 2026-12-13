@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import date, timedelta
+from pathlib import Path
 
 import pytest
 from alerts_fakes import ist, update
@@ -14,6 +16,7 @@ from sudarshan.alerts.store import Store
 
 AT = ist(2026, 10, 21, 10, 42, 5)
 HEADER = "सुदर्शन / SUDARSHAN"
+HELD = json.loads((Path(__file__).parent / "vectors" / "held.json").read_text("utf-8"))
 
 
 def _message(tmp_path, *updates, settle_after=None, **tracker_options) -> str:
@@ -193,6 +196,24 @@ def test_product_and_type_tags():
     assert tags(product="CNC", exchange="BFO") == "NRML, BFO"
     assert tags(pricetype="SL_M") == "SL-M, MIS, NFO"
     assert tags(pricetype="LIMIT") == "MIS, NFO"
+
+
+@pytest.mark.parametrize("case", HELD["cases"], ids=[c["id"] for c in HELD["cases"]])
+def test_what_a_fill_left_in_words(case):
+    """N17.1: the line after a fill's own, from vectors/held.json. Fails on the old code, which
+    had no such line."""
+    today = date.fromisoformat(HELD["today"])
+    assert messages.held_line(case["symbol"], case["before"], case["after"], today) == case["line"]
+
+
+def test_what_a_fill_left_never_says_money_or_you_hold_of_a_short():
+    today = date.fromisoformat(HELD["today"])
+    for case in HELD["cases"]:
+        text = messages.held_line(case["symbol"], case["before"], case["after"], today) or ""
+        assert "₹" not in text and not re.search(r"[*_`\[\]]", text)
+        if case["after"] < 0:
+            assert "you hold" not in text and "short" in text
+    assert "held" in messages.AFTER_ORDER_ALERTS  # after every order alert, never before one
 
 
 def test_no_status_codes_or_protocol_words_in_our_own_text(tmp_path):
