@@ -35,16 +35,18 @@ bought today behind it sells from holdings, which no positions row backs: it is 
 When a fill happened: the moment this service heard it on the stream when it did, else the
 order's and its trades' own times from the books. A working order's time is the book's.
 
-What the fills left (N17.1). The same look says what is held now, on a line after the fill's own
-(the fill's line is never held back for it): "Position closed: ...", "Position turned short: ...,
-you are now short 65." The desk keeps, in memory and for today only, every fill it was told
-(``note``: the stream, part fills too, or the order book after a pause) and what the book showed
-filled after a pause (``learn``), and per instrument the signed quantity the fills told since its
-last look moved. Held before = held now less that. It is said only when the books show exactly the
-fills told, no more and no less (``held_tail``): one the stream has not told yet, or one the books
-have not taken yet, means "before" cannot be read off the books, so nothing is said (the second
-case is looked at again once). Never for a delivery holding on NSE or BSE (holdings are not read),
-nor while one product of the instrument is long and another short, nor in Analyze mode.
+What the fills left (N17.1). The same look says what is held now, on a line after the fill's own,
+in the Pacer's positions lane (outbox.PositionLane), never in the order lane's minute, so a fill's
+own line waits at most one gap behind it (review M2): "Position closed: ...", "Position turned
+short: ..., you are now short 65." The desk keeps, in memory and for today only, every fill it was
+told (``note``: the stream, part fills too, or the order book after a pause) and what the book
+showed filled after a pause (``learn``), and per instrument the signed quantity the fills told
+since its last look moved. Held before = held now less that. It is said only when the books show
+exactly the fills told, no more and no less (``held_tail``): one the stream has not told yet, or
+one the books have not taken yet, means "before" cannot be read off the books, so nothing is said
+(the second case is looked at again once). Never for a delivery holding on NSE or BSE (holdings
+are not read), nor while one product of the instrument is long and another short, nor in Analyze
+mode.
 
 A look that read the books and was not waiting for them to take a fill makes what they show
 filled the base (v0.24.0 review M1), whether it said a line or not: a later fill counts only what
