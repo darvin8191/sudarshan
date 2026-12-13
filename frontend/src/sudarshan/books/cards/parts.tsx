@@ -404,9 +404,12 @@ export function BookHeading({
 }) {
   const heading = <h1 className="sd-display text-[1.75rem] leading-none font-bold">{title}</h1>
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
+    // With a line under the title the row never wraps: the line wraps in the title's column, so a
+    // long one ("Not connected to prices · figures read 10:30:05") keeps Export and Refresh in the
+    // title's row (v0.24.0 phone review M2: they went to a third row).
+    <div className={cn('flex items-center justify-between gap-3', status ? null : 'flex-wrap')}>
       {status ? (
-        <div className="flex min-w-0 flex-col items-start gap-0.5">
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
           {heading}
           {status}
         </div>

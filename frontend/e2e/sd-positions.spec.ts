@@ -763,3 +763,89 @@ for (const screen of [
   })
 }
 
+/**
+ * v0.24.0 phone review M2: a long line under the title put Export and Refresh on a third row
+ * ("Not connected to prices · figures read 10:00:13" at every size, "Stale · updated 13s ago" with
+ * Larger text at 320 px; 153 px became 212 px at 360 x 800). The N14.5 check above measures at
+ * first paint, before either line can appear. Here the header is measured once the line is there:
+ * the icons keep the title's row and the line wraps under the title, whole, at 360 and 320 px at
+ * both text sizes. The socket refused gives the first line; the quiet one, connected with no
+ * tick, the second.
+ */
+for (const screen of [
+  { name: '360 x 800', width: 360, height: 800, larger: false, limit: 170 },
+  { name: '360 x 800 with Larger text', width: 360, height: 800, larger: true, limit: 250 },
+  { name: '320 x 640', width: 320, height: 640, larger: false, limit: 210 },
+  { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true, limit: 250 },
+]) {
+  test.describe(`the Positions header with a long line under the title, ${screen.name} (review M2)`, () => {
+    test.use({
+      viewport: { width: screen.width, height: screen.height },
+      hasTouch: true,
+      isMobile: true,
+    })
+
+    for (const feed of ['refused', 'quiet'] as const)
+      test(`Export and Refresh keep the title's row, the ${feed === 'refused' ? 'not-connected' : 'stale'} line wrapped under the title`, async ({
+        page,
+      }, info) => {
+        if (screen.larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+        const other = { ...POSITION, symbol: 'NIFTY10DEC2626000CE', quantity: -65, pnl: -1760.5 }
+        await serve(page, [BOUGHT], [POSITION, other])
+        // The market open at 10:00, as the server's timings say it with today's epoch times (the
+        // fixture above leaves them out, so every other test here reads the market as closed).
+        await page.route('**/admin/api/timings', (route) =>
+          route.fulfill(
+            json({
+              status: 'success',
+              data: [],
+              market_status: ['NSE', 'BSE', 'NFO', 'BFO'].map((exchange) => ({
+                exchange,
+                start_time: Date.UTC(2026, 11, 7, 3, 45),
+                end_time: Date.UTC(2026, 11, 7, 10, 0),
+              })),
+            })
+          )
+        )
+        if (feed === 'refused') {
+          // The market-data socket is refused at every try: after ten seconds the line says so.
+          await page.route('**/api/websocket/config', (route) =>
+            route.fulfill(json({ status: 'success', websocket_url: 'ws://127.0.0.1:5591/feed-down' }))
+          )
+          await page.routeWebSocket(
+            (url) => url.pathname === '/feed-down',
+            (socket) => socket.close({ code: 1011, reason: 'feed down' })
+          )
+        }
+        await page.goto('/positions')
+        const first = page.locator('ul[aria-label="Open positions"] > li').first()
+        await expect(first).toBeVisible()
+        if (screen.larger) await expect(page.locator('html')).toHaveAttribute('data-text', 'large')
+        await page.clock.fastForward(12_000)
+        await page.clock.runFor(1_200)
+        // The line under the title (the order updates' own notice at the top has one too).
+        const heading = page.getByRole('heading', { name: 'Positions', level: 1 })
+        const line = heading.locator('xpath=..').locator('[data-feed]')
+        await expect(line).toHaveCount(1)
+        await expect(line).toHaveText(
+          feed === 'refused'
+            ? /^Not connected to prices · figures read \d{2}:\d{2}:\d{2}$/
+            : /^Stale · updated \d+s ago$/
+        )
+        const title = (await heading.boundingBox()) as Box
+        const height = ((await first.boundingBox()) as Box).y - title.y
+        info.annotations.push({ type: 'header height', description: `${Math.round(height)} px` })
+        await page.screenshot({ path: info.outputPath(`header-${feed}-${screen.width}.png`) })
+        expect(height, 'from the title to the first row').toBeLessThanOrEqual(screen.limit)
+        // Export and Refresh sit in the title's row, right of the line, which is whole.
+        const words = (await line.boundingBox()) as Box
+        for (const name of ['Export positions', 'Refresh']) {
+          const icon = (await page.getByRole('button', { name }).boundingBox()) as Box
+          expect(icon.y, `${name} in the title's row`).toBeLessThan(title.y + title.height)
+          expect(words.x + words.width, `the line left of ${name}`).toBeLessThanOrEqual(icon.x + 0.5)
+        }
+        expect(await line.evaluate((node) => node.scrollWidth <= node.clientWidth + 1), 'the line whole').toBe(true)
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(screen.width)
+      })
+  })
+}

@@ -570,7 +570,12 @@ const PositionBoard = memo(function PositionBoard({
         extra={<ExportIcon what="positions" run={exportPositions} />}
         status={
           access.state === 'ready' && positions.length > 0 ? (
-            <LiveLine line={line} now={now} />
+            // Its words wrap in the title's column rather than run past it (review M2).
+            <LiveLine
+              line={line}
+              now={now}
+              className="whitespace-normal [&_span]:whitespace-normal"
+            />
           ) : null
         }
         compact
