@@ -622,6 +622,27 @@ async function settled(page: Page, opened: Locator) {
   await expect(page.locator('[data-settling]')).toHaveCount(0)
 }
 
+/**
+ * N15.1: the chart's settings sheet, opened by a tap at the settings button's own centre with
+ * nothing scrolled for it, and past its first half second.
+ */
+async function openSettings(page: Page) {
+  const button = page.getByRole('button', { name: 'Chart settings' })
+  const box = (await button.boundingBox()) as DOMRect
+  const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  expect(
+    await button.evaluate((el, at) => {
+      const hit = document.elementFromPoint(at.x, at.y)
+      return hit !== null && (hit === el || el.contains(hit))
+    }, centre),
+    'what is at the settings button\'s centre is the button'
+  ).toBe(true)
+  await page.touchscreen.tap(centre.x, centre.y)
+  const sheet = page.getByRole('dialog', { name: 'Chart settings' })
+  await settled(page, sheet)
+  return sheet
+}
+
 /** Press and hold a finger at a point of the page until the chart reads the candle under it. */
 async function holdAt(page: Page, x: number, y: number) {
   const touch = await page.context().newCDPSession(page)
@@ -839,10 +860,11 @@ test.describe('the phone chart at 360 x 800', () => {
     })
     await serve(page, { now: ist(10, 0, 30) })
     await open(page)
-    const toggle = page.getByRole('switch', { name: 'Keep screen on' })
+    const sheet = await openSettings(page)
+    const toggle = sheet.getByRole('switch', { name: 'Keep screen on' })
     await toggle.click()
     await expect(toggle).toHaveAttribute('aria-checked', 'false')
-    await expect(page.getByText('The phone would not keep the screen on.')).toBeVisible()
+    await expect(sheet.getByText('The phone would not keep the screen on.')).toBeVisible()
     await page.screenshot({ path: info.outputPath('wake-refused.png') })
     await checkScreen(page)
   })
@@ -1315,9 +1337,13 @@ for (const [layout, viewport] of [
       await expect(page.getByTestId('move-sheet')).toHaveCount(0)
       expect(served.sent).toEqual([])
       if (layout === 'upright') {
-        const toggle = page.getByRole('switch', { name: /Move orders by dragging/ })
+        const sheet = await openSettings(page)
+        const toggle = sheet.getByRole('switch', { name: /Move orders by dragging/ })
         await expect(toggle).not.toBeChecked()
         await toggle.click()
+        await expect(toggle).toBeChecked()
+        await page.goBack()
+        await expect(page.getByRole('dialog')).toHaveCount(0)
         await expect(resting).toHaveAttribute('data-movable')
         await expect(resting).toHaveAccessibleName(/press and drag to move the order/)
         expect(await page.evaluate(() => localStorage.getItem('sudarshan-chart-drag-orders'))).toBe('on')
@@ -2140,15 +2166,17 @@ test.describe("the index's options under its chart, 360 x 800 (N13.2)", () => {
     const strip = await serveStrip(page, now)
     await open(page, '/chart/NSE_INDEX/NIFTY')
     await expect.poll(strip.legs).toEqual(pairOf(STRIP_BASE))
-    const toggle = page.getByRole('switch', { name: /Options under an index chart/ })
+    const toggle = (await openSettings(page)).getByRole('switch', { name: /Options under an index chart/ })
     await expect(toggle).toBeChecked()
     await toggle.tap()
     await expect(page.locator('[data-atm-strip]')).toHaveCount(0)
     await expect.poll(strip.legs).toEqual([])
+    await page.goBack()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
     await page.reload()
     await expect(page.getByTestId('phone-chart')).toBeVisible()
-    await expect(page.getByRole('switch', { name: /Options under an index chart/ })).not.toBeChecked()
     await expect(page.locator('[data-atm-strip]')).toHaveCount(0)
+    await expect((await openSettings(page)).getByRole('switch', { name: /Options under an index chart/ })).not.toBeChecked()
     expect(strip.seen.chain, 'nothing read while it is off').toBe(1)
   })
 
@@ -2192,8 +2220,9 @@ test.describe("the index's options under its chart at 320 px and on its side (N1
   })
 
   // v0.23.0 phone review M1 and L7. With the strip on, the chart itself was 82 px tall here: the
-  // rows under the chart (keep screen on, the strip's own switch) took the rest.
-  test('320 x 640 with larger text: the chart keeps a usable height, the settings rows are in the Chart style sheet', async ({ page }) => {
+  // rows under the chart (keep screen on, the strip's own switch) took the rest. N15.1: the rows
+  // are in the settings sheet at every size; M1's floor of 160 px stays this test's check.
+  test('320 x 640 with larger text: the chart keeps a usable height, the settings are in their own sheet', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 })
     const now = ist(10, 0, 30)
     await serve(page, { now })
@@ -2230,12 +2259,9 @@ test.describe("the index's options under its chart at 320 px and on its side (N1
       expect(chip.right).toBeLessThanOrEqual(320)
     }
     await checkScreen(page)
-    // The settings are one tap away, in the sheet the style button opens, and work from there.
+    // The settings are one tap away, in the sheet the settings button opens, and work from there.
     await expect(page.getByRole('switch', { name: /Options under an index chart/ })).toHaveCount(0)
-    await page.getByRole('button', { name: /^Chart style and settings/ }).tap()
-    const sheet = page.getByRole('dialog', { name: 'Chart style and settings' })
-    await expect(sheet).toBeVisible()
-    await page.clock.runFor(600)
+    const sheet = await openSettings(page)
     await expect(sheet.getByRole('link', { name: 'Open in full terminal' })).toBeVisible()
     const toggle = sheet.getByRole('switch', { name: /Options under an index chart/ })
     await expect(toggle).toBeChecked()
@@ -2256,3 +2282,104 @@ test.describe("the index's options under its chart at 320 px and on its side (N1
     await checkScreen(page)
   })
 })
+
+/**
+ * N15.1: the chart's settings in one sheet. The rows under the chart (keep the screen on, move
+ * orders by dragging, the options under an index chart, the full terminal) took 96 to 110 px of
+ * it; they are in the sheet the tools row's last button opens, at every size, and under the
+ * chart there is nothing but Buy and Sell. The tools row keeps its four targets whole: on a
+ * narrow row a word gives way to its glyph (still read to a screen reader), never runs past its
+ * button. Every target is checked at its own centre and the middle of each edge, with nothing scrolled for it.
+ */
+for (const size of [
+  { name: '360 x 800', width: 360, height: 800, larger: false, chart: 440 },
+  { name: '360 x 800 with Larger text', width: 360, height: 800, larger: true, chart: 390 },
+  { name: '320 x 640', width: 320, height: 640, larger: false, chart: 275 },
+  { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true, chart: 230 },
+])
+  test.describe(`the chart's settings in one sheet at ${size.name} (N15.1)`, () => {
+    for (const studies of [false, true])
+      test(`under the chart only Buy and Sell; the tools row whole${studies ? ', three indicators on' : ''}; the settings one tap away`, async ({ page }, info) => {
+        await page.setViewportSize({ width: size.width, height: size.height })
+        if (size.larger) await keep(page, LARGER)
+        if (studies) await keep(page, { 'sudarshan-chart-studies': FULL })
+        await serve(page, { now: ist(10, 0, 30) })
+        await open(page)
+        await expect(page.getByRole('button', { name: 'BUY' })).toBeEnabled()
+        await page.clock.runFor(500)
+        const found = await page.evaluate(() => {
+          const footer = document.querySelector('[data-testid="phone-chart"] footer') as HTMLElement
+          const tools = document.querySelector('[data-testid="chart-tools"]') as HTMLElement
+          return {
+            chart: (document.querySelector('[data-testid="chart-surface"]') as HTMLElement).getBoundingClientRect().height,
+            footer: [...footer.querySelectorAll('button, a[href], [role="switch"]')].map((el) => (el.textContent ?? '').trim()),
+            row: tools.getBoundingClientRect().toJSON() as DOMRect,
+            targets: [...tools.querySelectorAll('button')].map((el) => {
+              const r = el.getBoundingClientRect()
+              const inside = (x: number, y: number) => {
+                const hit = document.elementFromPoint(x, y)
+                return hit !== null && (hit === el || el.contains(hit))
+              }
+              // The widest thing drawn inside it against its own inner box: no word runs past it.
+              const drawn = [...el.querySelectorAll('span:not(.sr-only), svg')].filter((part) => part.getBoundingClientRect().width > 0)
+              const right = Math.max(...drawn.map((part) => part.getBoundingClientRect().right))
+              return {
+                name: el.getAttribute('aria-label') ?? (el.textContent ?? '').replace(/\s+/g, ' ').trim(),
+                width: r.width,
+                height: r.height,
+                left: r.left,
+                right: r.right,
+                centre: inside(r.left + r.width / 2, r.top + r.height / 2),
+                // The middle of each edge, two pixels in: a round button has no corners to test.
+                edges: [
+                  [r.left + 2, r.top + r.height / 2],
+                  [r.right - 2, r.top + r.height / 2],
+                  [r.left + r.width / 2, r.top + 2],
+                  [r.left + r.width / 2, r.bottom - 2],
+                ].every(([x, y]) => inside(x, y)),
+                over: right - (r.right - Number.parseFloat(getComputedStyle(el).paddingRight)),
+              }
+            }),
+          }
+        })
+        await page.screenshot({ path: info.outputPath(`chart-${size.width}${size.larger ? 'L' : ''}${studies ? '-studies' : ''}.png`) })
+        expect(found.footer, 'nothing under the chart but Buy and Sell').toEqual(['BUY', 'SELL'])
+        expect(found.chart, 'the chart has the rows\' height').toBeGreaterThanOrEqual(size.chart)
+        expect(found.targets.map((each) => each.name)).toEqual([
+          studies ? 'Indicators 3 on the chart' : 'Indicators',
+          'Chart style: Candles',
+          'Draw',
+          'Chart settings',
+        ])
+        for (const each of found.targets) {
+          expect(each.width, `${each.name}: 48 px wide`).toBeGreaterThanOrEqual(48)
+          expect(each.height, `${each.name}: 48 px tall`).toBeGreaterThanOrEqual(48)
+          expect(each.centre, `${each.name}: what is at its centre is itself`).toBe(true)
+          expect(each.edges, `${each.name}: no edge is covered`).toBe(true)
+          expect(each.over, `${each.name}: nothing runs past it`).toBeLessThanOrEqual(0.5)
+          expect(each.left, `${each.name}: on the screen`).toBeGreaterThanOrEqual(0)
+          expect(each.right, `${each.name}: on the screen`).toBeLessThanOrEqual(size.width)
+        }
+        expect(found.targets.at(-1)?.right, 'Settings at the end of the row').toBeGreaterThan(found.row.right - 8)
+        await checkScreen(page)
+
+        const sheet = await openSettings(page)
+        await expect(sheet.getByRole('switch', { name: 'Keep screen on' })).not.toBeChecked()
+        await expect(sheet.getByRole('switch', { name: /Move orders by dragging/ })).not.toBeChecked()
+        await expect(sheet.getByRole('switch', { name: /Move orders by dragging/ })).toHaveAccessibleName(/Off$/)
+        await expect(sheet.getByRole('switch', { name: /Options under an index chart/ })).toHaveCount(0)
+        await expect(sheet.getByRole('link', { name: 'Open in full terminal' })).toHaveAttribute('href', '/trading?symbol=SBIN&exchange=NSE')
+        const cut = await sheet.evaluate((dialog) =>
+          [...dialog.querySelectorAll<HTMLElement>('label, a, output')]
+            .filter((el) => el.scrollWidth > el.clientWidth + 1 || el.getBoundingClientRect().right > window.innerWidth)
+            .map((el) => (el.textContent ?? '').trim())
+        )
+        expect(cut, 'nothing in the sheet is cut').toEqual([])
+        await page.screenshot({ path: info.outputPath(`settings-${size.width}${size.larger ? 'L' : ''}.png`) })
+        await checkScreen(page)
+        // Back closes the sheet and leaves the chart where it was.
+        await page.goBack()
+        await expect(page.getByRole('dialog')).toHaveCount(0)
+        await expect(page).toHaveURL(/\/chart\/NSE\/SBIN$/)
+      })
+  })

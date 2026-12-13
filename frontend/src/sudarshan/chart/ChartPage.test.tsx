@@ -444,6 +444,12 @@ async function opened(path: InitialEntry = '/chart/NSE/SBIN', before: InitialEnt
   return view
 }
 
+/** N15.1: the chart's settings, in their sheet behind the tools row's last button. */
+async function openSettings() {
+  await userEvent.click(screen.getByRole('button', { name: 'Chart settings' }))
+  return screen.findByRole('dialog', { name: 'Chart settings' })
+}
+
 beforeEach(() => {
   strip.listing.mockReset().mockResolvedValue({ state: 'none', words: null, listing: null })
   strip.chain.mockReset().mockResolvedValue({ state: 'none', words: null, chain: null })
@@ -947,9 +953,10 @@ describe('the phone chart page at 390 px', () => {
     expect(screen.getByText(/An index is not traded/)).toBeVisible()
   })
 
-  it('links to the full terminal for the same instrument', async () => {
+  it('links to the full terminal for the same instrument, from the settings sheet', async () => {
     await opened()
-    expect(screen.getByRole('link', { name: 'Open in full terminal' })).toHaveAttribute(
+    const sheet = await openSettings()
+    expect(within(sheet).getByRole('link', { name: 'Open in full terminal' })).toHaveAttribute(
       'href',
       '/trading?symbol=SBIN&exchange=NSE'
     )
@@ -957,7 +964,8 @@ describe('the phone chart page at 390 px', () => {
 
   it('offers to keep the screen on only where the phone can', async () => {
     await opened()
-    expect(screen.queryByRole('switch', { name: 'Keep screen on' })).toBeNull()
+    const sheet = await openSettings()
+    expect(within(sheet).queryByRole('switch', { name: 'Keep screen on' })).toBeNull()
   })
 
   it('offers to keep the screen on where it can', async () => {
@@ -966,7 +974,50 @@ describe('the phone chart page at 390 px', () => {
       value: { request: vi.fn() },
     })
     await opened()
-    expect(screen.getByRole('switch', { name: 'Keep screen on' })).toBeVisible()
+    const sheet = await openSettings()
+    expect(within(sheet).getByRole('switch', { name: 'Keep screen on' })).toBeVisible()
+  })
+
+  // N15.1: the rows that sat under the chart (96 to 110 px of it) are in one sheet.
+  it('keeps nothing under the chart but Buy and Sell; the settings are one tap away and Back closes them', async () => {
+    Object.defineProperty(navigator, 'wakeLock', {
+      configurable: true,
+      value: { request: vi.fn() },
+    })
+    await opened()
+    const footer = screen.getByRole('button', { name: 'BUY' }).closest('footer') as HTMLElement
+    expect(within(footer).queryAllByRole('switch')).toEqual([])
+    expect(within(footer).queryAllByRole('link')).toEqual([])
+    expect(
+      within(footer)
+        .getAllByRole('button')
+        .map((each) => each.textContent)
+    ).toEqual(['BUY', 'SELL'])
+    const settings = screen.getByRole('button', { name: 'Chart settings' })
+    expect(settings).toHaveAttribute('aria-haspopup', 'dialog')
+    expect(settings.closest('[data-testid="chart-tools"]')).not.toBeNull()
+    const sheet = await openSettings()
+    expect(
+      within(sheet)
+        .getAllByRole('switch')
+        .map((each) => each.getAttribute('aria-checked'))
+    ).toEqual(['false', 'false'])
+    expect(within(sheet).getByRole('switch', { name: 'Keep screen on' })).toBeVisible()
+    expect(within(sheet).getByRole('switch', { name: /Move orders by dragging/ })).toBeVisible()
+    expect(within(sheet).getByRole('link', { name: 'Open in full terminal' })).toBeVisible()
+    fireEvent.click(screen.getByText('Phone back'))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(screen.getByLabelText('Location')).toHaveTextContent('/chart/NSE/SBIN')
+  })
+
+  it('names the chart style by its glyph and words for a screen reader, and the style sheet holds styles only', async () => {
+    await opened()
+    const style = screen.getByRole('button', { name: 'Chart style: Candles' })
+    expect(style.querySelector('span[aria-hidden="true"]')).toHaveTextContent('Candles')
+    await userEvent.click(style)
+    const sheet = await screen.findByRole('dialog', { name: 'Chart style' })
+    expect(within(sheet).queryAllByRole('switch')).toEqual([])
+    expect(within(sheet).queryByRole('link', { name: 'Open in full terminal' })).toBeNull()
   })
 
   describe('without prices', () => {
@@ -1191,7 +1242,8 @@ describe('the phone chart page at 390 px', () => {
     })
     Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request } })
     await opened()
-    const toggle = screen.getByRole('switch', { name: 'Keep screen on' })
+    const sheet = await openSettings()
+    const toggle = within(sheet).getByRole('switch', { name: 'Keep screen on' })
     await userEvent.click(toggle)
     await waitFor(() => expect(toggle).not.toBeChecked())
     const words =
@@ -1211,8 +1263,12 @@ describe('the phone chart page at 390 px', () => {
     const request = vi.fn(async () => ({ release, addEventListener() {} }))
     Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request } })
     await opened()
-    await userEvent.click(screen.getByRole('switch', { name: 'Keep screen on' }))
+    await userEvent.click(
+      within(await openSettings()).getByRole('switch', { name: 'Keep screen on' })
+    )
     await waitFor(() => expect(request).toHaveBeenCalledOnce())
+    fireEvent.click(screen.getByText('Phone back'))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await userEvent.click(screen.getByRole('button', { name: 'Search instruments' }))
     await userEvent.click(screen.getByRole('button', { name: 'RELIANCE' }))
     await waitFor(() =>
@@ -1220,7 +1276,9 @@ describe('the phone chart page at 390 px', () => {
         '/chart/NSE/RELIANCE'
       )
     )
-    expect(screen.getByRole('switch', { name: 'Keep screen on' })).toBeChecked()
+    expect(
+      within(await openSettings()).getByRole('switch', { name: 'Keep screen on' })
+    ).toBeChecked()
     expect(release).not.toHaveBeenCalled()
   })
 
@@ -1686,6 +1744,7 @@ describe('the phone on its side (C10)', () => {
       expect(screen.queryByRole('button', { name: gone })).toBeNull()
     expect(screen.queryByTestId('depth-strip')).toBeNull()
     expect(screen.queryByRole('link', { name: 'Open in full terminal' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Chart settings' })).toBeNull()
     await userEvent.click(within(strip).getByRole('button', { name: 'Timeframe 5m, change' }))
     expect(screen.getByRole('dialog', { name: 'Timeframe' })).toBeVisible()
     fireEvent.click(screen.getByText('Phone back'))
@@ -1917,13 +1976,17 @@ describe('the lines of the charted instrument (C5)', () => {
 
     it('is off until this phone turns it on, and the setting is kept on this phone', async () => {
       await withLines()
-      const toggle = screen.getByRole('switch', { name: /Move orders by dragging/ })
-      expect(toggle).not.toBeChecked()
       expect(stopLabel()).not.toHaveAttribute('data-movable')
+      const toggle = within(await openSettings()).getByRole('switch', {
+        name: /Move orders by dragging/,
+      })
+      expect(toggle).not.toBeChecked()
       await userEvent.click(toggle)
       expect(localStorage.getItem('sudarshan-chart-drag-orders')).toBe('on')
-      expect(stopLabel()).toHaveAttribute('data-movable')
       expect(toggle).toHaveAccessibleName(/It asks before it changes anything/)
+      fireEvent.click(screen.getByText('Phone back'))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(stopLabel()).toHaveAttribute('data-movable')
       // Only a working order: the position's label and the alert's stay as they were.
       expect(screen.getByRole('button', { name: /Buy 10 @ 810\.00/ })).not.toHaveAttribute(
         'data-movable'
@@ -1931,15 +1994,21 @@ describe('the lines of the charted instrument (C5)', () => {
       expect(screen.getByRole('button', { name: /Alert ≥ 830\.00/ })).not.toHaveAttribute(
         'data-movable'
       )
-      await userEvent.click(toggle)
+      await userEvent.click(
+        within(await openSettings()).getByRole('switch', { name: /Move orders by dragging/ })
+      )
       expect(localStorage.getItem('sudarshan-chart-drag-orders')).toBe('off')
+      fireEvent.click(screen.getByText('Phone back'))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
       expect(stopLabel()).not.toHaveAttribute('data-movable')
     })
 
     it('is not offered on an index, which has no orders', async () => {
       localStorage.setItem('sudarshan-chart-drag-orders', 'on')
       await opened('/chart/NSE_INDEX/NIFTY')
-      expect(screen.queryByRole('switch', { name: /Move orders by dragging/ })).toBeNull()
+      const sheet = await openSettings()
+      expect(within(sheet).queryByRole('switch', { name: /Move orders by dragging/ })).toBeNull()
+      expect(within(sheet).getByRole('link', { name: 'Open in full terminal' })).toBeVisible()
     })
 
     it('asks in a sheet the phone Back closes, which puts the line back and sends nothing', async () => {
@@ -2153,10 +2222,14 @@ describe("the index's options under its chart (M4.15, N13.2)", () => {
     await listed()
     await opened('/chart/NSE/SBIN')
     expect(document.querySelector('[data-atm-strip]')).toBeNull()
-    expect(screen.queryByRole('switch', { name: /Options under an index chart/ })).toBeNull()
+    expect(
+      within(await openSettings()).queryByRole('switch', { name: /Options under an index chart/ })
+    ).toBeNull()
     cleanup()
     await opened(`/chart/NFO/${LIVE_CALL}`)
-    expect(screen.queryByRole('switch', { name: /Options under an index chart/ })).toBeNull()
+    expect(
+      within(await openSettings()).queryByRole('switch', { name: /Options under an index chart/ })
+    ).toBeNull()
     expect(strip.listing).not.toHaveBeenCalled()
     expect(strip.chain).not.toHaveBeenCalled()
   })
@@ -2168,7 +2241,9 @@ describe("the index's options under its chart (M4.15, N13.2)", () => {
     await waitFor(() => expect(document.querySelectorAll('[data-atm-leg]')).toHaveLength(2))
     expect(strip.chain).toHaveBeenCalledTimes(1)
     expect(legKeys()).toHaveLength(2)
-    const toggle = screen.getByRole('switch', { name: /Options under an index chart/ })
+    const toggle = within(await openSettings()).getByRole('switch', {
+      name: /Options under an index chart/,
+    })
     expect(toggle).toBeChecked()
 
     await userEvent.click(toggle)
@@ -2182,7 +2257,9 @@ describe("the index's options under its chart (M4.15, N13.2)", () => {
     strip.listing.mockClear()
     strip.chain.mockClear()
     await opened('/chart/NSE_INDEX/NIFTY')
-    expect(screen.getByRole('switch', { name: /Options under an index chart/ })).not.toBeChecked()
+    expect(
+      within(await openSettings()).getByRole('switch', { name: /Options under an index chart/ })
+    ).not.toBeChecked()
     expect(strip.listing).not.toHaveBeenCalled()
     expect(strip.chain).not.toHaveBeenCalled()
     expect(legKeys()).toEqual([])
