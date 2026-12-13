@@ -554,7 +554,8 @@ class AlertService:
                 found += alerts
                 if books.live:  # M5.20: a fill found later may have left an order working
                     self._note_fill(message, alerts, heard=False)
-                    self._learn(message)  # N17.1: after the note, so a new fill counts as told
+                    # N17.1: after the note, so a new fill counts as told
+                    self._learn(message, books.fills_read)
         if books is None:
             book = "unreadable"
         elif books.live:
@@ -620,13 +621,14 @@ class AlertService:
             self._throttle(logging.ERROR, "leftover", "a fill could not be noted for a check")
             log.debug("leftover note failed", exc_info=True)
 
-    def _learn(self, message: dict) -> None:
+    def _learn(self, message: dict, fills_read: bool = True) -> None:
         """N17.1: what the order book showed filled after a pause, so a fill told later can say
-        what it left. Only a note in memory; it must never cost an alert either."""
+        what it left (``fills_read`` False: the trade book was not read, review M1). Only a note
+        in memory; it must never cost an alert either."""
         if self.leftovers is None:
             return
         try:
-            self.leftovers.learn(message)
+            self.leftovers.learn(message, fills_read)
         except Exception:
             self._throttle(logging.ERROR, "learn", "the order book's fills could not be noted")
             log.debug("leftover learn failed", exc_info=True)

@@ -53,11 +53,13 @@ class BookUnavailable(Exception):
 
 
 class Books:
-    """The day's orders as order_update messages, and whether they are the live account's."""
+    """The day's orders as order_update messages, whether they are the live account's, and
+    whether the trade book was read (False: a working order's part fill is not known)."""
 
-    def __init__(self, messages: list[dict], live: bool):
+    def __init__(self, messages: list[dict], live: bool, fills_read: bool = True):
         self.messages = messages
         self.live = live
+        self.fills_read = fills_read
 
 
 class HeldBooks:
@@ -121,15 +123,16 @@ async def read_books(client: httpx.AsyncClient, base_url: str, api_key: str) -> 
         raise BookUnavailable("OpenAlgo's order book came back in an unexpected shape")
     sandbox = book.get("mode") == "analyze"
     fills: dict[str, tuple[int, float]] = {}
+    read = True
     if not sandbox:  # sandbox rows carry their own fills
         try:
             trades = (await _post(client, base_url, TRADEBOOK_PATH, api_key)).get("data")
         except BookUnavailable as exc:
             log.info("The trade book could not be read (%s); fills found later show no price", exc)
-            trades = []
+            trades, read = [], False
         fills = fills_by_order(trades if isinstance(trades, list) else [])
     messages = [as_update(row, fills, sandbox) for row in rows if isinstance(row, dict)]
-    return Books([m for m in messages if m["orderid"]], live=not sandbox)
+    return Books([m for m in messages if m["orderid"]], live=not sandbox, fills_read=read)
 
 
 async def read_held(client: httpx.AsyncClient, base_url: str, api_key: str) -> HeldBooks:
