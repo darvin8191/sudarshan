@@ -1968,6 +1968,13 @@ test.describe('a tap right after a brisk pan of the phone chart, 360 x 800', () 
 const STRIP_BASE = Math.round(LAST / 10) * 10
 const STRIP_STRIKES = Array.from({ length: 11 }, (_, i) => STRIP_BASE - 50 + i * 10)
 const stripLeg = (strike: number, side: 'CE' | 'PE') => `NIFTY27OCT26${strike}${side}`
+/** A strip leg as the ticket's title says it in words (N17.4), above its code. */
+const stripWords = (strike: number, side: 'CE' | 'PE') => `NIFTY ${strike.toLocaleString('en-IN')} ${side} · 27 Oct`
+/** The order ticket a strip leg's Buy opens, named by the leg in words and then its code. */
+const stripTicket = (page: Page, strike: number, side: 'CE' | 'PE') =>
+  page.getByRole('dialog', {
+    name: new RegExp(`^Place Order - ?BUY ?${stripWords(strike, side)} ?${stripLeg(strike, side)}$`),
+  })
 const INDEX: Instrument = { symbol: 'NIFTY', exchange: 'NSE_INDEX' }
 
 /**
@@ -2184,8 +2191,10 @@ test.describe("the index's options under its chart, 360 x 800 (N13.2)", () => {
     const call = page.locator(`[data-atm-leg="${stripLeg(STRIP_BASE, 'CE')}"]`)
     const sheet = await tapStripChip(page, call, STRIP_BASE)
     await tapCentre(page, sheet.getByRole('button', { name: 'Buy CE' }), 'Buy CE')
-    const ticket = page.getByRole('dialog', { name: `Place Order - BUY ${stripLeg(STRIP_BASE, 'CE')}` })
+    const ticket = stripTicket(page, STRIP_BASE, 'CE')
     await settled(page, ticket)
+    // The strike the chip showed is the one the ticket names, in words.
+    await expect(ticket.getByTestId('ticket-contract')).toHaveText(stripWords(STRIP_BASE, 'CE'))
     await expect(page).toHaveURL(/\/chart\/NSE_INDEX\/NIFTY$/)
     await expect(ticket.getByRole('combobox', { name: 'Product' })).toHaveText('MIS')
     await expect(ticket.getByText('Lot size: 65')).toBeVisible()
@@ -2402,7 +2411,7 @@ test.describe("the index's options under its chart at 320 px and on its side (N1
     const buy = sheet.getByRole('button', { name: 'Buy CE' })
     await buy.scrollIntoViewIfNeeded()
     await tapCentre(page, buy, 'Buy CE')
-    const ticket = page.getByRole('dialog', { name: `Place Order - BUY ${stripLeg(STRIP_BASE, 'CE')}` })
+    const ticket = stripTicket(page, STRIP_BASE, 'CE')
     await settled(page, ticket)
     expect(await ticketCuts(ticket), 'parts of the ticket that are cut').toEqual([])
     await page.screenshot({ path: info.outputPath('strip-ticket-320L.png') })
