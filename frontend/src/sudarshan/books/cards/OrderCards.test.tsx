@@ -14,6 +14,8 @@ vi.mock('@/lib/MarketDataManager', () => import('@/test/marketDataHarness'))
 
 const api = vi.hoisted(() => ({
   getOrders: vi.fn(),
+  // N14.4: the positions the page reads beside its book; unread unless a test says otherwise.
+  getPositions: vi.fn(),
   getMultiQuotes: vi.fn(),
   cancelOrder: vi.fn(),
   cancelAllOrders: vi.fn(),
@@ -26,12 +28,11 @@ vi.mock('@/sudarshan/watchlist/api', () => ({
 }))
 vi.mock('@/components/trading/PlaceOrderDialog', async (importOriginal) => {
   const { createElement } = await import('react')
-  // The ticket's own tick rounding, which Repeat uses for the price it copies (TD5).
-  const { roundToTick } = await importOriginal<
-    typeof import('@/components/trading/PlaceOrderDialog')
-  >()
+  // The ticket's own tick rounding, which Repeat uses for the price it copies (TD5), and the
+  // rest of what it exports (the modify sheet's outcome line reads its tick decimals, N14.1).
+  const actual = await importOriginal<typeof import('@/components/trading/PlaceOrderDialog')>()
   return {
-    roundToTick,
+    ...actual,
     PlaceOrderDialog: (props: Record<string, unknown>) =>
       props.open
         ? createElement(
@@ -56,6 +57,7 @@ vi.mock('@/components/trading/PlaceOrderDialog', async (importOriginal) => {
 vi.mock('@/api/trading', () => ({
   tradingApi: {
     getOrders: (...args: unknown[]) => api.getOrders(...args),
+    getPositions: (...args: unknown[]) => api.getPositions(...args),
     getMultiQuotes: (...args: unknown[]) => api.getMultiQuotes(...args),
     getQuotes: vi.fn().mockResolvedValue({ status: 'success', data: {} }),
     getDepth: vi.fn().mockResolvedValue({ status: 'success', data: { bids: [], asks: [] } }),
@@ -300,6 +302,7 @@ beforeEach(() => {
   resetSentForTests()
   theme.appMode = 'live'
   api.getOrders.mockReset()
+  api.getPositions.mockReset().mockResolvedValue({ status: 'error', message: 'not read here' })
   api.getMultiQuotes.mockReset().mockResolvedValue({ status: 'success', results: [] })
   api.cancelOrder.mockReset().mockResolvedValue({ status: 'success' })
   api.cancelAllOrders.mockReset().mockResolvedValue({ status: 'success', message: 'Done' })
@@ -461,10 +464,94 @@ describe('Order book on a phone: the cards', () => {
     expect(screen.getByText('No cancelled orders')).toBeInTheDocument()
   })
 
+  // N14.3: at 10:30 the two working orders were third and sixth of seven, newest first.
+  it('puts the working orders first, in a group with their count, then the rest newest first', async () => {
+    const later = { ...FILLED, orderid: '1006', timestamp: '2026-10-20 11:05:00' } as Order
+    const waiting = {
+      ...WORKING,
+      orderid: '1007',
+      order_status: 'pending',
+      timestamp: '2026-10-20 09:10:00',
+    } as Order
+    await renderPhone(...ALL, later, waiting)
+    // Newest first would be 1006, 1001, 1002, 1003, 1004, 1005, 1007.
+    expect(shownOrders()).toEqual(['1001', '1002', '1007', '1006', '1003', '1004', '1005'])
+    const working = screen.getByRole('region', { name: 'Working (3)' })
+    expect(within(working).getByRole('list', { name: 'Working orders' }).children).toHaveLength(3)
+    const done = screen.getByRole('region', { name: 'Done today (4)' })
+    expect(within(done).getByRole('list', { name: 'Orders done today' }).children).toHaveLength(4)
+    // The page's sentence under its title is gone on a phone.
+    expect(screen.getByRole('heading', { name: 'Order Book' })).toBeInTheDocument()
+    expect(screen.queryByText('View and manage your orders')).toBeNull()
+  })
+
+  it('heads only the group a filter leaves, and none when it leaves nothing', async () => {
+    const tap = user()
+    await renderPhone(...ALL)
+    await tap.click(screen.getByRole('button', { name: /^Executed/ }))
+    expect(screen.queryByRole('region', { name: /^Working/ })).toBeNull()
+    expect(screen.getByRole('region', { name: 'Done today (1)' })).toBeInTheDocument()
+    await tap.click(screen.getByRole('button', { name: /^Open/ }))
+    expect(screen.getByRole('region', { name: 'Working (2)' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: /^Done today/ })).toBeNull()
+  })
+
+  it('says how far the last price stands from a working stop and a working limit, with the side', async () => {
+    const stop = { ...STOP, symbol: CALL, trigger_price: 88, price: 87.1 } as Order
+    await renderPhone(WORKING, stop, FILLED)
+    // No price yet: no distance, never one from a guess.
+    expect(document.querySelector('[data-distance]')).toBeNull()
+    act(() => {
+      feed.push(CALL, 'NFO', { ltp: 118 })
+      frames.flush()
+    })
+    expect(orderCard('1002').querySelector('[data-distance]')).toHaveTextContent(
+      'Last price ₹30.00 (25.4%) above the SELL trigger'
+    )
+    expect(orderCard('1001').querySelector('[data-distance]')).toHaveTextContent(
+      'Last price ₹50.00 (42.4%) below the SELL limit'
+    )
+    expect(orderCard('1003').querySelector('[data-distance]')).toBeNull()
+    act(() => {
+      feed.push(CALL, 'NFO', { ltp: 88 })
+      frames.flush()
+    })
+    expect(orderCard('1002').querySelector('[data-distance]')).toHaveTextContent(
+      'Last price is at the SELL trigger'
+    )
+  })
+
   it('says plainly when there are no orders', async () => {
     await renderPhone()
     expect(screen.getByText('No orders today')).toBeInTheDocument()
     expectUnavailable(screen.getByRole('button', { name: /Cancel all/ }))
+    // Read, and empty: the counts are known, and they are 0.
+    expect(screen.getByRole('button', { name: /^All/ })).toHaveTextContent('All0')
+  })
+
+  // N14.3: a count that has not been read is a dash, never 0.
+  it('shows a dash for every count until the order book has been read', async () => {
+    api.getOrders.mockReturnValue(new Promise(() => {}))
+    fakeScreen('phone')
+    renderBook('/orderbook', <OrderBook />)
+    const chips = within(screen.getByRole('group', { name: 'Show orders' })).getAllByRole('button')
+    expect(chips.map((chip) => chip.textContent)).toEqual([
+      'All—',
+      'Open—',
+      'Executed—',
+      'Rejected—',
+      'Cancelled—',
+    ])
+    expect(chips[0]).toHaveAccessibleName('All, count not read yet')
+  })
+
+  it('shows a dash for every count when the order book could not be read', async () => {
+    api.getOrders.mockRejectedValue(new Error('network'))
+    fakeScreen('phone')
+    renderBook('/orderbook', <OrderBook />)
+    await settle()
+    expect(screen.getByRole('button', { name: /^All/ })).toHaveTextContent('All—')
+    expect(document.querySelectorAll('[data-count="unread"]')).toHaveLength(5)
   })
 
   it('says Cancel all waits for the book before it is read', async () => {
@@ -923,13 +1010,15 @@ describe('Order book on a phone: the sheet and its actions', () => {
     expect(api.cancelOrder).toHaveBeenLastCalledWith('1001')
   })
 
-  it('opens the page’s own modify dialog, and Back closes it', async () => {
+  // N14.1: on a phone the page's modify is a sheet (ModifySheet.test.tsx has its figures).
+  it('opens the modify sheet on the page’s own form, and Back closes it', async () => {
     const tap = user()
     await renderPhone(WORKING)
     await tap.click(orderCard('1001'))
     await tap.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Modify' }))
-    const dialog = screen.getByRole('dialog', { name: /Modify Order/ })
-    expect(dialog).toHaveTextContent('1001')
+    const dialog = screen.getByRole('dialog', { name: 'Modify NIFTY 25900 CE' })
+    expect(dialog).toHaveTextContent('SELL65Limit · MIS')
+    expect(dialog).not.toHaveTextContent(CALL)
     expect(within(dialog).getByLabelText('Price')).toHaveValue(168)
     expect(where()).toBe('/orderbook?act=modify&row=1001')
 
@@ -939,7 +1028,7 @@ describe('Order book on a phone: the sheet and its actions', () => {
     expect(api.modifyOrder).not.toHaveBeenCalled()
   })
 
-  it('keeps the modify dialog, with what was typed, while the phone turns and back', async () => {
+  it('keeps what was typed while the phone turns (the wide dialog) and back (the sheet)', async () => {
     const tap = user()
     api.getOrders.mockResolvedValue(book(WORKING))
     const screenNow = fakeScreen('phone')
@@ -948,7 +1037,8 @@ describe('Order book on a phone: the sheet and its actions', () => {
     await tap.click(orderCard('1001'))
     await tap.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Modify' }))
     const priceBox = () =>
-      within(screen.getByRole('dialog', { name: /Modify Order/ })).getByLabelText('Price')
+      within(screen.getByRole('dialog', { name: /Modify/ })).getByLabelText('Price')
+    expect(screen.getByRole('dialog', { name: 'Modify NIFTY 25900 CE' })).toBeInTheDocument()
     await tap.clear(priceBox())
     await tap.type(priceBox(), '170')
 
@@ -956,32 +1046,46 @@ describe('Order book on a phone: the sheet and its actions', () => {
     act(() => screenNow.turn('wide'))
     await settle()
     expect(document.querySelector('table')).not.toBeNull()
+    expect(screen.getByRole('dialog', { name: /Modify Order/ })).toBeInTheDocument()
     expect(priceBox()).toHaveValue(170)
 
     act(() => screenNow.turn('phone'))
     await settle()
     expect(document.querySelector('li[data-order="1001"]')).not.toBeNull()
+    expect(screen.getByRole('dialog', { name: 'Modify NIFTY 25900 CE' })).toBeInTheDocument()
     expect(priceBox()).toHaveValue(170)
 
     // Back closes the dialog the trader sees, and the next Back leaves the page.
     expect(where()).toBe('/orderbook?act=modify&row=1001')
     back()
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: /Modify Order/ })).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /Modify/ })).toBeNull())
     expect(where()).toBe('/orderbook')
     back()
     expect(await screen.findByText('Dashboard page')).toBeInTheDocument()
     expect(api.modifyOrder).not.toHaveBeenCalled()
   })
 
-  it('takes the entry away when the modify dialog closes itself', async () => {
+  it('takes the entry away when the modify sheet closes itself', async () => {
     const tap = user()
     await renderPhone(WORKING)
     await tap.click(orderCard('1001'))
     await tap.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Modify' }))
-    const dialog = screen.getByRole('dialog', { name: /Modify Order/ })
-    await tap.click(within(dialog).getByRole('button', { name: 'Modify Order' }))
+    const dialog = screen.getByRole('dialog', { name: 'Modify NIFTY 25900 CE' })
+    // Nothing changed yet: there is nothing to send.
+    expect(within(dialog).getByRole('button', { name: 'Modify order' })).toBeDisabled()
+    await tap.click(await within(dialog).findByRole('button', { name: 'Price up by 0.05' }))
+    await tap.click(within(dialog).getByRole('button', { name: 'Modify order' }))
     expect(api.modifyOrder).toHaveBeenCalledTimes(1)
     expect(api.modifyOrder.mock.calls[0][0]).toBe('1001')
+    expect(api.modifyOrder.mock.calls[0][1]).toEqual({
+      symbol: CALL,
+      exchange: 'NFO',
+      action: 'SELL',
+      product: 'MIS',
+      pricetype: 'LIMIT',
+      quantity: 65,
+      price: 168.05,
+    })
     await waitFor(() => expect(where()).toBe('/orderbook'))
     back()
     expect(await screen.findByText('Dashboard page')).toBeInTheDocument()
@@ -1023,6 +1127,56 @@ describe('Order book on a phone: the sheet and its actions', () => {
   })
 })
 
+// N14.1 golden: the phone's sheet is another way into the page's one modify. For the same edit
+// it must hand `tradingApi.modifyOrder` exactly what the wide dialog hands it.
+describe('The modify sheet and the wide dialog', () => {
+  const EDITS = [
+    { name: 'a LIMIT order', order: WORKING, edit: { Quantity: '130', Price: '170.05' } },
+    {
+      name: 'an SL order',
+      // The wide table offers Modify on an order it shows as open.
+      order: { ...STOP, order_status: 'open' } as Order,
+      edit: { Quantity: '65', Price: '96.5', Trigger: '97.25' },
+    },
+  ]
+
+  async function sentFrom(width: 'wide' | 'phone', order: Order, edit: Record<string, string>) {
+    const tap = user()
+    api.modifyOrder.mockClear()
+    api.getOrders.mockResolvedValue(book(order))
+    fakeScreen(width)
+    const view = renderBook('/orderbook', <OrderBook />)
+    await settle()
+    if (width === 'wide') {
+      await tap.click(screen.getByRole('button', { name: `Modify order for ${order.symbol}` }))
+    } else {
+      await tap.click(orderCard(order.orderid))
+      await tap.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Modify' }))
+    }
+    const dialog = screen.getByRole('dialog', { name: /^Modify/ })
+    for (const [label, value] of Object.entries(edit)) {
+      const field =
+        label === 'Trigger'
+          ? within(dialog).getByLabelText(/^Trigger price$/i)
+          : within(dialog).getByLabelText(label)
+      fireEvent.change(field, { target: { value } })
+    }
+    await tap.click(within(dialog).getByRole('button', { name: /^Modify order$/i }))
+    expect(api.modifyOrder).toHaveBeenCalledTimes(1)
+    const sent = api.modifyOrder.mock.calls[0]
+    view.unmount()
+    return sent
+  }
+
+  it.each(EDITS)('send the same body for the same edit of $name', async ({ order, edit }) => {
+    const wide = await sentFrom('wide', order, edit)
+    const phone = await sentFrom('phone', order, edit)
+    expect(phone).toEqual(wide)
+    expect(phone[0]).toBe(order.orderid)
+    expect(phone[1]).toMatchObject({ symbol: order.symbol, pricetype: order.pricetype })
+  })
+})
+
 describe('Order book on a wide screen', () => {
   it('keeps upstream’s table and toolbar', async () => {
     api.getOrders.mockResolvedValue(book(WORKING, FILLED))
@@ -1061,6 +1215,14 @@ describe('Order book without prices', () => {
     expect(screen.queryByText(/API key/)).toBeNull()
   })
 
+  it('no Upstox login: every count is a dash, never 0', async () => {
+    auth.facts = { ...auth.facts, brokerSessionExpired: true }
+    await renderPhone()
+    expect(screen.getByText(/Upstox is not logged in today/)).toBeInTheDocument()
+    expect(document.querySelectorAll('[data-count="unread"]')).toHaveLength(5)
+    expect(screen.getByRole('button', { name: /^Open/ })).not.toHaveTextContent('0')
+  })
+
   it('Upstox not logged in today: says so, with Auto login and Dashboard', async () => {
     auth.facts = { ...auth.facts, apiKey: null, brokerSessionExpired: true }
     await renderPhone()
@@ -1078,5 +1240,70 @@ describe('Order book without prices', () => {
   it('ready: no notice', async () => {
     await renderPhone()
     expect(document.querySelector('[data-access]')).toBeNull()
+  })
+})
+
+// N14.4 (design F4): "Cancel this order? ... The order stops working at the exchange." for the only
+// stop on a position did not say the position is then without one.
+describe('Cancel of a position’s only stop says it is left with none (N14.4)', () => {
+  /** Held +65 of the put the stop closes. */
+  const HELD = { symbol: PUT, exchange: 'NFO', product: 'MIS', quantity: 65, average_price: 110 }
+  const TARGET = {
+    ...STOP,
+    orderid: '1006',
+    pricetype: 'LIMIT',
+    price: 132,
+    trigger_price: 0,
+    order_status: 'open',
+  } as Order
+  const leaves = () =>
+    [
+      ...screen
+        .getByRole('dialog', { name: 'Cancel this order?' })
+        .querySelectorAll('[data-stays]'),
+    ].map((line) => line.textContent)
+  async function askCancel(orderid: string) {
+    const tap = user()
+    await tap.click(orderCard(orderid))
+    await tap.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel order' })
+    )
+    return tap
+  }
+
+  it('says so with the position’s side and size', async () => {
+    api.getPositions.mockResolvedValue({ status: 'success', data: [HELD] })
+    await renderPhone(STOP, TARGET)
+    await askCancel('1002')
+    expect(leaves()).toEqual([
+      'This is the only stop on your +65 NIFTY 25800 PE: once it is cancelled, the position has no stop.',
+    ])
+  })
+
+  // Words only: this passes on the code before N14.4 as well.
+  it('sends the same cancel for it as before', async () => {
+    api.getPositions.mockResolvedValue({ status: 'success', data: [HELD] })
+    await renderPhone(STOP, TARGET)
+    const tap = await askCancel('1002')
+    await tap.click(
+      within(screen.getByRole('dialog', { name: 'Cancel this order?' })).getByRole('button', {
+        name: 'Cancel order',
+      })
+    )
+    await settle()
+    expect(api.cancelOrder.mock.calls).toEqual([['1002']])
+  })
+
+  it('says nothing more for the target', async () => {
+    api.getPositions.mockResolvedValue({ status: 'success', data: [HELD] })
+    await renderPhone(STOP, TARGET)
+    await askCancel('1006')
+    expect(leaves()).toEqual([])
+  })
+
+  it('says nothing more while the positions are unread (never guessed)', async () => {
+    await renderPhone(STOP)
+    await askCancel('1002')
+    expect(leaves()).toEqual([])
   })
 })

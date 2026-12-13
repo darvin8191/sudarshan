@@ -1,0 +1,459 @@
+/**
+ * The phone's modify sheet (M5.7 M6.9, N14.1): its rule for one step, what it shows, and what
+ * its button hands the page. The harness stands in for the Orders page: it holds the page's
+ * modify form and its handler, which makes the app's one modify call (`modifyOrderSend`), so
+ * what reaches `tradingApi.modifyOrder` here is what the page would send. The same edit through
+ * the real page's wide dialog and through the sheet is compared in OrderCards.test.tsx.
+ */
+import { AxiosError, AxiosHeaders } from 'axios'
+import { useState } from 'react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Order, Position } from '@/types/trading'
+
+const api = vi.hoisted(() => ({ modifyOrder: vi.fn(), contractOf: vi.fn() }))
+const toast = vi.hoisted(() => ({ success: vi.fn(), warning: vi.fn(), error: vi.fn() }))
+const side = vi.hoisted(() => ({ positions: [] as unknown[] }))
+vi.mock('@/api/trading', () => ({ tradingApi: api }))
+vi.mock('@/utils/toast', () => ({ showToast: toast }))
+vi.mock('@/sudarshan/watchlist/api', () => ({
+  contractOf: (...args: unknown[]) => api.contractOf(...args),
+}))
+vi.mock('@/sudarshan/books/useSideBook', () => ({
+  usePositionsBook: () => ({ rows: side.positions, at: 1, failed: false, refresh: async () => {} }),
+}))
+vi.mock('@/sudarshan/books/QuoteStatus', () => ({ QuoteStatus: () => <span>Real-time</span> }))
+const theme = vi.hoisted(() => ({ appMode: 'live' }))
+vi.mock('@/stores/themeStore', () => ({
+  onModeChange: () => () => {},
+  useThemeStore: (pick: (state: { appMode: string }) => unknown) => pick(theme),
+}))
+
+import { modifyOrderSend } from '@/sudarshan/books/orderSends'
+import { resetSentForTests } from '@/sudarshan/books/sent'
+import { OPEN_GUARD } from '@/sudarshan/watchlist/openGuard'
+import { act, fireEvent, render, screen, userEvent, waitFor, within } from '@/test/test-utils'
+import {
+  crossedStop,
+  decimalsOf,
+  MODIFY_HOLD_MS,
+  ModifySheet,
+  modifyHeldWords,
+  modifyMark,
+  noteModifyHeld,
+  resetModifyMarksForTests,
+  settleModifyMarks,
+  stepped,
+  useModifyMarks,
+} from './ModifySheet'
+
+const CALL = 'NIFTY08DEC2625900CE'
+const STOP = {
+  symbol: CALL,
+  exchange: 'NFO',
+  action: 'SELL',
+  quantity: 65,
+  price: 87.1,
+  trigger_price: 88,
+  pricetype: 'SL',
+  product: 'MIS',
+  orderid: 'S1',
+  order_status: 'trigger pending',
+  timestamp: '2026-12-07 09:21:00',
+} as Order
+const LIMIT = {
+  symbol: 'RELIANCE',
+  exchange: 'NSE',
+  action: 'BUY',
+  quantity: 20,
+  price: 1432.5,
+  trigger_price: 0,
+  pricetype: 'LIMIT',
+  product: 'CNC',
+  orderid: 'L1',
+  order_status: 'open',
+  timestamp: '2026-12-07 09:30:00',
+} as Order
+const HELD = {
+  symbol: CALL,
+  exchange: 'NFO',
+  product: 'MIS',
+  quantity: 65,
+  average_price: 110,
+} as Position
+
+const QUOTE = {
+  ltp: 118,
+  loading: false,
+  feed: { lastTickAt: null, lastUpdateAt: null, due: 1, connected: true },
+  calendar: {
+    isLoading: false,
+    error: null,
+    isMarketOpen: () => true,
+    isAnyMarketOpen: () => true,
+  },
+}
+
+/** The Orders page's part: its modify form, and its handler over the app's one modify call. */
+function Page({ order, orders, ltp = 118 }: { order: Order; orders?: Order[]; ltp?: number }) {
+  const [open, setOpen] = useState(true)
+  const [form, setForm] = useState({
+    quantity: order.quantity,
+    price: order.price,
+    trigger_price: order.trigger_price,
+    pricetype: order.pricetype,
+    product: order.product,
+  })
+  return (
+    <ModifySheet
+      open={open}
+      onOpenChange={setOpen}
+      order={order}
+      orders={orders ?? [order]}
+      apiKey="test-key"
+      quote={{ ...QUOTE, ltp }}
+      form={form}
+      onForm={(figures) => setForm((now) => ({ ...now, ...figures }))}
+      onSend={async () => {
+        const outcome = await modifyOrderSend(order, form, () => {})
+        if (outcome !== 'refused') setOpen(false)
+        return outcome
+      }}
+    />
+  )
+}
+
+function answered(status: number, data: unknown) {
+  return new AxiosError('Request failed', 'ERR_BAD_RESPONSE', undefined, undefined, {
+    status,
+    statusText: '',
+    headers: {},
+    config: { headers: new AxiosHeaders() },
+    data,
+  })
+}
+
+const sheet = () => screen.getByRole('dialog', { name: /^Modify / })
+const box = (name: string) => within(sheet()).getByLabelText(name)
+const send = () => within(sheet()).getByRole('button', { name: /^Modify order/ })
+/** Minus and plus wait for the lot and tick size: found once they are read. */
+const step = (name: string) => within(sheet()).findByRole('button', { name })
+
+beforeEach(() => {
+  api.modifyOrder.mockReset().mockResolvedValue({ status: 'success', orderid: 'S1' })
+  api.contractOf.mockReset().mockResolvedValue({ lotSize: 65, tickSize: 0.05 })
+  for (const each of Object.values(toast)) each.mockReset()
+  side.positions = []
+  theme.appMode = 'live'
+  resetSentForTests()
+  resetModifyMarksForTests()
+})
+
+describe('one step', () => {
+  it.each([
+    // value, size, direction, decimals, result
+    [88, 0.05, 'up', 2, 88.05],
+    [88, 0.05, 'down', 2, 87.95],
+    [88.05, 0.05, 'up', 2, 88.1],
+    [140.95, 0.05, 'up', 2, 141],
+    // Between two ticks: to the nearer tick in the direction asked, not a tick and a bit.
+    [88.02, 0.05, 'up', 2, 88.05],
+    [88.02, 0.05, 'down', 2, 88],
+    // Never below one step, and an empty box starts from nothing.
+    [0.05, 0.05, 'down', 2, 0.05],
+    [null, 0.05, 'up', 2, 0.05],
+    [null, 0.05, 'down', 2, 0.05],
+    [0.0125, 0.0025, 'up', 4, 0.015],
+    // Quantity: a lot at a time for a contract, one for a share.
+    [65, 65, 'up', 0, 130],
+    [130, 65, 'down', 0, 65],
+    [65, 65, 'down', 0, 65],
+    [70, 65, 'up', 0, 130],
+    [70, 65, 'down', 0, 65],
+    [20, 1, 'up', 0, 21],
+    [1, 1, 'down', 0, 1],
+  ] as const)('%s by %s %s is %s', (value, size, direction, decimals, result) => {
+    expect(stepped(value, size, direction, decimals)).toBe(result)
+  })
+
+  it('writes a tick with two decimals, or as many as a finer tick needs', () => {
+    expect(decimalsOf(0.05)).toBe(2)
+    expect(decimalsOf(1)).toBe(2)
+    expect(decimalsOf(0.0025)).toBe(4)
+  })
+
+  it('says when a stop-limit’s price is on the wrong side of its trigger', () => {
+    expect(crossedStop('SELL', 88, 87.1)).toBeNull()
+    expect(crossedStop('SELL', 88, 88)).toBeNull()
+    expect(crossedStop('SELL', 80, 87.1)).toMatch(/^For a SELL stop the price must be at or below/)
+    expect(crossedStop('BUY', 150, 151)).toBeNull()
+    expect(crossedStop('BUY', 150, 149)).toMatch(/^For a BUY stop the price must be at or above/)
+  })
+})
+
+describe('the modify sheet', () => {
+  it('says the order in words, never its code, with the last price and its state', async () => {
+    render(<Page order={STOP} />)
+    expect(sheet()).toHaveTextContent('NIFTY 25900 CE')
+    expect(sheet()).toHaveTextContent('NFO · 8 Dec 2026')
+    expect(sheet()).not.toHaveTextContent(CALL)
+    expect(sheet()).toHaveTextContent('SELL65Stop-loss limit (SL) · MIS')
+    expect(within(sheet()).getByTestId('modify-last')).toHaveTextContent(
+      'Last price 118.00Real-time'
+    )
+    expect(box('Quantity')).toHaveValue(65)
+    expect(box('Trigger price')).toHaveValue(88)
+    expect(box('Price')).toHaveValue(87.1)
+    // Nothing changed yet: nothing to send.
+    expect(send()).toBeDisabled()
+    await step('Trigger price up by 0.05')
+    expect(api.modifyOrder).not.toHaveBeenCalled()
+  })
+
+  it('moves the trigger and the price a tick a tap, the quantity a lot a tap', async () => {
+    const tap = userEvent.setup()
+    render(<Page order={STOP} />)
+    await tap.click(await step('Trigger price up by 0.05'))
+    await tap.click(await step('Trigger price up by 0.05'))
+    expect(box('Trigger price')).toHaveValue(88.1)
+    await tap.click(await step('Price down by 0.05'))
+    expect(box('Price')).toHaveValue(87.05)
+    await tap.click(await step('Quantity up by 1 lot (65)'))
+    expect(box('Quantity')).toHaveValue(130)
+    await tap.click(await step('Quantity down by 1 lot (65)'))
+    await tap.click(await step('Quantity down by 1 lot (65)'))
+    expect(box('Quantity')).toHaveValue(65)
+  })
+
+  it('counts a share one by one', async () => {
+    const tap = userEvent.setup()
+    api.contractOf.mockResolvedValue({ lotSize: 1, tickSize: 0.1 })
+    render(<Page order={LIMIT} />)
+    await tap.click(await step('Quantity up by 1'))
+    expect(box('Quantity')).toHaveValue(21)
+    await tap.click(await step('Price down by 0.10'))
+    expect(box('Price')).toHaveValue(1432.4)
+    expect(within(sheet()).queryByLabelText('Trigger price')).toBeNull()
+  })
+
+  it('leaves minus and plus off, and says why, when the lot and tick size cannot be read', async () => {
+    api.contractOf.mockRejectedValue(new Error('Contract not found'))
+    render(<Page order={STOP} />)
+    await waitFor(() =>
+      expect(sheet()).toHaveTextContent(
+        'The lot and tick size could not be read, so minus and plus are off. Type the figures.'
+      )
+    )
+    for (const button of within(sheet()).getAllByRole('button', { name: / (up|down) by / }))
+      expect(button).toBeDisabled()
+    // Typing still works, and the change can be sent.
+    fireEvent.change(box('Trigger price'), { target: { value: '90' } })
+    expect(send()).toBeEnabled()
+  })
+
+  it('says what the new trigger would lose against the position’s average', async () => {
+    const tap = userEvent.setup()
+    side.positions = [HELD]
+    render(<Page order={STOP} />)
+    await step('Trigger price up by 0.05')
+    expect(within(sheet()).getByTestId('ticket-outcome')).toHaveTextContent(
+      'At ₹88.00 this closes 65 for about ₹1,430 less than you paid.'
+    )
+    fireEvent.change(box('Trigger price'), { target: { value: '100' } })
+    expect(within(sheet()).getByTestId('ticket-outcome')).toHaveTextContent(
+      'At ₹100.00 this closes 65 for about ₹650 less than you paid.'
+    )
+    await tap.click(await step('Trigger price up by 0.05'))
+    expect(within(sheet()).getByTestId('ticket-outcome')).toHaveTextContent('At ₹100.05')
+  })
+
+  it('has no such line when no position is held, or the order does not close it', async () => {
+    render(<Page order={STOP} />)
+    await step('Trigger price up by 0.05')
+    expect(within(sheet()).queryByTestId('ticket-outcome')).toBeNull()
+  })
+
+  it('refuses a quantity that is not whole lots, a box left empty, and a crossed stop', async () => {
+    render(<Page order={STOP} />)
+    await step('Trigger price up by 0.05')
+    fireEvent.change(box('Quantity'), { target: { value: '70' } })
+    expect(sheet()).toHaveTextContent('Enter a whole number of lots: 1 lot is 65.')
+    expect(send()).toBeDisabled()
+    fireEvent.change(box('Quantity'), { target: { value: '130' } })
+    expect(send()).toBeEnabled()
+    fireEvent.change(box('Price'), { target: { value: '' } })
+    expect(sheet()).toHaveTextContent('Enter a price above 0.')
+    expect(send()).toBeDisabled()
+    fireEvent.change(box('Price'), { target: { value: '89' } })
+    expect(sheet()).toHaveTextContent('For a SELL stop the price must be at or below the trigger.')
+    expect(send()).toBeDisabled()
+    expect(api.modifyOrder).not.toHaveBeenCalled()
+  })
+
+  it('warns when the last price has already reached the trigger', async () => {
+    render(<Page order={STOP} />)
+    await step('Trigger price up by 0.05')
+    expect(within(sheet()).queryByTestId('modify-passed')).toBeNull()
+    fireEvent.change(box('Trigger price'), { target: { value: '120' } })
+    fireEvent.change(box('Price'), { target: { value: '119' } })
+    expect(within(sheet()).getByTestId('modify-passed')).toHaveTextContent(
+      'The last price 118.00 has already reached this trigger: the stop would trigger at once.'
+    )
+  })
+
+  it('sends the page’s own modify with the stepped figures, once for three quick taps', async () => {
+    let answer: (value: unknown) => void = () => {}
+    api.modifyOrder.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve
+      })
+    )
+    const tap = userEvent.setup()
+    render(<Page order={STOP} />)
+    await tap.click(await step('Trigger price up by 0.05'))
+    await tap.click(await step('Price up by 0.05'))
+    const button = send()
+    fireEvent.click(button)
+    fireEvent.click(button)
+    fireEvent.click(button)
+    expect(api.modifyOrder).toHaveBeenCalledTimes(1)
+    expect(api.modifyOrder).toHaveBeenCalledWith('S1', {
+      symbol: CALL,
+      exchange: 'NFO',
+      action: 'SELL',
+      product: 'MIS',
+      pricetype: 'SL',
+      quantity: 65,
+      price: 87.15,
+      trigger_price: 88.05,
+    })
+    expect(within(sheet()).getByRole('button', { name: 'Modifying' })).toBeDisabled()
+    await act(async () => answer({ status: 'success', orderid: 'S1' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(api.modifyOrder).toHaveBeenCalledTimes(1)
+  })
+
+  it('takes no tap for its first half second', async () => {
+    OPEN_GUARD.ms = 500
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      render(<Page order={STOP} />)
+      const up = await step('Trigger price up by 0.05')
+      // The second tap of a double tap, on whatever opened under the finger.
+      fireEvent.pointerDown(up)
+      fireEvent.click(up)
+      expect(box('Trigger price')).toHaveValue(88)
+      await act(async () => vi.advanceTimersByTime(600))
+      fireEvent.click(up)
+      expect(box('Trigger price')).toHaveValue(88.05)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps the sheet open on a refusal, with Upstox’s words and no code', async () => {
+    api.modifyOrder.mockRejectedValue(
+      answered(400, { status: 'error', message: 'UDAPI100041: Price is out of the day range' })
+    )
+    const tap = userEvent.setup()
+    render(<Page order={STOP} />)
+    await tap.click(await step('Trigger price up by 0.05'))
+    await tap.click(send())
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith('Price is out of the day range', 'orders')
+    )
+    expect(box('Trigger price')).toHaveValue(88.05)
+    await waitFor(() => expect(send()).toBeEnabled())
+    expect(modifyMark(new Map(), false, 'S1')).toBeUndefined()
+  })
+
+  it.each([
+    ['whose answer was lost', new AxiosError('timeout of 45000ms exceeded', 'ECONNABORTED'), true],
+    [
+      'the app could not confirm',
+      answered(500, { status: 'error', message: "HTTPSConnectionPool(host='x'): Read timed out." }),
+      false,
+    ],
+  ])('marks a change %s "not confirmed", never failed, and sends nothing again', async (_name, error, noAnswer) => {
+    api.modifyOrder.mockRejectedValue(error)
+    const tap = userEvent.setup()
+    const view = render(<Page order={STOP} />)
+    await tap.click(await step('Trigger price up by 0.05'))
+    await tap.click(send())
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(toast.error).not.toHaveBeenCalled()
+    expect(toast.warning).toHaveBeenCalledTimes(1)
+    expect(api.modifyOrder).toHaveBeenCalledTimes(1)
+    view.unmount()
+
+    // Opened again while it is held: it says so, and its button waits.
+    render(<Page order={STOP} />)
+    await step('Trigger price up by 0.05')
+    fireEvent.change(box('Trigger price'), { target: { value: '90' } })
+    expect(within(sheet()).getByTestId('modify-unconfirmed')).toHaveTextContent(
+      noAnswer
+        ? 'Change not confirmed: no answer came, and it may still be going through.'
+        : 'Change not confirmed: it may have gone through.'
+    )
+    expect(send()).toBeDisabled()
+    expect(api.modifyOrder).toHaveBeenCalledTimes(1)
+  })
+
+  it('says an order that ended while the sheet was open cannot be changed', () => {
+    render(<Page order={STOP} orders={[{ ...STOP, order_status: 'complete' }]} />)
+    expect(within(sheet()).getByTestId('modify-closed')).toHaveTextContent(
+      'This order is no longer working (COMPLETE), so nothing of it can be changed.'
+    )
+    expect(within(sheet()).queryByRole('button', { name: /^Modify order/ })).toBeNull()
+  })
+
+  it('says its change goes to the sandbox in Analyze mode', async () => {
+    theme.appMode = 'analyzer'
+    render(<Page order={STOP} />)
+    await step('Trigger price up by 0.05')
+    expect(send()).toHaveTextContent('Modify order in the sandbox')
+  })
+})
+
+describe('a change not confirmed', () => {
+  function Marks() {
+    return <p>{modifyHeldWords(modifyMark(useModifyMarks(), false, 'S1')) ?? 'no mark'}</p>
+  }
+
+  it('is held until the book shows the order changed, ended or gone', () => {
+    render(<Marks />)
+    act(() => noteModifyHeld(false, STOP, 'unconfirmed'))
+    expect(screen.getByText(/^Change not confirmed: it may have gone through/)).toBeInTheDocument()
+    // The same figures, or the other mode's book: still held.
+    act(() => settleModifyMarks(false, [STOP]))
+    act(() => settleModifyMarks(true, []))
+    expect(screen.queryByText('no mark')).toBeNull()
+    act(() => settleModifyMarks(false, [{ ...STOP, trigger_price: 88.05 }]))
+    expect(screen.getByText('no mark')).toBeInTheDocument()
+
+    act(() => noteModifyHeld(false, STOP, 'unanswered'))
+    act(() => settleModifyMarks(false, [{ ...STOP, order_status: 'complete' }]))
+    expect(screen.getByText('no mark')).toBeInTheDocument()
+    act(() => noteModifyHeld(false, STOP, 'unanswered'))
+    act(() => settleModifyMarks(false, []))
+    expect(screen.getByText('no mark')).toBeInTheDocument()
+  })
+
+  it('ends by itself: 15 s after an answer not confirmed, 150 s after none', () => {
+    vi.useFakeTimers()
+    try {
+      render(<Marks />)
+      act(() => noteModifyHeld(false, STOP, 'unconfirmed'))
+      act(() => void vi.advanceTimersByTime(MODIFY_HOLD_MS.unconfirmed - 1))
+      expect(screen.queryByText('no mark')).toBeNull()
+      act(() => void vi.advanceTimersByTime(1))
+      expect(screen.getByText('no mark')).toBeInTheDocument()
+      act(() => noteModifyHeld(false, STOP, 'unanswered'))
+      act(() => void vi.advanceTimersByTime(149_999))
+      expect(screen.queryByText('no mark')).toBeNull()
+      act(() => void vi.advanceTimersByTime(1))
+      expect(screen.getByText('no mark')).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})

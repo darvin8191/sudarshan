@@ -5,8 +5,12 @@
  * Entry points, not an order path: each button opens the app's own order
  * ticket already filled in (`books/positionOrders.ts` says where it starts),
  * and the ticket sends what its boxes hold after its own Place. A stop or a
- * target that is already working is changed where every order is, in Orders:
- * its line here links to that order's own sheet, with its Modify and Cancel.
+ * target that is already working is changed with the Orders page's own modify:
+ * on the Positions sheet, Modify stop (or Modify target) opens that order's
+ * modify sheet right there when one order covers the position (N14.2,
+ * `OrderModifySheet`, the same call and the same hold as Modify in Orders), and
+ * links to Orders when several do, as it does everywhere else; each order's
+ * line links to its own sheet there, with its Modify and Cancel.
  * Nothing here sends, modifies or cancels anything by itself.
  *
  * What covers a position is the shared rule's answer (`books/cover.ts`), from
@@ -57,6 +61,13 @@ import { type SideBook, useOrdersBook } from '@/sudarshan/books/useSideBook'
 import { contractOf } from '@/sudarshan/watchlist/api'
 import type { Order, Position } from '@/types/trading'
 import { figure, units } from './format'
+import {
+  modifyHeldWords,
+  modifyMark,
+  OrderModifySheet,
+  settleModifyMarks,
+  useModifyMarks,
+} from './ModifySheet'
 import { ActionWords, OUTLINED, price } from './parts'
 
 // ---------------------------------------------------------------------------
@@ -295,6 +306,7 @@ export function PositionActions({
   sandbox,
   cover,
   exitHeld,
+  modifyHere = false,
 }: {
   position: Position
   /** The last price the card shows, moving with ticks; null when there is none. */
@@ -304,6 +316,12 @@ export function PositionActions({
   cover: PositionCover
   /** An exit for the position is on its way: nothing more is offered for it meanwhile. */
   exitHeld: boolean
+  /**
+   * N14.2: Modify stop (or target) for the one order covering the position opens its modify
+   * sheet here (the Positions sheet). Left out it links to that order in Orders, as the chart's
+   * line sheet still does until its own files take it up.
+   */
+  modifyHere?: boolean
 }) {
   const { symbol, exchange } = position
   const contract = useQuery({
@@ -349,6 +367,13 @@ export function PositionActions({
   useEffect(() => {
     if (orderRows && (stopMark?.placed || targetMark?.placed)) notePlacedOrders(sandbox, orderRows)
   }, [orderRows, sandbox, stopMark?.placed, targetMark?.placed])
+  // N14.2: the one working stop or target whose modify sheet is open here, and the changes not
+  // confirmed (the Orders page's own marks), which a book read here may show landed.
+  const [modifying, setModifying] = useState<BookOrder | null>(null)
+  const changes = useModifyMarks()
+  useEffect(() => {
+    if (orderRows) settleModifyMarks(sandbox, orderRows)
+  }, [orderRows, sandbox])
 
   // The distance of the stop or target just placed, once the book shows the order, is where the
   // next one starts (per kind of instrument, on this phone).
@@ -388,7 +413,24 @@ export function PositionActions({
     covering: string[],
     mark?: SentMark
   ) => {
-    // Covered in full already: its order is changed in Orders, never doubled here.
+    // Covered in full already: its order is changed, never doubled here. One order opens its
+    // modify sheet right here (N14.2); several are changed in Orders, where they stand together.
+    const one = modifyHere && covering.length === 1 ? entry?.working.get(covering[0]) : undefined
+    if (order === null && covering.length > 0 && checked && one) {
+      return (
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          data-action={label}
+          disabled={exitHeld}
+          onClick={() => setModifying(one)}
+          className={BUTTON}
+        >
+          <Icon aria-hidden="true" className="size-4 shrink-0" />
+          <ActionWords sandbox={sandbox}>{`Modify ${label.toLowerCase()}`}</ActionWords>
+        </button>
+      )
+    }
     if (order === null && covering.length > 0 && checked) {
       return (
         <Link to={orderLink(covering[0])} className={BUTTON} data-action={label}>
@@ -496,6 +538,8 @@ export function PositionActions({
             ...targets.map((id) => ['Target', id] as const),
           ].map(([name, id]) => {
             const order = entry.working.get(id) as BookOrder
+            // N14.2: a change of it not confirmed, as its card in Orders says it.
+            const unconfirmed = modifyHeldWords(modifyMark(changes, sandbox, id))
             return (
               <li
                 key={id}
@@ -507,10 +551,29 @@ export function PositionActions({
                 <Link to={orderLink(id)} className={LINK}>
                   Modify or cancel
                 </Link>
+                {unconfirmed && (
+                  <span
+                    data-sent="unconfirmed"
+                    className="flex w-full items-start gap-1.5 text-[color:var(--warning-text)]"
+                  >
+                    <TriangleAlert aria-hidden="true" className="mt-px size-3.5 shrink-0" />
+                    {unconfirmed}
+                  </span>
+                )}
               </li>
             )
           })}
         </ul>
+      )}
+      {modifying && (
+        <OrderModifySheet
+          order={modifying}
+          orders={cover.orders.rows}
+          position={Number(row.quantity) !== 0 ? row : null}
+          apiKey={apiKey}
+          refresh={() => void cover.orders.refresh()}
+          onClose={() => setModifying(null)}
+        />
       )}
       {ticket && sizes && (
         <PlaceOrderDialog

@@ -48,7 +48,9 @@ import { useAuthStore } from '@/stores/authStore'
 import { onModeChange, useThemeStore } from '@/stores/themeStore'
 // SUDARSHAN M6.9: on a phone the orders are cards (src/sudarshan/books/cards).
 // SUDARSHAN M5.20 (N10.3): a closing order left with no position behind it, above the orders.
-import { OrdersCoverCard } from '@/sudarshan/books/cards/CoverCard'
+import { OrdersCoverCard, useOrdersCover } from '@/sudarshan/books/cards/CoverCard'
+// SUDARSHAN N14.1 (M5.7): on a phone Modify is a sheet over this page's own form and handler.
+import { ModifySheet } from '@/sudarshan/books/cards/ModifySheet'
 import { OrderCards } from '@/sudarshan/books/cards/OrderCards'
 // SUDARSHAN TD4: the table's Cancel and Cancel All ask first and send once, as the cards do.
 import { useOrderCancels } from '@/sudarshan/books/cards/useOrderCancels'
@@ -403,12 +405,16 @@ export default function OrderBook() {
     return 'refused'
   }
 
+  // SUDARSHAN N14.4: the positions beside the orders, read once for the leftover card and the
+  // Cancel question, which says when an order is a position's only stop.
+  const ordersCover = useOrdersCover({ orders, loading: isLoading, apiKey })
   // SUDARSHAN TD4 (M6.9): the question and the hold only; the two calls above are unchanged.
   const cancels = useOrderCancels({
     orders,
     loading: isLoading,
     onCancel: handleCancelOrder,
     onCancelAll: handleCancelAllOrders,
+    cover: ordersCover,
   })
 
   const openModifyDialog = async (order: Order) => {
@@ -430,6 +436,8 @@ export default function OrderBook() {
     // SUDARSHAN: a modify that may have gone (not confirmed) closes the form too, onto the book.
     const outcome = await modifyOrderSend(modifyingOrder, modifyForm, () => void fetchOrders(true))
     if (outcome !== 'refused') setModifyDialogOpen(false)
+    // SUDARSHAN N14.1: the phone sheet marks the order while its change is not confirmed.
+    return outcome
   }
 
   const exportToCSV = () => {
@@ -499,7 +507,8 @@ export default function OrderBook() {
       {/* Page Header */}
       <div>
         <h1 className="text-3xl font-bold tracking-tight">Order Book</h1>
-        <p className="text-muted-foreground">View and manage your orders</p>
+        {/* SUDARSHAN N14.3: a phone's first screen keeps this line for the orders. */}
+        {!phone && <p className="text-muted-foreground">View and manage your orders</p>}
       </div>
 
       <Tabs defaultValue="orders" className="space-y-6">
@@ -522,7 +531,7 @@ export default function OrderBook() {
             <OrdersCoverCard
               orders={orders}
               loading={isLoading}
-              apiKey={apiKey}
+              byInstrument={ordersCover}
               onCancel={handleCancelOrder}
             />
             <OrderCards
@@ -538,6 +547,7 @@ export default function OrderBook() {
               onModify={openModifyDialog}
               modifyOpen={modifyDialogOpen}
               onModifyOpenChange={setModifyDialogOpen}
+              cover={ordersCover}
             />
           </TabsContent>
         )}
@@ -547,7 +557,7 @@ export default function OrderBook() {
             <OrdersCoverCard
               orders={orders}
               loading={isLoading}
-              apiKey={apiKey}
+              byInstrument={ordersCover}
               onCancel={handleCancelOrder}
             />
           )}
@@ -929,8 +939,28 @@ export default function OrderBook() {
       </Tabs>
       {cancels.dialog}
 
+      {/* SUDARSHAN N14.1: below 48rem Modify is a sheet; the dialog below is the wide screen's. */}
+      {phone && (
+        <ModifySheet
+          open={modifyDialogOpen}
+          onOpenChange={setModifyDialogOpen}
+          order={modifyingOrder}
+          orders={orders}
+          apiKey={apiKey}
+          quote={{
+            ltp: quotes?.ltp,
+            loading: isLoadingQuotes,
+            feed: quoteFeed,
+            calendar: quoteCalendar,
+          }}
+          form={modifyForm}
+          onForm={(figures) => setModifyForm((form) => ({ ...form, ...figures }))}
+          onSend={handleModifyOrder}
+        />
+      )}
+
       {/* Modify Order Dialog */}
-      <Dialog open={modifyDialogOpen} onOpenChange={setModifyDialogOpen}>
+      <Dialog open={modifyDialogOpen && !phone} onOpenChange={setModifyDialogOpen}>
         <DialogContent className="sm:max-w-[550px]">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-3">
