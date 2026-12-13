@@ -984,3 +984,31 @@ def test_a_stop_at_the_levels_line_still_tells_it_once_after_the_restart(rig, mo
     (row,) = notices(rig)
     (line,) = lines(rig)
     assert row["announced_ms"] is not None and line.fact("report") == str(row["id"])
+
+
+def test_a_levels_rows_go_with_the_minutes_and_the_archives_reports_stay(rig):  # noqa: F811
+    """v0.23.0 audit (b): a level's message in the report archive (a ``day_level`` row) is kept
+    as long as the day's minutes are, KEEP_DAYS, and goes with them when a day starts. Every
+    other report of the archive stays."""
+    old, edge_day, kept = 20250901, 20251005, 20261001  # the edge: DAY less 400 days
+
+    def write(tx):
+        for day in (old, 20251004, edge_day, kept):
+            tx.insert("report", {"kind": "day_level", "period_key": f"{day}-loss-10000",
+                                 "built_ms": 1, "text": "x", "rows": {}}, 1)  # fmt: skip
+        tx.insert("report", {"kind": "eod", "period_key": str(old), "built_ms": 1, "text": "x",
+                             "rows": {}}, 1)  # fmt: skip
+
+    rig.svc.store.write(OWNER, write)
+
+    async def go():
+        at(rig, "10:31:05")
+        await made(rig)
+        await closed(rig)
+
+    scenario(rig, go)
+    left = rig.svc.store.read(
+        OWNER, lambda tx: sorted((r["kind"], r["period_key"]) for r in tx.rows("report"))
+    )
+    assert left == [("day_level", f"{edge_day}-loss-10000"), ("day_level", f"{kept}-loss-10000"),
+                    ("eod", str(old))]  # fmt: skip

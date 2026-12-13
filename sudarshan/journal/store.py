@@ -1055,7 +1055,10 @@ class Tx:
         )
 
     def day_minutes_forget(self, before_day: int) -> int:
-        """Retention: the minutes and the previous closes of days before ``before_day`` go."""
+        """Retention: the minutes, the previous closes and the levels' messages (the archive's
+        ``day_level`` rows, ``<day>-<name>-<level>``: v0.23.0 audit b) of days before
+        ``before_day`` go. A period key starts with its day's eight digits, so it compares as the
+        day does."""
         gone = 0
         for name in ("day_minute", "day_base"):
             t = self._t(name)
@@ -1063,7 +1066,10 @@ class Tx:
                 self.conn.execute(delete(t).where(self._mine(t), t.c.day < before_day)).rowcount
                 or 0
             )
-        return gone
+        t = self._t("report")
+        old = t.c.period_key < str(int(before_day))
+        found = self.conn.execute(delete(t).where(self._mine(t), t.c.kind == "day_level", old))
+        return gone + int(found.rowcount or 0)
 
     def day_bases(self, mode: str, day: int) -> dict[str, int]:
         """Each instrument's previous close as the feed gave it on ``day``."""

@@ -140,7 +140,8 @@ claim: it reads the ticks the journal already follows for MAE and MFE.
   feed; with more open trades than that the rest have no price and the figure stays incomplete.
 - **Rows.** `day_minute` (schema step 7) gets a row for a minute whose figure changed: the last
   fresh figure, the count of open trades, the complete mark and the minute's high and low.
-  400 days are kept. A restart reads the day's rows and previous closes back.
+  400 days are kept, and the levels' `day_level` rows in the report archive go with them (no
+  schema change). A restart reads the day's rows and previous closes back.
 - **Levels** (`day_levels_get`, `day_levels_set`; bridge `GET` and `PUT
   /sudarshan/journal/api/day/levels`, owner only). A loss level, a profit level and "gave back"
   (a share of the day's best, once the best has passed a sum) sit in the owner's settings

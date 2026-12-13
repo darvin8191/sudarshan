@@ -31,7 +31,8 @@ are ``core/daywatch.py``; this module only gathers what the rule is given.
   snapshot once: a first snapshot, never a poll.
 * **Rows.** A minute is written only when its figure, its count of open trades or its complete
   mark changed, or a fresh figure was seen in it: at most one small row a minute while a
-  position is open in market hours, none overnight. ``KEEP_DAYS`` days are kept.
+  position is open in market hours, none overnight. ``KEEP_DAYS`` days are kept, and the levels'
+  ``day_level`` rows in the report archive go with them.
 
 * **Levels** (N12.3). The owner's loss, profit and gave-back levels (his settings; none is set
   until he types one) are judged on every fresh figure once the day has started. A level
