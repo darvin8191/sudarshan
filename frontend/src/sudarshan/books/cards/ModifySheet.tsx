@@ -1,8 +1,10 @@
 import { AlertTriangle, Minus, Plus } from 'lucide-react'
 import { type ComponentProps, useRef, useState, useSyncExternalStore } from 'react'
 import { Input } from '@/components/ui/input'
+import { useLiveQuote } from '@/hooks/useLiveQuote'
 import { cn } from '@/lib/utils'
 import { isFinalStatus } from '@/sudarshan/books/orderFold'
+import { modifyOrderSend } from '@/sudarshan/books/orderSends'
 import { QuoteStatus } from '@/sudarshan/books/QuoteStatus'
 import { cancelMark, isHeld, useSentMarks } from '@/sudarshan/books/sent'
 import { usePositionsBook } from '@/sudarshan/books/useSideBook'
@@ -10,7 +12,7 @@ import { formatPrice } from '@/sudarshan/dashboard/format'
 import { OutcomeLine, outcomeText } from '@/sudarshan/ticket/OutcomeLine'
 import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
 import { describe, isDerivative, priceDecimals } from '@/sudarshan/watchlist/rows'
-import type { Order } from '@/types/trading'
+import type { Order, Position } from '@/types/trading'
 import { units } from './format'
 import { typeText, useContract } from './OrderSheet'
 import { ACTION, ActionWords, OUTLINED, SideChip, useSandbox } from './parts'
@@ -224,6 +226,11 @@ export interface ModifySheetProps {
   order: Order | null
   /** The page's order book, for the order as it stands now. */
   orders: readonly Order[]
+  /**
+   * The position the order closes, as a screen that holds it already has it (null: none is
+   * held). Left out, the sheet reads the positions for it, as on the Orders page.
+   */
+  position?: Position | null
   apiKey: string | null
   /** The page's own live quote for the order's instrument. */
   quote: Quote
@@ -253,6 +260,71 @@ export function ModifySheet({ open, onOpenChange, order, ...rest }: ModifySheetP
   )
 }
 
+/**
+ * The same sheet for one working order on a screen with no modify form of its own: a position's
+ * Modify stop or Modify target (M5.20, N14.2), on Positions and on a chart line. Its form starts
+ * from the order as the Orders page's does, and its button makes the very call the Orders page
+ * makes (`modifyOrderSend`), with the same body for the same edit, closing on anything but a
+ * refusal. The last price is the order's own quote, read only while the sheet is open.
+ */
+export function OrderModifySheet({
+  order,
+  orders,
+  position,
+  apiKey,
+  refresh,
+  onClose,
+}: {
+  order: Order
+  /** The screen's order book, for the order as it stands now. */
+  orders: readonly Order[]
+  /** The position the order closes, or null when none is held. */
+  position: Position | null
+  apiKey: string | null
+  /** The screen's own read of the order book, made after the answer. */
+  refresh: () => void
+  onClose: () => void
+}) {
+  const [open, setOpen] = useState(true)
+  const [form, setForm] = useState(() => ({
+    quantity: order.quantity,
+    price: order.price,
+    trigger_price: order.trigger_price,
+    pricetype: order.pricetype,
+    product: order.product,
+  }))
+  const quote = useLiveQuote(order.symbol, order.exchange, { enabled: open, mode: 'LTP' })
+  const close = () => {
+    setOpen(false)
+    onClose()
+  }
+  return (
+    <ModifySheet
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) close()
+      }}
+      order={order}
+      orders={orders}
+      position={position}
+      apiKey={apiKey}
+      quote={{
+        ltp: quote.data.ltp,
+        loading: quote.isLoading,
+        feed: quote.feed,
+        calendar: quote.calendar,
+      }}
+      form={form}
+      onForm={(figures) => setForm((now) => ({ ...now, ...figures }))}
+      onSend={async () => {
+        const outcome = await modifyOrderSend(order, form, refresh)
+        if (outcome !== 'refused') close()
+        return outcome
+      }}
+    />
+  )
+}
+
 const LEGEND = 'text-xs font-semibold text-[color:var(--text-secondary)]'
 const STEP = cn(OUTLINED, 'size-12 shrink-0 px-0')
 const PROBLEM = 'text-[0.8125rem] font-semibold text-[color:var(--down)]'
@@ -260,6 +332,7 @@ const PROBLEM = 'text-[0.8125rem] font-semibold text-[color:var(--down)]'
 function ModifyBody({
   order: opened,
   orders,
+  position,
   apiKey,
   quote,
   form,
@@ -302,15 +375,19 @@ function ModifyBody({
   const decimals = tick !== null ? decimalsOf(tick) : priceDecimals(exchange)
   const money = (value: number) => formatPrice(value, decimals)
 
-  // The position this order would close, for the line under the boxes.
-  const positions = usePositionsBook({ apiKey })
-  const held = positions.rows.find(
-    (row) =>
-      row.symbol === symbol &&
-      row.exchange === exchange &&
-      row.product === order.product &&
-      Number(row.quantity) !== 0
-  )
+  // The position this order would close, for the line under the boxes: the screen's own when it
+  // has one (nothing more is read), else read here.
+  const positions = usePositionsBook({ apiKey, enabled: position === undefined })
+  const held =
+    position !== undefined
+      ? (position ?? undefined)
+      : positions.rows.find(
+          (row) =>
+            row.symbol === symbol &&
+            row.exchange === exchange &&
+            row.product === order.product &&
+            Number(row.quantity) !== 0
+        )
 
   const q = positive(quantity)
   const p = withPrice ? positive(price) : start.price

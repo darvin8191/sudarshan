@@ -299,9 +299,10 @@ describe("a position's sheet: Stop, Target and Exit part", () => {
     await renderPhone(LONG, BUY, STOP)
     await tap.click(card())
     expect(within(sheet()).queryByRole('button', { name: 'Stop' })).toBeNull()
-    expect(within(sheet()).getByRole('link', { name: 'Modify stop' })).toHaveAttribute(
-      'href',
-      '/orderbook?row=S1'
+    // N14.2: it opens that stop's modify sheet over the position (PositionActions.test.tsx).
+    expect(within(sheet()).getByRole('button', { name: 'Modify stop' })).toHaveAttribute(
+      'aria-haspopup',
+      'dialog'
     )
     expect(sheet()).toHaveTextContent('Stop: sell 65 if it falls to ₹88.00')
     expect(within(sheet()).getByRole('link', { name: 'Modify or cancel' })).toHaveAttribute(

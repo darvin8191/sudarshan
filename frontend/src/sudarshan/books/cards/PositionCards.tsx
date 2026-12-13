@@ -1003,6 +1003,7 @@ function PositionSheet({
               sandbox={sandbox}
               cover={cover}
               exitHeld={held !== null}
+              modifyHere
             />
             {contract.isPending && apiKey !== null && (
               <p className="text-xs font-medium text-muted-foreground">Reading the lot size.</p>
