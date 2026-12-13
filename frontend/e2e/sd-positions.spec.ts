@@ -9,7 +9,9 @@
  * (N14.2): whole and on screen at both sizes, a double tap presses nothing in it, three quick taps
  * send one modify, and a modify whose answer is lost reads "not confirmed" on the stop's line.
  * Exit with a stop working says the stop stays working, and Exit all names what it closes and what
- * it leaves (N14.4), each question whole and on screen.
+ * it leaves (N14.4), each question whole and on screen. The header above the first position takes
+ * two rows (N14.5): the title with where the figures stand, Export and Refresh as named icons, and
+ * the total with Exit all.
  *
  * Nothing reaches a server: every answer is a fixture here, an order address is counted and
  * refused, and no test presses Place but the three at the end (v0.23.0 review H2), whose Place
@@ -417,6 +419,10 @@ for (const screen of [
 
     // N14.4 (design F4): Exit, and Exit all, say what they leave behind; nothing is sent here.
     const wholeOnScreen = async (dialog: Locator) => {
+      // Measured once its opening animation (a small zoom) has finished.
+      await dialog.evaluate((node) =>
+        Promise.all(node.getAnimations({ subtree: true }).map((each) => each.finished))
+      )
       const edge = (await dialog.boundingBox()) as Box
       expect(edge.x).toBeGreaterThanOrEqual(0)
       expect(edge.y).toBeGreaterThanOrEqual(0)
@@ -472,6 +478,49 @@ for (const screen of [
       await wholeOnScreen(all)
       await all.getByRole('button', { name: 'Cancel' }).tap()
       await expect(all).toHaveCount(0)
+    })
+
+    // N14.5 (design F8 a): the title, the export and Refresh row and the total card took 216 px at
+    // 360 x 800 and 299 px at 320 x 640 with Larger text between the title and the first position
+    // (v0.24.0 before N14.5, this fixture). Two rows now, and nothing they showed is lost.
+    test('the header takes two rows above the first position, and loses nothing (N14.5)', async ({ page }) => {
+      const other = { ...POSITION, symbol: 'NIFTY10DEC2626000CE', quantity: -65, pnl: -1760.5 }
+      await open(page, screen.larger, [BOUGHT], [POSITION, other])
+      const title = page.getByRole('heading', { name: 'Positions', level: 1 })
+      const first = page.locator('ul[aria-label="Open positions"] > li').first()
+      const height = ((await first.boundingBox()) as Box).y - ((await title.boundingBox()) as Box).y
+      test.info().annotations.push({ type: 'header height', description: `${Math.round(height)} px` })
+      expect(height).toBeLessThanOrEqual(screen.larger ? 250 : 170)
+      // Nothing lost: where the figures stand, the count, the total, Export, Refresh, Exit all.
+      await expect(page.locator('[data-feed]')).toHaveCount(1)
+      const summary = page.getByRole('region', { name: 'Total P&L' })
+      await expect(summary).toContainText('2 open positions')
+      await expect(page.getByTestId('positions-total')).toHaveText('−₹1,240.50')
+      const controls = [
+        page.getByRole('button', { name: 'Export positions' }),
+        page.getByRole('button', { name: 'Refresh' }),
+        summary.getByRole('button', { name: 'Exit all' }),
+      ]
+      for (const control of controls) {
+        const box = (await control.boundingBox()) as Box
+        expect(box.height).toBeGreaterThanOrEqual(48)
+        expect(box.width).toBeGreaterThanOrEqual(48)
+        expect(box.x + box.width).toBeLessThanOrEqual(screen.width + 0.5)
+        expect(await control.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true)
+      }
+      // Export and Refresh sit in the title's row.
+      const top = (await title.boundingBox()) as Box
+      for (const icon of controls.slice(0, 2)) {
+        const box = (await icon.boundingBox()) as Box
+        expect(box.y).toBeLessThan(top.y + top.height)
+      }
+      // At 360 the total and Exit all share a row.
+      if (!screen.larger) {
+        const figure = (await page.getByTestId('positions-total').boundingBox()) as Box
+        const exit = (await controls[2].boundingBox()) as Box
+        expect(exit.y).toBeLessThan(figure.y + figure.height)
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(screen.width)
     })
 
     test('the three actions are 48 dp targets in one row or wrapped whole, clear of Exit and Add', async ({

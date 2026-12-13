@@ -463,8 +463,6 @@ const PositionBoard = memo(function PositionBoard({
           open={held.length}
           exitAllWhy={exitAllWhy}
           stale={figuresStale}
-          line={line}
-          now={now}
           onExitAll={() => open({ act: 'exitall', row: null })}
           killSwitch={killSwitch}
           onKillSwitch={() => open({ act: 'killswitch', row: null })}
@@ -564,11 +562,18 @@ const PositionBoard = memo(function PositionBoard({
 
   return (
     <div className="flex flex-col gap-3">
+      {/* N14.5: the title, where the figures stand, Export and Refresh in one row. */}
       <BookHeading
         title="Positions"
         refreshing={refreshing}
         onRefresh={refresh}
         extra={<ExportIcon what="positions" run={exportPositions} />}
+        status={
+          access.state === 'ready' && positions.length > 0 ? (
+            <LiveLine line={line} now={now} />
+          ) : null
+        }
+        compact
       />
       {content}
 
@@ -649,15 +654,17 @@ const PositionBoard = memo(function PositionBoard({
   )
 })
 
-/** The day's P&L in one big figure, what is booked and what is open, and Exit all. */
+/**
+ * The day's P&L in one big figure with Exit all beside it, what is booked and what is open (N14.5:
+ * the count joins the total's own line, and where the figures stand is said under the page's
+ * title, so the card takes two rows where it took four).
+ */
 function Summary({
   total,
   split,
   open,
   exitAllWhy,
   stale,
-  line,
-  now,
   onExitAll,
   killSwitch = null,
   onKillSwitch,
@@ -671,8 +678,6 @@ function Summary({
    */
   exitAllWhy: string | null
   stale: boolean
-  line: FeedLine
-  now: number
   onExitAll: () => void
   /** SUDARSHAN M20.7: the kill switch's state, or null where the server has none. */
   killSwitch?: 'on' | 'off' | null
@@ -683,43 +688,31 @@ function Summary({
   return (
     <section
       aria-labelledby="sd-positions-total"
-      className="flex flex-col gap-1 rounded-[1.125rem] border bg-card px-4 py-3.5 shadow-[var(--shadow-card)]"
+      className="flex flex-col gap-1 rounded-[1.125rem] border bg-card px-4 py-3 shadow-[var(--shadow-card)]"
     >
-      <div className="flex min-h-5 items-center justify-between gap-3">
-        <h2
-          id="sd-positions-total"
-          className="text-[0.84375rem] font-semibold text-muted-foreground"
-        >
-          Total P&amp;L
-        </h2>
-        <LiveLine line={line} now={now} />
-      </div>
-      <p
-        data-testid="positions-total"
-        data-stale={stale || undefined}
-        className={cn('flex items-center gap-2', stale ? STALE : TREND_TEXT[direction])}
-      >
-        <TrendArrow direction={direction} className="size-[0.9375rem]" />
-        <span className="sd-display text-[2.625rem] leading-[1.05] font-bold">
-          {formatRupees(total, { signed: true })}
-        </span>
-        {stale && <span className="sr-only">Stale</span>}
-      </p>
-      {split && (
-        <p className="flex flex-wrap gap-x-3.5 gap-y-0.5 text-[0.8125rem] text-muted-foreground">
-          <span>
-            Realised <Money value={split.realised} className="font-bold" />
-          </span>
-          <span>
-            Unrealised <Money value={split.unrealised} stale={stale} className="font-bold" />
-          </span>
-        </p>
-      )}
-      <div className="mt-1 flex items-center justify-between gap-3">
-        <p className="text-[0.78125rem] font-medium text-[color:var(--text-tertiary)]">
-          {openCount(open)}
-        </p>
-        <span className="flex items-center gap-2">
+      {/* The figure and the buttons share a row; where they do not fit, the buttons go under. */}
+      <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <div className="flex flex-wrap items-baseline gap-x-1.5 text-[0.84375rem] font-semibold text-muted-foreground">
+            <h2 id="sd-positions-total">Total P&amp;L</h2>
+            <span className="text-[0.78125rem] font-medium text-[color:var(--text-tertiary)]">
+              <span aria-hidden="true">· </span>
+              {openCount(open)}
+            </span>
+          </div>
+          <p
+            data-testid="positions-total"
+            data-stale={stale || undefined}
+            className={cn('flex items-center gap-2', stale ? STALE : TREND_TEXT[direction])}
+          >
+            <TrendArrow direction={direction} className="size-[0.9375rem]" />
+            <span className="sd-display text-[2rem] leading-[1.05] font-bold">
+              {formatRupees(total, { signed: true })}
+            </span>
+            {stale && <span className="sr-only">Stale</span>}
+          </p>
+        </div>
+        <span className="ml-auto flex items-center gap-2">
           {killSwitch === 'on' && (
             <Link to="/risk" className={cn(OUTLINED, 'sd-risk-chip')}>
               <OctagonX aria-hidden="true" className="size-4" />
@@ -752,6 +745,16 @@ function Summary({
           </button>
         </span>
       </div>
+      {split && (
+        <p className="flex flex-wrap gap-x-3.5 gap-y-0.5 text-[0.8125rem] text-muted-foreground">
+          <span>
+            Realised <Money value={split.realised} className="font-bold" />
+          </span>
+          <span>
+            Unrealised <Money value={split.unrealised} stale={stale} className="font-bold" />
+          </span>
+        </p>
+      )}
       <WhyNot why={exitAll.why} id={exitAll.id} told={exitAll.told} />
     </section>
   )
