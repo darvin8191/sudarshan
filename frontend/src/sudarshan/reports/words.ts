@@ -108,7 +108,7 @@ export function emptyWords(times: SettingsExtra['times']): string {
   const when = eod
     ? `The Day report is built at ${eod} on each trading day`
     : "The Day report is built after each trading day's close; the server has not said the time yet"
-  return `No reports yet. ${when}. You can also build the tax pack or this month's statement above.`
+  return `No reports yet. ${when}. You can also build the tax pack or this month's statement below.`
 }
 
 export const kindTitle = (kind: ReportKind): string => REPORT_TITLES[kind]
@@ -195,9 +195,16 @@ const MONTHS = [
   'December',
 ]
 
-/** The period a key names, in words: 20261109, 2026W45, 202610, FY2627. A key not known is shown as it is. */
-export function periodWords(key: string): string {
-  let m = /^(\d{4})(\d{2})(\d{2})$/.exec(key)
+/** The year it is in India at `now`. */
+const yearIn = (now: number): number => new Date(now + 5.5 * 3_600_000).getUTCFullYear()
+
+/**
+ * The period a key names, in words: 20261109, 2026W45, 202610, FY2627. A day reads "Mon 9 Nov"
+ * as every other screen writes a day (N16.4), with its year only when it is not this year's; one
+ * written 2026-11-09 reads the same. A key not known is shown as it is.
+ */
+export function periodWords(key: string, now: number = Date.now()): string {
+  let m = /^(\d{4})-?(\d{2})-?(\d{2})$/.exec(key)
   if (m) {
     const date = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])))
     return new Intl.DateTimeFormat('en-IN', {
@@ -205,7 +212,7 @@ export function periodWords(key: string): string {
       weekday: 'short',
       day: 'numeric',
       month: 'short',
-      year: 'numeric',
+      ...(Number(m[1]) === yearIn(now) ? {} : { year: 'numeric' as const }),
     })
       .format(date)
       .replace(/,/g, '')

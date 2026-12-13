@@ -15,8 +15,11 @@ import {
  * (src/sudarshan/dashboard/live.ts): "Real-time" only while WebSocket ticks
  * arrive; otherwise "Connecting" or "Reconnecting" while the market-data
  * socket is down, the age of the figures, "Stale" once ticks are due and have
- * stopped for 10 seconds, or "Market closed". With nothing open or held there
- * is no line at all: no price is coming, so there is nothing to wait for.
+ * stopped for 10 seconds, or "Market closed". A first connect that has not
+ * come in 10 seconds (N16.1) says "Not connected to prices" with the time the
+ * figures were read, and every row that should be moving is greyed. With
+ * nothing open or held there is no line at all: no price is coming, so there
+ * is nothing to wait for.
  */
 
 /** What a table knows about its feed (useLivePrice's `feed`, or a page's own). */
@@ -96,9 +99,12 @@ export function useBookFeed(
   })
   // The feed is alive while any instrument ticks, not only this table's.
   const feedTickAt = latest(feed.lastTickAt, feed.connected ? newestTickAt() : null)
+  // N16.1: no connection to prices in the first 10 s: every figure that should move is as read.
+  const unreached = line.kind === 'connecting' && line.unreached === true
   const stale = (row: FeedRow) => {
     if (row.quantity !== undefined && Number(row.quantity) === 0) return false
     const ltp = typeof row.ltp === 'number' && row.ltp > 0 ? row.ltp : null
+    if (unreached) return ltp !== null
     return isStale(
       { ltp, prevClose: null, at: row._at ?? null, live: row._live === true },
       now,

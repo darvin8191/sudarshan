@@ -2,9 +2,9 @@
 // holds them (blueprints/sudarshan_screener.py, design 6.3), kept current by what it pushes
 // (screener/push.ts). What is open lives in the address (screener/useScreenerAddress.ts), so the
 // phone's Back closes a sheet first, then the screen.
-import { useQueryClient } from '@tanstack/react-query'
+import { hashKey, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, ArrowLeft, Gauge, LoaderCircle, Plus, RefreshCw } from 'lucide-react'
-import { useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { useSocketContext } from '@/components/socket/SocketProvider'
 import { cn } from '@/lib/utils'
 import {
@@ -19,6 +19,7 @@ import { droppedHere } from '@/sudarshan/screener/actions'
 import { Dashboard } from '@/sudarshan/screener/Dashboard'
 import { DeleteSheet } from '@/sudarshan/screener/DeleteSheet'
 import { History } from '@/sudarshan/screener/History'
+import { DASHBOARD_KEY } from '@/sudarshan/screener/keys'
 import { Library } from '@/sudarshan/screener/Library'
 import { EngineText } from '@/sudarshan/screener/marks'
 import { useHearing, useScreenerPush } from '@/sudarshan/screener/push'
@@ -30,6 +31,7 @@ import { ScreenCard } from '@/sudarshan/screener/ScreenCard'
 import { ScreenEditor } from '@/sudarshan/screener/ScreenEditor'
 import { type PanelTab, ScreenPage } from '@/sudarshan/screener/ScreenPage'
 import {
+  type Dashboard as DashboardRead,
   type EngineLine,
   type ScreenerState,
   type ScreenRow,
@@ -40,6 +42,9 @@ import { useScreenerState } from '@/sudarshan/screener/useScreenerState'
 import { toast } from '@/utils/toast'
 
 const NO_ROWS: ScreenRow[] = []
+
+/** N16.4: the dashboard read's key, as the query cache names it. */
+const DASHBOARD_HASH = hashKey(DASHBOARD_KEY)
 
 /** In place of the engine line while this screen is not in the owner's room. */
 const NOT_RECEIVING = {
@@ -146,8 +151,40 @@ export default function Screener() {
     closeScreen()
   }, [orphan, address.screen, closeScreen])
 
+  // N16.4 (F13): the page opens on Screens when the dashboard holds no widget, not on "Nothing on
+  // the dashboard yet" with matches one tab away; with one, on the Dashboard as before. Decided
+  // once, when the page opens on its home with nothing else asked for, from the dashboard's own
+  // read (the Dashboard below makes it; this only looks at what it holds, and reads nothing). The
+  // Dashboard tab still opens it.
+  const atHome =
+    address.home === 'dashboard' && address.screen === null && !address.draft && !address.sheet
+  const [opening, setOpening] = useState(atHome)
+  // Only the dashboard's own read is watched, and only until the decision is made.
+  const watchCache = useCallback(
+    (changed: () => void) =>
+      opening
+        ? client.getQueryCache().subscribe((event) => {
+            if (event.type === 'updated' && event.query.queryHash === DASHBOARD_HASH) changed()
+          })
+        : () => {},
+    [client, opening]
+  )
+  const layout = useSyncExternalStore(watchCache, () =>
+    client.getQueryData<DashboardRead>(DASHBOARD_KEY)
+  )
+  const emptyAtOpen = opening && atHome && layout !== undefined && layout.widgets.length === 0
+  useEffect(() => {
+    if (!opening) return
+    if (!atHome) setOpening(false)
+    else if (layout !== undefined) {
+      setOpening(false)
+      if (layout.widgets.length === 0) setTab('screens')
+    }
+  }, [opening, atHome, layout, setTab])
+
   const problem = query.error
   const switchedOff = state !== undefined && !state.enabled
+  const home = emptyAtOpen ? 'screens' : address.home
   return (
     <div className="flex flex-col gap-2">
       {open === null && !address.draft && (
@@ -268,9 +305,9 @@ export default function Screener() {
             />
           )}
         </ScreenPage>
-      ) : address.home === 'dashboard' ? (
+      ) : home === 'dashboard' ? (
         <section className="flex flex-col gap-2">
-          <HomeTabs home={address.home} onTab={setTab} />
+          <HomeTabs home={home} onTab={setTab} />
           {!state ? (
             query.isPending ? (
               <LoadingCards />
@@ -288,14 +325,14 @@ export default function Screener() {
             />
           )}
         </section>
-      ) : address.home === 'library' ? (
+      ) : home === 'library' ? (
         <section className="flex flex-col gap-2">
-          <HomeTabs home={address.home} onTab={setTab} />
+          <HomeTabs home={home} onTab={setTab} />
           <Library onMade={(row) => openScreen(row.id)} />
         </section>
       ) : (
         <section className={cn('flex flex-col gap-2', problem && state && STALE)}>
-          <HomeTabs home={address.home} onTab={setTab} />
+          <HomeTabs home={home} onTab={setTab} />
           {!state ? (
             query.isPending ? (
               <LoadingCards />

@@ -1,5 +1,5 @@
 import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Info, LoaderCircle, Search } from 'lucide-react'
+import { AlertTriangle, ChevronDown, Info, LoaderCircle, Search } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import {
@@ -337,6 +337,70 @@ export function endWords(endsAt: number | null): string {
   return endsAt === null ? 'No end date' : `Works through ${DAY_MONTH.format(endsAt - 1)}`
 }
 
+/** "21 Dec": a date picked as YYYY-MM-DD, as the end line says it. */
+function pickedDay(day: string): string {
+  const at = Date.parse(`${day}T12:00:00+05:30`)
+  return Number.isNaN(at) ? day : DAY_MONTH.format(at)
+}
+
+/**
+ * N16.3 (decision O12): the less-used choices in one line, as the row that folds them shows it:
+ * "Once · ends in 60 days · Telegram and app". Each part says what is set, and where the alert
+ * follows the alert settings and they are not read yet, it says that instead of guessing.
+ */
+export function moreWords({
+  form,
+  row,
+  derivative,
+  channels,
+}: {
+  form: Form
+  row: AlertRow | null
+  /** The instrument is a dated contract: its default end is its expiry. */
+  derivative: boolean
+  /** Where it will go: its own channels, else the alert settings once read; null while not known. */
+  channels: Prefs | null
+}): string {
+  const timed = onceADay(form)
+  const often =
+    (timed ? TIME_FREQUENCIES : FREQUENCIES).find((each) => each.value === form.frequency)?.label ??
+    'Once'
+  const candle =
+    form.candle === 'day' ? 'day' : CANDLES.find((each) => each.value === form.candle)?.label
+  const parts = [
+    !timed && form.frequency === 'per_candle' && candle
+      ? `Once per ${candle} candle`
+      : !timed && form.frequency === 'at_close' && candle
+        ? `At ${candle} candle close`
+        : often,
+  ]
+  if (!timed && form.cooldown > 0) parts.push(`${waitWords(form.cooldown)} between`)
+  if (form.ends === 'default') parts.push(derivative ? 'ends at expiry' : 'ends in 60 days')
+  else if (form.ends === 'keep' && row) {
+    const now = endWords(row.ends_at)
+    parts.push(`${now.charAt(0).toLowerCase()}${now.slice(1)}`)
+  } else if (form.ends === 'date')
+    parts.push(form.endDate ? `works through ${pickedDay(form.endDate)}` : 'ends on a date')
+  else if (form.ends === 'none') parts.push('no end')
+  if (channels === null) parts.push('sent as your alert settings say')
+  else if (channels.telegram && channels.app) parts.push('Telegram and app')
+  else if (channels.telegram) parts.push('Telegram only')
+  else if (channels.app) parts.push('app only')
+  else parts.push('sent nowhere')
+  if (form.note.trim() !== '') parts.push('with a note')
+  return parts.join(' · ')
+}
+
+/** N16.3: the choices folded under "More choices", which a refusal of one opens. */
+const MORE_FIELDS: ReadonlySet<string> = new Set([
+  'frequency',
+  'candle',
+  'cooldown_s',
+  'ends',
+  'channels',
+  'note',
+])
+
 export const FIELD = 'flex flex-col gap-1.5'
 export const LEGEND = 'pb-1 text-xs font-semibold text-[color:var(--text-secondary)]'
 export const BOX = 'h-12 text-base'
@@ -502,7 +566,6 @@ export function AlertFormSheet({
     searchClosedFor.current = location.key
     navigate(-1)
   }
-  const typedLevel = useRef(form.level !== '')
   const ids = useId()
   const fieldId = (field: string) => `${ids}-${field}`
   const inputId = (field: string) => `${ids}-input-${field}`
@@ -557,11 +620,10 @@ export function AlertFormSheet({
         ? (line?.data.ask_price ?? null)
         : ltp
 
-  // A new alert's level starts from the first live price, until the owner types one.
-  useEffect(() => {
-    if (row || typedLevel.current || form.level !== '' || ltp === null) return
-    setForm((now) => (now.level === '' ? { ...now, level: levelFrom(ltp) } : now))
-  }, [row, ltp, form.level])
+  // N16.3 (decision O12): the level is not filled from the live price; that price is its hint, so
+  // the form never opens on a caution that the price is already there. A form opened from a
+  // symbol with its price in hand still starts from it (`initialForm`).
+  const levelHint = ltp !== null ? levelFrom(ltp) : undefined
 
   const set = (patch: Partial<Form>, field?: string) => {
     setForm((now) => ({ ...now, ...patch }))
@@ -598,6 +660,14 @@ export function AlertFormSheet({
   // A refusal marks its field where the field is on screen, and shows above Save otherwise.
   const shown = shownFields(form)
   const marked = problem?.field && shown.has(problem.field) ? problem.field : null
+  // N16.3: How often, Wait, Ends, Send to and Note fold under one row for a new alert (an edit
+  // opens with them shown). A refusal of one of them opens the fold, and it stays open.
+  const [more, setMore] = useState(row !== null)
+  const folded = marked !== null && MORE_FIELDS.has(marked)
+  const open = more || folded
+  useEffect(() => {
+    if (folded) setMore(true)
+  }, [folded])
   const errorOf = (field: string) =>
     marked === field && problem ? <FieldError id={fieldId(field)} text={problem.text} /> : null
   const invalid = (field: string) =>
@@ -650,7 +720,6 @@ export function AlertFormSheet({
       setProblem({ field: 'instrument', text: NOT_FOR.exchange })
       return
     }
-    typedLevel.current = false
     const quoted = isIndex(exchange) // no VWAP, no bid or ask
     // A kind the new instrument has no figure for gives way to Price, as VWAP does on an index.
     const now = contractOf(String(found.symbol), exchange)
@@ -844,10 +913,8 @@ export function AlertFormSheet({
                 inputMode="decimal"
                 autoComplete="off"
                 value={form.level}
-                onChange={(event) => {
-                  typedLevel.current = true
-                  setText('level', event.target.value)
-                }}
+                placeholder={levelHint}
+                onChange={(event) => setText('level', event.target.value)}
                 className={BOX}
                 {...invalid('level')}
               />
@@ -1037,155 +1104,195 @@ export function AlertFormSheet({
           />
         )}
 
-        <Choices
-          legend="How often"
-          value={form.frequency}
-          options={
-            onceADay(form)
-              ? TIME_FREQUENCIES
-              : FREQUENCIES.map((each) => ({
-                  ...each,
-                  off: each.value === 'at_close' ? atClose : undefined,
-                }))
-          }
-          onPick={(frequency) => set({ frequency }, 'frequency')}
-          error={errorOf('frequency')}
-        />
-        {!onceADay(form) && (form.frequency === 'per_candle' || form.frequency === 'at_close') && (
-          <Choices
-            legend="Candle"
-            value={form.candle}
-            options={CANDLES}
-            onPick={(candle) => set({ candle }, 'candle')}
-            error={errorOf('candle')}
-          />
-        )}
-
-        {!onceADay(form) && (
-          <Field
-            id={inputId('cooldown_s')}
-            label="Wait between alerts"
-            after={errorOf('cooldown_s')}
-          >
-            <select
-              id={inputId('cooldown_s')}
-              value={form.cooldown}
-              onChange={(event) => set({ cooldown: Number(event.target.value) }, 'cooldown_s')}
-              className={SELECT}
-              {...invalid('cooldown_s')}
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={fieldId('more')}
+          onClick={() => setMore(!open)}
+          className="flex min-h-12 w-full items-center justify-between gap-3 rounded-[0.875rem] border border-[color:var(--border-strong)] bg-card px-3 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <span className="text-sm font-semibold">More choices</span>
+            <span
+              data-testid="more-words"
+              className="text-xs font-medium text-[color:var(--text-secondary)]"
             >
-              {waits.map((seconds) => (
-                <option key={seconds} value={seconds}>
-                  {waitWords(seconds)}
-                </option>
-              ))}
-            </select>
-          </Field>
-        )}
+              {moreWords({
+                form,
+                row,
+                derivative: instrument !== null && isDerivative(instrument.exchange),
+                channels,
+              })}
+            </span>
+          </span>
+          <ChevronDown
+            aria-hidden="true"
+            className={cn('size-5 shrink-0 text-[color:var(--brand)]', open && 'rotate-180')}
+          />
+        </button>
 
-        <Choices
-          legend="Ends"
-          value={form.ends}
-          options={[
-            row
-              ? { value: 'keep' as const, label: 'As now' }
-              : {
-                  value: 'default' as const,
-                  label:
-                    instrument && isDerivative(instrument.exchange) ? 'At expiry' : 'In 60 days',
-                },
-            { value: 'date' as const, label: 'On a date' },
-            { value: 'none' as const, label: 'No end' },
-          ]}
-          onPick={(ends) => set({ ends }, 'ends')}
-          error={form.ends === 'date' ? null : errorOf('ends')}
-        />
-        {row && form.ends === 'keep' && (
-          <p className="-mt-2 text-sm font-medium text-[color:var(--text-secondary)]">
-            {endWords(row.ends_at)}
-          </p>
-        )}
-        {form.ends === 'date' && (
-          <Field id={inputId('ends')} label="Works through" after={errorOf('ends')}>
-            <Input
-              id={inputId('ends')}
-              type="date"
-              min={istToday()}
-              value={form.endDate}
-              onChange={(event) => set({ endDate: event.target.value }, 'ends')}
-              className={BOX}
-              {...invalid('ends')}
+        {open && (
+          <div id={fieldId('more')} className="flex flex-col gap-4">
+            <Choices
+              legend="How often"
+              value={form.frequency}
+              options={
+                onceADay(form)
+                  ? TIME_FREQUENCIES
+                  : FREQUENCIES.map((each) => ({
+                      ...each,
+                      off: each.value === 'at_close' ? atClose : undefined,
+                    }))
+              }
+              onPick={(frequency) => set({ frequency }, 'frequency')}
+              error={errorOf('frequency')}
             />
-          </Field>
-        )}
-
-        <fieldset className={FIELD}>
-          <legend className={LEGEND}>Send to</legend>
-          {channels &&
-            (['telegram', 'app'] as const).map((channel) => (
-              <label
-                key={channel}
-                className="flex min-h-12 items-center justify-between gap-3 rounded-[0.875rem] border px-3"
-              >
-                <span className="text-sm font-semibold">
-                  {channel === 'telegram' ? 'Telegram' : 'App'}
-                </span>
-                <Switch
-                  checked={channels[channel]}
-                  disabled={form.channels === null && !settled}
-                  onCheckedChange={(on) =>
-                    set({ channels: { ...channels, [channel]: on } }, 'channels')
-                  }
+            {!onceADay(form) &&
+              (form.frequency === 'per_candle' || form.frequency === 'at_close') && (
+                <Choices
+                  legend="Candle"
+                  value={form.candle}
+                  options={CANDLES}
+                  onPick={(candle) => set({ candle }, 'candle')}
+                  error={errorOf('candle')}
                 />
-              </label>
-            ))}
-          {form.channels === null ? (
-            <SettingsWords settled={settled} error={settings.error} />
-          ) : (
-            <button
-              type="button"
-              onClick={() => set({ channels: null }, 'channels')}
-              className="min-h-12 self-start text-sm font-semibold text-[color:var(--brand)] underline underline-offset-2"
-            >
-              Follow my alert settings instead
-            </button>
-          )}
-          {errorOf('channels')}
-        </fieldset>
+              )}
 
-        <Field id={inputId('note')} label="Note (optional)" after={errorOf('note')}>
-          <Input
-            id={inputId('note')}
-            maxLength={120}
-            value={form.note}
-            onChange={(event) => set({ note: event.target.value }, 'note')}
-            className={BOX}
-            {...invalid('note')}
-          />
-        </Field>
+            {!onceADay(form) && (
+              <Field
+                id={inputId('cooldown_s')}
+                label="Wait between alerts"
+                after={errorOf('cooldown_s')}
+              >
+                <select
+                  id={inputId('cooldown_s')}
+                  value={form.cooldown}
+                  onChange={(event) => set({ cooldown: Number(event.target.value) }, 'cooldown_s')}
+                  className={SELECT}
+                  {...invalid('cooldown_s')}
+                >
+                  {waits.map((seconds) => (
+                    <option key={seconds} value={seconds}>
+                      {waitWords(seconds)}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
 
-        {general && (
-          <p
-            role="alert"
-            className="flex items-start gap-1.5 rounded-[0.625rem] bg-[color:var(--down-tint)] px-3 py-2 text-sm font-semibold text-[color:var(--down)]"
-          >
-            <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-            {general}
-          </p>
+            <Choices
+              legend="Ends"
+              value={form.ends}
+              options={[
+                row
+                  ? { value: 'keep' as const, label: 'As now' }
+                  : {
+                      value: 'default' as const,
+                      label:
+                        instrument && isDerivative(instrument.exchange)
+                          ? 'At expiry'
+                          : 'In 60 days',
+                    },
+                { value: 'date' as const, label: 'On a date' },
+                { value: 'none' as const, label: 'No end' },
+              ]}
+              onPick={(ends) => set({ ends }, 'ends')}
+              error={form.ends === 'date' ? null : errorOf('ends')}
+            />
+            {row && form.ends === 'keep' && (
+              <p className="-mt-2 text-sm font-medium text-[color:var(--text-secondary)]">
+                {endWords(row.ends_at)}
+              </p>
+            )}
+            {form.ends === 'date' && (
+              <Field id={inputId('ends')} label="Works through" after={errorOf('ends')}>
+                <Input
+                  id={inputId('ends')}
+                  type="date"
+                  min={istToday()}
+                  value={form.endDate}
+                  onChange={(event) => set({ endDate: event.target.value }, 'ends')}
+                  className={BOX}
+                  {...invalid('ends')}
+                />
+              </Field>
+            )}
+
+            <fieldset className={FIELD}>
+              <legend className={LEGEND}>Send to</legend>
+              {channels &&
+                (['telegram', 'app'] as const).map((channel) => (
+                  <label
+                    key={channel}
+                    className="flex min-h-12 items-center justify-between gap-3 rounded-[0.875rem] border px-3"
+                  >
+                    <span className="text-sm font-semibold">
+                      {channel === 'telegram' ? 'Telegram' : 'App'}
+                    </span>
+                    <Switch
+                      checked={channels[channel]}
+                      disabled={form.channels === null && !settled}
+                      onCheckedChange={(on) =>
+                        set({ channels: { ...channels, [channel]: on } }, 'channels')
+                      }
+                    />
+                  </label>
+                ))}
+              {form.channels === null ? (
+                <SettingsWords settled={settled} error={settings.error} />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => set({ channels: null }, 'channels')}
+                  className="min-h-12 self-start text-sm font-semibold text-[color:var(--brand)] underline underline-offset-2"
+                >
+                  Follow my alert settings instead
+                </button>
+              )}
+              {errorOf('channels')}
+            </fieldset>
+
+            <Field id={inputId('note')} label="Note (optional)" after={errorOf('note')}>
+              <Input
+                id={inputId('note')}
+                maxLength={120}
+                value={form.note}
+                onChange={(event) => set({ note: event.target.value }, 'note')}
+                className={BOX}
+                {...invalid('note')}
+              />
+            </Field>
+          </div>
         )}
 
-        <div className="grid grid-cols-2 gap-2">
-          <button type="button" onClick={onClose} className={OUTLINED}>
-            Cancel
-          </button>
-          <button
-            type="submit"
-            disabled={!instrument || saving !== null}
-            className={cn(ACTION, 'bg-primary text-primary-foreground hover:bg-primary/90', HELD)}
-          >
-            {saving === 'sending' && <BusyIcon />}
-            {saving === 'sending' ? 'Saving' : 'Save'}
-          </button>
+        {/* N16.3: Save and Cancel stay at the sheet's foot, with a refusal that names no field on
+            screen above them, so a plain alert saves from wherever the form is scrolled. */}
+        <div
+          data-testid="form-foot"
+          className="sticky bottom-0 z-10 -mx-4 -mb-4 flex flex-col gap-2 border-t border-[color:var(--divider)] bg-card px-4 pt-3 pb-4"
+        >
+          {general && (
+            <p
+              role="alert"
+              className="flex items-start gap-1.5 rounded-[0.625rem] bg-[color:var(--down-tint)] px-3 py-2 text-sm font-semibold text-[color:var(--down)]"
+            >
+              <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+              {general}
+            </p>
+          )}
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" onClick={onClose} className={OUTLINED}>
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={!instrument || saving !== null}
+              className={cn(ACTION, 'bg-primary text-primary-foreground hover:bg-primary/90', HELD)}
+            >
+              {saving === 'sending' && <BusyIcon />}
+              {saving === 'sending' ? 'Saving' : 'Save'}
+            </button>
+          </div>
         </div>
       </form>
 

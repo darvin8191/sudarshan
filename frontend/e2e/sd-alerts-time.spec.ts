@@ -721,3 +721,57 @@ for (const { width, height, text, beside } of [
     })
   })
 }
+
+/**
+ * N16.3 (decision O12): the New alert form saves from where you are, upright and at 320 x 640 with
+ * Larger text. Save and Cancel stay at the sheet's foot as it opens and when it is scrolled to its
+ * end; How often, Wait, Ends, Send to and Note fold under one "More choices" row that says what is
+ * set; the keyboard opens the row and Tab goes on into the choices it folds; every target 48 dp.
+ */
+for (const size of [
+  { width: 360, height: 800, large: false },
+  { width: 320, height: 640, large: true },
+]) {
+  test.describe(`the New alert form at ${size.width} x ${size.height}${size.large ? ', Larger text' : ''} (N16.3)`, () => {
+    test.use({ viewport: { width: size.width, height: size.height }, hasTouch: true, isMobile: true })
+
+    test('Save and Cancel at the foot, the less-used choices folded under one row', async ({ page }, info) => {
+      if (size.large) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      await serve(page)
+      await page.getByRole('button', { name: 'New', exact: true }).click()
+      const form = page.getByRole('dialog')
+      await settled(page, form.getByRole('heading', { name: 'New alert' }))
+      const onScreen = async (name: string) => {
+        const box = await form.getByRole('button', { name, exact: true }).boundingBox()
+        return box !== null && box.y >= 0 && box.y + box.height <= size.height + 0.5
+      }
+      expect(await onScreen('Save'), 'Save on screen as the form opens').toBe(true)
+      expect(await onScreen('Cancel'), 'Cancel on screen as the form opens').toBe(true)
+
+      const more = form.getByRole('button', { name: /^More choices/ })
+      await expect(more).toHaveAttribute('aria-expanded', 'false')
+      await expect(more).toContainText('Once · ends in 60 days · Telegram and app')
+      await expect(form.getByRole('group', { name: 'How often' })).toHaveCount(0)
+      await page.screenshot({ path: info.outputPath(`new-alert-folded-${size.width}.png`) })
+
+      // The keyboard opens the row, and Tab goes on into the choices it folds.
+      await more.focus()
+      await page.keyboard.press('Enter')
+      await expect(more).toHaveAttribute('aria-expanded', 'true')
+      await page.keyboard.press('Tab')
+      await expect(
+        form.getByRole('group', { name: 'How often' }).getByRole('button', { name: 'Once', exact: true })
+      ).toBeFocused()
+      for (const name of ['How often', 'Ends', 'Send to']) await expect(form.getByRole('group', { name })).toBeVisible()
+      await expect(form.getByLabel('Wait between alerts')).toBeVisible()
+      const note = form.getByLabel('Note (optional)')
+      await note.scrollIntoViewIfNeeded()
+      await expect(note).toBeInViewport()
+      expect(await onScreen('Save'), 'Save on screen at the end of the form').toBe(true)
+      const checks = await formChecks(page)
+      expect(checks.sideways, 'sideways scroll').toBe(false)
+      expect(checks.small, 'targets under 48 x 48').toEqual([])
+      await page.screenshot({ path: info.outputPath(`new-alert-open-${size.width}.png`) })
+    })
+  })
+}

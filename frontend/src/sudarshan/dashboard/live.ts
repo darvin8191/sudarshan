@@ -241,6 +241,30 @@ export function istDay(at: number): string {
   return new Date(at + 5.5 * 3_600_000).toISOString().slice(0, 10)
 }
 
+/**
+ * N16.1 (decision O3): how long a first connect to prices may take while the line says
+ * "Connecting". Past it, with no tick come to the screen, the line says it is not connected to
+ * prices, with the time its figures were read, and the figures are greyed.
+ */
+export const FIRST_CONNECT_MS = 10_000
+
+/** When this tab's screens began waiting for their price socket; null while it is up. */
+let socketDownSince: number | null = null
+
+/**
+ * N16.1: one wait for the whole tab, kept from what its screens say of their socket (every screen
+ * of a tab shares one), so the books, the dashboard card and the watchlist change their words in
+ * the same second. A line made while the socket is up ends the wait, and so does a hidden page
+ * (its socket is paused, so nothing is due, and the wait starts again when it wakes); the first
+ * line made while it is down starts it. A clock that goes back starts it again.
+ */
+export function socketWait(connected: boolean, at: number = Date.now()): number | null {
+  const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden'
+  if (connected || hidden) socketDownSince = null
+  else if (socketDownSince === null || at < socketDownSince) socketDownSince = at
+  return socketDownSince
+}
+
 /** What the live line beside a figure says. Each kind is a word as well as a mark. */
 export type FeedLine =
   | { kind: 'live' }
@@ -251,8 +275,13 @@ export type FeedLine =
    * fallback (the chart) says so; the others never pass `polling`.
    */
   | { kind: 'polling'; at: number; stale: boolean }
-  /** The socket is not up: on first load, after the phone wakes, or while the feed is down. */
-  | { kind: 'connecting'; at: number | null; stale: boolean; again: boolean }
+  /**
+   * The socket is not up: on first load, after the phone wakes, or while the feed is down.
+   * `unreached` (N16.1): no tick has come to the screen and no connection in `FIRST_CONNECT_MS`
+   * of waiting, so it is not "Connecting" any more but not connected to prices, its figures
+   * greyed (`stale`) and `at` the time they were read.
+   */
+  | { kind: 'connecting'; at: number | null; stale: boolean; again: boolean; unreached?: true }
   /** Prices are due and none has come yet: the first moments of a visit. */
   | { kind: 'waiting' }
   /**
@@ -274,6 +303,10 @@ export type FeedLine =
  * request is filling in, and how old the figures are; otherwise it gives their
  * age. Any of those is called stale when the market is known to be open, ticks
  * are due, and nothing has come for `STALE_MS` (or the screen's `staleMs`).
+ * A first connect that has not come in `FIRST_CONNECT_MS` (N16.1) is not
+ * "Connecting" for good: the line says the screen is not connected to prices,
+ * with the time its figures were read, and calls them stale whether or not the
+ * market's hours are known.
  */
 export function feedLine({
   now,
@@ -282,7 +315,8 @@ export function feedLine({
   lastUpdateAt,
   ticksDue = true,
   held = true,
-  connected = true,
+  connected,
+  waitingSince,
   polling = false,
   staleMs = STALE_MS,
 }: {
@@ -299,8 +333,17 @@ export function feedLine({
    * watchlist, through `ticksDue`) still waits for its first price.
    */
   held?: boolean
-  /** Whether the market-data socket is up and signed in. */
+  /**
+   * Whether the market-data socket is up and signed in. Left out: taken as up, and the tab's
+   * wait for its socket (`socketWait`) is left alone.
+   */
   connected?: boolean
+  /**
+   * N16.1: since when the screen has waited for its socket, or null when that is not known (so
+   * the line says "Connecting" however long). Left out: the tab's own wait, kept by `socketWait`
+   * from every line that says whether the socket is up.
+   */
+  waitingSince?: number | null
   /**
    * Whether a quote request every few seconds is standing in for the socket
    * while it is down. With an answer in hand the line says "Delayed" and its
@@ -314,12 +357,20 @@ export function feedLine({
    */
   staleMs?: number
 }): FeedLine {
+  const since =
+    waitingSince !== undefined
+      ? waitingSince
+      : connected === undefined
+        ? null
+        : socketWait(connected)
   if (marketOpen === false) return { kind: 'closed' }
   const old = (at: number | null) =>
     ticksDue && marketOpen === true && (at === null || now - at > staleMs)
-  if (ticksDue && !connected) {
+  if (ticksDue && connected === false) {
     if (polling && lastUpdateAt !== null)
       return { kind: 'polling', at: lastUpdateAt, stale: old(lastUpdateAt) }
+    if (lastTickAt === null && since !== null && now - since > FIRST_CONNECT_MS)
+      return { kind: 'connecting', at: lastUpdateAt, stale: true, again: false, unreached: true }
     return {
       kind: 'connecting',
       at: lastUpdateAt,
@@ -340,7 +391,8 @@ export function sameFeedState(a: FeedLine, b: FeedLine): boolean {
   if (a.kind !== b.kind) return false
   const stale = (line: FeedLine) => ('stale' in line ? line.stale : false)
   const again = (line: FeedLine) => (line.kind === 'connecting' ? line.again : false)
-  return stale(a) === stale(b) && again(a) === again(b)
+  const unreached = (line: FeedLine) => line.kind === 'connecting' && line.unreached === true
+  return stale(a) === stale(b) && again(a) === again(b) && unreached(a) === unreached(b)
 }
 
 /** The latest of some moments, or null when none of them is known. */
