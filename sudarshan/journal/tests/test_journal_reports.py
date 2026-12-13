@@ -122,7 +122,7 @@ def test_a_fill_the_close_check_finds_is_in_the_days_charges_estimate(rig):
     net = int(row["realised_paise"]) + int(row["unrealised_paise"])
     after = words.rupees(net - row["charges_est_paise"], True)
     assert f"est. {words.rupees(row['charges_est_paise'])})" in report["text"]
-    assert f"after est. charges {after}" in report["text"]
+    assert f"· net after est. charges {after}" in report["text"]
     assert (row["charges_est_paise"], after) == (12_495, "+₹567.55")
 
 

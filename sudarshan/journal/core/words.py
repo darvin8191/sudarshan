@@ -151,10 +151,12 @@ def eod(
     N17.2: beside the net before charges, the net after the charges the journal estimated for the
     day's fills, so the subtraction is not left to the reader; with no charges there is none, nor
     when Upstox's positions were not read at the close (``positions_read`` False, v0.24.0 review
-    L1): unrealised is then not known, so neither is a net after charges."""
+    L1): unrealised is then not known, so neither is a net after charges. It is said as "net after
+    est. charges" (review L2): the week's, month's and tax pack's "(after est. charges ₹87.79)" is
+    the charges themselves, and the day's figure after the same words must not read as them."""
     net = realised_paise + unrealised_paise
     after = (
-        f"{SEP}after est. charges {rupees(net - charges_est_paise, True)}"
+        f"{SEP}net after est. charges {rupees(net - charges_est_paise, True)}"
         if charges_est_paise and positions_read
         else ""
     )
