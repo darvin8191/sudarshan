@@ -409,7 +409,9 @@ class LeftoverDesk:
             return
         if decision and decision[1]:
             self._know(key, order_id, decision[1], None)
-        if not fills_read and update.state == "working":
+        if fills_read:
+            self._doubt.pop(order_id, None)  # its fill as the books show it is known now
+        elif update.state == "working":
             self._new_day()
             self._doubt[order_id] = key
             self._doubt.move_to_end(order_id)

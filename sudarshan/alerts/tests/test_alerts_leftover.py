@@ -592,7 +592,12 @@ def test_a_working_order_whose_fill_the_resync_could_not_read_is_in_doubt(tmp_pa
     async def scenario():
         read = Reads(after, sold)
         desk, queued = _desk(tmp_path, read)
-        desk.learn(update("c1", "open", quantity=130, pricetype="LIMIT"), fills_read=False)
+        working = update("c1", "open", quantity=130, pricetype="LIMIT")
+        desk.learn(working | {"orderid": "w9"}, fills_read=False)
+        desk.learn(working | {"orderid": "w9"})  # a later re-sync read its trade book
+        assert desk._doubt == {}
+        desk.learn(working, fills_read=False)
+        assert desk._doubt == {"c1": KEY}
         desk.note(update("c1", quantity=130, filled_quantity=130), C_FILLED)
         await _run(desk, lambda: read.calls == 1)
         assert queued == [] and desk._doubt == {}
