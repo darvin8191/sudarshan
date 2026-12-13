@@ -1,6 +1,6 @@
 import { SessionCalendar } from 'openalgo-charts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { FeedLine } from '@/sudarshan/dashboard/live'
+import { type FeedLine, socketWait } from '@/sudarshan/dashboard/live'
 import {
   type LiveStatus,
   LiveStatusTracker,
@@ -130,6 +130,42 @@ describe('LiveStatusTracker', () => {
     tracker.destroy()
   })
 
+  // SUDARSHAN N16.1: a stock's chart is stale only after 30 s, but a first connect that has not come
+  // in 10 s is said at 10 s, by a timer of its own, as on every other screen.
+  it('says it is not connected once a first connect has not come in 10 s, at 10 s', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(ist(2026, 10, 20, 10, 0))
+    socketWait(true)
+    const { tracker, seen } = track('NSE')
+    tracker.setCalendar(nse())
+    tracker.reset('NSE')
+    expect(seen.at(-1)?.line).toEqual({
+      kind: 'connecting',
+      at: Date.now(),
+      stale: false,
+      again: false,
+    })
+    vi.advanceTimersByTime(10_000)
+    expect(seen.at(-1)?.line).toMatchObject({ kind: 'connecting', again: false })
+    expect(seen.at(-1)?.line).not.toHaveProperty('unreached')
+    vi.advanceTimersByTime(2)
+    const last = seen.at(-1) as LiveStatus
+    expect(last.line).toEqual({
+      kind: 'connecting',
+      at: ist(2026, 10, 20, 10, 0),
+      stale: true,
+      again: false,
+      unreached: true,
+    })
+    expect(liveDetail(last, Date.now())).toBe(
+      'Not connected to real-time prices yet. Prices shown are from 10:00:00.'
+    )
+    tracker.setTransport('live')
+    tracker.noteTick()
+    expect(seen.at(-1)?.line).toEqual({ kind: 'live' })
+    tracker.destroy()
+  })
+
   it('turns stale when the quotes stop answering too', () => {
     vi.useFakeTimers()
     vi.setSystemTime(ist(2026, 10, 20, 10, 0))
@@ -240,6 +276,19 @@ describe('the sentence behind a marker', () => {
     expect(
       liveDetail(status({ kind: 'connecting', at: now - 6_000, stale: false, again: true }), now)
     ).toBe('The real-time feed dropped and is reconnecting. Prices shown are from 09:59:54.')
+    // SUDARSHAN N16.1: a first connect that has not come in 10 s, said as that, not "Connecting".
+    expect(
+      liveDetail(
+        status({ kind: 'connecting', at: now - 6_000, stale: true, again: false, unreached: true }),
+        now
+      )
+    ).toBe('Not connected to real-time prices yet. Prices shown are from 09:59:54.')
+    expect(
+      liveDetail(
+        status({ kind: 'connecting', at: null, stale: true, again: false, unreached: true }),
+        now
+      )
+    ).toBe('Not connected to real-time prices yet.')
   })
 
   it('says when a closed market opens: a time later today, a day and time otherwise', () => {
@@ -261,6 +310,7 @@ describe('the sentence behind a marker', () => {
       { kind: 'polling', at: now, stale: true },
       { kind: 'connecting', at: null, stale: false, again: false },
       { kind: 'connecting', at: now, stale: true, again: true },
+      { kind: 'connecting', at: now, stale: true, again: false, unreached: true },
       { kind: 'closed' },
     ]
     const words = lines.map((line) => liveDetail(status(line), now)).join(' ')

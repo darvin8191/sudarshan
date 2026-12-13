@@ -3,6 +3,7 @@
  * words, and "Real-time" only while ticks arrive for the card's own shown rows.
  */
 import { describe, expect, it } from 'vitest'
+import { istTime } from '@/sudarshan/books/time'
 import { feedLine } from '@/sudarshan/dashboard/live'
 import { statusLine } from '@/sudarshan/watchlist/rows'
 import { NOW, REAL_TIME, screenRow, widgetCard } from '@/test/screener'
@@ -226,6 +227,28 @@ describe('the card line, in the app’s words for the feed, the login and the cl
     })
     expect(line(widgetCard(), { feed: { followed: 3, line: first, now: NOW } }).words).toMatch(
       /^Connecting to prices/
+    )
+  })
+
+  // N16.1: a first connect that has not come in 10 s is said in the words of every other screen.
+  it('says it is not connected to prices once a first connect has not come in 10 s', () => {
+    const late = (lastUpdateAt: number | null) =>
+      feedLine({
+        now: NOW,
+        marketOpen: true,
+        lastTickAt: null,
+        lastUpdateAt,
+        ticksDue: true,
+        connected: false,
+        waitingSince: NOW - 10_001,
+      })
+    const view = line(widgetCard(), { feed: { followed: 3, line: late(NOW - 20_000), now: NOW } })
+    expect(view.words).toBe(
+      `Not connected to prices · figures read ${istTime(NOW - 20_000)} · next check 10:45`
+    )
+    expect(view).toMatchObject({ icon: 'wifi-off', warn: true, greyed: true })
+    expect(line(widgetCard(), { feed: { followed: 3, line: late(null), now: NOW } }).words).toBe(
+      'Not connected to prices · next check 10:45'
     )
   })
 

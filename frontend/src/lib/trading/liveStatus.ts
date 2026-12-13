@@ -20,7 +20,7 @@
  * it, plus one timer aimed at the next moment the answer can change by itself
  * (prices growing old, or the session opening or closing). Nothing here polls.
  */
-import { type FeedLine, feedLine, sameFeedState } from '@/sudarshan/dashboard/live'
+import { type FeedLine, feedLine, firstConnectDue, sameFeedState } from '@/sudarshan/dashboard/live'
 import { FLOW_GAP_SEC, type SessionHours } from './liveBars'
 
 /** How prices are reaching the chart. */
@@ -124,6 +124,11 @@ export function liveDetail(status: LiveStatus, now = Date.now()): string {
         ? `No price since ${clockSeconds.format(new Date(line.at))}. The real-time feed is reconnecting and the quotes standing in for it have stopped too.`
         : 'The real-time feed is reconnecting. Prices come from a quote every few seconds until it is back.'
     case 'connecting':
+      // SUDARSHAN N16.1: a first connect that has not come in 10 s is said as that.
+      if (line.unreached)
+        return line.at === null
+          ? 'Not connected to real-time prices yet.'
+          : `Not connected to real-time prices yet. Prices shown are from ${clockSeconds.format(new Date(line.at))}.`
       if (!line.again) return 'Connecting to real-time prices.'
       return line.at === null
         ? 'The real-time feed dropped and is reconnecting.'
@@ -342,6 +347,12 @@ export class LiveStatusTracker {
     if (typeof changesAt === 'number' && Number.isFinite(changesAt))
       waits.push(changesAt * 1000 - now + 1)
     if (this.stopsAt !== null) waits.push(this.stopsAt * 1000 - now + 1)
+    // SUDARSHAN N16.1: "Connecting" turns into "not connected" when the tab's first connect has
+    // waited 10 s, which a stock's 30 s stale timer would otherwise say late.
+    const due = firstConnectDue()
+    const line = status.line
+    if (line.kind === 'connecting' && !line.again && !line.unreached && due !== null)
+      waits.push(due - now + 1)
     const pending = waits.filter((ms) => ms > 0)
     if (!pending.length) return
     const wait = Math.min(MAX_WAIT_MS, ...pending)
