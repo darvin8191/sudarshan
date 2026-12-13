@@ -1428,7 +1428,7 @@ describe('Watchlist access to prices', () => {
 })
 
 describe('Watchlist market alerts (M10.2)', () => {
-  it('swaps the sheet for the alert form, from the snapped live price; Back returns to the list', async () => {
+  it('swaps the sheet for the alert form, the snapped live price its hint; Back returns to the list', async () => {
     const user = userEvent.setup()
     renderPage(['/dashboard', '/watchlist'])
     const sheet = await openSheet(user, /^SBIN/, 'SBIN')
@@ -1438,7 +1438,9 @@ describe('Watchlist market alerts (M10.2)', () => {
     const form = await screen.findByRole('dialog', { name: 'New alert' })
     expect(where()).toHaveTextContent('/watchlist?sheet=alert')
     expect(screen.queryByRole('dialog', { name: 'SBIN' })).toBeNull()
-    expect(within(form).getByLabelText('Price level')).toHaveValue('812.40')
+    // Decision O12: the level starts empty, from a list as from the Alerts page.
+    expect(within(form).getByLabelText('Price level')).toHaveValue('')
+    expect(within(form).getByLabelText('Price level')).toHaveAttribute('placeholder', '812.40')
     expect(within(form).getByLabelText('Check')).toHaveValue('crosses_above')
 
     back()
@@ -1499,6 +1501,8 @@ describe('Watchlist market alerts (M10.2)', () => {
     await user.click(within(sheet).getByRole('button', { name: 'Set alert' }))
     const form = await screen.findByRole('dialog', { name: 'New alert' })
 
+    // O12: the level starts empty; he types the price the hint shows.
+    await user.type(within(form).getByLabelText('Price level'), '812.40')
     await user.dblClick(within(form).getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(alerting.toasts.success).toHaveBeenCalledTimes(1))
     expect(alerting.create).toHaveBeenCalledTimes(1)

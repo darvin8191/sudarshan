@@ -1,6 +1,6 @@
 /**
- * The alert form (M10.3): a new alert opens on the contract's defaults with its level from the
- * snapped live price, each kind brings its own defaults, choices that make no sense for an index
+ * The alert form (M10.3): a new alert opens on the contract's defaults with its level empty and the
+ * snapped live price as its hint, each kind brings its own defaults, choices that make no sense for an index
  * are off with the reason, the level is read back as the engine reads it, a crossing that would
  * wait says so, an edit opens on the alert's own settings and sends them all back (its end only
  * when changed, its version as it opened), Save sends once, and a refusal marks its field in the
@@ -134,12 +134,14 @@ const unanswered = () =>
   new AlertsError({ code: 'unanswered', message: 'No answer came from OpenAlgo.', field: null })
 
 describe('a new alert', () => {
-  it('opens on the contract’s defaults, its level the live price snapped to the paisa', async () => {
+  it('opens on the contract’s defaults, its level empty with the price snapped to the paisa as its hint', async () => {
     const { sheet } = renderForm({ prefill: NIFTY })
     more(sheet)
 
     expect(within(sheet).getByRole('heading', { name: 'New alert' })).toBeInTheDocument()
-    expect(within(sheet).getByLabelText('Price level')).toHaveValue('25903.15')
+    // Decision O12, from a symbol as from the Alerts page: nothing typed for him.
+    expect(within(sheet).getByLabelText('Price level')).toHaveValue('')
+    expect(within(sheet).getByLabelText('Price level')).toHaveAttribute('placeholder', '25903.15')
     expect(pressed(sheet, 'Alert when')).toEqual(['Price'])
     expect(within(sheet).getByLabelText('Check')).toHaveValue('crosses_above')
     expect(pressed(sheet, 'How often')).toEqual(['Once'])
@@ -381,6 +383,8 @@ describe('a new alert', () => {
     const user = userEvent.setup()
     const { sheet, onSaved, client } = renderForm({ prefill: SBIN })
 
+    // O12: the level starts empty, so it is typed as the price it opened at.
+    await user.type(within(sheet).getByLabelText('Price level'), '99.95')
     await user.dblClick(within(sheet).getByRole('button', { name: 'Save' }))
     expect(api.create).toHaveBeenCalledTimes(1)
     expect(api.create.mock.calls[0][0]).toEqual({
@@ -484,6 +488,7 @@ describe('Save', () => {
     const user = userEvent.setup()
     const { sheet, onSaved } = renderForm({ prefill: SBIN })
 
+    await user.type(within(sheet).getByLabelText('Price level'), '99.95')
     await user.click(within(sheet).getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(made, true))
     expect(api.create).toHaveBeenCalledTimes(1)
@@ -508,6 +513,8 @@ describe('Save', () => {
     )
     const user = userEvent.setup()
 
+    // The twin's own level, so only "there before the tap" tells the two apart.
+    await user.type(within(screen.getByRole('dialog')).getByLabelText('Price level'), '99.95')
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(api.state).toHaveBeenCalledTimes(1))
     expect(onSaved).not.toHaveBeenCalled()
@@ -1057,5 +1064,29 @@ describe('saving from where you are (N16.3, decision O12)', () => {
     expect(level).toHaveValue('')
     expect(within(sheet).queryByText(/is already at or above/)).toBeNull()
     expect(within(sheet).getByRole('button', { name: 'Save' })).toBeEnabled()
+  })
+
+  it('opened from a symbol, starts the level empty too, the price it came with as the hint (O12)', async () => {
+    const user = userEvent.setup()
+    const { sheet, onSaved } = renderForm({ prefill: SBIN })
+    const level = within(sheet).getByLabelText('Price level')
+
+    expect(level).toHaveValue('')
+    expect(level).toHaveAttribute('placeholder', '99.95')
+    expect(within(sheet).queryByText(/is already at or/)).toBeNull()
+    // The first tick takes the hint over; the box is still his to fill.
+    act(() => feed.push('SBIN', 'NSE', { ltp: 100.1 }))
+    await waitFor(() => expect(level).toHaveAttribute('placeholder', '100.10'))
+    expect(level).toHaveValue('')
+
+    api.create.mockResolvedValue(alertRow({ id: 9 }))
+    await user.type(level, '101')
+    await user.click(within(sheet).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
+    expect(api.create.mock.calls[0][0]).toMatchObject({
+      symbol: 'SBIN',
+      exchange: 'NSE',
+      params: { op: 'crosses_above', level: '101', source: 'ltp' },
+    })
   })
 })

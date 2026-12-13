@@ -92,7 +92,7 @@ export interface AlertPrefill {
   exchange: string
   /** The tick the master contract gives, for the "Checks at" hint. */
   tick: string | number | null
-  /** The live price when the form opened: the level starts from it, snapped to the paisa. */
+  /** The live price when the form opened: the level box's hint until the first tick (O12). */
   price: number | null
   /** The kind the form opens on (an option leg's "Alert on OI, IV or delta"); else Price. */
   kind?: AlertKind
@@ -178,10 +178,10 @@ export function initialForm(row: AlertRow | null, prefill: AlertPrefill | null):
   if (!row) {
     if (!prefill || !isCovered(prefill.exchange)) return blank
     const exchange = prefill.exchange.toUpperCase() as AlertExchange
+    // Decision O12: the level starts empty from a symbol too; its price is the box's hint.
     return {
       ...blank,
       instrument: { symbol: prefill.symbol, exchange, tick: tickOf(exchange, prefill.tick) },
-      level: levelFrom(prefill.price),
       oiPercent: startPercent(prefill.symbol, exchange),
       ...(prefill.kind ? kindDefaults(prefill.kind) : {}),
     }
@@ -622,7 +622,7 @@ export function AlertFormSheet({
 
   // N16.3 (decision O12): the level is not filled from the live price; that price is its hint, so
   // the form never opens on a caution that the price is already there. A form opened from a
-  // symbol with its price in hand still starts from it (`initialForm`).
+  // symbol starts empty too, the price it opened with as the hint until the first tick.
   const levelHint = ltp !== null ? levelFrom(ltp) : undefined
 
   const set = (patch: Partial<Form>, field?: string) => {
