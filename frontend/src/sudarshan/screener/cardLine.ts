@@ -10,6 +10,7 @@
 
 import type { PriceAccessState } from '@/sudarshan/access'
 import { istTime } from '@/sudarshan/books/time'
+import { NOT_CONNECTED, readAtWords } from '@/sudarshan/dashboard/LiveLine'
 import { ago, type FeedLine } from '@/sudarshan/dashboard/live'
 import type { Hearing } from './push'
 import { LIVE_CAP } from './resultItems'
@@ -151,11 +152,16 @@ function priceWords(
       return {
         icon: 'wifi-off',
         warn: true,
-        words: !line.again
-          ? 'Connecting to prices'
-          : line.at === null
-            ? 'Reconnecting to prices'
-            : `Reconnecting · prices updated ${ago(now - line.at)}`,
+        // N16.1: a first connect that has not come in 10 s, in the words of every other screen.
+        words: line.unreached
+          ? line.at === null
+            ? NOT_CONNECTED
+            : `${NOT_CONNECTED} · ${readAtWords(line.at)}`
+          : !line.again
+            ? 'Connecting to prices'
+            : line.at === null
+              ? 'Reconnecting to prices'
+              : `Reconnecting · prices updated ${ago(now - line.at)}`,
       } as const
   }
 }
