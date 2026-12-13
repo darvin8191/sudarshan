@@ -1601,3 +1601,66 @@ test.describe("the chain's bar, once scrolled (N15.3)", () => {
     await expect(page.locator('[data-chain-spot]')).toHaveClass(/var\(--stale\)/)
   })
 })
+
+/**
+ * N15.4: a strike held is marked in the chain, from the positions book the payoff view reads:
+ * the leg's signed quantity and LONG or SHORT, in the side's ink, never the colour alone. The
+ * book is read when the chain is drawn, after an order event, a reconnect or a return to the
+ * page, and never on a timer: a minute on, with the market open, nothing more is read.
+ */
+test.describe('the legs held, on the Chain tab (N15.4)', () => {
+  for (const size of [
+    { name: '360 x 800', width: 360, height: 800, larger: false },
+    { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true },
+  ])
+    test(`${size.name}: a held leg says its signed quantity and LONG or SHORT, from one read and no timer`, async ({ page }, info) => {
+      await page.setViewportSize({ width: size.width, height: size.height })
+      if (size.larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      const { seen } = await serve(page, OPEN)
+      await expect(page.locator('[data-strike]')).toHaveCount(21)
+      await expect(page.locator('[data-held]')).toHaveCount(2)
+      await expect(page.locator('[data-strike="25900"] [data-leg="CE"] [data-held]')).toHaveText('+65 LONG')
+      await expect(page.locator('[data-strike="26000"] [data-leg="CE"] [data-held]')).toHaveText('−65 SHORT')
+      await expect(page.locator('[data-strike="25900"] [data-leg="CE"]')).toHaveAccessibleName(/, held long 65$/)
+      await expect(page.locator('[data-strike="26000"] [data-leg="CE"]')).toHaveAccessibleName(/, held short 65$/)
+      await expect(page.locator('[data-strike="25900"] [data-leg="PE"]')).not.toHaveAccessibleName(/held/)
+      await page.locator('[data-strike="26000"]').scrollIntoViewIfNeeded()
+      const marks = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>('[data-held]')].map((mark) => {
+          const cell = (mark.closest('[data-leg]') as HTMLElement).getBoundingClientRect()
+          const box = mark.getBoundingClientRect()
+          return {
+            inside: box.left >= cell.left - 0.5 && box.right <= cell.right + 0.5,
+            whole: mark.scrollWidth <= mark.clientWidth + 1,
+            ink: getComputedStyle(mark).color,
+          }
+        })
+      )
+      expect(marks.map((each) => [each.inside, each.whole])).toEqual([
+        [true, true],
+        [true, true],
+      ])
+      // The side's own ink: buy for the long, sell for the short.
+      const inks = await page.evaluate(() =>
+        ['--buy-solid', '--sell-solid'].map((token) => {
+          const probe = document.createElement('i')
+          probe.style.color = `var(${token})`
+          document.body.append(probe)
+          const ink = getComputedStyle(probe).color
+          probe.remove()
+          return ink
+        })
+      )
+      expect(marks.map((each) => each.ink)).toEqual(inks)
+      const checks = await pageChecks(page)
+      expect(checks.sideways, 'no sideways scroll').toBe(false)
+      expect(checks.small, 'targets under 48 x 48').toEqual([])
+      expect(checks.colourOnly, 'figures told by colour alone').toEqual([])
+      expect(await axeFindings(page)).toEqual([])
+      await page.screenshot({ path: info.outputPath(`held-${size.width}${size.larger ? 'L' : ''}.png`) })
+      expect(seen.positions, 'one read when the chain is drawn').toBe(1)
+      await page.clock.fastForward(60_000)
+      await page.clock.runFor(1000)
+      expect(seen.positions, 'no read on a timer').toBe(1)
+    })
+})

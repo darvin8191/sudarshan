@@ -27,6 +27,9 @@ const calendar = vi.hoisted(() => {
   }
 })
 vi.mock('@/hooks/useMarketStatus', () => ({ useMarketStatus: () => calendar.value }))
+// N15.4: the positions the Chain tab marks its held legs from: none unless a test says so.
+const book = vi.hoisted(() => ({ getPositions: vi.fn() }))
+vi.mock('@/api/trading', () => ({ tradingApi: { getPositions: book.getPositions } }))
 const ticket = vi.hoisted(() => ({ props: [] as Array<Record<string, unknown>> }))
 vi.mock('@/components/trading/PlaceOrderDialog', () => ({
   PlaceOrderDialog: (
@@ -155,11 +158,65 @@ beforeEach(() => {
   listingRead.mockReset().mockResolvedValue({ state: 'ok', words: null, listing: LISTING })
   chainRead.mockReset().mockResolvedValue({ state: 'ok', words: null, chain: chainOf() })
   vi.mocked(readFallback).mockReset().mockResolvedValue(null)
+  book.getPositions.mockReset().mockResolvedValue({ status: 'success', data: [] })
 })
 
 afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+})
+
+describe('the legs held, on the Chain tab (N15.4)', () => {
+  const position = (strike: number, side: 'CE' | 'PE', quantity: number) => ({
+    symbol: symbolOf(strike, side),
+    exchange: 'NFO',
+    product: 'NRML',
+    quantity,
+    average_price: 100,
+    ltp: 0,
+    pnl: 0,
+    pnlpercent: 0,
+  })
+
+  it('marks each leg held with its signed quantity and LONG or SHORT, from one read of the book', async () => {
+    book.getPositions.mockResolvedValue({
+      status: 'success',
+      data: [position(25_900, 'CE', 65), position(26_000, 'CE', -65), position(25_850, 'PE', 0)],
+    })
+    await open()
+    await waitFor(() => expect(document.querySelectorAll('[data-held]')).toHaveLength(2))
+    const row = (strike: number) =>
+      document.querySelector(`[data-strike="${strike}"]`) as HTMLElement
+    expect(row(25_900).querySelector('[data-leg="CE"] [data-held]')).toHaveTextContent('+65 LONG')
+    expect(row(26_000).querySelector('[data-leg="CE"] [data-held]')).toHaveTextContent('−65 SHORT')
+    expect(book.getPositions).toHaveBeenCalledTimes(1)
+    expect(book.getPositions).toHaveBeenCalledWith('test-key')
+  })
+
+  it('reads nothing while another tab shows, and nothing while the chain cannot be read', async () => {
+    chainRead.mockResolvedValue({
+      state: 'unavailable',
+      words: 'The chain could not be read.',
+      chain: null,
+    })
+    await open()
+    expect(book.getPositions).not.toHaveBeenCalled()
+    cleanup()
+    chainRead.mockResolvedValue({ state: 'ok', words: null, chain: chainOf() })
+    await open('/options/NFO/NIFTY?tab=oi')
+    expect(book.getPositions).not.toHaveBeenCalled()
+  })
+
+  it('says when the positions could not be read', async () => {
+    book.getPositions.mockRejectedValue(new Error('no answer'))
+    await open()
+    await waitFor(() =>
+      expect(document.querySelector('[data-held-note]')).toHaveTextContent(
+        'Your positions could not be read'
+      )
+    )
+    expect(document.querySelectorAll('[data-held]')).toHaveLength(0)
+  })
 })
 
 describe('the options page', () => {

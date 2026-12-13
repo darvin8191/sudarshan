@@ -297,3 +297,77 @@ describe('the Chain tab', () => {
     expect(screen.queryByRole('button', { name: /Straddle at/ })).toBeNull()
   })
 })
+
+describe('the Chain tab marks the legs held (N15.4)', () => {
+  const spread = new Map([
+    ['NFO:NIFTY17NOV2625900CE', [{ quantity: 65, product: 'NRML' }]],
+    ['NFO:NIFTY17NOV2626000CE', [{ quantity: -65, product: 'NRML' }]],
+  ])
+
+  it('says +65 LONG and −65 SHORT on the legs held, in the side’s ink, and in the side’s name', () => {
+    show(modelOf(), { heldLegs: spread })
+    const long = within(row(25_900)).getByRole('button', {
+      name: /^25,900 call, in the money\d.*, held long 65$/,
+    })
+    const longMark = long.querySelector('[data-held]') as HTMLElement
+    expect(longMark).toHaveTextContent('+65 LONG')
+    expect(longMark.className).toContain('var(--buy-solid)')
+    const short = within(row(26_000)).getByRole('button', {
+      name: /^26,000 call\d.*, held short 65$/,
+    })
+    const shortMark = short.querySelector('[data-held]') as HTMLElement
+    expect(shortMark).toHaveTextContent('−65 SHORT')
+    expect(shortMark.className).toContain('var(--sell-solid)')
+    // Read once: the marks are drawn for the eye, the words are in the side's name.
+    expect(longMark.closest('[aria-hidden="true"]')).not.toBeNull()
+    expect(document.querySelectorAll('[data-held]')).toHaveLength(2)
+    expect(
+      within(row(25_900)).getByRole('button', { name: /25,900 put/ })
+    ).not.toHaveAccessibleName(/held/)
+  })
+
+  it('names the product where a leg is held in two', () => {
+    show(modelOf(), {
+      heldLegs: new Map([
+        [
+          'NFO:NIFTY17NOV2625900PE',
+          [
+            { quantity: -130, product: 'MIS' },
+            { quantity: 65, product: 'NRML' },
+          ],
+        ],
+      ]),
+    })
+    const marks = [...row(25_900).querySelectorAll('[data-held]')].map((each) => each.textContent)
+    expect(marks).toEqual(['−130 SHORT · MIS', '+65 LONG · NRML'])
+    expect(within(row(25_900)).getByRole('button', { name: /25,900 put/ })).toHaveAccessibleName(
+      /^25,900 put\d.*, held short 130 MIS, held long 65 NRML$/
+    )
+  })
+
+  it('draws a row again when what is held on it changes, and only then', () => {
+    const view = show(modelOf(), { heldLegs: spread })
+    expect(row(25_900).querySelector('[data-held]')).not.toBeNull()
+    view.rerender(
+      <MemoryRouter>
+        <ChainTab
+          model={modelOf()}
+          chainKey="NFO:NIFTY:2026-11-17"
+          context={CONTEXT}
+          directions={new Map()}
+          dim={false}
+          onOpen={view.onOpen}
+          heldLegs={new Map()}
+        />
+      </MemoryRouter>
+    )
+    expect(document.querySelectorAll('[data-held]')).toHaveLength(0)
+  })
+
+  it('says when the positions could not be read, so a held strike may not be marked', () => {
+    show(modelOf(), { heldUnread: true })
+    expect(document.querySelector('[data-held-note]')).toHaveTextContent(
+      'Your positions could not be read, so a strike you hold may not be marked. Check Positions.'
+    )
+  })
+})

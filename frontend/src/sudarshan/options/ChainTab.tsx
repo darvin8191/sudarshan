@@ -13,6 +13,7 @@ import { PickBar } from './PickBar'
 import { MAX_PICKS, type Pick, picksText, readPicks } from './payoff'
 import { clockTime } from './TimedRefresh'
 import type { LiveChain } from './useChainModel'
+import type { HeldMark } from './useHeldRows'
 import { around, SHOWN_SIDE } from './window'
 import { expiryLabel } from './words'
 
@@ -108,6 +109,8 @@ export function ChainTab({
   onCombine,
   picks: asked,
   onPicks,
+  heldLegs,
+  heldUnread = false,
 }: {
   model: ChainModel
   /** Changes with the underlying or the expiry: the list starts again around the money. */
@@ -130,6 +133,10 @@ export function ChainTab({
    */
   picks?: string | null
   onPicks?: (text: string) => void
+  /** N15.4: the open positions by contract (EXCHANGE:SYMBOL), marked on the legs held. */
+  heldLegs?: ReadonlyMap<string, readonly HeldMark[]>
+  /** N15.4: the last read of the positions failed, so a strike held may not be marked. */
+  heldUnread?: boolean
 }) {
   const [view, setView] = useState<ChainView>('price')
   const [shown, setShown] = useState<{ key: string; stage: 'near' | 'window' | 'all' }>({
@@ -277,6 +284,11 @@ export function ChainTab({
           />
         ))}
       <ChainBar context={context} dim={dim} top={under + (pickedShown ? picked : 0)} />
+      {heldUnread && (
+        <p data-held-note="true" className="text-xs font-semibold text-[color:var(--warning-text)]">
+          Your positions could not be read, so a strike you hold may not be marked. Check Positions.
+        </p>
+      )}
       {view === 'oi' && model.oiFromSnapshot && (
         <p data-oi-as-of="true" className="text-xs font-semibold text-[color:var(--stale)]">
           Open interest as of {clockTime(model.asOf)} · prices move with ticks
@@ -307,6 +319,8 @@ export function ChainTab({
               onPick={onCombine ? pick : undefined}
               pickedCe={isPicked(row.strike, 'ce')}
               pickedPe={isPicked(row.strike, 'pe')}
+              heldCe={row.ce ? heldLegs?.get(row.ce.key) : undefined}
+              heldPe={row.pe ? heldLegs?.get(row.pe.key) : undefined}
               signature={rowSignature(row, view, extra)}
             />
           )

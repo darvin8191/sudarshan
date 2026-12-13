@@ -1,10 +1,11 @@
 import { Check, Clock } from 'lucide-react'
 import { memo, type PointerEvent, useEffect, useRef } from 'react'
 import { cn } from '@/lib/utils'
-import { directionOf, formatPercent, formatPrice } from '@/sudarshan/dashboard/format'
+import { directionOf, formatAmount, formatPercent, formatPrice } from '@/sudarshan/dashboard/format'
 import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
 import { formatChange, type TickDirection } from '@/sudarshan/watchlist/rows'
 import { BUILD_UP_WORDS, type LegView, type StrikeView } from './model'
+import type { HeldMark } from './useHeldRows'
 import { oiWords, strikeWords } from './words'
 
 export type ChainView = 'price' | 'oi' | 'greeks'
@@ -123,6 +124,53 @@ function Second({ leg, view, grey }: { leg: LegView; view: ChainView; grey: bool
   )
 }
 
+/** A held leg's quantity as the cell writes it: a sign, a true minus, the app's grouping. */
+const heldFigure = (quantity: number) =>
+  `${quantity > 0 ? '+' : '−'}${formatAmount(Math.abs(quantity), 0)}`
+
+/**
+ * What a screen reader hears of a held leg, last in the side's name, after its figures:
+ * ", held long 65" (with the product where a leg is held in two). Last, so no figure follows
+ * the quantity and runs into it.
+ */
+function heldWords(marks: readonly HeldMark[]): string {
+  const each = marks.map(
+    (mark) =>
+      `held ${mark.quantity > 0 ? 'long' : 'short'} ${formatAmount(Math.abs(mark.quantity), 0)}${marks.length > 1 ? ` ${mark.product}` : ''}`
+  )
+  return `, ${each.join(', ')}`
+}
+
+/** What a row's marks say, for its memo: the same marks, the same text. */
+export const heldText = (marks: readonly HeldMark[] | undefined): string =>
+  (marks ?? []).map((each) => `${each.product}${each.quantity}`).join(',')
+
+/**
+ * A held leg (N15.4): "+65 LONG" or "−65 SHORT", the sign and the word in the side's ink (buy
+ * or sell), on the card's white so they keep their contrast on a tinted cell; a leg held in two
+ * products says each, with its product. Never the colour alone.
+ */
+function HeldMarks({ marks }: { marks: readonly HeldMark[] }) {
+  return (
+    // Read once, in the side's own name ("held long 65"): the marks are what the eye reads.
+    <span aria-hidden="true" data-held-marks="true" className="relative flex flex-wrap gap-1">
+      {marks.map((each) => (
+        <span
+          key={each.product}
+          data-held={heldFigure(each.quantity)}
+          className={cn(
+            'inline-flex items-center rounded border border-current bg-card px-1 text-[0.6875rem] leading-tight font-bold whitespace-nowrap',
+            each.quantity > 0 ? 'text-[color:var(--buy-solid)]' : 'text-[color:var(--sell-solid)]'
+          )}
+        >
+          {heldFigure(each.quantity)} {each.quantity > 0 ? 'LONG' : 'SHORT'}
+          {marks.length > 1 ? ` · ${each.product}` : ''}
+        </span>
+      ))}
+    </span>
+  )
+}
+
 /** A press this long on a call or put picks it for a combination chart (M4.13, N1.5); a tap opens its sheet. */
 export const PICK_HOLD_MS = 400
 /** How far a finger may drift, in CSS pixels, and still be pressing. */
@@ -185,6 +233,7 @@ function Side({
   itm,
   share,
   picked,
+  held,
   onOpen,
   onPick,
 }: {
@@ -199,6 +248,8 @@ function Side({
   share: number
   /** Picked for a combination chart. */
   picked: boolean
+  /** The open positions on this leg (N15.4); none, or undefined, for a leg not held. */
+  held?: readonly HeldMark[]
   onOpen: (strike: number, side: 'ce' | 'pe') => void
   onPick?: (strike: number, side: 'ce' | 'pe') => void
 }) {
@@ -260,6 +311,7 @@ function Side({
         {itm ? ', in the money' : ''}
         {picked ? ', picked for a chart' : ''}
       </span>
+      {held && held.length > 0 && <HeldMarks marks={held} />}
       {picked && (
         <span
           aria-hidden="true"
@@ -284,6 +336,7 @@ function Side({
       <span className={cn('relative flex flex-col gap-0.5', call ? 'items-start' : 'items-end')}>
         <Second leg={leg} view={view} grey={grey} />
       </span>
+      {held && held.length > 0 && <span className="sr-only">{heldWords(held)}</span>}
     </button>
   )
   if (!onPick) return cell
@@ -329,6 +382,9 @@ export interface ChainRowProps {
   /** Which sides of this strike are picked for a combination chart (N1.5). */
   pickedCe?: boolean
   pickedPe?: boolean
+  /** The open positions on each side (N15.4): a held leg says so with a sign and a word. */
+  heldCe?: readonly HeldMark[]
+  heldPe?: readonly HeldMark[]
   /** A press on a side picks it, or lets it go (N1.5). Absent, a press is a tap. */
   onPick?: (strike: number, side: 'ce' | 'pe') => void
   /** Tapping the strike: its straddle (O8). Absent, the strike is plain text. */
@@ -343,8 +399,8 @@ export interface ChainRowProps {
  * and the strike is one that opens its straddle ("Straddle at 25,900"). Where sides can be picked
  * for a chart, each has a Pick button after it for a keyboard and a screen reader.
  * The at-the-money row carries the word, a side in the money a tint, a corner mark and the words
- * for a screen reader, a move an arrow and a sign: nothing is told by colour alone, and nothing
- * flashes.
+ * for a screen reader, a move an arrow and a sign, a held leg its signed quantity and LONG or
+ * SHORT (N15.4): nothing is told by colour alone, and nothing flashes.
  */
 export const ChainRow = memo(
   function ChainRow({
@@ -359,6 +415,8 @@ export const ChainRow = memo(
     onStraddle,
     pickedCe = false,
     pickedPe = false,
+    heldCe,
+    heldPe,
     onPick,
   }: ChainRowProps) {
     const iv = [row.ce?.greeks?.iv, row.pe?.greeks?.iv].filter(
@@ -385,6 +443,7 @@ export const ChainRow = memo(
           itm={itm === 'ce'}
           share={share(row.ce)}
           picked={pickedCe}
+          held={heldCe}
           onOpen={onOpen}
           onPick={onPick}
         />
@@ -444,6 +503,7 @@ export const ChainRow = memo(
           itm={itm === 'pe'}
           share={share(row.pe)}
           picked={pickedPe}
+          held={heldPe}
           onOpen={onOpen}
           onPick={onPick}
         />
@@ -456,5 +516,7 @@ export const ChainRow = memo(
     before.onStraddle === after.onStraddle &&
     before.pickedCe === after.pickedCe &&
     before.pickedPe === after.pickedPe &&
+    heldText(before.heldCe) === heldText(after.heldCe) &&
+    heldText(before.heldPe) === heldText(after.heldPe) &&
     before.onPick === after.onPick
 )
