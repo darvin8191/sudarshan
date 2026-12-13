@@ -8,7 +8,9 @@ Every open trade whose contract can no longer trade (its expiry day passed, or a
 derivative expiring today) is then marked ended at expiry (``book.expire_open``, review B1).
 The sandbox's fills are read from sandbox.db at the same time. A read that does not happen fails
 the run, which is asked again every 15 minutes until midnight; the 22:00 read follows whatever
-this one did.
+this one did. The day's charges estimate is worked out again from the corrected fills in the same
+write as the check's note (v0.24.0 review M4), so the day report's net after estimated charges
+counts a fill the check found.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ from ..capture import Outcome, capture_for
 from ..core.words import plural
 from ..schedule import JobFailed, register_job
 from ..store import Scope
+from .day import day_charges
 
 OWNER = Scope.owner()
 
@@ -48,14 +51,16 @@ async def check_day(service: Any, today: int, now: int, late: bool) -> str:
 
     expired = await expire_open(service, now)
     note = check_note(live)
+
+    def write(tx):
+        fills = [f for f in tx.fills_of("live", day=today) if f["source"] != "withdrawn"]
+        refs = tx.order_refs("live", {f["order_id"] for f in fills})
+        charges = day_charges(fills, refs, tx.settings()["charges_plan"])  # review M4
+        values = {"reconciled_at": now, "reconcile_note": note, "charges_est_paise": charges}
+        tx.day_close_put("live", today, values, now)
+
     await asyncio.get_running_loop().run_in_executor(
-        None,
-        lambda: service.store.write(
-            OWNER,
-            lambda tx: tx.day_close_put(
-                "live", today, {"reconciled_at": now, "reconcile_note": note}, now
-            ),
-        ),
+        None, lambda: service.store.write(OWNER, write)
     )
     service.counts["last_reconcile_ms"] = now
     from ..reports import build_eod

@@ -20,7 +20,7 @@ from test_journal_capture import rig as rig  # noqa: F401  (a fixture)
 from test_journal_jobs import answer_positions, live_rows, position, record
 
 from sudarshan.journal import reports
-from sudarshan.journal.core import charges, kinds
+from sudarshan.journal.core import charges, kinds, words
 from sudarshan.journal.errors import ApiError
 from sudarshan.journal.jobs import check, day
 from sudarshan.journal.ops import REGISTRY, settings_ops
@@ -93,6 +93,37 @@ def test_the_close_check_rewrites_the_kept_day_report_and_sends_nothing_again(ri
                                    "the journal is corrected.")  # fmt: skip
     assert report["reconciled_at"] == rig.now
     assert len(spool(rig)) == 1
+
+
+def day_fills_estimate(rig) -> int:
+    """The charges estimate of the day's fills as recorded now (the close's own way)."""
+
+    def read(tx):
+        fills = [f for f in tx.fills_of("live", day=DAY) if f["source"] != "withdrawn"]
+        refs = tx.order_refs("live", {f["order_id"] for f in fills})
+        return day.day_charges(fills, refs, tx.settings()["charges_plan"])
+
+    return rig.svc.store.read(OWNER, read)
+
+
+def test_a_fill_the_close_check_finds_is_in_the_days_charges_estimate(rig):
+    """Review M4: two of the day's three fills were recorded live; the close check found the
+    third and said "the journal is corrected", but the estimate stayed the close's, so the report
+    said est. 87.79 and after est. charges +604.71 (old code). The check works the estimate out
+    again from the corrected fills in the same write: est. 124.95, after +567.55."""
+    close_the_day(rig, rows=live_rows()[:2])
+    at_close = rig.svc.store.read(OWNER, lambda tx: tx.day_close_get("live", DAY))
+    rig.answer_trades(live_rows())
+    rig.now = ist_ms(DAY, "16:05:00")
+    scenario(rig, lambda: check.check_day(rig.svc, DAY, rig.now, False))
+    row = rig.svc.store.read(OWNER, lambda tx: tx.day_close_get("live", DAY))
+    assert row["charges_est_paise"] == day_fills_estimate(rig) > at_close["charges_est_paise"]
+    (report,) = kept(rig, "eod")
+    net = int(row["realised_paise"]) + int(row["unrealised_paise"])
+    after = words.rupees(net - row["charges_est_paise"], True)
+    assert f"est. {words.rupees(row['charges_est_paise'])})" in report["text"]
+    assert f"after est. charges {after}" in report["text"]
+    assert (row["charges_est_paise"], after) == (12_495, "+₹567.55")
 
 
 def test_a_close_check_before_the_day_report_leaves_it_to_be_built_and_sent(rig):
