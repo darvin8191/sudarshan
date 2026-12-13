@@ -3,6 +3,9 @@
  * same three the position's sheet on Positions has, from the same file
  * (`books/cards/PositionActions.tsx`), over the books the chart already holds. Entry points
  * only: each opens the app's own order ticket, which sends what its boxes hold after its Place.
+ * Modify stop (or target) for the one order covering the position opens that order's modify
+ * sheet over this one, as on Positions (N14.2): the Orders page's own call, `modifyOrderSend`,
+ * with the chart's order book read after it. Several covering orders link to Orders.
  *
  * Kept in a component of its own so that a tick redraws these three and not the whole sheet.
  */
@@ -43,6 +46,7 @@ export function LinePositionActions({
       sandbox={sandbox}
       cover={cover}
       exitHeld={exitHeld}
+      modifyHere
     />
   )
 }

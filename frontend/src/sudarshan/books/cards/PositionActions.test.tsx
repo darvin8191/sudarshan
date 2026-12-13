@@ -87,7 +87,7 @@ function coverOf(held: Position, orders: Order[] = [], state: PositionCover['sta
   } satisfies PositionCover
 }
 
-/** The actions as the Positions sheet shows them; `modifyHere` false is the chart's line sheet. */
+/** The actions as the Positions sheet and the chart's line sheet show them; `modifyHere` false links away. */
 function show(held: Position, cover = coverOf(held), modifyHere = true) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const tree = (with_: PositionCover) => (
@@ -478,7 +478,7 @@ describe('Modify stop opens the covering order’s modify sheet (N14.2)', () => 
     expect(screen.queryByRole('button', { name: 'Modify stop' })).toBeNull()
   })
 
-  it('links to that order in Orders where the screen does not take it up (the chart line sheet)', async () => {
+  it('links to that order in Orders where the screen does not take it up', async () => {
     show(position, coverWith([stopOrder()]), false)
     const modify = await screen.findByRole('link', { name: 'Modify stop' })
     expect(modify).toHaveAttribute('href', '/orderbook?row=ORD-9')
