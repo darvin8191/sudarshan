@@ -2,6 +2,7 @@
 // on the viewer socket (the shipped `feedLine` rules) and what the server's own feed says about
 // itself (`feed_state` on the same socket). Rule 7: "Real-time" only while ticks arrive; a screen
 // that cannot be live says so with a marker and a label; old numbers are never shown as current.
+import { istTime } from '@/sudarshan/books/time'
 import type { FeedLine, MarketOpen } from '@/sudarshan/dashboard/live'
 import type { FeedState } from './types'
 
@@ -24,6 +25,17 @@ export function withFeedState(line: FeedLine, state: FeedState | null): FeedLine
     }
   }
   return line
+}
+
+/**
+ * SUDARSHAN N17.3 (design F15): the foot line under the member's positions, in a member's words
+ * rather than the machine's schedule: "Read at 10:29:55. It updates when an order changes." (the
+ * service reads the positions again after every order, and prices move with ticks in between);
+ * with the market closed nothing is read again, so it says that instead. Null before any read.
+ */
+export function readLine(readAt: number | null, closed: boolean): string | null {
+  if (readAt === null) return null
+  return `Read at ${istTime(readAt)}. ${closed ? 'Market closed.' : 'It updates when an order changes.'}`
 }
 
 /**

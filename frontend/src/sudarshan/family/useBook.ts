@@ -12,7 +12,15 @@ import type { BookPart, Screen } from './types'
 
 export const bookKey = (part: BookPart) => ['family', 'book', part] as const
 
-export function useFamilyBook(part: BookPart) {
+/**
+ * SUDARSHAN N17.3: `enabled` false reads nothing (a part the member may not see); `after` reads
+ * the part again whenever that other part was read too (the positions screen's orders, for each
+ * card's stop: the service re-reads positions after every order and the orders only when asked).
+ */
+export function useFamilyBook(
+  part: BookPart,
+  { enabled = true, after }: { enabled?: boolean; after?: BookPart } = {}
+) {
   const client = useQueryClient()
   const feed = useFamilyFeed()
   const query = useQuery({
@@ -22,13 +30,15 @@ export function useFamilyBook(part: BookPart) {
     refetchOnMount: 'always',
     staleTime: 0,
     refetchInterval: feed.state === 'closed' ? false : RESYNC_MS,
+    enabled,
   })
   useEffect(
     () =>
       onFamilyBook((changed) => {
-        if (changed === part) void client.invalidateQueries({ queryKey: bookKey(part) })
+        if (changed === part || (after !== undefined && changed === after))
+          void client.invalidateQueries({ queryKey: bookKey(part) })
       }),
-    [client, part]
+    [client, part, after]
   )
   return query
 }

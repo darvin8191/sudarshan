@@ -6,6 +6,11 @@
 //
 // What it has not got: Exit, Exit all, Add, the kill switch, held exits, the order ticket and
 // the chart link (which leads to an owner page). Nothing here sends anything.
+//
+// N17.3 (design F15): each open card says what protects it ("Stop ₹88.00 for 65", "No stop")
+// when the member may see orders and quantities (`family/cover.ts`), and the foot line says when
+// the positions were read in a member's words (`family/feedLine.ts`).
+import { Clock, ShieldCheck, ShieldOff, TriangleAlert } from 'lucide-react'
 import { useEffect, useMemo } from 'react'
 import { cn } from '@/lib/utils'
 import { directionOf, formatRupees } from '@/sudarshan/dashboard/format'
@@ -20,6 +25,9 @@ import {
   sideOf,
   totalOf,
 } from '@/sudarshan/family/books'
+import { type FamilyCover, familyCover } from '@/sudarshan/family/cover'
+import { readLine } from '@/sudarshan/family/feedLine'
+import type { MaskedOrder } from '@/sudarshan/family/ordersView'
 import { useViewerLive } from '@/sudarshan/family/useViewerLive'
 import { PRODUCT_MEANING, type Product } from '@/sudarshan/ticket/productPref'
 import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
@@ -44,7 +52,6 @@ import {
   HiddenTotal,
   NotRealTime,
   type ReadOnlyBookProps,
-  ReadStamp,
   ServiceWords,
   UnreadCard,
   unreadWords,
@@ -52,7 +59,33 @@ import {
 } from './readOnlyParts'
 import { useBookOverlay } from './useBookOverlay'
 
-export type ReadOnlyPositionsProps = ReadOnlyBookProps<MaskedPosition>
+export type ReadOnlyPositionsProps = ReadOnlyBookProps<MaskedPosition> & {
+  /** N17.3: the member's orders as read, or null where they are not shared or not read. */
+  orders?: MaskedOrder[] | null
+}
+
+const COVER_ICON = { none: ShieldOff, ok: ShieldCheck, over: TriangleAlert } as const
+
+/** N17.3: the card's cover line, in plain ink with its sign, never colour alone. */
+function CoverLine({ cover }: { cover: FamilyCover }) {
+  const Icon = COVER_ICON[cover.state]
+  return (
+    <span
+      data-cover={cover.state}
+      className={cn(
+        'flex items-start gap-1.5 text-xs leading-snug font-medium',
+        cover.state === 'over'
+          ? 'font-semibold text-[color:var(--warning-text)]'
+          : cover.state === 'ok'
+            ? 'text-[color:var(--text-secondary)]'
+            : 'text-[color:var(--text-primary)]'
+      )}
+    >
+      <Icon aria-hidden="true" className="mt-px size-3.5 shrink-0" />
+      <span className="min-w-0">{cover.text}</span>
+    </span>
+  )
+}
 
 const NOTE = "The account owner's positions. Nothing here can be changed from this view."
 const MINUS = '−'
@@ -103,6 +136,7 @@ export function ReadOnlyPositions({
   error,
   onRetry,
   marketOpen,
+  orders = null,
 }: ReadOnlyPositionsProps) {
   const open = useMemo(() => rows.filter(isOpen), [rows])
   const instruments = useMemo(
@@ -125,9 +159,10 @@ export function ReadOnlyPositions({
           instrument,
           capped: live.capped.has(key),
           figures: positionFigures(row, live.ticks.get(key), readAt),
+          cover: isOpen(row) ? familyCover(row, rows, orders) : null,
         }
       }),
-    [rows, live.ticks, live.capped, readAt]
+    [rows, live.ticks, live.capped, readAt, orders]
   )
   const held = figured.filter((entry) => isOpen(entry.row))
   const closed = figured.filter((entry) => !isOpen(entry.row))
@@ -211,12 +246,13 @@ export function ReadOnlyPositions({
         {error && <ProblemCard message={error} onRetry={onRetry} />}
         {held.length > 0 ? (
           <ul aria-label="Open positions" className="flex flex-col gap-2">
-            {held.map(({ row, id, instrument, capped, figures }) => (
+            {held.map(({ row, id, instrument, capped, figures, cover }) => (
               <PositionCard
                 key={id}
                 row={row}
                 id={id}
                 figures={figures}
+                cover={cover}
                 stale={live.stale(instrument)}
                 capped={capped}
                 readAt={readAt}
@@ -259,15 +295,17 @@ export function ReadOnlyPositions({
     )
   }
 
+  const foot = readLine(readAt, state === 'closed' || marketOpen('') === false)
   return (
     <div className="flex flex-col gap-3">
       <ViewerNote name="positions" text={NOTE} />
       {content}
-      <ReadStamp
-        part="Positions"
-        readAt={readAt}
-        closed={state === 'closed' || marketOpen('') === false}
-      />
+      {foot && (
+        <p className="flex items-center gap-1.5 px-1 text-[0.78125rem] font-medium text-[color:var(--text-tertiary)]">
+          <Clock aria-hidden="true" className="size-3.5 shrink-0" />
+          {foot}
+        </p>
+      )}
       {overlay?.act === 'sheet' && target && (
         <PositionSheet
           row={target.row}
@@ -287,6 +325,7 @@ function PositionCard({
   row,
   id,
   figures,
+  cover,
   stale,
   capped,
   readAt,
@@ -296,6 +335,7 @@ function PositionCard({
   row: MaskedPosition
   id: string
   figures: PositionFigures
+  cover: FamilyCover | null
   stale: boolean
   capped: boolean
   readAt: number | null
@@ -349,6 +389,7 @@ function PositionCard({
             />
           )}
         </span>
+        {cover && <CoverLine cover={cover} />}
         {capped && <NotRealTime readAt={readAt} />}
       </button>
     </li>
