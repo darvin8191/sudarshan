@@ -1592,13 +1592,20 @@ test.describe("the chain's bar, once scrolled (N15.3)", () => {
         if (picked) expect(found.pickedBottom, 'the picked bar is still on screen').not.toBeNull()
       })
 
+  // The words are the header's own line's: "Connecting" in the first 10 s, then (N16.1) "Not
+  // connected to prices" with the time the figures were read.
   test('the bar says what the header says when the feed is down, and never Real-time', async ({ page }) => {
     await serve(page, { ...OPEN, feed: 'down' })
     await expect(page.locator('[data-strike]')).toHaveCount(21)
     const words = page.locator('[data-chain-bar] [data-feed]')
-    await expect(words).toHaveText(/^(Connecting|Reconnecting)/)
+    await expect(words).toHaveText(/^(Connecting|Reconnecting|Not connected to prices)/)
     await expect(page.locator('[data-feed="live"]')).toHaveCount(0)
     await expect(page.locator('[data-chain-spot]')).toHaveClass(/var\(--stale\)/)
+    // Ten seconds on, still nothing connected: the header and the bar say the same, with a time.
+    await page.clock.fastForward(11_000)
+    await expect(words).toHaveText(/^Not connected to prices/)
+    const header = page.locator('[data-options-page] header [data-feed]')
+    await expect(header).toHaveText((await words.textContent()) ?? '')
   })
 })
 
