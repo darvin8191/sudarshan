@@ -166,8 +166,38 @@ describe('the tab row and the address', () => {
     await userEvent.click(add)
     expect(where()).toBe('/screener')
     expect(screen.queryByRole('dialog')).toBeNull()
-    release(dashboard([], { suggested: false, version: 4 }))
+    release(dashboard([widgetCard({ screen_id: 1 })], { suggested: false, version: 4 }))
     await waitFor(() => expect(add.disabled).toBe(false))
+  })
+
+  // N16.4 (F13): with no widget saved, the page opens on Screens, not on an empty dashboard.
+  it('opens on Screens when the dashboard holds no widget, and the Dashboard tab still opens it', async () => {
+    api.dashboard.mockResolvedValue(dashboard([], { suggested: false, version: 3 }))
+    renderPage()
+    await waitFor(() => expect(where()).toBe('/screener?tab=screens'))
+    expect(screen.getByRole('tab', { name: 'Screens' }).getAttribute('aria-selected')).toBe('true')
+    expect(await screen.findByRole('button', { name: /One/ })).toBeTruthy()
+    expect(screen.queryByText('Nothing on the dashboard yet')).toBeNull()
+    expect(api.dashboard).toHaveBeenCalledTimes(1)
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Dashboard' }))
+    expect(where()).toBe('/screener')
+    expect(await screen.findByText('Nothing on the dashboard yet')).toBeTruthy()
+    // Back leaves the page: the move to Screens replaced the entry.
+    back()
+    await waitFor(() => expect(where()).toBe('/elsewhere'))
+  })
+
+  it('opens on the Dashboard when a widget is saved, as before', async () => {
+    api.dashboard.mockResolvedValue(
+      dashboard([widgetCard({ screen_id: 2 })], { suggested: false, version: 3 })
+    )
+    renderPage()
+    await screen.findByText('Two')
+    expect(where()).toBe('/screener')
+    expect(screen.getByRole('tab', { name: 'Dashboard' }).getAttribute('aria-selected')).toBe(
+      'true'
+    )
   })
 
   it('keeps Add a widget off after a failed read too, with Try again beside it', async () => {
@@ -208,6 +238,9 @@ describe('the dashboard view', () => {
   it("says so when nothing is on the dashboard, in the screener's words", async () => {
     api.dashboard.mockResolvedValue(dashboard([], { suggested: false, version: 3 }))
     renderPage()
+    // N16.4: the page opens on Screens with nothing saved; the Dashboard tab shows the dashboard.
+    await waitFor(() => expect(where()).toBe('/screener?tab=screens'))
+    await userEvent.click(screen.getByRole('tab', { name: 'Dashboard' }))
     expect(await screen.findByText('Nothing on the dashboard yet')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Add a widget' })).toBeTruthy()
   })
