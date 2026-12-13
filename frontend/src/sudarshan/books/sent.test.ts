@@ -13,11 +13,13 @@ import {
   exitOrderStatuses,
   gttMark,
   isHeld,
+  modifyMark,
   NO_ANSWER_HOLD_MS,
   noteCancelBook,
   noteExitBook,
   noteExitOrders,
   noteGttBook,
+  noteModifyBook,
   notePlacedOrders,
   outcomeOf,
   placeId,
@@ -782,5 +784,83 @@ describe('a stop or a target placed from a position (kind place)', () => {
     const batch = beginSends('place', false, [{ id: PLACE }])
     settleSends(batch, 'refused')
     expect(mark()).toBeUndefined()
+  })
+})
+
+// v0.24.0 phone review M1, L2: a change sent for a working order holds its Modify from the tap,
+// app-wide and across a reload, until a book shows the order changed, ended or gone, or its own
+// time ends; a refusal lets go at once.
+describe('a change sent for a working order (kind modify)', () => {
+  const STOP = {
+    orderid: 'S1',
+    order_status: 'trigger pending',
+    quantity: 65,
+    price: 87.1,
+    trigger_price: 88,
+  }
+  const FIGURES = { quantity: 65, price: 87.1, trigger_price: 88 }
+  const mark = (sandbox = false) => modifyMark(sentMarksNow(), sandbox, 'S1')
+
+  it('holds from the tap, in flight and after, until a book shows the order changed', () => {
+    const batch = beginSends('modify', false, [{ id: 'S1', figures: FIGURES }])
+    expect(mark()).toMatchObject({ state: 'sending', figures: FIGURES })
+    // A book from before the change landed, and the sandbox's book, change nothing.
+    noteModifyBook(false, [STOP])
+    noteModifyBook(true, [])
+    wait(10 * 60_000)
+    expect(isHeld(mark())).toBe(true)
+    settleSends(batch, 'sent')
+    expect(mark()?.state).toBe('sent')
+    noteModifyBook(false, [STOP])
+    expect(isHeld(mark())).toBe(true)
+    noteModifyBook(false, [{ ...STOP, trigger_price: 88.05 }])
+    expect(mark()).toBeUndefined()
+  })
+
+  it('lets go when a book shows the order ended or gone, or a pushed status ends it', () => {
+    beginSends('modify', false, [{ id: 'S1', figures: FIGURES }])
+    noteModifyBook(false, [{ ...STOP, order_status: 'complete' }])
+    expect(mark()).toBeUndefined()
+    beginSends('modify', false, [{ id: 'S1', figures: FIGURES }])
+    noteModifyBook(false, [])
+    expect(mark()).toBeUndefined()
+    beginSends('modify', false, [{ id: 'S1', figures: FIGURES }])
+    notePushedFrame({ mode: 'live', orderid: 'S1', order_status: 'cancelled' })
+    expect(mark()).toBeUndefined()
+  })
+
+  it('lets go at once on a refusal; ends 15 s after an answer, 150 s after a tap that got none', () => {
+    settleSends(beginSends('modify', false, [{ id: 'S1', figures: FIGURES }]), 'refused')
+    expect(mark()).toBeUndefined()
+    settleSends(beginSends('modify', false, [{ id: 'S1', figures: FIGURES }]), 'unconfirmed')
+    wait(SENT_HOLD_MS - 1)
+    expect(isHeld(mark())).toBe(true)
+    wait(1)
+    expect(isHeld(mark())).toBe(false)
+    const batch = beginSends('modify', false, [{ id: 'S1', figures: FIGURES }])
+    wait(45_000) // the phone gives up on the call
+    settleSends(batch, 'unanswered')
+    wait(NO_ANSWER_HOLD_MS - 45_000 - 1)
+    expect(isHeld(mark())).toBe(true)
+    wait(1)
+    expect(isHeld(mark())).toBe(false)
+  })
+
+  it('is kept across a reload: a change in flight comes back not confirmed, its figures with it', async () => {
+    beginSends('modify', false, [{ id: 'S1', figures: FIGURES }])
+    vi.resetModules()
+    const fresh = await import('./sent')
+    expect(fresh.modifyMark(fresh.sentMarksNow(), false, 'S1')).toMatchObject({
+      state: 'unconfirmed',
+      noAnswer: true,
+      expired: false,
+      figures: FIGURES,
+    })
+    // Still held by its own clock: 150 s from the tap.
+    wait(NO_ANSWER_HOLD_MS - 1)
+    expect(fresh.isHeld(fresh.modifyMark(fresh.sentMarksNow(), false, 'S1'))).toBe(true)
+    fresh.noteModifyBook(false, [{ ...STOP, price: 87.05 }])
+    expect(fresh.modifyMark(fresh.sentMarksNow(), false, 'S1')).toBeUndefined()
+    fresh.resetSentForTests()
   })
 })

@@ -277,6 +277,24 @@ async function openSheet(page: Page) {
   await page.clock.runFor(600)
 }
 
+/**
+ * A finger's tap (v0.24.0 phone review M1): on what is under the target's centre, which must be
+ * the target, on screen, with no scroll of Playwright's own first.
+ */
+async function fingerTap(page: Page, target: Locator) {
+  await expect(target).toBeVisible()
+  const box = (await target.boundingBox()) as Box
+  const view = page.viewportSize() as { width: number; height: number }
+  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  expect(at.y > 0 && at.y < view.height && at.x > 0 && at.x < view.width, 'its centre is on screen').toBe(true)
+  const under = await target.evaluate((el, point) => {
+    const hit = document.elementFromPoint(point.x, point.y)
+    return hit !== null && (hit === el || el.contains(hit))
+  }, at)
+  expect(under, 'the target is what is under the finger').toBe(true)
+  await page.touchscreen.tap(at.x, at.y)
+}
+
 for (const screen of [
   { name: '360 x 800', width: 360, height: 800, larger: false },
   { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true },
@@ -415,6 +433,43 @@ for (const screen of [
       )
       await expect(modifySheet(page).getByRole('button', { name: 'Modify order' })).toBeDisabled()
       expect(caught.modifies).toHaveLength(1)
+    })
+
+    // v0.24.0 phone review M1: closed while its change had no answer and opened again, Modify
+    // stop's sheet sent a second, identical modify of the stop.
+    test('Modify stop closed while its change has no answer and opened again sends nothing more (review M1)', async ({
+      page,
+    }) => {
+      let release: () => void = () => {}
+      const held = new Promise<void>((resolve) => (release = resolve))
+      answerModify = async (route) => {
+        await held
+        await route.fulfill(json({ status: 'success', orderid: 'S1' })).catch(() => {})
+      }
+      await open(page, screen.larger, [BOUGHT, STOP])
+      await openSheet(page)
+      await openModify(page)
+      await fingerTap(page, modifySheet(page).getByRole('button', { name: 'Trigger price up by 0.05' }))
+      await fingerTap(page, modifySheet(page).getByRole('button', { name: 'Modify order' }))
+      await expect.poll(() => caught.modifies.length).toBe(1)
+      await fingerTap(page, modifySheet(page).getByRole('button', { name: 'Close' }))
+      await expect(modifySheet(page)).toHaveCount(0)
+      // Back on the position's sheet: its stop says the change is on its way.
+      await expect(sheet(page).locator('[data-sent="unconfirmed"]')).toContainText(
+        'A change for this order is on its way'
+      )
+      await openModify(page)
+      await fingerTap(page, modifySheet(page).getByRole('button', { name: 'Trigger price up by 0.05' }))
+      await expect(modifySheet(page).getByTestId('modify-unconfirmed')).toContainText(
+        'A change for this order is on its way'
+      )
+      const send = modifySheet(page).getByRole('button', { name: 'Modify order' })
+      await expect(send).toBeDisabled()
+      const press = (await send.boundingBox()) as Box
+      await page.touchscreen.tap(press.x + press.width / 2, press.y + press.height / 2)
+      await page.clock.runFor(1_000)
+      expect(caught.modifies).toHaveLength(1)
+      release()
     })
 
     // N14.4 (design F4): Exit, and Exit all, say what they leave behind; nothing is sent here.

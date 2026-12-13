@@ -1,12 +1,26 @@
 import { AlertTriangle, Minus, Plus } from 'lucide-react'
-import { type ComponentProps, useRef, useState, useSyncExternalStore } from 'react'
+import { type ComponentProps, useRef, useState } from 'react'
 import { Input } from '@/components/ui/input'
 import { useLiveQuote } from '@/hooks/useLiveQuote'
 import { cn } from '@/lib/utils'
 import { isFinalStatus } from '@/sudarshan/books/orderFold'
 import { modifyOrderSend } from '@/sudarshan/books/orderSends'
 import { QuoteStatus } from '@/sudarshan/books/QuoteStatus'
-import { cancelMark, isHeld, useSentMarks } from '@/sudarshan/books/sent'
+import {
+  beginSends,
+  cancelMark,
+  isHeld,
+  modifyMark,
+  NO_ANSWER_HOLD_MS,
+  noteModifyBook,
+  resetSentForTests,
+  SENT_HOLD_MS,
+  type SendOutcome,
+  type SentMark,
+  sentMarksNow,
+  settleSends,
+  useSentMarks,
+} from '@/sudarshan/books/sent'
 import { usePositionsBook } from '@/sudarshan/books/useSideBook'
 import { formatPrice } from '@/sudarshan/dashboard/format'
 import { OutcomeLine, outcomeText } from '@/sudarshan/ticket/OutcomeLine'
@@ -110,106 +124,57 @@ export function crossedStop(action: string, trigger: number, limit: number): str
 }
 
 /**
- * A change whose answer was lost, or that the app could not confirm: Upstox may have taken it.
- * The order is marked "not confirmed" on its card and its Modify waits, as the chart holds a
- * moved line, until the book shows the order changed or ended, or the hold's time is up: 150 s
- * with no answer at all (one Upstox call can take 120 s), 15 s after an answer the app could not
- * confirm. Nothing is sent again by itself. Kept for this page view only.
+ * A change sent for a working order (M1, L2 of the v0.24.0 phone review): held app-wide in the
+ * books' own store (`books/sent.ts`, kind `modify`), kept across a reload as cancels are, from the
+ * tap. While it has no answer, the order's card says it is on its way and every Modify of the
+ * order sends nothing, a sheet closed and opened again included. A refusal lets go at once.
+ * After an answer it holds until the book shows the order changed, ended or gone, or the hold's
+ * time is up: 15 s after the answer, 150 s from the tap when no answer came at all (one Upstox
+ * call can take 120 s). An answer lost or not confirmed is said "not confirmed": Upstox may have
+ * taken it. Nothing is sent again by itself.
  */
-export interface ModifyMark {
-  sentAt: number
-  /** No answer came at all: it may still be going through. */
-  noAnswer: boolean
-  /** The order's figures when the change was sent. */
-  was: ModifyFigures
-}
+export type ModifyMark = SentMark
 
-export const MODIFY_HOLD_MS = { unanswered: 150_000, unconfirmed: 15_000 }
+export const MODIFY_HOLD_MS = { unanswered: NO_ANSWER_HOLD_MS, unconfirmed: SENT_HOLD_MS }
 
-const marks = new Map<string, ModifyMark>()
-const timers = new Map<string, ReturnType<typeof setTimeout>>()
-let shownMarks: ReadonlyMap<string, ModifyMark> = new Map()
-const watchers = new Set<() => void>()
-const markKey = (sandbox: boolean, orderid: string) => `${sandbox ? 'sandbox' : 'live'}:${orderid}`
-
-function publish() {
-  shownMarks = new Map(marks)
-  for (const each of watchers) each()
-}
-
-function drop(key: string) {
-  const timer = timers.get(key)
-  if (timer !== undefined) clearTimeout(timer)
-  timers.delete(key)
-  return marks.delete(key)
-}
-
-/** Mark an order whose change was not confirmed. */
+/** Mark an order whose change was not confirmed, as if its answer had just come. */
 export function noteModifyHeld(
   sandbox: boolean,
   order: Order,
   outcome: 'unconfirmed' | 'unanswered'
 ) {
-  const key = markKey(sandbox, order.orderid)
-  drop(key)
-  marks.set(key, { sentAt: Date.now(), noAnswer: outcome === 'unanswered', was: figuresOf(order) })
-  timers.set(
-    key,
-    setTimeout(() => {
-      if (drop(key)) publish()
-    }, MODIFY_HOLD_MS[outcome])
-  )
-  publish()
+  const batch = beginSends('modify', sandbox, [{ id: order.orderid, figures: figuresOf(order) }])
+  settleSends(batch, outcome)
 }
 
 /** A book read ends the mark of an order it shows changed, ended or gone. */
 export function settleModifyMarks(sandbox: boolean, orders: readonly Order[]) {
-  const prefix = markKey(sandbox, '')
-  let ended = false
-  for (const [key, mark] of [...marks]) {
-    if (!key.startsWith(prefix)) continue
-    const row = orders.find((each) => markKey(sandbox, each.orderid) === key)
-    const now = row && !isFinalStatus(row.order_status) ? figuresOf(row) : null
-    const same =
-      now !== null &&
-      now.quantity === mark.was.quantity &&
-      now.price === mark.was.price &&
-      now.trigger_price === mark.was.trigger_price
-    if (!same) ended = drop(key) || ended
-  }
-  if (ended) publish()
+  noteModifyBook(sandbox, orders)
 }
 
-export function useModifyMarks(): ReadonlyMap<string, ModifyMark> {
-  return useSyncExternalStore(
-    (onChange) => {
-      watchers.add(onChange)
-      return () => watchers.delete(onChange)
-    },
-    () => shownMarks,
-    () => shownMarks
-  )
-}
+/** Every mark of the books' store, the changes sent among them; redraws when they change. */
+export const useModifyMarks = useSentMarks
 
-export function modifyMark(
-  all: ReadonlyMap<string, ModifyMark>,
-  sandbox: boolean,
-  orderid: string
-): ModifyMark | undefined {
-  return all.get(markKey(sandbox, orderid))
-}
+export { modifyMark }
 
-/** What an order's card says while its change is not confirmed. */
+/** What an order's card and its sheet say while a change of it holds its Modify. */
 export function modifyHeldWords(mark: ModifyMark | undefined): string | null {
-  if (!mark) return null
+  if (!isHeld(mark)) return null
+  if (mark.state === 'sending')
+    return 'A change for this order is on its way: no answer yet. Wait for it before changing the order again.'
+  if (mark.state === 'sent')
+    return 'Change sent: the order shows it once the book is read again. Wait for that before changing it again.'
   return mark.noAnswer
     ? 'Change not confirmed: no answer came, and it may still be going through. Wait for the order to show it before changing it again.'
     : 'Change not confirmed: it may have gone through. Check the figures shown here before changing it again.'
 }
 
-export function resetModifyMarksForTests() {
-  for (const key of [...marks.keys()]) drop(key)
-  publish()
+/** Tests only: every mark of the books' store goes, the changes sent with them. */
+export const resetModifyMarksForTests = resetSentForTests
+
+/** What a page's modify handler answered, as the store takes it: anything else sent nothing. */
+function modifyOutcome(said: unknown): SendOutcome {
+  return said === 'sent' || said === 'unconfirmed' || said === 'unanswered' ? said : 'refused'
 }
 
 type Quote = {
@@ -365,8 +330,10 @@ function ModifyBody({
   const [busy, setBusy] = useState(false)
   const once = useRef(false)
   const sandbox = useSandbox()
-  const cancelSent = isHeld(cancelMark(useSentMarks(), sandbox, order.orderid))
-  const unconfirmed = modifyHeldWords(modifyMark(useModifyMarks(), sandbox, order.orderid))
+  const marks = useSentMarks()
+  const cancelSent = isHeld(cancelMark(marks, sandbox, order.orderid))
+  // M1: a change of this order held, this sheet's own or one sent before it was opened.
+  const unconfirmed = modifyHeldWords(modifyMark(marks, sandbox, order.orderid))
 
   const contract = useContract(apiKey, symbol, exchange)
   const tick = contract.data?.tickSize ?? null
@@ -439,15 +406,19 @@ function ModifyBody({
 
   const send = () => {
     if (!valid || !changed || ended || cancelSent || unconfirmed || once.current) return
+    // M1: asked of the store as it stands, not as this render saw it, and noted before anything
+    // is awaited: a second sheet on the order (this one closed and opened again) sends nothing
+    // while the first change has no answer, and a reload keeps it held.
+    if (isHeld(modifyMark(sentMarksNow(), sandbox, order.orderid))) return
     once.current = true
     setBusy(true)
+    const batch = beginSends('modify', sandbox, [{ id: order.orderid, figures: figuresOf(order) }])
     void onSend()
-      .then((outcome) => {
-        if (outcome === 'unconfirmed' || outcome === 'unanswered') {
-          noteModifyHeld(sandbox, opened, outcome)
-        }
-      })
-      .catch(() => undefined)
+      .then(
+        (outcome) => settleSends(batch, modifyOutcome(outcome)),
+        // The handler itself broke: whether the change went, or is still going, is not known.
+        () => settleSends(batch, 'unanswered')
+      )
       .finally(() => {
         once.current = false
         setBusy(false)

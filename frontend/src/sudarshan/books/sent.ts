@@ -58,6 +58,13 @@ import {
  * the answer named (then the cover rule speaks for it), and otherwise by the
  * same clocks as the rest (15 s after an answer, 150 s from the tap when none
  * came). A refusal lets go at once. Nothing is ever sent again by itself.
+ *
+ * A modify (v0.24.0 phone review M1, L2) is a kind of its own, `modify`, keyed
+ * by the order id, with the order's figures when it was sent. It holds the
+ * order's Modify from the tap: while in flight, so a sheet closed and opened
+ * again sends nothing while the first change has no answer, and after it
+ * until an order book shows the order changed, ended or gone, by the same
+ * clocks as the rest. A refusal lets go at once.
  */
 
 /** How long a sent exit or cancel holds its button after the answer or the book's last change. */
@@ -89,7 +96,14 @@ const ORDERS_KEPT = 20
 
 const STORAGE_KEY = 'sudarshan-sent-v1'
 
-export type SentKind = 'exit' | 'cancel' | 'gtt' | 'place'
+export type SentKind = 'exit' | 'cancel' | 'gtt' | 'place' | 'modify'
+
+/** A working order's three figures a modify changes (M1): what tells the book showed it. */
+export interface OrderFigures {
+  quantity: number
+  price: number
+  trigger_price: number
+}
 export type SentState = 'sending' | 'sent' | 'unconfirmed'
 /**
  * What became of a send: it went, the app could not confirm it, no answer came
@@ -165,6 +179,8 @@ export interface SentMark {
   placingAt?: number
   /** A placed stop's or target's own order, when the answer named it. */
   placed?: string
+  /** A modify's order as it stood when the change was sent (M1). */
+  figures?: OrderFigures
 }
 
 export interface SendTarget {
@@ -173,6 +189,7 @@ export interface SendTarget {
   exchange?: string
   symbol?: string
   product?: string
+  figures?: OrderFigures
 }
 
 const LOAD = Math.random().toString(36).slice(2, 8)
@@ -241,6 +258,37 @@ export function placeMark(
   return all.get(keyOf('place', sandbox, id))
 }
 
+/** The hold of a change sent for a working order (M1), by its order id. */
+export function modifyMark(
+  all: ReadonlyMap<string, SentMark>,
+  sandbox: boolean,
+  orderid: string
+): SentMark | undefined {
+  return all.get(keyOf('modify', sandbox, orderid))
+}
+
+/** An order's three figures as a book row has them. */
+export function orderFigures(row: {
+  quantity: unknown
+  price: unknown
+  trigger_price: unknown
+}): OrderFigures {
+  return {
+    quantity: Number(row.quantity) || 0,
+    price: Number(row.price) || 0,
+    trigger_price: Number(row.trigger_price) || 0,
+  }
+}
+
+/** A stored modify's figures, each a number, or none. */
+function figuresOf(value: unknown): OrderFigures | undefined {
+  if (typeof value !== 'object' || value === null) return undefined
+  const { quantity, price, trigger_price } = value as Partial<OrderFigures>
+  return [quantity, price, trigger_price].every((each) => typeof each === 'number')
+    ? (value as OrderFigures)
+    : undefined
+}
+
 /** Every mark of one kind in one book. */
 export function marksOf(
   all: ReadonlyMap<string, SentMark>,
@@ -263,7 +311,11 @@ function valid(mark: unknown): mark is SentMark {
   if (typeof mark !== 'object' || mark === null) return false
   const m = mark as Partial<SentMark>
   return (
-    (m.kind === 'exit' || m.kind === 'cancel' || m.kind === 'gtt' || m.kind === 'place') &&
+    (m.kind === 'exit' ||
+      m.kind === 'cancel' ||
+      m.kind === 'gtt' ||
+      m.kind === 'place' ||
+      m.kind === 'modify') &&
     typeof m.sandbox === 'boolean' &&
     typeof m.id === 'string' &&
     (m.state === 'sending' || m.state === 'sent' || m.state === 'unconfirmed') &&
@@ -302,6 +354,7 @@ function load(now: number): Map<string, SentMark> {
         previous: undefined,
         placingAt: typeof item.placingAt === 'number' ? item.placingAt : undefined,
         placed: typeof item.placed === 'string' ? item.placed : undefined,
+        figures: figuresOf(item.figures),
       }
       const mark: SentMark =
         kept.state === 'sending'
@@ -440,6 +493,7 @@ export function beginSends(
       symbol: target.symbol ?? '',
       product: target.product ?? '',
       batch,
+      ...(target.figures ? { figures: { ...target.figures } } : {}),
     })
   }
   commit(next, nextTold)
@@ -623,6 +677,40 @@ export function noteCancelBook(
 }
 
 /**
+ * An order book as shown (M1): a modify whose order it shows changed from the
+ * figures sent from, ended or gone lets go, in flight or not. The same figures
+ * hold it: the book has not caught up, or the change has not landed yet.
+ */
+export function noteModifyBook(
+  sandbox: boolean,
+  orders: ReadonlyArray<{
+    orderid: unknown
+    order_status: string
+    quantity: unknown
+    price: unknown
+    trigger_price: unknown
+  }>
+): void {
+  let next: Map<string, SentMark> | null = null
+  for (const [key, mark] of marks) {
+    if (mark.kind !== 'modify' || mark.sandbox !== sandbox) continue
+    const row = orders.find((order) => String(order.orderid ?? '').trim() === mark.id)
+    const now = row && !isFinalStatus(row.order_status) ? orderFigures(row) : null
+    const was = mark.figures
+    const same =
+      now !== null &&
+      (was === undefined ||
+        (now.quantity === was.quantity &&
+          now.price === was.price &&
+          now.trigger_price === was.trigger_price))
+    if (same) continue
+    next ??= new Map(marks)
+    next.delete(key)
+  }
+  if (next) commit(next)
+}
+
+/**
  * A GTT book as shown (B1): a GTT's cancel whose trigger is gone from it, or
  * can no longer be changed (it fired, expired or was cancelled), lets go.
  */
@@ -685,13 +773,15 @@ function onOrders(frame: OrderUpdateFrame | null): void {
     }
   }
   if (frame && orderid && status && isFinalStatus(status)) {
-    for (const sandbox of [false, true]) {
-      const key = keyOf('cancel', sandbox, orderid)
-      if (marks.has(key) && frameFitsMode(frame, sandbox ? 'analyzer' : 'live')) {
-        next ??= new Map(marks)
-        next.delete(key)
+    // A cancel ends with its order; so does a modify (M1): nothing of it can change any more.
+    for (const sandbox of [false, true])
+      for (const kind of ['cancel', 'modify'] as const) {
+        const key = keyOf(kind, sandbox, orderid)
+        if (marks.has(key) && frameFitsMode(frame, sandbox ? 'analyzer' : 'live')) {
+          next ??= new Map(marks)
+          next.delete(key)
+        }
       }
-    }
   }
   if (next) commit(next)
   expireDue()

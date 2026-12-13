@@ -15,7 +15,7 @@
  *
  *   npx playwright test -c playwright.sd.config.ts e2e/sd-orders.spec.ts
  */
-import { expect, type Page, type Route, test } from '@playwright/test'
+import { expect, type Locator, type Page, type Route, test } from '@playwright/test'
 import { notHere, watchUnrouted } from './sd-routes'
 import { ticketCuts } from './sd-ticket'
 
@@ -258,6 +258,25 @@ async function openModify(page: Page) {
   await expect(modify(page).getByRole('button', { name: 'Trigger price up by 0.05' })).toBeEnabled()
 }
 
+/**
+ * A finger's tap: on what is under the target's centre, which must be the target, on screen. No
+ * scroll of Playwright's own comes first, so a control under the sheet's foot or off the screen
+ * fails here instead of being brought into view for the test.
+ */
+async function fingerTap(page: Page, target: Locator) {
+  await expect(target).toBeVisible()
+  const box = (await target.boundingBox()) as Box
+  const view = page.viewportSize() as { width: number; height: number }
+  const [x, y] = centre(box)
+  expect(y > 0 && y < view.height && x > 0 && x < view.width, 'its centre is on screen').toBe(true)
+  const under = await target.evaluate((el, at) => {
+    const hit = document.elementFromPoint(at.x, at.y)
+    return hit !== null && (hit === el || el.contains(hit))
+  }, { x, y })
+  expect(under, 'the target is what is under the finger').toBe(true)
+  await page.touchscreen.tap(x, y)
+}
+
 for (const screen of [
   { name: '360 x 800', width: 360, height: 800, larger: false },
   { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true },
@@ -458,6 +477,59 @@ for (const screen of [
       await expect(sheet.getByRole('spinbutton', { name: 'Trigger price' })).toHaveValue('88.05')
       await expect(card(page).locator('[data-sent]')).toHaveCount(0)
       expect(caught.modifies).toHaveLength(1)
+    })
+
+    // v0.24.0 phone review M1, L2: the sheet held its button for its own life only. Closed while
+    // its change had no answer and opened again on the same order, a tap sent a second, identical
+    // modify; and the hold of a change not confirmed was gone after a reload.
+    test('closed while its change has no answer and opened again, a tap sends nothing more; a reload keeps it held (review M1, L2)', async ({
+      page,
+    }) => {
+      let release: () => void = () => {}
+      const held = new Promise<void>((resolve) => (release = resolve))
+      answerModify = async (route) => {
+        await held
+        // The page that asked may be gone by then (the reload below): its answer reaches nobody.
+        await route.fulfill(json({ status: 'success', orderid: 'S1' })).catch(() => {})
+      }
+      await open(page, screen.larger)
+      await openModify(page)
+      await fingerTap(page, modify(page).getByRole('button', { name: 'Trigger price up by 0.05' }))
+      await fingerTap(page, modify(page).getByRole('button', { name: 'Modify order' }))
+      await expect.poll(() => caught.modifies.length).toBe(1)
+      await expect(modify(page).getByRole('button', { name: 'Modifying' })).toBeDisabled()
+
+      // Closed while it has no answer: the order's card says the change is on its way.
+      await fingerTap(page, modify(page).getByRole('button', { name: 'Close' }))
+      await expect(modify(page)).toHaveCount(0)
+      await expect(card(page).locator('[data-sent]')).toHaveText(
+        'A change for this order is on its way: no answer yet. Wait for it before changing the order again.'
+      )
+
+      // Opened again on the same order: it says so, and a finger on its button sends nothing.
+      await openModify(page)
+      await fingerTap(page, modify(page).getByRole('button', { name: 'Trigger price up by 0.05' }))
+      await expect(modify(page).getByTestId('modify-unconfirmed')).toContainText(
+        'A change for this order is on its way'
+      )
+      const send = modify(page).getByRole('button', { name: 'Modify order' })
+      await expect(send).toBeDisabled()
+      await page.touchscreen.tap(...centre((await send.boundingBox()) as Box))
+      await page.clock.runFor(1_000)
+      expect(caught.modifies).toHaveLength(1)
+
+      // A reload while it is held: still held, now as a change whose answer was lost.
+      await page.reload()
+      await expect(card(page)).toBeVisible()
+      await expect(card(page).locator('[data-sent]')).toContainText(
+        'Change not confirmed: no answer came, and it may still be going through.'
+      )
+      await openModify(page)
+      await fingerTap(page, modify(page).getByRole('button', { name: 'Trigger price up by 0.05' }))
+      await expect(modify(page).getByTestId('modify-unconfirmed')).toContainText('Change not confirmed')
+      await expect(modify(page).getByRole('button', { name: 'Modify order' })).toBeDisabled()
+      expect(caught.modifies).toHaveLength(1)
+      release()
     })
   })
 }

@@ -22,6 +22,20 @@ vi.mock('@/sudarshan/books/useSideBook', () => ({
   usePositionsBook: () => ({ rows: side.positions, at: 1, failed: false, refresh: async () => {} }),
 }))
 vi.mock('@/sudarshan/books/QuoteStatus', () => ({ QuoteStatus: () => <span>Real-time</span> }))
+// A position's Modify stop sheet reads the order's own quote (M1): one figure, no socket.
+vi.mock('@/hooks/useLiveQuote', () => ({
+  useLiveQuote: () => ({
+    data: { ltp: 118 },
+    isLoading: false,
+    feed: { lastTickAt: null, lastUpdateAt: null, due: 1, connected: true },
+    calendar: {
+      isLoading: false,
+      error: null,
+      isMarketOpen: () => true,
+      isAnyMarketOpen: () => true,
+    },
+  }),
+}))
 const theme = vi.hoisted(() => ({ appMode: 'live' }))
 vi.mock('@/stores/themeStore', () => ({
   onModeChange: () => () => {},
@@ -40,6 +54,7 @@ import {
   modifyHeldWords,
   modifyMark,
   noteModifyHeld,
+  OrderModifySheet,
   resetModifyMarksForTests,
   settleModifyMarks,
   stepped,
@@ -455,5 +470,97 @@ describe('a change not confirmed', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+// v0.24.0 phone review M1: the sheet held its button for its own life only. Closed while its
+// change had no answer and opened again on the same order, a tap sent a second, identical modify.
+// The change is now noted before anything is awaited, in the books' store (L2: kept across a
+// reload, `sent.test.ts`), and every sheet on the order says it is on its way and sends nothing.
+describe('a change on its way (v0.24.0 phone review M1)', () => {
+  function Card({ orderid = 'S1' }: { orderid?: string }) {
+    return (
+      <p data-testid="card">
+        {modifyHeldWords(modifyMark(useModifyMarks(), false, orderid)) ?? 'no note'}
+      </p>
+    )
+  }
+
+  it('holds the order from the tap: closed and opened again, a tap sends nothing while it has no answer', async () => {
+    let answer: (value: unknown) => void = () => {}
+    api.modifyOrder.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve
+      })
+    )
+    const tap = userEvent.setup()
+    render(<Card />)
+    const first = render(<Page order={STOP} />)
+    await tap.click(await step('Trigger price up by 0.05'))
+    await tap.click(send())
+    expect(api.modifyOrder).toHaveBeenCalledTimes(1)
+    expect(screen.getByTestId('card')).toHaveTextContent('A change for this order is on its way')
+    // Closed while the change has no answer.
+    first.unmount()
+
+    const second = render(<Page order={STOP} />)
+    await tap.click(await step('Trigger price up by 0.05'))
+    expect(within(sheet()).getByTestId('modify-unconfirmed')).toHaveTextContent(
+      'A change for this order is on its way: no answer yet. Wait for it before changing the order again.'
+    )
+    expect(send()).toBeDisabled()
+    fireEvent.submit(send().closest('form') as HTMLFormElement)
+    expect(api.modifyOrder).toHaveBeenCalledTimes(1)
+
+    // Its answer comes, a refusal: the order is let go at once, and the open sheet can send.
+    await act(async () => answer({ status: 'error', message: 'Price is out of the day range' }))
+    await waitFor(() => expect(send()).toBeEnabled())
+    expect(screen.getByTestId('card')).toHaveTextContent('no note')
+    second.unmount()
+  })
+
+  it('after an answer, holds until the book shows the change, then lets go', async () => {
+    const tap = userEvent.setup()
+    render(<Card />)
+    const view = render(<Page order={STOP} />)
+    await tap.click(await step('Trigger price up by 0.05'))
+    await tap.click(send())
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(screen.getByTestId('card')).toHaveTextContent(
+      'Change sent: the order shows it once the book is read again.'
+    )
+    view.unmount()
+    // A book read from before the change landed holds it; one with the new trigger lets it go.
+    act(() => settleModifyMarks(false, [STOP]))
+    expect(screen.getByTestId('card')).not.toHaveTextContent('no note')
+    act(() => settleModifyMarks(false, [{ ...STOP, trigger_price: 88.05 }]))
+    expect(screen.getByTestId('card')).toHaveTextContent('no note')
+  })
+
+  it('holds a position’s Modify stop the same way: closed and opened again, nothing more is sent', async () => {
+    api.modifyOrder.mockReturnValue(new Promise(() => {}))
+    const tap = userEvent.setup()
+    const props = {
+      order: STOP,
+      orders: [STOP],
+      position: HELD,
+      apiKey: 'test-key',
+      refresh: () => {},
+      onClose: () => {},
+    }
+    const first = render(<OrderModifySheet {...props} />)
+    await tap.click(await step('Trigger price up by 0.05'))
+    await tap.click(send())
+    expect(api.modifyOrder).toHaveBeenCalledTimes(1)
+    first.unmount()
+
+    render(<OrderModifySheet {...props} />)
+    await tap.click(await step('Trigger price up by 0.05'))
+    expect(within(sheet()).getByTestId('modify-unconfirmed')).toHaveTextContent(
+      'A change for this order is on its way'
+    )
+    expect(send()).toBeDisabled()
+    fireEvent.submit(send().closest('form') as HTMLFormElement)
+    expect(api.modifyOrder).toHaveBeenCalledTimes(1)
   })
 })
