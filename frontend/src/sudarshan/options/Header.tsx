@@ -27,6 +27,38 @@ const dash = (
 const signed = (value: number, decimals = 2) =>
   `${value > 0 ? '+' : value < 0 ? '−' : ''}${formatPrice(Math.abs(value), decimals)}`
 
+/**
+ * The spot's change on the day, an arrow and a sign beside the per cent, in the move's ink: the
+ * header's, and the chain's bar's once the header has scrolled away (N15.3). `quiet` figures (not
+ * current) keep the arrow and the sign and are drawn grey.
+ */
+export function SpotChange({
+  change,
+  changePct,
+  quiet = false,
+  className,
+}: {
+  change: number | null
+  changePct: number | null
+  quiet?: boolean
+  className?: string
+}) {
+  if (changePct === null) return null
+  const direction = change === null ? 'flat' : directionOf(change)
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center gap-1 text-sm font-bold',
+        quiet ? 'text-[color:var(--stale)]' : TREND_TEXT[direction],
+        className
+      )}
+    >
+      <TrendArrow direction={direction} className="size-2.5" />
+      {formatPercent(changePct)}
+    </span>
+  )
+}
+
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <span className="inline-flex items-baseline gap-1 whitespace-nowrap">
@@ -153,7 +185,6 @@ export function Header({
   bare?: boolean
 }) {
   const { model, spot, future } = live
-  const direction = spot.change === null ? 'flat' : directionOf(spot.change)
   const wingsAt = model?.wingsAsOf ?? null
   const wingsOld = wingsAt !== null && now - wingsAt > WINGS_OLD_MS
   return (
@@ -171,17 +202,7 @@ export function Header({
             <span className="sd-display text-[1.5rem] leading-none font-bold">
               {spot.ltp === null ? dash : formatPrice(spot.ltp)}
             </span>
-            {spot.changePct !== null && (
-              <span
-                className={cn(
-                  'inline-flex items-center gap-1 text-sm font-bold',
-                  TREND_TEXT[direction]
-                )}
-              >
-                <TrendArrow direction={direction} className="size-2.5" />
-                {formatPercent(spot.changePct)}
-              </span>
-            )}
+            <SpotChange change={spot.change} changePct={spot.changePct} />
             {future && (
               <span
                 data-future="true"

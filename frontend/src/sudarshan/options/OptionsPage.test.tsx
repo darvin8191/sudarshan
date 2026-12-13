@@ -202,7 +202,11 @@ describe('the options page', () => {
     expect(facts.textContent).toMatch(/ATM IV\d+\.\d/)
     expect(facts.textContent).toMatch(/PCR\d\.\d\d/)
     expect(facts.textContent).toMatch(/Max pain\d\d,\d{3}/)
-    expect(screen.getByText('Real-time')).toBeInTheDocument()
+    // The header's line, and the chain's bar's (N15.3), which stays once the header scrolls away.
+    expect(screen.getAllByText('Real-time')).toHaveLength(2)
+    expect(
+      within(document.querySelector('[data-chain-bar]') as HTMLElement).getByText('Real-time')
+    ).toBeInTheDocument()
     expect(document.querySelector('[data-wings]')).toBeNull() // read two seconds ago
   })
 
@@ -220,7 +224,10 @@ describe('the options page', () => {
     calendar.state.open = false
     await open()
     expect(screen.queryByText('Real-time')).toBeNull()
-    expect(screen.getByText('Market closed')).toBeInTheDocument()
+    expect(screen.getAllByText('Market closed')).toHaveLength(2)
+    expect(
+      within(document.querySelector('[data-chain-bar]') as HTMLElement).getByText('Market closed')
+    ).toBeInTheDocument()
   })
 
   it('says Reconnecting with the figures’ age when the socket drops', async () => {
@@ -231,7 +238,7 @@ describe('the options page', () => {
       feed.setState({ connectionState: 'disconnected', isConnected: false, isAuthenticated: false })
     )
     expect(screen.queryByText('Real-time')).toBeNull()
-    expect(screen.getByText(/^Reconnecting · updated/)).toBeInTheDocument()
+    expect(screen.getAllByText(/^Reconnecting · updated/)).toHaveLength(2)
   })
 
   it('names each expiry with its days left, marks the chosen one, and reads the one tapped', async () => {

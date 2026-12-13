@@ -405,6 +405,13 @@ function ChainPage() {
                 <ChainTab
                   model={model}
                   chainKey={`${listing.exchange}:${listing.underlying}:${expiry}`}
+                  context={{
+                    underlying: listing.underlying,
+                    expiry,
+                    spot: live.spot,
+                    line: live.line,
+                    now,
+                  }}
                   directions={live.directions}
                   dim={dim}
                   startAt={startAt}

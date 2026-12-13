@@ -1496,3 +1496,108 @@ test.describe('picked legs on the Chain tab: a side and lots, and Payoff (N11.4)
       expect(seen.orders, 'no order was sent').toBe(0)
     })
 })
+
+/**
+ * N15.3: the chain opens scrolled to the money, where the header is out of sight. Its bar keeps
+ * the spot, the expiry, the feed's state and which side is calls and which is puts on screen:
+ * stuck below the app bar (never under it), below the picked legs' bar when there is one, and
+ * whole at 320 px with Larger text. Nothing is scrolled for a check: what is at the bar's own
+ * points must be the bar.
+ */
+test.describe("the chain's bar, once scrolled (N15.3)", () => {
+  const PICKS = '/options/NFO/NIFTY?picks=NFO:NIFTY17NOV2625900CE*1,NFO:NIFTY17NOV2626000CE*1'
+  for (const size of [
+    { name: '360 x 800', width: 360, height: 800, larger: false },
+    { name: '360 x 800 with Larger text', width: 360, height: 800, larger: true },
+    { name: '320 x 640', width: 320, height: 640, larger: false },
+    { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true },
+  ])
+    for (const picked of [false, true])
+      test(`${size.name}${picked ? ', two legs picked' : ''}: the spot, the expiry, the state and the sides stay on screen, whole`, async ({ page }, info) => {
+        await page.setViewportSize({ width: size.width, height: size.height })
+        if (size.larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+        await serve(page, OPEN, picked ? PICKS : '/options/NFO/NIFTY')
+        await expect(page.locator('[data-strike]')).toHaveCount(21)
+        await expect(page.locator('[data-chain-bar] [data-feed="live"]')).toHaveText('Real-time')
+        // Scroll further, so the bar is surely stuck, whatever the chain opened on.
+        await page.evaluate(() => window.scrollBy(0, 400))
+        await page.clock.runFor(300)
+        // The app's header grows when a banner comes ("Order updates · Connecting" here, the push
+        // connection being refused), and the bar follows it within a frame: the page is read until
+        // one reading finds the bar right under what is above it, and that reading is checked.
+        const measure = () => {
+          const header = document.querySelector('nav') as HTMLElement
+          const bar = document.querySelector('[data-chain-bar]') as HTMLElement
+          const pickedBar = document.querySelector('[data-picked-bar]') as HTMLElement | null
+          const box = bar.getBoundingClientRect()
+          const mine = (x: number, y: number) => {
+            const hit = document.elementFromPoint(x, y)
+            return hit !== null && bar.contains(hit)
+          }
+          const heads = [...bar.querySelectorAll('p[aria-hidden="true"] > span')].map((el) => el.getBoundingClientRect())
+          const row = document.querySelector('[data-strike]') as HTMLElement
+          const strike = (row.children[1] as HTMLElement).getBoundingClientRect()
+          return {
+            scrolled: window.scrollY,
+            headerBottom: header.getBoundingClientRect().bottom,
+            pickedBottom: pickedBar ? pickedBar.getBoundingClientRect().bottom : null,
+            spotInView: (document.querySelector('[data-spot]') as HTMLElement).getBoundingClientRect().bottom > header.getBoundingClientRect().bottom,
+            top: box.top,
+            height: box.height,
+            right: box.right,
+            text: (bar.textContent ?? '').replace(/\s+/g, ' ').trim(),
+            points: [
+              [box.left + box.width / 2, box.top + box.height / 2],
+              [box.left + 3, box.top + box.height / 2],
+              [box.right - 3, box.top + box.height / 2],
+              [box.left + box.width / 2, box.top + 3],
+              [box.left + box.width / 2, box.bottom - 3],
+            ].every(([x, y]) => mine(x, y)),
+            cut: [bar, ...bar.querySelectorAll<HTMLElement>('p, span')]
+              .filter((el) => el.getBoundingClientRect().width > 0 && !el.classList.contains('sr-only'))
+              .filter((el) => el.scrollWidth > el.clientWidth + 1 || el.getBoundingClientRect().right > window.innerWidth + 0.5)
+              .map((el) => (el.textContent ?? '').trim()),
+            // STRIKE's middle over the rows' strike column.
+            strikeOff: Math.abs((heads[1].left + heads[1].right) / 2 - (strike.left + strike.right) / 2),
+            sideways: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+          }
+        }
+        const seen: { found: ReturnType<typeof measure> | null } = { found: null }
+        await expect
+          .poll(
+            async () => {
+              const found = await page.evaluate(measure)
+              seen.found = found
+              return Math.abs(found.top - (found.pickedBottom ?? found.headerBottom)) < 1
+            },
+            { message: 'the bar stands right under what is above it' }
+          )
+          .toBe(true)
+        const found = seen.found as NonNullable<typeof seen.found>
+        await page.screenshot({ path: info.outputPath(`chain-bar-${size.width}${size.larger ? 'L' : ''}${picked ? '-picked' : ''}.png`) })
+        expect(found.scrolled, 'the page is scrolled').toBeGreaterThan(100)
+        expect(found.spotInView, "the header's spot is out of sight").toBe(false)
+        const under = found.pickedBottom ?? found.headerBottom
+        expect(found.top, picked ? 'below the picked legs' : 'below the app bar').toBeGreaterThanOrEqual(under - 0.5)
+        expect(found.top, 'and stuck right under it').toBeLessThan(under + 2)
+        expect(found.points, "what is at the bar's own points is the bar").toBe(true)
+        // The spot, its change with a sign (and an arrow, checked by the page checks), the expiry
+        // with the days left, the feed's state in words, then the sides in the rows' columns.
+        expect(found.text).toMatch(/^NIFTY 25,9\d\d\.\d\d[+−]0\.\d\d%Expiry 17 Nov · 1dReal-timeCALLSTRIKEPUT$/)
+        expect(found.cut, 'nothing in the bar is cut or off the screen').toEqual([])
+        expect(found.right, 'inside the screen').toBeLessThanOrEqual(size.width)
+        expect(found.strikeOff, 'STRIKE stands over the strikes').toBeLessThan(4)
+        expect(found.sideways, 'no sideways scroll').toBe(false)
+        expect(found.height, 'a slim bar').toBeLessThanOrEqual(size.larger ? 96 : 72)
+        if (picked) expect(found.pickedBottom, 'the picked bar is still on screen').not.toBeNull()
+      })
+
+  test('the bar says what the header says when the feed is down, and never Real-time', async ({ page }) => {
+    await serve(page, { ...OPEN, feed: 'down' })
+    await expect(page.locator('[data-strike]')).toHaveCount(21)
+    const words = page.locator('[data-chain-bar] [data-feed]')
+    await expect(words).toHaveText(/^(Connecting|Reconnecting)/)
+    await expect(page.locator('[data-feed="live"]')).toHaveCount(0)
+    await expect(page.locator('[data-chain-spot]')).toHaveClass(/var\(--stale\)/)
+  })
+})
