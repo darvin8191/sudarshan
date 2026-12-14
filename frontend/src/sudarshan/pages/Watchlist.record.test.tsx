@@ -44,7 +44,10 @@ const calendar = vi.hoisted(() => ({
 }))
 vi.mock('@/hooks/useMarketStatus', () => ({ useMarketStatus: () => calendar.value }))
 vi.mock('@/api/trading', () => ({
-  tradingApi: { getMultiQuotes: vi.fn(async () => ({ status: 'success', results: [] })) },
+  tradingApi: {
+    getMultiQuotes: vi.fn(async () => ({ status: 'success', results: [] })),
+    getPositions: vi.fn(async () => ({ status: 'success', data: [] })),
+  },
 }))
 vi.mock('@/sudarshan/watchlist/api', () => ({
   searchSymbols: vi.fn(),

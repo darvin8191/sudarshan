@@ -52,7 +52,10 @@ const calendar = vi.hoisted(() => ({
 }))
 vi.mock('@/hooks/useMarketStatus', () => ({ useMarketStatus: () => calendar.value }))
 vi.mock('@/api/trading', () => ({
-  tradingApi: { getMultiQuotes: vi.fn(async () => ({ status: 'success', results: [] })) },
+  tradingApi: {
+    getMultiQuotes: vi.fn(async () => ({ status: 'success', results: [] })),
+    getPositions: vi.fn(async () => ({ status: 'success', data: [] })),
+  },
 }))
 vi.mock('@/sudarshan/watchlist/api', () => ({
   searchSymbols: vi.fn(),
@@ -329,9 +332,10 @@ describe('with the switch off', () => {
     // Through the client: v0.8.1's screener read (the Auto marker) and the one read of the switch
     // itself, nothing else; no alerts state.
     expect(b().requests.filter((request) => request.path.includes('/alerts/'))).toEqual([])
-    expect(b().requests.map((request) => `${request.method} ${request.path}`).sort()).toEqual([
-      'GET /sudarshan/screener/api/state',
-      'GET /sudarshan/watchlists/api/state',
-    ])
+    expect(
+      b()
+        .requests.map((request) => `${request.method} ${request.path}`)
+        .sort()
+    ).toEqual(['GET /sudarshan/screener/api/state', 'GET /sudarshan/watchlists/api/state'])
   })
 })

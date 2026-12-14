@@ -25,6 +25,8 @@ import {
 } from '@/sudarshan/dashboard/MarketCalendar'
 import { useFedLists, useListMembership } from '@/sudarshan/screener/feed'
 import { useScreenerPush } from '@/sudarshan/screener/push'
+import { HeldContext } from '@/sudarshan/ticket/held'
+import { useHeldTickets } from '@/sudarshan/ticket/useHeldTickets'
 import { AddSymbolSheet } from '@/sudarshan/watchlist/AddSymbolSheet'
 import { AllListsSheet } from '@/sudarshan/watchlist/AllListsSheet'
 import { ArrangeSheets, UnsavedSheet, useArrange } from '@/sudarshan/watchlist/ArrangeSheet'
@@ -119,6 +121,11 @@ export default function Watchlist() {
   const [market, setMarket] = useState<MarketCalendar>(CALENDAR_LOADING)
   const day = useIstDay()
   const { isOpen } = useMarketOpen(market)
+  // v0.25.0: an order on something already held uses its product. The positions are read when
+  // the page opens, after an order event, on a reconnect and on return (never on a timer), and
+  // a row's sheet and a strike row's sheet read them (`ticket/held.ts`): a contract held in one
+  // product opens its ticket in it. Without the key (a family render too) nothing is read.
+  const heldBook = useHeldTickets({ apiKey, enabled: apiKey !== null })
 
   const watchlists = useWatchlists()
   // M8.5: the favourite tabs and the All lists sheet, only once the server says v2 is on.
@@ -507,7 +514,7 @@ export default function Watchlist() {
     [active]
   )
 
-  return (
+  const page = (
     <div className="flex flex-col gap-2">
       <MarketCalendarSource key={day} onChange={setMarket} />
 
@@ -938,6 +945,7 @@ export default function Watchlist() {
         tickSize={order?.contract.tickSize ?? 0.05}
         product={order?.product}
         strategy="Watchlist"
+        {...heldBook.ticket}
       />
 
       {alertRequest && (
@@ -952,4 +960,5 @@ export default function Watchlist() {
       )}
     </div>
   )
+  return <HeldContext.Provider value={heldBook.book}>{page}</HeldContext.Provider>
 }

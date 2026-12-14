@@ -138,9 +138,13 @@ const remote = vi.hoisted(() => ({
   searchSymbols: vi.fn(),
   contractOf: vi.fn(),
   getUnderlyings: vi.fn(),
+  getPositions: vi.fn(),
 }))
 vi.mock('@/api/trading', () => ({
-  tradingApi: { getMultiQuotes: (...args: unknown[]) => remote.getMultiQuotes(...args) },
+  tradingApi: {
+    getMultiQuotes: (...args: unknown[]) => remote.getMultiQuotes(...args),
+    getPositions: (...args: unknown[]) => remote.getPositions(...args),
+  },
 }))
 vi.mock('@/sudarshan/watchlist/api', () => ({
   searchSymbols: (...args: unknown[]) => remote.searchSymbols(...args),
@@ -176,6 +180,26 @@ vi.mock('@/components/trading/PlaceOrderDialog', async () => {
                 onClick: () => (props.onOpenChange as (open: boolean) => void)(false),
               },
               'Cancel order'
+            ),
+            createElement(
+              'button',
+              {
+                type: 'button',
+                onClick: () => (props.onSuccess as ((id: string) => void) | undefined)?.('P1'),
+              },
+              'Order placed'
+            ),
+            createElement(
+              'button',
+              {
+                type: 'button',
+                onClick: () =>
+                  (props.onError as ((m: string, o?: string) => void) | undefined)?.(
+                    'No funds',
+                    'refused'
+                  ),
+              },
+              'Order refused'
             )
           )
         : null,
@@ -394,6 +418,8 @@ beforeEach(() => {
   remote.contractOf.mockResolvedValue({ lotSize: 750, tickSize: 0.05 })
   remote.getUnderlyings.mockReset()
   remote.getUnderlyings.mockResolvedValue({ status: 'success', underlyings: ['NIFTY', 'SBIN'] })
+  remote.getPositions.mockReset()
+  remote.getPositions.mockResolvedValue({ status: 'success', data: [] })
   useAuthStore.setState({ apiKey: 'key' })
   setVisibility('visible')
 })
@@ -1139,6 +1165,52 @@ describe('Watchlist sheet', () => {
     expect(screen.getByRole('region', { name: 'Order ticket' })).toHaveTextContent(
       'SELL NIFTY28OCT3625000CE NFO lot 750 tick 0.05 product MIS Watchlist'
     )
+  })
+
+  // v0.25.0: an order on something already held uses its product, on every sheet.
+  it('opens a contract held in NRML in NRML, says so, and reads the positions again after a Place', async () => {
+    const user = userEvent.setup()
+    remote.getPositions.mockResolvedValue({
+      status: 'success',
+      data: [{ symbol: 'NIFTY28OCT3625000CE', exchange: 'NFO', product: 'NRML', quantity: 750 }],
+    })
+    renderPage()
+    await waitFor(() => expect(remote.getPositions).toHaveBeenCalledTimes(1))
+    await user.click(await screen.findByRole('tab', { name: /Options/ }))
+    const sheet = await openSheet(user, /^NIFTY 25000 CE/, 'NIFTY 25000 CE')
+    expect(sheet).toHaveTextContent('You hold CE +750 (NRML): its ticket opens in NRML.')
+    const pick = within(sheet).getByRole('group', { name: 'The ticket opens with' })
+    expect(within(pick).getByRole('button', { name: /^NRML/ })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    const sell = within(sheet).getByRole('button', { name: 'SELL' })
+    await waitFor(() => expect(sell).toBeEnabled())
+    await user.click(sell)
+    expect(screen.getByRole('region', { name: 'Order ticket' })).toHaveTextContent(
+      'SELL NIFTY28OCT3625000CE NFO lot 750 tick 0.05 product NRML Watchlist'
+    )
+    // Starting on the held product is not a pick: nothing is remembered for the segment.
+    expect(localStorage.getItem(PRODUCT_KEY)).toBeNull()
+
+    // A refusal reached no broker: nothing is read. A Place is read back 2.5 s later, once.
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    fireEvent.click(screen.getByRole('button', { name: 'Order refused' }))
+    await pass(3000)
+    expect(remote.getPositions).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Order placed' }))
+    await pass(2400)
+    expect(remote.getPositions).toHaveBeenCalledTimes(1)
+    await pass(200)
+    expect(remote.getPositions).toHaveBeenCalledTimes(2)
+  })
+
+  it('reads no positions without the key, and a sheet then says nothing of holdings', async () => {
+    useAuthStore.setState({ apiKey: null })
+    renderPage()
+    await screen.findByRole('tab', { name: /Main/ })
+    await settle()
+    expect(remote.getPositions).not.toHaveBeenCalled()
   })
 
   it('links the chart and the option chain, and streams five levels of depth while open', async () => {
