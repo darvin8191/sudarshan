@@ -156,9 +156,11 @@ several things are on from the day of the install (below).
   through as not confirmed. What Place sends is unchanged (Reviews, below).
 
 ### What you must do
-- **Publish it on Mon 14 Dec from 15:30, once v0.22.0 has run the day with no fault.** The deploy
-  tool installs it after 16:00, after a build of about 40 minutes. Tue 15 Dec is its first
-  trading day.
+- **Published early on Mon 14 Dec, before the market opened.** v0.22.0 had run four trading days
+  (8 to 11 Dec) with no fault seen, the auto-login worked each morning and the health monitor showed
+  no warning. The deploy tool installs it outside 08:30-16:00, after a build of about 40 minutes,
+  so it goes in before 08:30 when the build is done by then, and otherwise after 16:00. Its first
+  trading day is the first session after the install.
 - **Nothing on the server.** There is no switch to turn on, and every switch stays as it is. A
   level speaks only once you type it in Reports, Settings.
 
