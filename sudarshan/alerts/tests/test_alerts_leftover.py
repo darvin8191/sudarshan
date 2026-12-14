@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from datetime import date
 
 import pytest
@@ -512,6 +513,102 @@ def test_a_sandbox_fill_and_yesterdays_fills_are_not_known(tmp_path, quick_looks
     asyncio.run(scenario())
 
 
+# ---- review M1: what the books showed after a look becomes the base -------------------------
+# BUY 130 LIMIT part-filled 65 (c1, working), then SELL 65 (d1) closes that part, then c1 fills.
+C_WORKING = order("c1", "open", "BUY", "10:00:00", quantity=130, pricetype="LIMIT", price=100.0)
+C_DONE = order("c1", "complete", "BUY", "10:00:00", quantity=130, pricetype="LIMIT", price=100.0)
+D_DONE = order("d1", "complete", "SELL", "10:20:00")
+
+
+def trade(order_id, quantity=65, action="BUY") -> dict:
+    return trade_row(order_id, quantity, 100.0) | {"action": action}
+
+
+AFTER_D = books([position(quantity=0, day_buy=65, day_sell=65)], [C_WORKING, D_DONE],
+                [trade("c1"), trade("d1", action="SELL")])  # fmt: skip
+AFTER_C = books([position(quantity=65, day_buy=130, day_sell=65)], [C_DONE, D_DONE],
+                [trade("c1"), trade("c1"), trade("d1", action="SELL")])  # fmt: skip
+NEW_65 = f"New position: {NAME}, you now hold 65."
+C_FILLED = [Alert("c1", "filled", 130, "Filled: ...", ist(2026, 10, 21, 10, 40))]
+D_FILLED = [Alert("d1", "filled", 65, "Filled: ...", ist(2026, 10, 21, 10, 40))]
+
+
+def test_a_part_fill_the_desk_never_knew_is_not_counted_again_with_the_next_fill(
+    tmp_path, quick_looks
+):
+    """Fails on the old code ("Position turned long: ..., you now hold 65"): after a restart the
+    re-sync's trade book could not be read, so c1's part fill of 65 was never known; d1's look
+    saw it in the books and said nothing, and c1's completion then counted all 130 as new. The
+    look's books are the base now, so c1 moves 65: held 0 before, 65 after."""
+
+    async def scenario():
+        read = Reads(AFTER_D, AFTER_C)
+        desk, queued = _desk(tmp_path, read)
+        desk.learn(update("c1", "open", quantity=130, pricetype="LIMIT"))  # no fill known
+        desk.note(update("d1", action="SELL"), D_FILLED)
+        await _run(desk, lambda: read.calls == 1)
+        assert queued == []  # its books show a fill it was never told: nothing is said
+        desk.note(update("c1", quantity=130, filled_quantity=130), C_FILLED)
+        await _run(desk, lambda: read.calls == 2)
+        assert [alert.line for alert in queued] == [NEW_65]
+        desk.store.close()
+
+    asyncio.run(scenario())
+
+
+def test_fills_told_out_of_order_say_nothing_wrong(tmp_path, quick_looks):
+    """Fails on the old code ("Position smaller: ..., you now hold 65"): short 65 (e1), then BUY
+    130 (x1) turned it long 65, but the stream told x1 first. x1's look saw e1 in the books and
+    said nothing; e1, told after, then counted as the latest move. The books were the base."""
+    rows = [position(quantity=65, day_buy=130, day_sell=65)]
+    short = order("e1", "complete", "SELL", "10:00:00")
+    through = order("x1", "complete", "BUY", "10:05:00", quantity=130)
+    both = books(rows, [short, through], [trade("e1", action="SELL"), trade("x1", 130)])
+
+    async def scenario():
+        read = Reads(both)
+        desk, queued = _desk(tmp_path, read)
+        at = FILL[0].at
+        x1 = update("x1", quantity=130, filled_quantity=130)
+        desk.note(x1, [Alert("x1", "filled", 130, "Filled: ...", at)])
+        await _run(desk, lambda: read.calls == 1)
+        desk.note(update("e1", action="SELL"), [Alert("e1", "filled", 65, "Filled: ...", at)])
+        await _run(desk, lambda: read.calls == 2)
+        assert queued == []
+        desk.store.close()
+
+    asyncio.run(scenario())
+
+
+def test_a_working_order_whose_fill_the_resync_could_not_read_is_in_doubt(tmp_path, quick_looks):
+    """With no look between, c1's completion after the restart would count all 130 from nothing:
+    "New position ..., you now hold 130" of a position held since before the restart. Its fill
+    was not read, so nothing is said until a look has read it; then the next fill is said."""
+    after = books([position(quantity=130, day_buy=130, day_sell=0)], [C_DONE],
+                  [trade("c1"), trade("c1")])  # fmt: skip
+    sold = books([position(quantity=65, day_buy=130, day_sell=65)], [C_DONE, D_DONE],
+                 [trade("c1"), trade("c1"), trade("d1", action="SELL")])  # fmt: skip
+
+    async def scenario():
+        read = Reads(after, sold)
+        desk, queued = _desk(tmp_path, read)
+        working = update("c1", "open", quantity=130, pricetype="LIMIT")
+        desk.learn(working | {"orderid": "w9"}, fills_read=False)
+        desk.learn(working | {"orderid": "w9"})  # a later re-sync read its trade book
+        assert desk._doubt == {}
+        desk.learn(working, fills_read=False)
+        assert desk._doubt == {"c1": KEY}
+        desk.note(update("c1", quantity=130, filled_quantity=130), C_FILLED)
+        await _run(desk, lambda: read.calls == 1)
+        assert queued == [] and desk._doubt == {}
+        desk.note(update("d1", action="SELL"), D_FILLED)
+        await _run(desk, lambda: read.calls == 2)
+        assert [alert.line for alert in queued] == [f"Position smaller: {NAME}, you now hold 65."]
+        desk.store.close()
+
+    asyncio.run(scenario())
+
+
 def test_a_notice_waits_behind_every_order_alert():
     async def scenario():
         sent: list[str] = []
@@ -622,6 +719,63 @@ def test_the_fill_line_is_never_held_back(settings_for, fast, quick_looks, monke
     asyncio.run(scenario())
 
 
+STRIKES = ((OPTION, "25900"), ("NIFTY21OCT2626000CE", "26000"), ("NIFTY21OCT2626100CE", "26100"))
+
+
+def test_a_position_line_never_spends_the_order_lane_s_minute(
+    settings_for, fast, quick_looks, monkeypatch
+):
+    """Review M2, through the whole service, on a shrunk budget: 4 messages in 6 s for the whole
+    process, all of them the order lane's. Three fills on three contracts, each followed by what
+    it left. In the order lane the Position lines spent that budget: the order lane started five
+    or six messages and the third fill's own line waited for the next "minute", about 5 s (the
+    old code). In their own lane the order lane starts one message per fill, each fill's line
+    goes at once, and the three Position lines follow in the slot the other lanes share. The
+    count of starts decides; the waits are bounded loosely, so a busy machine cannot fail it."""
+    from sudarshan.alerts import service
+
+    monkeypatch.setattr(service, "RESYNC_RETRY_S", (0.05, 0.05))
+    monkeypatch.setattr(outbox, "PER_MINUTE", 4)
+    monkeypatch.setattr(outbox, "MARKET_PER_MINUTE", 0)
+    monkeypatch.setattr(outbox, "MINUTE_S", 6.0)
+
+    async def scenario():
+        async with FakeProxy() as proxy, FakeOpenAlgo() as openalgo:
+            svc = AlertService(settings_for(proxy, openalgo),
+                               owner_reader=lambda: Owner(OWNER, API_KEY),
+                               clock=RunningClock(ist(2026, 10, 21, 10, 40)))  # fmt: skip
+            task = asyncio.create_task(svc.run())
+            await wait_until(lambda: proxy.subscribed and openalgo.book_reads() >= 1)
+            await asyncio.sleep(0.3)
+            pacer, starts = svc.outbox.pacer, []
+            took = pacer.took
+            pacer.took = lambda lane, slots=1: (starts.append(lane), took(lane, slots))[1]
+            waits = []
+            for n, (symbol, strike) in enumerate(STRIKES):
+                openalgo.positions = [*openalgo.positions,
+                                      position(65, 65, 0, symbol=symbol)]  # fmt: skip
+                openalgo.orders = [*openalgo.orders,
+                                   order(f"e{n}", "complete", "BUY", f"10:0{n}:00", symbol=symbol)]
+                openalgo.trades = [*openalgo.trades, trade_row(f"e{n}") | {"symbol": symbol}]
+                sent, pushed = len(openalgo.messages), time.monotonic()
+                await proxy.push(update(f"e{n}", "complete", symbol=symbol))
+                own = f"Filled: BUY 65 NIFTY 21 OCT {strike} CE"
+                await wait_until(lambda s=sent, o=own: any(o in m for m in openalgo.messages[s:]),
+                                 10.0)  # fmt: skip
+                waits.append(round(time.monotonic() - pushed, 2))
+                await asyncio.sleep(0.5)  # its Position line is made meanwhile
+            await wait_until(lambda: sum(line.startswith("New position")
+                                         for line in _lines(openalgo)) == 3, 15.0)  # fmt: skip
+            said = (starts, waits, _lines(openalgo))
+            assert starts.count(outbox.ORDERS) == 3, said  # one message per fill, nothing else
+            assert starts.count(outbox.POSITIONS) >= 1 and svc.positions.stats["lines"] == 3, said
+            assert max(waits) < 3.0, said
+            svc.stop("test")
+            await asyncio.wait_for(task, 10)
+
+    asyncio.run(scenario())
+
+
 def test_after_a_restart_the_book_makes_the_days_fills_known(
     settings_for, fast, quick_looks, monkeypatch
 ):
@@ -672,6 +826,79 @@ def test_after_a_restart_the_book_makes_the_days_fills_known(
             assert _lines(openalgo)[2:] == [
                 f"Filled: SELL 65 {NAME} at ₹132.00 (MIS, NFO)", CLOSED, STOP_LEFT,
             ]  # fmt: skip
+            svc.stop("test")
+            await asyncio.wait_for(task, 10)
+
+    asyncio.run(scenario())
+
+
+class TradeBookFailsFirst(FakeOpenAlgo):
+    """The trade book answers 500 to its first read (the re-sync's); the order book is fine."""
+
+    def __init__(self):
+        super().__init__()
+        self.fail = 1
+
+    def _answer(self, path, payload):
+        if path == "/api/v1/tradebook" and self.fail > 0:
+            self.fail -= 1
+            return 500, {"status": "error", "message": "broker error"}
+        return super()._answer(path, payload)
+
+
+@pytest.mark.parametrize("sold_between", [True, False], ids=["sold-between", "no-look-between"])
+def test_a_restart_whose_trade_book_failed_never_invents_a_position(
+    settings_for, fast, quick_looks, monkeypatch, sold_between
+):
+    """Review M1, through the whole service. Before the restart c1 (BUY 130) part-filled 65; the
+    re-sync's trade book read fails, so that part fill is not known. sold-between: d1 (SELL 65)
+    fills, its look says nothing (the books show a fill never told), then c1 completes: the old
+    code said "Position turned long: ..., you now hold 65" of a position that was never short;
+    the truth is a new position of 65. no-look-between: c1 completes first, and the old code said
+    "New position: ..., you now hold 130" of a position held since before the restart; its part
+    fill was not read, so nothing is said."""
+    from sudarshan.alerts import service
+
+    monkeypatch.setattr(service, "RESYNC_RETRY_S", (0.05, 0.05))
+    real, learned = AlertService._learn, []
+
+    def learn(self, message, *args):
+        learned.append(message.get("orderid"))
+        return real(self, message, *args)
+
+    monkeypatch.setattr(AlertService, "_learn", learn)
+    done = books([position(quantity=130, day_buy=130, day_sell=0)], [C_DONE],
+                 [trade("c1"), trade("c1")])  # fmt: skip
+    expected = [f"Filled: BUY 130 {NAME} at ₹123.45 (MIS, NFO)"]
+
+    async def scenario():
+        async with FakeProxy() as proxy, TradeBookFailsFirst() as openalgo:
+            openalgo.positions = [position(quantity=65, day_buy=65, day_sell=0)]
+            openalgo.orders, openalgo.trades = [C_WORKING], [trade("c1")]
+            clock = RunningClock(ist(2026, 10, 21, 10, 40))
+            svc = AlertService(settings_for(proxy, openalgo),
+                               owner_reader=lambda: Owner(OWNER, API_KEY), clock=clock)  # fmt: skip
+            task = asyncio.create_task(svc.run())
+            await wait_until(lambda: proxy.subscribed and openalgo.fail == 0)
+            await wait_until(lambda: "c1" in learned)  # the re-sync's book, its fills unread
+            if sold_between:
+                openalgo.positions, openalgo.orders = AFTER_D.positions, AFTER_D.orders
+                openalgo.trades = AFTER_D.trades
+                await proxy.push(update("d1", action="SELL"))
+                await wait_until(lambda: len(_lines(openalgo)) == 1)
+                await wait_until(lambda: svc.leftovers.stats["looks"] == 1)
+                await asyncio.sleep(0.3)
+                expected[:0] = [f"Filled: SELL 65 {NAME} at ₹123.45 (MIS, NFO)"]
+                expected.append(NEW_65)
+            after = AFTER_C if sold_between else done
+            openalgo.positions, openalgo.orders = after.positions, after.orders
+            openalgo.trades = after.trades
+            looks = svc.leftovers.stats["looks"]
+            await proxy.push(update("c1", quantity=130, filled_quantity=130, pricetype="LIMIT"))
+            await wait_until(lambda: svc.leftovers.stats["looks"] > looks)
+            await wait_until(lambda: len(_lines(openalgo)) >= len(expected))
+            await asyncio.sleep(0.3)
+            assert _lines(openalgo) == expected
             svc.stop("test")
             await asyncio.wait_for(task, 10)
 

@@ -13,8 +13,9 @@ service's own user (loopback.py).
 Pace: Telegram asks for about one message per second per chat, and OpenAlgo allows /notify 30
 times a minute per address. So: at least MIN_GAP_S between two messages and at most PER_MINUTE a
 minute, counted across every lane of the process by one Pacer (M10.5; the class is
-``sudarshan/common/pacer.py``, this module keeps the owner bot's lanes: orders, market, signals,
-notices and reports, in that order of service). The market alerts lane
+``sudarshan/common/pacer.py``, this module keeps the owner bot's lanes: orders, positions, market,
+signals, notices and reports, in that order of service). What a fill left of its position (N17.1)
+goes in the positions lane (PositionLane), never in the order lane's minute. The market alerts lane
 (market/lane.py) takes at most MARKET_PER_MINUTE of those and no slot while order alerts wait,
 so the order lane always keeps at least PER_MINUTE - MARKET_PER_MINUTE a minute, and a fill
 during a market storm waits at most the burst pause plus one gap. Each lane sends from its own
@@ -86,6 +87,14 @@ REFUSED = "OpenAlgo refused the message"
 
 # Lanes of the Pacer, in their order of service.
 ORDERS, MARKET, SIGNALS, NOTICES, REPORTS = "orders", "market", "signals", "notices", "reports"
+POSITIONS = "positions"
+#: N17.1 (v0.24.0 review M2): what a fill left of its position ("Position closed: ...") goes in a
+#: lane of its own (PositionLane), never the order lane: at most POSITIONS_PER_MINUTE messages a
+#: minute (the lines waiting together go in one), none while order alerts wait, and out of the 12
+#: the lanes other than orders share, so it never spends the order lane's minute and a fill's own
+#: line waits at most one gap behind it. A line not sent within POSITIONS_MAX_WAIT_S is dropped.
+POSITIONS_PER_MINUTE = 4
+POSITIONS_MAX_WAIT_S = 60.0
 #: Server notices (notices.py) and the journal's reports (a later change) share the 12 a minute
 #: that are left after the order lane's 8: a notice is at most 1 a minute, a report at most 4
 #: (two slots each: its text, then its file).
@@ -114,12 +123,14 @@ def _notices_cap() -> int:
 
 
 class Pacer(_Pacer):
-    """The owner bot's send slots: the lanes orders, market, signals, notices and reports (Y18).
+    """The owner bot's send slots: the lanes orders, positions, market, signals, notices and
+    reports (Y18; positions: N17.1, review M2).
 
     A ``sudarshan.common.pacer.Pacer`` with the owner bot's numbers, read from this module when
     asked so tests can shrink them. The order lane is served first and always keeps at least
     PER_MINUTE - MARKET_PER_MINUTE a minute of its own: the other lanes together get the rest, and
-    the market lane takes at most MARKET_PER_MINUTE of it. The market lane and the notices lane
+    the market lane takes at most MARKET_PER_MINUTE of it. The positions lane takes at most
+    POSITIONS_PER_MINUTE and none while order alerts wait. The market lane and the notices lane
     take no slot while order alerts wait; the reports lane takes none while order alerts wait or
     the market lane has messages waiting. The market lane also takes none while a notice ready to
     go has waited NOTICE_WAIT_S for a slot (the notice desk's LanePace says since when). The
@@ -131,6 +142,7 @@ class Pacer(_Pacer):
         super().__init__(
             (
                 Lane(ORDERS),
+                Lane(POSITIONS, lambda: POSITIONS_PER_MINUTE, yields_to=(ORDERS,)),
                 Lane(
                     MARKET,
                     lambda: MARKET_PER_MINUTE,
@@ -426,3 +438,90 @@ class Outbox:
         first = min(alert.at for alert in batch)
         last = max(alert.at for alert in batch)
         return messages.compose([alert.line for alert in batch], first, last, dropped)
+
+
+class PositionLane:
+    """N17.1: the lines saying what fills left of their positions, in the Pacer's positions lane
+    (v0.24.0 review M2: they had spent the order lane's minute, so a later fill's own line could
+    wait up to 10 s behind them). One line waits per instrument, its newest; the lines waiting
+    together go in one message. Tried again while OpenAlgo cannot take them, and dropped once
+    POSITIONS_MAX_WAIT_S has passed since the line was made.
+
+    Args:
+        send: Sends one text; returns SENT, RETRY, UNCONFIRMED or DROP.
+        pacer: The process's shared send slots (the order lane's Outbox.pacer).
+    """
+
+    def __init__(self, send: Callable[[str], Awaitable[str]], pacer: Pacer):
+        self.send, self.pacer = send, pacer
+        self._pending: OrderedDict[str, tuple[Alert, float]] = OrderedDict()  # key: (line, until)
+        self._wake = asyncio.Event()
+        self.throttle = Throttle()
+        self.stats = {"messages": 0, "lines": 0, "dropped": 0, "failed": 0}
+        pacer.set_waiting(POSITIONS, lambda: bool(self._pending))
+
+    def __len__(self) -> int:
+        return len(self._pending)
+
+    def add(self, alerts: list[Alert]) -> None:
+        until = time.monotonic() + POSITIONS_MAX_WAIT_S
+        for alert in alerts:
+            self._pending.pop(alert.key, None)  # the instrument's newest line, in its new place
+            self._pending[alert.key] = (alert, until)
+        while len(self._pending) > MAX_PENDING:
+            self._pending.popitem(last=False)
+            self.stats["dropped"] += 1
+        if self._pending:
+            self._wake.set()
+
+    async def run(self) -> None:
+        """Send until cancelled: never while order alerts wait, never over the lane's budget."""
+        failures = 0
+        while True:
+            self._expire()
+            if not self._pending:
+                self._wake.clear()
+                await self._wake.wait()
+                continue
+            wait = self.pacer.allowed_at(POSITIONS) - time.monotonic()
+            if self.pacer.blocked(POSITIONS) or wait > 0:
+                await asyncio.sleep(SLOT_POLL_S if wait <= 0 else min(wait, SLOT_POLL_S))
+                continue
+            batch = self._take()
+            self.pacer.took(POSITIONS)  # no await since the slot was asked: it is still ours
+            outcome = await self.send(Outbox._compose([alert for alert, _ in batch], 0))
+            if outcome == SENT:
+                failures = 0
+                self.stats["messages"] += 1
+                self.stats["lines"] += len(batch)
+            elif outcome == DROP:
+                self.stats["failed"] += len(batch)
+            else:  # back to the front, unless the instrument has a newer line by now
+                for alert, until in reversed(batch):
+                    if alert.key not in self._pending:
+                        self._pending[alert.key] = (alert, until)
+                        self._pending.move_to_end(alert.key, last=False)
+                await asyncio.sleep(RETRY_S[min(failures, len(RETRY_S) - 1)])
+                failures += 1
+
+    def _take(self) -> list[tuple[Alert, float]]:
+        batch: list[tuple[Alert, float]] = []
+        for key in list(self._pending):
+            lines = [alert for alert, _ in batch] + [self._pending[key][0]]
+            if batch and (len(lines) > MAX_LINES or len(Outbox._compose(lines, 0)) > MAX_CHARS):
+                break
+            batch.append(self._pending.pop(key))
+        return batch
+
+    def _expire(self) -> None:
+        now = time.monotonic()
+        late = [key for key, (_alert, until) in self._pending.items() if until <= now]
+        for key in late:
+            del self._pending[key]
+        if late:
+            self.stats["dropped"] += len(late)
+            self.throttle(
+                logging.INFO, "late",
+                "A line saying what a fill left of its position found no Telegram slot within "
+                "%.0f s and is not sent", POSITIONS_MAX_WAIT_S,
+            )  # fmt: skip

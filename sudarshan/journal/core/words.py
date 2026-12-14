@@ -144,15 +144,20 @@ def eod(
     check_at: str | None = None,
     close_check: Mapping[str, Any] | None = None,
     left_out: Mapping[str, int] | None = None,
+    positions_read: bool = True,
 ) -> str:
     """The day report (M15.2). ``by_strategy`` rows are ``{name, net_paise, trades}``;
     ``left_out`` the counts the trade count leaves out (``unmatched``, ``expired``, ``unclosed``).
     N17.2: beside the net before charges, the net after the charges the journal estimated for the
-    day's fills, so the subtraction is not left to the reader; with no charges there is none."""
+    day's fills, so the subtraction is not left to the reader; with no charges there is none, nor
+    when Upstox's positions were not read at the close (``positions_read`` False, v0.24.0 review
+    L1): unrealised is then not known, so neither is a net after charges. It is said as "net after
+    est. charges" (review L2): the week's, month's and tax pack's "(after est. charges ₹87.79)" is
+    the charges themselves, and the day's figure after the same words must not read as them."""
     net = realised_paise + unrealised_paise
     after = (
-        f"{SEP}after est. charges {rupees(net - charges_est_paise, True)}"
-        if charges_est_paise
+        f"{SEP}net after est. charges {rupees(net - charges_est_paise, True)}"
+        if charges_est_paise and positions_read
         else ""
     )
     trades_line = _trades_line(trades, wins, losses, flats) if trades else "No trades today"

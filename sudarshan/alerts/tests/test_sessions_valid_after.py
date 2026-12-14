@@ -160,6 +160,25 @@ def devices_listed() -> list[str]:
     return sorted(row["device_info"] for row in auth_db.get_active_sessions(OWNER))
 
 
+#: A code is read only with this much of its 30 s window left (see totp_code).
+TOTP_MARGIN_S = 2.0
+
+
+def totp_code(secret: str, *, clock=None, sleep=None) -> str:
+    """The authenticator's code, read with at least TOTP_MARGIN_S of its window left. The server
+    checks a code in its own 30 s window and none either side (``User.verify_totp``), so a window
+    edge between the read and the check refuses it: the reset case once read its code before the
+    email step and failed on a read at xx:39:59.99 (CI 49173607661, ``KeyError: 'token'``)."""
+    import pyotp
+
+    clock, sleep = clock or time.time, sleep or time.sleep
+    totp = pyotp.TOTP(secret)
+    left = totp.interval - clock() % totp.interval
+    if left < TOTP_MARGIN_S:
+        sleep(left + 0.05)  # into the next window, with all of it left
+    return totp.at(clock())
+
+
 def answer_to(http, ending: str):
     """The answer a logout, a password change (the Profile page's or the older form's) or a reset
     gives the device it came from."""
@@ -173,13 +192,12 @@ def answer_to(http, ending: str):
         fields = {"old_password": OWNER_PASSWORD, "new_password": NEW_PASSWORD}
         return http.post("/auth/change", json=fields, headers=csrf_headers(http))
     assert ending == "reset"
-    import pyotp
-
-    email = user_db.find_user_by_username().email
-    code = pyotp.TOTP(user_db.find_user_by_username().get_totp_secret()).now()
+    user = user_db.find_user_by_username()
+    email, secret = user.email, user.get_totp_secret()
     user_db.db_session.remove()
     http.post("/auth/reset-password", json={"step": "email", "email": email},
               headers=csrf_headers(http))  # fmt: skip
+    code = totp_code(secret)  # right before the step that checks it
     token = http.post(
         "/auth/reset-password", json={"step": "totp", "email": email, "totp_code": code},
         headers=csrf_headers(http),
@@ -192,6 +210,35 @@ def answer_to(http, ending: str):
 
 
 ENDINGS = ["logout", "password change", "password form", "reset"]
+
+
+def test_a_code_is_read_with_enough_of_its_window_left_for_the_server_s_check():
+    """CI 49173607661: the reset case read its code 2 ms before a window edge and the server
+    checked it after the edge, in its own window and none either side (``KeyError: 'token'``). A
+    read with less than TOTP_MARGIN_S left now waits for the next window, so a check made 2 ms
+    after the read is in the read's window."""
+    import pyotp
+
+    secret = pyotp.random_base32()
+    totp = pyotp.TOTP(secret)
+    edge = 1_800_000_000  # a window edge (a multiple of 30 s)
+    now, slept = [edge - 0.002], []
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        now[0] += seconds
+
+    def checked_at(moment: float) -> datetime:
+        return datetime.fromtimestamp(moment)
+
+    assert not totp.verify(totp.at(now[0]), for_time=checked_at(edge + 0.002))  # the old read
+    code = totp_code(secret, clock=lambda: now[0], sleep=sleep)
+    assert totp.verify(code, for_time=checked_at(now[0] + 0.002))
+    assert len(slept) == 1 and slept[0] < TOTP_MARGIN_S
+    now[0], slept[:] = edge + 5.0, []  # 25 s left: read at once
+    assert totp.verify(totp_code(secret, clock=lambda: now[0], sleep=sleep),
+                       for_time=checked_at(now[0] + 0.002))  # fmt: skip
+    assert slept == []
 
 
 @pytest.mark.parametrize("ending", ["logout", "password change"])
