@@ -29,6 +29,8 @@ import {
   MarketCalendarSource,
   useIstDay,
 } from '@/sudarshan/dashboard/MarketCalendar'
+import { HeldContext } from '@/sudarshan/ticket/held'
+import { useHeldTickets } from '@/sudarshan/ticket/useHeldTickets'
 import { SymbolSheet } from '@/sudarshan/watchlist/SymbolSheet'
 import { Change, Chips, dash, filterOf, StateTag } from './BuildupParts'
 import { BuildupStrikes, INDEX_CHOICES, indexChoice } from './BuildupStrikes'
@@ -197,6 +199,12 @@ export function BuildupBoard({
     : null
   const ticket = sheets.sheet?.sheet === 'ticket' ? sheets.sheet.order : null
   const alert = sheets.sheet?.sheet === 'alert' ? sheets.sheet.alert : null
+  // v0.25.0: an order on something already held uses its product (`ticket/held.ts`). The
+  // positions are read while a future's sheet or its ticket is open, and the sheet reads them.
+  const held = useHeldTickets({
+    apiKey: access.apiKey,
+    enabled: ready && (open !== null || ticket !== null),
+  })
   const list = board.list
 
   return (
@@ -329,17 +337,19 @@ export function BuildupBoard({
         </>
       )}
 
-      <SymbolSheet
-        row={sheetRow}
-        listName="Build-up"
-        apiKey={access.apiKey}
-        marketOpen={marketOpen}
-        feed={board.feed}
-        now={now}
-        onClose={sheets.close}
-        onOrder={(order) => sheets.open({ sheet: 'ticket', order })}
-        onAlert={(prefill) => sheets.open({ sheet: 'alert', alert: prefill })}
-      />
+      <HeldContext.Provider value={held.book}>
+        <SymbolSheet
+          row={sheetRow}
+          listName="Build-up"
+          apiKey={access.apiKey}
+          marketOpen={marketOpen}
+          feed={board.feed}
+          now={now}
+          onClose={sheets.close}
+          onOrder={(order) => sheets.open({ sheet: 'ticket', order })}
+          onAlert={(prefill) => sheets.open({ sheet: 'alert', alert: prefill })}
+        />
+      </HeldContext.Provider>
       {alert && (
         <Suspense fallback={null}>
           <AlertFormSheet
@@ -365,6 +375,7 @@ export function BuildupBoard({
         tickSize={ticket?.contract.tickSize ?? 0.05}
         product={ticket?.product}
         strategy="Build-up"
+        {...held.ticket}
       />
     </div>
   )

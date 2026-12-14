@@ -3,7 +3,7 @@
  * by the test, real subscriptions, ticks pushed by hand. Every name and figure is made up.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -38,6 +38,19 @@ vi.mock('@/components/trading/PlaceOrderDialog', () => ({
   },
 }))
 vi.mock('@/components/auth/AuthSync', () => ({ syncSession: vi.fn(async () => {}) }))
+// v0.25.0: the positions a future's sheet reads for its ticket's product, and its lot size.
+const book = vi.hoisted(() => ({ getPositions: vi.fn() }))
+vi.mock('@/api/trading', async (original) => {
+  const actual = await original<typeof import('@/api/trading')>()
+  return { ...actual, tradingApi: { ...actual.tradingApi, getPositions: book.getPositions } }
+})
+vi.mock('@/sudarshan/watchlist/api', async (original) => ({
+  ...(await original<typeof import('@/sudarshan/watchlist/api')>()),
+  contractOf: async () => ({ lotSize: 250, tickSize: 0.05 }),
+}))
+vi.mock('@/api/oi-profile', () => ({
+  oiProfileApi: { getUnderlyings: async () => ({ status: 'success', underlyings: [] }) },
+}))
 
 import { useAuthStore } from '@/stores/authStore'
 import { frames } from '@/test/frames'
@@ -158,6 +171,7 @@ beforeEach(() => {
     .mockResolvedValue({ state: 'ok', words: null, listing: LISTING })
   vi.mocked(readChain).mockReset().mockResolvedValue({ state: 'ok', words: null, chain: chainOf() })
   vi.mocked(readOiRecord).mockReset().mockResolvedValue({ state: 'off' })
+  book.getPositions.mockReset().mockResolvedValue({ status: 'success', data: [] })
 })
 
 afterEach(() => {
@@ -364,6 +378,68 @@ describe('the build-up board', () => {
     fireEvent.contextMenu(within(rowOf('BOLT')).getByRole('link'))
     await settle()
     expect(screen.getByRole('dialog')).toHaveTextContent('BOLT')
+  })
+
+  // v0.25.0: an order on something already held uses its product, from this sheet too.
+  it('opens a future held in NRML in NRML and says so; one not held opens as before', async () => {
+    book.getPositions.mockResolvedValue({
+      status: 'success',
+      data: [{ symbol: 'ACME29DEC26FUT', exchange: 'NFO', product: 'NRML', quantity: -250 }],
+    })
+    await open(kept)
+    ticks()
+    expect(book.getPositions).not.toHaveBeenCalled() // read only for a sheet
+    const tapIn = async (name: string, action: 'BUY' | 'SELL') => {
+      vi.mocked(Date.now).mockReturnValue(NOW + 2000)
+      fireEvent.click(screen.getByRole('button', { name: `More for ${name} Dec FUT` }))
+      await settle()
+      const sheet = screen.getByRole('dialog')
+      const button = within(sheet).getByRole('button', { name: action })
+      await waitFor(() => expect(button).toBeEnabled())
+      vi.mocked(Date.now).mockReturnValue(NOW + 5000) // past the 500 ms guard
+      return { sheet, button }
+    }
+    const acme = await tapIn('ACME', 'BUY')
+    await waitFor(() =>
+      expect(acme.sheet).toHaveTextContent('You hold −250 (NRML): its ticket opens in NRML.')
+    )
+    fireEvent.click(acme.button)
+    await settle()
+    expect(ticket.props.at(-1)).toMatchObject({
+      symbol: 'ACME29DEC26FUT',
+      exchange: 'NFO',
+      action: 'BUY',
+      lotSize: 250,
+      product: 'NRML',
+      strategy: 'Build-up',
+    })
+    expect(book.getPositions).toHaveBeenCalledTimes(1)
+  })
+
+  it('opens a future not held exactly as before', async () => {
+    await open(kept)
+    ticks()
+    fireEvent.click(screen.getByRole('button', { name: 'More for BOLT Dec FUT' }))
+    await settle()
+    const sheet = screen.getByRole('dialog')
+    const sell = within(sheet).getByRole('button', { name: 'SELL' })
+    await waitFor(() => expect(sell).toBeEnabled())
+    expect(sheet).not.toHaveTextContent('You hold')
+    vi.mocked(Date.now).mockReturnValue(NOW + 5000)
+    fireEvent.click(sell)
+    await settle()
+    const { symbol, exchange, action, lotSize, tickSize, product, strategy } = ticket.props.at(
+      -1
+    ) as Record<string, unknown>
+    expect({ symbol, exchange, action, lotSize, tickSize, product, strategy }).toEqual({
+      symbol: 'BOLT29DEC26FUT',
+      exchange: 'NFO',
+      action: 'SELL',
+      lotSize: 250,
+      tickSize: 0.05,
+      product: 'MIS',
+      strategy: 'Build-up',
+    })
   })
 
   it('says Real-time only while ticks arrive, and Market closed when it is', async () => {

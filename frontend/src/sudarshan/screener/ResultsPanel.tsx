@@ -10,6 +10,8 @@ import {
   MarketCalendarSource,
   useIstDay,
 } from '@/sudarshan/dashboard/MarketCalendar'
+import { HeldContext } from '@/sudarshan/ticket/held'
+import { useHeldTickets } from '@/sudarshan/ticket/useHeldTickets'
 import { type OrderRequest, SymbolSheet } from '@/sudarshan/watchlist/SymbolSheet'
 import type { Hearing } from './push'
 import { Results } from './Results'
@@ -50,6 +52,9 @@ export function ResultsPanel({
   useEffect(() => {
     if (orphan) closeSheet()
   }, [orphan, closeSheet])
+  // v0.25.0: an order on something already held uses its product (`ticket/held.ts`). The
+  // positions are read while a row's sheet or its ticket is open, and the sheet reads them.
+  const held = useHeldTickets({ apiKey, enabled: sheet === 'symbol' || ordering })
 
   return (
     <>
@@ -63,23 +68,25 @@ export function ResultsPanel({
         onOpen={(key) => openSheet('symbol', { k: key })}
       >
         {({ row, feed, now }) => (
-          <SymbolSheet
-            row={row}
-            listName={screen.spec.name}
-            apiKey={apiKey}
-            marketOpen={row ? isOpen(row.item.exchange) : null}
-            feed={feed}
-            now={now}
-            onClose={closeSheet}
-            onOrder={(request) => {
-              setOrder(request)
-              openSheet('order')
-            }}
-            onAlert={(request) => {
-              setAlert(request)
-              openSheet('alert')
-            }}
-          />
+          <HeldContext.Provider value={held.book}>
+            <SymbolSheet
+              row={row}
+              listName={screen.spec.name}
+              apiKey={apiKey}
+              marketOpen={row ? isOpen(row.item.exchange) : null}
+              feed={feed}
+              now={now}
+              onClose={closeSheet}
+              onOrder={(request) => {
+                setOrder(request)
+                openSheet('order')
+              }}
+              onAlert={(request) => {
+                setAlert(request)
+                openSheet('alert')
+              }}
+            />
+          </HeldContext.Provider>
         )}
       </Results>
       <PlaceOrderDialog
@@ -94,6 +101,7 @@ export function ResultsPanel({
         tickSize={order?.contract.tickSize ?? 0.05}
         product={order?.product}
         strategy="Screener"
+        {...held.ticket}
       />
       {alerting && alert && (
         <AlertFormSheet
