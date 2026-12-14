@@ -526,6 +526,7 @@ function ModifyForm({
         id={id}
         type="number"
         inputMode={decimal ? 'decimal' : 'numeric'}
+        enterKeyHint="done"
         min={0}
         step={decimal ? step : 1}
         value={value}
@@ -558,7 +559,7 @@ function ModifyForm({
   return (
     // v0.25.0: an order change needs a tap on its button. The keypad's Enter or Go sends
     // nothing: it only puts the keypad away.
-    <form className="flex flex-col gap-3" onSubmit={keypadDone}>
+    <form className="flex flex-col gap-3" {...keypadDone}>
       <p className="text-sm font-medium text-[color:var(--text-secondary)]">
         {order.action} · {order.pricetype} · {order.product}. Side, type and product stay as they
         are.

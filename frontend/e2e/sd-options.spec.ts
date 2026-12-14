@@ -1802,4 +1802,71 @@ test.describe("a held leg's ticket opens in its product (v0.24.0 phone review H1
       await page.clock.runFor(1_000)
       expect(reads + seen.positions, 'no read on a timer').toBe(3)
     })
+
+  // v0.25.0: the leg's own sheet (the watchlist's row sheet, with a product picker) reads the
+  // same positions: its picker starts on the product that holds the leg, it says the held line,
+  // and Sell opens the ticket in that product. A leg not held starts on Intraday as before.
+  for (const size of [
+    { name: '360 x 800', width: 360, height: 800, larger: false },
+    { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true },
+  ])
+    test(`${size.name}: the leg's own sheet starts its picker on NRML for the +65 NRML call, and Sell opens in NRML`, async ({ page }, info) => {
+      await page.setViewportSize({ width: size.width, height: size.height })
+      if (size.larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      await serve(page, OPEN)
+      await page.route('**/api/v1/positionbook', (route) =>
+        route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'success', data: HELD_SPREAD }) })
+      )
+      // The leg sheet reads the lot size itself; answered here so its Buy and Sell open.
+      await page.route('**/api/v1/symbol', (route) =>
+        route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'success', data: { lotsize: 65, tick_size: 0.05 } }) })
+      )
+      await expect(page.locator('[data-strike="25900"] [data-leg="CE"] [data-held]')).toHaveText('+65 LONG')
+
+      const legSheet = async (strike: number, words: string) => {
+        await fingerTap(page, page.locator(`[data-strike="${strike}"] [data-leg="CE"]`))
+        const sheet = page.getByRole('dialog', { name: `NIFTY ${words}` })
+        await settled(page, sheet)
+        const more = sheet.getByRole('button', { name: 'CE: chart, alert, depth' })
+        await bringUp(more)
+        await fingerTap(page, more)
+        const leg = page.getByRole('dialog', { name: `NIFTY ${strike} CE` })
+        await settled(page, leg)
+        return leg
+      }
+
+      // The held call: the line, the picker on NRML, and a ticket in NRML.
+      let leg = await legSheet(25900, '25,900')
+      const line = leg.locator('[data-held-line]')
+      await expect(line).toHaveText('You hold CE +65 (NRML): its ticket opens in NRML.')
+      const picker = leg.getByRole('group', { name: 'The ticket opens with' })
+      await expect(picker.getByRole('button', { name: /^NRML/ })).toHaveAttribute('aria-pressed', 'true')
+      const drawn = await line.evaluate((el) => ({ wide: el.scrollWidth - el.clientWidth, right: el.getBoundingClientRect().right }))
+      expect(drawn.wide, 'the held line is whole').toBeLessThanOrEqual(1)
+      expect(drawn.right).toBeLessThanOrEqual(size.width)
+      await page.screenshot({ path: info.outputPath(`leg-held-${size.width}${size.larger ? 'L' : ''}.png`) })
+      const sell = leg.getByRole('button', { name: 'SELL' })
+      await expect(sell).toBeEnabled()
+      await bringUp(sell)
+      await fingerTap(page, sell)
+      let ticket = page.getByRole('dialog').filter({ hasText: 'NIFTY17NOV2625900CE' })
+      await settled(page, ticket)
+      await expect(ticket.getByTestId('ticket-summary')).toHaveText(/^SELL 65 \(1 lot\) NIFTY17NOV2625900CE · MARKET · NRML$/)
+      // Starting on the held product is not a pick: nothing is remembered for the segment.
+      expect(await page.evaluate(() => localStorage.getItem('sudarshan-ticket-product'))).toBeNull()
+      await page.goBack()
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+
+      // A leg not held: no line, the picker on Intraday, a ticket in MIS, as before.
+      leg = await legSheet(25950, '25,950')
+      await expect(leg.locator('[data-held-line]')).toHaveCount(0)
+      await expect(leg.getByRole('group', { name: 'The ticket opens with' }).getByRole('button', { name: /^MIS/ })).toHaveAttribute('aria-pressed', 'true')
+      const buy = leg.getByRole('button', { name: 'BUY' })
+      await expect(buy).toBeEnabled()
+      await bringUp(buy)
+      await fingerTap(page, buy)
+      ticket = page.getByRole('dialog').filter({ hasText: 'NIFTY17NOV2625950CE' })
+      await settled(page, ticket)
+      await expect(ticket.getByTestId('ticket-summary')).toHaveText(/^BUY 65 \(1 lot\) NIFTY17NOV2625950CE · MARKET · MIS$/)
+    })
 })

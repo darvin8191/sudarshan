@@ -2384,6 +2384,64 @@ test.describe("the index's options under its chart, 360 x 800 (N13.2)", () => {
     expect(caught.sent, 'nothing was ordered').toEqual([])
   })
 
+  // v0.25.0: an order on something already held uses its product. An index chart reads no
+  // book, so the positions are read once for the strip's sheet: a leg held in NRML says so and
+  // opens its ticket in NRML; the other leg opens in the usual product, as before.
+  for (const size of [
+    { name: '360 x 800', width: 360, height: 800, larger: false },
+    { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true },
+  ])
+    test(`${size.name}: the strip's sheet says a call held in NRML and opens its ticket in NRML; the put opens as before`, async ({ page }, info) => {
+      await page.setViewportSize({ width: size.width, height: size.height })
+      if (size.larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      const now = ist(10, 0, 30)
+      const callSymbol = stripLeg(STRIP_BASE, 'CE')
+      await serve(page, {
+        now,
+        books: {
+          positions: [{ symbol: callSymbol, exchange: 'NFO', product: 'NRML', quantity: 65, average_price: 18, ltp: 0, pnl: 0, pnlpercent: 0 }],
+          orders: [],
+        },
+      })
+      let reads = 0
+      page.on('request', (request) => {
+        if (request.url().endsWith('/api/v1/positionbook')) reads += 1
+      })
+      await serveStrip(page, now)
+      await open(page, '/chart/NSE_INDEX/NIFTY')
+      const call = page.locator(`[data-atm-leg="${callSymbol}"]`)
+      await expect(call).toBeVisible()
+      await expect.poll(() => reads, { message: 'the positions read once the strip shows its legs' }).toBe(1)
+      const bringUp = (target: Locator) => target.evaluate((el) => el.scrollIntoView({ block: 'nearest' }))
+
+      let sheet = await tapStripChip(page, call, STRIP_BASE)
+      const words = sheet.getByText('You hold CE +65 (NRML): its ticket opens in NRML.')
+      await expect(words).toBeVisible()
+      await page.screenshot({ path: info.outputPath(`strip-held-sheet-${size.width}${size.larger ? 'L' : ''}.png`) })
+      let action = sheet.getByRole('button', { name: 'Sell CE' })
+      await bringUp(action)
+      await tapCentre(page, action, 'Sell CE')
+      let ticket = page.getByRole('dialog').filter({ hasText: callSymbol })
+      await settled(page, ticket)
+      await expect(ticket.getByRole('combobox', { name: 'Product' })).toHaveText('NRML')
+      await expect(ticket.getByTestId('ticket-summary')).toHaveText(new RegExp(`^SELL 65 \\(1 lot\\) ${callSymbol} · MARKET · NRML$`))
+      expect(await ticketCuts(ticket), 'parts of the ticket that are cut').toEqual([])
+      await page.screenshot({ path: info.outputPath(`strip-held-ticket-${size.width}${size.larger ? 'L' : ''}.png`) })
+      await page.goBack()
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+
+      // The put is not held: the ticket's own product.
+      sheet = await tapStripChip(page, call, STRIP_BASE)
+      action = sheet.getByRole('button', { name: 'Buy PE' })
+      await bringUp(action)
+      await tapCentre(page, action, 'Buy PE')
+      ticket = page.getByRole('dialog').filter({ hasText: stripLeg(STRIP_BASE, 'PE') })
+      await settled(page, ticket)
+      await expect(ticket.getByRole('combobox', { name: 'Product' })).toHaveText('MIS')
+      expect(reads, 'no further read of the positions').toBe(1)
+      expect(caught.sent, 'nothing was ordered').toEqual([])
+    })
+
   // N15.2: no Buy or Sell drawn dead on an index: the option chain and the nearest future.
   test('an index has no Buy or Sell: its option chain and its future, each a 48 dp link', async ({ page }, info) => {
     const now = ist(10, 0, 30)

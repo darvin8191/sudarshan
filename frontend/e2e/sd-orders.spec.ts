@@ -453,6 +453,40 @@ for (const screen of [
       ])
     })
 
+    // v0.25.0: an order change needs a tap on its button. The keypad's Enter or Go sends nothing.
+    test('Enter or Go on the keypad sends nothing and puts the keypad away; the button still sends, once', async ({
+      page,
+    }) => {
+      await open(page, screen.larger)
+      await openModify(page)
+      const sheet = modify(page)
+      await sheet.getByRole('button', { name: 'Trigger price up by 0.05' }).tap()
+      const box = sheet.getByRole('spinbutton', { name: 'Trigger price' })
+      await expect(box).toHaveValue('88.05')
+      const send = sheet.getByRole('button', { name: 'Modify order' })
+      await expect(send).toBeEnabled()
+      await expect(send).toHaveAttribute('type', 'button')
+      await box.focus()
+      await page.keyboard.press('Enter')
+      await page.clock.runFor(200)
+      expect(caught.modifies, 'Enter sends nothing').toEqual([])
+      await expect(sheet, 'the sheet stays, with the edit').toBeVisible()
+      await expect(box).toHaveValue('88.05')
+      await expect(box, 'the keypad is put away').not.toBeFocused()
+      // The quantity and price boxes too.
+      for (const name of ['Quantity', 'Price']) {
+        await sheet.getByRole('spinbutton', { name, exact: true }).focus()
+        await page.keyboard.press('Enter')
+      }
+      await page.clock.runFor(200)
+      expect(caught.modifies).toEqual([])
+      // The tap on the button is what sends, once.
+      await send.evaluate((el) => el.scrollIntoView({ block: 'nearest' }))
+      await fingerTap(page, send)
+      await expect.poll(() => caught.modifies.length).toBe(1)
+      expect(caught.modifies[0]).toMatchObject({ orderid: 'S1', pricetype: 'SL', trigger_price: 88.05, price: 87.1 })
+    })
+
     test('a modify whose answer is lost reads "not confirmed", never failed, and is not sent again', async ({
       page,
     }) => {

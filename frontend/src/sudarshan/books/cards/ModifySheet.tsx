@@ -437,6 +437,7 @@ function ModifyBody({
             id={id}
             type="number"
             inputMode={places > 0 ? 'decimal' : 'numeric'}
+            enterKeyHint="done"
             min={0}
             step={size ?? 'any'}
             value={value}
@@ -478,7 +479,7 @@ function ModifyBody({
       className="flex flex-col gap-2.5"
       // v0.25.0: an order change needs a tap on its button. The keypad's Enter or Go sends
       // nothing: it only puts the keypad away.
-      onSubmit={keypadDone}
+      {...keypadDone}
     >
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
         <SideChip side={order.action} />
