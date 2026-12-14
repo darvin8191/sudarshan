@@ -239,6 +239,33 @@ def test_join_me_and_sign_out(tmp_path):
     scenario(tmp_path, body)
 
 
+def test_a_phone_that_never_signed_in_is_not_told_it_was_signed_out(tmp_path):
+    """Switch-on rehearsal F1 (v0.24.0): a phone with no sign-in at all (the first look a page
+    takes, a new member's phone before the invite) was answered "You were signed out on this
+    device.", which never happened there. It is now told it is not signed in, with what to do; a
+    phone whose sign-in ended still hears that it was signed out."""
+
+    async def body(world: World):
+        await world.member()
+        never = Phone(world.port)
+        status, answer = await never.call("GET", "/me")
+        assert (status, answer["code"]) == (401, "signed_out"), "the pages still go to Sign in"
+        assert answer["message"] == (
+            "This phone is not signed in to the family view. Sign in, or open the invite link "
+            "the account owner sent you."
+        )
+        assert "signed out" not in answer["message"]
+        assert not [c for c in never.last_cookies if c.startswith(contract.COOKIE + "=")]
+        status, answer = await never.call("GET", "/books/positions")
+        assert status == 401 and answer["message"].startswith("This phone is not signed in")
+        stale = Phone(world.port)
+        stale.jar[contract.COOKIE] = "y" * 43  # a sign-in this phone had, now gone
+        _, answer = await stale.call("GET", "/me")
+        assert answer["message"] == "You were signed out on this device."
+
+    scenario(tmp_path, body)
+
+
 def test_a_wrong_name_and_a_wrong_password_get_one_answer(tmp_path):
     async def body(world: World):
         await world.member()

@@ -12,8 +12,14 @@ export const CHECK_OK = "Checked at install: the family service cannot read the 
 export const CHECK_BAD =
   "The install check found that the family service can read the account's secrets. Run the family set-up again and share nothing until it passes."
 export const CHECK_UNKNOWN = 'The result of the install check is not reported yet.'
-export const BOT_MISSING = 'Token missing: see sudarshan/family/README.md'
-export const BOT_REFUSED = 'Telegram refused the token'
+// v0.24.0 switch-on rehearsal F2: the missing token named a file of the repository, which the
+// owner cannot open from the phone. Each line now says what to do, in the words of the family
+// bot's set-up (the README's quotes of the card, "Token missing" and "Telegram refused the
+// token", still open them).
+export const BOT_MISSING =
+  'Token missing: the server has no family bot token it can use. On your laptop, run sudarshan-family-bot.bat from the family bot set-up and paste the token BotFather gave you; this card then reads Polling within a minute.'
+export const BOT_REFUSED =
+  'Telegram refused the token: it was revoked or mistyped. In BotFather send /token for a new one, then save it with sudarshan-family-bot.bat; this card then reads Polling within a minute.'
 export const BOT_UNKNOWN = "The bot's state is not reported yet."
 
 function Line({ icon, children }: { icon: ReactNode; children: ReactNode }) {

@@ -101,10 +101,24 @@ describe('the Family bot card', () => {
       <ServiceCard state={stateOf({ bot: { state: 'token_missing' } })} />
     )
     expect(screen.getByText(BOT_MISSING)).toBeInTheDocument()
-    expect(BOT_MISSING).toBe('Token missing: see sudarshan/family/README.md')
+    expect(BOT_MISSING).toMatch(/^Token missing: /)
     rerender(<ServiceCard state={stateOf({ bot: { state: 'token_refused' } })} />)
     expect(screen.getByText(BOT_REFUSED)).toBeInTheDocument()
-    expect(BOT_REFUSED).toBe('Telegram refused the token')
+    expect(BOT_REFUSED).toMatch(/^Telegram refused the token: /)
+  })
+
+  // v0.24.0 switch-on rehearsal F2: the card said "Token missing: see sudarshan/family/README.md",
+  // a path of the repository the owner cannot act on from the phone. Fails on the old line.
+  it('says what to do about the token, and never names a file of the repository', () => {
+    for (const line of [BOT_MISSING, BOT_REFUSED]) {
+      expect(line).not.toMatch(/README|sudarshan\/|\.md\b/)
+      expect(line).toMatch(/BotFather/)
+      expect(line).toMatch(/sudarshan-family-bot\.bat/)
+      expect(line).toMatch(/reads Polling within a minute\.$/)
+    }
+    render(<ServiceCard state={stateOf({ bot: { state: 'token_missing' } })} />)
+    const card = screen.getByRole('region', { name: 'Family bot' })
+    expect(card.textContent).not.toMatch(/README|\.md\b/)
   })
 
   it('says it is not reported when the service says nothing, or something it does not know', () => {

@@ -233,6 +233,7 @@ WORD_KEYS = (
     "viewer_unavailable",
     "push_failing",  # F10 (feat/family-t2): a phone's device line after three failures in a row
     "book_share",  # v0.12.0 review H1: why a share of a part of the books is refused
+    "not_signed_in",  # v0.24.0 switch-on rehearsal F1: a phone that sent no sign-in at all
 )
 
 PRIMITIVES = ("string", "int", "number", "bool", "json")

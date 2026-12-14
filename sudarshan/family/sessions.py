@@ -8,7 +8,8 @@ has at most 3 live sessions: a new sign-in beyond that revokes the oldest (audit
 
 A check reads the member row on every request, so a privacy change applies to the next request and
 a removed or paused member is refused at once. A session that ended is told apart in the member's
-words: expired, signed out on this device, removed by the owner, paused by the owner.
+words: expired, signed out on this device, removed by the owner, paused by the owner; a phone that
+sends no sign-in at all is told it is not signed in, never that it was signed out.
 
 Sessions that ended are kept 90 days (the "new phone" notice compares a sign-in's browser summary
 and network area with them) and then forgotten (``prune``). These are functions of one store
@@ -124,7 +125,9 @@ def verdict(tx: Tx, session_id: str | None, now: int) -> Session | FamilyError:
     """The session a cookie names, checked now, or why it does not sign its member in (a
     ``signed_out`` refusal with the member's sentence). Call in a write transaction and let it
     commit: a session found expired is marked so (audited once), and a used one is touched."""
-    if not session_id or len(session_id) > 200:
+    if not session_id:  # no sign-in on this phone at all: nothing here was signed out
+        return FamilyError("signed_out", "not_signed_in")
+    if len(session_id) > 200:
         return FamilyError("signed_out")
     return judge(tx, id_hash(session_id), now)
 

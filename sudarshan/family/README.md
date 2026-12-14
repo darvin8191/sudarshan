@@ -181,8 +181,9 @@ they are.
   the CSRF cookie `__Host-sudarshan_family_csrf` when the browser has none. Every request that is not
   a GET carries that cookie's value in `X-Family-CSRF` and a JSON body; sign-in and join included.
 - A 401 is `signed_out` with the sentence to show (expired, signed out on this device, removed,
-  paused); a wrong sign-in name, password or code is one answer, `signin_failed`; `locked` (429)
-  names the time to try again.
+  paused; or, for a phone that sent no sign-in at all, that it is not signed in); a wrong sign-in
+  name, password or code is one answer, `signin_failed`; `locked` (429) names the time to try
+  again.
 - The WebSocket closes with 4401 and "Signed out on this device." when the session ends: go to the
   sign-in page, do not reconnect.
 

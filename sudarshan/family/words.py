@@ -92,6 +92,12 @@ WORDS: dict[str, str] = {
         "Which books a member can open is set by sharing the Upstox tab under Portfolio tabs "
         "on the Family page, and by that member's Orders and Funds switches."
     ),
+    # v0.24.0 switch-on rehearsal F1: a phone that sends no sign-in at all (it never signed in,
+    # or its member signed out here) was told it had been signed out, which it never was.
+    "not_signed_in": (
+        "This phone is not signed in to the family view. Sign in, or open the invite link the "
+        "account owner sent you."
+    ),
 }
 
 #: The one sentence for a refused share of a part of the books (review H1 of v0.12.0): the family
