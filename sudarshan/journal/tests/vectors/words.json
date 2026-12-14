@@ -37,7 +37,7 @@
     "fills_recorded": 12,
     "check_at": "15:50"
    },
-   "text": "सुदर्शन · SUDARSHAN\nMon 9 Nov · Day report\nRealised +₹4,312.50 · Unrealised −₹600.00 · Net +₹3,712.50 (before charges, est. ₹486.20) · after est. charges +₹3,226.30\nTrades 6 · won 3, lost 2, 1 flat\nBy strategy: ORB +₹2,900.00 (2) · Manual +₹812.50 (4)\nCarried overnight: 1 position (NIFTY 25000 PE, 65)\nKill switch off · Daily loss limit not reached\nFills: 12 recorded live; the day's book is checked at 15:50."
+   "text": "सुदर्शन · SUDARSHAN\nMon 9 Nov · Day report\nRealised +₹4,312.50 · Unrealised −₹600.00 · Net +₹3,712.50 (before charges, est. ₹486.20) · net after est. charges +₹3,226.30\nTrades 6 · won 3, lost 2, 1 flat\nBy strategy: ORB +₹2,900.00 (2) · Manual +₹812.50 (4)\nCarried overnight: 1 position (NIFTY 25000 PE, 65)\nKill switch off · Daily loss limit not reached\nFills: 12 recorded live; the day's book is checked at 15:50."
   },
   {
    "id": "W2",
@@ -96,7 +96,7 @@
      "state": "agreed"
     }
    },
-   "text": "सुदर्शन · SUDARSHAN\nTue 10 Nov · Day report\nRealised −₹2,500.00 · Unrealised ₹0.00 · Net −₹2,500.00 (before charges, est. ₹300.00) · after est. charges −₹2,800.00\nTrades 3 · won 0, lost 3\nBy strategy: Manual −₹2,500.00 (3)\nCarried overnight: 2 positions (NIFTY 25000 PE, 65; RELIANCE, 10)\nKill switch on · Daily loss limit reached at 13:42; new orders refused for the day\nFills: 6 recorded live; the close check agreed."
+   "text": "सुदर्शन · SUDARSHAN\nTue 10 Nov · Day report\nRealised −₹2,500.00 · Unrealised ₹0.00 · Net −₹2,500.00 (before charges, est. ₹300.00) · net after est. charges −₹2,800.00\nTrades 3 · won 0, lost 3\nBy strategy: Manual −₹2,500.00 (3)\nCarried overnight: 2 positions (NIFTY 25000 PE, 65; RELIANCE, 10)\nKill switch on · Daily loss limit reached at 13:42; new orders refused for the day\nFills: 6 recorded live; the close check agreed."
   },
   {
    "id": "W4",
@@ -126,7 +126,7 @@
      "more": 1
     }
    },
-   "text": "सुदर्शन · SUDARSHAN\nWed 11 Nov · Day report\nRealised +₹1,000.00 · Unrealised ₹0.00 · Net +₹1,000.00 (before charges, est. ₹90.00) · after est. charges +₹910.00\nTrades 1 · won 1, lost 0\nBy strategy: ORB +₹1,000.00 (1)\nCarried overnight: none\nKill switch not read · Daily loss limit not reached\nFills: 2 recorded live; the close check found 1 more fill; the journal is corrected."
+   "text": "सुदर्शन · SUDARSHAN\nWed 11 Nov · Day report\nRealised +₹1,000.00 · Unrealised ₹0.00 · Net +₹1,000.00 (before charges, est. ₹90.00) · net after est. charges +₹910.00\nTrades 1 · won 1, lost 0\nBy strategy: ORB +₹1,000.00 (1)\nCarried overnight: none\nKill switch not read · Daily loss limit not reached\nFills: 2 recorded live; the close check found 1 more fill; the journal is corrected."
   },
   {
    "id": "W5",
@@ -491,7 +491,36 @@
     "fills_recorded": 4,
     "check_at": "15:50"
    },
-   "text": "सुदर्शन · SUDARSHAN\nThu 12 Nov · Day report\nRealised +₹200.00 · Unrealised ₹0.00 · Net +₹200.00 (before charges, est. ₹486.20) · after est. charges −₹286.20\nTrades 2 · won 1, lost 1\nBy strategy: Manual +₹200.00 (2)\nCarried overnight: none\nKill switch off · Daily loss limit not reached\nFills: 4 recorded live; the day's book is checked at 15:50."
+   "text": "सुदर्शन · SUDARSHAN\nThu 12 Nov · Day report\nRealised +₹200.00 · Unrealised ₹0.00 · Net +₹200.00 (before charges, est. ₹486.20) · net after est. charges −₹286.20\nTrades 2 · won 1, lost 1\nBy strategy: Manual +₹200.00 (2)\nCarried overnight: none\nKill switch off · Daily loss limit not reached\nFills: 4 recorded live; the day's book is checked at 15:50."
+  },
+  {
+   "id": "W18",
+   "fn": "eod",
+   "note": "v0.24.0 review L1: Upstox's positions not read at the close: unrealised is not known, so no net after charges is said",
+   "args": {
+    "day": 20261112,
+    "realised_paise": 81250,
+    "unrealised_paise": 0,
+    "charges_est_paise": 8779,
+    "trades": 1,
+    "wins": 1,
+    "losses": 0,
+    "flats": 0,
+    "by_strategy": [
+     {
+      "name": "Manual",
+      "net_paise": 81250,
+      "trades": 1
+     }
+    ],
+    "carried": [],
+    "kill_switch": false,
+    "daily_lock_at": null,
+    "fills_recorded": 3,
+    "check_at": "15:50",
+    "positions_read": false
+   },
+   "text": "सुदर्शन · SUDARSHAN\nThu 12 Nov · Day report\nRealised +₹812.50 · Unrealised ₹0.00 · Net +₹812.50 (before charges, est. ₹87.79)\nTrades 1 · won 1, lost 0\nBy strategy: Manual +₹812.50 (1)\nCarried overnight: none\nKill switch off · Daily loss limit not reached\nFills: 3 recorded live; the day's book is checked at 15:50."
   },
   {
    "id": "F1",

@@ -35,16 +35,25 @@ bought today behind it sells from holdings, which no positions row backs: it is 
 When a fill happened: the moment this service heard it on the stream when it did, else the
 order's and its trades' own times from the books. A working order's time is the book's.
 
-What the fills left (N17.1). The same look says what is held now, on a line after the fill's own
-(the fill's line is never held back for it): "Position closed: ...", "Position turned short: ...,
-you are now short 65." The desk keeps, in memory and for today only, every fill it was told
-(``note``: the stream, part fills too, or the order book after a pause) and what the book showed
-filled after a pause (``learn``), and per instrument the signed quantity the fills told since its
-last look moved. Held before = held now less that. It is said only when the books show exactly the
-fills told, no more and no less (``held_tail``): one the stream has not told yet, or one the books
-have not taken yet, means "before" cannot be read off the books, so nothing is said (the second
-case is looked at again once). Never for a delivery holding on NSE or BSE (holdings are not read),
-nor while one product of the instrument is long and another short, nor in Analyze mode.
+What the fills left (N17.1). The same look says what is held now, on a line after the fill's own,
+in the Pacer's positions lane (outbox.PositionLane), never in the order lane's minute, so a fill's
+own line waits at most one gap behind it (review M2): "Position closed: ...", "Position turned
+short: ..., you are now short 65." The desk keeps, in memory and for today only, every fill it was
+told (``note``: the stream, part fills too, or the order book after a pause) and what the book
+showed filled after a pause (``learn``), and per instrument the signed quantity the fills told
+since its last look moved. Held before = held now less that. It is said only when the books show
+exactly the fills told, no more and no less (``held_tail``): one the stream has not told yet, or
+one the books have not taken yet, means "before" cannot be read off the books, so nothing is said
+(the second case is looked at again once). Never for a delivery holding on NSE or BSE (holdings
+are not read), nor while one product of the instrument is long and another short, nor in Analyze
+mode.
+
+A look that read the books and was not waiting for them to take a fill makes what they show
+filled the base (v0.24.0 review M1), whether it said a line or not: a later fill counts only what
+is new. Else a fill the desk never knew (a part fill before a restart whose trade book could not
+be read, a fill told late or out of order) was counted again with the next one, and "Position
+turned long" said of a position that was never short. A working order whose fill the re-sync could
+not read is not known at all until a look reads it: a fill told for it before then says nothing.
 """
 
 from __future__ import annotations
@@ -352,6 +361,8 @@ class LeftoverDesk:
         # signed units the fills told since its last look moved (None: a side not read).
         self._known: OrderedDict[str, tuple[str, int]] = OrderedDict()
         self._moved: dict[str, int | None] = {}
+        #: Review M1: working orders whose fill the re-sync could not read, until a look reads it.
+        self._doubt: OrderedDict[str, str] = OrderedDict()
         self._day: date | None = None
         self._wake = asyncio.Event()
         self.throttle = Throttle(300.0)
@@ -383,25 +394,43 @@ class LeftoverDesk:
         self._due[key] = _Look(time.monotonic() + SETTLE_S, again=False)
         self._wake.set()
 
-    def learn(self, message: dict) -> None:
+    def learn(self, message: dict, fills_read: bool = True) -> None:
         """N17.1: what the order book shows filled after a pause, known before anything told from
-        now on (a fill it shows that the tracker found new was noted first). Bookkeeping only."""
+        now on (a fill it shows that the tracker found new was noted first). ``fills_read``: False
+        when the trade book could not be read, so a working order's part fill is not known (review
+        M1). Bookkeeping only."""
         update = parse(message)
         if update is None or update.sandbox:
             return
         decision = classify(update, "all")
         key = instrument_key(message.get("exchange"), message.get("symbol"))
         order_id = str(message.get("orderid") or "")
-        if decision and decision[1] and key != ":" and order_id:
+        if key == ":" or not order_id:
+            return
+        if decision and decision[1]:
             self._know(key, order_id, decision[1], None)
+        if fills_read:
+            self._doubt.pop(order_id, None)  # its fill as the books show it is known now
+        elif update.state == "working":
+            self._new_day()
+            self._doubt[order_id] = key
+            self._doubt.move_to_end(order_id)
+            while len(self._doubt) > MAX_HEARD:
+                self._doubt.popitem(last=False)
 
-    def _know(self, key: str, order_id: str, filled: int, side: str | None) -> None:
-        """Keep a fill known. ``side`` None: learned, not told, so it moves nothing."""
+    def _new_day(self) -> None:
+        """Today's fills only: at the first word of a new day, nothing of yesterday is known."""
         today = self.clock().astimezone(IST).date()
         if today != self._day:
             self._known.clear()
             self._moved.clear()
+            self._doubt.clear()
             self._day = today
+
+    def _know(self, key: str, order_id: str, filled: int, side: str | None) -> None:
+        """Keep a fill known. ``side`` None: learned, not told, so it moves nothing. A fill told
+        for an order in doubt moves what cannot be said (review M1)."""
+        self._new_day()
         before = self._known.get(order_id, (key, 0))[1]
         if filled <= before:
             return
@@ -410,7 +439,7 @@ class LeftoverDesk:
         while len(self._known) > MAX_HEARD:
             self._known.popitem(last=False)
         if side is not None:
-            sign = {"BUY": 1, "SELL": -1}.get(side)
+            sign = None if order_id in self._doubt else {"BUY": 1, "SELL": -1}.get(side)
             moved = self._moved.get(key, 0)
             self._moved[key] = (
                 None if sign is None or moved is None else moved + sign * (filled - before)
@@ -475,6 +504,8 @@ class LeftoverDesk:
             unsaid = retry or not judged.matched or not judged.answer["checked"]
             if unsaid and (not look.again or key in self._due) and moved != 0:
                 self._moved[key] = moved
+            if not unsaid:  # review M1: what the books show filled is the base from now on
+                self._settle(key, judged.fills)
             if retry:
                 again[key] = look
             if tail:
@@ -514,6 +545,16 @@ class LeftoverDesk:
         if told:
             self.stats["told"] += sum(1 for alert in told if alert.kind != HELD)
             self.queue(told)
+
+    def _settle(self, key: str, fills: dict[str, int | None]) -> None:
+        """Review M1: each order's fill as the books show it is known (never lowered), and no
+        longer in doubt; one the books cannot tell stays as it was."""
+        for order_id, filled in fills.items():
+            if filled is None:
+                continue
+            if filled:
+                self._know(key, order_id, filled, None)
+            self._doubt.pop(order_id, None)
 
     def _forget(self, keys) -> None:
         """N17.1: what these instruments' fills moved will not be said (no further look), unless a

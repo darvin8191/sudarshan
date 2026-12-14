@@ -1,4 +1,4 @@
-"""Report words and the family line (JA7): vectors W1-W17 and F1-F10, and the rules on every word."""
+"""Report words and the family line (JA7): vectors W1-W18 and F1-F10, and the rules on every word."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ def test_the_two_samples_are_the_designs_own_text():
         "सुदर्शन · SUDARSHAN\n"
         "Mon 9 Nov · Day report\n"
         "Realised +₹4,312.50 · Unrealised −₹600.00 · Net +₹3,712.50 (before charges, est. ₹486.20)"
-        " · after est. charges +₹3,226.30\n"
+        " · net after est. charges +₹3,226.30\n"
         "Trades 6 · won 3, lost 2, 1 flat\n"
         "By strategy: ORB +₹2,900.00 (2) · Manual +₹812.50 (4)\n"
         "Carried overnight: 1 position (NIFTY 25000 PE, 65)\n"
@@ -49,16 +49,18 @@ def test_the_two_samples_are_the_designs_own_text():
 
 @pytest.mark.parametrize("vec", [v for v in VECTORS if v["fn"] == "eod"], ids=lambda v: v["id"])
 def test_the_day_report_says_the_net_after_charges_beside_the_gross(vec):
-    """N17.2 (design F12): the subtraction is not left to the reader. Fails on the old words."""
+    """N17.2 (design F12): the subtraction is not left to the reader. Fails on the old words.
+    Review L1: with Upstox's positions not read at the close, unrealised is not known, and neither
+    is a net after charges (W18)."""
     args = vec["args"]
     net = args["realised_paise"] + args["unrealised_paise"]
     line = vec["text"].split("\n")[2]
     before = f"Net {words.rupees(net, True)} (before charges, est. {words.rupees(args['charges_est_paise'])})"
-    if args["charges_est_paise"]:
+    if args["charges_est_paise"] and args.get("positions_read", True):
         after = words.rupees(net - args["charges_est_paise"], True)
-        assert line.endswith(f"{before} · after est. charges {after}")
+        assert line.endswith(f"{before} · net after est. charges {after}")
     else:
-        assert line.endswith(before)  # no charges, nothing to take off
+        assert line.endswith(before)  # no charges, nothing to take off, or no net to take it off
 
 
 def test_the_required_cases_exist():

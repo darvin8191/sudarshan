@@ -399,7 +399,7 @@ def test_outside_the_session_a_screen_reads_once_and_nothing_else_reads():
         books.screen(sock, member(), "positions")
         await settle(books)
         clock.at = ist(MONDAY, 15, 40, 20)  # open across the close: read once more after it
-        assert books.step() == 1
+        assert books.step() == 2  # its positions, and the orders for each card's stop (N17.3)
         await settle(books)
         for minutes in (2, 30, 120):
             clock.at = ist(MONDAY, 15, 40, 20) + minutes * 60_000
@@ -407,13 +407,14 @@ def test_outside_the_session_a_screen_reads_once_and_nothing_else_reads():
             assert nudges.nudged("orders", False, clock()) is False
             books.screen(sock, member(), "positions")
         await asyncio.sleep(0.01)
-        assert len(client.reads()) == 2
+        assert len(client.reads("positions")) == len(client.reads("orders")) == 2
         evening = Clock(ist(MONDAY, 19))
         later, later_client = shelf(evening)
-        later.screen(Sock(), member(), "positions")  # nothing kept yet: one read
+        later.screen(Sock(), member(), "positions")  # nothing kept yet: one read of each
         await settle(later)
         evening.at += 3_600_000
-        assert later.step() == 0 and len(later_client.reads()) == 1
+        assert later.step() == 0 and len(later_client.reads("positions")) == 1
+        assert len(later_client.reads()) == 2
 
     run(go())
 
@@ -450,7 +451,7 @@ def test_a_sandbox_nudge_reads_nothing_and_marks_nothing():
         assert nudges.nudged("orders", True, clock()) is False
         assert nudges.nudged("holdings", True, clock()) is False
         await asyncio.sleep(0.05)
-        assert len(client.reads()) == 1 and books.dirty_at == {}
+        assert len(client.reads()) == 2 and books.dirty_at == {}  # the screen's positions, orders
 
     run(go())
 
@@ -468,14 +469,15 @@ def test_nudges_read_at_once_then_at_most_once_a_window_with_the_last_one_follow
         began = time.monotonic()
         assert nudges.nudged("orders", False, clock()) is True
         await settle(books)
-        assert len(client.reads()) == 2  # the screen's read and the nudge's, at once
+        assert len(client.reads("positions")) == 2  # the screen's read and the nudge's, at once
         for _ in range(5):
             nudges.nudged("orders", False, clock())
             await asyncio.sleep(0.02)
-        assert len(client.reads()) == 2  # the burst waits for the end of the window
+        assert len(client.reads("positions")) == 2  # the burst waits for the end of the window
         await asyncio.sleep(0.45)
         await settle(books)
-        assert len(client.reads()) == 3 and time.monotonic() - began >= 0.29
+        assert len(client.reads("positions")) == 3 and time.monotonic() - began >= 0.29
+        assert len(client.reads("orders")) == 3  # the screen shows them too (N17.3), alike
         await nudges.close()
 
     run(go())
@@ -491,7 +493,8 @@ def test_a_nudge_storm_starts_a_read_of_a_part_at_most_once_a_window():
         original = books.read_shown
 
         def counted(part):
-            starts.append(time.monotonic())
+            if part == "positions":  # the orders the screen shows too (N17.3) read alike
+                starts.append(time.monotonic())
             return original(part)
 
         books.read_shown = counted
@@ -529,7 +532,7 @@ def test_each_member_reads_as_themselves_and_every_socket_of_theirs_is_told():
         assert by_member[(1, "positions")] == privacy.mask_of(["funds"])
         assert by_member[(2, "positions")] == privacy.mask_of(CATEGORIES)
         both = [{"type": "book", "part": part, "read_at": clock()}
-                for part in ("holdings", "positions")]  # fmt: skip
+                for part in ("holdings", "orders", "positions")]  # fmt: skip
         # FD2: every socket of the member who may see the part, whatever screen it shows
         assert sorted(a.of("book"), key=str) == sorted(b.of("book"), key=str) == both
         assert c.of("book") == [{"type": "book", "part": "positions", "read_at": clock()}]
@@ -712,7 +715,8 @@ def test_m3_an_open_screen_empties_and_its_socket_is_told_without_a_page_asking(
         books.after_read.append(lambda member_id, part, kept: told.append((part, kept.state)))
         books.screen(sock, who, "positions")
         await settle(books)
-        assert books.keys(1) == {position()["instrument_key"]} and told == [("positions", "ok")]
+        told_of = lambda: [state for part, state in told if part == "positions"]  # noqa: E731
+        assert books.keys(1) == {position()["instrument_key"]} and told_of() == ["ok"]
         assert client.ops()[:2] == ["shares_for_viewer", "upstox_book"]  # asked before the read
         books.step()
         await settle(books)
@@ -725,7 +729,7 @@ def test_m3_an_open_screen_empties_and_its_socket_is_told_without_a_page_asking(
         clock.at += 1_000
         books.step()
         await settle(books)
-        assert told[1] == ("positions", "not_shared") and books.keys(1) == set()
+        assert told_of()[1] == "not_shared" and books.keys(1) == set()
         books.step()  # the re-sync reads the part again: the portfolio's own refusal is kept
         await settle(books)
         view = books.book_of(who, "positions", clock())
@@ -989,6 +993,108 @@ def test_what_no_screen_shows_is_forgotten_after_six_hours():
         books.step()
         await settle(books)
         assert (9, "holdings") not in books.memory and (1, "positions") in books.memory
+
+    run(go())
+
+
+# ---- N17.3: each card's stop follows an order within about ten seconds (v0.24.0 review M3) ----
+def stop_row() -> dict:
+    return {"order_id": "s1", "instrument_key": "NSE_EQ|SYNTH0000001", "symbol": "SYNTH1",
+            "exchange": "NSE", "product": "I", "transaction_type": "SELL", "order_type": "SL",
+            "status": "trigger pending", "qty_u": 100_000, "price_u": 870_000,
+            "trigger_price_u": 880_000, "placed_at": 1}  # fmt: skip
+
+
+async def stop_trail(gap_s: float, lags: tuple[float, ...]) -> float | None:
+    """The owner buys at 10:00:30 (a nudge) and places a stop ``gap_s`` later (another nudge),
+    on a clock moved by hand in 0.1 s steps. The member's Positions screen is open; its page reads
+    the orders as useBook.ts does: after every book message for the positions or the orders
+    (``lags[i]`` seconds after the i-th read, the message's trip and the page's request), and on
+    its own 45 s timer. The nudge window's deferred read runs on the same clock. How long after
+    the stop was placed the page first shows it (None: not within two minutes)."""
+    t0 = ist(MONDAY, 10)
+    clock = Clock(t0)
+    rows = {"positions": [position()], "orders": []}
+    books, client = shelf(clock, rows)
+    nudges = Nudges(books, clock=clock)
+    who = member()
+    books.screen(Sock(), who, "positions")
+    await settle(books)
+    shown: list[tuple[int, list]] = []
+    asked = {"at": t0}
+
+    async def page_asks() -> None:
+        asked["at"] = clock()
+        await books._fresh(who, "orders", clock())
+        shown.append((clock(), books.book_of(who, "orders", clock())["rows"]))
+
+    await page_asks()
+    events, deferred, lag_i = [(30.0, "fill"), (30.0 + gap_s, "stop")], {}, 0
+    seen = len(client.reads("positions")) + len(client.reads("orders"))
+    t = 0.0
+    while t <= 30.0 + gap_s + 120.0:
+        clock.at = t0 + round(t * 1000)
+        while events and events[0][0] <= t + 1e-9:
+            _, what = events.pop(0)
+            if what == "stop":
+                rows["orders"] = [stop_row()]
+            nudges.nudged("orders", False, clock())
+            for part, task in list(nudges._waiting.items()):  # the window's end, on this clock
+                task.cancel()
+                del nudges._waiting[part]
+                deferred[part] = nudges._last[part] + nudges.every_ms
+        for part, due_at in list(deferred.items()):
+            if clock() >= due_at:
+                del deferred[part]
+                nudges._go(part)
+        books.step()
+        await settle(books)
+        now = len(client.reads("positions")) + len(client.reads("orders"))
+        if now > seen:  # a book message reached the page: it asks for the orders again
+            seen = now
+            clock.at += round(lags[min(lag_i, len(lags) - 1)] * 1000)
+            lag_i += 1
+            await page_asks()
+            clock.at = t0 + round(t * 1000)
+        elif clock() - asked["at"] >= 45_000:
+            await page_asks()
+        t = round(t + 0.1, 1)
+    await nudges.close()
+    await books.close()
+    first = next((at for at, found in shown if found), None)
+    return None if first is None else round((first - t0) / 1000 - 30.0 - gap_s, 1)
+
+
+@pytest.mark.parametrize("gap_s", [3.0, 5.0, 9.0, 12.0])
+@pytest.mark.parametrize("lags", [(0.4, 0.4), (0.3, 0.5), (0.5, 0.3)])
+def test_a_stop_placed_after_a_fill_reaches_the_positions_screen_within_about_ten_s(gap_s, lags):
+    """Review M3: the Positions screen read only the positions, so an order's nudge never read
+    the orders; the page asked for them after each positions read, and one asked within ten
+    seconds of the last read got the old copy with nothing reading them again: a stop placed 3 s
+    after the fill showed 45 to 52 s later (old code, the reviewer's probe). The screen shows the
+    orders now: the nudge window's read takes the stop, and the page is told."""
+    trail = asyncio.run(stop_trail(gap_s, (0.4, *lags)))
+    assert trail is not None and trail <= 10.5, trail
+
+
+def test_a_member_not_shown_orders_reads_none_on_the_positions_screen():
+    async def go():
+        clock = Clock(ist(MONDAY, 10))
+        books, client = shelf(clock, {"positions": [position()], "orders": [stop_row()]})
+        nudges = Nudges(books, clock=clock)
+        who = member(shown={**VIEWER, "orders": False})
+        books.screen(Sock(), who, "positions")
+        await settle(books)
+        clock.at += 30_000
+        nudges.nudged("orders", False, clock())
+        await settle(books)
+        clock.at += 45_000
+        books.step()
+        await settle(books)
+        await books._fresh(who, "orders", clock())
+        assert books.book_of(who, "orders", clock())["state"] == "not_shared"
+        assert len(client.reads("positions")) == 3 and client.reads("orders") == []
+        await nudges.close()
 
     run(go())
 

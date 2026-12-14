@@ -18,7 +18,7 @@ from alerts_fakes import API_KEY, OWNER, FakeOpenAlgo, RunningClock, ist, wait_u
 
 from sudarshan.alerts import notices, outbox
 from sudarshan.alerts.notices import LanePace
-from sudarshan.alerts.outbox import MARKET, NOTICES, ORDERS, REPORTS, SIGNALS, Pacer
+from sudarshan.alerts.outbox import MARKET, NOTICES, ORDERS, POSITIONS, REPORTS, SIGNALS, Pacer
 from sudarshan.alerts.owner import Owner
 from sudarshan.alerts.service import AlertService
 from sudarshan.common import pacer as common
@@ -32,12 +32,14 @@ def slots(pacer: Pacer, lane: str) -> list[float]:
 
 def test_the_lanes_and_their_order_of_service():
     pacer = Pacer()
-    assert list(pacer.lanes) == [ORDERS, MARKET, SIGNALS, NOTICES, REPORTS]
-    assert (ORDERS, MARKET, SIGNALS, NOTICES, REPORTS) == (
-        "orders", "market", "signals", "notices", "reports",
+    assert list(pacer.lanes) == [ORDERS, POSITIONS, MARKET, SIGNALS, NOTICES, REPORTS]
+    assert (ORDERS, POSITIONS, MARKET, SIGNALS, NOTICES, REPORTS) == (
+        "orders", "positions", "market", "signals", "notices", "reports",
     )  # fmt: skip
     assert isinstance(pacer, common.Pacer)
     assert pacer.lanes[ORDERS].yields_to == ()
+    assert pacer.lanes[POSITIONS].yields_to == (ORDERS,)  # N17.1, review M2
+    assert set(pacer.reserved) == {ORDERS}  # positions is outside the order lane's share
     assert pacer.lanes[MARKET].yields_to == (ORDERS,)
     assert pacer.lanes[SIGNALS].yields_to == (ORDERS,)
     assert [other for other, _ in pacer.lanes[SIGNALS].yields_after] == [MARKET]
@@ -49,6 +51,7 @@ def test_the_caps_a_minute():
     assert (outbox.PER_MINUTE, outbox.MARKET_PER_MINUTE) == (20, 12)
     assert (outbox.NOTICES_PER_MINUTE, outbox.REPORTS_PER_MINUTE) == (1, 4)
     assert (outbox.SIGNALS_PER_MINUTE, outbox.SIGNALS_YIELD_MARKET_S) == (4, 20.0)
+    assert (outbox.POSITIONS_PER_MINUTE, outbox.POSITIONS_MAX_WAIT_S) == (4, 60.0)
     assert notices.NOTICES_PER_MINUTE == 1  # the notice lane's cap stays in notices.py
 
 
@@ -88,9 +91,9 @@ def test_the_order_lane_keeps_at_least_eight_a_minute_whatever_the_others_do(fas
     assert pacer.allowed_at(ORDERS) > time.monotonic() + 900  # the 20 are used
 
 
-def test_the_gap_holds_across_all_five_lanes(monkeypatch):
+def test_the_gap_holds_across_every_lane(monkeypatch):
     monkeypatch.setattr(outbox, "MIN_GAP_S", 1.1)
-    lanes = (ORDERS, MARKET, SIGNALS, NOTICES, REPORTS)
+    lanes = (ORDERS, POSITIONS, MARKET, SIGNALS, NOTICES, REPORTS)
     for lane in lanes:
         pacer = Pacer()
         pacer.took(lane)
@@ -104,7 +107,7 @@ def test_a_waiting_order_alert_holds_back_every_other_lane():
     assert not any(pacer.blocked(lane) for lane in pacer.lanes)
     pacer.orders_waiting = lambda: True
     blocked = [lane for lane in pacer.lanes if pacer.blocked(lane)]
-    assert blocked == [MARKET, SIGNALS, NOTICES, REPORTS]
+    assert blocked == [POSITIONS, MARKET, SIGNALS, NOTICES, REPORTS]
     assert pacer.orders_waiting() is True
     pacer.orders_waiting = lambda: False
     assert not any(pacer.blocked(lane) for lane in pacer.lanes)
@@ -354,3 +357,149 @@ def test_signals_share_the_twelve_slots_the_order_lane_leaves(monkeypatch):
         assert pacer.allowed_at(ORDERS) <= clock.now
         pacer.took(ORDERS)
     assert pacer.allowed_at(ORDERS) > clock.now
+
+
+# ---- the positions lane (N17.1, v0.24.0 review M2) -------------------------------------------
+
+
+def burst(clock: Clock, *, held_lane: str, fill_every: float, fills: int, market_every=None):
+    """The owner bot's Pacer, its real numbers, on a moved clock: a fill every ``fill_every`` s,
+    its own line ready COALESCE_S later and what it left (the look's line) 2.6 s later, in
+    ``held_lane``; market alerts every ``market_every`` s. Each lane takes a slot when the Pacer
+    gives it one and sends every line it has waiting in one message. Returns how long each fill's
+    own line waited, and the order lane's starts."""
+    pacer = owner_pacer(clock)
+    pending: dict[str, list[tuple[float, str]]] = {ORDERS: [], POSITIONS: [], MARKET: []}
+    for lane in pending:
+        pacer.set_waiting(lane, lambda lane=lane: bool(pending[lane]))
+    events = []
+    for n in range(fills):
+        at = 30.0 + n * fill_every
+        events += [(at + outbox.COALESCE_S, ORDERS, "fill"), (at + 2.6, held_lane, "held")]
+    t = 0.0
+    while market_every and t < 30.0 + fills * fill_every + 60.0:
+        events.append((t, MARKET, "market"))
+        t += market_every
+    events.sort()
+    start, waits, order_starts = clock.now, [], 0
+    end = start + 30.0 + fills * fill_every + 120.0
+    while clock.now < end:
+        while events and start + events[0][0] <= clock.now:
+            ready, lane, kind = events.pop(0)
+            pending[lane].append((start + ready, kind))
+        for lane in (ORDERS, POSITIONS, MARKET):
+            if pending[lane] and not pacer.blocked(lane) and pacer.allowed_at(lane) <= clock.now:
+                batch, pending[lane] = pending[lane], []
+                pacer.took(lane)
+                order_starts += lane == ORDERS
+                waits += [clock.now - ready for ready, kind in batch if kind == "fill"]
+                break
+        clock.now = round(clock.now + 0.05, 2)
+    assert not any(pending.values())
+    return waits, order_starts
+
+
+@pytest.mark.parametrize(
+    "fill_every, market_every", [(3.75, None), (5.0, None), (8.0, 4.0), (12.0, 4.0)],
+    ids=["16-fills-a-minute", "12-a-minute", "7.5-a-minute-market-every-4s",
+         "5-a-minute-market-every-4s"],
+)  # fmt: skip
+def test_a_burst_of_fills_keeps_each_fill_line_s_wait_within_one_gap(fill_every, market_every):
+    """Review M2: in the order lane, what each fill left spent the order lane's minute, so a
+    fill's own line waited for a slot: 10 s at 12 fills a minute, 4 s at 7.5 a minute and 1.7 s
+    at 5 a minute with market alerts every 4 s (the reviewer's simulation; each case here runs it
+    with held_lane=ORDERS first). In its own lane it waits at most one gap behind a Position
+    line, up to 16 fills a minute for two minutes (the 20 a minute less the lane's 4), and the
+    order lane starts one message per fill."""
+    fills = 32
+    waits, _starts = burst(Clock(), held_lane=ORDERS, fill_every=fill_every, fills=fills,
+                           market_every=market_every)  # fmt: skip
+    assert max(waits) > outbox.MIN_GAP_S + 0.5  # what the order lane did before
+    waits, starts = burst(Clock(), held_lane=POSITIONS, fill_every=fill_every, fills=fills,
+                          market_every=market_every)  # fmt: skip
+    assert len(waits) == fills and max(waits) <= outbox.MIN_GAP_S + 0.06, max(waits)
+    assert starts == fills
+
+
+def test_the_positions_lane_takes_four_a_minute_from_the_shared_twelve(monkeypatch):
+    monkeypatch.setattr(outbox, "MIN_GAP_S", 0.0)
+    clock = Clock()
+    pacer = owner_pacer(clock)
+    for _ in range(4):
+        assert pacer.allowed_at(POSITIONS) <= clock.now
+        pacer.took(POSITIONS)
+    assert pacer.allowed_at(POSITIONS) > clock.now  # its own four
+    for _ in range(8):
+        pacer.took(MARKET)
+    assert pacer.allowed_at(MARKET) > clock.now  # 4 + 8: the twelve the lanes share are used
+    for _ in range(8):
+        assert pacer.allowed_at(ORDERS) <= clock.now  # and the order lane still has its eight
+        pacer.took(ORDERS)
+
+
+def held(key: str, line: str):
+    from sudarshan.alerts.orders import Alert
+
+    return Alert(f"held:{key}", "held", 0, line, ist(2026, 10, 21, 10, 40))
+
+
+def test_position_lines_wait_for_order_alerts_and_go_together_newest_first_kept():
+    async def scenario():
+        sent: list[str] = []
+
+        async def send(text):
+            sent.append(text)
+            return outbox.SENT
+
+        pacer = Pacer()
+        orders = {"waiting": True}
+        pacer.orders_waiting = lambda: orders["waiting"]
+        lane = outbox.PositionLane(send, pacer)
+        task = asyncio.create_task(lane.run())
+        try:
+            lane.add([held("NFO:A", "Position larger: A, you now hold 130.")])
+            lane.add([held("NFO:B", "Position closed: B.")])
+            lane.add([held("NFO:A", "Position closed: A.")])  # A's newest replaces its line
+            assert pacer.waiting(POSITIONS)
+            await asyncio.sleep(0.5)
+            assert sent == []  # an order alert waits: no slot is taken
+            orders["waiting"] = False
+            await wait_until(lambda: sent)
+            assert sent[0].split("\n")[1:-1] == ["Position closed: B.", "Position closed: A."]
+            assert slots(pacer, POSITIONS) and not slots(pacer, ORDERS)
+            assert lane.stats["messages"] == 1 and lane.stats["lines"] == 2
+            assert not pacer.waiting(POSITIONS)
+        finally:
+            await cancel_and_wait(task)
+
+    asyncio.run(scenario())
+
+
+def test_a_position_line_that_finds_no_slot_in_time_is_dropped(monkeypatch):
+    monkeypatch.setattr(outbox, "POSITIONS_MAX_WAIT_S", 0.3)
+    monkeypatch.setattr(outbox, "MIN_GAP_S", 0.01)
+
+    async def scenario():
+        sent: list[str] = []
+        answers = [outbox.RETRY]
+
+        async def send(text):
+            sent.append(text)
+            return answers.pop(0) if answers else outbox.SENT
+
+        monkeypatch.setattr(outbox, "RETRY_S", (0.05,))
+        pacer = Pacer()
+        lane = outbox.PositionLane(send, pacer)
+        task = asyncio.create_task(lane.run())
+        try:
+            lane.add([held("NFO:A", "Position closed: A.")])  # OpenAlgo busy once, then sent
+            await wait_until(lambda: lane.stats["messages"] == 1)
+            assert len(sent) == 2
+            pacer.orders_waiting = lambda: True  # order alerts hold every slot from now on
+            lane.add([held("NFO:B", "Position closed: B.")])
+            await wait_until(lambda: lane.stats["dropped"] == 1)
+            assert len(sent) == 2 and len(lane) == 0 and not pacer.waiting(POSITIONS)
+        finally:
+            await cancel_and_wait(task)
+
+    asyncio.run(scenario())

@@ -51,12 +51,12 @@ from sudarshan.tasks import cancel_and_wait
 from . import __version__, loopback, messages
 from .config import ConfigError, Settings, setup_logging, switched_off
 from .health import health_document  # M18.1: the health document (served by the market API)
-from .leftover import LeftoverDesk  # M5.20: a closing order left working, told once
+from .leftover import HELD, LeftoverDesk  # M5.20: a closing order left working, told once
 from .market.config import MarketSettings, feed_url_of, http_port_of, market_on  # M10.1
 from .notices import LanePace, NoticeDesk  # M18.x: the server's own notices (deploy, backup)
 from .nudge import NudgeSender, is_sandbox, nudge_kind, receivers_for
 from .orders import Alert, OrderTracker
-from .outbox import OpenAlgoTelegram, Outbox, Pacer, Throttle
+from .outbox import OpenAlgoTelegram, Outbox, Pacer, PositionLane, Throttle
 from .owner import Owner, OwnerError, load_openalgo_modules, prepare_openalgo_env, read_owner
 from .reports_desk import (  # M15.7: the journal's reports
     ORDER_ALERTS_OFF,
@@ -142,6 +142,7 @@ class AlertService:
         self.store: Store | None = None
         self.tracker: OrderTracker | None = None
         self.outbox: Outbox | None = None
+        self.positions: PositionLane | None = None  # N17.1: what a fill left, its own lane (M2)
         self.notices: NoticeDesk | None = None  # M18.x
         self.nudges: NudgeSender | None = None  # Y17: "orders changed" to the family and journal
         self.reports: ReportDesk | None = None  # M15.7: the journal's reports, as the journal says
@@ -178,6 +179,9 @@ class AlertService:
                 self.settings.openalgo_url, client, lambda: self.owner, self._reload_owner
             )
             self.outbox = Outbox(telegram.send, self.clock, self.pacer)
+            # N17.1 (review M2): what a fill left of its position goes in a lane of its own, so
+            # it never spends the order lane's minute (outbox.POSITIONS_PER_MINUTE)
+            self.positions = PositionLane(telegram.send, self.outbox.pacer)
             log.info(
                 "sudarshan-alerts %s: window %s, cancellations %s, sandbox %s",
                 __version__, self._window_text(), self.settings.cancelled,
@@ -185,6 +189,7 @@ class AlertService:
             )  # fmt: skip
             sender = asyncio.create_task(self.outbox.run(), name="order alerts: Telegram")
             ticker = asyncio.create_task(self._tick(), name="order alerts: clock")
+            positions = asyncio.create_task(self.positions.run(), name="order alerts: positions")
             # M5.20: after a fill, one look at the books on a task of its own (leftover.py); the
             # fill is queued before it starts, and its notice goes after any order alert.
             self.leftovers = LeftoverDesk(self.store, self._read_held, self._queue, self.clock)
@@ -245,7 +250,9 @@ class AlertService:
                 if nudger is not None:
                     await self.nudges.close()
                 # A cancel lost in httpx is sent again (M15.7: the report desk's task too).
-                await cancel_and_wait(sender, ticker, notices, nudger, reports, signals, leftovers)
+                await cancel_and_wait(
+                    sender, ticker, notices, nudger, reports, signals, leftovers, positions
+                )
                 self.store.close()
                 self._set_state("stopped")
 
@@ -554,7 +561,8 @@ class AlertService:
                 found += alerts
                 if books.live:  # M5.20: a fill found later may have left an order working
                     self._note_fill(message, alerts, heard=False)
-                    self._learn(message)  # N17.1: after the note, so a new fill counts as told
+                    # N17.1: after the note, so a new fill counts as told
+                    self._learn(message, books.fills_read)
         if books is None:
             book = "unreadable"
         elif books.live:
@@ -620,13 +628,14 @@ class AlertService:
             self._throttle(logging.ERROR, "leftover", "a fill could not be noted for a check")
             log.debug("leftover note failed", exc_info=True)
 
-    def _learn(self, message: dict) -> None:
+    def _learn(self, message: dict, fills_read: bool = True) -> None:
         """N17.1: what the order book showed filled after a pause, so a fill told later can say
-        what it left. Only a note in memory; it must never cost an alert either."""
+        what it left (``fills_read`` False: the trade book was not read, review M1). Only a note
+        in memory; it must never cost an alert either."""
         if self.leftovers is None:
             return
         try:
-            self.leftovers.learn(message)
+            self.leftovers.learn(message, fills_read)
         except Exception:
             self._throttle(logging.ERROR, "learn", "the order book's fills could not be noted")
             log.debug("leftover learn failed", exc_info=True)
@@ -663,6 +672,12 @@ class AlertService:
         if alerts:
             apart = ("gap", *messages.AFTER_ORDER_ALERTS)  # counted by their own desks
             self.stats["alerts"] += sum(1 for alert in alerts if alert.kind not in apart)
+            if self.positions is not None and all(alert.kind == HELD for alert in alerts):
+                # N17.1 (review M2): what fills left goes in its own lane, never the order lane's
+                # minute. Beside a notice of the same look it rides in the notice's message, as
+                # before, and takes no slot of its own.
+                self.positions.add(alerts)
+                return
             self.outbox.add(alerts)
 
     # ---- state ---------------------------------------------------------------------------------

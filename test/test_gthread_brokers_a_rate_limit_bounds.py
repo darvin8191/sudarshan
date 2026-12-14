@@ -413,6 +413,18 @@ def test_a_refused_position_read_fails_the_smart_order_and_sends_nothing(
     _assert_trader_sentence(data["message"])
 
 
+def _no_price_protection_quote(monkeypatch, order_api):
+    """The order's payload without its price-protection quote. transform_data reads a MARKET
+    order's quote from the broker before the order limiter is asked; that read reached the
+    broker's host from CI, which answered a 504 after 61 s (run 49180785858), by when the
+    limiter's reserved minute had passed and the order was sent instead of refused."""
+    monkeypatch.setattr(
+        order_api,
+        "transform_data",
+        lambda data, token, auth: {"exch": data["exchange"], "qty": data["quantity"]},
+    )
+
+
 def test_flattrade_refused_orders_are_reported_not_squared_off(gthread, monkeypatch):
     from broker.flattrade.api import order_api
 
@@ -426,6 +438,7 @@ def test_flattrade_refused_orders_are_reported_not_squared_off(gthread, monkeypa
     monkeypatch.setattr(order_api, "get_positions", lambda auth: positions)
     monkeypatch.setattr(order_api, "get_symbol", lambda token, exch: f"SYM{token}")
     monkeypatch.setattr(order_api, "get_token", lambda symbol, exchange: "1")
+    _no_price_protection_quote(monkeypatch, order_api)
 
     body, status = order_api.close_all_positions("k", "tok")
 
@@ -445,6 +458,7 @@ def test_flattrade_order_placement_refusal_sends_nothing(gthread, monkeypatch):
         order_api, "get_httpx_client", lambda: SimpleNamespace(post=lambda *a, **k: sent.append(a))
     )
     monkeypatch.setattr(order_api, "get_token", lambda symbol, exchange: "1")
+    _no_price_protection_quote(monkeypatch, order_api)
 
     res, data, orderid = order_api.place_order_api(
         {

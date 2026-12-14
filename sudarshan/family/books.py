@@ -66,10 +66,13 @@ from .portfolio_client import WORDS, PortfolioClient, Refusal
 
 log = logging.getLogger("sudarshan.family")
 
-#: The parts each screen shows (the phone names its screen on the socket).
+#: The parts each screen shows (the phone names its screen on the socket). Positions shows the
+#: orders too (N17.3: each card's stop, for a member who may see orders): so an order's nudge reads
+#: them at once, and a stop placed soon after a fill is read when the nudge window ends (v0.24.0
+#: review M3; it had waited for the page's next 45 s re-read).
 SCREEN_PARTS: dict[str, tuple[str, ...]] = {
     "dashboard": ("positions", "funds"),
-    "positions": ("positions",),
+    "positions": ("positions", "orders"),
     "holdings": ("holdings",),
     "orders": ("orders",),
     "trades": ("trades",),
