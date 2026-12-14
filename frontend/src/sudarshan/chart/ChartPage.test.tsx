@@ -249,9 +249,11 @@ vi.mock('@/components/trading/PlaceOrderDialog', () => ({
     exchange: string
     priceType?: string
     price?: number
+    heldNote?: string
   }) =>
     props.open ? (
       <div role="dialog" aria-label="Order ticket">
+        {props.heldNote && <p data-testid="ticket-held-note">{props.heldNote}</p>}
         {[
           props.action,
           props.symbol,
@@ -2084,6 +2086,53 @@ describe('the lines of the charted instrument (C5)', () => {
     })
   })
 
+  // v0.25.0: an order on something already held uses its product; the chart has no sheet before
+  // its ticket, so the ticket says what is held.
+  it('opens Buy and Sell on a held instrument in the product that holds it, saying so in the ticket', async () => {
+    const { tradingApi } = await import('@/api/trading')
+    fakes.positions = [HELD]
+    await opened('/chart/NSE/SBIN')
+    await waitFor(() => expect(tradingApi.getPositions).toHaveBeenCalled())
+    const sell = await screen.findByRole('button', { name: 'SELL' })
+    await waitFor(() => expect(sell).toBeEnabled())
+    await waitFor(() => expect(screen.queryByTestId('chart-lines')).not.toBeNull())
+    await userEvent.click(sell)
+    const ticket = screen.getByRole('dialog', { name: 'Order ticket' })
+    expect(ticket).toHaveTextContent('SELL SBIN NSE MIS 1 chart-trading MARKET no price')
+    expect(within(ticket).getByTestId('ticket-held-note')).toHaveTextContent(
+      'You hold +10 (MIS): its ticket opens in MIS.'
+    )
+
+    // A Place is read back into the books 2.5 s later, with no order event to do it. The reads
+    // are timed, not counted: an earlier test's modify leaves its own confirm read behind, which
+    // lands on this shared fake before 2.5 s.
+    const reads: number[] = []
+    let from = 0
+    vi.mocked(tradingApi.getPositions).mockImplementation(async () => {
+      reads.push(Date.now() - from)
+      return { status: 'success', data: fakes.positions } as never
+    })
+    from = Date.now()
+    await userEvent.click(within(ticket).getByRole('button', { name: 'Place order' }))
+    await waitFor(() => expect(reads.some((at) => at >= 2400)).toBe(true), { timeout: 4000 })
+    expect(reads.filter((at) => at >= 2400)).toHaveLength(1)
+    vi.mocked(tradingApi.getPositions).mockImplementation(async () => ({
+      status: 'success',
+      data: fakes.positions as never,
+    }))
+  })
+
+  it('opens an instrument not held exactly as before, with no word of holdings', async () => {
+    fakes.positions = [{ ...HELD, symbol: 'INFY' }]
+    await opened('/chart/NSE/SBIN')
+    const buy = await screen.findByRole('button', { name: 'BUY' })
+    await waitFor(() => expect(buy).toBeEnabled())
+    await userEvent.click(buy)
+    const ticket = screen.getByRole('dialog', { name: 'Order ticket' })
+    expect(ticket).toHaveTextContent('BUY SBIN NSE CNC 1 chart-trading MARKET no price')
+    expect(within(ticket).queryByTestId('ticket-held-note')).toBeNull()
+  })
+
   it('reads no book for an index, and draws no line on it', async () => {
     const { tradingApi } = await import('@/api/trading')
     vi.mocked(tradingApi.getPositions).mockClear()
@@ -2314,6 +2363,41 @@ describe("the index's options under its chart (M4.15, N13.2)", () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(screen.getByLabelText('Location')).toHaveTextContent('/chart/NSE_INDEX/NIFTY')
     expect(document.querySelectorAll('[data-atm-leg]')).toHaveLength(2)
+  })
+
+  // v0.25.0: the strip's sheet reads the positions while the strip shows its legs.
+  it('opens a leg held in NRML in NRML from the strip’s sheet, says so, and reads the positions once', async () => {
+    await listed()
+    const { tradingApi } = await import('@/api/trading')
+    const { symbolOf } = await import('@/sudarshan/options/fixtures')
+    const call = symbolOf(25_900, 'CE')
+    fakes.positions = [{ symbol: call, exchange: 'NFO', product: 'NRML', quantity: 65 }]
+    vi.mocked(tradingApi.getPositions).mockClear()
+    vi.mocked(tradingApi.getOrders).mockClear()
+    await opened('/chart/NSE_INDEX/NIFTY')
+    await waitFor(() => expect(document.querySelectorAll('[data-atm-leg]')).toHaveLength(2))
+    await waitFor(() => expect(tradingApi.getPositions).toHaveBeenCalledTimes(1))
+    expect(tradingApi.getOrders).not.toHaveBeenCalled()
+    await userEvent.click(document.querySelector(`[data-atm-leg="${call}"]`) as HTMLElement)
+    let sheet = await screen.findByRole('dialog', { name: 'NIFTY 25,900' })
+    await waitFor(() =>
+      expect(sheet).toHaveTextContent('You hold CE +65 (NRML): its ticket opens in NRML.')
+    )
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Sell CE' }))
+    expect(screen.getByRole('dialog', { name: 'Order ticket' })).toHaveTextContent(
+      `SELL ${call} NFO NRML 65 chart-trading MARKET no price`
+    )
+    fireEvent.click(screen.getByText('Phone back'))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    // The put is not held: the request it always opened.
+    await userEvent.click(document.querySelector(`[data-atm-leg="${call}"]`) as HTMLElement)
+    sheet = await screen.findByRole('dialog', { name: 'NIFTY 25,900' })
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Sell PE' }))
+    expect(screen.getByRole('dialog', { name: 'Order ticket' })).toHaveTextContent(
+      `SELL ${symbolOf(25_900, 'PE')} NFO MIS 65 chart-trading MARKET no price`
+    )
+    expect(tradingApi.getPositions).toHaveBeenCalledTimes(1)
   })
 
   it('opens the ticket on the product picked for options on this phone', async () => {

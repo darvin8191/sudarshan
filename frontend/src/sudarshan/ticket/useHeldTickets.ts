@@ -55,6 +55,7 @@ export interface HeldTickets {
   rows: Position[] | null
   /** The last read failed. */
   failed: boolean
+  refresh: () => Promise<void>
   ticket: PlacedHandlers
 }
 
@@ -74,5 +75,5 @@ export function useHeldTickets({
   const unread = read.failed ? true : read.rows === null ? 'reading' : false
   const book = useMemo<HeldBook | null>(() => (on ? { marks, unread } : null), [on, marks, unread])
   const ticket = useRereadAfterPlace(read.refresh)
-  return { book, marks, rows: read.rows, failed: read.failed, ticket }
+  return { book, marks, rows: read.rows, failed: read.failed, refresh: read.refresh, ticket }
 }

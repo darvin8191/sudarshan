@@ -56,6 +56,8 @@ export interface StripSheetState {
   onClose: () => void
   /** Buy or Sell on a leg: the page opens the app's own order ticket for it. */
   onOrder: (order: OrderRequest) => void
+  /** Whether the strip shows its two legs: the page reads the positions for their sheet then. */
+  onShown?: (shown: boolean) => void
 }
 
 export function AtmStrip({
@@ -147,6 +149,15 @@ export function AtmStrip({
       return { of, strike: next, movedAt: current === null ? null : Date.now() }
     })
   }, [of, strikes, spot])
+
+  // v0.25.0: the page reads the positions for the strike's sheet only while there are legs.
+  const legsShown = chain !== null && enabled && row !== null
+  const { onShown } = sheet
+  useEffect(() => {
+    if (!legsShown) return
+    onShown?.(true)
+    return () => onShown?.(false)
+  }, [legsShown, onShown])
 
   if (chain === null || !enabled) return null
   const failed =

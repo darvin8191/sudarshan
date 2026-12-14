@@ -239,6 +239,26 @@ describe('PlaceOrderDialog', () => {
     )
   })
 
+  // SUDARSHAN (v0.25.0): the chart's Buy and Sell on a held contract say what is held. Words only.
+  it('says what is held when told, describes Place with it, and sends the same body', async () => {
+    placeOrder.mockResolvedValue({ status: 'success', orderid: 'ORD-3' } as never)
+    const plain = render(<PlaceOrderDialog {...nifty} />)
+    expect(screen.queryByTestId('ticket-held-note')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Place BUY Order' }))
+    await waitFor(() => expect(placeOrder).toHaveBeenCalledTimes(1))
+    plain.unmount()
+
+    const words = 'You hold +150 (NRML): its ticket opens in NRML.'
+    render(<PlaceOrderDialog {...nifty} heldNote={words} />)
+    const note = screen.getByTestId('ticket-held-note')
+    expect(note).toHaveTextContent(words)
+    const place = screen.getByRole('button', { name: 'Place BUY Order' })
+    expect(place.getAttribute('aria-describedby')?.split(' ')).toContain(note.id)
+    await userEvent.click(place)
+    await waitFor(() => expect(placeOrder).toHaveBeenCalledTimes(2))
+    expect(placeOrder.mock.calls[1][0]).toEqual(placeOrder.mock.calls[0][0])
+  })
+
   it('renders inside the container it is given', () => {
     const host = document.createElement('div')
     host.id = 'fullscreen-pane'

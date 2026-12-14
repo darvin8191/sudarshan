@@ -59,9 +59,18 @@ import {
 } from '@/sudarshan/dashboard/format'
 import { useNow } from '@/sudarshan/dashboard/hooks'
 import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
+import { keyOf } from '@/sudarshan/dashboard/live'
 import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
 import { RegimeChip, regimeInstrument } from '@/sudarshan/signals' // SUDARSHAN M13.4
+import {
+  type HeldBook,
+  HeldContext,
+  heldMarks,
+  heldProduct,
+  heldSheetWords,
+} from '@/sudarshan/ticket/held'
 import { ticketProduct } from '@/sudarshan/ticket/productPref'
+import { useHeldTickets, useRereadAfterPlace } from '@/sudarshan/ticket/useHeldTickets'
 import { holdTouchMoves } from '@/sudarshan/touchHold'
 import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
 import { useOpenGuard } from '@/sudarshan/watchlist/openGuard'
@@ -223,10 +232,12 @@ type Inspect = { bar: Bar; x: number | null; y: number; price: number | null }
  * A sheet over the chart, as the browser history entry it is; `alert` is a
  * market alert's form (M10.2), on the alert of `id` when a line opened it. A
  * ticket opened at a held price (C10) carries it, and one opened to add to a
- * position carries the position's product (C6). `line` is a chart line's sheet.
+ * position carries the position's product (C6); one opened by Buy or Sell on a contract held
+ * carries the product that holds it and the words that say so (`held`). `line` is a chart
+ * line's sheet.
  */
 type Sheet =
-  | { sheet: 'ticket'; side: 'BUY' | 'SELL'; price?: number; product?: Product }
+  | { sheet: 'ticket'; side: 'BUY' | 'SELL'; price?: number; product?: Product; held?: string }
   | { sheet: 'search' }
   | { sheet: 'alert'; id?: number }
   | { sheet: 'line'; ids: string[] }
@@ -320,6 +331,7 @@ function readSheet(state: unknown): Sheet | null {
     return { sheet: 'study', index }
   if (value.sheet === 'ticket' && (value.side === 'BUY' || value.side === 'SELL')) {
     const product = PRODUCTS.find((one) => one === value.product)
+    const held = (value as { held?: unknown }).held
     return {
       sheet: 'ticket',
       side: value.side,
@@ -327,6 +339,7 @@ function readSheet(state: unknown): Sheet | null {
         ? { price: value.price }
         : {}),
       ...(product ? { product } : {}),
+      ...(typeof held === 'string' && held ? { held } : {}),
     }
   }
   return null
@@ -606,6 +619,29 @@ const ChartScreen = memo(function ChartScreen({
   // SUDARSHAN M4.15 N13.2: the index's ATM call and put under its chart, on unless turned off here.
   const [atmStrip, setAtmStrip] = useState(readAtmStrip)
   const hasStrip = stripChain(symbol, exchange) !== null
+  // v0.25.0: an order on something already held uses its product (`ticket/held.ts`). A traded
+  // instrument's chart reads the positions already (its lines); an index chart reads none, so
+  // the strip's sheet has them read while the strip shows its legs: when the chart opens, after an order
+  // event, on a reconnect and on return, never on a timer. A Place is read back a moment later.
+  const [stripShown, setStripShown] = useState(false)
+  const stripHeld = useHeldTickets({
+    apiKey: config?.apiKey ?? null,
+    enabled: quoteOnly && stripShown,
+  })
+  const bookMarks = useMemo(() => heldMarks(books.positions), [books.positions])
+  const heldBook = useMemo<HeldBook | null>(
+    () =>
+      quoteOnly
+        ? stripHeld.book
+        : gone || !config?.apiKey
+          ? null
+          : {
+              marks: bookMarks,
+              unread: books.failed ? true : books.bookAt === null ? 'reading' : false,
+            },
+    [quoteOnly, stripHeld.book, gone, config?.apiKey, bookMarks, books.failed, books.bookAt]
+  )
+  const placed = useRereadAfterPlace(quoteOnly ? stripHeld.refresh : books.refresh)
   const drag = useLineDrag({
     owner,
     surface,
@@ -911,8 +947,23 @@ const ChartScreen = memo(function ChartScreen({
   }
 
   const ordersOff = quoteOnly || !info
-  const openTicket = (side: 'BUY' | 'SELL', price?: number) =>
-    openSheet(price === undefined ? { sheet: 'ticket', side } : { sheet: 'ticket', side, price })
+  // Buy and Sell on a contract held: the ticket opens in the product that holds it and says so
+  // (the chart has no sheet before its ticket). Decided as the ticket opens, never changed under
+  // it. Not held: the request this always opened.
+  const openTicket = (side: 'BUY' | 'SELL', price?: number) => {
+    const marks = heldBook?.marks.get(keyOf(symbol, exchange))
+    const product = heldProduct(marks, exchange)
+    const words = heldBook
+      ? heldSheetWords([{ side: null, exchange, marks }], heldBook.unread)
+      : null
+    openSheet({
+      sheet: 'ticket',
+      side,
+      ...(price === undefined ? {} : { price }),
+      ...(product ? { product } : {}),
+      ...(words ? { held: words } : {}),
+    })
+  }
   const openIndicators = () => {
     setStudyNotice(null)
     openSheet({ sheet: 'indicators' })
@@ -931,6 +982,7 @@ const ChartScreen = memo(function ChartScreen({
     open: sheet?.sheet === 'strike' ? { strike: sheet.strike, side: sheet.side } : null,
     marketOpen: status === null ? null : status.line.kind !== 'closed',
     onOpen: (strike, at) => openSheet({ sheet: 'strike', strike, side: at }),
+    onShown: setStripShown,
     onClose: closeSheet,
     onOrder: (order) =>
       openSheet({
@@ -966,7 +1018,7 @@ const ChartScreen = memo(function ChartScreen({
           },
         }
       : null
-  return (
+  const page = (
     <Screen>
       {sideways ? (
         <SidewaysStrip
@@ -1181,6 +1233,8 @@ const ChartScreen = memo(function ChartScreen({
           priceType={heldPrice === undefined ? undefined : 'LIMIT'}
           price={heldPrice}
           strategy={STRATEGY}
+          heldNote={sheet?.sheet === 'ticket' ? sheet.held : undefined}
+          {...placed}
         />
       )}
       {/* SUDARSHAN M4.15 N15.2: the ticket of a strike sheet's leg, mounted while open only. */}
@@ -1195,6 +1249,7 @@ const ChartScreen = memo(function ChartScreen({
           tickSize={sheet.order.tick}
           product={sheet.order.product ?? ticketProduct(sheet.order.exchange) ?? 'MIS'}
           strategy={STRATEGY}
+          {...placed}
         />
       )}
       {owner && sheet?.sheet === 'note' && (
@@ -1360,6 +1415,7 @@ const ChartScreen = memo(function ChartScreen({
       {searchDialog}
     </Screen>
   )
+  return <HeldContext.Provider value={heldBook}>{page}</HeldContext.Provider>
 })
 
 /**

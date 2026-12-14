@@ -127,6 +127,12 @@ export interface PlaceOrderDialogProps {
    * hold, as it always has.
    */
   fromPosition?: PositionTicket
+  /**
+   * SUDARSHAN (v0.25.0): what the account holds of this contract and the product the ticket
+   * was opened in for it, for a caller with no sheet before the ticket (the chart's Buy and
+   * Sell). Words only: Place sends what the boxes hold, as it always has.
+   */
+  heldNote?: string
   onSuccess?: (orderId: string) => void
   /**
    * SUDARSHAN (v0.23.0 review H1, H2): `outcome` says whether the order may have reached the
@@ -277,6 +283,7 @@ export function PlaceOrderDialog({
   container,
   warnPassedTrigger = false,
   fromPosition,
+  heldNote,
   onSuccess,
   onError,
   onSend,
@@ -619,6 +626,7 @@ export function PlaceOrderDialog({
     `${fieldId}-summary`,
     passed ? `${fieldId}-passed` : '',
     closes ? `${fieldId}-outcome` : '',
+    heldNote ? `${fieldId}-held` : '',
   ]
     .filter(Boolean)
     .join(' ')
@@ -1000,6 +1008,16 @@ export function PlaceOrderDialog({
         {passed && <PassedTriggerLine id={`${fieldId}-passed`} text={passed} />}
         {/* SUDARSHAN M5.20 (N9.2): beside it, what the order would make or lose from the average. */}
         {closes && <OutcomeLine id={`${fieldId}-outcome`} outcome={closes} />}
+        {/* SUDARSHAN (v0.25.0): what is held of the contract, and the product it opened in. */}
+        {heldNote && (
+          <p
+            id={`${fieldId}-held`}
+            data-testid="ticket-held-note"
+            className="text-[0.8125rem] leading-snug font-semibold text-[color:var(--text-secondary)]"
+          >
+            {heldNote}
+          </p>
+        )}
 
         {/* SUDARSHAN (review H1): the order in one line beside its button, always on screen. */}
         <DialogFooter className="flex-col gap-2 sm:flex-row sm:items-center sm:gap-2">
