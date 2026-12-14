@@ -116,6 +116,12 @@ function followedOf(rows: AlertRow[], cap: number): Followed {
   return { quote, ltp, keys: new Set(byKey.keys()), capped }
 }
 
+// v0.24.0 switch-on rehearsal A3: switched off, the page showed no alert and did not say that
+// none was lost. Switching market alerts off on the server keeps every alert and its history in
+// the service's own record, and they show here again when it is switched back on.
+const SWITCHED_OFF_HINT =
+  'Market alerts are switched off on the server. Your alerts and their history are kept, and show here again when market alerts are switched back on.'
+
 export default function MarketAlerts() {
   const query = useMarketAlertsState()
   const state = query.data
@@ -345,10 +351,7 @@ export default function MarketAlerts() {
             <LoadingCards />
           ) : null
         ) : !enabled ? (
-          <EmptyCard
-            title="No alerts are checked"
-            hint="Market alerts are switched off on the server."
-          />
+          <EmptyCard title="No alerts are checked" hint={SWITCHED_OFF_HINT} />
         ) : rows.length + groupCards.length === 0 ? (
           <EmptyCard
             title={tab === 'active' ? 'No alerts set' : 'No stopped alerts'}

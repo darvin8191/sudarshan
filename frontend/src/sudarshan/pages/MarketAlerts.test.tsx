@@ -303,7 +303,12 @@ describe('the Alerts page', () => {
     await settle()
 
     expect(screen.getByText('Switched off on the server')).toBeInTheDocument()
-    expect(screen.getByText('Market alerts are switched off on the server.')).toBeInTheDocument()
+    // A3 of the v0.24.0 switch-on rehearsal: it says the alerts are kept (fails on the old hint)
+    expect(
+      screen.getByText(
+        'Market alerts are switched off on the server. Your alerts and their history are kept, and show here again when market alerts are switched back on.'
+      )
+    ).toBeInTheDocument()
     const newButton = screen.getByRole('button', { name: 'New' })
     expect(newButton).toBeDisabled()
     // Half-faded white on brand is 2.5:1 in sunlight; the disabled button uses theme.css inks (5.1:1).
