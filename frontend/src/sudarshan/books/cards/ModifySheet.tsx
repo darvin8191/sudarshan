@@ -3,6 +3,7 @@ import { type ComponentProps, useRef, useState } from 'react'
 import { Input } from '@/components/ui/input'
 import { useLiveQuote } from '@/hooks/useLiveQuote'
 import { cn } from '@/lib/utils'
+import { figuresOf, modifyHeldWords, sendModifyHeld } from '@/sudarshan/books/modifyHold'
 import { isFinalStatus } from '@/sudarshan/books/orderFold'
 import { modifyOrderSend } from '@/sudarshan/books/orderSends'
 import { QuoteStatus } from '@/sudarshan/books/QuoteStatus'
@@ -15,9 +16,7 @@ import {
   noteModifyBook,
   resetSentForTests,
   SENT_HOLD_MS,
-  type SendOutcome,
   type SentMark,
-  sentMarksNow,
   settleSends,
   useSentMarks,
 } from '@/sudarshan/books/sent'
@@ -99,15 +98,6 @@ function onStep(value: number, size: number): boolean {
   return Math.abs(count - Math.round(count)) < 1e-6
 }
 
-/** An order's three figures as it stands: what an edit is told from. */
-export function figuresOf(order: Order): ModifyFigures {
-  return {
-    quantity: Number(order.quantity) || 0,
-    price: Number(order.price) || 0,
-    trigger_price: Number(order.trigger_price) || 0,
-  }
-}
-
 /**
  * Why a stop-limit's two prices cannot stand together, or null: the exchange takes a SELL stop
  * only with its limit at or below its trigger, and a BUY stop with its limit at or above it.
@@ -155,27 +145,10 @@ export function settleModifyMarks(sandbox: boolean, orders: readonly Order[]) {
 /** Every mark of the books' store, the changes sent among them; redraws when they change. */
 export const useModifyMarks = useSentMarks
 
-export { modifyMark }
-
-/** What an order's card and its sheet say while a change of it holds its Modify. */
-export function modifyHeldWords(mark: ModifyMark | undefined): string | null {
-  if (!isHeld(mark)) return null
-  if (mark.state === 'sending')
-    return 'A change for this order is on its way: no answer yet. Wait for it before changing the order again.'
-  if (mark.state === 'sent')
-    return 'Change sent: the order shows it once the book is read again. Wait for that before changing it again.'
-  return mark.noAnswer
-    ? 'Change not confirmed: no answer came, and it may still be going through. Wait for the order to show it before changing it again.'
-    : 'Change not confirmed: it may have gone through. Check the figures shown here before changing it again.'
-}
+export { figuresOf, modifyHeldWords, modifyMark }
 
 /** Tests only: every mark of the books' store goes, the changes sent with them. */
 export const resetModifyMarksForTests = resetSentForTests
-
-/** What a page's modify handler answered, as the store takes it: anything else sent nothing. */
-function modifyOutcome(said: unknown): SendOutcome {
-  return said === 'sent' || said === 'unconfirmed' || said === 'unanswered' ? said : 'refused'
-}
 
 type Quote = {
   ltp: number | undefined
@@ -407,18 +380,14 @@ function ModifyBody({
   const send = () => {
     if (!valid || !changed || ended || cancelSent || unconfirmed || once.current) return
     // M1: asked of the store as it stands, not as this render saw it, and noted before anything
-    // is awaited: a second sheet on the order (this one closed and opened again) sends nothing
-    // while the first change has no answer, and a reload keeps it held.
-    if (isHeld(modifyMark(sentMarksNow(), sandbox, order.orderid))) return
+    // is awaited (`sendModifyHeld`): a second sheet on the order (this one closed and opened
+    // again) sends nothing while the first change has no answer, and a reload keeps it held.
+    const going = sendModifyHeld(sandbox, order, onSend)
+    if (!going) return
     once.current = true
     setBusy(true)
-    const batch = beginSends('modify', sandbox, [{ id: order.orderid, figures: figuresOf(order) }])
-    void onSend()
-      .then(
-        (outcome) => settleSends(batch, modifyOutcome(outcome)),
-        // The handler itself broke: whether the change went, or is still going, is not known.
-        () => settleSends(batch, 'unanswered')
-      )
+    void going
+      .catch(() => {})
       .finally(() => {
         once.current = false
         setBusy(false)

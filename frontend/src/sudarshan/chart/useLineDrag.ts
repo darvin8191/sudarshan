@@ -27,8 +27,16 @@ import {
   useRef,
   useState,
 } from 'react'
+import { modifyHeldNow, modifyHeldWords, sendModifyHeld } from '@/sudarshan/books/modifyHold'
 import { modifyOrderSend } from '@/sudarshan/books/orderSends'
-import { cancelMark, isHeld, sentMarksNow, useSentMarks } from '@/sudarshan/books/sent'
+import {
+  cancelMark,
+  isHeld,
+  modifyMark,
+  noteModifyBook,
+  sentMarksNow,
+  useSentMarks,
+} from '@/sudarshan/books/sent'
 import type { Order } from '@/types/trading'
 import { showToast } from '@/utils/toast'
 import {
@@ -154,7 +162,9 @@ export function useLineDrag({
           unmovable(order, {
             cancelSent: isHeld(cancelMark(marks, sandbox, order.orderid)),
             moving: waiting,
-          }) === null
+          }) === null &&
+          // v0.25.0: nor while a change of it is held, whoever sent it.
+          modifyHeldWords(modifyMark(marks, sandbox, order.orderid)) === null
         return movable ? { ...line, movable } : line
       }),
     [lines, sent, decimals, enabled, books.sandbox, sandbox, marks, waiting]
@@ -250,9 +260,9 @@ export function useLineDrag({
         const order = book.orders.find((one) => one.orderid === held.order.orderid)
         const why = !order
           ? GONE
-          : unmovable(order, {
+          : (unmovable(order, {
               cancelSent: isHeld(cancelMark(sentMarksNow(), mode, order.orderid)),
-            })
+            }) ?? modifyHeldNow(mode, order.orderid))
         const move =
           order && !why && price !== null
             ? target(order, held.part, price, step, store.get().tick?.ltp ?? null)
@@ -333,16 +343,25 @@ export function useLineDrag({
       ? GONE
       : (unmovable(order, {
           cancelSent: isHeld(cancelMark(sentMarksNow(), mode, order.orderid)),
-        }) ?? (same(order, ask.order) && book.sandbox === mode ? null : CHANGED))
+        }) ??
+        // v0.25.0: a change of the order held, sent from anywhere (`books/modifyHold.ts`).
+        modifyHeldNow(mode, order.orderid) ??
+        (same(order, ask.order) && book.sandbox === mode ? null : CHANGED))
     if (!order || why) {
       showToast.warning(why ?? GONE, 'orders')
       preview(ask.order, null)
       setAsking(null)
       return
     }
+    // Noted in the books' store before anything is awaited, as the Modify sheets note theirs:
+    // no sheet sends a second change while this one has no answer. The call is unchanged.
+    const going = sendModifyHeld(mode, order, () =>
+      modifyOrderSend(order, ask.move.form, () => void book.refresh())
+    )
+    if (!going) return
     once.current = true
     setBusy(true)
-    void modifyOrderSend(order, ask.move.form, () => void book.refresh())
+    void going
       .then((outcome) => {
         if (outcome === 'refused') {
           // The question was closed while the modify was on its way (Put back, or the
@@ -374,6 +393,11 @@ export function useLineDrag({
   // A sent move waits for the order book: each read asked after it is counted, an order
   // event that shows the new price settles it at once, and one timer ends the wait.
   const { orders, bookAt } = books
+  // v0.25.0: each order book shown tells the store's own note of a change sent, as the line
+  // sheet and the Orders page do: one the book shows landed, ended or gone lets go.
+  useEffect(() => {
+    if (bookAt !== null) noteModifyBook(books.sandbox, orders)
+  }, [orders, bookAt, books.sandbox])
   useEffect(() => {
     if (!sent) return
     const order = orders.find((one) => one.orderid === sent.orderid) ?? null

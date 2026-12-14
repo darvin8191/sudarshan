@@ -54,13 +54,16 @@ import {
   WarningLine,
 } from '@/sudarshan/books/cards/parts'
 import { cancelLeaves } from '@/sudarshan/books/cards/stays'
+import { modifyHeldNow, modifyHeldWords, sendModifyHeld } from '@/sudarshan/books/modifyHold'
 import type { BookOrder } from '@/sudarshan/books/orderFold'
 import { cancelOrderSend, closePositionSend, modifyOrderSend } from '@/sudarshan/books/orderSends'
 import {
   cancelMark,
   exitMark,
   isHeld,
+  modifyMark,
   noteCancelBook,
+  noteModifyBook,
   sendHeld,
   sentMarksNow,
   useSentMarks,
@@ -142,9 +145,12 @@ export function LineSheet({
     apiKey,
     cover,
   })
-  // Each order book read tells the cancels sent in it, as the Orders page's cards do.
+  // Each order book read tells the cancels sent in it, as the Orders page's cards do, and a
+  // change sent (v0.25.0): one the book shows landed, ended or gone lets go.
   useEffect(() => {
-    if (books.bookAt !== null) noteCancelBook(books.sandbox, books.orders)
+    if (books.bookAt === null) return
+    noteCancelBook(books.sandbox, books.orders)
+    noteModifyBook(books.sandbox, books.orders)
   }, [books.orders, books.bookAt, books.sandbox])
 
   const here = open ? lines.filter((line) => ids.includes(line.id)) : []
@@ -171,6 +177,9 @@ export function LineSheet({
   const alert = ref?.kind === 'alert' ? ref.alert : null
   const cancelOf = order ? cancelMark(marks, sandbox, order.orderid) : undefined
   const cancelHeld = cancelWords(cancelOf)?.button ?? null
+  // v0.25.0: a change of the order held (`books/modifyHold.ts`), this sheet's own or one sent
+  // from anywhere else: Modify waits and says why, as on the Modify sheets.
+  const changeHeld = order ? modifyHeldWords(modifyMark(marks, sandbox, order.orderid)) : null
   // A position's only stop says so before it is cancelled (N14.4).
   const cancelLeft = order && cover ? cancelLeaves(order, cover.byInstrument) : null
   const exitHeld = position
@@ -307,7 +316,7 @@ export function LineSheet({
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                disabled={cancelHeld !== null}
+                disabled={cancelHeld !== null || changeHeld !== null}
                 onClick={() => setStep('modify')}
                 className={cn(OUTLINED, 'border-primary text-primary')}
               >
@@ -329,6 +338,14 @@ export function LineSheet({
                 )}
               </button>
             </div>
+            {changeHeld && (
+              <output
+                data-modify-held="true"
+                className="block text-sm font-semibold text-[color:var(--warning-text)]"
+              >
+                {changeHeld}
+              </output>
+            )}
           </div>
         )}
 
@@ -339,10 +356,20 @@ export function LineSheet({
             tick={tick}
             sandbox={sandbox}
             held={cancelHeld !== null}
+            changeHeld={changeHeld}
             onBack={() => setStep('actions')}
             onSend={async (form) => {
-              const outcome = await modifyOrderSend(order, form, () => void books.refresh())
-              if (outcome !== 'refused') onClose()
+              // Asked of the store as it stands and noted before anything is awaited: nothing
+              // is sent while an earlier change of the order is held. The call is unchanged.
+              const going = sendModifyHeld(sandbox, order, () =>
+                modifyOrderSend(order, form, () => void books.refresh())
+              )
+              if (!going) {
+                const why = modifyHeldNow(sandbox, order.orderid)
+                if (why) showToast.warning(why, 'orders')
+                return
+              }
+              if ((await going) !== 'refused') onClose()
             }}
           />
         )}
@@ -450,6 +477,7 @@ function ModifyForm({
   tick,
   sandbox,
   held,
+  changeHeld,
   onBack,
   onSend,
 }: {
@@ -458,6 +486,8 @@ function ModifyForm({
   sandbox: boolean
   /** A cancel is on its way for the order: nothing more is sent for it. */
   held: boolean
+  /** A change of the order is held: its words, shown here, and nothing more is sent. */
+  changeHeld: string | null
   onBack: () => void
   onSend: (form: {
     pricetype: string
@@ -515,7 +545,7 @@ function ModifyForm({
       className="flex flex-col gap-3"
       onSubmit={(event) => {
         event.preventDefault()
-        if (!valid || held || once.current) return
+        if (!valid || held || changeHeld || once.current) return
         once.current = true
         setBusy(true)
         void onSend({
@@ -559,13 +589,21 @@ function ModifyForm({
           p === null ? 'Enter a price above 0.' : null,
           true
         )}
+      {changeHeld && (
+        <output
+          data-modify-held="true"
+          className="block text-sm font-semibold text-[color:var(--warning-text)]"
+        >
+          {changeHeld}
+        </output>
+      )}
       <div className="grid grid-cols-2 gap-2">
         <button type="button" onClick={onBack} className={OUTLINED}>
           Keep as is
         </button>
         <button
           type="submit"
-          disabled={!valid || busy || held}
+          disabled={!valid || busy || held || changeHeld !== null}
           className={cn(ACTION, 'bg-primary text-primary-foreground hover:bg-primary/90')}
         >
           {busy ? 'Modifying' : <ActionWords sandbox={sandbox}>Modify order</ActionWords>}

@@ -4,7 +4,7 @@
  * `books/sent.ts`; nothing here is a new way to send an order.
  */
 import { QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -14,7 +14,7 @@ import { useThemeStore } from '@/stores/themeStore'
 import { resetAlertActionsForTests } from '@/sudarshan/alerts/actions'
 import { resetOrderMemoryForTests } from '@/sudarshan/books/orderFold'
 import { modifyOrderSend } from '@/sudarshan/books/orderSends'
-import { resetSentForTests } from '@/sudarshan/books/sent'
+import { beginSends, resetSentForTests } from '@/sudarshan/books/sent'
 import { OPEN_GUARD } from '@/sudarshan/watchlist/openGuard'
 import type { Order, Position } from '@/types/trading'
 import { LineSheet, type LineSheetProps } from './LineSheet'
@@ -512,6 +512,101 @@ describe("an order line's sheet", () => {
     )
     expect(handlers.onClose).not.toHaveBeenCalled()
     expect(within(actions()).getByLabelText('Price')).toBeVisible()
+  })
+})
+
+// v0.25.0: the hold on a second change (books/sent.ts, kind 'modify'), as the Modify sheets keep it.
+describe("an order line's sheet: one change at a time", () => {
+  const WAIT =
+    'A change for this order is on its way: no answer yet. Wait for it before changing the order again.'
+  const openForm = async () => {
+    await userEvent.click(within(actions()).getByRole('button', { name: 'Modify' }))
+    return within(actions())
+  }
+
+  it('sends no second change while the first has no answer, from a sheet closed and opened again', async () => {
+    let answer: (value: unknown) => void = () => {}
+    api.modifyOrder.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve
+      })
+    )
+    const first = render(sheet(['order:A1:price']))
+    await userEvent.click((await openForm()).getByRole('button', { name: 'Modify order' }))
+    expect(api.modifyOrder).toHaveBeenCalledTimes(1)
+    // Its own form says the change is on its way.
+    expect(actions()).toHaveTextContent(WAIT)
+    first.unmount()
+
+    // Closed and opened again, with no answer yet: Modify waits, and says why.
+    render(sheet(['order:A1:price']))
+    expect(actions()).toHaveTextContent(WAIT)
+    expect(within(actions()).getByRole('button', { name: 'Modify' })).toBeDisabled()
+    expect(api.modifyOrder).toHaveBeenCalledTimes(1)
+
+    // The answer comes: held as sent until the book shows the change.
+    await act(async () => answer({ status: 'success' }))
+    await waitFor(() =>
+      expect(actions()).toHaveTextContent(
+        'Change sent: the order shows it once the book is read again. Wait for that before changing it again.'
+      )
+    )
+    expect(within(actions()).getByRole('button', { name: 'Modify' })).toBeDisabled()
+
+    // The book read again shows the change: the hold lets go and Modify opens.
+    cleanup()
+    render(
+      sheet(['order:A1:price'], {
+        books: books({ orders: [{ ...stop, price: 118 }], bookAt: Date.now() + 1 }),
+      })
+    )
+    await waitFor(() =>
+      expect(within(actions()).getByRole('button', { name: 'Modify' })).toBeEnabled()
+    )
+    expect(actions()).not.toHaveTextContent('Change sent')
+  })
+
+  it('refuses a form that was open when another change of the order went, in the same words', async () => {
+    render(sheet(['order:A1:price']))
+    const form = await openForm()
+    // A change sent elsewhere (a line slid on the chart, the Orders page) while this form is open.
+    act(() => {
+      beginSends('modify', false, [
+        { id: 'A1', figures: { quantity: 65, price: 119.5, trigger_price: 120 } },
+      ])
+    })
+    expect(actions()).toHaveTextContent(WAIT)
+    const send = form.getByRole('button', { name: 'Modify order' })
+    expect(send).toBeDisabled()
+    fireEvent.click(send)
+    fireEvent.submit(form.getByLabelText('Quantity').closest('form') ?? send)
+    expect(api.modifyOrder).not.toHaveBeenCalled()
+  })
+
+  it('lets go at once when the change is refused, and sends the same body the next time', async () => {
+    api.modifyOrder.mockResolvedValueOnce({ status: 'error', message: 'Price out of range' })
+    render(sheet(['order:A1:price']))
+    const form = await openForm()
+    await userEvent.click(form.getByRole('button', { name: 'Modify order' }))
+    await waitFor(() => expect(api.toast.error).toHaveBeenCalled())
+    await waitFor(() => expect(form.getByRole('button', { name: 'Modify order' })).toBeEnabled())
+    expect(actions()).not.toHaveTextContent('A change for this order')
+    await userEvent.click(form.getByRole('button', { name: 'Modify order' }))
+    await waitFor(() => expect(api.modifyOrder).toHaveBeenCalledTimes(2))
+    expect(api.modifyOrder.mock.calls[1]).toEqual(api.modifyOrder.mock.calls[0])
+    expect(api.modifyOrder.mock.calls[0]).toEqual([
+      'A1',
+      {
+        symbol: SYMBOL,
+        exchange: 'NFO',
+        action: 'SELL',
+        product: 'NRML',
+        pricetype: 'SL',
+        quantity: 65,
+        price: 119.5,
+        trigger_price: 120,
+      },
+    ])
   })
 })
 

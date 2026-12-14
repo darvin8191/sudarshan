@@ -7,7 +7,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { useRef } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { resetSentForTests, sendHeld } from '@/sudarshan/books/sent'
+import { modifyHeldNow, sendModifyHeld } from '@/sudarshan/books/modifyHold'
+import { beginSends, resetSentForTests, sendHeld } from '@/sudarshan/books/sent'
 import { OPEN_GUARD } from '@/sudarshan/watchlist/openGuard'
 import type { Order } from '@/types/trading'
 import { LineLabels } from './LineLabels'
@@ -482,6 +483,63 @@ describe('an order that can no longer be moved', () => {
     slide(95.95)
     expect(question()).toBeNull()
     expect(chart.previews.size).toBe(0)
+  })
+
+  // v0.25.0: the hold on a second change (books/sent.ts, kind 'modify'), as the Modify sheets keep it.
+  const WAIT =
+    'A change for this order is on its way: no answer yet. Wait for it before changing the order again.'
+
+  it('a change of the order on its way from anywhere blocks the slide', () => {
+    beginSends('modify', false, [
+      { id: 'A1', figures: { quantity: 65, price: 102.5, trigger_price: 0 } },
+    ])
+    const chart = fakeOwner(LIMIT_Y)
+    render(<Harness owner={chart.owner} books={booksOf([order()])} />)
+    expect(label()).not.toHaveAttribute('data-movable')
+    slide(95.95)
+    expect(question()).toBeNull()
+    expect(send.modify).not.toHaveBeenCalled()
+    expect(chart.previews.size).toBe(0)
+  })
+
+  it('a change sent while the question was up: Modify order sends nothing and says why, in the sheets’ words', () => {
+    const chart = fakeOwner(LIMIT_Y)
+    render(<Harness owner={chart.owner} books={booksOf([order()])} />)
+    slide(95.95)
+    // The Orders page (or another sheet) sends a change of the same order meanwhile.
+    act(() => {
+      beginSends('modify', false, [
+        { id: 'A1', figures: { quantity: 65, price: 102.5, trigger_price: 0 } },
+      ])
+    })
+    fireEvent.click(modifyButton())
+    expect(send.modify).not.toHaveBeenCalled()
+    expect(send.toast).toHaveBeenCalledWith(WAIT, 'orders')
+    expect(question()).toBeNull()
+    expect(chart.previews.size).toBe(0)
+  })
+
+  it('its own change is noted from the tap, so no sheet can send a second one meanwhile', async () => {
+    let answer: (outcome: string) => void = () => {}
+    send.modify.mockImplementation(
+      () =>
+        new Promise<string>((resolve) => {
+          answer = resolve
+        })
+    )
+    const chart = fakeOwner(LIMIT_Y)
+    const books = booksOf([order()])
+    render(<Harness owner={chart.owner} books={books} />)
+    slide(95.95)
+    fireEvent.click(modifyButton())
+    expect(send.modify).toHaveBeenCalledTimes(1)
+    expect(modifyHeldNow(false, 'A1')).toBe(WAIT)
+    const second = vi.fn(async () => 'sent')
+    expect(sendModifyHeld(false, books.orders[0], second)).toBeNull()
+    expect(second).not.toHaveBeenCalled()
+    // A refusal lets go at once.
+    await act(async () => answer('refused'))
+    expect(modifyHeldNow(false, 'A1')).toBeNull()
   })
 
   it('lines from a book that could not be read are not movable', () => {
