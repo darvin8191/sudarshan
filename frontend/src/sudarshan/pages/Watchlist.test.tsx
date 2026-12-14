@@ -568,7 +568,8 @@ describe('Watchlist lists', () => {
     ).toBeDisabled()
 
     await user.click(within(sheet).getByRole('button', { name: 'Close' }))
-    expect(await screen.findByRole('button', { name: /^HDFCBANK/ })).toHaveTextContent('1,640.00')
+    await screen.findByRole('button', { name: /^HDFCBANK/ })
+    await waitFor(() => expect(row(/^HDFCBANK/)).toHaveTextContent('1,640.00'))
 
     await openMenu(user, 'Reorder or remove')
     await user.click(screen.getByRole('button', { name: 'Remove HDFCBANK' }))
@@ -840,9 +841,8 @@ describe('Watchlist lists', () => {
 describe('Watchlist prices', () => {
   it('starts from one snapshot, then moves each row with its ticks', async () => {
     const { container } = renderPage()
-    expect(await screen.findByRole('button', { name: /^SBIN/ })).toHaveTextContent(
-      '812.40+12.40 (+1.55%)'
-    )
+    await screen.findByRole('button', { name: /^SBIN/ })
+    await waitFor(() => expect(row(/^SBIN/)).toHaveTextContent('812.40+12.40 (+1.55%)'))
     expect(remote.getMultiQuotes).toHaveBeenCalledWith('key', [
       { symbol: 'SBIN', exchange: 'NSE' },
       { symbol: 'NIFTY', exchange: 'NSE_INDEX' },
@@ -895,9 +895,10 @@ describe('Watchlist prices', () => {
     localStorage.setItem(OPEN_LIST_KEY, '3')
     renderPage()
 
-    expect(await screen.findByRole('button', { name: /^USDINR FUT/ })).toHaveTextContent(
-      '83.2525+0.1525 (+0.18%)'
-    )
+    // The row is drawn before its first price is read (the page reads the positions too now, so
+    // the two no longer land in one turn): wait for the price, as a trader would see it come.
+    await screen.findByRole('button', { name: /^USDINR FUT/ })
+    await waitFor(() => expect(row(/^USDINR FUT/)).toHaveTextContent('83.2525+0.1525 (+0.18%)'))
     tick('USDINR28OCT36FUT', 'CDS', { ltp: 83.255 })
     expect(row(/^USDINR FUT/)).toHaveTextContent('83.2550+0.1550 (+0.19%)')
   })
