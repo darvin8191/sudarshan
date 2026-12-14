@@ -731,7 +731,13 @@ def test_a_position_line_never_spends_the_order_lane_s_minute(
     or six messages and the third fill's own line waited for the next "minute", about 5 s (the
     old code). In their own lane the order lane starts one message per fill, each fill's line
     goes at once, and the three Position lines follow in the slot the other lanes share. The
-    count of starts decides; the waits are bounded loosely, so a busy machine cannot fail it."""
+    count of starts decides; the waits are bounded loosely, so a busy machine cannot fail it.
+
+    The lane counts a message sent when OpenAlgo's answer comes, not when OpenAlgo has the
+    message. Reading the count as soon as the fake showed the third line failed on a busy runner
+    (CI run 49198858070: the lane's second message was with the fake, its answer not yet read, so
+    the count was 1). The answer to the last Position message is therefore held here until the
+    test has seen its line, which is that moment every time, and the count is read after it."""
     from sudarshan.alerts import service
 
     monkeypatch.setattr(service, "RESYNC_RETRY_S", (0.05, 0.05))
@@ -751,6 +757,15 @@ def test_a_position_line_never_spends_the_order_lane_s_minute(
             took = pacer.took
             pacer.took = lambda lane, slots=1: (starts.append(lane), took(lane, slots))[1]
             waits = []
+            answered = asyncio.Event()
+
+            async def hold(path, payload):
+                """The answer to the last Position message waits for the test: OpenAlgo has the
+                message, the lane does not have its answer yet."""
+                if f"{STRIKES[-1][1]} CE, you now hold" in str(payload.get("message")):
+                    await answered.wait()
+
+            openalgo.before_answer = hold
             for n, (symbol, strike) in enumerate(STRIKES):
                 openalgo.positions = [*openalgo.positions,
                                       position(65, 65, 0, symbol=symbol)]  # fmt: skip
@@ -764,11 +779,24 @@ def test_a_position_line_never_spends_the_order_lane_s_minute(
                                  10.0)  # fmt: skip
                 waits.append(round(time.monotonic() - pushed, 2))
                 await asyncio.sleep(0.5)  # its Position line is made meanwhile
-            await wait_until(lambda: sum(line.startswith("New position")
-                                         for line in _lines(openalgo)) == 3, 15.0)  # fmt: skip
+            held = [f"New position: NIFTY 21 OCT {strike} CE, you now hold 65."
+                    for _symbol, strike in STRIKES]  # fmt: skip
+            try:
+                await wait_until(lambda: sum(line.startswith("New position")
+                                             for line in _lines(openalgo)) == 3, 15.0)  # fmt: skip
+                # OpenAlgo has every line, and the lane has not counted the last message: it
+                # counts a message when its answer comes, which is later (the next line).
+                assert svc.positions.stats["lines"] < 3, svc.positions.stats
+            finally:
+                answered.set()
+            await wait_until(lambda: svc.positions.stats["lines"] == 3)
             said = (starts, waits, _lines(openalgo))
             assert starts.count(outbox.ORDERS) == 3, said  # one message per fill, nothing else
-            assert starts.count(outbox.POSITIONS) >= 1 and svc.positions.stats["lines"] == 3, said
+            assert starts.count(outbox.POSITIONS) >= 1, said
+            # Every fill's Position line reached OpenAlgo once, in the order of the fills.
+            assert [line for line in said[2] if line.startswith("New position")] == held, said
+            assert svc.positions.stats == {"messages": starts.count(outbox.POSITIONS), "lines": 3,
+                                           "dropped": 0, "failed": 0}, said  # fmt: skip
             assert max(waits) < 3.0, said
             svc.stop("test")
             await asyncio.wait_for(task, 10)

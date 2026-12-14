@@ -249,6 +249,10 @@ class FakeOpenAlgo:
         self.pushes: list[list[dict]] = []
         self.screens = 1
         self.push_status = 200
+        #: Awaited with (path, payload) after a request is recorded and before it is answered: a
+        #: test holds an answer here, so "the fake has the message" and "the sender has its
+        #: answer" are two moments it can tell apart.
+        self.before_answer = None
         self._writers: set = set()
 
     async def __aenter__(self) -> FakeOpenAlgo:
@@ -346,7 +350,10 @@ class FakeOpenAlgo:
         if path == "/sudarshan/alerts/internal/push":
             status, answer = self._push(body)
         else:
-            status, answer = self._answer(path, json.loads(body))
+            payload = json.loads(body)
+            status, answer = self._answer(path, payload)
+            if self.before_answer is not None:
+                await self.before_answer(path, payload)
         data = json.dumps(answer).encode()
         try:
             writer.write(
