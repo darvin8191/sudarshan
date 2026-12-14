@@ -190,6 +190,10 @@ async function serve(page: Page, upstox = false) {
     '/family/api/books/positions': () => ok(book('positions', now, [CALL])),
     '/family/api/books/orders': () =>
       ok(book('orders', now, [ENTRY, { ...STOP, placed_at: now - 60_000 }])),
+    // Lane v0240-polish: the other screens' foot lines (no rows needed for them).
+    '/family/api/books/trades': () => ok(book('trades', now, [])),
+    '/family/api/books/holdings': () => ok(book('holdings', now, [])),
+    '/family/api/market': () => ok({ feed: 'open', since: null, indices: [] }),
     // The Upstox tab's custom-tab view is empty: the page must not read it for the tab's worth.
     '/family/api/portfolio/tabs/9': () =>
       ok({ tab: UPSTOX, read_at: now - 3_000, state: 'ok', words: null, hidden: [], view: live(0) }),
@@ -340,6 +344,41 @@ for (const screen of [
         body: await page.screenshot(),
         contentType: 'image/png',
       })
+    })
+
+    // Lane v0240-polish: Orders, Trades and the dashboard (whose line is its positions read) are
+    // read again after every order, as Positions is (`sudarshan/family/nudge.py`), so their foot
+    // line says it in the same words. Holdings are read again only after a delivery fill and
+    // every 5 minutes: theirs keeps its own words.
+    test('Orders, Trades and the dashboard say when they were read as Positions does; Holdings keeps its words', async ({
+      page,
+    }, info) => {
+      if (screen.larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      await serve(page)
+      const line = /^Read at \d{2}:\d{2}:\d{2}\. It updates when an order changes\.$/
+      for (const path of ['/family/orders', '/family/trades', '/family']) {
+        await page.goto(path)
+        const foot = page.getByText(line)
+        await expect(foot, `${path}: the foot line`).toBeVisible()
+        await expect(page.getByText(/every 45 s/), `${path}: the schedule's words`).toHaveCount(0)
+        const at = await foot.evaluate((node) => ({
+          whole: node.scrollWidth <= node.clientWidth + 1,
+          right: node.getBoundingClientRect().right,
+          scroll: document.documentElement.scrollWidth,
+          client: document.documentElement.clientWidth,
+        }))
+        expect.soft(at.whole && at.right <= screen.width + 0.5, `${path}: the line whole`).toBe(true)
+        expect.soft(at.scroll, `${path}: no sideways page scroll`).toBeLessThanOrEqual(at.client)
+        await info.attach(`family-read-line${path.replaceAll('/', '-')}-${screen.width}`, {
+          body: await page.screenshot(),
+          contentType: 'image/png',
+        })
+      }
+      await page.goto('/family/holdings')
+      await expect(
+        page.getByText(/^Holdings from \d{2}:\d{2}:\d{2} · refresh on every order and every 45 s$/)
+      ).toBeVisible()
+      await expect(page.getByText(line)).toHaveCount(0)
     })
   })
 }

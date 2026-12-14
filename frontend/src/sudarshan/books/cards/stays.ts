@@ -98,6 +98,11 @@ export interface ExitAllWords {
   leftOpen: string | null
   /** The working orders it does not cancel. */
   stays: string | null
+  /**
+   * Live: every open position has an order working to close it, so Exit all would close nothing
+   * (the server leaves each out): the question says only that, and offers no Exit all.
+   */
+  closesNothing: boolean
 }
 
 /**
@@ -178,5 +183,5 @@ export function exitAllWords({
       stays += ` ${left.length} stops and targets on the positions it closes stay working after the exit: cancel them in Orders after.`
     }
   }
-  return { sends, leftOpen, stays }
+  return { sends, leftOpen, stays, closesNothing: open.length > 0 && sent.length === 0 }
 }

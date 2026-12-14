@@ -94,7 +94,7 @@ import {
 } from './parts'
 import { ReadOnlyPositions, type ReadOnlyPositionsProps } from './ReadOnlyPositions'
 // SUDARSHAN M6.9 (N14.4): what an exit and Exit all leave behind, in their questions.
-import { exitAllWords, exitStays } from './stays'
+import { type ExitAllWords, exitAllWords, exitStays } from './stays'
 import { useBookOverlay } from './useBookOverlay'
 import { bookRow, type PricedRow, useFramePrices } from './useFramePrices'
 import { useHeld, useLatest } from './useLatest'
@@ -559,6 +559,14 @@ const PositionBoard = memo(function PositionBoard({
   const exitStaysText = exitShown
     ? exitStays(coverFor(cover, exitShown.item), exitShown.item)
     : null
+  // Review L3: Exit all that would close nothing, worked out only while its question is open.
+  const nothingToClose =
+    overlay?.act === 'exitall' &&
+    exitAllQuestionWords(
+      held.map((row) => row.item),
+      cover,
+      sandbox
+    ).closesNothing
 
   return (
     <div className="flex flex-col gap-3">
@@ -570,7 +578,12 @@ const PositionBoard = memo(function PositionBoard({
         extra={<ExportIcon what="positions" run={exportPositions} />}
         status={
           access.state === 'ready' && positions.length > 0 ? (
-            <LiveLine line={line} now={now} />
+            // Its words wrap in the title's column rather than run past it (review M2).
+            <LiveLine
+              line={line}
+              now={now}
+              className="whitespace-normal [&_span]:whitespace-normal"
+            />
           ) : null
         }
         compact
@@ -633,6 +646,10 @@ const PositionBoard = memo(function PositionBoard({
             sandbox={sandbox}
           />
         }
+        // Review L3: in Live, with every position kept open by an order working to close it, Exit
+        // all would close nothing; it is not offered, and the other answer only closes the question.
+        cancelLabel={nothingToClose ? 'Close' : undefined}
+        confirmDisabled={nothingToClose}
         confirmLabel="Exit all"
         onConfirm={() => {
           const first = marksOf(sentMarksNow(), 'exit', sandbox).find(isHeld)
@@ -690,29 +707,14 @@ function Summary({
       aria-labelledby="sd-positions-total"
       className="flex flex-col gap-1 rounded-[1.125rem] border bg-card px-4 py-3 shadow-[var(--shadow-card)]"
     >
-      {/* The figure and the buttons share a row; where they do not fit, the buttons go under. */}
-      <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2">
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <div className="flex flex-wrap items-baseline gap-x-1.5 text-[0.84375rem] font-semibold text-muted-foreground">
-            <h2 id="sd-positions-total">Total P&amp;L</h2>
-            <span className="text-[0.78125rem] font-medium text-[color:var(--text-tertiary)]">
-              <span aria-hidden="true">· </span>
-              {openCount(open)}
-            </span>
-          </div>
-          <p
-            data-testid="positions-total"
-            data-stale={stale || undefined}
-            className={cn('flex items-center gap-2', stale ? STALE : TREND_TEXT[direction])}
-          >
-            <TrendArrow direction={direction} className="size-[0.9375rem]" />
-            <span className="sd-display text-[2rem] leading-[1.05] font-bold">
-              {formatRupees(total, { signed: true })}
-            </span>
-            {stale && <span className="sr-only">Stale</span>}
-          </p>
-        </div>
-        <span className="ml-auto flex items-center gap-2">
+      {/*
+        Exit all (and the kill switch) stand at the card's top right, floated: the label and the
+        figure flow beside them where they fit, and where the figure does not (320 px, Larger
+        text, a long figure) it goes under them at the card's whole width. Exit all never falls
+        under the total (it did at 320 x 640 with Larger text), and nothing overlaps.
+      */}
+      <div>
+        <span className="float-right mb-1 ml-3 flex flex-wrap items-center justify-end gap-2">
           {killSwitch === 'on' && (
             <Link to="/risk" className={cn(OUTLINED, 'sd-risk-chip')}>
               <OctagonX aria-hidden="true" className="size-4" />
@@ -744,6 +746,28 @@ function Summary({
             Exit all
           </button>
         </span>
+        <div className="flex flex-wrap items-baseline gap-x-1.5 text-[0.84375rem] font-semibold text-muted-foreground">
+          <h2 id="sd-positions-total">Total P&amp;L</h2>
+          <span className="text-[0.78125rem] font-medium text-[color:var(--text-tertiary)]">
+            <span aria-hidden="true">· </span>
+            {openCount(open)}
+          </span>
+        </div>
+        {/* A plain block holding one unbreakable inline box: a line that cannot take it beside
+            the float moves under the float (a flex box here would sit beside it and overflow). */}
+        <p
+          data-testid="positions-total"
+          data-stale={stale || undefined}
+          className={cn('mt-0.5 leading-none', stale ? STALE : TREND_TEXT[direction])}
+        >
+          <span data-figure="" className="inline-flex items-center gap-2 align-top">
+            <TrendArrow direction={direction} className="size-[0.9375rem]" />
+            <span className="sd-display text-[2rem] leading-[1.05] font-bold whitespace-nowrap">
+              {formatRupees(total, { signed: true })}
+            </span>
+          </span>
+          {stale && <span className="sr-only">Stale</span>}
+        </p>
       </div>
       {split && (
         <p className="flex flex-wrap gap-x-3.5 gap-y-0.5 text-[0.8125rem] text-muted-foreground">
@@ -1142,21 +1166,33 @@ function ExitAllQuestion({
   cover?: PositionCover
   sandbox: boolean
 }) {
+  const words = exitAllQuestionWords(held, cover, sandbox)
+  return (
+    <>
+      {earlier && <WarningLine text={earlier} />}
+      {/* Closing nothing, it has nothing to undo either (v0.24.0 phone review L3). */}
+      {words.closesNothing
+        ? words.sends
+        : `${words.sends} ${sandbox ? SANDBOX_SENTENCE : 'This cannot be undone.'}`}
+      {words.leftOpen && <StaysLine text={words.leftOpen} />}
+      {words.stays && <StaysLine text={words.stays} />}
+    </>
+  )
+}
+
+/** Exit all's words for the books as read; worked out only while its question is open. */
+function exitAllQuestionWords(
+  held: Position[],
+  cover: PositionCover | undefined,
+  sandbox: boolean
+): ExitAllWords {
   const read = cover?.state === 'ready'
-  const words = exitAllWords({
+  return exitAllWords({
     held,
     orders: read && cover ? cover.orders.rows : null,
     byInstrument: read && cover ? cover.byInstrument : null,
     sandbox,
   })
-  return (
-    <>
-      {earlier && <WarningLine text={earlier} />}
-      {`${words.sends} ${sandbox ? SANDBOX_SENTENCE : 'This cannot be undone.'}`}
-      {words.leftOpen && <StaysLine text={words.leftOpen} />}
-      {words.stays && <StaysLine text={words.stays} />}
-    </>
-  )
 }
 
 /** What an exit sends, as its confirmation says it. */

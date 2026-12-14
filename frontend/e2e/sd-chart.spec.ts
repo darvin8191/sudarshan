@@ -482,8 +482,11 @@ async function socketOpened(served: { proxy: () => WebSocketRoute; sockets: () =
   return served.proxy()
 }
 
-/** What every phone screen promises, checked in one state of the chart. */
-async function checkScreen(page: Page) {
+/**
+ * What every phone screen promises, checked in one state of the chart. `apart`: a part whose
+ * colour the test has checked itself against its own words and mark (a ticket's outcome line).
+ */
+async function checkScreen(page: Page, apart: string | null = null) {
   const width = await page.evaluate(() => ({
     scroll: document.documentElement.scrollWidth,
     client: document.documentElement.clientWidth,
@@ -507,11 +510,13 @@ async function checkScreen(page: Page) {
   )
   expect(small, 'every control at least 48 x 48').toEqual([])
   // Up and down are told by a sign or an arrow as well as by colour.
-  const bare = await page.evaluate(() =>
+  const bare = await page.evaluate((apart) =>
     [...document.querySelectorAll('[class*="var(--up)"], [class*="var(--down)"]')]
+      .filter((el) => !(apart && el.closest(apart)))
       .filter((el) => /\d/.test(el.textContent ?? ''))
       .filter((el) => !/[+−]/.test(el.textContent ?? '') && !el.querySelector('svg[data-direction]'))
-      .map((el) => (el.textContent ?? '').trim())
+      .map((el) => (el.textContent ?? '').trim()),
+    apart
   )
   expect(bare, 'an up or down figure with neither a sign nor an arrow').toEqual([])
   // Text keeps its contrast in every state, a grey price and a quiet book included.
@@ -1247,6 +1252,177 @@ for (const [layout, viewport] of [
     })
   })
 
+/**
+ * A position line's stop on the narrowest phones (lane v0240-polish). N14.2 on the chart: with one
+ * stop working, Modify stop opens that stop's own modify sheet over the line's sheet (the Orders
+ * page's sheet and its call), whole and on screen, and three quick taps send one modify, the body
+ * Modify in Orders sends. N14.4 on the chart: Exit with the stop working says the stop stays, and
+ * Cancel of the only stop says the position is left with none; each sends what it sent before.
+ * Every tap lands at the control's measured centre, with nothing scrolled for it.
+ */
+const inRupees = (value: number) =>
+  `₹${new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value)}`
+for (const { viewport, larger } of [
+  { viewport: { width: 360, height: 800 }, larger: false },
+  { viewport: { width: 320, height: 640 }, larger: true },
+]) {
+  const size = `${viewport.width} x ${viewport.height}${larger ? ', Larger text' : ''}`
+  test.describe(`a position line's stop at ${size} (N14.2, N14.4)`, () => {
+    test.use({ viewport })
+
+    /** A tap at a control's centre, as a finger lands: what is there must be the control. */
+    async function tapAt(page: Page, control: Locator) {
+      const box = (await control.boundingBox()) as DOMRect
+      const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+      expect(centre.y, 'the control is on the screen').toBeLessThanOrEqual(viewport.height)
+      expect(
+        await control.evaluate((el, at) => {
+          const hit = document.elementFromPoint(at.x, at.y)
+          return hit !== null && (hit === el || el.contains(hit))
+        }, centre),
+        'what is at the control\'s centre is the control'
+      ).toBe(true)
+      await page.touchscreen.tap(centre.x, centre.y)
+    }
+
+    /** The chart with a long position and its one stop, ticking, the books read. */
+    async function chartWithStop(page: Page) {
+      if (larger) await keep(page, LARGER)
+      const served = await serve(page, { now: ist(10, 0, 30), books: BOOKS })
+      await open(page)
+      if (larger) await expect(page.locator('html')).toHaveAttribute('data-text', 'large')
+      await page.clock.runFor(500)
+      await tick(page, await socketOpened(served), ist(10, 0, 31), 2)
+      return served
+    }
+
+    /** A question whole on the screen, every button 48 dp in it, its lines on what stays uncut. */
+    async function wholeOnScreen(page: Page, dialog: Locator) {
+      const edge = (await dialog.boundingBox()) as DOMRect
+      expect(edge.x).toBeGreaterThanOrEqual(0)
+      expect(edge.y).toBeGreaterThanOrEqual(0)
+      expect(edge.x + edge.width).toBeLessThanOrEqual(viewport.width + 0.5)
+      expect(edge.y + edge.height).toBeLessThanOrEqual(viewport.height + 0.5)
+      for (const button of await dialog.getByRole('button').all()) {
+        const box = (await button.boundingBox()) as DOMRect
+        expect(box.height).toBeGreaterThanOrEqual(48)
+        expect(box.y + box.height).toBeLessThanOrEqual(edge.y + edge.height + 0.5)
+      }
+      for (const line of await dialog.locator('[data-stays]').all())
+        expect(await line.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true)
+      await checkScreen(page)
+    }
+
+    test('Modify stop opens the stop\'s own sheet over the line, whole, and three taps send one modify (N14.2)', async ({ page }, info) => {
+      const { sent } = await chartWithStop(page)
+      const sheet = await openLine(page, /Buy 10 @/)
+      await expect(sheet.getByRole('link', { name: 'Modify stop' })).toHaveCount(0)
+      await expect(sheet.getByRole('button', { name: 'Modify stop' })).toBeEnabled()
+      await tapAt(page, sheet.getByRole('button', { name: 'Modify stop' }))
+      const modify = page.getByRole('dialog', { name: `Modify ${SYMBOL}`, exact: true })
+      await settled(page, modify)
+      const plus = modify.getByRole('button', { name: 'Trigger price up by 0.05' })
+      await expect(plus).toBeEnabled()
+      await expect(modify.getByRole('spinbutton', { name: 'Trigger price' })).toHaveValue(String(STOP.trigger_price))
+      // Whole and on screen, its title too, every control a 48 dp target inside it.
+      expect(await ticketCuts(modify)).toEqual([])
+      const edge = (await modify.boundingBox()) as DOMRect
+      expect(edge.y).toBeGreaterThanOrEqual(0)
+      expect(edge.y + edge.height).toBeLessThanOrEqual(viewport.height + 0.5)
+      const title = (await modify.getByRole('heading', { name: `Modify ${SYMBOL}` }).boundingBox()) as DOMRect
+      expect(title.y).toBeGreaterThanOrEqual(0)
+      for (const control of await modify.locator('button, input').all()) {
+        const box = (await control.boundingBox()) as DOMRect
+        expect(box.height).toBeGreaterThanOrEqual(48)
+        expect(box.width).toBeGreaterThanOrEqual(48)
+        expect(box.x).toBeGreaterThanOrEqual(edge.x - 0.5)
+        expect(box.x + box.width).toBeLessThanOrEqual(edge.x + edge.width + 0.5)
+      }
+      // What the new stop would lose is told by its arrow and its words beside the colour. (The
+      // whole-screen check below asks every coloured figure for a sign or a chart arrow: this
+      // line's arrow is the ticket's own, so the line is checked here and the rest there.)
+      const outcome = modify.getByTestId('ticket-outcome')
+      await expect(outcome).toHaveText(/^At ₹[\d,]+\.\d{2} this closes 10 for about ₹[\d,]+ less than you paid\.$/)
+      await expect(outcome.locator('svg')).toHaveCount(1)
+      await page.screenshot({ path: info.outputPath('modify-stop-sheet.png') })
+      await checkScreen(page, '[data-testid="ticket-outcome"]')
+      // One tick up, then three quick taps with the answer held meanwhile: one modify.
+      let release: () => void = () => {}
+      const held = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      await page.route('**/modify_order', async (route) => {
+        sent.push({ path: 'modify_order', body: route.request().postDataJSON() as Record<string, unknown> })
+        await held
+        return route.fulfill(json({ status: 'success', orderid: STOP.orderid, data: { orderid: STOP.orderid } }))
+      })
+      await tapAt(page, plus)
+      const send = modify.getByRole('button', { name: 'Modify order' })
+      await expect(send).toBeEnabled()
+      // Measured before the first tap: the button then reads "Modifying" until the answer.
+      const press = (await send.boundingBox()) as DOMRect
+      await tapAt(page, send)
+      for (let i = 0; i < 2; i++) await page.touchscreen.tap(press.x + press.width / 2, press.y + press.height / 2)
+      await expect.poll(() => sent.length).toBe(1)
+      release()
+      await expect(modify).toHaveCount(0)
+      expect(sent).toEqual([
+        {
+          path: 'modify_order',
+          body: {
+            orderid: STOP.orderid,
+            symbol: SYMBOL,
+            exchange: EXCHANGE,
+            action: 'SELL',
+            product: 'MIS',
+            pricetype: 'SL',
+            quantity: 10,
+            price: STOP.price,
+            trigger_price: Number((STOP.trigger_price + 0.05).toFixed(2)),
+          },
+        },
+      ])
+      // Back on the position's own sheet, the line still there.
+      await expect(page.getByRole('dialog', { name: SYMBOL, exact: true })).toBeVisible()
+    })
+
+    test('Exit with the stop working says the stop stays, and sends the same close (N14.4)', async ({ page }, info) => {
+      const { sent } = await chartWithStop(page)
+      const sheet = await openLine(page, /Buy 10 @/)
+      await tapAt(page, sheet.getByRole('button', { name: /^Exit(?! part)/ }))
+      const confirm = page.getByRole('dialog', { name: /^Exit .*: sell 10 at market\?$/ })
+      await settled(page, confirm)
+      await expect(confirm.locator('[data-stays]')).toHaveText(
+        `Your stop for 10 (trigger ${inRupees(STOP.trigger_price)}) stays working. Cancel it in Orders after.`
+      )
+      await page.screenshot({ path: info.outputPath('exit-stop-stays.png') })
+      await wholeOnScreen(page, confirm)
+      expect(sent, 'nothing is sent before the confirmation').toEqual([])
+      await tapAt(page, confirm.getByRole('button', { name: 'Exit' }))
+      await expect.poll(() => sent.length).toBe(1)
+      expect(sent).toEqual([
+        { path: 'close_position', body: { symbol: SYMBOL, exchange: EXCHANGE, product: 'MIS' } },
+      ])
+    })
+
+    test('Cancel of the only stop says the position is left with none, and sends the same cancel (N14.4)', async ({ page }, info) => {
+      const { sent } = await chartWithStop(page)
+      const sheet = await openLine(page, /SELL 10 SL trigger/)
+      await tapAt(page, sheet.getByRole('button', { name: 'Cancel order' }))
+      const confirm = page.getByRole('dialog', { name: 'Cancel this order?' })
+      await settled(page, confirm)
+      await expect(confirm.locator('[data-stays]')).toHaveText(
+        `This is the only stop on your +10 ${SYMBOL}: once it is cancelled, the position has no stop.`
+      )
+      await page.screenshot({ path: info.outputPath('cancel-only-stop.png') })
+      await wholeOnScreen(page, confirm)
+      expect(sent, 'nothing is sent before the confirmation').toEqual([])
+      await tapAt(page, confirm.getByRole('button', { name: 'Cancel order' }))
+      await expect.poll(() => sent.length).toBe(1)
+      expect(sent.map((one) => [one.path, one.body.orderid])).toEqual([['cancel_order', STOP.orderid]])
+    })
+  })
+}
 
 /** A working buy limit three rupees under the last price, with a label to itself (N7). */
 const RESTING = {

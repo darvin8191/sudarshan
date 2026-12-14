@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { cn } from '@/lib/utils'
 import { istTime } from '@/sudarshan/books/time'
 import { formatRupees } from '@/sudarshan/dashboard/format'
+import { readLine } from '@/sudarshan/family/feedLine'
 import type { Category, ReadState } from '@/sudarshan/family/types'
 import { Hidden } from './Hidden'
 import { Money, OUTLINED, STALE, StaleBookNote } from './parts'
@@ -70,24 +71,37 @@ export function ViewerNote({ name, text }: { name: string; text: string }) {
 }
 
 /**
- * "Positions from 10:41:05 · refresh on every order and every 45 s", in the quiet ink. While the
- * market is closed no timed read runs (review L4, v0.12.0), so `closed` leaves that half out.
+ * When the figures under it were read, in the quiet ink. A part the family service reads again
+ * after every order (`onEveryOrder`: positions, orders and trades, `sudarshan/family/nudge.py`
+ * PARTS_OF_KIND) says it in a member's words, as N17.3 put it under the positions: "Read at
+ * 10:41:05. It updates when an order changes." Any other keeps the schedule's words, "Holdings
+ * from 10:41:05 · refresh on every order and every 45 s": holdings are read again only after a
+ * delivery fill and every 5 minutes, so "when an order changes" would not be true of them. While
+ * the market is closed no read runs (review L4, v0.12.0), so `closed` says that instead.
  */
 export function ReadStamp({
   part,
   readAt,
   closed = false,
+  onEveryOrder = false,
 }: {
   part: string
   readAt: number | null
   closed?: boolean
+  onEveryOrder?: boolean
 }) {
   if (readAt === null) return null
   return (
     <p className="flex items-center gap-1.5 px-1 text-[0.78125rem] font-medium text-[color:var(--text-tertiary)]">
       <Clock aria-hidden="true" className="size-3.5 shrink-0" />
-      {part} from {istTime(readAt)}
-      {closed ? ' · market closed' : ' · refresh on every order and every 45 s'}
+      {onEveryOrder ? (
+        readLine(readAt, closed)
+      ) : (
+        <>
+          {part} from {istTime(readAt)}
+          {closed ? ' · market closed' : ' · refresh on every order and every 45 s'}
+        </>
+      )}
     </p>
   )
 }

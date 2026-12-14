@@ -6,11 +6,11 @@
  * ticket already filled in (`books/positionOrders.ts` says where it starts),
  * and the ticket sends what its boxes hold after its own Place. A stop or a
  * target that is already working is changed with the Orders page's own modify:
- * on the Positions sheet, Modify stop (or Modify target) opens that order's
- * modify sheet right there when one order covers the position (N14.2,
- * `OrderModifySheet`, the same call and the same hold as Modify in Orders), and
- * links to Orders when several do, as it does everywhere else; each order's
- * line links to its own sheet there, with its Modify and Cancel.
+ * on the Positions sheet and on a chart line's sheet, Modify stop (or Modify
+ * target) opens that order's modify sheet right there when one order covers
+ * the position (N14.2, `OrderModifySheet`, the same call and the same hold as
+ * Modify in Orders), and links to Orders when several do; each order's line
+ * links to its own sheet there, with its Modify and Cancel.
  * Nothing here sends, modifies or cancels anything by itself.
  *
  * What covers a position is the shared rule's answer (`books/cover.ts`), from
@@ -318,8 +318,8 @@ export function PositionActions({
   exitHeld: boolean
   /**
    * N14.2: Modify stop (or target) for the one order covering the position opens its modify
-   * sheet here (the Positions sheet). Left out it links to that order in Orders, as the chart's
-   * line sheet still does until its own files take it up.
+   * sheet here (the Positions sheet and the chart's line sheet both pass it). Left out it links
+   * to that order in Orders.
    */
   modifyHere?: boolean
 }) {

@@ -286,7 +286,9 @@ describe('Orders', () => {
     })
     mountFamily('/family/orders', <FamilyOrders />)
     expect(await screen.findByText(/cannot be read right now; prices still move/)).toBeTruthy()
-    expect(screen.getByText(/Orders from 11:00:00/)).toBeTruthy()
+    // N17.3's foot line: the service reads the orders again after every order (nudge.py).
+    expect(screen.getByText('Read at 11:00:00. It updates when an order changes.')).toBeTruthy()
+    expect(screen.queryByText(/Orders from|every 45 s/)).toBeNull()
   })
 
   it('reads nothing for a member whose mask hides orders', async () => {
@@ -363,6 +365,17 @@ describe('Trades', () => {
     expect(Object.values(tradeFigures(MASKED_TRADE as never)).every((v) => v === undefined)).toBe(
       true
     )
+  })
+
+  // N17.3's foot line on Trades too: a fill is an order changing, and the service reads the trades
+  // again after every order (nudge.py PARTS_OF_KIND). Fails on the old stamp.
+  it('says when the trades were read and that they update when an order changes', async () => {
+    routeFetch({ [BOOK_TRADES]: ok(bookOf('trades', [TRADE], { read_at: AT })) })
+    mountFamily('/family/trades', <FamilyTrades />)
+    expect(
+      await screen.findByText('Read at 11:00:00. It updates when an order changes.')
+    ).toBeTruthy()
+    expect(screen.queryByText(/Trades from|every 45 s/)).toBeNull()
   })
 
   it('refetches the trades when the service says it read them again', async () => {

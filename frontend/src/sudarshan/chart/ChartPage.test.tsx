@@ -1635,13 +1635,15 @@ describe('a market alert from the phone chart (M10.2)', () => {
   const tick = (ltp: number) =>
     emit((cb) => cb.onTick({ ltp, time: null, tradeTime: null, at: Date.now(), polled: false }))
 
-  it('opens the alert form from the bell, at the last price, and Back closes it first', async () => {
+  it('opens the alert form from the bell, the last price its hint, and Back closes it first', async () => {
     await opened('/chart/NSE/SBIN', ['/dashboard'])
     tick(812.4)
 
     await userEvent.click(screen.getByRole('button', { name: 'Set alert' }))
     const form = screen.getByRole('dialog', { name: 'New alert' })
-    expect(within(form).getByLabelText('Price level')).toHaveValue('812.40')
+    // Decision O12: the level starts empty, from the chart as from the Alerts page.
+    expect(within(form).getByLabelText('Price level')).toHaveValue('')
+    expect(within(form).getByLabelText('Price level')).toHaveAttribute('placeholder', '812.40')
 
     // The open sheet hides the page around it, so the phone's Back is pressed as the phone would.
     fireEvent.click(screen.getByRole('button', { name: 'Phone back', hidden: true }))
@@ -1662,11 +1664,9 @@ describe('a market alert from the phone chart (M10.2)', () => {
     await opened('/chart/NSE/SBIN', ['/dashboard'])
     tick(812.4)
     await userEvent.click(screen.getByRole('button', { name: 'Set alert' }))
-    await userEvent.click(
-      within(screen.getByRole('dialog', { name: 'New alert' })).getByRole('button', {
-        name: 'Save',
-      })
-    )
+    const form = within(screen.getByRole('dialog', { name: 'New alert' }))
+    await userEvent.type(form.getByLabelText('Price level'), '812.40')
+    await userEvent.click(form.getByRole('button', { name: 'Save' }))
 
     await waitFor(() => expect(alerting.toasts.success).toHaveBeenCalledTimes(1))
     expect(alerting.create.mock.calls[0][0]).toMatchObject({

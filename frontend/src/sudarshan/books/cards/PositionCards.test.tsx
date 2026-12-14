@@ -411,7 +411,8 @@ describe('Positions on a phone: the cards', () => {
     expect(pnl.querySelector(':scope > svg')).toHaveAttribute('data-direction', 'down')
     expect(long.querySelector('[data-tick="up"]')).toHaveTextContent('130.00')
     const total = screen.getByTestId('positions-total')
-    expect(total.querySelector(':scope > svg')).toHaveAttribute('data-direction', 'down')
+    // The arrow stays with the figure, in its one unbreakable box (lane v0240-polish).
+    expect(total.querySelector('[data-figure] > svg')).toHaveAttribute('data-direction', 'down')
   })
 
   it('groups closed positions below, muted, with what they booked', async () => {
@@ -478,10 +479,11 @@ describe('Positions on a phone: the cards', () => {
       expect(icon).toHaveClass('w-12')
       expect(icon.textContent?.trim()).toBe('')
     }
-    // The total, its count and Exit all, in the card's one row.
+    // The total, its count and Exit all, in the card's one block (Exit all floated at its top
+    // right, the figure beside it or under it: lane v0240-polish).
     const summary = screen.getByRole('region', { name: 'Total P&L' })
     expect(summary).toHaveTextContent('Total P&L· 2 open positions')
-    const row = screen.getByTestId('positions-total').parentElement?.parentElement
+    const row = screen.getByTestId('positions-total').parentElement
     expect(row && within(row).getByRole('button', { name: 'Exit all' })).toBeTruthy()
     expect(summary.querySelector('[data-feed]')).toBeNull()
   })

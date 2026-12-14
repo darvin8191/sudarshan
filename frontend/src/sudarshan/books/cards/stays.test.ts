@@ -144,6 +144,7 @@ group('Exit all names what it closes and what stays', () => {
         'This closes all 3 open positions at market price: sell 65 NIFTY 25900 CE, buy 65 NIFTY 26000 CE and sell 20 RELIANCE.',
       leftOpen: null,
       stays: 'Your working order is not cancelled.',
+      closesNothing: false,
     })
     expect(words([LONG], []).stays).toBeNull()
   })
@@ -155,6 +156,7 @@ group('Exit all names what it closes and what stays', () => {
       leftOpen:
         'NIFTY 25900 CE stays open: an order is working to close it. Cancel that order in Orders first to close it here.',
       stays: 'Your 2 working orders are not cancelled.',
+      closesNothing: false,
     })
     const cover = order({
       symbol: SOLD,
@@ -169,9 +171,24 @@ group('Exit all names what it closes and what stays', () => {
         'This closes none of your 2 open positions: each has an order working to close it. Cancel those orders in Orders first.',
       leftOpen: null,
       stays: 'Your 2 working orders are not cancelled.',
+      closesNothing: true,
     })
     // An order in another product does not stop the exit (the server keys it by product too).
     expect(words([LONG], [order({ product: 'NRML' })]).leftOpen).toBeNull()
+  })
+
+  // v0.24.0 phone review L3: Exit all that would close nothing says so, and only then. Fails on
+  // the old words, which had no such answer.
+  it('says when Exit all would close nothing: in Live, every position kept open by its order', () => {
+    expect(words([LONG], [STOP])).toMatchObject({
+      sends:
+        'This closes nothing: an order is working to close your open position. Cancel it in Orders first.',
+      closesNothing: true,
+    })
+    // One closes: something is sent. The sandbox closes whatever works on it. Unread: not known.
+    expect(words([LONG, SHARES], [STOP]).closesNothing).toBe(false)
+    expect(words([LONG], [STOP], true).closesNothing).toBe(false)
+    expect(words([LONG], null).closesNothing).toBe(false)
   })
 
   it('in Analyze closes every position, and says which stop is left working', () => {
@@ -181,6 +198,7 @@ group('Exit all names what it closes and what stays', () => {
       leftOpen: null,
       stays:
         'Your 2 working orders are not cancelled. Your stop for 65 (trigger ₹88.00) on NIFTY 25900 CE stays working after the exit: cancel it in Orders after.',
+      closesNothing: false,
     })
   })
 
@@ -193,6 +211,7 @@ group('Exit all names what it closes and what stays', () => {
         'This closes all 7 open positions at market price: sell 20 A, sell 20 B, sell 20 C, sell 20 D, sell 20 E and 2 more.',
       leftOpen: null,
       stays: null,
+      closesNothing: false,
     })
     expect(words([LONG], null).sends).toBe(
       'This closes your open position at market price: sell 65 NIFTY 25900 CE.'

@@ -558,4 +558,27 @@ describe('the read stamp', () => {
     expect(await screen.findByText(/Holdings from .* · market closed/)).toBeTruthy()
     expect(screen.queryByText(/every 45 s/)).toBeNull()
   })
+
+  // The dashboard's stamp is the positions read: read again after every order (nudge.py). Fails
+  // on the old stamp.
+  it('says on the dashboard when the positions were read and that they update when an order changes', async () => {
+    routeFetch({
+      '/family/api/market': ok({ feed: 'open', since: null, indices: [] }),
+      '/family/api/books/positions': ok(bookOf('positions', [FULL_POSITION])),
+    })
+    mount('/family', <FamilyDashboard />, '/family')
+    expect(
+      await screen.findByText(/^Read at \d{2}:\d{2}:\d{2}\. It updates when an order changes\.$/)
+    ).toBeTruthy()
+    expect(screen.queryByText(/Positions from|every 45 s/)).toBeNull()
+  })
+
+  // Holdings are read again only after a delivery fill and every 5 minutes, not after every order:
+  // their stamp keeps the schedule's words.
+  it('keeps Holdings on their own words, since an order does not read them again', async () => {
+    routeFetch({ '/family/api/books/holdings': ok(bookOf('holdings', [FULL_HOLDING])) })
+    mount('/family/holdings', <FamilyHoldings />, '/family/holdings')
+    expect(await screen.findByText(/^Holdings from \d{2}:\d{2}:\d{2}/)).toBeTruthy()
+    expect(screen.queryByText(/It updates when an order changes/)).toBeNull()
+  })
 })

@@ -13,6 +13,7 @@ import { createQueryClient } from '@/app/providers'
 import { useThemeStore } from '@/stores/themeStore'
 import { resetAlertActionsForTests } from '@/sudarshan/alerts/actions'
 import { resetOrderMemoryForTests } from '@/sudarshan/books/orderFold'
+import { modifyOrderSend } from '@/sudarshan/books/orderSends'
 import { resetSentForTests } from '@/sudarshan/books/sent'
 import { OPEN_GUARD } from '@/sudarshan/watchlist/openGuard'
 import type { Order, Position } from '@/types/trading'
@@ -35,9 +36,31 @@ vi.mock('@/api/trading', () => ({ tradingApi: api }))
 vi.mock('@/sudarshan/watchlist/api', () => ({
   contractOf: async () => ({ lotSize: 65, tickSize: 0.05 }),
 }))
-vi.mock('@/components/trading/PlaceOrderDialog', async () => {
+// N14.2: the covering stop's modify sheet reads the order's own quote while it is open.
+vi.mock('@/hooks/useLiveQuote', () => ({
+  useLiveQuote: () => ({
+    data: { ltp: 140, close: 131, change: 9, changePercent: 6.87, depth: undefined },
+    isLive: false,
+    isConnected: false,
+    isLoading: false,
+    isPaused: false,
+    isFallbackMode: false,
+    dataSource: 'none',
+    refresh: async () => {},
+    feed: { lastTickAt: null, lastUpdateAt: null, due: 1, connected: true, noTrade: false },
+    calendar: {
+      isLoading: false,
+      error: null,
+      isMarketOpen: () => true,
+      isAnyMarketOpen: () => true,
+    },
+  }),
+}))
+vi.mock('@/components/trading/PlaceOrderDialog', async (importOriginal) => {
   const { createElement } = await import('react')
   return {
+    // The ticket's figure helpers stay real: the modify sheet's outcome line reads by the tick.
+    ...(await importOriginal<typeof import('@/components/trading/PlaceOrderDialog')>()),
     PlaceOrderDialog: (props: Record<string, unknown>) =>
       props.open
         ? createElement(
@@ -166,7 +189,9 @@ describe("a position line's sheet", () => {
       'Sell 65 at market'
     )
     expect(dialog.getByRole('button', { name: /^Add/ })).toHaveTextContent('Buy more')
-    expect(dialog.queryByRole('button', { name: /Modify|Cancel order/ })).toBeNull()
+    // An order's own Modify and Cancel are on its line; the position's covering stop is
+    // changed from its own Modify stop (N14.2).
+    expect(dialog.queryByRole('button', { name: /^Modify$|Cancel order/ })).toBeNull()
   })
 
   it("asks first, then sends the Positions page's own close once, in the position's product", async () => {
@@ -301,10 +326,68 @@ describe("a position line's sheet: Stop, Target and Exit part (N9.4)", () => {
   it('offers Modify for the stop that already covers the position, never a second stop', async () => {
     render(sheet(['position:NRML']))
     const dialog = within(actions())
-    const modify = await dialog.findByRole('link', { name: 'Modify stop' })
-    expect(modify).toHaveAttribute('href', '/orderbook?row=A1')
+    // N14.2 on the chart: a button that opens the stop's own modify sheet here, not a link away.
+    expect(await dialog.findByRole('button', { name: 'Modify stop' })).toBeEnabled()
+    expect(dialog.queryByRole('link', { name: 'Modify stop' })).toBeNull()
     expect(dialog.queryByRole('button', { name: 'Stop' })).toBeNull()
     expect(actions()).toHaveTextContent('Stop: sell 65 if it falls to ₹120.00')
+  })
+
+  it("opens that stop's modify sheet over the line and sends the Orders page's own modify, once (N14.2)", async () => {
+    render(sheet(['position:NRML']))
+    fireEvent.click(await within(actions()).findByRole('button', { name: 'Modify stop' }))
+    const modify = () => screen.getByRole('dialog', { name: 'Modify NIFTY 25900 CE' })
+    fireEvent.click(
+      await within(modify()).findByRole('button', { name: 'Trigger price up by 0.05' })
+    )
+    const send = within(modify()).getByRole('button', { name: 'Modify order' })
+    fireEvent.click(send)
+    fireEvent.click(send)
+    fireEvent.click(send)
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Modify NIFTY 25900 CE' })).toBeNull()
+    )
+    expect(api.modifyOrder).toHaveBeenCalledTimes(1)
+    const sent = api.modifyOrder.mock.calls[0]
+    // The very call the Orders page makes for the same edit of its form.
+    api.modifyOrder.mockClear()
+    await modifyOrderSend(
+      stop,
+      { quantity: 65, price: 119.5, trigger_price: 120.05, pricetype: 'SL' },
+      () => {}
+    )
+    expect(sent).toEqual(api.modifyOrder.mock.calls[0])
+    expect(sent).toEqual([
+      'A1',
+      {
+        symbol: SYMBOL,
+        exchange: 'NFO',
+        action: 'SELL',
+        product: 'NRML',
+        pricetype: 'SL',
+        quantity: 65,
+        price: 119.5,
+        trigger_price: 120.05,
+      },
+    ])
+    // The position's sheet stays, and the chart's own order book is read after the answer.
+    expect(actions()).toBeInTheDocument()
+    expect(handlers.onClose).not.toHaveBeenCalled()
+    await waitFor(() => expect(refresh).toHaveBeenCalled(), { timeout: 3_000 })
+    expect(api.closePosition).not.toHaveBeenCalled()
+    expect(api.cancelOrder).not.toHaveBeenCalled()
+  })
+
+  it('links to Orders when two stops cover the position, where they stand together', async () => {
+    const twice = { ...held, quantity: 130 }
+    const second = { ...stop, orderid: 'A2', trigger_price: 115, price: 114.5 }
+    render(
+      sheet(['position:NRML'], { books: books({ positions: [twice], orders: [stop, second] }) })
+    )
+    const dialog = within(actions())
+    const modify = await dialog.findByRole('link', { name: 'Modify stop' })
+    expect(modify).toHaveAttribute('href', '/orderbook?row=A1')
+    expect(dialog.queryByRole('button', { name: 'Modify stop' })).toBeNull()
   })
 
   it('keeps Stop and Target shut while the books are unread, and all three while an exit is held', async () => {
@@ -333,6 +416,7 @@ describe("a position line's sheet: Stop, Target and Exit part (N9.4)", () => {
   it('is absent for an instrument that takes no orders', () => {
     render(sheet(['position:NRML'], { canAdd: false }))
     expect(within(actions()).queryByRole('button', { name: 'Stop' })).toBeNull()
+    expect(within(actions()).queryByRole('button', { name: 'Modify stop' })).toBeNull()
     expect(within(actions()).queryByRole('link', { name: 'Modify stop' })).toBeNull()
   })
 })
@@ -483,5 +567,75 @@ describe("an alert line's sheet, and lines that share a target", () => {
     rerender(sheet(['order:GONE:price']))
     await waitFor(() => expect(handlers.onClose).toHaveBeenCalled())
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
+// N14.4 on the chart: Exit and Cancel say what they leave behind, in the Positions and Orders
+// pages' own words (`books/cards/stays.ts`). Words only: each sends what it sent before.
+describe('what the questions leave behind (N14.4)', () => {
+  const stays = (dialog: HTMLElement) =>
+    [...dialog.querySelectorAll('[data-stays]')].map((line) => line.textContent)
+
+  it('Exit with the stop working says the stop stays working, and sends the same close', async () => {
+    render(sheet(['position:NRML']))
+    await userEvent.click(within(actions()).getByRole('button', { name: /^Exit(?! part)/ }))
+    const confirm = screen.getByRole('dialog', { name: /^Exit NIFTY.*: sell 65 at market\?$/ })
+    expect(stays(confirm)).toEqual([
+      'Your stop for 65 (trigger ₹120.00) stays working. Cancel it in Orders after.',
+    ])
+    expect(api.cancelOrder).not.toHaveBeenCalled()
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Exit' }))
+    await waitFor(() => expect(api.closePosition).toHaveBeenCalledTimes(1))
+    expect(api.closePosition).toHaveBeenCalledWith(SYMBOL, 'NFO', 'NRML')
+    expect(api.cancelOrder).not.toHaveBeenCalled()
+  })
+
+  it('Cancel of the position’s only stop says it is left with none, and sends the same cancel', async () => {
+    render(sheet(['order:A1:trigger']))
+    await userEvent.click(within(actions()).getByRole('button', { name: 'Cancel order' }))
+    const confirm = screen.getByRole('dialog', { name: 'Cancel this order?' })
+    expect(stays(confirm)).toEqual([
+      'This is the only stop on your +65 NIFTY 25900 CE: once it is cancelled, the position has no stop.',
+    ])
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel order' }))
+    await waitFor(() => expect(api.cancelOrder).toHaveBeenCalledTimes(1))
+    expect(api.cancelOrder).toHaveBeenCalledWith('A1')
+    expect(api.closePosition).not.toHaveBeenCalled()
+  })
+
+  it('says nothing more when no order works on the position, or it is not the only stop', async () => {
+    const { unmount } = render(sheet(['position:NRML'], { books: books({ orders: [] }) }))
+    await userEvent.click(within(actions()).getByRole('button', { name: /^Exit(?! part)/ }))
+    expect(stays(screen.getByRole('dialog', { name: /^Exit NIFTY/ }))).toEqual([])
+    unmount()
+    const second = { ...stop, orderid: 'A2', trigger_price: 115, price: 114.5 }
+    const twice = books({ positions: [{ ...held, quantity: 130 }], orders: [stop, second] })
+    render(sheet(['order:A1:trigger'], { books: twice }))
+    await userEvent.click(within(actions()).getByRole('button', { name: 'Cancel order' }))
+    expect(stays(screen.getByRole('dialog', { name: 'Cancel this order?' }))).toEqual([])
+  })
+
+  it.each([
+    ['the last read failed', { failed: true }],
+    ['the books are the sandbox’s and the screen is in Live', { sandbox: true }],
+  ])('says nothing of orders when %s', async (_why, over) => {
+    const { unmount } = render(sheet(['position:NRML'], { books: books(over) }))
+    await userEvent.click(within(actions()).getByRole('button', { name: /^Exit(?! part)/ }))
+    const confirm = screen.getByRole('dialog', { name: /^Exit NIFTY/ })
+    expect(confirm).toHaveTextContent('Sells 65 (NRML) at market price to close this position.')
+    expect(stays(confirm)).toEqual([])
+    unmount()
+    render(sheet(['order:A1:trigger'], { books: books(over) }))
+    await userEvent.click(within(actions()).getByRole('button', { name: 'Cancel order' }))
+    expect(stays(screen.getByRole('dialog', { name: 'Cancel this order?' }))).toEqual([])
+  })
+
+  it('says it in Analyze mode too, from the sandbox’s books', async () => {
+    useThemeStore.setState({ appMode: 'analyzer' })
+    render(sheet(['position:NRML'], { books: books({ sandbox: true }) }))
+    await userEvent.click(within(actions()).getByRole('button', { name: /^Exit(?! part)/ }))
+    expect(stays(screen.getByRole('dialog', { name: /^Exit NIFTY/ }))).toEqual([
+      'Your stop for 65 (trigger ₹120.00) stays working. Cancel it in Orders after.',
+    ])
   })
 })

@@ -775,3 +775,77 @@ for (const size of [
     })
   })
 }
+
+/**
+ * v0.24.0 phone review L4: as the New alert form opens, its first fields are on the screen above
+ * the foot (at 320 x 640 the Price level box was under Save and Cancel, at 360 x 800 with Larger
+ * text the Watch choices were), and nothing of the form shows under the foot (a 12 to 18 px strip
+ * scrolled past below it at every size). At 360 x 800 and 320 x 640, each at both text sizes.
+ */
+type Box = { x: number; y: number; width: number; height: number }
+for (const size of [
+  { width: 360, height: 800, large: false },
+  { width: 360, height: 800, large: true },
+  { width: 320, height: 640, large: false },
+  { width: 320, height: 640, large: true },
+]) {
+  test.describe(`the New alert form as it opens at ${size.width} x ${size.height}${size.large ? ', Larger text' : ''} (review L4)`, () => {
+    // The sheet's fade runs on the browser's own clock: settled at once, so the shot is the form.
+    test.use({
+      viewport: { width: size.width, height: size.height },
+      hasTouch: true,
+      isMobile: true,
+      contextOptions: { reducedMotion: 'reduce' },
+    })
+
+    test('the level and what it watches show above the foot, and nothing shows under the foot', async ({ page }, info) => {
+      if (size.large) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      await serve(page)
+      await page.getByRole('button', { name: 'New', exact: true }).click()
+      const form = page.getByRole('dialog')
+      await settled(page, form.getByRole('heading', { name: 'New alert' }))
+      const foot = form.getByTestId('form-foot')
+      const scroller = form.locator('form').locator('xpath=..')
+      const top = (await foot.boundingBox()) as Box
+      const parts = { level: form.getByLabel('Price level'), watch: form.getByRole('group', { name: 'Watch' }) }
+      const boxes: Record<string, Box> = {}
+      for (const [name, part] of Object.entries(parts)) boxes[name] = (await part.boundingBox()) as Box
+      info.annotations.push({ type: 'as it opens', description: JSON.stringify({ foot: top, ...boxes }) })
+      await page.screenshot({ path: info.outputPath(`new-alert-opens-${size.width}${size.large ? 'L' : ''}.png`) })
+      for (const [name, box] of Object.entries(boxes)) {
+        expect(box.y, `${name} starts on the screen`).toBeGreaterThanOrEqual(0)
+        expect(box.y + box.height, `${name} ends above the foot`).toBeLessThanOrEqual(top.y + 0.5)
+      }
+      // The foot ends where the sheet's scrolling part ends: no strip of the form under it, as
+      // the form opens, scrolled part way and scrolled to its end.
+      const strip = () =>
+        scroller.evaluate((node) => {
+          const foot = node.querySelector('[data-testid="form-foot"]') as HTMLElement
+          return node.getBoundingClientRect().bottom - foot.getBoundingClientRect().bottom
+        })
+      expect(await strip(), 'what shows under the foot as it opens, px').toBeLessThanOrEqual(0.5)
+      await scroller.evaluate((node) => node.scrollTo({ top: node.scrollHeight / 3 }))
+      expect(await strip(), 'what shows under the foot scrolled part way, px').toBeLessThanOrEqual(0.5)
+      await scroller.evaluate((node) => node.scrollTo({ top: node.scrollHeight }))
+      expect(await strip(), 'what shows under the foot at the end, px').toBeLessThanOrEqual(0.5)
+      const end = await scroller.evaluate((node) => {
+        const last = node.querySelector('[data-testid="form-foot"]') as HTMLElement
+        return { scrolled: node.scrollTop + node.clientHeight >= node.scrollHeight - 1, footBottom: last.getBoundingClientRect().bottom }
+      })
+      expect(end.scrolled, 'scrolled to the end').toBe(true)
+      const checks = await formChecks(page)
+      expect(checks.sideways, 'sideways scroll').toBe(false)
+      expect(checks.small, 'targets under 48 x 48').toEqual([])
+      // Nor does the sheet scroll sideways: a row of kinds too long for it scrolls inside itself.
+      const wide = await scroller.evaluate((node) => {
+        const kinds = node.querySelector('fieldset') as HTMLElement
+        return {
+          sheet: node.scrollWidth - node.clientWidth,
+          kinds: kinds.getBoundingClientRect().right - (node.querySelector('form') as HTMLElement).getBoundingClientRect().right,
+        }
+      })
+      expect(wide.sheet, 'the sheet scrolls sideways, px').toBeLessThanOrEqual(1)
+      expect(wide.kinds, 'the kinds reach past the form, px').toBeLessThanOrEqual(0.5)
+    })
+  })
+}
