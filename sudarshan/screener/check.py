@@ -422,6 +422,13 @@ def _paused_before(pauses: Sequence[tuple[int, int | None]], at: int) -> int | N
     return max(began) if began else None
 
 
+def _gap_before(gaps: Sequence[tuple[int, int | None]], at: int) -> tuple[int, int | None] | None:
+    """The latest of a screen's instruments' own pauses that began before ``at`` (a run's candle
+    end), as (start, end); None: none."""
+    began = [gap for gap in gaps if gap[0] < at]
+    return max(began, key=lambda gap: gap[0]) if began else None
+
+
 #: Why a run's entries and exits may differ for a screen with members from earlier days.
 CARRIED = (
     "the screen had members from an earlier day, or ones you pinned or removed: how each stood "
@@ -435,6 +442,7 @@ def compare(
     ex_dates: frozenset[int] = frozenset(),
     carried: frozenset[int] = frozenset(),
     pauses: Sequence[tuple[int, int | None]] = (),
+    gaps: Mapping[int, Sequence[tuple[int, int | None]]] | None = None,
 ) -> tuple[list[str], list[str]]:
     """(explained, unexplained) differences between the replay and the live run rows; ``ex_dates``
     are the screens whose lines count days to an ex-date, ``carried`` those with members from
@@ -445,7 +453,13 @@ def compare(
     stopped: (start, end) in epoch ms): a run after one began is explained when the service left
     instruments Not checked in it, or when the same number matched and only who entered or left
     differs (a Not checked is never a miss, so the members' misses differ from then on); the
-    replay sees the recording whole."""
+    replay sees the recording whole. ``gaps`` are, by screen, the stretches the service did not
+    follow that screen's own instruments (their own pauses): first followed after the open (the
+    screener switched on, the screen made or resumed later, a restart for an instrument the store
+    held no bar of) or followed again after a break. A run of that screen after one began is
+    explained by the same rule (switch-on rehearsal S1, v0.24.0: a late switch-on failed its
+    first evening check on the very checks the service had rightly left Not checked)."""
+    gaps = gaps or {}
     explained, unexplained = [], []
     by_key = {row["run_key"]: row for row in live if row["status"] == "done"}
     seen = set()
@@ -469,21 +483,30 @@ def compare(
             f"replay {line.matched} matched, {len(line.entered)} entered, {len(line.exited)} left"
         )
         marks = row.get("marks") or {}
-        if RunKey.parse(line.run_key).screen in ex_dates:
+        screen = RunKey.parse(line.run_key).screen
+        unseen = row.get("not_checked") or row["matched"] == line.matched
+        in_run = f", {row['not_checked']} in this run)" if row.get("not_checked") else ")"
+        if screen in ex_dates:
             explained.append(f"{text} ({EX_DATES})")
-        elif RunKey.parse(line.run_key).screen in carried and row["matched"] == line.matched:
+        elif screen in carried and row["matched"] == line.matched:
             explained.append(f"{text} ({CARRIED})")
-        elif (began := _paused_before(pauses, line.at)) is not None and (
-            row.get("not_checked") or row["matched"] == line.matched
-        ):
+        elif (began := _paused_before(pauses, line.at)) is not None and unseen:
             # the service left what it had not seen Not checked (never a miss), so from the pause
             # on its members' misses, and with them who enters and leaves, differ from a replay
             # that saw the recording whole
             explained.append(
                 f"{text} (the service's feed or the service itself paused at {words.hm(began)} "
-                f"that day: it left what it had not seen not checked"
-                + (f", {row['not_checked']} in this run)" if row.get("not_checked") else ")")
+                f"that day: it left what it had not seen not checked" + in_run
             )
+        elif (gap := _gap_before(gaps.get(screen, ()), line.at)) is not None and unseen:
+            # the same for the screen's own instruments: not watched from the open (a late
+            # switch-on), or let go and followed again, and their candles Not checked till then
+            explained.append(
+                f"{text} (the service did not follow this screen's instruments from "
+                f"{words.hm(gap[0])}" + (f" to {words.hm(gap[1])}" if gap[1] is not None else "")
+                + " that day, as after a switch-on or a screen made after the open: it left "
+                "what it had not seen not checked" + in_run
+            )  # fmt: skip
         elif marks.get("repaired") or marks.get("late") is not None:
             explained.append(
                 text
@@ -619,6 +642,7 @@ def main(argv: Sequence[str] | None = None, say: Callable[[str], None] = _say) -
         explained, unexplained = compare(
             lines, live, counting, _carried_screens(engine, screens, start),
             _pauses_from_db(engine, day_key(day)),
+            _screen_gaps(engine, screens, universes, day_key(day)),
         )  # fmt: skip
         for text in explained:
             say("explained: " + text)
@@ -729,6 +753,43 @@ def _pauses_from_db(engine, session: int) -> list[tuple[int, int | None]]:
             {"s": session},
         ).all()
     return [(int(start), int(end) if end is not None else None) for start, end in found]
+
+
+def _screen_gaps(
+    engine,
+    screens: Sequence[Mapping[str, Any]],
+    universes: Mapping[str, Sequence[Member]],
+    session: int,
+) -> dict[int, list[tuple[int, int | None]]]:
+    """By screen, the session's stretches the service did not follow the instruments the screen
+    looks at (its universe and the indices and option windows its lines read): each instrument's
+    own pause rows, those with a key. An instrument first followed after the open (the screener
+    switched on late, the screen made or resumed later, a restart for an instrument the store held
+    no bar of) has one from its session's start; one let go and followed again, one from the
+    let-go. A row that closed where it began was no gap (bars.follow_from)."""
+    from sqlalchemy import text
+
+    with engine.connect() as conn:
+        found = conn.execute(
+            text(
+                "SELECT key, start, end FROM pause WHERE session = :s AND key IS NOT NULL "
+                "ORDER BY start"
+            ),
+            {"s": session},
+        ).all()
+    by_key: dict[str, list[tuple[int, int | None]]] = {}
+    for key, start, end in found:
+        if end is not None and int(end) <= int(start):
+            continue
+        by_key.setdefault(key, []).append((int(start), int(end) if end is not None else None))
+    out: dict[int, list[tuple[int, int | None]]] = {}
+    for row in screens:
+        read = chains.with_needs([(row["spec"]["universe"], spec.compile_plan(row["spec"]))])
+        keys = {m.key for s in read for m in universes.get(chains.uni_key(s), ())}
+        stretches = sorted((g for k in keys for g in by_key.get(k, ())), key=lambda g: g[0])
+        if stretches:
+            out[row["id"]] = stretches
+    return out
 
 
 def _carried_screens(engine, screens: Sequence[Mapping[str, Any]], start: int) -> frozenset[int]:

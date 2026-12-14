@@ -39,7 +39,8 @@ closing record runs whenever the screener is on). If the first line shows nothin
 `sudo sudarshan-deploy` once (it adds the missing line, switched off) and start again. To go back,
 the same second line with `'off'`; the screens and their runs stay in screener.db.
 A start after 09:15 is not lost, but every instrument a screen follows was not watched from the
-open, so each screen's first candles read "Not checked" (Storage, below).
+open, so each screen's first candles read "Not checked" (Storage, below), and the evening compare
+prints those runs as `explained:`.
 
 The deploy installs the unit and the ring's `sudarshan.slice` (CPU weight 100, the ring's share
 before the slice named one: at most half the CPU when the box is busy), logs `migrate --status` before each start, checks
@@ -279,8 +280,12 @@ with no miss counted, reads one that left and came back that day as never carrie
 nothing of a pin, where the service knew how each stood (a different number matched is never
 explained by this, and a screen in its first day that you did not touch is compared in full).
 A run after the feed or the service paused that day is explained the same way when the service
-left instruments Not checked in it or the same number matched, and a screen made or changed
-after the replayed day is not replayed on it. The replay walks the clock on from the recording's last tick to the day's
+left instruments Not checked in it or the same number matched. So is a run after the service
+began to follow the screen's own instruments late that day: switched on after the open, the
+screen made or resumed later, or a restart for an instrument the store held no bar of (each such
+instrument's stretch from the open is its own pause, Storage below), or followed again after it
+was let go; on such a day the compare holds that screen to its counts, as from the second day. A
+screen made or changed after the replayed day is not replayed on it. The replay walks the clock on from the recording's last tick to the day's
 last check, so the 16:05 after-close checks and a last candle held for the closing auction are
 made and compared too, for the candles that had closed when the recording ended; and it reads
 from screener.db what a run reads from the day's closing record (yesterday's open interest, the
