@@ -97,6 +97,34 @@ test.afterEach(() => {
   expect(caught.others, 'an order call other than the fake modify').toEqual([])
 })
 
+/**
+ * What the server answers at `/admin/api/timings` (blueprints/admin.py `api_timings_list`) on
+ * Monday 7 December 2026: each exchange's admin row, and `market_status`, the day's session from
+ * 09:15 to 15:30 in epoch milliseconds, which the screens read to say whether the market is open.
+ */
+function timingsAnswer() {
+  const midnight = Date.UTC(2026, 11, 6, 18, 30) // 00:00 on 7 December in India
+  const rows = ['NSE', 'BSE', 'NFO', 'BFO'].map((exchange) => ({
+    exchange,
+    start_time: '09:15',
+    end_time: '15:30',
+    start_offset: 33_300_000,
+    end_offset: 55_800_000,
+  }))
+  return {
+    status: 'success',
+    data: rows,
+    market_status: rows.map((row) => ({
+      exchange: row.exchange,
+      start_time: midnight + row.start_offset,
+      end_time: midnight + row.end_offset,
+    })),
+    today_timings: rows.map(({ exchange, start_time, end_time }) => ({ exchange, start_time, end_time })),
+    today: '2026-12-07',
+    exchanges: rows.map((row) => row.exchange),
+  }
+}
+
 async function serve(page: Page, lapsed = false) {
   await page.route(
     (url) => !['localhost', '127.0.0.1'].includes(url.hostname),
@@ -154,18 +182,10 @@ async function serve(page: Page, lapsed = false) {
   await page.route('**/api/websocket/config', (route) =>
     route.fulfill(json({ status: 'success', websocket_url: 'ws://proxy.invalid/proxy' }))
   )
-  await page.route('**/admin/api/timings', (route) =>
-    route.fulfill(
-      json({
-        status: 'success',
-        data: ['NSE', 'BSE', 'NFO', 'BFO'].map((exchange) => ({
-          exchange,
-          start_offset: 33_300_000,
-          end_offset: 55_800_000,
-        })),
-      })
-    )
-  )
+  // The server's own answer (blueprints/admin.py): the admin rows, and `market_status`, today's
+  // sessions in epoch milliseconds, which is what tells a screen the market is open. Without it
+  // every screen here read the market as closed at 10:00 (v0.24.0 phone review, fixture gap).
+  await page.route('**/admin/api/timings', (route) => route.fulfill(json(timingsAnswer())))
   await page.route('**/sudarshan/session/instrument*', (route) =>
     route.fulfill(
       json({ status: 'success', data: { day: '2026-12-07', stops_at: null, closing: null } })
@@ -477,6 +497,25 @@ for (const screen of [
       await expect(sheet.getByRole('spinbutton', { name: 'Trigger price' })).toHaveValue('88.05')
       await expect(card(page).locator('[data-sent]')).toHaveCount(0)
       expect(caught.modifies).toHaveLength(1)
+    })
+
+    // v0.24.0 phone review, fixture gap: the timings fake lacked the server's `market_status`, so
+    // the sheet said "Market closed" at 10:00 on a trading day. With the server's shape it says
+    // where the last price stands: no tick comes here, so never Real-time, and its age once old.
+    test('with the market open and no tick, the last price says its state and age, never Market closed', async ({
+      page,
+    }) => {
+      await open(page, screen.larger)
+      await openModify(page)
+      const last = modify(page).getByTestId('modify-last')
+      await expect(last).toContainText('Last price 118.00')
+      await expect(last.locator('[data-feed]')).toHaveCount(1)
+      await expect(last).not.toContainText('Market closed')
+      await expect(last.locator('[data-feed="live"]')).toHaveCount(0)
+      await page.clock.fastForward(11_000)
+      await page.clock.runFor(1_000)
+      await expect(last.locator('[data-feed]')).toHaveText(/^Stale · updated \d+s ago$/)
+      expect(caught.modifies).toEqual([])
     })
 
     // v0.24.0 phone review L1: at 320 x 640 with Larger text the Quantity row opened under the
