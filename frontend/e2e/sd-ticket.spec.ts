@@ -142,6 +142,8 @@ async function serve(page: Page) {
         ),
       })
     },
+    // v0.25.0: the page reads the positions once, for its sheets' ticket product: nothing held here.
+    '/api/v1/positionbook': () => json({ status: 'success', data: [] }),
     '/api/v1/placeorder': () => {
       orders.push('placeorder')
       return json({ status: 'error', message: 'Not in this test.' }, 400)
