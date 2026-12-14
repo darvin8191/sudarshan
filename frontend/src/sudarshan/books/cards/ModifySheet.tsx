@@ -505,7 +505,7 @@ function ModifyBody({
 
   return (
     <form
-      className="flex flex-col gap-3"
+      className="flex flex-col gap-2.5"
       onSubmit={(event) => {
         event.preventDefault()
         send()
@@ -594,8 +594,17 @@ function ModifyBody({
               trigger at once.
             </p>
           )}
-          {/* The foot stays on screen however short the phone: what it would lose, and the button. */}
-          <div className="sticky bottom-0 -mx-4 -mb-4 flex flex-col gap-2 border-t border-[color:var(--divider)] bg-card px-4 pt-2 pb-4">
+          {/* v0.24.0 phone review L1: why the button waits, in the boxes' flow above the foot, not
+              in it: in the foot it lifted the foot over the Quantity row as a short phone opened. */}
+          {valid && !changed && (
+            <p data-testid="modify-hint" className="text-xs font-medium text-muted-foreground">
+              Change the quantity, the price or the trigger first.
+            </p>
+          )}
+          {/* The foot stays on screen however short the phone: what it would lose, and the button.
+              L1: held at the sheet's own edge (-bottom-4 against the body's padding), so it covers
+              no box that fits above it and nothing scrolls past below it. */}
+          <div className="sticky -bottom-4 -mx-4 -mb-4 flex flex-col gap-2 border-t border-[color:var(--divider)] bg-card px-4 pt-2 pb-3">
             {shown && <OutcomeLine id="modify-sheet-outcome" outcome={shown} />}
             {cancelSent && (
               <p className="text-[0.8125rem] font-semibold text-[color:var(--warning-text)]">
@@ -621,11 +630,6 @@ function ModifyBody({
             >
               {busy ? 'Modifying' : <ActionWords sandbox={sandbox}>Modify order</ActionWords>}
             </button>
-            {valid && !changed && (
-              <p className="text-center text-xs font-medium text-muted-foreground">
-                Change the quantity, the price or the trigger first.
-              </p>
-            )}
           </div>
         </>
       )}

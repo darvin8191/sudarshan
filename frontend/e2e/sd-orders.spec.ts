@@ -479,6 +479,56 @@ for (const screen of [
       expect(caught.modifies).toHaveLength(1)
     })
 
+    // v0.24.0 phone review L1: at 320 x 640 with Larger text the Quantity row opened under the
+    // sheet's sticky foot. Once the sheet has opened and read the lot and tick size, each of its
+    // controls is the element under its own centre, as are the trigger's and the price's boxes.
+    test('the Quantity row is clear of the foot as the sheet opens, each control under a finger (review L1)', async ({
+      page,
+    }, info) => {
+      await open(page, screen.larger)
+      await openModify(page)
+      const sheet = modify(page)
+      const parts = [
+        sheet.getByRole('spinbutton', { name: 'Trigger price' }),
+        sheet.getByRole('spinbutton', { name: 'Price', exact: true }),
+        sheet.getByRole('button', { name: 'Quantity down by 1 lot (65)' }),
+        sheet.getByRole('spinbutton', { name: 'Quantity' }),
+        sheet.getByRole('button', { name: 'Quantity up by 1 lot (65)' }),
+      ]
+      const facts = []
+      for (const part of parts) {
+        const [x, y] = centre((await part.boundingBox()) as Box)
+        facts.push(
+          await part.evaluate(
+            (el, at) => {
+              const hit = document.elementFromPoint(at.x, at.y)
+              const name = el.getAttribute('aria-label') ?? el.id
+              return { name, under: hit !== null && (hit === el || el.contains(hit)), y: Math.round(at.y) }
+            },
+            { x, y }
+          )
+        )
+      }
+      const foot = (await sheet.getByRole('button', { name: 'Modify order' }).boundingBox()) as Box
+      info.annotations.push({ type: 'L1', description: JSON.stringify({ facts, buttonTop: foot.y }) })
+      for (const fact of facts) expect(fact.under, `${fact.name} under a finger at ${fact.y}`).toBe(true)
+      // The last price, which a moved stop is judged by, stays on screen above them.
+      const last = (await sheet.getByTestId('modify-last').boundingBox()) as Box
+      expect(last.y, 'the last price on screen').toBeGreaterThanOrEqual(0)
+      expect(
+        await sheet.getByTestId('modify-last').evaluate((el) => {
+          const box = el.getBoundingClientRect()
+          const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+          return hit !== null && el.contains(hit)
+        }),
+        'the last price is not under the sheet’s top'
+      ).toBe(true)
+      // A finger on the quantity's plus moves it a lot, and sends nothing.
+      await fingerTap(page, parts[4])
+      await expect(parts[3]).toHaveValue('130')
+      expect(caught.modifies).toEqual([])
+    })
+
     // v0.24.0 phone review M1, L2: the sheet held its button for its own life only. Closed while
     // its change had no answer and opened again on the same order, a tap sent a second, identical
     // modify; and the hold of a change not confirmed was gone after a reload.
