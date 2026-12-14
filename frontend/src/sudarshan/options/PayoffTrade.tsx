@@ -27,8 +27,11 @@ import { apiClient } from '@/api/client'
 import { PlaceOrderDialog } from '@/components/trading/PlaceOrderDialog'
 import { cn } from '@/lib/utils'
 import { formatRupees } from '@/sudarshan/dashboard/format'
+import { keyOf } from '@/sudarshan/dashboard/live'
+import { heldProduct, heldSheetWords } from '@/sudarshan/ticket/held'
 import { MARGIN_SETTLE_MS, readAvailable } from '@/sudarshan/ticket/MarginLine'
 import { ticketProduct } from '@/sudarshan/ticket/productPref'
+import { useHeldTickets } from '@/sudarshan/ticket/useHeldTickets'
 import { legWords, type MarginRow, marginRows, type PayoffLeg, tradeOrder } from './payoff'
 import { useSheets } from './sheets'
 
@@ -186,7 +189,16 @@ const earlierWords = (was: Earlier[string]): string =>
 const BUTTON =
   'inline-flex min-h-12 items-center justify-center rounded-[0.875rem] px-4 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring'
 
-export function TradeLegs({ legs, sandbox }: { legs: readonly PayoffLeg[]; sandbox: boolean }) {
+export function TradeLegs({
+  legs,
+  sandbox,
+  apiKey = null,
+}: {
+  legs: readonly PayoffLeg[]
+  sandbox: boolean
+  /** For the positions read of a run (v0.25.0); without it nothing is read. */
+  apiKey?: string | null
+}) {
   const ordered = tradeOrder(legs)
   const of = `${sandbox ? 'sandbox' : 'broker'}:${ordered.map((leg) => `${leg.key}*${leg.side * leg.lots}`).join(',')}`
   const [run, setRun] = useState<{
@@ -206,6 +218,24 @@ export function TradeLegs({ legs, sandbox }: { legs: readonly PayoffLeg[]; sandb
   const mine = run !== null && run.of === of ? run : null
   const next = mine ? (ordered.find((leg) => !(leg.key in mine.done)) ?? null) : null
   const ticket = ordered.find((leg) => leg.key === open) ?? null
+  // v0.25.0: an order on something already held uses its product (`ticket/held.ts`). A picked
+  // leg the positions show held in one product opens its ticket in it, and the ticket says so;
+  // decided as the ticket opens, never changed under it. Not held: the ticket's own rule. The
+  // positions are read once a run is started (then after an order event, on a reconnect and on
+  // return), never for a payoff that is only looked at.
+  const { book } = useHeldTickets({ apiKey, enabled: run !== null })
+  const openedWith = useRef<{ key: string; product: string | undefined; note: string | null }>(null)
+  if (!ticket) openedWith.current = null
+  else if (openedWith.current?.key !== ticket.key) {
+    const marks = book?.marks.get(keyOf(ticket.symbol, ticket.exchange))
+    openedWith.current = {
+      key: ticket.key,
+      product: heldProduct(marks, ticket.exchange) ?? ticketProduct(ticket.exchange),
+      note: book
+        ? heldSheetWords([{ side: null, exchange: ticket.exchange, marks }], book.unread)
+        : null,
+    }
+  }
   // A leg that may be at the broker: the next is not offered until the trader says to go on.
   const unsure = mine
     ? ordered.filter((leg) => mine.done[leg.key] === 'unconfirmed' && !mine.past.includes(leg.key))
@@ -378,7 +408,8 @@ export function TradeLegs({ legs, sandbox }: { legs: readonly PayoffLeg[]; sandb
         quantity={ticket ? ticket.lots * ticket.lotSize : undefined}
         lotSize={ticket?.lotSize ?? 1}
         tickSize={ticket?.tickSize ?? 0.05}
-        product={ticket ? ticketProduct(ticket.exchange) : undefined}
+        product={openedWith.current?.product as 'MIS' | 'NRML' | 'CNC' | undefined}
+        heldNote={openedWith.current?.note ?? undefined}
         strategy="Payoff"
         onSend={() => {
           if (ticket) result.current = { key: ticket.key, outcome: 'sending' }

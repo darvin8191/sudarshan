@@ -15,6 +15,8 @@ const ticket = vi.hoisted(() => ({
     onError?(message: string, outcome?: 'refused' | 'unconfirmed' | 'unanswered'): void
   },
 }))
+const getPositions = vi.hoisted(() => vi.fn())
+vi.mock('@/api/trading', () => ({ tradingApi: { getPositions } }))
 vi.mock('@/components/trading/PlaceOrderDialog', () => ({
   PlaceOrderDialog: (
     props: Record<string, unknown> & {
@@ -59,6 +61,7 @@ beforeEach(() => {
   ticket.shown = []
   ticket.now = null
   resetTradeMemoryForTests()
+  getPositions.mockReset().mockResolvedValue({ status: 'success', data: [] })
   post
     .mockReset()
     .mockImplementation(async (path: string) =>
@@ -181,6 +184,34 @@ describe('Trade the legs', () => {
     ).toBeInTheDocument()
     // This file sends nothing itself: no request at all was made here.
     expect(post).not.toHaveBeenCalled()
+  })
+
+  // v0.25.0: an order on something already held uses its product, from Trade the legs too.
+  it('opens a picked leg that is held in the product that holds it, and the ticket says so', async () => {
+    getPositions.mockResolvedValue({
+      status: 'success',
+      data: [{ symbol: SOLD, exchange: 'NFO', product: 'NRML', quantity: 130 }],
+    })
+    render(routed(<TradeLegs legs={legsOf(SPREAD)} sandbox={false} apiKey="test-key" />))
+    // A payoff that is only looked at reads no book: the read is the run's.
+    await settle(0)
+    expect(getPositions).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Trade the legs' }))
+    await settle(0)
+    expect(getPositions).toHaveBeenCalledTimes(1)
+    // The bought leg is not held: the ticket it always opened, with no word of holdings.
+    fireEvent.click(screen.getByRole('button', { name: 'Open the ticket: Buy 1 x 25,900 CE' }))
+    expect(ticket.now).toMatchObject({ symbol: C, action: 'BUY', quantity: 65, product: 'MIS' })
+    expect(ticket.now?.heldNote).toBeUndefined()
+    act(() => ticket.now?.onOpenChange(false))
+    fireEvent.click(screen.getByRole('button', { name: 'Open the ticket: Sell 2 x 26,000 CE' }))
+    expect(ticket.now).toMatchObject({
+      symbol: SOLD,
+      action: 'SELL',
+      quantity: 130,
+      product: 'NRML',
+      heldNote: 'You hold +130 (NRML): its ticket opens in NRML.',
+    })
   })
 
   // v0.23.0 review H1: Place pressed, no answer (the order may have reached Upstox), the ticket

@@ -358,7 +358,7 @@ export function PayoffView() {
         {!held && (
           <>
             <MarginAll apiKey={access.apiKey} legs={legs} sandbox={appMode === 'analyzer'} />
-            <TradeLegs legs={legs} sandbox={appMode === 'analyzer'} />
+            <TradeLegs legs={legs} sandbox={appMode === 'analyzer'} apiKey={access.apiKey} />
           </>
         )}
       </>
