@@ -5,6 +5,311 @@ publish. The owner publishes each release on GitHub. The server's deploy timer t
 outside 08:30-16:00 IST on trading days (09:00-15:45 until v0.3.1), keeps backups, and rolls
 back if the app does not come up healthy.
 
+## v0.24.0 (14 Dec 2026)
+
+The books, the chart and the chain, the screens' states and their words, on top of v0.23.0;
+OpenAlgo stays at 2.0.3.6. Modify on the phone is a sheet made for the thumb, and a position's
+Modify stop opens it where you are; Orders puts the working orders first; the questions before
+Exit, Cancel and Exit all say what they leave behind; the Positions header is shorter. The chart's
+switches are in one sheet, an index chart leads to its chain, its future and a strike's sheet, and
+the chain keeps the spot and the expiry on screen and marks the legs you hold. Screens say when the
+prices never connected and when Upstox is not logged in, a New alert saves from where you are, and
+the order ticket has minus and plus on the quantity and names a contract in words. Telegram says
+what a fill left of the position, and the Day report gives the net after its estimate of charges.
+Also in it: the server's jobs keep running after a failed read, the fixes from two reviews and from
+a rehearsal of the switch-on steps, and those steps corrected in the READMEs. **No new order code:
+every new button opens the order ticket you already use or the Orders page's own modify, and
+nothing is sent until you press Place, Modify order or confirm.** No switch is added and none
+changes.
+
+### What changes for you from the day you install it
+- **Modify on the phone is a sheet** (Orders, an order's card, Modify): the order in words, the
+  last price with its state, the trigger, the price and the quantity each with minus and plus by
+  one tick or one lot, what the change would make or lose against your average, and one Modify
+  order button at the foot. A wide screen keeps the dialog (Modify, below).
+- **Modify stop from a position:** on Positions and on a position's line on the phone chart,
+  Modify stop (or Modify target) for the one order that covers the position opens that order's
+  sheet right there. With two or more covering orders it still links to Orders.
+- **Orders on the phone shows the working orders first** under "Working (2)", the rest under "Done
+  today", and each working stop or limit says how far the last price is from it: "Last price
+  ₹30.00 (25.4%) above the SELL trigger". A count not read yet is a dash, never 0.
+- **The questions before Exit, Cancel and Exit all say what they leave,** on Positions, Orders and
+  a chart line: "Your stop for 65 (trigger 88.00) stays working. Cancel it in Orders after."; "This
+  is the only stop on your +65 NIFTY 25900 CE: once it is cancelled, the position has no stop.";
+  Exit all names what it closes, in Live which positions it leaves open because an order is
+  working to close them, and that working orders are not cancelled. On the phone, an Exit all that
+  would close nothing says only that, and its button is off.
+- **The Positions header is two rows:** the title with the price line under it, Export and Refresh
+  as icons beside it, and the total beside Exit all, so the first position sits higher (153 px
+  under the title at 360 x 800, from 216; 168 px with a long price line).
+- **The phone chart's switches are in one sheet,** "Chart settings", behind the last button of the
+  tools row; only Buy and Sell stay under the chart, so the chart is taller (444 px for a share at
+  360 x 800, from 352).
+- **An index chart has no Buy and Sell.** Two links take their place: its option chain and its
+  nearest future's chart. A chip of the options strip under it opens that strike's sheet over the
+  chart, whose Buy and Sell open the usual ticket; Back closes the sheet onto the chart.
+- **The chain keeps a bar under the app bar as it scrolls:** the spot with its change, the expiry
+  with the days left ("17 Nov · 1d"), the price line ("Real-time" only while ticks come) and CALL,
+  STRIKE and PUT over their columns.
+- **A leg you hold is marked in the chain** ("+65 LONG", "−65 SHORT"), and its Buy and Sell open
+  the ticket in the product that holds it, the sheet saying so (A leg you hold, below).
+- **When the prices never connected,** after 10 seconds the screens say "Not connected to prices ·
+  figures read 10:30:05" and grey the figures, where they said "Connecting" for ever: the
+  dashboard, Positions, Orders, Holdings, the watchlist, the chart's marker and the screener's
+  cards. "Connecting" is said in the first 10 seconds only; after a drop it is "Reconnecting" with
+  the age, as before.
+- **Without today's Upstox login** each screen says what it cannot show ("Upstox is not logged in
+  today, so your positions cannot be read.") and has its own Reconnect, beside Auto login.
+- **New alert:** Save and Cancel stay at the form's foot; How often, Wait, Ends, Send to and Note
+  fold under "More choices", which says what is set; and the level starts empty with the last price
+  as its hint, from the Alerts page and from a symbol alike, so you type the level.
+- **The Screener opens on Screens** while its dashboard has no widget. **Reports** show today's
+  report first, the pack builds under one "Build a pack" row at the foot, and days as "Mon 7 Dec".
+  **Today's P&L** keeps its title on one line beside the price line.
+- **The order ticket, wherever it opens:** minus and plus either side of the quantity (one lot on a
+  contract, one share in cash, never below one), and a contract titled in words over its code
+  ("NIFTY 25,900 CE · 8 Dec"). The line beside Place keeps the code. What Place sends is unchanged.
+- **Telegram, Live fills only:** after a fill's own message, a line saying what it left:
+  "Position closed: NIFTY 21 OCT 25900 CE.", "New position: ..., you now hold 65.", "Position
+  larger" or "Position smaller", "Position turned short: ..., you are now short 65." Order alerts
+  are on by default, so it starts with the install (The Position line, below).
+- **The Day report's net line** ends with the figure after the estimated charges: "Net +₹3,712.50
+  (before charges, est. ₹486.20) · net after est. charges +₹3,226.30". With your positions not
+  read at the close, that last figure is left out.
+- **Family members,** once the family view is on: a member shown orders sees each position card's
+  stop ("Stop ₹88.00 for 65", "No stop"), and Positions, Orders, Trades and the dashboard say "Read
+  at 10:29:55. It updates when an order changes."
+- **The Market alerts page, switched off on the server,** says your alerts and their history are
+  kept.
+
+### Modify on the phone
+- **Where it opens:** a working order's card in Orders, a position's sheet (Modify stop, Modify
+  target) and a position's line on the phone chart. Each sends the Orders page's own modify, with
+  the body the wide dialog sends for the same edit, once however it is tapped; the sheet takes no
+  tap for its first half second. Modify order stays off until a figure changes, and while one
+  cannot be sent (a quantity off the lot, a stop-limit's price on the wrong side of its trigger). A
+  trigger the last price has already reached is said: the stop would trigger at once.
+- **A change on its way holds Modify for that order:** it is noted before anything is sent, and
+  every Modify sheet of the order sends nothing meanwhile, also one closed and opened again, or
+  after a reload. The card and the position's stop line say "A change for this order is on its
+  way". A refusal lets go at once and keeps the sheet open with Upstox's words, without the code.
+  After an answer the order is held until a book read shows it changed, ended or gone: at most 15
+  seconds after an answer the app could not confirm, 150 seconds from the tap when none came
+  ("Change not confirmed: ..."). Nothing is sent again by itself.
+- **Not held this way:** the chart line's own Modify form, dragging an order's line on the chart,
+  and the wide dialog (a phone turned on its side). Check Orders before changing the same order
+  from there while a change is on its way.
+
+### A leg you hold, in the chain
+- **The marks** come from your positions, read when the chain is drawn, after an order event, on a
+  reconnect and when you come back to the page, never on a timer. In Analyze mode they are the
+  sandbox's positions. A leg held in two products is marked with each product.
+- **Buy and Sell on a leg held in one product open the ticket in that product,** and the strike's
+  sheet says so: "You hold CE +65 (NRML): its ticket opens in NRML." Upstox keeps products apart:
+  an Intraday sale against an NRML long would open an Intraday short beside it, bought back at the
+  close, and leave the long overnight. A leg held in two products says both and opens in the usual
+  product ("so check the product"); with your positions unread the sheet says to check the product
+  in the ticket. A Place from the chain reads the marks again 2.5 seconds later.
+- **A leg you do not hold opens and sends exactly as before.**
+- **Not on the other strike sheets:** the strike sheet over an index chart and the watchlist's
+  strike sheet open a held leg's ticket in the usual product (Intraday until you pick another on
+  this phone) and say nothing of the holding. There, check the product before Place, or close the
+  leg from Positions.
+
+### The Position line on Telegram
+- **Said only when the books show exactly the fills told that day:** a fill the books have not
+  taken yet gets one more look, and otherwise nothing is said. Never in Analyze mode, never a money
+  figure, never for a delivery holding on NSE or BSE, nor while one product is long and another
+  short. A look that read the books takes what they show as known, so a fill the service did not
+  hear can no longer make a later line say "Position turned" of a position that never turned.
+- **A lane of its own:** at most 4 such messages a minute (lines waiting together go in one), none
+  while order alerts wait, so a fill's own message waits at most one gap behind them. A line that
+  finds no slot within 60 seconds is dropped. Beside an "Order left working" notice of the same
+  look it rides in that message, as before.
+
+### The server's own jobs (from the check of v0.23.0's server parts)
+- **The journal's day watch, ticks and claims jobs keep running** after a failed read of
+  `journal.db` and try again on their own minute; a failed read never drops the journal's claim on
+  the instruments it follows at the price feed.
+- **A report's announcement and its line for the Telegram desk are written together,** so a stop
+  between the two can no longer leave a level or a report marked as told and never sent.
+- **The close check works the day's charges estimate out again** when it finds a fill the day
+  missed, so the Day report it rewrites counts it.
+- **The leftover desk keeps at most 200 instruments in care.** In a burst past that, a fill on one
+  more instrument is not looked at for an order left working, and the journal says so: check Orders
+  yourself then.
+- **The levels' messages in the report archive are kept 400 days,** as the day's minutes are.
+
+### What the install does this time
+- **Nothing for you to answer for:** no migration, no new service, timer, package or settings file,
+  no setting of OpenAlgo's changes, and no new connection to Upstox.
+- **A few more reads on what you already have:** the chain reads your positions also while a
+  strike's sheet or its ticket is open over another tab, and once more after a Place from it; the
+  strike sheet over an index chart follows its two legs on the price connection you have while it
+  is open; and a family member's Positions screen reads the orders too, when the member is shown
+  orders.
+
+### Order paths
+- **No order is placed, cancelled, modified or exited by new code.** Place, Cancel, Modify, smart
+  orders, Exit and Exit all, the risk layer, the one-exit-at-a-time guard, the scalping closes and
+  the strategy module are untouched, and no server file of an order path changed. The server's new
+  parts (the Position line, the net after charges, the family's orders) only read the books.
+- **New ways in to what you already use, and no other:** the phone's Modify sheet, from Orders, a
+  position's sheet and a position's chart line, to the Orders page's own modify; the strike sheet
+  over an index chart to the order ticket; and the chain's Buy and Sell on a leg you hold to the
+  order ticket, opened in the held product. Each has an Analyze-mode check below.
+- **The ticket's minus and plus** change only the quantity box: the bodies the ticket's tests wrote
+  down before the steps existed are what it sends after them. The questions before Exit, Cancel
+  and Exit all say more and send what they sent before.
+
+### What you must do
+- **Publish from 15:30 today, Mon 14 Dec, once v0.23.0 has run today's session with no fault**
+  (it was installed this morning, and today is its first trading day: watch its order alerts, the
+  "Order left working" line, the day's P&L line and Stop and Target from a position). The deploy
+  tool installs v0.24.0 after 16:00, once its build is done (about 30 to 40 minutes). **Tue 15 Dec
+  is its first trading day.** If v0.23.0 showed a fault today, do not publish.
+- **Nothing on the server.** There is no switch to turn on, and every switch stays as it is.
+
+### Switching a feature on, if you do: the corrected steps
+- **Market alerts** (`sudarshan/alerts/README.md`, "Switching market alerts on"), outside market
+  hours: the evening of the install, or before 09:15 on Tue 15 Dec or a later trading day. The
+  evening replay check now runs with `--all` (without it an alert that fired once and stopped is
+  left out; a day's-volume alert never appears there); the IV unit has its own step (read the
+  raw IV the feed holds for an option, add the `SUDARSHAN_FEED_IV_UNIT` line the step gives to
+  `/etc/sudarshan/alerts.env`, restart, and `/health` names the unit); the evening sandbox check
+  places a Delivery (CNC) limit order (the sandbox refuses Intraday after 15:15); and the health
+  step is piped through `python3 -m json.tool`.
+- **The screener and its closing record** (`sudarshan/screener/README.md`, "Switching it on"):
+  before 09:00 on a trading day that is not an expiry day, so this week Wed 16 Dec or Fri 18 Dec
+  (Tue 15 is NIFTY's expiry, Thu 17 SENSEX's). The README gives the lines to paste (they change the
+  screener's switch alone; the record's stays as it is), runs the checks as `sudo -u sudarshan`,
+  and says schema 7. A start after 09:15 is not lost: each screen's first candles read Not checked,
+  and the evening compare now prints those runs as explained instead of failing. The screener now
+  follows a change to the holiday and extra-day files within 30 seconds, without a restart.
+- **The family view** (`sudarshan/family/README.md`, "Switching the family view on"): its steps in
+  order, outside market hours the first time. A phone that never signed in is now told "This phone
+  is not signed in to the family view. Sign in, or open the invite link the account owner sent
+  you." (it read "You were signed out on this device."), and your Family bot card says what to do
+  when its token is missing or refused, where it named a file in the repository.
+
+### Checks after the install
+Orders in Analyze mode only; each goes to the Sandbox once.
+1. **The install:** About shows v0.24.0, and order alerts work as before.
+2. **Analyze mode, Modify on the phone:** Orders shows the working orders first. A working LIMIT
+   order's card, Modify: the sheet. One tick up on the price, Modify order once: the card says
+   "Change sent" until the book shows the new price. The same once on an SL order's trigger.
+3. **Analyze mode, Modify stop:** Positions, a position with one stop, its sheet, Modify stop: the
+   same sheet over the position; one tick on the trigger, Modify order once. Then the phone chart,
+   the position's line, Modify stop: the same, once.
+4. **Analyze mode, Exit with a stop working** (place one with Stop first where needed): the
+   question says the stop stays working; Exit once. The card at the top names the stop: Cancel it
+   once from there.
+5. **Analyze mode, the only stop:** Orders, the only stop on a position you hold, Cancel order: "...
+   once it is cancelled, the position has no stop."; Cancel once.
+6. **Analyze mode, Exit all** with two positions, one of them with a stop: it names both and says
+   the stop is left working and no working order is cancelled; Exit all once.
+7. **Analyze mode, the index chart:** NIFTY's chart: Option chain and the future's link under it,
+   no Buy or Sell. Tap the call's chip: the strike's sheet over the chart. Buy CE: the ticket is
+   titled "NIFTY ... CE · ..." over its code; plus twice (3 lots), minus once (2 lots); Place once.
+8. **Analyze mode, a leg you hold:** Options, Chain: buy one lot of a strike you do not hold, with
+   the ticket's product set to NRML; once it fills, its cell reads "+65 LONG" and its sheet "You
+   hold CE +65 (NRML): its ticket opens in NRML." Sell CE: the ticket opens in NRML; Place once. A
+   few seconds later the mark is gone.
+9. **The chain scrolled:** the bar with the spot, the expiry and CALL, STRIKE and PUT stays under
+   the app bar. **The phone chart:** the tools row's last button opens "Chart settings".
+10. **New alert,** from a watchlist row's sheet: the level box is empty with the last price as its
+    hint, Save and Cancel are at the foot, and "More choices" says what is set. Save one.
+11. **Reports:** today's report at the top, "Build a pack" at the foot.
+12. **Before a morning login** (a day the auto-login has not run yet): Positions says "Upstox is
+    not logged in today, so your positions cannot be read." with Reconnect, which opens the broker
+    page.
+13. **The first Live fills (Tue 15 Dec):** each fill's own message on Telegram comes at once, and a
+    separate "Position ..." line saying what it left follows within a few seconds. At the close the
+    Day report's net line ends "· net after est. charges ...".
+14. **The family view, only once it is on:** a member shown orders sees each position's stop line
+    and "Read at ...".
+
+### What is refused now that used to be accepted
+- **No order the server took before is refused now.**
+- **A second change of an order while one is on its way,** from any Modify sheet, also one closed
+  and opened again or after a reload, until the first is answered and the book shows it (at most 15
+  seconds after an answer not confirmed, 150 seconds from the tap with none).
+- **Exit all on the phone when it would close nothing** (in Live, every position has an order
+  working on its closing side): its button is off. Before, it was offered and the server left every
+  position out.
+- **A New alert with its level box left empty:** the level is no longer typed in from the price, so
+  Save asks you to type it.
+- **A fill on a 201st instrument** while the leftover desk has 200 in care gets no look for an
+  order left working (above).
+
+### Still to check, or not covered
+- **Nothing in this release has run on your server.** Every send in its tests is a stand-in, and
+  prices were simulated.
+- **Only a real Android phone can show:** the screens waking ("Reconnecting" within a second or
+  two, never "Not connected"); the keyboard in the Modify sheet at 320 px, and whether its Go key in
+  the sheet's last box sends the change as Modify order does (it submits the sheet, after the same
+  checks); the chain's bar under a thumb; and the 12 px held marks in sunlight.
+- **The held product is the chain's only:** the strike sheet over an index chart and the
+  watchlist's strike sheet still open a held leg's ticket in the usual product, as in v0.23.0
+  (above).
+- **The Position line:** a part fill gets a line only with the look a full fill or a part cancel
+  starts; a fill told during a restart's re-sync, before the books were read, says nothing; a line
+  still waiting when the service stops is not sent; a long in one product and a short in another
+  can read "New position" where "Position turned" would fit (the quantity is true); past 2,000
+  fills in a day the oldest are forgotten; and its lane is not on `/health`.
+- **Family:** a member's stop line can trail an order by about 10 seconds.
+- **Words not everywhere yet:** the line beside Place still names the contract by its code; at
+  320 px with Larger text the Modify sheet's "Change the quantity, the price or the trigger first."
+  sits under its foot until scrolled; with two legs picked at 320 x 640 with Larger text, three
+  whole chain rows show.
+- **The wide Positions page's Close All,** when every position has an order working on its closing
+  side, still sends Exit all, which the server refuses with its sentence.
+- **Not in this release:** cancelling an order left working by itself; Live automation and Protect
+  in Live.
+
+### Decisions taken by default (say the word and they change)
+- **The chain's Buy and Sell on a leg you hold open in the held product,** by the rule that an order
+  on something already held uses its product. If you would rather they always open as new orders
+  in the usual product, say so; the sheet would still name the product held.
+- **The family Holdings line keeps its old words,** "Holdings from 10:41:05 · refresh on every
+  order and every 45 s", though holdings are read again only after a Delivery (CNC) fill and every
+  5 minutes. Choose its words and it changes.
+- **The design's other defaults stand as built:** working orders are not marked in the chain, the
+  position cards keep their size, and dragging an order's line on the chart stays off until you
+  turn it on. The ticket's minus and plus and its contract words are one change on their own, so a
+  fault in them can be taken out alone.
+
+### Reviews
+- **The phone review said: publish no, not yet,** for one thing on the way to an order: in the
+  chain, Sell on a leg held in NRML opened an Intraday ticket, which would have opened an Intraday
+  short beside the long instead of closing it, and the mark was not read again after Place. Fixed,
+  with a test that fails on the code before, as are its two middling points (a Modify sheet closed
+  and opened again could send a second change while the first had no answer; a long price line put
+  the Positions header back on three rows) and six of its seven small ones, with its test fixture
+  of the server's market hours. The seventh is listed above.
+- **The server review said: publish yes,** with four middling points, all in the new lines: the
+  Position line could invent a position the fills never made after a fill the service did not
+  hear; it spent the order alerts' Telegram minute, so a later fill's own message could wait up to
+  10 seconds; a family member's stop line could lag 45 to 52 seconds; and the close check kept the
+  close's charges estimate after finding a missed fill. All four are fixed, each with a test that
+  fails on the code before, and three of its five small points; of the other two, one is listed
+  above and one (how a fault in noting fills is logged) waits for a later release. It found nothing
+  touching an order path.
+- **A rehearsal of the switch-on steps** on a stand-in server found market alerts ready, the
+  screener ready if switched on before 09:15, and the family view ready for what can be rehearsed
+  off your server. Its eleven points on the READMEs and the words are done (above).
+- **A verifier then checked the fix round: publish yes.** Each fixed point was read in the code
+  and its own tests run again: the server's four (28 cases, in files of 342 tests that pass), the
+  phone's three with the store of sends and the ticket's golden bodies (346 screen tests), and 32
+  phone cases on a production build at 360 x 800 and 320 x 640 with Larger text: the held NRML leg
+  sends NRML and a leg not held sends exactly the body it sent before; a change closed and opened
+  again, or reloaded, sends one modify; the header keeps two rows with either long line. Every new
+  way in was read to the handler it calls: no added line calls an order, and no order file
+  changed. A sweep of the 12,386 added lines found no server address, account detail, key or name,
+  no icon, none of the words kept off the screens, no dark style, no colour outside the tokens and
+  no target under 48 dp. The family's refusal suites (1,030 tests) and 2,165 screen tests around
+  the ways in pass. It changed nothing but this stanza and the release column of five STATUS rows.
+
 ## v0.23.0 (14 Dec 2026)
 
 Protecting and closing a position from the phone, on top of v0.22.0; OpenAlgo stays at 2.0.3.6.
