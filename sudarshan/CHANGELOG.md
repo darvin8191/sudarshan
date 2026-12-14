@@ -308,7 +308,9 @@ Orders in Analyze mode only; each goes to the Sandbox once.
   changed. A sweep of the 12,386 added lines found no server address, account detail, key or name,
   no icon, none of the words kept off the screens, no dark style, no colour outside the tokens and
   no target under 48 dp. The family's refusal suites (1,030 tests) and 2,165 screen tests around
-  the ways in pass. It changed nothing but this stanza and the release column of five STATUS rows.
+  the ways in pass. Besides this stanza and the release column of five STATUS rows, it changed
+  one thing: the alerts README now says what the Position line is and its lane's pace, held to
+  the code's numbers by a test.
 
 ## v0.23.0 (14 Dec 2026)
 

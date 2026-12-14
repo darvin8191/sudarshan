@@ -10,7 +10,8 @@ Upstox Portfolio Stream Feed -> OpenAlgo's order adapter (in gunicorn) -> event 
   -> sudarshan-alerts: authenticate (the owner's API key), subscribe_orders
        after every subscription: the day's order book and trade book, once (resync.py)
        after a fill: positions, then the order book, once (leftover.py, M5.20): a closing
-       order left working with no position behind it is told once, Live only; nothing is cancelled
+       order left working with no position behind it is told once, Live only; nothing is cancelled;
+       the same look says what the fill left ("Position closed: ...", N17.1), Live only
   -> orders.py: is this change worth a message? claimed once in /var/lib/sudarshan-alerts/alerts.db
   -> outbox.py: merged and paced -> POST 127.0.0.1:5000/api/v1/telegram/notify
   -> OpenAlgo's Telegram bot -> the owner's linked chat
@@ -409,6 +410,15 @@ decrypting it with the Fernet key OpenAlgo derives from `API_KEY_PEPPER` and `FE
   sent late ("Not sent: OpenAlgo could not send it within 5 minutes; it is in the alert
   history"); order alerts keep their 30 minutes. What became of each market message is written
   to its alerts' history (sent, or not sent with the reason).
+- **The Position line** (N17.1, Live fills only): after a fill's own message, one line saying
+  what it left, "Position closed: NIFTY 21 OCT 25900 CE.", "New position: ..., you now hold
+  65.", "Position larger" or "smaller", "Position turned short: ..., you are now short 65.",
+  never a money figure. It is said only when the books show exactly the fills told that day
+  (`leftover.py`), and goes in a lane of its own, never the order lane's minute: at most 4
+  messages a minute (the lines waiting together go in one, the newest per contract), none while
+  order alerts wait, so a fill's own message waits at most one gap behind them; a line that finds
+  no slot within 60 s is dropped. Beside an "Order left working" notice of the same look it rides
+  in that message.
 - **Delivery.** OpenAlgo is asked to wait for Telegram's answer. Its "queued for delivery" answer
   means Telegram did not take the message (nothing in OpenAlgo sends that queue later), so it is
   tried up to 3 times; any other success counts as delivered. If OpenAlgo's wait had timed out

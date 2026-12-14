@@ -503,3 +503,18 @@ def test_a_position_line_that_finds_no_slot_in_time_is_dropped(monkeypatch):
             await cancel_and_wait(task)
 
     asyncio.run(scenario())
+
+
+def test_the_readme_says_the_position_line_and_its_lane_as_the_code_has_them():
+    """v0.24.0 verification: the README named the order and market lanes and not the Position
+    line (N17.1), so its pace was written only in the code. The numbers it gives are outbox's."""
+    from pathlib import Path
+
+    readme = " ".join(
+        (Path(outbox.__file__).resolve().parent / "README.md").read_text(encoding="utf-8").split()
+    )
+    assert "**The Position line** (N17.1, Live fills only)" in readme
+    assert f"at most {outbox.POSITIONS_PER_MINUTE} messages a minute" in readme
+    assert f"no slot within {outbox.POSITIONS_MAX_WAIT_S:.0f} s is dropped" in readme
+    assert "never the order lane's minute" in readme
+    assert "none while order alerts wait" in readme
