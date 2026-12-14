@@ -1143,6 +1143,9 @@ describe('The modify sheet and the wide dialog', () => {
   async function sentFrom(width: 'wide' | 'phone', order: Order, edit: Record<string, string>) {
     const tap = user()
     api.modifyOrder.mockClear()
+    // v0.25.0: the wide dialog holds a second change of an order as the sheet does, app-wide;
+    // each of the two sends here is the first of its own visit.
+    resetSentForTests()
     api.getOrders.mockResolvedValue(book(order))
     fakeScreen(width)
     const view = renderBook('/orderbook', <OrderBook />)

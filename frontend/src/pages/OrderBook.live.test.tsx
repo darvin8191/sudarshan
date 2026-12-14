@@ -14,6 +14,7 @@ vi.mock('@/lib/MarketDataManager', () => import('@/test/marketDataHarness'))
 
 const getOrders = vi.fn()
 const getMultiQuotes = vi.fn()
+const modifyOrder = vi.fn()
 vi.mock('@/api/trading', () => ({
   tradingApi: {
     getOrders: (...args: unknown[]) => getOrders(...args),
@@ -22,7 +23,7 @@ vi.mock('@/api/trading', () => ({
     getDepth: vi.fn().mockResolvedValue({ status: 'success', data: { bids: [], asks: [] } }),
     cancelOrder: vi.fn(),
     cancelAllOrders: vi.fn(),
-    modifyOrder: vi.fn(),
+    modifyOrder: (...args: unknown[]) => modifyOrder(...args),
   },
 }))
 vi.mock('@/components/trading/GttTab', () => ({ default: () => null }))
@@ -66,6 +67,7 @@ vi.mock('@/components/socket/SocketProvider', () => ({
 }))
 
 import { notePushedFrame, resetOrderMemoryForTests } from '@/sudarshan/books/orderFold'
+import { resetSentForTests } from '@/sudarshan/books/sent'
 import { feed } from '@/test/marketDataHarness'
 import { fakeScreen } from '@/test/screenWidth'
 import { render, screen, within } from '@/test/test-utils'
@@ -115,6 +117,8 @@ beforeEach(() => {
   feed.reset()
   socket.clear()
   resetOrderMemoryForTests()
+  resetSentForTests()
+  modifyOrder.mockReset().mockResolvedValue({ status: 'success' })
   getOrders.mockReset().mockResolvedValue(book(OPEN))
   getMultiQuotes.mockReset().mockResolvedValue({ status: 'success', results: [] })
 })
@@ -251,5 +255,90 @@ describe('Order book chart link', () => {
       'href',
       `/trading?symbol=${CALL}&exchange=NFO`
     )
+  })
+})
+
+// SUDARSHAN v0.25.0: the wide Modify Order dialog keeps the hold on a second change that the
+// phone's Modify sheet keeps (books/sent.ts, kind 'modify'); what it sends is unchanged.
+describe('Order book, wide: one change of an order at a time', () => {
+  const WAIT =
+    'A change for this order is on its way: no answer yet. Wait for it before changing the order again.'
+  const pencil = () => screen.getByRole('button', { name: `Modify order for ${CALL}` })
+  const dialog = () => screen.getByRole('dialog')
+  const send = () => within(dialog()).getByRole('button', { name: 'Modify Order' })
+  const BODY = {
+    symbol: CALL,
+    exchange: 'NFO',
+    action: 'BUY',
+    product: 'NRML',
+    pricetype: 'LIMIT',
+    quantity: 65,
+    price: 120,
+  }
+
+  it('sends one change however Modify Order is pressed, with the body it always sent', async () => {
+    let answer: (value: unknown) => void = () => {}
+    modifyOrder.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve
+      })
+    )
+    render(<OrderBook />)
+    await pass(0)
+    act(() => pencil().click())
+    act(() => send().click())
+    act(() => send().click())
+    act(() => send().click())
+    expect(modifyOrder).toHaveBeenCalledTimes(1)
+    expect(modifyOrder).toHaveBeenCalledWith(OPEN.orderid, BODY)
+    // While it has no answer the dialog says so and its button waits.
+    expect(dialog()).toHaveTextContent(WAIT)
+    expect(send()).toBeDisabled()
+
+    // Closed and opened again with no answer yet: still one change, and the row's Modify waits.
+    act(() => within(dialog()).getByRole('button', { name: 'Cancel' }).click())
+    expect(pencil()).toBeDisabled()
+    expect(statusOf(OPEN.orderid).getByText(WAIT)).toBeInTheDocument()
+    expect(modifyOrder).toHaveBeenCalledTimes(1)
+
+    // Accepted: held as sent until the book read after it shows the change.
+    getOrders.mockResolvedValue(book({ ...OPEN, price: 121 }))
+    await act(async () => answer({ status: 'success' }))
+    expect(pencil()).toBeDisabled()
+    await pass(3_000)
+    expect(pencil()).toBeEnabled()
+    expect(modifyOrder).toHaveBeenCalledTimes(1)
+  })
+
+  it('lets go at once when the change is refused, and the next press sends the same body', async () => {
+    modifyOrder.mockResolvedValueOnce({ status: 'error', message: 'Price out of range' })
+    render(<OrderBook />)
+    await pass(0)
+    act(() => pencil().click())
+    act(() => send().click())
+    await pass(0)
+    expect(send()).toBeEnabled()
+    expect(dialog()).not.toHaveTextContent('A change for this order')
+    act(() => send().click())
+    await pass(0)
+    expect(modifyOrder).toHaveBeenCalledTimes(2)
+    expect(modifyOrder.mock.calls[1]).toEqual([OPEN.orderid, BODY])
+    expect(modifyOrder.mock.calls[0]).toEqual([OPEN.orderid, BODY])
+  })
+
+  it('ends the hold when the broker pushes a final status for the order', async () => {
+    modifyOrder.mockReturnValue(new Promise(() => {}))
+    render(<OrderBook />)
+    await pass(0)
+    act(() => pencil().click())
+    act(() => send().click())
+    act(() => within(dialog()).getByRole('button', { name: 'Cancel' }).click())
+    expect(statusOf(OPEN.orderid).getByText(WAIT)).toBeInTheDocument()
+    const complete = { mode: 'live', orderid: OPEN.orderid, order_status: 'complete' }
+    act(() => {
+      notePushedFrame(complete)
+      socket.fire('order_update', complete)
+    })
+    expect(statusOf(OPEN.orderid).queryByText(WAIT)).toBeNull()
   })
 })

@@ -57,6 +57,8 @@ import { useOrderCancels } from '@/sudarshan/books/cards/useOrderCancels'
 // SUDARSHAN: live status, the LTP of working orders, the book re-read (src/sudarshan/books).
 import { useBookFeed } from '@/sudarshan/books/feed'
 import { TickPrice } from '@/sudarshan/books/LiveFigures'
+// SUDARSHAN M4.7: the cancel and modify calls, shared with the phone chart's line sheet.
+import { modifyHeldNow, sendModifyHeld } from '@/sudarshan/books/modifyHold'
 import { noteCancelAllFromApp } from '@/sudarshan/books/orderAlerts'
 import {
   foldOrderUpdate,
@@ -67,7 +69,6 @@ import {
   pushedStatuses,
   useOrderUpdates,
 } from '@/sudarshan/books/orderFold'
-// SUDARSHAN M4.7: the cancel and modify calls, shared with the phone chart's line sheet.
 import { cancelOrderSend, modifyOrderSend } from '@/sudarshan/books/orderSends'
 import { QuoteStatus } from '@/sudarshan/books/QuoteStatus'
 // SUDARSHAN M6.9: what became of a cancel: sent, refused, or not confirmed (it may have gone).
@@ -438,6 +439,19 @@ export default function OrderBook() {
     if (outcome !== 'refused') setModifyDialogOpen(false)
     // SUDARSHAN N14.1: the phone sheet marks the order while its change is not confirmed.
     return outcome
+  }
+
+  // SUDARSHAN v0.25.0: the wide dialog's button keeps the hold the phone sheet keeps
+  // (books/modifyHold.ts): one change however it is pressed, none while an earlier change of
+  // the order is held, and the reason said. The call above is unchanged.
+  const wideChangeHeld = modifyingOrder ? cancels.changeHeld(modifyingOrder.orderid) : null
+  const handleWideModify = () => {
+    if (!modifyingOrder) return
+    const sandbox = appMode === 'analyzer'
+    const going = sendModifyHeld(sandbox, modifyingOrder, handleModifyOrder)
+    if (going) return void going.catch(() => {})
+    const why = modifyHeldNow(sandbox, modifyingOrder.orderid)
+    if (why) showToast.warning(why, 'orders')
   }
 
   const exportToCSV = () => {
@@ -1141,11 +1155,19 @@ export default function OrderBook() {
               </div>
             )}
           </div>
+          {/* SUDARSHAN v0.25.0: a change of this order held: said here, and the button waits. */}
+          {wideChangeHeld && (
+            <output className="block text-sm font-semibold text-[color:var(--warning-text)]">
+              {wideChangeHeld}
+            </output>
+          )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setModifyDialogOpen(false)}>
               Cancel
             </Button>
-            <Button onClick={handleModifyOrder}>Modify Order</Button>
+            <Button onClick={handleWideModify} disabled={wideChangeHeld !== null}>
+              Modify Order
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -1,11 +1,14 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import type { InstrumentCover } from '@/sudarshan/books/coverBooks'
+import { modifyHeldWords } from '@/sudarshan/books/modifyHold'
 import type { BookOrder } from '@/sudarshan/books/orderFold'
 import {
   cancelMark,
   isHeld,
   marksOf,
+  modifyMark,
   noteCancelBook,
+  noteModifyBook,
   sendHeld,
   sentMarksNow,
   useSentMarks,
@@ -52,8 +55,13 @@ export function useOrderCancels({
   ask: (order: Order) => void
   askAll: () => void
   dialog: ReactNode
-  /** v0.17.0 review L4: its cancel is on its way, so the row's Modify waits, as the cards' does. */
+  /**
+   * v0.17.0 review L4: its cancel is on its way, so the row's Modify waits, as the cards' does.
+   * v0.25.0: or a change of it is held (`books/modifyHold.ts`), as on the cards too.
+   */
   held: (orderid: string) => boolean
+  /** v0.25.0: the words while a change of the order is held, for the wide Modify dialog. */
+  changeHeld: (orderid: string) => string | null
   /** L4: "Cancel sent" (or what to check first), beside the row's status, in the cards' words. */
   mark: (orderid: string) => ReactNode
 } {
@@ -68,6 +76,8 @@ export function useOrderCancels({
     if (bookMode.current.orders !== orders) bookMode.current = { orders, sandbox }
     if (loading) return
     noteCancelBook(bookMode.current.sandbox, orders)
+    // v0.25.0: and a change sent, which this book may show landed, ended or gone.
+    noteModifyBook(bookMode.current.sandbox, orders)
   }, [orders, loading, sandbox])
 
   const working = orders.filter((order) => orderState(order.order_status).working) as BookOrder[]
@@ -90,16 +100,20 @@ export function useOrderCancels({
   )
   const close = () => setAsking(null)
   const heldWords = (orderid: string) => cancelWords(cancelMark(marks, sandbox, orderid))
+  const changeHeld = (orderid: string) => modifyHeldWords(modifyMark(marks, sandbox, orderid))
 
   return {
-    held: (orderid) => heldWords(orderid) !== null,
+    held: (orderid) => heldWords(orderid) !== null || changeHeld(orderid) !== null,
+    changeHeld,
     mark: (orderid) => {
       const words = heldWords(orderid)
-      if (!words) return null
+      const change = changeHeld(orderid)
+      if (!words && !change) return null
       return (
         <>
-          {words.chip && <SentChip label={words.chip} />}
-          {words.note && <SentNote text={words.note} />}
+          {words?.chip && <SentChip label={words.chip} />}
+          {words?.note && <SentNote text={words.note} />}
+          {change && <SentNote text={change} />}
         </>
       )
     },
