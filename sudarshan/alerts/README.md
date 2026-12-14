@@ -445,8 +445,9 @@ journalctl -u sudarshan-alerts -f
 
 An end-to-end check without real orders, outside market hours: put
 `SUDARSHAN_ORDER_ALERTS_SANDBOX=on` and `SUDARSHAN_ALERTS_ALWAYS_ON=1` in the settings file,
-restart, switch OpenAlgo to Analyze mode and place, then cancel, a sandbox limit order: Telegram
-shows `Sandbox cancelled: ...`. Remove both lines and restart afterwards.
+restart, switch OpenAlgo to Analyze mode and place, then cancel, a Delivery (CNC) limit order
+(the sandbox refuses an Intraday (MIS) order after 15:15): Telegram shows `Sandbox cancelled:
+...`. Remove both lines and restart afterwards.
 
 ## Troubleshooting
 
@@ -578,7 +579,7 @@ sudarshan-feed (one Upstox socket) -> ZMQ 127.0.0.1:5581 (ticks, __health__)
 | `SUDARSHAN_MARKET_ALERTS_MAX_INSTRUMENTS` | `200` | instruments followed at once (the feed's quota is 300) |
 | `SUDARSHAN_MARKET_ALERTS_MAX_ACTIVE` | `500` | Active alerts at once |
 | `SUDARSHAN_MARKET_ALERTS_KEEP_DAYS` | `100` | days of history kept (never under 90). An alert that fired is also kept until the end of the April after its financial year, so the year's records pack lists the whole year (about 13 months at most) |
-| `SUDARSHAN_FEED_IV_UNIT` | not set | the unit Upstox's feed sends an option's IV in: `fraction` (0.185) or `percent` (18.5). Not set, an IV alert is refused when it is saved, with the reason on the form; nothing guesses the unit. Set it after reading one option's IV on a trading day, then restart the service. `/health` names it (`feed_iv_unit`) |
+| `SUDARSHAN_FEED_IV_UNIT` | not set | the unit Upstox's feed sends an option's IV in: `fraction` (0.185) or `percent` (18.5). Not set, an IV alert is refused when it is saved, with the reason on the form; nothing guesses the unit. Set it after reading one option's IV on a trading day, then restart the service ("The IV unit", below). `/health` names it (`feed_iv_unit`) |
 | `SUDARSHAN_MARKET_ALERTS_REPLAY` | `0` | tests only: trust a replay's health and judge on its ticks' clock (`python -m sudarshan.feed.replay`) |
 
 ### Switching market alerts on
@@ -594,7 +595,7 @@ On the day, outside market hours (the restart stops order alerts for a few secon
 sudo grep -n '^SUDARSHAN_MARKET_ALERTS=' /etc/sudarshan/alerts.env      # shows 'off'
 sudo sed -i "s/^SUDARSHAN_MARKET_ALERTS=.*/SUDARSHAN_MARKET_ALERTS='on'/" /etc/sudarshan/alerts.env
 sudo systemctl restart sudarshan-alerts
-curl -s http://127.0.0.1:5582/health        # "market_alerts": "on", "market_state": "running"
+curl -s http://127.0.0.1:5582/health | python3 -m json.tool   # "market_alerts": "on", "market_state": "running"
 journalctl -u sudarshan-alerts -n 20        # "market alerts running (0 alerts checking)"
 ```
 
@@ -609,8 +610,31 @@ with levels close to the price, and see each on Telegram once, as a toast in the
 History with its Telegram and App marks. A time alert at 09:20 shows the feed's own trades. Cash
 and index alerts stop at 15:30 (a stock with futures then says "Closing auction · price at about
 15:40"), F&O alerts check until 15:45, and an index's closing value may still be told until 15:45.
-In the evening the replay check below, run on the day's recording, should print the same fires as
-History.
+In the evening the replay check below, run on the day's recording with `--all`, should print the
+same fires as History, except a day's-volume alert, which never appears there.
+
+**The IV unit**, once, before the first IV alert (no other alert needs it). On a trading day, keep
+one alert that makes the feed follow an option with its figures (an open interest or delta alert
+on any option does), then read the IV the feed holds for each option it follows, during market
+hours or after the close the same evening:
+
+```bash
+curl -s http://127.0.0.1:5580/snapshot/all | python3 -c 'import json, sys; [print(k, t["iv"]) for k, t in json.load(sys.stdin)["ticks"].items() if k.startswith(("NSE_FO|", "BSE_FO|")) and (t or {}).get("iv")]'
+```
+
+Each line is an option's key and its raw IV. A figure under 1 (such as `0.1852`) is `fraction`; one
+such as `18.52` is `percent`. No line means the feed follows no option with its figures yet. Then,
+outside market hours (the restart stops order alerts for a few seconds), add the unit you read
+(`fraction` here) and restart:
+
+```bash
+echo "SUDARSHAN_FEED_IV_UNIT='fraction'" | sudo tee -a /etc/sudarshan/alerts.env
+sudo systemctl restart sudarshan-alerts
+curl -s http://127.0.0.1:5582/health | python3 -m json.tool   # "feed_iv_unit": "fraction"
+```
+
+If the file already holds a `SUDARSHAN_FEED_IV_UNIT` line, change that line instead. From then an
+IV alert is accepted when it is saved.
 
 `market.db` lives beside `alerts.db` in the state directory (directory 700, file 600) and is
 migrated by the service itself at start. To see its version without touching it:
@@ -628,8 +652,14 @@ it with the day's History:
 
 ```bash
 cd /opt/sudarshan/apps/openalgo && sudo -u sudarshan .venv/bin/python -m sudarshan.alerts.market.check \
-    /var/lib/sudarshan-feed/ticks/2026-10-21.jsonl.gz --openalgo-db db/openalgo.db
+    /var/lib/sudarshan-feed/ticks/$(date +%F).jsonl.gz --openalgo-db db/openalgo.db --all
 ```
+
+`--all` judges the Paused and Stopped alerts too, as if Active. Without it, an alert that fired
+once today and so stopped is left out, and its fire with it. With it, an alert that was already
+Paused or Stopped this morning can print a fire History does not have: leave those out when you
+compare. A day's-volume alert never appears there: the check reads no history, so it has no
+20-day average to judge against.
 
 A record that cannot be opened turns market alerts off with a line in the journal; order alerts
 carry on. A record from a newer release (after a rollback) does the same until that release is

@@ -18,10 +18,28 @@ Off by default, and v0.6.0 ships it off. `/etc/sudarshan/screener.env` (root:sud
 made by `sudarshan-deploy` on the first install that ships the unit, from
 `sudarshan/ops/deploy/screener-env.conf`, with `SUDARSHAN_SCREENER='off'`; the deploy never
 changes a value the owner wrote there and never writes `on`. Switching it on is the owner's own
-edit (`SUDARSHAN_SCREENER='on'`, then `systemctl restart sudarshan-screener`), and only after his
-two checks: the replay check on a recorded day (below) and one live session watched on the phone
-(the checks are listed in `sudarshan/CHANGELOG.md`, v0.6.0). Switched off, the service drops the
-instruments an earlier run claimed at the feed.
+edit, after the replay check on a recorded day with the screener still off (below, its second
+block); the live session's checks follow on the day (`sudarshan/CHANGELOG.md`, v0.21.0, "Checks
+after the install", step 9). Switched off, the service drops the instruments an earlier run
+claimed at the feed.
+
+**Switching it on.** Before 09:00 on a trading day that is not an expiry day: not a Tuesday
+(NIFTY's weekly expiry, and the monthly one of every NSE index and stock) and not a Thursday
+(SENSEX's weekly expiry); a holiday on either day moves that expiry to the trading day before,
+which is then the one to avoid. In the SSH session:
+
+```bash
+sudo grep -n '^SUDARSHAN_SCREENER=' /etc/sudarshan/screener.env      # shows 'off'
+sudo sed -i "s/^SUDARSHAN_SCREENER=.*/SUDARSHAN_SCREENER='on'/" /etc/sudarshan/screener.env && sudo systemctl restart sudarshan-screener
+curl -s 127.0.0.1:5584/health | python3 -m json.tool      # "enabled": true, "store": "open", "record": "on"
+```
+
+The second line changes the switch alone: `SUDARSHAN_SCREENER_RECORD` stays as it is (the day's
+closing record runs whenever the screener is on). If the first line shows nothing, run
+`sudo sudarshan-deploy` once (it adds the missing line, switched off) and start again. To go back,
+the same second line with `'off'`; the screens and their runs stay in screener.db.
+A start after 09:15 is not lost, but every instrument a screen follows was not watched from the
+open, so each screen's first candles read "Not checked" (Storage, below).
 
 The deploy installs the unit and the ring's `sudarshan.slice` (CPU weight 100, the ring's share
 before the slice named one: at most half the CPU when the box is busy), logs `migrate --status` before each start, checks
@@ -48,9 +66,13 @@ do: to stop the screener for good, switch it off or remove it.
 | `SUDARSHAN_SCREENER_KEEP_DAYS` | `100` (never under 90) |
 | `SUDARSHAN_SCREENER_LOG_LEVEL` | `INFO` |
 
-`python -m sudarshan.screener.migrate --status` reports the database's version without touching
-it. `curl -s 127.0.0.1:5584/health | python3 -m json.tool` shows the release, the state, the
-store's counts and each job.
+The first line below reports the database's version without touching it; the second shows the
+release, the state, the store's counts and each job:
+
+```bash
+cd /opt/sudarshan/apps/openalgo && sudo -u sudarshan .venv/bin/python -m sudarshan.screener.migrate --status
+curl -s 127.0.0.1:5584/health | python3 -m json.tool
+```
 
 ## API: the contract between the service, the bridge and the page
 
@@ -175,7 +197,9 @@ cards past it answer `rows_pending` with no rows, which the page reads with `wid
 layout again; the bridge forwards every event in `contract.PUSH_EVENTS`, so a new one needs no bridge edit.
 A run's push patches only a card's counts and run line: rows move once, from the card's own read.
 
-**The Dashboard tab (lane C, M9.16).** `/screener` opens on the Dashboard: the tab row is Dashboard, Screens,
+**The Dashboard tab (lane C, M9.16).** `/screener` opens on the Dashboard, or on Screens while the dashboard
+holds no card (N16.4: decided once, when the page opens on its home with nothing else asked for; the Dashboard
+tab still opens it): the tab row is Dashboard, Screens,
 Library, the Dashboard has no `tab` in the address, Screens is `?tab=screens` and the Library `?tab=library`,
 and moving between them replaces the history entry. The sheets are in the address so Back closes them first:
 `?sheet=add`, and one widget's settings at `?sheet=widget&s=<screen id>&k=<kind>` (a widget is a screen and a
@@ -223,12 +247,15 @@ market alerts are switched off on the server").
 
 ## The replay check (the owner's check 7.4, after the close)
 
-On the server, as the `sudarshan` user or root, after a trading day the feed recorded:
+On the server, after a trading day the feed recorded, as the `sudarshan` user (`sudo -u
+sudarshan`: the recording, screener.db and the calendar files are that account's to read, and
+from your own login the check cannot read them):
 
 ```sh
 cd /opt/sudarshan/apps/openalgo
-STATE_DIRECTORY=/var/lib/sudarshan-screener .venv/bin/python -m sudarshan.screener.check \
-    /var/lib/sudarshan-feed/ticks/$(date +%F).jsonl.gz --from-db --compare
+sudo -u sudarshan .venv/bin/python -m sudarshan.screener.check \
+    /var/lib/sudarshan-feed/ticks/$(date +%F).jsonl.gz --from-db --compare \
+    --db /var/lib/sudarshan-screener/screener.db
 ```
 
 It opens screener.db read-only (nothing is written, the service may keep running), replays the
@@ -271,9 +298,9 @@ one), so the first replay check runs one preset over the stocks the feed recorde
 ```sh
 cd /opt/sudarshan/apps/openalgo
 DAY=/var/lib/sudarshan-feed/ticks/$(date +%F).jsonl.gz
-.venv/bin/python -c "import json; from sudarshan.screener.presets import preset; print(json.dumps(preset('vwap_reclaim').spec))" > /tmp/screen.json
-KEYS=$(.venv/bin/python -c "import sys; from pathlib import Path; from sudarshan.feed.replay import read_ticks; print(','.join(sorted({k for k, _, _ in read_ticks(Path(sys.argv[1])) if k.startswith('NSE_EQ|')})))" "$DAY")
-.venv/bin/python -m sudarshan.screener.check "$DAY" --spec /tmp/screen.json --keys "$KEYS"
+sudo -u sudarshan .venv/bin/python -c "import json; from sudarshan.screener.presets import preset; print(json.dumps(preset('vwap_reclaim').spec))" > /tmp/screen.json
+KEYS=$(sudo -u sudarshan .venv/bin/python -c "import sys; from pathlib import Path; from sudarshan.feed.replay import read_ticks; print(','.join(sorted({k for k, _, _ in read_ticks(Path(sys.argv[1])) if k.startswith('NSE_EQ|')})))" "$DAY")
+sudo -u sudarshan .venv/bin/python -m sudarshan.screener.check "$DAY" --spec /tmp/screen.json --keys "$KEYS"
 ```
 
 It passes when it prints a line for each 5-minute close of the session and ends with "N runs
@@ -283,7 +310,7 @@ session's, on the phone.
 
 ## Storage
 
-`screener.db` (schema 6, `migrations.py`; step 2 adds each bar's running volume `cum` and last
+`screener.db` (schema 7, `migrations.py`; step 2 adds each bar's running volume `cum` and last
 trade time `last_trade`, step 3 a pause's `key`, step 4 the dashboard and its widgets, step 5 a
 run's `alerted` and `alert_seen_at`: whether it raised an alert and when the owner looked at it;
 runs recorded before are filled in from their own alert line and taken as looked at; step 6 the
@@ -292,7 +319,11 @@ inside its grace, the day's first run's baseline or a match that waited for room
 with the price at its check, its candle and timeframe, and the screen's conditions then as
 `forward.rule_of` (sha256 of its universe, run and conditions), its exits once worked out, kept
 as long as the runs; nothing is backfilled, and `meta.entries_since` says when the file began
-keeping them): screens and their state, runs with their changes and values (kept 100
+keeping them; step 7 the day's closing record, M9.25: `iv_daily` made again so that a figure not
+measured is empty with its reason (`missed`), with the monthly `expiry` its ATM IV is of, the
+nearest expiry's `near_iv` and `near_expiry` and `measured_at`, and `oi_daily` gains `at`, the time
+of the frame its open interest came in, and an index on its session): screens and their state,
+runs with their changes and values (kept 100
 and 7 days; an instrument a run could not judge has no row of its own: the run keeps them
 grouped by reason in one value row, `*not_checked`, and a not-checked instrument is never an
 "out" or a miss), membership per screen, list and instrument (`first_seen`, `last_seen`, `exited_at`,
@@ -363,7 +394,9 @@ running at stays empty, and `/health`'s `record` part says so. A holiday writes 
 
 The record runs whenever the screener is on. With the screener off, `SUDARSHAN_SCREENER_RECORD`
 on runs it alone: the store opens, only the feed job runs, no screen is judged, and the API
-answers `state` as off (with `record: "on"`), `day_record` (one underlying's recorded
+answers `state` as off (the service adds `record: "on"`, but OpenAlgo's bridge hands the page only
+the off answer, so the Screener page reads switched off; `/health`'s `screener_state.record` says
+`on`), `day_record` (one underlying's recorded
 sessions, its IV rank and percentile once 20 are recorded) and `oi_record` (the build-up
 board's yesterday: the futures' open interest of the newest recorded session before today, with
 `expected`, the trading session before today; the rows come only when the two are the same, each
