@@ -831,10 +831,12 @@ export default function Positions() {
                   {tableExits.allQuestion}
                 </AlertDialogDescription>
               </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                <AlertDialogAction onClick={tableExits.closeAll}>Close All</AlertDialogAction>
-              </AlertDialogFooter>
+              {/* SUDARSHAN v0.25.0: with nothing it can close (every position has an order working
+                  to close it), Close All is not offered and the other answer only closes this. */}
+              <CloseAllAnswers
+                nothing={tableExits.allClosesNothing}
+                onCloseAll={tableExits.closeAll}
+              />
             </AlertDialogContent>
           </AlertDialog>
         </div>
@@ -1146,5 +1148,24 @@ export default function Positions() {
       {/* SUDARSHAN M6.9: Close offered again after an earlier exit's time ran out asks first. */}
       {tableExits.dialog}
     </div>
+  )
+}
+
+/** The Close All question's two answers, worked out only while the question is open. */
+function CloseAllAnswers({
+  nothing,
+  onCloseAll,
+}: {
+  nothing: () => boolean
+  onCloseAll: () => void
+}) {
+  const closesNothing = nothing()
+  return (
+    <AlertDialogFooter>
+      <AlertDialogCancel>{closesNothing ? 'Close' : 'Cancel'}</AlertDialogCancel>
+      <AlertDialogAction onClick={onCloseAll} disabled={closesNothing}>
+        Close All
+      </AlertDialogAction>
+    </AlertDialogFooter>
   )
 }

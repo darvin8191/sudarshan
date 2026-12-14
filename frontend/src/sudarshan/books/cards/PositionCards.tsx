@@ -1236,6 +1236,12 @@ export function usePositionExits({
   allWarning: string | null
   /** N14.4: Close All's question in full, as the phone's Exit all says it. */
   allQuestion: ReactNode
+  /**
+   * v0.25.0 (v0.24.0 phone review L3, on the wide table): in Live, every open position has an
+   * order working to close it, so Close All would close nothing: it is not offered. Asked only
+   * while the question is open, never on a frame of ticks.
+   */
+  allClosesNothing: () => boolean
   dialog: ReactNode
 } {
   const sandbox = useSandbox()
@@ -1283,7 +1289,10 @@ export function usePositionExits({
       setAsking(positionId(position))
     },
     // Held while any exit is, as the phone's Exit all is: it sizes from the same book.
+    allClosesNothing: () => exitAllQuestionWords(open, cover, sandbox).closesNothing,
     closeAll: () => {
+      // Nothing it can close: nothing is sent, however the tap got here.
+      if (exitAllQuestionWords(open, cover, sandbox).closesNothing) return
       const first = marksOf(sentMarksNow(), 'exit', sandbox).find(isHeld)
       if (first) return refuse(first)
       void sendHeld('exit', sandbox, open.map(exitTarget), () => onCloseAll())

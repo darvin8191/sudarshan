@@ -491,6 +491,39 @@ describe('what an exit and Exit all leave behind, in their questions (N14.4)', (
     expect(stays(all)).toEqual([LEFT_OPEN, 'Your working order is not cancelled.'])
   })
 
+  // v0.25.0: the wide table's Close All, as the phone's Exit all (v0.24.0 phone review L3): with
+  // nothing it can close it says only that, offers no Close All, and sends nothing.
+  it('on a wide screen, Close All that would close nothing is not offered and sends nothing', async () => {
+    const tap = user()
+    await renderAt('wide', [LONG], BUY, STOP)
+    await tap.click(screen.getByRole('button', { name: /Close All/ }))
+    const all = asked('Close All Positions?')
+    expect(all).toHaveTextContent(
+      'This closes nothing: an order is working to close your open position. Cancel it in Orders first.'
+    )
+    expect(all).not.toHaveTextContent('This cannot be undone.')
+    const closeAll = within(all).getByRole('button', { name: 'Close All' })
+    expect(closeAll).toBeDisabled()
+    fireEvent.click(closeAll)
+    await settle()
+    expect(api.closeAllPositions).not.toHaveBeenCalled()
+    await tap.click(within(all).getByRole('button', { name: 'Close' }))
+    await settle()
+    expect(screen.queryByRole('dialog', { name: 'Close All Positions?' })).toBeNull()
+    expect(api.closeAllPositions).not.toHaveBeenCalled()
+  })
+
+  it('on a wide screen, Close All with something to close is offered and sends as before', async () => {
+    const tap = user()
+    await renderAt('wide', [LONG, SHARES], BUY, STOP)
+    await tap.click(screen.getByRole('button', { name: /Close All/ }))
+    const all = asked('Close All Positions?')
+    expect(within(all).getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
+    await tap.click(within(all).getByRole('button', { name: 'Close All' }))
+    await settle()
+    expect(api.closeAllPositions).toHaveBeenCalledTimes(1)
+  })
+
   // Words only: what each question sends is what it sent before, stop or no stop. These pass on
   // the code before N14.4 as well.
   it.each([
