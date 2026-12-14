@@ -1,3 +1,4 @@
+import { Minus, Plus } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 
@@ -23,7 +24,8 @@ const STEP = 'size-12 shrink-0 px-0 text-lg'
 
 /**
  * SUDARSHAN M5.11 N17.4: minus and plus either side of the quantity box. They change only what
- * the box holds, as typing does; nothing is sent from here.
+ * the box holds, as typing does; nothing is sent from here. Drawn with the Minus and Plus glyphs
+ * the Modify sheet's steps use (v0.24.0 phone review L7: the minus was a text hyphen).
  */
 export function QuantitySteps({
   unit,
@@ -44,7 +46,7 @@ export function QuantitySteps({
         aria-label={`Lower the quantity by one ${unit}`}
         onClick={() => onStep(-1)}
       >
-        -
+        <Minus aria-hidden="true" className="size-5" />
       </Button>
       {children}
       <Button
@@ -54,7 +56,7 @@ export function QuantitySteps({
         aria-label={`Raise the quantity by one ${unit}`}
         onClick={() => onStep(1)}
       >
-        +
+        <Plus aria-hidden="true" className="size-5" />
       </Button>
     </div>
   )
