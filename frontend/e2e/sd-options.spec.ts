@@ -1640,6 +1640,7 @@ test.describe('the legs held, on the Chain tab (N15.4)', () => {
             inside: box.left >= cell.left - 0.5 && box.right <= cell.right + 0.5,
             whole: mark.scrollWidth <= mark.clientWidth + 1,
             ink: getComputedStyle(mark).color,
+            size: getComputedStyle(mark).fontSize,
           }
         })
       )
@@ -1647,6 +1648,9 @@ test.describe('the legs held, on the Chain tab (N15.4)', () => {
         [true, true],
         [true, true],
       ])
+      // v0.24.0 phone review L5: 0.75rem, 12 px at normal text (11 px before), 13.5 px with Larger.
+      const font = size.larger ? '13.5px' : '12px'
+      expect(marks.map((each) => each.size), 'the marks at 0.75rem').toEqual([font, font])
       // The side's own ink: buy for the long, sell for the short.
       const inks = await page.evaluate(() =>
         ['--buy-solid', '--sell-solid'].map((token) => {

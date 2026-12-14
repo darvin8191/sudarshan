@@ -148,7 +148,8 @@ export const heldText = (marks: readonly HeldMark[] | undefined): string =>
 /**
  * A held leg (N15.4): "+65 LONG" or "−65 SHORT", the sign and the word in the side's ink (buy
  * or sell), on the card's white so they keep their contrast on a tinted cell; a leg held in two
- * products says each, with its product. Never the colour alone.
+ * products says each, with its product. Never the colour alone. At 0.75rem, 12 px at normal text
+ * (v0.24.0 phone review L5: 11 px was small for a phone outdoors).
  */
 function HeldMarks({ marks }: { marks: readonly HeldMark[] }) {
   return (
@@ -159,7 +160,7 @@ function HeldMarks({ marks }: { marks: readonly HeldMark[] }) {
           key={each.product}
           data-held={heldFigure(each.quantity)}
           className={cn(
-            'inline-flex items-center rounded border border-current bg-card px-1 text-[0.6875rem] leading-tight font-bold whitespace-nowrap',
+            'inline-flex items-center rounded border border-current bg-card px-1 text-[0.75rem] leading-tight font-bold whitespace-nowrap',
             each.quantity > 0 ? 'text-[color:var(--buy-solid)]' : 'text-[color:var(--sell-solid)]'
           )}
         >
