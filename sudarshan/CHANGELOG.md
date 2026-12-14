@@ -51,8 +51,9 @@ changes.
 - **The chain keeps a bar under the app bar as it scrolls:** the spot with its change, the expiry
   with the days left ("17 Nov · 1d"), the price line ("Real-time" only while ticks come) and CALL,
   STRIKE and PUT over their columns.
-- **A leg you hold is marked in the chain** ("+65 LONG", "−65 SHORT"), and its Buy and Sell open
-  the ticket in the product that holds it, the sheet saying so (A leg you hold, below).
+- **A leg you hold is marked in the chain** ("+65 LONG", "−65 SHORT"), and the Buy and Sell of its
+  strike's sheet open the ticket in the product that holds it, the sheet saying so (A leg you
+  hold, below).
 - **When the prices never connected,** after 10 seconds the screens say "Not connected to prices ·
   figures read 10:30:05" and grey the figures, where they said "Connecting" for ever: the
   dashboard, Positions, Orders, Holdings, the watchlist, the chart's marker and the screener's
@@ -111,10 +112,11 @@ changes.
   product ("so check the product"); with your positions unread the sheet says to check the product
   in the ticket. A Place from the chain reads the marks again 2.5 seconds later.
 - **A leg you do not hold opens and sends exactly as before.**
-- **Not on the other strike sheets:** the strike sheet over an index chart and the watchlist's
-  strike sheet open a held leg's ticket in the usual product (Intraday until you pick another on
-  this phone) and say nothing of the holding. There, check the product before Place, or close the
-  leg from Positions.
+- **Not on the other sheets:** a leg's own sheet (its button on the strike's sheet), the strike
+  sheet over an index chart and the watchlist's sheets open a held leg's ticket in the usual
+  product (Intraday until you pick another on this phone; a leg's own sheet and the watchlist's
+  show it under "The ticket opens with") and say nothing of the holding. There, pick the product
+  the leg is held in before Place, or close the leg from Positions.
 
 ### The Position line on Telegram
 - **Said only when the books show exactly the fills told that day:** a fill the books have not
@@ -249,9 +251,12 @@ Orders in Analyze mode only; each goes to the Sandbox once.
   two, never "Not connected"); the keyboard in the Modify sheet at 320 px, and whether its Go key in
   the sheet's last box sends the change as Modify order does (it submits the sheet, after the same
   checks); the chain's bar under a thumb; and the 12 px held marks in sunlight.
-- **The held product is the chain's only:** the strike sheet over an index chart and the
-  watchlist's strike sheet still open a held leg's ticket in the usual product, as in v0.23.0
-  (above).
+- **The held product is the chain's strike sheet's only:** a leg's own sheet, the strike sheet
+  over an index chart and the watchlist's sheets still open a held leg's ticket in the usual
+  product, as in v0.23.0 (above).
+- **An order from the strike sheet over an index chart** carries the chart's strategy name,
+  `chart-trading`, as the chart's own Buy and Sell do, so the journal files it with the chart's
+  trades; from the chain it is `Options`, as before.
 - **The Position line:** a part fill gets a line only with the look a full fill or a part cancel
   starts; a fill told during a restart's re-sync, before the books were read, says nothing; a line
   still waiting when the service stops is not sent; a long in one product and a short in another
