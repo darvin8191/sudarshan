@@ -7,8 +7,10 @@ same boundary is not tried for ever; the next boundary is tried on its own.
 
 The candles and facts come from a ``runs.Source`` the runtime registers as
 ``service.parts["source"]`` (SV5); the sessions come from ``sessions_of`` and the calendar (X11),
-rebuilt at midnight or when a calendar file changes (``Runner.market`` is re-read each tick from
-the day key). Without a source the job idles: nothing is judged on no data.
+built at midnight and asked of the calendar files again every 30 s, as the live source's price
+gate asks them (switch-on rehearsal S2: they were kept from the day's first tick, so a holiday or
+an extra trading day written that day changed nothing until a restart). Without a source the job
+idles: nothing is judged on no data.
 """
 
 from __future__ import annotations
@@ -31,6 +33,8 @@ log = logging.getLogger("sudarshan.screener")
 
 TICK_S = 1.0
 PRUNE_AT_MIN = 16 * 60 + 30
+#: How often today's sessions are asked of the calendar files again (runtime.CALENDAR_EVERY_MS).
+CALENDAR_EVERY_MS = 30_000
 
 
 class Runner:
@@ -41,6 +45,7 @@ class Runner:
         self.slice_size = slice_size
         self._day: int | None = None
         self._sessions: Mapping = {}
+        self._asked_at = 0  # when the calendar was last asked for today's sessions
         #: The run keys recorded today, read once a day and kept as runs are recorded: an idle
         #: tick asks the store nothing per boundary (release review HIGH-4).
         self._recorded: set[str] = set()
@@ -62,7 +67,8 @@ class Runner:
     def sessions(self, now: int):
         day = datetime.fromtimestamp(now / 1000, IST).date()
         key = day_key(day)
-        if key != self._day:
+        if key != self._day or not 0 <= now - self._asked_at < CALENDAR_EVERY_MS:
+            self._asked_at = now
             self._sessions = sessions_of(
                 day,
                 trading_day=self.calendar.is_trading_day(day),

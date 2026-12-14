@@ -95,6 +95,9 @@ CLAIM_RENEW_S = 60.0
 #: the last one, so the minutes it never saw are never judged as part of a whole candle.
 SEEN_EVERY_MS = 10_000
 SEEN = "seen_at"
+#: How often today's sessions are asked of the calendar files again, as market alerts ask theirs
+#: (switch-on rehearsal S2): a holiday or an extra trading day written while the screener runs.
+CALENDAR_EVERY_MS = 30_000
 #: Universes rebuilt from the master at start and after this moment of the day (the daily
 #: download has landed by then), every day.
 MASTER_AT_MIN = 9 * 60
@@ -273,6 +276,8 @@ class LiveSource:
         #: The exchange's sessions from today on, for the event operands (M9.13): built at each
         #: new day from the calendar, never on a run.
         self._ahead: tuple[int, ...] = ()
+        #: When today's sessions were last asked of the calendar (``follow_calendar``).
+        self._calendar_at = 0
         #: The portfolio's ex-dates (exdates.ExDatesLink, a job of its own reads them); None: none.
         self.ex_dates: Any = None
         self._master_asked = 0
@@ -541,6 +546,7 @@ class LiveSource:
         previous = previous_trading_day(day, self.calendar.is_trading_day)
         self.market = Market(day_key(day), sessions, day_key(previous) if previous else 0)
         self._ahead = events.ahead(day, self.calendar.is_trading_day)
+        self._calendar_at = now
         self._pauses, self._open_pause, self._open_pause_id, self._last = [], None, None, {}
         self._heard = {}
         self.iv_marks.clear()
@@ -551,6 +557,32 @@ class LiveSource:
         # today's record is read by read_record, which the feed job awaits next (review L1)
         self.instants, self.record_left_out, self.record_left_first = None, {}, {}
         self.prev_oi, self.iv_history, self.vix_history, self.iv_before = {}, {}, (), {}
+        return True
+
+    def follow_calendar(self, now: int) -> bool:
+        """Today's sessions asked of the calendar files again, at most every CALENDAR_EVERY_MS, as
+        market alerts ask theirs (switch-on rehearsal S2, v0.24.0): a holiday or an extra trading
+        day written in those files while the screener ran moved its schedule but not this price
+        gate, which kept the sessions of the day's start, so no trade was counted and the line
+        said "Market closed" until a restart. True when today's sessions or the trading day before
+        changed: the market is rebuilt with them (the feed job then reads the record's instants
+        again)."""
+        day = self._today
+        if day is None or now - self._calendar_at < CALENDAR_EVERY_MS:
+            return False
+        self._calendar_at = now
+        sessions = sessions_of(
+            day, trading_day=self.calendar.is_trading_day(day),
+            window=events.day_window(self.calendar, day),
+        )  # fmt: skip
+        before = previous_trading_day(day, self.calendar.is_trading_day)
+        previous = day_key(before) if before else 0
+        if sessions == self.market.sessions and previous == self.market.previous:
+            return False
+        log.info("the trading calendar changed; today's sessions were read again")
+        self.market = self.market._replace(sessions=sessions, previous=previous)
+        self._ahead = events.ahead(day, self.calendar.is_trading_day)
+        self._rebuild_market(now)
         return True
 
     # ---- the day's closing record (M9.25: record.py) -----------------------------------------------
@@ -1519,7 +1551,9 @@ async def run_feed(service, *, tick_s: float = TICK_S) -> None:
             now = service.clock()
             moved = _take_moved(service)
             new = source.new_day(now)
-            if new:  # the day's record, read on the store thread while the loop runs on (L1)
+            # the day's record, read on the store thread while the loop runs on (L1), and read
+            # again when the calendar files moved today's sessions (S2)
+            if new or source.follow_calendar(now):
                 await source.read_record()
             full = new or _master_due(now, last_master_min, source) or source.master_changed(now)
             # a screen made, edited, resumed, paused or deleted (HIGH-2), or an option window

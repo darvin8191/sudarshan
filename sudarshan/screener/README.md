@@ -422,6 +422,10 @@ straddle, PCR and max pain stay the nearest expiry's.
 
 ## What the screener follows, and when
 
+- Today's sessions come from the calendar files (`/etc/sudarshan/nse_holidays.txt` and
+  `nse_extra_trading_days.txt`), asked again every 30 s, as market alerts ask them: a holiday
+  taken out or an extra trading day written in while the screener runs moves its price gate, its
+  checks and the day's record within half a minute, with no restart.
 - Universes and the claim at the feed are built when the day starts, again after 09:00 and
   whenever OpenAlgo finishes a master download (asked once a minute), and at the feed job's next
   tick (about a second) after a screen is made, edited, resumed, paused or deleted. Never while
