@@ -407,6 +407,18 @@ export const BOX = 'h-12 text-base'
 export const SELECT =
   'h-12 w-full rounded-md border border-input bg-card px-3 text-base outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50'
 
+/**
+ * A narrow form (under 20rem: 320 px, or Larger text) puts a long set of choices in one row that
+ * scrolls sideways, as a broker app's chips do, so the fields under it are on the screen as the
+ * form opens (v0.24.0 phone review L4: the nine kinds took three or four rows there).
+ */
+const ONE_ROW = cn(
+  '@max-[20rem]:flex-nowrap @max-[20rem]:overflow-x-auto',
+  // Its right edge fades, so the choices past it read as there to scroll to.
+  '@max-[20rem]:[mask-image:linear-gradient(to_left,transparent,black_1.5rem)]'
+)
+const ONE_ROW_CHOICE = '@max-[20rem]:shrink-0 @max-[20rem]:grow-0'
+
 /** A row of choices: one pressed; one that cannot be had is off, and says why under the row. */
 export function Choices<T extends string | number>({
   legend,
@@ -414,18 +426,27 @@ export function Choices<T extends string | number>({
   options,
   onPick,
   error,
+  oneRow = false,
 }: {
   legend: string
   value: T
   options: Array<{ value: T; label: string; off?: string }>
   onPick: (value: T) => void
   error?: ReactNode
+  /** In one row that scrolls sideways on a narrow form (`ONE_ROW`). */
+  oneRow?: boolean
 }) {
   const reasons = [...new Set(options.map((option) => option.off).filter(Boolean))]
   return (
-    <fieldset className={FIELD}>
+    // A fieldset is as wide as its content unless told otherwise: one row would widen the form.
+    <fieldset className={cn(FIELD, oneRow && 'min-w-0')}>
       <legend className={LEGEND}>{legend}</legend>
-      <div className="flex flex-wrap gap-1 rounded-[0.875rem] bg-[color:var(--surface-2)] p-1">
+      <div
+        className={cn(
+          'flex flex-wrap gap-1 rounded-[0.875rem] bg-[color:var(--surface-2)] p-1',
+          oneRow && ONE_ROW
+        )}
+      >
         {options.map((option) => {
           const on = option.value === value
           return (
@@ -438,6 +459,7 @@ export function Choices<T extends string | number>({
               className={cn(
                 // At least 48 dp wide too: "IV" alone was 38 px at 320 (v0.22.0 phone review M3).
                 'flex min-h-12 min-w-12 grow items-center justify-center rounded-[0.6875rem] px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50',
+                oneRow && cn(ONE_ROW_CHOICE, 'whitespace-nowrap'),
                 on
                   ? 'border border-primary bg-card font-bold text-primary shadow-[var(--shadow-card)]'
                   : 'font-semibold text-[color:var(--text-secondary)]'
@@ -468,18 +490,40 @@ export function Field({
   label,
   children,
   after,
+  beside = false,
 }: {
   id: string
   label: string
   children: ReactNode
   after?: ReactNode
+  /**
+   * On a narrow form (under 20rem) the label stands beside its control, not above it, so the
+   * price alert's fields are all on the screen as the form opens (v0.24.0 phone review L4).
+   */
+  beside?: boolean
 }) {
+  if (!beside) {
+    return (
+      <div className={FIELD}>
+        <label htmlFor={id} className={LEGEND}>
+          {label}
+        </label>
+        {children}
+        {after}
+      </div>
+    )
+  }
   return (
     <div className={FIELD}>
-      <label htmlFor={id} className={LEGEND}>
-        {label}
-      </label>
-      {children}
+      <div className="flex flex-col gap-1.5 @max-[20rem]:flex-row @max-[20rem]:items-center @max-[20rem]:gap-3">
+        <label
+          htmlFor={id}
+          className={cn(LEGEND, '@max-[20rem]:w-20 @max-[20rem]:shrink-0 @max-[20rem]:pb-0')}
+        >
+          {label}
+        </label>
+        <div className="min-w-0 flex-1">{children}</div>
+      </div>
       {after}
     </div>
   )
@@ -833,7 +877,7 @@ export function AlertFormSheet({
           event.preventDefault()
           void save()
         }}
-        className="flex flex-col gap-4"
+        className="@container flex flex-col gap-4"
       >
         <section className={FIELD} aria-label="Instrument">
           <button
@@ -869,17 +913,12 @@ export function AlertFormSheet({
           options={KINDS.map((kind) => ({ ...kind, off: kindOff(kind.value) }))}
           onPick={pickKind}
           error={errorOf('kind')}
+          oneRow
         />
-        {!row && (
-          <p className="-mt-2 flex items-start gap-1.5 text-xs font-medium text-muted-foreground">
-            <Info aria-hidden="true" className="mt-px size-3.5 shrink-0" />
-            {SCREENER_WORDS}
-          </p>
-        )}
 
         {form.kind === 'price' && (
           <>
-            <Field id={inputId('op')} label="Check" after={errorOf('op')}>
+            <Field id={inputId('op')} label="Check" after={errorOf('op')} beside>
               <select
                 id={inputId('op')}
                 value={form.op}
@@ -897,6 +936,7 @@ export function AlertFormSheet({
             <Field
               id={inputId('level')}
               label="Price level"
+              beside
               after={
                 <>
                   {checksAt && (
@@ -1265,11 +1305,21 @@ export function AlertFormSheet({
           </div>
         )}
 
+        {/* Where screener hits are set: after the fields (review L4), not between them. */}
+        {!row && (
+          <p className="flex items-start gap-1.5 text-xs font-medium text-muted-foreground">
+            <Info aria-hidden="true" className="mt-px size-3.5 shrink-0" />
+            {SCREENER_WORDS}
+          </p>
+        )}
+
         {/* N16.3: Save and Cancel stay at the sheet's foot, with a refusal that names no field on
-            screen above them, so a plain alert saves from wherever the form is scrolled. */}
+            screen above them, so a plain alert saves from wherever the form is scrolled. The foot
+            sticks to the sheet's very edge: the scrolling part's own bottom padding is taken back
+            (-bottom-4), or a strip of the form showed under it (review L4). */}
         <div
           data-testid="form-foot"
-          className="sticky bottom-0 z-10 -mx-4 -mb-4 flex flex-col gap-2 border-t border-[color:var(--divider)] bg-card px-4 pt-3 pb-4"
+          className="sticky -bottom-4 z-10 -mx-4 -mb-4 flex flex-col gap-2 border-t border-[color:var(--divider)] bg-card px-4 pt-3 pb-4"
         >
           {general && (
             <p

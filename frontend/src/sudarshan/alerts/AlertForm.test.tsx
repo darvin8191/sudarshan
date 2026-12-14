@@ -1047,7 +1047,8 @@ describe('saving from where you are (N16.3, decision O12)', () => {
     const foot = within(sheet).getByTestId('form-foot')
 
     expect(foot.className).toContain('sticky')
-    expect(foot.className).toContain('bottom-0')
+    // Flush with the sheet's edge: the scrolling part's own bottom padding taken back (review L4).
+    expect(foot.className).toContain('-bottom-4')
     expect(within(foot).getByRole('button', { name: 'Save' })).toBeEnabled()
     expect(within(foot).getByRole('button', { name: 'Cancel' })).toBeEnabled()
   })
