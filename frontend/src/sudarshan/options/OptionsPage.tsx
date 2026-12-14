@@ -16,23 +16,23 @@
  */
 import { useQuery } from '@tanstack/react-query'
 import { Unplug } from 'lucide-react'
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { PlaceOrderDialog } from '@/components/trading/PlaceOrderDialog'
 import { cn } from '@/lib/utils'
 import { useThemeStore } from '@/stores/themeStore'
 import { AccessNotice } from '@/sudarshan/AccessNotice'
 import { usePriceAccess } from '@/sudarshan/access'
-import { CONFIRM_MS } from '@/sudarshan/books/useBookSync'
 import { comboPath } from '@/sudarshan/chart/prefs'
 import { useMarketOpen, useNow } from '@/sudarshan/dashboard/hooks'
-import { keyOf } from '@/sudarshan/dashboard/live'
 import {
   CALENDAR_LOADING,
   type MarketCalendar,
   MarketCalendarSource,
   useIstDay,
 } from '@/sudarshan/dashboard/MarketCalendar'
+import { HELD_REREAD_MS, HeldContext } from '@/sudarshan/ticket/held'
+import { type PlacedHandlers, useHeldTickets } from '@/sudarshan/ticket/useHeldTickets'
 import type { OrderRequest } from '@/sudarshan/watchlist/SymbolSheet'
 import { readListing } from './api'
 import { BuildupBoard } from './BuildupBoard'
@@ -49,15 +49,10 @@ import { useSheets } from './sheets'
 import { clockTime } from './TimedRefresh'
 import { UnderlyingSheet } from './UnderlyingSheet'
 import { useChainModel } from './useChainModel'
-import { heldMarks, heldProduct, useHeldRows } from './useHeldRows'
 import { foExchange, optionsPath } from './words'
 
-/**
- * How long after a Place from the chain the positions are read again for the held marks: the
- * books' own wait for the broker's book to show a fill (`CONFIRM_MS`). With the push connection
- * down no order event comes, so this read is what moves the mark (v0.24.0 phone review H1).
- */
-export const HELD_REREAD_MS = CONFIRM_MS
+// Kept for the tests that wait on it: the wait itself lives with the ticket's held rule.
+export { HELD_REREAD_MS }
 
 const ACTION =
   'inline-flex min-h-12 items-center justify-center rounded-[0.875rem] bg-primary px-6 text-base font-semibold text-primary-foreground outline-none hover:bg-primary/90 focus-visible:ring-[3px] focus-visible:ring-ring/50'
@@ -135,17 +130,17 @@ const TabStrip = memo(function TabStrip({ tab, onPick }: { tab: Tab; onPick: (ta
 
 /**
  * The app's own order ticket, opened by the strike sheet's Buy and Sell: no order code here. A
- * Place that went, or may have gone (not confirmed), is told to the page (`onPlaced`), which
+ * Place that went, or may have gone (not confirmed), is told to the page (`placed`), which
  * reads the held marks again; what the ticket sends is its own, unchanged.
  */
 const Ticket = memo(function Ticket({
   order,
   onClose,
-  onPlaced,
+  placed,
 }: {
   order: OrderRequest | null
   onClose: () => void
-  onPlaced: () => void
+  placed: PlacedHandlers
 }) {
   return (
     <PlaceOrderDialog
@@ -160,10 +155,7 @@ const Ticket = memo(function Ticket({
       tickSize={order?.contract.tickSize ?? 0.05}
       product={order?.product}
       strategy="Options"
-      onSuccess={onPlaced}
-      onError={(_message, outcome) => {
-        if (outcome !== undefined && outcome !== 'refused') onPlaced()
-      }}
+      {...placed}
     />
   )
 })
@@ -246,43 +238,19 @@ function ChainPage() {
   // payoff reads, read when the chain is drawn, after an order event, on a reconnect and on
   // return; no timer of its own (no 45 s re-read here). H1: also while a strike sheet or its
   // ticket is open over another tab (the Straddle tab's Trade the legs), for the product below.
-  const ordering = sheets.sheet?.sheet === 'strike' || sheets.sheet?.sheet === 'ticket'
-  const book = useHeldRows({
+  const ordering =
+    sheets.sheet?.sheet === 'strike' ||
+    sheets.sheet?.sheet === 'leg' ||
+    sheets.sheet?.sheet === 'ticket'
+  const book = useHeldTickets({
     apiKey: access.apiKey,
     enabled: ready && (tab === 'chain' || ordering) && live.model !== null,
     marketOpen: () => (listing ? isOpen(listing.exchange) : null),
-    resync: false,
   })
-  const held = useMemo(() => heldMarks(book.rows), [book.rows])
-  // H1 (v0.24.0 phone review): an order on something already held uses its product, so Buy and
-  // Sell on a leg held in one product open the ticket in that product (a leg held in two, or
-  // not held, keeps the ticket's own rule). The strike sheet says which (`heldSheetWords`).
-  const heldOrder = useCallback(
-    (order: OrderRequest): OrderRequest => {
-      const { symbol, exchange } = order.item
-      const product = heldProduct(held.get(keyOf(symbol, exchange)), exchange)
-      return product ? { ...order, product } : order
-    },
-    [held]
-  )
-  // H1: a Place from the chain is read back into the marks once the broker's book should show
-  // it; with the push connection down no order event comes to do it.
-  const readHeld = useRef(book.refresh)
-  readHeld.current = book.refresh
-  const reread = useRef<ReturnType<typeof setTimeout> | null>(null)
-  useEffect(
-    () => () => {
-      if (reread.current !== null) clearTimeout(reread.current)
-    },
-    []
-  )
-  const readHeldAgain = useCallback(() => {
-    if (reread.current !== null) clearTimeout(reread.current)
-    reread.current = setTimeout(() => {
-      reread.current = null
-      void readHeld.current()
-    }, HELD_REREAD_MS)
-  }, [])
+  // H1 (v0.24.0 phone review): an order on something already held uses its product. The strike
+  // sheet and a leg's own sheet read these positions (`HeldContext`), open a leg held in one
+  // product in it and say so; a Place is read back into the marks a moment later (`book.ticket`).
+  const held = book.marks
   // A leg's own sheet keeps that leg followed, as the strike sheet it came from did.
   const legOpen = sheets.sheet?.sheet === 'leg' ? sheets.sheet : null
   const legKey =
@@ -402,144 +370,144 @@ function ChainPage() {
   const loggedOut = access.state === 'upstox-logged-out' || status.state === 'signin'
   const heldAt = model ? clockTime(model.asOf) : null
   return (
-    <div data-options-page="true" className="flex flex-col gap-3">
-      {calendar}
-      <Header
-        listing={listing}
-        expiry={expiry}
-        live={live}
-        now={now}
-        bare={!ready || loggedOut}
-        onUnderlying={pickUnderlying}
-        onExpiry={pickExpiry}
-      />
-      {loggedOut ? (
-        <LoginNeeded
-          words={status.state === 'signin' && status.words ? status.words : LOGIN_NEEDED}
+    <HeldContext.Provider value={book.book}>
+      <div data-options-page="true" className="flex flex-col gap-3">
+        {calendar}
+        <Header
+          listing={listing}
+          expiry={expiry}
+          live={live}
+          now={now}
+          bare={!ready || loggedOut}
+          onUnderlying={pickUnderlying}
+          onExpiry={pickExpiry}
         />
-      ) : !ready ? (
-        <AccessNotice access={access} />
-      ) : (
-        <>
-          {status.state === 'reading' && !model && (
-            <output data-options-state="reading" className={NOTE}>
-              Reading the option chain.
-            </output>
-          )}
-          {status.state !== 'ok' && status.state !== 'reading' && (
-            <div data-options-state={status.state} className="flex flex-col items-start">
-              <p className={NOTE}>
-                {status.words}
-                {model &&
-                  ` Prices keep moving; open interest is as of ${heldAt}.${status.source === 'fallback' ? ' OI change is not available.' : ''}`}
-              </p>
-              {status.state === 'none' ? (
-                <Link to="/optionchain" className={QUIET}>
-                  {WIDE_CHAIN}
-                </Link>
-              ) : (
-                <button type="button" onClick={live.refresh} className={QUIET}>
-                  Try again
-                </button>
-              )}
-            </div>
-          )}
-          {model && <TabStrip tab={tab} onPick={pickTab} />}
-          {model && (
-            <div role="tabpanel" id="sd-options-panel" aria-labelledby={`sd-options-tab-${tab}`}>
-              {tab === 'oi' && <OiTab model={model} dim={dim} />}
-              {tab === 'iv' && (
-                <IvTab
-                  model={model}
-                  dim={dim}
-                  vol={{
-                    apiKey: access.apiKey,
-                    underlying: listing.spot,
-                    vix: live.vix,
-                    feed: live.feed,
-                    marketOpen: isOpen('NSE_INDEX'),
-                    now,
-                  }}
-                />
-              )}
-              {tab === 'chain' && (
-                <ChainTab
-                  model={model}
-                  chainKey={`${listing.exchange}:${listing.underlying}:${expiry}`}
-                  context={{
-                    underlying: listing.underlying,
-                    expiry,
-                    spot: live.spot,
-                    line: live.line,
-                    now,
-                  }}
-                  directions={live.directions}
-                  dim={dim}
-                  startAt={startAt}
-                  onOpen={openStrike}
-                  onStraddle={openStraddle}
-                  onCombine={(legs) => navigate(comboPath({ legs }))}
-                  picks={query.get('picks')}
-                  onPicks={pickLegs}
-                  heldLegs={held}
-                  heldUnread={book.failed}
-                />
-              )}
-              {tab === 'straddle' && access.apiKey && (
-                <StraddleTab
-                  model={model}
-                  chainKey={`${listing.exchange}:${listing.underlying}:${expiry}`}
-                  underlying={listing.underlying}
-                  startAt={startAt}
-                  followed={live.plan.strikes}
-                  lines={live.lines}
-                  epoch={live.feed.epoch}
-                  apiKey={access.apiKey}
-                  appMode={appMode}
-                  dim={dim}
-                  onFollow={setStraddleFollows}
-                  onTrade={openStrike}
-                  onFullChart={navigate}
-                />
-              )}
-            </div>
-          )}
-          {model && (
-            <LegSheets
-              model={model}
-              expiry={expiry}
-              leg={legOpen}
-              adding={sheets.sheet?.sheet === 'addToList' ? sheets.sheet : null}
-              onAddToList={(leg) => sheets.open({ ...leg, sheet: 'addToList' })}
-              alert={sheets.sheet?.sheet === 'alert' ? sheets.sheet.alert : null}
-              apiKey={access.apiKey}
-              feed={sheetFeed}
-              onClose={sheets.close}
-              onOrder={(order) => sheets.open({ sheet: 'ticket', order })}
-              onAlert={(alert) => sheets.open({ sheet: 'alert', alert })}
-            />
-          )}
-          {model && sheets.sheet?.sheet === 'strike' && (
-            <StrikeEntry
-              listing={listing}
-              expiry={expiry}
-              model={model}
-              asOf={model.asOf}
-              strike={sheets.sheet.strike}
-              side={sheets.sheet.side}
-              onLeg={(side) => openLeg(strike, side)}
-              feed={sheetFeed}
-              onClose={sheets.close}
-              onOrder={(order) => sheets.open({ sheet: 'ticket', order: heldOrder(order) })}
-              onFollow={setSheetFollows}
-              held={held}
-              heldUnread={book.failed}
-            />
-          )}
-        </>
-      )}
-      <Ticket order={ticket} onClose={sheets.close} onPlaced={readHeldAgain} />
-      {sheet}
-    </div>
+        {loggedOut ? (
+          <LoginNeeded
+            words={status.state === 'signin' && status.words ? status.words : LOGIN_NEEDED}
+          />
+        ) : !ready ? (
+          <AccessNotice access={access} />
+        ) : (
+          <>
+            {status.state === 'reading' && !model && (
+              <output data-options-state="reading" className={NOTE}>
+                Reading the option chain.
+              </output>
+            )}
+            {status.state !== 'ok' && status.state !== 'reading' && (
+              <div data-options-state={status.state} className="flex flex-col items-start">
+                <p className={NOTE}>
+                  {status.words}
+                  {model &&
+                    ` Prices keep moving; open interest is as of ${heldAt}.${status.source === 'fallback' ? ' OI change is not available.' : ''}`}
+                </p>
+                {status.state === 'none' ? (
+                  <Link to="/optionchain" className={QUIET}>
+                    {WIDE_CHAIN}
+                  </Link>
+                ) : (
+                  <button type="button" onClick={live.refresh} className={QUIET}>
+                    Try again
+                  </button>
+                )}
+              </div>
+            )}
+            {model && <TabStrip tab={tab} onPick={pickTab} />}
+            {model && (
+              <div role="tabpanel" id="sd-options-panel" aria-labelledby={`sd-options-tab-${tab}`}>
+                {tab === 'oi' && <OiTab model={model} dim={dim} />}
+                {tab === 'iv' && (
+                  <IvTab
+                    model={model}
+                    dim={dim}
+                    vol={{
+                      apiKey: access.apiKey,
+                      underlying: listing.spot,
+                      vix: live.vix,
+                      feed: live.feed,
+                      marketOpen: isOpen('NSE_INDEX'),
+                      now,
+                    }}
+                  />
+                )}
+                {tab === 'chain' && (
+                  <ChainTab
+                    model={model}
+                    chainKey={`${listing.exchange}:${listing.underlying}:${expiry}`}
+                    context={{
+                      underlying: listing.underlying,
+                      expiry,
+                      spot: live.spot,
+                      line: live.line,
+                      now,
+                    }}
+                    directions={live.directions}
+                    dim={dim}
+                    startAt={startAt}
+                    onOpen={openStrike}
+                    onStraddle={openStraddle}
+                    onCombine={(legs) => navigate(comboPath({ legs }))}
+                    picks={query.get('picks')}
+                    onPicks={pickLegs}
+                    heldLegs={held}
+                    heldUnread={book.failed}
+                  />
+                )}
+                {tab === 'straddle' && access.apiKey && (
+                  <StraddleTab
+                    model={model}
+                    chainKey={`${listing.exchange}:${listing.underlying}:${expiry}`}
+                    underlying={listing.underlying}
+                    startAt={startAt}
+                    followed={live.plan.strikes}
+                    lines={live.lines}
+                    epoch={live.feed.epoch}
+                    apiKey={access.apiKey}
+                    appMode={appMode}
+                    dim={dim}
+                    onFollow={setStraddleFollows}
+                    onTrade={openStrike}
+                    onFullChart={navigate}
+                  />
+                )}
+              </div>
+            )}
+            {model && (
+              <LegSheets
+                model={model}
+                expiry={expiry}
+                leg={legOpen}
+                adding={sheets.sheet?.sheet === 'addToList' ? sheets.sheet : null}
+                onAddToList={(leg) => sheets.open({ ...leg, sheet: 'addToList' })}
+                alert={sheets.sheet?.sheet === 'alert' ? sheets.sheet.alert : null}
+                apiKey={access.apiKey}
+                feed={sheetFeed}
+                onClose={sheets.close}
+                onOrder={(order) => sheets.open({ sheet: 'ticket', order })}
+                onAlert={(alert) => sheets.open({ sheet: 'alert', alert })}
+              />
+            )}
+            {model && sheets.sheet?.sheet === 'strike' && (
+              <StrikeEntry
+                listing={listing}
+                expiry={expiry}
+                model={model}
+                asOf={model.asOf}
+                strike={sheets.sheet.strike}
+                side={sheets.sheet.side}
+                onLeg={(side) => openLeg(strike, side)}
+                feed={sheetFeed}
+                onClose={sheets.close}
+                onOrder={(order) => sheets.open({ sheet: 'ticket', order })}
+                onFollow={setSheetFollows}
+              />
+            )}
+          </>
+        )}
+        <Ticket order={ticket} onClose={sheets.close} placed={book.ticket} />
+        {sheet}
+      </div>
+    </HeldContext.Provider>
   )
 }

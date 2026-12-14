@@ -11,61 +11,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { tradingApi } from '@/api/trading'
 import { onModeChange } from '@/stores/themeStore'
 import { useBookSync, useLatestRead } from '@/sudarshan/books/useBookSync'
-import { keyOf } from '@/sudarshan/dashboard/live'
-import { type Product, productsFor } from '@/sudarshan/ticket/productPref'
 import type { Position } from '@/types/trading'
 
-/** One product's open quantity of a contract, signed: + held long, − held short (N15.4). */
-export interface HeldMark {
-  quantity: number
-  product: string
-}
-
-/**
- * The open positions of a book by contract (EXCHANGE:SYMBOL, the chain's own key): each
- * product's signed quantity, the products in name order. A row at 0 is closed and not marked,
- * and a quantity that is not a whole number is left out, never guessed. Working orders are not
- * positions and are not here (owner decision O4).
- */
-export function heldMarks(rows: readonly Position[] | null): ReadonlyMap<string, HeldMark[]> {
-  const marks = new Map<string, HeldMark[]>()
-  for (const row of rows ?? []) {
-    const quantity = Number(row.quantity)
-    if (!Number.isInteger(quantity) || quantity === 0) continue
-    const key = keyOf(row.symbol, row.exchange)
-    const list = marks.get(key) ?? []
-    const product = String(row.product ?? '').toUpperCase()
-    const same = list.find((each) => each.product === product)
-    if (same) same.quantity += quantity
-    else list.push({ quantity, product })
-    marks.set(key, list)
-  }
-  for (const [key, list] of marks) {
-    const open = list.filter((each) => each.quantity !== 0)
-    if (open.length === 0) marks.delete(key)
-    else
-      marks.set(
-        key,
-        open.sort((a, b) => a.product.localeCompare(b.product))
-      )
-  }
-  return marks
-}
-
-/**
- * The product a held leg's ticket opens with (v0.24.0 phone review H1): an order on something
- * already held uses its product, so a leg held in one product opens in it. Null for a leg not
- * held, one held in two products, or a product the exchange's ticket does not take: the ticket's
- * own rule (`ticketProduct`) then stands.
- */
-export function heldProduct(
-  marks: readonly HeldMark[] | undefined,
-  exchange: string
-): Product | null {
-  if (!marks || marks.length !== 1) return null
-  const product = marks[0].product as Product
-  return productsFor(exchange).includes(product) ? product : null
-}
+// The marks and the product rule live with the ticket (`ticket/held.ts`): every sheet reads them.
+export { type HeldMark, heldMarks, heldProduct } from '@/sudarshan/ticket/held'
 
 export interface HeldRows {
   /** Null until a read has answered. */

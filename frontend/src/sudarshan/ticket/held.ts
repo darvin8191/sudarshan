@@ -1,0 +1,152 @@
+/**
+ * What is held of a contract, for every sheet that opens the order ticket on one (v0.24.0 phone
+ * review H1, v0.25.0): an order on something already held uses its product. One rule, kept here:
+ * the option chain's strike sheet, a watchlist row's sheet, the strip's sheet under an index
+ * chart, a screener row's sheet and the chart's own Buy and Sell all read it. Nothing here sends
+ * anything: it decides which product a ticket starts on and what the sheet says of it.
+ */
+import { createContext, useContext } from 'react'
+import { CONFIRM_MS } from '@/sudarshan/books/useBookSync'
+import { formatAmount } from '@/sudarshan/dashboard/format'
+import { keyOf } from '@/sudarshan/dashboard/live'
+import { type Product, productsFor, ticketProduct } from '@/sudarshan/ticket/productPref'
+import type { Position } from '@/types/trading'
+
+/** One product's open quantity of a contract, signed: + held long, − held short (N15.4). */
+export interface HeldMark {
+  quantity: number
+  product: string
+}
+
+/** A held quantity as the marks write it: "+65", "−130". */
+export const heldFigure = (quantity: number) =>
+  `${quantity > 0 ? '+' : '−'}${formatAmount(Math.abs(quantity), 0)}`
+
+/**
+ * The open positions of a book by contract (EXCHANGE:SYMBOL, the chain's own key): each
+ * product's signed quantity, the products in name order. A row at 0 is closed and not marked,
+ * and a quantity that is not a whole number is left out, never guessed. Working orders are not
+ * positions and are not here (owner decision O4).
+ */
+export function heldMarks(rows: readonly Position[] | null): ReadonlyMap<string, HeldMark[]> {
+  const marks = new Map<string, HeldMark[]>()
+  for (const row of rows ?? []) {
+    const quantity = Number(row.quantity)
+    if (!Number.isInteger(quantity) || quantity === 0) continue
+    const key = keyOf(row.symbol, row.exchange)
+    const list = marks.get(key) ?? []
+    const product = String(row.product ?? '').toUpperCase()
+    const same = list.find((each) => each.product === product)
+    if (same) same.quantity += quantity
+    else list.push({ quantity, product })
+    marks.set(key, list)
+  }
+  for (const [key, list] of marks) {
+    const open = list.filter((each) => each.quantity !== 0)
+    if (open.length === 0) marks.delete(key)
+    else
+      marks.set(
+        key,
+        open.sort((a, b) => a.product.localeCompare(b.product))
+      )
+  }
+  return marks
+}
+
+/**
+ * The product a held contract's ticket opens with: an order on something already held uses its
+ * product, so a contract held in one product opens in it. Null for one not held, one held in two
+ * products, or a product the exchange's ticket does not take: the ticket's own rule
+ * (`ticketProduct`) then stands.
+ */
+export function heldProduct(
+  marks: readonly HeldMark[] | undefined,
+  exchange: string
+): Product | null {
+  if (!marks || marks.length !== 1) return null
+  const product = marks[0].product as Product
+  return productsFor(exchange).includes(product) ? product : null
+}
+
+/**
+ * How the positions stand for a sheet: read (`false`), still being read for the first time
+ * (`'reading'`), or the last read failed (`true`), when what is held is not known.
+ */
+export type HeldUnread = boolean | 'reading'
+
+/**
+ * What a sheet says of its contracts held, and the product their Buy and Sell open the ticket
+ * with. A contract held in one product opens in it ("You hold CE +65 (NRML): its ticket opens in
+ * NRML."); one held in two says both and opens as every ticket does (`ticketProduct`), saying
+ * so. A sheet with a product picker passes what was picked there: a pick that differs from the
+ * held product stands, and the line says it opens a new position. When the positions could not
+ * be read, or are not read yet, what is held is not known: it says to check the product.
+ */
+export function heldSheetWords(
+  legs: ReadonlyArray<{
+    /** "CE" or "PE" on a sheet of two legs; null where the sheet shows one contract. */
+    side: string | null
+    exchange: string
+    marks?: readonly HeldMark[]
+    /** The product picked on the sheet itself, when it has a picker and one was picked. */
+    picked?: Product
+  }>,
+  unread: HeldUnread
+): string | null {
+  const said: string[] = []
+  for (const { side, exchange, marks, picked } of legs) {
+    if (!marks || marks.length === 0) continue
+    const each = marks.map((mark) => `${heldFigure(mark.quantity)} (${mark.product})`)
+    const hold = `You hold ${side ? `${side} ` : ''}${each.join(' and ')}`
+    const product = heldProduct(marks, exchange)
+    if (picked && picked !== product)
+      said.push(
+        product
+          ? `${hold}: you picked ${picked}, so its ticket opens in ${picked} and would open a new ${picked} position, not change the ${product} one.`
+          : `${hold}: its ticket opens in ${picked}, as picked, so check the product.`
+      )
+    else
+      said.push(
+        product
+          ? `${hold}: its ticket opens in ${product}.`
+          : `${hold}: its ticket opens in ${ticketProduct(exchange) ?? 'the usual product'} as usual, so check the product.`
+      )
+  }
+  if (unread === 'reading')
+    said.push('Your positions are still being read, so check the product in the ticket.')
+  else if (unread)
+    said.push('Your positions could not be read just now, so check the product in the ticket.')
+  return said.length > 0 ? said.join(' ') : null
+}
+
+/**
+ * How long after a Place the positions are read again for what is held: the books' own wait for
+ * the broker's book to show a fill (`CONFIRM_MS`). With the push connection down no order event
+ * comes, so this read is what moves the mark.
+ */
+export const HELD_REREAD_MS = CONFIRM_MS
+
+/** What the screen under a sheet knows of the positions; null where it reads none. */
+export interface HeldBook {
+  /** The open positions by contract (EXCHANGE:SYMBOL). */
+  marks: ReadonlyMap<string, readonly HeldMark[]>
+  unread: HeldUnread
+}
+
+/**
+ * The positions of the screen a sheet is opened on. A sheet under no provider (a family render,
+ * a screen that reads no positions) says nothing of holdings and opens its ticket as it always
+ * did.
+ */
+export const HeldContext = createContext<HeldBook | null>(null)
+
+/** What is held of one contract, as the sheet over it reads it; null under no provider. */
+export function useHeldOf(
+  symbol: string,
+  exchange: string
+): { marks: readonly HeldMark[] | undefined; unread: HeldUnread; product: Product | null } | null {
+  const book = useContext(HeldContext)
+  if (!book) return null
+  const marks = book.marks.get(keyOf(symbol, exchange))
+  return { marks, unread: book.unread, product: heldProduct(marks, exchange) }
+}

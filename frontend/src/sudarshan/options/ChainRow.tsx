@@ -3,9 +3,9 @@ import { memo, type PointerEvent, useEffect, useRef } from 'react'
 import { cn } from '@/lib/utils'
 import { directionOf, formatAmount, formatPercent, formatPrice } from '@/sudarshan/dashboard/format'
 import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
+import { type HeldMark, heldFigure } from '@/sudarshan/ticket/held'
 import { formatChange, type TickDirection } from '@/sudarshan/watchlist/rows'
 import { BUILD_UP_WORDS, type LegView, type StrikeView } from './model'
-import type { HeldMark } from './useHeldRows'
 import { oiWords, strikeWords } from './words'
 
 export type ChainView = 'price' | 'oi' | 'greeks'
@@ -125,8 +125,7 @@ function Second({ leg, view, grey }: { leg: LegView; view: ChainView; grey: bool
 }
 
 /** A held leg's quantity as the cell writes it: a sign, a true minus, the app's grouping. */
-export const heldFigure = (quantity: number) =>
-  `${quantity > 0 ? '+' : '−'}${formatAmount(Math.abs(quantity), 0)}`
+export { heldFigure }
 
 /**
  * What a screen reader hears of a held leg, last in the side's name, after its figures:

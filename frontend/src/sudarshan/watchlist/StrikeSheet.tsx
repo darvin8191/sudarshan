@@ -1,10 +1,13 @@
 import { Layers, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
+import { useContext } from 'react'
 import { Link } from 'react-router'
 import type { SymbolData } from '@/lib/MarketDataManager'
 import { cn } from '@/lib/utils'
 import { formatAmount, formatPrice } from '@/sudarshan/dashboard/format'
 import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
+import { keyOf } from '@/sudarshan/dashboard/live'
 import type { FeedState } from '@/sudarshan/live/useFrameLines'
+import { HeldContext, heldProduct, heldSheetWords } from '@/sudarshan/ticket/held'
 import { ticketProduct } from '@/sudarshan/ticket/productPref'
 import { BottomSheet } from './BottomSheet'
 import { dayLabel } from './followRows'
@@ -120,13 +123,30 @@ export function StrikeSheet(props: StrikeSheetProps) {
     connected: props.feed.connected,
     fallback: props.feed.fallback,
   })
+  // An order on something already held uses its product (`ticket/held.ts`): a leg the screen's
+  // positions show held in one product opens in it, and the sheet says so. A leg not held, and
+  // every leg on a screen that reads no positions, opens with the ticket's own rule as before.
+  const book = useContext(HeldContext)
+  const marksOf = (contract: Contract) => book?.marks.get(keyOf(contract.symbol, contract.exchange))
+  const heldWords =
+    legs && book
+      ? heldSheetWords(
+          sides.map((side) => ({
+            side: side.toUpperCase(),
+            exchange: legs[side].contract.exchange,
+            marks: marksOf(legs[side].contract),
+          })),
+          book.unread
+        )
+      : null
   const order = (contract: Contract, action: 'BUY' | 'SELL') => {
     if (contract.lot === null) return
     props.onOrder({
       item: { id: 0, symbol: contract.symbol, exchange: contract.exchange, position: 0 },
       action,
       contract: { lotSize: contract.lot, tickSize: contract.tick ?? 0.05 },
-      product: ticketProduct(contract.exchange),
+      product:
+        heldProduct(marksOf(contract), contract.exchange) ?? ticketProduct(contract.exchange),
     })
   }
   const g = (side: 'ce' | 'pe') => greeks?.[side] ?? null
@@ -152,7 +172,7 @@ export function StrikeSheet(props: StrikeSheetProps) {
           <span className="rounded-md bg-[color:var(--primary-tint)] px-1.5 py-0.5 text-xs font-bold text-primary">
             {props.chip}
           </span>
-          {props.help}
+          {[props.help, heldWords].filter(Boolean).join(' ') || null}
         </p>
         {props.moved && (
           <output className="flex items-center justify-between gap-2 rounded-[0.875rem] bg-[color:var(--surface-2)] px-3 py-2">

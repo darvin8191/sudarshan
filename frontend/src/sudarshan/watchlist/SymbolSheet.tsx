@@ -28,6 +28,7 @@ import { ago, keyOf, STALE_MS } from '@/sudarshan/dashboard/live'
 import { type FeedState, useFrameLines, useMarketDataManager } from '@/sudarshan/live/useFrameLines'
 import { foExchange, optionsPath } from '@/sudarshan/options/words'
 import type { PinControl } from '@/sudarshan/screener/feed'
+import { heldSheetWords, useHeldOf } from '@/sudarshan/ticket/held'
 import {
   PRODUCT_MEANING,
   type Product,
@@ -310,6 +311,10 @@ function ProductPick({
   )
 }
 
+/** "CE" or "PE" for an option contract, as the held line names it; null for anything else. */
+const optionSide = (symbol: string, exchange: string) =>
+  /^(NSE|BSE)$/i.test(exchange) ? null : (/\d(CE|PE)$/.exec(symbol.toUpperCase())?.[1] ?? null)
+
 export type OrderRequest = {
   item: WatchlistItem
   action: 'BUY' | 'SELL'
@@ -433,7 +438,27 @@ function Sheet({
     : describe(item.symbol, item.exchange)
   const tradable = !isIndex(item.exchange)
   const chain = useOptionChain(item)
-  const [product, setProduct] = useState(() => ticketProduct(item.exchange))
+  // An order on something already held uses its product (`ticket/held.ts`): the picker starts
+  // on the product that holds the contract, and a product picked here stands. Starting on it is
+  // not a pick, so nothing is remembered for the segment. Not held: the ticket's own rule.
+  const [usual] = useState(() => ticketProduct(item.exchange))
+  const [picked, setPicked] = useState<Product | undefined>(undefined)
+  const held = useHeldOf(item.symbol, item.exchange)
+  const product = picked ?? held?.product ?? usual
+  const heldWords =
+    held && tradable
+      ? heldSheetWords(
+          [
+            {
+              side: optionSide(item.symbol, item.exchange),
+              exchange: item.exchange,
+              marks: held.marks,
+              picked,
+            },
+          ],
+          held.unread
+        )
+      : null
   const contract = useQuery({
     queryKey: ['sudarshan', 'contract', item.exchange, item.symbol],
     queryFn: () => contractOf(apiKey ?? '', item.symbol, item.exchange),
@@ -544,12 +569,20 @@ function Sheet({
                 </button>
               </p>
             )}
+            {heldWords && (
+              <p
+                data-held-line="true"
+                className="text-sm font-semibold text-[color:var(--text-secondary)]"
+              >
+                {heldWords}
+              </p>
+            )}
             <ProductPick
               exchange={item.exchange}
               product={product}
-              onPick={(picked) => {
-                rememberProduct(item.exchange, picked)
-                setProduct(picked)
+              onPick={(choice) => {
+                rememberProduct(item.exchange, choice)
+                setPicked(choice)
               }}
             />
           </div>

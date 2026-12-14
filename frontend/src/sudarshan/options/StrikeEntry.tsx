@@ -2,8 +2,8 @@
  * The strike sheet of a chain row (M11.1, O5): the existing sheet (`watchlist/StrikeSheet.tsx`), as
  * it is, opened on the strike that was tapped. Buy and Sell on a leg open the app's own order
  * ticket with the ticket's product rule, and a leg held in one product in that product, as the
- * sheet says (v0.24.0 phone review H1; the page sets it, `OptionsPage.tsx`): this file holds no
- * order code and is a new entry point, not an order-path change.
+ * sheet says (v0.24.0 phone review H1; the sheet reads the page's positions, `ticket/held.ts`):
+ * this file holds no order code and is a new entry point, not an order-path change.
  *
  * A chain row is not a watchlist row, so the sheet is asked for what fits (its four optional props):
  * no "Edit row" or "Remove row"; the side that was tapped first; a button a leg to that leg's own
@@ -16,7 +16,6 @@ import { useEffect } from 'react'
 import type { QuotesData } from '@/api/trading'
 import type { SymbolData } from '@/lib/MarketDataManager'
 import type { FeedState } from '@/sudarshan/live/useFrameLines'
-import { ticketProduct } from '@/sudarshan/ticket/productPref'
 import { rowStale, rowView, type Snapshot, type TickDirection } from '@/sudarshan/watchlist/rows'
 import { type Legs, type OtherRow, StrikeSheet } from '@/sudarshan/watchlist/StrikeSheet'
 import type { OrderRequest } from '@/sudarshan/watchlist/SymbolSheet'
@@ -24,37 +23,8 @@ import type { LiveRow } from '@/sudarshan/watchlist/useLiveRows'
 import { useSameStrike } from '@/sudarshan/watchlist/useSameStrike'
 import type { Contract } from '@/sudarshan/watchlist/v2/types'
 import type { Listing } from './api'
-import { heldFigure } from './ChainRow'
 import type { ChainModel, LegView } from './model'
-import { type HeldMark, heldProduct } from './useHeldRows'
 import { expiryLabel, strikeWords } from './words'
-
-/**
- * What the strike sheet says of its legs held (v0.24.0 phone review H1), and the product their
- * Buy and Sell open the ticket with. An order on something already held uses its product, so a
- * leg held in one product opens in it ("You hold CE +65 (NRML): its ticket opens in NRML."); a
- * leg held in two says both and opens as every ticket does (`ticketProduct`), saying so. When the
- * positions could not be read, what is held is not known: it says to check the product.
- */
-export function heldSheetWords(
-  legs: ReadonlyArray<{ side: 'CE' | 'PE'; exchange: string; marks?: readonly HeldMark[] }>,
-  unread: boolean
-): string | null {
-  const said: string[] = []
-  for (const { side, exchange, marks } of legs) {
-    if (!marks || marks.length === 0) continue
-    const each = marks.map((mark) => `${heldFigure(mark.quantity)} (${mark.product})`)
-    const product = heldProduct(marks, exchange)
-    said.push(
-      product
-        ? `You hold ${side} ${each.join(' and ')}: its ticket opens in ${product}.`
-        : `You hold ${side} ${each.join(' and ')}: its ticket opens in ${ticketProduct(exchange) ?? 'the usual product'} as usual, so check the product.`
-    )
-  }
-  if (unread)
-    said.push('Your positions could not be read just now, so check the product in the ticket.')
-  return said.length > 0 ? said.join(' ') : null
-}
 
 export const contractOf = (leg: LegView, expiry: string): Contract => ({
   exchange: leg.exchange,
@@ -113,8 +83,6 @@ export function StrikeEntry({
   onOrder,
   onLeg,
   onFollow,
-  held,
-  heldUnread = false,
 }: {
   listing: Listing
   expiry: string
@@ -131,10 +99,6 @@ export function StrikeEntry({
   onLeg: (side: 'ce' | 'pe') => void
   /** What the sheet needs followed while it is open (EXCHANGE:SYMBOL): its legs and the other expiries'. */
   onFollow: (keys: string[]) => void
-  /** H1: the open positions by contract (EXCHANGE:SYMBOL): the sheet says what of it is held. */
-  held?: ReadonlyMap<string, readonly HeldMark[]>
-  /** H1: the last read of the positions failed: what is held is not known. */
-  heldUnread?: boolean
 }) {
   const row = model.rows.find((each) => each.strike === strike)
   const same = useSameStrike(
@@ -180,24 +144,13 @@ export function StrikeEntry({
       : steps === 0
         ? 'ATM'
         : `ATM ${steps > 0 ? '+' : '−'}${Math.abs(steps)}`
-  // H1: the legs held, the tapped side first, as the sheet leads with it.
-  const order: Array<'ce' | 'pe'> = side === 'pe' ? ['pe', 'ce'] : ['ce', 'pe']
-  const heldWords = heldSheetWords(
-    order.flatMap((each) => {
-      const leg = row[each]
-      if (!leg) return []
-      const named = each === 'ce' ? ('CE' as const) : ('PE' as const)
-      return [{ side: named, exchange: leg.exchange, marks: held?.get(leg.key) }]
-    }),
-    heldUnread
-  )
   const far = row.live ? null : 'A far strike: its prices are followed while this sheet is open.'
   return (
     <StrikeSheet
       title={`${listing.underlying} ${strikeWords(strike)}`}
       detail={`${listing.exchange} · ${expiryLabel(expiry, feed.now)}`}
       chip={chip}
-      help={[far, heldWords].filter(Boolean).join(' ') || null}
+      help={far}
       words={legs ? null : 'This strike lists one side only, so there is no pair to show.'}
       moved={null}
       strike={strike}
