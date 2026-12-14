@@ -68,6 +68,7 @@ import {
   sentMarksNow,
   useSentMarks,
 } from '@/sudarshan/books/sent'
+import { keypadDone } from '@/sudarshan/ticket/keypadDone'
 import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
 import { describe } from '@/sudarshan/watchlist/rows'
 import type { Order, Position } from '@/types/trading'
@@ -540,25 +541,24 @@ function ModifyForm({
       )}
     </div>
   )
+  const send = () => {
+    if (!valid || held || changeHeld || once.current) return
+    once.current = true
+    setBusy(true)
+    void onSend({
+      pricetype: order.pricetype,
+      quantity: q ?? 0,
+      price: p ?? 0,
+      trigger_price: t ?? 0,
+    }).finally(() => {
+      once.current = false
+      setBusy(false)
+    })
+  }
   return (
-    <form
-      className="flex flex-col gap-3"
-      onSubmit={(event) => {
-        event.preventDefault()
-        if (!valid || held || changeHeld || once.current) return
-        once.current = true
-        setBusy(true)
-        void onSend({
-          pricetype: order.pricetype,
-          quantity: q ?? 0,
-          price: p ?? 0,
-          trigger_price: t ?? 0,
-        }).finally(() => {
-          once.current = false
-          setBusy(false)
-        })
-      }}
-    >
+    // v0.25.0: an order change needs a tap on its button. The keypad's Enter or Go sends
+    // nothing: it only puts the keypad away.
+    <form className="flex flex-col gap-3" onSubmit={keypadDone}>
       <p className="text-sm font-medium text-[color:var(--text-secondary)]">
         {order.action} · {order.pricetype} · {order.product}. Side, type and product stay as they
         are.
@@ -602,7 +602,8 @@ function ModifyForm({
           Keep as is
         </button>
         <button
-          type="submit"
+          type="button"
+          onClick={send}
           disabled={!valid || busy || held || changeHeld !== null}
           className={cn(ACTION, 'bg-primary text-primary-foreground hover:bg-primary/90')}
         >

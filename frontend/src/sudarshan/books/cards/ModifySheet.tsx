@@ -22,6 +22,7 @@ import {
 } from '@/sudarshan/books/sent'
 import { usePositionsBook } from '@/sudarshan/books/useSideBook'
 import { formatPrice } from '@/sudarshan/dashboard/format'
+import { keypadDone } from '@/sudarshan/ticket/keypadDone'
 import { OutcomeLine, outcomeText } from '@/sudarshan/ticket/OutcomeLine'
 import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
 import { describe, isDerivative, priceDecimals } from '@/sudarshan/watchlist/rows'
@@ -475,10 +476,9 @@ function ModifyBody({
   return (
     <form
       className="flex flex-col gap-2.5"
-      onSubmit={(event) => {
-        event.preventDefault()
-        send()
-      }}
+      // v0.25.0: an order change needs a tap on its button. The keypad's Enter or Go sends
+      // nothing: it only puts the keypad away.
+      onSubmit={keypadDone}
     >
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
         <SideChip side={order.action} />
@@ -589,7 +589,8 @@ function ModifyBody({
               </p>
             )}
             <button
-              type="submit"
+              type="button"
+              onClick={send}
               disabled={!valid || !changed || busy || cancelSent || unconfirmed !== null}
               aria-describedby={shown ? 'modify-sheet-outcome' : undefined}
               className={cn(

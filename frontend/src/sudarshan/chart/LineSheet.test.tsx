@@ -583,6 +583,24 @@ describe("an order line's sheet: one change at a time", () => {
     expect(api.modifyOrder).not.toHaveBeenCalled()
   })
 
+  // v0.25.0: an order change needs a tap on its button. The keypad's Enter or Go never sends.
+  it('never sends from the keypad’s Enter or Go: only a tap on Modify order sends', async () => {
+    render(sheet(['order:A1:price']))
+    const form = await openForm()
+    const price = form.getByLabelText('Price')
+    await userEvent.clear(price)
+    await userEvent.type(price, '118.5{Enter}')
+    const element = price.closest('form')
+    if (element) fireEvent.submit(element)
+    expect(api.modifyOrder).not.toHaveBeenCalled()
+    const send = form.getByRole('button', { name: 'Modify order' })
+    expect(send).toHaveAttribute('type', 'button')
+    expect(actions().querySelector('[type="submit"]')).toBeNull()
+    await userEvent.click(send)
+    await waitFor(() => expect(api.modifyOrder).toHaveBeenCalledTimes(1))
+    expect(api.modifyOrder.mock.calls[0][1]).toMatchObject({ price: 118.5, trigger_price: 120 })
+  })
+
   it('lets go at once when the change is refused, and sends the same body the next time', async () => {
     api.modifyOrder.mockResolvedValueOnce({ status: 'error', message: 'Price out of range' })
     render(sheet(['order:A1:price']))

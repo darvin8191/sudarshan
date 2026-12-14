@@ -537,6 +537,26 @@ describe('a change on its way (v0.24.0 phone review M1)', () => {
     expect(screen.getByTestId('card')).toHaveTextContent('no note')
   })
 
+  // v0.25.0: an order change needs a tap on its button. The keypad's Enter or Go never sends.
+  it('never sends from the keypad’s Enter or Go: only a tap on Modify order sends', async () => {
+    const tap = userEvent.setup()
+    render(<Page order={STOP} />)
+    await tap.click(await step('Trigger price up by 0.05'))
+    expect(send()).toBeEnabled()
+    const box = within(sheet()).getByLabelText('Trigger price')
+    // Enter in a box, and the form's own submit however it is raised.
+    await tap.type(box, '{Enter}')
+    fireEvent.keyDown(box, { key: 'Enter', code: 'Enter' })
+    const form = send().closest('form')
+    if (form) fireEvent.submit(form)
+    expect(api.modifyOrder).not.toHaveBeenCalled()
+    expect(send()).toHaveAttribute('type', 'button')
+    expect(sheet().querySelector('[type="submit"]')).toBeNull()
+    // The edit is still there, and the button sends it, once.
+    await tap.click(send())
+    expect(api.modifyOrder).toHaveBeenCalledTimes(1)
+  })
+
   it('holds a position’s Modify stop the same way: closed and opened again, nothing more is sent', async () => {
     api.modifyOrder.mockReturnValue(new Promise(() => {}))
     const tap = userEvent.setup()
