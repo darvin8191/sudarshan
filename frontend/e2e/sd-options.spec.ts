@@ -1721,8 +1721,11 @@ test.describe("a held leg's ticket opens in its product (v0.24.0 phone review H1
       })
       const bodies: Array<Record<string, unknown>> = []
       await page.route('**/api/v1/placeorder', (route) => {
-        bodies.push(route.request().postDataJSON())
-        positions = [{ ...HELD_SPREAD[0], quantity: 0 }, HELD_SPREAD[1]]
+        const body = route.request().postDataJSON()
+        bodies.push(body)
+        // The sale of the held call closes it; an order on another leg changes nothing held.
+        if (body.symbol === 'NIFTY17NOV2625900CE' && body.action === 'SELL')
+          positions = [{ ...HELD_SPREAD[0], quantity: 0 }, HELD_SPREAD[1]]
         return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'success', orderid: 'P1' }) })
       })
       await expect(page.locator('[data-strike]')).toHaveCount(21)
@@ -1756,7 +1759,6 @@ test.describe("a held leg's ticket opens in its product (v0.24.0 phone review H1
         product: 'MIS',
       })
       await expect(page.getByRole('dialog')).toHaveCount(0)
-      positions = HELD_SPREAD // that order changed nothing held
       await page.clock.runFor(3_000)
       await expect.poll(() => reads + seen.positions, 'the marks read again after the Place').toBe(2)
       await expect(held).toHaveText('+65 LONG')
