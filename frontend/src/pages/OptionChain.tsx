@@ -62,6 +62,12 @@ function linkedChain(params: URLSearchParams): { exchange: string; underlying: s
   return exchange && underlying ? { exchange, underlying } : null
 }
 
+/**
+ * SUDARSHAN M11.1 (v0.25.0): the least a column of the table takes at phone width, in rem: room
+ * for a four-figure price with its tick arrow ("1234.50"), the widest figure a column shows.
+ */
+const PHONE_COLUMN_REM = 5
+
 const STRIKE_COUNTS = [
   { value: 5, label: '5 strikes' },
   { value: 10, label: '10 strikes' },
@@ -1081,7 +1087,17 @@ function WideOptionChain() {
           <Card>
             <CardContent className="p-0">
               <div className="overflow-x-auto">
-                <Table className="w-full table-fixed">
+                {/* SUDARSHAN M11.1 (v0.25.0, the owner's screenshot of 14 Dec): at phone width each
+                    column keeps 5rem and the table scrolls sideways in its own box, instead of
+                    drawing its columns over each other. The laptop's table is as it was. */}
+                <Table
+                  className="w-full table-fixed max-md:min-w-[var(--sd-chain-width)]"
+                  style={
+                    {
+                      '--sd-chain-width': `${(visibleCeColumns.length + visiblePeColumns.length + 1) * PHONE_COLUMN_REM}rem`,
+                    } as React.CSSProperties
+                  }
+                >
                   <TableHeader>
                     {/* Section headers row */}
                     <TableRow className="bg-muted/30 border-b-0">
