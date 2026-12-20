@@ -149,6 +149,7 @@ import { useChartBooks, useChartLines } from './useChartLines'
 import { useLineDrag } from './useLineDrag'
 import { usePhoneSideways } from './usePhoneLayout'
 import { usePhoneSetSync } from './usePhoneSetSync' // SUDARSHAN M4.18
+import { useSessionCalendar } from './useSessionCalendar'
 import { useWakeLock } from './useWakeLock'
 
 /** The order tag the chart's tickets carry, the same as the /trading terminal's. */
@@ -614,7 +615,13 @@ const ChartScreen = memo(function ChartScreen({
   const [dragOrders, setDragOrders] = useState(readDragOrders)
   // SUDARSHAN M4.15 N13.2: the index's ATM call and put under its chart, on unless turned off here.
   const [atmStrip, setAtmStrip] = useState(readAtmStrip)
-  const hasStrip = stripChain(symbol, exchange) !== null
+  const stripOf = stripChain(symbol, exchange)
+  const hasStrip = stripOf !== null
+  // v0.25.0: the strip's options keep their own hours: F&O trades on after the cash close.
+  const stripHours = useSessionCalendar(
+    hasStrip && atmStrip ? (stripOf?.exchange ?? null) : null,
+    config?.apiKey ?? null
+  )
   // v0.25.0: an order on something already held uses its product (`ticket/held.ts`). A traded
   // instrument's chart reads the positions already (its lines); an index chart reads none, so
   // the strip's sheet has them read while the strip shows its legs: when the chart opens, after an order
@@ -1049,6 +1056,7 @@ const ChartScreen = memo(function ChartScreen({
                 closed={status?.line.kind === 'closed'}
                 quiet={priceQuiet(status)}
                 sheet={stripSheet}
+                hours={stripHours}
                 compact
               />
             ) : null
@@ -1094,6 +1102,7 @@ const ChartScreen = memo(function ChartScreen({
               closed={status?.line.kind === 'closed'}
               quiet={priceQuiet(status)}
               sheet={stripSheet}
+              hours={stripHours}
             />
           )}
 

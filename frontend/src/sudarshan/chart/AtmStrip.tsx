@@ -16,15 +16,21 @@
  * Words. The strip never says "Real-time" itself (the chart's header does, for the chart's feed);
  * a leg with no tick for 15 s while the market is open is drawn grey with a clock, and a shut
  * market says so with the time of the last figures.
+ *
+ * v0.25.0: the strip follows its options' own hours (`hours`, NFO's or BFO's), not the index
+ * chart's: F&O trades on after the cash close, and has no pre-open. A price from the last session
+ * (before today's open, or a leg not traded yet today) is drawn grey and said so in words.
  */
 import { useQuery } from '@tanstack/react-query'
 import { Clock } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import type { SessionHours } from '@/lib/trading/liveBars'
 import { cn } from '@/lib/utils'
 import { directionOf, formatPercent, formatPrice } from '@/sudarshan/dashboard/format'
 import { useNow } from '@/sudarshan/dashboard/hooks'
-import { priceOf } from '@/sudarshan/dashboard/live'
+import { istDay, priceOf } from '@/sudarshan/dashboard/live'
 import { useIstDay } from '@/sudarshan/dashboard/MarketCalendar'
+import { hhmm } from '@/sudarshan/dashboard/marketPhase'
 import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
 import { useFrameLines } from '@/sudarshan/live/useFrameLines'
 import { readChain, readListing } from '@/sudarshan/options/api'
@@ -69,6 +75,7 @@ export function AtmStrip({
   quiet,
   sheet,
   compact = false,
+  hours = null,
 }: {
   symbol: string
   exchange: string
@@ -76,8 +83,10 @@ export function AtmStrip({
   prices: PriceStore
   /** Prices can be read (the login is good). */
   enabled: boolean
-  /** The market is shut: the figures are the last ones, and say so. */
+  /** The chart's market is shut: the figures are the last ones, and say so (without `hours`). */
   closed: boolean
+  /** v0.25.0: the options' own hours, which decide over `closed` once they are known. */
+  hours?: SessionHours | null
   /** The chart's own feed is not current (reconnecting, delayed, stale). */
   quiet: boolean
   /** The strike's sheet a chip opens over the chart. */
@@ -198,6 +207,14 @@ export function AtmStrip({
   }
 
   let latest = snapshot?.as_of ?? 0
+  // v0.25.0: the options' own session, once their hours are known: shut, before today's open
+  // (every price is the last session's), or open since `openedAt`.
+  const session = hours ? hours.sessionAt(now / 1000) : null
+  const shut = hours ? session === null : closed
+  const next = hours && session === null ? (hours.sessionFrom?.(now / 1000) ?? null) : null
+  const opensToday = next && istDay(next.open * 1000) === istDay(now) ? next.open * 1000 : null
+  const openedAt = session ? session.open * 1000 : null
+  let waiting = false
   const chip = (leg: SnapLeg, side: 'ce' | 'pe') => {
     const line = lines.get(`${leg.exchange}:${leg.symbol}`)
     const ltp = priceOf(line)?.ltp ?? positive(leg.ltp)
@@ -206,8 +223,19 @@ export function AtmStrip({
     const percent = ltp !== null && close !== null ? ((ltp - close) / close) * 100 : null
     const direction = percent === null ? 'flat' : directionOf(percent, 1)
     if (line?.lastUpdate !== undefined && line.lastUpdate > latest) latest = line.lastUpdate
-    const old = !closed && (quiet || now - (line?.lastUpdate ?? mounted.current) > STRIP_QUIET_MS)
-    const grey = closed || old
+    // A price from before this session: the last trade's time where the feed sent one, else when
+    // the price came, else the chain read's.
+    const tradedAt =
+      positive((line?.data as Record<string, unknown> | undefined)?.last_trade_time) ??
+      (line?.updateSource === 'websocket' ? line.lastUpdate : undefined) ??
+      snapshot?.as_of ??
+      0
+    const last = opensToday !== null || (openedAt !== null && tradedAt < openedAt)
+    if (last && opensToday === null) waiting = true
+    const closedNow = shut && opensToday === null
+    const old =
+      !closedNow && !last && (quiet || now - (line?.lastUpdate ?? mounted.current) > STRIP_QUIET_MS)
+    const grey = closedNow || last || old
     const name = `${strikeWords(mine.strike)} ${side === 'ce' ? 'CE' : 'PE'}`
     return (
       <button
@@ -216,11 +244,17 @@ export function AtmStrip({
         onClick={() => sheet.onOpen(mine.strike, side)}
         aria-haspopup="dialog"
         data-atm-leg={leg.symbol}
-        data-atm-state={closed ? 'closed' : old ? 'old' : 'current'}
+        data-atm-state={closedNow ? 'closed' : last ? 'last' : old ? 'old' : 'current'}
         aria-label={`${name}, expiry ${expiryDay(expiry.date)}: ${
           ltp === null ? 'no price yet' : `₹${formatPrice(ltp)}`
         }${percent === null ? '' : `, ${formatPercent(percent, 1)}`}${
-          closed ? ', market closed' : old ? ', not current' : ''
+          closedNow
+            ? ', market closed'
+            : last
+              ? ", last session's price"
+              : old
+                ? ', not current'
+                : ''
         }. Open its sheet`}
         className={cn(
           // px-1 and the tighter gaps here: a four-digit price with its change fits the chip at
@@ -244,6 +278,8 @@ export function AtmStrip({
               {formatPercent(percent, 1)}
             </span>
           )}
+          {/* On its side the strip has no line under it: the word goes on the chip. */}
+          {last && compact && <span data-atm-word="last">prev</span>}
         </span>
       </button>
     )
@@ -296,7 +332,12 @@ export function AtmStrip({
         </span>
         {chips[1]}
       </div>
-      {closed ? (
+      {opensToday !== null || waiting ? (
+        <p data-atm-note="last" className={META}>
+          Last session&apos;s prices ·{' '}
+          {opensToday !== null ? `opens ${hhmm(opensToday)}` : 'no trade yet today'}
+        </p>
+      ) : shut ? (
         <p data-atm-note="closed" className={META}>
           Market closed · last {clockTime(latest).slice(0, 5)}
         </p>

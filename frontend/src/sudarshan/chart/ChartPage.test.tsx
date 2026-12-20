@@ -305,7 +305,15 @@ vi.mock('@/components/trading/SymbolSearchDialog', () => ({
 vi.mock('@/lib/MarketDataManager', () => import('@/test/marketDataHarness'))
 // SUDARSHAN M4.15 N13.2: the strip's two reads. None listed unless a test says otherwise, so the
 // index charts of the tests above draw as they did.
-const strip = vi.hoisted(() => ({ listing: vi.fn(), chain: vi.fn() }))
+const strip = vi.hoisted(() => ({
+  listing: vi.fn(),
+  chain: vi.fn(),
+  /** v0.25.0: the options' own hours the page asks for (none unless a test says). */
+  hours: vi.fn((_exchange: string | null): unknown => null),
+}))
+vi.mock('./useSessionCalendar', () => ({
+  useSessionCalendar: (exchange: string | null) => strip.hours(exchange),
+}))
 vi.mock('@/sudarshan/options/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/sudarshan/options/api')>()),
   readListing: strip.listing,
@@ -2401,6 +2409,29 @@ describe("the index's options under its chart (M4.15, N13.2)", () => {
     expect(strip.listing).toHaveBeenCalledTimes(1)
     expect(strip.chain).not.toHaveBeenCalled()
     expect(legKeys()).toEqual([])
+  })
+
+  it("gives the strip its options' own hours: after the cash close they still trade, said so (v0.25.0)", async () => {
+    await listed()
+    // Always open: NFO's hours, as far as this test's clock goes.
+    strip.hours.mockImplementation((exchange) =>
+      exchange === 'NFO'
+        ? { sessionAt: (t: number) => ({ open: t - 60, close: t + 600 }), sessionFrom: () => null }
+        : null
+    )
+    try {
+      await opened('/chart/NSE_INDEX/NIFTY')
+      await waitFor(() => expect(document.querySelectorAll('[data-atm-leg]')).toHaveLength(2))
+      // The index chart's market has closed; the options' has not.
+      emit((cb) => cb.onStatus(status({ kind: 'closed' })))
+      expect(strip.hours).toHaveBeenCalledWith('NFO')
+      expect(screen.queryByText(/Market closed · last/)).toBeNull()
+      for (const chip of document.querySelectorAll('[data-atm-leg]'))
+        expect(chip).not.toHaveAttribute('data-atm-state', 'closed')
+    } finally {
+      strip.hours.mockReset()
+      strip.hours.mockReturnValue(null)
+    }
   })
 
   // N15.2: the call under the chart is two taps from its ticket, and the chart stays.
