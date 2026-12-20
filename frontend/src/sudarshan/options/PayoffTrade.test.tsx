@@ -33,7 +33,7 @@ vi.mock('@/components/trading/PlaceOrderDialog', () => ({
 }))
 
 import { MARGIN_SETTLE_MS } from '@/sudarshan/ticket/MarginLine'
-import { MarginAll, resetTradeMemoryForTests, TradeLegs } from './PayoffTrade'
+import { MarginAll, PickedLegsTrade, resetTradeMemoryForTests, TradeLegs } from './PayoffTrade'
 import { legsOfPicks, type Pick, tradeOrder } from './payoff'
 
 const C = 'NIFTY17NOV2625900CE'
@@ -308,5 +308,72 @@ describe('Trade the legs', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Trade the legs' }))
     view.rerender(routed(<TradeLegs legs={legsOf([{ ...SPREAD[1], lots: 2 }])} sandbox />))
     expect(screen.getByRole('button', { name: 'Trade the legs' })).toBeInTheDocument()
+  })
+})
+
+// v0.25.0: the margin line prices each leg in the product its ticket will open with, a held leg in
+// its own; the tickets open from the same read of the positions.
+describe('the margin and the tickets on one read of the positions', () => {
+  const HELD_SOLD = {
+    status: 'success',
+    data: [{ symbol: SOLD, exchange: 'NFO', product: 'NRML', quantity: -130 }],
+  }
+  const products = (call = 0) =>
+    (margins()[call][1].positions as Array<{ symbol: string; product: string }>).map(
+      (row) => `${row.symbol} ${row.product}`
+    )
+
+  it('prices a held leg in its own product and the other with the ticket rule', async () => {
+    getPositions.mockResolvedValue(HELD_SOLD)
+    render(routed(<PickedLegsTrade apiKey="test-key" legs={legsOf(SPREAD)} sandbox={false} />))
+    await settle(0) // the positions answer; the margin's own wait starts then
+    await settle()
+    expect(getPositions).toHaveBeenCalledTimes(1)
+    expect(margins()).toHaveLength(1)
+    expect(products()).toEqual([`${SOLD} NRML`, `${C} MIS`])
+  })
+
+  it('reads the margin once the positions have answered, not before', async () => {
+    let answer: (value: unknown) => void = () => {}
+    getPositions.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve
+      })
+    )
+    render(routed(<PickedLegsTrade apiKey="test-key" legs={legsOf(SPREAD)} sandbox={false} />))
+    await settle(MARGIN_SETTLE_MS * 3)
+    expect(margins()).toHaveLength(0)
+    expect(document.querySelector('[data-payoff-margin]')?.textContent).toContain(
+      'Margin for all legs together reading'
+    )
+    await act(async () => answer(HELD_SOLD))
+    await settle()
+    expect(margins()).toHaveLength(1)
+    expect(products()).toEqual([`${SOLD} NRML`, `${C} MIS`])
+  })
+
+  it('prices every leg with the ticket rule when the positions could not be read', async () => {
+    getPositions.mockRejectedValue(new Error('network'))
+    render(routed(<PickedLegsTrade apiKey="test-key" legs={legsOf(SPREAD)} sandbox={false} />))
+    await settle(0)
+    await settle()
+    expect(products()).toEqual([`${SOLD} MIS`, `${C} MIS`])
+  })
+
+  it('opens the held leg’s ticket in its product from the same read, with no second read', async () => {
+    getPositions.mockResolvedValue(HELD_SOLD)
+    render(routed(<PickedLegsTrade apiKey="test-key" legs={legsOf(SPREAD)} sandbox={false} />))
+    await settle(0)
+    fireEvent.click(screen.getByRole('button', { name: 'Trade the legs' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open the ticket: Buy 1 x 25,900 CE' }))
+    expect(ticket.now).toMatchObject({ symbol: C, product: 'MIS' })
+    act(() => ticket.now?.onOpenChange(false))
+    fireEvent.click(screen.getByRole('button', { name: 'Open the ticket: Sell 2 x 26,000 CE' }))
+    expect(ticket.now).toMatchObject({
+      symbol: SOLD,
+      product: 'NRML',
+      heldNote: 'You hold −130 (NRML): its ticket opens in NRML.',
+    })
+    expect(getPositions).toHaveBeenCalledTimes(1)
   })
 })

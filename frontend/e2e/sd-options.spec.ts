@@ -1335,6 +1335,7 @@ test.describe('the payoff of what is held (N11.2)', () => {
 
 test.describe('the payoff of picked legs: margin, and Trade the legs (N11.3)', () => {
   test('one margin read for both legs; the tickets open one by one, the bought leg first, and send nothing', async ({ page }, info) => {
+    const marginAsked = page.waitForRequest((request) => new URL(request.url()).pathname === '/api/v1/margin')
     const { seen, ticks } = await serve(page, OPEN, PICKS_PATH, PAYOFF_HEADING)
     await expect(page.getByText('Picked legs, at their last prices')).toBeVisible()
     await expect(page.locator('[data-payoff-margin="read"]')).toHaveText(
@@ -1345,7 +1346,14 @@ test.describe('the payoff of picked legs: margin, and Trade the legs (N11.3)', (
     for (let step = 1; step <= 5; step += 1) ticks(step)
     await page.clock.fastForward(2_000)
     expect(seen.margins, 'no read on a tick').toBe(1)
-    expect(seen.positions, 'picked legs read no book').toBe(0)
+    // v0.25.0: one read of the book, so each leg is priced in the product its ticket opens with:
+    // the made-up book holds both legs in NRML.
+    expect(seen.positions, 'one read of the book').toBe(1)
+    const asked = (await marginAsked).postDataJSON() as { positions: Array<{ symbol: string; product: string }> }
+    expect(asked.positions.map((row) => `${row.symbol} ${row.product}`)).toEqual([
+      'NIFTY17NOV2626000CE NRML',
+      'NIFTY17NOV2625900CE NRML',
+    ])
 
     await page.getByRole('button', { name: 'Trade the legs' }).tap()
     await expect(page.getByRole('dialog')).toHaveCount(0)

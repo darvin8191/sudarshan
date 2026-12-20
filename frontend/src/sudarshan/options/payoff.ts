@@ -544,17 +544,20 @@ export interface MarginRow {
   trigger_price: '0'
 }
 
-/** The legs as one list for the margin calculator, so a hedge is priced with what it hedges. */
+/**
+ * The legs as one list for the margin calculator, so a hedge is priced with what it hedges. Each
+ * leg in the product its ticket would open with (v0.25.0: a held leg's own product), `productOf`.
+ */
 export function marginRows(
   legs: readonly PayoffLeg[],
-  productOf: (exchange: string) => string | undefined
+  productOf: (leg: PayoffLeg) => string | undefined
 ): MarginRow[] {
   return legs.map((leg) => ({
     symbol: leg.symbol,
     exchange: leg.exchange,
     action: leg.side === 1 ? 'BUY' : 'SELL',
     quantity: String(leg.lots * leg.lotSize),
-    product: productOf(leg.exchange) ?? 'NRML',
+    product: productOf(leg) ?? 'NRML',
     pricetype: 'MARKET',
     price: '0',
     trigger_price: '0',
