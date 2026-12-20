@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { heldMarks } from '@/sudarshan/ticket/held'
 import { render, screen, userEvent, waitFor } from '@/test/test-utils'
 import type { OptionChainResponse } from '@/types/option-chain'
+import { type ChartOrderBridge, ChartOrderBridgeContext } from './dock/chartOrderBridge'
 import { OptionChainPanel } from './OptionChainPanel'
 
 const useOptionChainLive = vi.fn()
@@ -380,6 +382,42 @@ describe('OptionChainPanel', () => {
     const dialog = await screen.findByRole('dialog')
     expect(dialog.textContent).toContain('NIFTY01SEP2624200CE')
     expect(dialog.textContent).toContain('SELL')
+  })
+
+  // SUDARSHAN M8.2 (v0.25.0): the ticket rule of every screen, not upstream's NRML.
+  it('opens a fresh order with the ticket rule: MIS for a derivative the first time', async () => {
+    renderPanel()
+    await screen.findByTitle('Chart NIFTY01SEP2624200CE')
+    await userEvent.click(screen.getByLabelText('Sell NIFTY01SEP2624200CE'))
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog.querySelector('[data-testid="ticket-summary"]')?.textContent).toMatch(/· MIS$/)
+    expect(dialog.textContent).not.toContain('You hold')
+  })
+
+  it('opens a leg the dock’s positions hold in one product in that product, saying so', async () => {
+    const bridge = {
+      current: {
+        book: () => ({ orders: [], positions: [] }),
+        actions: {},
+        freshPositions: async () => [],
+        held: () => ({
+          marks: heldMarks([
+            { symbol: 'NIFTY01SEP2624200CE', exchange: 'NFO', product: 'NRML', quantity: 65 },
+          ]),
+          unread: false as const,
+        }),
+      } as unknown as ChartOrderBridge,
+    }
+    render(
+      <ChartOrderBridgeContext.Provider value={bridge}>
+        <OptionChainPanel apiKey="k" onPick={vi.fn()} />
+      </ChartOrderBridgeContext.Provider>
+    )
+    await screen.findByTitle('Chart NIFTY01SEP2624200CE')
+    await userEvent.click(screen.getByLabelText('Sell NIFTY01SEP2624200CE'))
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog.querySelector('[data-testid="ticket-summary"]')?.textContent).toMatch(/· NRML$/)
+    expect(dialog.textContent).toContain('You hold +65 (NRML): its ticket opens in NRML.')
   })
 
   it('does not offer an order on a leg the chain does not carry', async () => {

@@ -140,3 +140,16 @@ describe("the books behind the chart's lines", () => {
     await waitFor(() => expect(result.current.drawn.lines[0]?.label).toBe('Sell 65 @ 131.20'))
   })
 })
+
+// v0.25.0: the book read a cancel or a modify asks for a second later is the chart's own: its
+// signal ends with the chart, so nothing is read for a chart that has gone (the stray read).
+describe("the chart's life, for the read after a send", () => {
+  it('is live while the chart is up and ends when it goes', async () => {
+    const view = renderHook(() => useLines(), { wrapper })
+    await waitFor(() => expect(view.result.current.books.bookAt).not.toBeNull())
+    const signal = view.result.current.books.readSignal?.()
+    expect(signal?.aborted).toBe(false)
+    view.unmount()
+    expect(signal?.aborted).toBe(true)
+  })
+})

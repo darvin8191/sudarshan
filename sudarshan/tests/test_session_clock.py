@@ -8,7 +8,10 @@ crosses the rollover does it, and the rest hold the helper that prevents it. No 
 
 from __future__ import annotations
 
+import re
+import tomllib
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
 import pytz
@@ -107,7 +110,7 @@ def test_the_helper_stamps_now_without_waiting_away_from_the_rollover(world, mom
     assert admitted(stamp) is True
 
 
-@pytest.mark.parametrize("seconds_before", [59, 30, 5, 1])
+@pytest.mark.parametrize("seconds_before", [session_clock.MARGIN, 15, 5, 1])
 def test_every_stamp_inside_the_margin_waits_and_holds(world, seconds_before):
     start, admitted = world
     fake = start(at(3, 0, 0) - timedelta(seconds=seconds_before))
@@ -123,3 +126,17 @@ def test_the_helper_follows_a_rollover_time_the_product_is_set_to(world, monkeyp
     fake = start(at(4, 29, 50))
     stamp = session_clock.login_stamp(clock=fake.clock, sleep=fake.sleep)
     assert len(fake.slept) == 1 and admitted(stamp) is True
+
+
+def test_the_longest_wait_leaves_most_of_a_tests_time_limit():
+    """CI run 50681379583 (21 Dec) started a test a minute before 03:00 IST: the helper waited
+    ``MARGIN`` + ``SETTLE`` = 62 s against the 60 s each test is given, and the timeout failed it.
+    The wait is the helper's own, so it stays within half the limit, the rest for the test."""
+    pyproject = Path(__file__).resolve().parents[2] / "pyproject.toml"
+    addopts = tomllib.loads(pyproject.read_text(encoding="utf-8"))["tool"]["pytest"]["ini_options"][
+        "addopts"
+    ]
+    found = re.search(r"--timeout=(\d+)", addopts)
+    assert found, "pyproject.toml gives every test a time limit"
+    limit = float(found.group(1))
+    assert session_clock.MARGIN + session_clock.SETTLE <= limit / 2

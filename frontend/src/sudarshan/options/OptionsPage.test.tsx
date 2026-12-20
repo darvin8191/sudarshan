@@ -415,6 +415,26 @@ describe('the options page', () => {
     await open('/options/NSE_INDEX/nifty?expiry=2020-01-01')
     expect(listingRead.mock.calls[0].slice(0, 2)).toEqual(['NFO', 'NIFTY'])
     expect(chainRead.mock.calls[0][2]).toBe(EXPIRY)
+    // v0.25.0: and the address says the expiry shown.
+    expect(where()).toBe(`/options/NSE_INDEX/nifty?expiry=${EXPIRY}`)
+  })
+
+  // v0.25.0 (seen 14 Dec): a bare /options went to ?expiry=2026-11-23, a week gone, while the
+  // page showed 15 Dec.
+  it('never opens a remembered expiry that has passed: the first live one shows, and the address names no other', async () => {
+    saveLastChain({ exchange: 'NFO', underlying: 'NIFTY', expiry: '2026-11-10' })
+    await open('/options')
+    expect(where()).toBe('/options/NFO/NIFTY')
+    expect(chainRead.mock.calls[0][2]).toBe(EXPIRY)
+    expect(readLastChain()).toEqual({ exchange: 'NFO', underlying: 'NIFTY', expiry: EXPIRY })
+  })
+
+  it('replaces a passed expiry in the address with the expiry shown, the first live one, keeping the rest', async () => {
+    saveLastChain({ exchange: 'NFO', underlying: 'NIFTY', expiry: '2026-11-24' })
+    await open('/options/NFO/NIFTY?expiry=2026-11-10&tab=oi')
+    expect(chainRead.mock.calls[0][2]).toBe(EXPIRY)
+    expect(where()).toBe(`/options/NFO/NIFTY?expiry=${EXPIRY}&tab=oi`)
+    expect(screen.getByRole('tab', { name: 'OI', selected: true })).toBeInTheDocument()
   })
 
   it('shows the header strip: spot and change, the future’s basis, ATM IV, PCR, max pain, Real-time', async () => {
@@ -585,12 +605,25 @@ describe('the options page', () => {
     await open('/options/NFO/ABC')
     expect(state()).toBe('none')
     expect(screen.getByText('No options that still trade are listed for ABC.')).toBeInTheDocument()
+    // v0.25.0: asked for on purpose, so a phone does not send it back here.
     expect(screen.getByRole('link', { name: 'Open the wide option chain' })).toHaveAttribute(
       'href',
-      '/optionchain'
+      '/optionchain?exchange=NFO&underlying=ABC&wide=1'
     )
     expect(screen.getByRole('button', { name: 'Pick another underlying' })).toBeInTheDocument()
     expect(chainRead).not.toHaveBeenCalled()
+  })
+
+  // v0.25.0 (the owner's ask of 15 Dec): on a phone /optionchain opens this page by itself, and
+  // the wide table is one tap away at its foot, asked for on purpose.
+  it('offers the wide table at its foot, on the same underlying and asked for on purpose', async () => {
+    await open()
+    const links = screen.getAllByRole('link', { name: 'Open the wide option chain' })
+    expect(links).toHaveLength(1)
+    expect(links[0]).toHaveAttribute('href', '/optionchain?exchange=NFO&underlying=NIFTY&wide=1')
+    // The page's last thing but its sheets: after the tabs and the chain.
+    const panel = screen.getByRole('tabpanel')
+    expect(panel.compareDocumentPosition(links[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('does not ask the bridge for MCX: it points to the wide option chain', async () => {
@@ -598,6 +631,10 @@ describe('the options page', () => {
     expect(state()).toBe('none')
     expect(screen.getByText(/Upstox has no option chain for MCX/)).toBeInTheDocument()
     expect(listingRead).not.toHaveBeenCalled()
+    expect(screen.getByRole('link', { name: 'Open the wide option chain' })).toHaveAttribute(
+      'href',
+      '/optionchain?exchange=MCX&underlying=CRUDEOIL&wide=1'
+    )
   })
 
   it('offers Try again when the expiries cannot be read', async () => {

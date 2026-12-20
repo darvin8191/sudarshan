@@ -22,13 +22,19 @@ export interface HeldMark {
 export const heldFigure = (quantity: number) =>
   `${quantity > 0 ? '+' : '−'}${formatAmount(Math.abs(quantity), 0)}`
 
+/** A positions row as the marks read it: the books' rows and the terminal dock's both fit. */
+export type HeldRow = Pick<Position, 'symbol' | 'exchange'> & {
+  product?: unknown
+  quantity: unknown
+}
+
 /**
  * The open positions of a book by contract (EXCHANGE:SYMBOL, the chain's own key): each
  * product's signed quantity, the products in name order. A row at 0 is closed and not marked,
  * and a quantity that is not a whole number is left out, never guessed. Working orders are not
  * positions and are not here (owner decision O4).
  */
-export function heldMarks(rows: readonly Position[] | null): ReadonlyMap<string, HeldMark[]> {
+export function heldMarks(rows: readonly HeldRow[] | null): ReadonlyMap<string, HeldMark[]> {
   const marks = new Map<string, HeldMark[]>()
   for (const row of rows ?? []) {
     const quantity = Number(row.quantity)
@@ -117,6 +123,31 @@ export function heldSheetWords(
   else if (unread)
     said.push('Your positions could not be read just now, so check the product in the ticket.')
   return said.length > 0 ? said.join(' ') : null
+}
+
+/**
+ * What a ticket opened on one contract starts with, on a screen with no sheet before its ticket
+ * (the chart's Buy and Sell, the wide option chain, the terminal's chart and chain panel): the
+ * product that holds the contract when it is held in one product, else `fresh`, and the line that
+ * says what is held. `fresh` is the ticket's own rule (`ticketProduct`) unless the screen keeps a
+ * pick of its own (the terminal's product switch); a held contract opens in its product whatever
+ * was picked. Decided as the ticket opens, never changed under it. Under no book: `fresh`, no line.
+ */
+export function heldTicket(
+  book: HeldBook | null,
+  symbol: string,
+  exchange: string,
+  fresh: Product | undefined = ticketProduct(exchange)
+): { product: Product | undefined; note: string | undefined } {
+  const marks = book?.marks.get(keyOf(symbol, exchange))
+  const product = heldProduct(marks, exchange)
+  // Held in two products, the ticket opens as a fresh one does: the line names a pick of the
+  // screen's own as picked, not as usual.
+  const picked = product === null && fresh !== ticketProduct(exchange) ? fresh : undefined
+  const note = book
+    ? heldSheetWords([{ side: null, exchange, marks, ...(picked ? { picked } : {}) }], book.unread)
+    : null
+  return { product: product ?? fresh, note: note ?? undefined }
 }
 
 /**

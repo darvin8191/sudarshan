@@ -10,6 +10,7 @@
  */
 
 import { createContext } from 'react'
+import type { HeldBook } from '@/sudarshan/ticket/held'
 import type { DockOrder, DockPosition } from './blotter'
 import type { OrderActionContext } from './orderActions'
 
@@ -20,6 +21,11 @@ export interface ChartOrderBridge {
   actions: OrderActionContext
   /** Positions read fresh from the server, for an order sized from one. */
   freshPositions(): Promise<DockPosition[]>
+  /**
+   * SUDARSHAN M8.2 (v0.25.0): what the dock's positions say is held, for the product a ticket
+   * opens with (`sudarshan/ticket/held.ts`), asked as the ticket opens. Absent: nothing is known.
+   */
+  held?(): HeldBook
 }
 
 export interface ChartOrderBridgeRef {

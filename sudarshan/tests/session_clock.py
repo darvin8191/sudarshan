@@ -8,7 +8,7 @@ only the one run in a night that crosses the rollover can show, and no rerun rep
 ``login_moment()`` is the one place a test takes "now" for a login. Within ``MARGIN`` seconds before
 the next rollover it waits until ``SETTLE`` seconds after it, then stamps; at any other time it
 stamps now and does not wait. The wait happens once a night, and only for a test that starts in
-that minute. A test that holds the session clock itself (a fixed ``when``) does not need this.
+those seconds. A test that holds the session clock itself (a fixed ``when``) does not need this.
 """
 
 from __future__ import annotations
@@ -20,8 +20,12 @@ import pytz
 
 from utils.session import _todays_rollover_boundary
 
-#: How close to the next rollover a stamp is taken as one that could straddle it, in seconds.
-MARGIN = 60
+#: How close to the next rollover a stamp is taken as one that could straddle it, in seconds. With
+#: ``SETTLE`` it is the longest a test can wait here, so it stays within half the time each test is
+#: given (``--timeout=60``, pyproject.toml): at 60 a test that started a minute before 03:00 IST
+#: waited 62 s and was failed by the timeout (CI run 50681379583). A test that uses the helper takes
+#: a few seconds from its stamp to its last request, well inside 25.
+MARGIN = 25
 #: How long after the rollover the wait ends, in seconds.
 SETTLE = 2
 

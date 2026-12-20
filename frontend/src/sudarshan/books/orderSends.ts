@@ -78,20 +78,39 @@ export async function closePositionSend(
 /** How long after a cancel or a modify the book is read again, giving the broker a moment. */
 const ORDER_REFRESH_MS = 1000
 
+/**
+ * The book's read a moment after a cancel or a modify (v0.25.0): dropped, timer and all, once the
+ * screen that asked has gone (`gone`, the chart's own signal, `useChartBooks`), so a chart left
+ * meanwhile reads nothing. Without one, read as before.
+ */
+function readSoon(refresh: () => void, gone?: AbortSignal): void {
+  if (gone?.aborted) return
+  const stop = () => clearTimeout(timer)
+  const timer = setTimeout(() => {
+    gone?.removeEventListener('abort', stop)
+    refresh()
+  }, ORDER_REFRESH_MS)
+  gone?.addEventListener('abort', stop, { once: true })
+}
+
 /** Cancel one working order: the Orders page's Cancel. */
-export async function cancelOrderSend(orderid: string, refresh: () => void): Promise<SendOutcome> {
+export async function cancelOrderSend(
+  orderid: string,
+  refresh: () => void,
+  gone?: AbortSignal
+): Promise<SendOutcome> {
   try {
     const response = await tradingApi.cancelOrder(orderid)
     if (response.status === 'success') {
       // A sentence, never the order's id (v0.23.0 phone review L8): the row itself says which.
       showToast.success('Cancel sent. The order shows as cancelled once Orders has it.', 'orders')
-      setTimeout(refresh, ORDER_REFRESH_MS)
+      readSoon(refresh, gone)
       return 'sent'
     }
     const held = answeredHeld(response)
     if (held) {
       showToast.warning(heldText('cancel', held, response), 'orders')
-      setTimeout(refresh, ORDER_REFRESH_MS)
+      readSoon(refresh, gone)
       return held
     }
     showToast.error(response.message || 'Failed to cancel order', 'orders')
@@ -99,7 +118,7 @@ export async function cancelOrderSend(orderid: string, refresh: () => void): Pro
     const outcome = thrownOutcome(error)
     if (outcome !== 'refused') {
       showToast.warning(heldText('cancel', outcome, answerBody(error)), 'orders')
-      setTimeout(refresh, ORDER_REFRESH_MS)
+      readSoon(refresh, gone)
       return outcome
     }
     showToast.error(refusalReason(error) ?? 'Failed to cancel order', 'orders')
@@ -130,7 +149,9 @@ export type ModifyOutcome = 'sent' | 'refused' | HeldOutcome
 export async function modifyOrderSend(
   order: Order,
   form: ModifyForm,
-  refresh: () => void
+  refresh: () => void,
+  /** v0.25.0: the screen's own life: the book's read after it is dropped once it has gone. */
+  gone?: AbortSignal
 ): Promise<ModifyOutcome> {
   const pt = form.pricetype
   const sendsPrice = pt === 'LIMIT' || pt === 'SL'
@@ -149,13 +170,13 @@ export async function modifyOrderSend(
     })
     if (response.status === 'success') {
       showToast.success(`Order modified: ${order.orderid}`, 'orders')
-      setTimeout(refresh, ORDER_REFRESH_MS)
+      readSoon(refresh, gone)
       return 'sent'
     }
     const held = answeredHeld(response)
     if (held) {
       showToast.warning(heldText('modify', held, response), 'orders')
-      setTimeout(refresh, ORDER_REFRESH_MS)
+      readSoon(refresh, gone)
       return held
     }
     showToast.error(withoutCode(response.message) || 'Failed to modify order', 'orders')
@@ -163,7 +184,7 @@ export async function modifyOrderSend(
     const outcome = thrownOutcome(error)
     if (outcome !== 'refused') {
       showToast.warning(heldText('modify', outcome, answerBody(error)), 'orders')
-      setTimeout(refresh, ORDER_REFRESH_MS)
+      readSoon(refresh, gone)
       return outcome
     }
     showToast.error(withoutCode(refusalReason(error)) || 'Failed to modify order', 'orders')

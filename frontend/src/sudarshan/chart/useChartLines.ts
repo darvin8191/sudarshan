@@ -54,6 +54,11 @@ export interface ChartBooks {
   failed: boolean
   /** Read both books again now. */
   refresh: () => Promise<void>
+  /**
+   * v0.25.0: the chart's life, for the book read a cancel or a modify asks for a second later
+   * (`books/orderSends.ts`): aborted when the chart goes, so nothing is read for a chart left.
+   */
+  readSignal?: () => AbortSignal | undefined
 }
 
 export function useChartBooks({
@@ -127,7 +132,25 @@ export function useChartBooks({
     [beginRead]
   )
 
-  return { positions, orders, bookAt, sandbox, loading: bookAt === null, failed, refresh }
+  // v0.25.0: ends with the chart; made on mount, so a remount gets a live one.
+  const life = useRef<AbortController | null>(null)
+  useEffect(() => {
+    const chart = new AbortController()
+    life.current = chart
+    return () => chart.abort()
+  }, [])
+  const readSignal = useCallback(() => life.current?.signal, [])
+
+  return {
+    positions,
+    orders,
+    bookAt,
+    sandbox,
+    loading: bookAt === null,
+    failed,
+    refresh,
+    readSignal,
+  }
 }
 
 /** The charted instrument's lines, from its books and its active price alerts. */
