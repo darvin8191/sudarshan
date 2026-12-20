@@ -1569,10 +1569,20 @@ test.describe("the chain's bar, once scrolled (N15.3)", () => {
           const heads = [...bar.querySelectorAll('p[aria-hidden="true"] > span')].map((el) => el.getBoundingClientRect())
           const row = document.querySelector('[data-strike]') as HTMLElement
           const strike = (row.children[1] as HTMLElement).getBoundingClientRect()
+          // v0.24.0 review L6: what the rows have between the bar and the bottom bar, in rows of a
+          // strike with no mark (a picked or held leg's row is taller), and the rows whole in it.
+          const nav = document.querySelector('nav[aria-label="Main"]') as HTMLElement | null
+          const floor = nav ? nav.getBoundingClientRect().top : window.innerHeight
+          const all = [...document.querySelectorAll<HTMLElement>('[data-strike]')].map((each) => each.getBoundingClientRect())
+          const plain = Math.min(...all.map((r) => r.height))
           return {
             scrolled: window.scrollY,
             headerBottom: header.getBoundingClientRect().bottom,
             pickedBottom: pickedBar ? pickedBar.getBoundingClientRect().bottom : null,
+            pickedHeight: pickedBar ? pickedBar.getBoundingClientRect().height : null,
+            room: (floor - box.bottom) / plain,
+            plain,
+            whole: all.filter((r) => r.top >= box.bottom - 0.5 && r.bottom <= floor + 0.5).length,
             spotInView: (document.querySelector('[data-spot]') as HTMLElement).getBoundingClientRect().bottom > header.getBoundingClientRect().bottom,
             top: box.top,
             height: box.height,
@@ -1606,6 +1616,10 @@ test.describe("the chain's bar, once scrolled (N15.3)", () => {
           )
           .toBe(true)
         const found = seen.found as NonNullable<typeof seen.found>
+        info.annotations.push({
+          type: 'L6',
+          description: JSON.stringify({ picked: found.pickedHeight, bar: found.height, room: found.room, plain: found.plain, whole: found.whole }),
+        })
         await page.screenshot({ path: info.outputPath(`chain-bar-${size.width}${size.larger ? 'L' : ''}${picked ? '-picked' : ''}.png`) })
         expect(found.scrolled, 'the page is scrolled').toBeGreaterThan(100)
         expect(found.spotInView, "the header's spot is out of sight").toBe(false)
@@ -1620,8 +1634,15 @@ test.describe("the chain's bar, once scrolled (N15.3)", () => {
         expect(found.right, 'inside the screen').toBeLessThanOrEqual(size.width)
         expect(found.strikeOff, 'STRIKE stands over the strikes').toBeLessThan(4)
         expect(found.sideways, 'no sideways scroll').toBe(false)
-        expect(found.height, 'a slim bar').toBeLessThanOrEqual(size.larger ? 96 : 72)
         if (picked) expect(found.pickedBottom, 'the picked bar is still on screen').not.toBeNull()
+        // v0.24.0 review L6: room for five whole rows under the bars. At 320 x 640 with Larger text
+        // and two legs picked it was 3.9 rows (the bars took 249.6 px and a row 77.5): the picked
+        // bar folds there and the bar and the rows give up their spare lines, 5.1 rows of 73 px.
+        // With the usual text at 320 px the bar does not fold: 4.98 rows with two legs picked.
+        if (!(picked && size.width < 360 && !size.larger))
+          expect(found.room, 'room for five whole rows').toBeGreaterThanOrEqual(5)
+        // Below 360 px with Larger text it gives up the space between its lines: 62.6 px (71.7).
+        expect(found.height, 'a slim bar').toBeLessThanOrEqual(size.larger ? (size.width < 360 ? 64 : 96) : 72)
       })
 
   // The words are the header's own line's: "Connecting" in the first 10 s, then (N16.1) "Not
