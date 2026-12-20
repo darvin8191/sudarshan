@@ -184,6 +184,31 @@ the id of a row the rollback undid. With the id alone its line was taken as ther
 undone row's, which the desk had settled), and the report was never sent. Lines written before
 v0.25.0 keep their old ids and are read as before.
 
+## The evening read corrects the day report (v0.25.0)
+
+The 22:00 catch-up reads the day's trades once more (step 1 of `jobs/catchup.py`). Before v0.25.0
+a fill it found (a cash post-close trade, or one Upstox listed late) went into the journal and the
+next reports, but neither the day's close nor that day's Day report: the report still said what
+15:50 and the 16:05 close check had counted. Now, when the read finds a fill the day's figures had
+not counted (new, back from withdrawn, or one Upstox lists differently), one write works out again
+the close's figures that follow from the fills, as the close check does (`day.recount`: the
+charges estimate, the trade counts, and realised when Upstox's positions were not read at the
+close; Upstox's own realised and unrealised from the close stay as read), records when
+(`day_close.corrected_at`, schema step 8) and rewrites the Day report from them. Its title then
+reads "Mon 9 Nov · Day report · corrected at 22:04" and its last line says what the read found
+("Corrected at 22:04: the evening read of the day's trades found 1 more fill; the figures above
+count it.").
+
+A Day report already announced whose figures that changed (realised, unrealised, the charges
+estimate, the trade counts) is announced once more, so Telegram gets the corrected report, which
+says it is a correction. The correction is marked due in the write that makes it
+(`report.correction_due`), and its line for the desk (`report-<id>-<made>-fix-<corrected at>`)
+is written in the transaction that clears the mark: the same correction is never sent twice, and
+a line that cannot be written fails the run, whose retry announces it. Nothing goes again when no
+figure changed, when the Day report is switched off, or for the close check's own rewrite at
+16:05, which stays in the archive only. A day with no close yet is not corrected: its close
+counts the fill when it is made.
+
 ## Units
 
 | what | unit | name |
