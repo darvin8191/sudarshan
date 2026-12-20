@@ -211,6 +211,8 @@ CLOSED = f"Position closed: {NAME}."
 
 
 def tail(positions, orders, known, moved, trades=()):
+    """``moved`` a number is that many units moved in MIS, the product of these rows."""
+    moved = {"MIS": moved} if isinstance(moved, int) else moved
     return held_tail(judge(KEY, books(positions, orders, trades), {}, TODAY), known, moved, TODAY)
 
 
@@ -254,15 +256,63 @@ def test_a_delivery_holding_or_a_long_and_a_short_in_two_products_say_nothing():
     row = position(quantity=10, day_buy=10, day_sell=0, **cash)
     bought = order("b1", "complete", "BUY", "10:00:00", quantity=10, **cash)
     judged = judge("NSE:INFY", books([row], [bought]), {}, TODAY)
-    assert held_tail(judged, {"b1": 10}, 10, TODAY) == (None, False)
+    assert held_tail(judged, {"b1": 10}, {"CNC": 10}, TODAY) == (None, False)
     mis = {"product": "MIS"}  # the same as an intraday buy is a position, and said
     judged = judge("NSE:INFY", books([row | mis], [bought | mis]), {}, TODAY)
     said = "New position: INFY, you now hold 10."
-    assert held_tail(judged, {"b1": 10}, 10, TODAY) == (said, False)
+    assert held_tail(judged, {"b1": 10}, {"MIS": 10}, TODAY) == (said, False)
     rows = [position(quantity=65, day_buy=65, day_sell=0),
             position(quantity=-65, day_buy=0, day_sell=65, product="NRML")]  # fmt: skip
     sold = order("x1", "complete", "SELL", "10:03:00", product="NRML")
     assert tail(rows, [ENTRY, sold], {"e1": 65, "x1": 65}, -65) == (None, False)
+
+
+def test_a_long_and_a_short_in_two_products_before_the_fill_say_nothing():
+    """v0.24.0 review L3: long 65 MIS and short 65 NRML of one contract, then the MIS long is
+    sold. Only the NRML short is left, so the check made after the fill passed, and the line
+    said "New position: ..., you are now short 65" of a short held all along. Fails on the old
+    code (which also took ``moved`` as one number). The other way round too: the NRML short
+    covered, "New position: ..., you now hold 65" of a long held all along."""
+    mis_closed = [position(quantity=0, day_buy=65, day_sell=65),
+                  position(quantity=-65, day_buy=0, day_sell=65, product="NRML")]  # fmt: skip
+    entries = [ENTRY, order("n1", "complete", "SELL", "10:01:00", product="NRML")]
+    sold = order("x1", "complete", "SELL", "10:03:00")
+    known = {"e1": 65, "n1": 65, "x1": 65}
+    assert tail(mis_closed, [*entries, sold], known, {"MIS": -65}) == (None, False)
+    nrml_covered = [position(quantity=65, day_buy=65, day_sell=0),
+                    position(quantity=0, day_buy=65, day_sell=65, product="NRML")]  # fmt: skip
+    covered = order("x2", "complete", "BUY", "10:03:00", product="NRML")
+    known = {"e1": 65, "n1": 65, "x2": 65}
+    assert tail(nrml_covered, [*entries, covered], known, {"NRML": 65}) == (None, False)
+
+
+def test_one_product_before_and_after_still_says_what_is_true():
+    """The before check reads per product: a long carried in NRML added to in MIS is one long,
+    and said; a fill whose product could not be read says nothing."""
+    rows = [position(quantity=65, day_buy=65, day_sell=0),
+            position(quantity=65, day_buy=0, day_sell=0, product="NRML")]  # fmt: skip
+    added = order("a1", "complete", "BUY", "10:03:00")
+    larger = f"Position larger: {NAME}, you now hold 130."
+    assert tail(rows, [added], {"a1": 65}, {"MIS": 65}) == (larger, False)
+    assert tail(rows, [added], {"a1": 65}, None) == (None, False)
+
+
+def test_the_desk_reads_each_fills_product_from_the_stream(tmp_path):
+    """The desk keeps what the fills moved by product, as the stream names it (a derivative's
+    carry product reads CNC on Upstox's stream and is NRML), and a fill with no product moves
+    what cannot be said."""
+
+    async def scenario():
+        desk, _queued = _desk(tmp_path, Reads(FLAT))
+        at = FILL[0].at
+        desk.note(update("b1", product="CNC"), [Alert("b1", "filled", 65, "Filled: ...", at)])
+        desk.note(update("s1", action="SELL"), [Alert("s1", "filled", 65, "Filled: ...", at)])
+        assert desk._moved == {KEY: {"NRML": 65, "MIS": -65}}
+        desk.note(update("u1", product=""), [Alert("u1", "filled", 65, "Filled: ...", at)])
+        assert desk._moved == {KEY: None}
+        desk.store.close()
+
+    asyncio.run(scenario())
 
 
 def test_a_books_time_is_read_as_ist_or_not_at_all():
@@ -507,7 +557,7 @@ def test_a_sandbox_fill_and_yesterdays_fills_are_not_known(tmp_path, quick_looks
         desk.learn(update("e1", "complete"))
         desk.clock.start = ist(2026, 10, 22, 9, 20)  # the next day: nothing of yesterday is known
         desk.note(update("t1", action="SELL"), FILL)
-        assert desk._known_of(KEY) == {"t1": 65} and desk._moved == {KEY: -65}
+        assert desk._known_of(KEY) == {"t1": 65} and desk._moved == {KEY: {"MIS": -65}}
         desk.store.close()
 
     asyncio.run(scenario())
