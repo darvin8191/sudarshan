@@ -117,7 +117,8 @@ def test_two_cancels_of_one_order_release_its_margin_once(monkeypatch):
 
     assert sorted(r[0] for r in results) == [False, True], results
     loser = next(r for r in results if not r[0])
-    assert loser[1]["message"] == "Cannot cancel order in cancelled status"
+    # SUDARSHAN v0.25.0: in words ("Cannot cancel order in cancelled status" before).
+    assert loser[1]["message"] == "This order was already cancelled."
     funds = funds_of(USER)
     assert funds["used"] == 20 * PRICE
     assert funds["available"] == CAPITAL - 20 * PRICE
@@ -208,7 +209,10 @@ def test_a_modify_cannot_rewrite_an_order_that_filled_meanwhile(monkeypatch):
 
     assert fired
     assert not ok and status == 400, response
-    assert response["message"] == "Cannot modify order in complete status"
+    # SUDARSHAN v0.25.0: in words ("Cannot modify order in complete status" before).
+    assert response["message"] == (
+        "This order has already filled, so nothing was changed. The fill is in the Trade Book."
+    )
     state = _order(target)
     assert state["status"] == "complete"
     assert state["quantity"] == 10
@@ -235,4 +239,4 @@ def test_a_quiet_cancel_and_modify_behave_as_before():
 
     ok, response, status = OrderManager(USER).cancel_order(target)
     assert not ok and status == 400
-    assert response["message"] == "Cannot cancel order in cancelled status"
+    assert response["message"] == "This order was already cancelled."  # SUDARSHAN v0.25.0

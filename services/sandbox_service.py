@@ -18,6 +18,7 @@ from sandbox.holdings_manager import HoldingsManager
 from sandbox.order_manager import OrderManager
 from sandbox.position_locks import position_busy_response, position_lock
 from sandbox.position_manager import PositionManager
+from sudarshan.books import sandbox_words  # SUDARSHAN v0.25.0
 from sudarshan.books.single_exit import EXIT_NOT_CONFIRMED  # SUDARSHAN M6.9
 from utils.keyed_locks import LockBusy
 from utils.logging import get_logger
@@ -25,9 +26,8 @@ from utils.logging import get_logger
 logger = get_logger(__name__)
 
 # SUDARSHAN M6.9: what an order or an exit that broke in the sandbox says: it may have been placed.
-_ORDER_NOT_CONFIRMED = (
-    "This order is not confirmed: it may have gone through. Check Orders before sending it again."
-)
+# v0.25.0: the order manager's own catch says the same, from one place.
+_ORDER_NOT_CONFIRMED = sandbox_words.ORDER_NOT_CONFIRMED
 _EXIT_NOT_CONFIRMED = EXIT_NOT_CONFIRMED
 _EXIT_ALL_NOT_CONFIRMED = (
     "Exit all is not confirmed: some exits may have gone through. Check Orders before sending "
@@ -127,11 +127,12 @@ def sandbox_place_order(
 
     except Exception as e:
         logger.exception(f"Error in sandbox_place_order: {e}")
+        # SUDARSHAN v0.25.0: a sentence, never the exception's words; the order may have gone.
         return (
             False,
             {
                 "status": "error",
-                "message": f"Sandbox order placement error: {str(e)}",
+                "message": _ORDER_NOT_CONFIRMED,
                 "mode": "analyze",
             },
             500,
@@ -170,7 +171,8 @@ def sandbox_modify_order(
             False,
             {
                 "status": "error",
-                "message": f"Sandbox order modification error: {str(e)}",
+                # SUDARSHAN v0.25.0: never the exception's words; the change may have gone.
+                "message": sandbox_words.MODIFY_NOT_CONFIRMED,
                 "mode": "analyze",
             },
             500,
@@ -200,7 +202,8 @@ def sandbox_cancel_order(
             False,
             {
                 "status": "error",
-                "message": f"Sandbox order cancellation error: {str(e)}",
+                # SUDARSHAN v0.25.0: never the exception's words; the cancel may have gone.
+                "message": sandbox_words.CANCEL_NOT_CONFIRMED,
                 "mode": "analyze",
             },
             500,
@@ -653,7 +656,8 @@ def sandbox_cancel_all_orders(
                     {"orderid": orderid, "message": response.get("message", "Failed to cancel")}
                 )
 
-        message = f"Canceled {len(canceled_orders)} orders. Failed to cancel {len(failed_cancellations)} orders."
+        # SUDARSHAN v0.25.0: "Canceled 3 orders. Failed to cancel 0 orders." before.
+        message = sandbox_words.cancel_all(len(canceled_orders), len(failed_cancellations))
 
         return (
             True,
@@ -673,7 +677,8 @@ def sandbox_cancel_all_orders(
             False,
             {
                 "status": "error",
-                "message": f"Error canceling all orders: {str(e)}",
+                # SUDARSHAN v0.25.0: never the exception's words; some cancels may have gone.
+                "message": sandbox_words.CANCEL_ALL_NOT_CONFIRMED,
                 "mode": "analyze",
             },
             500,

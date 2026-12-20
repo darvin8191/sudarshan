@@ -29,6 +29,7 @@ from database.symbol import SymToken
 from database.token_db import get_symbol_info
 from sandbox.fund_manager import FundManager
 from sandbox.position_locks import holds_position_lock
+from sudarshan.books import sandbox_words  # SUDARSHAN v0.25.0: refusals in a trader's words
 from sudarshan.guard import gate as risk_gate  # SUDARSHAN M5.13: the risk gate
 from utils.constants import VALID_EXCHANGES
 from utils.logging import get_logger
@@ -838,9 +839,15 @@ class OrderManager:
         except Exception as e:
             db_session.rollback()
             logger.exception(f"Error placing order: {e}")
+            # SUDARSHAN v0.25.0: it may have broken after the order was saved, and the trader
+            # reads a sentence, never the exception's words (the log above keeps those).
             return (
                 False,
-                {"status": "error", "message": f"Error placing order: {str(e)}", "mode": "analyze"},
+                {
+                    "status": "error",
+                    "message": sandbox_words.ORDER_NOT_CONFIRMED,
+                    "mode": "analyze",
+                },
                 500,
             )
 
@@ -861,9 +868,14 @@ class OrderManager:
             order = SandboxOrders.query.filter_by(orderid=orderid, user_id=self.user_id).first()
 
             if not order:
+                # SUDARSHAN v0.25.0: in words ("Order <id> not found" before).
                 return (
                     False,
-                    {"status": "error", "message": f"Order {orderid} not found", "mode": "analyze"},
+                    {
+                        "status": "error",
+                        "message": sandbox_words.no_such_order("changed"),
+                        "mode": "analyze",
+                    },
                     404,
                 )
 
@@ -876,7 +888,8 @@ class OrderManager:
                     False,
                     {
                         "status": "error",
-                        "message": f"Cannot modify order in {order.order_status} status",
+                        # SUDARSHAN v0.25.0: "Cannot modify order in complete status" before.
+                        "message": sandbox_words.ended("changed", order.order_status),
                         "mode": "analyze",
                     },
                     400,
@@ -923,7 +936,8 @@ class OrderManager:
                         False,
                         {
                             "status": "error",
-                            "message": f"{order.price_type} orders do not accept a price",
+                            # SUDARSHAN v0.25.0: "SL-M orders do not accept a price" before.
+                            "message": sandbox_words.no_price_to_change(order.price_type, "price"),
                             "mode": "analyze",
                         },
                         400,
@@ -936,7 +950,10 @@ class OrderManager:
                         False,
                         {
                             "status": "error",
-                            "message": f"{order.price_type} orders do not accept a trigger_price",
+                            # SUDARSHAN v0.25.0: it named the field ("trigger_price").
+                            "message": sandbox_words.no_price_to_change(
+                                order.price_type, "trigger_price"
+                            ),
                             "mode": "analyze",
                         },
                         400,
@@ -967,7 +984,8 @@ class OrderManager:
                     False,
                     {
                         "status": "error",
-                        "message": f"Cannot modify order in {order.order_status} status",
+                        # SUDARSHAN v0.25.0: "Cannot modify order in complete status" before.
+                        "message": sandbox_words.ended("changed", order.order_status),
                         "mode": "analyze",
                     },
                     400,
@@ -995,7 +1013,8 @@ class OrderManager:
                 False,
                 {
                     "status": "error",
-                    "message": f"Error modifying order: {str(e)}",
+                    # SUDARSHAN v0.25.0: never the exception's words; the change may have gone.
+                    "message": sandbox_words.MODIFY_NOT_CONFIRMED,
                     "mode": "analyze",
                 },
                 500,
@@ -1016,9 +1035,14 @@ class OrderManager:
             order = SandboxOrders.query.filter_by(orderid=orderid, user_id=self.user_id).first()
 
             if not order:
+                # SUDARSHAN v0.25.0: in words ("Order <id> not found" before).
                 return (
                     False,
-                    {"status": "error", "message": f"Order {orderid} not found", "mode": "analyze"},
+                    {
+                        "status": "error",
+                        "message": sandbox_words.no_such_order("cancelled"),
+                        "mode": "analyze",
+                    },
                     404,
                 )
 
@@ -1031,7 +1055,8 @@ class OrderManager:
                     False,
                     {
                         "status": "error",
-                        "message": f"Cannot cancel order in {order.order_status} status",
+                        # SUDARSHAN v0.25.0: "Cannot cancel order in cancelled status" before.
+                        "message": sandbox_words.ended("cancelled", order.order_status),
                         "mode": "analyze",
                     },
                     400,
@@ -1160,7 +1185,8 @@ class OrderManager:
                     False,
                     {
                         "status": "error",
-                        "message": f"Cannot cancel order in {order.order_status} status",
+                        # SUDARSHAN v0.25.0: "Cannot cancel order in cancelled status" before.
+                        "message": sandbox_words.ended("cancelled", order.order_status),
                         "mode": "analyze",
                     },
                     400,
@@ -1216,7 +1242,8 @@ class OrderManager:
                 False,
                 {
                     "status": "error",
-                    "message": f"Error cancelling order: {str(e)}",
+                    # SUDARSHAN v0.25.0: never the exception's words; the cancel may have gone.
+                    "message": sandbox_words.CANCEL_NOT_CONFIRMED,
                     "mode": "analyze",
                 },
                 500,
