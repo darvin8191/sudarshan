@@ -302,14 +302,15 @@ class FamilyService(Router):
             log.error("family.db was written by a newer release (%s): the family view stays off",
                       exc.cause)  # fmt: skip
             self._keep_off(exc)
-            self.notices("store_newer", key=f"v{exc.found}")  # once for this file, not per start
+            # once for this file, not per start; on a thread, it waits for the disk (review L4)
+            await asyncio.to_thread(self.notices, "store_newer", key=f"v{exc.found}")
             return
         except StoreError as exc:
             log.error("family.db could not be opened (%s): the family view stays off", exc.cause)
             self._keep_off(exc)
             return
         self.accounts = Accounts(self.store, clock=self.clock, hasher=self.hasher,
-                                 notify=self.notices, revoked=self.revoked,
+                                 notify=self.notices.tell, revoked=self.revoked,
                                  max_members=self.settings.max_members,
                                  max_devices=self.settings.max_devices)  # fmt: skip
         if isinstance(self.viewer, Viewer):  # a test may have seated its own

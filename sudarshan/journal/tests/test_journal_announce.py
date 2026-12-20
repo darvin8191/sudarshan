@@ -39,7 +39,8 @@ def test_a_month_built_on_request_is_still_sent_whole_by_the_job_on_the_first(ri
     assert whole["id"] == first["id"] and whole["rows"]["partial"] is False
     lines = spool(rig)
     assert len(lines) == 2  # before, the row existed and nothing went
-    assert (lines[0].id, lines[1].id) == (f"report-{whole['id']}-part", f"report-{whole['id']}-whole")
+    made = f"report-{whole['id']}-{whole['created_at']}"
+    assert (lines[0].id, lines[1].id) == (f"{made}-part", f"{made}-whole")
     assert lines[1].fact("sha256") == whole["file_sha256"]
 
 

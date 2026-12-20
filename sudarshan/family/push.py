@@ -30,6 +30,7 @@ redirect and never reads a proxy from the environment.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import logging
 import re
@@ -355,7 +356,10 @@ class Push:
             member, session = marked
             self.counts["marked"] += 1
             label = (session or {}).get("device_label") or "a phone"
-            self.service.notices("push_failing", member, device=label, attempts=str(FAILING_AFTER))
+            await asyncio.to_thread(  # off the event loop: it waits for the disk (review L4)
+                self.service.notices, "push_failing", member, device=label,
+                attempts=str(FAILING_AFTER),
+            )  # fmt: skip
 
     async def _backoff_of(self, sub_id: int) -> int | None:
         row = await self.service.store.read(lambda tx: tx.row("push_subscription", id=sub_id))

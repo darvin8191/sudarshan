@@ -12,7 +12,13 @@ import { installOrderAlerts, noteAppCancelEvent } from '@/sudarshan/books/orderA
 // SUDARSHAN TD6: a GTT set or changed in the sandbox says so, never "Order Placed".
 import { gttToast } from '@/sudarshan/books/protect/protect'
 // SUDARSHAN v0.25.0: a sandbox order's toast in a trader's words, the contract in words.
-import { refusalToastId, sandboxOrderToast, sandboxRefusal } from '@/sudarshan/books/sandboxToast'
+import {
+  cancelAllToast,
+  refusalToastId,
+  sandboxOrderToast,
+  sandboxRefusal,
+  sandboxToastId,
+} from '@/sudarshan/books/sandboxToast'
 // SUDARSHAN M6.9: Exit all's result shows once, whoever speaks first.
 import { EXIT_ALL_TOAST } from '@/sudarshan/books/sendOutcome'
 import { acquireSharedSocket, releaseSharedSocket } from '@/sudarshan/books/sharedSocket'
@@ -377,17 +383,28 @@ export function useSocket() {
         // otherwise take one toast between them.
         if ((!apiType || apiType === 'placeorder') && data.request.symbol) {
           toastId = refusalToastId(data.request)
+        } else {
+          // SUDARSHAN v0.25.0: a change's, a cancel's, Cancel all's and the app's Exit's refusal
+          // share one toast with the page's own answer to it (books/sandboxToast.ts).
+          toastId = sandboxToastId(data.request)
         }
       } else if (isPassiveMonitoring) {
         // SUDARSHAN v0.25.0: a read is not an order; a status read said "Order Placed - ID: ...".
         return
       } else if (apiType === 'cancelorder' || apiType === 'modifyorder') {
-        // SUDARSHAN v0.25.0: "Order Cancelled - ID: ..." and "Order Modified - ID: ..." before.
+        // SUDARSHAN v0.25.0: "Order Cancelled - ID: ..." and "Order Modified - ID: ..." before;
+        // one toast with the page's own answer (books/orderSends.ts), which says it in these words.
         const said = sandboxOrderToast(data.request, data.response)
         message = said?.text ?? ''
         detail = said?.detail
+        toastId = sandboxToastId(data.request)
       } else if (apiType === 'cancelallorder') {
-        message = data.response.message || 'All Orders Cancelled'
+        // SUDARSHAN v0.25.0: counted in the Orders page's words, one toast with its answer, and
+        // neutral when nothing was working (it showed "No open orders to cancel" as a success).
+        const said = cancelAllToast(data.response)
+        message = said?.text ?? (data.response.message || 'All Orders Cancelled')
+        if (said) type = said.style
+        toastId = sandboxToastId(data.request)
       } else if (apiType === 'closeposition') {
         // SUDARSHAN v0.25.0: one position's close names its contract in words ("Position close
         // order placed for NIFTY15DEC2625900CE" before); Exit all keeps the sandbox's count.
@@ -398,25 +415,22 @@ export function useSocket() {
       } else if (gtt) {
         // SUDARSHAN TD6: a Protect shares its toast with the Protect sheet's own answer.
         message = gtt.text
-      } else if (
-        apiType === 'placesmartorder' &&
-        data.response.message &&
-        (data.response.message.includes('Positions Already Matched') ||
-          data.response.message.includes('No OpenPosition Found'))
-      ) {
-        message = data.response.message
-        type = 'info'
       } else {
         if (!action && !symbol && !orderid) {
           return
         }
 
         // SUDARSHAN v0.25.0: it read "SELL Order Placed for Symbol: ..., Qty: 130, Order ID: ..."
-        // for a stop placed from a position (books/sandboxToast.ts says what it says now).
+        // for a stop placed from a position (books/sandboxToast.ts says what it says now). A smart
+        // order that sent nothing ("Positions Already Matched", an exit alert from flat) says the
+        // sandbox's sentence in the info style (review M2), and a split order none of whose orders
+        // went is a refusal (review L4). The app's own Exit shares one toast with its answer.
         const said = sandboxOrderToast(data.request, data.response)
         if (!said) return
         message = said.text
         detail = said.detail
+        if (said.style) type = said.style
+        toastId = sandboxToastId(data.request)
       }
 
       if (message) {

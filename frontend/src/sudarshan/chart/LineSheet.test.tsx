@@ -207,8 +207,9 @@ describe("a position line's sheet", () => {
     await waitFor(() => expect(api.closePosition).toHaveBeenCalledTimes(1))
     expect(api.closePosition).toHaveBeenCalledWith(SYMBOL, 'NFO', 'NRML')
     await waitFor(() =>
+      // v0.25.0: the contract as every toast names it (its year only once it is not this one's).
       expect(api.toast.success).toHaveBeenCalledWith(
-        'Exit sent: sell 65 NIFTY 18 NOV 25900 CE',
+        expect.stringMatching(/^Exit sent: sell 65 NIFTY 25,900 CE · 18 Nov( 2026)?$/),
         'positions'
       )
     )
@@ -484,7 +485,13 @@ describe("an order line's sheet", () => {
       trigger_price: 120,
     })
     await waitFor(() => expect(handlers.onClose).toHaveBeenCalled())
-    expect(api.toast.success).toHaveBeenCalledWith('Order modified: A1', 'orders')
+    // v0.25.0: the order as it now stands ("Order modified: A1" before).
+    expect(api.toast.success).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /^Change sent: sell 65 NIFTY 25,900 CE · 18 Nov( 2026)? if the price falls to 120\.00, limit 118\.50$/
+      ),
+      'orders'
+    )
   })
 
   it('sends nothing for a figure that cannot be sent, and says which', async () => {

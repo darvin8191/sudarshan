@@ -670,6 +670,14 @@ const PositionBoard = memo(function PositionBoard({
 })
 
 /**
+ * The total card's actions in a row at its top right. They leave the label beside them 2rem at
+ * least (with their own margin, room for "Total"), and stack where they would not: the kill
+ * switch's button and Exit all left it 9 px at 320 px and at 360 px with Larger text, and the
+ * label ran under the kill switch (v0.25.0). Where they left it more, nothing moved.
+ */
+const ACTIONS_ROW = 'flex max-w-[calc(100%-2rem)] flex-wrap items-center justify-end gap-2'
+
+/**
  * The day's P&L in one big figure with Exit all beside it, what is booked and what is open (N14.5:
  * the count joins the total's own line, and where the figures stand is said under the page's
  * title, so the card takes two rows where it took four).
@@ -700,6 +708,50 @@ function Summary({
 }) {
   const direction = directionOf(total)
   const exitAll = useWhyNot(exitAllWhy)
+  // The actions, drawn twice: once as the float the label and the figure flow around (`ghost`:
+  // hidden, out of reach of a tap, a key and a screen reader), and once for real, after what the
+  // card says and laid exactly over the float. A screen reader reads "Total P&L", the count and
+  // the figure first, as the card is read, then Kill switch and Exit all (v0.24.0 phone review:
+  // it read the buttons first, the float coming first in the page). The look is the float's.
+  const actions = (ghost: boolean) => (
+    <>
+      {killSwitch === 'on' &&
+        (ghost ? (
+          <span className={cn(OUTLINED, 'sd-risk-chip')}>
+            <OctagonX aria-hidden="true" className="size-4" />
+            Kill switch on
+          </span>
+        ) : (
+          <Link to="/risk" className={cn(OUTLINED, 'sd-risk-chip')}>
+            <OctagonX aria-hidden="true" className="size-4" />
+            Kill switch on
+          </Link>
+        ))}
+      {killSwitch === 'off' && (
+        <button
+          type="button"
+          disabled={ghost || undefined}
+          onClick={ghost ? undefined : onKillSwitch}
+          aria-haspopup="dialog"
+          className={cn(OUTLINED, 'border-destructive text-destructive')}
+        >
+          <OctagonX aria-hidden="true" className="size-4" />
+          Kill switch
+        </button>
+      )}
+      <button
+        type="button"
+        {...(ghost ? { disabled: true } : exitAll.button(onExitAll))}
+        aria-haspopup={exitAllWhy === null ? 'dialog' : undefined}
+        className={
+          exitAllWhy === null ? cn(OUTLINED, 'border-destructive text-destructive') : UNAVAILABLE
+        }
+      >
+        <LogOut aria-hidden="true" className="size-4" />
+        Exit all
+      </button>
+    </>
+  )
   return (
     <section
       aria-labelledby="sd-positions-total"
@@ -711,38 +763,14 @@ function Summary({
         text, a long figure) it goes under them at the card's whole width. Exit all never falls
         under the total (it did at 320 x 640 with Larger text), and nothing overlaps.
       */}
-      <div>
-        <span className="float-right mb-1 ml-3 flex flex-wrap items-center justify-end gap-2">
-          {killSwitch === 'on' && (
-            <Link to="/risk" className={cn(OUTLINED, 'sd-risk-chip')}>
-              <OctagonX aria-hidden="true" className="size-4" />
-              Kill switch on
-            </Link>
-          )}
-          {killSwitch === 'off' && (
-            <button
-              type="button"
-              onClick={onKillSwitch}
-              aria-haspopup="dialog"
-              className={cn(OUTLINED, 'border-destructive text-destructive')}
-            >
-              <OctagonX aria-hidden="true" className="size-4" />
-              Kill switch
-            </button>
-          )}
-          <button
-            type="button"
-            {...exitAll.button(onExitAll)}
-            aria-haspopup={exitAllWhy === null ? 'dialog' : undefined}
-            className={
-              exitAllWhy === null
-                ? cn(OUTLINED, 'border-destructive text-destructive')
-                : UNAVAILABLE
-            }
-          >
-            <LogOut aria-hidden="true" className="size-4" />
-            Exit all
-          </button>
+      <div className="relative">
+        <span
+          aria-hidden="true"
+          inert
+          data-actions-float=""
+          className={cn('invisible float-right mb-1 ml-3', ACTIONS_ROW)}
+        >
+          {actions(true)}
         </span>
         <div className="flex flex-wrap items-baseline gap-x-1.5 text-[0.84375rem] font-semibold text-muted-foreground">
           <h2 id="sd-positions-total">Total P&amp;L</h2>
@@ -766,6 +794,9 @@ function Summary({
           </span>
           {stale && <span className="sr-only">Stale</span>}
         </p>
+        <span data-actions="" className={cn('absolute top-0 right-0 ml-3', ACTIONS_ROW)}>
+          {actions(false)}
+        </span>
       </div>
       {split && (
         <p className="flex flex-wrap gap-x-3.5 gap-y-0.5 text-[0.8125rem] text-muted-foreground">

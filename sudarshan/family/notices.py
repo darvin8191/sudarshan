@@ -13,12 +13,20 @@ otherwise the line says nothing of who, and the owner reads "a family member". T
 the ones the desk words: the device label, the number of attempts, when a lock ends (epoch
 seconds). A notice is a convenience: one that cannot be written is logged and dropped, never the
 reason a sign-in fails.
+
+Off the event loop (v0.25.0 review L4). A line is on the disk before ``record`` answers (one to
+three fsyncs: about 2 ms, up to 9 ms, on a test machine), so the service writes it on a thread
+(``tell``, or ``asyncio.to_thread``) instead of stalling every viewer on the loop for it. Two
+notices at once are written one at a time (``record``'s check, append and compaction of one file
+are not safe from two threads).
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import secrets
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -53,13 +61,15 @@ class Notices:
         self.clock = clock or (lambda: int(time.time() * 1000))
         self.counts = {"written": 0, "failed": 0}
         self._warned = -1e9
+        self._lock = threading.Lock()  # one write at a time: callers run it on threads
 
     def __call__(
         self, kind: str, member: dict[str, Any] | None = None, *, key: str | None = None,
         **facts: str,
     ) -> bool:  # fmt: skip
         """Record one notice; True when it is in the spool. ``key`` makes the id stable (a fact
-        that holds across restarts is recorded once)."""
+        that holds across restarts is recorded once). It waits for the disk: an async caller runs
+        it with ``asyncio.to_thread``."""
         if kind not in KINDS:
             raise ValueError(f"not a family notice: {kind}")
         at = self.clock()
@@ -68,11 +78,21 @@ class Notices:
         if self.name_members and isinstance(handle, str) and handle:
             line |= {"handle": handle, "name_members": "1"}
         ident = f"family-{kind}-{key}" if key else f"family-{kind}-{at}-{secrets.token_hex(3)}"
-        written = events.record(self.spool, kind=kind, event_id=ident, at=at / 1000, run=ident,
-                                src="family", file_mode=SPOOL_MODE, **line)  # fmt: skip
-        self.counts["written" if written else "failed"] += 1
-        if not written and time.monotonic() - self._warned >= WARN_EVERY_S:
-            self._warned = time.monotonic()
+        with self._lock:
+            written = events.record(self.spool, kind=kind, event_id=ident, at=at / 1000,
+                                    run=ident, src="family", file_mode=SPOOL_MODE, **line)  # fmt: skip
+            self.counts["written" if written else "failed"] += 1
+            warn = not written and time.monotonic() - self._warned >= WARN_EVERY_S
+            if warn:
+                self._warned = time.monotonic()
+        if warn:
             log.warning("a family notice (%s) could not be written to the export folder; the "
                         "owner is not told of it", kind)  # fmt: skip
         return written
+
+    async def tell(
+        self, kind: str, member: dict[str, Any] | None = None, *, key: str | None = None,
+        **facts: str,
+    ) -> bool:  # fmt: skip
+        """The notice from the event loop: written on a thread, awaited (the Accounts' hook)."""
+        return await asyncio.to_thread(self, kind, member, key=key, **facts)
