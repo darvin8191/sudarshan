@@ -349,6 +349,39 @@ describe('ExecuteBasketDialog', () => {
     expect(submitBasket).not.toHaveBeenCalled()
   })
 
+  it('says in words that nothing was sent when a typed limit price rounds to no price', () => {
+    // SUDARSHAN v0.25.0: it read "NIFTY29DEC2625000CE: LIMIT needs a valid price".
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-21T10:00:00+05:30'))
+    try {
+      render(
+        <ExecuteBasketDialog
+          open
+          onOpenChange={vi.fn()}
+          exchange="NFO"
+          strategyName="Below a tick"
+          apiKey="api-key"
+          legs={[leg({ contractValid: true, symbol: 'NIFTY29DEC2625000CE' })]}
+        />
+      )
+      // Typed and sent before the box let go of it: 0.01 is below half a 0.05 tick.
+      fireEvent.change(
+        screen.getByRole('spinbutton', { name: 'Limit price for NIFTY29DEC2625000CE' }),
+        {
+          target: { value: '0.01' },
+        }
+      )
+      fireEvent.click(screen.getByRole('button', { name: /Execute \(1\)/ }))
+
+      expect(toast.error).toHaveBeenCalledWith(
+        'Nothing was sent: enter a limit price for NIFTY 25,000 CE · 29 Dec, or choose MKT.'
+      )
+      expect(submitBasket).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('blocks an overflowed tick price instead of submitting its off-tick source value', () => {
     render(
       <ExecuteBasketDialog

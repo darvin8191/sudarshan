@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { isLegExecutable, type StrategyLeg } from '@/lib/strategyMath'
 import { cn } from '@/lib/utils'
+import { contractOf } from '@/sudarshan/books/sandboxToast'
 import {
   answerBody,
   notConfirmed,
@@ -216,7 +217,11 @@ export function ExecuteBasketDialog({
       )
       if (bad) {
         updateRow(bad.row.legId, { price: null })
-        showToast.error(`${bad.row.symbol}: LIMIT needs a valid price`)
+        // SUDARSHAN v0.25.0: what happened and what to do, the contract as the order ticket names
+        // it ("NIFTY 25,000 CE · 28 Aug"); it read "NIFTY28AUG2625000CE: LIMIT needs a valid price".
+        showToast.error(
+          `Nothing was sent: enter a limit price for ${contractOf({ symbol: bad.row.symbol, exchange })}, or choose MKT.`
+        )
         return
       }
     }
