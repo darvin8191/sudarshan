@@ -94,6 +94,11 @@ def no_price_to_change(price_type: object, field: str) -> str:
     return f"{kind} has no {what} to change, so nothing was changed.{instead}"
 
 
+#: Cancel all with no order working (it said "No open orders to cancel"), as the Orders page's
+#: toast says it (frontend books/sandboxToast.ts, `cancelAllToast`).
+NO_WORKING_ORDERS = "No working orders to cancel."
+
+
 def _orders(count: int) -> str:
     return f"{count} order{'' if count == 1 else 's'}"
 
