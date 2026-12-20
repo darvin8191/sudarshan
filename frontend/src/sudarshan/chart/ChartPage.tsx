@@ -58,7 +58,7 @@ import {
   groupedNumber,
 } from '@/sudarshan/dashboard/format'
 import { useNow } from '@/sudarshan/dashboard/hooks'
-import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
+import { LiveLine, stoppedWords } from '@/sudarshan/dashboard/LiveLine'
 import { keyOf } from '@/sudarshan/dashboard/live'
 import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
 import { RegimeChip, regimeInstrument } from '@/sudarshan/signals' // SUDARSHAN M13.4
@@ -946,7 +946,10 @@ const ChartScreen = memo(function ChartScreen({
     )
   }
 
-  const ordersOff = quoteOnly || !info
+  // v0.25.0: an expiring contract that has stopped on its expiry day takes no order, as the
+  // exchange would refuse one; its feed says so ("Stopped trading at 15:30"), and so do its buttons.
+  const stoppedAt = status?.line.kind === 'closed' ? status.line.stoppedAt : undefined
+  const ordersOff = quoteOnly || !info || stoppedAt !== undefined
   // Buy and Sell on a contract held: the ticket opens in the product that holds it and says so
   // (the chart has no sheet before its ticket). Decided as the ticket opens, never changed under
   // it. Not held: the request this always opened.
@@ -1030,7 +1033,7 @@ const ChartScreen = memo(function ChartScreen({
           timeframe={timeframe}
           studies={studies.length}
           style={style}
-          orders={quoteOnly ? 'none' : info ? 'on' : 'off'}
+          orders={quoteOnly ? 'none' : ordersOff ? 'off' : 'on'}
           onBack={back}
           onTimeframe={openTimeframes}
           onIndicators={openIndicators}
@@ -1204,11 +1207,20 @@ const ChartScreen = memo(function ChartScreen({
                   SELL
                 </button>
               </div>
-              {info === null && (
-                <p className="mt-1 text-center text-xs font-medium text-muted-foreground">
-                  The contract details did not load, so ordering is off here. Open the chart again
-                  to retry.
+              {stoppedAt !== undefined ? (
+                <p
+                  data-testid="chart-orders-off"
+                  className="mt-1 text-center text-xs font-medium text-muted-foreground"
+                >
+                  {stoppedWords(stoppedAt)} (expiry). Pick a later expiry.
                 </p>
+              ) : (
+                info === null && (
+                  <p className="mt-1 text-center text-xs font-medium text-muted-foreground">
+                    The contract details did not load, so ordering is off here. Open the chart again
+                    to retry.
+                  </p>
+                )
               )}
             </>
           )}

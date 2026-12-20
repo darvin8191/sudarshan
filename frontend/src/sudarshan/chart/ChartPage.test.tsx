@@ -9,7 +9,7 @@ import {
   useLocation,
   useNavigate,
 } from 'react-router'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { ChartStateView } from '@/lib/trading/chartState'
 import type { LiveStatus } from '@/lib/trading/liveStatus'
 import { useAuthStore } from '@/stores/authStore'
@@ -1557,6 +1557,34 @@ describe('an expired contract (TD2)', () => {
         JSON.stringify({ symbol: today, exchange: 'NFO' })
       )
     )
+  })
+
+  it('turns Buy and Sell off once the contract has stopped on its expiry day, with one line (v0.25.0)', async () => {
+    const day = middayInIndia()
+    const today = niftyIn(0, '25850CE')
+    fakes.instrument = { name: 'NIFTY 25850 CE', lotSize: 65, tickSize: 0.05 }
+    const held = phoneHeld('upright')
+    onTestFinished(() => held.spy.mockRestore())
+    await opened(`/chart/NFO/${today}`)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'BUY' })).toBeEnabled())
+    // 15:30 in India: the chart's feed says the contract has stopped, as it did on 15 Dec.
+    emit((cb) => cb.onStatus(status({ kind: 'closed', stoppedAt: Date.parse(`${day}T10:00:00Z`) })))
+    expect(screen.getByText('Stopped trading at 15:30')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'BUY' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'SELL' })).toBeDisabled()
+    expect(screen.getByTestId('chart-orders-off')).toHaveTextContent(
+      'Stopped trading at 15:30 (expiry). Pick a later expiry.'
+    )
+    // Nor from a held candle reading: no Buy or Sell at the held price.
+    await hold()
+    expect(screen.queryByRole('button', { name: /^Buy at/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Sell at/ })).toBeNull()
+    // On its side the strip's marker says why, and its Buy and Sell are off too.
+    held.turn('sideways')
+    const strip = screen.getByTestId('chart-strip')
+    expect(within(strip).getByText('Stopped trading at 15:30')).toBeVisible()
+    expect(within(strip).getByRole('button', { name: 'BUY' })).toBeDisabled()
+    expect(within(strip).getByRole('button', { name: 'SELL' })).toBeDisabled()
   })
 
   it('on its expiry day, once the master no longer lists it, it has expired that day (as a list says)', async () => {
