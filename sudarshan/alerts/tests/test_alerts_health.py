@@ -38,7 +38,8 @@ from sudarshan.ops.release import DEPLOYED_TAG_FILE
 
 KEYS = {
     "service", "release", "version", "state", "detail", "window", "owner_ready", "owner_problem",
-    "stats", "telegram", "report_desk", "signals_desk", "leftover_desk", "night_hours",
+    "stats", "telegram", "telegram_positions", "report_desk", "signals_desk", "leftover_desk",
+    "night_hours",
 }  # fmt: skip
 DESK_KEYS = {"state", "on", "reason", "waiting", "last_delivery_ms"}
 
@@ -73,6 +74,7 @@ def test_the_document_before_the_service_has_run(settings_for):
     assert (page["owner_ready"], page["owner_problem"]) == (False, None)
     assert page["stats"] == {"connects": 0, "updates": 0, "alerts": 0}
     assert page["telegram"] is None  # no outbox yet
+    assert page["telegram_positions"] is None  # nor the Position lane (N17.1)
     assert page["report_desk"] == {
         "state": "starting", "on": False, "reason": None, "waiting": None, "last_delivery_ms": None,
     }  # fmt: skip
@@ -160,6 +162,24 @@ def test_what_the_service_knows_shows_and_a_secret_does_not(settings_for):
     assert (page["owner_ready"], page["owner_problem"]) == (False, "no_key")
     text = json.dumps(page)
     assert API_KEY not in text and NAME not in text
+
+
+def test_the_position_lane_is_on_the_page_beside_the_order_lane(settings_for):
+    """N17.1 (v0.24.0 left open): the lane that says what fills left had no place on /health. Its
+    counts now stand beside the order lane's, with the lines waiting now; a copy. Fails on the old
+    code (no such field)."""
+    from sudarshan.alerts.orders import Alert
+    from sudarshan.alerts.outbox import Pacer, PositionLane
+
+    svc = _service(settings_for)
+    svc.positions = PositionLane(lambda _text: None, Pacer())
+    svc.positions.stats.update(messages=3, lines=4, dropped=1)
+    at = ist(2026, 10, 21, 10, 40)
+    svc.positions.add([Alert("held:a", "held", 0, "Position closed: A.", at)])
+    block = health_document(svc)["telegram_positions"]
+    assert block == {"messages": 3, "lines": 4, "dropped": 1, "failed": 0, "waiting": 1}
+    block["lines"] = 99
+    assert svc.positions.stats["lines"] == 4
 
 
 def test_the_page_is_a_copy_not_the_services_own_counters(settings_for):

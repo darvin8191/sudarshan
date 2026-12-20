@@ -122,8 +122,9 @@ TAG_COLOURS = ("brand", "gold", "info", "neutral", "loss")
 REPORT_KINDS = ("brief", "eod", "weekly", "monthly", "fy", "records")
 REPORT_STATUSES = ("ready", "sent", "text_only", "not_sent")
 #: Kept in the report archive and sent by the report desk, but a message, not a report: never
-#: listed on the Reports page and never built on request (N12.3: a day's P&L level reached).
-NOTICE_KINDS = ("day_level",)
+#: listed on the Reports page and never built on request (N12.3: a day's P&L level reached;
+#: v0.25.0: the reports a stop left claimed but never sent, told once).
+NOTICE_KINDS = ("day_level", "unsent")
 #: The day's P&L levels (N12.3): each speaks once a day.
 LEVEL_NAMES = ("loss", "profit", "giveback")
 #: ``options_exercise``: an option exercised or assigned (its own STT rate; last, so the first

@@ -19,6 +19,7 @@ quantities, so it counts as hidden while quantities are), and never a word with 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from datetime import date
 from typing import Any
 
 from sudarshan.journal.core import money
@@ -257,6 +258,65 @@ def day_level(
         second,
         charges,
         DAY_APPROXIMATE if approximate else None,
+    )
+
+
+# ---- reports kept but never sent (v0.25.0: claims a stop left without their line) ------------
+UNSENT_TITLE = "Reports not sent"
+UNSENT_LEAD = (
+    "Kept in the journal, but never sent to Telegram: the journal stopped as each was being "
+    "handed over (a restart or a power cut), and nothing would have sent them later."
+)
+UNSENT_PAGE = "Read them on the Reports page."
+UNSENT_LEVELS = "A day's P&L message is not kept on the Reports page."
+#: The reason each such report carries on the Reports page ("Not sent: ...").
+UNSENT_REASON = (
+    "the journal stopped as it was being handed to Telegram (a restart or a power cut), so it "
+    "never went; it was found at the journal's next start"
+)
+_REPORT_TITLES = {"brief": "Morning brief", "eod": "Day report", "weekly": "Week in review",
+                  "monthly": "Monthly statement", "fy": "Tax pack"}  # fmt: skip
+_MONTH_NAMES = ("January", "February", "March", "April", "May", "June", "July", "August",
+                "September", "October", "November", "December")  # fmt: skip
+
+
+def report_label(kind: str, period_key: str) -> str:
+    """A kept report or message as the owner names it: "Day report, Mon 14 Dec", "Week in
+    review, the week of Mon 7 Dec", "Your loss level, Mon 14 Dec". A key in a form not known
+    here is said as it is."""
+    key = str(period_key)
+    try:
+        if kind == "day_level":
+            day, name, _level = key.split("-", 2)
+            return f"{LEVEL_WORDS.get(name, 'your give-back level').capitalize()}, {day_label(int(day))}"
+        title = _REPORT_TITLES.get(kind, "Report")
+        if kind in ("eod", "brief") and len(key) == 8 and key.isdecimal():
+            return f"{title}, {day_label(int(key))}"
+        if kind == "weekly" and "W" in key:
+            year, week = key.split("W")
+            monday = date.fromisocalendar(int(year), int(week), 1)
+            return f"{title}, the week of {day_label(money.to_day(monday))}"
+        if kind == "monthly" and len(key) == 6 and key.isdecimal():
+            return f"{title}, {_MONTH_NAMES[int(key[4:]) - 1]} {key[:4]}"
+        if kind == "fy" and len(key) == 6 and key.startswith("FY"):
+            return f"{title}, FY 20{key[2:4]}-{key[4:]}"
+        return f"{title}, {key}"
+    except (ValueError, IndexError):
+        return f"{_REPORT_TITLES.get(kind, 'Report')}, {key}"
+
+
+def unsent(day: int, items: Sequence[tuple[str, str]]) -> str:
+    """The one message telling the owner which reports (and day's P&L messages) were kept but
+    never sent, ``items`` as ``(kind, period_key)``: found at the journal's start, told once."""
+    levels = any(kind == "day_level" for kind, _key in items)
+    reports = any(kind != "day_level" for kind, _key in items)
+    return _lines(
+        HEADER,
+        f"{day_label(day)}{SEP}{UNSENT_TITLE}",
+        UNSENT_LEAD,
+        *(report_label(kind, key) for kind, key in items),
+        UNSENT_PAGE if reports else None,
+        UNSENT_LEVELS if levels else None,
     )
 
 

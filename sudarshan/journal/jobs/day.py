@@ -141,6 +141,21 @@ def day_charges(fills: Iterable[Mapping[str, Any]], refs: Mapping[str, Mapping[s
     return int(charges_core.estimate(rows, plan)["parts"]["total_paise"]) if rows else 0
 
 
+def trade_counts(trips: Iterable[Mapping[str, Any]]) -> dict[str, int]:
+    """The day's closed live trades counted as the close counts them (won, lost or flat by their
+    net after the charges estimate): the close at 15:45 and the close check at 16:05 both write
+    these, so the day report's trade line and its strategies count the same trades."""
+    block = metrics.compute([t for t in trips if t["net_paise"] is not None])
+    return {"trades_closed": block["trips"], "wins": block["wins"], "losses": block["losses"],
+            "flats": block["flats"]}  # fmt: skip
+
+
+def realised_from_trips(trips: Iterable[Mapping[str, Any]]) -> int:
+    """Realised when Upstox's positions were not read at the close: the journal's own trades
+    closed today, before charges."""
+    return sum(int(t["gross_paise"] or 0) for t in trips)
+
+
 async def _thread(fn):
     return await asyncio.get_running_loop().run_in_executor(None, fn)
 
@@ -176,12 +191,10 @@ async def close_day(service: Any, today: int, now: int, late: bool) -> str:
 
     def write(tx):
         trips = tx.trips_page("live", status="closed", from_day=today, to_day=today, limit=100_000)
-        block = metrics.compute([t for t in trips if t["net_paise"] is not None])
         fills = [f for f in tx.fills_of("live", day=today) if f["source"] != "withdrawn"]
         refs = tx.order_refs("live", {f["order_id"] for f in fills})
         values = {
-            "trades_closed": block["trips"], "wins": block["wins"], "losses": block["losses"],
-            "flats": block["flats"],
+            **trade_counts(trips),
             "charges_est_paise": day_charges(fills, refs, tx.settings()["charges_plan"]),
             "fills_live": sum(1 for f in fills if f["source"] == "stream_read"),
             "positions_overnight": carried(rows or [], listings),
@@ -194,7 +207,7 @@ async def close_day(service: Any, today: int, now: int, late: bool) -> str:
                           approximate=bool(figure.approximate),
                           read_at=answer.get("read_at") or now)  # fmt: skip
         else:
-            values.update(realised_paise=sum(int(t["gross_paise"] or 0) for t in trips),
+            values.update(realised_paise=realised_from_trips(trips),
                           unrealised_paise=None, approximate=True, read_at=None)  # fmt: skip
         tx.day_close_put("live", today, values, now)
         return values

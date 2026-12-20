@@ -111,6 +111,104 @@ def test_good_lines_are_read_around_bad_ones(tmp_path):
     assert [e.id for e in read_events(path)] == ["a", "b"]
 
 
+def test_a_last_line_without_its_newline_is_not_written_yet(tmp_path):
+    """CLAUDE.md: read a file a killed process writes as possibly cut off. A power cut can keep a
+    line's bytes and not its newline, and a writer still writing shows the same: whole JSON or
+    not, it is not read (fails on the old code, which read a whole last line as written). The
+    next record ends it first and writes its own line whole."""
+    path = tmp_path / "events.jsonl"
+    path.write_text(line(id="a") + "\n" + line(id="b", kind="waiting"))  # b: no newline yet
+    assert [e.id for e in read_events(path)] == ["a"]
+    path.write_bytes(line(id="a").encode())  # one line, cut off before its newline
+    assert read_events(path) == []
+    fields = {"kind": "waiting", "at": NOW, "run": "r", "src": "backup"}
+    assert record(path, event_id="c", **fields) is True
+    assert [e.id for e in read_events(path)] == ["a", "c"]
+    assert path.read_text().endswith("}\n")
+
+
+class _Syncs:
+    """``events.os`` that notes each write, fsync and replace, with the file or folder each was
+    made on, in order."""
+
+    def __init__(self):
+        self.calls: list[tuple[str, str]] = []
+        self.names: dict[int, str] = {}
+
+    def __getattr__(self, name):
+        return getattr(os, name)
+
+    def open(self, path, flags, *args):
+        fd = os.open(path, flags, *args)
+        self.names[fd] = Path(path).name or str(path)
+        return fd
+
+    def write(self, fd, data):
+        self.calls.append(("write", self.names.get(fd, "?")))
+        return os.write(fd, data)
+
+    def fsync(self, fd):
+        self.calls.append(("fsync", self.names.get(fd, "?")))
+        return os.fsync(fd)
+
+    def replace(self, src, dst):
+        self.calls.append(("replace", Path(dst).name))
+        return os.replace(src, dst)
+
+
+def test_a_record_is_on_the_disk_before_it_says_true(tmp_path, monkeypatch):
+    """v0.24.0 left open (a power cut): the line was written and never synced, so True could be
+    taken back by a power cut, and with it a report the journal had claimed. Now the line is
+    synced before True, the folder too when the file was made, and a line already there is
+    synced again (its writer may have stopped before syncing it). Fails on the old code (no
+    fsync at all)."""
+    syncs = _Syncs()
+    monkeypatch.setattr(events, "os", syncs)
+    spool = tmp_path / "spool"
+    path = spool / "events.jsonl"
+    fields = {"kind": "waiting", "at": NOW, "run": "r", "src": "backup"}
+    assert record(path, event_id="first", **fields) is True
+    assert syncs.calls == [("write", "events.jsonl"), ("fsync", "events.jsonl"), ("fsync", "spool")]
+    syncs.calls.clear()
+    assert record(path, event_id="second", **fields) is True
+    assert syncs.calls == [("write", "events.jsonl"), ("fsync", "events.jsonl")]
+    syncs.calls.clear()
+    assert record(path, event_id="first", **fields) is True  # there already: synced, not written
+    assert syncs.calls == [("fsync", "events.jsonl")]
+
+
+def test_a_compacted_file_is_on_the_disk_before_it_replaces_the_old_one(tmp_path, monkeypatch):
+    path = tmp_path / "events.jsonl"
+    fields = {"kind": "waiting", "run": "r", "src": "backup"}
+    for n in range(events.COMPACT_ABOVE):
+        assert record(path, event_id=f"e{n}", at=NOW + n, **fields)
+    syncs = _Syncs()
+    monkeypatch.setattr(events, "os", syncs)
+    assert record(path, event_id="last", at=NOW, **fields)  # past the threshold: compacted
+    done = [call for call in syncs.calls if call[0] != "write"]
+    assert done == [
+        ("fsync", "events.jsonl"),  # the record, before anything else
+        ("fsync", ".events.jsonl.new"),  # the new file, before it replaces the old one
+        ("replace", "events.jsonl"),
+        ("fsync", tmp_path.name),  # the folder, after
+    ]
+    assert len(read_events(path)) == events.KEEP_LINES and read_events(path)[-1].id == "last"
+
+
+def test_a_folder_the_file_system_cannot_sync_is_not_a_failure(tmp_path, monkeypatch):
+    import errno
+
+    class NoFolderSync(_Syncs):
+        def fsync(self, fd):
+            if os.path.isdir(f"/proc/self/fd/{fd}"):
+                raise OSError(errno.EINVAL, "not supported")
+            return os.fsync(fd)
+
+    monkeypatch.setattr(events, "os", NoFolderSync())
+    fields = {"kind": "waiting", "at": NOW, "run": "r", "src": "backup"}
+    assert record(tmp_path / "new" / "events.jsonl", event_id="x", **fields) is True
+
+
 def test_a_symlink_in_place_of_the_file_is_not_followed(tmp_path):
     real = tmp_path / "real.jsonl"
     real.write_text(line() + "\n")

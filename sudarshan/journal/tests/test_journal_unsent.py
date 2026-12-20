@@ -1,0 +1,162 @@
+"""Reports a stop left claimed for the report desk without their line are told once (v0.25.0).
+
+Before v0.24.0 a report's claim (``announced_ms``) was committed and its line for the desk written
+after it, so a stop between the two (a restart, a crash, a power cut) left a report read as
+announced that the desk never heard of: never sent, and nothing told the owner (v0.23.0 audit d;
+v0.24.0 wrote the line inside the claim's transaction, so no new one is made, but the ones left
+stayed). At its start the journal now finds them, marks each not sent with its reason (what the
+Reports page shows) and tells the owner once, in one message the desk sends. Against the
+journal's rig; every value is synthetic.
+"""
+
+from __future__ import annotations
+
+import pytest
+from test_journal_capture import files as files  # noqa: F401  (a fixture)
+from test_journal_capture import ist_ms, scenario
+from test_journal_capture import rig as rig  # noqa: F401  (a fixture)
+from test_journal_reports import close_the_day, kept, spool
+
+from sudarshan.journal import reports, service
+from sudarshan.journal.core import kinds, words
+from sudarshan.journal.store import Scope
+
+OWNER = Scope.owner()
+
+
+def orphan(rig, kind: str, period_key: str, announced_ms: int, text: str = "x") -> int:
+    """A report claimed under the old order, its line never written (what a stop left)."""
+
+    def write(tx):
+        made = tx.insert("report", {"kind": kind, "period_key": period_key,
+                                    "built_ms": announced_ms, "text": text, "rows": {}},
+                         announced_ms)  # fmt: skip
+        tx.touch("report", made["id"], {"announced_ms": announced_ms}, announced_ms)
+        return made["id"]
+
+    return rig.svc.store.write(OWNER, write)
+
+
+def row(rig, report_id: int) -> dict:
+    return rig.svc.store.read(OWNER, lambda tx: tx.get("report", report_id))
+
+
+def test_a_report_a_stop_left_claimed_is_marked_and_told_once(rig):  # noqa: F811
+    """The day report of 9 Nov went (its line is in the spool). A morning brief and a day's
+    loss-level message claimed later have no line: the old code left them read as told, never
+    sent, with no word (fails there: no ``tell_unsent``). Now each is marked not sent with the
+    reason, one message names both, and it is announced to the desk once."""
+    close_the_day(rig)  # the day report, claimed with its line
+    (day_report,) = kept(rig, "eod")
+    later = ist_ms(20261110, "08:45:00")
+    brief = orphan(rig, "brief", "20261110", later)
+    level = orphan(rig, "day_level", "20261110-loss-10000", later + 3_600_000)
+    rig.now = ist_ms(20261111, "08:30:00")
+    found = scenario(rig, lambda: reports.tell_unsent(rig.svc, rig.now))
+    assert found == 2
+    for report_id in (brief, level):
+        got = row(rig, report_id)
+        assert got["status"] == "not_sent" and got["told_ms"] == rig.now
+        assert got["delivery"][-1]["reason"] == words.UNSENT_REASON
+    assert row(rig, day_report["id"])["status"] == "ready"  # its line is there: not touched
+    (message,) = kept(rig, reports.UNSENT_KIND)
+    assert message["text"].splitlines() == [
+        "सुदर्शन · SUDARSHAN",
+        "Wed 11 Nov · Reports not sent",
+        words.UNSENT_LEAD,
+        "Morning brief, Tue 10 Nov",
+        "Your loss level, Tue 10 Nov",
+        words.UNSENT_PAGE,
+        words.UNSENT_LEVELS,
+    ]
+    assert message["announced_ms"] == rig.now and message["rows"] == {"reports": [brief, level]}
+    lines = spool(rig)
+    assert [(e.fact("report_kind"), e.fact("report")) for e in lines][-1] == (
+        reports.UNSENT_KIND, str(message["id"]),
+    )  # fmt: skip
+    # once: the next start finds nothing more and says nothing more
+    assert scenario(rig, lambda: reports.tell_unsent(rig.svc, rig.now + 60_000)) == 0
+    assert len(spool(rig)) == len(lines) and len(kept(rig, reports.UNSENT_KIND)) == 1
+
+
+def test_nothing_is_judged_without_a_spool_or_before_its_oldest_line(rig):  # noqa: F811
+    """A report claimed before the oldest line the spool still holds may have had its line let
+    go when the spool was kept short; with no spool at all nothing can be told apart."""
+    early = orphan(rig, "brief", "20261106", ist_ms(20261106, "08:45:00"))
+    assert scenario(rig, lambda: reports.tell_unsent(rig.svc, rig.now)) == 0  # no spool yet
+    close_the_day(rig)
+    assert scenario(rig, lambda: reports.tell_unsent(rig.svc, rig.now)) == 0  # before its lines
+    assert row(rig, early)["status"] == "ready" and kept(rig, reports.UNSENT_KIND) == []
+
+
+def test_an_unwritten_line_leaves_it_all_to_the_next_start(rig, monkeypatch):  # noqa: F811
+    """The message's line could not be written: nothing is marked and no message is kept, so
+    the next start finds the same reports and tells them."""
+    close_the_day(rig)
+    brief = orphan(rig, "brief", "20261110", ist_ms(20261110, "08:45:00"))
+    monkeypatch.setattr(reports, "record", lambda *args, **kwargs: False)
+    with pytest.raises(RuntimeError):
+        scenario(rig, lambda: reports.tell_unsent(rig.svc, rig.now))
+    assert row(rig, brief)["status"] == "ready" and kept(rig, reports.UNSENT_KIND) == []
+    monkeypatch.undo()
+    assert scenario(rig, lambda: reports.tell_unsent(rig.svc, rig.now)) == 1
+
+
+def test_the_unsent_claims_rule():
+    lined, oldest = {1}, 1_000_000
+    base = {"status": "ready", "kind": "eod", "announced_ms": oldest + 120_000}
+    rows = [
+        {**base, "id": 1},  # its line is there
+        {**base, "id": 2},  # claimed, no line: found
+        {**base, "id": 3, "status": "sent"},  # the desk told an outcome
+        {**base, "id": 4, "announced_ms": None},  # never claimed
+        {**base, "id": 5, "announced_ms": oldest + 30_000},  # too near the oldest line
+        {**base, "id": 6, "kind": reports.UNSENT_KIND},  # a message of this rule
+        {**base, "id": 7, "kind": "day_level"},  # a day's P&L message is told as well
+    ]
+    assert [r["id"] for r in reports.unsent_claims(rows, lined, oldest)] == [2, 7]
+    assert reports.unsent_claims(rows, lined, None) == []
+
+
+@pytest.mark.parametrize(
+    ("kind", "key", "label"),
+    [
+        ("eod", "20261109", "Day report, Mon 9 Nov"),
+        ("brief", "20261110", "Morning brief, Tue 10 Nov"),
+        ("weekly", "2026W46", "Week in review, the week of Mon 9 Nov"),
+        ("monthly", "202611", "Monthly statement, November 2026"),
+        ("fy", "FY2627", "Tax pack, FY 2026-27"),
+        ("day_level", "20261110-profit-500000", "Your profit level, Tue 10 Nov"),
+        ("day_level", "20261110-giveback-30", "Your give-back level, Tue 10 Nov"),
+        ("eod", "odd", "Day report, odd"),
+        ("day_level", "odd", "Report, odd"),
+    ],
+)
+def test_a_report_is_named_as_the_owner_names_it(kind, key, label):
+    assert words.report_label(kind, key) == label
+
+
+def test_the_message_is_a_notice_and_its_job_is_registered():
+    """Never listed on the Reports page (a notice kind), and looked for at each start."""
+    from sudarshan.journal.jobs import register_all
+
+    assert reports.UNSENT_KIND in kinds.NOTICE_KINDS
+    assert reports.UNSENT_KIND not in kinds.REPORT_KINDS
+    if "unsent" not in service.JOBS:
+        register_all()
+    assert service.JOBS["unsent"] is reports.unsent_job
+
+
+def test_the_job_looks_once_and_ends(rig, monkeypatch):  # noqa: F811
+    calls = []
+
+    async def look(svc, now):
+        calls.append(now)
+        if len(calls) == 1:
+            raise OSError("the spool could not be read")
+        return 0
+
+    monkeypatch.setattr(reports, "tell_unsent", look)
+    monkeypatch.setattr(reports, "UNSENT_RETRY_S", 0.01)
+    scenario(rig, lambda: reports.unsent_job(rig.svc))
+    assert len(calls) == 2  # the failed look was tried again, then the job ended

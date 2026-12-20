@@ -36,12 +36,12 @@ from collections.abc import Mapping
 from datetime import date, timedelta
 from typing import Any
 
-from sudarshan.ops.events import JOURNAL_SPOOL, record
+from sudarshan.ops.events import JOURNAL_SPOOL, read_events, record
 
 from .core import daywatch as day_rule
-from .core import words
+from .core import kinds, words
 from .core.metrics import strategy_of
-from .core.money import ist_clock, to_date, to_day
+from .core.money import ist_clock, ist_day, to_date, to_day
 from .openalgo_ro import RecordsUnavailable, records_for
 from .portfolio import PortfolioUnavailable, link_for
 from .risk_ro import risk_for
@@ -58,6 +58,13 @@ NOT_READ_LINE = (
     "Upstox's positions could not be read at the close: realised is from the journal's own "
     "trades, before charges, and unrealised is not known."
 )
+#: The message about reports kept but never sent (a notice: never listed on the Reports page).
+UNSENT_KIND = "unsent"
+#: A report announced this soon after the oldest line the spool still holds is not judged: its
+#: line may have been let go when the spool was kept short (``ops/events.py``, KEEP_LINES).
+UNSENT_MARGIN_MS = 60_000
+#: After a read or a write of that look that failed, it is tried again this long after.
+UNSENT_RETRY_S = 60.0
 
 
 def markdown_safe(text: str) -> str:
@@ -372,6 +379,95 @@ async def build_brief(service: Any, day: int, now: int, announce: bool = True,
     return report_id
 
 
+# ---- claims left without their line (v0.23.0 audit d, left open in v0.24.0) ------------------
+def unsent_claims(rows: list[Mapping[str, Any]], lined: set[int], oldest_ms: int | None,
+                  ) -> list[Mapping[str, Any]]:  # fmt: skip
+    """The reports claimed for the desk whose line it never got. Before v0.24.0 the claim was
+    committed first and the line written after, so a stop between the two (a restart, a crash,
+    a power cut) left a report read as announced and never sent, and nothing told the owner;
+    v0.24.0 writes the line inside the claim's transaction and v0.25.0 syncs it first, so none is
+    made now. A report counts when it is claimed (``announced_ms``), the desk never told an
+    outcome for it (``ready``), no line of the spool names it, and it was claimed after the
+    oldest line the spool holds (``oldest_ms``; None: the spool holds none, so nothing can be
+    told apart, and nothing is judged). Pure."""
+    if oldest_ms is None:
+        return []
+    return [
+        row for row in rows
+        if row.get("announced_ms") is not None
+        and row.get("status") == "ready"
+        and row.get("kind") in (*kinds.REPORT_KINDS, *kinds.NOTICE_KINDS)
+        and row.get("kind") != UNSENT_KIND
+        and int(row["id"]) not in lined
+        and int(row["announced_ms"]) >= oldest_ms + UNSENT_MARGIN_MS
+    ]  # fmt: skip
+
+
+async def tell_unsent(service: Any, now: int) -> int:
+    """Find the reports claimed but never sent (``unsent_claims``) and, in one transaction,
+    mark each not sent with the reason the Reports page shows, keep one message naming them all
+    and announce it to the desk: told once on Telegram. A line that cannot be written rolls all
+    of it back, to be found again. Returns how many were found."""
+    events = await _thread(lambda: read_events(spool_of(service)))
+    reported = [e for e in events if e.kind == "report"]
+    lined = {int(e.fact("report")) for e in reported if e.fact("report").isdecimal()}
+    oldest_ms = int(min(e.at for e in reported) * 1000) if reported else None
+
+    def find(tx):
+        return unsent_claims(tx.rows("report", status="ready"), lined, oldest_ms)
+
+    found = await _thread(lambda: service.store.read(OWNER, find))
+    if not found:
+        return 0
+    seen = {int(row["id"]): row["announced_ms"] for row in found}
+    order = sorted(found, key=lambda row: (row["built_ms"], row["id"]))
+    text = words.unsent(ist_day(now), [(row["kind"], row["period_key"]) for row in order])
+
+    def write(tx):
+        cleared = []
+        for report_id, announced in seen.items():
+            row = tx.get("report", report_id)
+            if row is None or row.get("status") != "ready" or row.get("announced_ms") != announced:
+                continue  # the desk told an outcome meanwhile, or it was announced again
+            told = [*(row.get("delivery") or []),
+                    {"channel": "telegram", "status": "not_sent", "reason": words.UNSENT_REASON,
+                     "at": now}][-10:]  # fmt: skip
+            tx.touch("report", report_id, {"status": "not_sent", "delivery": told,
+                                           "told_ms": now}, now)  # fmt: skip
+            cleared.append(report_id)
+        if not cleared:
+            return 0
+        made = tx.insert("report", {"kind": UNSENT_KIND, "period_key": f"{now}",
+                                    "built_ms": now, "text": text,
+                                    "rows": {"reports": cleared}}, now)  # fmt: skip
+        tx.touch("report", made["id"], {"announced_ms": now, "announced_partial": False}, now)
+        if not announce_report(service, made["id"], UNSENT_KIND, now, None, False):
+            raise _NoLine
+        return len(cleared)
+
+    try:
+        told = await _thread(lambda: service.store.write(OWNER, write))
+    except _NoLine:
+        raise RuntimeError("the message about reports not sent could not be written") from None
+    if told:
+        log.warning("%d reports were kept but never sent (a stop as each was handed to Telegram); "
+                    "each is marked not sent on the Reports page and the owner is told once",
+                    told)  # fmt: skip
+    return told
+
+
+async def unsent_job(service: Any) -> None:
+    """Once at each start: ``tell_unsent``. A read or a write that fails is logged and tried
+    again a minute later; once it has looked, the job ends."""
+    while True:
+        try:
+            await tell_unsent(service, service.clock())
+            return
+        except Exception:
+            log.exception("the reports never sent could not be looked for; tried again in a minute")
+        await asyncio.sleep(UNSENT_RETRY_S)
+
+
 # ---- the jobs --------------------------------------------------------------------------------
 async def brief_job(service: Any, today: int, now: int, late: bool) -> str:
     if not await report_switch(service, "brief_on"):
@@ -382,3 +478,6 @@ async def brief_job(service: Any, today: int, now: int, late: bool) -> str:
 
 def register_jobs() -> None:
     register_job("brief", brief_job)
+    from .service import job
+
+    job("unsent")(unsent_job)  # once at each start, then it ends

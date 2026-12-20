@@ -145,3 +145,38 @@ def test_step_four_backfills_each_kept_report_as_announced_when_it_was_made(tmp_
     finally:
         opened.close()
         store.stop()
+
+
+def test_a_reports_line_is_on_the_disk_before_its_claim_commits(rig, book, monkeypatch):  # noqa: F811
+    """v0.24.0 left open (a power cut): the line was written inside the claim's transaction but
+    not synced, so a power cut after the commit could keep the claim and lose the line: the
+    report read as announced and never sent (the v0.23.0 orphan, by another road). The line is
+    now synced while the claim is still uncommitted. Fails on the old code (no fsync)."""
+    import os
+    import sqlite3
+
+    from sudarshan.journal.store import DB_FILENAME
+    from sudarshan.ops import events
+
+    seen: list[tuple[int, object]] = []
+    database = rig.svc.settings.state_dir / DB_FILENAME
+
+    class Syncs:
+        def __getattr__(self, name):
+            return getattr(os, name)
+
+        def fsync(self, fd):
+            if os.path.basename(os.readlink(f"/proc/self/fd/{fd}")) == "events.jsonl":
+                with sqlite3.connect(f"file:{database}?mode=ro", uri=True) as other:
+                    claimed = other.execute(
+                        "SELECT announced_ms FROM report WHERE kind = 'monthly'"
+                    ).fetchall()
+                seen.append((len(spool(rig)), claimed))
+            return os.fsync(fd)
+
+    monkeypatch.setattr(events, "os", Syncs())
+    rig.now = ist_ms(20261201, "07:00:00")
+    job(rig, "monthly", 20261201)
+    (line,) = spool(rig)
+    assert seen and seen[0] == (1, [(None,)])  # the line in the file, the claim not yet
+    assert month_row(rig)["announced_ms"] == rig.now  # and then committed
