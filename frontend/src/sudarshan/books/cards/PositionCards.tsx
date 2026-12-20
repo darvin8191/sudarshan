@@ -449,10 +449,8 @@ const PositionBoard = memo(function PositionBoard({
     content = <ProblemCard message="Positions could not be read just now." onRetry={refresh} />
   } else if (positions.length === 0) {
     content = (
-      <EmptyCard
-        title="No open positions"
-        hint="Positions you take today show here, moving with every tick."
-      />
+      // v0.25.0 phone review L6: true with the market shut, and for a position carried over.
+      <EmptyCard title="No open positions" hint="Your open positions show here." />
     )
   } else {
     content = (
