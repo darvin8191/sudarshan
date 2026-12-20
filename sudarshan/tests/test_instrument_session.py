@@ -103,6 +103,7 @@ def test_tuesday_8_december_the_expiring_nifty_contract_stops_at_15_30(world):
     found = world("NIFTY08DEC2625900CE", "NFO", ms(day, "12:00"))
     assert found == {
         "day": "2026-12-08", "stops_at": ms(day, "15:30"), "closing": None, "delivery": None,
+        "last_closing": None,
     }  # fmt: skip
     before = date(2026, 12, 1)  # until 6 Dec every contract stops with the F&O close
     assert world("NIFTY01DEC2625900CE", "NFO", ms(before, "12:00"))["stops_at"] == ms(before, "15:40")
@@ -167,3 +168,88 @@ def test_a_stock_contract_in_its_expiry_week_is_settled_by_delivery_an_index_s_n
     assert world("RELIANCE", "NSE", week)["delivery"] is None
     assert world("NIFTY", "NSE_INDEX", week)["delivery"] is None
     assert world("RELIANCE29DEC261500CE", "NFO", week)["delivery"] is None
+
+
+def test_the_last_session_s_closing_window_until_the_next_pre_open(world):
+    """v0.25.0: a chart opened after the session (after midnight, the next morning before the
+    pre-open, a weekend, a holiday) closes the last session's last candle at its closing value,
+    which its intraday history may lack. The server gives that session's window, with the next
+    pre-open's start; once the next session's pre-open has begun, none (nothing changes an earlier
+    day's candles). Before 7 Dec the print came inside the session, so there is none."""
+    thu, fri = date(2026, 12, 10), date(2026, 12, 11)
+    thursday = {"day": "2026-12-10", "from": ms(thu, "15:30"), "until": ms(thu, "15:45"),
+                "holds_until": ms(fri, "09:00")}  # fmt: skip
+    same_evening = world("NIFTY", "NSE_INDEX", ms(thu, "19:00"))
+    assert same_evening["last_closing"] is None  # today's own window serves the evening
+    assert same_evening["closing"] == {"from": ms(thu, "15:30"), "until": ms(thu, "15:45")}
+    for at in ("00:30", "08:45", "08:59"):
+        assert world("NIFTY", "NSE_INDEX", ms(fri, at))["last_closing"] == thursday, at
+    assert world("NIFTY", "NSE_INDEX", ms(fri, "09:00"))["last_closing"] is None
+    assert world("NIFTY", "NSE_INDEX", ms(fri, "11:00"))["last_closing"] is None
+    # the same for a stock that closes by auction; none for one without futures, or F&O
+    assert world("RELIANCE", "NSE", ms(fri, "08:45"))["last_closing"] == thursday
+    assert world("TCS", "NSE", ms(fri, "08:45"))["last_closing"] is None
+    assert world("NIFTY08DEC2625900CE", "NFO", ms(fri, "08:45"))["last_closing"] is None
+    # a Saturday: Friday's, until Monday's pre-open
+    sat, mon = date(2026, 12, 12), date(2026, 12, 14)
+    assert world("NIFTY", "NSE_INDEX", ms(sat, "11:00"))["last_closing"] == {
+        "day": "2026-12-11", "from": ms(fri, "15:30"), "until": ms(fri, "15:45"),
+        "holds_until": ms(mon, "09:00"),
+    }  # fmt: skip
+    # a holiday (25 Dec, a Friday): Thursday's, until Monday 28 Dec
+    xmas, eve, after = date(2026, 12, 25), date(2026, 12, 24), date(2026, 12, 28)
+    assert world("NIFTY", "NSE_INDEX", ms(xmas, "10:00"))["last_closing"] == {
+        "day": "2026-12-24", "from": ms(eve, "15:30"), "until": ms(eve, "15:45"),
+        "holds_until": ms(after, "09:00"),
+    }  # fmt: skip
+    # Monday 7 Dec, the first day of the change: Friday 4 Dec's print came inside its session
+    assert world("NIFTY", "NSE_INDEX", ms(date(2026, 12, 7), "08:45"))["last_closing"] is None
+    mon7, tue8 = date(2026, 12, 7), date(2026, 12, 8)
+    assert world("NIFTY", "NSE_INDEX", ms(tue8, "08:45"))["last_closing"] == {
+        "day": "2026-12-07", "from": ms(mon7, "15:30"), "until": ms(mon7, "15:45"),
+        "holds_until": ms(tue8, "09:00"),
+    }  # fmt: skip
+
+
+def test_the_last_closing_window_with_no_session_found_either_way():
+    """No session within LOOK_AHEAD_DAYS before: none. None after: the window, holding until a
+    time not known (the chart then takes only a value stamped inside it)."""
+    day = date(2026, 12, 15)
+    nothing = facts_module.last_closing_of("NSE_INDEX", day, ms(day, "08:00"), auction=False,
+                                           span_on=lambda d: None)  # fmt: skip
+    assert nothing is None
+    last = date(2026, 12, 14)
+
+    def only_monday(d):
+        return (ms(d, "09:15"), ms(d, "15:30")) if d == last else None
+
+    found = facts_module.last_closing_of("NSE_INDEX", day, ms(day, "08:00"), auction=False,
+                                         span_on=only_monday)  # fmt: skip
+    assert found == {"day": "2026-12-14", "from": ms(last, "15:30"), "until": ms(last, "15:45"),
+                     "holds_until": None}  # fmt: skip
+    assert facts_module.last_closing_of("NFO", day, ms(day, "08:00"), auction=False,
+                                        span_on=only_monday) is None  # fmt: skip
+
+
+def test_the_route_answers_the_last_session_s_window_before_the_pre_open(world, monkeypatch):
+    from flask import Flask
+
+    import blueprints.sudarshan_session as route
+    import utils.session as user_session
+
+    fri = date(2026, 12, 11)
+    monkeypatch.setattr(user_session, "session_ended_elsewhere", lambda: False)
+    monkeypatch.setattr(route, "_now_ms", lambda: ms(fri, "08:45"))
+    app = Flask("sudarshan-session-tests")
+    app.secret_key = "test-only-secret-key-" + "2" * 32  # pragma: allowlist secret
+    app.register_blueprint(route.sudarshan_session_bp)
+    client = app.test_client()
+    with client.session_transaction() as session:
+        session.update(logged_in=True, user="owner", login_time=login_stamp())
+    answer = client.get("/sudarshan/session/instrument",
+                        query_string={"symbol": "NIFTY", "exchange": "NSE_INDEX"})  # fmt: skip
+    data = answer.get_json()["data"]
+    thu = date(2026, 12, 10)
+    assert data["closing"] == {"from": ms(fri, "15:30"), "until": ms(fri, "15:45")}
+    assert data["last_closing"] == {"day": "2026-12-10", "from": ms(thu, "15:30"),
+                                    "until": ms(thu, "15:45"), "holds_until": ms(fri, "09:00")}  # fmt: skip

@@ -7,6 +7,12 @@ M1, M2, M3). The phone never computes sessions: the chart's calendar is the exch
   close to that moment belongs to the day's last intraday candle, as the alerts and the screener
   take it (sessions.closing_window). None before 7 Dec, when the print came inside the session, and
   for a stock without futures, F&O and a day the cash market does not trade.
+- ``last_closing`` (v0.25.0): the same window of the cash market's last session before today, with
+  its day and ``holds_until``, the next session's pre-open start; given only while no later
+  session has begun (after midnight, the next morning before 09:00, a weekend, a holiday). A chart
+  opened then closes that session's last candle at its closing value, which its intraday history
+  may lack (it ends at the 15:29 trade); once the next session's pre-open begins it is gone, and
+  nothing changes an earlier day's candles.
 - ``stops_at``: an expiring NFO or BFO contract stops trading on its expiry day at its regime's
   stop (``regimes.expiry_stop``): 15:40 until 6 Dec 2026; from 7 Dec 15:30 for an index contract
   and 15:45 for a stock contract. The chart opens no candle after it, the countdown ends at it,
@@ -72,6 +78,49 @@ def closing_of(
     return cash_end_ms, cash_end_ms + regime.print_after_cash * MINUTE_MS
 
 
+def last_closing_of(
+    exchange: str,
+    day: date,
+    now_ms: int,
+    *,
+    auction: bool,
+    span_on: Callable[[date], tuple[int, int] | None],
+) -> dict[str, Any] | None:
+    """The closing window of the cash market's last session before ``day`` (v0.25.0), while no
+    later session has begun: a chart opened that evening after midnight, the next morning before
+    the pre-open, on a weekend or a holiday closes that session's last candle with it, as it does
+    with today's. ``span_on(d)`` is the cash market's (open, close) on a day in epoch ms, or None
+    when it does not trade. None once today's pre-open has begun (nothing changes an earlier day's
+    candles then), for a day before the closing print came after the cash close, and when no
+    session is found within LOOK_AHEAD_DAYS.
+
+    The answer: ``{"day", "from", "until", "holds_until"}``; ``holds_until`` is the next session's
+    pre-open start, from which a price is that session's, not the last one's closing value (None
+    when it is not found within LOOK_AHEAD_DAYS)."""
+    if exchange not in CASH_DAY:
+        return None
+    today = span_on(day)
+    if today is not None and now_ms >= today[0] - PRE_OPEN_MIN * MINUTE_MS:
+        return None
+    for back in range(1, LOOK_AHEAD_DAYS + 1):
+        earlier = day - timedelta(days=back)
+        span = span_on(earlier)
+        if span is None:
+            continue
+        late = closing_of(exchange, earlier, span[1], auction=auction)
+        if late is None:
+            return None
+        nxt = today
+        for ahead in range(1, LOOK_AHEAD_DAYS + 1):
+            if nxt is not None:
+                break
+            nxt = span_on(day + timedelta(days=ahead))
+        holds = nxt[0] - PRE_OPEN_MIN * MINUTE_MS if nxt is not None else None
+        return {"day": earlier.isoformat(), "from": late[0], "until": late[1],
+                "holds_until": holds}  # fmt: skip
+    return None
+
+
 def stop_of(
     exchange: str, day: date, expiry: date | None, *, index: bool, session_end_ms: int | None
 ) -> int | None:
@@ -114,7 +163,8 @@ def parse_expiry(text: Any) -> date | None:
 
 def facts(symbol: str, exchange: str, now_ms: int) -> dict[str, Any]:
     """The instrument's facts for the IST day of ``now_ms``, read from OpenAlgo's calendar and
-    master: ``{"day": "2026-12-08", "stops_at": ms | None, "closing": {"from", "until"} | None}``."""
+    master: ``{"day": "2026-12-08", "stops_at": ms | None, "closing": {"from", "until"} | None,
+    "last_closing": {"day", "from", "until", "holds_until"} | None, "delivery": ...}``."""
     from database.market_calendar_db import get_effective_session_window
     from database.token_db import get_symbol_info
 
@@ -122,10 +172,15 @@ def facts(symbol: str, exchange: str, now_ms: int) -> dict[str, Any]:
     symbol, exchange = symbol.strip().upper(), exchange.strip().upper()
     found: dict[str, Any] = {"day": day.isoformat(), "stops_at": None, "closing": None}
     found["delivery"] = None  # SUDARSHAN B7 (M5.21)
+    found["last_closing"] = None  # v0.25.0: the last session's, while no later one has begun
 
     def end_of(code: str) -> int | None:
         window = get_effective_session_window(day, code)
         return int(window["end_ms"]) if window else None
+
+    def cash_span(on: date) -> tuple[int, int] | None:
+        window = get_effective_session_window(on, CASH_DAY[exchange])
+        return (int(window["start_ms"]), int(window["end_ms"])) if window else None
 
     if exchange in FO_EXCHANGES:
         info = get_symbol_info(symbol, exchange)
@@ -148,6 +203,8 @@ def facts(symbol: str, exchange: str, now_ms: int) -> dict[str, Any]:
         late = closing_of(exchange, day, end_of(CASH_DAY[exchange]), auction=auction)
         if late is not None:
             found["closing"] = {"from": late[0], "until": late[1]}
+        found["last_closing"] = last_closing_of(exchange, day, now_ms, auction=auction,
+                                                span_on=cash_span)  # fmt: skip
     return found
 
 
