@@ -420,8 +420,9 @@ decrypting it with the Fernet key OpenAlgo derives from `API_KEY_PEPPER` and `FE
   order alerts wait, so a fill's own message waits at most one gap behind them; a line that finds
   no slot within 60 s is dropped. Beside an "Order left working" notice of the same look it rides
   in that message. Nothing is said while one product of the contract is long and another short,
-  before the fill or after it. Past 2,000 orders filled in a day nothing more is said until the
-  next day (`leftover_desk.lines_off_today` on `/health`, and one line in the journal): one
+  before the fill or after it. Past 2,000 orders filled in a day, or 2,000 working orders whose
+  fills a re-sync after a pause could not read, nothing more is said until the next day
+  (`leftover_desk.lines_off_today` on `/health`, and one line in the journal saying which): one
   forgotten could no longer be counted truly. At a stop the lines waiting get the same 5 s as the
   order alerts, after them; what is still left is written in the journal.
 - **Delivery.** OpenAlgo is asked to wait for Telegram's answer. Its "queued for delivery" answer
@@ -435,7 +436,10 @@ decrypting it with the Fernet key OpenAlgo derives from `API_KEY_PEPPER` and `FE
   message says how many could not be listed), at most 200 stop orders wait out the trigger check,
   one proxy message is at most 1 MiB and at most 64 wait to be read. Memory limit 256 MB.
 - **On stop** (SIGTERM, a deploy): the stream closes cleanly within a second, waiting alerts get
-  5 s to go out (the Position lines too, after them; what is left is written in the journal). A crash loses only alerts that were waiting to be sent (claimed, so never sent
+  5 s to go out (the Position lines too, after them; what is left is written in the journal). A
+  look at the books already under way after a fill finishes inside those 5 s, and its "Order left
+  working" notice and Position line go or are counted in that journal line; no look starts after
+  the stop. A crash loses only alerts that were waiting to be sent (claimed, so never sent
   twice); normally that is less than a second's worth. The next start reads the order book.
 
 ## On the server

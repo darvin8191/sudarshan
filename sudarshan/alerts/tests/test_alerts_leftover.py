@@ -21,7 +21,7 @@ from alerts_fakes import (
     wait_until,
 )
 
-from sudarshan.alerts import leftover, outbox
+from sudarshan.alerts import leftover, messages, outbox
 from sudarshan.alerts.leftover import LeftoverDesk, held_tail, judge, lines, moment
 from sudarshan.alerts.orders import Alert
 from sudarshan.alerts.owner import Owner
@@ -712,9 +712,11 @@ def test_past_the_days_cap_no_position_line_is_said_and_nothing_more_is_kept(
     assert warned == [leftover.LINES_OFF % 2]
 
 
-def test_past_the_cap_of_orders_in_doubt_no_line_is_said(tmp_path, monkeypatch):
+def test_past_the_cap_of_orders_in_doubt_no_line_is_said(tmp_path, monkeypatch, caplog):
     """A working order the re-sync could not read is in doubt; forgetting one to make room let
-    its fill be counted whole (review M1's "New position ... 130" of a position held before)."""
+    its fill be counted whole (review M1's "New position ... 130" of a position held before). The
+    log says which cap was passed (v0.25.0 review L5: it said "orders filled today" of orders in
+    doubt; fails there)."""
     monkeypatch.setattr(leftover, "MAX_HEARD", 1)
 
     async def scenario():
@@ -726,8 +728,23 @@ def test_past_the_cap_of_orders_in_doubt_no_line_is_said(tmp_path, monkeypatch):
         desk.store.close()
         return doubts, dict(desk._moved), desk.health()["lines_off_today"]
 
-    doubts, moved, off = asyncio.run(scenario())
+    with caplog.at_level("WARNING", logger="sudarshan.alerts"):
+        doubts, moved, off = asyncio.run(scenario())
     assert doubts == {} and moved == {} and off is True
+    warned = [r.getMessage() for r in caplog.records if r.getMessage().startswith("More than")]
+    assert warned == [leftover.LINES_OFF_DOUBT % "1"]
+    assert "could not be read after a pause" in warned[0] and "filled today" not in warned[0]
+
+
+def test_the_cap_is_written_as_the_owner_reads_a_number():
+    assert leftover.LINES_OFF % messages.quantity(2000) == (
+        "More than 2,000 orders filled today: the line saying what a fill left of its position is "
+        "off until tomorrow, as this service can no longer count them all. Open Positions in the "
+        "app to see what is held."
+    )  # fmt: skip
+    assert [messages.count(n, "line was", "lines were") for n in (1, 3, 2000)] == [
+        "1 line was", "3 lines were", "2,000 lines were",
+    ]  # fmt: skip
 
 
 def test_the_position_lane_says_when_it_drops_lines_past_its_cap(caplog, monkeypatch):
@@ -993,9 +1010,103 @@ def test_a_position_line_waiting_at_a_stop_goes_or_is_said(
     assert first[0] == [CLOSED] and first[1]["lines"] == 1 and first[1]["waiting"] == 0
     assert said == [CLOSED, NEW_65]
     assert left["waiting"] == 1 and left["lines"] == 1
-    assert "1 lines saying what fills left of their positions were not sent before stopping" in (
+    # v0.25.0 review L5: one line is "1 line", never "1 lines"
+    assert "1 line saying what a fill left of its position was not sent before stopping" in (
         caplog.text
     )
+
+
+@pytest.mark.parametrize(
+    ("working", "said"),
+    [([], [CLOSED]), ([stop()], [CLOSED, STOP_LEFT])],
+    ids=["position-lane", "with-a-notice"],
+)
+def test_a_look_still_reading_the_books_at_a_stop_has_the_grace(
+    settings_for, fast, quick_looks, monkeypatch, working, said
+):
+    """v0.25.0 review L2. The target fills just before a stop; the look at the books it starts is
+    still reading them when the stop comes, and its lines come during the grace: the Position line
+    in its own lane, or with an "Order left working" notice in the order lane. Both lanes' flushes
+    now wait for the look, within the grace, and the desk is stopped after them. The old stop
+    flushed two lanes that were empty at that moment, returned at once and then cancelled the
+    desk: the look's lines were never sent and nothing said so (fails there: no line after the
+    fill's own)."""
+    from sudarshan.alerts import service
+
+    monkeypatch.setattr(service, "RESYNC_RETRY_S", (0.05, 0.05))
+    monkeypatch.setattr(service, "STOP_FLUSH_S", 3.0)
+
+    async def scenario():
+        async with FakeProxy() as proxy, FakeOpenAlgo() as openalgo:
+            svc = AlertService(settings_for(proxy, openalgo), owner_reader=lambda: Owner(OWNER, API_KEY),
+                               clock=RunningClock(ist(2026, 10, 21, 10, 40)))  # fmt: skip
+            task = asyncio.create_task(svc.run())
+            await wait_until(lambda: proxy.subscribed and openalgo.book_reads() == 1)
+            openalgo.positions = [position(quantity=65, day_buy=65, day_sell=0)]
+            openalgo.orders, openalgo.trades = [ENTRY, *working], [trade_row("e1")]
+            await proxy.push(update("e1", "complete"))
+            await wait_until(lambda: len(openalgo.bodies) == 2)  # the fill, then what it left
+            openalgo.positions = [position()]
+            openalgo.orders = [ENTRY, *working, target()]
+            openalgo.trades = [trade_row("e1"), trade_row("t1", 65, 132.0)]
+            gate, reading, read = asyncio.Event(), [], svc.leftovers.read
+
+            async def held():  # the books answer late: still reading when the stop comes
+                reading.append(1)
+                await gate.wait()
+                return await read()
+
+            svc.leftovers.read = held
+            await proxy.push(update("t1", "complete", action="SELL", pricetype="LIMIT",
+                                    average_price=132.0))  # fmt: skip
+            await wait_until(lambda: reading and len(openalgo.bodies) == 3)
+            svc.stop("test")
+            await asyncio.sleep(0.3)
+            gate.set()  # inside the grace
+            await asyncio.wait_for(task, 15)
+            return _lines(openalgo)
+
+    lines_sent = asyncio.run(scenario())
+    assert lines_sent[2:] == [f"Filled: SELL 65 {NAME} at ₹132.00 (MIS, NFO)", *said]
+
+
+def test_a_line_queued_while_the_order_alerts_flush_goes_after_them(
+    settings_for, fast, monkeypatch, caplog
+):
+    """The review's own case (L2): at a stop a Position line reaches its lane while an order
+    alert still waits behind the gap. The lane's flush goes on while the order alerts flush, so
+    the line gets its turn after them. The old flush had returned at once with nothing waiting:
+    the line was neither sent nor counted in "... were not sent before stopping" (fails there)."""
+    from sudarshan.alerts import service
+
+    monkeypatch.setattr(service, "RESYNC_RETRY_S", (0.05, 0.05))
+    monkeypatch.setattr(service, "STOP_FLUSH_S", 5.0)
+    monkeypatch.setattr(outbox, "MIN_GAP_S", 1.0)
+    at = ist(2026, 10, 21, 10, 40)
+
+    async def scenario():
+        async with FakeProxy() as proxy, FakeOpenAlgo() as openalgo:
+            svc = AlertService(settings_for(proxy, openalgo), owner_reader=lambda: Owner(OWNER, API_KEY),
+                               clock=RunningClock(at))  # fmt: skip
+            task = asyncio.create_task(svc.run())
+            await wait_until(lambda: proxy.connections == 1 and proxy.subscribed)
+            await wait_until(lambda: openalgo.book_reads() >= 1)
+            await asyncio.sleep(0.2)
+            before = len(openalgo.messages)
+            await proxy.push(update("r1", "rejected", rejection_reason="no margin"))
+            await wait_until(lambda: len(openalgo.messages) > before)  # r1 took the gap
+            await proxy.push(update("r2", "rejected", rejection_reason="no margin"))
+            await wait_until(lambda: len(svc.outbox) > 0)  # r2 waits behind the 1 s gap
+            svc.stop("test")
+            await asyncio.sleep(0.3)  # the grace has begun
+            svc._queue([Alert("held:NFO:X", "held", 0, CLOSED, at)])  # as a look queues it
+            await asyncio.wait_for(task, 15)
+            return [line for line in _lines(openalgo) if line == CLOSED], svc.positions.health()
+
+    with caplog.at_level("WARNING", logger="sudarshan.alerts"):
+        sent, lane = asyncio.run(scenario())
+    assert sent == [CLOSED] and lane["lines"] == 1 and lane["waiting"] == 0
+    assert "not sent before stopping" not in caplog.text
 
 
 def test_after_a_restart_the_book_makes_the_days_fills_known(
