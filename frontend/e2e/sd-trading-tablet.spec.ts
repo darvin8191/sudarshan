@@ -59,7 +59,9 @@ function history() {
   return rows
 }
 
-async function serve(page: Page, analyze: boolean) {
+/** `held`: the positions book (empty unless a test holds something). Counts what is sent. */
+async function serve(page: Page, analyze: boolean, held: Array<Record<string, unknown>> = []) {
+  const seen = { orders: 0 }
   await page.clock.install({ time: NOW })
   // Registered first, so every route below wins over it.
   await routes.catchUnrouted(page)
@@ -150,9 +152,14 @@ async function serve(page: Page, analyze: boolean) {
         })
       )
     }
-    // The books and the holiday list, empty: the terminal reads them and this account has none.
-    if (['orderbook', 'positionbook', 'tradebook', 'market/holidays'].includes(path))
+    if (path === 'positionbook') return route.fulfill(json({ status: 'success', data: held }))
+    // The other books and the holiday list, empty: the terminal reads them and this account has none.
+    if (['orderbook', 'tradebook', 'market/holidays'].includes(path))
       return route.fulfill(json({ status: 'success', data: [] }))
+    if (path === 'placeorder' || path === 'placesmartorder') seen.orders += 1
+    // An order ticket's own reads (its book, funds and margin lines), left unanswered here on
+    // purpose: nothing is ordered.
+    else if (['depth', 'funds', 'margin'].includes(path)) return route.fulfill(notHere())
     return routes.refuse(route)
   })
   // GA12: read by this screen and left unanswered here on purpose, as before; listed so a new read fails.
@@ -164,6 +171,7 @@ async function serve(page: Page, analyze: boolean) {
       if (message.action === 'authenticate') ws.send(JSON.stringify({ type: 'auth', status: 'success' }))
     })
   })
+  return { seen }
 }
 
 test.use({
@@ -262,3 +270,65 @@ for (const [name, viewport] of [
         }
       })
     })
+
+// v0.25.0 phone review M5 (owner's default, which he can reverse): One-Click and the pane's product
+// switch are as they were, and the switch of a pane never switched shows MIS, which One-Click
+// sends. A ticket opened there opens with the ticket rule (Delivery for a share), and where the two
+// differ it says so in one line. One-Click is off here, as it is until the trader turns it on.
+test.describe('/trading on a laptop, 1366 x 768: the ticket of a share pane never switched', () => {
+  test.use({ viewport: { width: 1366, height: 768 } })
+
+  const SBIN = (product: string, quantity: number) => ({
+    symbol: 'SBIN',
+    exchange: 'NSE',
+    product,
+    quantity,
+    average_price: 810,
+    ltp: 812.4,
+    pnl: 24,
+    pnlpercent: 0.3,
+  })
+
+  /** The chart's own menu, "Buy 1 Market": the ticket it opens, its summary and its line. */
+  async function buyFromMenu(page: Page) {
+    const pane = (await page.locator('[data-chart-pane]').first().boundingBox()) as DOMRect
+    await page.mouse.click(pane.x + pane.width * 0.5, pane.y + pane.height * 0.5, { button: 'right' })
+    const buy = page.getByRole('button', { name: /^Buy/ }).first()
+    await expect(buy).toBeVisible()
+    await buy.click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    const summary = (await dialog.getByTestId('ticket-summary').textContent())?.trim() ?? ''
+    const note = dialog.getByTestId('ticket-held-note')
+    return { dialog, summary, note }
+  }
+
+  for (const [name, held, opens, line] of [
+    [
+      'nothing held',
+      [],
+      'CNC',
+      "Opens in CNC (Delivery), as usual for a share. The toolbar's MIS is what One-Click sends.",
+    ],
+    ['held +10 in MIS', [SBIN('MIS', 10)], 'MIS', 'You hold +10 (MIS): its ticket opens in MIS.'],
+  ] as const)
+    test(`${name}: the toolbar shows MIS, the ticket opens in ${opens} and says why`, async ({ page }, info) => {
+      const { seen } = await serve(page, false, [...held])
+      await page.goto('/trading?symbol=SBIN&exchange=NSE')
+      await page.addStyleTag({ content: '.tsqd-parent-container { display: none !important; }' })
+      await page.clock.runFor(3000)
+      // The switch, as it always was: MIS on a pane never switched.
+      await expect(page.getByRole('button', { name: 'Product MIS, click for CNC' })).toBeVisible()
+      const ticket = await buyFromMenu(page)
+      expect(ticket.summary).toMatch(new RegExp(`^BUY 1 SBIN · MARKET · ${opens}$`))
+      await expect(ticket.note).toHaveText(line)
+      // The line is whole on screen beside Place.
+      const box = (await ticket.note.boundingBox()) as DOMRect
+      expect(box.x).toBeGreaterThanOrEqual(0)
+      expect(box.x + box.width).toBeLessThanOrEqual(1366)
+      await page.screenshot({ path: info.outputPath(`trading-ticket-${name.replace(/[^a-z0-9]+/gi, '-')}.png`) })
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      expect(seen.orders, 'nothing was sent').toBe(0)
+    })
+})

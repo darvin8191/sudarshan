@@ -614,7 +614,9 @@ export function ChartPane({
       // A contract the dock's positions show held in one product opens in it, saying so; any
       // other with the pane's product when the trader picked it with the switch, else the product
       // last picked for its segment on this device (MIS, CNC for a share, the first time).
-      // Decided as the ticket opens; the armed path is untouched.
+      // Decided as the ticket opens; the armed path is untouched. Phone review M5: a ticket
+      // opening in another product than the pane's switch says so, and that the switch's
+      // product (`req.product`) is what One-Click sends.
       onOrderTicket: (req) => {
         if (!current) return
         const picked = terminalRef.current?.productPicked() === true
@@ -622,7 +624,8 @@ export function ChartPane({
           orderBridgeRef.current?.current?.held?.() ?? null,
           req.symbol,
           req.exchange,
-          picked ? req.product : (ticketProduct(req.exchange) ?? req.product)
+          picked ? req.product : (ticketProduct(req.exchange) ?? req.product),
+          req.product
         )
         setTicket({ ...req, product: opens.product ?? req.product, heldNote: opens.note })
       },
