@@ -105,11 +105,18 @@ LEFTOVER, EXCESS, HELD = "leftover", "excess", "held"
 #: Position line is said until the next day, since one forgotten would be counted again.
 MAX_WAITING = 200
 MAX_HEARD = 2000
-#: The log's words when the day's fills pass MAX_HEARD (review M1's left part).
+#: The log's words when the day's fills pass MAX_HEARD (review M1's left part), and when the
+#: working orders whose fills a re-sync could not read pass it (v0.25.0 review L5: that had said
+#: "orders filled" too). The number is written with its separators ("2,000").
 LINES_OFF = (
-    "More than %d orders filled today: the line saying what a fill left of its position is off "
+    "More than %s orders filled today: the line saying what a fill left of its position is off "
     "until tomorrow, as this service can no longer count them all. Open Positions in the app to "
     "see what is held."
+)
+LINES_OFF_DOUBT = (
+    "More than %s working orders today had fills that could not be read after a pause: the line "
+    "saying what a fill left of its position is off until tomorrow, as this service can no longer "
+    "count them all. Open Positions in the app to see what is held."
 )
 _FINAL = ("complete", "rejected", "cancelled")
 _TIME_FORMATS = (
@@ -399,6 +406,7 @@ class LeftoverDesk:
         #: said for the rest of it, and nothing more is kept (review M1's left part).
         self._full: date | None = None
         self._wake = asyncio.Event()
+        self._closing = False
         self.throttle = Throttle(300.0)
         self.stats = {"looks": 0, "told": 0, "not_checked": 0, "unread": 0, "held": 0}
 
@@ -450,7 +458,7 @@ class LeftoverDesk:
             if self._full == self._day:
                 return
             if order_id not in self._doubt and len(self._doubt) >= MAX_HEARD:
-                self._lines_off()  # a doubt forgotten would let its fill be counted whole
+                self._lines_off(LINES_OFF_DOUBT)  # a doubt forgotten: its fill counted whole
                 return
             self._doubt[order_id] = key
             self._doubt.move_to_end(order_id)
@@ -479,7 +487,7 @@ class LeftoverDesk:
         if order_id not in self._known and len(self._known) >= MAX_HEARD:
             # A fill forgotten to make room would be counted again from 0 (a part fill's order
             # filling later read as all new): what fills left could not be said truly any more.
-            self._lines_off()
+            self._lines_off(LINES_OFF)
             return
         self._known[order_id] = (key, filled)
         self._known.move_to_end(order_id)
@@ -495,22 +503,33 @@ class LeftoverDesk:
     def _known_of(self, key: str) -> dict[str, int]:
         return {order_id: filled for order_id, (k, filled) in self._known.items() if k == key}
 
-    def _lines_off(self) -> None:
+    def _lines_off(self, words: str) -> None:
         """Review M1's left part: past MAX_HEARD a day, no Position line until the next day. What
-        was kept goes (memory stays bounded), and the log says so once a day."""
+        was kept goes (memory stays bounded), and the log says so once a day, in ``words``: the
+        fills known, or the orders in doubt, passed the cap."""
         self._full = self._day
         self._known.clear()
         self._moved.clear()
         self._doubt.clear()
-        log.warning(LINES_OFF, MAX_HEARD)
+        log.warning(words, messages.quantity(MAX_HEARD))
 
     def health(self) -> dict:
         today = self.clock().astimezone(IST).date()
         return {**self.stats, "waiting": len(self._due), "lines_off_today": self._full == today}
 
+    def close(self) -> None:
+        """At a stop (v0.25.0 review L2): no look starts from now. One already reading the books
+        finishes and queues its lines; the lanes' flushes wait for it while ``busy``."""
+        self._closing = True
+        self._wake.set()
+
+    def busy(self) -> bool:
+        """A look is reading the books: its lines may still be queued."""
+        return bool(self._looking)
+
     async def run(self) -> None:
-        """Look when a noted instrument is due, until cancelled."""
-        while True:
+        """Look when a noted instrument is due, until cancelled or closed."""
+        while not self._closing:
             self._wake.clear()
             now = time.monotonic()
             ready = {key: look for key, look in self._due.items() if look.at <= now}

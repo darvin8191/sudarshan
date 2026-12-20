@@ -70,6 +70,11 @@ def quantity(value: int) -> str:
     return ("-" if value < 0 else "") + _group(str(abs(int(value))))
 
 
+def count(n: int, one: str, many: str) -> str:
+    """``1 line was``, ``3 lines were``: a count with the words that agree with it."""
+    return f"{quantity(n)} {one if n == 1 else many}"
+
+
 def money(value: float, places: int = 2) -> str:
     """₹ with Indian grouping and ``places`` decimals (four for currency derivatives)."""
     whole, frac = f"{abs(value):.{places}f}".split(".")

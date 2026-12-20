@@ -557,8 +557,8 @@ class MarketRuntime:
                     if result.outcomes:
                         self._handle(result.outcomes, now)
                 except Exception:  # one bad frame costs that frame, never the stream
-                    self._throttle(logging.ERROR, "tick", "a price frame could not be judged")
-                    log.debug("judging a frame failed", exc_info=True)
+                    # v0.25.0 review L3: at ERROR with its traceback, throttled (it was at debug)
+                    self._throttle.exception("tick", "a price frame could not be judged")
             await asyncio.sleep(0)
 
     def _on_health(self, health: Health, now: int) -> None:

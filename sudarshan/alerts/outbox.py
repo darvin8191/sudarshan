@@ -372,9 +372,16 @@ class Outbox:
             failures += 1
             await asyncio.sleep(delay)
 
-    async def flush(self, timeout: float = FLUSH_S) -> int:
+    def left(self) -> int:
+        """What a stop of the sender now would cut off: the alerts waiting, and the lines of the
+        message on its way (its answer has not come)."""
+        return len(self._pending) + self._in_flight
+
+    async def flush(self, timeout: float = FLUSH_S, more: Callable[[], bool] | None = None) -> int:
         """Send what waits without the burst pause, for at most ``timeout``; returns what is left.
         Order alerts go first, and the market lane's share of the minute does not hold them.
+        ``more``: while it says an alert may still be queued (at a stop, a look at the books under
+        way), the flush waits for it too, within ``timeout`` (v0.25.0 review L2).
 
         A message on its way counts as left until its answer: the caller cancels the sender next,
         and that would cut it off."""
@@ -383,11 +390,11 @@ class Outbox:
         self._wake.set()
         deadline = time.monotonic() + timeout
         try:
-            while (self._pending or self._in_flight) and time.monotonic() < deadline:
+            while (self.left() or (more is not None and more())) and time.monotonic() < deadline:
                 await asyncio.sleep(0.05)
         finally:
             self.pacer.flushing_orders = False
-        return len(self._pending) + self._in_flight
+        return self.left()
 
     # -- internals ------------------------------------------------------------------------------
 
@@ -485,8 +492,10 @@ class PositionLane:
             self.stats["dropped"] += dropped
             self.throttle(
                 logging.WARNING, "full",
-                "%d lines saying what fills left of their positions are not sent: more than %d "
-                "contracts' lines waited at once", dropped, MAX_PENDING,
+                "%s not sent: more than %d contracts' lines waited at once",
+                messages.count(dropped, "line saying what a fill left of its position is",
+                               "lines saying what fills left of their positions are"),
+                MAX_PENDING,
             )  # fmt: skip
         if self._pending:
             self._wake.set()
@@ -525,16 +534,25 @@ class PositionLane:
                 await asyncio.sleep(RETRY_S[min(failures, len(RETRY_S) - 1)])
                 failures += 1
 
-    async def flush(self, timeout: float = FLUSH_S) -> int:
+    def left(self) -> int:
+        """What a stop of the lane now would cut off: the lines waiting and those on their way."""
+        return len(self._pending) + self._in_flight
+
+    async def flush(self, timeout: float = FLUSH_S, more: Callable[[], bool] | None = None) -> int:
         """At a stop: the lines waiting go as the lane's rules allow (after the order alerts,
-        within its pace), for at most ``timeout``; returns how many are left. A message on its way
-        counts as left until its answer: the caller cancels the sender next, which would cut it
-        off."""
+        within its pace), for at most ``timeout``; returns how many are left. It goes on while
+        ``more`` says a line may still come (a look at the books under way) and while the order
+        alerts flush, so a line queued during the grace gets its turn after them (v0.25.0 review
+        L2: it had returned at once when nothing waited, and a line a look queued a moment later
+        was neither sent nor said). A message on its way counts as left until its answer: the
+        caller cancels the sender next, which would cut it off."""
         self._wake.set()
         deadline = time.monotonic() + timeout
-        while (self._pending or self._in_flight) and time.monotonic() < deadline:
+        while (
+            self.left() or self.pacer.flushing_orders or (more is not None and more())
+        ) and time.monotonic() < deadline:
             await asyncio.sleep(0.05)
-        return len(self._pending) + self._in_flight
+        return self.left()
 
     def health(self) -> dict:
         """The lane's counts and the lines waiting now, for /health (a copy)."""

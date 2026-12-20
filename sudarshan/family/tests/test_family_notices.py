@@ -9,6 +9,8 @@ import asyncio
 import os
 import sqlite3
 import stat
+import threading
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -149,6 +151,63 @@ def test_a_newer_store_is_noticed_once_however_often_the_service_starts(tmp_path
     newer = [e for e in events.read_events(tmp_path / "export" / "events.jsonl")
              if e.kind == "store_newer"]  # fmt: skip
     assert len(newer) == 1 and newer[0].id == "family-store_newer-v7"
+
+
+def test_the_service_writes_a_notice_off_its_event_loop(tmp_path, monkeypatch):
+    """v0.25.0 review L4: a notice's line is on the disk before ``record`` answers (fsync), and
+    the service wrote it on its one event loop, so every viewer waited for the disk at a lockout,
+    a new phone or an invite used (fails there: the line was written on the loop's thread). Now
+    the accounts' hook awaits ``Notices.tell``, which writes it on a thread."""
+    writers = []
+    real = events.record
+
+    def record(*args, **kwargs):
+        writers.append(threading.current_thread())
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(events, "record", record)
+
+    async def scenario():
+        service = FamilyService(settings(tmp_path), keys(), hasher=fast_hasher())
+        async with running(service):
+            acc = service.accounts
+            card = await acc.member_create({"display_name": "Member A", "role": "viewer"})
+            invite = await acc.invite_create({"member_id": card["id"]})
+            secret = (await acc.join_info(invite["code"]))["totp_key"]
+            code = pyotp.TOTP(secret).at(service.clock() // 1000)
+            await acc.join(invite["code"], "member_a", PASSWORD, code, PHONE)
+        return threading.current_thread()
+
+    loop_thread = asyncio.run(scenario())
+    close(None)
+    lines = events.read_events(tmp_path / "export" / "events.jsonl")
+    assert [e.kind for e in lines] == ["invite_used"]
+    assert writers and loop_thread not in writers
+
+
+def test_two_notices_at_once_are_written_one_at_a_time(tmp_path, monkeypatch):
+    """Written on threads, two notices could meet in ``record`` (its check, append and compaction
+    of one file are not safe from two threads): the Notices write one at a time."""
+    inside, most = [0], [0]
+    real = events.record
+
+    def record(*args, **kwargs):
+        inside[0] += 1
+        most[0] = max(most[0], inside[0])
+        try:
+            time.sleep(0.05)
+            return real(*args, **kwargs)
+        finally:
+            inside[0] -= 1
+
+    monkeypatch.setattr(events, "record", record)
+    notices = Notices(tmp_path / "export" / "events.jsonl")
+
+    async def both():
+        return await asyncio.gather(notices.tell("invite_used"), notices.tell("member_removed"))
+
+    assert asyncio.run(both()) == [True, True] and most[0] == 1
+    assert notices.counts == {"written": 2, "failed": 0}
 
 
 def test_the_spool_is_the_one_the_desk_reads():
