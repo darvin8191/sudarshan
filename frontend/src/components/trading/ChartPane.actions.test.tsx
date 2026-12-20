@@ -5,7 +5,14 @@
  * at the API, so what is asserted is what would reach the server.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { SymbolView, TerminalContextMenu, TerminalOptions } from '@/lib/trading/terminal'
+import type {
+  OrderTicketRequest,
+  SymbolView,
+  TerminalContextMenu,
+  TerminalOptions,
+} from '@/lib/trading/terminal'
+import { heldMarks } from '@/sudarshan/ticket/held'
+import { rememberProduct } from '@/sudarshan/ticket/productPref'
 import { act, cleanup, fireEvent, render, waitFor } from '@/test/test-utils'
 import { ChartPane } from './ChartPane'
 import type { DockOrder, DockPosition } from './dock/blotter'
@@ -22,6 +29,7 @@ const fake = vi.hoisted(() => ({
     moveStudyPane: ReturnType<typeof vi.fn>
     setStudyPaneCollapsed: ReturnType<typeof vi.fn>
     historyPress: ReturnType<typeof vi.fn>
+    productPicked: ReturnType<typeof vi.fn>
   }[],
   toast: vi.fn(),
   api: {
@@ -38,6 +46,7 @@ vi.mock('./PlaceOrderDialog', () => ({
   PlaceOrderDialog: (p: Record<string, unknown>) => (
     <div role="dialog" aria-label="Order ticket">
       {`${p.action} ${p.quantity} ${p.product} ${p.priceType} lot ${p.lotSize}`}
+      {p.heldNote ? ` · ${p.heldNote}` : ''}
     </div>
   ),
 }))
@@ -60,6 +69,7 @@ vi.mock('@/lib/trading/terminal', () => ({
     moveStudyPane = vi.fn(() => true)
     setStudyPaneCollapsed = vi.fn(() => true)
     historyPress = vi.fn(() => true)
+    productPicked = vi.fn(() => false)
     replayPickingBar = () => false
     replayLoadingBars = () => false
     gridState = () => ({ vertical: true, horizontal: true })
@@ -407,5 +417,67 @@ describe('study rows and Alerts in the chart menu', () => {
     expect(await view.findByRole('tooltip')).toHaveTextContent('Orders are never undone')
     fireEvent.click(undo)
     expect(owner.historyPress).toHaveBeenCalledWith('undo')
+  })
+})
+
+// SUDARSHAN M8.2 (v0.25.0): the ticket One-Click off opens follows the ticket rule of every
+// screen (`sudarshan/ticket/held.ts`): held in one product, that product, saying so; else the
+// pane's product when picked with its switch, else the product last picked for the segment.
+describe('the ticket One-Click off opens', () => {
+  const asked = (over: Partial<OrderTicketRequest> = {}): OrderTicketRequest => ({
+    symbol: NIFTY_FUT.symbol,
+    exchange: 'NFO',
+    action: 'BUY',
+    quantity: 65,
+    lotSize: 65,
+    tickSize: 0.1,
+    product: 'MIS',
+    priceType: 'MARKET',
+    strategy: 'chart-trading',
+    ...over,
+  })
+  beforeEach(() => {
+    localStorage.clear()
+  })
+
+  it('opens a fresh order with the product last picked for the segment, not the pane default', async () => {
+    rememberProduct('NFO', 'NRML')
+    const { view, owner } = await mount(bridgeWith({ orders: [], positions: [] }))
+    act(() => owner.options.callbacks.onOrderTicket?.(asked()))
+    expect(await view.findByRole('dialog', { name: 'Order ticket' })).toHaveTextContent(
+      /^BUY 65 NRML MARKET lot 65$/
+    )
+  })
+
+  it('opens a share on delivery the first time, where the pane shows its intraday default', async () => {
+    const { view, owner } = await mount(bridgeWith({ orders: [], positions: [] }))
+    act(() =>
+      owner.options.callbacks.onOrderTicket?.(
+        asked({ symbol: 'INFY', exchange: 'NSE', quantity: 1, lotSize: 1 })
+      )
+    )
+    expect(await view.findByRole('dialog', { name: 'Order ticket' })).toHaveTextContent(
+      /^BUY 1 CNC MARKET lot 1$/
+    )
+  })
+
+  it('keeps the pane’s product when the trader picked it with the switch', async () => {
+    const { view, owner } = await mount(bridgeWith({ orders: [], positions: [] }))
+    owner.productPicked.mockReturnValue(true)
+    act(() => owner.options.callbacks.onOrderTicket?.(asked({ product: 'NRML' })))
+    expect(await view.findByRole('dialog', { name: 'Order ticket' })).toHaveTextContent(
+      /^BUY 65 NRML MARKET lot 65$/
+    )
+  })
+
+  it('opens a contract the dock holds in one product in it, whatever was picked, saying so', async () => {
+    const bridge = bridgeWith({ orders: [], positions: [position()] })
+    bridge.held = () => ({ marks: heldMarks(bridge.book().positions), unread: false })
+    const { view, owner } = await mount(bridge)
+    owner.productPicked.mockReturnValue(true)
+    act(() => owner.options.callbacks.onOrderTicket?.(asked({ action: 'SELL' })))
+    expect(await view.findByRole('dialog', { name: 'Order ticket' })).toHaveTextContent(
+      'SELL 65 NRML MARKET lot 65 · You hold +260 (NRML): its ticket opens in NRML.'
+    )
   })
 })

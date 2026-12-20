@@ -14,6 +14,7 @@ import type { SearchRow } from '@/lib/trading/terminal'
 import { makeFormatCurrency } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
 import { useThemeStore } from '@/stores/themeStore'
+import { type HeldBook, heldMarks } from '@/sudarshan/ticket/held'
 import { showToast } from '@/utils/toast'
 import {
   type DockOrder,
@@ -73,8 +74,20 @@ export function TradingDock({
   const appMode = useThemeStore((s) => s.appMode)
   const broker = useAuthStore((s) => s.user?.broker)
   const formatCurrency = useMemo(() => makeFormatCurrency(broker), [broker])
-  const { orders, positions, trades, isLoading, error, refresh } = useBlotter({ apiKey, appMode })
+  const { orders, positions, trades, isLoading, error, refresh, positionsRead, positionsFailed } =
+    useBlotter({ apiKey, appMode })
   const [modifying, setModifying] = useState<DockOrder | null>(null)
+  // SUDARSHAN M8.2 (v0.25.0): what these positions say is held, for the product a ticket opened
+  // in the terminal starts with (`sudarshan/ticket/held.ts`). No read of its own: the dock's book.
+  const held = useMemo<HeldBook>(
+    () => ({
+      marks: heldMarks(positions),
+      unread: positionsFailed ? true : positionsRead ? false : 'reading',
+    }),
+    [positions, positionsRead, positionsFailed]
+  )
+  const heldRef = useRef(held)
+  heldRef.current = held
 
   // Live LTP and P&L over the position rows, only while the dock is open:
   // the collapsed strip shows counts, which do not move with the feed.
@@ -130,6 +143,7 @@ export function TradingDock({
         if (res.status === 'error') throw new Error(res.message || 'Position book unavailable')
         return (res.data ?? []).map(parsePosition)
       },
+      held: () => heldRef.current, // SUDARSHAN M8.2 (v0.25.0)
     }
     return () => {
       if (bridge.current?.actions === actions) bridge.current = null

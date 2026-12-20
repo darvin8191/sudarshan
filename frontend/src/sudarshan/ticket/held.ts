@@ -22,13 +22,19 @@ export interface HeldMark {
 export const heldFigure = (quantity: number) =>
   `${quantity > 0 ? '+' : '−'}${formatAmount(Math.abs(quantity), 0)}`
 
+/** A positions row as the marks read it: the books' rows and the terminal dock's both fit. */
+export type HeldRow = Pick<Position, 'symbol' | 'exchange'> & {
+  product?: unknown
+  quantity: unknown
+}
+
 /**
  * The open positions of a book by contract (EXCHANGE:SYMBOL, the chain's own key): each
  * product's signed quantity, the products in name order. A row at 0 is closed and not marked,
  * and a quantity that is not a whole number is left out, never guessed. Working orders are not
  * positions and are not here (owner decision O4).
  */
-export function heldMarks(rows: readonly Position[] | null): ReadonlyMap<string, HeldMark[]> {
+export function heldMarks(rows: readonly HeldRow[] | null): ReadonlyMap<string, HeldMark[]> {
   const marks = new Map<string, HeldMark[]>()
   for (const row of rows ?? []) {
     const quantity = Number(row.quantity)
