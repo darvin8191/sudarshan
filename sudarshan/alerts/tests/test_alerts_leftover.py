@@ -937,6 +937,67 @@ def test_a_position_line_never_spends_the_order_lane_s_minute(
     asyncio.run(scenario())
 
 
+def test_a_position_line_waiting_at_a_stop_goes_or_is_said(
+    settings_for, fast, monkeypatch, caplog
+):
+    """v0.24.0 left open: a line saying what a fill left, still waiting for its slot when the
+    service stops, was lost with the lane's task and nothing said so. Now it gets the order lane's
+    grace at a stop (``PositionLane.flush``): it goes when its slot comes within it, and what is
+    still left is said in the log. The first stop holds a line behind the 1 s gap an order alert
+    has just taken: the old code cancelled the lane at once (the line lost, nothing logged). The
+    second holds one behind the lane's minute (one message a minute here), longer than the grace:
+    it is left, and said."""
+    from sudarshan.alerts import service
+
+    monkeypatch.setattr(service, "RESYNC_RETRY_S", (0.05, 0.05))
+    monkeypatch.setattr(service, "STOP_FLUSH_S", 3.0)
+    monkeypatch.setattr(outbox, "MIN_GAP_S", 1.0)
+    at = ist(2026, 10, 21, 10, 40)
+
+    def held(name: str, line: str) -> list[Alert]:
+        return [Alert(f"held:{name}", "held", 0, line, at)]
+
+    async def started(openalgo, proxy, run: int) -> tuple[AlertService, asyncio.Task]:
+        svc = AlertService(settings_for(proxy, openalgo), owner_reader=lambda: Owner(OWNER, API_KEY),
+                           clock=RunningClock(at))  # fmt: skip
+        task = asyncio.create_task(svc.run())
+        await wait_until(lambda: proxy.connections == run and proxy.subscribed)
+        await wait_until(lambda: openalgo.book_reads() >= run)
+        await asyncio.sleep(0.2)
+        return svc, task
+
+    async def scenario():
+        async with FakeProxy() as proxy, FakeOpenAlgo() as openalgo:
+            svc, task = await started(openalgo, proxy, 1)
+            before = len(openalgo.messages)
+            await proxy.push(update("r1", "rejected", rejection_reason="no margin"))
+            await wait_until(lambda: len(openalgo.messages) > before)  # it took the gap
+            svc.positions.add(held("a", CLOSED))
+            svc.stop("test")
+            await asyncio.wait_for(task, 15)
+            first = ([line for line in _lines(openalgo) if line == CLOSED], svc.positions.health())
+            monkeypatch.setattr(outbox, "MIN_GAP_S", 0.05)
+            monkeypatch.setattr(outbox, "POSITIONS_PER_MINUTE", 1)
+            monkeypatch.setattr(service, "STOP_FLUSH_S", 1.0)
+            svc, task = await started(openalgo, proxy, 2)
+            svc.positions.add(held("b", NEW_65))  # takes the lane's one message of the minute
+            await wait_until(lambda: NEW_65 in _lines(openalgo))
+            svc.positions.add(held("c", "Position closed: C."))
+            svc.stop("test")
+            await asyncio.wait_for(task, 15)
+            said = [line for line in _lines(openalgo) if line.startswith(("Position", "New"))]
+            return first, said, svc.positions.health()
+
+    with caplog.at_level("WARNING", logger="sudarshan.alerts"):
+        first, said, left = asyncio.run(scenario())
+    assert first[0] == [CLOSED] and first[1]["lines"] == 1 and first[1]["waiting"] == 0
+    assert said == [CLOSED, NEW_65]
+    assert left["waiting"] == 1 and left["lines"] == 1
+    assert "1 lines saying what fills left of their positions were not sent before stopping" in (
+        caplog.text
+    )
+
+
 def test_after_a_restart_the_book_makes_the_days_fills_known(
     settings_for, fast, quick_looks, monkeypatch
 ):

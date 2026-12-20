@@ -451,7 +451,9 @@ class PositionLane:
     (v0.24.0 review M2: they had spent the order lane's minute, so a later fill's own line could
     wait up to 10 s behind them). One line waits per instrument, its newest; the lines waiting
     together go in one message. Tried again while OpenAlgo cannot take them, and dropped once
-    POSITIONS_MAX_WAIT_S has passed since the line was made.
+    POSITIONS_MAX_WAIT_S has passed since the line was made. At a stop the lines waiting get the
+    order lane's grace (``flush``), after the order alerts, and what is still left is said in the
+    log; its counts are on /health beside the order lane's (``telegram_positions``).
 
     Args:
         send: Sends one text; returns SENT, RETRY, UNCONFIRMED or DROP.
@@ -462,6 +464,7 @@ class PositionLane:
         self.send, self.pacer = send, pacer
         self._pending: OrderedDict[str, tuple[Alert, float]] = OrderedDict()  # key: (line, until)
         self._wake = asyncio.Event()
+        self._in_flight = 0  # lines in the message being sent now
         self.throttle = Throttle()
         self.stats = {"messages": 0, "lines": 0, "dropped": 0, "failed": 0}
         pacer.set_waiting(POSITIONS, lambda: bool(self._pending))
@@ -503,7 +506,11 @@ class PositionLane:
                 continue
             batch = self._take()
             self.pacer.took(POSITIONS)  # no await since the slot was asked: it is still ours
-            outcome = await self.send(Outbox._compose([alert for alert, _ in batch], 0))
+            self._in_flight = len(batch)
+            try:
+                outcome = await self.send(Outbox._compose([alert for alert, _ in batch], 0))
+            finally:
+                self._in_flight = 0
             if outcome == SENT:
                 failures = 0
                 self.stats["messages"] += 1
@@ -517,6 +524,21 @@ class PositionLane:
                         self._pending.move_to_end(alert.key, last=False)
                 await asyncio.sleep(RETRY_S[min(failures, len(RETRY_S) - 1)])
                 failures += 1
+
+    async def flush(self, timeout: float = FLUSH_S) -> int:
+        """At a stop: the lines waiting go as the lane's rules allow (after the order alerts,
+        within its pace), for at most ``timeout``; returns how many are left. A message on its way
+        counts as left until its answer: the caller cancels the sender next, which would cut it
+        off."""
+        self._wake.set()
+        deadline = time.monotonic() + timeout
+        while (self._pending or self._in_flight) and time.monotonic() < deadline:
+            await asyncio.sleep(0.05)
+        return len(self._pending) + self._in_flight
+
+    def health(self) -> dict:
+        """The lane's counts and the lines waiting now, for /health (a copy)."""
+        return {**self.stats, "waiting": len(self._pending)}
 
     def _take(self) -> list[tuple[Alert, float]]:
         batch: list[tuple[Alert, float]] = []

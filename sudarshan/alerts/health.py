@@ -20,6 +20,11 @@ none (order alerts switched off, ``SUDARSHAN_JOURNAL=off`` in alerts.env, no key
 taken, known before, sent, dropped, skipped, stale and unsure; null before the desk is built or
 while order alerts are off. Counts only: nothing TRINETRA wrote.
 
+``telegram_positions`` (N17.1) is the Position lane's counts beside the order lane's ``telegram``:
+the messages and lines saying what fills left of their positions that went, the lines dropped (not
+sent within a minute, or past the lane's cap) and failed, and the lines waiting now; null before
+the lane is built or while order alerts are off.
+
 ``leftover_desk`` (M5.20) is the leftover desk's counts (``LeftoverDesk.health``): looks made after
 fills, notices told, looks where what is held could not be worked out, looks where the books could
 not be read, instruments waiting for a look, Position lines said (``held``), and whether those lines
@@ -61,6 +66,7 @@ def health_document(service) -> dict:
         "owner_problem": service._owner_problem,
         "stats": dict(service.stats),
         "telegram": dict(outbox.stats) if outbox is not None else None,
+        "telegram_positions": position_lane_block(service),
         "report_desk": report_desk_block(service),
         "signals_desk": signals_desk_block(service),
         "leftover_desk": leftover_desk_block(service),
@@ -89,6 +95,12 @@ def signals_desk_block(service) -> dict | None:
     """The signals desk's counts (M13.10), or None before it is built or with order alerts off."""
     desk = getattr(service, "signals", None)
     return desk.health() if desk is not None else None
+
+
+def position_lane_block(service) -> dict | None:
+    """The Position lane's counts (N17.1), or None before it is built or with order alerts off."""
+    lane = getattr(service, "positions", None)
+    return lane.health() if lane is not None else None
 
 
 def leftover_desk_block(service) -> dict | None:

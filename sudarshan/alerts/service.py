@@ -239,14 +239,20 @@ class AlertService:
                 for task in unfinished:  # a pause still unread is told as such (_resync)
                     task.cancel()
                 await asyncio.gather(*unfinished, return_exceptions=True)
-                left, *_ = await asyncio.gather(  # M18.x: a notice on its way gets the same grace
+                left, lines_left, *_ = await asyncio.gather(  # M18.x: notices get the same grace
                     self.outbox.flush(STOP_FLUSH_S),
+                    self.positions.flush(STOP_FLUSH_S),  # N17.1: after the order alerts
                     self.notices.close(STOP_FLUSH_S),
                     self.signals.close(STOP_FLUSH_S),  # M13.10: what waits goes after a restart
                     *([self.reports.close(STOP_FLUSH_S)] if self.reports else []),  # M15.7
                 )
                 if left:
                     log.warning("%d order alerts were not sent before stopping", left)
+                if lines_left:
+                    log.warning(
+                        "%d lines saying what fills left of their positions were not sent before "
+                        "stopping", lines_left,
+                    )  # fmt: skip
                 if nudger is not None:
                     await self.nudges.close()
                 # A cancel lost in httpx is sent again (M15.7: the report desk's task too).
