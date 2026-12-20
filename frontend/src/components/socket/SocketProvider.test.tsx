@@ -799,6 +799,8 @@ describe('a GTT set in the sandbox (TD6)', () => {
 
   it('still says an order the sandbox placed as placed', () => {
     sandboxGtt({ api_type: 'placeorder', symbol: 'SBIN', action: 'BUY', quantity: '1' })
-    expect(toasts.success).toHaveBeenCalledWith('BUY Order Placed for Symbol: SBIN, Qty: 1')
+    // v0.25.0: in a trader's words (books/sandboxToast.ts), no longer "BUY Order Placed for
+    // Symbol: SBIN, Qty: 1".
+    expect(toasts.success).toHaveBeenCalledWith('Sandbox: order placed, buy 1 SBIN')
   })
 })
