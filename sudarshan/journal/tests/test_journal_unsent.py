@@ -11,6 +11,11 @@ journal's rig; every value is synthetic.
 
 from __future__ import annotations
 
+import contextlib
+import shutil
+import sqlite3
+from pathlib import Path
+
 import pytest
 from test_journal_capture import files as files  # noqa: F401  (a fixture)
 from test_journal_capture import ist_ms, scenario
@@ -137,6 +142,43 @@ def test_the_write_decides_again_from_the_spool_as_it_stands(rig, monkeypatch): 
     found = scenario(rig, lambda: reports.tell_unsent(rig.svc, rig.now))
     assert line_first.done and found == 0
     assert row(rig, brief)["status"] == "ready" and kept(rig, reports.UNSENT_KIND) == []
+
+
+def test_a_rollback_never_gives_a_new_report_the_line_of_one_it_undid(rig, tmp_path):  # noqa: F811
+    """v0.25.0 review L1. A deploy backs up journal.db with the ring stopped, and its rollback
+    puts the file back (``ring_db_restore``) but leaves the spool. Here the release that rolls
+    back had told the owner of a report left unsent: its message took the next row id, with its
+    line. Put back, the counter is back too, so the next report takes that id. The old line id
+    named the row by its id alone, so the new report's announcement found "report-3-whole" there
+    already: ``record`` kept the old line, which the desk had sent and settled, and the day report
+    was never sent, with no word (fails there: no line names the day report). Now the id names the
+    row by when it was made as well."""
+    close_the_day(rig)
+    orphan(rig, "brief", "20261110", ist_ms(20261110, "08:45:00"))
+    journal_db = rig.svc.settings.state_dir / "journal.db"
+    backup = tmp_path / "deploy-backup.db"
+    with contextlib.closing(sqlite3.connect(journal_db)) as live:  # the deploy's copy, ring stopped
+        with contextlib.closing(sqlite3.connect(backup)) as copy:
+            live.backup(copy)
+    rig.now = ist_ms(20261111, "17:30:00")  # the new release starts after the install
+    assert scenario(rig, lambda: reports.tell_unsent(rig.svc, rig.now)) == 1
+    (message,) = kept(rig, reports.UNSENT_KIND)
+    (told,) = [e for e in spool(rig) if e.fact("report") == str(message["id"])]
+
+    for side in ("-wal", "-shm", "-journal"):  # the rollback: the file put back, its sides gone
+        Path(f"{journal_db}{side}").unlink(missing_ok=True)
+    shutil.copyfile(backup, journal_db)
+    assert kept(rig, reports.UNSENT_KIND) == []  # the message's row went back; its line did not
+
+    rig.now = ist_ms(20261112, "15:50:00")  # the next report the journal makes
+    eod, _new = scenario(rig, lambda: reports.archive(
+        rig.svc, "eod", "20261111", "day report text", {}, rig.now))  # fmt: skip
+    assert eod == message["id"]  # the counter went back with the file: the same row id
+    lines = [e for e in spool(rig) if e.fact("report") == str(eod)]
+    assert [(e.id, e.fact("report_kind")) for e in lines] == [
+        (told.id, reports.UNSENT_KIND),  # the old line, left as it was (the desk settled it)
+        (f"report-{eod}-{row(rig, eod)['created_at']}-whole", "eod"),  # the new report's own
+    ]  # fmt: skip
 
 
 def test_nothing_is_judged_without_a_spool_or_before_its_oldest_line(rig):  # noqa: F811

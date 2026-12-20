@@ -16,10 +16,13 @@ M15.1, M15.2, M15.10; design 3.5 and 3.6 as amended by cross-design Y8 and Y22).
   a stop leaves no claim without its line.
 * **The announcement** is one line in the journal's spool for the alerts' report desk
   (``ops/events.py``): its id, src ``journal``, kind ``report``, the report's id, its kind and the
-  sha256 of its file, never its text (Y8). The id names the announcement, ``report-<id>-part`` or
-  ``report-<id>-whole``, not the build, so a try after a stop that left the line without its
-  claim writes the same line again, which the spool takes as there already. The desk asks for
-  the text and the file with the delivery purpose and tells the outcome back (``delivery``).
+  sha256 of its file, never its text (Y8). The id names the announcement, not the build:
+  ``report-<id>-<made>-part`` or ``report-<id>-<made>-whole``, ``<made>`` being when the row was
+  made (v0.25.0 review L1: a journal.db put back with its id counter, by a rollback or a restore,
+  must never give a new report the id of a line the spool already holds). So a try after a stop
+  that left the line without its claim writes the same line again, which the spool takes as there
+  already. The desk asks for the text and the file with the delivery purpose and tells the
+  outcome back (``delivery``).
 * **Telegram Markdown**: the text the desk sends goes through OpenAlgo's /notify in Markdown, so
   under the delivery purpose ``_``, ``*``, a backquote and ``[`` are escaped (a strategy name
   ``my_orb`` would otherwise turn into formatting); the archive and the page keep the plain text.
@@ -140,7 +143,8 @@ async def announce_once(service: Any, report_id: int, kind: str, sha256: str | N
         if before[0] is not None and not (before[1] and not partial):
             return False
         tx.touch("report", report_id, {"announced_ms": now, "announced_partial": partial}, now)
-        if not announce_report(service, report_id, kind, row["built_ms"], sha256, partial):
+        if not announce_report(service, report_id, kind, row["built_ms"], sha256, partial,
+                               row["created_at"]):  # fmt: skip
             raise _NoLine
         return True
 
@@ -151,11 +155,19 @@ async def announce_once(service: Any, report_id: int, kind: str, sha256: str | N
 
 
 def announce_report(service: Any, report_id: int, kind: str, built_ms: int,
-                    sha256: str | None, partial: bool) -> bool:  # fmt: skip
+                    sha256: str | None, partial: bool, made_ms: int | None = None) -> bool:  # fmt: skip
     """One line in the spool for the report desk: ids only, never the text (Y8). Its id names
     the announcement, the part period's or the whole's (at most one of each per report), never
-    the build, so the same announcement made again is the same line (``record`` keeps one)."""
-    event_id = f"report-{report_id}-{'part' if partial else 'whole'}"
+    the build, so the same announcement made again is the same line (``record`` keeps one).
+
+    ``made_ms`` is when the report's row was made (its ``created_at``), and both callers here pass
+    it: the id is then ``report-<id>-<made_ms>-part`` or ``-whole``. The row's id alone can name
+    two reports (v0.25.0 review L1): a deploy's rollback, or a restore from a backup, puts
+    journal.db back with its id counter and leaves the spool as it is, so the next report took
+    the id of a line already there, ``record`` kept that old line (which the desk had settled),
+    and the new report was never sent. Without ``made_ms`` the id keeps its old form."""
+    made = "" if made_ms is None else f"{made_ms}-"
+    event_id = f"report-{report_id}-{made}{'part' if partial else 'whole'}"
     done = record(
         spool_of(service),
         kind="report",
@@ -448,7 +460,8 @@ async def tell_unsent(service: Any, now: int) -> int:
                                     "rows": {"reports": [row["id"] for row in found]}},
                          now)  # fmt: skip
         tx.touch("report", made["id"], {"announced_ms": now, "announced_partial": False}, now)
-        if not announce_report(service, made["id"], UNSENT_KIND, now, None, False):
+        if not announce_report(service, made["id"], UNSENT_KIND, now, None, False,
+                               made["created_at"]):  # fmt: skip
             raise _NoLine
         return len(found)
 

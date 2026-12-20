@@ -176,6 +176,13 @@ page) and announced to the desk, which sends it once. A line that cannot be writ
 back, to be found at the next start. A report whose part period went and whose whole announcement
 was cut off reads as sent and is not found.
 
+A line names its report by the row's id and by when the row was made
+(`report-<id>-<made>-whole`, or `-part`). A deploy's rollback, or a restore from a backup, puts
+`journal.db` back with its id counter and leaves the spool as it is, so the next report can take
+the id of a row the rollback undid. With the id alone its line was taken as there already (the
+undone row's, which the desk had settled), and the report was never sent. Lines written before
+v0.25.0 keep their old ids and are read as before.
+
 ## Units
 
 | what | unit | name |
