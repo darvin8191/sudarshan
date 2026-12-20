@@ -85,9 +85,10 @@ function toast(sentence: string, detail?: string): SandboxToast {
 
 /**
  * The request's contract as the order ticket's title names it ("NIFTY 25,900 CE · 15 Dec"), a
- * share or an index by its symbol; '' when it names none.
+ * share or an index by its symbol; '' when it names none. The in-app order alerts name an
+ * `order_update` frame's contract with it too (books/orderAlerts.ts).
  */
-function contractOf(request: SandboxRequest): string {
+export function contractOf(request: Pick<SandboxRequest, 'symbol' | 'exchange'>): string {
   const symbol = text(request.symbol)
   return symbol ? (contractInWords(symbol, text(request.exchange).toUpperCase()) ?? symbol) : ''
 }
@@ -210,6 +211,31 @@ export function sandboxOrderToast(
   if (said) return said
   const id = idLine(request, answer)
   return id ? toast('Sandbox: order placed', id) : null
+}
+
+/**
+ * v0.25.0: a page's own toast for an order it placed in Live (Holdings' Buy more and Sell read
+ * "Order 2612... placed", the id first): "Order placed: sell 10 SBIN at market", a stop as a
+ * stop, in the words the sandbox's toast uses. Null when the order names no side or no symbol.
+ * In Analyze mode a page says nothing of its own: the sandbox's toast says the same thing.
+ */
+export function placedToast(order: SandboxRequest): SandboxToast | null {
+  const said = described(order)
+  return said ? toast(`${said.stop ? 'Stop' : 'Order'} placed: ${said.words}`) : null
+}
+
+/**
+ * v0.25.0: the one toast an order refused in Analyze mode shows. The order ticket says the
+ * refusal from its answer and the sandbox from its `analyzer_update`, both with `sandboxRefusal`
+ * and this id, so it shows once, whichever comes first (it showed twice). Keyed on what both
+ * carry alike: the server passes the request on as its schema read it (a whole quantity, a
+ * missing price as 0), so only the contract, the side and the quantity.
+ */
+export function refusalToastId(request: SandboxRequest): string {
+  const quantity = aboveZero(request.quantity)
+  const parts = [text(request.exchange).toUpperCase(), text(request.symbol)]
+  parts.push(text(request.action).toUpperCase(), quantity === null ? '' : String(quantity))
+  return `sandbox-refusal:${parts.join(':')}`
 }
 
 /** The symbol as a whole word of a sentence, never inside a longer one (FINNIFTY... for NIFTY...). */

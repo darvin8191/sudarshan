@@ -149,7 +149,7 @@ describe('describeOrderUpdate', () => {
     expect(describeOrderUpdate(frame({}))).toMatchObject({
       kind: 'filled',
       sandbox: false,
-      title: 'Filled · BUY 65 NIFTY28OCT2525900CE',
+      title: 'Filled · BUY 65 NIFTY 25,900 CE · 28 Oct 2025',
       description: '65 filled at ₹123.45 average',
     })
   })
@@ -161,7 +161,7 @@ describe('describeOrderUpdate', () => {
       )
     ).toMatchObject({
       kind: 'partial',
-      title: 'Partly filled · BUY NIFTY28OCT2525900CE',
+      title: 'Partly filled · BUY NIFTY 25,900 CE · 28 Oct 2025',
       description: '30 of 65 filled at ₹123.40 average',
     })
   })
@@ -176,7 +176,7 @@ describe('describeOrderUpdate', () => {
     )
     expect(refused).toMatchObject({
       kind: 'rejected',
-      title: 'Rejected · BUY 65 NIFTY28OCT2525900CE',
+      title: 'Rejected · BUY 65 NIFTY 25,900 CE · 28 Oct 2025',
       description: 'Broker says: Insufficient funds. Required margin is 12,500.',
     })
     expect(
@@ -197,7 +197,7 @@ describe('describeOrderUpdate', () => {
       describeOrderUpdate(frame({ order_status: 'cancelled', filled_quantity: 30 }))
     ).toMatchObject({
       kind: 'cancelled',
-      title: 'Cancelled · BUY 65 NIFTY28OCT2525900CE',
+      title: 'Cancelled · BUY 65 NIFTY 25,900 CE · 28 Oct 2025',
       description: 'Cancelled at Upstox, not from this screen. 30 of 65 had filled.',
     })
   })
@@ -215,7 +215,7 @@ describe('describeOrderUpdate', () => {
 
   it('labels every alert "Sandbox" in Analyze mode, where the sandbox speaks, not the broker', () => {
     const fill = describeOrderUpdate(frame({ mode: 'analyze' }))
-    expect(fill?.title).toBe('Sandbox · Filled · BUY 65 NIFTY28OCT2525900CE')
+    expect(fill?.title).toBe('Sandbox · Filled · BUY 65 NIFTY 25,900 CE · 28 Oct 2025')
     expect(fill?.sandbox).toBe(true)
     expect(
       describeOrderUpdate(
@@ -228,6 +228,39 @@ describe('describeOrderUpdate', () => {
     ).toBe('Sandbox says: Order price out of range')
   })
 
+  it('names a contract in words, as the order ticket does, in Live and in the sandbox alike', () => {
+    // v0.25.0: it read "Sandbox · Filled · BUY 130 NIFTY15DEC2625900CE", a code, right after the
+    // sandbox's own toast had named the contract in words.
+    const call = { symbol: 'NIFTY27OCT2625900CE', exchange: 'NFO' }
+    expect(describeOrderUpdate(frame(call))?.title).toBe('Filled · BUY 65 NIFTY 25,900 CE · 27 Oct')
+    expect(describeOrderUpdate(frame({ ...call, mode: 'analyze' }))?.title).toBe(
+      'Sandbox · Filled · BUY 65 NIFTY 25,900 CE · 27 Oct'
+    )
+    expect(
+      describeOrderUpdate(frame({ ...call, order_status: 'open', filled_quantity: 30 }))?.title
+    ).toBe('Partly filled · BUY NIFTY 25,900 CE · 27 Oct')
+    expect(
+      describeOrderUpdate(frame({ ...call, order_status: 'rejected', filled_quantity: 0 }))?.title
+    ).toBe('Rejected · BUY 65 NIFTY 25,900 CE · 27 Oct')
+    expect(
+      describeOrderUpdate(frame({ ...call, order_status: 'cancelled', filled_quantity: 0 }))?.title
+    ).toBe('Cancelled · BUY 65 NIFTY 25,900 CE · 27 Oct')
+    // A future, and a contract of another year, as the ticket's title says them.
+    const future = { symbol: 'BANKNIFTY29DEC26FUT', exchange: 'NFO', quantity: 30 }
+    expect(describeOrderUpdate(frame({ ...future, filled_quantity: 30 }))?.title).toBe(
+      'Filled · BUY 30 BANKNIFTY FUT · 29 Dec'
+    )
+    expect(describeOrderUpdate(frame({}))?.title).toBe(
+      'Filled · BUY 65 NIFTY 25,900 CE · 28 Oct 2025'
+    )
+    // A share and an index keep their symbol; an order with none, its id.
+    const share = { symbol: 'SBIN', exchange: 'NSE', quantity: 10, filled_quantity: 10 }
+    expect(describeOrderUpdate(frame(share))?.title).toBe('Filled · BUY 10 SBIN')
+    expect(describeOrderUpdate(frame({ symbol: '', exchange: '' }))?.title).toBe(
+      'Filled · BUY 65 order 251020000598204'
+    )
+  })
+
   it('stays quiet for an order that is only placed, modified or waiting for its trigger', () => {
     for (const order_status of ['open', 'trigger pending', 'put order req received', '']) {
       expect(describeOrderUpdate(frame({ order_status, filled_quantity: 0 }))).toBeNull()
@@ -237,7 +270,7 @@ describe('describeOrderUpdate', () => {
 
   it('never shows a code or an endpoint: only words, figures and the symbol', () => {
     const fill = describeOrderUpdate(frame({ action: 'SELL', quantity: '1,300' }))
-    expect(fill?.title).toBe('Filled · SELL 1,300 NIFTY28OCT2525900CE')
+    expect(fill?.title).toBe('Filled · SELL 1,300 NIFTY 25,900 CE · 28 Oct 2025')
     expect(`${fill?.title} ${fill?.description}`).not.toMatch(
       /order_update|status|null|undefined|\//
     )
@@ -269,10 +302,14 @@ describe('installOrderAlerts', () => {
     again()
 
     expect(toast.success).toHaveBeenCalledTimes(1)
-    expect(toast.success).toHaveBeenCalledWith('Filled · BUY 65 NIFTY28OCT2525900CE', 'orders', {
-      description: '10:12:31 · 65 filled at ₹123.45 average',
-      duration: 6000,
-    })
+    expect(toast.success).toHaveBeenCalledWith(
+      'Filled · BUY 65 NIFTY 25,900 CE · 28 Oct 2025',
+      'orders',
+      {
+        description: '10:12:31 · 65 filled at ₹123.45 average',
+        duration: 6000,
+      }
+    )
     expect(chime.played).toEqual(['filled'])
   })
 
@@ -300,10 +337,14 @@ describe('installOrderAlerts', () => {
       })
     )
 
-    expect(toast.error).toHaveBeenCalledWith('Rejected · BUY 65 NIFTY28OCT2525900CE', 'orders', {
-      description: '10:12:31 · Broker says: RMS: margin exceeds',
-      duration: 12000,
-    })
+    expect(toast.error).toHaveBeenCalledWith(
+      'Rejected · BUY 65 NIFTY 25,900 CE · 28 Oct 2025',
+      'orders',
+      {
+        description: '10:12:31 · Broker says: RMS: margin exceeds',
+        duration: 12000,
+      }
+    )
     expect(chime.played).toEqual(['rejected'])
   })
 
@@ -313,7 +354,7 @@ describe('installOrderAlerts', () => {
     socket.fire('order_update', frame({ mode: 'analyze' }))
 
     expect(toast.success).toHaveBeenCalledWith(
-      'Sandbox · Filled · BUY 65 NIFTY28OCT2525900CE',
+      'Sandbox · Filled · BUY 65 NIFTY 25,900 CE · 28 Oct 2025',
       'analyzer',
       expect.anything()
     )
@@ -351,7 +392,7 @@ describe('installOrderAlerts', () => {
 
     vi.advanceTimersByTime(CANCEL_SETTLE_MS)
     expect(toast.warning).toHaveBeenCalledTimes(1)
-    expect(toast.warning.mock.calls[0][0]).toBe('Cancelled · BUY 65 NIFTY28OCT2525900CE')
+    expect(toast.warning.mock.calls[0][0]).toBe('Cancelled · BUY 65 NIFTY 25,900 CE · 28 Oct 2025')
 
     // A cancel the app asked for long ago no longer quiets the broker's.
     noteAppCancelEvent('cancel_order_event', { orderid: '5', status: 'success', mode: 'live' })
