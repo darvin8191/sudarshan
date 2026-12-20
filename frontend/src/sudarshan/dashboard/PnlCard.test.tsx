@@ -318,13 +318,31 @@ describe('PnlCard, live', () => {
     vi.useFakeTimers()
     vi.setSystemTime(at('2026-11-16', '09:05'))
     const facts = readDayFacts(serverFacts('2026-11-16'))
+    const share = position({ symbol: 'SBIN', exchange: 'NSE', product: 'CNC', quantity: 10 })
     const { container, rerender } = render(
-      card([position()], {}, { marketOpen: () => false, dayFacts: facts })
+      card([share], {}, { marketOpen: () => false, dayFacts: facts })
     )
     expect(line(container)).toHaveAttribute('data-feed', 'pre-open')
     expect(line(container)).toHaveTextContent('Pre-open · opens 09:15')
-    // With nothing held the card says the same.
+    // With nothing held the card says the same: it follows the cash market.
     rerender(card([], {}, { marketOpen: () => false, dayFacts: facts }))
+    expect(line(container)).toHaveTextContent('Pre-open · opens 09:15')
+  })
+
+  // v0.25.0 phone review L3: F&O has no pre-open, so a card of F&O positions follows the options'
+  // own hours, as the strip under an index chart does.
+  it('with F&O positions only, says Market closed in the cash pre-open, never Pre-open', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(at('2026-11-16', '09:05'))
+    const facts = readDayFacts(serverFacts('2026-11-16'))
+    const { container, rerender } = render(
+      card([position()], {}, { marketOpen: () => false, dayFacts: facts })
+    )
+    expect(line(container)).toHaveAttribute('data-feed', 'closed')
+    expect(line(container)).toHaveTextContent('Market closed')
+    // A share beside the option: the share's market is in its pre-open.
+    const share = position({ symbol: 'SBIN', exchange: 'NSE', product: 'CNC', quantity: 10 })
+    rerender(card([position(), share], {}, { marketOpen: () => false, dayFacts: facts }))
     expect(line(container)).toHaveTextContent('Pre-open · opens 09:15')
   })
 
