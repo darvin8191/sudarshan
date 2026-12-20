@@ -971,3 +971,98 @@ for (const screen of [
       })
   })
 }
+
+
+/**
+ * v0.25.0 (left by the v0.24.0 phone review): the total card is read as it reads. Its actions
+ * float at its top right, and the float came first in the page, so a screen reader met "Kill
+ * switch" and "Exit all" before "Total P&L". Now the label, the count and the figure come first
+ * and the actions after, drawn exactly where the float stands: the look is unchanged, except
+ * where the kill switch's button and Exit all left the label 9 px (320 px, and 360 px with Larger
+ * text) and it ran under the button: there the two stack, as "Kill switch on" and Exit all do.
+ */
+for (const screen of [
+  { name: '360 x 800', width: 360, height: 800, larger: false },
+  { name: '360 x 800 with Larger text', width: 360, height: 800, larger: true },
+  { name: '320 x 640', width: 320, height: 640, larger: false },
+  { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true },
+]) {
+  test.describe(`the total card, ${screen.name} (N14.5)`, () => {
+    test.use({ viewport: { width: screen.width, height: screen.height }, hasTouch: true, isMobile: true })
+    for (const kill of ['none', 'off', 'on'] as const)
+      test(`a screen reader reads the total first; the actions stand clear of the label${kill === 'none' ? '' : `, kill switch ${kill}`}`, async ({ page }, info) => {
+        if (screen.larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+        await serve(page, [BOUGHT], POSITION)
+        // The guard's state, as the server words it: on the Live book, the switch off or on.
+        if (kill !== 'none')
+          await page.route('**/sudarshan/risk/state*', (route) =>
+            route.fulfill(
+              json({ status: 'success', data: { stage: 'on', kill_switch: { known: true, on: kill === 'on' }, daily: {} } })
+            )
+          )
+        await page.goto('/positions')
+        const summary = page.getByRole('region', { name: 'Total P&L' })
+        const switchLine =
+          kill === 'off' ? '- button "Kill switch"' : kill === 'on' ? '- link "Kill switch on"' : ''
+        await expect(summary.getByRole('button', { name: 'Exit all' })).toBeVisible()
+        if (kill === 'off') await expect(summary.getByRole('button', { name: 'Kill switch' })).toBeVisible()
+        if (kill === 'on') await expect(summary.getByRole('link', { name: 'Kill switch on' })).toBeVisible()
+        await expect(summary).toMatchAriaSnapshot(`
+          - region "Total P&L":
+            - heading "Total P&L" [level=2]
+            - text: 1 open position
+            - paragraph: +₹520.00
+            ${switchLine}
+            - button "Exit all"
+        `)
+        const found = await summary.evaluate((card) => {
+          const box = (el: Element) => el.getBoundingClientRect()
+          const real = box(card.querySelector('[data-actions]') as Element)
+          const float = box(card.querySelector('[data-actions-float]') as Element)
+          // The label's words as drawn (each run of text, line by line), and each action's box.
+          const label = card.querySelector('h2')?.parentElement as HTMLElement
+          const lines: DOMRect[] = []
+          const words = document.createTreeWalker(label, NodeFilter.SHOW_TEXT)
+          for (let text = words.nextNode(); text; text = words.nextNode()) {
+            if (!(text.textContent ?? '').trim()) continue
+            const range = document.createRange()
+            range.selectNodeContents(text)
+            lines.push(...[...range.getClientRects()].filter((r) => r.width > 0))
+          }
+          const edge = box(card)
+          const actions = [...(card.querySelector('[data-actions]') as Element).querySelectorAll('a, button')].map((el) => ({
+            name: (el.textContent ?? '').trim(),
+            box: box(el),
+            whole: (el as HTMLElement).scrollWidth <= (el as HTMLElement).clientWidth + 1,
+          }))
+          // Over by more than the round corner of a button can hide (4 px each way).
+          const cross = (a: DOMRect, b: DOMRect) =>
+            a.left < b.right - 4 && b.left < a.right - 4 && a.top < b.bottom - 4 && b.top < a.bottom - 4
+          const figure = box(card.querySelector('[data-figure]') as Element)
+          return {
+            placed: Math.max(
+              Math.abs(real.left - float.left),
+              Math.abs(real.top - float.top),
+              Math.abs(real.width - float.width),
+              Math.abs(real.height - float.height)
+            ),
+            under: actions.filter((each) => lines.some((line) => cross(line, each.box))).map((each) => each.name),
+            onFigure: actions.filter((each) => cross(figure, each.box)).map((each) => each.name),
+            small: actions.filter((each) => each.box.width < 48 || each.box.height < 48).map((each) => each.name),
+            cut: actions.filter((each) => !each.whole).map((each) => each.name),
+            outside: actions
+              .filter((each) => each.box.left < edge.left - 0.5 || each.box.right > edge.right + 0.5)
+              .map((each) => each.name),
+          }
+        })
+        info.annotations.push({ type: 'total card', description: JSON.stringify(found) })
+        await page.screenshot({ path: info.outputPath(`total-${screen.width}${screen.larger ? 'L' : ''}-${kill}.png`) })
+        expect(found.placed, 'the actions stand exactly where the float is').toBeLessThanOrEqual(0.5)
+        expect(found.under, 'no action over the label').toEqual([])
+        expect(found.onFigure, 'no action over the total').toEqual([])
+        expect(found.small, '48 dp targets').toEqual([])
+        expect(found.cut, 'their words whole').toEqual([])
+        expect(found.outside, 'inside the card').toEqual([])
+      })
+  })
+}
