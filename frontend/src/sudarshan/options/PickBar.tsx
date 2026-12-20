@@ -9,18 +9,55 @@
  * the chips two to a row, their words wrapping inside them, the three actions in one row, and
  * every target 48 px tall whatever the text size.
  *
+ * Below 360 px with Larger text it folds to one line (v0.24.0 phone review L6: the bar, the
+ * chain's own and the app bar left 3 rows of a 320 x 640 screen): how many legs are picked, and
+ * Chart, Payoff and Clear. A tap on the count shows the chips under that line, another folds them
+ * away. Every other size draws the bar as before.
+ *
  * Nothing here orders anything: the chips only say what the chart and the payoff are drawn for.
  */
-import { Minus, Plus } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { ChevronDown, ChevronUp, Minus, Plus } from 'lucide-react'
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router'
 import { cn } from '@/lib/utils'
 import { type ComboLeg, MIN_LEGS } from '@/sudarshan/chart/combination'
 import { formatAmount } from '@/sudarshan/dashboard/format'
+import { useTextSize } from '@/sudarshan/displaySize'
 import { useHeaderHeight } from '@/sudarshan/layout/headerHeight'
 import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
 import { legWords, MAX_LOTS, type Pick, payoffPath } from './payoff'
 import { useSheets } from './sheets'
+
+/**
+ * The narrow screen theme.css pairs with Larger text: under 360 px, read against the browser's own
+ * 16 px, so the text size does not move it.
+ */
+export const NARROW_QUERY = '(width < 22.5rem)'
+
+function narrowList(): MediaQueryList | null {
+  try {
+    return typeof window.matchMedia === 'function' ? window.matchMedia(NARROW_QUERY) : null
+  } catch {
+    return null
+  }
+}
+
+function onNarrowChange(change: () => void): () => void {
+  const list = narrowList()
+  list?.addEventListener?.('change', change)
+  return () => list?.removeEventListener?.('change', change)
+}
+
+/** Below 360 px with Larger text: the bar folds. A browser that cannot say keeps it whole. */
+export function useFoldedBar(): boolean {
+  const text = useTextSize()
+  const narrow = useSyncExternalStore(
+    onNarrowChange,
+    () => narrowList()?.matches === true,
+    () => false
+  )
+  return narrow && text === 'large'
+}
 
 const BUTTON =
   'inline-flex min-h-12 min-w-12 items-center justify-center rounded-[0.875rem] px-3 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring'
@@ -72,76 +109,125 @@ export function PickBar({
   }, [openKey])
   const lot = open ? lotOf(open) : null
   const under = useHeaderHeight()
+  // L6: folded below 360 px with Larger text, until the count is tapped; a tap folds it again.
+  const fold = useFoldedBar()
+  const [chipsShown, setChipsShown] = useState(false)
+  const folded = fold && !chipsShown
+  const chipsId = useId()
+  const together = onCombine !== undefined && picks.length >= MIN_LEGS
+  const chips = (
+    <ul id={chipsId} aria-label="Picked legs" hidden={folded} className="grid grid-cols-2 gap-1">
+      {picks.map((each) => (
+        <li key={keyOf(each)} className="min-w-0">
+          <button
+            type="button"
+            data-pick-chip={each.symbol}
+            aria-haspopup="dialog"
+            onClick={() => sheets.open({ sheet: 'pick', key: keyOf(each) })}
+            className={cn(
+              IN_BAR,
+              'w-full flex-wrap gap-x-1 border border-input bg-card font-bold hover:bg-accent'
+            )}
+          >
+            <span className="whitespace-nowrap">
+              <span className={SIDE_INK[each.side]}>{each.side === 1 ? 'Buy' : 'Sell'}</span>{' '}
+              {legWords(each).split(' ').slice(1, 3).join(' ')}
+            </span>{' '}
+            <span className="whitespace-nowrap">
+              {legWords(each).split(' ').slice(3).join(' ')}
+            </span>
+            <span className="sr-only">, change side or lots</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+  const actions = (
+    <div className="flex items-stretch gap-1">
+      {fold && (
+        <button
+          type="button"
+          aria-expanded={!folded}
+          aria-controls={chipsId}
+          onClick={() => setChipsShown((shown) => !shown)}
+          className={cn(
+            IN_BAR,
+            'shrink-0 gap-1 border border-input bg-card px-1.5 font-bold whitespace-nowrap hover:bg-accent'
+          )}
+        >
+          {folded ? (
+            <ChevronDown aria-hidden="true" className="size-4 shrink-0" />
+          ) : (
+            <ChevronUp aria-hidden="true" className="size-4 shrink-0" />
+          )}
+          {picks.length} {picks.length === 1 ? 'leg' : 'legs'}{' '}
+          <span className="sr-only">picked</span>
+        </button>
+      )}
+      {together && (
+        <button
+          type="button"
+          onClick={() =>
+            onCombine(
+              picks.map((each) => ({
+                exchange: each.exchange,
+                symbol: each.symbol,
+                side: each.side,
+                ratio: each.lots,
+              }))
+            )
+          }
+          className={cn(
+            IN_BAR,
+            'min-w-0 flex-1 bg-primary text-primary-foreground',
+            fold && 'px-1.5'
+          )}
+        >
+          {fold ? (
+            <>
+              Chart <span className="sr-only">together</span>
+            </>
+          ) : (
+            'Chart together'
+          )}
+        </button>
+      )}
+      <Link
+        to={payoffPath({ picks })}
+        className={cn(
+          IN_BAR,
+          'flex-1',
+          fold && 'px-1.5',
+          together
+            ? 'border border-input bg-card text-primary hover:bg-accent'
+            : 'bg-primary text-primary-foreground'
+        )}
+      >
+        Payoff
+      </Link>
+      <button
+        type="button"
+        onClick={() => onChange([])}
+        className={cn(IN_BAR, 'text-primary hover:bg-accent', fold && 'px-1.5')}
+      >
+        Clear
+      </button>
+    </div>
+  )
   return (
     <div
       data-picked-bar="true"
+      data-folded={folded || undefined}
       style={{ top: under }}
-      className="sticky z-10 flex flex-col gap-1 rounded-[0.875rem] border bg-card px-2 py-1 shadow-[var(--shadow-card)]"
+      className={cn(
+        'sticky z-10 flex flex-col gap-1 rounded-[0.875rem] border bg-card px-2 shadow-[var(--shadow-card)]',
+        fold ? 'py-0.5' : 'py-1'
+      )}
     >
-      <ul aria-label="Picked legs" className="grid grid-cols-2 gap-1">
-        {picks.map((each) => (
-          <li key={keyOf(each)} className="min-w-0">
-            <button
-              type="button"
-              data-pick-chip={each.symbol}
-              aria-haspopup="dialog"
-              onClick={() => sheets.open({ sheet: 'pick', key: keyOf(each) })}
-              className={cn(
-                IN_BAR,
-                'w-full flex-wrap gap-x-1 border border-input bg-card font-bold hover:bg-accent'
-              )}
-            >
-              <span className="whitespace-nowrap">
-                <span className={SIDE_INK[each.side]}>{each.side === 1 ? 'Buy' : 'Sell'}</span>{' '}
-                {legWords(each).split(' ').slice(1, 3).join(' ')}
-              </span>{' '}
-              <span className="whitespace-nowrap">
-                {legWords(each).split(' ').slice(3).join(' ')}
-              </span>
-              <span className="sr-only">, change side or lots</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      <div className="flex items-stretch gap-1">
-        {onCombine && picks.length >= MIN_LEGS && (
-          <button
-            type="button"
-            onClick={() =>
-              onCombine(
-                picks.map((each) => ({
-                  exchange: each.exchange,
-                  symbol: each.symbol,
-                  side: each.side,
-                  ratio: each.lots,
-                }))
-              )
-            }
-            className={cn(IN_BAR, 'min-w-0 flex-1 bg-primary text-primary-foreground')}
-          >
-            Chart together
-          </button>
-        )}
-        <Link
-          to={payoffPath({ picks })}
-          className={cn(
-            IN_BAR,
-            'flex-1',
-            onCombine && picks.length >= MIN_LEGS
-              ? 'border border-input bg-card text-primary hover:bg-accent'
-              : 'bg-primary text-primary-foreground'
-          )}
-        >
-          Payoff
-        </Link>
-        <button
-          type="button"
-          onClick={() => onChange([])}
-          className={cn(IN_BAR, 'text-primary hover:bg-accent')}
-        >
-          Clear
-        </button>
-      </div>
+      {/* Folded, the line comes first and the chips under it, so the count stays under the
+          finger that tapped it; whole, the chips come first, as they always have. */}
+      {fold ? actions : chips}
+      {fold ? chips : actions}
       <BottomSheet
         open={open !== null}
         onOpenChange={(shown) => {
