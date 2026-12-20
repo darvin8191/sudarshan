@@ -372,8 +372,12 @@ export function useSocket() {
         message = refused?.text ?? ''
         detail = refused?.detail
         // SUDARSHAN v0.25.0: a plain order's refusal shares one toast with the order ticket's own
-        // answer to it (books/sandboxToast.ts), which said the same sentence a second time.
-        if (!apiType || apiType === 'placeorder') toastId = refusalToastId(data.request)
+        // answer to it (books/sandboxToast.ts), which said the same sentence a second time. Only
+        // an order that names its contract: two of the engine's own updates naming none would
+        // otherwise take one toast between them.
+        if ((!apiType || apiType === 'placeorder') && data.request.symbol) {
+          toastId = refusalToastId(data.request)
+        }
       } else if (isPassiveMonitoring) {
         // SUDARSHAN v0.25.0: a read is not an order; a status read said "Order Placed - ID: ...".
         return

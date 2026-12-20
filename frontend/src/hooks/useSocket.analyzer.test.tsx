@@ -109,9 +109,8 @@ describe('a refused order in Analyze mode', () => {
   it('shows the sentence alone when the order names no symbol, still in the error style', () => {
     renderHook(() => useSocket(), { wrapper })
     analyzerUpdate(undefined, 'The kill switch is on.')
-    expect(world.toast.error).toHaveBeenCalledWith('The kill switch is on.', {
-      id: 'sandbox-refusal:::BUY:',
-    })
+    // v0.25.0: no shared toast for an order that names no contract; the ticket's always does.
+    expect(world.toast.error).toHaveBeenCalledWith('The kill switch is on.')
   })
 })
 
