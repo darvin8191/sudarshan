@@ -1,7 +1,9 @@
 /**
  * The dock's SUDARSHAN parts (v0.25.0): what its positions say is held, handed to the terminal's
- * tickets through the bridge (`sudarshan/ticket/held.ts`), with no read of its own.
+ * tickets through the bridge (`sudarshan/ticket/held.ts`), with no read of its own; and its Modify,
+ * sent through the modify hold (`sudarshan/books/modifyHold.ts`) as every other screen sends one.
  */
+import { AxiosError } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const api = vi.hoisted(() => ({
@@ -14,9 +16,17 @@ vi.mock('@/api/trading', () => ({ tradingApi: api }))
 vi.mock('@/hooks/useLivePrice', () => ({
   useLivePrice: (items: unknown[]) => ({ data: items, isLive: false }),
 }))
+const toast = vi.hoisted(() => ({
+  success: vi.fn(),
+  error: vi.fn(),
+  warning: vi.fn(),
+  info: vi.fn(),
+}))
+vi.mock('@/utils/toast', () => ({ showToast: toast }))
 
 import { useThemeStore } from '@/stores/themeStore'
-import { act, cleanup, render, waitFor } from '@/test/test-utils'
+import { resetSentForTests } from '@/sudarshan/books/sent'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@/test/test-utils'
 import type { ChartOrderBridge } from './chartOrderBridge'
 import { TradingDock } from './TradingDock'
 
@@ -39,6 +49,8 @@ function mount() {
 }
 
 beforeEach(() => {
+  resetSentForTests()
+  for (const each of Object.values(toast)) each.mockClear()
   useThemeStore.setState({ appMode: 'live' })
   api.getOrders.mockReset().mockResolvedValue({ status: 'success', data: { orders: [] } })
   api.getTrades.mockReset().mockResolvedValue({ status: 'success', data: [] })
@@ -81,5 +93,106 @@ describe('the dock’s positions, for the terminal’s tickets (v0.25.0)', () =>
     // The app's query client asks once more a second later before it calls the read failed.
     await waitFor(() => expect(bridge.current?.held?.().unread).toBe(true), { timeout: 4000 })
     expect(api.getPositions).toHaveBeenCalledTimes(2)
+  })
+})
+
+// SUDARSHAN M6.9 (v0.25.0): the dock's Modify keeps the hold the phone's Modify sheet keeps.
+describe('the dock’s Modify (v0.25.0)', () => {
+  const working = (quantity = 65) => ({
+    orderid: 'O1',
+    symbol: CE,
+    exchange: 'NFO',
+    action: 'BUY',
+    product: 'MIS',
+    pricetype: 'LIMIT',
+    quantity,
+    price: 100,
+    trigger_price: 0,
+    order_status: 'open',
+    timestamp: '10:00:00',
+  })
+  const HELD_SENDING =
+    'A change for this order is on its way: no answer yet. Wait for it before changing the order again.'
+
+  /** Opens Modify on the working order and types a quantity; the dialog stays open. */
+  async function change(to: string) {
+    fireEvent.click(await screen.findByRole('button', { name: `Modify order O1 for ${CE}` }))
+    const box = await screen.findByLabelText('Quantity')
+    fireEvent.change(box, { target: { value: to } })
+    return screen.getByRole('dialog')
+  }
+
+  beforeEach(() => {
+    api.getOrders.mockResolvedValue({ status: 'success', data: { orders: [working()] } })
+  })
+
+  it('sends one change, the body as before, and none while it is held, saying why', async () => {
+    let answer: (value: unknown) => void = () => {}
+    api.modifyOrder.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve
+      })
+    )
+    mount()
+    const dialog = await change('130')
+    fireEvent.click(screen.getByRole('button', { name: 'Modify' }))
+    await waitFor(() => expect(api.modifyOrder).toHaveBeenCalledTimes(1))
+    expect(JSON.stringify(api.modifyOrder.mock.calls[0])).toBe(
+      `["O1",{"symbol":"${CE}","exchange":"NFO","action":"BUY","product":"MIS","pricetype":"LIMIT","quantity":130,"price":100}]`
+    )
+    expect(dialog).toHaveTextContent(HELD_SENDING)
+    // Closed and opened again while the first change has no answer: said, and Modify is off.
+    fireEvent.click(screen.getByRole('button', { name: 'Keep as is' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    const again = await change('195')
+    expect(again).toHaveTextContent(HELD_SENDING)
+    expect(screen.getByRole('button', { name: 'Modify' })).toBeDisabled()
+    // Enter in the form sends nothing either, and says why.
+    fireEvent.submit(again.querySelector('form') as HTMLFormElement)
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(HELD_SENDING, 'orders'))
+    expect(api.modifyOrder).toHaveBeenCalledTimes(1)
+
+    // The answer comes (its form closes, as it always has) and the book read after it shows the
+    // order changed: the hold lets go, and the next change can be sent.
+    api.getOrders.mockResolvedValue({ status: 'success', data: { orders: [working(130)] } })
+    await act(async () => answer({ status: 'success', orderid: 'O1' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(api.getOrders.mock.calls.length).toBeGreaterThan(1))
+    const third = await change('260')
+    await waitFor(() => expect(third.querySelector('[data-testid="dock-modify-held"]')).toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: 'Modify' }))
+    await waitFor(() => expect(api.modifyOrder).toHaveBeenCalledTimes(2))
+  })
+
+  it('lets go at once after a refusal, said without its code', async () => {
+    api.modifyOrder.mockResolvedValue({ status: 'error', message: 'UDAPI100: Price out of range' })
+    mount()
+    await change('130')
+    fireEvent.click(screen.getByRole('button', { name: 'Modify' }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Price out of range', 'orders'))
+    // The form stays for another try, which is sent.
+    expect(screen.queryByTestId('dock-modify-held')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Modify' }))
+    await waitFor(() => expect(api.modifyOrder).toHaveBeenCalledTimes(2))
+  })
+
+  it('holds a change that got no answer as not confirmed, says so, and closes the form', async () => {
+    api.modifyOrder.mockRejectedValue(new AxiosError('timeout of 45000ms exceeded', 'ECONNABORTED'))
+    mount()
+    await change('130')
+    fireEvent.click(screen.getByRole('button', { name: 'Modify' }))
+    await waitFor(() =>
+      expect(toast.warning).toHaveBeenCalledWith(
+        'No answer came for this change: it may still be going through. Check the order in Orders before changing it again.',
+        'orders'
+      )
+    )
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(toast.error).not.toHaveBeenCalled()
+    const again = await change('195')
+    expect(again).toHaveTextContent(
+      'Change not confirmed: no answer came, and it may still be going through.'
+    )
+    expect(screen.getByRole('button', { name: 'Modify' })).toBeDisabled()
   })
 })

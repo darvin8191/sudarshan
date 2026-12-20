@@ -79,6 +79,8 @@ export interface Blotter {
   /** SUDARSHAN M8.2 (v0.25.0): the positions book alone: read at least once, and the last read failed. */
   positionsRead: boolean
   positionsFailed: boolean
+  /** SUDARSHAN M6.9 (v0.25.0): the order book has been read at least once in this mode. */
+  ordersRead: boolean
 }
 
 export function useBlotter({ apiKey, appMode, enabled = true }: Options): Blotter {
@@ -226,6 +228,7 @@ export function useBlotter({ apiKey, appMode, enabled = true }: Options): Blotte
       refresh,
       positionsRead: positions !== undefined,
       positionsFailed: positionsQuery.isError,
+      ordersRead: orders !== undefined,
     }),
     [
       orders,

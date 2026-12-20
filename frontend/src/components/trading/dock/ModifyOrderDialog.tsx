@@ -18,6 +18,10 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { useThemeStore } from '@/stores/themeStore'
+// SUDARSHAN M6.9 (v0.25.0): the hold on a second change of an order, in the Modify sheet's words.
+import { modifyHeldWords } from '@/sudarshan/books/modifyHold'
+import { modifyMark, useSentMarks } from '@/sudarshan/books/sent'
 import type { DockOrder } from './blotter'
 
 export interface ModifyValues {
@@ -56,6 +60,12 @@ export function ModifyOrderDialog({ order, onOpenChange, onSubmit }: Props) {
     })
     setBusy(false)
   }, [order])
+
+  // SUDARSHAN M6.9 (v0.25.0): a change of this order on its way, or sent and not yet shown by
+  // the book, from this dialog or any other screen: said, and Modify stays off until it settles.
+  const sandbox = useThemeStore((s) => s.appMode) === 'analyzer'
+  const marks = useSentMarks()
+  const held = order ? modifyHeldWords(modifyMark(marks, sandbox, order.orderid)) : null
 
   const withPrice = order ? sendsPrice(order.pricetype) : false
   const withTrigger = order ? sendsTrigger(order.pricetype) : false
@@ -141,11 +151,16 @@ export function ModifyOrderDialog({ order, onOpenChange, onSubmit }: Props) {
               />
             </div>
           )}
+          {held && (
+            <p data-testid="dock-modify-held" className="text-[12px] text-muted-foreground">
+              {held}
+            </p>
+          )}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Keep as is
             </Button>
-            <Button type="submit" disabled={!valid || busy}>
+            <Button type="submit" disabled={!valid || busy || held !== null}>
               {busy ? 'Modifying' : 'Modify'}
             </Button>
           </DialogFooter>

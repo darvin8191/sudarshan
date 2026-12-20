@@ -14,6 +14,17 @@ import type { SearchRow } from '@/lib/trading/terminal'
 import { makeFormatCurrency } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
 import { useThemeStore } from '@/stores/themeStore'
+// SUDARSHAN M6.9 (v0.25.0): one change of a working order at a time, as on every other screen.
+import { modifyHeldNow, sendModifyHeld } from '@/sudarshan/books/modifyHold'
+import type { ModifyOutcome } from '@/sudarshan/books/orderSends'
+import {
+  answerBody,
+  answeredHeld,
+  heldText,
+  thrownOutcome,
+  withoutCode,
+} from '@/sudarshan/books/sendOutcome'
+import { noteModifyBook } from '@/sudarshan/books/sent'
 import { type HeldBook, heldMarks } from '@/sudarshan/ticket/held'
 import { showToast } from '@/utils/toast'
 import {
@@ -74,8 +85,17 @@ export function TradingDock({
   const appMode = useThemeStore((s) => s.appMode)
   const broker = useAuthStore((s) => s.user?.broker)
   const formatCurrency = useMemo(() => makeFormatCurrency(broker), [broker])
-  const { orders, positions, trades, isLoading, error, refresh, positionsRead, positionsFailed } =
-    useBlotter({ apiKey, appMode })
+  const {
+    orders,
+    positions,
+    trades,
+    isLoading,
+    error,
+    refresh,
+    positionsRead,
+    positionsFailed,
+    ordersRead,
+  } = useBlotter({ apiKey, appMode })
   const [modifying, setModifying] = useState<DockOrder | null>(null)
   // SUDARSHAN M8.2 (v0.25.0): what these positions say is held, for the product a ticket opened
   // in the terminal starts with (`sudarshan/ticket/held.ts`). No read of its own: the dock's book.
@@ -152,34 +172,65 @@ export function TradingDock({
 
   const cancelOrder = useCallback((order: DockOrder) => cancelDockOrder(order, actions), [actions])
 
+  // SUDARSHAN M6.9 (v0.25.0): each order book the dock reads tells the store of a change sent
+  // (`sudarshan/books/sent.ts`): one the book shows landed, ended or gone lets go. A book not read
+  // yet in this mode says nothing.
+  const sandbox = appMode === 'analyzer'
+  useEffect(() => {
+    if (ordersRead) noteModifyBook(sandbox, orders)
+  }, [orders, ordersRead, sandbox])
+
   const modifyOrder = useCallback(
     async (order: DockOrder, values: ModifyValues): Promise<boolean> => {
       if (refuse()) return false
-      let ok = false
-      try {
-        const res = await tradingApi.modifyOrder(order.orderid, {
-          symbol: order.symbol,
-          exchange: order.exchange,
-          action: order.action,
-          product: order.product,
-          pricetype: order.pricetype,
-          quantity: values.quantity,
-          ...(sendsPrice(order.pricetype) && { price: values.price }),
-          ...(sendsTrigger(order.pricetype) && { trigger_price: values.trigger_price }),
-        })
-        ok = res.status === 'success'
-        if (ok) {
-          if (appMode === 'live') showToast.success(`Order modified: ${order.orderid}`, 'orders')
-        } else if (appMode === 'live') {
-          showToast.error(res.message || 'Modify failed', 'orders')
+      // SUDARSHAN M6.9 (v0.25.0): sent through the modify hold (`sudarshan/books/modifyHold.ts`),
+      // as the phone's Modify sheet and the wide Orders dialog send: noted before anything is
+      // awaited, nothing sent while an earlier change of the order is held (the reason is said),
+      // and a change that may have gone held as not confirmed. The call and its body are as before.
+      const going = sendModifyHeld(sandbox, order, async (): Promise<ModifyOutcome> => {
+        try {
+          const res = await tradingApi.modifyOrder(order.orderid, {
+            symbol: order.symbol,
+            exchange: order.exchange,
+            action: order.action,
+            product: order.product,
+            pricetype: order.pricetype,
+            quantity: values.quantity,
+            ...(sendsPrice(order.pricetype) && { price: values.price }),
+            ...(sendsTrigger(order.pricetype) && { trigger_price: values.trigger_price }),
+          })
+          if (res.status === 'success') {
+            if (appMode === 'live') showToast.success(`Order modified: ${order.orderid}`, 'orders')
+            return 'sent'
+          }
+          const held = answeredHeld(res)
+          if (held) {
+            showToast.warning(heldText('modify', held, res), 'orders')
+            return held
+          }
+          if (appMode === 'live')
+            showToast.error(withoutCode(res.message) || 'Modify failed', 'orders')
+        } catch (e) {
+          const outcome = thrownOutcome(e)
+          if (outcome !== 'refused') {
+            showToast.warning(heldText('modify', outcome, answerBody(e)), 'orders')
+            return outcome
+          }
+          if (!handledGlobally(e)) showToast.error(apiErrorMessage(e), 'orders')
+        } finally {
+          refresh()
         }
-      } catch (e) {
-        if (!handledGlobally(e)) showToast.error(apiErrorMessage(e), 'orders')
+        return 'refused'
+      })
+      if (!going) {
+        const why = modifyHeldNow(sandbox, order.orderid)
+        if (why) showToast.warning(why, 'orders')
+        return false
       }
-      refresh()
-      return ok
+      // The form closes on anything but a refusal: a change that may have gone is in the book.
+      return (await going) !== 'refused'
     },
-    [refuse, appMode, handledGlobally, refresh]
+    [refuse, appMode, sandbox, handledGlobally, refresh]
   )
 
   const closePosition = useCallback((p: DockPosition) => closeDockPosition(p, actions), [actions])
