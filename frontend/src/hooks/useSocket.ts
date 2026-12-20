@@ -11,6 +11,8 @@ import { claimOrderSound } from '@/sudarshan/books/chime'
 import { installOrderAlerts, noteAppCancelEvent } from '@/sudarshan/books/orderAlerts'
 // SUDARSHAN TD6: a GTT set or changed in the sandbox says so, never "Order Placed".
 import { gttToast } from '@/sudarshan/books/protect/protect'
+// SUDARSHAN v0.25.0: a sandbox order's toast in a trader's words, the contract in words.
+import { sandboxOrderToast, sandboxRefusal } from '@/sudarshan/books/sandboxToast'
 // SUDARSHAN M6.9: Exit all's result shows once, whoever speaks first.
 import { EXIT_ALL_TOAST } from '@/sudarshan/books/sendOutcome'
 import { acquireSharedSocket, releaseSharedSocket } from '@/sudarshan/books/sharedSocket'
@@ -345,12 +347,13 @@ export function useSocket() {
       }
 
       let message = ''
+      // SUDARSHAN v0.25.0: the quieter line under it (books/sandboxToast.ts).
+      let detail: string | undefined
       let type: 'success' | 'error' | 'info' =
         data.response.status === 'success' ? 'success' : 'error'
 
       const action = data.request.action || ''
       const symbol = data.request.symbol || ''
-      const quantity = data.request.quantity || ''
       const orderid = data.response.orderid || data.request.orderid || ''
       const apiType = data.request.api_type || ''
       const gtt =
@@ -362,14 +365,20 @@ export function useSocket() {
         // SUDARSHAN: the server's own sentence and nothing in front of it, neither "Error:" (it
         // reads as a fault the trader caused when it is a limit the platform kept) nor the symbol,
         // which goes on the toast's second line; the symbol alone only when the server gave no
-        // sentence.
-        message = data.response.message || symbol
-      } else if (apiType === 'cancelorder') {
-        message = orderid ? `Order Cancelled - ID: ${orderid}` : 'Order Cancelled'
+        // sentence. v0.25.0: without an error code, and the contract in words.
+        const refused = sandboxRefusal(data.request, data.response)
+        message = refused?.text ?? ''
+        detail = refused?.detail
+      } else if (isPassiveMonitoring) {
+        // SUDARSHAN v0.25.0: a read is not an order; a status read said "Order Placed - ID: ...".
+        return
+      } else if (apiType === 'cancelorder' || apiType === 'modifyorder') {
+        // SUDARSHAN v0.25.0: "Order Cancelled - ID: ..." and "Order Modified - ID: ..." before.
+        const said = sandboxOrderToast(data.request, data.response)
+        message = said?.text ?? ''
+        detail = said?.detail
       } else if (apiType === 'cancelallorder') {
         message = data.response.message || 'All Orders Cancelled'
-      } else if (apiType === 'modifyorder') {
-        message = orderid ? `Order Modified - ID: ${orderid}` : 'Order Modified'
       } else if (apiType === 'closeposition') {
         message = data.response.message || 'Position Closed'
       } else if (gtt) {
@@ -388,29 +397,16 @@ export function useSocket() {
           return
         }
 
-        if (action && symbol) {
-          message = `${action} Order Placed for Symbol: ${symbol}`
-          if (quantity) message += `, Qty: ${quantity}`
-          if (orderid) message += `, Order ID: ${orderid}`
-
-          if (apiType === 'placesmartorder' && data.request.position_size) {
-            message += `, Size: ${data.request.position_size}`
-          }
-        } else if (orderid) {
-          message = `Order Placed - ID: ${orderid}`
-        } else {
-          return
-        }
+        // SUDARSHAN v0.25.0: it read "SELL Order Placed for Symbol: ..., Qty: 130, Order ID: ..."
+        // for a stop placed from a position (books/sandboxToast.ts says what it says now).
+        const said = sandboxOrderToast(data.request, data.response)
+        if (!said) return
+        message = said.text
+        detail = said.detail
       }
 
       if (message) {
-        showCategoryToast(
-          type,
-          message,
-          'analyzer',
-          gtt?.id,
-          data.response.status === 'error' ? refusedSymbol(message, symbol) : undefined
-        )
+        showCategoryToast(type, message, 'analyzer', gtt?.id, detail)
       }
     })
 

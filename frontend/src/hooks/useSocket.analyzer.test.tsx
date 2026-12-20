@@ -2,6 +2,10 @@
  * A refused order in Analyze mode (SUDARSHAN): the toast shows the server's own sentence after
  * the symbol, and never the word "Error", which reads as a fault the trader caused when it is
  * a limit the platform kept (the daily loss lock, the price band, the kill switch).
+ *
+ * v0.25.0 (the owner's Analyze session, 14 Dec): every sandbox order's toast is in a trader's
+ * words. A stop placed from a position read "SELL Order Placed for Symbol: NIFTY15DEC2625900CE,
+ * Qty: 130, Order ID: 26121442317723": a stop read as a plain sell, the contract as a code.
  */
 import { renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
@@ -119,5 +123,241 @@ describe('a smart order that sent nothing, in Live mode', () => {
       message: 'Positions Already Matched. No Action needed.',
     })
     expect(world.toast.info).toHaveBeenCalledWith('Positions Already Matched. No Action needed.')
+  })
+})
+
+/** An analyzer_update as the server sends it: the order's request and the sandbox's answer. */
+function fireAnalyzer(request: Record<string, unknown>, response: Record<string, unknown>) {
+  const fire = world.handlers.get('analyzer_update')?.[0]
+  expect(fire).toBeTypeOf('function')
+  fire?.({ request, response })
+}
+
+const CALL = 'NIFTY15DEC2625900CE'
+const ORDER_ID = '26121442317723'
+const CODES = ['Order Placed', 'Symbol:', 'Qty:', 'Order ID:', 'Size:', CALL, ORDER_ID]
+
+/** The one toast shown, by its style; fails when another style showed one too. */
+function onlyToast(style: 'success' | 'error' | 'info') {
+  for (const other of ['success', 'error', 'info'] as const) {
+    if (other !== style) expect(world.toast[other]).not.toHaveBeenCalled()
+  }
+  expect(world.toast[style]).toHaveBeenCalledTimes(1)
+  return world.toast[style].mock.calls[0] as [string, { description?: string }?]
+}
+
+describe('a sandbox order in a trader words (v0.25.0, 14 Dec Analyze session)', () => {
+  // The contract's year is named only when it is not this year's: India's date is fixed here.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-14T11:43:00+05:30') })
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('THE DEFECT: a stop placed from a position reads as a stop, the contract in words', () => {
+    renderHook(() => useSocket(), { wrapper })
+    // As place_order_service passes it on: the ticket's request (no api_type) and the answer.
+    fireAnalyzer(
+      {
+        strategy: 'Python',
+        symbol: CALL,
+        exchange: 'NFO',
+        action: 'SELL',
+        quantity: 130,
+        pricetype: 'SL',
+        product: 'NRML',
+        price: 81.65,
+        trigger_price: 82.5,
+      },
+      { status: 'success', orderid: ORDER_ID, mode: 'analyze' }
+    )
+    const [text, more] = onlyToast('success')
+    expect(text).toBe(
+      'Sandbox: stop placed, sell 130 NIFTY 25,900 CE · 15 Dec if the price falls to 82.50, limit 81.65'
+    )
+    // Nothing under it: the sentence names the order, and the id never leads.
+    expect(more).toBeUndefined()
+    for (const code of CODES) expect(text).not.toContain(code)
+  })
+
+  it('says a market order is at market and a limit order its limit', () => {
+    renderHook(() => useSocket(), { wrapper })
+    const order = { symbol: CALL, exchange: 'NFO', action: 'BUY', quantity: '130', product: 'MIS' }
+    fireAnalyzer(
+      { ...order, pricetype: 'MARKET', price: 0, trigger_price: 0 },
+      { status: 'success', orderid: ORDER_ID }
+    )
+    fireAnalyzer(
+      { ...order, pricetype: 'LIMIT', price: '102', trigger_price: 0 },
+      { status: 'success', orderid: '26121442317724' }
+    )
+    expect(world.toast.success.mock.calls).toEqual([
+      ['Sandbox: order placed, buy 130 NIFTY 25,900 CE · 15 Dec at market'],
+      ['Sandbox: order placed, buy 130 NIFTY 25,900 CE · 15 Dec, limit 102.00'],
+    ])
+  })
+
+  it('says a buy stop waits for the price to rise, a share by its symbol, a later year by name', () => {
+    renderHook(() => useSocket(), { wrapper })
+    fireAnalyzer(
+      {
+        symbol: CALL,
+        exchange: 'NFO',
+        action: 'BUY',
+        quantity: 65,
+        pricetype: 'SL-M',
+        trigger_price: 120,
+      },
+      { status: 'success', orderid: ORDER_ID }
+    )
+    fireAnalyzer(
+      { symbol: 'SBIN', exchange: 'NSE', action: 'BUY', quantity: 10, pricetype: 'MARKET' },
+      { status: 'success', orderid: ORDER_ID }
+    )
+    fireAnalyzer(
+      {
+        symbol: 'NIFTY29JUN2726000PE',
+        exchange: 'NFO',
+        action: 'SELL',
+        quantity: 1950,
+        pricetype: 'MARKET',
+      },
+      { status: 'success', orderid: ORDER_ID }
+    )
+    expect(world.toast.success.mock.calls).toEqual([
+      ['Sandbox: stop placed, buy 65 NIFTY 25,900 CE · 15 Dec if the price rises to 120.00'],
+      ['Sandbox: order placed, buy 10 SBIN at market'],
+      ['Sandbox: order placed, sell 1,950 NIFTY 26,000 PE · 29 Jun 2027 at market'],
+    ])
+  })
+
+  it('says a change as the order now stands, and a cancel without a code in its sentence', () => {
+    renderHook(() => useSocket(), { wrapper })
+    fireAnalyzer(
+      {
+        api_type: 'modifyorder',
+        orderid: ORDER_ID,
+        symbol: CALL,
+        exchange: 'NFO',
+        action: 'SELL',
+        product: 'NRML',
+        pricetype: 'SL',
+        quantity: 130,
+        price: 79.2,
+        trigger_price: 80,
+      },
+      { status: 'success', orderid: ORDER_ID, message: 'Order modified successfully' }
+    )
+    fireAnalyzer(
+      { api_type: 'cancelorder', orderid: ORDER_ID, strategy: 'Python' },
+      { status: 'success', orderid: ORDER_ID, message: 'Order cancelled successfully' }
+    )
+    expect(world.toast.success.mock.calls).toEqual([
+      [
+        'Sandbox: stop changed, sell 130 NIFTY 25,900 CE · 15 Dec if the price falls to 80.00, limit 79.20',
+      ],
+      // The cancel's event names no contract, so its order id follows, small, as the only clue.
+      ['Sandbox: order cancelled', { description: `Order ID ${ORDER_ID}` }],
+    ])
+  })
+
+  it('names what a smart order sent, never the alert quantity, and an exit as one', () => {
+    renderHook(() => useSocket(), { wrapper })
+    const alert = {
+      api_type: 'placesmartorder',
+      strategy: 'TradingView',
+      symbol: CALL,
+      exchange: 'NFO',
+      product: 'NRML',
+      pricetype: 'MARKET',
+      price: 0,
+      trigger_price: 0,
+    }
+    // An exit alert (position size 0): its request's quantity is the alert's own.
+    fireAnalyzer(
+      { ...alert, action: 'SELL', quantity: 65, position_size: 0 },
+      {
+        status: 'success',
+        orderid: ORDER_ID,
+        sent: { action: 'SELL', quantity: 130, closes: true },
+      }
+    )
+    fireAnalyzer(
+      { ...alert, action: 'BUY', quantity: 130, position_size: 130 },
+      { status: 'success', orderid: ORDER_ID, sent: { action: 'BUY', quantity: 65, closes: false } }
+    )
+    expect(world.toast.success.mock.calls).toEqual([
+      ['Sandbox: exit placed, sell 130 NIFTY 25,900 CE · 15 Dec at market'],
+      ['Sandbox: order placed, buy 65 NIFTY 25,900 CE · 15 Dec at market, for a position of 130'],
+    ])
+  })
+
+  it('says how many of a split order were placed', () => {
+    renderHook(() => useSocket(), { wrapper })
+    fireAnalyzer(
+      {
+        api_type: 'splitorder',
+        symbol: CALL,
+        exchange: 'NFO',
+        action: 'BUY',
+        quantity: 1950,
+        splitsize: 650,
+        pricetype: 'MARKET',
+        product: 'MIS',
+      },
+      {
+        status: 'success',
+        results: [
+          { status: 'success', orderid: '1' },
+          { status: 'success', orderid: '2' },
+          { status: 'error', message: 'Quantity must be in multiples of lot size 65' },
+        ],
+      }
+    )
+    const [text, more] = onlyToast('success')
+    expect(text).toBe('Sandbox: split order, buy 1,950 NIFTY 25,900 CE · 15 Dec at market')
+    expect(more).toEqual({ description: '2 of 3 orders placed' })
+  })
+
+  it("says nothing for a read of an order's status, which is not an order", () => {
+    renderHook(() => useSocket(), { wrapper })
+    // It read "Order Placed - ID: ..." for every status read in Analyze mode.
+    fireAnalyzer(
+      { api_type: 'orderstatus', orderid: ORDER_ID, strategy: 'Python' },
+      { status: 'success', mode: 'analyze', data: { orderid: ORDER_ID, order_status: 'complete' } }
+    )
+    expect(world.toast.success).not.toHaveBeenCalled()
+    expect(world.toast.info).not.toHaveBeenCalled()
+    expect(world.toast.error).not.toHaveBeenCalled()
+  })
+
+  it("shows a refusal's reason without an error code, the contract in words under it", () => {
+    renderHook(() => useSocket(), { wrapper })
+    fireAnalyzer(
+      { api_type: 'placeorder', symbol: CALL, exchange: 'NFO', action: 'BUY', quantity: 60 },
+      { status: 'error', message: 'Quantity must be in multiples of lot size 65', mode: 'analyze' }
+    )
+    fireAnalyzer(
+      { api_type: 'placeorder', symbol: CALL, exchange: 'NFO', action: 'BUY', quantity: 65 },
+      { status: 'error', message: 'UDAPI1150: The order quantity is above the freeze limit.' }
+    )
+    expect(world.toast.error.mock.calls).toEqual([
+      ['Quantity must be in multiples of lot size 65', { description: 'NIFTY 25,900 CE · 15 Dec' }],
+      [
+        'The order quantity is above the freeze limit.',
+        { description: 'NIFTY 25,900 CE · 15 Dec' },
+      ],
+    ])
+  })
+})
+
+describe('Live order toasts are not changed by the sandbox words', () => {
+  it('keeps the Live placed toast as it was (a pin: it passes before and after)', () => {
+    renderHook(() => useSocket(), { wrapper })
+    const fire = world.handlers.get('order_event')?.[0]
+    expect(fire).toBeTypeOf('function')
+    fire?.({ symbol: CALL, action: 'SELL', orderid: ORDER_ID, exchange: 'NFO', mode: 'live' })
+    expect(world.toast.error).toHaveBeenCalledWith(
+      `SELL Order Placed for Symbol: ${CALL}, Order ID: ${ORDER_ID}`
+    )
   })
 })
