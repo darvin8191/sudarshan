@@ -218,3 +218,100 @@ describe('the closing print after the cash close (review M1, M2)', () => {
     }
   })
 })
+
+/**
+ * SUDARSHAN (v0.25.0): the last session's closing window, which the server gives until the next
+ * session's pre-open begins. A chart opened after midnight, the next morning, on a weekend or a
+ * holiday holds history whose last candle may end at the 15:29 value; the closing value it shows
+ * then (a quote, stamped by the clock and put at the window's end, as the phone chart does, or the
+ * stream's own frame, stamped inside it) closes that candle, on every timeframe. From the next
+ * pre-open on nothing changes it.
+ */
+describe("the last session's closing window (v0.25.0)", () => {
+  const thu = '2026-12-10'
+  const fri = '2026-12-11'
+  const earlier = (): ClosingWindow => ({ from: at(thu, '15:30'), until: at(thu, '15:45') })
+  const today = (): ClosingWindow => ({ from: at(fri, '15:30'), until: at(fri, '15:45') })
+  /**
+   * The minute, five and fifteen minute candles end before 15:30, so the closing value needs the
+   * window to reach them; an hourly candle from 15:15 and a day bar already hold 15:45, and the
+   * phone chart's own tests cover them (they never had the value handed to them).
+   */
+  const BEFORE_CLOSE = LAST.filter(([interval]) => interval !== '1h')
+
+  function nextMorning(interval: string, last: string) {
+    const b = new LiveBarBuilder({ interval, session: nse(fri) })
+    b.seed(
+      { time: at(thu, last), open: 26000, high: 26010, low: 25990, close: 26004 },
+      at(fri, '08:45:00')
+    )
+    b.setClosing(today(), earlier())
+    return b
+  }
+
+  it.each(
+    BEFORE_CLOSE
+  )("Fri 11 Dec 08:45, %s: the closing value shown closes Thursday's %s candle, and opens none", (interval, last) => {
+    const b = nextMorning(interval, last)
+    const u = b.onTick({ time: earlier().until, price: 26031.5, polled: true })
+    expect(u?.bar).toMatchObject({ time: at(thu, last), close: 26031.5, high: 26031.5 })
+    expect(u?.isNew).toBe(false)
+    expect(b.current()?.time).toBe(at(thu, last))
+  })
+
+  it('the same value once more changes nothing, and the old builder had no such window', () => {
+    const b = nextMorning('5m', '15:25')
+    b.onTick({ time: at(thu, '15:44:49'), price: 26031.5 }) // the stream's own frame
+    const closed = b.current()
+    b.onTick({ time: earlier().until, price: 26031.5, polled: true })
+    expect(b.current()).toEqual(closed)
+    expect(closed?.close).toBe(26031.5)
+    // Today's window alone (the old answer) leaves Thursday's candle at the 15:29 value.
+    const plain = new LiveBarBuilder({ interval: '5m', session: nse(fri), closing: today() })
+    plain.seed({ time: at(thu, '15:25'), open: 26000, high: 26010, low: 25990, close: 26004 })
+    expect(plain.onTick({ time: earlier().until, price: 26031.5, polled: true })).toBeNull()
+  })
+
+  it('a frame of the closing value noted before the window was known: the window still closes the candle', () => {
+    const b = new LiveBarBuilder({ interval: '5m', session: nse(fri) })
+    b.seed({ time: at(thu, '15:25'), open: 26000, high: 26010, low: 25990, close: 26004 })
+    expect(b.onTick({ time: at(thu, '15:44:49'), price: 26031.5 })).toBeNull() // a shut market
+    b.setClosing(today(), earlier())
+    const u = b.onTick({ time: at(thu, '15:44:49'), price: 26031.5, polled: true })
+    expect(u?.bar).toMatchObject({ time: at(thu, '15:25'), close: 26031.5 })
+  })
+
+  it("after Thursday's window, and in Friday's pre-open, a value changes none of Thursday's candles", () => {
+    const b = nextMorning('5m', '15:25')
+    b.onTick({ time: earlier().until, price: 26031.5, polled: true })
+    const closed = b.current()
+    for (const [moment, price] of [
+      ['15:45:20', 26090],
+      ['15:46:05', 26100],
+    ] as const)
+      expect(b.onTick({ time: at(thu, moment), price, tradeTime: at(thu, moment) })).toBeNull()
+    expect(
+      b.onTick({ time: at(fri, '09:05:00'), price: 26080, tradeTime: at(fri, '09:05:00') })
+    ).toBeNull()
+    expect(b.current()).toEqual(closed)
+  })
+
+  it.each([
+    ['W', '2026-12-07'],
+    ['M', '2026-12-01'],
+  ])("%s: the period's close is Thursday's closing value, kept when history is read again", (interval, start) => {
+    const b = new LiveBarBuilder({ interval, session: nse(fri) })
+    const period = { time: at(start, '00:00'), open: 25500, high: 26010, low: 25400, close: 26004 }
+    b.seed(period, at(fri, '08:45:00'))
+    b.setClosing(today(), earlier())
+    const u = b.onTick({ time: earlier().until, price: 26031.5, polled: true })
+    expect(u?.bar).toMatchObject({ time: period.time, open: 25500, close: 26031.5, high: 26031.5 })
+    // History read again a minute later (a reconnect) still ends at the 15:29 value.
+    const merged = b.mergeSnapshot([{ ...period }], at(fri, '08:46:00'))
+    expect(merged.at(-1)).toMatchObject({ close: 26031.5, high: 26031.5, low: 25400 })
+    // Without the last session's window a day history holds is history's alone, as before.
+    const plain = new LiveBarBuilder({ interval, session: nse(fri), closing: today() })
+    plain.seed(period, at(fri, '08:45:00'))
+    expect(plain.onTick({ time: earlier().until, price: 26031.5, polled: true })).toBeNull()
+  })
+})

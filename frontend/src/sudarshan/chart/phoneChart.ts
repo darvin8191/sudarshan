@@ -46,7 +46,7 @@ import {
 } from '@/lib/trading/chartState'
 import { buildChartTheme, quietVolumeStyle, resolveCssColor } from '@/lib/trading/chartTheme'
 import { watchIstDay } from '@/lib/trading/dayWatch'
-import { instrumentSessionFor } from '@/lib/trading/instrumentSession'
+import { instrumentSessionFor, type LastClosingWindow } from '@/lib/trading/instrumentSession'
 import { lookbackDays } from '@/lib/trading/intervals'
 import {
   type ClosingWindow,
@@ -249,6 +249,8 @@ export class PhoneChart {
   private stopsAt: number | null = null
   /** SUDARSHAN (v0.25.0): today's closing window of the loaded instrument, from the server. */
   private closingWindow: ClosingWindow | null = null
+  /** SUDARSHAN (v0.25.0): the last session's, while no later session has begun. */
+  private lastClosingWindow: LastClosingWindow | null = null
   /** SUDARSHAN (v0.25.0): the newest price shown and its time (UTC seconds), stream or quote. */
   private lastPrice: { ltp: number; time: number } | null = null
   /** Stops the watch for the date in India to change (review N3). */
@@ -376,6 +378,7 @@ export class PhoneChart {
       this.streamed = false
       this.stopsAt = null
       this.closingWindow = null
+      this.lastClosingWindow = null
       this.lastPrice = null
     }
     this.sym = { symbol, exchange }
@@ -1331,11 +1334,14 @@ export class PhoneChart {
       })
       .then((found) => {
         if (this.destroyed || ticket !== this.ticket || !found) return
-        // A closing print after the cash close goes to the day's last candle.
-        if (builder && this.builder === builder) builder.setClosing(found.closing)
+        // A closing print after the cash close goes to the day's last candle; and (v0.25.0) the
+        // last session's, before any later session has begun, to that session's last candle.
+        if (builder && this.builder === builder)
+          builder.setClosing(found.closing, found.lastClosing)
         // SUDARSHAN (v0.25.0): an index's values after it are its closing value, never Real-time.
         this.status.setClosing(isQuoteOnly(exchange) ? found.closing : null)
         this.closingWindow = found.closing
+        this.lastClosingWindow = found.lastClosing
         this.closeFromLastPrice()
         if (found.stopsAt === null) {
           if (this.stopsAt !== null) {
@@ -1524,19 +1530,31 @@ export class PhoneChart {
   /**
    * SUDARSHAN (v0.25.0): a chart opened, or built again for another timeframe, after the day's
    * closing print came: history's last candle ends at the 15:29 trade, and the price shown since
-   * is the closing one. It closes that candle as the print itself would have, once.
+   * is the closing one. It closes that candle as the print itself would have, once. The same for
+   * the last session's candle on a chart opened after midnight, before the next pre-open, on a
+   * weekend or a holiday: until that pre-open begins, the price shown is still that session's
+   * closing value; from it the price is the new session's, and nothing changes an earlier day.
    */
   private closeFromLastPrice(): void {
     const last = this.lastPrice
-    const window = this.closingWindow
     const builder = this.builder
-    if (!last || !window || !builder || last.time < window.from) return
+    const window = last ? this.windowShowing(last.time) : null
+    if (!last || !window || !builder) return
     const update = builder.onTick({
       time: Math.min(last.time, window.until),
       price: last.ltp,
       polled: true,
     })
     if (update) this.applyLiveBar(update)
+  }
+
+  /** The closing window whose closing value a price shown at `time` (UTC seconds) is. */
+  private windowShowing(time: number): ClosingWindow | null {
+    const today = this.closingWindow
+    if (today && time >= today.from) return today
+    const earlier = this.lastClosingWindow
+    if (!earlier || time < earlier.from || earlier.holdsUntil === null) return null
+    return time < earlier.holdsUntil ? earlier : null
   }
 
   private onPrice(tick: {

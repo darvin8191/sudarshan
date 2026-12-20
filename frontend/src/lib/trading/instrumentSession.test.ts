@@ -36,12 +36,14 @@ describe('an instrument session facts (review M1, M2, M3)', () => {
       day: '2026-12-10',
       stopsAt: null,
       closing: { from: dec10(15, 30) / 1000, until: dec10(15, 45) / 1000 },
+      lastClosing: null,
       delivery: null,
     })
     expect(readInstrumentSession({ day: '2026-12-08', stops_at: 1_765_188_000_000 })).toEqual({
       day: '2026-12-08',
       stopsAt: 1_765_188_000_000,
       closing: null,
+      lastClosing: null,
       delivery: null,
     })
     // SUDARSHAN B7 (M5.21): a stock contract's delivery expiry, only as a date
@@ -54,6 +56,53 @@ describe('an instrument session facts (review M1, M2, M3)', () => {
     expect(
       readInstrumentSession({ day: 'd', closing: { from: dec10(15, 45), until: dec10(15, 30) } })
         ?.closing
+    ).toBeNull()
+  })
+
+  it("reads the last session's window, its day and when it stops holding, in chart seconds (v0.25.0)", () => {
+    const fri0900 = dec10(9, 0) + 86_400_000
+    const read = readInstrumentSession({
+      day: '2026-12-11',
+      stops_at: null,
+      closing: null,
+      last_closing: {
+        day: '2026-12-10',
+        from: dec10(15, 30),
+        until: dec10(15, 45),
+        holds_until: fri0900,
+      },
+    })
+    expect(read?.lastClosing).toEqual({
+      day: '2026-12-10',
+      from: dec10(15, 30) / 1000,
+      until: dec10(15, 45) / 1000,
+      holdsUntil: fri0900 / 1000,
+    })
+    // An unknown end, or one before the window's own: it holds for values stamped inside only.
+    for (const holds of [null, dec10(15, 40)])
+      expect(
+        readInstrumentSession({
+          day: '2026-12-11',
+          last_closing: {
+            day: '2026-12-10',
+            from: dec10(15, 30),
+            until: dec10(15, 45),
+            holds_until: holds,
+          },
+        })?.lastClosing?.holdsUntil
+      ).toBeNull()
+    // No day, or a window that cannot be read: none.
+    expect(
+      readInstrumentSession({
+        day: 'd',
+        last_closing: { from: dec10(15, 30), until: dec10(15, 45) },
+      })?.lastClosing
+    ).toBeNull()
+    expect(
+      readInstrumentSession({
+        day: 'd',
+        last_closing: { day: '2026-12-10', from: dec10(15, 45), until: dec10(15, 30) },
+      })?.lastClosing
     ).toBeNull()
   })
 
