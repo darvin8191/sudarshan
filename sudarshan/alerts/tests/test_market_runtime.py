@@ -118,6 +118,36 @@ def test_a_crossing_in_the_feed_reaches_telegram_once_and_is_recorded(alerts, qu
     asyncio.run(scenario())
 
 
+def test_a_price_frame_that_cannot_be_judged_is_logged_with_its_traceback(alerts, quick, caplog):
+    """v0.25.0 review L3: a fault judging a price frame was logged at ERROR with no traceback
+    (that went to a debug line, which the service never logs), so the line could not say where
+    it failed (fails there: no ``exc_info``). Now ERROR with the traceback, throttled: the next
+    bad frame in the window is counted, and the stream goes on."""
+
+    async def scenario():
+        clock = Clock(ist(2026, 10, 21, 10, 0))
+        async with FakeFeed(clock) as feed, FakeOpenAlgo() as notify:
+            settings = alerts(notify)
+            create(settings, clock())
+            rt, task = await started(settings, feed, clock)
+
+            def broken(*_args, **_kwargs):
+                raise RuntimeError("broken-tick")
+
+            rt.book.on_tick = broken
+            await trade(feed, clock, 99.95)
+            await trade(feed, clock, 100.05)
+            await wait_until(lambda: rt.stats["frames"] == 2)
+            await stopped(rt, task)
+
+    with caplog.at_level(logging.DEBUG):
+        asyncio.run(scenario())
+    faults = [r for r in caplog.records if "a price frame could not be judged" in r.getMessage()]
+    assert len(faults) == 1 and faults[0].levelno == logging.ERROR
+    assert faults[0].exc_info and "broken-tick" in str(faults[0].exc_info[1])
+    assert not [r for r in caplog.records if r.levelno < logging.ERROR and r.exc_info]
+
+
 def test_the_record_counts_the_messages_that_carried_a_fire(alerts, quick):
     """Alerts report L7: a delivery's attempts stayed 0. OpenAlgo fails the first message and
     takes the second: the fire's Telegram delivery is sent, after 2 attempts."""
