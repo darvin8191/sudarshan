@@ -1035,9 +1035,18 @@ for (const screen of [
             box: box(el),
             whole: (el as HTMLElement).scrollWidth <= (el as HTMLElement).clientWidth + 1,
           }))
-          // Over by more than the round corner of a button can hide (4 px each way).
           const cross = (a: DOMRect, b: DOMRect) =>
-            a.left < b.right - 4 && b.left < a.right - 4 && a.top < b.bottom - 4 && b.top < a.bottom - 4
+            a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5
+          // Where an action is what a finger meets over the label's words: points across each run
+          // of words, a pixel inside it, every 2 px along and at a quarter, half and three quarters
+          // of its height. A button's round corner over a word's box covers nothing there.
+          const covering = new Set<string>()
+          for (const line of lines)
+            for (let x = line.left + 1; x <= line.right - 1; x += 2)
+              for (const y of [0.25, 0.5, 0.75].map((part) => line.top + line.height * part)) {
+                const hit = document.elementFromPoint(x, y)?.closest('[data-actions] a, [data-actions] button')
+                if (hit) covering.add((hit.textContent ?? '').trim())
+              }
           const figure = box(card.querySelector('[data-figure]') as Element)
           return {
             placed: Math.max(
@@ -1046,7 +1055,7 @@ for (const screen of [
               Math.abs(real.width - float.width),
               Math.abs(real.height - float.height)
             ),
-            under: actions.filter((each) => lines.some((line) => cross(line, each.box))).map((each) => each.name),
+            under: [...covering],
             onFigure: actions.filter((each) => cross(figure, each.box)).map((each) => each.name),
             small: actions.filter((each) => each.box.width < 48 || each.box.height < 48).map((each) => each.name),
             cut: actions.filter((each) => !each.whole).map((each) => each.name),
