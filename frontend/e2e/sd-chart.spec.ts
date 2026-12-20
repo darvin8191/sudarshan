@@ -2280,8 +2280,8 @@ async function serveStrip(page: Page, now: number, chainOk = true, future: strin
     /** The modes a leg is followed in now. */
     modes: (key: string) => [...(seen.subscribed.get(key) ?? [])].sort(),
     /** One tick of the index, on every socket the page holds. */
-    index: (ltp: number, at: number) =>
-      send(depthFrame(INDEX.symbol, INDEX.exchange, { ltp, at, tradeAt: at, prevClose: PREV_CLOSE })),
+    index: (ltp: number, at: number, prevClose = PREV_CLOSE) =>
+      send(depthFrame(INDEX.symbol, INDEX.exchange, { ltp, at, tradeAt: at, prevClose })),
     /** One LTP tick of a leg. */
     leg: (symbol: string, ltp: number, close: number) =>
       send({ type: 'market_data', symbol, exchange: 'NFO', mode: 1, data: { ltp, prev_close: close, cp: close } }),
@@ -2740,6 +2740,171 @@ test.describe("the index's options under its chart at 320 px and on its side (N1
     await expect.poll(strip.legs).toEqual(pairOf(STRIP_BASE))
     await checkScreen(page)
   })
+})
+
+/**
+ * v0.25.0: an index chart opened after its session, when Upstox's history ends the session's last
+ * candle at the 15:29 value (25,885.85) and NSE's closing value (25,931.50) came at 15:44. The
+ * same evening the server's window for the day serves it; the next morning before the pre-open,
+ * on a weekend or a holiday, the last session's window, which the server gives until the next
+ * pre-open begins. The 15:25 candle the finger holds reads C 25,931.50 in each, the price is
+ * never said to be real-time, and no candle opens after 15:25.
+ */
+test.describe('an index chart opened after its session, 360 x 800 (v0.25.0)', () => {
+  /** Epoch milliseconds of a time in India on a day of December 2026. */
+  const dec = (day: number, h: number, m: number) => Date.UTC(2026, 11, day, h, m) - 19_800_000
+  const VALUE_1529 = 25_885.85
+  const CLOSING = 25_931.5
+
+  const PREV = 25_840
+
+  /** Five-minute candles of NIFTY 50 on `days`, each day's 15:25 one closing at the 15:29 value. */
+  function indexBars(days: number[]) {
+    const rows: Array<Record<string, number>> = []
+    let price = 25_870
+    let i = 0
+    for (const day of days)
+      for (let t = dec(day, 9, 15); t < dec(day, 15, 30); t += 300_000) {
+        const open = price
+        const close =
+          t === dec(day, 15, 25) ? VALUE_1529 : Math.round((25_872 + Math.sin(i++ / 6) * 14) * 20) / 20
+        const high = Math.round((Math.max(open, close) + 3.5) * 20) / 20
+        const low = Math.round((Math.min(open, close) - 3.5) * 20) / 20
+        rows.push({ timestamp: t / 1000, open, high, low, close })
+        price = close
+      }
+    return rows
+  }
+
+  /**
+   * Every read of the index chart, answered: its history, its quote and its own facts. The facts
+   * wait until `release` is called, so the proxy's first frame can come before them, as it may on
+   * a phone: stamped inside a closing window, before the chart knows the window.
+   */
+  async function serveIndex(
+    page: Page,
+    now: number,
+    days: number[],
+    facts: { closing: [number, number] | null; last: { day: number; until: number } | null }
+  ) {
+    await serve(page, { now })
+    const strip = await serveStrip(page, now)
+    await keep(page, { 'sudarshan-chart-atm-strip': 'off' })
+    let release: () => void = () => {}
+    const asked = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.route('**/api/v1/history', (route) => {
+      const body = route.request().postDataJSON() as Record<string, string>
+      return route.fulfill(json({ status: 'success', data: body.interval === '5m' ? indexBars(days) : [] }))
+    })
+    await page.route('**/api/v1/quotes', (route) =>
+      route.fulfill(json({ status: 'success', data: { ltp: CLOSING, prev_close: PREV } }))
+    )
+    await page.route('**/api/v1/symbol', (route) =>
+      route.fulfill(json({ status: 'success', data: { name: 'NIFTY 50', lotsize: 1, tick_size: 0.05 } }))
+    )
+    const isoDay = new Date(now + 19_800_000).toISOString().slice(0, 10)
+    await page.route('**/sudarshan/session/instrument*', async (route) => {
+      await asked
+      return route.fulfill(
+        json({
+          status: 'success',
+          data: {
+            day: isoDay,
+            stops_at: null,
+            closing: facts.closing && { from: facts.closing[0], until: facts.closing[1] },
+            last_closing: facts.last && {
+              day: `2026-12-${facts.last.day}`,
+              from: dec(facts.last.day, 15, 30),
+              until: dec(facts.last.day, 15, 45),
+              holds_until: facts.last.until,
+            },
+          },
+        })
+      )
+    })
+    return { strip, release }
+  }
+
+  /** The candle at the right edge, read by holding a finger on it: its stamp and its close. */
+  async function lastCandle(page: Page) {
+    const surface = (await page.getByTestId('chart-surface').boundingBox()) as DOMRect
+    const y = surface.y + surface.height * 0.4
+    const readout = page.getByTestId('chart-readout')
+    // From just left of the price axis, leftwards, until a finger is on a candle.
+    for (let x = surface.x + surface.width - 66; x > surface.x + surface.width / 2; x -= 3) {
+      const touch = await page.context().newCDPSession(page)
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+      await page.clock.runFor(600)
+      const shown = await readout
+        .waitFor({ state: 'visible', timeout: 400 })
+        .then(() => true)
+        .catch(() => false)
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await touch.detach()
+      if (shown)
+        return {
+          stamp: ((await readout.locator('span').first().textContent()) ?? '').trim(),
+          close: ((await readout.locator('dd').nth(3).textContent()) ?? '').trim(),
+        }
+    }
+    throw new Error('no candle under the finger at the right of the chart')
+  }
+
+  for (const scene of [
+    {
+      name: 'Thu 17 Dec 19:00, the same evening',
+      now: dec(17, 19, 0),
+      days: [14, 15, 16, 17],
+      facts: { closing: [dec(17, 15, 30), dec(17, 15, 45)] as [number, number], last: null },
+      sent: dec(17, 15, 44) + 49_000,
+      stamp: /17 Dec,? 15:25/,
+      marker: /^Closing value · 15:44$/,
+    },
+    {
+      name: 'Fri 18 Dec 08:45, the next morning before the pre-open',
+      now: dec(18, 8, 45),
+      days: [14, 15, 16, 17],
+      facts: {
+        closing: [dec(18, 15, 30), dec(18, 15, 45)] as [number, number],
+        last: { day: 17, until: dec(18, 9, 0) },
+      },
+      sent: dec(17, 15, 44) + 49_000,
+      stamp: /17 Dec,? 15:25/,
+      marker: /^Market closed/,
+    },
+    {
+      name: 'Sat 19 Dec 11:00, a weekend',
+      now: dec(19, 11, 0),
+      days: [14, 15, 16, 17, 18],
+      facts: { closing: null, last: { day: 18, until: dec(21, 9, 0) } },
+      sent: dec(18, 15, 44) + 49_000,
+      stamp: /18 Dec,? 15:25/,
+      marker: /^Market closed/,
+    },
+  ])
+    test(`${scene.name}: the last session's 15:25 candle closes at the closing value, never as a live price`, async ({ page }, info) => {
+      const { strip, release } = await serveIndex(page, scene.now, scene.days, scene.facts)
+      await open(page, '/chart/NSE_INDEX/NIFTY')
+      await expect(price(page)).toContainText('25,931.50')
+      // The proxy's first frame, NSE's closing value as it came at 15:44:49, before the facts.
+      await expect
+        .poll(() => strip.seen.subscribed.has('NSE_INDEX:NIFTY'), { message: 'the index followed' })
+        .toBe(true)
+      await page.clock.runFor(500)
+      strip.index(CLOSING, scene.sent, PREV)
+      await page.clock.runFor(500)
+      release()
+      await page.clock.runFor(1500)
+      // The evening's own window names the closing value; later the market is simply closed.
+      await checkFresh(page, scene.marker)
+      const candle = await lastCandle(page)
+      expect(candle.stamp).toMatch(scene.stamp)
+      expect(candle.close, 'the 15:25 candle closes at the closing value, not the 15:29 value').toBe('25,931.50')
+      await page.screenshot({ path: info.outputPath(`index-closing-${scene.now}.png`) })
+      await checkScreen(page)
+    })
 })
 
 /**
