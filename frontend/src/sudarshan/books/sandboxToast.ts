@@ -18,12 +18,15 @@ import { withoutCode } from './sendOutcome'
  *   for a long being sold). "Sandbox: exit placed, sell 130 ...", or "..., for a position of
  *   130" for an entry or an add; without the answer's word, neither side nor quantity. It names
  *   a price only when it asked for market: the sandbox places every smart order at market
- *   (services/sandbox_service.py reads a `price_type` the request does not carry).
+ *   (services/sandbox_service.py reads a `price_type` the request does not carry). An answer
+ *   naming neither what it sent nor an order sent nothing: the sandbox's own sentence, in the
+ *   info style ("No open position found. Not placing exit order."), never "placed".
  * - One position closed: "Sandbox: exit placed for NIFTY 25,900 CE · 15 Dec" (it read "Position
  *   close order placed for NIFTY15DEC2625900CE"); Exit all keeps the sandbox's own count.
  * - Changed: the order as it now stands ("Sandbox: stop changed, ..."). Cancelled: "Sandbox: order
  *   cancelled", its order id small under it, since that event names no contract.
- * - A split order: what it asked for, and under it how many of its orders were placed.
+ * - A split order: what it asked for, and under it how many of its orders were placed; with none
+ *   placed, "split order not placed" in the refusal style, and why.
  * - Refused: the sandbox's own sentence without an error code, the contract it names as a code
  *   written in words, and the contract in words under it (v0.12.0 review L6: which order, since
  *   an alert's order was tapped by nobody) unless the sentence names it.
@@ -46,6 +49,11 @@ export interface SandboxRequest {
   orderid?: unknown
   /** A smart order's: the position TradingView wants after it. */
   position_size?: unknown
+  /** Who sent it: the app's own Exit says `APP_EXIT_STRATEGY`. */
+  strategy?: unknown
+  /** The product; the app's Exit names it `product_type`. */
+  product?: unknown
+  product_type?: unknown
 }
 
 /** The sandbox's answer to it. */
@@ -63,6 +71,11 @@ export interface SandboxAnswer {
 export interface SandboxToast {
   text: string
   detail?: string
+  /**
+   * v0.25.0: its style when the answer's own status would mislead: an answer of success that sent
+   * nothing ('info'), or a split order none of whose orders went ('error').
+   */
+  style?: 'info' | 'error'
 }
 
 function text(value: unknown): string {
@@ -139,11 +152,28 @@ function idLine(request: SandboxRequest, answer: SandboxAnswer): string | undefi
   return id ? `Order ID ${id}` : undefined
 }
 
+/**
+ * v0.25.0 review M2: a smart order the sandbox sent nothing for (an exit alert from flat, a size
+ * already held): its own sentence in the info style, the contract under it, as a refusal shows
+ * it; with no sentence, that nothing was sent. It read "Sandbox: exit placed for ...".
+ */
+function nothingSent(request: SandboxRequest, answer: SandboxAnswer): SandboxToast | null {
+  const contract = contractOf(request)
+  const said = withoutCode(answer.message)
+    ? sandboxRefusal(request, answer)
+    : contract
+      ? toast(`Sandbox: nothing was sent for ${contract}`)
+      : null
+  return said ? { ...said, style: 'info' } : null
+}
+
 function smartToast(request: SandboxRequest, answer: SandboxAnswer): SandboxToast | null {
   const sent =
     typeof answer.sent === 'object' && answer.sent !== null
       ? (answer.sent as { action?: unknown; quantity?: unknown; closes?: unknown })
       : null
+  // An answer naming neither what it sent nor an order says that nothing went.
+  if (!sent && !text(answer.orderid)) return nothingSent(request, answer)
   const size = text(request.position_size) === '' ? null : Number(text(request.position_size))
   // TradingView's position size is the one after the order, so its only size-0 alert is an exit.
   const exit = typeof sent?.closes === 'boolean' ? sent.closes : size === 0
@@ -170,10 +200,22 @@ function splitToast(request: SandboxRequest, answer: SandboxAnswer): SandboxToas
   const placed = results.filter(
     (one) => typeof one === 'object' && one !== null && (one as SandboxAnswer).status === 'success'
   ).length
+  if (results.length > 0 && placed === 0) {
+    // v0.25.0 review L4: the server answers success even when every order was refused; it showed
+    // in the success style over "No order was placed". The first refusal's reason says why.
+    const reasons = results.map((one) =>
+      typeof one === 'object' && one !== null ? withoutCode((one as SandboxAnswer).message) : ''
+    )
+    const why = reasons.find(Boolean)
+    return {
+      text: `Sandbox: split order not placed, ${order.words}`,
+      detail: why ? `No order was placed: ${why}` : 'No order was placed',
+      style: 'error',
+    }
+  }
   let detail: string | undefined
   if (results.length > 0) {
-    if (placed === 0) detail = 'No order was placed'
-    else if (placed === 1 && results.length === 1) detail = '1 order placed'
+    if (placed === 1 && results.length === 1) detail = '1 order placed'
     else if (placed === results.length) detail = `${units(placed)} orders placed`
     else detail = `${units(placed)} of ${units(results.length)} orders placed`
   }
@@ -222,6 +264,96 @@ export function sandboxOrderToast(
 export function placedToast(order: SandboxRequest): SandboxToast | null {
   const said = described(order)
   return said ? toast(`${said.stop ? 'Stop' : 'Order'} placed: ${said.words}`) : null
+}
+
+/**
+ * v0.25.0: a page's own toast for a change it sent in Live (books/orderSends.ts): the order as it
+ * now stands, "Change sent: sell 130 NIFTY 25,900 CE · 15 Dec, limit 102.00". It read "Order
+ * modified: 2612...", the id alone. "Sent", as a cancel says it: Orders shows the change once
+ * Upstox has it.
+ */
+export function changeSentToast(order: SandboxRequest): SandboxToast {
+  const said = described(order)
+  return said ? toast(`Change sent: ${said.words}`) : toast('Change sent', idLine(order, {}))
+}
+
+/** The strategy blueprints/orders.py's close route names the app's own Exit with in Analyze mode. */
+export const APP_EXIT_STRATEGY = 'UI Exit Position'
+
+/** The one toast a Cancel all's result shows, from the Orders page and from the sandbox. */
+export const CANCEL_ALL_TOAST = 'sudarshan-cancel-all-result'
+
+/**
+ * v0.25.0: the id of the one toast a change, a cancel, Cancel all and the app's own Exit show in
+ * Analyze mode. The page says the result from its answer (books/orderSends.ts, pages/OrderBook.tsx)
+ * and the sandbox from its `analyzer_update` (hooks/useSocket.ts), both in these words and with
+ * this id, so it shows once, whichever comes first (it showed twice). Keyed on what both carry
+ * alike: the order's id, or the Exit's contract and product (the page's row names it `product`,
+ * the server's request `product_type`). Undefined for anything else, which keeps a toast of its
+ * own: a TradingView alert's exit is never folded into the app's.
+ */
+export function sandboxToastId(request: SandboxRequest): string | undefined {
+  const apiType = text(request.api_type)
+  const orderid = text(request.orderid)
+  if (apiType === 'cancelorder' && orderid) return `sandbox-cancel:${orderid}`
+  if (apiType === 'modifyorder' && orderid) return `sandbox-change:${orderid}`
+  if (apiType === 'cancelallorder') return CANCEL_ALL_TOAST
+  if (apiType === 'placesmartorder' && text(request.strategy) === APP_EXIT_STRATEGY) {
+    const product = (text(request.product) || text(request.product_type)).toUpperCase()
+    return `sandbox-exit:${text(request.exchange).toUpperCase()}:${text(request.symbol)}:${product}`
+  }
+  return undefined
+}
+
+/** Cancel all with no order working. */
+export const NO_WORKING_ORDERS = 'No working orders to cancel.'
+
+/** A Cancel all's result: its sentence and its style. */
+export interface CancelAllToast {
+  text: string
+  style: 'success' | 'info' | 'error'
+}
+
+function listed(value: unknown): number | null {
+  return Array.isArray(value) ? value.length : null
+}
+
+/**
+ * v0.25.0: what a Cancel all did, counted from its answer's lists, in the words the sandbox
+ * answers with (sudarshan/books/sandbox_words.py, `cancel_all`). The Orders page's answer and the
+ * sandbox's `analyzer_update` are both said with it, under `CANCEL_ALL_TOAST`, so it shows once.
+ * With none working it is neutral, "No working orders to cancel." (it showed as a success); with
+ * a cancel refused, a refusal. The Orders page answers "info" with no lists when none was working.
+ * Null for an answer that counts nothing (a refusal's own sentence says it).
+ */
+export function cancelAllToast(answer: unknown): CancelAllToast | null {
+  if (typeof answer !== 'object' || answer === null) return null
+  const said = answer as {
+    status?: unknown
+    canceled_orders?: unknown
+    failed_cancellations?: unknown
+  }
+  const cancelled = listed(said.canceled_orders)
+  const failed = listed(said.failed_cancellations)
+  if (cancelled === null && failed === null) {
+    return said.status === 'info' ? { text: NO_WORKING_ORDERS, style: 'info' } : null
+  }
+  const done = cancelled ?? 0
+  const refused = failed ?? 0
+  const orders = `${done} order${done === 1 ? '' : 's'}`
+  if (refused === 0) {
+    return done > 0
+      ? { text: `${orders} cancelled.`, style: 'success' }
+      : { text: NO_WORKING_ORDERS, style: 'info' }
+  }
+  const them = refused === 1 ? 'it' : 'them'
+  return {
+    style: 'error',
+    text:
+      done === 0
+        ? `No order was cancelled: ${refused} could not be. Check Orders for ${them}.`
+        : `${orders} cancelled; ${refused} could not be cancelled. Check Orders for ${them}.`,
+  }
 }
 
 /**

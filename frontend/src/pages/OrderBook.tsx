@@ -72,6 +72,8 @@ import {
 } from '@/sudarshan/books/orderFold'
 import { cancelOrderSend, modifyOrderSend } from '@/sudarshan/books/orderSends'
 import { QuoteStatus } from '@/sudarshan/books/QuoteStatus'
+// SUDARSHAN v0.25.0: Cancel all's one toast, shared with the sandbox's own in Analyze mode.
+import { CANCEL_ALL_TOAST, cancelAllToast } from '@/sudarshan/books/sandboxToast'
 // SUDARSHAN M6.9: what became of a cancel: sent, refused, or not confirmed (it may have gone).
 import {
   answerBody,
@@ -396,32 +398,47 @@ export default function OrderBook() {
   const handleCancelAllOrders = async (): Promise<SendOutcome> => {
     // SUDARSHAN: the orders working now are the ones this cancels; their cancels are not alerts.
     noteCancelAllFromApp()
+    // SUDARSHAN v0.25.0: one toast for one Cancel all. In Analyze mode the sandbox says the result
+    // too (`analyzer_update`, hooks/useSocket.ts), and it showed twice ("Successfully canceled 2
+    // orders" and "2 orders cancelled."), as a success even when nothing was working. Both now
+    // count it in the same words (`cancelAllToast`) under one id; none working is neutral.
+    const once = { id: CANCEL_ALL_TOAST }
     try {
       const response = await tradingApi.cancelAllOrders()
-      if (response.status === 'success') {
-        showToast.success(response.message || 'All orders cancelled', 'orders')
+      if (response.status === 'success' || response.status === 'info') {
+        const said = cancelAllToast(response)
+        const style = said?.style ?? (response.status === 'info' ? 'info' : 'success')
+        showToast[style](said?.text ?? response.message ?? 'All orders cancelled', 'orders', once)
+        if (response.status === 'info') return 'refused'
         // Delay refresh to allow broker to process cancellations
         setTimeout(() => fetchOrders(true), 2000)
         return 'sent'
-      } else if (response.status === 'info') {
-        showToast.info(response.message || 'No open orders to cancel', 'orders')
-        return 'refused'
       }
       const held = answeredHeld(response)
       if (held) {
-        showToast.warning(heldText('cancelAll', held, response), 'orders')
+        showToast.warning(heldText('cancelAll', held, response), 'orders', once)
         setTimeout(() => fetchOrders(true), 2000)
         return held
       }
-      showToast.error(response.message || 'Failed to cancel all orders', 'orders')
+      showToast.error(response.message || 'Failed to cancel all orders', 'orders', once)
     } catch (error) {
       const outcome = thrownOutcome(error)
       if (outcome !== 'refused') {
-        showToast.warning(heldText('cancelAll', outcome, answerBody(error)), 'orders')
+        const words = heldText('cancelAll', outcome, answerBody(error))
+        // With no answer at all the sandbox's toast may be the answer that never came: its own.
+        if (outcome === 'unanswered') showToast.warning(words, 'orders')
+        else showToast.warning(words, 'orders', once)
         setTimeout(() => fetchOrders(true), 2000)
         return outcome
       }
-      showToast.error(refusalReason(error) ?? 'Failed to cancel all orders', 'orders')
+      // A cancel refused among them (the page's 400 carries the lists): counted as the sandbox
+      // counts it; any other refusal in its own sentence.
+      const said = cancelAllToast(answerBody(error))
+      showToast.error(
+        said?.text ?? refusalReason(error) ?? 'Failed to cancel all orders',
+        'orders',
+        once
+      )
     }
     return 'refused'
   }

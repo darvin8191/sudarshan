@@ -4,7 +4,16 @@
  * The toasts themselves, through the socket handler, are in hooks/useSocket.analyzer.test.tsx.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { placedToast, refusalToastId, sandboxOrderToast, sandboxRefusal } from './sandboxToast'
+import {
+  CANCEL_ALL_TOAST,
+  cancelAllToast,
+  changeSentToast,
+  placedToast,
+  refusalToastId,
+  sandboxOrderToast,
+  sandboxRefusal,
+  sandboxToastId,
+} from './sandboxToast'
 
 const CALL = 'NIFTY15DEC2625900CE'
 const IN_WORDS = 'NIFTY 25,900 CE · 15 Dec'
@@ -69,11 +78,12 @@ describe('a smart order (a TradingView alert)', () => {
 
   it('names neither side nor quantity when the answer does not say what was sent', () => {
     // The request's side may be a placeholder (the app's Exit sends "BUY"), its quantity the
-    // alert's own.
+    // alert's own. v0.25.0 review M2: the answer names the order it placed (an answer naming
+    // neither that nor what it sent placed nothing; see below).
     expect(
       sandboxOrderToast(
         { ...alert, action: 'BUY', quantity: 65, position_size: 130, pricetype: 'MARKET' },
-        { status: 'success' }
+        { status: 'success', orderid: 'S1' }
       )
     ).toEqual({ text: `Sandbox: order placed for ${IN_WORDS}, for a position of 130` })
     expect(
@@ -108,6 +118,65 @@ describe('a smart order (a TradingView alert)', () => {
   })
 })
 
+describe('a smart order the sandbox sent nothing for (v0.25.0 review M2)', () => {
+  // A TradingView exit alert from flat, as services/place_smart_order_service.py passes it on.
+  const exit = {
+    api_type: 'placesmartorder',
+    strategy: 'TradingView',
+    symbol: CALL,
+    exchange: 'NFO',
+    action: 'SELL',
+    quantity: '65',
+    position_size: '0',
+    product: 'NRML',
+    pricetype: 'MARKET',
+  }
+
+  it("says the sandbox's own sentence in the info style, the contract under it, never placed", () => {
+    // It read "Sandbox: exit placed for NIFTY 25,900 CE · 15 Dec": the sandbox sent nothing.
+    expect(
+      sandboxOrderToast(exit, {
+        status: 'success',
+        message: 'No open position found. Not placing exit order.',
+        mode: 'analyze',
+      })
+    ).toEqual({
+      text: 'No open position found. Not placing exit order.',
+      detail: IN_WORDS,
+      style: 'info',
+    })
+    // The app's own Exit from flat, and a size already held, say theirs the same way.
+    expect(
+      sandboxOrderToast(
+        { ...exit, strategy: 'UI Exit Position', action: 'BUY', quantity: '0' },
+        { status: 'success', message: 'No OpenPosition Found. Not placing Exit order.' }
+      )
+    ).toEqual({
+      text: 'No OpenPosition Found. Not placing Exit order.',
+      detail: IN_WORDS,
+      style: 'info',
+    })
+    expect(
+      sandboxOrderToast(
+        { ...exit, action: 'BUY', position_size: '65' },
+        { status: 'success', message: 'Positions Already Matched. No Action needed.' }
+      )
+    ).toEqual({
+      text: 'Positions Already Matched. No Action needed.',
+      detail: IN_WORDS,
+      style: 'info',
+    })
+  })
+
+  it('says that nothing was sent when the answer has no sentence either', () => {
+    expect(sandboxOrderToast(exit, { status: 'success' })).toEqual({
+      text: `Sandbox: nothing was sent for ${IN_WORDS}`,
+      style: 'info',
+    })
+    expect(sandboxOrderToast({ api_type: 'placesmartorder' }, { status: 'success' })).toBeNull()
+  })
+})
+
 describe('a split order', () => {
   const split = {
     api_type: 'splitorder',
@@ -132,11 +201,31 @@ describe('a split order', () => {
       text,
       detail: '1 order placed',
     })
-    expect(sandboxOrderToast(split, answered('error', 'error'))).toEqual({
-      text,
-      detail: 'No order was placed',
-    })
     expect(sandboxOrderToast(split, { status: 'success' })).toEqual({ text })
+  })
+
+  it('says no order was placed, in the refusal style, when none went (v0.25.0 review L4)', () => {
+    // The server answers success even then (services/split_order_service.py): it showed a green
+    // "Sandbox: split order, ..." over "No order was placed".
+    const none = `Sandbox: split order not placed, buy 130 ${IN_WORDS} at market`
+    expect(sandboxOrderToast(split, answered('error', 'error'))).toEqual({
+      text: none,
+      detail: 'No order was placed',
+      style: 'error',
+    })
+    expect(
+      sandboxOrderToast(split, {
+        status: 'success',
+        results: [
+          { status: 'error', message: 'UDAPI1100: Insufficient funds. Add funds and try again.' },
+          { status: 'error', message: 'Insufficient funds. Add funds and try again.' },
+        ],
+      })
+    ).toEqual({
+      text: none,
+      detail: 'No order was placed: Insufficient funds. Add funds and try again.',
+      style: 'error',
+    })
   })
 })
 
@@ -222,5 +311,157 @@ describe("a page's own toast for an order it placed in Live (v0.25.0)", () => {
       text: `Order placed: sell 130 ${IN_WORDS} at market`,
     })
     expect(placedToast({ exchange: 'NSE', action: 'SELL' })).toBeNull()
+  })
+})
+
+describe('one toast for a change, a cancel, Cancel all and the app’s Exit (v0.25.0)', () => {
+  it("keys the page's own answer and the sandbox's event alike", () => {
+    expect(sandboxToastId({ api_type: 'cancelorder', orderid: 'S1', strategy: 'Python' })).toBe(
+      'sandbox-cancel:S1'
+    )
+    expect(sandboxToastId({ api_type: 'modifyorder', orderid: 'S1', symbol: CALL })).toBe(
+      'sandbox-change:S1'
+    )
+    expect(sandboxToastId({ api_type: 'cancelallorder' })).toBe(CANCEL_ALL_TOAST)
+    // The app's own Exit as blueprints/orders.py sends it to the sandbox (the product as
+    // product_type), and as the page knows it from its row.
+    const server = {
+      api_type: 'placesmartorder',
+      strategy: 'UI Exit Position',
+      exchange: 'NFO',
+      symbol: CALL,
+      action: 'BUY',
+      product_type: 'NRML',
+      quantity: '0',
+      position_size: '0',
+    }
+    const page = {
+      api_type: 'placesmartorder',
+      strategy: 'UI Exit Position',
+      exchange: 'nfo',
+      symbol: CALL,
+      product: 'nrml',
+    }
+    expect(sandboxToastId(server)).toBe(`sandbox-exit:NFO:${CALL}:NRML`)
+    expect(sandboxToastId(page)).toBe(sandboxToastId(server))
+    // Another product, a TradingView exit, a plain order or a cancel naming no order keeps a
+    // toast of its own.
+    expect(sandboxToastId({ ...server, product_type: 'MIS' })).not.toBe(sandboxToastId(server))
+    expect(sandboxToastId({ ...server, strategy: 'TradingView' })).toBeUndefined()
+    expect(sandboxToastId({ api_type: 'placeorder', symbol: CALL, orderid: 'S1' })).toBeUndefined()
+    expect(sandboxToastId({ api_type: 'cancelorder' })).toBeUndefined()
+    // A change and a cancel of one order are two results, two toasts.
+    expect(sandboxToastId({ api_type: 'cancelorder', orderid: 'S1' })).not.toBe(
+      sandboxToastId({ api_type: 'modifyorder', orderid: 'S1' })
+    )
+  })
+})
+
+describe('Cancel all’s one toast (v0.25.0)', () => {
+  it('counts what it cancelled, in the words the sandbox answers with', () => {
+    expect(
+      cancelAllToast({
+        status: 'success',
+        message: '2 orders cancelled.',
+        canceled_orders: ['S1', 'S2'],
+        failed_cancellations: [],
+        mode: 'analyze',
+      })
+    ).toEqual({ text: '2 orders cancelled.', style: 'success' })
+    // The Orders page's own answer for the same result.
+    expect(
+      cancelAllToast({
+        status: 'success',
+        message: 'Successfully canceled 1 orders',
+        canceled_orders: ['S1'],
+        failed_cancellations: [],
+      })
+    ).toEqual({ text: '1 order cancelled.', style: 'success' })
+  })
+
+  it('says there was nothing to cancel in a neutral style, never as a success', () => {
+    // The sandbox's answer showed "No open orders to cancel" in the success style.
+    expect(
+      cancelAllToast({
+        status: 'success',
+        message: 'No working orders to cancel.',
+        canceled_orders: [],
+        failed_cancellations: [],
+        mode: 'analyze',
+      })
+    ).toEqual({ text: 'No working orders to cancel.', style: 'info' })
+    // The Orders page answers "info" with no lists when none was working.
+    expect(cancelAllToast({ status: 'info', message: 'No open orders to cancel' })).toEqual({
+      text: 'No working orders to cancel.',
+      style: 'info',
+    })
+  })
+
+  it('says a cancel that could not be done in the refusal style', () => {
+    expect(
+      cancelAllToast({
+        status: 'success',
+        canceled_orders: ['S1'],
+        failed_cancellations: [{ orderid: 'S2', message: 'This order was already cancelled.' }],
+      })
+    ).toEqual({
+      text: '1 order cancelled; 1 could not be cancelled. Check Orders for it.',
+      style: 'error',
+    })
+    // The Orders page's 400 for the same result carries the same lists.
+    expect(
+      cancelAllToast({
+        status: 'error',
+        message: 'Cancel all did not cancel every order. ...',
+        canceled_orders: [],
+        failed_cancellations: ['S2', 'S3'],
+      })
+    ).toEqual({
+      text: 'No order was cancelled: 2 could not be. Check Orders for them.',
+      style: 'error',
+    })
+  })
+
+  it('says nothing of an answer that counts nothing', () => {
+    expect(cancelAllToast({ status: 'error', message: 'Invalid API key' })).toBeNull()
+    expect(cancelAllToast({ status: 'success' })).toBeNull()
+    expect(cancelAllToast('<html>Bad gateway</html>')).toBeNull()
+    expect(cancelAllToast(undefined)).toBeNull()
+  })
+})
+
+describe("a page's own toast for a change it sent in Live (v0.25.0)", () => {
+  it('names the order as it now stands, never its id first', () => {
+    // It read "Order modified: A1".
+    expect(
+      changeSentToast({
+        api_type: 'modifyorder',
+        orderid: 'A1',
+        symbol: CALL,
+        exchange: 'NFO',
+        action: 'SELL',
+        product: 'NRML',
+        pricetype: 'SL',
+        quantity: 130,
+        price: 81.65,
+        trigger_price: 82.5,
+      })
+    ).toEqual({
+      text: `Change sent: sell 130 ${IN_WORDS} if the price falls to 82.50, limit 81.65`,
+    })
+    expect(
+      changeSentToast({
+        symbol: 'SBIN',
+        exchange: 'NSE',
+        action: 'BUY',
+        quantity: 10,
+        pricetype: 'LIMIT',
+        price: 790,
+      })
+    ).toEqual({ text: 'Change sent: buy 10 SBIN, limit 790.00' })
+    expect(changeSentToast({ orderid: 'A1' })).toEqual({
+      text: 'Change sent',
+      detail: 'Order ID A1',
+    })
   })
 })
