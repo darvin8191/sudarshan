@@ -4,6 +4,7 @@
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { SessionCalendar } from 'openalgo-charts'
 import { useState } from 'react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -321,5 +322,77 @@ describe('the strip under an index chart', () => {
     await open({ compact: true })
     expect(legs()).toEqual(pair(25_900))
     expect(document.querySelector('[data-atm-strip]')).toBeNull()
+  })
+})
+
+/**
+ * v0.25.0: before 09:15 the strip under an index chart showed the last session's option prices
+ * and changes beside an index moving with its pre-open, with nothing saying so; and from the cash
+ * close to F&O's, the index chart's "Market closed" greyed options that were still trading. The
+ * strip follows its options' own hours and marks a price from the last session in words.
+ */
+describe("the strip's prices and the options' own hours (v0.25.0)", () => {
+  /** NFO's hours on Mon 16 Nov 2026: 09:15 to 15:40. */
+  const nfo = () =>
+    new SessionCalendar({ timezone: 'Asia/Kolkata', sessions: ['0915-1540:23456'], exceptions: {} })
+  /** Epoch ms of a time in India on Mon 16 Nov 2026, or on Fri 13 Nov. */
+  const ist = (h: number, mi: number, s = 0, day = 16) =>
+    Date.UTC(2026, 10, day, h, mi, s) - 19_800_000
+  const chip = (symbol: string) =>
+    document.querySelector(`[data-atm-leg="${symbol}"]`) as HTMLElement
+
+  it("says before the open that the prices are the last session's, greyed, in words", async () => {
+    clock = ist(9, 5)
+    chainRead.mockResolvedValue({ state: 'ok', words: null, chain: chainOf({ asOf: clock }) })
+    // The index moves with the pre-open, as the chart's header says Real-time.
+    await open({ hours: nfo() })
+    await spot(25_905)
+    const [call, put] = pair(25_900)
+    tick(call, { ltp: 110, prev_close: 100, last_trade_time: ist(15, 29, 58, 13) })
+    tick(put, { ltp: 90, prev_close: 100, last_trade_time: ist(15, 29, 59, 13) })
+    expect(screen.getByText("Last session's prices · opens 09:15")).toBeInTheDocument()
+    for (const leg of [call, put]) {
+      expect(chip(leg)).toHaveAttribute('data-atm-state', 'last')
+      expect(chip(leg).className).toContain('var(--stale)')
+      expect(chip(leg)).toHaveAccessibleName(/last session's price/)
+    }
+    expect(screen.queryByText(/Market closed/)).toBeNull()
+  })
+
+  it('says it on each chip on the phone on its side, where the strip has no line under it', async () => {
+    clock = ist(9, 5)
+    chainRead.mockResolvedValue({ state: 'ok', words: null, chain: chainOf({ asOf: clock }) })
+    await open({ hours: nfo(), compact: true })
+    for (const leg of pair(25_900)) {
+      expect(chip(leg)).toHaveAttribute('data-atm-state', 'last')
+      expect(chip(leg)).toHaveTextContent(/prev$/)
+    }
+  })
+
+  it('marks a leg until its first trade of the session, and lets it go then', async () => {
+    clock = ist(9, 15, 20)
+    chainRead.mockResolvedValue({ state: 'ok', words: null, chain: chainOf({ asOf: ist(9, 5) }) })
+    await open({ hours: nfo() })
+    const [call, put] = pair(25_900)
+    tick(call, { ltp: 112, prev_close: 100, last_trade_time: ist(9, 15, 5) })
+    tick(put, { ltp: 90, prev_close: 100, last_trade_time: ist(15, 29, 59, 13) })
+    expect(chip(call)).toHaveAttribute('data-atm-state', 'current')
+    expect(chip(put)).toHaveAttribute('data-atm-state', 'last')
+    expect(screen.getByText("Last session's prices · no trade yet today")).toBeInTheDocument()
+    tick(put, { ltp: 88.5, prev_close: 100, last_trade_time: ist(9, 15, 21) })
+    await waitFor(() => expect(chip(put)).toHaveAttribute('data-atm-state', 'current'))
+    expect(screen.queryByText(/Last session's prices/)).toBeNull()
+  })
+
+  it('keeps trading options live after the cash close, though the index chart says closed', async () => {
+    clock = ist(15, 35)
+    chainRead.mockResolvedValue({ state: 'ok', words: null, chain: chainOf({ asOf: ist(15, 34) }) })
+    await open({ hours: nfo(), closed: true })
+    const [call, put] = pair(25_900)
+    tick(call, { ltp: 112, prev_close: 100, last_trade_time: ist(15, 34, 58) })
+    tick(put, { ltp: 90, prev_close: 100, last_trade_time: ist(15, 34, 59) })
+    expect(chip(call)).toHaveAttribute('data-atm-state', 'current')
+    expect(chip(put)).toHaveAttribute('data-atm-state', 'current')
+    expect(screen.queryByText(/Market closed|Last session/)).toBeNull()
   })
 })

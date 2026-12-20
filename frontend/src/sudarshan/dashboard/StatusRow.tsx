@@ -69,6 +69,21 @@ export function useDayFacts(day: string) {
   return { facts: query.data ?? null, failed: query.isError, retry }
 }
 
+/**
+ * v0.25.0: the same day's facts for another card of the dashboard (the live lines' pre-open): the
+ * status row's read, shared through its query, never a second request or a second retry on return.
+ */
+export function useDayFactsShared(day: string): DayFacts | null {
+  const query = useQuery({
+    queryKey: [...DAY_FACTS_KEY, day],
+    queryFn: ({ signal }) => loadDayFacts(signal),
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
+    refetchOnWindowFocus: false,
+  })
+  return query.data ?? null
+}
+
 /** Now, moved at the next moment a chip changes and when the page comes back into view: one timeout, never a repeating one. */
 function useEdgeClock(edge: number | null): number {
   const [now, setNow] = useState(() => Date.now())
