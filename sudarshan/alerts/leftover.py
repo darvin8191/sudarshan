@@ -41,12 +41,21 @@ own line waits at most one gap behind it (review M2): "Position closed: ...", "P
 short: ..., you are now short 65." The desk keeps, in memory and for today only, every fill it was
 told (``note``: the stream, part fills too, or the order book after a pause) and what the book
 showed filled after a pause (``learn``), and per instrument the signed quantity the fills told
-since its last look moved. Held before = held now less that. It is said only when the books show
-exactly the fills told, no more and no less (``held_tail``): one the stream has not told yet, or
-one the books have not taken yet, means "before" cannot be read off the books, so nothing is said
-(the second case is looked at again once). Never for a delivery holding on NSE or BSE (holdings
-are not read), nor while one product of the instrument is long and another short, nor in Analyze
-mode.
+since its last look moved, product by product. Held before = held now less that. It is said only
+when the books show exactly the fills told, no more and no less (``held_tail``): one the stream has
+not told yet, or one the books have not taken yet, means "before" cannot be read off the books, so
+nothing is said (the second case is looked at again once). Never for a delivery holding on NSE or
+BSE (holdings are not read), nor while one product of the instrument is long and another short,
+before the fills or after them (v0.24.0 review L3: long 65 MIS and short 65 NRML, the MIS long
+closed, read as "New position: ..., you are now short 65" of a short held all along), nor in
+Analyze mode.
+
+Bounded, and never a wrong line past the bound (review M1's left part): the fills known and the
+working orders in doubt are kept up to MAX_HEARD a day. One forgotten to make room would be
+counted again from nothing (a part-filled order filling later read as all new: "Position turned
+long" of a long), so past it no Position line is said for the rest of the day, nothing more is
+kept, and the log says so once (``lines_off_today`` on /health). The lane that sends the lines
+keeps at most one a contract and MAX_PENDING in all, and says when it drops one.
 
 A look that read the books and was not waiting for them to take a fill makes what they show
 filled the base (v0.24.0 review M1), whether it said a line or not: a later fill counts only what
@@ -65,7 +74,7 @@ import logging
 import math
 import time
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
@@ -92,8 +101,16 @@ TOLD_KINDS = ("filled", "part", "part_cancelled", "rejected")
 LEFTOVER, EXCESS, HELD = "leftover", "excess", "held"
 #: Instruments waiting for a look or being looked at, and fill moments remembered, at most. A
 #: further look is never refused: it takes the place its instrument kept while it was looked at.
+#: MAX_HEARD also bounds the day's fills known and the working orders in doubt (N17.1): past it no
+#: Position line is said until the next day, since one forgotten would be counted again.
 MAX_WAITING = 200
 MAX_HEARD = 2000
+#: The log's words when the day's fills pass MAX_HEARD (review M1's left part).
+LINES_OFF = (
+    "More than %d orders filled today: the line saying what a fill left of its position is off "
+    "until tomorrow, as this service can no longer count them all. Open Positions in the app to "
+    "see what is held."
+)
 _FINAL = ("complete", "rejected", "cancelled")
 _TIME_FORMATS = (
     "%Y-%m-%d %H:%M:%S",
@@ -262,19 +279,20 @@ def judge(key: str, books: HeldBooks, heard: dict[str, float], today: date) -> J
 
 
 def held_tail(
-    judged: Judged, told: dict[str, int], moved: int | None, today: date
+    judged: Judged, told: dict[str, int], moved: Mapping[str, int] | None, today: date
 ) -> tuple[str | None, bool]:
     """N17.1: the line saying what the fills told since the instrument's last look left of its
     position, and whether a further look may still say it. Pure.
 
     ``told``: every fill this desk knows of the instrument's orders today, by order id (told, or
     learned from the book after a pause); ``moved``: the signed units the fills told since its last
-    look moved (None: a fill whose side could not be read). Held before is held now less ``moved``,
-    so the books must show exactly the fills known: one more (the stream has not told it yet) and
-    what was held before cannot be read off them; one fewer (the books have not taken it yet) and
-    a further look may say it."""
+    look moved, by product (None: a fill whose side or product could not be read). Held before is
+    held now less ``moved``, so the books must show exactly the fills known: one more (the stream
+    has not told it yet) and what was held before cannot be read off them; one fewer (the books
+    have not taken it yet) and a further look may say it."""
     answer = judged.answer
-    if not moved or not judged.matched or not answer["checked"]:
+    total = None if moved is None else sum(moved.values())
+    if not total or not judged.matched or not answer["checked"]:
         return None, False
     shown = {order_id: filled for order_id, filled in judged.fills.items() if filled != 0}
     known = {order_id: filled for order_id, filled in told.items() if filled}
@@ -287,10 +305,22 @@ def held_tail(
     products = judged.by_product or {}
     if _word(judged.exchange) in CASH_EXCHANGES and "CNC" in products:
         return None, False  # a delivery holding: what is held in holdings is not read here
-    if len({quantity > 0 for quantity in products.values() if quantity}) > 1:
-        return None, False  # long in one product, short in another: not one position
+    before = {product: products.get(product, 0) - moved.get(product, 0)
+              for product in {*products, *moved}}  # fmt: skip
+    if _two_ways(products) or _two_ways(before):
+        return None, False  # long in one product, short in another: not one position (L3)
     after = answer["held"]
-    return messages.held_line(judged.symbol, after - moved, after, today), False
+    return messages.held_line(judged.symbol, after - total, after, today), False
+
+
+def _two_ways(held: Mapping[str, int]) -> bool:
+    """Long in one product and short in another."""
+    return len({quantity > 0 for quantity in held.values() if quantity}) > 1
+
+
+def _moves(moved: Mapping[str, int] | None) -> bool:
+    """Whether the fills told since a look moved anything, or something that cannot be read."""
+    return moved is None or any(moved.values())
 
 
 def _readable(rows: list[dict]) -> bool:
@@ -358,12 +388,16 @@ class LeftoverDesk:
         self._looking: frozenset[str] = frozenset()
         self._heard: OrderedDict[str, float] = OrderedDict()
         # N17.1: today's fills known, by order id (instrument key, filled), and per instrument the
-        # signed units the fills told since its last look moved (None: a side not read).
+        # signed units the fills told since its last look moved, by product (None: a side or a
+        # product not read; review L3 reads the products before the fills too).
         self._known: OrderedDict[str, tuple[str, int]] = OrderedDict()
-        self._moved: dict[str, int | None] = {}
+        self._moved: dict[str, dict[str, int] | None] = {}
         #: Review M1: working orders whose fill the re-sync could not read, until a look reads it.
         self._doubt: OrderedDict[str, str] = OrderedDict()
         self._day: date | None = None
+        #: The day the fills known (or the orders in doubt) passed MAX_HEARD: no Position line is
+        #: said for the rest of it, and nothing more is kept (review M1's left part).
+        self._full: date | None = None
         self._wake = asyncio.Event()
         self.throttle = Throttle(300.0)
         self.stats = {"looks": 0, "told": 0, "not_checked": 0, "unread": 0, "held": 0}
@@ -379,7 +413,7 @@ class LeftoverDesk:
             return
         told = [alert.filled for alert in alerts if alert.kind in TOLD_KINDS]
         if told:  # N17.1: a part fill too, though it starts no look
-            self._know(key, order_id, max(told), _word(message.get("action")))
+            self._know(key, order_id, max(told), _word(message.get("action")), _product(message))
         if not any(alert.kind in FILL_KINDS for alert in alerts):
             return
         if heard:
@@ -413,10 +447,13 @@ class LeftoverDesk:
             self._doubt.pop(order_id, None)  # its fill as the books show it is known now
         elif update.state == "working":
             self._new_day()
+            if self._full == self._day:
+                return
+            if order_id not in self._doubt and len(self._doubt) >= MAX_HEARD:
+                self._lines_off()  # a doubt forgotten would let its fill be counted whole
+                return
             self._doubt[order_id] = key
             self._doubt.move_to_end(order_id)
-            while len(self._doubt) > MAX_HEARD:
-                self._doubt.popitem(last=False)
 
     def _new_day(self) -> None:
         """Today's fills only: at the first word of a new day, nothing of yesterday is known."""
@@ -427,29 +464,49 @@ class LeftoverDesk:
             self._doubt.clear()
             self._day = today
 
-    def _know(self, key: str, order_id: str, filled: int, side: str | None) -> None:
+    def _know(
+        self, key: str, order_id: str, filled: int, side: str | None, product: str = ""
+    ) -> None:
         """Keep a fill known. ``side`` None: learned, not told, so it moves nothing. A fill told
-        for an order in doubt moves what cannot be said (review M1)."""
+        for an order in doubt, or whose product is not read, moves what cannot be said (review M1,
+        L3)."""
         self._new_day()
+        if self._full == self._day:
+            return  # past the day's cap: nothing is said, so nothing more is kept
         before = self._known.get(order_id, (key, 0))[1]
         if filled <= before:
             return
+        if order_id not in self._known and len(self._known) >= MAX_HEARD:
+            # A fill forgotten to make room would be counted again from 0 (a part fill's order
+            # filling later read as all new): what fills left could not be said truly any more.
+            self._lines_off()
+            return
         self._known[order_id] = (key, filled)
         self._known.move_to_end(order_id)
-        while len(self._known) > MAX_HEARD:
-            self._known.popitem(last=False)
         if side is not None:
             sign = None if order_id in self._doubt else {"BUY": 1, "SELL": -1}.get(side)
-            moved = self._moved.get(key, 0)
+            moved = self._moved.get(key, {})
             self._moved[key] = (
-                None if sign is None or moved is None else moved + sign * (filled - before)
+                None
+                if sign is None or moved is None or not product
+                else {**moved, product: moved.get(product, 0) + sign * (filled - before)}
             )
 
     def _known_of(self, key: str) -> dict[str, int]:
         return {order_id: filled for order_id, (k, filled) in self._known.items() if k == key}
 
+    def _lines_off(self) -> None:
+        """Review M1's left part: past MAX_HEARD a day, no Position line until the next day. What
+        was kept goes (memory stays bounded), and the log says so once a day."""
+        self._full = self._day
+        self._known.clear()
+        self._moved.clear()
+        self._doubt.clear()
+        log.warning(LINES_OFF, MAX_HEARD)
+
     def health(self) -> dict:
-        return {**self.stats, "waiting": len(self._due)}
+        today = self.clock().astimezone(IST).date()
+        return {**self.stats, "waiting": len(self._due), "lines_off_today": self._full == today}
 
     async def run(self) -> None:
         """Look when a noted instrument is due, until cancelled."""
@@ -468,8 +525,7 @@ class LeftoverDesk:
             try:
                 await self._look(ready)
             except Exception:  # a bug must cost one look, never the desk
-                self.throttle(logging.ERROR, "look", "checking for orders left working failed")
-                log.debug("leftover look failed", exc_info=True)
+                self.throttle.exception("look", "checking for orders left working failed")
             finally:
                 self._looking = frozenset()
 
@@ -499,10 +555,10 @@ class LeftoverDesk:
             judged = judge(key, books, self._heard, today)
             # N17.1: the window is taken after the read, so it and the fills known are both as
             # they stand now; a further look gets it back when this one could not say it.
-            moved = self._moved.pop(key, 0)
+            moved = self._moved.pop(key, {})
             tail, retry = held_tail(judged, self._known_of(key), moved, today)
             unsaid = retry or not judged.matched or not judged.answer["checked"]
-            if unsaid and (not look.again or key in self._due) and moved != 0:
+            if unsaid and (not look.again or key in self._due) and _moves(moved):
                 self._moved[key] = moved
             if not unsaid:  # review M1: what the books show filled is the base from now on
                 self._settle(key, judged.fills)

@@ -239,14 +239,20 @@ class AlertService:
                 for task in unfinished:  # a pause still unread is told as such (_resync)
                     task.cancel()
                 await asyncio.gather(*unfinished, return_exceptions=True)
-                left, *_ = await asyncio.gather(  # M18.x: a notice on its way gets the same grace
+                left, lines_left, *_ = await asyncio.gather(  # M18.x: notices get the same grace
                     self.outbox.flush(STOP_FLUSH_S),
+                    self.positions.flush(STOP_FLUSH_S),  # N17.1: after the order alerts
                     self.notices.close(STOP_FLUSH_S),
                     self.signals.close(STOP_FLUSH_S),  # M13.10: what waits goes after a restart
                     *([self.reports.close(STOP_FLUSH_S)] if self.reports else []),  # M15.7
                 )
                 if left:
                     log.warning("%d order alerts were not sent before stopping", left)
+                if lines_left:
+                    log.warning(
+                        "%d lines saying what fills left of their positions were not sent before "
+                        "stopping", lines_left,
+                    )  # fmt: skip
                 if nudger is not None:
                     await self.nudges.close()
                 # A cancel lost in httpx is sent again (M15.7: the report desk's task too).
@@ -609,8 +615,7 @@ class AlertService:
         try:
             alerts = self.tracker.on_update(message, self.clock())
         except Exception:  # one bad update must cost one message, never the stream
-            self._throttle(logging.ERROR, "update", "an order update could not be handled")
-            log.debug("order update handling failed", exc_info=True)
+            self._throttle.exception("update", "an order update could not be handled")
             self._nudge(message)
             return
         self._queue(alerts)
@@ -625,8 +630,7 @@ class AlertService:
         try:
             self.leftovers.note(message, alerts, heard=heard)
         except Exception:  # the notice is an extra; it must never cost an alert
-            self._throttle(logging.ERROR, "leftover", "a fill could not be noted for a check")
-            log.debug("leftover note failed", exc_info=True)
+            self._throttle.exception("leftover", "a fill could not be noted for a check")
 
     def _learn(self, message: dict, fills_read: bool = True) -> None:
         """N17.1: what the order book showed filled after a pause, so a fill told later can say
@@ -637,8 +641,7 @@ class AlertService:
         try:
             self.leftovers.learn(message, fills_read)
         except Exception:
-            self._throttle(logging.ERROR, "learn", "the order book's fills could not be noted")
-            log.debug("leftover learn failed", exc_info=True)
+            self._throttle.exception("learn", "the order book's fills could not be noted")
 
     async def _read_held(self) -> HeldBooks:
         """M5.20: positions, then orders and trades, with the key in use (resync.read_held)."""
@@ -654,8 +657,7 @@ class AlertService:
         try:
             self.nudges.note(nudge_kind(message), is_sandbox(message))
         except Exception:  # a nudge is only a hint; it must never cost an alert
-            self._throttle(logging.ERROR, "nudge", "an order update could not be passed on")
-            log.debug("nudge failed", exc_info=True)
+            self._throttle.exception("nudge", "an order update could not be passed on")
 
     async def _tick(self) -> None:
         while True:
@@ -663,8 +665,7 @@ class AlertService:
             try:
                 self._queue(self.tracker.due(self.clock()))
             except Exception:
-                self._throttle(logging.ERROR, "tick", "checking stop-order triggers failed")
-                log.debug("trigger check failed", exc_info=True)
+                self._throttle.exception("tick", "checking stop-order triggers failed")
 
     def _queue(self, alerts) -> None:
         for alert in alerts:

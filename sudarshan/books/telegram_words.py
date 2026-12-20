@@ -21,7 +21,11 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import date, datetime
 from typing import Any
+
+from sudarshan.alerts.messages import contract_words
+from sudarshan.autologin.schedule import IST
 
 EXIT_ALL_NOT_ALL_CLOSED = "Exit all did not close every position"
 EXIT_ALL_NOT_CONFIRMED_TITLE = "Exit all not confirmed"
@@ -127,6 +131,21 @@ def exit_all_failed_line(answer: Any) -> str:
     """One Markdown line for a reply that says more than Exit all's result."""
     title, sentence = sdk_sentence(answer)
     return markdown_safe(f"{title}: {without_lead(sentence, title)}")
+
+
+def _today() -> date:
+    return datetime.now(IST).date()
+
+
+def placed_symbol_line(order_data: dict[str, Any]) -> str:
+    """The "Order Placed" alert's symbol line. A future or an option is said in words, as the fill
+    line that follows it on Telegram says it ("Symbol: NIFTY 27 OCT 25900 CE", the year when it is
+    not this year's), never as its code (NIFTY27OCT2625900CE: v0.24.0 left open); a share keeps
+    its symbol, as before. Only this line of this alert changes: what the order sent is the
+    request's, untouched."""
+    symbol = order_data.get("symbol", "N/A")
+    words = contract_words(str(symbol or ""), _today())
+    return f"Symbol: {words}" if words else f"Symbol: `{symbol}`"
 
 
 def _count(value: Any) -> int:
