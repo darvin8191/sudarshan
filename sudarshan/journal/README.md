@@ -160,6 +160,22 @@ claim: it reads the ticks the journal already follows for MAE and MFE.
   +₹4,200.00 at 10:42 · worst −₹1,150.00 at 09:31 · 12 minutes below zero" (complete minutes
   that ended below zero).
 
+## Reports a stop left claimed but never sent (v0.25.0)
+
+Before v0.24.0 a report's claim for the alerts' report desk (`announced_ms`) was committed first and
+its line in the spool written after it, so a stop between the two (a restart, a crash, a power cut)
+left a report, or a day's P&L message, read as announced that the desk never heard of: never sent,
+and nothing said so. v0.24.0 writes the line inside the claim's transaction and v0.25.0 puts it on
+the disk before the claim commits, so none is made now. At each start the journal looks for the
+ones left (job `unsent`, which ends once it has looked; a look that fails is tried again a minute
+later): a report claimed after the oldest line the spool still holds, with no line naming it and
+no outcome told by the desk. In one transaction each is marked not sent, with the reason the
+Reports page shows, and one message lists them ("Reports not sent: Morning brief, Tue 10 Nov ...
+Read them on the Reports page."), kept as an `unsent` row (a notice: never listed on the Reports
+page) and announced to the desk, which sends it once. A line that cannot be written rolls all of it
+back, to be found at the next start. A report whose part period went and whose whole announcement
+was cut off reads as sent and is not found.
+
 ## Units
 
 | what | unit | name |
