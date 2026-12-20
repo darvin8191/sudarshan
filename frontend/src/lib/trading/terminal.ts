@@ -7538,6 +7538,15 @@ export class TradingTerminal {
     this.product = p
     this.lsSet('product', p)
   }
+  /**
+   * SUDARSHAN M8.2 (v0.25.0): whether the trader picked this pane's product with its switch, for
+   * the segment shown, rather than the pane showing the segment's first product by default. A
+   * ticket opened with One-Click off keeps such a pick; otherwise it opens with the app's ticket
+   * rule. Nothing the armed path sends depends on it.
+   */
+  productPicked(): boolean {
+    return !!this.sym && this.sym.productOptions.includes(this.lsGet('product') ?? '')
+  }
   setQty(n: number) {
     this.qty = Math.max(1, Math.floor(n || 1))
     if (this.tradeBtns) this.tradeBtns.setQty(this.qtyChip())

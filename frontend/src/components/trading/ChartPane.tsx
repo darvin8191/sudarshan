@@ -116,6 +116,8 @@ import type { WorkspaceReplaySnapshot } from '@/lib/trading/workspaceReplay'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
 import { useThemeStore } from '@/stores/themeStore'
+import { heldTicket } from '@/sudarshan/ticket/held' // SUDARSHAN M8.2 (v0.25.0)
+import { ticketProduct } from '@/sudarshan/ticket/productPref'
 import { showToast } from '@/utils/toast'
 import { ChartStateOverlay } from './ChartStateOverlay'
 import { ChartToolbar } from './ChartToolbar'
@@ -487,6 +489,9 @@ export function ChartPane({
   const [pendingOrder, setPendingOrder] = useState<ChartOrderAction | null>(null)
   /** The dock's books and order actions; null where there is no dock. */
   const orderBridge = useContext(ChartOrderBridgeContext)
+  // SUDARSHAN M8.2 (v0.25.0): for the terminal's ticket callback, which is made once per pane.
+  const orderBridgeRef = useRef(orderBridge)
+  orderBridgeRef.current = orderBridge
 
   // right-click menu: order entry, then the view actions
   const [ctx, setCtx] = useState<TerminalContextMenu | null>(null)
@@ -496,7 +501,7 @@ export function ChartPane({
    * chain opens confirms it, so a chart button starts an order but never
    * places one until the trader says so.
    */
-  const [ticket, setTicket] = useState<OrderTicketRequest | null>(null)
+  const [ticket, setTicket] = useState<(OrderTicketRequest & { heldNote?: string }) | null>(null)
   // Null whenever the chart is live. The transport bar renders only while
   // replay owns the data, so there is nothing to hide when it does not.
   const [replay, setReplay] = useState<ReplayState | null>(null)
@@ -605,7 +610,22 @@ export function ChartPane({
         const style = terminalRef.current?.drawTextStyle(r.id)
         if (style) setTextReq({ id: r.id, tool: r.tool, style })
       },
-      onOrderTicket: (req) => current && setTicket(req),
+      // SUDARSHAN M8.2 (v0.25.0): the ticket rule of every screen (`sudarshan/ticket/held.ts`).
+      // A contract the dock's positions show held in one product opens in it, saying so; any
+      // other with the pane's product when the trader picked it with the switch, else the product
+      // last picked for its segment on this device (MIS, CNC for a share, the first time).
+      // Decided as the ticket opens; the armed path is untouched.
+      onOrderTicket: (req) => {
+        if (!current) return
+        const picked = terminalRef.current?.productPicked() === true
+        const opens = heldTicket(
+          orderBridgeRef.current?.current?.held?.() ?? null,
+          req.symbol,
+          req.exchange,
+          picked ? req.product : (ticketProduct(req.exchange) ?? req.product)
+        )
+        setTicket({ ...req, product: opens.product ?? req.product, heldNote: opens.note })
+      },
     }
 
     const release = () => {
@@ -2310,6 +2330,7 @@ export function ChartPane({
             lotSize={ticket?.lotSize}
             tickSize={ticket?.tickSize}
             product={ticket?.product}
+            heldNote={ticket?.heldNote}
             priceType={ticket?.priceType}
             price={ticket?.price}
             triggerPrice={ticket?.triggerPrice}

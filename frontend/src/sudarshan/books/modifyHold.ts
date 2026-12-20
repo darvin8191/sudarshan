@@ -1,7 +1,8 @@
 /**
  * The hold on a second change of a working order (v0.24.0 phone review M1, L2; v0.25.0 on
  * every place an order can be changed): the Modify sheets, the chart line sheet's form, a line
- * slid on the chart and the wide Orders dialog all send a change through `sendModifyHeld`.
+ * slid on the chart, the wide Orders dialog and the terminal dock's Modify all send a change
+ * through `sendModifyHeld`.
  *
  * A change sent is held app-wide in the books' own store (`books/sent.ts`, kind `modify`), kept
  * across a reload as cancels are, from the tap. While it has no answer every other change of the
@@ -65,7 +66,8 @@ function modifyOutcome(said: unknown): SendOutcome {
  */
 export function sendModifyHeld<T>(
   sandbox: boolean,
-  order: Order,
+  /** The books' order, or the terminal dock's: what is read is the id and the three figures. */
+  order: Pick<Order, 'orderid' | 'quantity' | 'price' | 'trigger_price'>,
   send: () => Promise<T> | T
 ): Promise<T> | null {
   if (isHeld(modifyMark(sentMarksNow(), sandbox, order.orderid))) return null

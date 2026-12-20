@@ -22,7 +22,7 @@
  */
 
 import { Check, ChevronsUpDown, RefreshCw } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useContext, useEffect, useMemo, useState } from 'react'
 
 import { useOptionChainLive } from '@/hooks/useOptionChainLive'
 import { scalpingApi } from '@/api/scalping'
@@ -49,7 +49,11 @@ import { useMarketStatus } from '@/hooks/useMarketStatus'
 import { needsPreviousClose } from '@/lib/trading/previousClose'
 import type { SearchRow } from '@/lib/trading/terminal'
 import { cn } from '@/lib/utils'
+// SUDARSHAN M8.2 (v0.25.0): the one ticket rule, with what the dock's positions hold.
+import { heldTicket } from '@/sudarshan/ticket/held'
+import type { Product } from '@/sudarshan/ticket/productPref'
 import type { OptionData } from '@/types/option-chain'
+import { ChartOrderBridgeContext } from './dock/chartOrderBridge'
 import { PlaceOrderDialog } from './PlaceOrderDialog'
 import { PANEL_HEADER, PanelShell } from './panelShell'
 
@@ -253,7 +257,18 @@ export function OptionChainPanel({ apiKey, onPick, activeSymbol }: Props) {
   const [order, setOrder] = useState<{
     leg: OptionData
     action: 'BUY' | 'SELL'
+    // SUDARSHAN M8.2 (v0.25.0): the product the ticket opens in, and what is held of the leg.
+    product?: Product
+    note?: string
   } | null>(null)
+  // SUDARSHAN M8.2 (v0.25.0): the ticket rule of every screen, not upstream's NRML. A leg the
+  // dock's positions show held in one product opens in it, saying so; any other with the product
+  // last picked for its segment on this device, else MIS. Decided as the ticket opens.
+  const bridge = useContext(ChartOrderBridgeContext)
+  const openOrder = (leg: OptionData, action: 'BUY' | 'SELL') => {
+    const opens = heldTicket(bridge?.current?.held?.() ?? null, leg.symbol, prefs.exchange)
+    setOrder({ leg, action, product: opens.product, note: opens.note })
+  }
 
   const { isMarketOpen } = useMarketStatus()
 
@@ -673,7 +688,7 @@ export function OptionChainPanel({ apiKey, onPick, activeSymbol }: Props) {
                         : undefined
                     }
                   />
-                  <OrderPills leg={row.ce} onOrder={(leg, action) => setOrder({ leg, action })} />
+                  <OrderPills leg={row.ce} onOrder={openOrder} />
                   <span className="pointer-events-none relative tabular-nums">
                     {metricOf(row.ce, metric)}
                   </span>
@@ -737,7 +752,7 @@ export function OptionChainPanel({ apiKey, onPick, activeSymbol }: Props) {
                   <span className="pointer-events-none relative tabular-nums">
                     {metricOf(row.pe, metric)}
                   </span>
-                  <OrderPills leg={row.pe} onOrder={(leg, action) => setOrder({ leg, action })} />
+                  <OrderPills leg={row.pe} onOrder={openOrder} />
                 </div>
               </div>
             )
@@ -780,7 +795,8 @@ export function OptionChainPanel({ apiKey, onPick, activeSymbol }: Props) {
         action={order?.action}
         lotSize={order?.leg.lotsize ?? 1}
         tickSize={order?.leg.tick_size ?? 0.05}
-        product="NRML"
+        product={order?.product}
+        heldNote={order?.note}
         onSuccess={() => setOrder(null)}
       />
     </PanelShell>

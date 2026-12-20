@@ -6,7 +6,9 @@
  * a hedge is priced with what it hedges. It is read when the legs, their sides or their lots
  * change, 400 ms after the last change and one read at a time, never on a tick and never on a
  * timer: it is not market data. What could not be read says "not read", never ₹0. The line only
- * informs; nothing waits for it.
+ * informs; nothing waits for it. v0.25.0: each leg is priced in the product its ticket will open
+ * with, a held leg in its own (`ticket/held.ts`), so the positions are read with the payoff
+ * (`PickedLegsTrade`), and the margin once they have answered.
  *
  * "Trade the legs" is an entry point, not an order path: it opens the app's existing order ticket
  * for one leg at a time, every bought leg before any sold one. Each ticket is opened by its own
@@ -27,10 +29,8 @@ import { apiClient } from '@/api/client'
 import { PlaceOrderDialog } from '@/components/trading/PlaceOrderDialog'
 import { cn } from '@/lib/utils'
 import { formatRupees } from '@/sudarshan/dashboard/format'
-import { keyOf } from '@/sudarshan/dashboard/live'
-import { heldProduct, heldSheetWords } from '@/sudarshan/ticket/held'
+import { type HeldBook, heldTicket } from '@/sudarshan/ticket/held'
 import { MARGIN_SETTLE_MS, readAvailable } from '@/sudarshan/ticket/MarginLine'
-import { ticketProduct } from '@/sudarshan/ticket/productPref'
 import { useHeldTickets } from '@/sudarshan/ticket/useHeldTickets'
 import { legWords, type MarginRow, marginRows, type PayoffLeg, tradeOrder } from './payoff'
 import { useSheets } from './sheets'
@@ -59,15 +59,22 @@ export function MarginAll({
   apiKey,
   legs,
   sandbox,
+  held,
 }: {
   apiKey: string | null
   legs: readonly PayoffLeg[]
   sandbox: boolean
+  /**
+   * v0.25.0: the positions, for the product each leg's ticket opens with; absent, every leg is
+   * priced in the ticket's own rule. While they are first read, the margin waits for them.
+   */
+  held?: HeldBook | null
 }) {
-  const rows = marginRows(legs, ticketProduct)
+  const rows = marginRows(legs, (leg) => heldTicket(held ?? null, leg.symbol, leg.exchange).product)
   // Sides, lots and products: a price is not in it, so a tick asks nothing.
   const key = JSON.stringify(rows)
   const ready = apiKey !== null && rows.length > 0
+  const waiting = held?.unread === 'reading'
   const [margin, setMargin] = useState<{ key: string; value: number | null } | null>(null)
   const [available, setAvailable] = useState<number | null | 'reading'>('reading')
   const latest = useRef({ apiKey, rows, key })
@@ -98,7 +105,7 @@ export function MarginAll({
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` stands for the whole list
   useEffect(() => {
-    if (!ready) return
+    if (!ready || waiting) return
     const timer = setTimeout(async () => {
       if (reading.current) {
         again.current = true
@@ -119,7 +126,7 @@ export function MarginAll({
       }
     }, MARGIN_SETTLE_MS)
     return () => clearTimeout(timer)
-  }, [key, ready])
+  }, [key, ready, waiting])
 
   const fresh = margin !== null && margin.key === key
   const needed = !ready
@@ -193,11 +200,14 @@ export function TradeLegs({
   legs,
   sandbox,
   apiKey = null,
+  held,
 }: {
   legs: readonly PayoffLeg[]
   sandbox: boolean
   /** For the positions read of a run (v0.25.0); without it nothing is read. */
   apiKey?: string | null
+  /** v0.25.0: the positions the screen has read already (`PickedLegsTrade`): none read here. */
+  held?: HeldBook | null
 }) {
   const ordered = tradeOrder(legs)
   const of = `${sandbox ? 'sandbox' : 'broker'}:${ordered.map((leg) => `${leg.key}*${leg.side * leg.lots}`).join(',')}`
@@ -223,19 +233,16 @@ export function TradeLegs({
   // decided as the ticket opens, never changed under it. Not held: the ticket's own rule. The
   // positions are read once a run is started (then after an order event, on a reconnect and on
   // return), never for a payoff that is only looked at.
-  const { book } = useHeldTickets({ apiKey, enabled: run !== null })
-  const openedWith = useRef<{ key: string; product: string | undefined; note: string | null }>(null)
+  const own = useHeldTickets({ apiKey, enabled: run !== null && held === undefined })
+  const book = held === undefined ? own.book : held
+  const openedWith = useRef<{
+    key: string
+    product: string | undefined
+    note: string | undefined
+  }>(null)
   if (!ticket) openedWith.current = null
-  else if (openedWith.current?.key !== ticket.key) {
-    const marks = book?.marks.get(keyOf(ticket.symbol, ticket.exchange))
-    openedWith.current = {
-      key: ticket.key,
-      product: heldProduct(marks, ticket.exchange) ?? ticketProduct(ticket.exchange),
-      note: book
-        ? heldSheetWords([{ side: null, exchange: ticket.exchange, marks }], book.unread)
-        : null,
-    }
-  }
+  else if (openedWith.current?.key !== ticket.key)
+    openedWith.current = { key: ticket.key, ...heldTicket(book, ticket.symbol, ticket.exchange) }
   // A leg that may be at the broker: the next is not offered until the trader says to go on.
   const unsure = mine
     ? ordered.filter((leg) => mine.done[leg.key] === 'unconfirmed' && !mine.past.includes(leg.key))
@@ -409,7 +416,7 @@ export function TradeLegs({
         lotSize={ticket?.lotSize ?? 1}
         tickSize={ticket?.tickSize ?? 0.05}
         product={openedWith.current?.product as 'MIS' | 'NRML' | 'CNC' | undefined}
-        heldNote={openedWith.current?.note ?? undefined}
+        heldNote={openedWith.current?.note}
         strategy="Payoff"
         onSend={() => {
           if (ticket) result.current = { key: ticket.key, outcome: 'sending' }
@@ -435,5 +442,29 @@ export function TradeLegs({
         }}
       />
     </section>
+  )
+}
+
+/**
+ * Under a payoff of picked legs (v0.25.0): the margin line and Trade the legs on one read of the
+ * positions, so the margin prices each leg in the product its ticket will open with, a held leg in
+ * its own, and the tickets open in those products. Read when the payoff opens, after an order
+ * event, on a reconnect and on return; never on a timer.
+ */
+export function PickedLegsTrade({
+  apiKey,
+  legs,
+  sandbox,
+}: {
+  apiKey: string | null
+  legs: readonly PayoffLeg[]
+  sandbox: boolean
+}) {
+  const { book } = useHeldTickets({ apiKey, enabled: apiKey !== null && legs.length > 0 })
+  return (
+    <>
+      <MarginAll apiKey={apiKey} legs={legs} sandbox={sandbox} held={book} />
+      <TradeLegs legs={legs} sandbox={sandbox} apiKey={apiKey} held={book} />
+    </>
   )
 }
