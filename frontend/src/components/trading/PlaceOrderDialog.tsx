@@ -137,7 +137,8 @@ export interface PlaceOrderDialogProps {
    * Sell). Words only: Place sends what the boxes hold, as it always has.
    */
   heldNote?: string
-  onSuccess?: (orderId: string) => void
+  /** SUDARSHAN v0.25.0: with the order as it was sent, for a caller's own words (Holdings). */
+  onSuccess?: (orderId: string, order: TicketOrder) => void
   /**
    * SUDARSHAN (v0.23.0 review H1, H2): `outcome` says whether the order may have reached the
    * broker all the same (`unconfirmed`, `unanswered`) or was refused before anything was sent.
@@ -485,7 +486,7 @@ export function PlaceOrderDialog({
       // before it posts) takes the order whole and reports by throwing.
       if (place) {
         const placed = await place(order)
-        onSuccess?.(placed.orderId)
+        onSuccess?.(placed.orderId, order)
         onOpenChange(false)
         return
       }
@@ -498,7 +499,7 @@ export function PlaceOrderDialog({
       const orderid = (response as unknown as { orderid?: string }).orderid
       if (response.status === 'success' && orderid) {
         // Toast is shown by useSocket when WebSocket receives order update
-        onSuccess?.(orderid)
+        onSuccess?.(orderid, order)
         onOpenChange(false)
       } else {
         // SUDARSHAN (v0.23.0 review H1): a 2xx that is not the app's own answer, or one it marks

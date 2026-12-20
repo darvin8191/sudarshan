@@ -4,7 +4,7 @@
  * The toasts themselves, through the socket handler, are in hooks/useSocket.analyzer.test.tsx.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { refusalToastId, sandboxOrderToast, sandboxRefusal } from './sandboxToast'
+import { placedToast, refusalToastId, sandboxOrderToast, sandboxRefusal } from './sandboxToast'
 
 const CALL = 'NIFTY15DEC2625900CE'
 const IN_WORDS = 'NIFTY 25,900 CE · 15 Dec'
@@ -199,5 +199,28 @@ describe('one toast for one refusal (v0.25.0)', () => {
     for (const other of [{ action: 'BUY' }, { quantity: 65 }, { symbol: 'NIFTY15DEC2625900PE' }]) {
       expect(refusalToastId({ ...ticket, ...other })).not.toBe(refusalToastId(ticket))
     }
+  })
+})
+
+describe("a page's own toast for an order it placed in Live (v0.25.0)", () => {
+  it('names the order in the words the sandbox uses, a stop as a stop, never its id', () => {
+    const sell = { symbol: 'SBIN', exchange: 'NSE', action: 'SELL', quantity: 10, product: 'CNC' }
+    expect(placedToast({ ...sell, pricetype: 'MARKET' })).toEqual({
+      text: 'Order placed: sell 10 SBIN at market',
+    })
+    expect(
+      placedToast({ ...sell, action: 'BUY', quantity: 1, pricetype: 'LIMIT', price: 803 })
+    ).toEqual({
+      text: 'Order placed: buy 1 SBIN, limit 803.00',
+    })
+    expect(placedToast({ ...sell, pricetype: 'SL', price: 789, trigger_price: 790 })).toEqual({
+      text: 'Stop placed: sell 10 SBIN if the price falls to 790.00, limit 789.00',
+    })
+    expect(
+      placedToast({ ...sell, exchange: 'NFO', symbol: CALL, quantity: 130, pricetype: 'MARKET' })
+    ).toEqual({
+      text: `Order placed: sell 130 ${IN_WORDS} at market`,
+    })
+    expect(placedToast({ exchange: 'NSE', action: 'SELL' })).toBeNull()
   })
 })

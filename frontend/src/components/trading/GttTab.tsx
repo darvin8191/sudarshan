@@ -35,7 +35,9 @@ import {
 } from '@/components/ui/table'
 import { cn, makeFormatCurrency, sanitizeCSV } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
-import { onModeChange } from '@/stores/themeStore'
+import { onModeChange, useThemeStore } from '@/stores/themeStore'
+// SUDARSHAN v0.25.0: what a GTT cancelled or changed does, in a trader's words.
+import { gttCancelledToast, gttChangedToast } from '@/sudarshan/books/protect/protect'
 // SUDARSHAN B1 (M5.6): what became of a cancel, so the phone's GTT cards hold theirs.
 import {
   answerBody,
@@ -111,6 +113,8 @@ interface GttTabProps {
 
 export default function GttTab({ refuse, cards = false }: GttTabProps = {}) {
   const { apiKey, user } = useAuthStore()
+  // SUDARSHAN v0.25.0: its toasts say where the GTT is, as the sandbox's own GTT toasts do.
+  const sandbox = useThemeStore((state) => state.appMode) === 'analyzer'
   const formatCurrency = useMemo(() => makeFormatCurrency(user?.broker), [user?.broker])
 
   const [gtts, setGtts] = useState<GttOrder[]>([])
@@ -180,7 +184,14 @@ export default function GttTab({ refuse, cards = false }: GttTabProps = {}) {
     try {
       const response = await tradingApi.cancelGttOrder(triggerId)
       if (response.status === 'success') {
-        showToast.success(`GTT cancelled: ${triggerId}`, 'orders')
+        // SUDARSHAN v0.25.0: which GTT, by what it would have done, never its id first.
+        const said = gttCancelledToast(
+          gtts.find((gtt) => String(gtt.trigger_id) === triggerId),
+          triggerId,
+          sandbox
+        )
+        if (said.detail) showToast.success(said.text, 'orders', { description: said.detail })
+        else showToast.success(said.text, 'orders')
         // Give the broker a moment to reflect the change.
         setTimeout(() => fetchGtts(true), 800)
         return 'sent'
@@ -250,7 +261,8 @@ export default function GttTab({ refuse, cards = false }: GttTabProps = {}) {
     }
     if (modifyForm.trigger_type === 'SINGLE') {
       if (modifyForm.triggerprice_sl <= 0 && modifyForm.triggerprice_tg <= 0) {
-        showToast.error('triggerprice_sl or triggerprice_tg is required for SINGLE', 'orders')
+        // SUDARSHAN v0.25.0: the box's own label, never the field's name ("triggerprice_sl").
+        showToast.error('Enter a trigger price.', 'orders')
         return
       }
     } else {
@@ -261,7 +273,7 @@ export default function GttTab({ refuse, cards = false }: GttTabProps = {}) {
         modifyForm.target <= 0
       ) {
         showToast.error(
-          'All four (triggerprice_sl, stoploss, triggerprice_tg, target) are required for OCO',
+          'Enter all four prices: Stoploss Trigger, Stoploss Limit, Target Trigger and Target Limit.',
           'orders'
         )
         return
@@ -274,7 +286,7 @@ export default function GttTab({ refuse, cards = false }: GttTabProps = {}) {
 
     setIsSavingModify(true)
     try {
-      const response = await tradingApi.modifyGttOrder(modifyingGtt.trigger_id, {
+      const payload = {
         symbol: modifyingGtt.symbol,
         exchange: modifyingGtt.exchange,
         trigger_type: modifyForm.trigger_type,
@@ -288,18 +300,27 @@ export default function GttTab({ refuse, cards = false }: GttTabProps = {}) {
         stoploss: modifyForm.trigger_type === 'OCO' ? modifyForm.stoploss : null,
         target: modifyForm.trigger_type === 'OCO' ? modifyForm.target : null,
         strategy: 'GTT Modify',
-      })
+      }
+      const response = await tradingApi.modifyGttOrder(modifyingGtt.trigger_id, payload)
 
       if (response.status === 'success') {
-        showToast.success(`GTT modified: ${modifyingGtt.trigger_id}`, 'orders')
+        // SUDARSHAN v0.25.0: what the GTT now does ("GTT modified: <trigger id>" before); in
+        // Analyze mode one toast with the sandbox's own for the same change.
+        const said = gttChangedToast({ trigger_id: modifyingGtt.trigger_id, ...payload }, sandbox)
+        if (said.id) showToast.success(said.text, 'orders', { id: said.id })
+        else showToast.success(said.text, 'orders')
         setModifyOpen(false)
         setTimeout(() => fetchGtts(true), 800)
       } else {
-        showToast.error(response.message || 'Failed to modify GTT', 'orders')
+        // SUDARSHAN v0.25.0: Upstox's refusal without its error code, as the cancel shows it.
+        showToast.error(withoutCode(response.message) || 'Failed to modify GTT', 'orders')
       }
     } catch (e) {
       const axiosError = e as { response?: { data?: { message?: string } } }
-      showToast.error(axiosError.response?.data?.message || 'Failed to modify GTT', 'orders')
+      showToast.error(
+        withoutCode(axiosError.response?.data?.message) || 'Failed to modify GTT',
+        'orders'
+      )
     } finally {
       setIsSavingModify(false)
     }

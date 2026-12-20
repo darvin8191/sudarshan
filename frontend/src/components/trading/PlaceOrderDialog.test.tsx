@@ -106,7 +106,17 @@ describe('PlaceOrderDialog', () => {
     const button = screen.getByRole('button', { name: 'Place BUY Order' })
     expect(button).toBeEnabled()
     await userEvent.click(button)
-    await waitFor(() => expect(onSuccess).toHaveBeenCalledWith('ORD-3'))
+    // SUDARSHAN v0.25.0: with the order as it was sent, for a caller's own words.
+    await waitFor(() =>
+      expect(onSuccess).toHaveBeenCalledWith('ORD-3', {
+        symbol: 'NIFTY28MAR2420800CE',
+        exchange: 'NFO',
+        action: 'BUY',
+        quantity: 150,
+        pricetype: 'MARKET',
+        product: 'NRML',
+      })
+    )
   })
 
   it('keeps the API post disabled without a key in the auth store', () => {
@@ -158,7 +168,17 @@ describe('PlaceOrderDialog', () => {
     const onSuccess = vi.fn()
     render(<PlaceOrderDialog {...nifty} place={place} onSuccess={onSuccess} />)
     await userEvent.click(screen.getByRole('button', { name: 'Place BUY Order' }))
-    await waitFor(() => expect(onSuccess).toHaveBeenCalledWith('ORD-1'))
+    // SUDARSHAN v0.25.0: with the order as it was sent, for a caller's own words.
+    await waitFor(() =>
+      expect(onSuccess).toHaveBeenCalledWith('ORD-1', {
+        symbol: 'NIFTY28MAR2420800CE',
+        exchange: 'NFO',
+        action: 'BUY',
+        quantity: 150,
+        pricetype: 'MARKET',
+        product: 'NRML',
+      })
+    )
     expect(place).toHaveBeenCalledWith({
       symbol: 'NIFTY28MAR2420800CE',
       exchange: 'NFO',
@@ -231,7 +251,17 @@ describe('PlaceOrderDialog', () => {
     const onSuccess = vi.fn()
     render(<PlaceOrderDialog {...nifty} onSuccess={onSuccess} />)
     await userEvent.click(screen.getByRole('button', { name: 'Place BUY Order' }))
-    await waitFor(() => expect(onSuccess).toHaveBeenCalledWith('ORD-2'))
+    // SUDARSHAN v0.25.0: with the order as it was sent, for a caller's own words.
+    await waitFor(() =>
+      expect(onSuccess).toHaveBeenCalledWith('ORD-2', {
+        symbol: 'NIFTY28MAR2420800CE',
+        exchange: 'NFO',
+        action: 'BUY',
+        quantity: 150,
+        pricetype: 'MARKET',
+        product: 'NRML',
+      })
+    )
     expect(placeOrder).toHaveBeenCalledWith(
       expect.objectContaining({
         apikey: 'test-api-key',

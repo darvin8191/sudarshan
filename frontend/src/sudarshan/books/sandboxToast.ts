@@ -214,6 +214,17 @@ export function sandboxOrderToast(
 }
 
 /**
+ * v0.25.0: a page's own toast for an order it placed in Live (Holdings' Buy more and Sell read
+ * "Order 2612... placed", the id first): "Order placed: sell 10 SBIN at market", a stop as a
+ * stop, in the words the sandbox's toast uses. Null when the order names no side or no symbol.
+ * In Analyze mode a page says nothing of its own: the sandbox's toast says the same thing.
+ */
+export function placedToast(order: SandboxRequest): SandboxToast | null {
+  const said = described(order)
+  return said ? toast(`${said.stop ? 'Stop' : 'Order'} placed: ${said.words}`) : null
+}
+
+/**
  * v0.25.0: the one toast an order refused in Analyze mode shows. The order ticket says the
  * refusal from its answer and the sandbox from its `analyzer_update`, both with `sandboxRefusal`
  * and this id, so it shows once, whichever comes first (it showed twice). Keyed on what both

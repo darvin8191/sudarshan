@@ -27,12 +27,14 @@ import {
 import { calculateLiveStats, useLivePrice } from '@/hooks/useLivePrice'
 import { cn, makeFormatCurrency, sanitizeCSV } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
-import { onModeChange } from '@/stores/themeStore'
+import { onModeChange, useThemeStore } from '@/stores/themeStore'
 // SUDARSHAN M6.9: on a phone the holdings are cards (src/sudarshan/books/cards).
 import { HoldingCards } from '@/sudarshan/books/cards/HoldingCards'
 // SUDARSHAN: the book re-read, status line and tick prices (src/sudarshan/books).
 import { useBookFeed } from '@/sudarshan/books/feed'
 import { TickPrice } from '@/sudarshan/books/LiveFigures'
+// SUDARSHAN v0.25.0: Buy more's and Sell's toast in a trader's words.
+import { placedToast } from '@/sudarshan/books/sandboxToast'
 import {
   BUY_OUTLINE,
   DOWN_TEXT,
@@ -67,6 +69,8 @@ interface HoldingOrderIntent {
 
 export default function Holdings() {
   const { apiKey, user } = useAuthStore()
+  // SUDARSHAN v0.25.0: in Analyze mode the sandbox's toast says what Buy more or Sell placed.
+  const sandbox = useThemeStore((state) => state.appMode) === 'analyzer'
   const formatCurrency = useMemo(() => makeFormatCurrency(user?.broker), [user?.broker])
   const [holdings, setHoldings] = useState<Holding[]>([])
   const [stats, setStats] = useState<HoldingsStats | null>(null)
@@ -260,12 +264,19 @@ export default function Holdings() {
       product="CNC"
       priceType="MARKET"
       strategy="Holdings"
-      onSuccess={(orderId) => {
-        showToast.success(`Order ${orderId} placed`, 'orders')
+      onSuccess={(orderId, order) => {
+        // SUDARSHAN v0.25.0: what was placed, never the id first ("Order 2612... placed"): "Order
+        // placed: sell 10 SBIN at market", as the ticket sent it. In Analyze mode the sandbox's
+        // own toast says the same, so this one would say it twice.
+        if (!sandbox) {
+          const said = placedToast(order)
+          if (said) showToast.success(said.text, 'orders')
+          else showToast.success('Order placed', 'orders', { description: `Order ID ${orderId}` })
+        }
         setOrderIntent(null)
         fetchHoldings(true)
       }}
-      onError={(message) => showToast.error(message, 'orders')}
+      // SUDARSHAN v0.25.0: no toast of its own for a refusal; the ticket's says it, once.
     />
   )
 

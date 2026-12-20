@@ -1,9 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { GttOrder } from '@/types/trading'
 import {
   asks,
   checkQuantity,
   checkTrigger,
+  gttCancelledToast,
+  gttChangedToast,
+  gttDoes,
   gttToast,
   protectable,
   protectedLine,
@@ -185,6 +188,8 @@ describe('what a Protect and a GTT say once set (TD6)', () => {
       })
     ).toEqual({
       text: 'GTT changed in the sandbox: SELL 5 SBIN when the price reaches 760.00 or 830.00. No order is placed until then.',
+      // v0.25.0: the toast the GTT tab's own answer to its Modify shares.
+      id: 'gtt:9',
     })
     // A Protect's tag on a buy is not a Protect.
     expect(gttToast({ ...single, strategy: 'Protect' })?.id).toBeUndefined()
@@ -197,5 +202,70 @@ describe('what a Protect and a GTT say once set (TD6)', () => {
     expect(
       gttToast({ api_type: 'placeorder', symbol: 'SBIN', action: 'BUY', quantity: '1' })
     ).toBeNull()
+  })
+})
+
+// v0.25.0: the GTT tab's toasts read "GTT cancelled: <id>" and "GTT modified: <id>".
+describe('a GTT in words', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it("names a contract as the order ticket's title does, and a share by its symbol", () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-21T10:00:00+05:30') })
+    const oco = {
+      action: 'sell',
+      quantity: 65,
+      symbol: 'NIFTY29DEC2625900CE',
+      exchange: 'NFO',
+      prices: [80, 140],
+    }
+    expect(gttDoes(oco)).toBe(
+      'SELL 65 NIFTY 25,900 CE · 29 Dec when the price reaches 80.00 or 140.00'
+    )
+    expect(
+      gttDoes({ ...oco, symbol: 'SBIN', exchange: 'NSE', quantity: 10, prices: [800, 0] })
+    ).toBe('SELL 10 SBIN when the price reaches 800.00')
+    // The sandbox's own toast for a contract names it in words too.
+    expect(
+      gttToast({ ...oco, trigger_type: 'OCO', triggerprice_sl: 80, triggerprice_tg: 140 })?.text
+    ).toBe(
+      'GTT set in the sandbox: SELL 65 NIFTY 25,900 CE · 29 Dec when the price reaches 80.00 or 140.00. No order is placed until then.'
+    )
+  })
+
+  it('says which GTT was cancelled by what it would have done, its id small only without it', () => {
+    expect(gttCancelledToast(gtt(), 'GTT-1', false)).toEqual({
+      text: 'GTT cancelled: SELL 50 RELIANCE when the price reaches 1,240.00. It will not fire.',
+    })
+    expect(gttCancelledToast(gtt(), 'GTT-1', true).text).toMatch(
+      /^GTT cancelled in the sandbox: SELL 50/
+    )
+    expect(gttCancelledToast(undefined, 'GTT-9', false)).toEqual({
+      text: 'GTT cancelled',
+      detail: 'GTT ID GTT-9',
+    })
+  })
+
+  it("says what a changed GTT now does, in Analyze mode as the sandbox's toast with its id", () => {
+    const change = {
+      trigger_id: 'T1',
+      strategy: 'GTT Modify',
+      trigger_type: 'SINGLE',
+      symbol: 'SBIN',
+      exchange: 'NSE',
+      action: 'BUY',
+      product: 'CNC',
+      quantity: 10,
+      pricetype: 'LIMIT',
+      price: 801,
+      triggerprice_sl: 790,
+      triggerprice_tg: 0,
+      stoploss: null,
+      target: null,
+    }
+    expect(gttChangedToast(change, false)).toEqual({
+      text: 'GTT changed: BUY 10 SBIN when the price reaches 790.00. No order is placed until then.',
+    })
+    expect(gttChangedToast(change, true)).toEqual(gttToast(change))
+    expect(gttChangedToast(change, true).id).toBe('gtt:T1')
   })
 })

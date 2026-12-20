@@ -1,3 +1,4 @@
+import { contractOf } from '@/sudarshan/books/sandboxToast'
 import { groupedNumber } from '@/sudarshan/dashboard/format'
 import type { GttOrder, Holding } from '@/types/trading'
 
@@ -211,6 +212,45 @@ export function protectRemovedWords(symbol: string, protect: Protect, sandbox: b
 export const protectToastId = (exchange: string, symbol: string) => `protect:${exchange}:${symbol}`
 
 /**
+ * v0.25.0: what a GTT does when it fires, its contract as the order ticket's title names it: "BUY 5
+ * SBIN when the price reaches 790.00", an OCO pair's "SELL 65 NIFTY 25,900 CE · 15 Dec when the
+ * price reaches 80.00 or 140.00". The words of every GTT toast, the sandbox's and the GTT tab's.
+ */
+export function gttDoes(gtt: {
+  action: unknown
+  quantity: unknown
+  symbol: unknown
+  exchange: unknown
+  prices: readonly unknown[]
+}): string {
+  const prices = gtt.prices.map(Number).filter((price) => price > 0)
+  const when = prices.length
+    ? ` when the price reaches ${[...new Set(prices)].map((price) => NUMBER.format(price)).join(' or ')}`
+    : ''
+  const contract = contractOf({ symbol: gtt.symbol, exchange: gtt.exchange })
+  return `${String(gtt.action ?? '').toUpperCase()} ${UNITS.format(Number(gtt.quantity) || 0)} ${contract}${when}`
+}
+
+/** A GTT set or changed, as a request for it describes it, said where it is (the sandbox or not). */
+function gttSetWords(kind: 'set' | 'changed', request: Record<string, unknown>, where: string) {
+  const [sl, tg] = [Number(request.triggerprice_sl) || 0, Number(request.triggerprice_tg) || 0]
+  const does = gttDoes({
+    action: request.action,
+    quantity: request.quantity,
+    symbol: request.symbol,
+    exchange: request.exchange,
+    prices: [sl, tg, Number(request.trigger_price) || 0],
+  })
+  return `GTT ${kind}${where}: ${does}. No order is placed until then.`
+}
+
+/**
+ * v0.25.0: one toast for one GTT changed in the sandbox, whichever says it first: the GTT tab's
+ * answer to its Modify or the sandbox's event for it.
+ */
+export const gttToastId = (triggerId: unknown) => `gtt:${String(triggerId ?? '')}`
+
+/**
  * What the sandbox's event for a GTT set or changed says (TD6), in place of the generic "SELL
  * Order Placed for Symbol: ...": a Protect in Protect's words, any other GTT as a GTT that waits
  * for its price. Null for anything else (a GTT cancelled or fired, an order).
@@ -230,11 +270,43 @@ export function gttToast(request: Record<string, unknown>): { text: string; id?:
       id: protectToastId(String(request.exchange ?? ''), symbol),
     }
   }
-  const prices = [sl, tg, Number(request.trigger_price) || 0].filter((price) => price > 0)
-  const when = prices.length
-    ? ` when the price reaches ${[...new Set(prices)].map((price) => NUMBER.format(price)).join(' or ')}`
-    : ''
-  return {
-    text: `GTT ${kind} in the sandbox: ${action} ${UNITS.format(quantity)} ${symbol}${when}. No order is placed until then.`,
-  }
+  const text = gttSetWords(kind, request, ' in the sandbox')
+  // v0.25.0: a change shares its toast with the GTT tab's own answer to it (it showed twice).
+  return kind === 'changed' ? { text, id: gttToastId(request.trigger_id) } : { text }
+}
+
+/**
+ * v0.25.0: the GTT tab's toast once its Modify went through ("GTT modified: <trigger id>"
+ * before): what the GTT now does. In Analyze mode the sandbox's own toast for it, with its id,
+ * so the two show as one.
+ */
+export function gttChangedToast(
+  request: Record<string, unknown>,
+  sandbox: boolean
+): { text: string; id?: string } {
+  const said = sandbox ? gttToast(request) : null
+  return said ?? { text: gttSetWords('changed', request, '') }
+}
+
+/**
+ * v0.25.0: the GTT tab's toast once its Cancel went through ("GTT cancelled: <trigger id>"
+ * before): which GTT, by what it would have done. Its id, small, only when the book did not
+ * have it. The sandbox says nothing of its own for a cancel.
+ */
+export function gttCancelledToast(
+  gtt: GttOrder | undefined,
+  triggerId: string,
+  sandbox: boolean
+): { text: string; detail?: string } {
+  const where = sandbox ? ' in the sandbox' : ''
+  const leg = gtt?.legs?.[0]
+  if (!gtt || !leg) return { text: `GTT cancelled${where}`, detail: `GTT ID ${triggerId}` }
+  const does = gttDoes({
+    action: leg.action,
+    quantity: leg.quantity,
+    symbol: gtt.symbol,
+    exchange: gtt.exchange,
+    prices: gtt.trigger_prices ?? [],
+  })
+  return { text: `GTT cancelled${where}: ${does}. It will not fire.` }
 }
