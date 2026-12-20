@@ -213,6 +213,20 @@ export function sandboxOrderToast(
   return id ? toast('Sandbox: order placed', id) : null
 }
 
+/**
+ * v0.25.0: the one toast an order refused in Analyze mode shows. The order ticket says the
+ * refusal from its answer and the sandbox from its `analyzer_update`, both with `sandboxRefusal`
+ * and this id, so it shows once, whichever comes first (it showed twice). Keyed on what both
+ * carry alike: the server passes the request on as its schema read it (a whole quantity, a
+ * missing price as 0), so only the contract, the side and the quantity.
+ */
+export function refusalToastId(request: SandboxRequest): string {
+  const quantity = aboveZero(request.quantity)
+  const parts = [text(request.exchange).toUpperCase(), text(request.symbol)]
+  parts.push(text(request.action).toUpperCase(), quantity === null ? '' : String(quantity))
+  return `sandbox-refusal:${parts.join(':')}`
+}
+
 /** The symbol as a whole word of a sentence, never inside a longer one (FINNIFTY... for NIFTY...). */
 function asWord(symbol: string): RegExp {
   const escaped = symbol.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
