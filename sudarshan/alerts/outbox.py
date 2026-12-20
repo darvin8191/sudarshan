@@ -492,8 +492,10 @@ class PositionLane:
             self.stats["dropped"] += dropped
             self.throttle(
                 logging.WARNING, "full",
-                "%d lines saying what fills left of their positions are not sent: more than %d "
-                "contracts' lines waited at once", dropped, MAX_PENDING,
+                "%s not sent: more than %d contracts' lines waited at once",
+                messages.count(dropped, "line saying what a fill left of its position is",
+                               "lines saying what fills left of their positions are"),
+                MAX_PENDING,
             )  # fmt: skip
         if self._pending:
             self._wake.set()

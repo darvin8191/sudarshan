@@ -249,6 +249,31 @@ def test_the_message_is_a_notice_and_its_job_is_registered():
     assert service.JOBS["unsent"] is reports.unsent_job
 
 
+def test_a_look_that_keeps_failing_logs_its_cause_once_in_ten_minutes(rig, monkeypatch, caplog):  # noqa: F811
+    """v0.25.0 review L5: the look is tried again every minute for as long as it fails (its
+    message's line cannot be written, say), and each try logged its whole traceback. Now the
+    cause is logged with its traceback once in 10 minutes, saying how many tries failed since
+    the last line (fails there: four lines for four failures)."""
+    steps, calls = iter([60_000, 60_000, 60_000, 600_000]), []
+
+    async def look(svc, now):
+        calls.append(now)
+        step = next(steps, None)
+        if step is None:
+            return 0
+        rig.now += step
+        raise OSError("the spool could not be read")
+
+    monkeypatch.setattr(reports, "tell_unsent", look)
+    monkeypatch.setattr(reports, "UNSENT_RETRY_S", 0.01)
+    with caplog.at_level("ERROR", logger="sudarshan.journal"):
+        scenario(rig, lambda: reports.unsent_job(rig.svc))
+    said = [r for r in caplog.records if "could not be looked for" in r.getMessage()]
+    assert len(calls) == 5 and len(said) == 2 and all(r.exc_info for r in said)
+    assert said[0].getMessage().endswith("it is tried again every minute")
+    assert said[1].getMessage().endswith("(2 more tries failed since the last line)")
+
+
 def test_the_job_looks_once_and_ends(rig, monkeypatch):  # noqa: F811
     calls = []
 

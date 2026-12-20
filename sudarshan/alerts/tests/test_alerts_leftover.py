@@ -21,7 +21,7 @@ from alerts_fakes import (
     wait_until,
 )
 
-from sudarshan.alerts import leftover, outbox
+from sudarshan.alerts import leftover, messages, outbox
 from sudarshan.alerts.leftover import LeftoverDesk, held_tail, judge, lines, moment
 from sudarshan.alerts.orders import Alert
 from sudarshan.alerts.owner import Owner
@@ -712,9 +712,11 @@ def test_past_the_days_cap_no_position_line_is_said_and_nothing_more_is_kept(
     assert warned == [leftover.LINES_OFF % 2]
 
 
-def test_past_the_cap_of_orders_in_doubt_no_line_is_said(tmp_path, monkeypatch):
+def test_past_the_cap_of_orders_in_doubt_no_line_is_said(tmp_path, monkeypatch, caplog):
     """A working order the re-sync could not read is in doubt; forgetting one to make room let
-    its fill be counted whole (review M1's "New position ... 130" of a position held before)."""
+    its fill be counted whole (review M1's "New position ... 130" of a position held before). The
+    log says which cap was passed (v0.25.0 review L5: it said "orders filled today" of orders in
+    doubt; fails there)."""
     monkeypatch.setattr(leftover, "MAX_HEARD", 1)
 
     async def scenario():
@@ -726,8 +728,23 @@ def test_past_the_cap_of_orders_in_doubt_no_line_is_said(tmp_path, monkeypatch):
         desk.store.close()
         return doubts, dict(desk._moved), desk.health()["lines_off_today"]
 
-    doubts, moved, off = asyncio.run(scenario())
+    with caplog.at_level("WARNING", logger="sudarshan.alerts"):
+        doubts, moved, off = asyncio.run(scenario())
     assert doubts == {} and moved == {} and off is True
+    warned = [r.getMessage() for r in caplog.records if r.getMessage().startswith("More than")]
+    assert warned == [leftover.LINES_OFF_DOUBT % "1"]
+    assert "could not be read after a pause" in warned[0] and "filled today" not in warned[0]
+
+
+def test_the_cap_is_written_as_the_owner_reads_a_number():
+    assert leftover.LINES_OFF % messages.quantity(2000) == (
+        "More than 2,000 orders filled today: the line saying what a fill left of its position is "
+        "off until tomorrow, as this service can no longer count them all. Open Positions in the "
+        "app to see what is held."
+    )  # fmt: skip
+    assert [messages.count(n, "line was", "lines were") for n in (1, 3, 2000)] == [
+        "1 line was", "3 lines were", "2,000 lines were",
+    ]  # fmt: skip
 
 
 def test_the_position_lane_says_when_it_drops_lines_past_its_cap(caplog, monkeypatch):
@@ -993,7 +1010,8 @@ def test_a_position_line_waiting_at_a_stop_goes_or_is_said(
     assert first[0] == [CLOSED] and first[1]["lines"] == 1 and first[1]["waiting"] == 0
     assert said == [CLOSED, NEW_65]
     assert left["waiting"] == 1 and left["lines"] == 1
-    assert "1 lines saying what fills left of their positions were not sent before stopping" in (
+    # v0.25.0 review L5: one line is "1 line", never "1 lines"
+    assert "1 line saying what a fill left of its position was not sent before stopping" in (
         caplog.text
     )
 

@@ -68,6 +68,8 @@ UNSENT_KIND = "unsent"
 UNSENT_MARGIN_MS = 60_000
 #: After a read or a write of that look that failed, it is tried again this long after.
 UNSENT_RETRY_S = 60.0
+#: While that look keeps failing, its cause is logged at most this often (epoch ms).
+UNSENT_LOG_EVERY_MS = 600_000
 
 
 def markdown_safe(text: str) -> str:
@@ -469,7 +471,10 @@ async def tell_unsent(service: Any, now: int) -> int:
         told = await _thread(lambda: service.store.write(OWNER, write))
     except _NoLine:
         raise RuntimeError("the message about reports not sent could not be written") from None
-    if told:
+    if told == 1:
+        log.warning("1 report was kept but never sent (a stop as it was handed to Telegram); it "
+                    "is marked not sent on the Reports page and the owner is told once")  # fmt: skip
+    elif told:
         log.warning("%d reports were kept but never sent (a stop as each was handed to Telegram); "
                     "each is marked not sent on the Reports page and the owner is told once",
                     told)  # fmt: skip
@@ -477,14 +482,25 @@ async def tell_unsent(service: Any, now: int) -> int:
 
 
 async def unsent_job(service: Any) -> None:
-    """Once at each start: ``tell_unsent``. A read or a write that fails is logged and tried
-    again a minute later; once it has looked, the job ends."""
+    """Once at each start: ``tell_unsent``. A read or a write that fails (the message's line
+    cannot be written, say) is tried again a minute later, for as long as it fails; its cause is
+    logged with the traceback at most once in UNSENT_LOG_EVERY_MS, with how many tries failed
+    since the last line (v0.25.0 review L5: a full traceback every minute). Once it has looked,
+    the job ends."""
+    said, quiet = None, 0
     while True:
         try:
             await tell_unsent(service, service.clock())
             return
         except Exception:
-            log.exception("the reports never sent could not be looked for; tried again in a minute")
+            now = service.clock()
+            if said is None or now - said >= UNSENT_LOG_EVERY_MS:
+                log.exception("the reports never sent could not be looked for; it is tried again "
+                              "every minute%s", f" ({words.plural(quiet, 'more try', 'more tries')} "
+                              "failed since the last line)" if quiet else "")  # fmt: skip
+                said, quiet = now, 0
+            else:
+                quiet += 1
         await asyncio.sleep(UNSENT_RETRY_S)
 
 

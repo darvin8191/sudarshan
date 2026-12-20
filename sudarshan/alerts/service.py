@@ -257,12 +257,12 @@ class AlertService:
                     await self.nudges.close()
                 left, lines_left = self.outbox.left(), self.positions.left()
                 if left:
-                    log.warning("%d order alerts were not sent before stopping", left)
+                    log.warning("%s not sent before stopping",
+                                messages.count(left, "order alert was", "order alerts were"))  # fmt: skip
                 if lines_left:
-                    log.warning(
-                        "%d lines saying what fills left of their positions were not sent before "
-                        "stopping", lines_left,
-                    )  # fmt: skip
+                    log.warning("%s not sent before stopping", messages.count(
+                        lines_left, "line saying what a fill left of its position was",
+                        "lines saying what fills left of their positions were"))  # fmt: skip
                 # A cancel lost in httpx is sent again (M15.7: the report desk's task too).
                 await cancel_and_wait(sender, ticker, notices, nudger, reports, signals, positions)
                 self.store.close()

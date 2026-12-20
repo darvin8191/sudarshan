@@ -420,8 +420,9 @@ decrypting it with the Fernet key OpenAlgo derives from `API_KEY_PEPPER` and `FE
   order alerts wait, so a fill's own message waits at most one gap behind them; a line that finds
   no slot within 60 s is dropped. Beside an "Order left working" notice of the same look it rides
   in that message. Nothing is said while one product of the contract is long and another short,
-  before the fill or after it. Past 2,000 orders filled in a day nothing more is said until the
-  next day (`leftover_desk.lines_off_today` on `/health`, and one line in the journal): one
+  before the fill or after it. Past 2,000 orders filled in a day, or 2,000 working orders whose
+  fills a re-sync after a pause could not read, nothing more is said until the next day
+  (`leftover_desk.lines_off_today` on `/health`, and one line in the journal saying which): one
   forgotten could no longer be counted truly. At a stop the lines waiting get the same 5 s as the
   order alerts, after them; what is still left is written in the journal.
 - **Delivery.** OpenAlgo is asked to wait for Telegram's answer. Its "queued for delivery" answer

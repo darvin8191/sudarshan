@@ -173,8 +173,9 @@ no outcome told by the desk. In one transaction each is marked not sent, with th
 Reports page shows, and one message lists them ("Reports not sent: Morning brief, Tue 10 Nov ...
 Read them on the Reports page."), kept as an `unsent` row (a notice: never listed on the Reports
 page) and announced to the desk, which sends it once. A line that cannot be written rolls all of it
-back, to be found at the next start. A report whose part period went and whose whole announcement
-was cut off reads as sent and is not found.
+back, and the look is tried again a minute later, for as long as that lasts; the log gives the
+cause, with its details, at most once in 10 minutes. A report whose part period went and whose
+whole announcement was cut off reads as sent and is not found.
 
 A line names its report by the row's id and by when the row was made
 (`report-<id>-<made>-whole`, or `-part`). A deploy's rollback, or a restore from a backup, puts
