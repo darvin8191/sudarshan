@@ -1495,7 +1495,16 @@ export class PhoneChart {
     // feeds carry it before the open and after the close: not yesterday's.
     if (tick.prevClose && !needsPreviousClose(tick.prevClose, tick.ltp))
       this.cb.onPrevClose?.(tick.prevClose)
-    this.onPrice({ ...tick, polled: false })
+    // SUDARSHAN (v0.25.0): an index is computed, never traded, so it has no count of its own, as
+    // its quotes already say (`pollQuote`). The proxy hands its LTP subscription the frames of a
+    // Quote one too, whose day count is 0 and never rises; taken as a count, it read every closing
+    // value after 15:30 as an auction's book, and the day's last candle kept the 15:29 value.
+    const quoted = this.sym !== null && isQuoteOnly(this.sym.exchange)
+    this.onPrice({
+      ...tick,
+      ...(quoted ? { dayVolume: undefined, ltq: undefined } : {}),
+      polled: false,
+    })
   }
 
   private onPrice(tick: {

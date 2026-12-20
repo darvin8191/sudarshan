@@ -768,6 +768,69 @@ describe('the closing print after the cash close (review M1, M2)', () => {
     expect(heard.ticks.at(-1)?.ltp).toBe(103.25)
   })
 
+  it("closes an index's 15:25 candle at its last closing value, from the frames the proxy hands its LTP subscription (v0.25.0)", async () => {
+    vi.setSystemTime(dec10(15, 29, 20) * 1000)
+    historyReply = () => ({
+      status: 'success',
+      data: [15, 20, 25].map((mi) => ({
+        time: dec10(15, mi),
+        timestamp: dec10(15, mi),
+        open: 25880,
+        high: 25890,
+        low: 25870,
+        close: 25885.85,
+      })),
+    })
+    factsReply = () => ({
+      status: 'success',
+      data: {
+        day: '2026-12-10',
+        stops_at: null,
+        closing: { from: dec10(15, 30) * 1000, until: dec10(15, 45) * 1000 },
+      },
+    })
+    const { chart, heard } = mount()
+    const socket = latestSocket()
+    socket.accept()
+    await chart.load('NIFTY', 'NSE_INDEX', '5m')
+    await vi.advanceTimersByTimeAsync(0)
+    // Another screen follows NIFTY in Quote mode, and the proxy hands its frames to this LTP
+    // subscription too: an index's day count in them is 0, and never rises.
+    const frame = (ltp: number, at: number) => ({
+      type: 'market_data',
+      symbol: 'NIFTY',
+      exchange: 'NSE_INDEX',
+      mode: 1,
+      data: {
+        ltp,
+        open: 25700,
+        high: 25890,
+        low: 25690,
+        close: 25840,
+        volume: 0,
+        last_trade_quantity: 0,
+        prev_close: 25840,
+        last_trade_time: at * 1000,
+        timestamp: at * 1000,
+      },
+    })
+    socket.receive(frame(25886, dec10(15, 29, 30)))
+    socket.receive(frame(25885.85, dec10(15, 29, 59)))
+    vi.setSystemTime(dec10(15, 43, 0) * 1000)
+    socket.receive(frame(25931, dec10(15, 43, 0)))
+    vi.setSystemTime(dec10(15, 44, 49) * 1000)
+    socket.receive(frame(25931.5, dec10(15, 44, 49)))
+    const last = internals(chart).bars.at(-1)
+    expect(last).toMatchObject({ time: dec10(15, 25), close: 25931.5, high: 25931.5 })
+    expect(heard.ticks.at(-1)?.ltp).toBe(25931.5)
+    // After 15:45 nothing changes it, and no candle opens after 15:30.
+    vi.setSystemTime(dec10(15, 45, 20) * 1000)
+    socket.receive(frame(25950, dec10(15, 45, 20)))
+    socket.receive(frame(25960, dec10(15, 45, 50)))
+    expect(internals(chart).bars.at(-1)).toEqual(last)
+    expect(internals(chart).bars.some((bar) => bar.time > dec10(15, 25))).toBe(false)
+  })
+
   it('leaves a stock without the window as it was: its trade after 15:30 moves no candle', async () => {
     vi.setSystemTime(dec10(15, 35) * 1000)
     historyReply = () => ({
