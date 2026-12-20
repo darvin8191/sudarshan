@@ -304,8 +304,10 @@ export type FeedLine =
    * from 7 Dec 2026, review M3), whatever the exchange's hours say.
    * `closingAt` (epoch ms, v0.25.0): the price shown is an index's closing
    * value, which NSE sends after the cash close, and this is when it came.
+   * `preOpenUntil` (epoch ms, v0.25.0): the cash market's pre-open is under
+   * way, and the market opens then.
    */
-  | { kind: 'closed'; stoppedAt?: number; closingAt?: number }
+  | { kind: 'closed'; stoppedAt?: number; closingAt?: number; preOpenUntil?: number }
 
 /**
  * The live line for a set of instruments: "Live" only while WebSocket ticks
@@ -330,6 +332,7 @@ export function feedLine({
   waitingSince,
   polling = false,
   staleMs = STALE_MS,
+  preOpenUntil = null,
 }: {
   now: number
   marketOpen: boolean | null
@@ -367,6 +370,11 @@ export function feedLine({
    * (a chart of a thinly traded stock goes quiet for longer than an index).
    */
   staleMs?: number
+  /**
+   * v0.25.0: NSE's open (epoch ms) while its pre-open is under way, from the day's facts
+   * (`marketPhase.preOpenUntil`): a shut market is then said as the pre-open.
+   */
+  preOpenUntil?: number | null
 }): FeedLine {
   const since =
     waitingSince !== undefined
@@ -374,7 +382,8 @@ export function feedLine({
       : connected === undefined
         ? null
         : socketWait(connected)
-  if (marketOpen === false) return { kind: 'closed' }
+  if (marketOpen === false)
+    return preOpenUntil ? { kind: 'closed', preOpenUntil } : { kind: 'closed' }
   const old = (at: number | null) =>
     ticksDue && marketOpen === true && (at === null || now - at > staleMs)
   if (ticksDue && connected === false) {
@@ -405,7 +414,9 @@ export function sameFeedState(a: FeedLine, b: FeedLine): boolean {
   const unreached = (line: FeedLine) => line.kind === 'connecting' && line.unreached === true
   // A closed line says why, and a closing value says when it came: either changing is news.
   const note = (line: FeedLine) =>
-    line.kind === 'closed' ? `${line.stoppedAt ?? ''}:${line.closingAt ?? ''}` : ''
+    line.kind === 'closed'
+      ? `${line.stoppedAt ?? ''}:${line.closingAt ?? ''}:${line.preOpenUntil ?? ''}`
+      : ''
   return (
     stale(a) === stale(b) &&
     again(a) === again(b) &&

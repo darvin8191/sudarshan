@@ -19,6 +19,7 @@ import {
   type MarketOpen,
   priceOf,
 } from './live'
+import { type DayFacts, preOpenUntil } from './marketPhase'
 import { TREND_TEXT, TrendArrow } from './Trend'
 
 /** An instrument as the feed and the quote call take it. */
@@ -240,9 +241,12 @@ function IndexTile({
 export function IndexStrip({
   apiKey,
   marketOpen,
+  dayFacts = null,
 }: {
   apiKey: string | null
   marketOpen: MarketOpen
+  /** v0.25.0: the day's facts, so the line under the tiles says the pre-open while it runs. */
+  dayFacts?: DayFacts | null
 }) {
   const nseOpen = marketOpen('NSE_INDEX')
   const chosen = useDashboardIndices()
@@ -319,6 +323,7 @@ export function IndexStrip({
             lastTickAt: feedTickAt,
             lastUpdateAt: latest(...rows.map((row) => row.view.at)),
             connected: isAuthenticated && !isPaused,
+            preOpenUntil: preOpenUntil(dayFacts, now),
           })}
         />
       )}

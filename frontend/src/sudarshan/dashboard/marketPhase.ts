@@ -119,6 +119,17 @@ export function nextOpenAt(facts: DayFacts, now: number): number | null {
   return facts.tradingDay && nse && now < nse.open ? nse.open : facts.nextOpen
 }
 
+/**
+ * v0.25.0: NSE's open (epoch ms) while the cash market's pre-open is under way on a trading day,
+ * else null. The dashboard's live lines say the pre-open then, as the market chip does, instead
+ * of "Market closed" over tiles that move with the pre-open's values.
+ */
+export function preOpenUntil(facts: DayFacts | null, now: number): number | null {
+  const nse = facts?.tradingDay ? facts.exchanges.NSE : undefined
+  if (!nse || nse.preOpen === null) return null
+  return now >= nse.preOpen && now < nse.open ? nse.open : null
+}
+
 /** "Wed 09:15", or with the date when it is a week or more away: "Mon 23 Nov 09:15". */
 export function whenWords(at: number, now: number): string {
   const day = at - now >= 6 * 86_400_000 ? IST_DAY.format(at) : IST_WEEKDAY.format(at)

@@ -30,6 +30,11 @@ export function closingWords(closingAt: number): string {
   return `Closing value · ${IST_MINUTE.format(closingAt)}`
 }
 
+/** "Pre-open · opens 09:15": the cash market's pre-open, as the market chip says it (v0.25.0). */
+export function preOpenWords(opensAt: number): string {
+  return `Pre-open · opens ${IST_MINUTE.format(opensAt)}`
+}
+
 /**
  * The words for a line that is not real-time, with the age of the figures
  * where it has one. Shared with the chart's own marker, which draws them
@@ -42,7 +47,8 @@ export function feedWords(
   switch (line.kind) {
     case 'closed':
       if (line.stoppedAt !== undefined) return stoppedWords(line.stoppedAt)
-      return line.closingAt === undefined ? 'Market closed' : closingWords(line.closingAt)
+      if (line.closingAt !== undefined) return closingWords(line.closingAt)
+      return line.preOpenUntil === undefined ? 'Market closed' : preOpenWords(line.preOpenUntil)
     case 'waiting':
       return 'Waiting for prices'
     case 'delayed':
@@ -114,7 +120,13 @@ export function LiveLine({
 
   const stale =
     (line.kind === 'delayed' || line.kind === 'polling' || line.kind === 'connecting') && line.stale
-  const Icon = line.kind === 'closed' ? Moon : line.kind === 'connecting' ? RefreshCw : Clock
+  // The pre-open's clock, as the market chip draws it; a shut market's moon.
+  const Icon =
+    line.kind === 'closed' && line.preOpenUntil === undefined
+      ? Moon
+      : line.kind === 'connecting'
+        ? RefreshCw
+        : Clock
 
   return (
     <span
@@ -125,7 +137,9 @@ export function LiveLine({
             ? 'stopped'
             : line.kind === 'closed' && line.closingAt !== undefined
               ? 'closing'
-              : line.kind
+              : line.kind === 'closed' && line.preOpenUntil !== undefined
+                ? 'pre-open'
+                : line.kind
       }
       className={cn(
         TEXT,

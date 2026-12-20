@@ -42,6 +42,19 @@ describe('LiveLine', () => {
     expect(container).not.toHaveTextContent(/Real-time|Market closed/)
   })
 
+  it('says the pre-open and when the market opens, as the market chip does (v0.25.0)', () => {
+    // 09:05 in India, the open at 09:15.
+    const now = Date.UTC(2026, 11, 14, 3, 35)
+    const open = Date.UTC(2026, 11, 14, 3, 45)
+    const { container } = render(
+      <LiveLine line={{ kind: 'closed', preOpenUntil: open }} now={now} />
+    )
+    expect(container).toHaveTextContent('Pre-open · opens 09:15')
+    expect(container.querySelector('[data-feed]')?.getAttribute('data-feed')).toBe('pre-open')
+    expect(container.querySelector('svg')).not.toBeNull()
+    expect(container).not.toHaveTextContent(/Market closed|Real-time/)
+  })
+
   it('keeps the words it already had', () => {
     expect(feedWords({ kind: 'closed' }, NOW)).toBe('Market closed')
     expect(feedWords({ kind: 'waiting' }, NOW)).toBe('Waiting for prices')

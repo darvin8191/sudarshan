@@ -17,10 +17,12 @@ vi.mock('@/api/trading', () => ({
   tradingApi: { getMultiQuotes: (...args: unknown[]) => getMultiQuotes(...args) },
 }))
 
+import { at, serverFacts } from '@/test/dayFacts'
 import { feed } from '@/test/marketDataHarness'
 import { IndexStrip, SNAPSHOT_MAX_AGE_MS } from './IndexStrip'
 import { resetDashboardIndicesForTests, setDashboardIndex } from './indexChoice'
 import { STALE_MS } from './live'
+import { readDayFacts } from './marketPhase'
 
 const MINUS = '−'
 
@@ -88,6 +90,25 @@ afterEach(() => {
 })
 
 describe('IndexStrip', () => {
+  it('says the pre-open, not Market closed, from 09:00 to 09:15 while the tiles move (v0.25.0)', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(at('2026-11-16', '09:04'))
+    const facts = readDayFacts(serverFacts('2026-11-16'))
+    const { container } = render(<IndexStrip apiKey="key" marketOpen={CLOSED} dayFacts={facts} />)
+    await settle()
+    tick('NIFTY', 25890.5)
+    expect(tiles()[0]).toHaveTextContent('NIFTY 5025,890.50')
+    expect(line(container)).toHaveAttribute('data-feed', 'pre-open')
+    expect(line(container)).toHaveTextContent('Pre-open · opens 09:15')
+    // From the open, the calendar's word: the line follows the market as it opens.
+    await pass(at('2026-11-16', '09:15') - Date.now())
+    expect(line(container)).not.toHaveTextContent('Pre-open')
+    // Before 09:00 and on a day that does not trade, the market is closed.
+    vi.setSystemTime(at('2026-11-16', '08:30'))
+    await pass(1000)
+    expect(line(container)).toHaveTextContent('Market closed')
+  })
+
   it('shows the REST read until the first tick, with the change on the previous close', async () => {
     const { container } = render(<IndexStrip apiKey="key" marketOpen={CLOSED} />)
     await settle()
