@@ -7,8 +7,8 @@
  */
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, useLocation } from 'react-router'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const chain = vi.hoisted(() => ({
   getUnderlyings: vi.fn(),
@@ -34,6 +34,7 @@ const live = vi.hoisted(() => ({
 }))
 vi.mock('@/hooks/useOptionChainLive', () => ({ useOptionChainLive: () => live }))
 
+import { fakeScreen } from '@/test/screenWidth'
 import OptionChain from './OptionChain'
 
 function Where() {
@@ -131,5 +132,63 @@ describe('OptionChain opened from a link', () => {
 
     await waitFor(() => expect(chain.getExpiries).toHaveBeenCalledWith('NFO', 'NIFTY'))
     expect(underlying()).toHaveTextContent('NIFTY')
+  })
+})
+
+// SUDARSHAN M11.1 (v0.25.0, the owner's ask of 15 Dec): on a phone the phone's chain opens instead.
+describe('OptionChain on a phone-width screen', () => {
+  function route(path: string) {
+    return render(
+      <MemoryRouter initialEntries={['/tools', path]} initialIndex={1}>
+        <Routes>
+          <Route path="/optionchain" element={<OptionChain />} />
+          <Route path="/options/*" element={<p>the phone chain</p>} />
+          <Route path="/options" element={<p>the phone chain</p>} />
+        </Routes>
+        <Where />
+      </MemoryRouter>
+    )
+  }
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('opens the phone chain on the underlying the link names, in place of this page', async () => {
+    fakeScreen('phone')
+    route('/optionchain?exchange=NFO&underlying=SBIN')
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/options/NFO/SBIN'))
+    expect(screen.getByText('the phone chain')).toBeInTheDocument()
+    expect(chain.getUnderlyings).not.toHaveBeenCalled()
+  })
+
+  it('opens the chain last used from the bare address (Tools > Option Chain)', async () => {
+    fakeScreen('phone')
+    route('/optionchain')
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/options$/))
+  })
+
+  it('keeps the wide table when it was asked for on purpose, and for MCX', async () => {
+    fakeScreen('phone')
+    route('/optionchain?exchange=NFO&underlying=SBIN&wide=1')
+    await waitFor(() => expect(underlying()).toHaveTextContent('SBIN'))
+    // The link is spent and leaves the address; the word that keeps the table here stays.
+    await waitFor(() =>
+      expect(screen.getByTestId('where')).toHaveTextContent(/^\/optionchain\?wide=1$/)
+    )
+    expect(screen.queryByText('the phone chain')).toBeNull()
+  })
+
+  it('keeps the wide table for an exchange the phone chain has none for', async () => {
+    fakeScreen('phone')
+    route('/optionchain?exchange=MCX&underlying=CRUDEOIL')
+    await waitFor(() => expect(chain.getUnderlyings).toHaveBeenCalled())
+    expect(screen.queryByText('the phone chain')).toBeNull()
+  })
+
+  it('keeps the wide table on a wide screen', async () => {
+    fakeScreen('wide')
+    route('/optionchain?exchange=NFO&underlying=SBIN')
+    await waitFor(() => expect(underlying()).toHaveTextContent('SBIN'))
+    expect(screen.queryByText('the phone chain')).toBeNull()
   })
 })

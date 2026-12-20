@@ -1,6 +1,6 @@
 import { Check, ChevronsUpDown, RefreshCw, TrendingUp } from 'lucide-react'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router' // SUDARSHAN M8.2
+import { Navigate, useLocation, useSearchParams } from 'react-router' // SUDARSHAN M8.2, M11.1
 import { oiProfileApi } from '@/api/oi-profile'
 import {
   BarSettingsDropdown,
@@ -47,6 +47,8 @@ import { useMarketCalendar } from '@/sudarshan/books/market'
 import type { TickDirection } from '@/sudarshan/books/prices'
 import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
 import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
+// SUDARSHAN M11.1 (v0.25.0): on a phone the phone's chain opens instead of this table.
+import { phoneChainPath, phoneWidthNow } from '@/sudarshan/options/phoneChain'
 import type { BarDataSource, BarStyle, ColumnKey, OptionStrike } from '@/types/option-chain'
 import { COLUMN_DEFINITIONS } from '@/types/option-chain'
 import { showToast } from '@/utils/toast'
@@ -603,7 +605,19 @@ const OptionChainRow = React.memo(function OptionChainRow({
   )
 })
 
+/**
+ * SUDARSHAN M11.1 (v0.25.0, the owner's ask of 15 Dec): on a phone-width screen the phone's chain
+ * opens instead (`/options`), on the underlying a link names, unless this table was asked for on
+ * purpose (`sudarshan/options/phoneChain.ts`). Decided once, as the page opens: the page takes
+ * its link out of the address once read, and that must not send it to the phone chain after all.
+ */
 export default function OptionChain() {
+  const { search } = useLocation()
+  const [to] = useState(() => (phoneWidthNow() ? phoneChainPath(search) : null))
+  return to ? <Navigate replace to={to} /> : <WideOptionChain />
+}
+
+function WideOptionChain() {
   const { apiKey } = useAuthStore()
   const {
     toolsFnoExchanges: fnoExchanges,

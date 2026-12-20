@@ -42,6 +42,7 @@ import { IvTab } from './IvTab'
 import { LegSheets } from './LegSheets'
 import { OiTab } from './OiTab'
 import { PayoffView } from './PayoffView'
+import { wideChainPath } from './phoneChain'
 import { readLastChain, saveLastChain } from './prefs'
 import { StraddleTab } from './StraddleTab'
 import { StrikeEntry } from './StrikeEntry'
@@ -346,7 +347,7 @@ function ChainPage() {
         <div data-options-state={state} className="flex flex-col items-start gap-1">
           <p className={NOTE}>{words}</p>
           {state === 'none' && (
-            <Link to="/optionchain" className={QUIET}>
+            <Link to={wideChainPath(exchange, underlying)} className={QUIET}>
               {WIDE_CHAIN}
             </Link>
           )}
@@ -412,7 +413,7 @@ function ChainPage() {
                     ` Prices keep moving; open interest is as of ${heldAt}.${status.source === 'fallback' ? ' OI change is not available.' : ''}`}
                 </p>
                 {status.state === 'none' ? (
-                  <Link to="/optionchain" className={QUIET}>
+                  <Link to={wideChainPath(listing.exchange, listing.underlying)} className={QUIET}>
                     {WIDE_CHAIN}
                   </Link>
                 ) : (
@@ -513,6 +514,17 @@ function ChainPage() {
               />
             )}
           </>
+        )}
+        {/* v0.25.0: on a phone /optionchain opens this page; the wide table, on purpose, from its
+            foot (a chain with no options already offers it above). */}
+        {status.state !== 'none' && (
+          <Link
+            to={wideChainPath(listing.exchange, listing.underlying)}
+            data-options-wide="true"
+            className={cn(QUIET, 'self-start')}
+          >
+            {WIDE_CHAIN}
+          </Link>
         )}
         <Ticket order={ticket} onClose={sheets.close} placed={book.ticket} />
         {sheet}
