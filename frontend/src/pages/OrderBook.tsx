@@ -61,6 +61,7 @@ import { TickPrice } from '@/sudarshan/books/LiveFigures'
 import { modifyHeldNow, sendModifyHeld } from '@/sudarshan/books/modifyHold'
 import { noteCancelAllFromApp } from '@/sudarshan/books/orderAlerts'
 import {
+  type BookOrder,
   foldOrderUpdate,
   frameFitsMode,
   holdPushed,
@@ -143,6 +144,25 @@ function formatTime(timestamp: string): string {
     minute: '2-digit',
     second: '2-digit',
   })
+}
+
+/**
+ * SUDARSHAN v0.25.0: the Price column. A market order (an SL-M too, once triggered) has no price
+ * of its own: it says "Market", never the price the sandbox kept for its margin, which read as
+ * the fill (owner, 14 Dec: ₹102.95 for a buy filled at 103.15), nor upstream's ₹0.00. Once
+ * something filled, the average follows under it, labelled, as the phone's cards say it.
+ */
+function OrderPrice({ order, format }: { order: BookOrder; format: (value: number) => string }) {
+  const type = String(order.pricetype ?? '').toUpperCase()
+  const average = Number(order.average_price)
+  return (
+    <>
+      {type === 'MARKET' || type === 'SL-M' ? 'Market' : format(order.price)}
+      {Number.isFinite(average) && average > 0 && (
+        <span className="block text-xs text-muted-foreground">Avg {format(average)}</span>
+      )}
+    </>
+  )
 }
 
 const statusConfig: Record<string, { icon: typeof CheckCircle2; color: string; label: string }> = {
@@ -854,7 +874,8 @@ export default function OrderBook() {
                             </TableCell>
                             <TableCell className="text-right font-mono">{order.quantity}</TableCell>
                             <TableCell className="text-right font-mono">
-                              {formatCurrency(order.price)}
+                              {/* SUDARSHAN v0.25.0: "Market" and the average, never a guess. */}
+                              <OrderPrice order={order} format={formatCurrency} />
                             </TableCell>
                             <TableCell className="text-right font-mono">
                               {formatCurrency(order.trigger_price)}
