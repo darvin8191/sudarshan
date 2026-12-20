@@ -33,6 +33,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
+import inspect
 import logging
 import os
 import re
@@ -220,14 +221,15 @@ class Bot:
             self._token, self.username, self.offset = found, None, 0
         return self._token
 
-    def _refuse(self, token: str) -> None:
+    async def _refuse(self, token: str) -> None:
         self._refused = token
         self.state, self.username = "token_refused", None
         self.counts["refused_tokens"] += 1
         log.error("Telegram refused the family bot's token: the bot is stopped until the owner "
                   "puts a new token in the file (sudarshan/family/README.md, Channels)")  # fmt: skip
-        # One notice per token: the key is a short hash of it, which gives nothing back.
-        self.service.notices("bot_token_rejected", key=_hash(token)[:12])
+        # One notice per token: the key is a short hash of it, which gives nothing back. Written
+        # on a thread: it waits for the disk (v0.25.0 review L4).
+        await asyncio.to_thread(self.service.notices, "bot_token_rejected", key=_hash(token)[:12])
 
     # ---- the chats ---------------------------------------------------------------------------
     async def load(self) -> None:
@@ -285,7 +287,7 @@ class Bot:
             if self.username is None:
                 answer = await self.client.get_me(token)
                 if answer.outcome == REFUSED_TOKEN:
-                    self._refuse(token)
+                    await self._refuse(token)
                     continue
                 found = answer.result.get("username") if isinstance(answer.result, dict) else None
                 if answer.outcome != OK or not (isinstance(found, str) and
@@ -297,7 +299,7 @@ class Bot:
                 log.info("the family bot's token works; the bot is polling Telegram")
             answer = await self.client.get_updates(token, self.offset)
             if answer.outcome == REFUSED_TOKEN:
-                self._refuse(token)
+                await self._refuse(token)
                 continue
             if answer.outcome == CONFLICT:
                 self.counts["conflicts"] += 1
@@ -824,11 +826,15 @@ def build(service: Any) -> Bot:
 
 
 def hook_notices(service: Any, on_notice: Callable[..., None]) -> None:
-    """Hear the accounts' notices too: ``on_notice(kind, member, **facts)`` after the owner's."""
+    """Hear the accounts' notices too: ``on_notice(kind, member, **facts)`` after the owner's.
+    The owner's is awaited when it is a coroutine (``Notices.tell`` writes its line on a thread);
+    ``on_notice`` stays on the event loop, where it starts the channels' tasks."""
     first = service.accounts.notify
 
-    def both(kind: str, member: Any = None, **facts: Any) -> None:
-        first(kind, member, **facts)
+    async def both(kind: str, member: Any = None, **facts: Any) -> None:
+        done = first(kind, member, **facts)
+        if inspect.isawaitable(done):
+            await done
         try:
             on_notice(kind, member, **facts)
         except Exception:

@@ -34,6 +34,7 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import hmac
+import inspect
 import re
 import secrets
 import threading
@@ -70,7 +71,7 @@ PASSWORD_SLOTS = 8
 PASSWORD_WAIT_S = 5.0
 _LATE = object()
 
-Notify = Callable[..., None]  # notify(kind, member_row, **facts)
+Notify = Callable[..., Any]  # notify(kind, member_row, **facts): None, or awaited
 Revoked = Callable[[list[str]], None]  # revoked(session hashes)
 
 
@@ -314,14 +315,19 @@ class Accounts:
 
     async def _write(self, decide: Callable[[Tx, int], Outcome]) -> Any:
         """``decide(tx, now)`` in one transaction, then its notices and revokes, then its error."""
-        return self._after(await self.store.write(lambda tx: decide(tx, self.clock())))
+        return await self._after(await self.store.write(lambda tx: decide(tx, self.clock())))
 
-    def _after(self, outcome: Outcome) -> Outcome:
-        """What a committed decision leaves: its revokes, its notices, then its error."""
+    async def _after(self, outcome: Outcome) -> Outcome:
+        """What a committed decision leaves: its revokes, its notices, then its error. A notify
+        hook may be a coroutine function, and is awaited: the service's writes its line on a
+        thread (``Notices.tell``), never on the event loop (v0.25.0 review L4: a lockout, a new
+        phone or an invite used had stalled every viewer for the disk)."""
         if outcome.revoked:
             self.revoked(outcome.revoked)
         for kind, member, facts in outcome.notices:
-            self.notify(kind, member, **facts)
+            done = self.notify(kind, member, **facts)
+            if inspect.isawaitable(done):
+                await done
         if outcome.error is not None:
             raise outcome.error
         return outcome
@@ -354,7 +360,7 @@ class Accounts:
         )
         if outcome.counted and not seen.phone:
             self.areas.failed(device.area, now)
-        return self._after(outcome)
+        return await self._after(outcome)
 
     def _settle(self, tx: Tx, seen: Attempt, good: bool, code: Any, device: Device,
                 now: int) -> Outcome:  # fmt: skip
