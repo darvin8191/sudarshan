@@ -4,7 +4,9 @@ import { type QuotesData, tradingApi } from '@/api/trading'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useMarketData } from '@/hooks/useMarketData'
 import { cn } from '@/lib/utils'
+import { type DailyBar, loadDailyBars } from '@/sudarshan/chart/api'
 import { SymbolChartLink } from '@/sudarshan/chart/SymbolChartLink'
+import { shiftDay } from '@/sudarshan/watchlist/dailyFigures'
 import { directionOf, formatPercent, formatPrice } from './format'
 import { useNow } from './hooks'
 import { INDEX_CHOICES, useDashboardIndices } from './indexChoice'
@@ -14,10 +16,13 @@ import {
   type IndexView,
   indexView,
   isStale,
+  istDay,
   keyOf,
+  lastSessionBase,
   latest,
   type MarketOpen,
   priceOf,
+  usableClose,
 } from './live'
 import { type DayFacts, preOpenUntil } from './marketPhase'
 import { TREND_TEXT, TrendArrow } from './Trend'
@@ -143,6 +148,53 @@ export function useIndexSnapshot(
   }, [load, loadIfOld])
 
   return snapshot
+}
+
+/** How far back the daily candles for a last session's base are read: a long weekend and more. */
+const BASE_DAYS = 10
+
+/**
+ * v0.25.0: the daily candles of the indices whose tiles have no previous close to measure from,
+ * read once per index and day while this strip is shown (a first snapshot, never on a timer):
+ * after the close, or before the open, when neither the feed nor the quote carries one.
+ */
+function useBaseCandles(
+  apiKey: string | null,
+  wanted: ReadonlyArray<{ symbol: string; exchange: string }>,
+  today: string
+): Map<string, DailyBar[] | null> {
+  const [found, setFound] = useState(() => new Map<string, DailyBar[] | null>())
+  const asked = useRef(new Set<string>())
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
+  const ask = wanted.map(({ symbol, exchange }) => `${keyOf(symbol, exchange)}|${today}`).join(',')
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `ask` names what `wanted` holds
+  useEffect(() => {
+    if (!apiKey) return
+    for (const { symbol, exchange } of wanted) {
+      const id = `${keyOf(symbol, exchange)}|${today}`
+      if (asked.current.has(id)) continue
+      asked.current.add(id)
+      void loadDailyBars(
+        apiKey,
+        symbol,
+        exchange,
+        shiftDay(today, -BASE_DAYS),
+        shiftDay(today, -1)
+      ).then(
+        (bars) => {
+          if (alive.current) setFound((before) => new Map(before).set(id, bars))
+        },
+        () => {}
+      )
+    }
+  }, [apiKey, ask, today])
+  return found
 }
 
 function IndexTile({
@@ -271,14 +323,40 @@ export function IndexStrip({
   })
   const snapshot = useIndexSnapshot(apiKey, nseOpen, connectionEpoch, symbols)
   const now = useNow()
+  // v0.25.0: each index's day's change stays until the next session brings its own previous
+  // close: a usable one from the feed or the read is kept, and one that reads 0 or the session's
+  // own close later never wipes it. Where none has come, the daily candles give the base.
+  const kept = useRef(new Map<string, number>())
+  const today = istDay(now)
+  const nse = dayFacts?.exchanges.NSE
+  const todayOpened = dayFacts?.tradingDay === true && nse !== undefined && now >= nse.open
+  const measured = indices.map((index) => {
+    const key = keyOf(index.symbol, index.exchange)
+    const view = indexView(snapshot.quotes.get(key), snapshot.at, prices.get(key))
+    const fresh =
+      usableClose(prices.get(key)?.data.prev_close, view.ltp) ??
+      usableClose(snapshot.quotes.get(key)?.prev_close, view.ltp)
+    if (fresh !== null) kept.current.set(key, fresh)
+    return { index, key, view, base: fresh ?? kept.current.get(key) ?? null }
+  })
+  // Only with the day's facts: without them a session's base cannot be told from the last one's.
+  const wanted =
+    dayFacts === null
+      ? []
+      : measured
+          .filter((row) => row.base === null && row.view.ltp !== null)
+          .map(({ index }) => ({ symbol: index.symbol, exchange: index.exchange }))
+  const candles = useBaseCandles(apiKey, wanted, today)
   if (!apiKey) return null
 
-  const rows = indices.map((index) => {
-    const key = keyOf(index.symbol, index.exchange)
+  const rows = measured.map(({ index, key, view, base }) => {
     const tick = priceOf(prices.get(key))
+    const bars = candles.get(`${key}|${today}`)
+    const prevClose =
+      base ?? (bars && dayFacts !== null ? lastSessionBase(bars, today, todayOpened) : null)
     return {
       ...index,
-      view: indexView(snapshot.quotes.get(key), snapshot.at, prices.get(key)),
+      view: { ...view, prevClose },
       tickAt: tick?.live ? tick.at : null,
     }
   })

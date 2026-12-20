@@ -16,6 +16,12 @@ const getMultiQuotes = vi.fn()
 vi.mock('@/api/trading', () => ({
   tradingApi: { getMultiQuotes: (...args: unknown[]) => getMultiQuotes(...args) },
 }))
+// v0.25.0: the daily candles a tile reads its last session's base from, when nothing else has it.
+const loadDailyBars = vi.fn()
+vi.mock('@/sudarshan/chart/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/sudarshan/chart/api')>()),
+  loadDailyBars: (...args: unknown[]) => loadDailyBars(...args),
+}))
 
 import { at, serverFacts } from '@/test/dayFacts'
 import { feed } from '@/test/marketDataHarness'
@@ -82,6 +88,8 @@ beforeEach(() => {
   feed.reset()
   getMultiQuotes.mockReset()
   getMultiQuotes.mockResolvedValue(ANSWER)
+  loadDailyBars.mockReset()
+  loadDailyBars.mockResolvedValue(null)
   choose(THREE)
 })
 
@@ -437,5 +445,85 @@ describe('IndexStrip', () => {
     } finally {
       Reflect.deleteProperty(document, 'visibilityState')
     }
+  })
+})
+
+/**
+ * v0.25.0: on Mon 14 Dec INDIA VIX lost its change line after the close, and after 16:00 no tile
+ * had one (NIFTY 50 showed +0.04% at 15:42). A previous close that reads 0, or the session's own
+ * close, measures nothing: a tile keeps the day's change until the next session brings its own.
+ */
+describe("IndexStrip after the close: the day's change stays (v0.25.0)", () => {
+  const facts = readDayFacts(serverFacts('2026-11-17'))
+  const BARS = [
+    { day: '2026-11-12', close: 25700.1 },
+    { day: '2026-11-13', close: 25750.25 },
+    { day: '2026-11-16', close: 25920 },
+  ].map((bar) => ({ ...bar, open: null, high: null, low: null, volume: null, oi: null }))
+
+  it('keeps the change it had when a later read or tick carries no previous close', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(at('2026-11-17', '15:42'))
+    getMultiQuotes.mockResolvedValue({
+      status: 'success',
+      results: [quote('NIFTY', 25931.5, 25920), quote('INDIAVIX', 14.22, 14.97)],
+    })
+    const { rerender } = render(<IndexStrip apiKey="key" marketOpen={OPEN} dayFacts={facts} />)
+    await settle()
+    act(() => feed.push('NIFTY', 'NSE_INDEX', { ltp: 25931.5, prev_close: 25920 }))
+    expect(tiles()[0]).toHaveTextContent('NIFTY 5025,931.50+0.04%')
+    expect(tiles()[2]).toHaveTextContent(`INDIA VIX14.22${MINUS}5.01%`)
+    // After the close: the quote fallback and the next read carry 0, the feed the session's own close.
+    getMultiQuotes.mockResolvedValue({
+      status: 'success',
+      results: [quote('NIFTY', 25931.5, 0), quote('INDIAVIX', 14.22, 0)],
+    })
+    await pass(at('2026-11-17', '16:05') - Date.now())
+    rerender(<IndexStrip apiKey="key" marketOpen={CLOSED} dayFacts={facts} />)
+    await settle()
+    act(() => feed.push('NIFTY', 'NSE_INDEX', { ltp: 25931.5, prev_close: 0 }, 'rest'))
+    act(() => feed.push('INDIAVIX', 'NSE_INDEX', { ltp: 14.22, prev_close: 14.22 }))
+    expect(getMultiQuotes).toHaveBeenCalledTimes(2)
+    expect(tiles()[0]).toHaveTextContent('NIFTY 5025,931.50+0.04%')
+    expect(tiles()[2]).toHaveTextContent(`INDIA VIX14.22${MINUS}5.01%`)
+    expect(tiles()[2].querySelector('[data-direction]')).toHaveAttribute('data-direction', 'down')
+    expect(loadDailyBars).not.toHaveBeenCalled()
+  })
+
+  it("a page opened after the close reads the last session's base from the daily candles", async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(at('2026-11-17', '16:30'))
+    getMultiQuotes.mockResolvedValue({
+      status: 'success',
+      results: [quote('NIFTY', 25931.5, 0), quote('INDIAVIX', 14.22, 14.22)],
+    })
+    loadDailyBars.mockResolvedValue(BARS)
+    render(<IndexStrip apiKey="key" marketOpen={CLOSED} dayFacts={facts} />)
+    await settle()
+    await settle()
+    // Today traded and has closed: its change is from the last daily close before today.
+    expect(tiles()[0]).toHaveTextContent('NIFTY 5025,931.50+0.04%')
+    expect(loadDailyBars).toHaveBeenCalledWith(
+      'key',
+      'NIFTY',
+      'NSE_INDEX',
+      '2026-11-07',
+      '2026-11-16'
+    )
+  })
+
+  it("before the open the base is the close before the last session's, so a tile shows that session's change", async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(at('2026-11-17', '08:30'))
+    getMultiQuotes.mockResolvedValue({
+      status: 'success',
+      results: [quote('NIFTY', 25920, 25920)],
+    })
+    loadDailyBars.mockResolvedValue(BARS)
+    render(<IndexStrip apiKey="key" marketOpen={CLOSED} dayFacts={facts} />)
+    await settle()
+    await settle()
+    // Monday 16 Nov closed at 25,920.00, from Friday's 25,750.25.
+    expect(tiles()[0]).toHaveTextContent('NIFTY 5025,920.00+0.66%')
   })
 })
