@@ -25,6 +25,11 @@ export function stoppedWords(stoppedAt: number): string {
   return `Stopped trading at ${IST_MINUTE.format(stoppedAt)}`
 }
 
+/** "Closing value · 15:44": an index's value sent after the cash close, and when (v0.25.0). */
+export function closingWords(closingAt: number): string {
+  return `Closing value · ${IST_MINUTE.format(closingAt)}`
+}
+
 /**
  * The words for a line that is not real-time, with the age of the figures
  * where it has one. Shared with the chart's own marker, which draws them
@@ -36,7 +41,8 @@ export function feedWords(
 ): string {
   switch (line.kind) {
     case 'closed':
-      return line.stoppedAt === undefined ? 'Market closed' : stoppedWords(line.stoppedAt)
+      if (line.stoppedAt !== undefined) return stoppedWords(line.stoppedAt)
+      return line.closingAt === undefined ? 'Market closed' : closingWords(line.closingAt)
     case 'waiting':
       return 'Waiting for prices'
     case 'delayed':
@@ -117,7 +123,9 @@ export function LiveLine({
           ? 'stale'
           : line.kind === 'closed' && line.stoppedAt !== undefined
             ? 'stopped'
-            : line.kind
+            : line.kind === 'closed' && line.closingAt !== undefined
+              ? 'closing'
+              : line.kind
       }
       className={cn(
         TEXT,

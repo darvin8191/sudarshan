@@ -382,3 +382,92 @@ describe("an expiring contract's own stop (review M3)", () => {
     tracker.destroy()
   })
 })
+
+/**
+ * SUDARSHAN (v0.25.0): on Mon 14 Dec NSE sent NIFTY 50's closing value after the cash close, at
+ * 15:43 and 15:44:49, values a few seconds apart, and the chart's marker flipped between "Market
+ * closed" and "Real-time" as they came. With the index's closing window from the server, those
+ * values are its closing value: never Real-time, and nothing to flip back from.
+ */
+describe("an index's closing value after the cash close (v0.25.0)", () => {
+  const at = (h: number, mi: number, s = 0) => ist(2026, 12, 14, h, mi, s)
+  const closing = { from: at(15, 30) / 1000, until: at(15, 45) / 1000 }
+
+  function open() {
+    vi.useFakeTimers()
+    vi.setSystemTime(at(15, 29, 50))
+    const seen: LiveStatus[] = []
+    const tracker = new LiveStatusTracker({ exchange: 'NSE_INDEX', onChange: (s) => seen.push(s) })
+    tracker.reset('NSE_INDEX')
+    tracker.setCalendar(nse())
+    tracker.setTransport('live')
+    tracker.setClosing(closing)
+    /** A value sent at that moment and received then, its own time its trade time. */
+    const value = (h: number, mi: number, s = 0) => {
+      vi.advanceTimersByTime(at(h, mi, s) - Date.now())
+      tracker.noteTick(at(h, mi, s) / 1000, true, at(h, mi, s) / 1000)
+    }
+    return { tracker, seen, value }
+  }
+
+  it('says Closing value with its time, never Real-time, and never flips back', () => {
+    const { tracker, seen, value } = open()
+    value(15, 29, 55)
+    value(15, 29, 59)
+    expect(tracker.status().line).toEqual({ kind: 'live' })
+    vi.advanceTimersByTime(at(15, 30, 1) - Date.now())
+    expect(seen.at(-1)?.line).toEqual({ kind: 'closed' })
+    const closedFrom = seen.length - 1
+    for (const [mi, s] of [
+      [43, 0],
+      [43, 20],
+      [43, 40],
+      [44, 30],
+      [44, 49],
+    ])
+      value(15, mi, s)
+    expect(tracker.status().line).toEqual({ kind: 'closed', closingAt: at(15, 44, 49) })
+    vi.advanceTimersByTime(30_000)
+    const after = seen.slice(closedFrom).map(({ line }) => line)
+    expect(after.every((line) => line.kind === 'closed')).toBe(true)
+    expect(after.map((line) => (line.kind === 'closed' ? line.closingAt : null))).toEqual([
+      undefined,
+      at(15, 43),
+      at(15, 43, 20),
+      at(15, 43, 40),
+      at(15, 44, 30),
+      at(15, 44, 49),
+    ])
+    const status = tracker.status()
+    expect(status.opensAt).toBe(ist(2026, 12, 15, 9, 15) / 1000)
+    expect(liveDetail(status, at(15, 46))).toBe(
+      'The market has closed. The price is the closing value, sent at 15:44:49. Opens Tue 09:15.'
+    )
+    tracker.destroy()
+  })
+
+  it('takes a value come before the window was known, and none after 15:45', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(at(15, 42, 59))
+    const tracker = new LiveStatusTracker({ exchange: 'NSE_INDEX', onChange: () => {} })
+    tracker.reset('NSE_INDEX')
+    tracker.setCalendar(nse())
+    tracker.setTransport('live')
+    const value = (h: number, mi: number, s = 0) => {
+      vi.advanceTimersByTime(at(h, mi, s) - Date.now())
+      tracker.noteTick(at(h, mi, s) / 1000, true, at(h, mi, s) / 1000)
+    }
+    value(15, 43)
+    tracker.setClosing(closing)
+    expect(tracker.status().line).toEqual({ kind: 'closed', closingAt: at(15, 43) })
+    value(15, 45, 20)
+    value(15, 45, 30)
+    expect(tracker.status().line).toEqual({ kind: 'closed', closingAt: at(15, 43) })
+    // A new instrument forgets the window of the last one.
+    tracker.reset('NSE_INDEX')
+    value(15, 45, 40)
+    value(15, 45, 50)
+    expect(tracker.status().line).toEqual({ kind: 'live' })
+    tracker.destroy()
+  })
+})

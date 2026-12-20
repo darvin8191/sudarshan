@@ -302,8 +302,10 @@ export type FeedLine =
    * The market is shut. `stoppedAt` (epoch ms): this contract itself has
    * stopped trading (an expiring index contract at 15:30 on its expiry day
    * from 7 Dec 2026, review M3), whatever the exchange's hours say.
+   * `closingAt` (epoch ms, v0.25.0): the price shown is an index's closing
+   * value, which NSE sends after the cash close, and this is when it came.
    */
-  | { kind: 'closed'; stoppedAt?: number }
+  | { kind: 'closed'; stoppedAt?: number; closingAt?: number }
 
 /**
  * The live line for a set of instruments: "Live" only while WebSocket ticks
@@ -401,7 +403,15 @@ export function sameFeedState(a: FeedLine, b: FeedLine): boolean {
   const stale = (line: FeedLine) => ('stale' in line ? line.stale : false)
   const again = (line: FeedLine) => (line.kind === 'connecting' ? line.again : false)
   const unreached = (line: FeedLine) => line.kind === 'connecting' && line.unreached === true
-  return stale(a) === stale(b) && again(a) === again(b) && unreached(a) === unreached(b)
+  // A closed line says why, and a closing value says when it came: either changing is news.
+  const note = (line: FeedLine) =>
+    line.kind === 'closed' ? `${line.stoppedAt ?? ''}:${line.closingAt ?? ''}` : ''
+  return (
+    stale(a) === stale(b) &&
+    again(a) === again(b) &&
+    unreached(a) === unreached(b) &&
+    note(a) === note(b)
+  )
 }
 
 /** The latest of some moments, or null when none of them is known. */

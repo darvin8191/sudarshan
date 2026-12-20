@@ -1326,6 +1326,8 @@ export class PhoneChart {
         if (this.destroyed || ticket !== this.ticket || !found) return
         // A closing print after the cash close goes to the day's last candle.
         if (builder && this.builder === builder) builder.setClosing(found.closing)
+        // SUDARSHAN (v0.25.0): an index's values after it are its closing value, never Real-time.
+        this.status.setClosing(isQuoteOnly(exchange) ? found.closing : null)
         if (found.stopsAt === null) {
           if (this.stopsAt !== null) {
             this.stopsAt = null

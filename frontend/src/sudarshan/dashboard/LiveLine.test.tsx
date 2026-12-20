@@ -32,6 +32,16 @@ describe('LiveLine', () => {
     expect(container).toBeEmptyDOMElement()
   })
 
+  it("calls an index's value after the cash close its closing value, with the time it came (v0.25.0)", () => {
+    // 15:44:49 in India on Mon 14 Dec 2026.
+    const at = Date.UTC(2026, 11, 14, 10, 14, 49)
+    const { container } = render(<LiveLine line={{ kind: 'closed', closingAt: at }} now={at} />)
+    expect(container).toHaveTextContent('Closing value · 15:44')
+    expect(container.querySelector('[data-feed]')?.getAttribute('data-feed')).toBe('closing')
+    expect(container.querySelector('svg')).not.toBeNull()
+    expect(container).not.toHaveTextContent(/Real-time|Market closed/)
+  })
+
   it('keeps the words it already had', () => {
     expect(feedWords({ kind: 'closed' }, NOW)).toBe('Market closed')
     expect(feedWords({ kind: 'waiting' }, NOW)).toBe('Waiting for prices')

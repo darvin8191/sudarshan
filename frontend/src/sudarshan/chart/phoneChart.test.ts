@@ -831,6 +831,43 @@ describe('the closing print after the cash close (review M1, M2)', () => {
     expect(internals(chart).bars.some((bar) => bar.time > dec10(15, 25))).toBe(false)
   })
 
+  it("calls an index's values after 15:30 its closing value and never says Real-time then (v0.25.0)", async () => {
+    vi.setSystemTime(dec10(15, 29, 20) * 1000)
+    factsReply = () => ({
+      status: 'success',
+      data: {
+        day: '2026-12-10',
+        stops_at: null,
+        closing: { from: dec10(15, 30) * 1000, until: dec10(15, 45) * 1000 },
+      },
+    })
+    const { chart, heard } = mount()
+    latestSocket().accept()
+    await chart.load('NIFTY', 'NSE_INDEX', '5m')
+    await vi.advanceTimersByTimeAsync(0)
+    const value = async (ltp: number, at: number) => {
+      await vi.advanceTimersByTimeAsync(at * 1000 - Date.now())
+      latestSocket().receive({
+        type: 'market_data',
+        symbol: 'NIFTY',
+        exchange: 'NSE_INDEX',
+        mode: 1,
+        data: { ltp, last_trade_time: at * 1000, timestamp: at * 1000 },
+      })
+    }
+    await value(25886, dec10(15, 29, 30))
+    await value(25885.85, dec10(15, 29, 59))
+    expect(lastLine(heard)).toEqual({ kind: 'live' })
+    const before = heard.statuses.length
+    // NSE's closing value, sent a few seconds apart: once read as trading, flipping the marker.
+    await value(25931, dec10(15, 30, 40))
+    await value(25931.2, dec10(15, 31, 0))
+    await value(25931.5, dec10(15, 31, 20))
+    const after = heard.statuses.slice(before).map((status) => status.line)
+    expect(after.map((line) => line.kind)).not.toContain('live')
+    expect(lastLine(heard)).toEqual({ kind: 'closed', closingAt: dec10(15, 31, 20) * 1000 })
+  })
+
   it('leaves a stock without the window as it was: its trade after 15:30 moves no candle', async () => {
     vi.setSystemTime(dec10(15, 35) * 1000)
     historyReply = () => ({
