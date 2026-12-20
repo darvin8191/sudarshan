@@ -68,6 +68,15 @@ export function staleAfterMs(exchange: string): number {
   return 30_000
 }
 
+/**
+ * SUDARSHAN (v0.25.0 phone review L2): the cash market's pre-open, in the 15 minutes before its
+ * open, for a share or an index of NSE or BSE, as the server's day facts have it
+ * (`CASH_DAY` and `PRE_OPEN_MIN` in sudarshan/instrument_session.py), so a chart says it as the
+ * dashboard does. F&O has none: its contracts stay closed until they open.
+ */
+const PRE_OPEN_SEC = 15 * 60
+const PRE_OPEN_EXCHANGES = new Set(['NSE', 'BSE', 'NSE_INDEX', 'BSE_INDEX'])
+
 /** Whether a line is worth a marker on a chart that is otherwise quiet about its feed. */
 export function needsMarker(line: FeedLine): boolean {
   switch (line.kind) {
@@ -144,6 +153,8 @@ export function liveDetail(status: LiveStatus, now = Date.now()): string {
         return `The market has closed. The price is the closing value, sent at ${clockSeconds.format(new Date(line.closingAt))}.${
           status.opensAt === null ? '' : ` Opens ${opensAtWords(status.opensAt, now)}.`
         }`
+      if (line.preOpenUntil !== undefined)
+        return `The pre-open is under way. Opens ${opensAtWords(line.preOpenUntil / 1000, now)}.`
       return status.opensAt === null
         ? 'Prices are from the last session.'
         : `Opens ${opensAtWords(status.opensAt, now)}. Prices are from the last session.`
@@ -352,6 +363,11 @@ export class LiveStatusTracker {
       const next = this.calendar.sessionFrom?.(now / 1000)
       opensAt = next ? next.open : null
     }
+    // SUDARSHAN (v0.25.0 phone review L2): the 15 minutes before a cash market opens.
+    const preOpen =
+      line.kind === 'closed' && line.closingAt === undefined ? this.preOpenFrom(opensAt) : null
+    if (preOpen !== null && opensAt !== null && now >= preOpen * 1000)
+      line = { kind: 'closed', preOpenUntil: opensAt * 1000 }
     return {
       line,
       lastTickAt: this.lastTickAt,
@@ -360,6 +376,11 @@ export class LiveStatusTracker {
       staleAfterMs: staleMs,
       opensAt,
     }
+  }
+
+  /** When the pre-open before an open starts, UTC seconds; null where this market has none. */
+  private preOpenFrom(opensAt: number | null): number | null {
+    return opensAt !== null && PRE_OPEN_EXCHANGES.has(this.exchange) ? opensAt - PRE_OPEN_SEC : null
   }
 
   destroy(): void {
@@ -407,6 +428,9 @@ export class LiveStatusTracker {
     if (typeof changesAt === 'number' && Number.isFinite(changesAt))
       waits.push(changesAt * 1000 - now + 1)
     if (this.stopsAt !== null) waits.push(this.stopsAt * 1000 - now + 1)
+    // The pre-open starts on its own clock (phone review L2), not at a calendar edge.
+    const preOpen = this.preOpenFrom(status.opensAt)
+    if (preOpen !== null) waits.push(preOpen * 1000 - now + 1)
     // SUDARSHAN N16.1: "Connecting" turns into "not connected" when the tab's first connect has
     // waited 10 s, which a stock's 30 s stale timer would otherwise say late.
     const due = firstConnectDue()

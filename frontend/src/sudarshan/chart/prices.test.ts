@@ -137,6 +137,15 @@ describe('tickLine', () => {
       tickLine(null, status({ kind: 'connecting', at: null, stale: false, again: false }))
     ).toBe('Waiting for the first tick')
   })
+
+  // v0.25.0 phone review L1: a contract stopped on its expiry day will never tick again.
+  it('never waits for a tick on a contract stopped on its expiry day', () => {
+    const stopped = status({ kind: 'closed', stoppedAt: ist(15, 30) * 1000 })
+    expect(tickLine(null, stopped, ist(15, 35) * 1000)).toBe('Last price before its stop')
+    // A trade streamed before the stop stays named, as before.
+    const last = tick(21.5, false, ist(15, 29, 58), ist(15, 29, 58))
+    expect(tickLine(last, stopped, ist(15, 35) * 1000)).toBe('Last trade 15:29:58')
+  })
 })
 
 describe('the book and open interest in the price store (C9)', () => {

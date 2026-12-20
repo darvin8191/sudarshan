@@ -490,3 +490,48 @@ describe("an index's closing value after the cash close (v0.25.0)", () => {
     tracker.destroy()
   })
 })
+
+// v0.25.0 phone review L2: at 09:05 NIFTY's chart said "Market closed" while the dashboard said
+// "Pre-open · opens 09:15". The cash market (a share, or an index of NSE or BSE) has a pre-open
+// in the 15 minutes before its open, as the server's day facts say; F&O has none.
+describe('the cash market’s pre-open (v0.25.0 phone review L2)', () => {
+  const at = (h: number, mi: number, s = 0) => ist(2026, 10, 20, h, mi, s)
+
+  function open(exchange: string, from: number) {
+    vi.useFakeTimers()
+    vi.setSystemTime(from)
+    const seen: LiveStatus[] = []
+    const tracker = new LiveStatusTracker({ exchange, onChange: (s) => seen.push(s) })
+    tracker.reset(exchange)
+    tracker.setCalendar(nse())
+    tracker.setTransport('live')
+    return { tracker, seen }
+  }
+
+  for (const exchange of ['NSE_INDEX', 'BSE_INDEX', 'NSE', 'BSE'])
+    it(`${exchange}: closed before 09:00, the pre-open from 09:00 on its own, open at 09:15`, () => {
+      const { tracker, seen } = open(exchange, at(8, 59, 50))
+      expect(tracker.status().line).toEqual({ kind: 'closed' })
+      vi.advanceTimersByTime(at(9, 0, 1) - Date.now())
+      const pre = seen.at(-1) as LiveStatus
+      expect(pre.line).toEqual({ kind: 'closed', preOpenUntil: at(9, 15) })
+      expect(pre.opensAt).toBe(at(9, 15) / 1000)
+      expect(liveDetail(pre, Date.now())).toBe('The pre-open is under way. Opens at 09:15.')
+      vi.advanceTimersByTime(at(9, 15, 1) - Date.now())
+      expect(seen.at(-1)?.line.kind).not.toBe('closed')
+      tracker.destroy()
+    })
+
+  for (const exchange of ['NFO', 'BFO', 'MCX'])
+    it(`${exchange}: no pre-open, closed until the open`, () => {
+      const { tracker } = open(exchange, at(9, 5))
+      expect(tracker.status().line).toEqual({ kind: 'closed' })
+      tracker.destroy()
+    })
+
+  it('an evening before a trading day is closed, not the pre-open', () => {
+    const { tracker } = open('NSE_INDEX', at(18, 0))
+    expect(tracker.status().line).toEqual({ kind: 'closed' })
+    tracker.destroy()
+  })
+})
