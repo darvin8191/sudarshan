@@ -356,7 +356,7 @@ export function useLineDrag({
     // Noted in the books' store before anything is awaited, as the Modify sheets note theirs:
     // no sheet sends a second change while this one has no answer. The call is unchanged.
     const going = sendModifyHeld(mode, order, () =>
-      modifyOrderSend(order, ask.move.form, () => void book.refresh())
+      modifyOrderSend(order, ask.move.form, () => void book.refresh(), book.readSignal?.())
     )
     if (!going) return
     once.current = true

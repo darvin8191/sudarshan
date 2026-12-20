@@ -340,7 +340,10 @@ describe('the question', () => {
         })
     )
     const chart = fakeOwner(LIMIT_Y)
-    const books = booksOf([order()])
+    // v0.25.0: the chart's own life goes with the send, so its book read a second later is
+    // dropped once the chart has gone (`useChartBooks().readSignal`).
+    const life = new AbortController()
+    const books = booksOf([order()], { readSignal: () => life.signal })
     render(<Harness owner={chart.owner} books={books} />)
     slide(95.95)
     fireEvent.click(modifyButton())
@@ -350,7 +353,8 @@ describe('the question', () => {
     expect(send.modify).toHaveBeenCalledWith(
       books.orders[0],
       { pricetype: 'LIMIT', quantity: 65, price: 104.05, trigger_price: 0 },
-      expect.any(Function)
+      expect.any(Function),
+      life.signal
     )
     await act(async () => answer(true))
     expect(question()).toBeNull()
