@@ -1438,12 +1438,14 @@ test.describe('picked legs on the Chain tab: a side and lots, and Payoff (N11.4)
   // v0.23.0 review H3 and M2. The bar stuck at the very top, under the app bar, and the cases
   // below passed because Playwright scrolls a chip into view before it taps. Here nothing is
   // scrolled for the check: what is at each target's own centre must be that target.
+  // v0.24.0 review L6: below 360 px with Larger text the bar folds to one line (how many legs,
+  // Chart, Payoff and Clear), 54.5 px where it took 112.8, and a tap on the count shows the chips.
   for (const size of [
-    { name: '360 x 800', width: 360, height: 800, larger: false },
-    { name: '360 x 800 with Larger text', width: 360, height: 800, larger: true },
-    { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true },
+    { name: '360 x 800', width: 360, height: 800, larger: false, folds: false },
+    { name: '360 x 800 with Larger text', width: 360, height: 800, larger: true, folds: false },
+    { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true, folds: true },
   ])
-    test(`${size.name}: the picked bar sticks below the app bar, its chips and actions whole at their own centres`, async ({ page }, info) => {
+    test(`${size.name}: the picked bar sticks below the app bar, its chips and actions whole at their own centres${size.folds ? ', folded to one line until its count is tapped' : ''}`, async ({ page }, info) => {
       await page.setViewportSize({ width: size.width, height: size.height })
       if (size.larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
       await serve(page, OPEN, PICKS)
@@ -1451,63 +1453,83 @@ test.describe('picked legs on the Chain tab: a side and lots, and Payoff (N11.4)
       // The chain opens scrolled to the money; scroll further so the bar is surely stuck.
       await page.evaluate(() => window.scrollBy(0, 400))
       await page.clock.runFor(300)
-      const found = await page.evaluate(() => {
-        // The app bar is the last thing in the app's sticky header: its bottom is the header's.
-        const header = document.querySelector('nav') as HTMLElement
-        const bar = document.querySelector('[data-picked-bar]') as HTMLElement
-        const headerBottom = header.getBoundingClientRect().bottom
-        const box = bar.getBoundingClientRect()
-        const targets = [...bar.querySelectorAll<HTMLElement>('[data-pick-chip], :scope > div > button, :scope > div > a')]
-        return {
-          scrolled: window.scrollY,
-          headerBottom,
-          top: box.top,
-          height: box.height,
-          targets: targets.map((el) => {
-            const r = el.getBoundingClientRect()
-            const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
-            // Every corner of the target, a pixel inside it, is the target too: none of it is covered.
-            const corners = [
-              [r.left + 1, r.top + 1],
-              [r.right - 1, r.top + 1],
-              [r.left + 1, r.bottom - 1],
-              [r.right - 1, r.bottom - 1],
-            ].every(([x, y]) => {
-              const hit = document.elementFromPoint(x, y)
-              return hit !== null && (hit === el || el.contains(hit) || bar.contains(hit))
-            })
-            return {
-              name: (el.textContent ?? '').replace(/\s+/g, ' ').trim(),
-              centre: at !== null && (at === el || el.contains(at)),
-              corners,
-              top: r.top,
-              right: r.right,
-              width: r.width,
-              height: r.height,
-              cut: el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1,
-            }
-          }),
+      const read = () =>
+        page.evaluate(() => {
+          // The app bar is the last thing in the app's sticky header: its bottom is the header's.
+          const header = document.querySelector('nav') as HTMLElement
+          const bar = document.querySelector('[data-picked-bar]') as HTMLElement
+          const headerBottom = header.getBoundingClientRect().bottom
+          const box = bar.getBoundingClientRect()
+          // What is drawn: a folded bar keeps its chips, hidden.
+          const targets = [
+            ...bar.querySelectorAll<HTMLElement>('[data-pick-chip], :scope > div > button, :scope > div > a'),
+          ].filter((el) => el.getClientRects().length > 0)
+          return {
+            scrolled: window.scrollY,
+            headerBottom,
+            top: box.top,
+            height: box.height,
+            targets: targets.map((el) => {
+              const r = el.getBoundingClientRect()
+              const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+              // Every corner of the target, a pixel inside it, is the target too: none of it is covered.
+              const corners = [
+                [r.left + 1, r.top + 1],
+                [r.right - 1, r.top + 1],
+                [r.left + 1, r.bottom - 1],
+                [r.right - 1, r.bottom - 1],
+              ].every(([x, y]) => {
+                const hit = document.elementFromPoint(x, y)
+                return hit !== null && (hit === el || el.contains(hit) || bar.contains(hit))
+              })
+              return {
+                name: (el.textContent ?? '').replace(/\s+/g, ' ').trim(),
+                centre: at !== null && (at === el || el.contains(at)),
+                corners,
+                top: r.top,
+                right: r.right,
+                width: r.width,
+                height: r.height,
+                cut: el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1,
+              }
+            }),
+          }
+        })
+      const check = (found: Awaited<ReturnType<typeof read>>) => {
+        expect(found.scrolled, 'the page is scrolled').toBeGreaterThan(100)
+        expect(found.top, 'the bar is below the app bar').toBeGreaterThanOrEqual(found.headerBottom - 0.5)
+        expect(found.top, 'and stuck right under it').toBeLessThan(found.headerBottom + 2)
+        for (const each of found.targets) {
+          expect(each.centre, `${each.name}: what is at its centre is itself`).toBe(true)
+          expect(each.corners, `${each.name}: no corner is covered`).toBe(true)
+          expect(each.top, `${each.name}: below the app bar`).toBeGreaterThanOrEqual(found.headerBottom - 0.5)
+          expect(each.right, `${each.name}: inside the screen`).toBeLessThanOrEqual(size.width)
+          expect(each.height, `${each.name}: 48 px tall`).toBeGreaterThanOrEqual(48)
+          expect(each.width, `${each.name}: 48 px wide`).toBeGreaterThanOrEqual(48)
+          expect(each.cut, `${each.name}: its words are whole`).toBe(false)
         }
-      })
+      }
+      const chips = ['Buy 1 x 25,900 CE, change side or lots', 'Buy 1 x 26,000 CE, change side or lots']
+      let found = await read()
       await page.screenshot({ path: info.outputPath(`picked-bar-${size.width}${size.larger ? 'L' : ''}.png`) })
-      expect(found.scrolled, 'the page is scrolled').toBeGreaterThan(100)
-      expect(found.top, 'the bar is below the app bar').toBeGreaterThanOrEqual(found.headerBottom - 0.5)
-      expect(found.top, 'and stuck right under it').toBeLessThan(found.headerBottom + 2)
-      expect(found.targets.map((each) => each.name)).toEqual([
-        'Buy 1 x 25,900 CE, change side or lots',
-        'Buy 1 x 26,000 CE, change side or lots',
-        'Chart together',
-        'Payoff',
-        'Clear',
-      ])
-      for (const each of found.targets) {
-        expect(each.centre, `${each.name}: what is at its centre is itself`).toBe(true)
-        expect(each.corners, `${each.name}: no corner is covered`).toBe(true)
-        expect(each.top, `${each.name}: below the app bar`).toBeGreaterThanOrEqual(found.headerBottom - 0.5)
-        expect(each.right, `${each.name}: inside the screen`).toBeLessThanOrEqual(size.width)
-        expect(each.height, `${each.name}: 48 px tall`).toBeGreaterThanOrEqual(48)
-        expect(each.width, `${each.name}: 48 px wide`).toBeGreaterThanOrEqual(48)
-        expect(each.cut, `${each.name}: its words are whole`).toBe(false)
+      check(found)
+      if (size.folds) {
+        // One line: the count, then the actions, and no chip.
+        expect(found.targets.map((each) => each.name)).toEqual(['2 legs picked', 'Chart together', 'Payoff', 'Clear'])
+        expect(new Set(found.targets.map((each) => Math.round(each.top))).size, 'one line').toBe(1)
+        expect(found.height, 'one line of 48 px targets').toBeLessThanOrEqual(56)
+        const count = page.getByRole('button', { name: '2 legs picked' })
+        await expect(count).toHaveAttribute('aria-expanded', 'false')
+        // A tap at the count's own centre shows the chips under the line.
+        const box = (await count.boundingBox()) as { x: number; y: number; width: number; height: number }
+        await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+        await expect(count).toHaveAttribute('aria-expanded', 'true')
+        found = await read()
+        await page.screenshot({ path: info.outputPath(`picked-bar-${size.width}${size.larger ? 'L' : ''}-shown.png`) })
+        check(found)
+        expect(found.targets.map((each) => each.name)).toEqual(['2 legs picked', 'Chart together', 'Payoff', 'Clear', ...chips])
+      } else {
+        expect(found.targets.map((each) => each.name)).toEqual([...chips, 'Chart together', 'Payoff', 'Clear'])
       }
       // Review M2: far less than a third of the screen (it was 241 px of 640).
       expect(found.height, 'the bar is short').toBeLessThanOrEqual(size.height * 0.2)
@@ -1515,6 +1537,16 @@ test.describe('picked legs on the Chain tab: a side and lots, and Payoff (N11.4)
       const chip = (await page.locator('[data-pick-chip]').nth(1).boundingBox()) as { x: number; y: number; width: number; height: number }
       await page.touchscreen.tap(chip.x + chip.width / 2, chip.y + chip.height / 2)
       await expect(page.getByRole('dialog', { name: '26,000 CE' })).toBeVisible()
+      if (size.folds) {
+        // Back from the sheet, the chips are still shown; a tap on the count folds them away.
+        await page.goBack()
+        await expect(page.getByRole('dialog')).toHaveCount(0)
+        const count = page.getByRole('button', { name: '2 legs picked' })
+        await expect(count).toHaveAttribute('aria-expanded', 'true')
+        await count.tap()
+        await expect(count).toHaveAttribute('aria-expanded', 'false')
+        await expect(page.locator('[data-pick-chip]').first()).toBeHidden()
+      }
     })
 
   for (const size of [
@@ -1599,10 +1631,20 @@ test.describe("the chain's bar, once scrolled (N15.3)", () => {
           const heads = [...bar.querySelectorAll('p[aria-hidden="true"] > span')].map((el) => el.getBoundingClientRect())
           const row = document.querySelector('[data-strike]') as HTMLElement
           const strike = (row.children[1] as HTMLElement).getBoundingClientRect()
+          // v0.24.0 review L6: what the rows have between the bar and the bottom bar, in rows of a
+          // strike with no mark (a picked or held leg's row is taller), and the rows whole in it.
+          const nav = document.querySelector('nav[aria-label="Main"]') as HTMLElement | null
+          const floor = nav ? nav.getBoundingClientRect().top : window.innerHeight
+          const all = [...document.querySelectorAll<HTMLElement>('[data-strike]')].map((each) => each.getBoundingClientRect())
+          const plain = Math.min(...all.map((r) => r.height))
           return {
             scrolled: window.scrollY,
             headerBottom: header.getBoundingClientRect().bottom,
             pickedBottom: pickedBar ? pickedBar.getBoundingClientRect().bottom : null,
+            pickedHeight: pickedBar ? pickedBar.getBoundingClientRect().height : null,
+            room: (floor - box.bottom) / plain,
+            plain,
+            whole: all.filter((r) => r.top >= box.bottom - 0.5 && r.bottom <= floor + 0.5).length,
             spotInView: (document.querySelector('[data-spot]') as HTMLElement).getBoundingClientRect().bottom > header.getBoundingClientRect().bottom,
             top: box.top,
             height: box.height,
@@ -1636,6 +1678,10 @@ test.describe("the chain's bar, once scrolled (N15.3)", () => {
           )
           .toBe(true)
         const found = seen.found as NonNullable<typeof seen.found>
+        info.annotations.push({
+          type: 'L6',
+          description: JSON.stringify({ picked: found.pickedHeight, bar: found.height, room: found.room, plain: found.plain, whole: found.whole }),
+        })
         await page.screenshot({ path: info.outputPath(`chain-bar-${size.width}${size.larger ? 'L' : ''}${picked ? '-picked' : ''}.png`) })
         expect(found.scrolled, 'the page is scrolled').toBeGreaterThan(100)
         expect(found.spotInView, "the header's spot is out of sight").toBe(false)
@@ -1650,8 +1696,15 @@ test.describe("the chain's bar, once scrolled (N15.3)", () => {
         expect(found.right, 'inside the screen').toBeLessThanOrEqual(size.width)
         expect(found.strikeOff, 'STRIKE stands over the strikes').toBeLessThan(4)
         expect(found.sideways, 'no sideways scroll').toBe(false)
-        expect(found.height, 'a slim bar').toBeLessThanOrEqual(size.larger ? 96 : 72)
         if (picked) expect(found.pickedBottom, 'the picked bar is still on screen').not.toBeNull()
+        // v0.24.0 review L6: room for five whole rows under the bars. At 320 x 640 with Larger text
+        // and two legs picked it was 3.9 rows (the bars took 249.6 px and a row 77.5): the picked
+        // bar folds there and the bar and the rows give up their spare lines, 5.1 rows of 73 px.
+        // With the usual text at 320 px the bar does not fold: 4.98 rows with two legs picked.
+        if (!(picked && size.width < 360 && !size.larger))
+          expect(found.room, 'room for five whole rows').toBeGreaterThanOrEqual(5)
+        // Below 360 px with Larger text it gives up the space between its lines: 62.6 px (71.7).
+        expect(found.height, 'a slim bar').toBeLessThanOrEqual(size.larger ? (size.width < 360 ? 64 : 96) : 72)
       })
 
   // The words are the header's own line's: "Connecting" in the first 10 s, then (N16.1) "Not

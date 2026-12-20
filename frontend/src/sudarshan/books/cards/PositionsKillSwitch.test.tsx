@@ -2,7 +2,7 @@
  * The Kill switch button and sheet on Positions (M20.7): where the button is, and that the
  * phone's Back closes the sheet before it leaves the page (the sheet lives in the address).
  */
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Position } from '@/types/trading'
@@ -139,4 +139,63 @@ describe('the Kill switch sheet on Positions', () => {
     await waitFor(() => expect(where()).toBe('/positions'))
     expect(screen.queryByRole('dialog', { name: 'Turn kill switch on' })).toBeNull()
   })
+})
+
+/**
+ * What a screen reader meets in a part of the page, in order: each button or link by its name,
+ * and the words between, past whatever is hidden from it (aria-hidden, inert, hidden).
+ */
+function readingOrder(root: HTMLElement): string[] {
+  const said: string[] = []
+  const walk = (node: Node) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const words = (node.textContent ?? '').replace(/\s+/g, ' ').trim()
+      if (words) said.push(words)
+      return
+    }
+    if (!(node instanceof HTMLElement)) return
+    if (node.getAttribute('aria-hidden') === 'true' || node.hasAttribute('inert') || node.hidden)
+      return
+    if (node.matches('button, a[href]')) {
+      said.push(`[${(node.textContent ?? '').replace(/\s+/g, ' ').trim()}]`)
+      return
+    }
+    for (const child of node.childNodes) walk(child)
+  }
+  walk(root)
+  return said
+}
+
+// v0.25.0 (left by the v0.24.0 phone review): the total card's actions stood first in the page,
+// floated at its top right, so a screen reader read "Kill switch, Exit all" before "Total P&L".
+describe("the total card's reading order", () => {
+  for (const [state, name] of [
+    [false, 'Kill switch'],
+    [true, 'Kill switch on'],
+  ] as const)
+    it(`reads the total first, then ${name} and Exit all, as the card is read`, async () => {
+      noteKillSwitch({ known: true, on: state }, 'on')
+      await open()
+      const card = screen.getByRole('region', { name: 'Total P&L' })
+      const order = readingOrder(card)
+      expect(order[0]).toBe('Total P&L')
+      expect(order.slice(0, 4)).toEqual(['Total P&L', '1 open position', '+₹650.00', `[${name}]`])
+      expect(order.indexOf(`[${name}]`)).toBeLessThan(order.indexOf('[Exit all]'))
+      // Nothing more of the actions is met: the float drawn under them is hidden from it.
+      expect(order.filter((each) => each.startsWith('['))).toEqual([`[${name}]`, '[Exit all]'])
+      // That float is out of reach of a tap and a key too: nothing in it can take focus.
+      const float = card.querySelector('[data-actions-float]') as HTMLElement
+      expect(float).toHaveAttribute('aria-hidden', 'true')
+      expect(float).toHaveAttribute('inert')
+      expect(float.querySelectorAll('a[href], input, [tabindex]')).toHaveLength(0)
+      for (const button of float.querySelectorAll('button')) expect(button).toBeDisabled()
+      // The actions a finger and a key reach are the real ones, after the total in the page.
+      const real = card.querySelector('[data-actions]') as HTMLElement
+      expect(within(real).getByRole(state ? 'link' : 'button', { name })).toBeInTheDocument()
+      expect(within(real).getByRole('button', { name: 'Exit all' })).toBeInTheDocument()
+      expect(
+        screen.getByTestId('positions-total').compareDocumentPosition(real) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
+    })
 })

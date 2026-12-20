@@ -744,3 +744,86 @@ for (const screen of [
     })
   })
 }
+
+
+/**
+ * v0.25.0, what the v0.24.0 phone review's L1 left: as the Modify sheet opens, the line saying why
+ * its button waits is whole above the foot (at 320 x 640 with Larger text its second line opened
+ * under the foot, 499.9 to 535.9 px against the foot's top at 513.3), and the foot stands flush
+ * with the sheet's own bottom edge as it opens and wherever its boxes are scrolled, so nothing of
+ * them shows below it. At four sizes: 360 x 800 and 320 x 640, each with the usual and with
+ * Larger text.
+ */
+for (const screen of [
+  { name: '360 x 800', width: 360, height: 800, larger: false },
+  { name: '360 x 800 with Larger text', width: 360, height: 800, larger: true },
+  { name: '320 x 640', width: 320, height: 640, larger: false },
+  { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true },
+  // A screen so short that the sheet scrolls, so the foot is seen stuck over the boxes too.
+  { name: '360 x 560 with Larger text', width: 360, height: 560, larger: true, short: true },
+]) {
+  test.describe(`the Modify sheet's foot and the line over it, ${screen.name}`, () => {
+    test.use({ viewport: { width: screen.width, height: screen.height }, hasTouch: true, isMobile: true })
+
+    test(`${'short' in screen ? 'the boxes scroll under the foot' : 'the waiting line is whole above the foot as the sheet opens'}, and the foot is flush with the sheet’s edge wherever it is scrolled`, async ({
+      page,
+    }, info) => {
+      await open(page, screen.larger)
+      await openModify(page)
+      const sheet = modify(page)
+      const line = sheet.getByTestId('modify-hint')
+      await expect(line).toHaveText('Change the trigger, price or quantity first.')
+      // The part of the sheet that scrolls holds the form; the foot sticks inside it.
+      const read = (scrollTo: 'open' | 'middle' | 'end') =>
+        sheet.evaluate((dialog, where) => {
+          const body = (dialog.querySelector('form') as HTMLElement).parentElement as HTMLElement
+          const most = body.scrollHeight - body.clientHeight
+          if (where !== 'open') body.scrollTop = where === 'end' ? most : most / 2
+          const foot = (dialog.querySelector('[data-testid="modify-foot"]') as HTMLElement).getBoundingClientRect()
+          const edge = body.getBoundingClientRect()
+          const mine = (el: Element, x: number, y: number) => {
+            const hit = document.elementFromPoint(x, y)
+            return hit !== null && (hit === el || el.contains(hit))
+          }
+          const footEl = dialog.querySelector('[data-testid="modify-foot"]') as HTMLElement
+          const hint = dialog.querySelector('[data-testid="modify-hint"]') as HTMLElement
+          const said = hint.getBoundingClientRect()
+          return {
+            scrolls: most,
+            scrollTop: body.scrollTop,
+            footTop: foot.top,
+            footBottom: foot.bottom,
+            edge: edge.bottom,
+            // A pixel above the sheet's edge, at either side and the middle, is the foot.
+            footAtEdge: [edge.left + 2, edge.left + edge.width / 2, edge.right - 2].every((x) => mine(footEl, x, edge.bottom - 1)),
+            line: { top: said.top, bottom: said.bottom },
+            // Every corner of the line, a pixel inside, is the line: none of it is under the foot.
+            lineWhole: [
+              [said.left + 1, said.top + 1],
+              [said.right - 1, said.top + 1],
+              [said.left + 1, said.bottom - 1],
+              [said.right - 1, said.bottom - 1],
+            ].every(([x, y]) => mine(hint, x, y)),
+          }
+        }, scrollTo)
+      const opened = await read('open')
+      const middle = await read('middle')
+      const end = await read('end')
+      info.annotations.push({ type: 'foot', description: JSON.stringify({ opened, middle, end }) })
+      await page.screenshot({ path: info.outputPath(`modify-foot-${screen.width}x${screen.height}${screen.larger ? 'L' : ''}.png`) })
+      if ('short' in screen) {
+        // There the boxes scroll under the foot by design, the line among them.
+        expect(opened.scrolls, 'the sheet scrolls').toBeGreaterThan(0)
+        expect(end.lineWhole, 'the line is whole once the sheet is scrolled to its end').toBe(true)
+      } else {
+        expect(opened.lineWhole, 'the waiting line is whole as the sheet opens').toBe(true)
+        expect(opened.line.bottom, 'and above the foot').toBeLessThanOrEqual(opened.footTop + 0.5)
+      }
+      for (const [where, at] of Object.entries({ opened, middle, end })) {
+        expect(Math.abs(at.footBottom - at.edge), `${where}: the foot is flush with the sheet's edge`).toBeLessThanOrEqual(0.5)
+        expect(at.footAtEdge, `${where}: nothing shows below the foot`).toBe(true)
+      }
+      expect(caught.modifies).toEqual([])
+    })
+  })
+}

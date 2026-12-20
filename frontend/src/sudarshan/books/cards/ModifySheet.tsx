@@ -100,6 +100,20 @@ function onStep(value: number, size: number): boolean {
 }
 
 /**
+ * Why Modify order waits while nothing is changed, naming the boxes the order has, top to
+ * bottom: "Change the trigger, price or quantity first." for a stop-limit.
+ */
+export function waitWords(withTrigger: boolean, withPrice: boolean): string {
+  const boxes = [withTrigger && 'trigger', withPrice && 'price', 'quantity'].filter(
+    (each): each is string => typeof each === 'string'
+  )
+  const last = boxes.pop()
+  return boxes.length > 0
+    ? `Change the ${boxes.join(', ')} or ${last} first.`
+    : `Change the ${last} first.`
+}
+
+/**
  * Why a stop-limit's two prices cannot stand together, or null: the exchange takes a SELL stop
  * only with its limit at or below its trigger, and a BUY stop with its limit at or above it.
  */
@@ -471,12 +485,20 @@ function ModifyBody({
   const sizes = contract.isError
     ? 'The lot and tick size could not be read, so minus and plus are off. Type the figures.'
     : 'Reading the lot and tick size.'
+  // Why the button waits, naming only the boxes this order has: one line at 320 px with Larger
+  // text, where "Change the quantity, the price or the trigger first." took two, the second
+  // under the foot as the sheet opened. Not while a change or a cancel is on its way: the foot
+  // says that, and a change of the figures would not free the button.
+  const waiting =
+    valid && !changed && !cancelSent && !unconfirmed ? waitWords(withTrigger, withPrice) : null
   const lots = lot === null ? 'one lot' : lot > 1 ? `1 lot (${units(lot)})` : '1'
   const ticks = tick === null ? 'one tick' : money(tick)
 
   return (
     <form
-      className="flex flex-col gap-2.5"
+      // Below 360 px with Larger text the rows sit a little closer (gap 2 for 2.5): at 320 x 640
+      // a stop-limit's sheet then fits whole as it opens, the line under Quantity above the foot.
+      className="flex flex-col gap-2.5 max-[22.5rem]:[:root[data-text=large]_&]:gap-2"
       // v0.25.0: an order change needs a tap on its button. The keypad's Enter or Go sends
       // nothing: it only puts the keypad away.
       {...keypadDone}
@@ -543,17 +565,32 @@ function ModifyBody({
               by: ticks,
               note: tick === null ? sizes : undefined,
             })}
-          {field({
-            id: 'modify-sheet-quantity',
-            label: 'Quantity',
-            value: quantity,
-            set: setQuantity,
-            problem: quantityProblem,
-            size: lot,
-            places: 0,
-            by: lots,
-            note: lot === null ? sizes : undefined,
-          })}
+          {/* The line saying why the button waits sits with the last row it is about, closer than
+              the rows sit to each other, so it is on screen as the sheet opens at 320 x 640 with
+              Larger text (v0.24.0 phone review L1 took it out of the foot, which it lifted over
+              the Quantity row). */}
+          <div className="flex flex-col gap-1.5">
+            {field({
+              id: 'modify-sheet-quantity',
+              label: 'Quantity',
+              value: quantity,
+              set: setQuantity,
+              problem: quantityProblem,
+              size: lot,
+              places: 0,
+              by: lots,
+              note: lot === null ? sizes : undefined,
+            })}
+            {waiting && (
+              <p
+                id="modify-sheet-waiting"
+                data-testid="modify-hint"
+                className="text-xs leading-tight font-medium text-muted-foreground"
+              >
+                {waiting}
+              </p>
+            )}
+          </div>
           {passed && (
             <p
               data-testid="modify-passed"
@@ -564,17 +601,13 @@ function ModifyBody({
               trigger at once.
             </p>
           )}
-          {/* v0.24.0 phone review L1: why the button waits, in the boxes' flow above the foot, not
-              in it: in the foot it lifted the foot over the Quantity row as a short phone opened. */}
-          {valid && !changed && (
-            <p data-testid="modify-hint" className="text-xs font-medium text-muted-foreground">
-              Change the quantity, the price or the trigger first.
-            </p>
-          )}
           {/* The foot stays on screen however short the phone: what it would lose, and the button.
               L1: held at the sheet's own edge (-bottom-4 against the body's padding), so it covers
               no box that fits above it and nothing scrolls past below it. */}
-          <div className="sticky -bottom-4 -mx-4 -mb-4 flex flex-col gap-2 border-t border-[color:var(--divider)] bg-card px-4 pt-2 pb-3">
+          <div
+            data-testid="modify-foot"
+            className="sticky -bottom-4 -mx-4 -mb-4 flex flex-col gap-2 border-t border-[color:var(--divider)] bg-card px-4 pt-2 pb-3"
+          >
             {shown && <OutcomeLine id="modify-sheet-outcome" outcome={shown} />}
             {cancelSent && (
               <p className="text-[0.8125rem] font-semibold text-[color:var(--warning-text)]">
@@ -593,7 +626,11 @@ function ModifyBody({
               type="button"
               onClick={send}
               disabled={!valid || !changed || busy || cancelSent || unconfirmed !== null}
-              aria-describedby={shown ? 'modify-sheet-outcome' : undefined}
+              aria-describedby={
+                [shown && 'modify-sheet-outcome', waiting && 'modify-sheet-waiting']
+                  .filter(Boolean)
+                  .join(' ') || undefined
+              }
               className={cn(
                 ACTION,
                 'w-full bg-primary text-primary-foreground hover:bg-primary/90'

@@ -12,6 +12,15 @@ export type ChainView = 'price' | 'oi' | 'greeks'
 
 const GREY = 'text-[color:var(--stale)]'
 const SMALL = 'text-xs leading-tight font-semibold'
+/**
+ * Below 360 px with Larger text the day's change runs as one line of words that wraps, its arrow
+ * on the first line with the change (v0.24.0 phone review L6): as a row of two parts the arrow
+ * stood alone on a line over "+9.30 ·" and "+17.0%", and every row took a line more. Every
+ * other size keeps the row of two parts, where the arrow's own line is only as tall as the arrow.
+ */
+const NARROW_LARGE_FLOW = 'max-[22.5rem]:[:root[data-text=large]_&]:block'
+const NARROW_LARGE_ARROW =
+  'max-[22.5rem]:[:root[data-text=large]_&]:mr-1 max-[22.5rem]:[:root[data-text=large]_&]:inline'
 
 const dash = (
   <>
@@ -69,10 +78,11 @@ function Second({ leg, view, grey }: { leg: LegView; view: ChainView; grey: bool
         className={cn(
           SMALL,
           'inline-flex flex-wrap items-center justify-[inherit] gap-x-1',
+          NARROW_LARGE_FLOW,
           grey ? GREY : TREND_TEXT[direction]
         )}
       >
-        <TrendArrow direction={direction} className="size-2" />
+        <TrendArrow direction={direction} className={cn('size-2', NARROW_LARGE_ARROW)} />
         {formatChange(leg.change)} · {formatPercent(leg.changePct, 1)}
       </span>
     )
