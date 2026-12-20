@@ -473,6 +473,9 @@ export class LiveBarBuilder {
     const price = tick.price
     if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(tick.time)) return null
     if (tick.polled && !this.tradedSince(tick)) return null
+    // SUDARSHAN (v0.25.0): once today's closing window has passed, the day's
+    // candles are final: a later value moves none and opens none.
+    if (this.pastClosing(tick.time)) return null
     // SUDARSHAN (review M1, M2): after the cash close only the closing print
     // moves a bar, and it goes to the day's last candle, never a new one.
     const closing = this.closingAt(tick)
@@ -686,6 +689,19 @@ export class LiveBarBuilder {
       this.lastDayIndex !== null && zonedDayIndex(tick.time, this.zone) === this.lastDayIndex
     if (isCount(count) && sameDay && this.lastDay !== null && count <= this.lastDay) return false
     return this.bucketStart(window.from - 1)
+  }
+
+  /**
+   * SUDARSHAN (v0.25.0): whether an instant is after today's closing window
+   * while the exchange is shut, on the window's own day. An index may send
+   * values after it; read as trading the calendar does not list, they would
+   * open a candle, and after the closing value nothing changes the day's.
+   */
+  private pastClosing(time: number): boolean {
+    const window = this.closing
+    if (!window || !(time > window.until)) return false
+    if (zonedDayIndex(time, this.zone) !== zonedDayIndex(window.until, this.zone)) return false
+    return !this.session?.sessionAt(time)
   }
 
   /** A late stream tick's own count, from the same IST day as the day's highest. */

@@ -33,7 +33,7 @@ import {
 import { TREND_TEXT } from '@/sudarshan/dashboard/Trend'
 import { readListing } from './api'
 import { PayoffChart } from './PayoffChart'
-import { MarginAll, TradeLegs } from './PayoffTrade'
+import { PickedLegsTrade } from './PayoffTrade'
 import {
   dayStop,
   derivativeOf,
@@ -354,12 +354,10 @@ export function PayoffView() {
             ))}
           </ul>
         </section>
-        {/* N11.3: what a picked set needs, and the way to trade it. Held legs are already traded. */}
+        {/* N11.3: what a picked set needs, and the way to trade it. Held legs are already traded.
+            v0.25.0: both on one read of the positions, each leg in its ticket's product. */}
         {!held && (
-          <>
-            <MarginAll apiKey={access.apiKey} legs={legs} sandbox={appMode === 'analyzer'} />
-            <TradeLegs legs={legs} sandbox={appMode === 'analyzer'} apiKey={access.apiKey} />
-          </>
+          <PickedLegsTrade apiKey={access.apiKey} legs={legs} sandbox={appMode === 'analyzer'} />
         )}
       </>
     )

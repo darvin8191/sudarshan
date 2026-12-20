@@ -10,6 +10,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/MarketDataManager', () => import('@/test/marketDataHarness'))
 vi.mock('@/components/trading', () => ({ PlaceOrderDialog: () => null }))
+// SUDARSHAN M8.2 (v0.25.0): the page reads the positions once on open, for the ticket's product.
+vi.mock('@/api/trading', () => ({
+  tradingApi: { getPositions: vi.fn().mockResolvedValue({ status: 'success', data: [] }) },
+}))
 vi.mock('@/api/oi-profile', () => ({
   oiProfileApi: {
     getUnderlyings: vi.fn().mockResolvedValue({ status: 'success', underlyings: ['NIFTY'] }),

@@ -272,7 +272,7 @@ describe('the payoff of what is held', () => {
 })
 
 describe('the payoff of picked legs', () => {
-  it('takes each leg at its last price and reads no book', async () => {
+  it('takes each leg at its last price, and reads the positions once for its tickets’ products', async () => {
     const path = payoffPath({
       picks: [
         { exchange: 'NFO', symbol: symbolOf(25_900, 'CE'), side: 1, lots: 1 },
@@ -286,7 +286,8 @@ describe('the payoff of picked legs', () => {
     expect(screen.getByText('Picked legs, at their last prices')).toBeInTheDocument()
     expect(screen.getByText(/2 x 25,900 PE/)).toBeInTheDocument()
     expect(figure('Most it can make')).toBe('not limited')
-    expect(book.getPositions).not.toHaveBeenCalled()
+    // v0.25.0: the margin line and the tickets price a held leg in its own product: one read.
+    expect(book.getPositions).toHaveBeenCalledTimes(1)
     // N11.3: a picked set says its margin and offers its tickets.
     expect(document.querySelector('[data-payoff-margin]')).not.toBeNull()
     expect(screen.getByRole('button', { name: 'Trade the legs' })).toBeEnabled()

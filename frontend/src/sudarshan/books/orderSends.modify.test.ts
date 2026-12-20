@@ -49,6 +49,31 @@ async function send() {
 }
 
 describe('a modify', () => {
+  // v0.25.0: the read a second later belongs to the screen that asked (the chart's own signal).
+  it('drops the book read it asks for once the screen that asked has gone, timer and all', async () => {
+    api.modifyOrder.mockResolvedValue({ status: 'success', orderid: 'A1' })
+    const chart = new AbortController()
+    const refresh = vi.fn()
+    expect(await modifyOrderSend(ORDER, FORM, refresh, chart.signal)).toBe('sent')
+    expect(vi.getTimerCount()).toBe(1)
+    chart.abort()
+    expect(vi.getTimerCount()).toBe(0)
+    vi.advanceTimersByTime(5000)
+    expect(refresh).not.toHaveBeenCalled()
+  })
+
+  it('reads the book a second later while the screen that asked is still there', async () => {
+    api.modifyOrder.mockRejectedValue(new AxiosError('timeout of 45000ms exceeded', 'ECONNABORTED'))
+    const chart = new AbortController()
+    const refresh = vi.fn()
+    expect(await modifyOrderSend(ORDER, FORM, refresh, chart.signal)).toBe('unanswered')
+    vi.advanceTimersByTime(1000)
+    expect(refresh).toHaveBeenCalledTimes(1)
+    // A screen gone after the read let go of nothing that was still owed.
+    chart.abort()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('that was accepted is sent, and the book is read again', async () => {
     api.modifyOrder.mockResolvedValue({ status: 'success', orderid: 'A1' })
     const { outcome, refresh } = await send()

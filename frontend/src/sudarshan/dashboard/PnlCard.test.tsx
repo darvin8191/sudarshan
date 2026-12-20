@@ -4,10 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/MarketDataManager', () => import('@/test/marketDataHarness'))
 
+import { at, serverFacts } from '@/test/dayFacts'
 import { feed } from '@/test/marketDataHarness'
 import { render } from '@/test/test-utils'
 import type { Position } from '@/types/trading'
 import { STALE_MS } from './live'
+import { type DayFacts, readDayFacts } from './marketPhase'
 import { setNumberGrouping } from './numberStyle'
 import { type DashboardFunds, marginUse, PnlCard } from './PnlCard'
 
@@ -145,7 +147,12 @@ describe('PnlCard, live', () => {
   function card(
     positions: Position[],
     overrides: Partial<DashboardFunds> = {},
-    extra: { marketOpen?: () => boolean | null; syncFailed?: boolean; onRetry?: () => void } = {}
+    extra: {
+      marketOpen?: () => boolean | null
+      syncFailed?: boolean
+      onRetry?: () => void
+      dayFacts?: DayFacts | null
+    } = {}
   ) {
     const at = Date.now() - 1000
     return (
@@ -157,6 +164,7 @@ describe('PnlCard, live', () => {
         marketOpen={extra.marketOpen ?? OPEN}
         syncFailed={extra.syncFailed}
         onRetry={extra.onRetry}
+        dayFacts={extra.dayFacts}
       />
     )
   }
@@ -304,6 +312,20 @@ describe('PnlCard, live', () => {
   it('says the market is closed when it is', () => {
     const { container } = render(card([position()], {}, { marketOpen: () => false }))
     expect(line(container)).toHaveTextContent('Market closed')
+  })
+
+  it('says the pre-open from 09:00 to 09:15 on a trading day, not Market closed (v0.25.0)', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(at('2026-11-16', '09:05'))
+    const facts = readDayFacts(serverFacts('2026-11-16'))
+    const { container, rerender } = render(
+      card([position()], {}, { marketOpen: () => false, dayFacts: facts })
+    )
+    expect(line(container)).toHaveAttribute('data-feed', 'pre-open')
+    expect(line(container)).toHaveTextContent('Pre-open · opens 09:15')
+    // With nothing held the card says the same.
+    rerender(card([], {}, { marketOpen: () => false, dayFacts: facts }))
+    expect(line(container)).toHaveTextContent('Pre-open · opens 09:15')
   })
 
   it('starts again from each new read, so a move is never counted twice', () => {

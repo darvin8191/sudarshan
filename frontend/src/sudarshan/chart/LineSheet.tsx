@@ -363,7 +363,7 @@ export function LineSheet({
               // Asked of the store as it stands and noted before anything is awaited: nothing
               // is sent while an earlier change of the order is held. The call is unchanged.
               const going = sendModifyHeld(sandbox, order, () =>
-                modifyOrderSend(order, form, () => void books.refresh())
+                modifyOrderSend(order, form, () => void books.refresh(), books.readSignal?.())
               )
               if (!going) {
                 const why = modifyHeldNow(sandbox, order.orderid)
@@ -424,7 +424,7 @@ export function LineSheet({
           // Held since this opened: nothing is sent, and the toast says why.
           if (isHeld(mark)) return void showToast.warning(cancelHeldWhy(mark), 'orders')
           void sendHeld('cancel', sandbox, [{ id: orderid }], () =>
-            cancelOrderSend(orderid, () => void books.refresh())
+            cancelOrderSend(orderid, () => void books.refresh(), books.readSignal?.())
           )
         }}
         onClose={() => setAsking(null)}

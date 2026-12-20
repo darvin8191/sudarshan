@@ -175,6 +175,52 @@ interface State {
   chainState?: 'ok' | 'unavailable'
   /** N6.1: the daily record of open interest: off as it ships, kept, or Friday's missed. */
   record?: 'off' | 'kept' | 'missed'
+  /** v0.25.0: the wide option chain's own reads are answered (upstream's /optionchain page). */
+  wide?: boolean
+}
+
+/**
+ * v0.25.0: upstream's own chain for the wide table, made up from the same legs, 25 strikes either
+ * side of the money, so the deep calls carry four-figure prices. The labels are the call's.
+ */
+function wideChain() {
+  const atm = 25_900
+  const label = (strike: number) => (strike === atm ? 'ATM' : strike < atm ? 'ITM' : 'OTM')
+  const side = (strike: number, kind: 'CE' | 'PE') => {
+    const each = leg(strike, kind)
+    return {
+      symbol: each.symbol,
+      label: label(strike),
+      ltp: each.ltp,
+      bid: each.bid,
+      ask: each.ask,
+      bid_qty: 12_350,
+      ask_qty: 9_750,
+      open: each.close,
+      high: each.ltp + 5,
+      low: each.close - 5,
+      prev_close: each.close,
+      volume: each.volume * 40,
+      oi: each.oi,
+      lotsize: 65,
+      tick_size: 0.05,
+    }
+  }
+  return {
+    status: 'success',
+    underlying: 'NIFTY',
+    underlying_symbol: 'NIFTY',
+    underlying_exchange: 'NSE_INDEX',
+    underlying_ltp: SPOT,
+    underlying_prev_close: 25_803.9,
+    expiry_date: '17-NOV-26',
+    atm_strike: atm,
+    chain: STRIKES.filter((strike) => Math.abs(strike - atm) <= 25 * 50).map((strike) => ({
+      strike,
+      ce: side(strike, 'CE'),
+      pe: side(strike, 'PE'),
+    })),
+  }
 }
 
 /** Answers the app's calls and plays the feed; returns ways to send the open sockets ticks. */
@@ -305,6 +351,14 @@ async function serve(page: Page, state: State, path = '/options/NFO/NIFTY', head
           },
           '/api/v1/funds': () =>
             json({ status: 'success', data: { availablecash: '120000.00', collateral: '0.00', utiliseddebits: '0.00', m2mrealized: '0.00', m2munrealized: '0.00' } }),
+        }
+      : {}),
+    // v0.25.0: the wide option chain's reads, answered only where a test opens that page.
+    ...(state.wide
+      ? {
+          '/search/api/underlyings': () => json({ status: 'success', underlyings: ['NIFTY', 'BANKNIFTY'] }),
+          '/search/api/expiries': () => json({ status: 'success', expiries: ['17-NOV-26', '24-NOV-26'] }),
+          '/api/v1/optionchain': () => json(wideChain()),
         }
       : {}),
     // N11.2: the positions book, read by the payoff view alone: a made-up call spread.
@@ -1281,6 +1335,7 @@ test.describe('the payoff of what is held (N11.2)', () => {
 
 test.describe('the payoff of picked legs: margin, and Trade the legs (N11.3)', () => {
   test('one margin read for both legs; the tickets open one by one, the bought leg first, and send nothing', async ({ page }, info) => {
+    const marginAsked = page.waitForRequest((request) => new URL(request.url()).pathname === '/api/v1/margin')
     const { seen, ticks } = await serve(page, OPEN, PICKS_PATH, PAYOFF_HEADING)
     await expect(page.getByText('Picked legs, at their last prices')).toBeVisible()
     await expect(page.locator('[data-payoff-margin="read"]')).toHaveText(
@@ -1291,7 +1346,14 @@ test.describe('the payoff of picked legs: margin, and Trade the legs (N11.3)', (
     for (let step = 1; step <= 5; step += 1) ticks(step)
     await page.clock.fastForward(2_000)
     expect(seen.margins, 'no read on a tick').toBe(1)
-    expect(seen.positions, 'picked legs read no book').toBe(0)
+    // v0.25.0: one read of the book, so each leg is priced in the product its ticket opens with:
+    // the made-up book holds both legs in NRML.
+    expect(seen.positions, 'one read of the book').toBe(1)
+    const asked = (await marginAsked).postDataJSON() as { positions: Array<{ symbol: string; product: string }> }
+    expect(asked.positions.map((row) => `${row.symbol} ${row.product}`)).toEqual([
+      'NIFTY17NOV2626000CE NRML',
+      'NIFTY17NOV2625900CE NRML',
+    ])
 
     await page.getByRole('button', { name: 'Trade the legs' }).tap()
     await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -1870,3 +1932,105 @@ test.describe("a held leg's ticket opens in its product (v0.24.0 phone review H1
       await expect(ticket.getByTestId('ticket-summary')).toHaveText(/^BUY 65 \(1 lot\) NIFTY17NOV2625950CE · MARKET · MIS$/)
     })
 })
+
+/**
+ * v0.25.0: the wide table at phone width, as drawn: whether the page or the table's own box scrolls
+ * sideways, and every column whose figure or heading runs past its own box (drawn over the next).
+ */
+async function wideTable(page: Page) {
+  return page.evaluate(() => {
+    const box = document.querySelector<HTMLElement>('[data-slot="table-container"]')
+    const table = box?.querySelector('table')
+    if (!box || !table) return null
+    const cut: string[] = []
+    let columns = 0
+    for (const cell of table.querySelectorAll<HTMLElement>('tr > * > .flex > div')) {
+      columns += 1
+      if (cell.scrollWidth > cell.clientWidth + 1)
+        cut.push(`${cell.textContent?.trim()} ${cell.scrollWidth}>${cell.clientWidth}`)
+    }
+    const doc = document.documentElement
+    const before = box.scrollLeft
+    box.scrollLeft = before + 200
+    const moved = box.scrollLeft - before
+    box.scrollLeft = before
+    return {
+      pageSideways: doc.scrollWidth > doc.clientWidth,
+      boxSideways: box.scrollWidth > box.clientWidth,
+      moved,
+      columns,
+      cut: cut.slice(0, 8),
+      cuts: cut.length,
+    }
+  })
+}
+
+// v0.25.0 (the owner's ask of 15 Dec, decided yes): on a phone the wide chain's address opens the
+// phone chain, and the wide table is asked for on purpose from the phone chain's foot. There it
+// scrolls sideways in its own box: the owner's screenshot of 14 Dec showed its 17 columns drawn
+// over each other, and he traded from it.
+const WIDE: State = { ...OPEN, name: 'the wide chain', wide: true }
+for (const size of [
+  { name: '360 x 800', width: 360, height: 800, larger: false },
+  { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true },
+])
+  test.describe(`the wide option chain on a phone at ${size.name}`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.setViewportSize({ width: size.width, height: size.height })
+      if (size.larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+    })
+
+    test('Tools > Option Chain opens the phone chain, and Back returns to Tools', async ({ page }, info) => {
+      await serve(page, WIDE, '/tools', 'Tools')
+      const tile = page.getByRole('link', { name: /^Option Chain/ })
+      await tile.scrollIntoViewIfNeeded()
+      await tile.tap()
+      await expect(page.getByRole('heading', { level: 1, name: 'NIFTY' })).toBeVisible()
+      await expect(page).toHaveURL(/\/options\/NFO\/NIFTY$/)
+      await expect(page.locator('[data-options-wide]')).toHaveText('Open the wide option chain')
+      await page.screenshot({ path: info.outputPath(`wide-chain-tools-${size.width}.png`) })
+      // The wide address left no history entry of its own.
+      await page.goBack()
+      await expect(page.getByRole('heading', { level: 1, name: 'Tools' })).toBeVisible()
+    })
+
+    test('a link to the wide chain opens the phone chain on its underlying', async ({ page }) => {
+      await serve(page, WIDE, '/optionchain?exchange=NFO&underlying=NIFTY', 'NIFTY')
+      await expect(page).toHaveURL(/\/options\/NFO\/NIFTY$/)
+    })
+
+    test('the wide table, opened on purpose from the phone chain, stays, and scrolls sideways in its own box', async ({ page }, info) => {
+      const { seen } = await serve(page, WIDE)
+      const link = page.locator('[data-options-wide]')
+      await link.scrollIntoViewIfNeeded()
+      const target = (await link.boundingBox()) as { width: number; height: number }
+      expect(target.height, 'the link is a 48 dp target').toBeGreaterThanOrEqual(47.5)
+      await link.tap()
+      await expect(page.getByRole('heading', { level: 1, name: 'Option Chain' })).toBeVisible()
+      // The chain is read within a second, but the upstream page works out the Greeks of its 102
+      // legs on every tick, and this tape ticks every leg on each subscribe: measured 8 to 12 s
+      // before the rows draw on a busy two-core machine. The wait is the page's cost, not a race.
+      await expect(page.locator('tr[data-strike="25900"]')).toBeVisible({ timeout: 30_000 })
+      // The link is spent and leaves the address; the word that keeps the table stays.
+      await expect(page).toHaveURL(/\/optionchain\?wide=1$/)
+      const drawn = await wideTable(page)
+      expect(drawn, 'the table is drawn').not.toBeNull()
+      expect(drawn?.columns, 'heading and row columns measured').toBeGreaterThan(100)
+      expect(drawn?.cut, 'columns drawn past their own box').toEqual([])
+      expect(drawn?.pageSideways, 'the page itself does not scroll sideways').toBe(false)
+      expect(drawn?.boxSideways, 'the table scrolls sideways in its own box').toBe(true)
+      expect(drawn?.moved, 'and a finger moves it').toBeGreaterThan(0)
+      // The pictures: the ATM row on screen, at the calls' end of the table and at its strikes.
+      await page.locator('tr[data-strike="25900"]').scrollIntoViewIfNeeded()
+      await page.screenshot({ path: info.outputPath(`wide-chain-table-${size.width}.png`) })
+      await page.locator('[data-slot="table-container"]').evaluate((box) => {
+        box.scrollLeft = (box.scrollWidth - box.clientWidth) / 2
+      })
+      await page.screenshot({ path: info.outputPath(`wide-chain-strikes-${size.width}.png`) })
+      // A reload keeps the wide table: it was asked for on purpose.
+      await page.reload()
+      await expect(page.getByRole('heading', { level: 1, name: 'Option Chain' })).toBeVisible()
+      await expect(page).toHaveURL(/\/optionchain\?wide=1$/)
+      expect(seen.orders, 'nothing was sent').toBe(0)
+    })
+  })

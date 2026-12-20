@@ -51,14 +51,9 @@ import { AlertFormSheet, toastAlertSet } from '@/sudarshan/alerts/AlertForm' // 
 import { isCovered } from '@/sudarshan/alerts/words'
 import { addProduct } from '@/sudarshan/books/cards/PositionCards'
 import { SyncNotice } from '@/sudarshan/charts/SyncNotice' // SUDARSHAN M4.18
-import {
-  formatPercent,
-  formatPrice,
-  formatRupees,
-  groupedNumber,
-} from '@/sudarshan/dashboard/format'
+import { formatPercent, formatPrice, groupedNumber } from '@/sudarshan/dashboard/format'
 import { useNow } from '@/sudarshan/dashboard/hooks'
-import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
+import { LiveLine, stoppedWords } from '@/sudarshan/dashboard/LiveLine'
 import { keyOf } from '@/sudarshan/dashboard/live'
 import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
 import { RegimeChip, regimeInstrument } from '@/sudarshan/signals' // SUDARSHAN M13.4
@@ -87,6 +82,7 @@ import {
 } from './api'
 import { stripChain } from './atmStrip'
 import { ChainLink } from './ChainLink'
+import { ChangeFigure } from './ChangeFigure'
 import { ChartSettingsSheet } from './ChartSettingsSheet'
 import { DepthSheet, DepthStrip } from './DepthStrip'
 import { DrawingSheet } from './DrawingSheet'
@@ -153,6 +149,7 @@ import { useChartBooks, useChartLines } from './useChartLines'
 import { useLineDrag } from './useLineDrag'
 import { usePhoneSideways } from './usePhoneLayout'
 import { usePhoneSetSync } from './usePhoneSetSync' // SUDARSHAN M4.18
+import { useSessionCalendar } from './useSessionCalendar'
 import { useWakeLock } from './useWakeLock'
 
 /** The order tag the chart's tickets carry, the same as the /trading terminal's. */
@@ -618,7 +615,13 @@ const ChartScreen = memo(function ChartScreen({
   const [dragOrders, setDragOrders] = useState(readDragOrders)
   // SUDARSHAN M4.15 N13.2: the index's ATM call and put under its chart, on unless turned off here.
   const [atmStrip, setAtmStrip] = useState(readAtmStrip)
-  const hasStrip = stripChain(symbol, exchange) !== null
+  const stripOf = stripChain(symbol, exchange)
+  const hasStrip = stripOf !== null
+  // v0.25.0: the strip's options keep their own hours: F&O trades on after the cash close.
+  const stripHours = useSessionCalendar(
+    hasStrip && atmStrip ? (stripOf?.exchange ?? null) : null,
+    config?.apiKey ?? null
+  )
   // v0.25.0: an order on something already held uses its product (`ticket/held.ts`). A traded
   // instrument's chart reads the positions already (its lines); an index chart reads none, so
   // the strip's sheet has them read while the strip shows its legs: when the chart opens, after an order
@@ -946,7 +949,10 @@ const ChartScreen = memo(function ChartScreen({
     )
   }
 
-  const ordersOff = quoteOnly || !info
+  // v0.25.0: an expiring contract that has stopped on its expiry day takes no order, as the
+  // exchange would refuse one; its feed says so ("Stopped trading at 15:30"), and so do its buttons.
+  const stoppedAt = status?.line.kind === 'closed' ? status.line.stoppedAt : undefined
+  const ordersOff = quoteOnly || !info || stoppedAt !== undefined
   // Buy and Sell on a contract held: the ticket opens in the product that holds it and says so
   // (the chart has no sheet before its ticket). Decided as the ticket opens, never changed under
   // it. Not held: the request this always opened.
@@ -1030,7 +1036,8 @@ const ChartScreen = memo(function ChartScreen({
           timeframe={timeframe}
           studies={studies.length}
           style={style}
-          orders={quoteOnly ? 'none' : info ? 'on' : 'off'}
+          orders={quoteOnly ? 'none' : ordersOff ? 'off' : 'on'}
+          points={quoteOnly}
           onBack={back}
           onTimeframe={openTimeframes}
           onIndicators={openIndicators}
@@ -1049,6 +1056,7 @@ const ChartScreen = memo(function ChartScreen({
                 closed={status?.line.kind === 'closed'}
                 quiet={priceQuiet(status)}
                 sheet={stripSheet}
+                hours={stripHours}
                 compact
               />
             ) : null
@@ -1094,6 +1102,7 @@ const ChartScreen = memo(function ChartScreen({
               closed={status?.line.kind === 'closed'}
               quiet={priceQuiet(status)}
               sheet={stripSheet}
+              hours={stripHours}
             />
           )}
 
@@ -1204,11 +1213,20 @@ const ChartScreen = memo(function ChartScreen({
                   SELL
                 </button>
               </div>
-              {info === null && (
-                <p className="mt-1 text-center text-xs font-medium text-muted-foreground">
-                  The contract details did not load, so ordering is off here. Open the chart again
-                  to retry.
+              {stoppedAt !== undefined ? (
+                <p
+                  data-testid="chart-orders-off"
+                  className="mt-1 text-center text-xs font-medium text-muted-foreground"
+                >
+                  {stoppedWords(stoppedAt)} (expiry). Pick a later expiry.
                 </p>
+              ) : (
+                info === null && (
+                  <p className="mt-1 text-center text-xs font-medium text-muted-foreground">
+                    The contract details did not load, so ordering is off here. Open the chart again
+                    to retry.
+                  </p>
+                )
               )}
             </>
           )}
@@ -1756,7 +1774,8 @@ function PriceHeader({
           {change !== null && percent !== null ? (
             <>
               <TrendArrow direction={direction} className="size-2.5" />
-              {formatRupees(change, { decimals, signed: true })} ({formatPercent(percent)})
+              <ChangeFigure change={change} decimals={decimals} points={!traded} /> (
+              {formatPercent(percent)})
             </>
           ) : (
             <span className="font-medium text-muted-foreground">Change not available yet</span>

@@ -9,7 +9,7 @@ import {
   useLocation,
   useNavigate,
 } from 'react-router'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { ChartStateView } from '@/lib/trading/chartState'
 import type { LiveStatus } from '@/lib/trading/liveStatus'
 import { useAuthStore } from '@/stores/authStore'
@@ -305,7 +305,15 @@ vi.mock('@/components/trading/SymbolSearchDialog', () => ({
 vi.mock('@/lib/MarketDataManager', () => import('@/test/marketDataHarness'))
 // SUDARSHAN M4.15 N13.2: the strip's two reads. None listed unless a test says otherwise, so the
 // index charts of the tests above draw as they did.
-const strip = vi.hoisted(() => ({ listing: vi.fn(), chain: vi.fn() }))
+const strip = vi.hoisted(() => ({
+  listing: vi.fn(),
+  chain: vi.fn(),
+  /** v0.25.0: the options' own hours the page asks for (none unless a test says). */
+  hours: vi.fn((_exchange: string | null): unknown => null),
+}))
+vi.mock('./useSessionCalendar', () => ({
+  useSessionCalendar: (exchange: string | null) => strip.hours(exchange),
+}))
 vi.mock('@/sudarshan/options/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/sudarshan/options/api')>()),
   readListing: strip.listing,
@@ -514,6 +522,33 @@ describe('the phone chart page at 390 px', () => {
     expect(change.querySelector('[data-direction="up"]')).not.toBeNull()
     expect(screen.getByTestId('chart-last-tick')).toHaveTextContent('Last tick 10:15:32')
     expect(screen.getByText('Real-time')).toBeVisible()
+  })
+
+  it("writes an index's change in points, never in rupees; a contract keeps rupees (v0.25.0)", async () => {
+    await opened('/chart/NSE_INDEX/NIFTY')
+    emit((cb) => {
+      cb.onTick({ ltp: 25931.5, time: null, tradeTime: null, at: Date.now(), polled: false })
+      cb.onPrevClose?.(25843.5)
+    })
+    const change = screen.getByTestId('chart-change')
+    expect(change).toHaveTextContent('+88.00 points (+0.34%)')
+    expect(change).not.toHaveTextContent('₹')
+    // The word is for a screen reader; the eye reads a broker's "+88.00 (+0.34%)".
+    expect(within(change).getByText('points')).toHaveClass('sr-only')
+    emit((cb) =>
+      cb.onTick({ ltp: 25800, time: null, tradeTime: null, at: Date.now(), polled: false })
+    )
+    await waitFor(() =>
+      expect(screen.getByTestId('chart-change')).toHaveTextContent('−43.50 points (−0.17%)')
+    )
+    cleanup()
+    fakes.instrument = { name: 'NIFTY 25900 CE', lotSize: 65, tickSize: 0.05 }
+    await opened(`/chart/NFO/${LIVE_CALL}`)
+    emit((cb) => {
+      cb.onTick({ ltp: 102.5, time: null, tradeTime: null, at: Date.now(), polled: false })
+      cb.onPrevClose?.(100)
+    })
+    expect(screen.getByTestId('chart-change')).toHaveTextContent('+₹2.50 (+2.50%)')
   })
 
   it('writes a fall with a minus sign and a down arrow, not colour alone', async () => {
@@ -1559,6 +1594,34 @@ describe('an expired contract (TD2)', () => {
     )
   })
 
+  it('turns Buy and Sell off once the contract has stopped on its expiry day, with one line (v0.25.0)', async () => {
+    const day = middayInIndia()
+    const today = niftyIn(0, '25850CE')
+    fakes.instrument = { name: 'NIFTY 25850 CE', lotSize: 65, tickSize: 0.05 }
+    const held = phoneHeld('upright')
+    onTestFinished(() => held.spy.mockRestore())
+    await opened(`/chart/NFO/${today}`)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'BUY' })).toBeEnabled())
+    // 15:30 in India: the chart's feed says the contract has stopped, as it did on 15 Dec.
+    emit((cb) => cb.onStatus(status({ kind: 'closed', stoppedAt: Date.parse(`${day}T10:00:00Z`) })))
+    expect(screen.getByText('Stopped trading at 15:30')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'BUY' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'SELL' })).toBeDisabled()
+    expect(screen.getByTestId('chart-orders-off')).toHaveTextContent(
+      'Stopped trading at 15:30 (expiry). Pick a later expiry.'
+    )
+    // Nor from a held candle reading: no Buy or Sell at the held price.
+    await hold()
+    expect(screen.queryByRole('button', { name: /^Buy at/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Sell at/ })).toBeNull()
+    // On its side the strip's marker says why, and its Buy and Sell are off too.
+    held.turn('sideways')
+    const strip = screen.getByTestId('chart-strip')
+    expect(within(strip).getByText('Stopped trading at 15:30')).toBeVisible()
+    expect(within(strip).getByRole('button', { name: 'BUY' })).toBeDisabled()
+    expect(within(strip).getByRole('button', { name: 'SELL' })).toBeDisabled()
+  })
+
   it('on its expiry day, once the master no longer lists it, it has expired that day (as a list says)', async () => {
     const day = middayInIndia()
     const today = niftyIn(0, '25000CE')
@@ -1814,10 +1877,16 @@ describe('the phone on its side (C10)', () => {
     )
   })
 
-  it('has no Buy or Sell for an index on its side', async () => {
+  it('has no Buy or Sell for an index on its side, and writes its change in points', async () => {
     held = phoneHeld('sideways')
     await opened('/chart/NSE_INDEX/NIFTY')
     const strip = screen.getByTestId('chart-strip')
+    emit((cb) => {
+      cb.onTick({ ltp: 25931.5, time: null, tradeTime: null, at: Date.now(), polled: false })
+      cb.onPrevClose?.(25843.5)
+    })
+    expect(within(strip).getByTestId('chart-change')).toHaveTextContent('+88.00 points (+0.34%)')
+    expect(within(strip).getByTestId('chart-change')).not.toHaveTextContent('₹')
     expect(within(strip).queryByRole('button', { name: 'BUY' })).toBeNull()
     expect(within(strip).queryByRole('button', { name: 'SELL' })).toBeNull()
   })
@@ -2340,6 +2409,29 @@ describe("the index's options under its chart (M4.15, N13.2)", () => {
     expect(strip.listing).toHaveBeenCalledTimes(1)
     expect(strip.chain).not.toHaveBeenCalled()
     expect(legKeys()).toEqual([])
+  })
+
+  it("gives the strip its options' own hours: after the cash close they still trade, said so (v0.25.0)", async () => {
+    await listed()
+    // Always open: NFO's hours, as far as this test's clock goes.
+    strip.hours.mockImplementation((exchange) =>
+      exchange === 'NFO'
+        ? { sessionAt: (t: number) => ({ open: t - 60, close: t + 600 }), sessionFrom: () => null }
+        : null
+    )
+    try {
+      await opened('/chart/NSE_INDEX/NIFTY')
+      await waitFor(() => expect(document.querySelectorAll('[data-atm-leg]')).toHaveLength(2))
+      // The index chart's market has closed; the options' has not.
+      emit((cb) => cb.onStatus(status({ kind: 'closed' })))
+      expect(strip.hours).toHaveBeenCalledWith('NFO')
+      expect(screen.queryByText(/Market closed · last/)).toBeNull()
+      for (const chip of document.querySelectorAll('[data-atm-leg]'))
+        expect(chip).not.toHaveAttribute('data-atm-state', 'closed')
+    } finally {
+      strip.hours.mockReset()
+      strip.hours.mockReturnValue(null)
+    }
   })
 
   // N15.2: the call under the chart is two taps from its ticket, and the chart stays.

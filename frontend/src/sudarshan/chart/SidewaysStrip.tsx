@@ -13,10 +13,11 @@ import { drawToolIcon } from '@/lib/trading/drawTools'
 import { ChromeIcon } from '@/lib/trading/glyphs'
 import type { LiveStatus } from '@/lib/trading/liveStatus'
 import { cn } from '@/lib/utils'
-import { formatPercent, formatPrice, formatRupees } from '@/sudarshan/dashboard/format'
+import { formatPercent, formatPrice } from '@/sudarshan/dashboard/format'
 import { useNow } from '@/sudarshan/dashboard/hooks'
 import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
 import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
+import { ChangeFigure } from './ChangeFigure'
 import { type ChartStyle, intervalLabel, styleOf } from './prefs'
 import { changeOn, type PriceStore, priceQuiet } from './prices'
 
@@ -37,6 +38,7 @@ export function SidewaysStrip({
   studies,
   style,
   orders,
+  points = false,
   onBack,
   onTimeframe,
   onIndicators,
@@ -57,6 +59,8 @@ export function SidewaysStrip({
   style: ChartStyle
   /** Buy and Sell: shown for what trades, off until its details load; none for an index. */
   orders: 'on' | 'off' | 'none'
+  /** v0.25.0: an index's change is in points, not rupees. */
+  points?: boolean
   onBack(): void
   onTimeframe(): void
   onIndicators(): void
@@ -110,7 +114,8 @@ export function SidewaysStrip({
             data-testid="chart-change"
           >
             <TrendArrow direction={direction} className="size-2" />
-            {formatRupees(change, { decimals, signed: true })} ({formatPercent(percent)})
+            <ChangeFigure change={change} decimals={decimals} points={points} /> (
+            {formatPercent(percent)})
           </span>
         )}
       </section>

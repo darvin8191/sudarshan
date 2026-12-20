@@ -502,6 +502,25 @@ describe("an order line's sheet", () => {
     expect(api.modifyOrder).not.toHaveBeenCalled()
   })
 
+  // v0.25.0 (the stray read v0250-held saw in a later test): the book read a modify asks for a
+  // second later is the chart's own, so a chart that has gone meanwhile reads nothing.
+  it('drops the book read a modify asks for once the chart has gone', async () => {
+    const chart = new AbortController()
+    const mine = vi.fn(async () => {})
+    render(
+      sheet(['order:A1:price'], { books: books({ refresh: mine, readSignal: () => chart.signal }) })
+    )
+    await userEvent.click(within(actions()).getByRole('button', { name: 'Modify' }))
+    const form = within(actions())
+    await userEvent.clear(form.getByLabelText('Price'))
+    await userEvent.type(form.getByLabelText('Price'), '118.5')
+    fireEvent.click(form.getByRole('button', { name: 'Modify order' }))
+    await waitFor(() => expect(handlers.onClose).toHaveBeenCalled())
+    chart.abort()
+    await new Promise((resolve) => setTimeout(resolve, 1300))
+    expect(mine).not.toHaveBeenCalled()
+  })
+
   it("keeps the form open with the refusal in the broker's words when a modify is refused", async () => {
     api.modifyOrder.mockResolvedValue({ status: 'error', message: 'Price out of range' })
     render(sheet(['order:A1:price']))

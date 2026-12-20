@@ -217,6 +217,21 @@ describe('Dashboard', () => {
     expect(screen.getByRole('region', { name: 'Indices' })).toBeInTheDocument()
   })
 
+  it('says the pre-open under the index tiles and on the P&L card from 09:00 to 09:15, as the status row does (v0.25.0)', async () => {
+    fakeClock(Date.UTC(2026, 10, 17, 3, 35)) // 09:05 in India, Tue 17 Nov
+    server(OK)
+    render(<Dashboard />)
+    await pass(0)
+    await pass(1000)
+    expect(screen.getByTestId('pnl-total')).toBeVisible()
+    expect(screen.getByTestId('status-row')).toHaveTextContent('Pre-open · opens 09:15')
+    const indices = screen.getByRole('region', { name: 'Indices' })
+    expect(indices.querySelector('[data-feed]')).toHaveTextContent('Pre-open · opens 09:15')
+    const pnl = screen.getByRole('region', { name: "Today's P&L" })
+    expect(pnl.querySelector('[data-feed]')).toHaveTextContent('Pre-open · opens 09:15')
+    expect(screen.queryByText('Market closed')).toBeNull()
+  })
+
   it('puts the Screener, Shortcuts and System in place of Quick Access, the contract under System (D7)', async () => {
     server(OK)
     const user = userEvent.setup()
