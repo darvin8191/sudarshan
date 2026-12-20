@@ -516,6 +516,33 @@ describe('the phone chart page at 390 px', () => {
     expect(screen.getByText('Real-time')).toBeVisible()
   })
 
+  it("writes an index's change in points, never in rupees; a contract keeps rupees (v0.25.0)", async () => {
+    await opened('/chart/NSE_INDEX/NIFTY')
+    emit((cb) => {
+      cb.onTick({ ltp: 25931.5, time: null, tradeTime: null, at: Date.now(), polled: false })
+      cb.onPrevClose?.(25843.5)
+    })
+    const change = screen.getByTestId('chart-change')
+    expect(change).toHaveTextContent('+88.00 points (+0.34%)')
+    expect(change).not.toHaveTextContent('₹')
+    // The word is for a screen reader; the eye reads a broker's "+88.00 (+0.34%)".
+    expect(within(change).getByText('points')).toHaveClass('sr-only')
+    emit((cb) =>
+      cb.onTick({ ltp: 25800, time: null, tradeTime: null, at: Date.now(), polled: false })
+    )
+    await waitFor(() =>
+      expect(screen.getByTestId('chart-change')).toHaveTextContent('−43.50 points (−0.17%)')
+    )
+    cleanup()
+    fakes.instrument = { name: 'NIFTY 25900 CE', lotSize: 65, tickSize: 0.05 }
+    await opened(`/chart/NFO/${LIVE_CALL}`)
+    emit((cb) => {
+      cb.onTick({ ltp: 102.5, time: null, tradeTime: null, at: Date.now(), polled: false })
+      cb.onPrevClose?.(100)
+    })
+    expect(screen.getByTestId('chart-change')).toHaveTextContent('+₹2.50 (+2.50%)')
+  })
+
   it('writes a fall with a minus sign and a down arrow, not colour alone', async () => {
     await opened()
     emit((cb) => {
@@ -1842,10 +1869,16 @@ describe('the phone on its side (C10)', () => {
     )
   })
 
-  it('has no Buy or Sell for an index on its side', async () => {
+  it('has no Buy or Sell for an index on its side, and writes its change in points', async () => {
     held = phoneHeld('sideways')
     await opened('/chart/NSE_INDEX/NIFTY')
     const strip = screen.getByTestId('chart-strip')
+    emit((cb) => {
+      cb.onTick({ ltp: 25931.5, time: null, tradeTime: null, at: Date.now(), polled: false })
+      cb.onPrevClose?.(25843.5)
+    })
+    expect(within(strip).getByTestId('chart-change')).toHaveTextContent('+88.00 points (+0.34%)')
+    expect(within(strip).getByTestId('chart-change')).not.toHaveTextContent('₹')
     expect(within(strip).queryByRole('button', { name: 'BUY' })).toBeNull()
     expect(within(strip).queryByRole('button', { name: 'SELL' })).toBeNull()
   })

@@ -51,12 +51,7 @@ import { AlertFormSheet, toastAlertSet } from '@/sudarshan/alerts/AlertForm' // 
 import { isCovered } from '@/sudarshan/alerts/words'
 import { addProduct } from '@/sudarshan/books/cards/PositionCards'
 import { SyncNotice } from '@/sudarshan/charts/SyncNotice' // SUDARSHAN M4.18
-import {
-  formatPercent,
-  formatPrice,
-  formatRupees,
-  groupedNumber,
-} from '@/sudarshan/dashboard/format'
+import { formatPercent, formatPrice, groupedNumber } from '@/sudarshan/dashboard/format'
 import { useNow } from '@/sudarshan/dashboard/hooks'
 import { LiveLine, stoppedWords } from '@/sudarshan/dashboard/LiveLine'
 import { keyOf } from '@/sudarshan/dashboard/live'
@@ -87,6 +82,7 @@ import {
 } from './api'
 import { stripChain } from './atmStrip'
 import { ChainLink } from './ChainLink'
+import { ChangeFigure } from './ChangeFigure'
 import { ChartSettingsSheet } from './ChartSettingsSheet'
 import { DepthSheet, DepthStrip } from './DepthStrip'
 import { DrawingSheet } from './DrawingSheet'
@@ -1034,6 +1030,7 @@ const ChartScreen = memo(function ChartScreen({
           studies={studies.length}
           style={style}
           orders={quoteOnly ? 'none' : ordersOff ? 'off' : 'on'}
+          points={quoteOnly}
           onBack={back}
           onTimeframe={openTimeframes}
           onIndicators={openIndicators}
@@ -1768,7 +1765,8 @@ function PriceHeader({
           {change !== null && percent !== null ? (
             <>
               <TrendArrow direction={direction} className="size-2.5" />
-              {formatRupees(change, { decimals, signed: true })} ({formatPercent(percent)})
+              <ChangeFigure change={change} decimals={decimals} points={!traded} /> (
+              {formatPercent(percent)})
             </>
           ) : (
             <span className="font-medium text-muted-foreground">Change not available yet</span>

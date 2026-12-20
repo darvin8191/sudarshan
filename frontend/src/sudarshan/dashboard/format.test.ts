@@ -7,6 +7,7 @@ import {
   formatCompact,
   formatNumber,
   formatPercent,
+  formatPoints,
   formatPrice,
   formatRupees,
   groupedNumber,
@@ -27,6 +28,13 @@ describe('dashboard figures', () => {
     expect(formatRupees(-840, { signed: true })).toBe('−₹840.00')
     expect(formatRupees(-840)).toBe('−₹840.00')
     expect(formatRupees(29780.4, { decimals: 0, signed: true })).toBe('+₹29,780')
+  })
+
+  it("writes an index's move in points: signed, grouped, no currency (v0.25.0)", () => {
+    expect(formatPoints(88)).toBe('+88.00')
+    expect(formatPoints(-43.5)).toBe('−43.50')
+    expect(formatPoints(1234.567)).toBe('+1,234.57')
+    expect(formatPoints(-0.004)).toBe('0.00')
   })
 
   it('gives zero, and anything that rounds to it, no sign and no direction', () => {
