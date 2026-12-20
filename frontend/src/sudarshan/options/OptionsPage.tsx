@@ -209,18 +209,26 @@ function ChainPage() {
   const asked = query.get('expiry')
   const [remembered] = useState(() => readLastChain())
   const dates = listing?.expiries.map((each) => each.date) ?? []
-  const expiry =
-    (asked && dates.includes(asked) ? asked : null) ??
-    (remembered.underlying === underlying && remembered.expiry && dates.includes(remembered.expiry)
+  // v0.25.0: an expiry the address names that is not listed (passed, or never one) gives the first
+  // live expiry, not the one remembered: the listing holds only the expiries that still trade.
+  const lastUsed =
+    remembered.underlying === underlying && remembered.expiry && dates.includes(remembered.expiry)
       ? remembered.expiry
-      : null) ??
-    dates[0] ??
-    null
+      : null
+  const expiry = (asked ? (dates.includes(asked) ? asked : null) : lastUsed) ?? dates[0] ?? null
 
   useEffect(() => {
     if (listing && expiry && (listing.exchange === 'NFO' || listing.exchange === 'BFO'))
       saveLastChain({ exchange: listing.exchange, underlying: listing.underlying, expiry })
   }, [listing, expiry])
+  // v0.25.0 (seen 14 Dec: ?expiry=2026-11-23 while 15 Dec was shown): the address says the expiry
+  // shown. One it names that the listing lacks is replaced by it, the rest of the address kept.
+  useEffect(() => {
+    if (!listing || !expiry || !asked || asked === expiry) return
+    const params = new URLSearchParams(query)
+    params.set('expiry', expiry)
+    setQuery(params, { replace: true, state: location.state })
+  }, [listing, expiry, asked, query, setQuery, location.state])
 
   const ready = access.state === 'ready'
   const tab = tabOf(query.get('tab'))
@@ -302,9 +310,10 @@ function ChainPage() {
 
   if (!named) {
     const last = readLastChain()
-    return (
-      <Navigate replace to={optionsPath(last.exchange, last.underlying, { expiry: last.expiry })} />
-    )
+    // v0.25.0: a remembered expiry before today in India has passed: the address names none, and
+    // the page opens the first live one.
+    const expiry = last.expiry !== null && last.expiry >= day ? last.expiry : null
+    return <Navigate replace to={optionsPath(last.exchange, last.underlying, { expiry })} />
   }
 
   // The picker's own history entry is replaced by the chain picked, so Back leaves the page.

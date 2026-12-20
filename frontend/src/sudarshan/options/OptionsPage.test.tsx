@@ -415,6 +415,26 @@ describe('the options page', () => {
     await open('/options/NSE_INDEX/nifty?expiry=2020-01-01')
     expect(listingRead.mock.calls[0].slice(0, 2)).toEqual(['NFO', 'NIFTY'])
     expect(chainRead.mock.calls[0][2]).toBe(EXPIRY)
+    // v0.25.0: and the address says the expiry shown.
+    expect(where()).toBe(`/options/NSE_INDEX/nifty?expiry=${EXPIRY}`)
+  })
+
+  // v0.25.0 (seen 14 Dec): a bare /options went to ?expiry=2026-11-23, a week gone, while the
+  // page showed 15 Dec.
+  it('never opens a remembered expiry that has passed: the first live one shows, and the address names no other', async () => {
+    saveLastChain({ exchange: 'NFO', underlying: 'NIFTY', expiry: '2026-11-10' })
+    await open('/options')
+    expect(where()).toBe('/options/NFO/NIFTY')
+    expect(chainRead.mock.calls[0][2]).toBe(EXPIRY)
+    expect(readLastChain()).toEqual({ exchange: 'NFO', underlying: 'NIFTY', expiry: EXPIRY })
+  })
+
+  it('replaces a passed expiry in the address with the expiry shown, the first live one, keeping the rest', async () => {
+    saveLastChain({ exchange: 'NFO', underlying: 'NIFTY', expiry: '2026-11-24' })
+    await open('/options/NFO/NIFTY?expiry=2026-11-10&tab=oi')
+    expect(chainRead.mock.calls[0][2]).toBe(EXPIRY)
+    expect(where()).toBe(`/options/NFO/NIFTY?expiry=${EXPIRY}&tab=oi`)
+    expect(screen.getByRole('tab', { name: 'OI', selected: true })).toBeInTheDocument()
   })
 
   it('shows the header strip: spot and change, the future’s basis, ATM IV, PCR, max pain, Real-time', async () => {
