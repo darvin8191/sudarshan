@@ -17,9 +17,19 @@ A line (every value is a string, as ``jq --arg`` writes them):
     run   the events of one run share it; the owner is told one run's facts in one message
     ...   the facts of that kind (tag, was, why, unit, up, backup, ...): short plain words
 
-A reader skips what it cannot use (a line cut off by a crash, a format or a kind it does not know)
-and never raises: a notice is a convenience, never the reason a service stops. The file is kept
-short by its writer (the newest ``KEEP_LINES`` lines).
+A reader skips what it cannot use (a format or a kind it does not know, a line that is not JSON)
+and never raises: a notice is a convenience, never the reason a service stops. A last line without
+its newline is not written yet, whatever it holds: its writer was cut off (a crash, a power cut) or
+is still writing, so it is not read; the next record ends it first and writes its own line whole.
+
+Durable (v0.24.0 left open). Every line here is a message the owner is told once, or a report the
+desk sends once: lost, it is never told. ``record`` returns True only once its line is on the disk
+(``fsync``), with the file's name in its folder when the file was made then; compaction writes the
+new file to the disk before it takes the old one's place, and the folder after. The journal writes
+a report's line inside the transaction that claims the report, so the line is on the disk before
+the claim commits: a power cut can leave a line without its claim (written again under the same
+id, kept once), never a claim without its line. The file is kept short by its writer (the newest
+``KEEP_LINES`` lines).
 """
 
 from __future__ import annotations
@@ -149,12 +159,14 @@ def _plain(value) -> str:
 
 
 def read_events(path: Path | str) -> list[Event]:
-    """Every usable event in the file, in file order. A missing or unreadable file has none."""
+    """Every usable event in the file, in file order. A missing or unreadable file has none. A
+    last line without its newline is not read: it is not written yet (the module's text)."""
     raw = read_regular(path, MAX_BYTES)
     if raw is None:
         return []
     events = []
-    for line in raw.decode("utf-8", errors="replace").splitlines():
+    whole = raw[: raw.rfind(b"\n") + 1]  # complete lines only
+    for line in whole.decode("utf-8", errors="replace").splitlines():
         event = parse_line(line)
         if event is not None:
             events.append(event)
@@ -176,7 +188,9 @@ def record(
 
     For the writers that run as the sudarshan user (the root deploy tool does the same in bash).
     An id already in the file is not written again. The file is created private (mode 600) and
-    compacted to its newest ``KEEP_LINES`` lines once it has grown past ``COMPACT_ABOVE``.
+    compacted to its newest ``KEEP_LINES`` lines once it has grown past ``COMPACT_ABOVE``. True
+    means the line is on the disk (``fsync``), the one written now or the one already there: a
+    power cut cannot take back what True said.
 
     ``file_mode`` is the mode a new file is created with (0o640 for a spool another account
     reads), set on the file itself once it is made: ``os.open`` takes the umask off its mode, and
@@ -190,15 +204,17 @@ def record(
     line = {"v": FORMAT, "id": event_id, "src": src, "kind": kind, "at": f"{at:.0f}", "run": run}
     line.update({name: _plain(value) for name, value in facts.items()})
     try:
-        if any(event.id == event_id for event in read_events(path)):
-            return True
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         payload = (json.dumps(line, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
-        fd = _open_for_append(path, file_mode)
+        fd, made = _open_for_append(path, file_mode)
         try:
-            _append(fd, payload)
+            if not any(event.id == event_id for event in read_events(path)):
+                _append(fd, payload)
+            os.fsync(fd)  # also a line already there: its writer may have stopped before this
         finally:
             os.close(fd)
+        if made:
+            _sync_folder(path.parent)  # the new file's name, or a power cut can lose the file
     except OSError:
         return False
     try:
@@ -208,20 +224,34 @@ def record(
     return True
 
 
-def _open_for_append(path: Path, file_mode: int) -> int:
-    """The file open for appending, made with exactly ``file_mode`` when it is not there yet. A
-    symbolic link is refused (O_NOFOLLOW; O_EXCL never follows one either)."""
+def _open_for_append(path: Path, file_mode: int) -> tuple[int, bool]:
+    """The file open for appending, made with exactly ``file_mode`` when it is not there yet, and
+    whether this call made it. A symbolic link is refused (O_NOFOLLOW; O_EXCL never follows one
+    either)."""
     flags = os.O_RDWR | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
     try:
         fd = os.open(path, flags | os.O_CREAT | os.O_EXCL, file_mode)
     except FileExistsError:
-        return os.open(path, flags)
+        return os.open(path, flags), False
     try:
         os.fchmod(fd, file_mode)  # made by this call: the umask took bits off the mode
     except BaseException:
         os.close(fd)
         raise
-    return fd
+    return fd, True
+
+
+def _sync_folder(folder: Path) -> None:
+    """The folder's entries on the disk (a file made or replaced in it). A file system that
+    cannot sync a folder (it refuses with EINVAL) keeps the names as it keeps them."""
+    fd = os.open(folder, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    try:
+        os.fsync(fd)
+    except OSError as exc:
+        if exc.errno not in (errno.EINVAL, errno.ENOTSUP):
+            raise
+    finally:
+        os.close(fd)
 
 
 def _append(fd: int, payload: bytes) -> None:
@@ -247,7 +277,7 @@ def _compact(path: Path) -> None:
     raw = read_regular(path, MAX_BYTES)
     if raw is None:
         return
-    lines = raw.decode("utf-8", errors="replace").splitlines()
+    lines = raw[: raw.rfind(b"\n") + 1].decode("utf-8", errors="replace").splitlines()
     if len(lines) <= COMPACT_ABOVE:
         return
     keep = "\n".join(lines[-KEEP_LINES:]) + "\n"
@@ -258,7 +288,10 @@ def _compact(path: Path) -> None:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             os.fchmod(handle.fileno(), mode)  # the umask took bits off the creation mode
             handle.write(keep)
+            handle.flush()
+            os.fsync(handle.fileno())  # on the disk before it takes the old file's place
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
     os.replace(tmp, path)
+    _sync_folder(path.parent)

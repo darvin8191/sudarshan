@@ -211,6 +211,8 @@ CLOSED = f"Position closed: {NAME}."
 
 
 def tail(positions, orders, known, moved, trades=()):
+    """``moved`` a number is that many units moved in MIS, the product of these rows."""
+    moved = {"MIS": moved} if isinstance(moved, int) else moved
     return held_tail(judge(KEY, books(positions, orders, trades), {}, TODAY), known, moved, TODAY)
 
 
@@ -254,15 +256,63 @@ def test_a_delivery_holding_or_a_long_and_a_short_in_two_products_say_nothing():
     row = position(quantity=10, day_buy=10, day_sell=0, **cash)
     bought = order("b1", "complete", "BUY", "10:00:00", quantity=10, **cash)
     judged = judge("NSE:INFY", books([row], [bought]), {}, TODAY)
-    assert held_tail(judged, {"b1": 10}, 10, TODAY) == (None, False)
+    assert held_tail(judged, {"b1": 10}, {"CNC": 10}, TODAY) == (None, False)
     mis = {"product": "MIS"}  # the same as an intraday buy is a position, and said
     judged = judge("NSE:INFY", books([row | mis], [bought | mis]), {}, TODAY)
     said = "New position: INFY, you now hold 10."
-    assert held_tail(judged, {"b1": 10}, 10, TODAY) == (said, False)
+    assert held_tail(judged, {"b1": 10}, {"MIS": 10}, TODAY) == (said, False)
     rows = [position(quantity=65, day_buy=65, day_sell=0),
             position(quantity=-65, day_buy=0, day_sell=65, product="NRML")]  # fmt: skip
     sold = order("x1", "complete", "SELL", "10:03:00", product="NRML")
     assert tail(rows, [ENTRY, sold], {"e1": 65, "x1": 65}, -65) == (None, False)
+
+
+def test_a_long_and_a_short_in_two_products_before_the_fill_say_nothing():
+    """v0.24.0 review L3: long 65 MIS and short 65 NRML of one contract, then the MIS long is
+    sold. Only the NRML short is left, so the check made after the fill passed, and the line
+    said "New position: ..., you are now short 65" of a short held all along. Fails on the old
+    code (which also took ``moved`` as one number). The other way round too: the NRML short
+    covered, "New position: ..., you now hold 65" of a long held all along."""
+    mis_closed = [position(quantity=0, day_buy=65, day_sell=65),
+                  position(quantity=-65, day_buy=0, day_sell=65, product="NRML")]  # fmt: skip
+    entries = [ENTRY, order("n1", "complete", "SELL", "10:01:00", product="NRML")]
+    sold = order("x1", "complete", "SELL", "10:03:00")
+    known = {"e1": 65, "n1": 65, "x1": 65}
+    assert tail(mis_closed, [*entries, sold], known, {"MIS": -65}) == (None, False)
+    nrml_covered = [position(quantity=65, day_buy=65, day_sell=0),
+                    position(quantity=0, day_buy=65, day_sell=65, product="NRML")]  # fmt: skip
+    covered = order("x2", "complete", "BUY", "10:03:00", product="NRML")
+    known = {"e1": 65, "n1": 65, "x2": 65}
+    assert tail(nrml_covered, [*entries, covered], known, {"NRML": 65}) == (None, False)
+
+
+def test_one_product_before_and_after_still_says_what_is_true():
+    """The before check reads per product: a long carried in NRML added to in MIS is one long,
+    and said; a fill whose product could not be read says nothing."""
+    rows = [position(quantity=65, day_buy=65, day_sell=0),
+            position(quantity=65, day_buy=0, day_sell=0, product="NRML")]  # fmt: skip
+    added = order("a1", "complete", "BUY", "10:03:00")
+    larger = f"Position larger: {NAME}, you now hold 130."
+    assert tail(rows, [added], {"a1": 65}, {"MIS": 65}) == (larger, False)
+    assert tail(rows, [added], {"a1": 65}, None) == (None, False)
+
+
+def test_the_desk_reads_each_fills_product_from_the_stream(tmp_path):
+    """The desk keeps what the fills moved by product, as the stream names it (a derivative's
+    carry product reads CNC on Upstox's stream and is NRML), and a fill with no product moves
+    what cannot be said."""
+
+    async def scenario():
+        desk, _queued = _desk(tmp_path, Reads(FLAT))
+        at = FILL[0].at
+        desk.note(update("b1", product="CNC"), [Alert("b1", "filled", 65, "Filled: ...", at)])
+        desk.note(update("s1", action="SELL"), [Alert("s1", "filled", 65, "Filled: ...", at)])
+        assert desk._moved == {KEY: {"NRML": 65, "MIS": -65}}
+        desk.note(update("u1", product=""), [Alert("u1", "filled", 65, "Filled: ...", at)])
+        assert desk._moved == {KEY: None}
+        desk.store.close()
+
+    asyncio.run(scenario())
 
 
 def test_a_books_time_is_read_as_ist_or_not_at_all():
@@ -507,7 +557,7 @@ def test_a_sandbox_fill_and_yesterdays_fills_are_not_known(tmp_path, quick_looks
         desk.learn(update("e1", "complete"))
         desk.clock.start = ist(2026, 10, 22, 9, 20)  # the next day: nothing of yesterday is known
         desk.note(update("t1", action="SELL"), FILL)
-        assert desk._known_of(KEY) == {"t1": 65} and desk._moved == {KEY: -65}
+        assert desk._known_of(KEY) == {"t1": 65} and desk._moved == {KEY: {"MIS": -65}}
         desk.store.close()
 
     asyncio.run(scenario())
@@ -607,6 +657,89 @@ def test_a_working_order_whose_fill_the_resync_could_not_read_is_in_doubt(tmp_pa
         desk.store.close()
 
     asyncio.run(scenario())
+
+
+# ---- review M1's left part: past the day's 2,000 fills, bounded and never a wrong line ---------
+A_PART = [Alert("a1", "part", 65, "Part filled: ...", ist(2026, 10, 21, 10, 40))]
+A_DONE = [Alert("a1", "filled", 130, "Filled: ...", ist(2026, 10, 21, 10, 40))]
+A_BOOKS = books([position(quantity=130, day_buy=130, day_sell=0)],
+                [order("a1", "complete", "BUY", "10:00:00", quantity=130)],
+                [trade("a1"), trade("a1")])  # fmt: skip
+
+
+def _other(order_id: str, strike: int) -> dict:
+    return update(order_id, symbol=f"NIFTY21OCT26{strike}CE")
+
+
+def test_past_the_days_cap_no_position_line_is_said_and_nothing_more_is_kept(
+    tmp_path, quick_looks, monkeypatch, caplog
+):
+    """With a cap of 2 fills known a day: a1 part-fills 65 of 130 (known), b1 and c1 fill on two
+    other contracts, so c1 passes the cap; a1 then fills the rest. The old code forgot a1 to make
+    room for c1, counted its 130 as all new and said "Position turned long: ..., you now hold
+    130" of a position that was 65 long before (truth: larger). Now, past the cap, nothing is
+    said for the rest of the day, nothing more is kept, the log says so once and /health shows
+    it; the next day the lines come back."""
+    monkeypatch.setattr(leftover, "MAX_HEARD", 2)
+
+    async def scenario():
+        read = Reads(A_BOOKS)
+        desk, queued = _desk(tmp_path, read)
+        desk.note(update("a1", "open", quantity=130, filled_quantity=65), A_PART)
+        desk.note(_other("b1", 26000), FILL)
+        desk.note(_other("c1", 26100), FILL)
+        desk.note(update("a1", quantity=130, filled_quantity=130), A_DONE)
+        await _run(desk, lambda: desk.stats["looks"] >= 1)  # one look reads all three
+        said = [alert.line for alert in queued if alert.kind == "held"]
+        state = (said, len(desk._known), dict(desk._moved), desk.health()["lines_off_today"])
+        desk.note(_other("d1", 26200), FILL)  # still today: nothing kept
+        kept_after = len(desk._known)
+        desk.clock.start = ist(2026, 10, 22, 9, 20)  # the next day
+        assert desk.health()["lines_off_today"] is False
+        desk.read = Reads(books([position(quantity=65, day_buy=65, day_sell=0)], [ENTRY],
+                                [trade_row("e1")]))  # fmt: skip
+        desk.note(update("e1"), [Alert("e1", "filled", 65, "Filled: ...", FILL[0].at)])
+        await _run(desk, lambda: any(a.kind == "held" for a in queued[len(said):]))
+        desk.store.close()
+        return state, kept_after, [alert.line for alert in queued if alert.kind == "held"]
+
+    with caplog.at_level("WARNING", logger="sudarshan.alerts"):
+        (said, known, moved, off), kept_after, lines = asyncio.run(scenario())
+    assert said == [] and known == 0 and moved == {} and off is True
+    assert kept_after == 0
+    assert lines == [NEW_65]  # the next day says what is true again
+    warned = [r.getMessage() for r in caplog.records if "orders filled today" in r.getMessage()]
+    assert warned == [leftover.LINES_OFF % 2]
+
+
+def test_past_the_cap_of_orders_in_doubt_no_line_is_said(tmp_path, monkeypatch):
+    """A working order the re-sync could not read is in doubt; forgetting one to make room let
+    its fill be counted whole (review M1's "New position ... 130" of a position held before)."""
+    monkeypatch.setattr(leftover, "MAX_HEARD", 1)
+
+    async def scenario():
+        desk, _queued = _desk(tmp_path, Reads(FLAT))
+        desk.learn(update("w1", "open", quantity=130), fills_read=False)
+        desk.learn(update("w2", "open", quantity=130), fills_read=False)
+        doubts = dict(desk._doubt)
+        desk.note(update("w1", quantity=130, filled_quantity=130), C_FILLED)
+        desk.store.close()
+        return doubts, dict(desk._moved), desk.health()["lines_off_today"]
+
+    doubts, moved, off = asyncio.run(scenario())
+    assert doubts == {} and moved == {} and off is True
+
+
+def test_the_position_lane_says_when_it_drops_lines_past_its_cap(caplog, monkeypatch):
+    """The lane keeps one line per contract, at most MAX_PENDING: past it the oldest is not
+    sent, counted and logged (before, only counted)."""
+    monkeypatch.setattr(outbox, "MAX_PENDING", 2)
+    lane = outbox.PositionLane(lambda _text: None, outbox.Pacer())
+    at = ist(2026, 10, 21, 10, 40)
+    with caplog.at_level("WARNING", logger="sudarshan.alerts"):
+        lane.add([Alert(f"held:k{n}", "held", 0, f"line {n}", at) for n in range(5)])
+    assert len(lane) == 2 and lane.stats["dropped"] == 3
+    assert "3 lines saying what fills left of their positions are not sent" in caplog.text
 
 
 def test_a_notice_waits_behind_every_order_alert():
@@ -802,6 +935,67 @@ def test_a_position_line_never_spends_the_order_lane_s_minute(
             await asyncio.wait_for(task, 10)
 
     asyncio.run(scenario())
+
+
+def test_a_position_line_waiting_at_a_stop_goes_or_is_said(
+    settings_for, fast, monkeypatch, caplog
+):
+    """v0.24.0 left open: a line saying what a fill left, still waiting for its slot when the
+    service stops, was lost with the lane's task and nothing said so. Now it gets the order lane's
+    grace at a stop (``PositionLane.flush``): it goes when its slot comes within it, and what is
+    still left is said in the log. The first stop holds a line behind the 1 s gap an order alert
+    has just taken: the old code cancelled the lane at once (the line lost, nothing logged). The
+    second holds one behind the lane's minute (one message a minute here), longer than the grace:
+    it is left, and said."""
+    from sudarshan.alerts import service
+
+    monkeypatch.setattr(service, "RESYNC_RETRY_S", (0.05, 0.05))
+    monkeypatch.setattr(service, "STOP_FLUSH_S", 3.0)
+    monkeypatch.setattr(outbox, "MIN_GAP_S", 1.0)
+    at = ist(2026, 10, 21, 10, 40)
+
+    def held(name: str, line: str) -> list[Alert]:
+        return [Alert(f"held:{name}", "held", 0, line, at)]
+
+    async def started(openalgo, proxy, run: int) -> tuple[AlertService, asyncio.Task]:
+        svc = AlertService(settings_for(proxy, openalgo), owner_reader=lambda: Owner(OWNER, API_KEY),
+                           clock=RunningClock(at))  # fmt: skip
+        task = asyncio.create_task(svc.run())
+        await wait_until(lambda: proxy.connections == run and proxy.subscribed)
+        await wait_until(lambda: openalgo.book_reads() >= run)
+        await asyncio.sleep(0.2)
+        return svc, task
+
+    async def scenario():
+        async with FakeProxy() as proxy, FakeOpenAlgo() as openalgo:
+            svc, task = await started(openalgo, proxy, 1)
+            before = len(openalgo.messages)
+            await proxy.push(update("r1", "rejected", rejection_reason="no margin"))
+            await wait_until(lambda: len(openalgo.messages) > before)  # it took the gap
+            svc.positions.add(held("a", CLOSED))
+            svc.stop("test")
+            await asyncio.wait_for(task, 15)
+            first = ([line for line in _lines(openalgo) if line == CLOSED], svc.positions.health())
+            monkeypatch.setattr(outbox, "MIN_GAP_S", 0.05)
+            monkeypatch.setattr(outbox, "POSITIONS_PER_MINUTE", 1)
+            monkeypatch.setattr(service, "STOP_FLUSH_S", 1.0)
+            svc, task = await started(openalgo, proxy, 2)
+            svc.positions.add(held("b", NEW_65))  # takes the lane's one message of the minute
+            await wait_until(lambda: NEW_65 in _lines(openalgo))
+            svc.positions.add(held("c", "Position closed: C."))
+            svc.stop("test")
+            await asyncio.wait_for(task, 15)
+            said = [line for line in _lines(openalgo) if line.startswith(("Position", "New"))]
+            return first, said, svc.positions.health()
+
+    with caplog.at_level("WARNING", logger="sudarshan.alerts"):
+        first, said, left = asyncio.run(scenario())
+    assert first[0] == [CLOSED] and first[1]["lines"] == 1 and first[1]["waiting"] == 0
+    assert said == [CLOSED, NEW_65]
+    assert left["waiting"] == 1 and left["lines"] == 1
+    assert "1 lines saying what fills left of their positions were not sent before stopping" in (
+        caplog.text
+    )
 
 
 def test_after_a_restart_the_book_makes_the_days_fills_known(

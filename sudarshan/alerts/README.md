@@ -279,6 +279,7 @@ message text.
 | `owner_ready`, `owner_problem` | whether the owner's OpenAlgo key was found; if not, why: `no_user`, `no_key`, `unreadable_key` or `database` |
 | `stats` | connections, order updates and alerts of the day's window; counted again from zero when the window closes |
 | `telegram` | messages and lines sent, dropped and failed, over the same period; `null` before the sender starts |
+| `telegram_positions` | the Position line's own lane (below): messages and lines sent, lines dropped (no slot within a minute, or more than 300 contracts' lines at once) and failed since the service started, and the lines waiting now; `null` before the lane starts |
 | `night_hours` | the owner's night hours for TRINETRA's messages in words ("Night hours 22:30 to 07:00: TRINETRA's messages that can wait are sent at 07:00."), that there are none, or why the value set for them was not used |
 | `report_desk` | the report desk (Reports, above): `state` `on` (delivering), `journal_off` or `journal_down` (waiting for the journal: it delivers once the journal says it is on), `off` (no desk: order alerts off, `SUDARSHAN_JOURNAL=off` here, or no key to seal with) or `starting`; `on` true only while delivering; `reason` in words; `waiting`, the reports in the journal's file not over yet (`null` without a desk); `last_delivery_ms`, when a report last went to Telegram, since this start. The journal reads it for the Reports page |
 
@@ -418,7 +419,11 @@ decrypting it with the Fernet key OpenAlgo derives from `API_KEY_PEPPER` and `FE
   messages a minute (the lines waiting together go in one, the newest per contract), none while
   order alerts wait, so a fill's own message waits at most one gap behind them; a line that finds
   no slot within 60 s is dropped. Beside an "Order left working" notice of the same look it rides
-  in that message.
+  in that message. Nothing is said while one product of the contract is long and another short,
+  before the fill or after it. Past 2,000 orders filled in a day nothing more is said until the
+  next day (`leftover_desk.lines_off_today` on `/health`, and one line in the journal): one
+  forgotten could no longer be counted truly. At a stop the lines waiting get the same 5 s as the
+  order alerts, after them; what is still left is written in the journal.
 - **Delivery.** OpenAlgo is asked to wait for Telegram's answer. Its "queued for delivery" answer
   means Telegram did not take the message (nothing in OpenAlgo sends that queue later), so it is
   tried up to 3 times; any other success counts as delivered. If OpenAlgo's wait had timed out
@@ -430,7 +435,7 @@ decrypting it with the Fernet key OpenAlgo derives from `API_KEY_PEPPER` and `FE
   message says how many could not be listed), at most 200 stop orders wait out the trigger check,
   one proxy message is at most 1 MiB and at most 64 wait to be read. Memory limit 256 MB.
 - **On stop** (SIGTERM, a deploy): the stream closes cleanly within a second, waiting alerts get
-  5 s to go out. A crash loses only alerts that were waiting to be sent (claimed, so never sent
+  5 s to go out (the Position lines too, after them; what is left is written in the journal). A crash loses only alerts that were waiting to be sent (claimed, so never sent
   twice); normally that is less than a second's worth. The next start reads the order book.
 
 ## On the server

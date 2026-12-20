@@ -10,7 +10,11 @@ The sandbox's fills are read from sandbox.db at the same time. A read that does 
 the run, which is asked again every 15 minutes until midnight; the 22:00 read follows whatever
 this one did. The day's charges estimate is worked out again from the corrected fills in the same
 write as the check's note (v0.24.0 review M4), so the day report's net after estimated charges
-counts a fill the check found.
+counts a fill the check found; so are the day's trade counts (won, lost, flat) from the trades the
+check paired again, and, when Upstox's positions were not read at the close, the realised figure
+the close took from the journal's own trades. Before, the close's counts of 15:45 stayed: the day
+report the check rewrote said "No trades today" beside a trade its fills had just closed, and
+counted other trades than its "By strategy" line.
 """
 
 from __future__ import annotations
@@ -22,7 +26,7 @@ from ..capture import Outcome, capture_for
 from ..core.words import plural
 from ..schedule import JobFailed, register_job
 from ..store import Scope
-from .day import day_charges
+from .day import day_charges, realised_from_trips, trade_counts
 
 OWNER = Scope.owner()
 
@@ -56,7 +60,12 @@ async def check_day(service: Any, today: int, now: int, late: bool) -> str:
         fills = [f for f in tx.fills_of("live", day=today) if f["source"] != "withdrawn"]
         refs = tx.order_refs("live", {f["order_id"] for f in fills})
         charges = day_charges(fills, refs, tx.settings()["charges_plan"])  # review M4
-        values = {"reconciled_at": now, "reconcile_note": note, "charges_est_paise": charges}
+        trips = tx.trips_page("live", status="closed", from_day=today, to_day=today, limit=100_000)
+        values = {"reconciled_at": now, "reconcile_note": note, "charges_est_paise": charges,
+                  **trade_counts(trips)}  # fmt: skip
+        closed = tx.day_close_get("live", today)
+        if closed is not None and closed.get("read_at") is None:  # the close's own figure
+            values["realised_paise"] = realised_from_trips(trips)
         tx.day_close_put("live", today, values, now)
 
     await asyncio.get_running_loop().run_in_executor(

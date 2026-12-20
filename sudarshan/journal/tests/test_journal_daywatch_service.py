@@ -629,7 +629,7 @@ def test_a_levels_message_is_never_listed_as_a_report_but_the_desk_can_read_it(r
 
     listed, got, status = scenario(rig, go)
     assert listed == [] and got["text"].endswith("x\\_y") and status == 400
-    assert "day_level" not in kinds.REPORT_KINDS and kinds.NOTICE_KINDS == ("day_level",)
+    assert "day_level" not in kinds.REPORT_KINDS and kinds.NOTICE_KINDS == ("day_level", "unsent")
 
 
 def test_the_levels_words():
