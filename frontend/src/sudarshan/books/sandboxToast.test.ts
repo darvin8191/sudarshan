@@ -67,14 +67,22 @@ describe('a placed order', () => {
 describe('a smart order (a TradingView alert)', () => {
   const alert = { api_type: 'placesmartorder', symbol: CALL, exchange: 'NFO' }
 
-  it('names no quantity when the answer does not say what was sent', () => {
+  it('names neither side nor quantity when the answer does not say what was sent', () => {
+    // The request's side may be a placeholder (the app's Exit sends "BUY"), its quantity the
+    // alert's own.
     expect(
       sandboxOrderToast(
         { ...alert, action: 'BUY', quantity: 65, position_size: 130, pricetype: 'MARKET' },
         { status: 'success' }
       )
-    ).toEqual({ text: `Sandbox: order placed, buy ${IN_WORDS} at market, for a position of 130` })
-    // A size-0 alert is only ever an exit.
+    ).toEqual({ text: `Sandbox: order placed for ${IN_WORDS}, for a position of 130` })
+    expect(
+      sandboxOrderToast(
+        { ...alert, action: 'BUY', quantity: '0', position_size: '0', pricetype: 'MARKET' },
+        { status: 'success', sent: { action: 'HOLD', quantity: 130 } }
+      )
+    ).toEqual({ text: `Sandbox: exit placed for ${IN_WORDS}` })
+    // A size-0 alert is only ever an exit; a side the answer names is said without a quantity.
     expect(
       sandboxOrderToast(
         { ...alert, action: 'SELL', quantity: 65, position_size: '0', pricetype: 'MARKET' },
@@ -135,13 +143,21 @@ describe('a split order', () => {
 describe('a refusal', () => {
   const order = { api_type: 'placeorder', symbol: CALL, exchange: 'NFO', action: 'BUY' }
 
-  it('adds no contract a sentence already names, in code or in words', () => {
+  it('writes a contract the sentence names as a code in words, and adds none under it', () => {
     expect(
       sandboxRefusal(order, { status: 'error', message: `Symbol ${CALL} not found on NFO` })
-    ).toEqual({ text: `Symbol ${CALL} not found on NFO` })
+    ).toEqual({ text: `Symbol ${IN_WORDS} not found on NFO` })
     expect(
       sandboxRefusal(order, { status: 'error', message: `${IN_WORDS} stopped trading at 15:30.` })
     ).toEqual({ text: `${IN_WORDS} stopped trading at 15:30.` })
+  })
+
+  it('never rewrites a longer symbol that ends with this one', () => {
+    const sentence = `Margin is blocked by FIN${CALL}.`
+    expect(sandboxRefusal(order, { status: 'error', message: sentence })).toEqual({
+      text: sentence,
+      detail: IN_WORDS,
+    })
   })
 
   it('says the contract alone when the sandbox gave no sentence, and nothing with neither', () => {
@@ -150,24 +166,5 @@ describe('a refusal', () => {
       text: IN_WORDS,
     })
     expect(sandboxRefusal({ api_type: 'cancelorder' }, { status: 'error' })).toBeNull()
-  })
-})
-
-describe('a smart order whose answer names no side', () => {
-  it('falls back to its order id, never to the alert quantity', () => {
-    expect(
-      sandboxOrderToast(
-        {
-          api_type: 'placesmartorder',
-          symbol: CALL,
-          exchange: 'NFO',
-          action: 'BUY',
-          quantity: 65,
-          position_size: 130,
-          pricetype: 'MARKET',
-        },
-        { status: 'success', orderid: 'S1', sent: { action: 'HOLD', quantity: 130 } }
-      )
-    ).toEqual({ text: 'Sandbox: order placed', detail: 'Order ID S1' })
   })
 })

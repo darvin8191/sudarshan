@@ -380,7 +380,12 @@ export function useSocket() {
       } else if (apiType === 'cancelallorder') {
         message = data.response.message || 'All Orders Cancelled'
       } else if (apiType === 'closeposition') {
-        message = data.response.message || 'Position Closed'
+        // SUDARSHAN v0.25.0: one position's close names its contract in words ("Position close
+        // order placed for NIFTY15DEC2625900CE" before); Exit all keeps the sandbox's count.
+        message =
+          sandboxOrderToast(data.request, data.response)?.text ||
+          data.response.message ||
+          'Position Closed'
       } else if (gtt) {
         // SUDARSHAN TD6: a Protect shares its toast with the Protect sheet's own answer.
         message = gtt.text

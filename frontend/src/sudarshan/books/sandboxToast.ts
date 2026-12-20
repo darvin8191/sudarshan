@@ -12,17 +12,21 @@ import { withoutCode } from './sendOutcome'
  * - Placed: "Sandbox: order placed, buy 130 NIFTY 25,900 CE · 15 Dec at market", a limit order
  *   with ", limit 102.00", and a stop with what it waits for: "Sandbox: stop placed, sell 130
  *   NIFTY 25,900 CE · 15 Dec if the price falls to 82.50, limit 81.65" (an SL-M names no limit).
- * - A smart order (a TradingView alert) names what the sandbox sent, which its request does not:
- *   an exit's request carries the alert's quantity. "Sandbox: exit placed, sell 130 ...", or
- *   "..., for a position of 130" for an entry or an add. It names a price only when it asked for
- *   market: the sandbox places every smart order at market (services/sandbox_service.py reads a
- *   `price_type` the request does not carry), so a limit it asked for would be a wrong word.
+ * - A smart order (a TradingView alert, and the app's own Exit in Analyze mode) names what the
+ *   sandbox sent, which its request does not: an alert's exit carries the alert's quantity, and
+ *   the app's Exit sends "BUY" and "0" as placeholders (it read "BUY Order Placed ... Qty: 0"
+ *   for a long being sold). "Sandbox: exit placed, sell 130 ...", or "..., for a position of
+ *   130" for an entry or an add; without the answer's word, neither side nor quantity. It names
+ *   a price only when it asked for market: the sandbox places every smart order at market
+ *   (services/sandbox_service.py reads a `price_type` the request does not carry).
+ * - One position closed: "Sandbox: exit placed for NIFTY 25,900 CE · 15 Dec" (it read "Position
+ *   close order placed for NIFTY15DEC2625900CE"); Exit all keeps the sandbox's own count.
  * - Changed: the order as it now stands ("Sandbox: stop changed, ..."). Cancelled: "Sandbox: order
  *   cancelled", its order id small under it, since that event names no contract.
  * - A split order: what it asked for, and under it how many of its orders were placed.
- * - Refused: the sandbox's own sentence without an error code, and the contract in words under
- *   it (v0.12.0 review L6: which order, since an alert's order was tapped by nobody) unless the
- *   sentence names it.
+ * - Refused: the sandbox's own sentence without an error code, the contract it names as a code
+ *   written in words, and the contract in words under it (v0.12.0 review L6: which order, since
+ *   an alert's order was tapped by nobody) unless the sentence names it.
  *
  * The contract reads as the order ticket's title names it (`contractInWords`), a share or an
  * index by its symbol. The order id never leads; it follows, small, only where nothing else says
@@ -79,9 +83,13 @@ function toast(sentence: string, detail?: string): SandboxToast {
   return detail ? { text: sentence, detail } : { text: sentence }
 }
 
-/** The contract as the order ticket's title names it ("NIFTY 25,900 CE · 15 Dec"), else its symbol. */
-function contractText(symbol: string, exchange: string): string {
-  return contractInWords(symbol, exchange) ?? symbol
+/**
+ * The request's contract as the order ticket's title names it ("NIFTY 25,900 CE · 15 Dec"), a
+ * share or an index by its symbol; '' when it names none.
+ */
+function contractOf(request: SandboxRequest): string {
+  const symbol = text(request.symbol)
+  return symbol ? (contractInWords(symbol, text(request.exchange).toUpperCase()) ?? symbol) : ''
 }
 
 const STOP_TYPES = new Set(['SL', 'SL-M'])
@@ -120,7 +128,7 @@ function described(
     if (limit) tail += `, limit ${limit}`
   }
   const words = [action.toLowerCase(), quantity === null ? '' : units(quantity)]
-  words.push(contractText(symbol, exchange))
+  words.push(contractOf(request))
   return { stop, words: `${words.filter(Boolean).join(' ')}${tail}` }
 }
 
@@ -135,18 +143,23 @@ function smartToast(request: SandboxRequest, answer: SandboxAnswer): SandboxToas
     typeof answer.sent === 'object' && answer.sent !== null
       ? (answer.sent as { action?: unknown; quantity?: unknown; closes?: unknown })
       : null
-  // Only the answer's word on what went gives a quantity: the request's is the alert's own.
-  const order = described(request, { action: sent?.action, quantity: sent?.quantity ?? null }, true)
-  if (!order) return null
   const size = text(request.position_size) === '' ? null : Number(text(request.position_size))
   // TradingView's position size is the one after the order, so its only size-0 alert is an exit.
   const exit = typeof sent?.closes === 'boolean' ? sent.closes : size === 0
-  if (exit) return toast(`Sandbox: exit placed, ${order.words}`)
   let after = ''
-  if (size !== null && Number.isFinite(size) && size !== 0) {
+  if (!exit && size !== null && Number.isFinite(size) && size !== 0) {
     after = `, for a ${size < 0 ? 'short ' : ''}position of ${units(Math.abs(size))}`
   }
-  return toast(`Sandbox: order placed, ${order.words}${after}`)
+  const kind = exit ? 'exit' : 'order'
+  // Only the answer's word on what went gives the side and the quantity: the request's are the
+  // alert's own, or the app's Exit's placeholders.
+  const side = text(sent?.action).toUpperCase()
+  if (side === 'BUY' || side === 'SELL') {
+    const order = described(request, { action: side, quantity: sent?.quantity ?? null }, true)
+    if (order) return toast(`Sandbox: ${kind} placed, ${order.words}${after}`)
+  }
+  const contract = contractOf(request)
+  return contract ? toast(`Sandbox: ${kind} placed for ${contract}${after}`) : null
 }
 
 function splitToast(request: SandboxRequest, answer: SandboxAnswer): SandboxToast | null {
@@ -176,6 +189,11 @@ export function sandboxOrderToast(
 ): SandboxToast | null {
   const apiType = text(request.api_type)
   if (apiType === 'cancelorder') return toast('Sandbox: order cancelled', idLine(request, answer))
+  if (apiType === 'closeposition') {
+    // One position's: Exit all names none, and keeps the sandbox's count.
+    const contract = contractOf(request)
+    return contract ? toast(`Sandbox: exit placed for ${contract}`) : null
+  }
   if (apiType === 'modifyorder') {
     const order = described(request)
     if (order) return toast(`Sandbox: ${order.stop ? 'stop' : 'order'} changed, ${order.words}`)
@@ -194,19 +212,26 @@ export function sandboxOrderToast(
   return id ? toast('Sandbox: order placed', id) : null
 }
 
+/** The symbol as a whole word of a sentence, never inside a longer one (FINNIFTY... for NIFTY...). */
+function asWord(symbol: string): RegExp {
+  const escaped = symbol.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`(^|[^A-Z0-9])${escaped}(?![A-Z0-9])`, 'g')
+}
+
 /**
- * The toast for an order the sandbox refused: its own sentence without an error code, and under
- * it the contract in words unless the sentence names it. The contract alone when it gave no
- * sentence; null when there is neither.
+ * The toast for an order the sandbox refused: its own sentence without an error code, the
+ * contract it names as a code written in words, and under it the contract in words unless the
+ * sentence names it. The contract alone when it gave no sentence; null when there is neither.
  */
 export function sandboxRefusal(
   request: SandboxRequest,
   answer: SandboxAnswer
 ): SandboxToast | null {
   const symbol = text(request.symbol)
-  const contract = symbol ? contractText(symbol, text(request.exchange).toUpperCase()) : ''
-  const sentence = withoutCode(answer.message)
+  const contract = contractOf(request)
+  let sentence = withoutCode(answer.message)
   if (!sentence) return contract ? toast(contract) : null
-  const named = !contract || sentence.includes(symbol) || sentence.includes(contract)
+  if (contract !== symbol) sentence = sentence.replace(asWord(symbol), `$1${contract}`)
+  const named = !contract || sentence.includes(contract)
   return toast(sentence, named ? undefined : contract)
 }

@@ -361,3 +361,76 @@ describe('Live order toasts are not changed by the sandbox words', () => {
     )
   })
 })
+
+describe('a sandbox exit and a refusal naming its contract (v0.25.0)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-14T11:43:00+05:30') })
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it("says the app's own Exit as the sell it is, never its request's placeholder BUY", () => {
+    renderHook(() => useSocket(), { wrapper })
+    // As blueprints/orders.py's close route sends it in Analyze mode: a smart order to size 0
+    // whose side and quantity are placeholders ("BUY", "0"); the answer says what went.
+    fireAnalyzer(
+      {
+        api_type: 'placesmartorder',
+        strategy: 'UI Exit Position',
+        exchange: 'NFO',
+        symbol: CALL,
+        action: 'BUY',
+        product_type: 'NRML',
+        pricetype: 'MARKET',
+        quantity: '0',
+        price: '0',
+        trigger_price: '0',
+        disclosed_quantity: '0',
+        position_size: '0',
+      },
+      {
+        status: 'success',
+        orderid: ORDER_ID,
+        sent: { action: 'SELL', quantity: 130, closes: true },
+      }
+    )
+    const [text] = onlyToast('success')
+    // It read "BUY Order Placed for Symbol: NIFTY15DEC2625900CE, Qty: 0, Order ID: ...".
+    expect(text).toBe('Sandbox: exit placed, sell 130 NIFTY 25,900 CE · 15 Dec at market')
+  })
+
+  it("says one position's close in words, and keeps Exit all's own count", () => {
+    renderHook(() => useSocket(), { wrapper })
+    const close = {
+      api_type: 'closeposition',
+      strategy: 'Python',
+      exchange: 'NFO',
+      product: 'NRML',
+    }
+    fireAnalyzer(
+      { ...close, symbol: CALL },
+      { status: 'success', orderid: ORDER_ID, message: `Position close order placed for ${CALL}` }
+    )
+    fireAnalyzer(close, { status: 'success', message: 'Closed 2 positions', closed_positions: 2 })
+    expect(world.toast.success.mock.calls).toEqual([
+      ['Sandbox: exit placed for NIFTY 25,900 CE · 15 Dec'],
+      ['Closed 2 positions'],
+    ])
+  })
+
+  it('writes the contract a refusal names as a code in words, and adds it under none', () => {
+    renderHook(() => useSocket(), { wrapper })
+    fireAnalyzer(
+      {
+        api_type: 'closeposition',
+        strategy: 'Python',
+        symbol: CALL,
+        exchange: 'NFO',
+        product: 'NRML',
+      },
+      { status: 'error', message: `No open position found for ${CALL}`, mode: 'analyze' }
+    )
+    const [text, more] = onlyToast('error')
+    expect(text).toBe('No open position found for NIFTY 25,900 CE · 15 Dec')
+    expect(more).toBeUndefined()
+  })
+})
