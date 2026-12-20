@@ -79,6 +79,66 @@ def test_a_report_a_stop_left_claimed_is_marked_and_told_once(rig):  # noqa: F81
     assert len(spool(rig)) == len(lines) and len(kept(rig, reports.UNSENT_KIND)) == 1
 
 
+def test_a_report_announced_while_the_job_looks_is_never_called_not_sent(rig, monkeypatch):  # noqa: F811
+    """v0.25.0 review M1. At a start the brief's late build (or a day level, or a period's
+    catch-up) announces as the job looks: its claim and its line are written in one transaction,
+    the line first. The old job read the spool before the claims, so a claim landing between the
+    two reads was found claimed with no line: marked not sent and named in "Reports not sent",
+    while the desk sent it from its line (fails there: found 1, the brief not_sent, one message).
+    Now the claims are read first, and a claim committed before that read had its line on the
+    disk already."""
+    close_the_day(rig)  # 9 Nov: the day report and its line, the spool's oldest line
+    rig.now = ist_ms(20261110, "08:45:00")
+    brief, _new = scenario(rig, lambda: reports.archive(
+        rig.svc, "brief", "20261110", "brief text", {}, rig.now, announce=False))  # fmt: skip
+    real_read = reports.read_events
+    landed = []
+
+    def claim(tx):  # announce_once's claim: the row marked, its line written before the commit
+        tx.touch("report", brief, {"announced_ms": rig.now, "announced_partial": False}, rig.now)
+        return reports.announce_report(rig.svc, brief, "brief", tx.get("report", brief)["built_ms"],
+                                       None, False)  # fmt: skip
+
+    def the_brief_is_announced_after_this_read(path):
+        got = real_read(path)
+        if not landed:  # the brief job's claim, right after the job's first read of the spool
+            landed.append(rig.svc.store.write(OWNER, claim))
+        return got
+
+    monkeypatch.setattr(reports, "read_events", the_brief_is_announced_after_this_read)
+    found = scenario(rig, lambda: reports.tell_unsent(rig.svc, rig.now + 5_000))
+    monkeypatch.undo()
+    assert landed == [True]
+    assert (str(brief), "brief") in {(e.fact("report"), e.fact("report_kind")) for e in spool(rig)}
+    assert found == 0 and row(rig, brief)["status"] == "ready"
+    assert kept(rig, reports.UNSENT_KIND) == []
+
+
+def test_the_write_decides_again_from_the_spool_as_it_stands(rig, monkeypatch):  # noqa: F811
+    """The write reads the spool again inside its own transaction, where no claim can commit (the
+    store thread runs the journal's writes one at a time): a report whose line was written after
+    the job's look, such as a claim that wrote its line and whose commit then failed, is left
+    alone. The competing line lands at the write itself; the old write checked only the row's
+    status and claim, and marked it (fails there: found 1, the brief not_sent)."""
+    close_the_day(rig)
+    brief = orphan(rig, "brief", "20261110", ist_ms(20261110, "08:45:00"))
+    real_write = rig.svc.store.write
+
+    def line_first(scope, fn):
+        if not line_first.done:  # the job's write: the brief's line lands just before it runs
+            line_first.done = True
+            assert reports.announce_report(rig.svc, brief, "brief", row(rig, brief)["built_ms"],
+                                           None, False)  # fmt: skip
+        return real_write(scope, fn)
+
+    line_first.done = False
+    monkeypatch.setattr(rig.svc.store, "write", line_first)
+    rig.now = ist_ms(20261111, "08:30:00")
+    found = scenario(rig, lambda: reports.tell_unsent(rig.svc, rig.now))
+    assert line_first.done and found == 0
+    assert row(rig, brief)["status"] == "ready" and kept(rig, reports.UNSENT_KIND) == []
+
+
 def test_nothing_is_judged_without_a_spool_or_before_its_oldest_line(rig):  # noqa: F811
     """A report claimed before the oldest line the spool still holds may have had its line let
     go when the spool was kept short; with no spool at all nothing can be told apart."""

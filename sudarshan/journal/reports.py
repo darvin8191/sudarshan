@@ -403,47 +403,54 @@ def unsent_claims(rows: list[Mapping[str, Any]], lined: set[int], oldest_ms: int
     ]  # fmt: skip
 
 
+def _lined(events: list[Any]) -> tuple[set[int], int | None]:
+    """The reports the spool's lines name, and when its oldest report line was made (epoch ms;
+    None when it holds none)."""
+    reported = [e for e in events if e.kind == "report"]
+    lined = {int(e.fact("report")) for e in reported if e.fact("report").isdecimal()}
+    return lined, int(min(e.at for e in reported) * 1000) if reported else None
+
+
 async def tell_unsent(service: Any, now: int) -> int:
     """Find the reports claimed but never sent (``unsent_claims``) and, in one transaction,
     mark each not sent with the reason the Reports page shows, keep one message naming them all
     and announce it to the desk: told once on Telegram. A line that cannot be written rolls all
-    of it back, to be found again. Returns how many were found."""
-    events = await _thread(lambda: read_events(spool_of(service)))
-    reported = [e for e in events if e.kind == "report"]
-    lined = {int(e.fact("report")) for e in reported if e.fact("report").isdecimal()}
-    oldest_ms = int(min(e.at for e in reported) * 1000) if reported else None
+    of it back, to be found again. Returns how many were found.
 
-    def find(tx):
-        return unsent_claims(tx.rows("report", status="ready"), lined, oldest_ms)
-
-    found = await _thread(lambda: service.store.read(OWNER, find))
-    if not found:
+    The claims are read before the spool (v0.25.0 review M1): a claim committed before that read
+    had its line on the disk before it committed, so the spool read after it holds the line. Read
+    the other way round, a report another job announced between the two reads (the brief's late
+    build at a start, a day level) was found claimed with no line, marked not sent and named in
+    the message, while the desk sent it. The write then decides again from its own rows and a
+    spool read inside its transaction: the store thread runs the journal's writes one at a time,
+    so no claim commits while it decides."""
+    spool = spool_of(service)
+    claimed = await _thread(lambda: service.store.read(OWNER, lambda tx: tx.rows(
+        "report", status="ready")))  # fmt: skip
+    lined, oldest_ms = _lined(await _thread(lambda: read_events(spool)))
+    if not unsent_claims(claimed, lined, oldest_ms):
         return 0
-    seen = {int(row["id"]): row["announced_ms"] for row in found}
-    order = sorted(found, key=lambda row: (row["built_ms"], row["id"]))
-    text = words.unsent(ist_day(now), [(row["kind"], row["period_key"]) for row in order])
 
     def write(tx):
-        cleared = []
-        for report_id, announced in seen.items():
-            row = tx.get("report", report_id)
-            if row is None or row.get("status") != "ready" or row.get("announced_ms") != announced:
-                continue  # the desk told an outcome meanwhile, or it was announced again
+        found = unsent_claims(tx.rows("report", status="ready"), *_lined(read_events(spool)))
+        if not found:
+            return 0  # each one's line, or the desk's outcome, came meanwhile
+        for row in found:
             told = [*(row.get("delivery") or []),
                     {"channel": "telegram", "status": "not_sent", "reason": words.UNSENT_REASON,
                      "at": now}][-10:]  # fmt: skip
-            tx.touch("report", report_id, {"status": "not_sent", "delivery": told,
+            tx.touch("report", row["id"], {"status": "not_sent", "delivery": told,
                                            "told_ms": now}, now)  # fmt: skip
-            cleared.append(report_id)
-        if not cleared:
-            return 0
+        order = sorted(found, key=lambda row: (row["built_ms"], row["id"]))
+        text = words.unsent(ist_day(now), [(row["kind"], row["period_key"]) for row in order])
         made = tx.insert("report", {"kind": UNSENT_KIND, "period_key": f"{now}",
                                     "built_ms": now, "text": text,
-                                    "rows": {"reports": cleared}}, now)  # fmt: skip
+                                    "rows": {"reports": [row["id"] for row in found]}},
+                         now)  # fmt: skip
         tx.touch("report", made["id"], {"announced_ms": now, "announced_partial": False}, now)
         if not announce_report(service, made["id"], UNSENT_KIND, now, None, False):
             raise _NoLine
-        return len(cleared)
+        return len(found)
 
     try:
         told = await _thread(lambda: service.store.write(OWNER, write))
