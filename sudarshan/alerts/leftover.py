@@ -468,8 +468,7 @@ class LeftoverDesk:
             try:
                 await self._look(ready)
             except Exception:  # a bug must cost one look, never the desk
-                self.throttle(logging.ERROR, "look", "checking for orders left working failed")
-                log.debug("leftover look failed", exc_info=True)
+                self.throttle.exception("look", "checking for orders left working failed")
             finally:
                 self._looking = frozenset()
 

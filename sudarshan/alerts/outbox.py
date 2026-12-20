@@ -190,15 +190,21 @@ class Throttle:
     def __init__(self, every: float = 600.0):
         self.every, self._seen = every, {}
 
-    def __call__(self, level: int, kind: str, message: str, *args) -> None:
+    def __call__(self, level: int, kind: str, message: str, *args, exc_info: bool = False) -> None:
         now = time.monotonic()
         last, quiet = self._seen.get(kind, (None, 0))
         if last is not None and now - last < self.every:
             self._seen[kind] = (last, quiet + 1)
             return
         suffix = f" ({quiet} similar suppressed)" if quiet else ""
-        log.log(level, message + suffix, *args)
+        log.log(level, message + suffix, *args, exc_info=exc_info)
         self._seen[kind] = (now, 0)
+
+    def exception(self, kind: str, message: str, *args) -> None:
+        """A failure of this service's own code, logged as ``logger.exception`` logs one (at
+        ERROR, with the traceback of the exception being handled) and throttled like the rest
+        (v0.24.0 review L4: the traceback had gone only to debug, which the service never logs)."""
+        self(logging.ERROR, kind, message, *args, exc_info=True)
 
 
 class OpenAlgoTelegram:
