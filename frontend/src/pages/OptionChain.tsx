@@ -48,7 +48,9 @@ import type { TickDirection } from '@/sudarshan/books/prices'
 import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
 import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
 // SUDARSHAN M11.1 (v0.25.0): on a phone the phone's chain opens instead of this table.
+import { useNoHover } from '@/sudarshan/chart/usePhoneLayout'
 import { phoneChainPath, phoneWidthNow, WIDE_ON_PURPOSE } from '@/sudarshan/options/phoneChain'
+import { WideStrikeSheet } from '@/sudarshan/options/WideStrikeSheet'
 // SUDARSHAN M8.2 (v0.25.0): the one ticket rule, and the positions it reads for what is held.
 import { heldTicket } from '@/sudarshan/ticket/held'
 import type { Product } from '@/sudarshan/ticket/productPref'
@@ -67,7 +69,7 @@ function linkedChain(params: URLSearchParams): { exchange: string; underlying: s
 }
 
 /**
- * SUDARSHAN M11.1 (v0.25.0): the least a column of the table takes at phone width, in rem: room
+ * SUDARSHAN M11.1 (v0.25.0): the least a column of the table takes below 80rem, in rem: room
  * for a four-figure price with its tick arrow ("1234.50"), the widest figure a column shows.
  */
 const PHONE_COLUMN_REM = 5
@@ -244,6 +246,11 @@ interface OptionChainRowProps {
   ceTick?: TickDirection | null
   peTick?: TickDirection | null
   stale?: boolean
+  /**
+   * SUDARSHAN (v0.25.0 phone review L5): on a screen with no hover, the row's tap opens the
+   * strike's sheet (`WideStrikeSheet`) and the hover-only B and S are not drawn.
+   */
+  onTap?: (strike: number) => void
 }
 
 // Memoized row component to prevent unnecessary re-renders
@@ -259,6 +266,7 @@ const OptionChainRow = React.memo(function OptionChainRow({
   ceTick = null,
   peTick = null,
   stale = false,
+  onTap,
 }: OptionChainRowProps) {
   const ce = strike.ce
   const pe = strike.pe
@@ -435,6 +443,7 @@ const OptionChainRow = React.memo(function OptionChainRow({
       )}
       data-strike={strike.strike}
       data-label={label}
+      onClick={onTap ? () => onTap(strike.strike) : undefined}
     >
       {/* CE cells */}
       {visibleCeColumns.length > 0 && (
@@ -454,7 +463,7 @@ const OptionChainRow = React.memo(function OptionChainRow({
             style={{ width: `${ceBarPercent}%` }}
           />
           {/* CE Buy/Sell buttons - appear on hover (positioned near strike) */}
-          {ce && (
+          {ce && !onTap && (
             <div
               className={cn(
                 'absolute right-1 top-1/2 -translate-y-1/2 z-20',
@@ -526,7 +535,18 @@ const OptionChainRow = React.memo(function OptionChainRow({
           isATM ? 'bg-primary/15' : 'bg-muted/30'
         )}
       >
-        {strike.strike}
+        {onTap ? (
+          // The row's tap, named for a screen reader and reachable by keyboard: 48 dp tall.
+          <button
+            type="button"
+            aria-label={`Buy or sell at the ${strike.strike} strike`}
+            className="min-h-12 w-full font-bold outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {strike.strike}
+          </button>
+        ) : (
+          strike.strike
+        )}
       </TableCell>
 
       {/* PE cells */}
@@ -547,7 +567,7 @@ const OptionChainRow = React.memo(function OptionChainRow({
             style={{ width: `${peBarPercent}%` }}
           />
           {/* PE Buy/Sell buttons - appear on hover (positioned near strike) */}
-          {pe && (
+          {pe && !onTap && (
             <div
               className={cn(
                 'absolute left-1 top-1/2 -translate-y-1/2 z-20',
@@ -629,6 +649,9 @@ export default function OptionChain() {
 
 function WideOptionChain() {
   const { apiKey } = useAuthStore()
+  // SUDARSHAN (v0.25.0 phone review L5): no hover (a phone, a tablet): a row's tap opens its sheet.
+  const noHover = useNoHover()
+  const [tapped, setTapped] = useState<number | null>(null)
   // SUDARSHAN M8.2 (v0.25.0): the positions are read as the phone chain reads them (when the page
   // opens, after an order event, on a reconnect and on return; never on a timer), so a contract
   // held in one product opens its ticket in it and the ticket says so (`ticket/held.ts`).
@@ -1108,11 +1131,13 @@ function WideOptionChain() {
           <Card>
             <CardContent className="p-0">
               <div className="overflow-x-auto">
-                {/* SUDARSHAN M11.1 (v0.25.0, the owner's screenshot of 14 Dec): at phone width each
+                {/* SUDARSHAN M11.1 (v0.25.0, the owner's screenshot of 14 Dec): below 80rem each
                     column keeps 5rem and the table scrolls sideways in its own box, instead of
-                    drawing its columns over each other. The laptop's table is as it was. */}
+                    drawing its columns over each other: a phone upright or on its side (phone
+                    review M4: 620 of 832 cells overflowed at 800 x 360), a tablet. A laptop of
+                    1280 px or more draws the table as it was. */}
                 <Table
-                  className="w-full table-fixed max-md:min-w-[var(--sd-chain-width)]"
+                  className="w-full table-fixed max-xl:min-w-[var(--sd-chain-width)]"
                   style={
                     {
                       '--sd-chain-width': `${(visibleCeColumns.length + visiblePeColumns.length + 1) * PHONE_COLUMN_REM}rem`,
@@ -1209,6 +1234,7 @@ function WideOptionChain() {
                             : null
                         }
                         stale={chainStale}
+                        onTap={noHover ? setTapped : undefined}
                       />
                     ))}
                   </TableBody>
@@ -1239,6 +1265,24 @@ function WideOptionChain() {
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
         </div>
       )}
+
+      {/* SUDARSHAN (v0.25.0 phone review L5): the tapped strike's Buy and Sell, at 48 dp. */}
+      <WideStrikeSheet
+        strike={
+          tapped === null ? null : (data?.chain.find((each) => each.strike === tapped) ?? null)
+        }
+        onClose={() => setTapped(null)}
+        onOrder={(leg, action) => {
+          setTapped(null)
+          handlePlaceOrder({
+            symbol: leg.symbol,
+            exchange: optionExchange,
+            action,
+            lotSize: leg.lotsize ?? 1,
+            tickSize: leg.tick_size ?? 0.05,
+          })
+        }}
+      />
 
       {/* Place Order Dialog */}
       <PlaceOrderDialog

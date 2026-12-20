@@ -37,6 +37,8 @@ describe('wideChainPath', () => {
       '/optionchain?exchange=MCX&underlying=CRUDEOIL&wide=1'
     )
     expect(wideChainPath(null, null)).toBe('/optionchain?wide=1')
+    // The underlying sheet's "MCX options" link (phone review M3) stays on the wide table.
+    expect(phoneChainPath(wideChainPath(null, null).split('?')[1])).toBeNull()
     // What it makes is never sent back to the phone chain.
     expect(phoneChainPath(wideChainPath('NFO', 'NIFTY').split('?')[1])).toBeNull()
   })
@@ -47,6 +49,13 @@ describe('phoneWidthNow', () => {
     expect(phoneWidthNow()).toBe(false)
     fakeScreen('phone')
     expect(phoneWidthNow()).toBe(true)
+    // v0.25.0 phone review M4: a phone on its side is a phone, a tablet is not.
+    vi.restoreAllMocks()
+    fakeScreen('sideways')
+    expect(phoneWidthNow()).toBe(true)
+    vi.restoreAllMocks()
+    fakeScreen('tablet')
+    expect(phoneWidthNow()).toBe(false)
     vi.restoreAllMocks()
     vi.spyOn(window, 'matchMedia').mockImplementation(() => {
       throw new Error('not here')
