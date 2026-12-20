@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { at, serverFacts, VECTOR_DAYS } from '@/test/dayFacts'
-import { expiryChip, marketChip, nextEdge, readDayFacts } from './marketPhase'
+import { expiryChip, marketChip, nextEdge, preOpenUntil, readDayFacts } from './marketPhase'
 
 /** A vector day's facts as the phone reads them. */
 function factsOf(day: string) {
@@ -146,5 +146,30 @@ describe('when the row looks again', () => {
     })
     expect(facts?.expiries).toBe(null)
     expect(facts?.nextOpen).toBe(null)
+  })
+})
+
+/**
+ * v0.25.0: from 09:00 to 09:15 on a trading day the market chip says "Pre-open · opens 09:15"
+ * while the live lines under the index tiles and on the P&L card said "Market closed". They take
+ * the pre-open from the same facts.
+ */
+describe('the pre-open, for the live lines', () => {
+  it.each([
+    ['2026-11-16', '08:59', null],
+    ['2026-11-16', '09:00', '09:15'],
+    ['2026-11-16', '09:14', '09:15'],
+    ['2026-11-16', '09:15', null],
+    ['2026-11-16', '16:00', null],
+    ['2026-11-14', '09:05', null],
+    ['2026-11-24', '09:05', null],
+    ['2026-11-08', '14:10', '14:20'],
+  ])('%s at %s: the pre-open runs until %s', (day, hhmm, until) => {
+    const found = preOpenUntil(factsOf(day), at(day, hhmm))
+    expect(found).toBe(until === null ? null : at(day, until))
+  })
+
+  it('is not known without the facts', () => {
+    expect(preOpenUntil(null, at('2026-11-16', '09:05'))).toBeNull()
   })
 })

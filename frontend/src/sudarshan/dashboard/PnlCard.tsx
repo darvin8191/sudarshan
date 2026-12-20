@@ -18,6 +18,7 @@ import {
   type PositionsSnapshot,
   positionRows,
 } from './live'
+import { type DayFacts, preOpenUntil } from './marketPhase'
 import { PositionRows, type RowMask } from './PositionRows'
 import { TREND_TEXT, TrendArrow } from './Trend'
 
@@ -78,6 +79,8 @@ interface PnlCardProps {
    * the total. The owner's Live dashboard alone sets it; without it nothing is read.
    */
   dayLine?: boolean
+  /** v0.25.0: the day's facts, so the card's line says the pre-open while it runs. */
+  dayFacts?: DayFacts | null
 }
 
 const NOT_KNOWN: MarketOpen = () => null
@@ -103,6 +106,7 @@ export function PnlCard({
   mask,
   marketOpen = NOT_KNOWN,
   dayLine = false,
+  dayFacts = null,
 }: PnlCardProps) {
   const held = useMemo(() => openPositions(positions?.positions ?? []), [positions])
   const symbols = useMemo(() => held.map(({ symbol, exchange }) => ({ symbol, exchange })), [held])
@@ -133,6 +137,7 @@ export function PnlCard({
     ticksDue: held.length > 0,
     held: held.length > 0,
     connected: isAuthenticated && !isPaused,
+    preOpenUntil: preOpenUntil(dayFacts, now),
   })
   // Figures that ticks should be moving and are not: greyed, keeping sign and
   // arrow, so an old number never looks current. Realised P&L does not move

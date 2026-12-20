@@ -184,6 +184,34 @@ function closeOf(value: unknown): number | null {
 }
 
 /**
+ * v0.25.0: a previous close a tile can measure the day's change from: a finite figure above zero
+ * that is not the level shown. A read after the close can carry 0 there, and a feed the session's
+ * own close before the open and after the close: neither measures a change, and taken as one it
+ * wiped INDIA VIX's change line after the close (14 Dec).
+ */
+export function usableClose(value: unknown, ltp: number | null): number | null {
+  const close = closeOf(value)
+  return close !== null && close !== ltp ? close : null
+}
+
+/**
+ * v0.25.0: the close the last session's change is measured from, from daily candles that end
+ * yesterday (`loadDailyBars`): once today's session has opened, the last close before today;
+ * before it, and on a day that does not trade, the session shown is the last one before today,
+ * so the close before that one. Null when the candles do not reach back so far.
+ */
+export function lastSessionBase(
+  bars: ReadonlyArray<{ day: string; close: number | null }>,
+  today: string,
+  todayOpened: boolean
+): number | null {
+  const closes = bars
+    .filter((bar) => bar.day < today && closeOf(bar.close) !== null)
+    .sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))
+  return (todayOpened ? closes.at(-1) : closes.at(-2))?.close ?? null
+}
+
+/**
  * Merge an index's REST snapshot with its ticks: whichever is newer gives the
  * level. The previous close is a tick's `prev_close` whenever the cache line
  * holds one, however old, since it is the same figure all session and Upstox
@@ -302,8 +330,12 @@ export type FeedLine =
    * The market is shut. `stoppedAt` (epoch ms): this contract itself has
    * stopped trading (an expiring index contract at 15:30 on its expiry day
    * from 7 Dec 2026, review M3), whatever the exchange's hours say.
+   * `closingAt` (epoch ms, v0.25.0): the price shown is an index's closing
+   * value, which NSE sends after the cash close, and this is when it came.
+   * `preOpenUntil` (epoch ms, v0.25.0): the cash market's pre-open is under
+   * way, and the market opens then.
    */
-  | { kind: 'closed'; stoppedAt?: number }
+  | { kind: 'closed'; stoppedAt?: number; closingAt?: number; preOpenUntil?: number }
 
 /**
  * The live line for a set of instruments: "Live" only while WebSocket ticks
@@ -328,6 +360,7 @@ export function feedLine({
   waitingSince,
   polling = false,
   staleMs = STALE_MS,
+  preOpenUntil = null,
 }: {
   now: number
   marketOpen: boolean | null
@@ -365,6 +398,11 @@ export function feedLine({
    * (a chart of a thinly traded stock goes quiet for longer than an index).
    */
   staleMs?: number
+  /**
+   * v0.25.0: NSE's open (epoch ms) while its pre-open is under way, from the day's facts
+   * (`marketPhase.preOpenUntil`): a shut market is then said as the pre-open.
+   */
+  preOpenUntil?: number | null
 }): FeedLine {
   const since =
     waitingSince !== undefined
@@ -372,7 +410,8 @@ export function feedLine({
       : connected === undefined
         ? null
         : socketWait(connected)
-  if (marketOpen === false) return { kind: 'closed' }
+  if (marketOpen === false)
+    return preOpenUntil ? { kind: 'closed', preOpenUntil } : { kind: 'closed' }
   const old = (at: number | null) =>
     ticksDue && marketOpen === true && (at === null || now - at > staleMs)
   if (ticksDue && connected === false) {
@@ -401,7 +440,17 @@ export function sameFeedState(a: FeedLine, b: FeedLine): boolean {
   const stale = (line: FeedLine) => ('stale' in line ? line.stale : false)
   const again = (line: FeedLine) => (line.kind === 'connecting' ? line.again : false)
   const unreached = (line: FeedLine) => line.kind === 'connecting' && line.unreached === true
-  return stale(a) === stale(b) && again(a) === again(b) && unreached(a) === unreached(b)
+  // A closed line says why, and a closing value says when it came: either changing is news.
+  const note = (line: FeedLine) =>
+    line.kind === 'closed'
+      ? `${line.stoppedAt ?? ''}:${line.closingAt ?? ''}:${line.preOpenUntil ?? ''}`
+      : ''
+  return (
+    stale(a) === stale(b) &&
+    again(a) === again(b) &&
+    unreached(a) === unreached(b) &&
+    note(a) === note(b)
+  )
 }
 
 /** The latest of some moments, or null when none of them is known. */

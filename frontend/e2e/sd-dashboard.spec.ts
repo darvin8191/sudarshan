@@ -434,6 +434,15 @@ const STATES: Array<State & { words: Array<string | RegExp>; live: boolean }> = 
     words: ["Prices and orders need today's Upstox login", 'Upstox login needed', 'Auto login runs at 08:35'],
     live: false,
   },
+  {
+    // v0.25.0: the line under the tiles and the P&L card say the pre-open, as the status row does.
+    name: 'pre-open',
+    clock: '2026-11-17T09:05:00+05:30',
+    feed: 'ticks',
+    next: '2026-11-18',
+    words: [/Pre-open · opens 09:15/],
+    live: false,
+  },
 ]
 
 test.describe(`the dashboard at ${WIDTH} x 800`, () => {
@@ -590,6 +599,15 @@ test.describe(`the dashboard at ${WIDTH} x 800`, () => {
       await page.screenshot({ path: info.outputPath(`${state.name.replaceAll(' ', '-')}.png`), fullPage: true })
     })
   }
+
+  test('pre-open: the line under the tiles and the P&L card say it, never "Market closed" (v0.25.0)', async ({ page }) => {
+    await serve(page, STATES.find((state) => state.name === 'pre-open') as State)
+    await expect(page.getByTestId('status-row')).toHaveAttribute('data-ready', 'true')
+    await expect(page.locator('[data-feed="pre-open"]')).toHaveCount(2)
+    for (const line of await page.locator('[data-feed="pre-open"]').all())
+      await expect(line).toHaveText('Pre-open · opens 09:15')
+    await expect(page.getByText('Market closed')).toHaveCount(0)
+  })
 
   // N16.1 (decision O3): a price socket refused from the start says "Connecting" for 10 s only;
   // then the P&L card and the index strip say they are not connected to prices, with the time

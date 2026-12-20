@@ -23,7 +23,7 @@ import { PortfolioCard } from '@/sudarshan/dashboard/PortfolioCard'
 import { usePortfolioCard } from '@/sudarshan/dashboard/portfolioCard'
 import { ScreenerCard } from '@/sudarshan/dashboard/ScreenerCard'
 import { Shortcuts } from '@/sudarshan/dashboard/Shortcuts' // SUDARSHAN D7
-import { StatusRow } from '@/sudarshan/dashboard/StatusRow' // SUDARSHAN D2
+import { StatusRow, useDayFactsShared } from '@/sudarshan/dashboard/StatusRow' // SUDARSHAN D2
 import { SystemList } from '@/sudarshan/dashboard/SystemList' // SUDARSHAN D7
 import { GapBiasCard, SwingCard } from '@/sudarshan/signals' // SUDARSHAN M13.5, M13.6
 
@@ -81,6 +81,8 @@ export default function Dashboard() {
   const [market, setMarket] = useState<MarketCalendar>(CALENDAR_LOADING)
   const day = useIstDay()
   const { isOpen: marketOpen, anyOpen } = useMarketOpen(market)
+  // SUDARSHAN (v0.25.0): the status row's day facts, so the live lines say the pre-open too.
+  const dayFacts = useDayFactsShared(day)
   const appMode = useThemeStore((state) => state.appMode) // SUDARSHAN N12.4
   const portfolioCard = usePortfolioCard() // SUDARSHAN M3.11
   const anyMarketOpen = useRef(anyOpen)
@@ -237,7 +239,7 @@ export default function Dashboard() {
       ) : (
         <>
           <AccessNotice access={access} />
-          <IndexStrip apiKey={apiKey} marketOpen={marketOpen} />
+          <IndexStrip apiKey={apiKey} marketOpen={marketOpen} dayFacts={dayFacts} />
         </>
       )}
       {/* SUDARSHAN M13.5: TRINETRA's gap bias, 08:45 until its first change after the open. */}
@@ -279,6 +281,7 @@ export default function Dashboard() {
               syncFailed={error !== null}
               onRetry={fetchFundsData}
               marketOpen={marketOpen}
+              dayFacts={dayFacts}
               // SUDARSHAN N12.4: the journal's day record is Live only
               dayLine={appMode === 'live'}
             />

@@ -16,6 +16,7 @@ import {
   isStale,
   istDay,
   keyOf,
+  lastSessionBase,
   latest,
   liveMove,
   openPositions,
@@ -23,6 +24,7 @@ import {
   priceOf,
   STALE_MS,
   sameFeedState,
+  usableClose,
 } from './live'
 
 /** When the position book was asked for. */
@@ -579,5 +581,29 @@ describe('helpers', () => {
     expect(ago(59_000)).toBe('59s ago')
     expect(ago(90_000)).toBe('2m ago')
     expect(ago(2 * 3_600_000)).toBe('2h ago')
+  })
+})
+
+describe("a tile's previous close (v0.25.0)", () => {
+  it('takes a figure above zero that is not the level shown', () => {
+    expect(usableClose(25920, 25931.5)).toBe(25920)
+    expect(usableClose(0, 25931.5)).toBeNull()
+    expect(usableClose(25931.5, 25931.5)).toBeNull()
+    expect(usableClose('25920', 25931.5)).toBeNull()
+    expect(usableClose(Number.NaN, 25931.5)).toBeNull()
+    expect(usableClose(25920, null)).toBe(25920)
+  })
+
+  it("measures from the last close before today once today has opened, else from the one before the last session's", () => {
+    const bars = [
+      { day: '2026-11-12', close: 25700.1 },
+      { day: '2026-11-16', close: 25920 },
+      { day: '2026-11-13', close: 25750.25 },
+      { day: '2026-11-17', close: 25931.5 },
+    ]
+    expect(lastSessionBase(bars, '2026-11-17', true)).toBe(25920)
+    expect(lastSessionBase(bars, '2026-11-17', false)).toBe(25750.25)
+    expect(lastSessionBase(bars.slice(1, 2), '2026-11-17', false)).toBeNull()
+    expect(lastSessionBase([], '2026-11-17', true)).toBeNull()
   })
 })

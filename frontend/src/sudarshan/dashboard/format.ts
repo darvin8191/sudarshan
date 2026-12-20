@@ -132,6 +132,14 @@ export function formatRupees(value: number, { decimals = 2, signed = false } = {
   return `${sign(value, decimals, signed)}₹${formatAmount(value, decimals)}`
 }
 
+/**
+ * +88.00 or −43.50: an index's move, which is in points, not rupees (v0.25.0); signed unless it
+ * rounds to zero, as a broker's app writes it.
+ */
+export function formatPoints(value: number, decimals = 2): string {
+  return `${sign(value, decimals, true)}${formatAmount(value, decimals)}`
+}
+
 /** A price or level: 25,874.30, with a minus if it is ever negative. */
 export function formatPrice(value: number, decimals = 2): string {
   return `${sign(value, decimals, false)}${formatAmount(value, decimals)}`
