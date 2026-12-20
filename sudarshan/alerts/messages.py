@@ -81,6 +81,12 @@ def instrument(symbol: str, today: date) -> str:
 
     The year is shown only when the expiry is not in the current year.
     """
+    return contract_words(symbol, today) or clean(symbol, 40).upper()
+
+
+def contract_words(symbol: str, today: date) -> str | None:
+    """A future's or an option's symbol in words, as ``instrument`` says it; None when the symbol
+    is not one (a share keeps its symbol)."""
     text = clean(symbol, 40).upper()
     for pattern in (_OPTION, _FUTURE):
         match = pattern.match(text)
@@ -92,7 +98,7 @@ def instrument(symbol: str, today: date) -> str:
             if pattern is _FUTURE:
                 return f"{match['base']} {when} FUT"
             return f"{match['base']} {when} {match['strike']} {match['side']}"
-    return text
+    return None
 
 
 def tags(update) -> str:

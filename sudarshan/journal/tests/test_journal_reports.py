@@ -126,6 +126,49 @@ def test_a_fill_the_close_check_finds_is_in_the_days_charges_estimate(rig):
     assert (row["charges_est_paise"], after) == (12_495, "+₹567.55")
 
 
+def test_a_trade_the_close_check_closes_is_counted_in_the_close_and_the_day_report(rig):
+    """v0.24.0 left open: the day report's trade line comes from the close's counts, written at
+    15:45, and its "By strategy" line from the trades it reads when it is built. Only the buy
+    of the day's one trade was recorded live; the close check at 16:05 found its sell and paired
+    the day again, but the counts stayed the close's: the report it rewrote said "No trades
+    today" (and so no strategies) of a day with a trade closed, and the close (the brief's
+    "yesterday") said 0. The close was the side that was wrong: the check now counts the trades
+    it paired, in the same write as its note. Fails on the old code."""
+    close_the_day(rig, rows=live_rows()[:1])
+    at_close = rig.svc.store.read(OWNER, lambda tx: tx.day_close_get("live", DAY))
+    assert at_close["trades_closed"] == 0
+    rig.answer_trades(live_rows())
+    rig.now = ist_ms(DAY, "16:05:00")
+    scenario(rig, lambda: check.check_day(rig.svc, DAY, rig.now, False))
+    row = rig.svc.store.read(OWNER, lambda tx: tx.day_close_get("live", DAY))
+    assert (row["trades_closed"], row["wins"], row["losses"], row["flats"]) == (1, 1, 0, 0)
+    (report,) = kept(rig, "eod")
+    assert "Trades 1 · won 1, lost 0" in report["text"]
+    assert "By strategy: ORB +₹" in report["text"] and "(1)" in report["text"]
+    assert "No trades today" not in report["text"]
+    assert report["rows"]["trades"] == 1  # the archive's count and the line agree
+    assert len(spool(rig)) == 1  # rewritten, not sent again
+
+
+def test_with_positions_unread_the_check_takes_realised_again_from_its_trades(rig):
+    """The close takes realised from the journal's own trades when Upstox's positions were not
+    read at 15:45; a trade the check closes is in it too (it stayed 0 on the old code)."""
+    record(rig, live_rows()[:1])
+    answer_positions(rig, [], state="unavailable")
+    rig.now = CLOSE
+    scenario(rig, lambda: day.close_day(rig.svc, DAY, CLOSE, False))
+    before = rig.svc.store.read(OWNER, lambda tx: tx.day_close_get("live", DAY))
+    assert before["read_at"] is None and before["realised_paise"] == 0
+    rig.answer_trades(live_rows())
+    rig.now = ist_ms(DAY, "16:05:00")
+    scenario(rig, lambda: check.check_day(rig.svc, DAY, rig.now, False))
+    row = rig.svc.store.read(OWNER, lambda tx: tx.day_close_get("live", DAY))
+    trips = rig.svc.store.read(OWNER, lambda tx: tx.trips_page(
+        "live", status="closed", from_day=DAY, to_day=DAY, limit=100))  # fmt: skip
+    assert row["realised_paise"] == sum(t["gross_paise"] for t in trips) > 0
+    assert row["read_at"] is None  # still the journal's own figure, said so in the report
+
+
 def test_a_close_check_before_the_day_report_leaves_it_to_be_built_and_sent(rig):
     """S4: both late at 17:00; the check ran first, so the day report is still announced."""
     record(rig, live_rows())

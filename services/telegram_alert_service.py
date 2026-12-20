@@ -37,6 +37,7 @@ from sudarshan.books.telegram_words import (
     is_app_exit,
     markdown_safe,
     not_sent_lines,
+    placed_symbol_line,
     smart_order_action_lines,
 )
 from utils.logging import get_logger
@@ -105,7 +106,8 @@ class TelegramAlertService:
             if order_type == "placeorder":
                 details.extend(
                     [
-                        f"Symbol: `{order_data.get('symbol', 'N/A')}`",
+                        # SUDARSHAN M6.9: a contract in words, as the fill line after it says it.
+                        placed_symbol_line(order_data),
                         f"Action: {order_data.get('action', 'N/A')}",
                         f"Quantity: {order_data.get('quantity', 'N/A')}",
                         f"Price Type: {order_data.get('pricetype', 'N/A')}",

@@ -938,3 +938,62 @@ def test_a_tradingview_exit_the_guard_refused_is_told_on_telegram(alert, publish
     assert message == _smart(
         "Action: nothing sent\n" + answer["message"], order_id=None, title="Smart order not sent"
     )
+
+
+# -- "Order Placed" says a contract in words (v0.24.0 left open) ---------------------------------
+
+PLACED = {
+    "strategy": "Nifty breakout",
+    "exchange": "NFO",
+    "symbol": "NIFTY27OCT2625900CE",
+    "action": "BUY",
+    "product": "MIS",
+    "pricetype": "MARKET",
+    "quantity": "65",
+}
+
+
+def _placed(symbol_line: str, exchange: str = "NFO", order_id: str = "251027000000458") -> str:
+    return (
+        "*Order Placed*\nStrategy: *Nifty breakout*\n" + LIVE + symbol_line + "\nAction: BUY\n"
+        f"Quantity: 65\nPrice Type: MARKET\nExchange: {exchange}\nProduct: MIS\n"
+        f"Order ID: `{order_id}`\nTime: 10:52:13"
+    )
+
+
+@pytest.fixture
+def this_year(monkeypatch):
+    """The words leave the year out when the expiry is this year's: 2026 here, whatever the clock."""
+    from datetime import date
+
+    from sudarshan.books import telegram_words
+
+    monkeypatch.setattr(telegram_words, "_today", lambda: date(2026, 10, 27), raising=False)
+
+
+def test_an_order_placed_says_its_contract_in_words(alert, this_year):
+    """The line read "Symbol: `NIFTY27OCT2625900CE`" (fails on the old code), where the fill line
+    that follows it on Telegram says "NIFTY 27 OCT 25900 CE". Only that line changes."""
+    message = alert("placeorder", PLACED, {"status": "success", "orderid": "251027000000458"})
+    assert message == _placed("Symbol: NIFTY 27 OCT 25900 CE")
+    future = {**PLACED, "symbol": "BANKNIFTY29DEC26FUT"}
+    message = alert("placeorder", future, {"status": "success", "orderid": "251027000000458"})
+    assert message == _placed("Symbol: BANKNIFTY 29 DEC FUT")
+    next_year = {**PLACED, "symbol": "NIFTY28JAN2725900CE"}
+    message = alert("placeorder", next_year, {"status": "success", "orderid": "251027000000458"})
+    assert message == _placed("Symbol: NIFTY 28 JAN 2027 25900 CE")
+
+
+def test_a_share_and_every_other_alert_keep_their_symbol_as_it_was(alert, this_year):
+    share = {**PLACED, "symbol": "RELIANCE", "exchange": "NSE"}
+    message = alert("placeorder", share, {"status": "success", "orderid": "251027000000458"})
+    assert message == _placed("Symbol: `RELIANCE`", exchange="NSE")
+    smart = alert(
+        "placesmartorder",
+        {**TV_EXIT, "quantity": "65", "position_size": "65"},
+        {"status": "success", "orderid": "251027000000457",
+         "sent": {"action": "BUY", "quantity": 65, "closes": False}},
+    )  # fmt: skip
+    assert "Symbol: `NIFTY27OCT2625900CE`" in smart  # the golden above, unchanged
+    modified = alert("modifyorder", {**PLACED, "orderid": "1", "price": "90"}, {"status": "success"})
+    assert "Symbol: `NIFTY27OCT2625900CE`" in modified
