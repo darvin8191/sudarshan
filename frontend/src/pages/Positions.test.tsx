@@ -17,9 +17,9 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createQueryClient } from '@/app/providers'
-import type { Position } from '@/types/trading'
 import { fakeScreen } from '@/test/screenWidth'
 import { act, render, screen, within } from '@/test/test-utils'
+import type { Position } from '@/types/trading'
 
 const mocks = vi.hoisted(() => ({
   getPositions: vi.fn(),
@@ -228,5 +228,81 @@ describe('Positions chart link', () => {
     expect(
       screen.getByRole('link', { name: `Open chart for ${OPEN_POSITION.symbol} on NFO` })
     ).toHaveAttribute('href', `/trading?symbol=${OPEN_POSITION.symbol}&exchange=NFO`)
+  })
+})
+
+// SUDARSHAN v0.25.0 (owner, 14 Dec): with no filter set and no position, the wide page said
+// "No positions match your filters / Try adjusting or clearing your filters to see results.",
+// sending him to look for a filter that was never set.
+describe('Positions with nothing to show, on a wide screen', () => {
+  const FILTER_WORDS = 'No positions match your filters'
+  const NONE = 'No open positions'
+  const WHAT_SHOWS = 'Positions you take today show here, moving with every tick.'
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.clear()
+    fakeScreen('wide')
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  /** The page as saved before: its grouping and filters, as upstream keeps them. */
+  function saved(prefs: { grouping?: string; product?: string[] }) {
+    localStorage.setItem(
+      'openalgo_positions_prefs',
+      JSON.stringify({
+        grouping: prefs.grouping ?? 'none',
+        filters: { product: prefs.product ?? [], direction: [], exchange: [] },
+      })
+    )
+  }
+
+  async function renderBook(positions: Position[]) {
+    mocks.getPositions.mockResolvedValue({ status: 'success', data: positions })
+    render(<Positions />)
+    // The read has answered once the spinner gives way to the table or its empty state.
+    await screen.findByText(new RegExp(`${NONE}|${FILTER_WORDS}|${positions[0]?.symbol ?? NONE}`))
+  }
+
+  it('THE DEFECT: with no filter set, says there are no open positions and what shows there', async () => {
+    await renderBook([])
+
+    expect(screen.getByText(NONE)).toBeInTheDocument()
+    expect(screen.getByText(WHAT_SHOWS)).toBeInTheDocument()
+    expect(screen.queryByText(FILTER_WORDS)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Try adjusting/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Clear Filters' })).not.toBeInTheDocument()
+  })
+
+  it('says the same with only a grouping chosen, which hides nothing', async () => {
+    saved({ grouping: 'underlying' })
+    await renderBook([])
+
+    expect(screen.getByText(NONE)).toBeInTheDocument()
+    expect(screen.queryByText(FILTER_WORDS)).not.toBeInTheDocument()
+  })
+
+  it('says there is none, not that a filter hides it, when a filter is set and none is open', async () => {
+    saved({ product: ['MIS'] })
+    await renderBook([])
+
+    expect(screen.getByText(NONE)).toBeInTheDocument()
+    expect(screen.queryByText(FILTER_WORDS)).not.toBeInTheDocument()
+  })
+
+  it("keeps upstream's words and Clear Filters when a filter hides every position", async () => {
+    // A pin: upstream's own behaviour, unchanged (it passes before and after).
+    saved({ product: ['MIS'] })
+    mocks.getPositions.mockResolvedValue({ status: 'success', data: [OPEN_POSITION] })
+    render(<Positions />)
+
+    expect(await screen.findByText(FILTER_WORDS)).toBeInTheDocument()
+    expect(
+      screen.getByText('Try adjusting or clearing your filters to see results.')
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Clear Filters' })).toBeInTheDocument()
+    expect(screen.queryByText(NONE)).not.toBeInTheDocument()
   })
 })
