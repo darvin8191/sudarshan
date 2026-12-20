@@ -831,6 +831,53 @@ describe('the closing print after the cash close (review M1, M2)', () => {
     expect(internals(chart).bars.some((bar) => bar.time > dec10(15, 25))).toBe(false)
   })
 
+  it("closes the day's last candle at the closing value on a chart opened after it came, and again for another timeframe (v0.25.0)", async () => {
+    vi.setSystemTime(dec10(16, 10) * 1000)
+    // History's 15:25 candle ends at the 15:29 value; the quote is the closing value.
+    historyReply = () => ({
+      status: 'success',
+      data: [15, 20, 25].map((mi) => ({
+        time: dec10(15, mi),
+        timestamp: dec10(15, mi),
+        open: 25880,
+        high: 25890,
+        low: 25870,
+        close: 25885.85,
+      })),
+    })
+    quoteReply = () => ({ status: 'success', data: { ltp: 25931.5, prev_close: 25840 } })
+    factsReply = (query) => ({
+      status: 'success',
+      data: {
+        day: '2026-12-10',
+        stops_at: null,
+        closing:
+          query.get('symbol') === 'NIFTY'
+            ? { from: dec10(15, 30) * 1000, until: dec10(15, 45) * 1000 }
+            : null,
+      },
+    })
+    const { chart, heard } = mount()
+    latestSocket().accept()
+    await chart.load('NIFTY', 'NSE_INDEX', '5m')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(heard.ticks.at(-1)?.ltp).toBe(25931.5)
+    expect(internals(chart).bars.at(-1)).toMatchObject({
+      time: dec10(15, 25),
+      close: 25931.5,
+      high: 25931.5,
+    })
+    expect(internals(chart).bars.some((bar) => bar.time > dec10(15, 25))).toBe(false)
+    // Built again for another timeframe: the same instrument, no new quote, the same close.
+    await chart.load('NIFTY', 'NSE_INDEX', '5m')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(internals(chart).bars.at(-1)).toMatchObject({ time: dec10(15, 25), close: 25931.5 })
+    // A share with no closing window keeps history's close, whatever its quote says.
+    await chart.load('TCS', 'NSE', '5m')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(internals(chart).bars.at(-1)).toMatchObject({ time: dec10(15, 25), close: 25885.85 })
+  })
+
   it("calls an index's values after 15:30 its closing value and never says Real-time then (v0.25.0)", async () => {
     vi.setSystemTime(dec10(15, 29, 20) * 1000)
     factsReply = () => ({
