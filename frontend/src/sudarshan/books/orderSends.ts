@@ -9,24 +9,106 @@
  * (`books/sent.ts`). An answer that may have reached the broker is
  * "not confirmed", never "failed": a second exit would reverse the position.
  * `refresh` is the caller's own book read.
+ *
+ * v0.25.0: in Analyze mode the sandbox says each result in a toast of its own as well
+ * (`analyzer_update`, hooks/useSocket.ts), so the trader read a modify, a cancel and an Exit
+ * twice, the Exit's contract in two forms. An answer from the sandbox (its `mode`) is said here
+ * in the sandbox's words and with its toast's id (books/sandboxToast.ts), so it shows once,
+ * whichever comes first; no answer at all keeps a toast of its own. Words only: what is sent and
+ * what each returns are unchanged.
  */
 import { tradingApi } from '@/api/trading'
 import { units } from '@/sudarshan/books/cards/format'
-import { spokenContract } from '@/sudarshan/watchlist/rows'
 import type { Order, Position } from '@/types/trading'
 import { showToast } from '@/utils/toast'
+import {
+  APP_EXIT_STRATEGY,
+  changeSentToast,
+  contractOf,
+  type SandboxRequest,
+  type SandboxToast,
+  sandboxOrderToast,
+  sandboxRefusal,
+  sandboxToastId,
+} from './sandboxToast'
 import {
   answerBody,
   answeredHeld,
   type HeldOutcome,
   heldText,
   refusalReason,
+  sentOrderId,
   sentOrderIds,
   stillPlacing,
   thrownOutcome,
   withoutCode,
 } from './sendOutcome'
 import type { SendOutcome, SentAnswer } from './sent'
+
+type Category = 'orders' | 'positions'
+type Style = 'success' | 'info' | 'warning' | 'error'
+
+/** Whether an answer is the sandbox's own (Analyze mode), which its event says too. */
+function fromSandbox(body: unknown): boolean {
+  return (
+    typeof body === 'object' && body !== null && (body as { mode?: unknown }).mode === 'analyze'
+  )
+}
+
+/** One toast, with the id another sender of the same result shares and a line under it. */
+function say(style: Style, text: string, category: Category, id?: string, detail?: string) {
+  if (id || detail) {
+    showToast[style](text, category, {
+      ...(id ? { id } : {}),
+      ...(detail ? { description: detail } : {}),
+    })
+  } else showToast[style](text, category)
+}
+
+/** A sandbox answer's toast, as the sandbox's own event says it (books/sandboxToast.ts). */
+function sayAsSandbox(said: SandboxToast, style: Style, category: Category, id?: string) {
+  say(said.style ?? style, said.text, category, id, said.detail)
+}
+
+/**
+ * A refusal the sandbox gave, as its event says it (the contract in words under it) and with that
+ * toast's id. False, having said nothing, when the answer is not the sandbox's or gave no reason.
+ */
+function sayRefusedAsSandbox(
+  request: SandboxRequest,
+  body: unknown,
+  reason: string | null,
+  category: Category
+): boolean {
+  if (!reason || !fromSandbox(body)) return false
+  const said = sandboxRefusal(request, { message: reason })
+  if (!said) return false
+  sayAsSandbox(said, 'error', category, sandboxToastId(request))
+  return true
+}
+
+/** The id an answer the app could not confirm shares with the sandbox's own toast for it. */
+function heldId(request: SandboxRequest, outcome: HeldOutcome, body: unknown): string | undefined {
+  // With no answer at all, the sandbox's toast may be the answer that never came: its own toast.
+  return outcome === 'unconfirmed' && fromSandbox(body) ? sandboxToastId(request) : undefined
+}
+
+/**
+ * The request blueprints/orders.py's close route sends the sandbox for this Exit in Analyze mode,
+ * as far as its toast reads it.
+ */
+function exitRequest(position: Position): SandboxRequest {
+  return {
+    api_type: 'placesmartorder',
+    strategy: APP_EXIT_STRATEGY,
+    symbol: position.symbol,
+    exchange: position.exchange,
+    product: position.product,
+    pricetype: 'MARKET',
+    quantity: '0',
+    position_size: '0',
+  }
+}
 
 /** Exit one position at market: the Positions page's Close. */
 export async function closePositionSend(
@@ -39,36 +121,55 @@ export async function closePositionSend(
       position.exchange,
       position.product
     )
+    const request = exitRequest(position)
     if (response.status === 'success') {
       // SUDARSHAN: says what was sent, from the position, in the confirmation's words; the
       // server's sentence read "BUY Order Placed ... Qty: 0" for a long being sold.
+      // v0.25.0: the contract as every toast names it (contractInWords), and in Analyze mode
+      // the sandbox's own words and toast (an answer naming no order says it sent nothing).
       const held = Number(position.quantity) || 0
-      const contract = spokenContract(position.symbol, position.exchange)
-      showToast.success(
-        held === 0
-          ? `Exit sent: ${contract}`
-          : `Exit sent: ${held > 0 ? 'sell' : 'buy'} ${units(Math.abs(held))} ${contract}`,
-        'positions'
-      )
+      const side = held > 0 ? 'SELL' : 'BUY'
+      const sent = { action: side, quantity: Math.abs(held), closes: true }
+      const said = fromSandbox(response)
+        ? sandboxOrderToast(
+            request,
+            sentOrderId(response) && held ? { ...response, sent } : response
+          )
+        : null
+      if (said) sayAsSandbox(said, 'success', 'positions', sandboxToastId(request))
+      else {
+        const contract = contractOf(position)
+        showToast.success(
+          held === 0
+            ? `Exit sent: ${contract}`
+            : `Exit sent: ${side.toLowerCase()} ${units(Math.abs(held))} ${contract}`,
+          'positions'
+        )
+      }
       refresh()
       // The orders this placed are the exit's own, not any other on its side.
       return { outcome: 'sent', orderids: sentOrderIds(response) }
     }
     const held = answeredHeld(response)
     if (held) {
-      showToast.warning(heldText('exit', held, response), 'positions')
+      say('warning', heldText('exit', held, response), 'positions', heldId(request, held, response))
       refresh()
       return held
     }
     showToast.error(response.message || 'Failed to close position', 'positions')
   } catch (err) {
     const outcome = thrownOutcome(err)
+    const body = answerBody(err)
+    const request = exitRequest(position)
     if (outcome !== 'refused') {
-      showToast.warning(heldText('exit', outcome, answerBody(err)), 'positions')
+      say('warning', heldText('exit', outcome, body), 'positions', heldId(request, outcome, body))
       refresh()
       return outcome
     }
-    showToast.error(refusalReason(err) ?? 'Failed to close position', 'positions')
+    const reason = refusalReason(err)
+    if (!sayRefusedAsSandbox(request, body, reason, 'positions')) {
+      showToast.error(reason ?? 'Failed to close position', 'positions')
+    }
     // An earlier exit for it is still being placed (the app's 409): that one holds the row.
     if (stillPlacing(err)) return 'placing'
   }
@@ -99,29 +200,38 @@ export async function cancelOrderSend(
   refresh: () => void,
   gone?: AbortSignal
 ): Promise<SendOutcome> {
+  // v0.25.0: the cancel as the sandbox's event names it, for the one toast they share.
+  const request: SandboxRequest = { api_type: 'cancelorder', orderid }
   try {
     const response = await tradingApi.cancelOrder(orderid)
     if (response.status === 'success') {
+      const said = fromSandbox(response) ? sandboxOrderToast(request, response) : null
+      if (said) sayAsSandbox(said, 'success', 'orders', sandboxToastId(request))
       // A sentence, never the order's id (v0.23.0 phone review L8): the row itself says which.
-      showToast.success('Cancel sent. The order shows as cancelled once Orders has it.', 'orders')
+      else
+        showToast.success('Cancel sent. The order shows as cancelled once Orders has it.', 'orders')
       readSoon(refresh, gone)
       return 'sent'
     }
     const held = answeredHeld(response)
     if (held) {
-      showToast.warning(heldText('cancel', held, response), 'orders')
+      say('warning', heldText('cancel', held, response), 'orders', heldId(request, held, response))
       readSoon(refresh, gone)
       return held
     }
     showToast.error(response.message || 'Failed to cancel order', 'orders')
   } catch (error) {
     const outcome = thrownOutcome(error)
+    const body = answerBody(error)
     if (outcome !== 'refused') {
-      showToast.warning(heldText('cancel', outcome, answerBody(error)), 'orders')
+      say('warning', heldText('cancel', outcome, body), 'orders', heldId(request, outcome, body))
       readSoon(refresh, gone)
       return outcome
     }
-    showToast.error(refusalReason(error) ?? 'Failed to cancel order', 'orders')
+    const reason = refusalReason(error)
+    if (!sayRefusedAsSandbox(request, body, reason, 'orders')) {
+      showToast.error(reason ?? 'Failed to cancel order', 'orders')
+    }
   }
   return 'refused'
 }
@@ -156,38 +266,57 @@ export async function modifyOrderSend(
   const pt = form.pricetype
   const sendsPrice = pt === 'LIMIT' || pt === 'SL'
   const sendsTrigger = pt === 'SL' || pt === 'SL-M'
+  const body = {
+    symbol: order.symbol,
+    exchange: order.exchange,
+    action: order.action,
+    product: order.product,
+    pricetype: pt,
+    quantity: form.quantity,
+    ...(sendsPrice && { price: form.price }),
+    ...(sendsTrigger && { trigger_price: form.trigger_price }),
+  }
+  // v0.25.0: the change as the sandbox's event names it, for the one toast they share.
+  const request: SandboxRequest = { api_type: 'modifyorder', orderid: order.orderid, ...body }
 
   try {
-    const response = await tradingApi.modifyOrder(order.orderid, {
-      symbol: order.symbol,
-      exchange: order.exchange,
-      action: order.action,
-      product: order.product,
-      pricetype: pt,
-      quantity: form.quantity,
-      ...(sendsPrice && { price: form.price }),
-      ...(sendsTrigger && { trigger_price: form.trigger_price }),
-    })
+    const response = await tradingApi.modifyOrder(order.orderid, body)
     if (response.status === 'success') {
-      showToast.success(`Order modified: ${order.orderid}`, 'orders')
+      // v0.25.0: the order as it now stands ("Order modified: <id>" before), in Analyze mode in
+      // the sandbox's own words and toast.
+      const said = fromSandbox(response) ? sandboxOrderToast(request, response) : null
+      if (said) sayAsSandbox(said, 'success', 'orders', sandboxToastId(request))
+      else {
+        const sent = changeSentToast(request)
+        say('success', sent.text, 'orders', undefined, sent.detail)
+      }
       readSoon(refresh, gone)
       return 'sent'
     }
     const held = answeredHeld(response)
     if (held) {
-      showToast.warning(heldText('modify', held, response), 'orders')
+      say('warning', heldText('modify', held, response), 'orders', heldId(request, held, response))
       readSoon(refresh, gone)
       return held
     }
     showToast.error(withoutCode(response.message) || 'Failed to modify order', 'orders')
   } catch (error) {
     const outcome = thrownOutcome(error)
+    const answer = answerBody(error)
     if (outcome !== 'refused') {
-      showToast.warning(heldText('modify', outcome, answerBody(error)), 'orders')
+      say(
+        'warning',
+        heldText('modify', outcome, answer),
+        'orders',
+        heldId(request, outcome, answer)
+      )
       readSoon(refresh, gone)
       return outcome
     }
-    showToast.error(withoutCode(refusalReason(error)) || 'Failed to modify order', 'orders')
+    const reason = withoutCode(refusalReason(error))
+    if (!sayRefusedAsSandbox(request, answer, reason, 'orders')) {
+      showToast.error(reason || 'Failed to modify order', 'orders')
+    }
   }
   return 'refused'
 }

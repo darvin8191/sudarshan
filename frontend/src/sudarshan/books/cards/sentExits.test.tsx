@@ -787,7 +787,7 @@ describe('l: the wide table', () => {
     await settle()
     expect(api.closePosition).toHaveBeenCalledTimes(1)
     expect(toast.success).toHaveBeenCalledWith(
-      'Exit sent: sell 130 NIFTY 27 OCT 25900 CE',
+      'Exit sent: sell 130 NIFTY 25,900 CE · 27 Oct',
       'positions'
     )
   })
@@ -811,7 +811,7 @@ describe('l: the wide table', () => {
     expect(api.closePosition).toHaveBeenCalledTimes(1)
     expect(api.closePosition).toHaveBeenLastCalledWith(PUT.symbol, 'NFO', 'NRML')
     expect(toast.success).toHaveBeenCalledWith(
-      'Exit sent: buy 1,050 BANKNIFTY 27 OCT 57500 PE',
+      'Exit sent: buy 1,050 BANKNIFTY 57,500 PE · 27 Oct',
       'positions'
     )
   })
