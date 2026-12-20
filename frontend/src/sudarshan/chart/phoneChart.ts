@@ -49,6 +49,7 @@ import { watchIstDay } from '@/lib/trading/dayWatch'
 import { instrumentSessionFor } from '@/lib/trading/instrumentSession'
 import { lookbackDays } from '@/lib/trading/intervals'
 import {
+  type ClosingWindow,
   HistoryResync,
   insertLiveBar,
   LiveBarBuilder,
@@ -246,6 +247,10 @@ export class PhoneChart {
   private streamed = false
   /** SUDARSHAN (review M3): when the loaded contract stops trading today, epoch ms, from the server. */
   private stopsAt: number | null = null
+  /** SUDARSHAN (v0.25.0): today's closing window of the loaded instrument, from the server. */
+  private closingWindow: ClosingWindow | null = null
+  /** SUDARSHAN (v0.25.0): the newest price shown and its time (UTC seconds), stream or quote. */
+  private lastPrice: { ltp: number; time: number } | null = null
   /** Stops the watch for the date in India to change (review N3). */
   private dayWatch: (() => void) | null = null
   private destroyed = false
@@ -370,6 +375,8 @@ export class PhoneChart {
       this.unsubscribe()
       this.streamed = false
       this.stopsAt = null
+      this.closingWindow = null
+      this.lastPrice = null
     }
     this.sym = { symbol, exchange }
     this.interval = apiInterval(chip)
@@ -1326,6 +1333,10 @@ export class PhoneChart {
         if (this.destroyed || ticket !== this.ticket || !found) return
         // A closing print after the cash close goes to the day's last candle.
         if (builder && this.builder === builder) builder.setClosing(found.closing)
+        // SUDARSHAN (v0.25.0): an index's values after it are its closing value, never Real-time.
+        this.status.setClosing(isQuoteOnly(exchange) ? found.closing : null)
+        this.closingWindow = found.closing
+        this.closeFromLastPrice()
         if (found.stopsAt === null) {
           if (this.stopsAt !== null) {
             this.stopsAt = null
@@ -1382,7 +1393,7 @@ export class PhoneChart {
     const quote = await this.quote(symbol, exchange)
     if (ticket !== this.ticket || this.destroyed) return
     const ltp = typeof quote?.ltp === 'number' && quote.ltp > 0 ? quote.ltp : null
-    if (ltp !== null && !this.streamed)
+    if (ltp !== null && !this.streamed) {
       this.cb.onTick({
         ltp,
         time: null,
@@ -1391,6 +1402,9 @@ export class PhoneChart {
         polled: true,
         ...(typeof quote?.oi === 'number' && quote.oi > 0 ? { oi: quote.oi } : {}),
       })
+      this.lastPrice = { ltp, time: this.frames.clock.nowSec() }
+      this.closeFromLastPrice()
+    }
     if (quote && ltp !== null && !needsPreviousClose(quote.prev_close, ltp)) {
       this.cb.onPrevClose?.(quote.prev_close as number)
       return
@@ -1495,7 +1509,34 @@ export class PhoneChart {
     // feeds carry it before the open and after the close: not yesterday's.
     if (tick.prevClose && !needsPreviousClose(tick.prevClose, tick.ltp))
       this.cb.onPrevClose?.(tick.prevClose)
-    this.onPrice({ ...tick, polled: false })
+    // SUDARSHAN (v0.25.0): an index is computed, never traded, so it has no count of its own, as
+    // its quotes already say (`pollQuote`). The proxy hands its LTP subscription the frames of a
+    // Quote one too, whose day count is 0 and never rises; taken as a count, it read every closing
+    // value after 15:30 as an auction's book, and the day's last candle kept the 15:29 value.
+    const quoted = this.sym !== null && isQuoteOnly(this.sym.exchange)
+    this.onPrice({
+      ...tick,
+      ...(quoted ? { dayVolume: undefined, ltq: undefined } : {}),
+      polled: false,
+    })
+  }
+
+  /**
+   * SUDARSHAN (v0.25.0): a chart opened, or built again for another timeframe, after the day's
+   * closing print came: history's last candle ends at the 15:29 trade, and the price shown since
+   * is the closing one. It closes that candle as the print itself would have, once.
+   */
+  private closeFromLastPrice(): void {
+    const last = this.lastPrice
+    const window = this.closingWindow
+    const builder = this.builder
+    if (!last || !window || !builder || last.time < window.from) return
+    const update = builder.onTick({
+      time: Math.min(last.time, window.until),
+      price: last.ltp,
+      polled: true,
+    })
+    if (update) this.applyLiveBar(update)
   }
 
   private onPrice(tick: {
@@ -1508,6 +1549,7 @@ export class PhoneChart {
     polled: boolean
   }): void {
     const at = Date.now()
+    this.lastPrice = { ltp: tick.ltp, time: tick.time ?? this.frames.clock.nowSec() }
     this.status.noteTick(tick.time ?? undefined, !tick.polled, tick.tradeTime)
     this.cb.onTick({
       ltp: tick.ltp,

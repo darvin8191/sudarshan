@@ -158,6 +158,36 @@ describe('the closing print after the cash close (review M1, M2)', () => {
     expect(plain.onTick({ time: at(date, '15:39:41'), price: 26031.5 })).toBeNull()
   })
 
+  it.each([
+    ...LAST,
+    ['D', '00:00'],
+  ])('Thu 10 Dec, %s: after 15:45 an index value changes no candle and opens none, however many come (v0.25.0)', (interval, last) => {
+    const date = '2026-12-10'
+    const index = new LiveBarBuilder({ interval, session: nse(date), closing: windowOf(date) })
+    index.seed(
+      { time: at(date, last), open: 26000, high: 26010, low: 25990, close: 26005 },
+      at(date, '15:29:30')
+    )
+    index.onTick({ time: at(date, '15:29:59'), price: 26004, tradeTime: at(date, '15:29:59') })
+    // The closing value, sent twice in the window as NSE sends it.
+    index.onTick({ time: at(date, '15:43:00'), price: 26031, tradeTime: at(date, '15:43:00') })
+    index.onTick({ time: at(date, '15:44:49'), price: 26031.5, tradeTime: at(date, '15:44:49') })
+    const closed = index.current()
+    expect(closed).toMatchObject({ time: at(date, last), close: 26031.5, high: 26031.5 })
+    // Values after the window, a few seconds apart, would read as a market trading: not today.
+    for (const [moment, price] of [
+      ['15:45:10', 26090],
+      ['15:45:40', 25950],
+      ['15:46:05', 26100],
+    ] as const)
+      expect(
+        index.onTick({ time: at(date, moment), price, tradeTime: at(date, moment) }),
+        `${moment} moves nothing`
+      ).toBeNull()
+    expect(index.current()).toEqual(closed)
+    expect(index.onClock(at(date, '15:50:00'))).toBeNull()
+  })
+
   it.each(
     LAST
   )('Fri 4 Dec, %s: no window, and the print inside the session is a trade as before', (interval) => {
