@@ -935,6 +935,14 @@ export default function Positions() {
             </div>
           ) : error ? (
             <div className="text-center py-12 text-muted-foreground">{error}</div>
+          ) : positions.length === 0 ? (
+            // SUDARSHAN v0.25.0: an empty book says so, as the phone's cards do; the filter words
+            // below only when a filter hid a position (owner, 14 Dec: they showed with none set).
+            <EmptyState
+              icon={ChartCandlestick}
+              title="No open positions"
+              description="Positions you take today show here, moving with every tick."
+            />
           ) : filteredPositions.length === 0 ? (
             <EmptyState
               icon={ChartCandlestick}
