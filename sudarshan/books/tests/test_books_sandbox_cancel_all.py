@@ -17,7 +17,6 @@ conftest) with a seeded symbol master and a fixed quote; no test opens a connect
 from __future__ import annotations
 
 import os
-import warnings
 from datetime import datetime
 from decimal import Decimal
 
@@ -33,18 +32,6 @@ CAPITAL = Decimal("10000000.00")
 _prepared = False
 
 
-def _green_socket():
-    """eventlet's green socket class, which patching the plain socket does not cover; None when
-    eventlet is not installed (it is only in the production server's packages)."""
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")  # eventlet warns that it is deprecated
-            from eventlet.greenio.base import GreenSocket
-    except ImportError:
-        return None
-    return GreenSocket
-
-
 def _refuse_outside(address) -> None:
     host = address[0] if isinstance(address, tuple) else None
     if host is not None and host not in ("127.0.0.1", "::1", "localhost"):
@@ -55,48 +42,42 @@ def _refuse_outside(address) -> None:
 def _no_outside_connection(monkeypatch):
     """Nothing here may reach another host: every proxy setting is dropped (the session's proxy
     listens on this machine and forwards anywhere), and a connect to anything but this machine is
-    refused before it is made, from a plain socket or from eventlet's green one."""
+    refused before it is made. eventlet's green socket, which this guard would not cover, is never
+    in play: the process is not monkey-patched (asserted; the suite runs eventlet only in a
+    subprocess), and no instance is started here."""
     import socket
 
+    from utils.runtime import is_monkey_patched
+
+    assert not is_monkey_patched("socket"), "a green socket would pass this guard"
     for name in [n for n in os.environ if n.lower().endswith("_proxy")]:
         monkeypatch.delenv(name)
-    sockets = [socket.socket]
-    green = _green_socket()
-    if green is not None:
-        sockets.append(green)
-    for kind in sockets:
-        real_connect, real_connect_ex = kind.connect, kind.connect_ex
+    real_connect, real_connect_ex = socket.socket.connect, socket.socket.connect_ex
 
-        def connect(self, address, _real=real_connect):
-            _refuse_outside(address)
-            return _real(self, address)
+    def connect(self, address):
+        _refuse_outside(address)
+        return real_connect(self, address)
 
-        def connect_ex(self, address, _real=real_connect_ex):
-            _refuse_outside(address)
-            return _real(self, address)
+    def connect_ex(self, address):
+        _refuse_outside(address)
+        return real_connect_ex(self, address)
 
-        monkeypatch.setattr(kind, "connect", connect)
-        monkeypatch.setattr(kind, "connect_ex", connect_ex)
+    monkeypatch.setattr(socket.socket, "connect", connect)
+    monkeypatch.setattr(socket.socket, "connect_ex", connect_ex)
 
 
 def test_the_guard_refuses_an_outside_host():
     import socket
 
+    from utils.runtime import is_monkey_patched
+
     assert not [n for n in os.environ if n.lower().endswith("_proxy")]
+    assert not is_monkey_patched("socket")
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as outside:
         with pytest.raises(ConnectionRefusedError):
             outside.connect(("1.1.1.1", 443))
         with pytest.raises(ConnectionRefusedError):
             outside.connect_ex(("1.1.1.1", 443))
-    kind = _green_socket()
-    if kind is None:
-        return
-    green = kind(socket.AF_INET, socket.SOCK_STREAM)
-    try:
-        with pytest.raises(ConnectionRefusedError):
-            green.connect(("1.1.1.1", 443))
-    finally:
-        green.close()
 
 
 def _prepare() -> None:
