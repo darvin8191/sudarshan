@@ -120,6 +120,31 @@ export function heldSheetWords(
 }
 
 /**
+ * What a ticket opened on one contract starts with, on a screen with no sheet before its ticket
+ * (the chart's Buy and Sell, the wide option chain, the terminal's chart and chain panel): the
+ * product that holds the contract when it is held in one product, else `fresh`, and the line that
+ * says what is held. `fresh` is the ticket's own rule (`ticketProduct`) unless the screen keeps a
+ * pick of its own (the terminal's product switch); a held contract opens in its product whatever
+ * was picked. Decided as the ticket opens, never changed under it. Under no book: `fresh`, no line.
+ */
+export function heldTicket(
+  book: HeldBook | null,
+  symbol: string,
+  exchange: string,
+  fresh: Product | undefined = ticketProduct(exchange)
+): { product: Product | undefined; note: string | undefined } {
+  const marks = book?.marks.get(keyOf(symbol, exchange))
+  const product = heldProduct(marks, exchange)
+  // Held in two products, the ticket opens as a fresh one does: the line names a pick of the
+  // screen's own as picked, not as usual.
+  const picked = product === null && fresh !== ticketProduct(exchange) ? fresh : undefined
+  const note = book
+    ? heldSheetWords([{ side: null, exchange, marks, ...(picked ? { picked } : {}) }], book.unread)
+    : null
+  return { product: product ?? fresh, note: note ?? undefined }
+}
+
+/**
  * How long after a Place the positions are read again for what is held: the books' own wait for
  * the broker's book to show a fill (`CONFIRM_MS`). With the push connection down no order event
  * comes, so this read is what moves the mark.

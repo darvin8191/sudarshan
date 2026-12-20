@@ -49,6 +49,10 @@ import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
 import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
 // SUDARSHAN M11.1 (v0.25.0): on a phone the phone's chain opens instead of this table.
 import { phoneChainPath, phoneWidthNow } from '@/sudarshan/options/phoneChain'
+// SUDARSHAN M8.2 (v0.25.0): the one ticket rule, and the positions it reads for what is held.
+import { heldTicket } from '@/sudarshan/ticket/held'
+import type { Product } from '@/sudarshan/ticket/productPref'
+import { useHeldTickets } from '@/sudarshan/ticket/useHeldTickets'
 import type { BarDataSource, BarStyle, ColumnKey, OptionStrike } from '@/types/option-chain'
 import { COLUMN_DEFINITIONS } from '@/types/option-chain'
 import { showToast } from '@/utils/toast'
@@ -625,6 +629,12 @@ export default function OptionChain() {
 
 function WideOptionChain() {
   const { apiKey } = useAuthStore()
+  // SUDARSHAN M8.2 (v0.25.0): the positions are read as the phone chain reads them (when the page
+  // opens, after an order event, on a reconnect and on return; never on a timer), so a contract
+  // held in one product opens its ticket in it and the ticket says so (`ticket/held.ts`).
+  const held = useHeldTickets({ apiKey: apiKey || null, enabled: !!apiKey })
+  const heldBook = useRef(held.book)
+  heldBook.current = held.book
   const {
     toolsFnoExchanges: fnoExchanges,
     defaultToolsFnoExchange: defaultFnoExchange,
@@ -679,6 +689,9 @@ function WideOptionChain() {
     quantity: number
     lotSize: number
     tickSize: number
+    // SUDARSHAN M8.2 (v0.25.0): the product it opens in, and what is held of it.
+    product?: Product
+    note?: string
   } | null>(null)
 
   // Re-sync exchange when broker capabilities load asynchronously
@@ -842,6 +855,10 @@ function WideOptionChain() {
   }
 
   const handlePlaceOrder = useCallback((params: PlaceOrderParams) => {
+    // SUDARSHAN M8.2 (v0.25.0): the ticket rule of every screen, not upstream's NRML: a contract
+    // held in one product opens in it; any other with the product last picked for its segment on
+    // this device, else MIS. Decided as the ticket opens, never changed under it.
+    const opens = heldTicket(heldBook.current, params.symbol, params.exchange)
     setOrderDialog({
       open: true,
       symbol: params.symbol,
@@ -850,6 +867,8 @@ function WideOptionChain() {
       quantity: params.lotSize,
       lotSize: params.lotSize,
       tickSize: params.tickSize,
+      product: opens.product,
+      note: opens.note,
     })
   }, [])
 
@@ -1229,6 +1248,10 @@ function WideOptionChain() {
         quantity={orderDialog?.quantity}
         lotSize={orderDialog?.lotSize}
         tickSize={orderDialog?.tickSize}
+        // SUDARSHAN M8.2 (v0.25.0): the ticket rule's product and line; a Place is read back.
+        product={orderDialog?.product}
+        heldNote={orderDialog?.note}
+        {...held.ticket}
         strategy="OptionChain"
       />
     </div>
