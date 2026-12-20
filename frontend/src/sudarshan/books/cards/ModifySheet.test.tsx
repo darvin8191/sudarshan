@@ -59,6 +59,7 @@ import {
   settleModifyMarks,
   stepped,
   useModifyMarks,
+  waitWords,
 } from './ModifySheet'
 
 const CALL = 'NIFTY08DEC2625900CE'
@@ -426,6 +427,53 @@ describe('the modify sheet', () => {
     render(<Page order={STOP} />)
     await step('Trigger price up by 0.05')
     expect(send()).toHaveTextContent('Modify order in the sandbox')
+  })
+})
+
+describe('why the button waits (v0.24.0 phone review L1, at 320 px with Larger text)', () => {
+  const waitingLine = () => within(sheet()).queryByTestId('modify-hint')
+
+  it('names the boxes the order has, in one short line', () => {
+    expect(waitWords(true, true)).toBe('Change the trigger, price or quantity first.')
+    expect(waitWords(true, false)).toBe('Change the trigger or quantity first.')
+    expect(waitWords(false, true)).toBe('Change the price or quantity first.')
+    expect(waitWords(false, false)).toBe('Change the quantity first.')
+  })
+
+  it('sits under the Quantity row, before the foot, and describes the button it holds back', async () => {
+    render(<Page order={STOP} />)
+    await step('Trigger price up by 0.05')
+    const line = waitingLine() as HTMLElement
+    expect(line).toHaveTextContent('Change the trigger, price or quantity first.')
+    expect(send()).toBeDisabled()
+    expect(send().getAttribute('aria-describedby')?.split(' ')).toContain(line.id)
+    // Right after the Quantity row, in its own group: before the foot and its button.
+    const plus = await step('Quantity up by 1 lot (65)')
+    expect(plus.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(line.compareDocumentPosition(send()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(line.parentElement?.contains(box('Quantity'))).toBe(true)
+  })
+
+  it('names a limit order’s two boxes, and goes once a figure is changed', async () => {
+    const tap = userEvent.setup()
+    render(<Page order={LIMIT} />)
+    await step('Price up by 0.05')
+    expect(waitingLine()).toHaveTextContent('Change the price or quantity first.')
+    await tap.click(await step('Price up by 0.05'))
+    expect(waitingLine()).toBeNull()
+    expect(send()).toBeEnabled()
+    expect(send()).not.toHaveAttribute('aria-describedby')
+  })
+
+  it('is not said while a change of the order is on its way: the foot says that', async () => {
+    noteModifyHeld(false, STOP, 'unanswered')
+    render(<Page order={STOP} />)
+    await step('Trigger price up by 0.05')
+    expect(within(sheet()).getByTestId('modify-unconfirmed')).toHaveTextContent(
+      /^Change not confirmed: no answer came/
+    )
+    expect(waitingLine()).toBeNull()
+    expect(send()).toBeDisabled()
   })
 })
 

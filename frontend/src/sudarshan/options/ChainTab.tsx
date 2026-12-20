@@ -9,7 +9,7 @@ import type { TickDirection } from '@/sudarshan/watchlist/rows'
 import { ChainRow, type ChainView, rowSignature } from './ChainRow'
 import { SpotChange } from './Header'
 import type { ChainModel } from './model'
-import { PickBar } from './PickBar'
+import { PickBar, useFoldedBar } from './PickBar'
 import { MAX_PICKS, type Pick, picksText, readPicks } from './payoff'
 import { clockTime } from './TimedRefresh'
 import type { LiveChain } from './useChainModel'
@@ -50,16 +50,36 @@ export interface ChainContext {
  * rows' own columns. Once the chain is scrolled it sticks below the app's header, and below the
  * picked legs' bar when there is one (`top`), never under either: the chain opens scrolled to the
  * money, where the header is out of sight. Its words wrap rather than run off a narrow screen.
+ * Below 360 px with Larger text (`tight`) it gives up the space between its lines, as the picked
+ * legs' bar folds there (v0.24.0 phone review L6): every pixel there is the rows'.
  */
-function ChainBar({ context, dim, top }: { context: ChainContext; dim: boolean; top: number }) {
+function ChainBar({
+  context,
+  dim,
+  top,
+  tight,
+}: {
+  context: ChainContext
+  dim: boolean
+  top: number
+  tight: boolean
+}) {
   const { spot } = context
   return (
     <div
       data-chain-bar="true"
       style={{ top }}
-      className="sticky z-10 flex flex-col gap-0.5 rounded-[0.875rem] border bg-card px-2 pt-1 pb-0.5 shadow-[var(--shadow-card)]"
+      className={cn(
+        'sticky z-10 flex flex-col rounded-[0.875rem] border bg-card px-2 shadow-[var(--shadow-card)]',
+        tight ? 'pt-0.5 pb-px' : 'gap-0.5 pt-1 pb-0.5'
+      )}
     >
-      <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm leading-tight">
+      <p
+        className={cn(
+          'flex flex-wrap items-center gap-x-2 text-sm leading-tight',
+          !tight && 'gap-y-0.5'
+        )}
+      >
         <span className="font-bold whitespace-nowrap">
           {context.underlying}{' '}
           <span data-chain-spot="true" className={cn('tabular-nums', dim && GREY_TEXT)}>
@@ -78,7 +98,10 @@ function ChainBar({ context, dim, top }: { context: ChainContext; dim: boolean; 
       </p>
       <p
         aria-hidden="true"
-        className="grid grid-cols-[minmax(0,1fr)_5.25rem_minmax(0,1fr)] text-xs font-bold text-[color:var(--text-tertiary)]"
+        className={cn(
+          'grid grid-cols-[minmax(0,1fr)_5.25rem_minmax(0,1fr)] text-xs font-bold text-[color:var(--text-tertiary)]',
+          tight && 'leading-tight'
+        )}
       >
         <span>CALL</span>
         <span className="text-center">STRIKE</span>
@@ -218,6 +241,7 @@ export function ChainTab({
   // N15.3: the bar sticks below the app's header and, when legs are picked, below their bar,
   // whose height is measured: it wraps with the text size and the number of legs.
   const under = useHeaderHeight()
+  const tight = useFoldedBar()
   const section = useRef<HTMLElement>(null)
   const pickedShown = onCombine !== undefined && picks.length > 0
   const [picked, setPicked] = useState(0)
@@ -283,7 +307,12 @@ export function ChainTab({
             onCombine={onCombine}
           />
         ))}
-      <ChainBar context={context} dim={dim} top={under + (pickedShown ? picked : 0)} />
+      <ChainBar
+        context={context}
+        dim={dim}
+        top={under + (pickedShown ? picked : 0)}
+        tight={tight}
+      />
       {heldUnread && (
         <p data-held-note="true" className="text-xs font-semibold text-[color:var(--warning-text)]">
           Your positions could not be read, so a strike you hold may not be marked. Check Positions.

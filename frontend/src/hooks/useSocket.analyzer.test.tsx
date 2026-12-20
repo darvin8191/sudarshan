@@ -258,9 +258,14 @@ describe('a sandbox order in a trader words (v0.25.0, 14 Dec Analyze session)', 
     expect(world.toast.success.mock.calls).toEqual([
       [
         'Sandbox: stop changed, sell 130 NIFTY 25,900 CE · 15 Dec if the price falls to 80.00, limit 79.20',
+        // v0.25.0: one toast with the page's own answer to the change (books/orderSends.ts).
+        { id: `sandbox-change:${ORDER_ID}` },
       ],
       // The cancel's event names no contract, so its order id follows, small, as the only clue.
-      ['Sandbox: order cancelled', { description: `Order ID ${ORDER_ID}` }],
+      [
+        'Sandbox: order cancelled',
+        { id: `sandbox-cancel:${ORDER_ID}`, description: `Order ID ${ORDER_ID}` },
+      ],
     ])
   })
 
@@ -388,12 +393,23 @@ describe('a sandbox order in a trader words (v0.25.0, 14 Dec Analyze session)', 
       id: 'sandbox-refusal:NFO:NIFTY28MAR2420800CE:BUY:150',
       description: 'NIFTY 20,800 CE · 28 Mar 2024',
     })
-    // A refusal of anything but a plain order keeps a toast of its own.
+    // A cancel's refusal shares one toast with the page's own answer to that cancel (v0.25.0,
+    // books/orderSends.ts), keyed on its order, never with a placed order's.
     fireAnalyzer(
       { api_type: 'cancelorder', orderid: ORDER_ID },
       { status: 'error', message: 'This order was already cancelled.', mode: 'analyze' }
     )
-    expect(world.toast.error).toHaveBeenLastCalledWith('This order was already cancelled.')
+    expect(world.toast.error).toHaveBeenLastCalledWith('This order was already cancelled.', {
+      id: `sandbox-cancel:${ORDER_ID}`,
+    })
+    // Anything else but a plain order keeps a toast of its own.
+    fireAnalyzer(
+      { api_type: 'placesmartorder', strategy: 'TradingView', symbol: CALL, exchange: 'NFO' },
+      { status: 'error', message: 'The kill switch is on.', mode: 'analyze' }
+    )
+    expect(world.toast.error).toHaveBeenLastCalledWith('The kill switch is on.', {
+      description: 'NIFTY 25,900 CE · 15 Dec',
+    })
   })
 })
 
@@ -479,5 +495,194 @@ describe('a sandbox exit and a refusal naming its contract (v0.25.0)', () => {
     const [text, more] = onlyToast('error')
     expect(text).toBe('No open position found for NIFTY 25,900 CE · 15 Dec')
     expect(more).toBeUndefined()
+  })
+})
+
+describe('one toast for one result, and none that says what did not happen (v0.25.0)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-14T11:43:00+05:30') })
+  })
+  afterEach(() => vi.useRealTimers())
+
+  /** The app's own Exit as blueprints/orders.py's close route sends it in Analyze mode. */
+  const APP_EXIT = {
+    api_type: 'placesmartorder',
+    strategy: 'UI Exit Position',
+    exchange: 'NFO',
+    symbol: CALL,
+    action: 'BUY',
+    product_type: 'NRML',
+    pricetype: 'MARKET',
+    quantity: '0',
+    price: '0',
+    trigger_price: '0',
+    disclosed_quantity: '0',
+    position_size: '0',
+  }
+
+  it("shares the app's own Exit's toast with the page's answer to it, keyed on its position", () => {
+    renderHook(() => useSocket(), { wrapper })
+    fireAnalyzer(APP_EXIT, {
+      status: 'success',
+      orderid: ORDER_ID,
+      sent: { action: 'SELL', quantity: 130, closes: true },
+    })
+    // The page says the same words with this id (books/orderSends.test.ts).
+    expect(world.toast.success).toHaveBeenCalledWith(
+      'Sandbox: exit placed, sell 130 NIFTY 25,900 CE · 15 Dec at market',
+      { id: `sandbox-exit:NFO:${CALL}:NRML` }
+    )
+  })
+
+  it('REVIEW M2: a TradingView exit alert from flat never reads "exit placed"', () => {
+    // The v0.25.0 phone review's probe (frontend/src/review/sandboxToast.review.test.tsx): as
+    // services/place_smart_order_service.py passes it on in Analyze mode, the alert's request
+    // (apikey removed, api_type added) and the sandbox's answer, with no "sent" (nothing went).
+    renderHook(() => useSocket(), { wrapper })
+    fireAnalyzer(
+      {
+        api_type: 'placesmartorder',
+        strategy: 'TradingView',
+        symbol: CALL,
+        exchange: 'NFO',
+        action: 'SELL',
+        quantity: '65',
+        position_size: '0',
+        product: 'NRML',
+        pricetype: 'MARKET',
+        price: '0',
+        trigger_price: '0',
+      },
+      {
+        status: 'success',
+        message: 'No open position found. Not placing exit order.',
+        mode: 'analyze',
+      }
+    )
+    const all = [
+      ...world.toast.success.mock.calls,
+      ...world.toast.info.mock.calls,
+      ...world.toast.error.mock.calls,
+    ].map((call) => String(call[0]))
+    expect(all.join(' | ')).not.toMatch(/exit placed|order placed/)
+    // The sandbox's own sentence, in the info style, and which contract it was about.
+    const [text, more] = onlyToast('info')
+    expect(text).toBe('No open position found. Not placing exit order.')
+    expect(more).toEqual({ description: 'NIFTY 25,900 CE · 15 Dec' })
+  })
+
+  it("says the app's own Exit from flat in the sandbox's words, once with the page's answer", () => {
+    renderHook(() => useSocket(), { wrapper })
+    fireAnalyzer(APP_EXIT, {
+      status: 'success',
+      message: 'No OpenPosition Found. Not placing Exit order.',
+      mode: 'analyze',
+    })
+    expect(world.toast.info).toHaveBeenCalledWith(
+      'No OpenPosition Found. Not placing Exit order.',
+      { id: `sandbox-exit:NFO:${CALL}:NRML`, description: 'NIFTY 25,900 CE · 15 Dec' }
+    )
+    expect(world.toast.success).not.toHaveBeenCalled()
+  })
+
+  it('REVIEW L4: a split order none of whose orders went is a refusal, never green', () => {
+    renderHook(() => useSocket(), { wrapper })
+    // The server answers success even then (services/split_order_service.py).
+    fireAnalyzer(
+      {
+        api_type: 'splitorder',
+        symbol: CALL,
+        exchange: 'NFO',
+        action: 'BUY',
+        quantity: 1300,
+        splitsize: 650,
+        pricetype: 'MARKET',
+        product: 'MIS',
+      },
+      {
+        status: 'success',
+        mode: 'analyze',
+        results: [
+          { status: 'error', message: 'Insufficient funds. Add funds and try again.' },
+          { status: 'error', message: 'Insufficient funds. Add funds and try again.' },
+        ],
+      }
+    )
+    const [text, more] = onlyToast('error')
+    expect(text).toBe(
+      'Sandbox: split order not placed, buy 1,300 NIFTY 25,900 CE · 15 Dec at market'
+    )
+    expect(more).toEqual({
+      description: 'No order was placed: Insufficient funds. Add funds and try again.',
+    })
+  })
+
+  it("counts Cancel all in the Orders page's words, once with its answer", () => {
+    // It showed the sandbox's sentence beside the page's "Successfully canceled 2 orders".
+    renderHook(() => useSocket(), { wrapper })
+    fireAnalyzer(
+      { api_type: 'cancelallorder' },
+      {
+        status: 'success',
+        message: '2 orders cancelled.',
+        canceled_orders: ['S1', 'S2'],
+        failed_cancellations: [],
+        mode: 'analyze',
+      }
+    )
+    expect(world.toast.success).toHaveBeenCalledWith('2 orders cancelled.', {
+      id: 'sudarshan-cancel-all-result',
+    })
+  })
+
+  it('says Cancel all with nothing working in a neutral style, never as a success', () => {
+    renderHook(() => useSocket(), { wrapper })
+    fireAnalyzer(
+      { api_type: 'cancelallorder' },
+      {
+        status: 'success',
+        message: 'No open orders to cancel',
+        canceled_orders: [],
+        failed_cancellations: [],
+        mode: 'analyze',
+      }
+    )
+    const [text, more] = onlyToast('info')
+    expect(text).toBe('No working orders to cancel.')
+    expect(more).toEqual({ id: 'sudarshan-cancel-all-result' })
+  })
+
+  it('says a Cancel all that left an order working as a refusal, and its break in one toast', () => {
+    renderHook(() => useSocket(), { wrapper })
+    fireAnalyzer(
+      { api_type: 'cancelallorder' },
+      {
+        status: 'success',
+        message: '1 order cancelled; 1 could not be cancelled. Check Orders for it.',
+        canceled_orders: ['S1'],
+        failed_cancellations: [{ orderid: 'S2', message: 'This order was already cancelled.' }],
+        mode: 'analyze',
+      }
+    )
+    fireAnalyzer(
+      { api_type: 'cancelallorder' },
+      {
+        status: 'error',
+        message:
+          "Cancel all is not confirmed: some cancels may have gone through. Check the orders' status before cancelling again.",
+        mode: 'analyze',
+      }
+    )
+    expect(world.toast.success).not.toHaveBeenCalled()
+    expect(world.toast.error.mock.calls).toEqual([
+      [
+        '1 order cancelled; 1 could not be cancelled. Check Orders for it.',
+        { id: 'sudarshan-cancel-all-result' },
+      ],
+      [
+        "Cancel all is not confirmed: some cancels may have gone through. Check the orders' status before cancelling again.",
+        { id: 'sudarshan-cancel-all-result' },
+      ],
+    ])
   })
 })
