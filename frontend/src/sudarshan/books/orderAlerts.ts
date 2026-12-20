@@ -5,6 +5,7 @@ import { killSwitchCancelled } from '@/sudarshan/risk/killSwitch'
 import { showToast } from '@/utils/toast'
 import { type ChimeKind, playChime, unlockSoundOnFirstTap } from './chime'
 import { cancelAllTargets, notePushedFrame, reasonOf } from './orderFold'
+import { contractOf } from './sandboxToast'
 import { istTime } from './time'
 
 /**
@@ -93,7 +94,10 @@ export function describeOrderUpdate(
   const average = amount(frame.average_price)
   const sandbox = frame.mode === 'analyze' || frame.mode === 'analyzer'
   const side = text(frame.action).toUpperCase()
-  const symbol = text(frame.symbol)
+  // SUDARSHAN v0.25.0: the contract as the order ticket's title names it ("NIFTY 25,900 CE ·
+  // 15 Dec"), in Live and in the sandbox alike; a share or an index keeps its symbol. It read
+  // "Filled · BUY 130 NIFTY15DEC2625900CE", a code, right after the sandbox's toast in words.
+  const symbol = contractOf({ symbol: text(frame.symbol), exchange: text(frame.exchange) })
   const order = (withQuantity: boolean) =>
     [side, withQuantity && quantity > 0 ? units(quantity) : '', symbol || `order ${orderid}`]
       .filter(Boolean)

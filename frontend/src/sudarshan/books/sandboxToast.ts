@@ -85,9 +85,10 @@ function toast(sentence: string, detail?: string): SandboxToast {
 
 /**
  * The request's contract as the order ticket's title names it ("NIFTY 25,900 CE · 15 Dec"), a
- * share or an index by its symbol; '' when it names none.
+ * share or an index by its symbol; '' when it names none. The in-app order alerts name an
+ * `order_update` frame's contract with it too (books/orderAlerts.ts).
  */
-function contractOf(request: SandboxRequest): string {
+export function contractOf(request: Pick<SandboxRequest, 'symbol' | 'exchange'>): string {
   const symbol = text(request.symbol)
   return symbol ? (contractInWords(symbol, text(request.exchange).toUpperCase()) ?? symbol) : ''
 }
