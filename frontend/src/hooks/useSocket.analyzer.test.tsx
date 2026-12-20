@@ -73,16 +73,19 @@ describe('a refused order in Analyze mode', () => {
     analyzerUpdate('NIFTY17NOV2825200CE', 'Daily loss limit reached: new orders are locked.')
     // v0.12.0 review L6: the sentence is still alone on the first line; the symbol is the second,
     // so a refused TradingView alert says which order it was.
+    // v0.25.0: with the id it shares with the order ticket's own toast for the same refusal.
     expect(world.toast.error).toHaveBeenCalledWith(
       'Daily loss limit reached: new orders are locked.',
-      { description: 'NIFTY17NOV2825200CE' }
+      { id: 'sandbox-refusal::NIFTY17NOV2825200CE:BUY:', description: 'NIFTY17NOV2825200CE' }
     )
   })
 
   it('does not repeat a symbol the sentence already names', () => {
     renderHook(() => useSocket(), { wrapper })
     analyzerUpdate('SBIN', 'SBIN is not allowed for trading today.')
-    expect(world.toast.error).toHaveBeenCalledWith('SBIN is not allowed for trading today.')
+    expect(world.toast.error).toHaveBeenCalledWith('SBIN is not allowed for trading today.', {
+      id: 'sandbox-refusal::SBIN:BUY:',
+    })
   })
 
   it('names the symbol under a refusal that came as an order notification', () => {
@@ -100,12 +103,13 @@ describe('a refused order in Analyze mode', () => {
   it('names the symbol only when the server gave no sentence', () => {
     renderHook(() => useSocket(), { wrapper })
     analyzerUpdate('SBIN', '')
-    expect(world.toast.error).toHaveBeenCalledWith('SBIN')
+    expect(world.toast.error).toHaveBeenCalledWith('SBIN', { id: 'sandbox-refusal::SBIN:BUY:' })
   })
 
   it('shows the sentence alone when the order names no symbol, still in the error style', () => {
     renderHook(() => useSocket(), { wrapper })
     analyzerUpdate(undefined, 'The kill switch is on.')
+    // v0.25.0: no shared toast for an order that names no contract; the ticket's always does.
     expect(world.toast.error).toHaveBeenCalledWith('The kill switch is on.')
   })
 })
@@ -341,12 +345,55 @@ describe('a sandbox order in a trader words (v0.25.0, 14 Dec Analyze session)', 
       { status: 'error', message: 'UDAPI1150: The order quantity is above the freeze limit.' }
     )
     expect(world.toast.error.mock.calls).toEqual([
-      ['Quantity must be in multiples of lot size 65', { description: 'NIFTY 25,900 CE · 15 Dec' }],
+      [
+        'Quantity must be in multiples of lot size 65',
+        {
+          id: 'sandbox-refusal:NFO:NIFTY15DEC2625900CE:BUY:60',
+          description: 'NIFTY 25,900 CE · 15 Dec',
+        },
+      ],
       [
         'The order quantity is above the freeze limit.',
-        { description: 'NIFTY 25,900 CE · 15 Dec' },
+        {
+          id: 'sandbox-refusal:NFO:NIFTY15DEC2625900CE:BUY:65',
+          description: 'NIFTY 25,900 CE · 15 Dec',
+        },
       ],
     ])
+  })
+
+  it("shares one toast with the order ticket's own answer to a refused order", () => {
+    // It showed the sentence twice: the ticket's toast and this one (v0.25.0). The request as
+    // place_order_service passes it on: the schema's reading of the ticket's order (a whole
+    // quantity, a missing price as 0), and no api_type. The ticket's toast for the same refusal
+    // carries this id (components/trading/PlaceOrderDialog.test.tsx).
+    renderHook(() => useSocket(), { wrapper })
+    fireAnalyzer(
+      {
+        strategy: 'chart-trading',
+        exchange: 'NFO',
+        symbol: 'NIFTY28MAR2420800CE',
+        action: 'BUY',
+        quantity: 150,
+        pricetype: 'MARKET',
+        product: 'NRML',
+        price: 0.0,
+        trigger_price: 0.0,
+        disclosed_quantity: 0,
+        underlying_ltp: null,
+      },
+      { status: 'error', message: 'Quantity must be in multiples of lot size 75', mode: 'analyze' }
+    )
+    expect(world.toast.error).toHaveBeenCalledWith('Quantity must be in multiples of lot size 75', {
+      id: 'sandbox-refusal:NFO:NIFTY28MAR2420800CE:BUY:150',
+      description: 'NIFTY 20,800 CE · 28 Mar 2024',
+    })
+    // A refusal of anything but a plain order keeps a toast of its own.
+    fireAnalyzer(
+      { api_type: 'cancelorder', orderid: ORDER_ID },
+      { status: 'error', message: 'This order was already cancelled.', mode: 'analyze' }
+    )
+    expect(world.toast.error).toHaveBeenLastCalledWith('This order was already cancelled.')
   })
 })
 

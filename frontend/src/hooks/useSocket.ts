@@ -12,7 +12,7 @@ import { installOrderAlerts, noteAppCancelEvent } from '@/sudarshan/books/orderA
 // SUDARSHAN TD6: a GTT set or changed in the sandbox says so, never "Order Placed".
 import { gttToast } from '@/sudarshan/books/protect/protect'
 // SUDARSHAN v0.25.0: a sandbox order's toast in a trader's words, the contract in words.
-import { sandboxOrderToast, sandboxRefusal } from '@/sudarshan/books/sandboxToast'
+import { refusalToastId, sandboxOrderToast, sandboxRefusal } from '@/sudarshan/books/sandboxToast'
 // SUDARSHAN M6.9: Exit all's result shows once, whoever speaks first.
 import { EXIT_ALL_TOAST } from '@/sudarshan/books/sendOutcome'
 import { acquireSharedSocket, releaseSharedSocket } from '@/sudarshan/books/sharedSocket'
@@ -360,6 +360,8 @@ export function useSocket() {
         data.response.status === 'success'
           ? gttToast(data.request as unknown as Record<string, unknown>)
           : null
+      // SUDARSHAN: the id of a toast another sender of the same result shares.
+      let toastId = gtt?.id
 
       if (data.response.status === 'error') {
         // SUDARSHAN: the server's own sentence and nothing in front of it, neither "Error:" (it
@@ -369,6 +371,13 @@ export function useSocket() {
         const refused = sandboxRefusal(data.request, data.response)
         message = refused?.text ?? ''
         detail = refused?.detail
+        // SUDARSHAN v0.25.0: a plain order's refusal shares one toast with the order ticket's own
+        // answer to it (books/sandboxToast.ts), which said the same sentence a second time. Only
+        // an order that names its contract: two of the engine's own updates naming none would
+        // otherwise take one toast between them.
+        if ((!apiType || apiType === 'placeorder') && data.request.symbol) {
+          toastId = refusalToastId(data.request)
+        }
       } else if (isPassiveMonitoring) {
         // SUDARSHAN v0.25.0: a read is not an order; a status read said "Order Placed - ID: ...".
         return
@@ -411,7 +420,7 @@ export function useSocket() {
       }
 
       if (message) {
-        showCategoryToast(type, message, 'analyzer', gtt?.id, detail)
+        showCategoryToast(type, message, 'analyzer', toastId, detail)
       }
     })
 

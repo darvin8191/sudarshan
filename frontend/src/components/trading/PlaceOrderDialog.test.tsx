@@ -8,10 +8,12 @@
 
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { tradingApi } from '@/api/trading'
+import { useThemeStore } from '@/stores/themeStore'
 import { setNumberGrouping } from '@/sudarshan/dashboard/numberStyle'
 import { noteKillSwitch, resetKillSwitchForTests } from '@/sudarshan/risk/killSwitch'
+import { TICKET_NOT_SENT } from '@/sudarshan/ticket/ticketFailure'
 import { act, fireEvent, render, screen, userEvent, waitFor } from '@/test/test-utils'
 import { showToast } from '@/utils/toast'
 import { MarketDepthPanel } from './MarketDepthPanel'
@@ -104,7 +106,17 @@ describe('PlaceOrderDialog', () => {
     const button = screen.getByRole('button', { name: 'Place BUY Order' })
     expect(button).toBeEnabled()
     await userEvent.click(button)
-    await waitFor(() => expect(onSuccess).toHaveBeenCalledWith('ORD-3'))
+    // SUDARSHAN v0.25.0: with the order as it was sent, for a caller's own words.
+    await waitFor(() =>
+      expect(onSuccess).toHaveBeenCalledWith('ORD-3', {
+        symbol: 'NIFTY28MAR2420800CE',
+        exchange: 'NFO',
+        action: 'BUY',
+        quantity: 150,
+        pricetype: 'MARKET',
+        product: 'NRML',
+      })
+    )
   })
 
   it('keeps the API post disabled without a key in the auth store', () => {
@@ -156,7 +168,17 @@ describe('PlaceOrderDialog', () => {
     const onSuccess = vi.fn()
     render(<PlaceOrderDialog {...nifty} place={place} onSuccess={onSuccess} />)
     await userEvent.click(screen.getByRole('button', { name: 'Place BUY Order' }))
-    await waitFor(() => expect(onSuccess).toHaveBeenCalledWith('ORD-1'))
+    // SUDARSHAN v0.25.0: with the order as it was sent, for a caller's own words.
+    await waitFor(() =>
+      expect(onSuccess).toHaveBeenCalledWith('ORD-1', {
+        symbol: 'NIFTY28MAR2420800CE',
+        exchange: 'NFO',
+        action: 'BUY',
+        quantity: 150,
+        pricetype: 'MARKET',
+        product: 'NRML',
+      })
+    )
     expect(place).toHaveBeenCalledWith({
       symbol: 'NIFTY28MAR2420800CE',
       exchange: 'NFO',
@@ -229,7 +251,17 @@ describe('PlaceOrderDialog', () => {
     const onSuccess = vi.fn()
     render(<PlaceOrderDialog {...nifty} onSuccess={onSuccess} />)
     await userEvent.click(screen.getByRole('button', { name: 'Place BUY Order' }))
-    await waitFor(() => expect(onSuccess).toHaveBeenCalledWith('ORD-2'))
+    // SUDARSHAN v0.25.0: with the order as it was sent, for a caller's own words.
+    await waitFor(() =>
+      expect(onSuccess).toHaveBeenCalledWith('ORD-2', {
+        symbol: 'NIFTY28MAR2420800CE',
+        exchange: 'NFO',
+        action: 'BUY',
+        quantity: 150,
+        pricetype: 'MARKET',
+        product: 'NRML',
+      })
+    )
     expect(placeOrder).toHaveBeenCalledWith(
       expect.objectContaining({
         apikey: 'test-api-key',
@@ -274,6 +306,107 @@ describe('PlaceOrderDialog', () => {
 
 // SUDARSHAN v0.13.0 review H1 and M2: what the ticket shows on a phone. None of it changes what
 // the ticket sends (the tests above pin that).
+// SUDARSHAN v0.25.0: a refused ticket showed its sentence twice in Analyze mode (the ticket's toast
+// and the sandbox's), and the catch showed Upstox's code, or the transport's status line.
+describe('PlaceOrderDialog: a refusal is said once, without an error code', () => {
+  const failed = (status: number, data: unknown) =>
+    Object.assign(new Error(`Request failed with status code ${status}`), {
+      isAxiosError: true,
+      response: { status, data },
+    })
+  const place = () => userEvent.click(screen.getByRole('button', { name: 'Place BUY Order' }))
+  const shown = () => vi.mocked(showToast.error).mock.calls.map((call) => call[0])
+
+  beforeEach(() => {
+    placeOrder.mockReset()
+    vi.mocked(showToast.error).mockClear()
+    storedApiKey = 'test-api-key'
+  })
+  afterEach(() => useThemeStore.setState({ appMode: 'live' }))
+
+  it("shows a refusal's reason without Upstox's code, and never a status line", async () => {
+    placeOrder.mockRejectedValueOnce(
+      failed(400, {
+        status: 'error',
+        message: 'UDAPI1150: The order quantity is above the freeze limit.',
+      })
+    )
+    const onError = vi.fn()
+    render(<PlaceOrderDialog {...nifty} onError={onError} />)
+    await place()
+    const reason = 'The order quantity is above the freeze limit.'
+    await waitFor(() => expect(onError).toHaveBeenCalledWith(reason, 'refused'))
+    expect(showToast.error).toHaveBeenCalledWith(reason, 'orders')
+
+    // A gate in front of the app said no with a page of its own: no reason, and no status line.
+    placeOrder.mockRejectedValueOnce(failed(403, '<html><body>Forbidden</body></html>'))
+    await place()
+    await waitFor(() => expect(onError).toHaveBeenLastCalledWith(TICKET_NOT_SENT, 'refused'))
+    expect(showToast.error).toHaveBeenLastCalledWith(TICKET_NOT_SENT, 'orders')
+    for (const text of shown()) expect(text).not.toMatch(/status code|UDAPI|\b4\d\d\b/)
+  })
+
+  it("in Analyze mode, says a refusal as the sandbox's toast does and shares that toast", async () => {
+    useThemeStore.setState({ appMode: 'analyzer' })
+    placeOrder.mockRejectedValueOnce(
+      failed(400, {
+        status: 'error',
+        message: 'Quantity must be in multiples of lot size 75',
+        mode: 'analyze',
+      })
+    )
+    const onError = vi.fn()
+    render(<PlaceOrderDialog {...nifty} onError={onError} />)
+    await place()
+    await waitFor(() =>
+      expect(onError).toHaveBeenCalledWith(
+        'Quantity must be in multiples of lot size 75',
+        'refused'
+      )
+    )
+    // The id the sandbox's own toast for this refusal carries (hooks/useSocket.ts): one toast.
+    expect(showToast.error).toHaveBeenCalledTimes(1)
+    expect(showToast.error).toHaveBeenCalledWith(
+      'Quantity must be in multiples of lot size 75',
+      'orders',
+      {
+        id: 'sandbox-refusal:NFO:NIFTY28MAR2420800CE:BUY:150',
+        description: 'NIFTY 20,800 CE · 28 Mar 2024',
+      }
+    )
+  })
+
+  it('in Analyze mode, shares the toast for an answer not confirmed, never for no answer', async () => {
+    useThemeStore.setState({ appMode: 'analyzer' })
+    placeOrder.mockRejectedValueOnce(
+      failed(500, {
+        status: 'error',
+        message: 'This order is not confirmed: it may have gone through.',
+        mode: 'analyze',
+      })
+    )
+    render(<PlaceOrderDialog {...nifty} />)
+    await place()
+    await waitFor(() =>
+      expect(showToast.error).toHaveBeenCalledWith(
+        'This order is not confirmed: it may have reached the sandbox. Check Orders before placing it again.',
+        'orders',
+        { id: 'sandbox-refusal:NFO:NIFTY28MAR2420800CE:BUY:150' }
+      )
+    )
+    placeOrder.mockRejectedValueOnce(
+      Object.assign(new Error('timeout exceeded'), { isAxiosError: true, code: 'ECONNABORTED' })
+    )
+    await place()
+    await waitFor(() =>
+      expect(showToast.error).toHaveBeenLastCalledWith(
+        'No answer came for this order: it may still have reached the sandbox. Check Orders before placing it again.',
+        'orders'
+      )
+    )
+  })
+})
+
 describe('PlaceOrderDialog on a phone', () => {
   const comesBefore = (first: Element, second: Element) =>
     Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING)
