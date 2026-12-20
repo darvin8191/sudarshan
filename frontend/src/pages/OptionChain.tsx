@@ -48,7 +48,7 @@ import type { TickDirection } from '@/sudarshan/books/prices'
 import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
 import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
 // SUDARSHAN M11.1 (v0.25.0): on a phone the phone's chain opens instead of this table.
-import { phoneChainPath, phoneWidthNow } from '@/sudarshan/options/phoneChain'
+import { phoneChainPath, phoneWidthNow, WIDE_ON_PURPOSE } from '@/sudarshan/options/phoneChain'
 // SUDARSHAN M8.2 (v0.25.0): the one ticket rule, and the positions it reads for what is held.
 import { heldTicket } from '@/sudarshan/ticket/held'
 import type { Product } from '@/sudarshan/ticket/productPref'
@@ -671,6 +671,8 @@ function WideOptionChain() {
     const rest = new URLSearchParams(searchParams)
     rest.delete('exchange')
     rest.delete('underlying')
+    // SUDARSHAN M11.1 (v0.25.0): opened on a phone, it stays there: a reload is not sent away.
+    if (phoneWidthNow()) rest.set(WIDE_ON_PURPOSE, '1')
     setSearchParams(rest, { replace: true })
   }, [searchParams, setSearchParams])
   const [underlyings, setUnderlyings] = useState<string[]>(

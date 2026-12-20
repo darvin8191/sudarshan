@@ -178,11 +178,15 @@ describe('OptionChain on a phone-width screen', () => {
     expect(screen.queryByText('the phone chain')).toBeNull()
   })
 
-  it('keeps the wide table for an exchange the phone chain has none for', async () => {
+  it('keeps the wide table for an exchange the phone chain has none for, a reload included', async () => {
     fakeScreen('phone')
     route('/optionchain?exchange=MCX&underlying=CRUDEOIL')
     await waitFor(() => expect(chain.getUnderlyings).toHaveBeenCalled())
     expect(screen.queryByText('the phone chain')).toBeNull()
+    // The spent link leaves the word that keeps the table, so a reload is not sent away.
+    await waitFor(() =>
+      expect(screen.getByTestId('where')).toHaveTextContent(/^\/optionchain\?wide=1$/)
+    )
   })
 
   it('keeps the wide table on a wide screen', async () => {
