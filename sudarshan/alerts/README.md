@@ -435,7 +435,10 @@ decrypting it with the Fernet key OpenAlgo derives from `API_KEY_PEPPER` and `FE
   message says how many could not be listed), at most 200 stop orders wait out the trigger check,
   one proxy message is at most 1 MiB and at most 64 wait to be read. Memory limit 256 MB.
 - **On stop** (SIGTERM, a deploy): the stream closes cleanly within a second, waiting alerts get
-  5 s to go out (the Position lines too, after them; what is left is written in the journal). A crash loses only alerts that were waiting to be sent (claimed, so never sent
+  5 s to go out (the Position lines too, after them; what is left is written in the journal). A
+  look at the books already under way after a fill finishes inside those 5 s, and its "Order left
+  working" notice and Position line go or are counted in that journal line; no look starts after
+  the stop. A crash loses only alerts that were waiting to be sent (claimed, so never sent
   twice); normally that is less than a second's worth. The next start reads the order book.
 
 ## On the server

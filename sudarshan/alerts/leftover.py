@@ -399,6 +399,7 @@ class LeftoverDesk:
         #: said for the rest of it, and nothing more is kept (review M1's left part).
         self._full: date | None = None
         self._wake = asyncio.Event()
+        self._closing = False
         self.throttle = Throttle(300.0)
         self.stats = {"looks": 0, "told": 0, "not_checked": 0, "unread": 0, "held": 0}
 
@@ -508,9 +509,19 @@ class LeftoverDesk:
         today = self.clock().astimezone(IST).date()
         return {**self.stats, "waiting": len(self._due), "lines_off_today": self._full == today}
 
+    def close(self) -> None:
+        """At a stop (v0.25.0 review L2): no look starts from now. One already reading the books
+        finishes and queues its lines; the lanes' flushes wait for it while ``busy``."""
+        self._closing = True
+        self._wake.set()
+
+    def busy(self) -> bool:
+        """A look is reading the books: its lines may still be queued."""
+        return bool(self._looking)
+
     async def run(self) -> None:
-        """Look when a noted instrument is due, until cancelled."""
-        while True:
+        """Look when a noted instrument is due, until cancelled or closed."""
+        while not self._closing:
             self._wake.clear()
             now = time.monotonic()
             ready = {key: look for key, look in self._due.items() if look.at <= now}
