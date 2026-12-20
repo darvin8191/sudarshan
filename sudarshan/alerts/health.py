@@ -22,7 +22,9 @@ while order alerts are off. Counts only: nothing TRINETRA wrote.
 
 ``leftover_desk`` (M5.20) is the leftover desk's counts (``LeftoverDesk.health``): looks made after
 fills, notices told, looks where what is held could not be worked out, looks where the books could
-not be read, and instruments waiting for a look; null before the desk is built. Counts only.
+not be read, instruments waiting for a look, Position lines said (``held``), and whether those lines
+are off for the rest of the day (``lines_off_today``: more than 2,000 orders filled today, N17.1);
+null before the desk is built. Counts only.
 
 ``night_hours`` (M10.9, M20.4) says the owner's night hours in words, from alerts.env: "Night hours
 22:30 to 07:00: TRINETRA's messages that can wait are sent at 07:00.", that there are none, or why

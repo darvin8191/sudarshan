@@ -50,6 +50,13 @@ before the fills or after them (v0.24.0 review L3: long 65 MIS and short 65 NRML
 closed, read as "New position: ..., you are now short 65" of a short held all along), nor in
 Analyze mode.
 
+Bounded, and never a wrong line past the bound (review M1's left part): the fills known and the
+working orders in doubt are kept up to MAX_HEARD a day. One forgotten to make room would be
+counted again from nothing (a part-filled order filling later read as all new: "Position turned
+long" of a long), so past it no Position line is said for the rest of the day, nothing more is
+kept, and the log says so once (``lines_off_today`` on /health). The lane that sends the lines
+keeps at most one a contract and MAX_PENDING in all, and says when it drops one.
+
 A look that read the books and was not waiting for them to take a fill makes what they show
 filled the base (v0.24.0 review M1), whether it said a line or not: a later fill counts only what
 is new. Else a fill the desk never knew (a part fill before a restart whose trade book could not
@@ -94,8 +101,16 @@ TOLD_KINDS = ("filled", "part", "part_cancelled", "rejected")
 LEFTOVER, EXCESS, HELD = "leftover", "excess", "held"
 #: Instruments waiting for a look or being looked at, and fill moments remembered, at most. A
 #: further look is never refused: it takes the place its instrument kept while it was looked at.
+#: MAX_HEARD also bounds the day's fills known and the working orders in doubt (N17.1): past it no
+#: Position line is said until the next day, since one forgotten would be counted again.
 MAX_WAITING = 200
 MAX_HEARD = 2000
+#: The log's words when the day's fills pass MAX_HEARD (review M1's left part).
+LINES_OFF = (
+    "More than %d orders filled today: the line saying what a fill left of its position is off "
+    "until tomorrow, as this service can no longer count them all. Open Positions in the app to "
+    "see what is held."
+)
 _FINAL = ("complete", "rejected", "cancelled")
 _TIME_FORMATS = (
     "%Y-%m-%d %H:%M:%S",
@@ -380,6 +395,9 @@ class LeftoverDesk:
         #: Review M1: working orders whose fill the re-sync could not read, until a look reads it.
         self._doubt: OrderedDict[str, str] = OrderedDict()
         self._day: date | None = None
+        #: The day the fills known (or the orders in doubt) passed MAX_HEARD: no Position line is
+        #: said for the rest of it, and nothing more is kept (review M1's left part).
+        self._full: date | None = None
         self._wake = asyncio.Event()
         self.throttle = Throttle(300.0)
         self.stats = {"looks": 0, "told": 0, "not_checked": 0, "unread": 0, "held": 0}
@@ -429,10 +447,13 @@ class LeftoverDesk:
             self._doubt.pop(order_id, None)  # its fill as the books show it is known now
         elif update.state == "working":
             self._new_day()
+            if self._full == self._day:
+                return
+            if order_id not in self._doubt and len(self._doubt) >= MAX_HEARD:
+                self._lines_off()  # a doubt forgotten would let its fill be counted whole
+                return
             self._doubt[order_id] = key
             self._doubt.move_to_end(order_id)
-            while len(self._doubt) > MAX_HEARD:
-                self._doubt.popitem(last=False)
 
     def _new_day(self) -> None:
         """Today's fills only: at the first word of a new day, nothing of yesterday is known."""
@@ -450,13 +471,18 @@ class LeftoverDesk:
         for an order in doubt, or whose product is not read, moves what cannot be said (review M1,
         L3)."""
         self._new_day()
+        if self._full == self._day:
+            return  # past the day's cap: nothing is said, so nothing more is kept
         before = self._known.get(order_id, (key, 0))[1]
         if filled <= before:
             return
+        if order_id not in self._known and len(self._known) >= MAX_HEARD:
+            # A fill forgotten to make room would be counted again from 0 (a part fill's order
+            # filling later read as all new): what fills left could not be said truly any more.
+            self._lines_off()
+            return
         self._known[order_id] = (key, filled)
         self._known.move_to_end(order_id)
-        while len(self._known) > MAX_HEARD:
-            self._known.popitem(last=False)
         if side is not None:
             sign = None if order_id in self._doubt else {"BUY": 1, "SELL": -1}.get(side)
             moved = self._moved.get(key, {})
@@ -469,8 +495,18 @@ class LeftoverDesk:
     def _known_of(self, key: str) -> dict[str, int]:
         return {order_id: filled for order_id, (k, filled) in self._known.items() if k == key}
 
+    def _lines_off(self) -> None:
+        """Review M1's left part: past MAX_HEARD a day, no Position line until the next day. What
+        was kept goes (memory stays bounded), and the log says so once a day."""
+        self._full = self._day
+        self._known.clear()
+        self._moved.clear()
+        self._doubt.clear()
+        log.warning(LINES_OFF, MAX_HEARD)
+
     def health(self) -> dict:
-        return {**self.stats, "waiting": len(self._due)}
+        today = self.clock().astimezone(IST).date()
+        return {**self.stats, "waiting": len(self._due), "lines_off_today": self._full == today}
 
     async def run(self) -> None:
         """Look when a noted instrument is due, until cancelled."""

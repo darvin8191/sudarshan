@@ -474,9 +474,17 @@ class PositionLane:
         for alert in alerts:
             self._pending.pop(alert.key, None)  # the instrument's newest line, in its new place
             self._pending[alert.key] = (alert, until)
+        dropped = 0
         while len(self._pending) > MAX_PENDING:
             self._pending.popitem(last=False)
-            self.stats["dropped"] += 1
+            dropped += 1
+        if dropped:  # never quietly (review M1's left part): counted on /health and logged
+            self.stats["dropped"] += dropped
+            self.throttle(
+                logging.WARNING, "full",
+                "%d lines saying what fills left of their positions are not sent: more than %d "
+                "contracts' lines waited at once", dropped, MAX_PENDING,
+            )  # fmt: skip
         if self._pending:
             self._wake.set()
 

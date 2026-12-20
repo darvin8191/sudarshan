@@ -659,6 +659,89 @@ def test_a_working_order_whose_fill_the_resync_could_not_read_is_in_doubt(tmp_pa
     asyncio.run(scenario())
 
 
+# ---- review M1's left part: past the day's 2,000 fills, bounded and never a wrong line ---------
+A_PART = [Alert("a1", "part", 65, "Part filled: ...", ist(2026, 10, 21, 10, 40))]
+A_DONE = [Alert("a1", "filled", 130, "Filled: ...", ist(2026, 10, 21, 10, 40))]
+A_BOOKS = books([position(quantity=130, day_buy=130, day_sell=0)],
+                [order("a1", "complete", "BUY", "10:00:00", quantity=130)],
+                [trade("a1"), trade("a1")])  # fmt: skip
+
+
+def _other(order_id: str, strike: int) -> dict:
+    return update(order_id, symbol=f"NIFTY21OCT26{strike}CE")
+
+
+def test_past_the_days_cap_no_position_line_is_said_and_nothing_more_is_kept(
+    tmp_path, quick_looks, monkeypatch, caplog
+):
+    """With a cap of 2 fills known a day: a1 part-fills 65 of 130 (known), b1 and c1 fill on two
+    other contracts, so c1 passes the cap; a1 then fills the rest. The old code forgot a1 to make
+    room for c1, counted its 130 as all new and said "Position turned long: ..., you now hold
+    130" of a position that was 65 long before (truth: larger). Now, past the cap, nothing is
+    said for the rest of the day, nothing more is kept, the log says so once and /health shows
+    it; the next day the lines come back."""
+    monkeypatch.setattr(leftover, "MAX_HEARD", 2)
+
+    async def scenario():
+        read = Reads(A_BOOKS)
+        desk, queued = _desk(tmp_path, read)
+        desk.note(update("a1", "open", quantity=130, filled_quantity=65), A_PART)
+        desk.note(_other("b1", 26000), FILL)
+        desk.note(_other("c1", 26100), FILL)
+        desk.note(update("a1", quantity=130, filled_quantity=130), A_DONE)
+        await _run(desk, lambda: desk.stats["looks"] >= 1)  # one look reads all three
+        said = [alert.line for alert in queued if alert.kind == "held"]
+        state = (said, len(desk._known), dict(desk._moved), desk.health()["lines_off_today"])
+        desk.note(_other("d1", 26200), FILL)  # still today: nothing kept
+        kept_after = len(desk._known)
+        desk.clock.start = ist(2026, 10, 22, 9, 20)  # the next day
+        assert desk.health()["lines_off_today"] is False
+        desk.read = Reads(books([position(quantity=65, day_buy=65, day_sell=0)], [ENTRY],
+                                [trade_row("e1")]))  # fmt: skip
+        desk.note(update("e1"), [Alert("e1", "filled", 65, "Filled: ...", FILL[0].at)])
+        await _run(desk, lambda: any(a.kind == "held" for a in queued[len(said):]))
+        desk.store.close()
+        return state, kept_after, [alert.line for alert in queued if alert.kind == "held"]
+
+    with caplog.at_level("WARNING", logger="sudarshan.alerts"):
+        (said, known, moved, off), kept_after, lines = asyncio.run(scenario())
+    assert said == [] and known == 0 and moved == {} and off is True
+    assert kept_after == 0
+    assert lines == [NEW_65]  # the next day says what is true again
+    warned = [r.getMessage() for r in caplog.records if "orders filled today" in r.getMessage()]
+    assert warned == [leftover.LINES_OFF % 2]
+
+
+def test_past_the_cap_of_orders_in_doubt_no_line_is_said(tmp_path, monkeypatch):
+    """A working order the re-sync could not read is in doubt; forgetting one to make room let
+    its fill be counted whole (review M1's "New position ... 130" of a position held before)."""
+    monkeypatch.setattr(leftover, "MAX_HEARD", 1)
+
+    async def scenario():
+        desk, _queued = _desk(tmp_path, Reads(FLAT))
+        desk.learn(update("w1", "open", quantity=130), fills_read=False)
+        desk.learn(update("w2", "open", quantity=130), fills_read=False)
+        doubts = dict(desk._doubt)
+        desk.note(update("w1", quantity=130, filled_quantity=130), C_FILLED)
+        desk.store.close()
+        return doubts, dict(desk._moved), desk.health()["lines_off_today"]
+
+    doubts, moved, off = asyncio.run(scenario())
+    assert doubts == {} and moved == {} and off is True
+
+
+def test_the_position_lane_says_when_it_drops_lines_past_its_cap(caplog, monkeypatch):
+    """The lane keeps one line per contract, at most MAX_PENDING: past it the oldest is not
+    sent, counted and logged (before, only counted)."""
+    monkeypatch.setattr(outbox, "MAX_PENDING", 2)
+    lane = outbox.PositionLane(lambda _text: None, outbox.Pacer())
+    at = ist(2026, 10, 21, 10, 40)
+    with caplog.at_level("WARNING", logger="sudarshan.alerts"):
+        lane.add([Alert(f"held:k{n}", "held", 0, f"line {n}", at) for n in range(5)])
+    assert len(lane) == 2 and lane.stats["dropped"] == 3
+    assert "3 lines saying what fills left of their positions are not sent" in caplog.text
+
+
 def test_a_notice_waits_behind_every_order_alert():
     async def scenario():
         sent: list[str] = []
