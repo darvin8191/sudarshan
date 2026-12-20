@@ -839,6 +839,26 @@ test.describe('the phone chart at 360 x 800', () => {
     await checkScreen(page)
   })
 
+  test('a contract after its stop on its expiry day: Buy and Sell off, one line says why (v0.25.0)', async ({ page }, info) => {
+    // Tue 27 Oct 2026 at 15:35 in India: NIFTY's contract of the day stopped trading at 15:30.
+    await serve(page, { now: ist(15, 35, 0, 27) })
+    await page.route('**/sudarshan/session/instrument*', (route) =>
+      route.fulfill(
+        json({ status: 'success', data: { day: '2026-10-27', stops_at: ist(15, 30, 0, 27), closing: null } })
+      )
+    )
+    await open(page, '/chart/NFO/NIFTY27OCT2625900CE')
+    await page.clock.runFor(1500)
+    await expect(page.getByText('Stopped trading at 15:30', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'BUY' })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'SELL' })).toBeDisabled()
+    await expect(page.getByTestId('chart-orders-off')).toHaveText(
+      'Stopped trading at 15:30 (expiry). Pick a later expiry.'
+    )
+    await page.screenshot({ path: info.outputPath('stopped.png') })
+    await checkScreen(page)
+  })
+
   test('an expired contract: says it expired, builds no chart, and opens the nearest expiry (TD2)', async ({ page }, info) => {
     await serve(page, { now: ist(10, 0, 30) })
     await open(page, '/chart/NFO/NIFTY13OCT2625900CE')
@@ -2519,6 +2539,45 @@ test.describe("the index's options under its chart, 360 x 800 (N13.2)", () => {
     await expect(page.locator('[data-atm-leg]')).toHaveCount(2)
   })
 
+  test("before the open: the strip's prices are the last session's, said under them, greyed (v0.25.0)", async ({ page }, info) => {
+    const now = ist(9, 5)
+    await serve(page, { now })
+    await serveStrip(page, now)
+    await open(page, '/chart/NSE_INDEX/NIFTY')
+    await expect(page.locator('[data-atm-leg]')).toHaveCount(2)
+    await expect(page.locator('[data-atm-note="last"]')).toHaveText("Last session's prices · opens 09:15")
+    for (const chip of await page.locator('[data-atm-leg]').all())
+      await expect(chip).toHaveAttribute('data-atm-state', 'last')
+    await page.screenshot({ path: info.outputPath('strip-before-open.png') })
+    await checkScreen(page)
+  })
+
+  test("after the cash close an index's values are its closing value: never Real-time, and said so (v0.25.0)", async ({ page }, info) => {
+    const now = ist(15, 43, 50)
+    await serve(page, { now })
+    const strip = await serveStrip(page, now)
+    await page.route('**/sudarshan/session/instrument*', (route) =>
+      route.fulfill(
+        json({
+          status: 'success',
+          data: { day: '2026-10-20', stops_at: null, closing: { from: ist(15, 30), until: ist(15, 45) } },
+        })
+      )
+    )
+    await open(page, '/chart/NSE_INDEX/NIFTY')
+    await expect(page.locator('[data-atm-leg]')).toHaveCount(2)
+    // NSE's closing value, a few seconds apart, as it came on 14 Dec.
+    for (const second of [0, 20, 40]) {
+      const pageNow = await page.evaluate(() => Date.now())
+      await page.clock.runFor(Math.max(ist(15, 44, second) - pageNow, 0))
+      strip.index(25_931.5, ist(15, 44, second))
+    }
+    await expect(page.locator('[data-feed="closing"]').first()).toHaveText('Closing value · 15:44')
+    await expect(page.getByText('Real-time', { exact: true })).toHaveCount(0)
+    await page.screenshot({ path: info.outputPath('index-closing-value.png') })
+    await checkScreen(page)
+  })
+
   test('market closed: says so with the time of the last figures, greyed, never Real-time', async ({ page }) => {
     const now = ist(16, 30)
     await serve(page, { now })
@@ -2532,6 +2591,23 @@ test.describe("the index's options under its chart, 360 x 800 (N13.2)", () => {
 })
 
 test.describe("the index's options under its chart at 320 px and on its side (N13.2)", () => {
+  test("320 px with larger text before the open: the last session's line whole under the chips (v0.25.0)", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    const now = ist(9, 5)
+    await serve(page, { now })
+    await serveStrip(page, now)
+    await keep(page, LARGER)
+    await open(page, '/chart/NSE_INDEX/NIFTY')
+    await expect(page.locator('[data-atm-note="last"]')).toHaveText("Last session's prices · opens 09:15")
+    const note = await page.locator('[data-atm-note="last"]').evaluate((el) => ({
+      lines: Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)),
+      right: el.getBoundingClientRect().right,
+    }))
+    expect(note.lines, 'one line').toBe(1)
+    expect(note.right).toBeLessThanOrEqual(320)
+    await checkScreen(page)
+  })
+
   test('320 px with larger text: one row, nothing off the side', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 })
     const now = ist(10, 0, 30)
