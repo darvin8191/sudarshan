@@ -94,17 +94,20 @@ export function TradingDock({
     refresh,
     positionsRead,
     positionsFailed,
+    positionsOfVisit,
     ordersRead,
   } = useBlotter({ apiKey, appMode })
   const [modifying, setModifying] = useState<DockOrder | null>(null)
   // SUDARSHAN M8.2 (v0.25.0): what these positions say is held, for the product a ticket opened
   // in the terminal starts with (`sudarshan/ticket/held.ts`). No read of its own: the dock's book.
+  // Phone review H1: only a book read on this visit says what is held; one from before (a return
+  // to /trading within the minute) is "still being read", so the ticket says to check the product.
   const held = useMemo<HeldBook>(
     () => ({
-      marks: heldMarks(positions),
+      marks: heldMarks(positionsOfVisit ? positions : []),
       unread: positionsFailed ? true : positionsRead ? false : 'reading',
     }),
-    [positions, positionsRead, positionsFailed]
+    [positions, positionsRead, positionsFailed, positionsOfVisit]
   )
   const heldRef = useRef(held)
   heldRef.current = held
@@ -174,7 +177,7 @@ export function TradingDock({
 
   // SUDARSHAN M6.9 (v0.25.0): each order book the dock reads tells the store of a change sent
   // (`sudarshan/books/sent.ts`): one the book shows landed, ended or gone lets go. A book not read
-  // yet in this mode says nothing.
+  // on this visit in this mode says nothing (phone review M1): a cached one is from before.
   const sandbox = appMode === 'analyzer'
   useEffect(() => {
     if (ordersRead) noteModifyBook(sandbox, orders)
