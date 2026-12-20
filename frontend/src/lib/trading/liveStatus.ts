@@ -329,8 +329,9 @@ export class LiveStatusTracker {
     const now = this.now()
     const staleMs = staleAfterMs(this.exchange)
     const calendarOpen = this.calendar ? this.calendar.sessionAt(now / 1000) !== null : null
-    // SUDARSHAN (v0.25.0): after an index's cash close the server's window says it has closed.
-    const closed = this.afterClose(now / 1000)
+    // SUDARSHAN (v0.25.0): after an index's cash close the server's window says it has closed,
+    // unless the calendar lists a session in force now (a special session later that day).
+    const closed = this.afterClose(now / 1000) && calendarOpen !== true
     const marketOpen = closed ? false : this.flowing(now, staleMs) ? true : calendarOpen
     const stopped = this.stopsAt !== null && now >= this.stopsAt * 1000
     let line: FeedLine = stopped

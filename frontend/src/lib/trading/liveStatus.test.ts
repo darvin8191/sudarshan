@@ -446,6 +446,25 @@ describe("an index's closing value after the cash close (v0.25.0)", () => {
     tracker.destroy()
   })
 
+  it('says Real-time in a session the calendar lists later that day, as trades flow', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(at(18, 30))
+    const tracker = new LiveStatusTracker({ exchange: 'NSE_INDEX', onChange: () => {} })
+    tracker.reset('NSE_INDEX')
+    tracker.setCalendar(
+      new SessionCalendar({
+        timezone: 'Asia/Kolkata',
+        sessions: ['0915-1530:23456'],
+        exceptions: { '2026-12-14': ['0915-1530', '1800-1900'] },
+      })
+    )
+    tracker.setTransport('live')
+    tracker.setClosing(closing)
+    tracker.noteTick(at(18, 30) / 1000, true, at(18, 30) / 1000)
+    expect(tracker.status().line).toEqual({ kind: 'live' })
+    tracker.destroy()
+  })
+
   it('takes a value come before the window was known, and none after 15:45', () => {
     vi.useFakeTimers()
     vi.setSystemTime(at(15, 42, 59))
