@@ -32,6 +32,7 @@ from sudarshan.books.telegram_words import (
     alert_template,
     app_exit_lines,
     cancel_all_failed_line,
+    cancel_all_left_lines,  # SUDARSHAN v0.25.0
     cancel_all_unsure_line,
     close_failed_line,
     is_app_exit,
@@ -211,6 +212,8 @@ class TelegramAlertService:
                     # SUDARSHAN M6.9: the failed ones that may have gone through anyway.
                     if unsure := cancel_all_unsure_line(response):
                         details.append(unsure)
+                    # SUDARSHAN v0.25.0: the orders it left working, and Upstox's reasons.
+                    details.extend(cancel_all_left_lines(response))
                     if canceled and len(canceled) <= 5:
                         details.append(f"Order IDs: {', '.join(canceled[:5])}")
                 else:

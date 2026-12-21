@@ -397,3 +397,55 @@ def test_a_cancel_all_alert_says_what_it_did(alerts, response, title, line):
     message = alerts("cancelallorder", response)
     assert message.startswith(title + "\n")
     assert line in message
+
+
+@pytest.mark.parametrize(
+    ("response", "lines"),
+    [
+        (
+            {
+                "status": "success",
+                "canceled_orders": [],
+                "failed_cancellations": [],
+                "skipped_orders": ["A1"],
+            },
+            [
+                "Cancelled: 0 orders",
+                "Not included: 1 working order (cancel it on its own in Orders)",
+            ],
+        ),
+        (
+            {
+                "status": "success",
+                "canceled_orders": ["A1", "A2"],
+                "failed_cancellations": [],
+                "skipped_orders": ["A3", "A4"],
+            },
+            [
+                "Cancelled: 2 orders",
+                "Not included: 2 working orders (cancel them one by one in Orders)",
+            ],
+        ),
+        (
+            {
+                "status": "success",
+                "canceled_orders": ["A1"],
+                "failed_cancellations": ["A2", "A3"],
+                "refusals": [
+                    {"orderid": "A2", "message": "Order is being modified. Try again later."},
+                    {"orderid": "A3", "message": "Order is being modified. Try again later."},
+                ],
+            },
+            ["Failed: 2 orders", "Reason: Order is being modified. Try again later."],
+        ),
+    ],
+    ids=["only orders left working", "some cancelled, some left", "refused with a reason"],
+)
+def test_a_cancel_all_that_left_orders_working_says_so(alerts, response, lines):
+    """v0.25.0: Upstox's own Cancel all sends no cancel for an after-market order (nor ten more
+    of the statuses the order book shows as open). Its answer now names them, and the alert said
+    "No open orders to cancel" or "All Orders Cancelled" with them still working."""
+    message = alerts("cancelallorder", response)
+    assert message.startswith("*Cancel all did not cancel every order*\n")
+    for line in lines:
+        assert line in message
