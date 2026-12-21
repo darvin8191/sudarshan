@@ -173,7 +173,13 @@ def alert_template(
         went = bool(response.get("not_confirmed"))
         return f"*{SMART_ORDER_NOT_CONFIRMED if went else SMART_ORDER_NOT_SENT}*\n{{details}}"
     if order_type == "cancelallorder":
-        if not succeeded or _count(response.get("failed_cancellations")):
+        # v0.25.0: an order the book shows working that it sent no cancel for (an after-market
+        # order Upstox's own Cancel all leaves) is not cancelled either, and is not "none open".
+        if (
+            not succeeded
+            or _count(response.get("failed_cancellations"))
+            or _count(response.get("skipped_orders"))
+        ):
             return f"*{CANCEL_ALL_NOT_ALL_CANCELLED}*\n{{details}}"
         if not _count(response.get("canceled_orders")):
             return f"*{NO_OPEN_ORDERS}*\n{{details}}"
@@ -229,6 +235,29 @@ def cancel_all_failed_line(response: dict[str, Any]) -> str:
     message = str(response.get("message") or "").strip()
     reason = without_lead(message, CANCEL_ALL_NOT_ALL_CANCELLED) if message else ""
     return markdown_safe(reason or "Nothing was cancelled. Check Orders and try again.")
+
+
+def cancel_all_left_lines(response: dict[str, Any]) -> list[str]:
+    """v0.25.0: the working orders a Cancel all sent no cancel for, and the reasons given for the
+    cancels Upstox refused (Live, with SUDARSHAN_CANCEL_ALL_EVERY_OPEN on), when there are any."""
+    lines = []
+    left = _count(response.get("skipped_orders"))
+    if left == 1:
+        lines.append("Not included: 1 working order (cancel it on its own in Orders)")
+    elif left:
+        lines.append(f"Not included: {left} working orders (cancel them one by one in Orders)")
+    reasons: list[str] = []
+    for refusal in response.get("refusals") or []:
+        said = (
+            " ".join(str(refusal.get("message") or "").split()) if isinstance(refusal, dict) else ""
+        )
+        if said and said not in reasons:
+            reasons.append(said)
+    if reasons:
+        lines.append(
+            markdown_safe(f"{'Reason' if len(reasons) == 1 else 'Reasons'}: " + " ".join(reasons))
+        )
+    return lines
 
 
 def cancel_all_unsure_line(response: dict[str, Any]) -> str | None:

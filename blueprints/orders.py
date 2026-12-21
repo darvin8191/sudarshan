@@ -91,6 +91,36 @@ def _cancel_all_summary(answered):
     }
     if unsure:
         body["not_confirmed"] = True
+        body["not_confirmed_cancellations"] = unsure  # SUDARSHAN v0.25.0: which, for the marks
+    return _with_skipped(body, answered)  # SUDARSHAN v0.25.0
+
+
+def _not_included(count):
+    """SUDARSHAN v0.25.0: the working orders a Cancel all sent no cancel for, in the phone's words
+    (frontend/src/sudarshan/books/sandboxToast.ts ``notIncluded``)."""
+    if count == 1:
+        return (
+            "1 working order was not included. Cancel it on its own in Orders, or wait a moment "
+            "if it was placed, changed or cancelled just now."
+        )
+    return (
+        f"{count} working orders were not included. Cancel them one by one in Orders, or wait a "
+        "moment for any placed, changed or cancelled just now."
+    )
+
+
+def _with_skipped(body, answered):
+    """SUDARSHAN v0.25.0: a Cancel all answer with the working orders it sent no cancel for named
+    and said (an after-market order Upstox's own Cancel all leaves, say), and each refusal in
+    Upstox's words when the service gave them. Unchanged when there are none."""
+    skipped = list(answered.get("skipped_orders") or [])
+    if skipped:
+        body["skipped_orders"] = skipped
+        said = str(body["message"]).rstrip()
+        said = said if said.endswith((".", "!", "?")) else f"{said}."
+        body["message"] = f"{said} {_not_included(len(skipped))}"
+    if answered.get("refusals"):
+        body["refusals"] = list(answered["refusals"])
     return body
 
 
@@ -801,15 +831,31 @@ def cancel_all_orders_ui():
                 return jsonify(_cancel_all_summary(response_data)), (
                     502 if response_data.get("not_confirmed_cancellations") else 400
                 )
-            if canceled_count == 0:
+            # SUDARSHAN v0.25.0: nothing cancelled while orders still work is not "none open".
+            if canceled_count == 0 and not response_data.get("skipped_orders"):
                 return jsonify({"status": "info", "message": "No open orders to cancel"}), 200
+            if canceled_count == 0:
+                return jsonify(
+                    _with_skipped(
+                        {
+                            "status": "info",
+                            "message": "No order was cancelled.",
+                            "canceled_orders": [],
+                            "failed_cancellations": [],
+                        },
+                        response_data,
+                    )
+                ), 200
             return jsonify(
-                {
-                    "status": "success",
-                    "message": f"Successfully canceled {canceled_count} orders",
-                    "canceled_orders": response_data.get("canceled_orders", []),
-                    "failed_cancellations": response_data.get("failed_cancellations", []),
-                }
+                _with_skipped(  # SUDARSHAN v0.25.0
+                    {
+                        "status": "success",
+                        "message": f"Successfully canceled {canceled_count} orders",
+                        "canceled_orders": response_data.get("canceled_orders", []),
+                        "failed_cancellations": response_data.get("failed_cancellations", []),
+                    },
+                    response_data,
+                )
             ), 200
         else:
             return jsonify(response_data), status_code

@@ -317,3 +317,147 @@ describe('Cancel all in Live mode', () => {
     expect(asked()).toEqual([['success', '1 order cancelled.', { id: ID }]])
   })
 })
+
+/**
+ * v0.25.0 (livecancel): Live Cancel all held every order the page counted as working and marked
+ * each "Cancel sent", whatever the answer said. Upstox's own Cancel all sends no cancel for an
+ * after-market order (nor for ten more of the statuses the order book shows as open), so such an
+ * order read as cancelled while it still worked. Now only the orders the answer says a cancel was
+ * sent for are held as sent; one it does not name keeps its state and its own Cancel, and the toast
+ * says how many it left and what to do. The answers are the Orders page route's own
+ * (blueprints/orders.py), as sudarshan/books/tests/test_books_upstox_cancel_all.py pins them.
+ */
+describe('Live Cancel all marks only the orders it sent a cancel for (v0.25.0)', () => {
+  /** Upstox's book shows every working status as "open" (broker/upstox/mapping/order_data.py). */
+  const live = (order: Order) => ({ ...order, order_status: 'open' }) as Order
+  /** An after-market order: Upstox's own Cancel all sends it no cancel. */
+  const AMO = {
+    ...LIMIT,
+    symbol: 'SBIN',
+    price: 785,
+    orderid: '2003',
+    order_status: 'open',
+    timestamp: '2026-11-23 11:32:00',
+  } as Order
+  const ONE_LEFT =
+    '1 working order was not included. Cancel it on its own in Orders, or wait a moment if it was placed, changed or cancelled just now.'
+  const row = (orderid: string) =>
+    screen.getByRole('button', { name: `Cancel order ${orderid}` }).closest('tr') as HTMLElement
+
+  beforeEach(() => {
+    theme.appMode = 'live'
+  })
+
+  it('holds the orders it cancelled, leaves the one it skipped working, and says so', async () => {
+    api.cancelAllOrders.mockResolvedValue({
+      status: 'success',
+      message: `Successfully canceled 2 orders. ${ONE_LEFT}`,
+      canceled_orders: ['2001', '2002'],
+      failed_cancellations: [],
+      skipped_orders: ['2003'],
+    })
+    await cancelAll(live(STOP), live(LIMIT), AMO)
+    expect(within(row('2001')).getByText('Cancel sent')).toBeVisible()
+    expect(within(row('2002')).getByText('Cancel sent')).toBeVisible()
+    // It said "Cancel sent" here too, while the order kept working at the exchange.
+    expect(within(row('2003')).queryByText('Cancel sent')).toBeNull()
+    expect(asked()).toEqual([['warning', `2 orders cancelled. ${ONE_LEFT}`, { id: ID }]])
+    // Cancel All offers the one left, and the row's own Cancel asks for it.
+    const tap = user()
+    await tap.click(screen.getByRole('button', { name: 'Cancel All' }))
+    expect(screen.getByRole('dialog', { name: 'Cancel all open orders?' })).toHaveTextContent(
+      'This will cancel all 1 open order. This cannot be undone.'
+    )
+  })
+
+  it('with only such orders working holds nothing and says none was cancelled', async () => {
+    api.cancelAllOrders.mockResolvedValue({
+      status: 'info',
+      message: `No order was cancelled. ${ONE_LEFT}`,
+      canceled_orders: [],
+      failed_cancellations: [],
+      skipped_orders: ['2003'],
+    })
+    await cancelAll(AMO)
+    expect(within(row('2003')).queryByText('Cancel sent')).toBeNull()
+    // It said "No working orders to cancel." with the order still working.
+    expect(asked()).toEqual([['warning', `No order was cancelled. ${ONE_LEFT}`, { id: ID }]])
+  })
+
+  it('holds the one it cancelled when another was refused, and gives the reason', async () => {
+    api.cancelAllOrders.mockRejectedValue(
+      answered(400, {
+        status: 'error',
+        message:
+          "Cancel all did not cancel every order. Of 2 open orders, 1 was cancelled and 1 was refused. Check the orders' status before cancelling again.",
+        canceled_orders: ['2002'],
+        failed_cancellations: ['2001'],
+        refusals: [{ orderid: '2001', message: 'Order is being modified. Try again later.' }],
+      })
+    )
+    await cancelAll(live(STOP), live(LIMIT))
+    // It let go of both: the cancelled one read as working, with its Cancel offered again.
+    expect(within(row('2002')).getByText('Cancel sent')).toBeVisible()
+    expect(within(row('2001')).queryByText('Cancel sent')).toBeNull()
+    expect(shown()).toEqual([
+      [
+        'error',
+        '1 order cancelled; 1 could not be cancelled. Reason: Order is being modified. Try again later. Check Orders for it.',
+        { id: ID },
+      ],
+    ])
+  })
+
+  it('marks as not confirmed only the cancel that may have gone', async () => {
+    const message =
+      "Cancel all did not cancel every order. Of 3 open orders, 1 was cancelled, 1 was refused and 1 is not confirmed and may have gone through. Check the orders' status before cancelling again."
+    api.cancelAllOrders.mockRejectedValue(
+      answered(502, {
+        status: 'error',
+        message,
+        canceled_orders: ['2001'],
+        failed_cancellations: ['2002', '2003'],
+        not_confirmed: true,
+        not_confirmed_cancellations: ['2003'],
+      })
+    )
+    await cancelAll(live(STOP), live(LIMIT), AMO)
+    // Each was held as not confirmed.
+    expect(within(row('2001')).getByText('Cancel sent')).toBeVisible()
+    expect(within(row('2002')).queryByText(/Cancel sent|Not confirmed/)).toBeNull()
+    expect(
+      within(row('2003')).getByText('Not confirmed: check its status before cancelling again')
+    ).toBeVisible()
+    expect(asked()).toEqual([['warning', message, { id: ID }]])
+  })
+
+  it('on a phone, marks the cards the same way', async () => {
+    fakeScreen('phone')
+    api.cancelAllOrders.mockResolvedValue({
+      status: 'success',
+      message: `Successfully canceled 2 orders. ${ONE_LEFT}`,
+      canceled_orders: ['2001', '2002'],
+      failed_cancellations: [],
+      skipped_orders: ['2003'],
+    })
+    const tap = user()
+    api.getOrders.mockResolvedValue({
+      status: 'success',
+      data: { orders: [live(STOP), live(LIMIT), AMO], statistics: {} },
+    })
+    renderBook('/orderbook', <OrderBook />)
+    await settle()
+    await tap.click(screen.getByRole('button', { name: 'Cancel all (3)' }))
+    await pass(600)
+    const question = screen.getByRole('dialog', { name: 'Cancel all open orders?' })
+    await tap.click(within(question).getByRole('button', { name: 'Cancel all' }))
+    await settle()
+    const card = (orderid: string) =>
+      document.querySelector(`li[data-order="${orderid}"]`) as HTMLElement
+    expect(card('2001')).toHaveTextContent('Cancel sent')
+    expect(card('2002')).toHaveTextContent('Cancel sent')
+    expect(card('2003')).not.toHaveTextContent('Cancel sent')
+    expect(screen.getByRole('button', { name: 'Cancel all (1)' })).toBeInTheDocument()
+    expect(asked()).toEqual([['warning', `2 orders cancelled. ${ONE_LEFT}`, { id: ID }]])
+  })
+})

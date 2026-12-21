@@ -311,11 +311,45 @@ export const NO_WORKING_ORDERS = 'No working orders to cancel.'
 /** A Cancel all's result: its sentence and its style. */
 export interface CancelAllToast {
   text: string
-  style: 'success' | 'info' | 'error'
+  style: 'success' | 'info' | 'warning' | 'error'
 }
 
 function listed(value: unknown): number | null {
   return Array.isArray(value) ? value.length : null
+}
+
+/**
+ * v0.25.0: the working orders a Cancel all sent no cancel for, as its answer names them
+ * (`skipped_orders`: Upstox's own Cancel all leaves an after-market order, or one being placed or
+ * changed). The server says the same words (blueprints/orders.py `_not_included`).
+ */
+export function notIncluded(count: number): string {
+  return count === 1
+    ? '1 working order was not included. Cancel it on its own in Orders, or wait a moment if it was placed, changed or cancelled just now.'
+    : `${count} working orders were not included. Cancel them one by one in Orders, or wait a moment for any placed, changed or cancelled just now.`
+}
+
+/**
+ * v0.25.0: why a Live Cancel all's cancels were refused, in the words its answer gives for each
+ * (`refusals`, Upstox's own without their codes), each said once: "Reason: ..." or "Reasons:
+ * ...". Empty when the answer gives none (the sandbox's, and Live with the switch off).
+ */
+export function cancelReasons(answer: unknown): string {
+  const given =
+    typeof answer === 'object' && answer !== null
+      ? (answer as { refusals?: unknown }).refusals
+      : null
+  if (!Array.isArray(given)) return ''
+  const words = new Set<string>()
+  for (const item of given) {
+    const said =
+      typeof item === 'object' && item !== null
+        ? withoutCode((item as { message?: unknown }).message)
+        : ''
+    if (said) words.add(/[.!?]$/.test(said) ? said : `${said}.`)
+  }
+  if (words.size === 0) return ''
+  return `${words.size === 1 ? 'Reason' : 'Reasons'}: ${[...words].join(' ')}`
 }
 
 /**
@@ -324,7 +358,9 @@ function listed(value: unknown): number | null {
  * sandbox's `analyzer_update` are both said with it, under `CANCEL_ALL_TOAST`, so it shows once.
  * With none working it is neutral, "No working orders to cancel." (it showed as a success); with
  * a cancel refused, a refusal. The Orders page answers "info" with no lists when none was working.
- * Null for an answer that counts nothing (a refusal's own sentence says it).
+ * Null for an answer that counts nothing (a refusal's own sentence says it). v0.25.0 (Live): the
+ * working orders it sent no cancel for, as a warning that says to cancel them in Orders, and the
+ * reasons the answer gives for its refusals.
  */
 export function cancelAllToast(answer: unknown): CancelAllToast | null {
   if (typeof answer !== 'object' || answer === null) return null
@@ -332,6 +368,7 @@ export function cancelAllToast(answer: unknown): CancelAllToast | null {
     status?: unknown
     canceled_orders?: unknown
     failed_cancellations?: unknown
+    skipped_orders?: unknown
   }
   const cancelled = listed(said.canceled_orders)
   const failed = listed(said.failed_cancellations)
@@ -341,18 +378,27 @@ export function cancelAllToast(answer: unknown): CancelAllToast | null {
   const done = cancelled ?? 0
   const refused = failed ?? 0
   const orders = `${done} order${done === 1 ? '' : 's'}`
+  // v0.25.0: orders still working that it sent no cancel for are said, never "none working".
+  const skipped = listed(said.skipped_orders) ?? 0
+  const left = skipped > 0 ? ` ${notIncluded(skipped)}` : ''
   if (refused === 0) {
+    if (skipped > 0) {
+      const lead = done > 0 ? `${orders} cancelled.` : 'No order was cancelled.'
+      return { text: `${lead}${left}`, style: 'warning' }
+    }
     return done > 0
       ? { text: `${orders} cancelled.`, style: 'success' }
       : { text: NO_WORKING_ORDERS, style: 'info' }
   }
   const them = refused === 1 ? 'it' : 'them'
+  const reasons = cancelReasons(answer)
+  const why = reasons ? ` ${reasons}` : ''
   return {
     style: 'error',
     text:
       done === 0
-        ? `No order was cancelled: ${refused} could not be. Check Orders for ${them}.`
-        : `${orders} cancelled; ${refused} could not be cancelled. Check Orders for ${them}.`,
+        ? `No order was cancelled: ${refused} could not be.${why} Check Orders for ${them}.${left}`
+        : `${orders} cancelled; ${refused} could not be cancelled.${why} Check Orders for ${them}.${left}`,
   }
 }
 

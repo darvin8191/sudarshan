@@ -7,7 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   CANCEL_ALL_TOAST,
   cancelAllToast,
+  cancelReasons,
   changeSentToast,
+  notIncluded,
   placedToast,
   refusalToastId,
   sandboxOrderToast,
@@ -463,5 +465,85 @@ describe("a page's own toast for a change it sent in Live (v0.25.0)", () => {
       text: 'Change sent',
       detail: 'Order ID A1',
     })
+  })
+})
+
+/**
+ * v0.25.0 (livecancel): Live Cancel all's answer names the working orders Upstox's own Cancel all
+ * sent no cancel for (`skipped_orders`, an after-market order say), and with the server's switch
+ * on, the reason for each cancel Upstox refused (`refusals`). The toast said "2 orders cancelled."
+ * or "No working orders to cancel." while those orders still worked.
+ */
+describe('Live Cancel all’s toast says what it left working (v0.25.0)', () => {
+  const ONE =
+    '1 working order was not included. Cancel it on its own in Orders, or wait a moment if it was placed, changed or cancelled just now.'
+  const THREE =
+    '3 working orders were not included. Cancel them one by one in Orders, or wait a moment for any placed, changed or cancelled just now.'
+
+  it('words one and several as the server words them', () => {
+    expect(notIncluded(1)).toBe(ONE)
+    expect(notIncluded(3)).toBe(THREE)
+  })
+
+  it('says the orders it left after what it cancelled, as a warning', () => {
+    expect(
+      cancelAllToast({
+        status: 'success',
+        canceled_orders: ['A1', 'A2'],
+        failed_cancellations: [],
+        skipped_orders: ['A3'],
+      })
+    ).toEqual({ text: `2 orders cancelled. ${ONE}`, style: 'warning' })
+  })
+
+  it('with only such orders working says none was cancelled, never that none was working', () => {
+    expect(
+      cancelAllToast({
+        status: 'info',
+        message: `No order was cancelled. ${THREE}`,
+        canceled_orders: [],
+        failed_cancellations: [],
+        skipped_orders: ['A1', 'A2', 'A3'],
+      })
+    ).toEqual({ text: `No order was cancelled. ${THREE}`, style: 'warning' })
+  })
+
+  it('gives each refusal’s reason once, without its code, and still counts', () => {
+    const answer = {
+      status: 'error',
+      canceled_orders: ['A1'],
+      failed_cancellations: ['A2', 'A3', 'A4'],
+      skipped_orders: ['A5'],
+      refusals: [
+        { orderid: 'A2', message: 'UDAPI000001: Order is being modified. Try again later.' },
+        { orderid: 'A3', message: 'Order is being modified. Try again later.' },
+        { orderid: 'A4', message: 'Order cancellation is already in progress' },
+      ],
+    }
+    expect(cancelReasons(answer)).toBe(
+      'Reasons: Order is being modified. Try again later. Order cancellation is already in progress.'
+    )
+    expect(cancelAllToast(answer)).toEqual({
+      style: 'error',
+      text:
+        '1 order cancelled; 3 could not be cancelled. Reasons: Order is being modified. Try again ' +
+        `later. Order cancellation is already in progress. Check Orders for them. ${ONE}`,
+    })
+    expect(
+      cancelAllToast({
+        canceled_orders: [],
+        failed_cancellations: ['A2'],
+        refusals: [{ orderid: 'A2', message: 'Upstox refused this cancel and gave no reason.' }],
+      })
+    ).toEqual({
+      style: 'error',
+      text: 'No order was cancelled: 1 could not be. Reason: Upstox refused this cancel and gave no reason. Check Orders for it.',
+    })
+  })
+
+  it('says nothing more for an answer without them (the sandbox’s, Live with the switch off)', () => {
+    expect(cancelReasons({ failed_cancellations: [{ orderid: 'S2', message: 'Gone.' }] })).toBe('')
+    expect(cancelReasons({ refusals: [{ orderid: 'S2' }, 'x', null] })).toBe('')
+    expect(cancelReasons(undefined)).toBe('')
   })
 })

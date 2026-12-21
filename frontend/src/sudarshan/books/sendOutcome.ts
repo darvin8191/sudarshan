@@ -1,5 +1,5 @@
 import axios from 'axios'
-import type { EachAnswer } from './sent'
+import type { EachAnswer, SendOutcome, SentAnswer } from './sent'
 
 /**
  * What the answer to an exit or a cancel says about the order (M6.9). Anything
@@ -181,6 +181,52 @@ export function exitAllEach(body: unknown): Record<string, EachAnswer> | null {
     }
   }
   return Object.keys(each).length > 0 ? each : null
+}
+
+/**
+ * v0.25.0: what a Cancel all's answer says became of each order it names, by the order's id: a
+ * cancel sent (`canceled_orders`), one not confirmed (`not_confirmed_cancellations`, or every
+ * refused one when the answer is marked not confirmed and does not say which), or one refused
+ * (`failed_cancellations`, the sandbox's with its reason). Null when the answer names no
+ * `canceled_orders` at all (a refusal made before anything was sent, an answer of another shape).
+ */
+export function cancelAllEach(body: unknown): Record<string, EachAnswer> | null {
+  if (typeof body !== 'object' || body === null) return null
+  const said = body as {
+    canceled_orders?: unknown
+    failed_cancellations?: unknown
+    not_confirmed_cancellations?: unknown
+    not_confirmed?: unknown
+  }
+  if (!Array.isArray(said.canceled_orders)) return null
+  const unsure = Array.isArray(said.not_confirmed_cancellations)
+    ? new Set(said.not_confirmed_cancellations.map(orderIdText))
+    : null
+  const each: Record<string, EachAnswer> = {}
+  for (const id of said.canceled_orders.map(orderIdText)) {
+    if (id) each[id] = { outcome: 'sent' }
+  }
+  const failed = Array.isArray(said.failed_cancellations) ? said.failed_cancellations : []
+  for (const item of failed) {
+    const id = orderIdText(
+      typeof item === 'object' && item !== null ? (item as { orderid?: unknown }).orderid : item
+    )
+    if (!id || each[id]) continue
+    const maybe = unsure ? unsure.has(id) : notConfirmed(body)
+    each[id] = { outcome: maybe ? 'unconfirmed' : 'refused' }
+  }
+  return each
+}
+
+/**
+ * v0.25.0: how a Cancel all's hold settles on its answer. When the answer names its orders, each
+ * named one by its own outcome, and an order it does not name (no cancel was sent for it: Upstox's
+ * own Cancel all leaves an after-market order, say) as nothing sent, keeping its state. Otherwise
+ * `fallback` for every order held, as before.
+ */
+export function cancelAllSettled(fallback: SendOutcome, body: unknown): SendOutcome | SentAnswer {
+  const each = cancelAllEach(body)
+  return each ? { outcome: 'refused', each } : fallback
 }
 
 /** What the toast says when it is not confirmed and the app said nothing of its own. */

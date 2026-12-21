@@ -1,0 +1,938 @@
+{
+  "about": "Live Cancel all against an Upstox order book with a row in each of the 17 statuses Upstox documents, in the shape GET /v2/order/retrieve-all returns them (lower case, product I and D, invented ids, instruments and figures). 'cancels' is how the fake Upstox answers each cancel: the refusal words and their codes are invented for this test. 'off' and 'on' are SUDARSHAN_CANCEL_ALL_EVERY_OPEN: each pins the requests the fake Upstox receives (with the pacing each was given), the Upstox module's answer, the service's answer with the event it publishes, and the Orders page route's answer. The 'off' requests were recorded from integ/v0.25.0 (0fdc0aa3) before the switch existed.",
+  "book": [
+    {
+      "exchange": "NFO",
+      "product": "I",
+      "price": 102.0,
+      "quantity": 65,
+      "status": "open",
+      "instrument_token": "NSE_FO|1001",
+      "tradingsymbol": "NIFTY 25900 CE 29 DEC 26",
+      "order_type": "LIMIT",
+      "validity": "DAY",
+      "trigger_price": 0.0,
+      "transaction_type": "BUY",
+      "is_amo": false,
+      "order_id": "261221000000101",
+      "order_timestamp": "2026-12-21 10:01:00"
+    },
+    {
+      "exchange": "NFO",
+      "product": "I",
+      "price": 0.0,
+      "quantity": 65,
+      "status": "complete",
+      "instrument_token": "NSE_FO|1001",
+      "tradingsymbol": "NIFTY 25900 CE 29 DEC 26",
+      "order_type": "MARKET",
+      "validity": "DAY",
+      "trigger_price": 0.0,
+      "transaction_type": "BUY",
+      "is_amo": false,
+      "order_id": "261221000000102",
+      "order_timestamp": "2026-12-21 10:02:00"
+    },
+    {
+      "exchange": "NFO",
+      "product": "I",
+      "price": 0.0,
+      "quantity": 65,
+      "status": "trigger pending",
+      "instrument_token": "NSE_FO|1001",
+      "tradingsymbol": "NIFTY 25900 CE 29 DEC 26",
+      "order_type": "SL-M",
+      "validity": "DAY",
+      "trigger_price": 88.0,
+      "transaction_type": "SELL",
+      "is_amo": false,
+      "order_id": "261221000000103",
+      "order_timestamp": "2026-12-21 10:03:00"
+    },
+    {
+      "exchange": "NSE",
+      "product": "D",
+      "price": 1355.0,
+      "quantity": 1,
+      "status": "after market order req received",
+      "instrument_token": "NSE_EQ|INE002A01018",
+      "tradingsymbol": "RELIANCE",
+      "order_type": "LIMIT",
+      "validity": "DAY",
+      "trigger_price": 0.0,
+      "transaction_type": "BUY",
+      "is_amo": true,
+      "order_id": "261221000000104",
+      "order_timestamp": "2026-12-21 10:04:00"
+    },
+    {
+      "exchange": "NSE",
+      "product": "D",
+      "price": 790.0,
+      "quantity": 10,
+      "status": "rejected",
+      "instrument_token": "NSE_EQ|INE062A01020",
+      "tradingsymbol": "SBIN",
+      "order_type": "LIMIT",
+      "validity": "DAY",
+      "trigger_price": 0.0,
+      "transaction_type": "BUY",
+      "is_amo": false,
+      "order_id": "261221000000105",
+      "order_timestamp": "2026-12-21 10:05:00"
+    },
+    {
+      "exchange": "NSE",
+      "product": "D",
+      "price": 791.0,
+      "quantity": 10,
+      "status": "put order req received",
+      "instrument_token": "NSE_EQ|INE062A01020",
+      "tradingsymbol": "SBIN",
+      "order_type": "LIMIT",
+      "validity": "DAY",
+      "trigger_price": 0.0,
+      "transaction_type": "BUY",
+      "is_amo": false,
+      "order_id": "261221000000106",
+      "order_timestamp": "2026-12-21 10:06:00"
+    },
+    {
+      "exchange": "NSE",
+      "product": "D",
+      "price": 805.0,
+      "quantity": 10,
+      "status": "validation pending",
+      "instrument_token": "NSE_EQ|INE062A01020",
+      "tradingsymbol": "SBIN",
+      "order_type": "LIMIT",
+      "validity": "DAY",
+      "trigger_price": 0.0,
+      "transaction_type": "SELL",
+      "is_amo": false,
+      "order_id": "261221000000107",
+      "order_timestamp": "2026-12-21 10:07:00"
+    },
+    {
+      "exchange": "NFO",
+      "product": "I",
+      "price": 210.5,
+      "quantity": 30,
+      "status": "open pending",
+      "instrument_token": "NSE_FO|1002",
+      "tradingsymbol": "BANKNIFTY 57500 PE 29 DEC 26",
+      "order_type": "LIMIT",
+      "validity": "DAY",
+      "trigger_price": 0.0,
+      "transaction_type": "BUY",
+      "is_amo": false,
+      "order_id": "261221000000108",
+      "order_timestamp": "2026-12-21 10:08:00"
+    },
+    {
+      "exchange": "NFO",
+      "product": "I",
+      "price": 180.0,
+      "quantity": 30,
+      "status": "modify validation pending",
+      "instrument_token": "NSE_FO|1002",
+      "tradingsymbol": "BANKNIFTY 57500 PE 29 DEC 26",
+      "order_type": "SL",
+      "validity": "DAY",
+      "trigger_price": 181.0,
+      "transaction_type": "SELL",
+      "is_amo": false,
+      "order_id": "261221000000109",
+      "order_timestamp": "2026-12-21 10:09:00"
+    },
+    {
+      "exchange": "NFO",
+      "product": "I",
+      "price": 95.0,
+      "quantity": 65,
+      "status": "modify pending",
+      "instrument_token": "NSE_FO|1003",
+      "tradingsymbol": "NIFTY 25800 PE 29 DEC 26",
+      "order_type": "SL",
+      "validity": "DAY",
+      "trigger_price": 96.0,
+      "transaction_type": "SELL",
+      "is_amo": false,
+      "order_id": "261221000000110",
+      "order_timestamp": "2026-12-21 10:10:00"
+    },
+    {
+      "exchange": "NFO",
+      "product": "I",
+      "price": 80.0,
+      "quantity": 65,
+      "status": "cancel pending",
+      "instrument_token": "NSE_FO|1003",
+      "tradingsymbol": "NIFTY 25800 PE 29 DEC 26",
+      "order_type": "LIMIT",
+      "validity": "DAY",
+      "trigger_price": 0.0,
+      "transaction_type": "BUY",
+      "is_amo": false,
+      "order_id": "261221000000111",
+      "order_timestamp": "2026-12-21 10:11:00"
+    },
+    {
+      "exchange": "NFO",
+      "product": "I",
+      "price": 79.0,
+      "quantity": 65,
+      "status": "cancelled",
+      "instrument_token": "NSE_FO|1003",
+      "tradingsymbol": "NIFTY 25800 PE 29 DEC 26",
+      "order_type": "LIMIT",
+      "validity": "DAY",
+      "trigger_price": 0.0,
+      "transaction_type": "BUY",
+      "is_amo": false,
+      "order_id": "261221000000112",
+      "order_timestamp": "2026-12-21 10:12:00"
+    },
+    {
+      "exchange": "NSE",
+      "product": "D",
+      "price": 806.0,
+      "quantity": 10,
+      "status": "modified",
+      "instrument_token": "NSE_EQ|INE062A01020",
+      "tradingsymbol": "SBIN",
+      "order_type": "LIMIT",
+      "validity": "DAY",
+      "trigger_price": 0.0,
+      "transaction_type": "SELL",
+      "is_amo": false,
+      "order_id": "261221000000113",
+      "order_timestamp": "2026-12-21 10:13:00"
+    },
+    {
+      "exchange": "NSE",
+      "product": "D",
+      "price": 1390.0,
+      "quantity": 1,
+      "status": "not modified",
+      "instrument_token": "NSE_EQ|INE002A01018",
+      "tradingsymbol": "RELIANCE",
+      "order_type": "LIMIT",
+      "validity": "DAY",
+      "trigger_price": 0.0,
+      "transaction_type": "SELL",
+      "is_amo": false,
+      "order_id": "261221000000114",
+      "order_timestamp": "2026-12-21 10:14:00"
+    },
+    {
+      "exchange": "NSE",
+      "product": "D",
+      "price": 1300.0,
+      "quantity": 1,
+      "status": "not cancelled",
+      "instrument_token": "NSE_EQ|INE002A01018",
+      "tradingsymbol": "RELIANCE",
+      "order_type": "SL",
+      "validity": "DAY",
+      "trigger_price": 1301.0,
+      "transaction_type": "SELL",
+      "is_amo": false,
+      "order_id": "261221000000115",
+      "order_timestamp": "2026-12-21 10:15:00"
+    },
+    {
+      "exchange": "NSE",
+      "product": "D",
+      "price": 785.0,
+      "quantity": 5,
+      "status": "modify after market order req received",
+      "instrument_token": "NSE_EQ|INE062A01020",
+      "tradingsymbol": "SBIN",
+      "order_type": "LIMIT",
+      "validity": "DAY",
+      "trigger_price": 0.0,
+      "transaction_type": "BUY",
+      "is_amo": true,
+      "order_id": "261221000000116",
+      "order_timestamp": "2026-12-21 10:16:00"
+    },
+    {
+      "exchange": "NSE",
+      "product": "D",
+      "price": 784.0,
+      "quantity": 5,
+      "status": "cancelled after market order",
+      "instrument_token": "NSE_EQ|INE062A01020",
+      "tradingsymbol": "SBIN",
+      "order_type": "LIMIT",
+      "validity": "DAY",
+      "trigger_price": 0.0,
+      "transaction_type": "BUY",
+      "is_amo": true,
+      "order_id": "261221000000117",
+      "order_timestamp": "2026-12-21 10:17:00"
+    }
+  ],
+  "cancels": {
+    "261221000000101": {
+      "http": 200,
+      "body": {
+        "status": "success",
+        "data": {
+          "order_id": "261221000000101"
+        },
+        "metadata": {
+          "latency": 31
+        }
+      }
+    },
+    "261221000000103": {
+      "http": 200,
+      "body": {
+        "status": "success",
+        "data": {
+          "order_id": "261221000000103"
+        },
+        "metadata": {
+          "latency": 31
+        }
+      }
+    },
+    "261221000000104": {
+      "http": 200,
+      "body": {
+        "status": "success",
+        "data": {
+          "order_id": "261221000000104"
+        },
+        "metadata": {
+          "latency": 31
+        }
+      }
+    },
+    "261221000000106": {
+      "http": 503,
+      "body": {
+        "status": "error",
+        "errors": [
+          {
+            "errorCode": "UDAPI000003",
+            "message": "Service unavailable",
+            "propertyPath": null,
+            "invalidValue": null,
+            "error_code": "UDAPI000003",
+            "property_path": null,
+            "invalid_value": null
+          }
+        ]
+      }
+    },
+    "261221000000107": {
+      "http": 200,
+      "body": {
+        "status": "success",
+        "data": {
+          "order_id": "261221000000107"
+        },
+        "metadata": {
+          "latency": 31
+        }
+      }
+    },
+    "261221000000108": {
+      "http": 200,
+      "body": {
+        "status": "success",
+        "data": {
+          "order_id": "261221000000108"
+        },
+        "metadata": {
+          "latency": 31
+        }
+      }
+    },
+    "261221000000109": {
+      "http": 200,
+      "body": {
+        "status": "success",
+        "data": {
+          "order_id": "261221000000109"
+        },
+        "metadata": {
+          "latency": 31
+        }
+      }
+    },
+    "261221000000110": {
+      "http": 400,
+      "body": {
+        "status": "error",
+        "errors": [
+          {
+            "errorCode": "UDAPI000001",
+            "message": "Order is being modified. Try again later.",
+            "propertyPath": null,
+            "invalidValue": null,
+            "error_code": "UDAPI000001",
+            "property_path": null,
+            "invalid_value": null
+          }
+        ]
+      }
+    },
+    "261221000000111": {
+      "http": 400,
+      "body": {
+        "status": "error",
+        "errors": [
+          {
+            "errorCode": "UDAPI000002",
+            "message": "Order cancellation is already in progress.",
+            "propertyPath": null,
+            "invalidValue": null,
+            "error_code": "UDAPI000002",
+            "property_path": null,
+            "invalid_value": null
+          }
+        ]
+      }
+    },
+    "261221000000113": {
+      "http": 200,
+      "body": {
+        "status": "success",
+        "data": {
+          "order_id": "261221000000113"
+        },
+        "metadata": {
+          "latency": 31
+        }
+      }
+    },
+    "261221000000114": {
+      "http": 200,
+      "body": {
+        "status": "success",
+        "data": {
+          "order_id": "261221000000114"
+        },
+        "metadata": {
+          "latency": 31
+        }
+      }
+    },
+    "261221000000115": {
+      "http": 400,
+      "body": {
+        "status": "error",
+        "errors": []
+      }
+    },
+    "261221000000116": {
+      "http": 200,
+      "body": {
+        "status": "success",
+        "data": {
+          "order_id": "261221000000116"
+        },
+        "metadata": {
+          "latency": 31
+        }
+      }
+    }
+  },
+  "off": {
+    "requests": [
+      {
+        "paced": "standard"
+      },
+      {
+        "method": "GET",
+        "url": "https://api.upstox.com/v2/order/retrieve-all",
+        "headers": {
+          "Authorization": "Bearer test-only-access-token",
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        "options": {}
+      },
+      {
+        "paced": "order"
+      },
+      {
+        "method": "DELETE",
+        "url": "https://api-hft.upstox.com/v3/order/cancel?order_id=261221000000101",
+        "headers": {
+          "Authorization": "Bearer test-only-access-token",
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        "options": {}
+      },
+      {
+        "paced": "order"
+      },
+      {
+        "method": "DELETE",
+        "url": "https://api-hft.upstox.com/v3/order/cancel?order_id=261221000000103",
+        "headers": {
+          "Authorization": "Bearer test-only-access-token",
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        "options": {}
+      }
+    ],
+    "module_answer": [
+      [
+        "261221000000101",
+        "261221000000103"
+      ],
+      [],
+      [],
+      {
+        "skipped_orders": [
+          "261221000000104",
+          "261221000000106",
+          "261221000000107",
+          "261221000000108",
+          "261221000000109",
+          "261221000000110",
+          "261221000000111",
+          "261221000000113",
+          "261221000000114",
+          "261221000000115",
+          "261221000000116"
+        ]
+      }
+    ],
+    "service": {
+      "ok": true,
+      "code": 200,
+      "body": {
+        "status": "success",
+        "canceled_orders": [
+          "261221000000101",
+          "261221000000103"
+        ],
+        "failed_cancellations": [],
+        "message": "Canceled 2 orders. Failed to cancel 0 orders.",
+        "skipped_orders": [
+          "261221000000104",
+          "261221000000106",
+          "261221000000107",
+          "261221000000108",
+          "261221000000109",
+          "261221000000110",
+          "261221000000111",
+          "261221000000113",
+          "261221000000114",
+          "261221000000115",
+          "261221000000116"
+        ]
+      },
+      "event": {
+        "canceled_count": 2,
+        "failed_count": 0,
+        "response_data": {
+          "status": "success",
+          "canceled_orders": [
+            "261221000000101",
+            "261221000000103"
+          ],
+          "failed_cancellations": [],
+          "message": "Canceled 2 orders. Failed to cancel 0 orders.",
+          "skipped_orders": [
+            "261221000000104",
+            "261221000000106",
+            "261221000000107",
+            "261221000000108",
+            "261221000000109",
+            "261221000000110",
+            "261221000000111",
+            "261221000000113",
+            "261221000000114",
+            "261221000000115",
+            "261221000000116"
+          ]
+        }
+      }
+    },
+    "route": {
+      "code": 200,
+      "body": {
+        "canceled_orders": [
+          "261221000000101",
+          "261221000000103"
+        ],
+        "failed_cancellations": [],
+        "message": "Successfully canceled 2 orders. 11 working orders were not included. Cancel them one by one in Orders, or wait a moment for any placed, changed or cancelled just now.",
+        "skipped_orders": [
+          "261221000000104",
+          "261221000000106",
+          "261221000000107",
+          "261221000000108",
+          "261221000000109",
+          "261221000000110",
+          "261221000000111",
+          "261221000000113",
+          "261221000000114",
+          "261221000000115",
+          "261221000000116"
+        ],
+        "status": "success"
+      }
+    }
+  },
+  "on": {
+    "requests": [
+      {
+        "paced": "standard"
+      },
+      {
+        "method": "GET",
+        "url": "https://api.upstox.com/v2/order/retrieve-all",
+        "headers": {
+          "Authorization": "Bearer test-only-access-token",
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        "options": {}
+      },
+      {
+        "paced": "order"
+      },
+      {
+        "method": "DELETE",
+        "url": "https://api-hft.upstox.com/v3/order/cancel?order_id=261221000000101",
+        "headers": {
+          "Authorization": "Bearer test-only-access-token",
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        "options": {}
+      },
+      {
+        "paced": "order"
+      },
+      {
+        "method": "DELETE",
+        "url": "https://api-hft.upstox.com/v3/order/cancel?order_id=261221000000103",
+        "headers": {
+          "Authorization": "Bearer test-only-access-token",
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        "options": {}
+      },
+      {
+        "paced": "order"
+      },
+      {
+        "method": "DELETE",
+        "url": "https://api-hft.upstox.com/v3/order/cancel?order_id=261221000000104",
+        "headers": {
+          "Authorization": "Bearer test-only-access-token",
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        "options": {}
+      },
+      {
+        "paced": "order"
+      },
+      {
+        "method": "DELETE",
+        "url": "https://api-hft.upstox.com/v3/order/cancel?order_id=261221000000106",
+        "headers": {
+          "Authorization": "Bearer test-only-access-token",
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        "options": {}
+      },
+      {
+        "paced": "order"
+      },
+      {
+        "method": "DELETE",
+        "url": "https://api-hft.upstox.com/v3/order/cancel?order_id=261221000000107",
+        "headers": {
+          "Authorization": "Bearer test-only-access-token",
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        "options": {}
+      },
+      {
+        "paced": "order"
+      },
+      {
+        "method": "DELETE",
+        "url": "https://api-hft.upstox.com/v3/order/cancel?order_id=261221000000108",
+        "headers": {
+          "Authorization": "Bearer test-only-access-token",
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        "options": {}
+      },
+      {
+        "paced": "order"
+      },
+      {
+        "method": "DELETE",
+        "url": "https://api-hft.upstox.com/v3/order/cancel?order_id=261221000000109",
+        "headers": {
+          "Authorization": "Bearer test-only-access-token",
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        "options": {}
+      },
+      {
+        "paced": "order"
+      },
+      {
+        "method": "DELETE",
+        "url": "https://api-hft.upstox.com/v3/order/cancel?order_id=261221000000110",
+        "headers": {
+          "Authorization": "Bearer test-only-access-token",
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        "options": {}
+      },
+      {
+        "paced": "order"
+      },
+      {
+        "method": "DELETE",
+        "url": "https://api-hft.upstox.com/v3/order/cancel?order_id=261221000000111",
+        "headers": {
+          "Authorization": "Bearer test-only-access-token",
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        "options": {}
+      },
+      {
+        "paced": "order"
+      },
+      {
+        "method": "DELETE",
+        "url": "https://api-hft.upstox.com/v3/order/cancel?order_id=261221000000113",
+        "headers": {
+          "Authorization": "Bearer test-only-access-token",
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        "options": {}
+      },
+      {
+        "paced": "order"
+      },
+      {
+        "method": "DELETE",
+        "url": "https://api-hft.upstox.com/v3/order/cancel?order_id=261221000000114",
+        "headers": {
+          "Authorization": "Bearer test-only-access-token",
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        "options": {}
+      },
+      {
+        "paced": "order"
+      },
+      {
+        "method": "DELETE",
+        "url": "https://api-hft.upstox.com/v3/order/cancel?order_id=261221000000115",
+        "headers": {
+          "Authorization": "Bearer test-only-access-token",
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        "options": {}
+      },
+      {
+        "paced": "order"
+      },
+      {
+        "method": "DELETE",
+        "url": "https://api-hft.upstox.com/v3/order/cancel?order_id=261221000000116",
+        "headers": {
+          "Authorization": "Bearer test-only-access-token",
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        "options": {}
+      }
+    ],
+    "module_answer": [
+      [
+        "261221000000101",
+        "261221000000103",
+        "261221000000104",
+        "261221000000107",
+        "261221000000108",
+        "261221000000109",
+        "261221000000113",
+        "261221000000114",
+        "261221000000116"
+      ],
+      [
+        "261221000000106",
+        "261221000000110",
+        "261221000000111",
+        "261221000000115"
+      ],
+      [
+        "261221000000106"
+      ],
+      {
+        "refusals": [
+          {
+            "orderid": "261221000000110",
+            "message": "Order is being modified. Try again later."
+          },
+          {
+            "orderid": "261221000000111",
+            "message": "Order cancellation is already in progress."
+          },
+          {
+            "orderid": "261221000000115",
+            "message": "Upstox refused this cancel and gave no reason."
+          }
+        ]
+      }
+    ],
+    "service": {
+      "ok": true,
+      "code": 200,
+      "body": {
+        "status": "success",
+        "canceled_orders": [
+          "261221000000101",
+          "261221000000103",
+          "261221000000104",
+          "261221000000107",
+          "261221000000108",
+          "261221000000109",
+          "261221000000113",
+          "261221000000114",
+          "261221000000116"
+        ],
+        "failed_cancellations": [
+          "261221000000106",
+          "261221000000110",
+          "261221000000111",
+          "261221000000115"
+        ],
+        "message": "Canceled 9 orders. Failed to cancel 4 orders.",
+        "not_confirmed_cancellations": [
+          "261221000000106"
+        ],
+        "refusals": [
+          {
+            "orderid": "261221000000110",
+            "message": "Order is being modified. Try again later."
+          },
+          {
+            "orderid": "261221000000111",
+            "message": "Order cancellation is already in progress."
+          },
+          {
+            "orderid": "261221000000115",
+            "message": "Upstox refused this cancel and gave no reason."
+          }
+        ]
+      },
+      "event": {
+        "canceled_count": 9,
+        "failed_count": 4,
+        "response_data": {
+          "status": "success",
+          "canceled_orders": [
+            "261221000000101",
+            "261221000000103",
+            "261221000000104",
+            "261221000000107",
+            "261221000000108",
+            "261221000000109",
+            "261221000000113",
+            "261221000000114",
+            "261221000000116"
+          ],
+          "failed_cancellations": [
+            "261221000000106",
+            "261221000000110",
+            "261221000000111",
+            "261221000000115"
+          ],
+          "message": "Canceled 9 orders. Failed to cancel 4 orders.",
+          "not_confirmed_cancellations": [
+            "261221000000106"
+          ],
+          "refusals": [
+            {
+              "orderid": "261221000000110",
+              "message": "Order is being modified. Try again later."
+            },
+            {
+              "orderid": "261221000000111",
+              "message": "Order cancellation is already in progress."
+            },
+            {
+              "orderid": "261221000000115",
+              "message": "Upstox refused this cancel and gave no reason."
+            }
+          ]
+        }
+      }
+    },
+    "route": {
+      "code": 502,
+      "body": {
+        "canceled_orders": [
+          "261221000000101",
+          "261221000000103",
+          "261221000000104",
+          "261221000000107",
+          "261221000000108",
+          "261221000000109",
+          "261221000000113",
+          "261221000000114",
+          "261221000000116"
+        ],
+        "failed_cancellations": [
+          "261221000000106",
+          "261221000000110",
+          "261221000000111",
+          "261221000000115"
+        ],
+        "message": "Cancel all did not cancel every order. Of 13 open orders, 9 were cancelled, 3 were refused and 1 is not confirmed and may have gone through. Check the orders' status before cancelling again.",
+        "not_confirmed": true,
+        "not_confirmed_cancellations": [
+          "261221000000106"
+        ],
+        "refusals": [
+          {
+            "message": "Order is being modified. Try again later.",
+            "orderid": "261221000000110"
+          },
+          {
+            "message": "Order cancellation is already in progress.",
+            "orderid": "261221000000111"
+          },
+          {
+            "message": "Upstox refused this cancel and gave no reason.",
+            "orderid": "261221000000115"
+          }
+        ],
+        "status": "error"
+      }
+    }
+  }
+}
