@@ -355,7 +355,8 @@ export function useSocket() {
       let message = ''
       // SUDARSHAN v0.25.0: the quieter line under it (books/sandboxToast.ts).
       let detail: string | undefined
-      let type: 'success' | 'error' | 'info' =
+      // SUDARSHAN v0.25.0: Cancel all's result may be a warning (books/sandboxToast.ts).
+      let type: 'success' | 'error' | 'info' | 'warning' =
         data.response.status === 'success' ? 'success' : 'error'
 
       const action = data.request.action || ''

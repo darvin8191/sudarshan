@@ -7,6 +7,8 @@ import { AxiosError, AxiosHeaders } from 'axios'
 import { describe, expect, it } from 'vitest'
 import {
   appAnswered,
+  cancelAllEach,
+  cancelAllSettled,
   NOT_CONFIRMED,
   notConfirmed,
   refusalReason,
@@ -144,5 +146,69 @@ describe('Upstox’s words without its code (B1)', () => {
     expect(withoutCode('RMS:Margin Exceeds')).toBe('RMS:Margin Exceeds')
     expect(withoutCode('UDAPI1150: ')).toBe('')
     expect(withoutCode(undefined)).toBe('')
+  })
+})
+
+/**
+ * v0.25.0 (livecancel): Cancel all held every order the page counted as working, and marked them
+ * all "Cancel sent", whatever its answer said. Upstox's own Cancel all leaves an after-market
+ * order (and ten more of the statuses the book shows as open) without a cancel, so those read as
+ * cancelled while they still worked. Each order the answer names now settles by its own outcome,
+ * and one it does not name keeps its state.
+ */
+describe('what a Cancel all’s answer says of each order (v0.25.0)', () => {
+  it('holds the ones cancelled, and lets go the refused and the ones it did not name', () => {
+    const answer = {
+      status: 'success',
+      canceled_orders: ['A1', 2],
+      failed_cancellations: [],
+      skipped_orders: ['A3'],
+    }
+    expect(cancelAllEach(answer)).toEqual({ A1: { outcome: 'sent' }, '2': { outcome: 'sent' } })
+    expect(cancelAllSettled('sent', answer)).toEqual({
+      outcome: 'refused',
+      each: { A1: { outcome: 'sent' }, '2': { outcome: 'sent' } },
+    })
+  })
+
+  it('says which may have gone when the answer is not confirmed', () => {
+    const exact = {
+      status: 'error',
+      not_confirmed: true,
+      canceled_orders: ['A1'],
+      failed_cancellations: ['A2', 'A3'],
+      not_confirmed_cancellations: ['A3'],
+    }
+    expect(cancelAllEach(exact)).toEqual({
+      A1: { outcome: 'sent' },
+      A2: { outcome: 'refused' },
+      A3: { outcome: 'unconfirmed' },
+    })
+    // An answer marked not confirmed that does not say which: every refused one may have gone.
+    const { not_confirmed_cancellations: _which, ...vague } = exact
+    expect(cancelAllEach(vague)).toEqual({
+      A1: { outcome: 'sent' },
+      A2: { outcome: 'unconfirmed' },
+      A3: { outcome: 'unconfirmed' },
+    })
+  })
+
+  it('reads the sandbox’s refused orders, which carry their reason', () => {
+    expect(
+      cancelAllEach({
+        canceled_orders: ['S1'],
+        failed_cancellations: [{ orderid: 'S2', message: 'This order was already cancelled.' }],
+      })
+    ).toEqual({ S1: { outcome: 'sent' }, S2: { outcome: 'refused' } })
+  })
+
+  it('settles as before when the answer names no orders', () => {
+    expect(cancelAllEach({ status: 'success', message: 'Done' })).toBeNull()
+    expect(cancelAllSettled('sent', { status: 'success', message: 'Done' })).toBe('sent')
+    expect(cancelAllSettled('unconfirmed', { status: 'error', not_confirmed: true })).toBe(
+      'unconfirmed'
+    )
+    expect(cancelAllSettled('unanswered', undefined)).toBe('unanswered')
+    expect(cancelAllEach('<html>Bad gateway</html>')).toBeNull()
   })
 })

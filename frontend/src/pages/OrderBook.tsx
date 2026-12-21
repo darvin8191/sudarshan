@@ -73,16 +73,17 @@ import {
 import { cancelOrderSend, modifyOrderSend } from '@/sudarshan/books/orderSends'
 import { QuoteStatus } from '@/sudarshan/books/QuoteStatus'
 // SUDARSHAN v0.25.0: Cancel all's one toast, shared with the sandbox's own in Analyze mode.
-import { CANCEL_ALL_TOAST, cancelAllToast } from '@/sudarshan/books/sandboxToast'
+import { CANCEL_ALL_TOAST, cancelAllToast, cancelReasons } from '@/sudarshan/books/sandboxToast'
 // SUDARSHAN M6.9: what became of a cancel: sent, refused, or not confirmed (it may have gone).
 import {
   answerBody,
   answeredHeld,
+  cancelAllSettled,
   heldText,
   refusalReason,
   thrownOutcome,
 } from '@/sudarshan/books/sendOutcome'
-import type { SendOutcome } from '@/sudarshan/books/sent'
+import type { SendOutcome, SentAnswer } from '@/sudarshan/books/sent'
 import { useBookSync, useLatestRead } from '@/sudarshan/books/useBookSync'
 // SUDARSHAN M4.15: on a phone, a symbol opens the phone chart (src/sudarshan/chart).
 import { BookSymbolLink } from '@/sudarshan/chart/BookSymbolLink'
@@ -395,13 +396,16 @@ export default function OrderBook() {
   const handleCancelOrder = (orderid: string): Promise<SendOutcome> =>
     cancelOrderSend(orderid, () => void fetchOrders(true))
 
-  const handleCancelAllOrders = async (): Promise<SendOutcome> => {
+  const handleCancelAllOrders = async (): Promise<SendOutcome | SentAnswer> => {
     // SUDARSHAN: the orders working now are the ones this cancels; their cancels are not alerts.
     noteCancelAllFromApp()
     // SUDARSHAN v0.25.0: one toast for one Cancel all. In Analyze mode the sandbox says the result
     // too (`analyzer_update`, hooks/useSocket.ts), and it showed twice ("Successfully canceled 2
     // orders" and "2 orders cancelled."), as a success even when nothing was working. Both now
     // count it in the same words (`cancelAllToast`) under one id; none working is neutral.
+    // SUDARSHAN v0.25.0 (livecancel): only the orders the answer says a cancel was sent for show
+    // "Cancel sent" (`cancelAllSettled`); one it does not name keeps its state, and the toast says
+    // how many working orders it left (Upstox's own Cancel all leaves an after-market order).
     const once = { id: CANCEL_ALL_TOAST }
     try {
       const response = await tradingApi.cancelAllOrders()
@@ -412,33 +416,39 @@ export default function OrderBook() {
         if (response.status === 'info') return 'refused'
         // Delay refresh to allow broker to process cancellations
         setTimeout(() => fetchOrders(true), 2000)
-        return 'sent'
+        return cancelAllSettled('sent', response)
       }
       const held = answeredHeld(response)
       if (held) {
         showToast.warning(heldText('cancelAll', held, response), 'orders', once)
         setTimeout(() => fetchOrders(true), 2000)
-        return held
+        return cancelAllSettled(held, response)
       }
       showToast.error(response.message || 'Failed to cancel all orders', 'orders', once)
     } catch (error) {
       const outcome = thrownOutcome(error)
+      const body = answerBody(error)
       if (outcome !== 'refused') {
-        const words = heldText('cancelAll', outcome, answerBody(error))
+        const reasons = cancelReasons(body)
+        const words = `${heldText('cancelAll', outcome, body)}${reasons ? ` ${reasons}` : ''}`
         // With no answer at all the sandbox's toast may be the answer that never came: its own.
         if (outcome === 'unanswered') showToast.warning(words, 'orders')
         else showToast.warning(words, 'orders', once)
         setTimeout(() => fetchOrders(true), 2000)
-        return outcome
+        return cancelAllSettled(outcome, body)
       }
       // A cancel refused among them (the page's 400 carries the lists): counted as the sandbox
       // counts it; any other refusal in its own sentence.
-      const said = cancelAllToast(answerBody(error))
+      const said = cancelAllToast(body)
       showToast.error(
         said?.text ?? refusalReason(error) ?? 'Failed to cancel all orders',
         'orders',
         once
       )
+      // SUDARSHAN v0.25.0 (livecancel): the ones it did cancel are held until Orders shows them.
+      const settled = cancelAllSettled('refused', body)
+      if (settled !== 'refused') setTimeout(() => fetchOrders(true), 2000)
+      return settled
     }
     return 'refused'
   }
