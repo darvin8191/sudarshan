@@ -1200,7 +1200,9 @@ class OrderManager:
             # release_margin() commits or rolls back on its own, so calling it
             # here could undo the claim and still let this method report 200.
             if release_amount is not None:
-                released, reason = self.fund_manager.stage_release_margin(
+                # SUDARSHAN v0.25.0 review 2: a name of its own. It was ``reason``, which put the
+                # release's "Margin released: ..." over the reason above in the order's update.
+                released, refused = self.fund_manager.stage_release_margin(
                     release_amount, 0, f"Order cancelled: {orderid}", log=False
                 )
                 if not released:
@@ -1210,7 +1212,7 @@ class OrderManager:
                         {
                             "status": "error",
                             "message": (
-                                f"Cannot cancel order: {reason}. The order remains open; "
+                                f"Cannot cancel order: {refused}. The order remains open; "
                                 "check its status before trying again."
                             ),
                             "mode": "analyze",

@@ -328,6 +328,7 @@ def test_the_words_name_no_code_and_count_as_a_trader_counts():
     for kind in ("MARKET", "LIMIT", "SL", "SL-M"):
         said += [sandbox_words.no_price_to_change(kind, f) for f in ("price", "trigger_price")]
     said += [sandbox_words.cancel_all(c, f) for c in (0, 1, 3) for f in (0, 1, 2)]
+    said += [sandbox_words.DAY_ORDER_ENDED, sandbox_words.day_order_ended_overnight("03:00")]
     for sentence in said:
         assert sentence.endswith("."), sentence
         for word in DEVELOPER_WORDS:

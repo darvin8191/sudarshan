@@ -26,13 +26,17 @@ Any product: an MIS order has normally been cancelled by the square-off before i
 crypto order is left alone (a round-the-clock venue keeps an order until it is cancelled). A GTT
 is not an order (``SandboxGTT``) and stays; the order a GTT places when it fires is a day order.
 
-How an order ends: ``OrderManager.cancel_order`` with the reason ``sandbox_words.DAY_ORDER_ENDED``,
-so as every cancel does, in one commit: status cancelled, the reason in ``rejection_reason``, the
-margin the order blocked released; then its risk-gate claims end and an ``order_update`` goes to
-the open screens and the alerts. Nothing filled, so nothing is charged. Before an account's orders
-end, its margin is reconciled once (``reconcile_margin``, which counts what working orders hold
-from v0.25.0): an earlier reconciliation that did not count them released what they held, and
-ending such an order would otherwise release it a second time, or be refused and leave it working.
+How an order ends: ``OrderManager.cancel_order`` with its reason, so as every cancel does, in one
+commit: status cancelled, the reason in ``rejection_reason``, the margin the order blocked
+released; then its risk-gate claims end and an ``order_update`` goes to the open screens and the
+alerts. The reason is ``sandbox_words.DAY_ORDER_ENDED`` ("Ended at the close: ...") for an order
+its close ended, and ``sandbox_words.day_order_ended_overnight`` ("Ended at 03:00: it was placed
+while the market was closed, ...") for one the session boundary ended (v0.25.0 review 2, L2: it
+named a close the order never saw). Nothing filled, so nothing is charged. Before an account's
+orders end, its margin is reconciled once (``reconcile_margin``, which counts what working orders
+hold from v0.25.0): an earlier reconciliation that did not count them released what they held,
+and ending such an order would otherwise release it a second time, or be refused and leave it
+working.
 
 Where it runs, on the clocks the sandbox already keeps: the square-off scheduler's sweep, each
 minute while Analyze mode is on (``sandbox/squareoff_manager.py``), and the catch-ups at every
@@ -44,7 +48,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from utils.logging import get_logger
@@ -71,6 +75,14 @@ def is_due(placed: datetime, now: datetime, close: datetime | None, boundary: da
     (``day_close``) has come, or it was placed before ``boundary``, the sandbox's last session
     boundary."""
     return placed < boundary or (close is not None and now >= close)
+
+
+def ended_at_close(placed: datetime, close: datetime | None) -> bool:
+    """Whether the day of an order placed at ``placed`` ended at its ``close`` (``day_close``)
+    rather than at the first session boundary after it was placed: it was placed while its
+    market was closed otherwise (after its close, on a day it does not trade, or before the
+    boundary of a trading day), and its reason says so (v0.25.0 review 2, L2)."""
+    return close is not None and close <= last_boundary(placed) + timedelta(days=1)
 
 
 def last_boundary(now: datetime) -> datetime:
@@ -117,13 +129,17 @@ def due_orders(
     boundary: datetime,
     close: Callable[[date, str], datetime | None] = close_of,
     stop: Callable[[date, str, str], datetime | None] = stop_of,
-) -> dict[str, list[str]]:
+) -> dict[str, list[tuple[str, str]]]:
     """Of working orders as (orderid, user_id, symbol, exchange, order_timestamp), those whose day
-    is over at ``now``, by account, in the order given. A crypto order is never one."""
+    is over at ``now``, by account, in the order given, each with the reason it ends with: at its
+    close, or at the session boundary for one placed while its market was closed
+    (``ended_at_close``). A crypto order is never one."""
+    from sudarshan.books.sandbox_words import DAY_ORDER_ENDED, day_order_ended_overnight
     from utils.constants import CRYPTO_EXCHANGES
 
+    overnight = day_order_ended_overnight(boundary.astimezone(IST).strftime("%H:%M"))
     closes: dict[tuple[date, str], datetime | None] = {}
-    due: dict[str, list[str]] = {}
+    due: dict[str, list[tuple[str, str]]] = {}
     for orderid, user_id, symbol, exchange, stamp in rows:
         exchange = str(exchange or "").upper()
         if exchange in CRYPTO_EXCHANGES or stamp is None:
@@ -134,7 +150,8 @@ def due_orders(
             closes[(day, exchange)] = close(day, exchange)
         ends = day_close(placed, closes[(day, exchange)], stop(day, exchange, str(symbol or "")))
         if is_due(placed, now, ends, boundary):
-            due.setdefault(user_id, []).append(orderid)
+            reason = DAY_ORDER_ENDED if ended_at_close(placed, ends) else overnight
+            due.setdefault(user_id, []).append((orderid, reason))
     return due
 
 
@@ -172,17 +189,17 @@ def _end_day_orders(now: datetime) -> int:
     return ended
 
 
-def _end(user_id: str, orderids: list[str]) -> int:
-    """End one account's due orders, its margin reconciled first; the number ended."""
+def _end(user_id: str, due: list[tuple[str, str]]) -> int:
+    """End one account's due orders, each with its reason, its margin reconciled first; the
+    number ended."""
     from sandbox.fund_manager import reconcile_margin
     from sandbox.order_manager import OrderManager
-    from sudarshan.books.sandbox_words import DAY_ORDER_ENDED
 
     reconcile_margin(user_id, auto_fix=True)
     manager = OrderManager(user_id)
     ended = 0
-    for orderid in orderids:
-        ok, answer, _status = manager.cancel_order(orderid, reason=DAY_ORDER_ENDED)
+    for orderid, reason in due:
+        ok, answer, _status = manager.cancel_order(orderid, reason=reason)
         if ok:
             ended += 1
             logger.info(f"Sandbox order {orderid} ended with its session (a day order)")

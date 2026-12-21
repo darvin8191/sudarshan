@@ -12,6 +12,10 @@ in its ``rejection_reason`` and its update, the margin it blocked released, noth
 the margin reconciliation counts what working orders hold: it released it after every fill, so
 the order's end was then refused and left it working (sudarshan/books/sandbox_day.py).
 
+Review 2 (L2): an order the session boundary ends (placed after its close, or on a day its
+exchange does not trade) said "Ended at the close", naming a close it never saw. It says it was
+placed while the market was closed, and to place it again when the market opens.
+
 The real sandbox tables, order manager, square-off sweep, catch-ups and market calendar run on a
 throwaway database (this folder's conftest) with a seeded symbol master and a fixed quote. The
 sweep runs at a frozen instant; no test opens a connection.
@@ -32,6 +36,13 @@ OTHER = "books-sandbox-day-member"
 IST = ZoneInfo("Asia/Kolkata")
 CAPITAL = Decimal("10000000.00")
 REASON = "Ended at the close: a day order does not carry to the next session."
+#: The reason of an order the 03:00 session boundary ends (review 2, L2).
+OVERNIGHT = (
+    "Ended at 03:00: it was placed while the market was closed, and the sandbox does not keep "
+    "an order for the next session. Place it again when the market opens."
+)
+#: Either: a test on the real clock cannot know which ends an order placed just now.
+ENDED = (REASON, OVERNIGHT)
 SYMBOLS = [
     {"symbol": "SBIN", "brsymbol": "SBIN-EQ", "name": "STATE BANK OF INDIA", "exchange": "NSE",
      "brexchange": "NSE", "token": "3045", "lotsize": 1, "instrumenttype": "EQ",
@@ -297,50 +308,54 @@ def _working(user: str = USER) -> list[str]:
 
 # -- When an order's day ends, per exchange and day ------------------------------------------
 
-#: (what, symbol, exchange, placed, still working at, ended at): the calendar's closes on
+#: (what, symbol, exchange, placed, still working at, ended at, why): the calendar's closes on
 #: Mon 14 Dec 2026 (F&O to 15:45 from 7 Dec), an index contract's 15:30 stop on its expiry day
 #: (NIFTY, Tue 15 Dec) and a stock contract's 15:45 one (Tue 29 Dec), a holiday with MCX's evening
 #: session (Tue 24 Nov), the Muhurat session (Sun 8 Nov), Christmas, a weekend, and an order
-#: placed after its exchange's close, which ends at the 03:00 session boundary.
+#: placed after its exchange's close, which ends at the 03:00 session boundary. Each one the
+#: boundary ends says it was placed while the market was closed (review 2, L2: it said "Ended at
+#: the close" too).
 CLOSES = [
     ("cash, at 15:30", "SBIN", "NSE", "2026-12-14 10:00", "2026-12-14 15:29:59",
-     "2026-12-14 15:30"),
+     "2026-12-14 15:30", REASON),
     ("F&O, at 15:45 from 7 Dec 2026", "NIFTY29DEC2625900CE", "NFO", "2026-12-14 10:00",
-     "2026-12-14 15:44:59", "2026-12-14 15:45"),
+     "2026-12-14 15:44:59", "2026-12-14 15:45", REASON),
     ("an index contract on its expiry day, at 15:30", "NIFTY15DEC2625900CE", "NFO",
-     "2026-12-15 10:00", "2026-12-15 15:29:59", "2026-12-15 15:30"),
+     "2026-12-15 10:00", "2026-12-15 15:29:59", "2026-12-15 15:30", REASON),
     ("a stock contract on its expiry day, at 15:45", "RELIANCE29DEC261600CE", "NFO",
-     "2026-12-29 10:00", "2026-12-29 15:44:59", "2026-12-29 15:45"),
+     "2026-12-29 10:00", "2026-12-29 15:44:59", "2026-12-29 15:45", REASON),
     ("a BSE index contract on its expiry day, at 15:30", "SENSEX17DEC2685000CE", "BFO",
-     "2026-12-17 10:00", "2026-12-17 15:29:59", "2026-12-17 15:30"),
+     "2026-12-17 10:00", "2026-12-17 15:29:59", "2026-12-17 15:30", REASON),
     ("currency, at 17:00", "USDINR29DEC26FUT", "CDS", "2026-12-14 10:00", "2026-12-14 16:59:59",
-     "2026-12-14 17:00"),
+     "2026-12-14 17:00", REASON),
     ("MCX, at 23:55", "CRUDEOIL18JAN27FUT", "MCX", "2026-12-14 10:00", "2026-12-14 23:54:59",
-     "2026-12-14 23:55"),
+     "2026-12-14 23:55", REASON),
     ("MCX's evening session on a holiday, at 23:55", "CRUDEOIL18JAN27FUT", "MCX",
-     "2026-11-24 10:00", "2026-11-24 23:54:59", "2026-11-24 23:55"),
+     "2026-11-24 10:00", "2026-11-24 23:54:59", "2026-11-24 23:55", REASON),
     ("cash on that holiday, at the next boundary", "SBIN", "NSE", "2026-11-24 10:00",
-     "2026-11-25 02:59:59", "2026-11-25 03:00"),
+     "2026-11-25 02:59:59", "2026-11-25 03:00", OVERNIGHT),
     ("the Muhurat session, at its 15:30 close", "SBIN", "NSE", "2026-11-08 14:30",
-     "2026-11-08 15:29:59", "2026-11-08 15:30"),
+     "2026-11-08 15:29:59", "2026-11-08 15:30", REASON),
     ("Christmas, at the next boundary", "SBIN", "NSE", "2026-12-25 10:00", "2026-12-26 02:59:59",
-     "2026-12-26 03:00"),
+     "2026-12-26 03:00", OVERNIGHT),
     ("a Saturday, at the next boundary", "SBIN", "NSE", "2026-12-19 11:00", "2026-12-20 02:59:59",
-     "2026-12-20 03:00"),
+     "2026-12-20 03:00", OVERNIGHT),
     ("placed after the close, at the next boundary", "SBIN", "NSE", "2026-12-14 16:00",
-     "2026-12-15 02:59:59", "2026-12-15 03:00"),
+     "2026-12-15 02:59:59", "2026-12-15 03:00", OVERNIGHT),
     ("placed after 00:00, at the 03:00 boundary", "SBIN", "NSE", "2026-12-15 01:00",
-     "2026-12-15 02:59:59", "2026-12-15 03:00"),
+     "2026-12-15 02:59:59", "2026-12-15 03:00", OVERNIGHT),
+    ("MCX placed after its close, at the next boundary", "CRUDEOIL18JAN27FUT", "MCX",
+     "2026-12-14 23:58", "2026-12-15 02:59:59", "2026-12-15 03:00", OVERNIGHT),
 ]  # fmt: skip
 
 
 @pytest.mark.parametrize(
-    "symbol, exchange, placed, working_at, ended_at",
+    "symbol, exchange, placed, working_at, ended_at, why",
     [case[1:] for case in CLOSES],
     ids=[case[0] for case in CLOSES],
 )
 def test_a_working_order_ends_with_its_session(
-    sandbox, monkeypatch, only_the_day_end, symbol, exchange, placed, working_at, ended_at
+    sandbox, monkeypatch, only_the_day_end, symbol, exchange, placed, working_at, ended_at, why
 ):
     orderid = _seed(symbol, exchange, at(placed), price_type="SL")
     before = _order(orderid)
@@ -351,7 +366,33 @@ def test_a_working_order_ends_with_its_session(
     _sweep(monkeypatch, at(ended_at))
     # It stayed "trigger pending" for good.
     status, reason, _when = _order(orderid)
-    assert (status, reason) == ("cancelled", REASON)
+    assert (status, reason) == ("cancelled", why)
+
+
+def test_an_order_placed_in_the_evening_for_the_next_session_ends_at_0300_saying_why(
+    sandbox, monkeypatch, only_the_day_end
+):
+    """Review 2, L2 (the reviewer's probe): a delivery order placed at 20:00 for the next
+    session works until the 03:00 boundary, when the order book stops showing it, and ends there
+    with its margin released. It said "Ended at the close: ...", a close it never saw; the order
+    book, the order's update and the alert now say it was placed while the market was closed,
+    and to place it again when the market opens. An order its close ended keeps its own
+    sentence."""
+    from events import OrderUpdateEvent
+
+    evening = _seed("SBIN", "NSE", at("2026-12-14 20:00"), product="CNC", margin="7000.00")
+    day = _seed("SBIN", "NSE", at("2026-12-14 11:00"), product="CNC", margin="700.00", quantity=1)
+    assert _funds()["used"] == Decimal("7700.00")
+
+    _sweep(monkeypatch, at("2026-12-15 02:59"))
+    assert _order(evening)[:2] == ("open", None)
+    assert _order(day)[:2] == ("cancelled", REASON)
+
+    _sweep(monkeypatch, at("2026-12-15 03:00"))
+    assert _order(evening)[:2] == ("cancelled", OVERNIGHT)
+    assert _funds()["used"] == 0
+    told = [e for e in sandbox.events if isinstance(e, OrderUpdateEvent) and e.orderid == evening]
+    assert [(e.order_status, e.rejection_reason) for e in told] == [("cancelled", OVERNIGHT)]
 
 
 def test_an_expiring_contracts_order_ends_with_the_reason_before_the_expiry_sweep(
@@ -412,7 +453,8 @@ def test_the_end_releases_exactly_the_orders_block_and_charges_nothing(sandbox, 
 
     _sweep(monkeypatch, at("2026-12-14 15:31"))
 
-    # It stayed working: its end was refused ("only 800.00 is reserved").
+    # It ends, its 7,000 released once. Before, it stayed working: the check after the fill
+    # had released that block, so its end was refused ("only 800.00 is reserved").
     assert _order(resting)[:2] == ("cancelled", REASON)
     after = _funds()
     assert after["used"] == Decimal("800.00")  # the position's, nothing else
@@ -457,6 +499,29 @@ def test_the_open_screens_are_told(sandbox, monkeypatch, only_the_day_end):
     assert [e.cancelled_orders >= 1 for e in swept] == [True]
 
 
+def test_a_cancels_update_carries_only_the_reason_it_was_given(sandbox, monkeypatch):
+    """Review 2: in ``cancel_order`` the margin release's own message took the reason's name, so
+    the cancel of an order that blocked margin went to the open screens with "Margin released:
+    ₹7000.00, P&L: ₹0" as its reason (the alert said "Sandbox says: Margin released: ..."), the
+    trader's own cancel and the day end's alike. A trader's cancel carries none again, and the
+    day end its own sentence (the evening test above); the release and the answer are as
+    before."""
+    from events import OrderUpdateEvent
+    from sandbox.order_manager import OrderManager
+
+    mine = _place("SBIN", "LIMIT", price=700.0)
+    assert _funds()["used"] == Decimal("7000.00")
+    ok, answer, status = OrderManager(USER).cancel_order(mine)
+    assert (ok, status, answer["message"]) == (True, 200, "Order cancelled successfully")
+    assert _order(mine)[:2] == ("cancelled", None) and _funds()["used"] == 0
+    told = [
+        (e.order_status, e.rejection_reason)
+        for e in sandbox.events
+        if isinstance(e, OrderUpdateEvent) and e.orderid == mine and e.order_status == "cancelled"
+    ]
+    assert told == [("cancelled", "")]
+
+
 def test_its_own_reason_reaches_the_book_and_cancel_all_finds_nothing_hidden(sandbox, monkeypatch):
     """The probe's case: a stop from an earlier session stayed TRIGGER PENDING while Cancel all
     answered "No working orders to cancel.", since the book shows this session's orders only."""
@@ -473,10 +538,12 @@ def test_its_own_reason_reaches_the_book_and_cancel_all_finds_nothing_hidden(san
     _sweep(monkeypatch, _next_boundary(datetime.now(IST)))
 
     assert _working() == []  # nothing left working, seen or unseen
-    assert _order(earlier)[:2] == ("cancelled", REASON)
+    # Its close or the boundary, as the real clock places them: either says why.
+    assert _order(earlier)[0] == "cancelled" and _order(earlier)[1] in ENDED
     ok, book, _ = OrderManager(USER).get_orderbook()
     shown = {row["orderid"]: row for row in book["data"]["orders"]}
-    assert (shown[today]["order_status"], shown[today]["rejection_reason"]) == ("cancelled", REASON)
+    assert shown[today]["order_status"] == "cancelled"
+    assert shown[today]["rejection_reason"] in ENDED
     ok, answer, _ = sandbox_service.sandbox_cancel_all_orders({}, "key", {})
     assert answer["message"] == "No working orders to cancel."
 
@@ -577,8 +644,9 @@ def test_orders_left_from_earlier_sessions_end_once_at_start(sandbox, monkeypatc
         position_manager.catchup_missed_settlements()
 
     # They stayed working, unseen in the book.
-    for name in ("stop", "limit", "mis", "theirs"):
-        assert _order(world[name])[:2] == ("cancelled", REASON), name
+    for name in ("stop", "limit", "mis", "theirs"):  # placed four days back, at any hour
+        status, reason, _when = _order(world[name])
+        assert status == "cancelled" and reason in ENDED, name
     after = _rows()
     assert set(after) == set(before)
     ended = {world["stop"], world["limit"], world["mis"], world["theirs"]}
@@ -657,9 +725,10 @@ def test_a_failing_day_end_never_stops_the_square_off_or_the_other_catch_ups(
 # -- The decision itself ------------------------------------------------------------------------
 
 
-def test_day_close_and_is_due():
-    from sudarshan.books.sandbox_day import day_close, is_due
+def test_day_close_and_is_due(monkeypatch):
+    from sudarshan.books.sandbox_day import day_close, ended_at_close, is_due
 
+    monkeypatch.setenv("SESSION_EXPIRY_TIME", "03:00")
     placed, close, stop = at("2026-12-15 10:00"), at("2026-12-15 15:45"), at("2026-12-15 15:30")
     boundary = at("2026-12-15 03:00")
     assert day_close(placed, close, None) == close
@@ -670,6 +739,13 @@ def test_day_close_and_is_due():
     assert is_due(placed, at("2026-12-15 15:30"), stop, boundary)
     assert not is_due(placed, at("2026-12-16 02:59"), None, boundary)
     assert is_due(placed, at("2026-12-16 03:00"), None, at("2026-12-16 03:00"))
+    # Which ended it (review 2, L2): its close, or the boundary after it was placed.
+    assert ended_at_close(placed, stop)
+    assert not ended_at_close(at("2026-12-15 16:00"), None)  # placed after the close
+    assert not ended_at_close(at("2026-12-15 01:00"), stop)  # 03:00 came before its close
+    monkeypatch.setenv("SESSION_EXPIRY_TIME", "04:30")
+    assert not ended_at_close(at("2026-12-15 04:00"), stop)
+    assert ended_at_close(at("2026-12-15 04:30"), stop)
 
 
 def test_the_boundary_is_the_sandboxs_own(monkeypatch):
@@ -688,7 +764,9 @@ def test_a_calendar_that_cannot_be_read_never_ends_an_order_early(sandbox, monke
     monkeypatch.setattr(calendar, "Holiday", None)  # every lookup raises inside and answers None
     rows = [("1", USER, "SBIN", "NSE", at("2026-12-14 10:00").replace(tzinfo=None))]
     assert due_orders(rows, at("2026-12-14 15:31"), at("2026-12-14 03:00")) == {}
-    assert due_orders(rows, at("2026-12-15 03:00"), at("2026-12-15 03:00")) == {USER: ["1"]}
+    assert due_orders(rows, at("2026-12-15 03:00"), at("2026-12-15 03:00")) == {
+        USER: [("1", OVERNIGHT)]
+    }
 
 
 def _place(symbol: str, price_type: str, **terms) -> str:

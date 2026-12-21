@@ -104,6 +104,18 @@ NO_WORKING_ORDERS = "No working orders to cancel."
 DAY_ORDER_ENDED = "Ended at the close: a day order does not carry to the next session."
 
 
+def day_order_ended_overnight(at: str) -> str:
+    """Why the sandbox ended, at its session boundary (``at``, "03:00"), an order placed while
+    its market was closed: after its exchange's close, or on a day the exchange does not trade.
+    It said ``DAY_ORDER_ENDED``, naming a close the order never saw (v0.25.0 review 2, L2). The
+    sandbox has no after-market orders and keeps none for the next session, so it says to place
+    it again. Kept and read as ``DAY_ORDER_ENDED`` is."""
+    return (
+        f"Ended at {at}: it was placed while the market was closed, and the sandbox does not "
+        "keep an order for the next session. Place it again when the market opens."
+    )
+
+
 def _orders(count: int) -> str:
     return f"{count} order{'' if count == 1 else 's'}"
 
