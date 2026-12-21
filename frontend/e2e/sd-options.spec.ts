@@ -2091,7 +2091,8 @@ for (const size of [
   })
 
 // v0.25.0 phone review M3: the underlying sheet's "MCX options: open the wide option chain" was a
-// bare /optionchain, which a phone sends back to this chain: the link showed the same page.
+// bare /optionchain, which a phone sends back to this chain: the link showed the same page. Phone
+// review 2, L1: and it opens on MCX.
 test.describe('the underlying sheet’s link to MCX options, 360 x 800 (phone review M3)', () => {
   test('opens the wide option chain on purpose, and it stays', async ({ page }, info) => {
     const { seen } = await serve(page, WIDE)
@@ -2104,6 +2105,21 @@ test.describe('the underlying sheet’s link to MCX options, 360 x 800 (phone re
     await link.scrollIntoViewIfNeeded()
     const box = (await link.boundingBox()) as DOMRect
     expect(box.height, 'the link is a 48 dp target').toBeGreaterThanOrEqual(47.5)
+    // Phone review 2, L1: the wide table opens on MCX itself; it opened on NFO NIFTY, MCX then
+    // to be picked on its 36 px exchange list. What the page reads for it is MCX's.
+    const underlyings: string[] = []
+    await page.route('**/search/api/underlyings*', (route) => {
+      const asked = new URL(route.request().url()).searchParams.get('exchange') ?? ''
+      underlyings.push(asked)
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          status: 'success',
+          underlyings: asked === 'MCX' ? ['CRUDEOIL', 'GOLDM'] : ['NIFTY', 'BANKNIFTY'],
+        }),
+      })
+    })
     await link.tap()
     await expect(page.getByRole('heading', { level: 1, name: 'Option Chain' })).toBeVisible()
     await expect(page).toHaveURL(/\/optionchain\?wide=1$/)
@@ -2111,6 +2127,10 @@ test.describe('the underlying sheet’s link to MCX options, 360 x 800 (phone re
     await page.waitForTimeout(1500)
     await expect(page).toHaveURL(/\/optionchain\?wide=1$/)
     await expect(page.getByRole('heading', { level: 1, name: 'Option Chain' })).toBeVisible()
+    await expect(page.getByRole('combobox').filter({ hasText: /^MCX$/ })).toHaveCount(1)
+    await expect(page.getByRole('combobox').filter({ hasText: /^NFO$/ })).toHaveCount(0)
+    expect([...new Set(underlyings)], 'the underlyings read are MCX’s').toEqual(['MCX'])
+    await expect(page.getByRole('combobox').filter({ hasText: /GOLDM/ })).toHaveCount(1)
     await page.screenshot({ path: info.outputPath('mcx-link-wide-360.png') })
     expect(seen.orders, 'nothing was sent').toBe(0)
   })
@@ -2173,7 +2193,8 @@ for (const size of [
       const box = (await target.boundingBox()) as DOMRect
       expect(box.height, 'the strike is a 48 dp target').toBeGreaterThanOrEqual(47.5)
       await target.tap()
-      const sheet = page.getByRole('dialog', { name: `Strike ${strike}` })
+      // Phone review 2, L5: the strike grouped as the app writes figures ("Strike 25,950").
+      const sheet = page.getByRole('dialog', { name: `Strike ${strike.toLocaleString('en-IN')}` })
       await expect(sheet).toBeVisible()
       await page.waitForTimeout(600)
       const button = sheet.getByRole('button', { name })

@@ -45,13 +45,15 @@ export function phoneChainPath(search: string): string | null {
   return exchange && UNDERLYING.test(underlying) ? optionsPath(exchange, underlying) : '/options'
 }
 
-/** The wide table, asked for on purpose from the phone chain, on the same underlying when known. */
+/**
+ * The wide table, asked for on purpose from the phone chain, on the same underlying when known;
+ * on an exchange alone when that is all there is to say (MCX, which the phone chain has no chain
+ * for: v0.25.0 phone review 2, L1).
+ */
 export function wideChainPath(exchange: string | null, underlying: string | null): string {
   const query = new URLSearchParams()
-  if (exchange && underlying) {
-    query.set('exchange', exchange)
-    query.set('underlying', underlying)
-  }
+  if (exchange) query.set('exchange', exchange)
+  if (exchange && underlying) query.set('underlying', underlying)
   query.set(WIDE_ON_PURPOSE, '1')
   return `/optionchain?${query}`
 }

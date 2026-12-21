@@ -169,7 +169,17 @@ describe('the wide option chain on a touch screen (v0.25.0 phone review L5)', ()
     expect(screen.queryByRole('button', { name: `Buy ${CE}` })).toBeNull()
     expect(screen.queryByRole('button', { name: `Sell ${PE}` })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Buy or sell at the 25900 strike' }))
-    const sheet = screen.getByRole('dialog', { name: 'Strike 25900' })
+    // v0.25.0 phone review 2, L5: the strike grouped, and each leg named in words, never its code.
+    const sheet = screen.getByRole('dialog', { name: 'Strike 25,900' })
+    expect(
+      [...sheet.querySelectorAll('[data-wide-leg]')].map((leg) =>
+        leg.textContent?.replace(/\s+/g, ' ')
+      )
+    ).toEqual([
+      expect.stringMatching(/^Call \(CE\)NIFTY 25,900 CE · 22 Dec( 2026)? · LTP /),
+      expect.stringMatching(/^Put \(PE\)NIFTY 25,900 PE · 22 Dec( 2026)? · LTP /),
+    ])
+    expect(sheet).not.toHaveTextContent(CE)
     expect(
       within(sheet)
         .getAllByRole('button')
@@ -177,7 +187,7 @@ describe('the wide option chain on a touch screen (v0.25.0 phone review L5)', ()
     ).toEqual(['Close', `Buy ${CE}`, `Sell ${CE}`, `Buy ${PE}`, `Sell ${PE}`])
     expect(ticket.props).toEqual([])
     fireEvent.click(within(sheet).getByRole('button', { name: `Sell ${PE}` }))
-    expect(screen.queryByRole('dialog', { name: 'Strike 25900' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: 'Strike 25,900' })).toBeNull()
     expect(last()).toMatchObject({ symbol: PE, exchange: 'NFO', action: 'SELL', product: 'MIS' })
   })
 
@@ -186,14 +196,14 @@ describe('the wide option chain on a touch screen (v0.25.0 phone review L5)', ()
     await opened()
     const row = document.querySelector('tr[data-strike="25900"]') as HTMLElement
     fireEvent.click(row)
-    expect(screen.getByRole('dialog', { name: 'Strike 25900' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Strike 25,900' })).toBeInTheDocument()
   })
 
   it('with a mouse, the row opens nothing and B and S are as upstream drew them', async () => {
     fakeScreen('wide')
     await opened()
     fireEvent.click(document.querySelector('tr[data-strike="25900"]') as HTMLElement)
-    expect(screen.queryByRole('dialog', { name: 'Strike 25900' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: 'Strike 25,900' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Buy or sell at the 25900 strike' })).toBeNull()
     expect(screen.getByRole('button', { name: `Buy ${CE}` })).toBeInTheDocument()
   })

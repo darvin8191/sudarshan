@@ -540,9 +540,10 @@ describe('the options page', () => {
       expect(within(sheet).getByRole('button', { name: /RELIANCE/ })).toBeInTheDocument()
     )
     // v0.25.0 phone review M3: the wide table on purpose, which a phone does not send back here.
+    // Phone review 2, L1: on MCX itself, not NFO NIFTY with MCX to pick again.
     expect(within(sheet).getByRole('link', { name: /MCX options/ })).toHaveAttribute(
       'href',
-      '/optionchain?wide=1'
+      '/optionchain?exchange=MCX&wide=1'
     )
     fireEvent.click(within(sheet).getByRole('button', { name: /RELIANCE/ }))
     await settle()
