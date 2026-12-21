@@ -488,7 +488,13 @@ for (const screen of [
   { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true },
 ]) {
   test.describe(`an order's sheet on the phone, ${screen.name} (v0.25.0 phone review 2, L7)`, () => {
-    test.use({ viewport: { width: screen.width, height: screen.height }, hasTouch: true, isMobile: true })
+    test.use({
+      viewport: { width: screen.width, height: screen.height },
+      hasTouch: true,
+      isMobile: true,
+      // The sheet fades in on the browser's own clock: off, so its shot is of the sheet as it stays.
+      contextOptions: { reducedMotion: 'reduce' },
+    })
 
     test('keeps its whole title beside its status chip, and says why the order ended', async ({ page }, info) => {
       book.orders = [ENDED, BOUGHT]
