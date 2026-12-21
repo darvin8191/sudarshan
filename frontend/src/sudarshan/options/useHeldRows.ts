@@ -6,6 +6,8 @@
  *
  * The Chain tab reads the same book to mark the legs held (N15.4), without the 45 s re-read
  * (`resync: false`): when the chain opens, after an order event, on a reconnect and on return.
+ * While the read is off nothing is kept: each time it is switched on, the rows are null until
+ * that opening's read answers.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { tradingApi } from '@/api/trading'
@@ -58,6 +60,15 @@ export function useHeldRows({
   useEffect(() => {
     void refresh()
   }, [refresh])
+  // v0.25.0 held review F1: switched off (a sheet closed, the Chain tab left), the rows are
+  // forgotten and a read still on its way is dropped, so the next opening starts as the first
+  // does: "still being read" until its own read lands, never the positions of an earlier opening.
+  useEffect(() => {
+    if (on) return
+    beginRead()
+    setRows(null)
+    setFailed(false)
+  }, [on, beginRead])
   useBookSync(refresh, { enabled: on, marketOpen, ...(resync ? {} : { resyncMs: null }) })
   const again = useRef(refresh)
   again.current = refresh

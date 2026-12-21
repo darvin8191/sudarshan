@@ -44,12 +44,20 @@ const row: LiveRow = {
   tickAt: null,
 }
 
-function Host({ start }: { start: string | null }) {
+/** A future, whose usual product is MIS: a contract held in NRML opens elsewhere. */
+const FUTURE = 'NIFTY29DEC26FUT'
+const futureRow: LiveRow = { ...row, item: { ...row.item, symbol: FUTURE, exchange: 'NFO' } }
+
+/** The screen's own address, moved from the test: a sheet closed (Back) and opened again. */
+const address = { go: (_sheet: string | null) => {} }
+
+function Host({ start, shown = row }: { start: string | null; shown?: LiveRow }) {
   const [sheet, setSheet] = useState<string | null>(start)
+  address.go = setSheet
   return (
     <RowSheets
       address={{ sheet } as Address}
-      row={row}
+      row={shown}
       listName="Movers"
       apiKey="test-key"
       isOpen={() => true}
@@ -60,13 +68,13 @@ function Host({ start }: { start: string | null }) {
     />
   )
 }
-const show = (start: string | null = 'symbol') =>
+const show = (start: string | null = 'symbol', shown: LiveRow = row) =>
   render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
       <MemoryRouter>
-        <Host start={start} />
+        <Host start={start} shown={shown} />
       </MemoryRouter>
     </QueryClientProvider>
   )
@@ -76,8 +84,8 @@ const opened = () => {
   ) as Record<string, unknown>
   return { symbol, exchange, action, lotSize, tickSize, product, strategy }
 }
-const tap = async (name: 'BUY' | 'SELL') => {
-  const button = within(screen.getByRole('dialog', { name: 'TESTCO' })).getByRole('button', {
+const tap = async (name: 'BUY' | 'SELL', title = 'TESTCO') => {
+  const button = within(screen.getByRole('dialog', { name: title })).getByRole('button', {
     name,
   })
   await waitFor(() => expect(button).toBeEnabled())
@@ -158,5 +166,71 @@ describe('a screener row’s sheet and the positions', () => {
       product: 'CNC',
       strategy: 'Screener',
     })
+  })
+
+  // v0.25.0 held review F1: a sheet opened again kept the positions of its first opening, so it
+  // said nothing while its own read was on its way, and SELL opened an MIS ticket for a contract
+  // bought in NRML since (an MIS short beside the NRML long).
+  const HELD_NRML = {
+    status: 'success',
+    data: [{ symbol: FUTURE, exchange: 'NFO', product: 'NRML', quantity: 65 }],
+  }
+  const READING = 'Your positions are still being read, so check the product in the ticket.'
+  const later = () => {
+    const read: { answer: (value: unknown) => void } = { answer: () => {} }
+    book.getPositions.mockReturnValueOnce(
+      new Promise((resolve) => {
+        read.answer = resolve
+      })
+    )
+    return read
+  }
+
+  it('opened again, says the positions are being read until that opening’s read lands', async () => {
+    show('symbol', futureRow)
+    const first = screen.getByRole('dialog', { name: 'NIFTY FUT' })
+    await waitFor(() => expect(book.getPositions).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(first).not.toHaveTextContent('Your positions'))
+    // Closed; the future is then bought in NRML elsewhere (the broker's own app).
+    act(() => address.go(null))
+    const read = later()
+    act(() => address.go('symbol'))
+    await waitFor(() => expect(book.getPositions).toHaveBeenCalledTimes(2))
+    const sheet = screen.getByRole('dialog', { name: 'NIFTY FUT' })
+    expect(sheet).toHaveTextContent(READING)
+    expect(sheet).not.toHaveTextContent('You hold')
+    await act(async () => read.answer(HELD_NRML))
+    await waitFor(() =>
+      expect(sheet).toHaveTextContent('You hold +65 (NRML): its ticket opens in NRML.')
+    )
+    expect(sheet).not.toHaveTextContent('Your positions')
+    await tap('SELL', 'NIFTY FUT')
+    expect(opened()).toMatchObject({ symbol: FUTURE, action: 'SELL', product: 'NRML' })
+  })
+
+  it('after a Place from its own ticket, opened again reads again and shows what is held now', async () => {
+    show('symbol', futureRow)
+    await waitFor(() => expect(book.getPositions).toHaveBeenCalledTimes(1))
+    await tap('BUY', 'NIFTY FUT')
+    expect(opened()).toMatchObject({ symbol: FUTURE, action: 'BUY', product: 'MIS' })
+    // Placed (NRML picked in the ticket); the ticket closes, and the row's sheet with it. Its
+    // read a moment later finds the screen's read switched off and reads nothing.
+    vi.useFakeTimers()
+    act(() => (ticket.props.at(-1)?.onSuccess as (id: string) => void)('P1'))
+    act(() => address.go(null))
+    await act(async () => vi.advanceTimersByTimeAsync(HELD_REREAD_MS + 100))
+    expect(book.getPositions).toHaveBeenCalledTimes(1)
+    vi.useRealTimers()
+    const read = later()
+    act(() => address.go('symbol'))
+    await waitFor(() => expect(book.getPositions).toHaveBeenCalledTimes(2))
+    const sheet = screen.getByRole('dialog', { name: 'NIFTY FUT' })
+    expect(sheet).toHaveTextContent(READING)
+    await act(async () => read.answer(HELD_NRML))
+    await waitFor(() =>
+      expect(sheet).toHaveTextContent('You hold +65 (NRML): its ticket opens in NRML.')
+    )
+    await tap('SELL', 'NIFTY FUT')
+    expect(opened()).toMatchObject({ symbol: FUTURE, action: 'SELL', product: 'NRML' })
   })
 })

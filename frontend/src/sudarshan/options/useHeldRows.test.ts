@@ -4,8 +4,9 @@
  * chain does not (no timer of its own; it reads on opening, after order events, a reconnect and
  * a return).
  */
-import { renderHook } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
+import { tradingApi } from '@/api/trading'
 import type { Position } from '@/types/trading'
 
 const sync = vi.hoisted(() => ({ calls: [] as unknown[] }))
@@ -85,5 +86,56 @@ describe('useHeldRows', () => {
     expect(payoff).not.toHaveProperty('resyncMs')
     expect(chain).toHaveProperty('resyncMs', null)
     expect(chain).toHaveProperty('enabled', true)
+  })
+
+  // v0.25.0 held review F1: switched off and on again (a sheet closed and opened again), it kept
+  // the first opening's rows, so the sheet said nothing while its own read was on its way.
+  it('forgets its rows when switched off, and drops the answer of a read made before', async () => {
+    const positions = vi.mocked(tradingApi.getPositions)
+    const answers: Array<(value: unknown) => void> = []
+    const slow = () =>
+      positions.mockReturnValueOnce(
+        new Promise((resolve) => {
+          answers.push(resolve)
+        }) as ReturnType<typeof tradingApi.getPositions>
+      )
+    const held = (quantity: number) => ({ status: 'success', data: [row('A', quantity)] })
+    positions.mockResolvedValueOnce(held(65) as Awaited<ReturnType<typeof tradingApi.getPositions>>)
+    const { result, rerender } = renderHook(
+      ({ enabled }) => useHeldRows({ apiKey: 'k', enabled, marketOpen: () => true, resync: false }),
+      { initialProps: { enabled: true } }
+    )
+    await waitFor(() => expect(result.current.rows).toHaveLength(1))
+
+    rerender({ enabled: false })
+    expect(result.current.rows).toBeNull()
+    expect(result.current.failed).toBe(false)
+
+    // Opened again, closed while its read is on its way, and opened once more.
+    slow()
+    rerender({ enabled: true })
+    expect(result.current.rows).toBeNull()
+    rerender({ enabled: false })
+    slow()
+    rerender({ enabled: true })
+    // The earlier opening's read answers late: it is not this opening's.
+    await act(async () => answers[0](held(130)))
+    expect(result.current.rows).toBeNull()
+    await act(async () => answers[1](held(-65)))
+    expect(result.current.rows?.map((each) => each.quantity)).toEqual([-65])
+  })
+
+  it('opened again after a failed read says it is reading, not that the read failed', async () => {
+    const positions = vi.mocked(tradingApi.getPositions)
+    positions.mockRejectedValueOnce(new Error('no answer'))
+    const { result, rerender } = renderHook(
+      ({ enabled }) => useHeldRows({ apiKey: 'k', enabled, marketOpen: () => true, resync: false }),
+      { initialProps: { enabled: true } }
+    )
+    await waitFor(() => expect(result.current.failed).toBe(true))
+    rerender({ enabled: false })
+    positions.mockReturnValueOnce(new Promise(() => {}))
+    rerender({ enabled: true })
+    expect(result.current).toMatchObject({ rows: null, failed: false })
   })
 })
