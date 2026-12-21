@@ -1610,6 +1610,10 @@ describe('an expired contract (TD2)', () => {
     expect(screen.getByTestId('chart-orders-off')).toHaveTextContent(
       'Stopped trading at 15:30 (expiry). Pick a later expiry.'
     )
+    // Phone review L1: nothing waits for a tick it will not get.
+    expect(screen.getByTestId('chart-last-tick')).toHaveTextContent('Last price before its stop')
+    expect(screen.getByTestId('chart-oi')).toHaveTextContent(/^OI ?not available$/)
+    expect(screen.queryByText(/waiting for the first tick/i)).toBeNull()
     // Nor from a held candle reading: no Buy or Sell at the held price.
     await hold()
     expect(screen.queryByRole('button', { name: /^Buy at/ })).toBeNull()

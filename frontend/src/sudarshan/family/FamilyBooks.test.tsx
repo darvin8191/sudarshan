@@ -511,6 +511,9 @@ describe('a part that was not read is not an empty account', () => {
     mount('/family/positions', <FamilyPositions />)
     expect(await screen.findByText('No open positions')).toBeInTheDocument()
     expect(screen.queryByTestId('book-unread')).toBeNull()
+    // v0.25.0 phone review L6: no tick promised over a shut market, no carried position left out.
+    expect(screen.getByText('Open positions show here.')).toBeInTheDocument()
+    expect(screen.queryByText(/today|tick/i)).toBeNull()
   })
 
   it('still says No open positions when the market is closed and the last read found none', async () => {

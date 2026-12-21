@@ -539,9 +539,10 @@ describe('the options page', () => {
     await waitFor(() =>
       expect(within(sheet).getByRole('button', { name: /RELIANCE/ })).toBeInTheDocument()
     )
+    // v0.25.0 phone review M3: the wide table on purpose, which a phone does not send back here.
     expect(within(sheet).getByRole('link', { name: /MCX options/ })).toHaveAttribute(
       'href',
-      '/optionchain'
+      '/optionchain?wide=1'
     )
     fireEvent.click(within(sheet).getByRole('button', { name: /RELIANCE/ }))
     await settle()

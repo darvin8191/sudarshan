@@ -167,6 +167,22 @@ describe('OptionChain on a phone-width screen', () => {
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/options$/))
   })
 
+  // v0.25.0 phone review M4: on its side a phone is wider than 48rem, and the wide table opened
+  // there with its 17 columns drawn over each other (800 x 360, 915 x 412).
+  it('opens the phone chain on a phone held on its side, as upright', async () => {
+    fakeScreen('sideways')
+    route('/optionchain')
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/options$/))
+    expect(screen.getByText('the phone chain')).toBeInTheDocument()
+  })
+
+  it('keeps the wide table on a tablet, which has no hover but is not a phone', async () => {
+    fakeScreen('tablet')
+    route('/optionchain?exchange=NFO&underlying=SBIN')
+    await waitFor(() => expect(underlying()).toHaveTextContent('SBIN'))
+    expect(screen.queryByText('the phone chain')).toBeNull()
+  })
+
   it('keeps the wide table when it was asked for on purpose, and for MCX', async () => {
     fakeScreen('phone')
     route('/optionchain?exchange=NFO&underlying=SBIN&wide=1')

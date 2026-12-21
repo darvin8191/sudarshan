@@ -1,7 +1,11 @@
 import { vi } from 'vitest'
-import { PHONE_QUERY } from '@/sudarshan/chart/usePhoneLayout'
+import { NO_HOVER_QUERY, PHONE_QUERY, SIDEWAYS_QUERY } from '@/sudarshan/chart/usePhoneLayout'
 
-type Width = 'phone' | 'wide'
+/**
+ * A phone upright, a phone on its side, a tablet (touch, no hover, wide), or a wide screen with a
+ * mouse. Touch screens answer no to hover (`NO_HOVER_QUERY`).
+ */
+type Width = 'phone' | 'wide' | 'sideways' | 'tablet'
 
 /**
  * Answer the app's phone-layout media query as a phone or a wide screen
@@ -15,7 +19,10 @@ export function fakeScreen(initial: Width): { turn(next: Width): void } {
     (query: string) =>
       ({
         get matches() {
-          return width === 'phone' && query === PHONE_QUERY
+          if (query === PHONE_QUERY) return width === 'phone'
+          if (query === SIDEWAYS_QUERY) return width === 'sideways'
+          if (query === NO_HOVER_QUERY) return width !== 'wide'
+          return false
         },
         media: query,
         onchange: null,

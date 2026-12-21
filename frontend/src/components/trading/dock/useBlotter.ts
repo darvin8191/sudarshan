@@ -76,11 +76,51 @@ export interface Blotter {
   isLoading: boolean
   error: string | null
   refresh(): void
-  /** SUDARSHAN M8.2 (v0.25.0): the positions book alone: read at least once, and the last read failed. */
+  /**
+   * SUDARSHAN M8.2 (v0.25.0, phone review H1): the positions book alone: read on this visit in
+   * this mode and the last read answered; the last read failed; and whether `positions` is a read
+   * made on this visit in this mode at all (a failed read after one keeps that one's rows).
+   */
   positionsRead: boolean
   positionsFailed: boolean
-  /** SUDARSHAN M6.9 (v0.25.0): the order book has been read at least once in this mode. */
+  positionsOfVisit: boolean
+  /** SUDARSHAN M6.9 (v0.25.0, phone review M1): the order book read on this visit, in this mode. */
   ordersRead: boolean
+}
+
+/**
+ * SUDARSHAN (v0.25.0 phone review H1, M1): what a book query does for the dock to trust it. The
+ * app's one query client keeps a book for a minute, so on a return to /trading, or a switch of
+ * mode and back, the book in it is from before: a position taken or an order changed on another
+ * page meanwhile is missing from it. So each book is read again whenever the dock mounts, and a
+ * book counts as read only once a read made since then has answered (`isFetchedAfterMount`, which
+ * starts over when the mode changes the key).
+ */
+const READ_ON_EACH_VISIT = { refetchOnMount: 'always', refetchOnWindowFocus: true } as const
+
+/**
+ * A read still out when /trading is left answers nothing on the next visit: the read takes its
+ * abort signal, so TanStack drops it with the dock (the query's last observer) instead of letting
+ * a later mount wait on it and take its answer, a book from before, for its own.
+ */
+function leftBehind(signal: AbortSignal): boolean {
+  return signal.aborted
+}
+
+/** A book from before a switch of mode, fresh within the app's minute, is read again for this one. */
+function useReadForThisMode(
+  query: {
+    isFetchedAfterMount: boolean
+    isFetching: boolean
+    isPaused: boolean
+    refetch(): unknown
+  },
+  active: boolean
+): void {
+  const { isFetchedAfterMount, isFetching, isPaused, refetch } = query
+  useEffect(() => {
+    if (active && !isFetchedAfterMount && !isFetching && !isPaused) void refetch()
+  }, [active, isFetchedAfterMount, isFetching, isPaused, refetch])
 }
 
 export function useBlotter({ apiKey, appMode, enabled = true }: Options): Blotter {
@@ -94,35 +134,53 @@ export function useBlotter({ apiKey, appMode, enabled = true }: Options): Blotte
 
   const ordersQuery = useQuery({
     queryKey: ordersKey(appMode),
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const res = await tradingApi.getOrders(apiKey ?? '')
+      if (leftBehind(signal)) throw new Error('Order book read dropped')
       if (res.status === 'error') throw new Error(res.message || 'Order book unavailable')
       const rows = (res.data?.orders ?? []).map(parseOrder)
       return holdPushedStatus(rows, pushedRef.current, Date.now())
     },
     enabled: active,
-    refetchOnWindowFocus: true,
+    ...READ_ON_EACH_VISIT,
   })
   const positionsQuery = useQuery({
     queryKey: [ROOT, 'positions', appMode],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const res = await tradingApi.getPositions(apiKey ?? '')
+      if (leftBehind(signal)) throw new Error('Position book read dropped')
       if (res.status === 'error') throw new Error(res.message || 'Position book unavailable')
       return (res.data ?? []).map(parsePosition)
     },
     enabled: active,
-    refetchOnWindowFocus: true,
+    ...READ_ON_EACH_VISIT,
   })
   const tradesQuery = useQuery({
     queryKey: [ROOT, 'trades', appMode],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const res = await tradingApi.getTrades(apiKey ?? '')
+      if (leftBehind(signal)) throw new Error('Trade book read dropped')
       if (res.status === 'error') throw new Error(res.message || 'Trade book unavailable')
       return (res.data ?? []).map(parseTrade)
     },
     enabled: active,
-    refetchOnWindowFocus: true,
+    ...READ_ON_EACH_VISIT,
   })
+  useReadForThisMode(ordersQuery, active)
+  useReadForThisMode(positionsQuery, active)
+  useReadForThisMode(tradesQuery, active)
+
+  const ordersRead = ordersQuery.isFetchedAfterMount && ordersQuery.isSuccess
+  const positionsRead = positionsQuery.isFetchedAfterMount && positionsQuery.isSuccess
+  // Whether a positions read made since the dock mounted, or the mode last changed, has answered:
+  // a failed read after it keeps its rows, as every screen keeps its last read; a book from before
+  // never counts.
+  const visitRef = useRef({ mode: appMode, answered: false })
+  if (visitRef.current.mode !== appMode) visitRef.current = { mode: appMode, answered: false }
+  if (positionsRead) visitRef.current.answered = true
+  const positionsOfVisit = positionsRead || (positionsQuery.isError && visitRef.current.answered)
+  const ordersReadRef = useRef(ordersRead)
+  ordersReadRef.current = ordersRead
 
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const lastRef = useRef(0)
@@ -178,9 +236,14 @@ export function useBlotter({ apiKey, appMode, enabled = true }: Options): Blotte
       if (mode !== null && mode !== appMode) return
       if (seenRef.current.add(updateKey(frame))) {
         rememberPushed(pushedRef.current, frame, Date.now())
-        queryClient.setQueryData<DockOrder[]>(ordersKey(appMode), (orders) =>
-          applyOrderUpdate(orders ?? [], frame)
-        )
+        // SUDARSHAN (v0.25.0 phone review M1): folded only into a book read on this visit. One
+        // not read yet (or from before) would count as read with the frame in it, and let go of
+        // a modify hold on an order it does not show; the read behind the frame takes it in.
+        if (ordersReadRef.current)
+          queryClient.setQueryData<DockOrder[]>(
+            ordersKey(appMode),
+            (orders) => orders && applyOrderUpdate(orders, frame)
+          )
       }
       refreshSettled()
     }
@@ -226,9 +289,10 @@ export function useBlotter({ apiKey, appMode, enabled = true }: Options): Blotte
       isLoading: ordersQuery.isPending || positionsQuery.isPending || tradesQuery.isPending,
       error,
       refresh,
-      positionsRead: positions !== undefined,
+      positionsRead,
       positionsFailed: positionsQuery.isError,
-      ordersRead: orders !== undefined,
+      positionsOfVisit,
+      ordersRead,
     }),
     [
       orders,
@@ -239,7 +303,10 @@ export function useBlotter({ apiKey, appMode, enabled = true }: Options): Blotte
       tradesQuery.isPending,
       error,
       refresh,
+      positionsRead,
       positionsQuery.isError,
+      positionsOfVisit,
+      ordersRead,
     ]
   )
 }

@@ -3007,3 +3007,55 @@ for (const size of [
         await expect(page).toHaveURL(/\/chart\/NSE\/SBIN$/)
       })
   })
+
+// v0.25.0 phone review L1, L2: a contract opened after its stop on its expiry day said "Waiting for
+// the first tick" and "OI waiting for the first tick" under "Stopped trading at 15:30"; NIFTY's
+// chart said "Market closed" at 09:05 while the dashboard said "Pre-open · opens 09:15".
+for (const size of [
+  { name: '360 x 800', width: 360, height: 800, larger: false },
+  { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true },
+])
+  test.describe(`the chart's words around the session at ${size.name} (phone review L1, L2)`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.setViewportSize({ width: size.width, height: size.height })
+      if (size.larger) await keep(page, LARGER)
+    })
+
+    test('a contract stopped on its expiry day waits for no tick', async ({ page }, info) => {
+      await serve(page, { now: ist(15, 35, 0, 27) })
+      await page.route('**/sudarshan/session/instrument*', (route) =>
+        route.fulfill(
+          json({ status: 'success', data: { day: '2026-10-27', stops_at: ist(15, 30, 0, 27), closing: null } })
+        )
+      )
+      await open(page, '/chart/NFO/NIFTY27OCT2625900CE')
+      await page.clock.runFor(1500)
+      await expect(page.getByTestId('chart-orders-off')).toBeVisible()
+      await expect(page.getByTestId('chart-last-tick')).toHaveText('Last price before its stop')
+      await expect(page.getByTestId('chart-oi')).toHaveText(/^OI\s*not available$/)
+      await expect(page.getByText(/waiting for the first tick/i)).toHaveCount(0)
+      for (const id of ['chart-last-tick', 'chart-oi']) {
+        const drawn = await page.getByTestId(id).evaluate((el) => ({
+          cut: el.scrollWidth > el.clientWidth + 1,
+          right: el.getBoundingClientRect().right,
+        }))
+        expect(drawn.cut, `${id} is whole`).toBe(false)
+        expect(drawn.right, `${id} is on screen`).toBeLessThanOrEqual(size.width)
+      }
+      await page.screenshot({ path: info.outputPath(`stopped-words-${size.width}.png`) })
+      await checkScreen(page)
+    })
+
+    test('an index at 09:05 says the pre-open, as the dashboard does', async ({ page }, info) => {
+      const now = ist(9, 5)
+      await serve(page, { now })
+      await serveStrip(page, now)
+      await open(page, '/chart/NSE_INDEX/NIFTY')
+      await expect(page.locator('[data-atm-leg]')).toHaveCount(2)
+      await page.clock.runFor(1500)
+      await expect(page.locator('[data-feed="pre-open"]').first()).toHaveText('Pre-open · opens 09:15')
+      await expect(page.getByText('Market closed', { exact: true })).toHaveCount(0)
+      await page.screenshot({ path: info.outputPath(`pre-open-${size.width}.png`) })
+      await checkScreen(page)
+    })
+  })

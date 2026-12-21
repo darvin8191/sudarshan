@@ -5,6 +5,7 @@ import { Link } from 'react-router'
 import { webClient } from '@/api/client'
 import { cn } from '@/lib/utils'
 import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
+import { wideChainPath } from './phoneChain'
 
 /** The index underlyings, offered first. */
 export const INDICES: Array<{ exchange: 'NFO' | 'BFO'; underlying: string }> = [
@@ -124,8 +125,10 @@ export function UnderlyingSheet({
                 : `No underlying with options matches ${wanted}.`}
           </p>
         )}
+        {/* v0.25.0 phone review M3: the wide table asked for on purpose; a bare /optionchain on
+            a phone opens this chain again. MCX is picked on the wide table's exchange list. */}
         <Link
-          to="/optionchain"
+          to={wideChainPath(null, null)}
           className="inline-flex min-h-12 items-center text-sm font-semibold text-[color:var(--brand)] underline underline-offset-2"
         >
           MCX options: open the wide option chain

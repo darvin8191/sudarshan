@@ -449,6 +449,9 @@ describe('Positions on a phone: the cards', () => {
   it('says plainly when there are no positions', async () => {
     await renderPhone()
     expect(screen.getByText('No open positions')).toBeInTheDocument()
+    // v0.25.0 phone review L6: true with the market shut, and for a position carried over.
+    expect(screen.getByText('Your open positions show here.')).toBeInTheDocument()
+    expect(screen.queryByText(/today|tick/i)).toBeNull()
   })
 
   it.each([
