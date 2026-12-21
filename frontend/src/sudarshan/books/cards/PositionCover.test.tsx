@@ -484,6 +484,8 @@ describe('what an exit and Exit all leave behind, in their questions (N14.4)', (
     await tap.click(within(exit).getByRole('button', { name: 'Keep it' }))
     await settle()
     await tap.click(screen.getByRole('button', { name: /Close All/ }))
+    // Held review F5: said from the order book read as the question opens.
+    await settle()
     const all = asked('Close All Positions?')
     expect(all).toHaveTextContent(
       'This closes 1 of your 2 open positions at market price: sell 20 RELIANCE. This cannot be undone.'
@@ -497,6 +499,8 @@ describe('what an exit and Exit all leave behind, in their questions (N14.4)', (
     const tap = user()
     await renderAt('wide', [LONG], BUY, STOP)
     await tap.click(screen.getByRole('button', { name: /Close All/ }))
+    // Held review F5: decided on the order book read as the question opens.
+    await settle()
     const all = asked('Close All Positions?')
     expect(all).toHaveTextContent(
       'This closes nothing: an order is working to close your open position. Cancel it in Orders first.'
@@ -511,6 +515,92 @@ describe('what an exit and Exit all leave behind, in their questions (N14.4)', (
     await settle()
     expect(screen.queryByRole('dialog', { name: 'Close All Positions?' })).toBeNull()
     expect(api.closeAllPositions).not.toHaveBeenCalled()
+  })
+
+  // v0.25.0 held review F5: Close All was off on the order book read beside the table, up to 45 s
+  // old: a stop cancelled outside the app with no push kept it off ("This closes nothing").
+  describe('on a wide screen, Close All decides on the order book read as its question opens', () => {
+    const CLOSES =
+      'This closes your open position at market price: sell 65 NIFTY 25900 CE. This cannot be undone.'
+
+    it('a stop gone since the table’s read does not keep it off', async () => {
+      const tap = user()
+      await renderAt('wide', [LONG], BUY, STOP)
+      const reads = api.getOrders.mock.calls.length
+      // The stop is cancelled outside the app, and no push comes.
+      api.getOrders.mockResolvedValue(orders(BUY))
+      await tap.click(screen.getByRole('button', { name: /Close All/ }))
+      await settle()
+      expect(api.getOrders).toHaveBeenCalledTimes(reads + 1)
+      const all = asked('Close All Positions?')
+      expect(all).toHaveTextContent(CLOSES)
+      expect(stays(all)).toEqual([])
+      expect(within(all).getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
+      await tap.click(within(all).getByRole('button', { name: 'Close All' }))
+      await settle()
+      expect(api.closeAllPositions.mock.calls).toEqual([[]])
+    })
+
+    it('is offered while that read is on its way, saying nothing of orders, and sends as before', async () => {
+      const tap = user()
+      await renderAt('wide', [LONG], BUY, STOP)
+      api.getOrders.mockReturnValue(new Promise(() => {}))
+      await tap.click(screen.getByRole('button', { name: /Close All/ }))
+      await settle()
+      const all = asked('Close All Positions?')
+      expect(all).toHaveTextContent(CLOSES)
+      expect(stays(all)).toEqual([])
+      await tap.click(within(all).getByRole('button', { name: 'Close All' }))
+      await settle()
+      expect(api.closeAllPositions.mock.calls).toEqual([[]])
+    })
+
+    it('is offered when that read fails', async () => {
+      const tap = user()
+      await renderAt('wide', [LONG], BUY, STOP)
+      api.getOrders.mockResolvedValue({ status: 'error', message: 'no' })
+      await tap.click(screen.getByRole('button', { name: /Close All/ }))
+      await settle()
+      const all = asked('Close All Positions?')
+      expect(all).toHaveTextContent(CLOSES)
+      expect(within(all).getByRole('button', { name: 'Close All' })).toBeEnabled()
+    })
+
+    it('reads again each time it opens, and a push while it is open moves it', async () => {
+      const tap = user()
+      await renderAt('wide', [LONG], BUY)
+      const reads = api.getOrders.mock.calls.length
+      // A stop placed since, seen by the question's own read: nothing to close.
+      api.getOrders.mockResolvedValue(orders(BUY, STOP))
+      await tap.click(screen.getByRole('button', { name: /Close All/ }))
+      await settle()
+      let all = asked('Close All Positions?')
+      expect(within(all).getByRole('button', { name: 'Close All' })).toBeDisabled()
+      // Its stop is cancelled and the push says so: Close All is offered at once.
+      act(() => socket.fire('order_update', { orderid: 'S1', order_status: 'cancelled' }))
+      expect(within(all).getByRole('button', { name: 'Close All' })).toBeEnabled()
+      await tap.click(within(all).getByRole('button', { name: 'Cancel' }))
+      await settle()
+      // Opened again: read again, and its answer decides, not the push before it.
+      await tap.click(screen.getByRole('button', { name: /Close All/ }))
+      await settle()
+      expect(api.getOrders).toHaveBeenCalledTimes(reads + 2)
+      all = asked('Close All Positions?')
+      expect(within(all).getByRole('button', { name: 'Close All' })).toBeDisabled()
+      expect(api.closeAllPositions).not.toHaveBeenCalled()
+    })
+
+    it('in Analyze, reads nothing more and is never off', async () => {
+      const tap = user()
+      theme.appMode = 'analyzer'
+      await renderAt('wide', [LONG], BUY, STOP)
+      const reads = api.getOrders.mock.calls.length
+      await tap.click(screen.getByRole('button', { name: /Close All/ }))
+      await settle()
+      expect(api.getOrders).toHaveBeenCalledTimes(reads)
+      const all = asked('Close All Positions?')
+      expect(within(all).getByRole('button', { name: 'Close All' })).toBeEnabled()
+    })
   })
 
   it('on a wide screen, Close All with something to close is offered and sends as before', async () => {

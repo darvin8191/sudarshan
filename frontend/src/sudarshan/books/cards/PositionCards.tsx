@@ -57,6 +57,7 @@ import {
   coverWords,
   PositionActions,
   type PositionCover,
+  useAskedCover,
   usePositionCover,
 } from './PositionActions'
 import { PositionGroups } from './PositionGroups'
@@ -1271,6 +1272,12 @@ export function usePositionExits({
    * while the question is open, never on a frame of ticks.
    */
   allClosesNothing: () => boolean
+  /**
+   * v0.25.0 (held review F5): tell it when Close All's question opens and closes. In Live the
+   * question decides on the order book read as it opens, not on the one shown beside the table:
+   * until that read answers, or when it fails, nothing is said of orders and Close All is offered.
+   */
+  allAsked: (open: boolean) => void
   dialog: ReactNode
 } {
   const sandbox = useSandbox()
@@ -1308,6 +1315,10 @@ export function usePositionExits({
   }, [asking, askedPosition, loading])
   const asked = asking ? exitMark(marks, sandbox, asking) : undefined
   const read = cover?.state === 'ready'
+  // Held review F5: Close All's question, in Live, on the order book read as it opened (a stop
+  // cancelled outside the app since the table's read no longer keeps it off). Analyze as before.
+  const allRead = useAskedCover({ positions, apiKey })
+  const allCover = sandbox ? cover : allRead.cover
 
   return {
     close: (position) => {
@@ -1318,17 +1329,18 @@ export function usePositionExits({
       setAsking(positionId(position))
     },
     // Held while any exit is, as the phone's Exit all is: it sizes from the same book.
-    allClosesNothing: () => exitAllQuestionWords(open, cover, sandbox).closesNothing,
+    allClosesNothing: () => exitAllQuestionWords(open, allCover, sandbox).closesNothing,
+    allAsked: allRead.ask,
     closeAll: () => {
       // Nothing it can close: nothing is sent, however the tap got here.
-      if (exitAllQuestionWords(open, cover, sandbox).closesNothing) return
+      if (exitAllQuestionWords(open, allCover, sandbox).closesNothing) return
       const first = marksOf(sentMarksNow(), 'exit', sandbox).find(isHeld)
       if (first) return refuse(first)
       void sendHeld('exit', sandbox, open.map(exitTarget), () => onCloseAll())
     },
     allWarning,
     allQuestion: (
-      <ExitAllQuestion earlier={allWarning} held={open} cover={cover} sandbox={sandbox} />
+      <ExitAllQuestion earlier={allWarning} held={open} cover={allCover} sandbox={sandbox} />
     ),
     dialog: (
       <TableExitConfirm

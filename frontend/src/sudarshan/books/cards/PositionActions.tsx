@@ -27,17 +27,24 @@
  */
 import { useQuery } from '@tanstack/react-query'
 import { Scissors, Shield, ShieldCheck, ShieldOff, Target, TriangleAlert } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { PlaceOrderDialog } from '@/components/trading/PlaceOrderDialog'
 import { cn } from '@/lib/utils'
+import { useThemeStore } from '@/stores/themeStore'
 import {
   coverOfBooks,
   type InstrumentCover,
   instrumentKey,
   rowCovered,
 } from '@/sudarshan/books/coverBooks'
-import { type BookOrder, pushedStatuses } from '@/sudarshan/books/orderFold'
+import {
+  type BookOrder,
+  foldOrderUpdate,
+  frameFitsMode,
+  pushedStatuses,
+  useOrderUpdates,
+} from '@/sudarshan/books/orderFold'
 import {
   distanceUsed,
   isOption,
@@ -57,7 +64,8 @@ import {
   settleSends,
   useSentMarks,
 } from '@/sudarshan/books/sent'
-import { type SideBook, useOrdersBook } from '@/sudarshan/books/useSideBook'
+import { useLatestRead } from '@/sudarshan/books/useBookSync'
+import { readOrders, type SideBook, useOrdersBook } from '@/sudarshan/books/useSideBook'
 import { contractOf } from '@/sudarshan/watchlist/api'
 import type { Order, Position } from '@/types/trading'
 import { figure, units } from './format'
@@ -139,6 +147,62 @@ export function usePositionCover({
     state: read ? 'ready' : orders.failed ? 'failed' : 'reading',
     byInstrument,
   }
+}
+
+/**
+ * v0.25.0 (held review F5): the order book read once as a question opens, for the wide Close All,
+ * which decides on it. The book read beside the positions can be 45 s old (a stop cancelled
+ * outside the app with no push); this one is asked as the question opens (`ask(true)`), with no
+ * timer, and a pushed order update changes its row at once. Live only: in Analyze nothing is
+ * held back by orders, so nothing is read. `cover` is undefined while the read is on its way,
+ * when it fails, after the question closes, and in the other mode than the one it was read in.
+ */
+export function useAskedCover({
+  positions,
+  apiKey,
+}: {
+  positions: readonly Position[]
+  apiKey: string | null
+}): { cover: PositionCover | undefined; ask: (open: boolean) => void } {
+  const appMode = useThemeStore((state) => state.appMode)
+  const mode = useRef(appMode)
+  mode.current = appMode
+  const [asked, setAsked] = useState<{ rows: Order[]; at: number; mode: string } | null>(null)
+  const beginRead = useLatestRead()
+  const ask = useCallback(
+    (open: boolean) => {
+      // An answer for an earlier opening is dropped whenever it comes.
+      const isLatest = beginRead()
+      setAsked(null)
+      const readIn = mode.current
+      if (!open || apiKey === null || readIn === 'analyzer') return
+      const askedAt = Date.now()
+      void readOrders(apiKey, askedAt).then(
+        (rows) => {
+          if (rows !== null && isLatest()) setAsked({ rows, at: askedAt, mode: readIn })
+        },
+        () => {}
+      )
+    },
+    [apiKey, beginRead]
+  )
+  useOrderUpdates((frame) => {
+    if (frameFitsMode(frame, appMode))
+      setAsked((current) => current && { ...current, rows: foldOrderUpdate(current.rows, frame) })
+  }, asked !== null)
+  const read = asked !== null && asked.mode === appMode ? asked : null
+  const cover = useMemo<PositionCover | undefined>(
+    () =>
+      read
+        ? {
+            orders: { rows: read.rows, at: read.at, failed: false, refresh: async () => ask(true) },
+            state: 'ready',
+            byInstrument: coverOfBooks(positions, read.rows, heardFilled),
+          }
+        : undefined,
+    [read, positions, ask]
+  )
+  return { cover, ask }
 }
 
 /**

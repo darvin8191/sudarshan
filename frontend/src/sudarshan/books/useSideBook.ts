@@ -91,7 +91,8 @@ function useSideBook<Row>(
   return { rows, at, failed, refresh, setRows }
 }
 
-async function readOrders(apiKey: string, askedAt: number): Promise<Order[] | null> {
+/** One read of the order book, as every side book takes it; null when it did not answer. */
+export async function readOrders(apiKey: string, askedAt: number): Promise<Order[] | null> {
   const response = await tradingApi.getOrders(apiKey)
   if (response.status !== 'success' || !response.data) return null
   const orders = response.data.orders ?? []

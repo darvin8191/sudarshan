@@ -815,7 +815,8 @@ export default function Positions() {
             Export
           </Button>
 
-          <AlertDialog>
+          {/* SUDARSHAN v0.25.0 (held review F5): the question reads the order book as it opens. */}
+          <AlertDialog onOpenChange={tableExits.allAsked}>
             <AlertDialogTrigger asChild>
               <Button variant="destructive" size="sm" disabled={stats.total === 0}>
                 <X className="h-4 w-4 mr-2" />
