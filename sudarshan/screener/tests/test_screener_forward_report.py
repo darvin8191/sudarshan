@@ -13,12 +13,14 @@ from __future__ import annotations
 
 import asyncio
 import gc
+import itertools
 import json
 import math
 import os
 import socket
 import threading
 import time
+import warnings
 from pathlib import Path
 
 import pytest
@@ -429,8 +431,14 @@ def test_the_loop_stays_free_while_the_op_works_on_2000_entries(service):
     The op is measured in three windows and judged on the middle one. A stall of a shared build
     machine can land in any one window, whatever the op does: v0.25.0's release build failed on
     one of 156 ms, where twenty windows measured afterwards on the same kind of machine, ten of
-    them inside the build's own run of every test, stood still 22 ms at most. A hold of the op's
-    own comes back in every window, so the middle one shows it (the two tests after this one).
+    them inside the build's own run of every test, stood still 22 ms at most; what caused it is
+    not known. A hold of the op's own that comes back in most windows still fails the middle one
+    (the op from before the fix stood still about 1.5 s in every window), and so does one of 80
+    ms on every slice (the test after next). One that shows in only one window of three passes,
+    as a stall of the machine does: that is what this gives up, so a window over the limit is
+    left in the run's log as a warning. On a box slower than the review's the 1 s budget ends
+    the op first, and the window measures that second of its work.
+
     A box so loaded that wall time says nothing is skipped and says so; the structural tests
     below hold the work's threads and its stop either way."""
     skip_if_loaded()
@@ -440,20 +448,32 @@ def test_the_loop_stays_free_while_the_op_works_on_2000_entries(service):
     assert stood < 0.05, f"the loop stood still for {stood * 1000:.0f} ms ({in_ms(windows)})"
     assert waited < math.inf, "the feed's job never wrote while the op worked"
     assert waited < 0.05, f"a sealed bar's write waited {waited * 1000:.0f} ms ({in_ms(windows)})"
+    if max(max(w) for w in windows) >= 0.05:
+        warnings.warn(
+            f"the loop-lag test passed on its middle window, one window was over 50 ms: "
+            f"{in_ms(windows)}",
+            stacklevel=1,
+        )
+
+
+#: The most the loop stood still, and a write waited, in the twenty windows measured on the
+#: build's kind of machine after v0.25.0's release build failed.
+QUIET = (0.022, 0.022)
 
 
 def test_one_stall_of_the_machine_is_not_the_ops(service):
     """v0.25.0's release build: one stall of 156 ms in the one window this check then had, and
     the build failed. Here the feed's first write in one window takes 150 ms by itself, as a
     stall of the machine or of its disk would: that window stands still that long, so a check
-    on one window fails, and the middle of three does not."""
-    skip_if_loaded()
+    on one window fails on it. With two quiet windows (``QUIET``), in any order, the middle of
+    three passes; with a second stalled window it fails. The quiet windows are figures, not
+    measured here, so a stall of the machine during this test cannot fail it."""
     screen = busy(service, 600, 96)
-    windows = [window(service, screen, 600, stall=0.15)]
-    windows += [window(service, screen, 600) for _ in range(2)]
-    assert windows[0][0] >= 0.14 and windows[0][1] >= 0.15, in_ms(windows)
-    stood, waited = middle(windows)
-    assert stood < 0.1 and waited < 0.1, in_ms(windows)
+    stalled = window(service, screen, 600, stall=0.15)
+    assert stalled[0] >= 0.14 and stalled[1] >= 0.15, in_ms([stalled])
+    for order in itertools.permutations([stalled, QUIET, QUIET]):
+        assert max(middle(list(order))) < 0.05, in_ms(list(order))
+    assert min(middle([stalled, stalled, QUIET])) >= 0.05, in_ms([stalled, stalled, QUIET])
 
 
 def test_a_hold_of_the_ops_own_shows_in_every_window(service, monkeypatch):
