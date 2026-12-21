@@ -669,6 +669,33 @@ def test_orders_left_from_earlier_sessions_end_once_at_start(sandbox, monkeypatc
         assert _rows() == again
 
 
+def test_the_login_catch_up_releases_the_sessions_it_opened(sandbox, monkeypatch):
+    """v0.25.0 resource audit: the catch-up after a login runs on the master contract's own
+    thread, which no request teardown follows, and released none of the sessions it opened. The
+    day end added its sandbox.db session (with the WAL files) and the calendar's to the other
+    catch-ups', up to 23 descriptors a login, kept until the next garbage collection. They are
+    released when it ends now, as the square-off sweep's are; the work is the same."""
+    import threading
+
+    from database import market_calendar_db, sandbox_db
+    from sandbox import catch_up_processor
+
+    left = _seed("SBIN", "NSE", datetime.now(IST) - timedelta(days=4), quantity=10)
+    held: dict[str, bool] = {}
+
+    def after_a_login():
+        catch_up_processor.run_catch_up_tasks()
+        held["sandbox.db"] = sandbox_db.db_session.registry.has()
+        held["calendar"] = market_calendar_db.db_session.registry.has()
+
+    thread = threading.Thread(target=after_a_login, name="master-contract")
+    thread.start()
+    thread.join(120)
+    assert not thread.is_alive()
+    assert held == {"sandbox.db": False, "calendar": False}
+    assert _order(left)[0] == "cancelled" and _working() == []
+
+
 def test_a_failing_day_end_never_stops_the_square_off_or_the_other_catch_ups(
     sandbox, monkeypatch, only_the_day_end
 ):

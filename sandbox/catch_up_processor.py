@@ -414,7 +414,12 @@ def run_catch_up_tasks():
         logger.info("Catch-up tasks are already running; skipping this trigger")
         return
     try:
-        _run_catch_up_tasks()
+        # SUDARSHAN v0.25.0 (resource audit): no request teardown follows the login's thread, so
+        # its scoped sessions are released here, as the square-off sweep's are.
+        from utils.db_sessions import session_cleanup
+
+        with session_cleanup():
+            _run_catch_up_tasks()
     finally:
         _catch_up_lock.release()
 
