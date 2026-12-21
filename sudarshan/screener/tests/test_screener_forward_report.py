@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import gc
 import json
+import math
 import os
 import socket
 import threading
@@ -25,7 +26,7 @@ from screener_helpers import ms
 from sqlalchemy import insert
 from test_screener_runtime import Calendar
 
-from sudarshan.screener import forward, migrations, spec
+from sudarshan.screener import forward, migrations, returns_ops, spec
 from sudarshan.screener import store as store_module
 from sudarshan.screener.contract import OPS
 from sudarshan.screener.ops import REGISTRY, ApiError
@@ -331,22 +332,20 @@ def watch_exits(monkeypatch) -> list[str]:
     return threads
 
 
-def test_the_loop_stays_free_while_the_op_works_on_2000_entries(service):
-    """A ticker and the feed's job run beside the op on 2,000 of today's entries over 320
-    instruments. The feed's job writes a sealed bar every 20 ms with a synchronous store write,
-    as ``LiveSource.persist`` does, so a read that held the store thread long would stop the loop
-    through it. Before the fix the loop stood still for the whole op (0.4 s at 200 entries, 1.5 s
-    at 1,000 on the review's box).
+def window(service, screen: dict, entries: int, stall: float = 0.0) -> tuple[float, float]:
+    """One measured window: the op on ``screen`` (``entries`` of today's entries) with a ticker
+    and the feed's job beside it. The feed's job writes a sealed bar every 20 ms with a
+    synchronous store write, as ``LiveSource.persist`` does, so a read that held the store thread
+    long would stop the loop through it. ``stall`` makes the job's first write in the window take
+    that long by itself, as a stall of the machine or of its disk would.
 
     A full garbage collection stops every thread, the loop's too, whatever the op does, so the
-    window is measured with the collector off. A box so loaded that wall time says nothing is
-    skipped and says so; the two tests below hold the work's threads and its stop either way."""
-    if os.getloadavg()[0] > 3 * (os.cpu_count() or 1):
-        pytest.skip("the box is too loaded to time the loop; the structural tests still run")
-    screen = busy(service, 2000, 320)
+    window is measured with the collector off. Returns the longest the loop stood still and the
+    longest a write waited, in seconds (``math.inf`` when no write got through)."""
     gaps: list[float] = []
     waits: list[float] = []
     last = [time.perf_counter()]
+    pending = [0.0]
 
     async def ticker():
         while True:
@@ -355,14 +354,23 @@ def test_the_loop_stays_free_while_the_op_works_on_2000_entries(service):
             gaps.append(now - last[0] - 0.005)
             last[0] = now
 
+    def put(row: dict, pause: float):
+        def write(tx):
+            tx.bars_put([row])
+            if pause:
+                time.sleep(pause)  # on the store thread, inside the write, as a slow sync would be
+
+        return write
+
     async def feed():
         for n in range(1, 1_000_000):
             await asyncio.sleep(0.02)
             row = {"key": "NSE_EQ|INE999999999", "start": ms(DAY, "14:59"), "o": n, "h": n,
                    "l": n, "c": n, "v": 1, "oi": None, "atp": None, "src": "ticks", "flags": 0,
                    "cum": None, "last_trade": None}  # fmt: skip
+            pause, pending[0] = pending[0], 0.0
             began = time.perf_counter()
-            service.store.write(OWNER, lambda tx, row=row: tx.bars_put([row]))
+            service.store.write(OWNER, put(row, pause))
             waits.append(time.perf_counter() - began)
 
     async def main():
@@ -371,6 +379,7 @@ def test_the_loop_stays_free_while_the_op_works_on_2000_entries(service):
             await asyncio.sleep(0.05)
             gaps.clear()
             waits.clear()
+            pending[0] = stall
             try:
                 got = await REGISTRY["returns"](service, {"id": screen["id"]})
             except ApiError as exc:
@@ -388,10 +397,80 @@ def test_the_loop_stays_free_while_the_op_works_on_2000_entries(service):
     if isinstance(got, ApiError):  # a slower box spends the budget first: it must say so
         assert (got.code, got.message) in (TOO_LONG, TOO_MANY)
     else:
-        assert got["entries"] == 2000
-    assert max(gaps) < 0.05, f"the loop stood still for {max(gaps) * 1000:.0f} ms"
-    assert waits, "the feed's job never wrote while the op worked"
-    assert max(waits) < 0.05, f"a sealed bar's write waited {max(waits) * 1000:.0f} ms"
+        assert got["entries"] == entries
+    return max(gaps), max(waits, default=math.inf)  # none: no write got through while it worked
+
+
+def skip_if_loaded() -> None:
+    """A box so loaded that wall time says nothing is skipped, and says so."""
+    if os.getloadavg()[0] > 3 * (os.cpu_count() or 1):
+        pytest.skip("the box is too loaded to time the loop; the structural tests still run")
+
+
+def middle(windows: list[tuple[float, float]]) -> tuple[float, float]:
+    """The middle of three windows' longest stand-still, and of their longest waits."""
+    return sorted(w[0] for w in windows)[1], sorted(w[1] for w in windows)[1]
+
+
+def in_ms(windows: list[tuple[float, float]]) -> str:
+    """Each window's longest stand-still and longest wait, for a failure's message."""
+    return "; ".join(
+        f"stood {stood * 1000:.0f} ms, "
+        + (f"waited {waited * 1000:.0f} ms" if waited < math.inf else "no write")
+        for stood, waited in windows
+    )
+
+
+def test_the_loop_stays_free_while_the_op_works_on_2000_entries(service):
+    """A ticker and the feed's job run beside the op on 2,000 of today's entries over 320
+    instruments (``window``). Before the fix the loop stood still for the whole op (0.4 s at 200
+    entries, 1.5 s at 1,000 on the review's box).
+
+    The op is measured in three windows and judged on the middle one. A stall of a shared build
+    machine can land in any one window, whatever the op does: v0.25.0's release build failed on
+    one of 156 ms, where twenty windows measured afterwards on the same kind of machine, ten of
+    them inside the build's own run of every test, stood still 22 ms at most. A hold of the op's
+    own comes back in every window, so the middle one shows it (the two tests after this one).
+    A box so loaded that wall time says nothing is skipped and says so; the structural tests
+    below hold the work's threads and its stop either way."""
+    skip_if_loaded()
+    screen = busy(service, 2000, 320)
+    windows = [window(service, screen, 2000) for _ in range(3)]
+    stood, waited = middle(windows)
+    assert stood < 0.05, f"the loop stood still for {stood * 1000:.0f} ms ({in_ms(windows)})"
+    assert waited < math.inf, "the feed's job never wrote while the op worked"
+    assert waited < 0.05, f"a sealed bar's write waited {waited * 1000:.0f} ms ({in_ms(windows)})"
+
+
+def test_one_stall_of_the_machine_is_not_the_ops(service):
+    """v0.25.0's release build: one stall of 156 ms in the one window this check then had, and
+    the build failed. Here the feed's first write in one window takes 150 ms by itself, as a
+    stall of the machine or of its disk would: that window stands still that long, so a check
+    on one window fails, and the middle of three does not."""
+    skip_if_loaded()
+    screen = busy(service, 600, 96)
+    windows = [window(service, screen, 600, stall=0.15)]
+    windows += [window(service, screen, 600) for _ in range(2)]
+    assert windows[0][0] >= 0.14 and windows[0][1] >= 0.15, in_ms(windows)
+    stood, waited = middle(windows)
+    assert stood < 0.1 and waited < 0.1, in_ms(windows)
+
+
+def test_a_hold_of_the_ops_own_shows_in_every_window(service, monkeypatch):
+    """The middle window still sees what the check is for. A read of the op's that holds the
+    store thread 80 ms on every slice makes the feed's writes, and the loop through them, wait
+    in every window, so the check fails on it."""
+    sliced = returns_ops._slice
+
+    def held(*args, **kwargs):
+        time.sleep(0.08)
+        return sliced(*args, **kwargs)
+
+    monkeypatch.setattr(returns_ops, "_slice", held)
+    screen = busy(service, 600, 96)
+    windows = [window(service, screen, 600) for _ in range(3)]
+    stood, waited = middle(windows)
+    assert stood >= 0.05 and waited >= 0.05, in_ms(windows)
 
 
 def test_the_exits_are_worked_out_off_the_loop_and_off_the_store_thread(service, monkeypatch):
