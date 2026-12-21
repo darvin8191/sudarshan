@@ -18,13 +18,14 @@ on its expiry day has its Buy and Sell off. The Day report is corrected at 22:00
 changes its figures. Cancel all says which orders it left working, and in Analyze mode it takes a
 stop waiting for its trigger, while the sandbox now ends a day order at its market's close as
 Upstox does. Many messages and toasts are in a trader's words, once each. Also in it: the server's
-jobs made safe at a stop, a restart and a power cut, and the fixes from two reviews in two parts
-and a resource audit. **On the way to an order: a ticket from the wide option chain or the chain
-beside the /trading charts opens in the one ticket rule's product (the product that holds the
-contract, else the one you last picked for its segment, else Intraday), where it opened NRML, and a
-share's ticket on an untouched /trading chart opens in Delivery; Live Cancel all sends exactly what
-v0.24.0 sent unless you turn on its new switch, which is off; and in Analyze mode the sandbox ends
-day orders at the close. Nothing is sent until you press Place, Modify order or confirm.**
+jobs made safe at a stop, a restart and a power cut, and the fixes from two reviews in two parts,
+a review of the held-product lane and a resource audit. **On the way to an order: a ticket from
+the wide option chain or the chain beside the /trading charts opens in the one ticket rule's
+product (the product that holds the contract, else the one you last picked for its segment, else
+Intraday), where it opened NRML, and a share's ticket on an untouched /trading chart opens in
+Delivery; Live Cancel all sends exactly what v0.24.0 sent unless you turn on its new switch, which
+is off; and in Analyze mode the sandbox ends day orders at the close. Nothing is sent until you
+press Place, Modify order or confirm.**
 
 ### What changes for you from the day you install it
 - **On the phone, Tools > Option Chain opens the phone's chain,** as does any link to the option
@@ -35,15 +36,20 @@ day orders at the close. Nothing is sent until you press Place, Modify order or 
   watchlist row, a strike row, the chain's leg sheet, the options under an index chart, the chart's
   own Buy and Sell, a screener row, the build-up board, Trade the legs, the wide option chain, the
   option chain beside the /trading charts and a /trading chart. The sheet or the ticket says so:
-  "You hold CE +65 (NRML): its ticket opens in NRML."
+  "You hold CE +65 (NRML): its ticket opens in NRML." Each time a sheet opens it reads your
+  positions again, and until it has it says "Your positions are still being read, so check the
+  product in the ticket."
 - **A fresh order from the wide option chain or the chain beside the /trading charts opens in
   Intraday (MIS),** or in the product you last picked for its segment on this device, where it
   opened NRML. On a /trading chart whose product switch you never touched, a share's ticket opens
   in Delivery (CNC) and says "The toolbar's MIS is what One-Click sends." One-Click is unchanged.
 - **One change of a working order at a time, on every screen:** the chart line sheet's Modify, a
   slid order line, the wide Modify Order dialog and the /trading Orders tab now wait while a change
-  is on its way, as the phone's Modify sheet did. On the phone, Enter or Go on the keypad only puts
-  the keypad away; Modify order sends.
+  is on its way, as the phone's Modify sheet did. A change that gets no answer is given up after
+  45 seconds, as a cancel is, and the order can be changed again 150 seconds after the tap, or
+  once it shows the change (it waited as long as the request lasted, five minutes or more). The
+  wait holds on this phone or laptop and in this tab only. On the phone, Enter or Go on the keypad
+  only puts the keypad away; Modify order sends.
 - **The close on the chart:** after 15:30 an index chart says "Market closed", then "Closing value
   · 15:44"; the day's last candle closes at NSE's closing value on every timeframe, also on a chart
   opened that evening or the next morning; an index's change is in points ("+88.00"). On an expiry
@@ -96,8 +102,12 @@ day orders at the close. Nothing is sent until you press Place, Modify order or 
   and the line names both, "so check the product". Until your positions are first read: "Your
   positions are still being read, so check the product in the ticket." A product picked on a
   sheet's own picker stands, and the line says it would open a new position in that product.
-- **Read without a timer:** when the screen opens, after an order event, on a reconnect and on
-  return; a Place that went, or may have gone, is read back 2.5 seconds later.
+- **Read without a timer:** when the screen opens, each time a sheet opens, after an order event,
+  on a reconnect and on return; a Place that went, or may have gone, is read back 2.5 seconds
+  later. A sheet opened a second time (a screener row, the build-up board, the options under an
+  index chart, Trade the legs, the chain left and come back to) had kept what its first opening
+  read and said nothing, so Sell could open Intraday on a contract bought in NRML since (the
+  held-product review, below).
 - **A contract you do not hold** opens and sends as before on SUDARSHAN's own sheets. On the wide
   option chain and /trading a fresh order now takes the ticket rule (Order paths, below).
 - **/trading reads its books on every visit:** the dock reads positions, orders and trades again
@@ -279,7 +289,9 @@ day orders at the close. Nothing is sent until you press Place, Modify order or 
   Sell open the page's own ticket); the wide Order Book's Cancel (it asks first, then the page's own
   cancel) and Modify (the page's own dialog, held as above) on a stop waiting for its trigger; and
   the phone chain's link to the wide table. Each has an Analyze-mode check below.
-- **One change of an order at a time** on every screen (above): what Modify sends is as before.
+- **One change of an order at a time** on every screen (above): what Modify sends is as before;
+  its request now gives up after 45 seconds with no answer, as a cancel's does, reads "not
+  confirmed" and is held as a change with no answer; nothing is sent again.
 - **Nothing is sent without Place, Modify order or a confirm:** the keypad's Enter or Go never
   sends on the phone, and a sheet or a ticket takes no tap for half a second after it opens (on the
   new row sheet, a hurried Sell and Place sent nothing in a browser check).
@@ -307,11 +319,14 @@ Orders in Analyze mode only, except check 13; each goes to the Sandbox once.
 3. **Analyze mode, the wide table's row sheet on the phone:** tap a row: "Strike 25,900", its legs
    in words; Buy on a call you do not hold opens MIS (or your last pick for F&O) with no held
    line; Place once.
-4. **Analyze mode, a contract held in NRML:** buy one lot of an option in NRML. Then its watchlist
-   row's sheet, the chain's strike and leg sheets, the strip under NIFTY's chart, its own chart,
-   the wide table's row sheet, Trade the legs (its margin line shows a figure) and a screener or
-   build-up row where it is listed each say "You hold ... (NRML): its ticket opens in NRML.", and
-   Sell opens NRML. Close each ticket without Place, then Place once from the watchlist row's sheet.
+4. **Analyze mode, a contract held in NRML:** first open the strip sheet under NIFTY's chart (or a
+   screener or build-up row) for an option you do not hold, and close it. Buy one lot of that
+   option in NRML. Then its watchlist row's sheet, the chain's strike and leg sheets, the strip
+   under NIFTY's chart, its own chart, the wide table's row sheet, Trade the legs (its margin line
+   shows a figure) and a screener or build-up row where it is listed each say "You hold ... (NRML):
+   its ticket opens in NRML.", and Sell opens NRML; the sheet you opened first says "Your
+   positions are still being read, ..." for a moment before that line, never MIS with no line.
+   Close each ticket without Place, then Place once from the watchlist row's sheet.
 5. **Laptop, Analyze mode, the wide chain and /trading:** a leg you do not hold opens MIS from
    /optionchain's B and from the /trading chain panel; a share's /trading chart with One-Click off,
    its pane never switched, opens CNC with "... The toolbar's MIS is what One-Click sends."; an
@@ -373,7 +388,8 @@ Orders in Analyze mode only, except check 13; each goes to the Sandbox once.
     P&L", the count and the total first.
 17. **Laptop:** /positions with nothing open says "No open positions"; /orderbook after a market
     order filled says "Market" with "Avg ₹..." under it. In Live, with one position and its stop
-    working, the Positions page's Close All question has Close All off and "Close": press Close.
+    working, the Positions page's Close All question reads your orders as it opens, then has Close
+    All off and "Close": press Close.
 18. **After a few days without a restart (read only):** `ls /proc/$(systemctl show -p MainPID
     --value <unit>)/fd | wc -l` for sudarshan-alerts, sudarshan-journal and sudarshan-family reads
     the same on day 1 and day 5; after a 15:45 close in Analyze mode, `ls -l /proc/$(pgrep -f
@@ -385,8 +401,10 @@ Orders in Analyze mode only, except check 13; each goes to the Sandbox once.
   shows it: each sent one change per press before.
 - **A change sent with the keypad's Enter or Go** on the phone's Modify sheet or the chart line
   sheet's form: it only puts the keypad away.
-- **The wide Positions page's Close All** when every position has an order working to close it: it
-  is off (it sent Exit all, which the server refused with its sentence).
+- **The wide Positions page's Close All in Live** when the order book read as its question opens
+  shows an order working to close every position: it is off (it sent Exit all, which the server
+  refused with its sentence). While that read is on its way, or if it fails, Close All is offered
+  and sends as before; in Analyze mode it is never off.
 - **Near the close,** a Place from the wide option chain or the chain beside the /trading charts
   with the ticket left on its new Intraday product meets the MIS cut-off (the sandbox refuses MIS
   after 15:15, and Upstox has its own), where the NRML ticket went: pick NRML in the ticket.
@@ -427,6 +445,14 @@ Orders in Analyze mode only, except check 13; each goes to the Sandbox once.
   and the dock's first open reads each twice; the dock's Live Modify still says "Order modified:
   <order id>", and a first change's late answer closes whatever Modify form is open (upstream's
   flow).
+- **Held products and the hold on a change:** on a laptop the browser's Forward reopens a chart's
+  ticket as it was decided at its first tap; the hold on a change is per phone or laptop and per
+  tab, so a change sent from the phone does not hold the laptop's Modify; the held marks on the
+  Watchlist and the chain have no timer, so with the order stream down a contract bought outside
+  SUDARSHAN gets its line only after a return or a reconnect; the phone's Exit all still decides
+  whether it closes anything on the order book its cards last read (as in v0.24.0), so after a
+  stop cancelled outside SUDARSHAN with no push it can say "This closes nothing" until the next
+  read (a position's own Exit works).
 - **Words not everywhere yet:** the line beside Place still names the contract by its code;
   /analyzer shows "OrderID:"; the laptop's Order Book and Trade Book say "No ... match your
   filters" for an empty book with a filter set; the Order Book sorts and exports a sandbox market
@@ -495,10 +521,6 @@ Orders in Analyze mode only, except check 13; each goes to the Sandbox once.
   points (a family notice queued at a stop could be lost; OpenAlgo's login catch-up held its
   database connections until the next clean-up) are fixed, and its third, the 120 seconds per
   cancel with the switch on, is written above.
-- **Not reviewed by either review:** the held-product lane of 14 Dec (SUDARSHAN's own sheets, the
-  modify hold, Enter and the wide Close All) came before both review ranges; it was checked by its
-  own tests, by the phone specs in CI and by the verification below, and its owner checks are 4, 6
-  and 17.
 - **A verifier then checked the release head: publish yes.** The reviewers' probes ran again. The
   server's pass but two kept as they are by design: part 1's rollback probe looks for the line id
   the fix replaced, and the next report's own line is there; part 2's evening-order probe expects
@@ -527,6 +549,23 @@ Orders in Analyze mode only, except check 13; each goes to the Sandbox once.
   what it had told was lost; a restart told nothing twice (the line's id was already there), and
   one test met that moment now that the line is synced to the disk first. A test holds the
   service at that moment.
+- **The held-product review then said: publish no, not yet.** The held-product lane of 14 Dec
+  (SUDARSHAN's own sheets, the modify hold, Enter and the wide Close All) came before both review
+  ranges, so it had a review of its own on the release head, which found one thing on the way to
+  an order: a sheet opened a second time (a screener row, the build-up board, the options under an
+  index chart, Trade the legs, the chain left and come back to) trusted the positions of its first
+  opening and said nothing, so Sell opened Intraday on a contract bought in NRML since. That is
+  fixed, as are its middling point (a change with no answer held the order for as long as the
+  request lived, not 150 seconds) and one of its four small ones (the wide Close All decided on an
+  order book up to 45 seconds old), each with a test that fails on the code before. Three small
+  points are kept and written under Still to check (the laptop browser's Forward, the hold per
+  phone or laptop and tab, and the held marks' lack of a timer), with the phone's Exit all, which
+  is as in v0.24.0. Its probes then ran again on the fixes, and it said publish yes: a sheet
+  opened again says it is reading until its own read lands, and a read still on its way when the
+  sheet closed is dropped; a change with no answer reads "not confirmed" at 45 seconds, is still
+  held at 146 seconds and is let go at 152; Close All in Live decides on the read made as its
+  question opens, stays on while that read is on its way or failed, and Analyze mode makes no
+  extra read.
 
 ## v0.24.0 (14 Dec 2026)
 
