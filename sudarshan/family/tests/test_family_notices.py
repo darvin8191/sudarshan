@@ -210,6 +210,49 @@ def test_two_notices_at_once_are_written_one_at_a_time(tmp_path, monkeypatch):
     assert notices.counts == {"written": 2, "failed": 0}
 
 
+def test_notices_still_waiting_for_a_thread_at_a_stop_are_written(tmp_path, monkeypatch):
+    """v0.25.0 resource audit: a notice is written on the loop's executor, whose threads are few
+    (6 on the server). A stop cancelled a caller still waiting for one, and its notice was
+    dropped (the audit's soak: 8 to 11 of 60 queued at a stop were written; here 2 or 3 of 40,
+    on 2 threads and a slow disk). The write is shielded from its caller's cancel now, and the
+    stop's shutdown of the executor writes every one, one at a time."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    real = events.record
+
+    def slow_disk(*args, **kwargs):
+        time.sleep(0.02)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(events, "record", slow_disk)
+    spool = tmp_path / "export" / "events.jsonl"
+    notices = Notices(spool)
+
+    async def stop_with_notices_queued():
+        asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(max_workers=2))
+        callers = [asyncio.create_task(notices.tell("lockout", key=f"k{n}", attempts="5"))
+                   for n in range(40)]  # fmt: skip
+        await asyncio.sleep(0.01)
+        return callers  # the stop: asyncio.run cancels these and shuts the executor down
+
+    callers = asyncio.run(stop_with_notices_queued())
+    assert sum(1 for caller in callers if caller.cancelled()) >= 30
+    assert len(events.read_events(spool)) == 40
+    assert notices.counts == {"written": 40, "failed": 0}
+
+
+def test_every_notice_from_the_loop_goes_through_tell():
+    """The bot's, the outbox's and the service's own notice were written with a bare
+    ``asyncio.to_thread``, which a stop drops while it waits for a thread: each goes through
+    ``Notices.tell`` now."""
+    import re
+
+    folder = Path(__file__).resolve().parents[1]
+    bare = re.compile(r"to_thread\((?:\s|#[^\n]*)*self(?:\.service)?\.notices\b")
+    found = [p.name for p in sorted(folder.glob("*.py")) if bare.search(p.read_text("utf-8"))]
+    assert found == []
+
+
 def test_the_spool_is_the_one_the_desk_reads():
     from sudarshan.family.config import Settings
 

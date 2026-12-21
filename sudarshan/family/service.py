@@ -303,7 +303,7 @@ class FamilyService(Router):
                       exc.cause)  # fmt: skip
             self._keep_off(exc)
             # once for this file, not per start; on a thread, it waits for the disk (review L4)
-            await asyncio.to_thread(self.notices, "store_newer", key=f"v{exc.found}")
+            await self.notices.tell("store_newer", key=f"v{exc.found}")
             return
         except StoreError as exc:
             log.error("family.db could not be opened (%s): the family view stays off", exc.cause)

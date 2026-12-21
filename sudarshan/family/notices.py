@@ -16,14 +16,16 @@ reason a sign-in fails.
 
 Off the event loop (v0.25.0 review L4). A line is on the disk before ``record`` answers (one to
 three fsyncs: about 2 ms, up to 9 ms, on a test machine), so the service writes it on a thread
-(``tell``, or ``asyncio.to_thread``) instead of stalling every viewer on the loop for it. Two
-notices at once are written one at a time (``record``'s check, append and compaction of one file
-are not safe from two threads).
+(``tell``) instead of stalling every viewer on the loop for it. Two notices at once are written
+one at a time (``record``'s check, append and compaction of one file are not safe from two
+threads), and a notice still waiting for a thread when the service stops is written before it
+ends (``tell`` shields the write).
 """
 
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 import secrets
 import threading
@@ -94,5 +96,11 @@ class Notices:
         self, kind: str, member: dict[str, Any] | None = None, *, key: str | None = None,
         **facts: str,
     ) -> bool:  # fmt: skip
-        """The notice from the event loop: written on a thread, awaited (the Accounts' hook)."""
-        return await asyncio.to_thread(self, kind, member, key=key, **facts)
+        """The notice from the event loop: written on a thread, awaited (the Accounts' hook, the
+        bot's, the outbox's and the service's own). The write is shielded from its caller's
+        cancel (v0.25.0 resource audit): the loop's executor has few threads (6 on the server),
+        and a stop cancelled a caller still waiting for one, which dropped its notice (8 to 11 of
+        60 queued at a stop were written). It stays queued now, and the stop's shutdown of the
+        executor (``asyncio.run``) writes it."""
+        write = functools.partial(self, kind, member, key=key, **facts)
+        return await asyncio.shield(asyncio.get_running_loop().run_in_executor(None, write))

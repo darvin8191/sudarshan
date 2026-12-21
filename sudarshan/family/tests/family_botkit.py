@@ -202,6 +202,9 @@ class Notices:
         self.seen.append((kind, facts))
         return True
 
+    async def tell(self, kind: str, member: Any = None, **facts: Any) -> bool:
+        return self(kind, member, **facts)
+
 
 class Weekdays:
     def is_trading_day(self, day) -> bool:

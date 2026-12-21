@@ -228,8 +228,8 @@ class Bot:
         log.error("Telegram refused the family bot's token: the bot is stopped until the owner "
                   "puts a new token in the file (sudarshan/family/README.md, Channels)")  # fmt: skip
         # One notice per token: the key is a short hash of it, which gives nothing back. Written
-        # on a thread: it waits for the disk (v0.25.0 review L4).
-        await asyncio.to_thread(self.service.notices, "bot_token_rejected", key=_hash(token)[:12])
+        # on a thread: it waits for the disk (v0.25.0 review L4), and a stop does not drop it.
+        await self.service.notices.tell("bot_token_rejected", key=_hash(token)[:12])
 
     # ---- the chats ---------------------------------------------------------------------------
     async def load(self) -> None:

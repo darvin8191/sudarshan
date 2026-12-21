@@ -356,9 +356,8 @@ class Push:
             member, session = marked
             self.counts["marked"] += 1
             label = (session or {}).get("device_label") or "a phone"
-            await asyncio.to_thread(  # off the event loop: it waits for the disk (review L4)
-                self.service.notices, "push_failing", member, device=label,
-                attempts=str(FAILING_AFTER),
+            await self.service.notices.tell(  # off the loop (review L4), kept at a stop
+                "push_failing", member, device=label, attempts=str(FAILING_AFTER)
             )  # fmt: skip
 
     async def _backoff_of(self, sub_id: int) -> int | None:
