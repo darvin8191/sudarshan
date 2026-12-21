@@ -76,7 +76,11 @@ export function normaliseStatus(status: unknown): string {
 export function parseOrder(raw: Order): DockOrder {
   const status = normaliseStatus(raw.order_status)
   const quantity = num(raw.quantity)
-  const withFill = raw as Order & { filled_quantity?: unknown; average_price?: unknown }
+  const withFill = raw as Order & {
+    filled_quantity?: unknown
+    average_price?: unknown
+    rejection_reason?: unknown
+  }
   const order: DockOrder = {
     orderid: text(raw.orderid),
     symbol: text(raw.symbol),
@@ -93,6 +97,11 @@ export function parseOrder(raw: Order): DockOrder {
   if (withFill.filled_quantity !== undefined) order.filled_quantity = num(withFill.filled_quantity)
   else if (statusTone(status) === 'done') order.filled_quantity = quantity
   if (withFill.average_price !== undefined) order.average_price = num(withFill.average_price)
+  // SUDARSHAN v0.25.0 (phone review 2, L2): the reason a book gives for an order it ended or
+  // refused (the sandbox ends a day order at its session's close and says so), kept on a read as
+  // a live frame's is; a read left it out, and the row said only Cancelled.
+  const reason = text(withFill.rejection_reason).trim()
+  if (reason) order.rejection_reason = reason
   return order
 }
 

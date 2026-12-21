@@ -62,10 +62,14 @@ import { showToast } from '@/utils/toast'
 // FNO_EXCHANGES and DEFAULT_UNDERLYINGS are now provided by useSupportedExchanges() hook
 
 // SUDARSHAN M8.2: the underlying a link names (/optionchain?exchange=NFO&underlying=NIFTY).
-function linkedChain(params: URLSearchParams): { exchange: string; underlying: string } | null {
+// v0.25.0 (phone review 2, L1): or the exchange alone, on its default underlying (the phone
+// chain's "MCX options" link: /optionchain?exchange=MCX&wide=1); it opened on NFO NIFTY.
+function linkedChain(
+  params: URLSearchParams
+): { exchange: string; underlying: string | null } | null {
   const exchange = params.get('exchange')?.trim().toUpperCase()
-  const underlying = params.get('underlying')?.trim().toUpperCase()
-  return exchange && underlying ? { exchange, underlying } : null
+  const underlying = params.get('underlying')?.trim().toUpperCase() || null
+  return exchange ? { exchange, underlying } : null
 }
 
 /**
@@ -1271,6 +1275,7 @@ function WideOptionChain() {
         strike={
           tapped === null ? null : (data?.chain.find((each) => each.strike === tapped) ?? null)
         }
+        exchange={optionExchange}
         onClose={() => setTapped(null)}
         onOrder={(leg, action) => {
           setTapped(null)

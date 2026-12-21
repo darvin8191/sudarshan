@@ -7,19 +7,30 @@
  * and send nothing themselves: an entry point, not an order path.
  */
 import { cn } from '@/lib/utils'
+import { formatAmount } from '@/sudarshan/dashboard/format'
+import { contractInWords } from '@/sudarshan/ticket/TicketSymbol'
 import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
 import type { OptionData, OptionStrike } from '@/types/option-chain'
+
+/** "25,900", or "292.5": a strike in the app's grouping, with its own decimals. */
+function strikeText(strike: number): string {
+  const decimals = Number.isInteger(strike) ? 0 : (String(strike).split('.')[1]?.length ?? 0)
+  return formatAmount(strike, decimals)
+}
 
 const SIDE =
   'inline-flex min-h-12 min-w-[5.5rem] items-center justify-center rounded-[0.875rem] px-4 text-[0.9375rem] font-bold tracking-wide text-white outline-none hover:opacity-90 focus-visible:ring-[3px] focus-visible:ring-ring/50'
 
 export function WideStrikeSheet({
   strike,
+  exchange,
   onClose,
   onOrder,
 }: {
   /** The row tapped, as the page has it now; null while no sheet is open. */
   strike: OptionStrike | null
+  /** The legs' exchange (NFO, BFO, MCX), which names a contract in words. */
+  exchange: string
   onClose: () => void
   onOrder: (leg: OptionData, action: 'BUY' | 'SELL') => void
 }) {
@@ -33,7 +44,7 @@ export function WideStrikeSheet({
     <BottomSheet
       open={strike !== null}
       onOpenChange={(open) => !open && onClose()}
-      title={strike ? `Strike ${strike.strike}` : ''}
+      title={strike ? `Strike ${strikeText(strike.strike)}` : ''}
       description="Buy and Sell open the order ticket."
     >
       <ul className="flex flex-col gap-2">
@@ -46,8 +57,11 @@ export function WideStrikeSheet({
             >
               <span className="flex min-w-0 flex-col">
                 <span className="text-[0.9375rem] font-semibold">{name}</span>
+                {/* v0.25.0 (phone review 2, L5): the contract in words, as the other sheets and
+                    the ticket name it ("NIFTY 25,900 CE · 17 Nov"), never its code. */}
                 <span className="text-xs font-medium [overflow-wrap:anywhere] text-[color:var(--text-tertiary)]">
-                  {leg.symbol} · LTP {typeof leg.ltp === 'number' ? leg.ltp.toFixed(2) : '-'}
+                  {contractInWords(leg.symbol, exchange) ?? leg.symbol} · LTP{' '}
+                  {typeof leg.ltp === 'number' ? leg.ltp.toFixed(2) : '-'}
                 </span>
               </span>
               <span className="flex gap-2">

@@ -124,6 +124,33 @@ describe('parsing', () => {
     expect(parseOrder({ ...raw, order_status: 'open' }).filled_quantity).toBeUndefined()
   })
 
+  // v0.25.0 phone review 2, L2: a book read dropped the reason, so a sandbox order ended at its
+  // session's close read only "Cancelled" in the dock until a frame came.
+  it('keeps the reason a book gives for an order it ended or refused, and no empty one', () => {
+    const raw = {
+      orderid: 'E1',
+      symbol: 'SBIN',
+      exchange: 'NSE',
+      action: 'BUY',
+      product: 'NRML',
+      pricetype: 'LIMIT',
+      quantity: 1,
+      price: 700,
+      trigger_price: 0,
+      order_status: 'cancelled',
+      rejection_reason: 'Ended at the close: a day order does not carry to the next session.',
+      timestamp: '2026-12-07 09:25:00',
+    } as unknown as Order
+    expect(parseOrder(raw).rejection_reason).toBe(
+      'Ended at the close: a day order does not carry to the next session.'
+    )
+    // The sandbox's book carries an empty reason on every other order: nothing to show.
+    const open = { ...raw, order_status: 'open', rejection_reason: '' } as unknown as Order
+    expect(parseOrder(open)).not.toHaveProperty('rejection_reason')
+    const none = { ...raw, rejection_reason: null } as unknown as Order
+    expect(parseOrder(none)).not.toHaveProperty('rejection_reason')
+  })
+
   it('parses a trade', () => {
     const raw = {
       orderid: 'A1',

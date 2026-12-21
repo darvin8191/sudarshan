@@ -126,9 +126,10 @@ export function UnderlyingSheet({
           </p>
         )}
         {/* v0.25.0 phone review M3: the wide table asked for on purpose; a bare /optionchain on
-            a phone opens this chain again. MCX is picked on the wide table's exchange list. */}
+            a phone opens this chain again. Phone review 2, L1: on MCX itself, which had to be
+            picked again on the wide table's 36 px exchange list. */}
         <Link
-          to={wideChainPath(null, null)}
+          to={wideChainPath('MCX', null)}
           className="inline-flex min-h-12 items-center text-sm font-semibold text-[color:var(--brand)] underline underline-offset-2"
         >
           MCX options: open the wide option chain

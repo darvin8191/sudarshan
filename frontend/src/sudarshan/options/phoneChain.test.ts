@@ -42,6 +42,15 @@ describe('wideChainPath', () => {
     // What it makes is never sent back to the phone chain.
     expect(phoneChainPath(wideChainPath('NFO', 'NIFTY').split('?')[1])).toBeNull()
   })
+
+  // v0.25.0 phone review 2, L1: the "MCX options" link opened the wide table on NFO NIFTY, MCX
+  // then to be picked on a 36 px list. It names the exchange alone.
+  it('names an exchange alone, and that too stays on the wide table', () => {
+    expect(wideChainPath('MCX', null)).toBe('/optionchain?exchange=MCX&wide=1')
+    expect(phoneChainPath(wideChainPath('MCX', null).split('?')[1])).toBeNull()
+    // Without the word that asks for the wide table, MCX still stays: the phone chain has none.
+    expect(phoneChainPath('?exchange=MCX')).toBeNull()
+  })
 })
 
 describe('phoneWidthNow', () => {

@@ -39,6 +39,7 @@ vi.mock('@/sudarshan/books/orderAlerts', () => ({
 vi.mock('@/sudarshan/alerts/marketAlerts', () => ({ installMarketAlerts: () => {} }))
 
 import { useAuthStore } from '@/stores/authStore'
+import { fakeScreen } from '@/test/screenWidth'
 import { useSocket } from './useSocket'
 
 const wrapper = ({ children }: { children: ReactNode }) => <MemoryRouter>{children}</MemoryRouter>
@@ -63,7 +64,11 @@ beforeEach(() => {
   )
   useAuthStore.setState({ isAuthenticated: true })
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  // A test that answers the phone layout's question (`fakeScreen`) undoes it here.
+  vi.restoreAllMocks()
+})
 
 describe('a refused order in Analyze mode', () => {
   it("shows only the server's sentence: no symbol and no Error in front", () => {
@@ -674,14 +679,38 @@ describe('one toast for one result, and none that says what did not happen (v0.2
       }
     )
     expect(world.toast.success).not.toHaveBeenCalled()
+    // v0.25.0 phone review 2, M1: both stay long enough to read, the toaster's 3 s took them.
     expect(world.toast.error.mock.calls).toEqual([
       [
         '1 order cancelled; 1 could not be cancelled. Check Orders for it.',
-        { id: 'sudarshan-cancel-all-result' },
+        { id: 'sudarshan-cancel-all-result', duration: 12_000 },
       ],
       [
         "Cancel all is not confirmed: some cancels may have gone through. Check the orders' status before cancelling again.",
-        { id: 'sudarshan-cancel-all-result' },
+        { id: 'sudarshan-cancel-all-result', duration: 12_000 },
+      ],
+    ])
+  })
+
+  // v0.25.0 phone review 2, M1: on a phone at the screen's top the long warning lay over the
+  // Orders page's Cancel all button; it rises from the foot there, as the page's own does.
+  it('says a Cancel all that left an order working from a phone screen’s foot', () => {
+    fakeScreen('phone')
+    renderHook(() => useSocket(), { wrapper })
+    fireAnalyzer(
+      { api_type: 'cancelallorder' },
+      {
+        status: 'success',
+        message: '1 order cancelled; 1 could not be cancelled. Check Orders for it.',
+        canceled_orders: ['S1'],
+        failed_cancellations: ['S2'],
+        mode: 'analyze',
+      }
+    )
+    expect(world.toast.error.mock.calls).toEqual([
+      [
+        '1 order cancelled; 1 could not be cancelled. Check Orders for it.',
+        { id: 'sudarshan-cancel-all-result', duration: 12_000, position: 'bottom-center' },
       ],
     ])
   })

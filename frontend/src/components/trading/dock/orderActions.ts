@@ -17,6 +17,8 @@
 import { tradingApi } from '@/api/trading'
 import type { AppMode } from '@/stores/themeStore'
 // SUDARSHAN M6.9: a send that may have gone says so in the app's words, never the transport's.
+// SUDARSHAN v0.25.0: Cancel all's result in the Orders page's words, as long (phone review 2, M2).
+import { cancelAllToast, cancelAllToastOptions } from '@/sudarshan/books/sandboxToast'
 import { answerBody, heldText, type SendKind, thrownOutcome } from '@/sudarshan/books/sendOutcome'
 import { showToast } from '@/utils/toast'
 import type { DockOrder, DockPosition } from './blotter'
@@ -105,13 +107,39 @@ export async function cancelAllDockOrders(ctx: OrderActionContext): Promise<void
   if (ctx.refuse()) return
   try {
     const res = await tradingApi.cancelAllOrders()
-    if (res.status !== 'success' && ctx.appMode === 'live') {
-      // SUDARSHAN M6.9: none open is not a failure; one that failed answers a 4xx or 5xx.
-      if (res.status === 'info') showToast.info(res.message || 'No open orders to cancel', 'orders')
-      else showToast.error(res.message || 'Cancel all failed', 'orders')
+    // SUDARSHAN v0.25.0 (phone review 2, M2): one that left orders working (a broker's own Cancel
+    // all can leave an after-market order) or had a cancel refused says so, as the Orders page
+    // does, for as long (`cancelAllToastOptions`); it said nothing, the order still OPEN here. A
+    // plain success is still silent: the rows say it. In Analyze mode the sandbox's own
+    // analyzer_update says every outcome.
+    const said = cancelAllToast(res)
+    if (ctx.appMode === 'live') {
+      if (said && (said.style === 'warning' || said.style === 'error')) {
+        showToast[said.style](said.text, 'orders', cancelAllToastOptions(said.style))
+      } else if (res.status === 'info') {
+        // SUDARSHAN M6.9: none open is not a failure; one that failed answers a 4xx or 5xx.
+        showToast.info(res.message || 'No open orders to cancel', 'orders')
+      } else if (res.status !== 'success') {
+        showToast.error(
+          res.message || 'Cancel all failed',
+          'orders',
+          cancelAllToastOptions('error')
+        )
+      }
     }
   } catch (e) {
-    if (!handledGlobally(ctx, e)) sendFailed('cancelAll', e)
+    if (!handledGlobally(ctx, e)) {
+      // SUDARSHAN v0.25.0 (phone review 2, M1): its refusal or "not confirmed" stays as long.
+      const outcome = thrownOutcome(e)
+      if (outcome === 'refused')
+        showToast.error(apiErrorMessage(e), 'orders', cancelAllToastOptions('error'))
+      else
+        showToast.warning(
+          heldText('cancelAll', outcome, answerBody(e)),
+          'orders',
+          cancelAllToastOptions('warning', outcome !== 'unanswered')
+        )
+    }
   }
   ctx.refresh()
 }

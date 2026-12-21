@@ -196,3 +196,35 @@ describe('the dock’s Modify (v0.25.0)', () => {
     expect(screen.getByRole('button', { name: 'Modify' })).toBeDisabled()
   })
 })
+
+// v0.25.0 phone review 2, L2: the reason came only with a pushed frame; a book read dropped it,
+// so an order the sandbox ended at its session's close read "Cancelled" and nothing more.
+describe('the dock’s Orders after a book read (phone review 2, L2)', () => {
+  it('says why the sandbox ended an order, from the read alone', async () => {
+    useThemeStore.setState({ appMode: 'analyzer' })
+    const reason = 'Ended at the close: a day order does not carry to the next session.'
+    api.getOrders.mockResolvedValue({
+      status: 'success',
+      data: {
+        orders: [
+          {
+            orderid: 'E1',
+            symbol: CE,
+            exchange: 'NFO',
+            action: 'BUY',
+            product: 'NRML',
+            pricetype: 'LIMIT',
+            quantity: 65,
+            price: 61,
+            trigger_price: 0,
+            order_status: 'cancelled',
+            rejection_reason: reason,
+            timestamp: '2026-12-07 09:25:00',
+          },
+        ],
+      },
+    })
+    mount()
+    expect(await screen.findByText(reason)).toBeInTheDocument()
+  })
+})

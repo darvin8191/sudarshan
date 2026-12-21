@@ -205,6 +205,26 @@ describe('OptionChain on a phone-width screen', () => {
     )
   })
 
+  // v0.25.0 phone review 2, L1: the phone chain's "MCX options: open the wide option chain" opened
+  // the wide table on NFO NIFTY, and MCX had to be picked again on its 36 px exchange list.
+  it('opens the wide table on the exchange a link names alone, on its default underlying', async () => {
+    fakeScreen('phone')
+    chain.getUnderlyings.mockImplementation(async (exchange: string) => ({
+      status: 'success',
+      underlyings: exchange === 'MCX' ? ['CRUDEOIL', 'GOLDM'] : ['NIFTY', 'BANKNIFTY'],
+    }))
+    route('/optionchain?exchange=MCX&wide=1')
+    await waitFor(() => expect(exchange()).toHaveTextContent('MCX'))
+    await waitFor(() => expect(chain.getExpiries).toHaveBeenLastCalledWith('MCX', 'GOLDM'))
+    expect(chain.getUnderlyings).toHaveBeenCalledWith('MCX')
+    expect(chain.getUnderlyings).not.toHaveBeenCalledWith('NFO')
+    // Spent like any link, the word that keeps the table on a phone stays.
+    await waitFor(() =>
+      expect(screen.getByTestId('where')).toHaveTextContent(/^\/optionchain\?wide=1$/)
+    )
+    expect(screen.queryByText('the phone chain')).toBeNull()
+  })
+
   it('keeps the wide table on a wide screen', async () => {
     fakeScreen('wide')
     route('/optionchain?exchange=NFO&underlying=SBIN')
