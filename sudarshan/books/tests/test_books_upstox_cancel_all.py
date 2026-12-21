@@ -126,10 +126,16 @@ def test_the_switch_is_off_unless_it_says_on(monkeypatch, raw, on):
     assert cancel_all_flag.every_open() is on
 
 
-def test_no_release_file_writes_the_switch():
-    """Off ships as "not written": no release sets it, and only the Upstox module reads it."""
-    for path in (ROOT / ".sample.env", ROOT / "sudarshan" / "ops" / "deploy" / "openalgo-env.conf"):
-        assert cancel_all_flag.ENV not in path.read_text(encoding="utf-8"), path
+def test_no_release_file_turns_the_switch_on():
+    """Off ships as "not written", which means off. Turning it on is the owner's choice after his
+    Live check: a release that lists it on in openalgo-env.conf (the deploy writes it into
+    OpenAlgo's .env) changes this test on purpose. Only the Upstox module reads it."""
+    assert cancel_all_flag.ENV not in (ROOT / ".sample.env").read_text(encoding="utf-8")
+    shipped = ROOT / "sudarshan" / "ops" / "deploy" / "openalgo-env.conf"
+    for line in shipped.read_text(encoding="utf-8").splitlines():
+        words = line.split("#", 1)[0].split()
+        if words and words[0] == cancel_all_flag.ENV:
+            assert words[1].strip("'\"").lower() == "off", line
     readers = [
         path.relative_to(ROOT).as_posix()
         for folder in ("blueprints", "broker", "restx_api", "sandbox", "services", "sudarshan")

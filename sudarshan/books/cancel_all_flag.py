@@ -15,8 +15,11 @@ page says how many were left and marks only the orders a cancel was sent for.
 
 Sending is behind the switch because it sends cancels that were not sent before
 (.claude/rules/sudarshan.md, "Feature flags"). It is read on every call; any other value reads as
-``off``, with one warning in the log. No release writes it: the owner sets it in OpenAlgo's
-``.env`` and restarts OpenAlgo.
+``off``, with one warning in the log. It lives in OpenAlgo's ``.env``
+(``SUDARSHAN_CANCEL_ALL_EVERY_OPEN='on'``), which no release writes yet: "not written" is off. It
+is turned on, once the owner chooses to, by a release that lists it on in
+``sudarshan/ops/deploy/openalgo-env.conf`` (the deploy writes it before OpenAlgo starts), as
+every setting of that file reaches the server.
 """
 
 from __future__ import annotations
