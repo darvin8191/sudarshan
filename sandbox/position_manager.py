@@ -1608,6 +1608,12 @@ def catchup_missed_settlements():
     2. CNC positions older than 1 day - settles them to holdings
     """
     try:
+        # SUDARSHAN v0.25.0: orders an earlier session left working end first, as
+        # day orders (sudarshan/books/sandbox_day.py), before anything can fill them.
+        from sudarshan.books.sandbox_day import end_day_orders
+
+        end_day_orders()
+
         # First, clean up expired F&O contracts
         # This is important to do first so users don't see stale contracts
         logger.debug("Running expired contract cleanup...")

@@ -98,6 +98,11 @@ def no_price_to_change(price_type: object, field: str) -> str:
 #: toast says it (frontend books/sandboxToast.ts, `cancelAllToast`).
 NO_WORKING_ORDERS = "No working orders to cancel."
 
+#: Why the sandbox ended an order still working when its session closed, as Upstox ends a day
+#: order (sudarshan/books/sandbox_day.py). Kept in the order's ``rejection_reason`` and sent with
+#: its ``order_update``; the Orders sheet and the order alert say it (frontend books/orderAlerts.ts).
+DAY_ORDER_ENDED = "Ended at the close: a day order does not carry to the next session."
+
 
 def _orders(count: int) -> str:
     return f"{count} order{'' if count == 1 else 's'}"

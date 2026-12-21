@@ -1020,12 +1020,15 @@ class OrderManager:
                 500,
             )
 
-    def cancel_order(self, orderid):
+    def cancel_order(self, orderid, reason=None):
         """
         Cancel an existing open order
 
         Args:
             orderid: str - Order ID to cancel
+            reason: str - SUDARSHAN v0.25.0: why the sandbox itself ended it (a day order at
+                its session's close, sudarshan/books/sandbox_day.py), kept in the order's
+                rejection_reason and sent with its update; None for a cancel the trader asked for
 
         Returns:
             tuple: (success: bool, response: dict, status_code: int)
@@ -1175,6 +1178,7 @@ class OrderManager:
                 .values(
                     order_status="cancelled",
                     update_timestamp=datetime.now(pytz.timezone("Asia/Kolkata")),
+                    **({"rejection_reason": reason} if reason else {}),  # SUDARSHAN v0.25.0
                 ),
                 execution_options={"synchronize_session": False},
             )
@@ -1222,7 +1226,10 @@ class OrderManager:
             logger.info(f"Order cancelled: {orderid}")
             risk_gate.cancelled(orderid, risk_gate.SANDBOX)  # SUDARSHAN M5.13: claims end
 
-            self._publish_order_update_event(order, order_status="cancelled")
+            # SUDARSHAN v0.25.0: with the reason the sandbox ended it for, if it did.
+            self._publish_order_update_event(
+                order, order_status="cancelled", rejection_reason=reason or ""
+            )
 
             return (
                 True,

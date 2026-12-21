@@ -1100,6 +1100,27 @@ def reconcile_margin(user_id, auto_fix=True):
         return False, Decimal("0"), f"Error during reconciliation: {str(e)}"
 
 
+def _held_by_working_orders(user_id):
+    """SUDARSHAN v0.25.0: the margin an account's working orders hold.
+
+    An order blocks its margin when it is placed and holds it while it works
+    (open, or a stop waiting for its trigger): its fill moves it to the
+    position, and its cancel releases it. Reconciliation counted positions and
+    active GTTs only, so the check after every fill released what each other
+    working order held; available cash was overstated, and cancelling that
+    order later was refused ("only ... is reserved", the order left working) or
+    released it a second time. The statuses are the order manager's own.
+    """
+    from database.sandbox_db import SandboxOrders
+    from sandbox.order_manager import _PENDING_STATUSES
+
+    held = db_session.query(SandboxOrders.margin_blocked).filter(
+        SandboxOrders.user_id == user_id,
+        SandboxOrders.order_status.in_(_PENDING_STATUSES),
+    )
+    return sum((Decimal(str(margin or 0)) for (margin,) in held), Decimal("0"))
+
+
 def _reconcile_once(user_id, auto_fix):
     """One read-compare-write pass of :func:`reconcile_margin`.
 
@@ -1157,6 +1178,10 @@ def _reconcile_once(user_id, auto_fix):
         return False, Decimal("0"), "GTT margin unavailable; reconciliation skipped"
 
     total_position_margin += total_gtt_margin
+    # SUDARSHAN v0.25.0: and what working orders hold, read last: an order
+    # placed or cancelled since the funds read moved the funds row in its own
+    # commit, so the write below is refused and the pass repeats.
+    total_position_margin += _held_by_working_orders(user_id)
 
     # used_margin as read above, fresh from the database: a copy read earlier
     # would decide the discrepancy on a balance that has since moved.
@@ -1265,6 +1290,8 @@ def validate_margin_consistency(user_id):
             for pos in positions
             if pos.quantity != 0  # Only count open positions
         )
+        # SUDARSHAN v0.25.0: what working orders hold is not a discrepancy either.
+        total_position_margin += _held_by_working_orders(user_id)
 
         # Get current used_margin from funds
         funds = SandboxFunds.query.filter_by(user_id=user_id).first()
