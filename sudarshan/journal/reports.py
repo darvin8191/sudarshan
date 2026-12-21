@@ -302,29 +302,31 @@ def rewrite_eod(tx: Any, day: int, now: int, check_at: str | None) -> dict[str, 
     return tx.get("report", have[0]["id"])
 
 
-async def announce_correction(service: Any, day: int, now: int) -> bool | None:
-    """Announce the correction of the day report of ``day`` that the evening read left due
-    (``report.correction_due``): one line for the report desk, which sends the corrected report
-    once more, and the due mark cleared in the same transaction. A line that cannot be written
-    rolls the clearing back, so the next try announces it (False); None when no correction is
-    due, True once announced."""
+async def announce_correction(service: Any, now: int) -> bool | None:
+    """Announce every day report's correction the evening read left due
+    (``report.correction_due``), whichever day it was made on (v0.25.0 review 2, L1: only a
+    catch-up of the same day announced it, so one whose line could not be written before
+    midnight never reached Telegram): one line each for the report desk, which sends the
+    corrected report once more, and each due mark cleared in the transaction that writes its
+    line. A line that cannot be written leaves its mark, so the next try announces it (False);
+    None when no correction is due, True once each is announced. The line is dated when it is
+    written: the desk sends nothing older than a day, and a correction a later night's catch-up
+    announces is not that old to it."""
 
     def claim(tx):
-        have = tx.rows("report", kind="eod", period_key=str(day))
-        due = have[0].get("correction_due") if have else None
-        if due is None:
+        due = tx.corrections_due()
+        if not due:
             return None
-        row = have[0]
-        tx.touch("report", row["id"], {"correction_due": None}, now)
-        if not announce_report(service, row["id"], "eod", int(due), None, False,
-                               row["created_at"], corrected_ms=int(due)):  # fmt: skip
-            raise _NoLine
-        return True
+        written = True
+        for row in due:
+            if announce_report(service, row["id"], "eod", now, None, False, row["created_at"],
+                               corrected_ms=int(row["correction_due"])):  # fmt: skip
+                tx.touch("report", row["id"], {"correction_due": None}, now)
+            else:
+                written = False
+        return written
 
-    try:
-        return await _thread(lambda: service.store.write(OWNER, claim))
-    except _NoLine:
-        return False
+    return await _thread(lambda: service.store.write(OWNER, claim))
 
 
 async def build_eod(service: Any, day: int, now: int, announce: bool = True,

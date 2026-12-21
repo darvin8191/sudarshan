@@ -908,6 +908,13 @@ class Tx:
             select(t.c.file_bytes).where(t.c.id == report_id, self._mine(t))
         ).scalar()
 
+    def corrections_due(self) -> list[dict[str, Any]]:
+        """The day reports whose evening correction is still to be announced
+        (``correction_due`` set), of any day, oldest first (v0.25.0 review 2, L1)."""
+        t = self._t("report")
+        query = select(t).where(self._mine(t), t.c.kind == "eod", t.c.correction_due.is_not(None))
+        return [self.out(row) for row in self.conn.execute(query.order_by(t.c.id)).mappings()]
+
     # ---- the day's close and Upstox's own P&L report (JB5) ----
     def day_close_get(self, mode: str, day: int) -> dict[str, Any] | None:
         t = self._t("day_close")

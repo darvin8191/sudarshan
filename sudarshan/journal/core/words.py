@@ -202,19 +202,29 @@ def eod(
     )
 
 
-def eod_correction(at: str, found: int, fixed: int = 0) -> str:
-    """The day report's last line once the evening read of the day's trades (22:00) found a fill
-    the day's figures had not counted (``found``) or one Upstox now lists differently (``fixed``),
-    and the figures were worked out again then (``at``, ``10:42``)."""
+def eod_correction(at: str, made: int = 0, fixed: int = 0) -> str:
+    """The day report's last line once the 22:00 catch-up worked the day's figures out again
+    (``at``, ``22:04``) because the fills no longer agreed with them: ``made`` fills recorded
+    after the close check, whichever read recorded them (the evening read, the read after a fill,
+    Check now, a restart), and ``fixed`` ones recorded before it that Upstox now lists
+    differently. With neither counted (the close check has not run, so there is no moment to
+    count from, or an order's label or the charges plan changed what the fills come to), it says
+    only that the figures were worked out again (v0.25.0 review 2, M1: it said "the evening read
+    of the day's trades found 1 more fill" of a read that had found none)."""
     parts = []
-    if found:
-        parts.append(f"found {plural(found, 'more fill', 'more fills')}")
+    if made:
+        parts.append(f"{plural(made, 'more fill was', 'more fills were')} recorded")
     if fixed:
-        parts.append(f"corrected {plural(fixed, 'fill')}")
-    them = "it" if found + fixed == 1 else "them"
+        parts.append(f"{plural(fixed, 'fill was', 'fills were')} corrected")
+    if not parts:
+        return (
+            f"Corrected at {at}: the figures above are worked out again from the fills the "
+            "journal holds now."
+        )
+    them = "it" if made + fixed == 1 else "them"
     return (
-        f"Corrected at {at}: the evening read of the day's trades {' and '.join(parts)}; "
-        f"the figures above count {them}."
+        f"Corrected at {at}: {' and '.join(parts)} after the close check; the figures above "
+        f"count {them}."
     )
 
 

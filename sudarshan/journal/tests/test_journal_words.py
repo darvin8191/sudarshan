@@ -131,21 +131,28 @@ def test_a_holiday_week_and_month_say_so():
     assert "No trading day this month." in BY_ID["W14"]["text"]
 
 
-def test_a_corrected_day_report_says_so_in_its_title_and_what_the_evening_read_found():
+def test_a_corrected_day_report_says_so_in_its_title_and_what_was_recorded_after_the_check():
     """v0.25.0: the evening read's correction. The title says when, so a copy sent to Telegram
-    again reads as a correction (W19); the last line says what the read found, in the plural
-    when it was more than one, with no sign or figure of its own."""
+    again reads as a correction (W19); the last line counts the fills recorded after the close
+    check, whichever read recorded them (review 2, M1: it said "the evening read of the day's
+    trades found 1 more fill" when the read after a fill had recorded it), in the plural when
+    more than one, with no sign or figure of its own; with none to count, only that the figures
+    were worked out again."""
     assert BY_ID["W19"]["text"].splitlines()[1] == "Thu 12 Nov · Day report · corrected at 22:04"
     assert words.eod_correction("22:04", 1) == (
-        "Corrected at 22:04: the evening read of the day's trades found 1 more fill; the figures "
-        "above count it."
+        "Corrected at 22:04: 1 more fill was recorded after the close check; the figures above "
+        "count it."
     )
     assert words.eod_correction("22:00", 2, 1) == (
-        "Corrected at 22:00: the evening read of the day's trades found 2 more fills and "
-        "corrected 1 fill; the figures above count them."
+        "Corrected at 22:00: 2 more fills were recorded and 1 fill was corrected after the close "
+        "check; the figures above count them."
     )
     assert words.eod_correction("22:00", 0, 1).endswith(
-        "corrected 1 fill; the figures above count it."
+        ": 1 fill was corrected after the close check; the figures above count it."
+    )
+    assert words.eod_correction("22:00") == (
+        "Corrected at 22:00: the figures above are worked out again from the fills the journal "
+        "holds now."
     )
 
 

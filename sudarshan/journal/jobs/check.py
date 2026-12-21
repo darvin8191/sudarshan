@@ -57,8 +57,11 @@ async def check_day(service: Any, today: int, now: int, late: bool) -> str:
     note = check_note(live)
 
     def write(tx):
-        # the charges estimate (review M4), the trade counts and realised when unread, together
-        values = {"reconciled_at": now, "reconcile_note": note, **recount(tx, today)}
+        # the charges estimate (review M4), the trade counts and realised when unread, together.
+        # The day is marked checked at this write, the moment its figures are worked out, not at
+        # the job's start: the fills this check recorded were made after that, and the 22:00
+        # correction counts the fills made after the mark (v0.25.0 review 2, M1).
+        values = {"reconciled_at": service.clock(), "reconcile_note": note, **recount(tx, today)}
         tx.day_close_put("live", today, values, now)
 
     await asyncio.get_running_loop().run_in_executor(
