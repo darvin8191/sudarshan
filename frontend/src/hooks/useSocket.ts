@@ -14,6 +14,7 @@ import { gttToast } from '@/sudarshan/books/protect/protect'
 // SUDARSHAN v0.25.0: a sandbox order's toast in a trader's words, the contract in words.
 import {
   cancelAllToast,
+  cancelAllToastOptions,
   refusalToastId,
   sandboxOrderToast,
   sandboxRefusal,
@@ -80,13 +81,21 @@ const showCategoryToast = (
   // SUDARSHAN M6.9: a toast another sender of the same result shares.
   id?: string,
   // SUDARSHAN (v0.12.0 review L6): a second, quieter line under the sentence.
-  detail?: string
+  detail?: string,
+  // SUDARSHAN v0.25.0 (phone review 2, M1): how long it stays and where it rises from, when not
+  // the toaster's own (Cancel all's warning, books/sandboxToast.ts `cancelAllToastOptions`).
+  more?: { duration?: number; position?: 'bottom-center' }
 ) => {
   const { shouldShowToast } = useAlertStore.getState()
   if (shouldShowToast(category)) {
-    if (id || detail) {
-      toast[type](message, { ...(id ? { id } : {}), ...(detail ? { description: detail } : {}) })
-    } else toast[type](message)
+    const options = {
+      ...(id ? { id } : {}),
+      ...(detail ? { description: detail } : {}),
+      ...(more?.duration ? { duration: more.duration } : {}),
+      ...(more?.position ? { position: more.position } : {}),
+    }
+    if (Object.keys(options).length > 0) toast[type](message, options)
+    else toast[type](message)
   }
 }
 
@@ -435,7 +444,10 @@ export function useSocket() {
       }
 
       if (message) {
-        showCategoryToast(type, message, 'analyzer', toastId, detail)
+        // SUDARSHAN v0.25.0 (phone review 2, M1): Cancel all's warning or refusal, a refused one
+        // included, with the Orders page's options for the one toast both say it in.
+        const more = apiType === 'cancelallorder' ? cancelAllToastOptions(type) : undefined
+        showCategoryToast(type, message, 'analyzer', toastId, detail, more)
       }
     })
 

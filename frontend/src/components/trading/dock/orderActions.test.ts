@@ -112,3 +112,100 @@ describe('the dock order actions', () => {
     expect(fake.toast.error).not.toHaveBeenCalled()
   })
 })
+
+/**
+ * v0.25.0 phone review 2, M2: in Live mode the dock's Cancel all said nothing when it left orders
+ * working (an after-market order a broker's own Cancel all does not include), with one order still
+ * OPEN in its Orders tab. It now says what the Orders page says, for as long (12 s); a plain
+ * success stays silent, and in Analyze mode the sandbox's own event still says every outcome.
+ */
+describe('the dock Cancel all that left orders working (phone review 2, M2)', () => {
+  const LONG = { id: 'sudarshan-cancel-all-result', duration: 12_000 }
+  const ONE_LEFT =
+    '1 working order was not included. Cancel it on its own in Orders, or wait a moment if it was placed, changed or cancelled just now.'
+
+  it('says how many it left working, as the Orders page says it', async () => {
+    fake.api.cancelAllOrders.mockResolvedValueOnce({
+      status: 'success',
+      message: `Successfully canceled 1 orders. ${ONE_LEFT}`,
+      canceled_orders: ['D1'],
+      failed_cancellations: [],
+      skipped_orders: ['D2'],
+    })
+    const c = ctx()
+    await cancelAllDockOrders(c)
+    expect(fake.toast.warning.mock.calls).toEqual([
+      [`1 order cancelled. ${ONE_LEFT}`, 'orders', LONG],
+    ])
+    expect(fake.toast.success).not.toHaveBeenCalled()
+    expect(c.refresh).toHaveBeenCalled()
+  })
+
+  it('says none was cancelled with only such orders working', async () => {
+    fake.api.cancelAllOrders.mockResolvedValueOnce({
+      status: 'info',
+      message: `No order was cancelled. ${ONE_LEFT}`,
+      canceled_orders: [],
+      failed_cancellations: [],
+      skipped_orders: ['D2'],
+    })
+    await cancelAllDockOrders(ctx())
+    expect(fake.toast.warning.mock.calls).toEqual([
+      [`No order was cancelled. ${ONE_LEFT}`, 'orders', LONG],
+    ])
+    expect(fake.toast.info).not.toHaveBeenCalled()
+  })
+
+  it('stays silent on a plain success: its rows say it', async () => {
+    fake.api.cancelAllOrders.mockResolvedValueOnce({
+      status: 'success',
+      message: 'Successfully canceled 2 orders',
+      canceled_orders: ['D1', 'D2'],
+      failed_cancellations: [],
+    })
+    await cancelAllDockOrders(ctx())
+    for (const each of Object.values(fake.toast)) expect(each).not.toHaveBeenCalled()
+  })
+
+  it('leaves every outcome to the sandbox’s own toast in Analyze mode', async () => {
+    fake.api.cancelAllOrders.mockResolvedValueOnce({
+      status: 'success',
+      message: 'Successfully canceled 1 orders',
+      canceled_orders: ['D1'],
+      failed_cancellations: [],
+      skipped_orders: ['D2'],
+    })
+    await cancelAllDockOrders(ctx({ appMode: 'analyzer' }))
+    for (const each of Object.values(fake.toast)) expect(each).not.toHaveBeenCalled()
+  })
+
+  it('keeps a refusal on screen as long, in the reason the app gave', async () => {
+    const message =
+      "Cancel all did not cancel every order. Of 2 open orders, 1 was cancelled and 1 was refused. Check the orders' status before cancelling again."
+    fake.api.cancelAllOrders.mockRejectedValueOnce(
+      new AxiosError('Request failed', 'ERR_BAD_REQUEST', undefined, undefined, {
+        status: 400,
+        statusText: '',
+        headers: {},
+        config: { headers: new AxiosHeaders() },
+        data: { status: 'error', message, canceled_orders: ['D1'], failed_cancellations: ['D2'] },
+      })
+    )
+    await cancelAllDockOrders(ctx())
+    expect(fake.toast.error.mock.calls).toEqual([[message, 'orders', LONG]])
+  })
+
+  it('keeps "no answer came" as long, in a toast of its own', async () => {
+    fake.api.cancelAllOrders.mockRejectedValueOnce(
+      new AxiosError('timeout of 45000ms exceeded', AxiosError.ECONNABORTED)
+    )
+    await cancelAllDockOrders(ctx())
+    expect(fake.toast.warning.mock.calls).toEqual([
+      [
+        'No answer came for Cancel all: its cancels may still be going through. Wait for the orders’ status to change before cancelling again.',
+        'orders',
+        { duration: 12_000 },
+      ],
+    ])
+  })
+})

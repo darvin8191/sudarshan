@@ -30,6 +30,9 @@ interface ToastOptions {
   description?: string
   // SUDARSHAN M6.9: one toast for one result, whichever of its senders speaks first.
   id?: string | number
+  // SUDARSHAN v0.25.0 (phone review 2, M1): where this toast rises from, over the toaster's own
+  // setting (Cancel all's long warning, at a phone's foot: books/sandboxToast.ts).
+  position?: 'bottom-center'
 }
 
 /**

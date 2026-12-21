@@ -4,9 +4,12 @@
  * The toasts themselves, through the socket handler, are in hooks/useSocket.analyzer.test.tsx.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fakeScreen } from '@/test/screenWidth'
 import {
+  CANCEL_ALL_READ_MS,
   CANCEL_ALL_TOAST,
   cancelAllToast,
+  cancelAllToastOptions,
   cancelReasons,
   changeSentToast,
   notIncluded,
@@ -545,5 +548,38 @@ describe('Live Cancel all’s toast says what it left working (v0.25.0)', () => 
     expect(cancelReasons({ failed_cancellations: [{ orderid: 'S2', message: 'Gone.' }] })).toBe('')
     expect(cancelReasons({ refusals: [{ orderid: 'S2' }, 'x', null] })).toBe('')
     expect(cancelReasons(undefined)).toBe('')
+  })
+})
+
+/**
+ * v0.25.0 phone review 2, M1: Cancel all's warning was gone in the toaster's 3 s, and on a phone
+ * lay over the Cancel all button it talks about. One set of options for every sender of the one
+ * toast: a warning or a refusal stays 12 s and, on a phone, rises from the screen's foot.
+ */
+describe('Cancel all’s toast options (phone review 2, M1)', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it('keeps a warning or a refusal 12 s; a success or nothing working as before', () => {
+    fakeScreen('wide')
+    expect(CANCEL_ALL_READ_MS).toBe(12_000)
+    expect(cancelAllToastOptions('warning')).toEqual({ id: CANCEL_ALL_TOAST, duration: 12_000 })
+    expect(cancelAllToastOptions('error')).toEqual({ id: CANCEL_ALL_TOAST, duration: 12_000 })
+    expect(cancelAllToastOptions('success')).toEqual({ id: CANCEL_ALL_TOAST })
+    expect(cancelAllToastOptions('info')).toEqual({ id: CANCEL_ALL_TOAST })
+  })
+
+  it('on a phone, from the screen’s foot, clear of the Cancel all button at its top', () => {
+    fakeScreen('phone')
+    expect(cancelAllToastOptions('warning')).toEqual({
+      id: CANCEL_ALL_TOAST,
+      duration: 12_000,
+      position: 'bottom-center',
+    })
+    expect(cancelAllToastOptions('success')).toEqual({ id: CANCEL_ALL_TOAST })
+    // A toast of its own (no answer came at all): no shared id, the same time and place.
+    expect(cancelAllToastOptions('warning', false)).toEqual({
+      duration: 12_000,
+      position: 'bottom-center',
+    })
   })
 })

@@ -1,3 +1,4 @@
+import { PHONE_QUERY } from '@/sudarshan/chart/usePhoneLayout'
 import { formatAmount, formatPrice } from '@/sudarshan/dashboard/format'
 import { contractInWords } from '@/sudarshan/ticket/TicketSymbol'
 import { priceDecimals } from '@/sudarshan/watchlist/rows'
@@ -312,6 +313,46 @@ export const NO_WORKING_ORDERS = 'No working orders to cancel.'
 export interface CancelAllToast {
   text: string
   style: 'success' | 'info' | 'warning' | 'error'
+}
+
+/**
+ * v0.25.0 (phone review 2, M1): how long Cancel all's warning or refusal stays. It is the only
+ * sentence saying an order is still working (up to 62 words), and the toaster's 3 s took it before
+ * it could be read.
+ */
+export const CANCEL_ALL_READ_MS = 12_000
+
+/** Where a toast rises from: the toaster's own setting unless one is given. */
+type ToastPlace = 'bottom-center'
+
+/** Whether the app shows its phone layout now (`usePhoneLayout`'s question, asked once). */
+function phoneNow(): boolean {
+  try {
+    return typeof window.matchMedia === 'function' && window.matchMedia(PHONE_QUERY).matches
+  } catch {
+    return false
+  }
+}
+
+/**
+ * v0.25.0 (phone review 2, M1): the options of Cancel all's toast, the same from each sender (the
+ * Orders page, the sandbox's `analyzer_update`, the /trading dock), because the last to speak sets
+ * them for the one toast. A warning or a refusal stays `CANCEL_ALL_READ_MS`, and on a phone it
+ * rises from the screen's foot: at the top it lay over the Cancel all button it talks about (at
+ * 320 x 640 with Larger text, 287 px of a 640 px screen). A success or "none working" is as
+ * before. `id` false: a toast of its own (the page's when no answer came at all).
+ */
+export function cancelAllToastOptions(
+  style: CancelAllToast['style'],
+  id = true
+): { id?: string; duration?: number; position?: ToastPlace } {
+  const options: { id?: string; duration?: number; position?: ToastPlace } = id
+    ? { id: CANCEL_ALL_TOAST }
+    : {}
+  if (style !== 'warning' && style !== 'error') return options
+  options.duration = CANCEL_ALL_READ_MS
+  if (phoneNow()) options.position = 'bottom-center'
+  return options
 }
 
 function listed(value: unknown): number | null {

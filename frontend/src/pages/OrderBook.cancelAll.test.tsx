@@ -148,6 +148,8 @@ const LIMIT = {
   timestamp: '2026-11-23 11:33:00',
 } as Order
 const ID = 'sudarshan-cancel-all-result'
+/** Phone review 2, M1: a warning or a refusal stays long enough to read (`CANCEL_ALL_READ_MS`). */
+const LONG = { id: ID, duration: 12_000 }
 type Style = keyof typeof toast
 
 const user = () => userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
@@ -299,8 +301,11 @@ describe('Cancel all in Analyze mode', () => {
       failed_cancellations: [{ orderid: '2001', message: 'This order was already cancelled.' }],
     })
     expect(shown()).toEqual([
-      ['error', '1 order cancelled; 1 could not be cancelled. Check Orders for it.', { id: ID }],
+      ['error', '1 order cancelled; 1 could not be cancelled. Check Orders for it.', LONG],
     ])
+    // Phone review 2, M1: both senders give it the time to be read, so whichever speaks last
+    // leaves it 12 s; the toaster's own 3 s took it at once.
+    expect(asked().map((call) => call[2])).toEqual([LONG, LONG])
   })
 })
 
@@ -361,7 +366,7 @@ describe('Live Cancel all marks only the orders it sent a cancel for (v0.25.0)',
     expect(within(row('2002')).getByText('Cancel sent')).toBeVisible()
     // It said "Cancel sent" here too, while the order kept working at the exchange.
     expect(within(row('2003')).queryByText('Cancel sent')).toBeNull()
-    expect(asked()).toEqual([['warning', `2 orders cancelled. ${ONE_LEFT}`, { id: ID }]])
+    expect(asked()).toEqual([['warning', `2 orders cancelled. ${ONE_LEFT}`, LONG]])
     // Cancel All offers the one left, and the row's own Cancel asks for it.
     const tap = user()
     await tap.click(screen.getByRole('button', { name: 'Cancel All' }))
@@ -381,7 +386,7 @@ describe('Live Cancel all marks only the orders it sent a cancel for (v0.25.0)',
     await cancelAll(AMO)
     expect(within(row('2003')).queryByText('Cancel sent')).toBeNull()
     // It said "No working orders to cancel." with the order still working.
-    expect(asked()).toEqual([['warning', `No order was cancelled. ${ONE_LEFT}`, { id: ID }]])
+    expect(asked()).toEqual([['warning', `No order was cancelled. ${ONE_LEFT}`, LONG]])
   })
 
   it('holds the one it cancelled when another was refused, and gives the reason', async () => {
@@ -403,7 +408,7 @@ describe('Live Cancel all marks only the orders it sent a cancel for (v0.25.0)',
       [
         'error',
         '1 order cancelled; 1 could not be cancelled. Reason: Order is being modified. Try again later. Check Orders for it.',
-        { id: ID },
+        LONG,
       ],
     ])
   })
@@ -428,7 +433,7 @@ describe('Live Cancel all marks only the orders it sent a cancel for (v0.25.0)',
     expect(
       within(row('2003')).getByText('Not confirmed: check its status before cancelling again')
     ).toBeVisible()
-    expect(asked()).toEqual([['warning', message, { id: ID }]])
+    expect(asked()).toEqual([['warning', message, LONG]])
   })
 
   it('on a phone, marks the cards the same way', async () => {
@@ -458,6 +463,93 @@ describe('Live Cancel all marks only the orders it sent a cancel for (v0.25.0)',
     expect(card('2002')).toHaveTextContent('Cancel sent')
     expect(card('2003')).not.toHaveTextContent('Cancel sent')
     expect(screen.getByRole('button', { name: 'Cancel all (1)' })).toBeInTheDocument()
-    expect(asked()).toEqual([['warning', `2 orders cancelled. ${ONE_LEFT}`, { id: ID }]])
+    // Phone review 2, M1: on a phone it rises from the foot, clear of the Cancel all button.
+    expect(asked()).toEqual([
+      ['warning', `2 orders cancelled. ${ONE_LEFT}`, { ...LONG, position: 'bottom-center' }],
+    ])
+  })
+})
+
+/**
+ * v0.25.0 phone review 2, M1: Cancel all's warning that orders were left working was on screen for
+ * the toaster's 3 s, and at 320 x 640 with Larger text it was 287 px tall at the top of the screen,
+ * over the Cancel all button it talks about. A warning or a refusal now stays 12 s from every
+ * sender of the one toast, and on a phone it rises from the screen's foot. A success, or nothing
+ * working, keeps the toaster's own time and place. What is sent and the holds are unchanged.
+ */
+describe('Cancel all that left orders working stays long enough to read (phone review 2, M1)', () => {
+  const REFUSED = {
+    status: 'error',
+    message:
+      "Cancel all did not cancel every order. Of 2 open orders, 1 was cancelled and 1 was refused. Check the orders' status before cancelling again.",
+    canceled_orders: ['2002'],
+    failed_cancellations: [{ orderid: '2001', message: 'This order was already cancelled.' }],
+  }
+  const SAID = '1 order cancelled; 1 could not be cancelled. Check Orders for it.'
+
+  it('from the sandbox and the page alike, whichever speaks first, at the foot of a phone', async () => {
+    fakeScreen('phone')
+    api.cancelAllOrders.mockImplementation(async () => {
+      sandboxSays({ ...REFUSED, status: 'success', message: SAID })
+      throw answered(400, REFUSED)
+    })
+    const tap = user()
+    api.getOrders.mockResolvedValue({
+      status: 'success',
+      data: { orders: [STOP, LIMIT], statistics: {} },
+    })
+    renderBook('/orderbook', <OrderBook />)
+    await settle()
+    await tap.click(screen.getByRole('button', { name: 'Cancel all (2)' }))
+    await pass(600)
+    const question = screen.getByRole('dialog', { name: 'Cancel all open orders?' })
+    await tap.click(within(question).getByRole('button', { name: 'Cancel all' }))
+    await settle()
+    expect(api.cancelAllOrders).toHaveBeenCalledTimes(1)
+    const options = { ...LONG, position: 'bottom-center' }
+    expect(asked()).toEqual([
+      ['error', SAID, options],
+      ['error', SAID, options],
+    ])
+    expect(shown()).toHaveLength(1)
+  })
+
+  it('says a Cancel all that got no answer at all for as long, in a toast of its own', async () => {
+    theme.appMode = 'live'
+    api.cancelAllOrders.mockRejectedValue(
+      new AxiosError('timeout of 45000ms exceeded', AxiosError.ECONNABORTED)
+    )
+    await cancelAll(LIMIT)
+    expect(asked()).toEqual([
+      [
+        'warning',
+        'No answer came for Cancel all: its cancels may still be going through. Wait for the orders’ status to change before cancelling again.',
+        { duration: 12_000 },
+      ],
+    ])
+  })
+
+  it('leaves a plain success to the toaster’s own time and place, on a phone too', async () => {
+    fakeScreen('phone')
+    theme.appMode = 'live'
+    api.cancelAllOrders.mockResolvedValue({
+      status: 'success',
+      message: 'Successfully canceled 1 orders',
+      canceled_orders: ['2002'],
+      failed_cancellations: [],
+    })
+    const tap = user()
+    api.getOrders.mockResolvedValue({
+      status: 'success',
+      data: { orders: [LIMIT], statistics: {} },
+    })
+    renderBook('/orderbook', <OrderBook />)
+    await settle()
+    await tap.click(screen.getByRole('button', { name: 'Cancel all (1)' }))
+    await pass(600)
+    const question = screen.getByRole('dialog', { name: 'Cancel all open orders?' })
+    await tap.click(within(question).getByRole('button', { name: 'Cancel all' }))
+    await settle()
+    expect(asked()).toEqual([['success', '1 order cancelled.', { id: ID }]])
   })
 })
