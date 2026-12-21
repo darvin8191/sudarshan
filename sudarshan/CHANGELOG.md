@@ -5,6 +5,524 @@ publish. The owner publishes each release on GitHub. The server's deploy timer t
 outside 08:30-16:00 IST on trading days (09:00-15:45 until v0.3.1), keeps backups, and rolls
 back if the app does not come up healthy.
 
+## v0.25.0 (21 Dec 2026)
+
+The phone's own option chain by itself, a held contract's product on every ticket, the close and
+the next morning on the chart, an honest Cancel all and the sandbox's day orders, on top of
+v0.24.0; OpenAlgo stays at 2.0.3.6. On a phone, Tools > Option Chain opens the phone's chain, and
+the wide table is one tap away and scrolls sideways. A contract you hold opens its ticket in the
+product that holds it from every sheet, the wide option chain and /trading, and /trading reads your
+positions again on every visit before it says so. An index chart closes its last candle at NSE's
+closing value, also when it is opened that evening or the next morning, and a contract that stopped
+on its expiry day has its Buy and Sell off. The Day report is corrected at 22:00 when a later fill
+changes its figures. Cancel all says which orders it left working, and in Analyze mode it takes a
+stop waiting for its trigger, while the sandbox now ends a day order at its market's close as
+Upstox does. Many messages and toasts are in a trader's words, once each. Also in it: the server's
+jobs made safe at a stop, a restart and a power cut, and the fixes from two reviews in two parts
+and a resource audit. **On the way to an order: a ticket from the wide option chain or the chain
+beside the /trading charts opens in the one ticket rule's product (the product that holds the
+contract, else the one you last picked for its segment, else Intraday), where it opened NRML, and a
+share's ticket on an untouched /trading chart opens in Delivery; Live Cancel all sends exactly what
+v0.24.0 sent unless you turn on its new switch, which is off; and in Analyze mode the sandbox ends
+day orders at the close. Nothing is sent until you press Place, Modify order or confirm.**
+
+### What changes for you from the day you install it
+- **On the phone, Tools > Option Chain opens the phone's chain,** as does any link to the option
+  chain, the phone upright or on its side. "Open the wide option chain" at its foot opens the wide
+  table, which now scrolls sideways with every column readable; there a row's tap opens a sheet
+  with the strike's call and put, each with Buy and Sell. The laptop keeps the wide table.
+- **A contract you hold opens its ticket in the product that holds it** from every sheet: a
+  watchlist row, a strike row, the chain's leg sheet, the options under an index chart, the chart's
+  own Buy and Sell, a screener row, the build-up board, Trade the legs, the wide option chain, the
+  option chain beside the /trading charts and a /trading chart. The sheet or the ticket says so:
+  "You hold CE +65 (NRML): its ticket opens in NRML."
+- **A fresh order from the wide option chain or the chain beside the /trading charts opens in
+  Intraday (MIS),** or in the product you last picked for its segment on this device, where it
+  opened NRML. On a /trading chart whose product switch you never touched, a share's ticket opens
+  in Delivery (CNC) and says "The toolbar's MIS is what One-Click sends." One-Click is unchanged.
+- **One change of a working order at a time, on every screen:** the chart line sheet's Modify, a
+  slid order line, the wide Modify Order dialog and the /trading Orders tab now wait while a change
+  is on its way, as the phone's Modify sheet did. On the phone, Enter or Go on the keypad only puts
+  the keypad away; Modify order sends.
+- **The close on the chart:** after 15:30 an index chart says "Market closed", then "Closing value
+  · 15:44"; the day's last candle closes at NSE's closing value on every timeframe, also on a chart
+  opened that evening or the next morning; an index's change is in points ("+88.00"). On an expiry
+  day a contract that stopped at 15:30 has its Buy and Sell off with a line saying so.
+- **Before the open:** from 09:00 to 09:15 the dashboard and the chart of an NSE or BSE index or
+  share say "Pre-open · opens 09:15" (F&O has no pre-open, so a P&L card of options says "Market
+  closed"); the options under an index chart say "Last session's prices · opens 09:15" until
+  today's trades come; after the close the index tiles keep the day's change, INDIA VIX included.
+- **Cancel all says what it left working:** only the orders a cancel was sent for show "Cancel
+  sent"; an order Upstox's own Cancel all leaves working keeps its own Cancel, and the message,
+  which now stays 12 seconds (on a phone at the foot of the screen), says how many were left.
+  Telegram says the same.
+- **Analyze mode:** Cancel all also cancels a stop waiting for its trigger; an order still working
+  at its market's close ends there with its margin back; the margin a working order holds stays
+  held until it fills or ends.
+- **The wide Order Book** (laptop): a stop waiting for its trigger reads "waiting for trigger" with
+  its own Cancel and Modify; a cancelled or rejected order says why under its status; a market
+  order's price reads "Market", with "Avg ₹103.15" under it once it filled.
+- **Words:** Analyze-mode toasts say what happened ("Sandbox: stop placed, sell 130 NIFTY 25,900
+  CE · 15 Dec if the price falls to 82.50, limit 81.65"); order alerts, Telegram's "Order Placed"
+  and the sheets name a contract in words; a refusal shows once and never with an error code.
+- **The Day report is corrected at 22:00** when a fill recorded after the 16:05 check changes its
+  figures, and goes to Telegram once more, as a correction.
+- **On a small phone with Larger text:** the chain's picked legs fold to one line, the Modify
+  sheet's waiting line is on screen as it opens, an order's sheet shows its whole name, and the
+  Positions total card stacks Kill switch and Exit all clear of its words.
+
+### The phone opens the phone chain by itself
+- **Tools > Option Chain,** a watchlist row's "Option chain" and any link to the option chain open
+  the phone's chain on a phone-width screen, upright or on its side, on the underlying the link
+  names; Back returns to where you were. It is decided once, as the page opens.
+- **The wide table on purpose:** "Open the wide option chain" at the foot of the phone chain opens
+  it, and it stays on a reload. Below 1280 px each column keeps its width and the table scrolls
+  sideways in its own box, where it drew 17 columns over each other. In the underlying sheet, "MCX
+  options: open the wide option chain" opens it on MCX.
+- **A row's sheet on a touch screen:** the wide table's tiny hover-only B and S are gone on a phone
+  or tablet. A row's tap (its strike is a 48 dp button) opens a sheet with the strike's call and
+  put in words ("Strike 25,900", "NIFTY 25,900 CE · 17 Nov"), each with Buy and Sell, which open
+  the page's own ticket by the rule below. With a mouse the table is as before.
+- **The rest of the wide table on a phone is upstream's:** controls under 48 dp, headings that
+  scroll away with the rows, and rows that can take seconds to draw while ticks come for every
+  leg. The phone chain is the page for the phone.
+- **An expiry that has passed** is never opened (an old link, the last one remembered): the
+  options screen opens the first live expiry and the address says which.
+
+### A held contract's product on every ticket, and /trading's read on every visit
+- **One rule, everywhere:** an order on something already held uses its product, as the chain's
+  strike sheet did in v0.24.0. A contract held in one product opens its ticket in it, and the sheet
+  or the ticket says so. Held in two products (MIS and NRML), the ticket opens in the usual product
+  and the line names both, "so check the product". Until your positions are first read: "Your
+  positions are still being read, so check the product in the ticket." A product picked on a
+  sheet's own picker stands, and the line says it would open a new position in that product.
+- **Read without a timer:** when the screen opens, after an order event, on a reconnect and on
+  return; a Place that went, or may have gone, is read back 2.5 seconds later.
+- **A contract you do not hold** opens and sends as before on SUDARSHAN's own sheets. On the wide
+  option chain and /trading a fresh order now takes the ticket rule (Order paths, below).
+- **/trading reads its books on every visit:** the dock reads positions, orders and trades again
+  whenever /trading opens and on a switch between Live and Analyze; until it has, a ticket says to
+  check the product, and its Orders tab keeps a change you sent elsewhere held. It had trusted an
+  earlier visit's book within the minute: a contract bought in NRML on another page, then sold
+  from /trading, opened an Intraday ticket (the phone review's H1, below).
+- **The margin line above "Trade the legs"** prices a leg you hold in the product its ticket
+  opens with.
+- **Unchanged:** the wide Holdings page's tickets (Delivery by rule), and GTT, the scalping
+  terminal and One-Click, which are not tickets.
+
+### The close and the next morning on the chart
+- **The closing value:** NSE sends an index's closing value after 15:30. It now closes the day's
+  last candle on every timeframe (the 15:25 candle on 5 minutes), also on a chart opened later that
+  evening, the next morning before 09:00, a weekend or a holiday, even when Upstox's history ends at
+  the 15:29 value. Nothing changes a day's candles after 15:45, no candle opens after 15:30, and
+  from the next pre-open nothing changes the earlier day. The marker says "Market closed", then
+  "Closing value · 15:44", never "Real-time", and no longer flips between them.
+- **Why the candle stayed at 15:29:** the price proxy hands an index's chart the frames of the
+  index's quote, where an index's day count is 0, and the chart read that 0 as a closing auction
+  that moves no candle. The tests reproduce your 14 Dec numbers (the close stayed 25,885.85).
+- **Expiry day:** once a contract stops trading at 15:30, its chart's Buy and Sell are off with
+  "Stopped trading at 15:30 (expiry). Pick a later expiry.", its price says "Last price before its
+  stop" and its OI "not available".
+- **An index moves in points:** "+88.00 (+0.34%)", no rupee sign; shares, futures and options keep
+  rupees.
+
+### The Day report's 22:00 correction
+- **At 22:00 the day's figures are worked out again** from every fill the journal has recorded.
+  When they differ from the 15:50 report, the Day report is corrected. That happens when a fill was
+  recorded after the 16:05 close check: an evening MCX trade, a cash trade Upstox listed late, or
+  one found by Check now or after a restart. Its title says "corrected at 22:04" and its last line
+  says how many fills were recorded after the close check.
+- **Telegram:** a Day report already sent goes once more, as the correction, never twice for the
+  same one. If that cannot be handed over that night, the next night's 22:00 run sends it.
+- **The 16:05 check** now counts in the report's trade line the trades it pairs (it kept the 15:45
+  count, such as "No trades today" beside a closed trade). Its own corrections still send nothing.
+- **A figure that moves without a fill** (an order's label settling after 16:05, the charges plan
+  changed in the evening) also corrects and resends the report, saying "the figures above are
+  worked out again from the fills the journal holds now".
+
+### Cancel all, Live and sandbox
+- **Live, as shipped (switch off): Cancel all sends Upstox exactly what v0.24.0 sent,** a cancel
+  for each order Upstox shows as "open" or "trigger pending". What changes is what it says. An
+  order the order book shows working that got no cancel (an after-market order, or one being placed
+  or changed at that moment) keeps its own Cancel, and only the orders a cancel went for show
+  "Cancel sent". The message: "1 working order was not included. Cancel it on its own in Orders, or
+  wait a moment if it was placed, changed or cancelled just now."; with nothing cancelled, "No order
+  was cancelled." and the same. Telegram: "Cancel all did not cancel every order", "Not included:
+  1 working order". When some went and one was refused, the ones that went stay "Cancel sent" until
+  Orders shows them cancelled (every row was let go before).
+- **The new switch `SUDARSHAN_CANCEL_ALL_EVERY_OPEN`, off:** turned on, Live Cancel all sends one
+  cancel for every order the order book shows working, through the same paced single cancel, and
+  gives Upstox's reason for each it refuses ("Reason: ..."). Each cancel waits up to 120 seconds
+  when Upstox does not answer, so a hung Upstox can hold one Cancel all that long for each order
+  (13 orders: 26 minutes). Only "on" turns it on, it is read on every Cancel all, and no release
+  writes it.
+- **Every screen:** with nothing working, "No working orders to cancel." on every screen, on
+  Telegram and in the kill switch's report. A warning or a refusal stays 12 seconds; on a phone it
+  rises from the foot of the screen, so Cancel all stays in view, and covers the bottom bar until
+  it goes (its X closes it). /trading's Cancel all now says what it left working, as Orders does.
+  One message per Cancel all (Analyze mode showed two, in green even when nothing was cancelled).
+- **Analyze mode:** Cancel all also cancels a stop waiting for its trigger, and its margin comes
+  back (the sandbox's list asked for "trigger_pending", which no order carries). The kill switch's
+  sandbox step now cancels the stops its preview counted; one it could not cancel marks the step
+  "Needs a look": "2 sandbox orders cancelled; 1 could not be cancelled. Check the sandbox's orders
+  for it."
+
+### The sandbox ends day orders at the close
+- **Analyze mode, as Upstox ends a day order:** an order still working (open, or a stop waiting for
+  its trigger) ends at its market's close on the day it was placed: cash 15:30, F&O 15:45 (an index
+  contract on its expiry day 15:30), currency 17:00 and MCX 23:55, with holidays and special
+  sessions from the market calendar, within a minute (the sandbox's square-off sweep runs each
+  minute in Analyze mode). Its margin comes back and nothing is charged. Its sheet and its alert,
+  the laptop's Order Book and /trading (after a refresh) say "Ended at the close: a day order does
+  not carry to the next session." Before, an NRML or delivery order kept working overnight and on
+  later days, unseen in Orders and out of Cancel all's reach.
+- **An order placed after its market has closed,** or on a weekend or holiday, ends at 03:00, when
+  Orders stops showing it: the sandbox has no after-market orders, so place it again when the
+  market opens. A screen open then says "Ended at 03:00: it was placed while the market was closed
+  ..."; in the morning it is simply gone.
+- **Orders left working from earlier sessions** end once: at the next login, when Analyze mode
+  starts, or within a minute while Analyze mode is on.
+- **A working order's margin stays held** until it fills or ends. Before, any fill freed what every
+  other working order held, so available funds read too high, and cancelling such an order could
+  then be refused and leave it working. An account's margin is set right once before its orders
+  end.
+- **Left as they are:** GTTs (not orders) and crypto orders. MIS orders are still cancelled by the
+  sandbox's square-off at its own earlier time.
+
+### Words and toasts
+- **Analyze mode:** "Sandbox: order placed, buy 130 NIFTY 25,900 CE · 15 Dec at market", "Sandbox:
+  stop placed, sell 130 ... if the price falls to 82.50, limit 81.65", "Sandbox: stop changed ...",
+  "Sandbox: order cancelled", and an Exit "Sandbox: exit placed, sell 130 ..." (it read "BUY Order
+  Placed ... Qty: 0"). A change, a cancel and an Exit show one toast, not two. A TradingView exit
+  alert that finds no position says the sandbox's "No open position found. Not placing exit order."
+  (it said an exit was placed), and a split order with no part placed shows in red with the reason.
+  The sandbox's own refusals are sentences ("This order has already filled, so nothing was changed.
+  The fill is in the Trade Book.").
+- **Live:** a change reads "Change sent: sell 130 NIFTY 25,900 CE · 15 Dec, limit 102.00" (it read
+  "Order modified: <order id>") and an Exit "Exit sent: sell 130 NIFTY 25,900 CE · 15 Dec". The
+  placed toast is unchanged.
+- **Everywhere:** order alerts name a contract in words ("Filled · BUY 65 NIFTY 25,900 CE · 27
+  Oct"); Telegram's "Order Placed" gives an option or a future in words ("NIFTY 22 DEC 25950 CE"; a
+  share keeps its symbol); a refused order shows its reason once, never an error code or "Request
+  failed with status code ..."; Holdings' Buy more and Sell say "Order placed: sell 10 SBIN at
+  market"; the GTT tab says "GTT cancelled: BUY 10 SBIN when the price reaches 800.00. It will not
+  fire." and "GTT changed: ..."; the basket says "Nothing was sent: enter a limit price for NIFTY
+  25,000 CE · 28 Aug, or choose MKT."
+- **Screens:** the wide Positions page with nothing open says "No open positions" and "Your open
+  positions show here."; the wide Order Book's "Not confirmed" note no longer pushes Cancel and
+  Modify off the table.
+
+### The server's own jobs
+- **The Position line on Telegram** is not sent while a contract is long in one product and short
+  in another, before the fill or after it (it had said "New position ..., you are now short 65" of
+  a short held all along). Past 2,000 orders filled (or in doubt) in one day these lines stop until
+  the next day rather than risk a wrong one; `/health` says so (`leftover_desk.lines_off_today`)
+  and shows the line's lane (`telegram_positions`).
+- **At a restart** a check of your books still running after a fill finishes first, so its "Order
+  left working" warning and its Position line are sent within the order alerts' 5 seconds, or the
+  server's log says they were not.
+- **Reports:** a report or a day's P&L message that a restart cut off before it reached Telegram
+  (possible before v0.24.0) is found once at start, marked "Not sent" with its reason on the
+  Reports page, and told in one Telegram message, which never names a report that did go. Report
+  announcements and the server's own notices are written to the disk before they count as made
+  (all but the deploy tool's own notices, which come later): a power cut can no longer lose one,
+  or leave a report marked as sent that never went. After a release is rolled back, or the server
+  restored from a backup, the next report reaches Telegram; it may arrive twice.
+- **Logs:** a fault in the order alerts' own checks, or a price frame that cannot be judged, is
+  logged with its details, at most one line of each kind every 5 minutes; a look the journal
+  retries every minute logs its cause once in 10 minutes.
+- **Family view:** a notice for you (a lockout, a new phone, an invite used, a phone whose alerts
+  keep failing) is written off the service's own loop, and one still waiting when the service
+  stops is written before it stops.
+- **OpenAlgo's login catch-up** releases the database connections it opens.
+
+### What the install does this time
+- **Journal schema step 8:** with the trade journal on, sudarshan-journal adds three empty columns
+  to `journal.db` at its first start after the install (the deploy's log names step 8 as pending
+  just before). Nothing to answer for and nothing to fill in; it was run on a v0.24.0 journal with
+  rows in it, opened a second time, and forced back to step 7 and run again.
+- **Nothing else for you to answer for:** nothing written to `.env`, no migration of OpenAlgo's
+  databases, no new service, timer, package or settings file, and no new connection to Upstox.
+  Every switch stays as it is; the new `SUDARSHAN_CANCEL_ALL_EVERY_OPEN` is not written, which is
+  off.
+- **A few more reads of what you already have:** the Watchlist page and the wide option chain read
+  your positions when they open; /trading reads its three books on every visit and on each switch
+  between Live and Analyze; an index chart reads them once its options strip shows; a screener
+  row's and the build-up board's sheet while open; a payoff of picked legs once when it opens (it
+  read none before). The instrument facts the phone chart already asks the server for now carry
+  the last session's closing window. None on a timer.
+
+### Order paths
+- **What Place sends for the same ticket is unchanged:** the ticket's golden bodies, unchanged
+  since v0.24.0, are what it sends now for the same ticket. What changed is the product three
+  upstream screens open a fresh order's ticket in, and so `product` in its body. The wide option
+  chain (B and S, and the row sheet on a touch screen) and the chain beside the /trading charts
+  sent NRML; they now open with the ticket rule: the product you last picked for the segment on
+  this device, else Intraday (MIS). A /trading chart with One-Click off keeps a product picked
+  with the pane's switch; on a pane never switched it opens with the ticket rule, which leaves a
+  contract as before unless you picked NRML on this device, and opens a share in Delivery (CNC)
+  where it was Intraday. Every other field is as before. **One-Click orders are unchanged:** they
+  send the pane's product.
+- **A contract you hold opens in the product that holds it** on every ticket named above, and you
+  can still change the product in the ticket before Place. A Sell there closes the holding, where
+  an Intraday ticket would have opened a short beside it.
+- **Live Cancel all with its switch off, as shipped, sends Upstox byte for byte what v0.24.0
+  sent,** checked against v0.24.0's own module over 44 order books with the pacing; only its answer
+  says more. Turned on, it sends one cancel for each order the order book shows working (Cancel
+  all, above).
+- **Analyze mode only, and nothing reaches Upstox:** the sandbox's Cancel all takes a stop waiting
+  for its trigger; the sandbox ends day orders at their close (or 03:00) through its own cancel,
+  with a reason, the margin released in the same step; and its margin check counts what working
+  orders hold. A cancel's update carries only its own reason: a fix lane found every sandbox
+  cancel's update saying "Margin released: ..." (a slip of this release, fixed before it shipped).
+- **New ways in to what you already use, and no other:** the wide chain's row sheet (its Buy and
+  Sell open the page's own ticket); the wide Order Book's Cancel (it asks first, then the page's own
+  cancel) and Modify (the page's own dialog, held as above) on a stop waiting for its trigger; and
+  the phone chain's link to the wide table. Each has an Analyze-mode check below.
+- **One change of an order at a time** on every screen (above): what Modify sends is as before.
+- **Nothing is sent without Place, Modify order or a confirm:** the keypad's Enter or Go never
+  sends on the phone, and a sheet or a ticket takes no tap for half a second after it opens (on the
+  new row sheet, a hurried Sell and Place sent nothing in a browser check).
+
+### What you must do
+- **Publish from 15:30 today, Mon 21 Dec, once v0.24.0 has run today's session with no fault.**
+  The deploy tool installs v0.25.0 after 16:00, once its build is done (about 30 to 40 minutes).
+  **Tue 22 Dec is its first trading day.** If v0.24.0 showed a fault today, do not publish.
+- **Nothing on the server.** There is no switch to turn on, and every switch stays as it is. Keep
+  `SUDARSHAN_CANCEL_ALL_EVERY_OPEN` off until you have seen check 13 in Live; to turn it on, ask a
+  work session (a release line in `sudarshan/ops/deploy/openalgo-env.conf`, and OpenAlgo restarted
+  outside market hours).
+
+### Checks after the install
+Orders in Analyze mode only, except check 13; each goes to the Sandbox once.
+1. **The install:** About shows v0.25.0, and order alerts work as before. On the server (read
+   only), `curl -s 127.0.0.1:5586/health | python3 -m json.tool` shows `jobs.unsent` ended (the
+   journal on), and `curl -s 127.0.0.1:5582/health | python3 -m json.tool` shows
+   `telegram_positions` and `leftover_desk.lines_off_today` false. A "Reports not sent" message
+   comes once only if a report was left unsent before v0.24.0 (most likely there is none).
+2. **The phone's chain:** Tools > Option Chain opens the phone's chain, also on its side, and Back
+   returns to Tools. Its foot link "Open the wide option chain": the table scrolls sideways with
+   every column readable, and stays on a reload. The underlying sheet's "MCX options" link opens
+   the wide table on MCX.
+3. **Analyze mode, the wide table's row sheet on the phone:** tap a row: "Strike 25,900", its legs
+   in words; Buy on a call you do not hold opens MIS (or your last pick for F&O) with no held
+   line; Place once.
+4. **Analyze mode, a contract held in NRML:** buy one lot of an option in NRML. Then its watchlist
+   row's sheet, the chain's strike and leg sheets, the strip under NIFTY's chart, its own chart,
+   the wide table's row sheet, Trade the legs (its margin line shows a figure) and a screener or
+   build-up row where it is listed each say "You hold ... (NRML): its ticket opens in NRML.", and
+   Sell opens NRML. Close each ticket without Place, then Place once from the watchlist row's sheet.
+5. **Laptop, Analyze mode, the wide chain and /trading:** a leg you do not hold opens MIS from
+   /optionchain's B and from the /trading chain panel; a share's /trading chart with One-Click off,
+   its pane never switched, opens CNC with "... The toolbar's MIS is what One-Click sends."; an
+   option's pane switched to NRML opens NRML. Place once. Then buy a call in NRML on /optionchain,
+   go back to /trading within a minute and Sell it at once: "Your positions are still being read,
+   so check the product in the ticket.", then NRML with "You hold ..."; close it without Place.
+6. **Analyze mode, one change at a time:** the phone's Modify of a working stop-limit says "Change
+   the trigger, price or quantity first." under Quantity; Go on the keypad sends nothing; Modify
+   order once: "Change sent: ...". The chart line sheet's Modify (closed and opened again), a slid
+   order line, the laptop's Modify Order pressed three times and /trading's Orders tab each send
+   one change and hold a second until the book shows the first.
+7. **Laptop, Analyze mode, a stop waiting for its trigger:** the Order Book reads "waiting for
+   trigger" with its own Cancel and Modify; Modify its trigger once, then Cancel it (it asks
+   first), both from its row.
+8. **Analyze mode, Cancel all:** a resting limit order and a waiting stop; the phone's Orders >
+   Cancel all (2): both CANCELLED, one toast "2 orders cancelled.", then "Nothing is open to
+   cancel."; /trading's Cancel all with nothing working: "No working orders to cancel." (neutral).
+9. **Analyze mode, the toasts:** a market buy: "Sandbox: order placed, ..." then "Sandbox · Filled ·
+   BUY 65 NIFTY 25,900 CE · ..."; a Stop, its Modify, its Cancel and an Exit: one toast each
+   ("Sandbox: stop placed ...", "Sandbox: stop changed ...", "Sandbox: order cancelled" with no
+   "Margin released", "Sandbox: exit placed, sell ..."); Telegram's "Order Placed" names the option
+   in words; Holdings' Buy more: one toast; a sandbox GTT changed, then cancelled: "GTT changed in
+   the sandbox: ..." and "GTT cancelled in the sandbox: ... It will not fire."
+10. **Analyze mode, the day end (Tue 22 Dec):** an NRML buy limit on an option far below its price
+    and an SL-M stop on an NRML position, Analyze mode left on. Within a minute after 15:45 (15:30
+    for an index contract expiring that day) both are CANCELLED, and the phone's sheet, the alert,
+    the laptop's Order Book and /trading after a refresh say "Ended at the close: a day order does
+    not carry to the next session."; used margin is down by the order's block, with no trade and no
+    charge; the position stays. On Wed 23 Dec nothing from Tuesday is working, and a Delivery
+    limit buy of a share placed after 15:30 on Tuesday is gone.
+11. **Analyze mode, a working order's margin:** a resting limit order, then a market order on
+    another contract that fills: used margin still holds the resting order's block, and cancelling
+    that order gives it back.
+12. **The chart at the close (Tue 22 Dec, 15:25 to 15:46):** NIFTY 50 on 5 minutes, left open:
+    "Market closed", then "Closing value · 15:4x", never "Real-time"; the 15:25 candle closes at
+    the dashboard's NIFTY 50 close, and none follows; the change is in points with no rupee sign.
+    The same on the chart opened afresh after 15:45. On an expiry day after 15:30, the expiring
+    contract's chart has Buy and Sell off, "Stopped trading at 15:30 (expiry). Pick a later
+    expiry." and "Last price before its stop".
+13. **Live, Cancel all as shipped (your own order, only if you want to see it now):** outside market
+    hours, an after-market order you do not mind cancelling (one share of a cheap stock, a limit far
+    below the market), then Orders > Cancel all. Either a yellow message for about 12 seconds (at
+    the foot of a phone), "No order was cancelled. 1 working order was not included. ...", with the
+    row OPEN and its own Cancel and Telegram's "Cancel all did not cancel every order"; or "1 order
+    cancelled." and the row CANCELLED. Cancel it from its row if it is still there.
+14. **The next morning (Wed 23 Dec), 08:45 to 09:15:** NIFTY 50 on 5 minutes: the last candle closes
+    at Tuesday's close as the tile and the Upstox app show it, and the marker says "Market closed";
+    the options under it are greyed with "Last session's prices · opens 09:15". From 09:00 the
+    chart and the dashboard say "Pre-open · opens 09:15" (a P&L card of options only: "Market
+    closed"); after 09:15 Tuesday's candles are unchanged. Every index tile, INDIA VIX included,
+    shows its day's change after the close and before the open.
+15. **The Day report, on a day with a fill after 16:05** (an MCX trade, a cash trade Upstox listed
+    late, one found by Check now): about 22:00 it reads "corrected at 22:0x", ends "1 more fill was
+    recorded after the close check; the figures above count it.", and comes on Telegram once more.
+    With no such fill nothing changes.
+16. **A phone of 320 to 360 px with Larger text:** two legs picked fold to one line ("2 legs",
+    Chart, Payoff, Clear), and "2 legs" shows and folds the chips; an order's sheet shows its whole
+    name; on Positions, Kill switch and Exit all sit clear of "Total P&L", and TalkBack reads "Total
+    P&L", the count and the total first.
+17. **Laptop:** /positions with nothing open says "No open positions"; /orderbook after a market
+    order filled says "Market" with "Avg ₹..." under it. In Live, with one position and its stop
+    working, the Positions page's Close All question has Close All off and "Close": press Close.
+18. **After a few days without a restart (read only):** `ls /proc/$(systemctl show -p MainPID
+    --value <unit>)/fd | wc -l` for sudarshan-alerts, sudarshan-journal and sudarshan-family reads
+    the same on day 1 and day 5; after a 15:45 close in Analyze mode, `ls -l /proc/$(pgrep -f
+    "gunicorn.*app:app" | tail -1)/fd | grep -c sandbox.db` stays at 0 to 3.
+
+### What is refused now that used to be accepted
+- **A second change of a working order** from the chart line sheet's Modify, a slid order line, the
+  wide Modify Order dialog or /trading's Orders tab while a change is on its way, until the book
+  shows it: each sent one change per press before.
+- **A change sent with the keypad's Enter or Go** on the phone's Modify sheet or the chart line
+  sheet's form: it only puts the keypad away.
+- **The wide Positions page's Close All** when every position has an order working to close it: it
+  is off (it sent Exit all, which the server refused with its sentence).
+- **Near the close,** a Place from the wide option chain or the chain beside the /trading charts
+  with the ticket left on its new Intraday product meets the MIS cut-off (the sandbox refuses MIS
+  after 15:15, and Upstox has its own), where the NRML ticket went: pick NRML in the ticket.
+- **Analyze mode:** a working sandbox order no longer outlives its session (it ends at its close,
+  or at 03:00 when placed while the market was closed), and the sandbox keeps no after-market
+  order; with working orders, available funds no longer read too high, so an order the old figure
+  allowed can be refused for margin.
+- **Past 2,000 orders filled in a day,** the Position line on Telegram stops until the next day.
+
+### Still to check, or not covered
+- **Nothing in this release has run on your server.** Every send in its tests is a stand-in, and
+  prices and order books were simulated.
+- **Only a real phone can show:** the folded picked bar, the Modify sheet's line and the total card
+  at 320 to 360 px with Larger text in sunlight; the phone on its side with a real browser's bars;
+  the yellow Cancel all message read in its 12 seconds; the new row sheet under a thumb with the
+  keyboard clear of Place.
+- **Only a live session can show:** the closing value's timing at 15:30 to 15:45 (the cause was
+  found in the proxy's code, not yet seen live) and the next morning's last candle against the
+  Upstox app; Upstox's real refusal words with Cancel all's switch on, and which of the statuses it
+  leaves settle by themselves within moments.
+- **The charts:** /trading and the combo chart do not take the last session's closing value; a
+  chart opened during the pre-open keeps history's 15:29 value; the next morning's marker says
+  "Market closed", not the closing value's time; a watchlist row can still show 0.00% when Upstox's
+  previous close equals the level.
+- **Cancel all:** a single row's Cancel that Upstox refuses still says "Failed to cancel order";
+  Live Exit on a position still shows two toasts; the scalping terminal's F7 says nothing in Live
+  when it worked; on a laptop the message sits in its corner and its lower edge touches Cancel All
+  (both stay pressable).
+- **The sandbox:** the 03:00 sentence is seen only on a screen open then, and Telegram's sandbox
+  cancel line gives no reason; the closing auction and after-market orders are not modelled; in the
+  minute between a close and the sweep (and at Analyze start before its catch-up) an order past its
+  day could still fill if a tick crossed its price (NSE and F&O send none after their close); a
+  margin check between a fill's two steps can free that fill's margin (upstream code, older than
+  this release); the strategy module, Flow and scalping see a resting sandbox order end at the
+  close as an ordinary cancel, not tried end to end.
+- **/trading:** the toolbar's switch still shows MIS on a pane never switched while a share's ticket
+  opens CNC (the words say which; decision below); every visit and mode switch reads three books,
+  and the dock's first open reads each twice; the dock's Live Modify still says "Order modified:
+  <order id>", and a first change's late answer closes whatever Modify form is open (upstream's
+  flow).
+- **Words not everywhere yet:** the line beside Place still names the contract by its code;
+  /analyzer shows "OrderID:"; the laptop's Order Book and Trade Book say "No ... match your
+  filters" for an empty book with a filter set; the Order Book sorts and exports a sandbox market
+  order by its stored price; the basket row's own alert and a CNC sell refused for want of shares
+  keep their words; the phone order sheet keeps the strike ungrouped ("NIFTY 25900 CE"); the dock
+  cuts a reason at 220 px (the whole on hover).
+- **The server:** the deploy tool's own notices are still appended without a sync; two processes
+  compacting one notice file at once could lose a line (each has one writer on your server); a look
+  for an order left working that is due at a stop is not made, as before; a part fill still gets a
+  Position line only with the look a full fill or a part cancel starts, and a fill told during a
+  restart's re-sync says nothing.
+- **Not in this release:** cancelling an order left working by itself; Live automation and Protect
+  in Live.
+
+### Decisions taken by default (say the word and they change)
+- **The Enter or Go key never sends** an order change on the phone (the Modify sheet and the chart
+  line sheet's form): Modify order does. One line per sheet turns it back.
+- **The share pane's ticket on /trading, words only:** on a pane whose switch you never touched, a
+  share's ticket opens in CNC by the ticket rule and says "The toolbar's MIS is what One-Click
+  sends." One-Click and the switch are left as they are; making the switch show the ticket's
+  product, or changing what One-Click sends, is an order-path change for a switch of its own.
+- **The picked legs' bar below 360 px with Larger text** folds to one line and stays on screen with
+  the chain's bar, which gives room for five rows but not five whole rows wherever the list rests.
+  The other ways: open the chain with whole rows under the bars, let the folded line scroll away
+  (Chart, Payoff and Clear leave the screen), or fold it at 320 px whatever the text size.
+- **The family Holdings line keeps its old words,** "Holdings from 10:41:05 · refresh on every order
+  and every 45 s", though holdings are read again only after a Delivery (CNC) fill and every 5
+  minutes. Choose its words and it changes.
+- **`SUDARSHAN_CANCEL_ALL_EVERY_OPEN` stays off** until your own Live check (check 13) and your
+  word.
+- **One wording for a waiting stop?** The laptop's Order Book says "waiting for trigger" and the
+  phone's chip "TRIGGER PENDING". Say which, and both change.
+- **The Cancel all warning on a phone rises from the foot for 12 seconds,** clear of the Cancel all
+  button, and covers the bottom bar and the lowest cards meanwhile (its X or a swipe closes it).
+- **Standing from v0.24.0:** an order on something you hold opens in its product, now on every
+  ticket; working orders are not marked in the chain.
+
+### Reviews
+- **The server review, part 1, said: publish yes,** with one middling point and five small ones in
+  the server lane's new code: the journal's look for unsent reports could call a report "not sent"
+  as its line was being written; after a rollback a report could take the line of one the rollback
+  undid and never be sent; a Position line queued during a stop's grace was lost unsaid; a price
+  frame fault was logged without its details; the family service wrote its notices on its own
+  loop; and four wordings. All six are fixed, each with a test that fails on the code before.
+- **The phone review, part 1, said: publish no, not yet,** for one thing on the way to an order:
+  back on /trading within a minute of buying in NRML elsewhere, a ticket opened in Intraday with
+  no line, because the dock trusted the book of its earlier visit. Fixed, with its five middling
+  points (holds let go on a book not read on the visit; an Analyze exit alert from flat said an
+  exit was placed; the MCX link brought back the phone chain; the phone on its side drew the wide
+  table's columns over each other; a share's /trading ticket opened CNC while the toolbar said MIS,
+  now said in words, your decision above) and its seven small ones.
+- **The server review, part 2, said: publish yes,** with one middling point: the 22:00 correction
+  decided from what its own read found new, so a fill the journal had recorded itself after 16:05
+  never corrected the day. Fixed to decide from the figures, as are four of its five small points
+  (a correction left due on one night was never sent on a later one; the 03:00 end named a close the
+  order never saw; the kill switch's sandbox step said every order was cancelled when one was
+  refused; "No open orders" beside "No working orders"); the fifth, a margin check between a fill's
+  two steps, is upstream code and stays. Its fix lane also found and fixed a slip the review
+  missed: every sandbox cancel's update said "Margin released: ..." where its reason belonged.
+- **The phone review, part 2, said: publish yes,** with three middling points (Cancel all's warning
+  left the screen in 3 seconds; /trading's Cancel all said nothing when it left orders working; the
+  laptop's Order Book gave a waiting stop no Cancel and no Modify) and eight small ones. All are
+  fixed but two kept as they are: the wide table's headings scroll away on a phone, and the dock
+  reads each book twice on a visit's first open.
+- **A resource audit** of the server side found no leak and no growth without a bound; its two small
+  points (a family notice queued at a stop could be lost; OpenAlgo's login catch-up held its
+  database connections until the next clean-up) are fixed, and its third, the 120 seconds per
+  cancel with the switch on, is written above.
+- **Not reviewed by either review:** the held-product lane of 14 Dec (SUDARSHAN's own sheets, the
+  modify hold, Enter and the wide Close All) came before both review ranges; it was checked by its
+  own tests, by the phone specs in CI and by the verification below, and its owner checks are 4, 6
+  and 17.
+- **A verifier then checked the release head: publish yes.** The reviewers' probes ran again. The
+  server's pass but two kept as they are by design: part 1's rollback probe looks for the line id
+  the fix replaced, and the next report's own line is there; part 2's evening-order probe expects
+  the order to stay open, and it now ends at 03:00 with its own sentence. The phone's pass in a
+  browser on a production build at 360 x 800, 320 x 640 with Larger text, 768 x 1024 and 1366 x
+  768: back on /trading a ticket waits for this visit's read, and nothing is sent; /trading's Cancel
+  all says what it left, and its Orders tab gives the day end's reason; Cancel all's warning is
+  still there four seconds on, at a phone's foot; the laptop's waiting stop has its Cancel and
+  Modify; on the row sheet a hurried Sell and Place sent nothing, a held leg opened NRML with its
+  line and one not held MIS. Part 1's own probes of the wide chain at phone sizes and of /trading's
+  share pane fail only on what the fixes changed (the hover buttons are gone on a touch screen;
+  their fixtures had no answer for the ticket's own reads), and what they measured was right. Live
+  Cancel all with its switch off sent byte for byte what v0.24.0's module sends over 44 order
+  books, and its golden vectors pass; the ticket's golden bodies, unchanged since v0.24.0, pass;
+  journal schema step 8 ran on a v0.24.0 journal with rows in it, again, and forced back to step
+  7. A sweep of the 18,990 added lines found no server address (only the guard tests' refused
+  1.1.1.1), no account detail, key or name, no icon, none of the words kept off the screens, no
+  dark style and no colour outside the tokens. The suites pass: 19,321 tests of the services in
+  four parts (four deploy-tool tests fail on this machine exactly as they do on v0.24.0's code,
+  and pass in CI), the gthread suite's 1,506, upstream's order tests (1,247) and eventlet tests
+  (37, none skipped), the listed upstream tests (1,103) and 10,790 screen tests in 751 files;
+  the type check, Biome's lint and ruff are clean. Besides this stanza and v0.25.0 in the release
+  column of seven STATUS rows, it changed nothing.
+
 ## v0.24.0 (14 Dec 2026)
 
 The books, the chart and the chain, the screens' states and their words, on top of v0.23.0;
