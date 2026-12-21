@@ -533,8 +533,22 @@ def _v7(conn: Connection) -> None:
         conn.exec_driver_sql(sql)
 
 
+def _v8(conn: Connection) -> None:
+    """Step 8 (v0.25.0): the evening read's correction of a day. ``day_close.corrected_at`` is when
+    the 22:00 read of the day's trades found a fill the day's figures had not counted and worked
+    them out again, ``correction_note`` its line in the day report; ``report.correction_due`` is
+    that correction's time while its announcement to the report desk is still to be made (a
+    correction that changed a figure of a report already announced). Nothing to backfill: no day
+    was corrected that way before this step."""
+    add_column(conn, "day_close", "corrected_at", "INTEGER")
+    add_column(conn, "day_close", "correction_note", "TEXT")
+    add_column(conn, "report", "correction_due", "INTEGER")
+
+
 Step = tuple[int, Callable[[Connection], None]]
-STEPS: tuple[Step, ...] = ((1, _v1), (2, _v2), (3, _v3), (4, _v4), (5, _v5), (6, _v6), (7, _v7))
+STEPS: tuple[Step, ...] = (
+    (1, _v1), (2, _v2), (3, _v3), (4, _v4), (5, _v5), (6, _v6), (7, _v7), (8, _v8),
+)  # fmt: skip
 LATEST = STEPS[-1][0]
 
 

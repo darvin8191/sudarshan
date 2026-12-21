@@ -146,9 +146,12 @@ def eod(
     close_check: Mapping[str, Any] | None = None,
     left_out: Mapping[str, int] | None = None,
     positions_read: bool = True,
+    corrected_at: str | None = None,
 ) -> str:
     """The day report (M15.2). ``by_strategy`` rows are ``{name, net_paise, trades}``;
-    ``left_out`` the counts the trade count leaves out (``unmatched``, ``expired``, ``unclosed``).
+    ``left_out`` the counts the trade count leaves out (``unmatched``, ``expired``, ``unclosed``);
+    ``corrected_at`` (v0.25.0) the time the evening read corrected the day's figures, said in the
+    title, so a copy sent again reads as the correction it is (``eod_correction`` says what).
     N17.2: beside the net before charges, the net after the charges the journal estimated for the
     day's fills, so the subtraction is not left to the reader; with no charges there is none, nor
     when Upstox's positions were not read at the close (``positions_read`` False, v0.24.0 review
@@ -179,9 +182,10 @@ def eod(
         fills += f"; the day's book is checked at {check_at}."
     else:
         fills += "."
+    corrected = f"{SEP}corrected at {corrected_at}" if corrected_at else ""
     return _lines(
         HEADER,
-        f"{day_label(day)}{SEP}Day report",
+        f"{day_label(day)}{SEP}Day report{corrected}",
         f"Realised {rupees(realised_paise, True)}{SEP}Unrealised {rupees(unrealised_paise, True)}"
         f"{SEP}Net {rupees(net, True)} (before charges, est. {rupees(charges_est_paise)}){after}",
         trades_line,
@@ -195,6 +199,22 @@ def eod(
         f"Carried overnight: {_positions(carried)}",
         f"{_kill_switch(kill_switch)}{SEP}{lock}",
         fills,
+    )
+
+
+def eod_correction(at: str, found: int, fixed: int = 0) -> str:
+    """The day report's last line once the evening read of the day's trades (22:00) found a fill
+    the day's figures had not counted (``found``) or one Upstox now lists differently (``fixed``),
+    and the figures were worked out again then (``at``, ``10:42``)."""
+    parts = []
+    if found:
+        parts.append(f"found {plural(found, 'more fill', 'more fills')}")
+    if fixed:
+        parts.append(f"corrected {plural(fixed, 'fill')}")
+    them = "it" if found + fixed == 1 else "them"
+    return (
+        f"Corrected at {at}: the evening read of the day's trades {' and '.join(parts)}; "
+        f"the figures above count {them}."
     )
 
 

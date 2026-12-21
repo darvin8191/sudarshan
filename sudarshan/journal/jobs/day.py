@@ -156,6 +156,22 @@ def realised_from_trips(trips: Iterable[Mapping[str, Any]]) -> int:
     return sum(int(t["gross_paise"] or 0) for t in trips)
 
 
+def recount(tx: Any, day: int) -> dict[str, Any]:
+    """The close's figures that follow from the day's fills, worked out again from the fills and
+    trades recorded now, as the close itself works them out: the charges estimate, the trade
+    counts and, when Upstox's positions were not read at the close, realised from the journal's
+    own trades. The close check at 16:05 and the evening read at 22:00 both write these."""
+    fills = [f for f in tx.fills_of("live", day=day) if f["source"] != "withdrawn"]
+    refs = tx.order_refs("live", {f["order_id"] for f in fills})
+    trips = tx.trips_page("live", status="closed", from_day=day, to_day=day, limit=100_000)
+    values = {"charges_est_paise": day_charges(fills, refs, tx.settings()["charges_plan"]),
+              **trade_counts(trips)}  # fmt: skip
+    closed = tx.day_close_get("live", day)
+    if closed is not None and closed.get("read_at") is None:  # the close's own figure
+        values["realised_paise"] = realised_from_trips(trips)
+    return values
+
+
 async def _thread(fn):
     return await asyncio.get_running_loop().run_in_executor(None, fn)
 

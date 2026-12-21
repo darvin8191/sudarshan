@@ -933,6 +933,178 @@ describe('the closing print after the cash close (review M1, M2)', () => {
 })
 
 /**
+ * SUDARSHAN (v0.25.0): a chart of an index opened after its session (after midnight, the next
+ * morning before the pre-open, a weekend, a holiday) when Upstox's history ends the session's
+ * last candle at the 15:29 value. The server gives the last session's closing window until the
+ * next pre-open begins, and the chart closes that candle with the closing value it shows, on
+ * every timeframe, as it does the same evening with today's. From the pre-open on, nothing
+ * changes an earlier day's candles.
+ */
+describe("the last session's closing value on a chart opened later (v0.25.0)", () => {
+  /** UTC seconds of a time in India on a day of December 2026. */
+  const dec = (day: number, h: number, mi: number, s = 0) =>
+    Date.UTC(2026, 11, day, h, mi, s) / 1000 - 19_800
+  /** Midnight in India of a UTC date (epoch ms), in UTC seconds. */
+  const midnight = (utcMs: number) => utcMs / 1000 - 19_800
+  const VALUE_1529 = 25_885.85
+  const CLOSING = 25_931.5
+  /** Each timeframe's last candle of the session on `day`, and the two before it. */
+  const lastCandles: Record<string, (day: number) => number[]> = {
+    '1m': (day) => [27, 28, 29].map((mi) => dec(day, 15, mi)),
+    '5m': (day) => [15, 20, 25].map((mi) => dec(day, 15, mi)),
+    '15m': (day) => [dec(day, 14, 45), dec(day, 15, 0), dec(day, 15, 15)],
+    '1h': (day) => [dec(day, 13, 15), dec(day, 14, 15), dec(day, 15, 15)],
+    D: (day) => [day - 2, day - 1, day].map((d) => dec(d, 0, 0)),
+    // weeks from Monday and months, stamped at midnight in India: the last holds the session
+    W: () => [Date.UTC(2026, 10, 23), Date.UTC(2026, 10, 30), Date.UTC(2026, 11, 7)].map(midnight),
+    M: () => [Date.UTC(2026, 9, 1), Date.UTC(2026, 10, 1), Date.UTC(2026, 11, 1)].map(midnight),
+  }
+  /** History as Upstox gives it: the session's last candle closes at the 15:29 value. */
+  const historyUntil = (day: number) => (body: Record<string, unknown>) => ({
+    status: 'success',
+    data: lastCandles[String(body.interval)](day).map((time) => ({
+      time,
+      timestamp: time,
+      open: 25_870,
+      high: 25_890,
+      low: 25_860,
+      close: VALUE_1529,
+    })),
+  })
+  /** The server's facts for `day`: its own window, and the last session's while it holds. */
+  const factsFor = (day: number, last: { day: number; holdsUntil: number } | null) => () => ({
+    status: 'success',
+    data: {
+      day: `2026-12-${String(day).padStart(2, '0')}`,
+      stops_at: null,
+      closing: [12, 13, 25].includes(day)
+        ? null
+        : { from: dec(day, 15, 30) * 1000, until: dec(day, 15, 45) * 1000 },
+      last_closing: last && {
+        day: `2026-12-${String(last.day).padStart(2, '0')}`,
+        from: dec(last.day, 15, 30) * 1000,
+        until: dec(last.day, 15, 45) * 1000,
+        holds_until: last.holdsUntil * 1000,
+      },
+    },
+  })
+
+  beforeEach(() => {
+    quoteReply = () => ({ status: 'success', data: { ltp: CLOSING, prev_close: 25_840 } })
+  })
+
+  async function open(interval: string) {
+    const view = mount()
+    const socket = latestSocket()
+    socket.accept()
+    await view.chart.load('NIFTY', 'NSE_INDEX', interval)
+    await vi.advanceTimersByTimeAsync(0)
+    return { ...view, socket }
+  }
+
+  it.each([
+    '1m',
+    '5m',
+    '15m',
+    '1h',
+    'D',
+    'W',
+    'M',
+  ])("Fri 11 Dec 08:45, %s: Thursday's last candle closes at its closing value, and the marker says closed", async (interval) => {
+    vi.setSystemTime(dec(11, 8, 45) * 1000)
+    historyReply = historyUntil(10)
+    factsReply = factsFor(11, { day: 10, holdsUntil: dec(11, 9, 0) })
+    const { chart, heard } = await open(interval)
+    const bars = internals(chart).bars
+    const last = lastCandles[interval](10)[2]
+    expect(bars.at(-1)).toMatchObject({ time: last, close: CLOSING, high: CLOSING })
+    expect(bars.some((bar) => bar.time > last)).toBe(false)
+    expect(heard.ticks.at(-1)?.ltp).toBe(CLOSING)
+    expect(lastLine(heard)?.kind).toBe('closed') // never Real-time over the closing value
+  })
+
+  it("Sat 12 Dec: Friday's last candle closes at its closing value, on 5m and 1D", async () => {
+    for (const interval of ['5m', 'D']) {
+      vi.setSystemTime(dec(12, 11, 0) * 1000)
+      resetInstrumentSessions()
+      historyReply = historyUntil(11)
+      factsReply = factsFor(12, { day: 11, holdsUntil: dec(14, 9, 0) })
+      const { chart, heard } = await open(interval)
+      const last = lastCandles[interval](11)[2]
+      expect(internals(chart).bars.at(-1)).toMatchObject({ time: last, close: CLOSING })
+      expect(lastLine(heard)?.kind).toBe('closed')
+      chart.destroy()
+    }
+  })
+
+  it("the stream's own frame of the closing value, come before the facts, closes it as well", async () => {
+    vi.setSystemTime(dec(11, 8, 45) * 1000)
+    historyReply = historyUntil(10)
+    quoteReply = () => ({ status: 'error', message: 'no quote' })
+    factsReply = factsFor(11, { day: 10, holdsUntil: dec(11, 9, 0) })
+    // The facts answer late, after the stream's first frame.
+    let release: () => void = () => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const answer = vi.mocked(fetch).getMockImplementation()
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (String(url).startsWith('/sudarshan/session/instrument?')) await gate
+      return (answer as NonNullable<typeof answer>)(url, init)
+    })
+    const { chart, socket } = await open('5m')
+    // The proxy hands the subscription its last frame: NSE's closing value, stamped 15:44:49.
+    // Without the window yet it is a value of a shut market: noted, no candle moved.
+    socket.receive({
+      type: 'market_data',
+      symbol: 'NIFTY',
+      exchange: 'NSE_INDEX',
+      mode: 1,
+      data: {
+        ltp: CLOSING,
+        last_trade_time: dec(10, 15, 44, 49) * 1000,
+        timestamp: dec(10, 15, 44, 49) * 1000,
+      },
+    })
+    expect(internals(chart).bars.at(-1)).toMatchObject({ close: VALUE_1529 })
+    release()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(internals(chart).bars.at(-1)).toMatchObject({ time: dec(10, 15, 25), close: CLOSING })
+  })
+
+  it("from the pre-open on, a price shown is the new session's: nothing changes Thursday's candles", async () => {
+    // Opened at 08:45: Thursday's candle closed. Left open, the pre-open's values come from 09:00.
+    vi.setSystemTime(dec(11, 8, 45) * 1000)
+    historyReply = historyUntil(10)
+    factsReply = factsFor(11, { day: 10, holdsUntil: dec(11, 9, 0) })
+    const { chart, socket } = await open('5m')
+    const closed = internals(chart).bars.at(-1)
+    expect(closed).toMatchObject({ close: CLOSING })
+    vi.setSystemTime(dec(11, 9, 5) * 1000)
+    socket.receive({
+      type: 'market_data',
+      symbol: 'NIFTY',
+      exchange: 'NSE_INDEX',
+      mode: 1,
+      data: { ltp: 25_990, last_trade_time: dec(11, 9, 5) * 1000, timestamp: dec(11, 9, 5) * 1000 },
+    })
+    // Built again for another timeframe at 09:05 with the same day's facts (asked once a day).
+    await chart.load('NIFTY', 'NSE_INDEX', '1m')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(internals(chart).bars.at(-1)).toMatchObject({ time: dec(10, 15, 29), close: VALUE_1529 })
+    // A chart opened at 09:05 has no last window from the server, and its quote is the pre-open's.
+    resetInstrumentSessions()
+    factsReply = factsFor(11, null)
+    quoteReply = () => ({ status: 'success', data: { ltp: 25_990, prev_close: CLOSING } })
+    await chart.load('NIFTY', 'NSE_INDEX', '5m')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(internals(chart).bars.at(-1)).toMatchObject({ time: dec(10, 15, 25), close: VALUE_1529 })
+    expect(internals(chart).bars.some((bar) => bar.close === 25_990)).toBe(false)
+    expect(closed?.close).toBe(CLOSING)
+  })
+})
+
+/**
  * SUDARSHAN review M3: on Tue 8 Dec 2026 the expiring NIFTY contract stops at
  * 15:30 while F&O runs to 15:45. The clock invented a flat candle at 15:30 and
  * the marker said Stale; the server's stop ends the contract's own session.

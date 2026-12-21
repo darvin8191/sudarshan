@@ -781,7 +781,7 @@ def test_step_7_on_a_populated_step_6_file_and_forced_back(tmp_path, capsys):
 
     opened = JournalStore(where, now=NOW)
     try:
-        assert opened.applied == [7]
+        assert opened.applied == [n for n, _ in migrations.STEPS if n > 6]  # 7 and every later one
         assert raw(where, "SELECT * FROM round_trip") == trips
         opened.write(OWNER, lambda tx: tx.day_minute_put("live", 20261109, MINUTE, NOW))
         opened.write(OWNER, lambda tx: tx.day_bases_put("live", 20261109, {"NSE_FO|1": 7}, NOW))
@@ -791,7 +791,7 @@ def test_step_7_on_a_populated_step_6_file_and_forced_back(tmp_path, capsys):
     raw(where, "PRAGMA user_version = 6")
     again = JournalStore(where, now=NOW)
     try:
-        assert again.applied == [7]
+        assert again.applied == [n for n, _ in migrations.STEPS if n > 6]
         assert again.read(OWNER, lambda tx: tx.day_minutes("live", 20261109)) == [
             {"mode": "live", "day": 20261109, **MINUTE, "created_at": NOW, "updated_at": NOW}
         ]

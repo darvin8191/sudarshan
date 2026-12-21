@@ -5,7 +5,15 @@ every ring service; the journal never reads the Upstox token):
 
 1. On a trading day, today's trades are read once more, whatever the close check marked: a cash
    post-close or evening commodity fill the 16:05 check could not see is recorded. Nothing is
-   withdrawn here; the close check did that from the whole list at the close.
+   withdrawn here; the close check did that from the whole list at the close. When the read
+   finds a fill the day's figures had not counted, the close's figures that follow from the fills
+   (the charges estimate, the trade counts, realised when the positions were not read) are worked
+   out again as the close check does, and the day report is rewritten from them in the same
+   write, saying "corrected at" and what the read found (``correct_today``, v0.25.0). A day
+   report already announced whose figures that changed is sent to Telegram once more, as the
+   correction it says it is; never for the same correction twice, and never when no figure
+   changed. A correction whose announcement could not be written fails the run, and the retry
+   announces it.
 2. The trade history fills each of the last 3 trading days that no close check marked (the
    journal was down that day). Upstox's history has no times, no products and no order ids, so
    such a fill is put at noon of its day (the pairing then orders a day's fills by trade number),
@@ -51,7 +59,7 @@ from typing import Any
 
 from ..actual import SEGMENT_OF
 from ..capture import capture_for
-from ..core import kinds
+from ..core import kinds, words
 from ..core.money import to_date, to_day, u_to_paise
 from ..core.pairing import CASH_EXCHANGES
 from ..openalgo_ro import RecordsUnavailable, records_for
@@ -364,15 +372,87 @@ async def pnl_rows(service: Any, days: list[int], now: int) -> str:
     return f"P&L report: {added} new pairs, charges for {len(charges)} segments"
 
 
+# ---- step 1's correction: what the evening read found goes into the day (v0.25.0) -------------
+#: The figures a day report says from its close: what tells a correction that changed them.
+FIGURES = ("realised_paise", "unrealised_paise", "charges_est_paise", "trades_closed", "wins",
+           "losses", "flats")  # fmt: skip
+UNSAID = (
+    "The corrected day report could not be handed to the report desk for Telegram; it is tried "
+    "again at the next run."
+)
+
+
+def figures(close: Mapping[str, Any]) -> tuple:
+    return tuple(close.get(name) for name in FIGURES)
+
+
+async def correct_today(service: Any, today: int, out: Any) -> tuple[str | None, bool]:
+    """When the evening read of today's trades found a fill the day's figures had not counted
+    (``out``: new, back from withdrawn, or corrected), the close's figures that follow from the
+    fills are worked out again, as the close check does (``day.recount``), and the day report is
+    rewritten from them in the same write, saying it was corrected and when. When that changed
+    a figure of a report already announced (and the day report is on), its correction is due:
+    the report desk sends it once more, never again for the same correction
+    (``reports.announce_correction``). Returns the job log's line, and False when a due
+    correction's announcement could not be written (the run fails and is asked again)."""
+    from ..reports import announce_correction, clock_text, rewrite_eod
+    from .day import recount
+
+    found, fixed = out.new + out.back, out.fixed
+    said = None
+    if found or fixed:
+        at = service.clock()
+        check_at = clock_text(schedule_for(service).check_at(to_date(today)))
+        note = words.eod_correction(clock_text(at) or "", found, fixed)
+
+        def write(tx):
+            close = tx.day_close_get("live", today)
+            if close is None:
+                return None  # no close yet: the day report counts these fills when it is built
+            values = recount(tx, today)
+            changed = figures(close) != figures({**close, **values})
+            tx.day_close_put("live", today, {**values, "corrected_at": at,
+                                             "correction_note": note}, at)  # fmt: skip
+            report = rewrite_eod(tx, today, at, check_at)
+            due = (
+                changed
+                and report is not None
+                and report.get("announced_ms") is not None
+                and bool(tx.settings().get("eod_on", True))
+            )
+            if due:
+                tx.touch("report", report["id"], {"correction_due": at}, at)
+            return changed, report is not None, due
+
+        result = await _write(service, write)
+        if result is None:
+            said = "correction: the day's close is not kept yet"
+        else:
+            changed, kept, due = result
+            said = "close corrected" + (
+                "; day report rewritten, sent again as a correction" if due
+                else "; day report rewritten, its figures unchanged" if kept and not changed
+                else "; day report rewritten" if kept
+                else ""
+            )  # fmt: skip
+    announced = await announce_correction(service, today, service.clock())
+    return said, announced is not False
+
+
 # ---- the job ---------------------------------------------------------------------------------
 async def catch_up(service: Any, today: int, now: int, late: bool) -> str:
     plan = schedule_for(service)
-    lines, failed = [], None
+    lines, failed, unsaid = [], None, None
     if plan.trading(to_date(today)):
         out = await capture_for(service).read_live("close_reconcile", withdraw=False)
         lines.append(f"today: {out.line()}")
         if out.state != "ok":
             failed = f"Today's trades could not be read at 22:00: {out.words}"
+        said, handed = await correct_today(service, today, out)
+        if said:
+            lines.append(said)
+        if not handed:
+            unsaid = UNSAID
     done = service.parts.setdefault("catchup_done", set())
     days = [to_day(d) for d in plan.previous_trading_days(to_date(today), CATCHUP_DAYS)]
     from .charges import actual_charges
@@ -407,6 +487,8 @@ async def catch_up(service: Any, today: int, now: int, late: bool) -> str:
         lines.append(f"job log: {let_go} rows older than {KEEP_JOB_DAYS} days let go")
     if failed:
         raise JobFailed("; ".join([failed, *lines[1:]]))
+    if unsaid:
+        raise JobFailed("; ".join([unsaid, *lines]))
     return "; ".join(lines)
 
 

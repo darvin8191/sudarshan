@@ -26,7 +26,7 @@ from ..capture import Outcome, capture_for
 from ..core.words import plural
 from ..schedule import JobFailed, register_job
 from ..store import Scope
-from .day import day_charges, realised_from_trips, trade_counts
+from .day import recount
 
 OWNER = Scope.owner()
 
@@ -57,15 +57,8 @@ async def check_day(service: Any, today: int, now: int, late: bool) -> str:
     note = check_note(live)
 
     def write(tx):
-        fills = [f for f in tx.fills_of("live", day=today) if f["source"] != "withdrawn"]
-        refs = tx.order_refs("live", {f["order_id"] for f in fills})
-        charges = day_charges(fills, refs, tx.settings()["charges_plan"])  # review M4
-        trips = tx.trips_page("live", status="closed", from_day=today, to_day=today, limit=100_000)
-        values = {"reconciled_at": now, "reconcile_note": note, "charges_est_paise": charges,
-                  **trade_counts(trips)}  # fmt: skip
-        closed = tx.day_close_get("live", today)
-        if closed is not None and closed.get("read_at") is None:  # the close's own figure
-            values["realised_paise"] = realised_from_trips(trips)
+        # the charges estimate (review M4), the trade counts and realised when unread, together
+        values = {"reconciled_at": now, "reconcile_note": note, **recount(tx, today)}
         tx.day_close_put("live", today, values, now)
 
     await asyncio.get_running_loop().run_in_executor(
