@@ -386,7 +386,8 @@ def ks_orders_unchecked(cancelled: int) -> str:
 
 def ks_orders_cancelled(count: int, before: dict) -> str:
     if not count:
-        return "No open orders to cancel."
+        # v0.25.0 review 2, L5: the sandbox's, the Orders page's and Telegram's words for it.
+        return "No working orders to cancel."
     said = f"{_many(count, 'open order', 'open orders')} cancelled"
     stops = int(before.get("stops") or 0)
     if stops:
@@ -474,11 +475,25 @@ def ks_swept_again(said: str) -> str:
     return f"Looked again two seconds later: {said}"
 
 
-def ks_sandbox_orders(count: int, ok: bool) -> str:
+def ks_sandbox_orders(count: int, ok: bool, failed: int = 0) -> str:
+    """The sandbox's Cancel all: ``count`` cancelled and ``failed`` the sandbox refused to cancel
+    (filled meanwhile, say). With some refused it said "N sandbox orders cancelled." as if all
+    were (v0.25.0 review 2, L3); ``ok`` False with none counted is a Cancel all that broke."""
+    if failed:
+        them = "it" if failed == 1 else "them"
+        if not count:
+            return (
+                f"No sandbox order was cancelled: {failed} could not be. Check the sandbox's "
+                f"orders for {them}."
+            )
+        return (
+            f"{_many(count, 'sandbox order', 'sandbox orders')} cancelled; {failed} could not be "
+            f"cancelled. Check the sandbox's orders for {them}."
+        )
     if not ok:
         return "The sandbox's open orders could not all be cancelled. Check the sandbox's orders."
     if not count:
-        return "No open sandbox orders to cancel."
+        return "No working sandbox orders to cancel."
     return f"{_many(count, 'sandbox order', 'sandbox orders')} cancelled."
 
 

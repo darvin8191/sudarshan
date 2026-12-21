@@ -186,6 +186,35 @@ def test_an_empty_sandbox_book_is_said_in_our_words_too(account, monkeypatch):
     )
 
 
+def test_a_sandbox_cancel_that_was_refused_needs_a_look_and_is_counted(account, monkeypatch):
+    """v0.25.0 review 2, L3: the sandbox's Cancel all cancelled two orders and could not cancel a
+    third (it filled meanwhile, say). The step said "2 sandbox orders cancelled." and showed as
+    done. It needs a look now, and says how many were not cancelled and where to look; the
+    activation's first line names it."""
+    import services.sandbox_service as sandbox
+
+    refused = {"orderid": "S-3", "message": "This order has already filled, so it was not "
+               "cancelled. The fill is in the Trade Book."}  # fmt: skip
+    body = {"status": "success", "canceled_orders": ["S-1", "S-2"],
+            "failed_cancellations": [refused], "mode": "analyze"}  # fmt: skip
+    monkeypatch.setattr(sandbox, "sandbox_cancel_all_orders", lambda *args: (True, body, 200))
+    monkeypatch.setenv(flag.ENV, "sandbox")
+    answer = _on()
+    step = next(s for s in answer.state.report["steps"] if s["step"] == "sandbox_orders")
+    said = (
+        "2 sandbox orders cancelled; 1 could not be cancelled. Check the sandbox's orders for it."
+    )
+    assert (step["ok"], step["words"]) == (False, said)
+    assert step["detail"]["cancelled_ids"] == ["S-1", "S-2"]
+    assert words.ks_report_lead(answer.state.report).endswith(f"1 step needs a look: {said}")
+    assert words.ks_sandbox_orders(0, False, 2) == (
+        "No sandbox order was cancelled: 2 could not be. Check the sandbox's orders for them."
+    )
+    # One phrase for none working, as the Orders page, the sandbox and Telegram say it (L5).
+    assert words.ks_sandbox_orders(0, True) == "No working sandbox orders to cancel."
+    assert words.ks_orders_cancelled(0, {}) == "No working orders to cancel."
+
+
 def test_exit_all_goes_through_the_one_claim_and_is_never_retried(account, risk_store):
     account.exit_all_status = 409  # another Exit all holds the book
     answer = _on(exit_all=True)

@@ -158,6 +158,7 @@ def kill_switch_sentences() -> list[str]:
     out += [words.ks_exit_all("All Open Positions Squared Off"), words.ks_exit_all("")]
     out += [words.ks_swept_again(words.ks_orders_cancelled(1, {}))]
     out += [words.ks_sandbox_orders(n, ok) for n in (0, 1, 3) for ok in (True, False)]
+    out += [words.ks_sandbox_orders(n, False, failed) for n in (0, 1, 3) for failed in (1, 2)]
     out += [words.ks_sandbox_gtts(*n) for n in ((0, 0), (1, 0), (2, 1))]
     out += [words.ks_sandbox_exit_all("Closed 1 positions"), words.ks_sandbox_exit_all("")]
     out += [words.ks_mcp_ended(True, n) for n in (0, 1, 4)]

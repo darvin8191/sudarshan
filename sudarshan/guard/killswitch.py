@@ -781,10 +781,15 @@ def _cancel_sandbox_orders(owner: Owner) -> tuple[bool, str, dict]:
     ok, body, status = sandbox_cancel_all_orders({}, owner.api_key, {})
     ids = [str(orderid) for orderid in (body or {}).get("canceled_orders") or [] if orderid]
     count = int((body or {}).get("canceled_count") or len(ids))
+    # v0.25.0 review 2, L3: a cancel the sandbox refused leaves its order working, so the step
+    # needs a look and says how many; it read "N sandbox orders cancelled." whatever was refused.
+    refused = (body or {}).get("failed_cancellations") or []
+    failed = len(refused) if isinstance(refused, list) else 0
+    ok = bool(ok) and not failed
     detail: dict[str, Any] = {"cancelled": count, "status": status}
     if ids:
         detail["cancelled_ids"] = ids
-    return bool(ok), words.ks_sandbox_orders(count, ok), detail
+    return ok, words.ks_sandbox_orders(count, ok, failed), detail
 
 
 def _cancel_sandbox_gtts(owner: Owner) -> tuple[bool, str, dict]:
