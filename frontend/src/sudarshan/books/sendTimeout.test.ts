@@ -108,22 +108,26 @@ describe('a change of a working order', () => {
     const refresh = vi.fn()
     const first = sendModifyHeld(false, ORDER, () => modifyOrderSend(ORDER, FORM, refresh))
     expect(first).not.toBeNull()
+    let outcome: unknown = null
+    void first?.then((said) => {
+      outcome = said
+    })
     const again = vi.fn(async () => 'sent' as const)
 
-    await vi.advanceTimersByTimeAsync(SEND_TIMEOUT_MS)
-    await expect(first).resolves.toBe('unanswered')
-    expect(toast.warning).toHaveBeenCalledWith(NO_ANSWER.modify, 'orders')
-
-    await vi.advanceTimersByTimeAsync(149_000 - SEND_TIMEOUT_MS)
+    await vi.advanceTimersByTimeAsync(149_000)
     expect(sendModifyHeld(false, ORDER, again)).toBeNull()
-    expect(modifyHeldNow(false, '1001')).toBe(
-      'Change not confirmed: no answer came, and it may still be going through. Wait for the order to show it before changing it again.'
-    )
+    const at149 = modifyHeldNow(false, '1001')
 
     await vi.advanceTimersByTimeAsync(2_000)
     expect(modifyHeldNow(false, '1001')).toBeNull()
     expect(sendModifyHeld(false, ORDER, again)).not.toBeNull()
     expect(again).toHaveBeenCalledTimes(1)
     expect(post).toHaveBeenCalledTimes(1)
+    // Given up at 45 s: no answer, in the words a change with no answer has always had.
+    expect(outcome).toBe('unanswered')
+    expect(toast.warning).toHaveBeenCalledWith(NO_ANSWER.modify, 'orders')
+    expect(at149).toBe(
+      'Change not confirmed: no answer came, and it may still be going through. Wait for the order to show it before changing it again.'
+    )
   })
 })
