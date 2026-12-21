@@ -435,7 +435,8 @@ const STATES: Array<State & { words: Array<string | RegExp>; live: boolean }> = 
     live: false,
   },
   {
-    // v0.25.0: the line under the tiles and the P&L card say the pre-open, as the status row does.
+    // v0.25.0: the line under the tiles says the pre-open, as the status row does (the P&L card of
+    // an option follows F&O's own hours, phone review L3).
     name: 'pre-open',
     clock: '2026-11-17T09:05:00+05:30',
     feed: 'ticks',
@@ -600,13 +601,18 @@ test.describe(`the dashboard at ${WIDTH} x 800`, () => {
     })
   }
 
-  test('pre-open: the line under the tiles and the P&L card say it, never "Market closed" (v0.25.0)', async ({ page }) => {
+  // v0.25.0; phone review L3: the P&L card holds an NFO option, and F&O has no pre-open, so the card
+  // follows the options' own hours (it said "Pre-open · opens 09:15" too).
+  test('pre-open: the line under the tiles says it; the P&L card of an option says Market closed', async ({ page }, info) => {
     await serve(page, STATES.find((state) => state.name === 'pre-open') as State)
     await expect(page.getByTestId('status-row')).toHaveAttribute('data-ready', 'true')
-    await expect(page.locator('[data-feed="pre-open"]')).toHaveCount(2)
-    for (const line of await page.locator('[data-feed="pre-open"]').all())
-      await expect(line).toHaveText('Pre-open · opens 09:15')
-    await expect(page.getByText('Market closed')).toHaveCount(0)
+    const indices = page.getByRole('region', { name: 'Indices' })
+    await expect(indices.locator('[data-feed]')).toHaveText('Pre-open · opens 09:15')
+    const pnl = page.getByRole('region', { name: "Today's P&L" })
+    await expect(pnl.locator('[data-feed]')).toHaveText('Market closed')
+    await expect(pnl.getByText(/Pre-open/)).toHaveCount(0)
+    await expect(page.locator('[data-feed="pre-open"]')).toHaveCount(1)
+    await page.screenshot({ path: info.outputPath('pre-open-pnl.png') })
   })
 
   // N16.1 (decision O3): a price socket refused from the start says "Connecting" for 10 s only;

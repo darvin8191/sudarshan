@@ -5,6 +5,7 @@ import { useMarketData } from '@/hooks/useMarketData'
 import { cn } from '@/lib/utils'
 import { istTime } from '@/sudarshan/books/time'
 import { DayLine } from '@/sudarshan/journal/DayLine'
+import { segmentOf } from '@/sudarshan/ticket/productPref'
 import { directionOf, formatRupees, toNumber } from './format'
 import { useNow } from './hooks'
 import { LiveLine } from './LiveLine'
@@ -137,7 +138,12 @@ export function PnlCard({
     ticksDue: held.length > 0,
     held: held.length > 0,
     connected: isAuthenticated && !isPaused,
-    preOpenUntil: preOpenUntil(dayFacts, now),
+    // v0.25.0 phone review L3: F&O has no pre-open. Only a held share says it, or nothing held,
+    // where the card follows the cash market; F&O positions follow their own hours.
+    preOpenUntil:
+      held.length === 0 || held.some((position) => segmentOf(position.exchange) === 'cash')
+        ? preOpenUntil(dayFacts, now)
+        : null,
   })
   // Figures that ticks should be moving and are not: greyed, keeping sign and
   // arrow, so an old number never looks current. Realised P&L does not move

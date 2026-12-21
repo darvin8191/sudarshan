@@ -9,7 +9,14 @@ import { createContext, useContext } from 'react'
 import { CONFIRM_MS } from '@/sudarshan/books/useBookSync'
 import { formatAmount } from '@/sudarshan/dashboard/format'
 import { keyOf } from '@/sudarshan/dashboard/live'
-import { type Product, productsFor, ticketProduct } from '@/sudarshan/ticket/productPref'
+import {
+  PRODUCT_MEANING,
+  type Product,
+  productsFor,
+  readProduct,
+  segmentOf,
+  ticketProduct,
+} from '@/sudarshan/ticket/productPref'
 import type { Position } from '@/types/trading'
 
 /** One product's open quantity of a contract, signed: + held long, − held short (N15.4). */
@@ -132,12 +139,18 @@ export function heldSheetWords(
  * says what is held. `fresh` is the ticket's own rule (`ticketProduct`) unless the screen keeps a
  * pick of its own (the terminal's product switch); a held contract opens in its product whatever
  * was picked. Decided as the ticket opens, never changed under it. Under no book: `fresh`, no line.
+ *
+ * `oneClick` is the product a terminal pane's switch shows, which One-Click sends (v0.25.0 phone
+ * review M5, the owner's default, which he can reverse): One-Click and the switch are left as
+ * they are, and where the ticket opens in another product the line says which, why, and that the
+ * switch's is what One-Click sends.
  */
 export function heldTicket(
   book: HeldBook | null,
   symbol: string,
   exchange: string,
-  fresh: Product | undefined = ticketProduct(exchange)
+  fresh: Product | undefined = ticketProduct(exchange),
+  oneClick?: string
 ): { product: Product | undefined; note: string | undefined } {
   const marks = book?.marks.get(keyOf(symbol, exchange))
   const product = heldProduct(marks, exchange)
@@ -147,7 +160,28 @@ export function heldTicket(
   const note = book
     ? heldSheetWords([{ side: null, exchange, marks, ...(picked ? { picked } : {}) }], book.unread)
     : null
-  return { product: product ?? fresh, note: note ?? undefined }
+  const opens = product ?? fresh
+  const sends =
+    oneClick && opens && opens !== oneClick
+      ? oneClickWords(opens, oneClick, exchange, (marks?.length ?? 0) > 0)
+      : null
+  return { product: opens, note: [note, sends].filter(Boolean).join(' ') || undefined }
+}
+
+/**
+ * The line for a terminal ticket that opens in another product than its pane's switch shows. A
+ * held contract's line has already said why it opens in its product; any other says it here.
+ */
+function oneClickWords(opens: Product, oneClick: string, exchange: string, held: boolean): string {
+  const sends = `The toolbar's ${oneClick} is what One-Click sends.`
+  if (held) return sends
+  const why =
+    readProduct(exchange) === opens
+      ? 'as last picked on this device'
+      : segmentOf(exchange) === 'cash'
+        ? 'as usual for a share'
+        : 'as usual'
+  return `Opens in ${opens} (${PRODUCT_MEANING[opens]}), ${why}. ${sends}`
 }
 
 /**

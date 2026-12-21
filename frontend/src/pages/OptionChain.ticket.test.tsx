@@ -45,7 +45,8 @@ vi.mock('@/hooks/useMarketStatus', () => ({
 import { HELD_REREAD_MS } from '@/sudarshan/ticket/held'
 import { rememberProduct } from '@/sudarshan/ticket/productPref'
 import { feed } from '@/test/marketDataHarness'
-import { render, screen } from '@/test/test-utils'
+import { fakeScreen } from '@/test/screenWidth'
+import { render, screen, within } from '@/test/test-utils'
 import OptionChain from './OptionChain'
 
 const CE = 'NIFTY22DEC2625900CE'
@@ -111,6 +112,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.useRealTimers()
+  vi.restoreAllMocks()
 })
 
 describe('the wide option chain’s ticket (v0.25.0)', () => {
@@ -154,5 +156,45 @@ describe('the wide option chain’s ticket (v0.25.0)', () => {
     act(() => props.onSuccess('A1'))
     await pass(HELD_REREAD_MS + 100)
     expect(book.getPositions).toHaveBeenCalledTimes(2)
+  })
+})
+
+// v0.25.0 phone review L5: upstream's B and S show only under a hovering pointer and are about
+// 17 x 19 px, yet a finger on the spot pressed them unseen. On a screen with no hover they are not
+// drawn; the row's tap opens the strike's sheet, whose Buy and Sell open the same ticket.
+describe('the wide option chain on a touch screen (v0.25.0 phone review L5)', () => {
+  it('draws no hover-only B or S; the row opens its strike, whose Sell opens the ticket', async () => {
+    fakeScreen('tablet')
+    await opened()
+    expect(screen.queryByRole('button', { name: `Buy ${CE}` })).toBeNull()
+    expect(screen.queryByRole('button', { name: `Sell ${PE}` })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Buy or sell at the 25900 strike' }))
+    const sheet = screen.getByRole('dialog', { name: 'Strike 25900' })
+    expect(
+      within(sheet)
+        .getAllByRole('button')
+        .map((each) => each.getAttribute('aria-label') ?? each.textContent)
+    ).toEqual(['Close', `Buy ${CE}`, `Sell ${CE}`, `Buy ${PE}`, `Sell ${PE}`])
+    expect(ticket.props).toEqual([])
+    fireEvent.click(within(sheet).getByRole('button', { name: `Sell ${PE}` }))
+    expect(screen.queryByRole('dialog', { name: 'Strike 25900' })).toBeNull()
+    expect(last()).toMatchObject({ symbol: PE, exchange: 'NFO', action: 'SELL', product: 'MIS' })
+  })
+
+  it('a tap anywhere on the row opens the same sheet', async () => {
+    fakeScreen('tablet')
+    await opened()
+    const row = document.querySelector('tr[data-strike="25900"]') as HTMLElement
+    fireEvent.click(row)
+    expect(screen.getByRole('dialog', { name: 'Strike 25900' })).toBeInTheDocument()
+  })
+
+  it('with a mouse, the row opens nothing and B and S are as upstream drew them', async () => {
+    fakeScreen('wide')
+    await opened()
+    fireEvent.click(document.querySelector('tr[data-strike="25900"]') as HTMLElement)
+    expect(screen.queryByRole('dialog', { name: 'Strike 25900' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Buy or sell at the 25900 strike' })).toBeNull()
+    expect(screen.getByRole('button', { name: `Buy ${CE}` })).toBeInTheDocument()
   })
 })

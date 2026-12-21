@@ -191,12 +191,7 @@ export function ReadOnlyPositions({
     // not an empty account: it was not read (review M4)
     content = <UnreadCard text={unread} />
   } else if (rows.length === 0) {
-    content = (
-      <EmptyCard
-        title="No open positions"
-        hint={words ?? 'Positions taken today show here, moving with every tick.'}
-      />
-    )
+    content = <EmptyCard title="No open positions" hint={words ?? 'Open positions show here.'} />
   } else {
     content = (
       <>

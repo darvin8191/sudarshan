@@ -440,16 +440,19 @@ describe('the ticket One-Click off opens', () => {
     localStorage.clear()
   })
 
-  it('opens a fresh order with the product last picked for the segment, not the pane default', async () => {
+  // v0.25.0 phone review M5 (owner's default, which he can reverse): One-Click and the toolbar's
+  // switch stay as they are; where the ticket opens in another product than the switch shows, the
+  // ticket says so in one line.
+  it('opens a fresh order with the product last picked for the segment, not the pane default, saying so', async () => {
     rememberProduct('NFO', 'NRML')
     const { view, owner } = await mount(bridgeWith({ orders: [], positions: [] }))
     act(() => owner.options.callbacks.onOrderTicket?.(asked()))
     expect(await view.findByRole('dialog', { name: 'Order ticket' })).toHaveTextContent(
-      /^BUY 65 NRML MARKET lot 65$/
+      /^BUY 65 NRML MARKET lot 65 · Opens in NRML \(Carry forward\), as last picked on this device\. The toolbar's MIS is what One-Click sends\.$/
     )
   })
 
-  it('opens a share on delivery the first time, where the pane shows its intraday default', async () => {
+  it('opens a share on delivery the first time, where the pane shows its intraday default, saying so', async () => {
     const { view, owner } = await mount(bridgeWith({ orders: [], positions: [] }))
     act(() =>
       owner.options.callbacks.onOrderTicket?.(
@@ -457,7 +460,50 @@ describe('the ticket One-Click off opens', () => {
       )
     )
     expect(await view.findByRole('dialog', { name: 'Order ticket' })).toHaveTextContent(
-      /^BUY 1 CNC MARKET lot 1$/
+      /^BUY 1 CNC MARKET lot 1 · Opens in CNC \(Delivery\), as usual for a share\. The toolbar's MIS is what One-Click sends\.$/
+    )
+  })
+
+  it('says nothing of One-Click where the ticket opens in the product the switch shows', async () => {
+    const { view, owner } = await mount(bridgeWith({ orders: [], positions: [] }))
+    // A contract never switched, first time on this device: MIS on the ticket and on the switch.
+    act(() => owner.options.callbacks.onOrderTicket?.(asked()))
+    expect(await view.findByRole('dialog', { name: 'Order ticket' })).toHaveTextContent(
+      /^BUY 65 MIS MARKET lot 65$/
+    )
+  })
+
+  it('a share held in two products opens on delivery as usual, saying both lines', async () => {
+    const bridge = bridgeWith({
+      orders: [],
+      positions: [
+        position({ symbol: 'INFY', exchange: 'NSE', product: 'CNC', quantity: 10 }),
+        position({ symbol: 'INFY', exchange: 'NSE', product: 'MIS', quantity: 5 }),
+      ],
+    })
+    bridge.held = () => ({ marks: heldMarks(bridge.book().positions), unread: false })
+    const { view, owner } = await mount(bridge)
+    act(() =>
+      owner.options.callbacks.onOrderTicket?.(
+        asked({ symbol: 'INFY', exchange: 'NSE', action: 'SELL', quantity: 1, lotSize: 1 })
+      )
+    )
+    expect(await view.findByRole('dialog', { name: 'Order ticket' })).toHaveTextContent(
+      /^SELL 1 CNC MARKET lot 1 · You hold \+10 \(CNC\) and \+5 \(MIS\): its ticket opens in CNC as usual, so check the product\. The toolbar's MIS is what One-Click sends\.$/
+    )
+  })
+
+  it('while the dock reads its positions, a share pane never switched says both', async () => {
+    const bridge = bridgeWith({ orders: [], positions: [] })
+    bridge.held = () => ({ marks: new Map(), unread: 'reading' })
+    const { view, owner } = await mount(bridge)
+    act(() =>
+      owner.options.callbacks.onOrderTicket?.(
+        asked({ symbol: 'INFY', exchange: 'NSE', quantity: 1, lotSize: 1 })
+      )
+    )
+    expect(await view.findByRole('dialog', { name: 'Order ticket' })).toHaveTextContent(
+      /^BUY 1 CNC MARKET lot 1 · Your positions are still being read, so check the product in the ticket\. Opens in CNC \(Delivery\), as usual for a share\. The toolbar's MIS is what One-Click sends\.$/
     )
   })
 
@@ -477,7 +523,7 @@ describe('the ticket One-Click off opens', () => {
     owner.productPicked.mockReturnValue(true)
     act(() => owner.options.callbacks.onOrderTicket?.(asked({ action: 'SELL' })))
     expect(await view.findByRole('dialog', { name: 'Order ticket' })).toHaveTextContent(
-      'SELL 65 NRML MARKET lot 65 · You hold +260 (NRML): its ticket opens in NRML.'
+      /^SELL 65 NRML MARKET lot 65 · You hold \+260 \(NRML\): its ticket opens in NRML\. The toolbar's MIS is what One-Click sends\.$/
     )
   })
 })

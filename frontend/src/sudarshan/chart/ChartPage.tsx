@@ -1790,7 +1790,14 @@ function PriceHeader({
           )}
         </p>
       </div>
-      {openInterest && <OpenInterestLine oi={oi} prev={openInterest.prev} quiet={quiet} />}
+      {openInterest && (
+        <OpenInterestLine
+          oi={oi}
+          prev={openInterest.prev}
+          quiet={quiet}
+          stopped={line?.kind === 'closed' && line.stoppedAt !== undefined}
+        />
+      )}
     </section>
   )
 }
@@ -1803,10 +1810,13 @@ function OpenInterestLine({
   oi,
   prev,
   quiet,
+  stopped,
 }: {
   oi: number | null
   prev: number | null
   quiet: boolean
+  /** Stopped on its expiry day (v0.25.0 phone review L1): no tick will bring it. */
+  stopped: boolean
 }) {
   const change = oi !== null && prev !== null ? oi - prev : null
   const direction = change === null || change === 0 ? 'flat' : change > 0 ? 'up' : 'down'
@@ -1821,7 +1831,9 @@ function OpenInterestLine({
     >
       <span className="text-[color:var(--text-tertiary)]">OI</span>
       {oi === null ? (
-        <span className="font-medium text-muted-foreground">waiting for the first tick</span>
+        <span className="font-medium text-muted-foreground">
+          {stopped ? 'not available' : 'waiting for the first tick'}
+        </span>
       ) : (
         <>
           <span className="tabular-nums">{compact.format(oi)}</span>

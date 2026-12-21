@@ -14,6 +14,12 @@ export const PHONE_QUERY = '(width < 48rem)'
  */
 export const SIDEWAYS_QUERY = '(orientation: landscape) and (height < 30rem)'
 
+/**
+ * A screen whose pointer cannot hover: a phone or a tablet (v0.25.0 phone review L5). A control
+ * shown only under a hovering pointer is unseen there, yet a finger on its spot still presses it.
+ */
+export const NO_HOVER_QUERY = '(hover: none)'
+
 /** A media query as a store React can read, answering no where it cannot be asked. */
 function mediaStore(query: string) {
   const list = (): MediaQueryList | null => {
@@ -35,6 +41,7 @@ function mediaStore(query: string) {
 
 const phone = mediaStore(PHONE_QUERY)
 const sideways = mediaStore(SIDEWAYS_QUERY)
+const noHover = mediaStore(NO_HOVER_QUERY)
 
 /** True on a phone-width screen; follows the width as it changes (a phone turned on its side). */
 export function usePhoneLayout(): boolean {
@@ -44,4 +51,9 @@ export function usePhoneLayout(): boolean {
 /** True while a phone is held on its side; follows the phone as it is turned. */
 export function usePhoneSideways(): boolean {
   return useSyncExternalStore(sideways.subscribe, sideways.matches, () => false)
+}
+
+/** True on a screen with no hovering pointer (touch); follows a pointer attached or taken away. */
+export function useNoHover(): boolean {
+  return useSyncExternalStore(noHover.subscribe, noHover.matches, () => false)
 }

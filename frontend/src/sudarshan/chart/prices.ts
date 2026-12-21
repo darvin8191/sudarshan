@@ -109,6 +109,10 @@ export function tickLine(
     const at = streamed.time !== null ? streamed.time * 1000 : streamed.at
     return `Last tick ${clockSeconds.format(new Date(at))}`
   }
+  // v0.25.0 phone review L1: opened after the stop, nothing will ever tick: the price shown is the
+  // last one before it.
+  if (status?.line.kind === 'closed' && status.line.stoppedAt !== undefined)
+    return 'Last price before its stop'
   return 'Waiting for the first tick'
 }
 
