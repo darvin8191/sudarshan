@@ -121,13 +121,18 @@ export function describeOrderUpdate(
   } else if (OFF.has(status)) {
     kind = 'cancelled'
     title = `Cancelled · ${order(true)}`
+    // SUDARSHAN v0.25.0: the sandbox's own reason when it ended the order itself (a day order at
+    // its session's close, sudarshan/books/sandbox_day.py). Upstox's cancels carry none.
+    const said = sandbox ? reasonOf(frame.rejection_reason) : ''
     // Only what is known: the kill switch is named only for an order its own report says it
     // cancelled; otherwise the place is named (the sandbox or Upstox), never a guessed cause.
     description = byKillSwitch
       ? 'Cancelled by the kill switch.'
-      : sandbox
-        ? 'Cancelled in the sandbox, not from this screen.'
-        : 'Cancelled at Upstox, not from this screen.'
+      : said
+        ? `Sandbox says: ${said}`
+        : sandbox
+          ? 'Cancelled in the sandbox, not from this screen.'
+          : 'Cancelled at Upstox, not from this screen.'
     if (filled > 0) description += ` ${units(filled)} of ${units(quantity)} had filled.`
   } else if (filled > 0 && (quantity === 0 || filled < quantity)) {
     kind = 'partial'

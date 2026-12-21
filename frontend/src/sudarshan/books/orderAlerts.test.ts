@@ -213,6 +213,29 @@ describe('describeOrderUpdate', () => {
     ).toBe('Cancelled at Upstox, not from this screen.')
   })
 
+  it('says why the sandbox ended an order itself: a day order at its close (v0.25.0)', () => {
+    const ended = frame({
+      mode: 'analyze',
+      order_status: 'cancelled',
+      filled_quantity: 0,
+      rejection_reason: 'Ended at the close: a day order does not carry to the next session.',
+    })
+    expect(describeOrderUpdate(ended)).toMatchObject({
+      kind: 'cancelled',
+      title: 'Sandbox · Cancelled · BUY 65 NIFTY 25,900 CE · 28 Oct 2025',
+      description:
+        'Sandbox says: Ended at the close: a day order does not carry to the next session.',
+    })
+    // The kill switch's own report still names it; a status word is no reason; Live is unchanged.
+    expect(describeOrderUpdate(ended, true)?.description).toBe('Cancelled by the kill switch.')
+    expect(describeOrderUpdate({ ...ended, rejection_reason: 'cancelled' })?.description).toBe(
+      'Cancelled in the sandbox, not from this screen.'
+    )
+    expect(describeOrderUpdate({ ...ended, mode: 'live' })?.description).toBe(
+      'Cancelled at Upstox, not from this screen.'
+    )
+  })
+
   it('labels every alert "Sandbox" in Analyze mode, where the sandbox speaks, not the broker', () => {
     const fill = describeOrderUpdate(frame({ mode: 'analyze' }))
     expect(fill?.title).toBe('Sandbox · Filled · BUY 65 NIFTY 25,900 CE · 28 Oct 2025')

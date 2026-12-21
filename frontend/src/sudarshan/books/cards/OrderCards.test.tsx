@@ -858,6 +858,45 @@ describe('Order book on a phone: the sheet and its actions', () => {
     expect(api.cancelOrder).not.toHaveBeenCalled()
   })
 
+  it('says why the sandbox ended an order at its session’s close, from the book and the push (v0.25.0)', async () => {
+    const tap = user()
+    theme.appMode = 'analyzer'
+    const ENDED = 'Ended at the close: a day order does not carry to the next session.'
+    const asked = { ...CANCELLED, orderid: '1006' } as Order // a cancel with no reason: nothing added
+    await renderPhone(
+      { ...CANCELLED, filled_quantity: 0, rejection_reason: ENDED } as Order,
+      STOP,
+      asked
+    )
+    const sheetOf = async (orderid: string) => {
+      await tap.click(orderCard(orderid))
+      return screen.getByRole('dialog')
+    }
+    const close = async (sheet: HTMLElement) => {
+      await tap.click(within(sheet).getByRole('button', { name: 'Close' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    }
+    let sheet = await sheetOf('1005')
+    expect(within(sheet).getByTestId('cancel-reason')).toHaveTextContent(`Sandbox says: ${ENDED}`)
+    expect(within(sheet).queryByTestId('rejection-reason')).toBeNull()
+    await close(sheet)
+    sheet = await sheetOf('1006')
+    expect(within(sheet).queryByTestId('cancel-reason')).toBeNull()
+    await close(sheet)
+
+    // The stop ends at the close: said as pushed, before the book is read again.
+    push({
+      mode: 'analyze',
+      orderid: '1002',
+      order_status: 'cancelled',
+      filled_quantity: 0,
+      rejection_reason: ENDED,
+    })
+    sheet = await sheetOf('1002')
+    expect(within(sheet).getByTestId('cancel-reason')).toHaveTextContent(`Sandbox says: ${ENDED}`)
+    expect(within(sheet).queryByRole('button', { name: /Cancel order/ })).toBeNull()
+  })
+
   it('says the sandbox refused it in Analyze mode, and when no reason was given', async () => {
     const tap = user()
     theme.appMode = 'analyzer'

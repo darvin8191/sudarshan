@@ -1,4 +1,4 @@
-import { CandlestickChart, Pencil, X, XCircle } from 'lucide-react'
+import { CandlestickChart, Info, Pencil, X, XCircle } from 'lucide-react'
 import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { useThemeStore } from '@/stores/themeStore'
@@ -887,6 +887,20 @@ function OrderSheet({
               ) : (
                 `The ${who.toLowerCase()} gave no reason.`
               )}
+            </span>
+          </p>
+        )}
+
+        {/* SUDARSHAN v0.25.0: why a cancelled order ended when it carries a reason: the sandbox
+            ends a day order at its session's close and says so. Upstox's cancels carry none. */}
+        {state.filter === 'cancelled' && reason && (
+          <p
+            data-testid="cancel-reason"
+            className="flex items-start gap-2 rounded-[0.875rem] bg-[color:var(--primary-tint)] px-3 py-2.5 text-sm font-medium text-foreground"
+          >
+            <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-[color:var(--info)]" />
+            <span>
+              <span className="font-bold">{who} says:</span> {reason}
             </span>
           </p>
         )}
