@@ -2,9 +2,10 @@
 
     GET /sudarshan/session/instrument?symbol=NIFTY08DEC2625900CE&exchange=NFO
 
-answers ``{"status": "success", "data": {"day", "stops_at", "closing"}}`` for today in India
-(``sudarshan/instrument_session.py``): when an expiring contract stops trading on its expiry day,
-and the window after the cash close in which a closing print belongs to the day's last candle.
+answers ``{"status": "success", "data": {"day", "stops_at", "closing", "last_closing"}}`` for
+today in India (``sudarshan/instrument_session.py``): when an expiring contract stops trading on its
+expiry day, and the window after the cash close in which a closing print belongs to the day's last
+candle; until the next session's pre-open, the last session's window as well (v0.25.0).
 
     GET /sudarshan/session/today
 

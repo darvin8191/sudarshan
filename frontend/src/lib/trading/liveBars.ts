@@ -215,6 +215,11 @@ function mod(a: number, b: number): number {
   return ((a % b) + b) % b
 }
 
+/** SUDARSHAN (v0.25.0): a bar closed at a price, its high or low moved out to it. */
+function withClose(bar: Bar, price: number): Bar {
+  return { ...bar, close: price, high: Math.max(bar.high, price), low: Math.min(bar.low, price) }
+}
+
 /**
  * A week or month bar: history's bar for the period, which ends with
  * yesterday, with today's own bar on top. History keeps the open; the close
@@ -266,6 +271,17 @@ export class LiveBarBuilder {
   private session: SessionHours | null
   /** SUDARSHAN: where a closing print after the cash close may fall today. */
   private closing: ClosingWindow | null
+  /**
+   * SUDARSHAN (v0.25.0): the last session's closing window, while no later session has begun
+   * (the server gives it then only): a chart opened after midnight, before the next pre-open, on
+   * a weekend or a holiday closes that session's last candle with its closing value.
+   */
+  private earlier: ClosingWindow | null = null
+  /**
+   * SUDARSHAN (v0.25.0): a week or month bar's close taken from the last session's closing
+   * value, for a day history already holds; history read again keeps it (`reconcile`).
+   */
+  private heldClose: { time: number; price: number } | null = null
   private cur: Bar | null = null
   /** The current bar is a flat bar the clock opened, and no trade has reached it yet. */
   private empty = false
@@ -346,9 +362,13 @@ export class LiveBarBuilder {
     return this.session !== null
   }
 
-  /** SUDARSHAN (review M1, M2): today's closing print window, or none. */
-  setClosing(closing: ClosingWindow | null): void {
+  /**
+   * SUDARSHAN (review M1, M2): today's closing print window, or none; and (v0.25.0) the last
+   * session's, while no later session has begun.
+   */
+  setClosing(closing: ClosingWindow | null, earlier: ClosingWindow | null = null): void {
     this.closing = closing
+    this.earlier = earlier
   }
 
   /**
@@ -375,6 +395,7 @@ export class LiveBarBuilder {
     this.lastTradeAt = bar.time
     this.lastTradePrice = bar.close
     this.periodHistory = this.isPeriodBar() ? { ...bar } : null
+    this.heldClose = null
     this.today = null
     this.todayIndex = null
     this.todayCloseAt = Number.NEGATIVE_INFINITY
@@ -472,7 +493,10 @@ export class LiveBarBuilder {
   onTick(tick: LiveTick): LiveBarUpdate | null {
     const price = tick.price
     if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(tick.time)) return null
-    if (tick.polled && !this.tradedSince(tick)) return null
+    // SUDARSHAN (v0.25.0): a price inside a closing window is the day's closing value, whatever
+    // trade was noted at it already (the stream's own frame of it, before the window was known).
+    const window = this.windowAt(tick.time)
+    if (tick.polled && !window && !this.tradedSince(tick)) return null
     // SUDARSHAN (v0.25.0): once today's closing window has passed, the day's
     // candles are final: a later value moves none and opens none.
     if (this.pastClosing(tick.time)) return null
@@ -681,9 +705,8 @@ export class LiveBarBuilder {
    * apart, and its value then is the closing value. Null outside the window.
    */
   private closingAt(tick: LiveTick): number | false | null {
-    const window = this.closing
+    const window = this.windowAt(tick.time)
     if (!window || this.bucketing.kind !== 'intraday') return null
-    if (!(tick.time >= window.from && tick.time <= window.until)) return null
     const count = tick.dayVolume
     const sameDay =
       this.lastDayIndex !== null && zonedDayIndex(tick.time, this.zone) === this.lastDayIndex
@@ -692,16 +715,28 @@ export class LiveBarBuilder {
   }
 
   /**
-   * SUDARSHAN (v0.25.0): whether an instant is after today's closing window
+   * SUDARSHAN (v0.25.0): the closing window an instant lies in, today's or the
+   * last session's, or null.
+   */
+  private windowAt(time: number): ClosingWindow | null {
+    for (const window of [this.closing, this.earlier])
+      if (window && time >= window.from && time <= window.until) return window
+    return null
+  }
+
+  /**
+   * SUDARSHAN (v0.25.0): whether an instant is after a closing window
    * while the exchange is shut, on the window's own day. An index may send
    * values after it; read as trading the calendar does not list, they would
    * open a candle, and after the closing value nothing changes the day's.
    */
   private pastClosing(time: number): boolean {
-    const window = this.closing
-    if (!window || !(time > window.until)) return false
-    if (zonedDayIndex(time, this.zone) !== zonedDayIndex(window.until, this.zone)) return false
-    return !this.session?.sessionAt(time)
+    for (const window of [this.closing, this.earlier]) {
+      if (!window || !(time > window.until)) continue
+      if (zonedDayIndex(time, this.zone) !== zonedDayIndex(window.until, this.zone)) continue
+      if (!this.session?.sessionAt(time)) return true
+    }
+    return false
   }
 
   /** A late stream tick's own count, from the same IST day as the day's highest. */
@@ -829,6 +864,14 @@ export class LiveBarBuilder {
     if (this.echo && sameBar(this.echo, authoritative)) return { ...cur }
     if (this.isPeriodBar()) {
       this.periodHistory = { ...authoritative }
+      // SUDARSHAN (v0.25.0): the last session's closing value, which history may still lack.
+      const held = this.heldClose
+      if (
+        held &&
+        this.today === null &&
+        this.periodOf(held.time) === this.periodOf(authoritative.time)
+      )
+        this.periodHistory = withClose(this.periodHistory, held.price)
       // A day history has caught up with is history's to count now.
       if (
         this.todayIndex !== null &&
@@ -840,7 +883,7 @@ export class LiveBarBuilder {
       }
       this.cur = this.today
         ? stack(this.periodHistory, this.today, authoritative.time)
-        : { ...authoritative }
+        : { ...this.periodHistory }
       this.provisional = false
       return { ...this.cur }
     }
@@ -1008,7 +1051,7 @@ export class LiveBarBuilder {
   private foldToday(tick: LiveTick): boolean {
     const index = zonedDayIndex(tick.time, this.zone)
     if (this.todayIndex !== null && index < this.todayIndex) return false
-    if (this.historyDay !== null && index < this.historyDay) return false
+    if (this.historyDay !== null && index < this.historyDay) return this.closeHeldDay(tick)
     const time = (this.cur as Bar).time
     if (this.today === null || this.todayIndex !== index) {
       if (this.today) this.periodHistory = stack(this.periodHistory, this.today, time)
@@ -1034,6 +1077,23 @@ export class LiveBarBuilder {
     if (read) today.volume = Math.max(today.volume ?? 0, read.count)
     if (isCount(tick.oi)) today.oi = tick.oi
     this.cur = stack(this.periodHistory, today, time)
+    return true
+  }
+
+  /**
+   * SUDARSHAN (v0.25.0): the last session's closing value for a week or month
+   * bar whose history already holds that day: its history may end at the 15:29
+   * trade, so the value is the period's close (and its high or low past them),
+   * while no later day is laid on top. Kept when history is read again.
+   */
+  private closeHeldDay(tick: LiveTick): boolean {
+    const earlier = this.earlier
+    const held = this.periodHistory
+    if (!earlier || !held || this.today !== null) return false
+    if (!(tick.time >= earlier.from && tick.time <= earlier.until)) return false
+    this.heldClose = { time: tick.time, price: tick.price }
+    this.periodHistory = withClose(held, tick.price)
+    this.cur = { ...this.periodHistory, time: (this.cur as Bar).time }
     return true
   }
 

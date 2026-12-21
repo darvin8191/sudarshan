@@ -157,7 +157,8 @@ async def announce_once(service: Any, report_id: int, kind: str, sha256: str | N
 
 
 def announce_report(service: Any, report_id: int, kind: str, built_ms: int,
-                    sha256: str | None, partial: bool, made_ms: int | None = None) -> bool:  # fmt: skip
+                    sha256: str | None, partial: bool, made_ms: int | None = None,
+                    corrected_ms: int | None = None) -> bool:  # fmt: skip
     """One line in the spool for the report desk: ids only, never the text (Y8). Its id names
     the announcement, the part period's or the whole's (at most one of each per report), never
     the build, so the same announcement made again is the same line (``record`` keeps one).
@@ -167,9 +168,17 @@ def announce_report(service: Any, report_id: int, kind: str, built_ms: int,
     two reports (v0.25.0 review L1): a deploy's rollback, or a restore from a backup, puts
     journal.db back with its id counter and leaves the spool as it is, so the next report took
     the id of a line already there, ``record`` kept that old line (which the desk had settled),
-    and the new report was never sent. Without ``made_ms`` the id keeps its old form."""
+    and the new report was never sent. Without ``made_ms`` the id keeps its old form.
+
+    ``corrected_ms`` (v0.25.0): the announcement of a day report's correction made then
+    (``announce_correction``), ``report-<id>-<made_ms>-fix-<corrected_ms>``: one line per
+    correction, so the desk sends the corrected report once more, and the same correction never
+    twice."""
     made = "" if made_ms is None else f"{made_ms}-"
-    event_id = f"report-{report_id}-{made}{'part' if partial else 'whole'}"
+    which = "part" if partial else "whole"
+    if corrected_ms is not None:
+        which = f"fix-{corrected_ms}"
+    event_id = f"report-{report_id}-{made}{which}"
     done = record(
         spool_of(service),
         kind="report",
@@ -220,6 +229,7 @@ def eod_text(day: int, close: Mapping[str, Any], trips: list[Mapping[str, Any]],
     from the journal's own figure, said on a line of its own when anything was recorded."""
     check, extra = _close_check(close, more)
     kill = close.get("kill_switch")
+    corrected = close.get("correction_note") if close.get("corrected_at") is not None else None
     text = words.eod(
         day,
         int(close.get("realised_paise") or 0),
@@ -241,6 +251,7 @@ def eod_text(day: int, close: Mapping[str, Any], trips: list[Mapping[str, Any]],
         close_check=check,
         left_out=left_out,
         positions_read=close.get("read_at") is not None,  # review L1
+        corrected_at=clock_text(close["corrected_at"]) if corrected else None,
     )
     lines = [text]
     best, worst = day_rule.extremes(minutes or [])
@@ -251,7 +262,69 @@ def eod_text(day: int, close: Mapping[str, Any], trips: list[Mapping[str, Any]],
         lines.append(NOT_READ_LINE)
     if extra:
         lines.append(extra)
+    if corrected:  # v0.25.0: the evening read's correction, last, as it came last
+        lines.append(corrected)
     return "\n".join(lines)
+
+
+def eod_inputs(tx: Any, day: int) -> tuple | None:
+    """What the day report of ``day`` is built from, read in ``tx``: its close, the trips closed
+    that day, the close check's fills, what the trade count leaves out and the day's recorded
+    P&L; None when the day has no close."""
+    close = tx.day_close_get("live", day)
+    if close is None:
+        return None
+    trips = tx.trips_page("live", status="closed", from_day=day, to_day=day, limit=100_000)
+    more = sum(1 for f in tx.fills_of("live", day=day) if f["source"] == "close_reconcile")
+    return close, trips, more, tx.left_out("live", day, day), tx.day_minutes("live", day)
+
+
+def eod_draft(day: int, found: tuple, check_at: str | None) -> tuple[str, dict[str, Any]]:
+    """The day report's text and the counts its archive row keeps, from ``eod_inputs``."""
+    close, trips, more, aside, minutes = found
+    text = eod_text(day, close, trips, more, check_at, aside, minutes)
+    return text, {"trades": len(trips), "fills_live": close.get("fills_live"), "more": more}
+
+
+def rewrite_eod(tx: Any, day: int, now: int, check_at: str | None) -> dict[str, Any] | None:
+    """The day report of ``day`` kept already, rewritten in ``tx`` from its close as it stands in
+    that transaction (the evening read's correction: the close and the report in one write).
+    Nothing is announced; None when no day report or no close is kept."""
+    have = tx.rows("report", kind="eod", period_key=str(day))
+    found = eod_inputs(tx, day)
+    if not have or found is None:
+        return None
+    text, rows = eod_draft(day, found, check_at)
+    values: dict[str, Any] = {"text": text, "rows": rows, "built_ms": now}
+    if found[0].get("reconciled_at") is not None:
+        values["reconciled_at"] = found[0]["reconciled_at"]
+    tx.touch("report", have[0]["id"], values, now)
+    return tx.get("report", have[0]["id"])
+
+
+async def announce_correction(service: Any, day: int, now: int) -> bool | None:
+    """Announce the correction of the day report of ``day`` that the evening read left due
+    (``report.correction_due``): one line for the report desk, which sends the corrected report
+    once more, and the due mark cleared in the same transaction. A line that cannot be written
+    rolls the clearing back, so the next try announces it (False); None when no correction is
+    due, True once announced."""
+
+    def claim(tx):
+        have = tx.rows("report", kind="eod", period_key=str(day))
+        due = have[0].get("correction_due") if have else None
+        if due is None:
+            return None
+        row = have[0]
+        tx.touch("report", row["id"], {"correction_due": None}, now)
+        if not announce_report(service, row["id"], "eod", int(due), None, False,
+                               row["created_at"], corrected_ms=int(due)):  # fmt: skip
+            raise _NoLine
+        return True
+
+    try:
+        return await _thread(lambda: service.store.write(OWNER, claim))
+    except _NoLine:
+        return False
 
 
 async def build_eod(service: Any, day: int, now: int, announce: bool = True,
@@ -260,22 +333,12 @@ async def build_eod(service: Any, day: int, now: int, announce: bool = True,
     ``create`` False (the close check) only rewrites a day report already kept, so one that is
     yet to be built is still announced when it is. ``partial``: built on request before the
     day's close job, so the job's build is still announced."""
-
-    def read(tx):
-        close = tx.day_close_get("live", day)
-        if close is None:
-            return None
-        trips = tx.trips_page("live", status="closed", from_day=day, to_day=day, limit=100_000)
-        more = sum(1 for f in tx.fills_of("live", day=day) if f["source"] == "close_reconcile")
-        return close, trips, more, tx.left_out("live", day, day), tx.day_minutes("live", day)
-
-    found = await _thread(lambda: service.store.read(OWNER, read))
+    found = await _thread(lambda: service.store.read(OWNER, lambda tx: eod_inputs(tx, day)))
     if found is None:
         return None
-    close, trips, more, aside, minutes = found
+    close = found[0]
     check_at = clock_text(schedule_for(service).check_at(to_date(day)))
-    text = eod_text(day, close, trips, more, check_at, aside, minutes)
-    rows = {"trades": len(trips), "fills_live": close.get("fills_live"), "more": more}
+    text, rows = eod_draft(day, found, check_at)
     report_id, _ = await archive(service, "eod", str(day), text, rows, now, announce, create,
                                  partial)  # fmt: skip
     if report_id is not None and close.get("reconciled_at") is not None:
