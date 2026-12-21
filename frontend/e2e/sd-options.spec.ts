@@ -177,6 +177,8 @@ interface State {
   record?: 'off' | 'kept' | 'missed'
   /** v0.25.0: the wide option chain's own reads are answered (upstream's /optionchain page). */
   wide?: boolean
+  /** The positions book, where a test holds something else than the call spread. */
+  held?: Array<Record<string, unknown>>
 }
 
 /**
@@ -364,7 +366,7 @@ async function serve(page: Page, state: State, path = '/options/NFO/NIFTY', head
     // N11.2: the positions book, read by the payoff view alone: a made-up call spread.
     '/api/v1/positionbook': () => {
       seen.positions += 1
-      return json({ status: 'success', data: HELD_SPREAD })
+      return json({ status: 'success', data: state.held ?? HELD_SPREAD })
     },
     '/api/v1/placeorder': () => {
       seen.orders += 1
@@ -2087,3 +2089,162 @@ for (const size of [
       expect(seen.orders, 'nothing was sent').toBe(0)
     })
   })
+
+// v0.25.0 phone review M3: the underlying sheet's "MCX options: open the wide option chain" was a
+// bare /optionchain, which a phone sends back to this chain: the link showed the same page.
+test.describe('the underlying sheet’s link to MCX options, 360 x 800 (phone review M3)', () => {
+  test('opens the wide option chain on purpose, and it stays', async ({ page }, info) => {
+    const { seen } = await serve(page, WIDE)
+    await page.getByRole('button', { name: /Change the underlying/ }).tap()
+    const sheet = page.getByRole('dialog', { name: 'Underlying' })
+    await expect(sheet).toBeVisible()
+    // The sheet takes no tap for half a second after it opens.
+    await page.waitForTimeout(600)
+    const link = sheet.getByRole('link', { name: /MCX options/ })
+    await link.scrollIntoViewIfNeeded()
+    const box = (await link.boundingBox()) as DOMRect
+    expect(box.height, 'the link is a 48 dp target').toBeGreaterThanOrEqual(47.5)
+    await link.tap()
+    await expect(page.getByRole('heading', { level: 1, name: 'Option Chain' })).toBeVisible()
+    await expect(page).toHaveURL(/\/optionchain\?wide=1$/)
+    // Not sent back to the phone chain a moment later.
+    await page.waitForTimeout(1500)
+    await expect(page).toHaveURL(/\/optionchain\?wide=1$/)
+    await expect(page.getByRole('heading', { level: 1, name: 'Option Chain' })).toBeVisible()
+    await page.screenshot({ path: info.outputPath('mcx-link-wide-360.png') })
+    expect(seen.orders, 'nothing was sent').toBe(0)
+  })
+})
+
+// v0.25.0 phone review M4: on its side a phone is wider than 48rem, so Tools > Option Chain opened
+// the wide table, whose columns drew over each other (620 of 832 cells at 800 x 360).
+for (const size of [
+  { name: '800 x 360', width: 800, height: 360 },
+  { name: '915 x 412', width: 915, height: 412 },
+])
+  test.describe(`the option chain on a phone on its side, ${size.name} (phone review M4)`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.setViewportSize({ width: size.width, height: size.height })
+    })
+
+    test('Tools > Option Chain opens the phone chain, as upright', async ({ page }, info) => {
+      await serve(page, WIDE, '/tools', 'Tools')
+      const tile = page.getByRole('link', { name: /^Option Chain/ })
+      await tile.scrollIntoViewIfNeeded()
+      await tile.tap()
+      await expect(page.getByRole('heading', { level: 1, name: 'NIFTY' })).toBeVisible()
+      await expect(page).toHaveURL(/\/options\/NFO\/NIFTY$/)
+      await page.screenshot({ path: info.outputPath(`side-tools-${size.width}.png`) })
+    })
+
+    test('the wide table, opened on purpose, keeps every column whole and scrolls in its own box', async ({ page }, info) => {
+      const { seen } = await serve(page, WIDE, '/optionchain?exchange=NFO&underlying=NIFTY&wide=1', 'Option Chain')
+      // The upstream page works out the Greeks of every leg on every tick: see the upright case.
+      await expect(page.locator('tr[data-strike="25900"]')).toBeVisible({ timeout: 30_000 })
+      const drawn = await wideTable(page)
+      expect(drawn, 'the table is drawn').not.toBeNull()
+      expect(drawn?.columns, 'heading and row columns measured').toBeGreaterThan(100)
+      expect(drawn?.cut, 'columns drawn past their own box').toEqual([])
+      expect(drawn?.pageSideways, 'the page itself does not scroll sideways').toBe(false)
+      expect(drawn?.boxSideways, 'the table scrolls sideways in its own box').toBe(true)
+      await page.locator('tr[data-strike="25900"]').scrollIntoViewIfNeeded()
+      await page.screenshot({ path: info.outputPath(`side-wide-${size.width}.png`) })
+      expect(seen.orders, 'nothing was sent').toBe(0)
+    })
+  })
+
+// v0.25.0 phone review L5: the wide table's B and S show only under a hovering pointer and are
+// about 17 x 19 px, yet a finger on the spot pressed them unseen. On a touch screen they are not
+// drawn: the row's tap opens its strike, whose Buy and Sell (48 dp) open the ticket.
+for (const size of [
+  { name: '360 x 800', width: 360, height: 800, larger: false },
+  { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true },
+])
+  test.describe(`the wide table's Buy and Sell on a phone at ${size.name} (phone review L5)`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.setViewportSize({ width: size.width, height: size.height })
+      if (size.larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+    })
+
+    /** The strike's own sheet, from a tap on its row's strike, and a ticket from it. */
+    async function fromStrike(page: Page, strike: number, name: string) {
+      const target = page.getByRole('button', { name: `Buy or sell at the ${strike} strike` })
+      await target.scrollIntoViewIfNeeded()
+      const box = (await target.boundingBox()) as DOMRect
+      expect(box.height, 'the strike is a 48 dp target').toBeGreaterThanOrEqual(47.5)
+      await target.tap()
+      const sheet = page.getByRole('dialog', { name: `Strike ${strike}` })
+      await expect(sheet).toBeVisible()
+      await page.waitForTimeout(600)
+      const button = sheet.getByRole('button', { name })
+      const side = (await button.boundingBox()) as DOMRect
+      expect(side.height, `${name} is 48 dp tall`).toBeGreaterThanOrEqual(47.5)
+      expect(side.width, `${name} is 48 dp wide`).toBeGreaterThanOrEqual(47.5)
+      expect(side.x + side.width, `${name} is on screen`).toBeLessThanOrEqual(size.width)
+      await button.tap()
+      await expect(sheet).toHaveCount(0)
+      const dialog = page.getByRole('dialog')
+      await expect(dialog).toBeVisible()
+      const summary = (await dialog.getByTestId('ticket-summary').textContent())?.trim() ?? ''
+      const note = (await dialog.getByTestId('ticket-held-note').count())
+        ? ((await dialog.getByTestId('ticket-held-note').textContent())?.trim() ?? '')
+        : null
+      return { dialog, summary, note }
+    }
+
+    test('no B or S waits unseen; the strike opens a sheet whose Buy and Sell open the ticket', async ({ page }, info) => {
+      const { seen } = await serve(page, WIDE, '/optionchain?exchange=NFO&underlying=NIFTY&wide=1', 'Option Chain')
+      await expect(page.locator('tr[data-strike="25900"]')).toBeVisible({ timeout: 30_000 })
+      await expect.poll(() => seen.positions, { timeout: 10_000 }).toBeGreaterThan(0)
+      // Upstream's hover-only buttons are not on the page at all.
+      await expect(page.getByRole('button', { name: /^(Buy|Sell) NIFTY/ })).toHaveCount(0)
+      const fresh = await fromStrike(page, 25_950, 'Buy NIFTY17NOV2625950CE')
+      expect(fresh.summary).toMatch(/^BUY 65 \(1 lot\) NIFTY17NOV2625950CE · MARKET · MIS$/)
+      expect(fresh.note).toBeNull()
+      expect(await ticketCuts(fresh.dialog), 'parts of the ticket that are cut').toEqual([])
+      await page.screenshot({ path: info.outputPath(`wide-sheet-fresh-${size.width}.png`) })
+      await page.waitForTimeout(600)
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      const held = await fromStrike(page, 25_900, 'Sell NIFTY17NOV2625900CE')
+      expect(held.summary).toMatch(/^SELL 65 \(1 lot\) NIFTY17NOV2625900CE · MARKET · NRML$/)
+      expect(held.note).toBe('You hold +65 (NRML): its ticket opens in NRML.')
+      expect(await ticketCuts(held.dialog), 'parts of the ticket that are cut').toEqual([])
+      await page.screenshot({ path: info.outputPath(`wide-sheet-held-${size.width}.png`) })
+      await page.waitForTimeout(600)
+      await page.keyboard.press('Escape')
+      expect(seen.orders, 'nothing was sent').toBe(0)
+    })
+  })
+
+// v0.25.0 phone review L5, the other side: with a mouse the wide table is as upstream drew it, its B
+// and S beside the strike under the pointer, opening the ticket with the ticket rule.
+test.describe('the wide table on a laptop, 1366 x 900, with a mouse (phone review L5)', () => {
+  test.use({ viewport: { width: 1366, height: 900 }, isMobile: false, hasTouch: false, deviceScaleFactor: 1 })
+
+  test('B and S show on hover and open the ticket; no row opens a sheet', async ({ page }, info) => {
+    const { seen } = await serve(page, WIDE, '/optionchain?exchange=NFO&underlying=NIFTY', 'Option Chain')
+    await expect(page).toHaveURL(/\/optionchain/)
+    await expect(page.locator('tr[data-strike="25900"]')).toBeVisible({ timeout: 30_000 })
+    await expect.poll(() => seen.positions, { timeout: 10_000 }).toBeGreaterThan(0)
+    await expect(page.getByRole('button', { name: /^Buy or sell at the/ })).toHaveCount(0)
+    await page.locator('tr[data-strike="25950"]').hover()
+    await page.getByRole('button', { name: 'Buy NIFTY17NOV2625950CE' }).click()
+    let ticket = page.getByRole('dialog')
+    await expect(ticket).toBeVisible()
+    await expect(page.getByRole('dialog', { name: /^Strike / })).toHaveCount(0)
+    await expect(ticket.getByTestId('ticket-summary')).toHaveText(/^BUY 65 \(1 lot\) NIFTY17NOV2625950CE · MARKET · MIS$/)
+    await page.waitForTimeout(600)
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await page.locator('tr[data-strike="25900"]').hover()
+    await page.getByRole('button', { name: 'Sell NIFTY17NOV2625900CE' }).click()
+    ticket = page.getByRole('dialog')
+    await expect(ticket.getByTestId('ticket-summary')).toHaveText(/^SELL 65 \(1 lot\) NIFTY17NOV2625900CE · MARKET · NRML$/)
+    await expect(ticket.getByTestId('ticket-held-note')).toHaveText('You hold +65 (NRML): its ticket opens in NRML.')
+    await page.screenshot({ path: info.outputPath('wide-laptop-held.png') })
+    await page.waitForTimeout(600)
+    await page.keyboard.press('Escape')
+    expect(seen.orders, 'nothing was sent').toBe(0)
+  })
+})

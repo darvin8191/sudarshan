@@ -237,7 +237,9 @@ describe('Positions chart link', () => {
 describe('Positions with nothing to show, on a wide screen', () => {
   const FILTER_WORDS = 'No positions match your filters'
   const NONE = 'No open positions'
-  const WHAT_SHOWS = 'Positions you take today show here, moving with every tick.'
+  // v0.25.0 phone review L6: words true with the market shut and for a position carried from an
+  // earlier day ("Positions you take today show here, moving with every tick." was neither).
+  const WHAT_SHOWS = 'Your open positions show here.'
 
   beforeEach(() => {
     vi.clearAllMocks()
@@ -271,6 +273,7 @@ describe('Positions with nothing to show, on a wide screen', () => {
 
     expect(screen.getByText(NONE)).toBeInTheDocument()
     expect(screen.getByText(WHAT_SHOWS)).toBeInTheDocument()
+    expect(screen.queryByText(/today|tick/i)).not.toBeInTheDocument()
     expect(screen.queryByText(FILTER_WORDS)).not.toBeInTheDocument()
     expect(screen.queryByText(/Try adjusting/)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Clear Filters' })).not.toBeInTheDocument()
