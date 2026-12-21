@@ -13,7 +13,7 @@ import type {
 import { apiClient, webClient } from './client'
 
 /**
- * SUDARSHAN M6.9: how long an exit or a cancel waits for its answer. Past it the
+ * SUDARSHAN M6.9: how long an exit, a cancel or a modify waits for its answer. Past it the
  * request is given up, and the phone reads that as "not confirmed"
  * (src/sudarshan/books/sendOutcome.ts), never as failed: it may have gone.
  */
@@ -243,10 +243,16 @@ export const tradingApi = {
       disclosed_quantity?: number
     }
   ): Promise<ApiResponse<{ orderid: string }>> => {
-    const response = await webClient.post<ApiResponse<{ orderid: string }>>('/modify_order', {
-      orderid,
-      ...orderData,
-    })
+    const response = await webClient.post<ApiResponse<{ orderid: string }>>(
+      '/modify_order',
+      {
+        orderid,
+        ...orderData,
+      },
+      // SUDARSHAN M6.9 (v0.25.0 held review F2): given up as a cancel is, so a change with no
+      // answer is held 150 s from the tap (books/modifyHold.ts), not for as long as the request lives.
+      { timeout: SEND_TIMEOUT_MS }
+    )
     return response.data
   },
 
