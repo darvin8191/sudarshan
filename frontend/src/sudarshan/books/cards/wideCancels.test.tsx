@@ -368,3 +368,94 @@ describe("the wide order book's Cancel of a position's only stop (N14.4)", () =>
     expect(api.cancelOrder.mock.calls).toEqual([['2001']])
   })
 })
+
+/**
+ * v0.25.0 phone review 2, M3: on the wide Order Book a stop waiting for its trigger (the sandbox's
+ * own status in Analyze mode, and Live's once the order's frame was pushed) read "open" with no
+ * Cancel and no Modify; only Cancel All reached it, and Cancel all's warning says to cancel such an
+ * order on its own in Orders. It now reads so, and is working as on the phone's cards: its own
+ * Cancel and Modify, held as theirs are. What Cancel and Modify send is unchanged.
+ */
+describe("the wide order book's stop waiting for its trigger (phone review 2, M3)", () => {
+  const WAITING = { ...STOP, order_status: 'trigger pending' } as Order
+  const rowOf = (orderid: string) =>
+    screen.getByRole('button', { name: `Cancel order ${orderid}` }).closest('tr') as HTMLElement
+
+  it('reads so, and its own Cancel asks and sends the cancel an open order sends', async () => {
+    const tap = user()
+    theme.appMode = 'analyzer'
+    await open(WAITING, LIMIT)
+    expect(within(rowOf('2001')).getByText('waiting for trigger')).toBeVisible()
+    expect(within(rowOf('2001')).queryByText('open')).toBeNull()
+    await tap.click(screen.getByRole('button', { name: 'Cancel order 2001' }))
+    const asked = question('Cancel this order?')
+    expect(asked).toHaveTextContent('SELL 65 NIFTY 25800 PE · Trigger 96.00 · Limit 95.00.')
+    await settled()
+    await tap.click(within(asked).getByRole('button', { name: 'Cancel order' }))
+    await settle()
+    expect(api.cancelOrder.mock.calls).toEqual([['2001']])
+    // Held as the cards hold it (books/sent.ts): its Modify waits, Cancel sent beside its status.
+    expect(within(rowOf('2001')).getByText('Cancel sent')).toBeVisible()
+    expect(
+      screen.getByRole('button', { name: 'Modify order for NIFTY24NOV2625800PE' })
+    ).toBeDisabled()
+  })
+
+  it('its own Modify opens the page’s dialog on it, and sends nothing by itself', async () => {
+    const tap = user()
+    await open(WAITING, LIMIT)
+    await tap.click(screen.getByRole('button', { name: 'Modify order for NIFTY24NOV2625800PE' }))
+    const dialog = screen.getByRole('dialog', { name: /Modify Order/ })
+    expect(dialog).toHaveTextContent('2001')
+    expect(within(dialog).getByLabelText('Trigger Price')).toHaveValue(96)
+    expect(within(dialog).getByLabelText('Price')).toHaveValue(95)
+    await tap.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await settle()
+    expect(api.modifyOrder).not.toHaveBeenCalled()
+    expect(api.cancelOrder).not.toHaveBeenCalled()
+  })
+
+  it('counts for Cancel All, alone too, and the Open filter keeps it', async () => {
+    const tap = user()
+    await open(WAITING, { ...LIMIT, order_status: 'complete' } as Order)
+    expect(screen.getByRole('button', { name: 'Cancel All' })).toBeEnabled()
+    await tap.click(screen.getByRole('button', { name: 'Filters' }))
+    const filters = screen.getByRole('dialog', { name: 'Order Filters' })
+    await tap.click(within(filters).getByRole('button', { name: 'Open' }))
+    await tap.click(within(filters).getByRole('button', { name: 'Done' }))
+    await settle()
+    expect(screen.getByRole('button', { name: 'Cancel order 2001' })).toBeInTheDocument()
+    expect(screen.queryByText('RELIANCE')).toBeNull()
+  })
+})
+
+/**
+ * v0.25.0 phone review 2, L3: an order the sandbox ended at its session's close showed
+ * "cancelled" and no reason anywhere on the wide Order Book; the phone's sheet said why. The reason
+ * is a line under the status, in the row, in the words the sheet uses.
+ */
+describe("the wide order book's ended orders say why (phone review 2, L3)", () => {
+  const ENDED = 'Ended at the close: a day order does not carry to the next session.'
+
+  it('says why the sandbox ended an order, in its row', async () => {
+    theme.appMode = 'analyzer'
+    await open({ ...LIMIT, order_status: 'cancelled', rejection_reason: ENDED } as Order)
+    expect(screen.getByTestId('order-reason')).toHaveTextContent(`Sandbox says: ${ENDED}`)
+    expect(screen.getByTestId('order-reason')).toBeVisible()
+  })
+
+  it('says a broker’s refusal without its code, and nothing for a fill or a working order', async () => {
+    await open(
+      {
+        ...LIMIT,
+        order_status: 'rejected',
+        rejection_reason: 'UDAPI100: Insufficient funds for this order.',
+      } as Order,
+      { ...STOP, orderid: '2003', order_status: 'complete', rejection_reason: 'complete' } as Order,
+      { ...STOP, orderid: '2004' } as Order
+    )
+    expect(screen.getAllByTestId('order-reason').map((line) => line.textContent)).toEqual([
+      'Broker says: Insufficient funds for this order.',
+    ])
+  })
+})

@@ -49,9 +49,12 @@ import { onModeChange, useThemeStore } from '@/stores/themeStore'
 // SUDARSHAN M6.9: on a phone the orders are cards (src/sudarshan/books/cards).
 // SUDARSHAN M5.20 (N10.3): a closing order left with no position behind it, above the orders.
 import { OrdersCoverCard, useOrdersCover } from '@/sudarshan/books/cards/CoverCard'
+// SUDARSHAN v0.25.0 (phone review 2, M3, L3): the cards' status words and reasons, on the table.
+import { orderState } from '@/sudarshan/books/cards/format'
 // SUDARSHAN N14.1 (M5.7): on a phone Modify is a sheet over this page's own form and handler.
 import { ModifySheet } from '@/sudarshan/books/cards/ModifySheet'
 import { OrderCards } from '@/sudarshan/books/cards/OrderCards'
+import { rejectionWords } from '@/sudarshan/books/cards/OrderSheet'
 // SUDARSHAN TD4: the table's Cancel and Cancel All ask first and send once, as the cards do.
 import { useOrderCancels } from '@/sudarshan/books/cards/useOrderCancels'
 // SUDARSHAN: live status, the LTP of working orders, the book re-read (src/sudarshan/books).
@@ -177,6 +180,32 @@ const statusConfig: Record<string, { icon: typeof CheckCircle2; color: string; l
   rejected: { icon: XCircle, color: 'text-[color:var(--down)]', label: 'rejected' },
   cancelled: { icon: XCircle, color: 'text-[color:var(--neutral)]', label: 'cancelled' },
   open: { icon: Clock, color: 'text-[color:var(--warning-text)]', label: 'open' },
+  // SUDARSHAN v0.25.0 (phone review 2, M3): a stop waiting for its trigger is working, and says
+  // so in words; it read "open" (the fallback) with no Cancel and no Modify.
+  'trigger pending': {
+    icon: Clock,
+    color: 'text-[color:var(--warning-text)]',
+    label: 'waiting for trigger',
+  },
+}
+
+/**
+ * SUDARSHAN v0.25.0 (phone review 2, M3): the status filter a row answers to, as the cards' chips
+ * file it (`cards/format.ts`): a stop waiting for its trigger is one of the Open orders.
+ */
+function filterStatus(status: string): string {
+  return orderState(status).filter === 'open' ? 'open' : status
+}
+
+/**
+ * SUDARSHAN v0.25.0 (phone review 2, L3): why a cancelled or refused order ended, as its sheet on
+ * the phone says it (the broker's or the sandbox's words, without an error code), or ''. The
+ * sandbox ends a day order at its session's close and says so; it showed only on the phone.
+ */
+function endedReason(order: Order): string {
+  const filter = orderState(order.order_status).filter
+  if (filter !== 'cancelled' && filter !== 'rejected') return ''
+  return rejectionWords((order as BookOrder).rejection_reason)
 }
 
 // SUDARSHAN (M1.18): the theme's colours instead of Tailwind's fixed palette,
@@ -243,7 +272,7 @@ export default function OrderBook() {
     const filtered =
       statusFilter.length === 0
         ? orders
-        : orders.filter((order) => statusFilter.includes(order.order_status))
+        : orders.filter((order) => statusFilter.includes(filterStatus(order.order_status)))
 
     // 2. Sort Logic
     return [...filtered].sort((a, b) => {
@@ -559,7 +588,9 @@ export default function OrderBook() {
     }
   }
 
-  const openOrders = orders.filter((o) => o.order_status === 'open')
+  // SUDARSHAN v0.25.0 (phone review 2, M3): every working order, a stop waiting for its trigger
+  // included, as the cards count them: Cancel All was off with only such a stop working.
+  const openOrders = orders.filter((o) => orderState(o.order_status).working)
 
   const FilterChip = ({ status, label }: { status: string; label: string }) => (
     <Button
@@ -895,7 +926,11 @@ export default function OrderBook() {
                       {sortedAndFilteredOrders.map((order, index) => {
                         const status = statusConfig[order.order_status] || statusConfig.open
                         const StatusIcon = status.icon
-                        const canCancel = order.order_status === 'open'
+                        // SUDARSHAN v0.25.0 (phone review 2, M3): the cards' working test (open,
+                        // or a stop waiting for its trigger); Cancel and Modify are unchanged.
+                        const canCancel = orderState(order.order_status).working
+                        // SUDARSHAN v0.25.0 (phone review 2, L3): why it ended, in the row.
+                        const reason = endedReason(order)
 
                         return (
                           <TableRow key={`${order.orderid}-${index}`}>
@@ -943,13 +978,28 @@ export default function OrderBook() {
                               </TableCell>
                             )}
                             <TableCell className="font-mono text-xs">{order.orderid}</TableCell>
-                            <TableCell>
+                            {/* SUDARSHAN v0.25.0 (phone review 2, L4): the lines under the status
+                                wrap in a column of their own width; "Not confirmed: ..." on one
+                                line pushed Cancel and Modify out of the table's box at 1366. */}
+                            <TableCell className="whitespace-normal">
                               {/* SUDARSHAN L4 (v0.17.0 review): a cancel on its way, as the cards say it. */}
-                              <div className="flex flex-col items-start gap-1">
-                                <div className={cn('flex items-center gap-1', status.color)}>
-                                  <StatusIcon className="h-4 w-4" />
+                              <div className="flex max-w-[12rem] flex-col items-start gap-1">
+                                {/* The icon beside the first line when a narrow column wraps the words. */}
+                                <div className={cn('flex items-start gap-1', status.color)}>
+                                  <StatusIcon className="mt-0.5 h-4 w-4 shrink-0" />
                                   <span className="text-sm">{status.label}</span>
                                 </div>
+                                {reason && (
+                                  <span
+                                    data-testid="order-reason"
+                                    className="text-xs leading-snug [overflow-wrap:anywhere] text-[color:var(--text-secondary)]"
+                                  >
+                                    <span className="font-semibold">
+                                      {appMode === 'analyzer' ? 'Sandbox' : 'Broker'} says:
+                                    </span>{' '}
+                                    {reason}
+                                  </span>
+                                )}
                                 {cancels.mark(order.orderid)}
                               </div>
                             </TableCell>

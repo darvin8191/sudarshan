@@ -410,6 +410,8 @@ function OrderSheet({
       }}
       title={named.title}
       description={named.detail}
+      // v0.25.0 (phone review 2, L7): two lines where one would cut the contract beside the chip.
+      wrap
       aside={
         <div className="pt-2.5">
           <StatusChip state={status} />

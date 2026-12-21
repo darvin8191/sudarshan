@@ -816,6 +816,9 @@ function OrderSheet({
       }}
       title={named.title}
       description={named.detail}
+      // v0.25.0 (phone review 2, L7): two lines where one would cut the contract beside the
+      // chip ("NIFTY 259..." at 320 x 640 with Larger text, the strike lost).
+      wrap
       aside={
         <div className="pt-2.5">
           <StatusChip state={state} />
