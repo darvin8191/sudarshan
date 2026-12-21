@@ -521,7 +521,12 @@ Orders in Analyze mode only, except check 13; each goes to the Sandbox once.
   and pass in CI), the gthread suite's 1,506, upstream's order tests (1,247) and eventlet tests
   (37, none skipped), the listed upstream tests (1,103) and 10,790 screen tests in 751 files;
   the type check, Biome's lint and ruff are clean. Besides this stanza and v0.25.0 in the release
-  column of seven STATUS rows, it changed nothing.
+  column of eight STATUS rows, it changed one thing, found by its CI run: the TRINETRA view's
+  service now closes its database before it lets go of it at a stop. A notice it was telling as
+  the stop came (a stale spell, say) had its line in the notice file, but the service's note of
+  what it had told was lost; a restart told nothing twice (the line's id was already there), and
+  one test met that moment now that the line is synced to the disk first. A test holds the
+  service at that moment.
 
 ## v0.24.0 (14 Dec 2026)
 

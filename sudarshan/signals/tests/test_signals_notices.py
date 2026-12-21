@@ -173,3 +173,52 @@ def test_the_service_records_a_stale_spell_in_its_spool(tmp_path):
     (event,) = events.read_events(spool)
     assert event.kind == "signals_stale" and event.fact("since") == str(at(10, 0) // 1000)
     assert svc.notice_memory["silent_since"] == at(10, 0)
+
+
+def test_a_stop_while_a_notice_is_told_keeps_what_was_told(tmp_path, monkeypatch):
+    """The stop lands while the store's thread is telling a notice (v0.25.0 release CI: the test
+    above stopped the service as soon as the spool existed, and the spool's line is now synced to
+    the disk before the record returns). The service let go of its store before that thread was
+    done, so the memory write after the line (``Service._tell``) raised on the thread, unlogged,
+    and what was told was lost. Here the thread is held right after the line until the stop is
+    closing the store: the memory must still be written, and the line be there once."""
+    import threading
+
+    from sudarshan.signals.store import SignalsStore
+
+    told, closing = threading.Event(), threading.Event()
+    real_tell, real_close = notices.tell, SignalsStore.close
+
+    def tell(*args, **kwargs):
+        said = real_tell(*args, **kwargs)
+        told.set()
+        closing.wait(10)  # the line is in the spool; go on only once the stop closes the store
+        return said
+
+    def close(store):
+        closing.set()
+        real_close(store)
+
+    monkeypatch.setattr(notices, "tell", tell)
+    monkeypatch.setattr(SignalsStore, "close", close)
+    port = free_port()
+    box = Box(tmp_path / "in")
+    svc = Service(settings_for(tmp_path, port), KEYS, hooks={}, jobs={}, letterbox=box.reader,
+                  scan_s=0.02, setup_every_s=0.05)  # fmt: skip
+    clock = {"now": at(10, 0) + 500}
+    svc.clock = lambda: clock["now"]
+    box.drop(document(at=at(10, 0)), written_ms=at(10, 0))
+    spool = tmp_path / "state" / c.EVENTS_FILE
+
+    async def scenario():
+        task = asyncio.create_task(svc.run())
+        await until(lambda: svc.last is not None)
+        clock["now"] = at(10, 17)
+        await until(told.is_set)
+        svc.stop()
+        await asyncio.wait_for(task, 20)
+
+    asyncio.run(scenario())
+    assert closing.is_set()
+    assert [event.kind for event in events.read_events(spool)] == ["signals_stale"]
+    assert svc.notice_memory == {"silent_since": at(10, 0), "quiet_day": None, "format_day": None}

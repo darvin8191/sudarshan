@@ -251,12 +251,17 @@ class Service:
             self._set_state("stopping")
             await cancel_and_wait(api_task, *self._tasks.values())
             await self.api.close()
-            store, self.store = self.store, None
+            # v0.25.0 release: closed before it is let go. Closing waits for the work on the
+            # store's thread, and that work can still need it: a notice told as the stop came
+            # writes what was told after its line (`_tell`), and with the store let go first that
+            # write raised on the thread, unlogged, and the memory was lost.
+            store = self.store
             if store is not None:
                 try:
                     store.close()
                 except Exception:
                     log.exception("the TRINETRA view's store did not close cleanly")
+            self.store = None
             log.info("stopped")
 
     async def _open(self) -> None:
