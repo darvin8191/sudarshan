@@ -102,10 +102,14 @@ class SquareOffManager:
 
             # SUDARSHAN v0.25.0: every working order ends with its session, as a
             # day order does at the exchange (sudarshan/books/sandbox_day.py).
-            # Before step 1b, so an expiring contract's order ends with its reason.
-            from sudarshan.books.sandbox_day import end_day_orders
+            # Before step 1b, so an expiring contract's order ends with its reason;
+            # guarded on its own, so the square-off below runs whatever happens here.
+            try:
+                from sudarshan.books.sandbox_day import end_day_orders
 
-            cancelled_count += end_day_orders(now)
+                cancelled_count += end_day_orders(now)
+            except Exception as e:
+                logger.exception(f"Error ending the day's orders: {e}")
 
             # Step 1b: Cancel open orders on expired F&O contracts. Expired
             # POSITIONS are settled by position_manager, but an unfilled

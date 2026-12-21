@@ -1609,10 +1609,14 @@ def catchup_missed_settlements():
     """
     try:
         # SUDARSHAN v0.25.0: orders an earlier session left working end first, as
-        # day orders (sudarshan/books/sandbox_day.py), before anything can fill them.
-        from sudarshan.books.sandbox_day import end_day_orders
+        # day orders (sudarshan/books/sandbox_day.py), before anything can fill them;
+        # guarded on its own, so the settlements below run whatever happens here.
+        try:
+            from sudarshan.books.sandbox_day import end_day_orders
 
-        end_day_orders()
+            end_day_orders()
+        except Exception as e:
+            logger.exception(f"Error ending orders left from earlier sessions: {e}")
 
         # First, clean up expired F&O contracts
         # This is important to do first so users don't see stale contracts

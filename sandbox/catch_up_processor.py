@@ -424,10 +424,14 @@ def _run_catch_up_tasks():
         logger.info("Running catch-up tasks after master contract download...")
 
         # SUDARSHAN v0.25.0: orders an earlier session left working end first, as
-        # day orders (sudarshan/books/sandbox_day.py), before anything can fill them.
-        from sudarshan.books.sandbox_day import end_day_orders
+        # day orders (sudarshan/books/sandbox_day.py), before anything can fill them;
+        # guarded on its own, so the catch-ups below run whatever happens here.
+        try:
+            from sudarshan.books.sandbox_day import end_day_orders
 
-        end_day_orders()
+            end_day_orders()
+        except Exception as e:
+            logger.exception(f"Error ending orders left from earlier sessions: {e}")
 
         # Run MIS square-off catch-up (stale overnight positions)
         catch_up_mis_squareoff()

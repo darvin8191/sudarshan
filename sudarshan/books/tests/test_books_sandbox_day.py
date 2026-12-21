@@ -601,6 +601,59 @@ def test_orders_left_from_earlier_sessions_end_once_at_start(sandbox, monkeypatc
         assert _rows() == again
 
 
+def test_a_failing_day_end_never_stops_the_square_off_or_the_other_catch_ups(
+    sandbox, monkeypatch, only_the_day_end
+):
+    """Each hook sits inside a larger step: the sweep's MIS square-off, and the catch-ups after
+    it. A day end that breaks leaves them running, and the next sweep ends the order."""
+    from database.sandbox_db import SandboxPositions, db_session
+    from sandbox import catch_up_processor, position_manager
+    from sandbox.fund_manager import FundManager
+    from sudarshan.books import sandbox_day
+
+    day_order = _seed("SBIN", "NSE", at("2026-12-14 10:00"), quantity=10)
+    assert FundManager(USER).block_margin(Decimal("1600.00"), "MIS position")[0]
+    db_session.add(
+        SandboxPositions(
+            user_id=USER,
+            symbol="SBIN",
+            exchange="NSE",
+            product="MIS",
+            quantity=10,
+            average_price=Decimal("800.00"),
+            ltp=Decimal("800.00"),
+            pnl=Decimal("0.00"),
+            pnl_percent=Decimal("0.00"),
+            accumulated_realized_pnl=Decimal("0.00"),
+            today_realized_pnl=Decimal("0.00"),
+            margin_blocked=Decimal("1600.00"),
+        )
+    )
+    db_session.commit()
+    db_session.remove()
+
+    def broken(now=None):
+        raise RuntimeError("the day end broke")
+
+    real = sandbox_day.end_day_orders
+    monkeypatch.setattr(sandbox_day, "end_day_orders", broken)
+    _sweep(monkeypatch, at("2026-12-14 15:31"))
+    held = SandboxPositions.query.filter_by(user_id=USER, symbol="SBIN", product="MIS").first()
+    assert held.quantity == 0  # squared off all the same
+    db_session.remove()
+    assert _order(day_order)[0] == "open"
+    ran: list[str] = []
+    monkeypatch.setattr(catch_up_processor, "catch_up_mis_squareoff", lambda: ran.append("mis"))
+    monkeypatch.setattr(position_manager, "cleanup_expired_contracts", lambda: ran.append("expiry"))
+    catch_up_processor.run_catch_up_tasks()
+    position_manager.catchup_missed_settlements()
+    assert ran == ["mis", "expiry"]
+
+    monkeypatch.setattr(sandbox_day, "end_day_orders", real)
+    _sweep(monkeypatch, at("2026-12-14 15:32"))
+    assert _order(day_order)[:2] == ("cancelled", REASON)
+
+
 # -- The decision itself ------------------------------------------------------------------------
 
 
