@@ -34,7 +34,9 @@ EXIT_ALL_NOT_SENT_TITLE = "Exit all not sent"
 POSITION_NOT_CLOSED = "Position not closed"
 POSITION_CLOSE_NOT_CONFIRMED = "Position close not confirmed"
 CANCEL_ALL_NOT_ALL_CANCELLED = "Cancel all did not cancel every order"
-NO_OPEN_ORDERS = "No open orders to cancel"
+#: v0.25.0 review 2, L5: the sandbox's and the Orders page's words, as a title ("No open orders
+#: to cancel" before).
+NO_WORKING_ORDERS = "No working orders to cancel"
 
 #: The strategy name blueprints/orders.py gives the app's own Exit of one position, in both modes.
 APP_EXIT_STRATEGY = "UI Exit Position"
@@ -182,7 +184,7 @@ def alert_template(
         ):
             return f"*{CANCEL_ALL_NOT_ALL_CANCELLED}*\n{{details}}"
         if not _count(response.get("canceled_orders")):
-            return f"*{NO_OPEN_ORDERS}*\n{{details}}"
+            return f"*{NO_WORKING_ORDERS}*\n{{details}}"
     if _not_sent(order_type, response):  # M5.13: refused by the risk settings, never "Placed"
         return f"*{NOT_SENT_TITLES[order_type]}*\n{{details}}"
     return template

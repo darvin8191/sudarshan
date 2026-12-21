@@ -368,12 +368,14 @@ def test_with_the_switch_on_an_after_market_order_is_cancelled(world, monkeypatc
     assert "skipped_orders" not in answer["body"]
 
 
-def test_with_nothing_working_the_answer_is_as_before(world, monkeypatch, client):
+def test_with_nothing_working_the_answer_says_so_in_the_sandboxs_words(world, monkeypatch, client):
+    """The answer is as before but for its sentence (v0.25.0 review 2, L5): "No open orders
+    to cancel" became the sandbox's and the toast's "No working orders to cancel."."""
     world.book[:] = [r for r in world.book if not _shown_open(r)]
     for state in ("off", "on"):
         assert route_answer(world, monkeypatch, client, state) == {
             "code": 200,
-            "body": {"status": "info", "message": "No open orders to cancel"},
+            "body": {"status": "info", "message": "No working orders to cancel."},
         }
 
 

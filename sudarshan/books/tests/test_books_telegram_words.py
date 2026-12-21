@@ -349,7 +349,7 @@ def test_a_cancel_all_reason_keeps_its_markdown_characters_whole(alerts):
     [
         (
             {"status": "success", "canceled_orders": [], "failed_cancellations": []},
-            "*No open orders to cancel*",
+            "*No working orders to cancel*",
             "Cancelled: 0 orders",
         ),
         (

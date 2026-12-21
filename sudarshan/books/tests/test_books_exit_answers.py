@@ -1103,10 +1103,11 @@ def test_cancel_all_that_was_refused_says_so(client, monkeypatch):
 
 def test_cancel_all_with_none_open_says_there_were_none(client, monkeypatch):
     # 58422ca answered this "Successfully canceled 0 orders", and gave "No open orders to
-    # cancel" to a Cancel all whose every cancel had failed.
+    # cancel" to a Cancel all whose every cancel had failed. v0.25.0 review 2, L5: in the
+    # sandbox's and the toast's words.
     assert _cancel_all(client, monkeypatch, []) == (
         200,
-        {"status": "info", "message": "No open orders to cancel"},
+        {"status": "info", "message": "No working orders to cancel."},
     )
 
 

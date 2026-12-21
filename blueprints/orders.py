@@ -832,8 +832,9 @@ def cancel_all_orders_ui():
                     502 if response_data.get("not_confirmed_cancellations") else 400
                 )
             # SUDARSHAN v0.25.0: nothing cancelled while orders still work is not "none open".
+            # Review 2, L5: the sandbox's and the toast's words ("No open orders to cancel").
             if canceled_count == 0 and not response_data.get("skipped_orders"):
-                return jsonify({"status": "info", "message": "No open orders to cancel"}), 200
+                return jsonify({"status": "info", "message": "No working orders to cancel."}), 200
             if canceled_count == 0:
                 return jsonify(
                     _with_skipped(
