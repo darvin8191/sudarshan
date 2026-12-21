@@ -141,6 +141,9 @@ def cancel_all_orders_with_auth(
         # gone (no usable answer); they stay among the failed for every other reader. None
         # there says the orders could not be read at all, so nothing was cancelled.
         not_confirmed = answered[2] if len(answered) > 2 else []
+        # SUDARSHAN v0.25.0: what else a broker that can tell says (Upstox: the orders its order
+        # book shows working that were sent no cancel, and each refusal in Upstox's own words).
+        told = answered[3] if len(answered) > 3 and isinstance(answered[3], dict) else {}
     except BrokerBusyError as e:
         # Refused before it was sent: the broker's request queue was longer
         # than a caller may wait under the gthread worker. Never raised under
@@ -199,6 +202,9 @@ def cancel_all_orders_with_auth(
     }
     if not_confirmed:
         response_data["not_confirmed_cancellations"] = not_confirmed  # SUDARSHAN M6.9
+    for name in ("skipped_orders", "refusals"):  # SUDARSHAN v0.25.0: only when there are any
+        if told.get(name):
+            response_data[name] = list(told[name])
 
     bus.publish(AllOrdersCancelledEvent(
         mode="live", api_type=API_TYPE,

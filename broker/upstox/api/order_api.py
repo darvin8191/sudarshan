@@ -27,6 +27,7 @@ from database.auth_db import get_auth_token
 from database.token_db import get_br_symbol, get_symbol, get_token
 from sudarshan.books import (
     add_sizing,  # SUDARSHAN M12.1 (A7): the Automation intake's adds, sized from the fills
+    cancel_all_flag,  # SUDARSHAN v0.25.0: Cancel all takes every order the book shows open, if on
     exit_guard,  # SUDARSHAN M6.9: an Exit all's exits, noted
     fills,
     lag_flag,  # SUDARSHAN M6.9 (GA1.2): a reversal the positions row hides
@@ -1504,9 +1505,13 @@ def close_all_positions(current_api_key, auth):
         return {"status": "error", "message": "Failed to close all positions"}, 500
 
 
-def cancel_order(orderid, auth):
+def cancel_order(orderid, auth, keep_words=False):
     """
     Cancels a specific order by its ID.
+
+    SUDARSHAN v0.25.0: ``keep_words`` (only Cancel all passes it, with its switch on) keeps
+    Upstox's own words for a refusal under ``upstox_words``; the request and the rest of the
+    answer are the same.
     """
     logger.debug(f"Attempting to cancel order ID: {orderid}")
     try:
@@ -1532,7 +1537,10 @@ def cancel_order(orderid, auth):
             logger.error(
                 f"Failed to cancel order {orderid}: {error_msg} | Response: {response_data}"
             )
-            return {"status": "error", "message": error_msg}, 400
+            refused = {"status": "error", "message": error_msg}
+            if keep_words:  # SUDARSHAN v0.25.0: Upstox's error body has no top-level message
+                refused["upstox_words"] = _upstox_words(response_data)
+            return refused, 400
 
     except BrokerBusyError as exc:
         return {"status": "error", "message": str(exc)}, 429
@@ -1684,9 +1692,49 @@ def cancel_every_open_order_api(auth):
     return result["cancelled"], result["not_confirmed"]
 
 
+def _shown_open(order):
+    """SUDARSHAN v0.25.0: whether the order book shows this Upstox row as open (working), by the
+    mapping's own statuses (broker/upstox/mapping/order_data._OPEN_STATUSES), never a copy."""
+    return normalize_order_status(order.get("status")) == "open"
+
+
+def _upstox_words(body):
+    """SUDARSHAN v0.25.0: Upstox's own words in an error body, without its error codes. Its
+    ``errors`` carry them, with no top-level message (``_extract_error``); empty when it gave none."""
+    if not isinstance(body, dict):
+        return ""
+    errors = body.get("errors")
+    said = [
+        str(error["message"])
+        for error in (errors if isinstance(errors, list) else [])
+        if isinstance(error, dict) and error.get("message")
+    ]
+    if not said and body.get("message"):
+        said = [str(body["message"])]
+    return " ".join(_ERROR_CODE.sub("", "; ".join(said)).split())
+
+
+#: SUDARSHAN v0.25.0: the words for a cancel Upstox refused without saying why.
+CANCEL_REFUSED_NO_REASON = "Upstox refused this cancel and gave no reason."
+
+
+def _cancel_refused_words(answer):
+    """SUDARSHAN v0.25.0: why one of Cancel all's cancels was not done, in words a trader reads:
+    Upstox's own for its refusal, or the order pacer's sentence for one never sent (its 429)."""
+    answer = answer if isinstance(answer, dict) else {}
+    said = answer["upstox_words"] if "upstox_words" in answer else _refusal_words(answer)
+    return said or CANCEL_REFUSED_NO_REASON
+
+
 def cancel_all_orders_api(data, auth):
     """
     Cancels all open and trigger-pending orders.
+
+    SUDARSHAN v0.25.0: with SUDARSHAN_CANCEL_ALL_EVERY_OPEN on (sudarshan/books/cancel_all_flag.py)
+    it cancels every order the order book shows as open instead, one cancel each as before, and
+    names each refusal in Upstox's own words. Either way a fourth item names the orders the book
+    shows as open that were sent no cancel, when there are any (read by
+    services/cancel_all_order_service.py).
     """
     logger.debug("Attempting to cancel all open orders.")
     try:
@@ -1699,14 +1747,30 @@ def cancel_all_orders_api(data, auth):
             # orders" (services/cancel_all_order_service.py answers that nothing was cancelled).
             return [], [], None
 
-        orders_to_cancel = [
-            order
+        every_open = cancel_all_flag.every_open()  # SUDARSHAN v0.25.0
+        if every_open:
+            orders_to_cancel = [
+                order for order in order_book_response.get("data", []) if _shown_open(order)
+            ]
+        else:
+            orders_to_cancel = [
+                order
+                for order in order_book_response.get("data", [])
+                if order.get("status") in ["open", "trigger pending"]
+            ]
+        # SUDARSHAN v0.25.0: the orders the order book shows as open that get no cancel here (an
+        # after-market order, one being placed or changed), so the answer can say they still work.
+        taken = {id(order) for order in orders_to_cancel}
+        skipped = [
+            str(order["order_id"])
             for order in order_book_response.get("data", [])
-            if order.get("status") in ["open", "trigger pending"]
+            if id(order) not in taken and order.get("order_id") and _shown_open(order)
         ]
 
         if not orders_to_cancel:
             logger.debug("No open orders to cancel.")
+            if skipped:  # SUDARSHAN v0.25.0
+                return [], [], [], {"skipped_orders": skipped}
             return [], []
 
         logger.debug(
@@ -1714,10 +1778,14 @@ def cancel_all_orders_api(data, auth):
         )
         canceled_orders, failed_cancellations = [], []
         not_confirmed = []  # SUDARSHAN M6.9
+        refusals = []  # SUDARSHAN v0.25.0: with the switch on, why each refused one was not done
 
         for order in orders_to_cancel:
             orderid = order["order_id"]
-            cancel_response, status_code = cancel_order(orderid, auth)
+            if every_open:  # SUDARSHAN v0.25.0: the same cancel, keeping Upstox's words
+                cancel_response, status_code = cancel_order(orderid, auth, keep_words=True)
+            else:
+                cancel_response, status_code = cancel_order(orderid, auth)
             if status_code == 200:
                 canceled_orders.append(orderid)
             else:
@@ -1725,12 +1793,21 @@ def cancel_all_orders_api(data, auth):
                 # SUDARSHAN M6.9: a cancel with no usable answer may still have gone.
                 if isinstance(cancel_response, dict) and cancel_response.get("not_confirmed"):
                     not_confirmed.append(orderid)
+                elif every_open:  # SUDARSHAN v0.25.0
+                    refusals.append(
+                        {"orderid": str(orderid), "message": _cancel_refused_words(cancel_response)}
+                    )
 
         logger.debug(
             f"Canceled {len(canceled_orders)} orders. Failed to cancel {len(failed_cancellations)} orders."
         )
         # SUDARSHAN M6.9: which of the failed ones are not confirmed rather than refused
         # (services/cancel_all_order_service.py reads a third list when a broker gives one).
+        # SUDARSHAN v0.25.0: and a fourth item, only when there is something in it.
+        told = {"skipped_orders": skipped, "refusals": refusals}
+        if skipped or refusals:
+            told = {name: listed for name, listed in told.items() if listed}
+            return canceled_orders, failed_cancellations, not_confirmed, told
         return canceled_orders, failed_cancellations, not_confirmed
 
     except BrokerBusyError:
