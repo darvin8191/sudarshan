@@ -25,7 +25,7 @@ from candles_fakes import (
     weekdays_before,
 )
 
-from sudarshan.alerts.market import clock, engine, spec, words
+from sudarshan.alerts.market import check, clock, engine, sessions, spec, words
 from sudarshan.alerts.market.kinds import indicator
 
 VECTORS = json.loads((Path(__file__).parent / "vectors" / "indicators.json").read_text("utf-8"))
@@ -69,6 +69,30 @@ def test_a_crossing_vector(case):
     got = [[fire.candle, ways[fire.direction], round(fire.figure[1] / times, 4),
             round(fire.figure[2] / times, 4)] for fire in day.fires]  # fmt: skip
     assert got == case["fires"]
+
+
+@pytest.mark.parametrize("case", VECTORS["cross"], ids=[v["id"] for v in VECTORS["cross"]])
+def test_a_crossing_vector_as_a_recording(case):
+    """The replay check over the same day, its own timer closing the candles, given the candles
+    before it: the same crossings."""
+    names = ("what", "direction", "length", "slow", "level")
+    one = alert({name: case[name] for name in names if name in case})
+    count, close = case["history"]
+    ticks = []
+    for n, price in enumerate(case["today"]):
+        when = at(9, 15) + n * 15 * MIN
+        for second, seen in ((5, price + 3), (400, price - 3), (890, price)):
+            now = when + second * 1000
+            ticks.append((KEY, now, {"key": KEY, "ltp": seen, "ltt": now, "ltq": len(ticks) + 1,
+                                     "ts_recv": now}))  # fmt: skip
+    found = sessions.sessions_of(DAY, trading_day=True)
+    reads = {(KEY, 15): read(minute_rows(15, [close] * count), minutes=15)}
+    told, _ = check.judge_day(ticks, [one], DAY, found=found, previous=20261207, reads=reads)
+    fires = [item.fire for item in told if item.fire is not None]
+    assert [(f.candle, f.direction) for f in fires] == [
+        (n, {"up": 1, "down": -1}[way]) for n, way, *_ in case["fires"]]  # fmt: skip
+    blind, _ = check.judge_day(ticks, [one], DAY, found=found, previous=20261207)
+    assert [item for item in blind if item.fire is not None] == []  # with no history: never told
 
 
 def test_nothing_is_judged_inside_the_candle():

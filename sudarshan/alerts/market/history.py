@@ -81,13 +81,20 @@ def volumes(rows, today: date) -> tuple[int, ...]:
 async def read(client: httpx.AsyncClient, base_url: str, api_key: str, symbol: str, exchange: str,
                today: date) -> tuple[int, ...]:  # fmt: skip
     """One instrument's earlier daily volumes. Raises Unreadable."""
+    found = await rows(client, base_url, api_key, symbol, exchange, "D",
+                       today - timedelta(days=SPAN_DAYS), today - timedelta(days=1))  # fmt: skip
+    return volumes(found, today)
+
+
+async def rows(client: httpx.AsyncClient, base_url: str, api_key: str, symbol: str, exchange: str,
+               interval: str, start: date, end: date):  # fmt: skip
+    """The route's rows as they came, both days included. Raises Unreadable."""
     url = base_url.rstrip("/") + PATH
     refused = loopback.refusal(url)
     if refused:
         raise Unreadable(f"the API key is not sent: {refused}")
-    body = {"apikey": api_key, "symbol": symbol, "exchange": exchange, "interval": "D",
-            "start_date": (today - timedelta(days=SPAN_DAYS)).isoformat(),
-            "end_date": (today - timedelta(days=1)).isoformat()}  # fmt: skip
+    body = {"apikey": api_key, "symbol": symbol, "exchange": exchange, "interval": interval,
+            "start_date": start.isoformat(), "end_date": end.isoformat()}  # fmt: skip
     try:
         answer = await client.post(url, json=body, timeout=TIMEOUT_S)
         payload = answer.json()
@@ -98,7 +105,7 @@ async def read(client: httpx.AsyncClient, base_url: str, api_key: str, symbol: s
     if answer.status_code != 200 or not isinstance(payload, dict) or payload.get(
             "status") != "success":  # fmt: skip
         raise Unreadable("OpenAlgo answered without the history")
-    return volumes(payload.get("data"), today)
+    return payload.get("data")
 
 
 class Pace:
