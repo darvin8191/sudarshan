@@ -1,6 +1,6 @@
 import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, ChevronDown, Info, LoaderCircle, Search } from 'lucide-react'
-import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import {
   type AlertDraft,
@@ -44,6 +44,19 @@ import { describe, isIndex } from '@/sudarshan/watchlist/rows'
 import { toast } from '@/utils/toast'
 import { PriceLine } from './AlertCard'
 import { NO_ANSWER_HOLD_MS, noteDropped } from './actions'
+import {
+  BOX,
+  CANDLES,
+  Choices,
+  FIELD,
+  Field,
+  FieldError,
+  FREQUENCIES,
+  LEGEND,
+  SELECT,
+  WAITS,
+  waitWords,
+} from './fields'
 import {
   contractOf,
   deltaInRange,
@@ -297,29 +310,6 @@ const TIME_FREQUENCIES: Array<{ value: Frequency; label: string }> = [
   { value: 'once', label: 'Once' },
 ]
 const OPS = Object.entries(OP_WORDS).map(([value, label]) => ({ value: value as PriceOp, label }))
-export const FREQUENCIES: Array<{ value: Frequency; label: string }> = [
-  { value: 'once', label: 'Once' },
-  { value: 'per_candle', label: 'Once per candle' },
-  { value: 'at_close', label: 'At candle close' },
-  { value: 'every_time', label: 'Every time' },
-]
-export const CANDLES: Array<{ value: Candle; label: string }> = [
-  { value: 1, label: '1 min' },
-  { value: 5, label: '5 min' },
-  { value: 15, label: '15 min' },
-  { value: 30, label: '30 min' },
-  { value: 60, label: '60 min' },
-  { value: 'day', label: 'Day' },
-]
-export const WAITS = [0, 60, 300, 900, 1800, 3600]
-
-export function waitWords(seconds: number): string {
-  if (seconds === 0) return 'No wait'
-  if (seconds % 3600 === 0) return seconds === 3600 ? '1 hour' : `${seconds / 3600} hours`
-  if (seconds % 60 === 0) return `${seconds / 60} min`
-  return `${seconds} s`
-}
-
 /** The day today in India, YYYY-MM-DD, the earliest end date. */
 export function istToday(): string {
   return new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10)
@@ -400,149 +390,6 @@ const MORE_FIELDS: ReadonlySet<string> = new Set([
   'channels',
   'note',
 ])
-
-export const FIELD = 'flex flex-col gap-1.5'
-export const LEGEND = 'pb-1 text-xs font-semibold text-[color:var(--text-secondary)]'
-export const BOX = 'h-12 text-base'
-export const SELECT =
-  'h-12 w-full rounded-md border border-input bg-card px-3 text-base outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50'
-
-/**
- * A narrow form (under 20rem: 320 px, or Larger text) puts a long set of choices in one row that
- * scrolls sideways, as a broker app's chips do, so the fields under it are on the screen as the
- * form opens (v0.24.0 phone review L4: the nine kinds took three or four rows there).
- */
-const ONE_ROW = cn(
-  '@max-[20rem]:flex-nowrap @max-[20rem]:overflow-x-auto',
-  // Its right edge fades, so the choices past it read as there to scroll to.
-  '@max-[20rem]:[mask-image:linear-gradient(to_left,transparent,black_1.5rem)]'
-)
-const ONE_ROW_CHOICE = '@max-[20rem]:shrink-0 @max-[20rem]:grow-0'
-
-/** A row of choices: one pressed; one that cannot be had is off, and says why under the row. */
-export function Choices<T extends string | number>({
-  legend,
-  value,
-  options,
-  onPick,
-  error,
-  oneRow = false,
-}: {
-  legend: string
-  value: T
-  options: Array<{ value: T; label: string; off?: string }>
-  onPick: (value: T) => void
-  error?: ReactNode
-  /** In one row that scrolls sideways on a narrow form (`ONE_ROW`). */
-  oneRow?: boolean
-}) {
-  const reasons = [...new Set(options.map((option) => option.off).filter(Boolean))]
-  return (
-    // A fieldset is as wide as its content unless told otherwise: one row would widen the form.
-    <fieldset className={cn(FIELD, oneRow && 'min-w-0')}>
-      <legend className={LEGEND}>{legend}</legend>
-      <div
-        className={cn(
-          'flex flex-wrap gap-1 rounded-[0.875rem] bg-[color:var(--surface-2)] p-1',
-          oneRow && ONE_ROW
-        )}
-      >
-        {options.map((option) => {
-          const on = option.value === value
-          return (
-            <button
-              key={String(option.value)}
-              type="button"
-              aria-pressed={on}
-              disabled={option.off !== undefined}
-              onClick={() => onPick(option.value)}
-              className={cn(
-                // At least 48 dp wide too: "IV" alone was 38 px at 320 (v0.22.0 phone review M3).
-                'flex min-h-12 min-w-12 grow items-center justify-center rounded-[0.6875rem] px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50',
-                oneRow && cn(ONE_ROW_CHOICE, 'whitespace-nowrap'),
-                on
-                  ? 'border border-primary bg-card font-bold text-primary shadow-[var(--shadow-card)]'
-                  : 'font-semibold text-[color:var(--text-secondary)]'
-              )}
-            >
-              {option.label}
-            </button>
-          )
-        })}
-      </div>
-      {reasons.map((reason) => (
-        <p
-          key={reason}
-          className="flex items-start gap-1.5 text-xs font-medium text-muted-foreground"
-        >
-          <Info aria-hidden="true" className="mt-px size-3.5 shrink-0" />
-          {reason}
-        </p>
-      ))}
-      {error}
-    </fieldset>
-  )
-}
-
-/** A field: its label, for its control alone, then what is said under it. */
-export function Field({
-  id,
-  label,
-  children,
-  after,
-  beside = false,
-}: {
-  id: string
-  label: string
-  children: ReactNode
-  after?: ReactNode
-  /**
-   * On a narrow form (under 20rem) the label stands beside its control, not above it, so the
-   * price alert's fields are all on the screen as the form opens (v0.24.0 phone review L4).
-   */
-  beside?: boolean
-}) {
-  if (!beside) {
-    return (
-      <div className={FIELD}>
-        <label htmlFor={id} className={LEGEND}>
-          {label}
-        </label>
-        {children}
-        {after}
-      </div>
-    )
-  }
-  return (
-    <div className={FIELD}>
-      <div className="flex flex-col gap-1.5 @max-[20rem]:flex-row @max-[20rem]:items-center @max-[20rem]:gap-3">
-        <label
-          htmlFor={id}
-          className={cn(LEGEND, '@max-[20rem]:w-20 @max-[20rem]:shrink-0 @max-[20rem]:pb-0')}
-        >
-          {label}
-        </label>
-        <div className="min-w-0 flex-1">{children}</div>
-      </div>
-      {after}
-    </div>
-  )
-}
-
-/** A field's own error from the answer: the server's sentence, with a mark beside it. */
-export function FieldError({ id, text }: { id: string; text: string | null }) {
-  if (!text) return null
-  return (
-    <p
-      id={id}
-      role="alert"
-      className="flex items-start gap-1.5 text-sm font-semibold text-[color:var(--down)]"
-    >
-      <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-      {text}
-    </p>
-  )
-}
 
 /**
  * The form for a new alert, or for one already set (M10.3), in a sheet: the instrument, the kind
