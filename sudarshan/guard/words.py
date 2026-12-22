@@ -449,12 +449,19 @@ def ks_orders_cancelled(count: int, before: dict) -> str:
     return said + "."
 
 
-def ks_gtts_cancelled(cancelled: int, failed: int) -> str:
+def ks_gtts_cancelled(cancelled: int, failed: int, unsure: int = 0) -> str:
+    """``failed`` were not cancelled; ``unsure`` of them have no answer from Upstox, so they may
+    have been: never called refused."""
     if not cancelled and not failed:
         return "No GTTs to cancel."
     said = f"{_many(cancelled, 'GTT', 'GTTs')} cancelled."
-    if failed:
-        said += f" {_many(failed, 'GTT', 'GTTs')} could not be cancelled; check GTTs."
+    if failed - unsure > 0:
+        said += f" {_many(failed - unsure, 'GTT', 'GTTs')} could not be cancelled; check GTTs."
+    if unsure:
+        said += (
+            f" {_many(unsure, 'GTT cancel is', 'GTT cancels are')} not confirmed: Upstox did not "
+            "answer in time, so the GTT may be cancelled or may still be waiting. Check GTTs."
+        )
     return said
 
 

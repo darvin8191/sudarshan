@@ -176,7 +176,7 @@ def kill_switch_sentences() -> list[str]:
     out += [words.kill_switch_on_at_send(since) for since in (SINCE, "")]
     out += [words.KS_EXIT_ALL_NOT_RUN, words.KS_RESUMED_LOCKED]
     out += [words.ks_orders_cancelled(n, b) for n in (0, 1, 7) for b in counts[1:]]
-    out += [words.ks_gtts_cancelled(*n) for n in ((0, 0), (1, 0), (2, 1))]
+    out += [words.ks_gtts_cancelled(*n) for n in ((0, 0), (1, 0), (2, 1), (1, 1, 1), (0, 3, 2))]
     out += [words.ks_exit_all("All Open Positions Squared Off"), words.ks_exit_all("")]
     out += [words.ks_swept_again(words.ks_orders_cancelled(1, {}))]
     out += [words.ks_sandbox_orders(n, ok) for n in (0, 1, 3) for ok in (True, False)]
