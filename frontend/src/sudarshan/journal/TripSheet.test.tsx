@@ -565,6 +565,29 @@ describe('what happened', () => {
     )
   })
 
+  it('says TRINETRA’s regime at entry while its view is on, and nothing of it otherwise (J1)', async () => {
+    serve(detail({ context: null }))
+    const off = show()
+    await screen.findByRole('region', { name: 'Result' })
+    expect(screen.queryByTestId('trip-regime')).toBeNull()
+    off.unmount()
+    serve(
+      detail({
+        context: {
+          instrument: 'NIFTY',
+          known: true,
+          label: 'Mark-up',
+          bias: 'bull',
+          confidence: '0.71',
+        },
+      })
+    )
+    show()
+    expect((await screen.findByTestId('trip-regime')).textContent).toBe(
+      'TRINETRA read NIFTY as Mark-up (bullish, confidence 0.71).'
+    )
+  })
+
   it('says a contract that ended at expiry did, and works out no result for it', async () => {
     serve(
       detail({

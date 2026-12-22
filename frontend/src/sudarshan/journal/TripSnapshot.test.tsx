@@ -3,7 +3,7 @@
  * what it shows and when written above it, once for one tap, and in words when it cannot be.
  */
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const api = vi.hoisted(() => ({ data: vi.fn() }))
 vi.mock('./api', async (importOriginal) => ({
@@ -32,6 +32,8 @@ beforeEach(() => {
     drawImage: vi.fn(),
   } as never)
 })
+
+afterEach(() => vi.restoreAllMocks())
 
 const canvas = (width = 780, height = 900) => {
   const made = document.createElement('canvas')

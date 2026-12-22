@@ -83,7 +83,9 @@ describe('the pictures on a trade', () => {
     api.data.mockResolvedValue(photo(3))
     show([photo(2, { kind: 'chart' })])
     await pick()
-    await waitFor(() => expect(screen.getAllByRole('img', { hidden: true })).toHaveLength(2))
+    await waitFor(() =>
+      expect(within(screen.getByTestId('trip-photos')).getAllByRole('button')).toHaveLength(2)
+    )
     expect(calls('photo_add')[0][1]).toMatchObject({ id: 7, kind: 'photo', image_b64: '/9j/' })
     expect(reads).toBe(1)
     expect(
