@@ -6,6 +6,8 @@ import { PlaceOrderDialog } from '@/components/trading/PlaceOrderDialog'
 import { cn } from '@/lib/utils'
 import { AccessNotice } from '@/sudarshan/AccessNotice'
 import { usePriceAccess, useReadWhenReady } from '@/sudarshan/access'
+// SUDARSHAN M6.9 (v0.26.0): convert MIS to NRML or Delivery, where the setting offers it.
+import { ConvertEntry } from '@/sudarshan/books/convert/ConvertEntry'
 import { useExitOrderReads } from '@/sudarshan/books/exitOrders'
 import { type FeedRow, useBookFeed } from '@/sudarshan/books/feed'
 import { isFinalStatus } from '@/sudarshan/books/orderFold'
@@ -599,6 +601,7 @@ const PositionBoard = memo(function PositionBoard({
           held={exitWords(exitMark(marks, sandbox, positionId(target.item)))?.button ?? null}
           sandbox={sandbox}
           cover={cover}
+          onConverted={refresh} // SUDARSHAN M6.9 (v0.26.0)
           onClose={close}
           onExit={() => swap({ act: 'exit', row: positionId(target.item) })}
           onAdd={() => swap({ act: 'add', row: positionId(target.item) })}
@@ -951,6 +954,7 @@ function PositionSheet({
   held,
   sandbox,
   cover,
+  onConverted,
   onClose,
   onExit,
   onAdd,
@@ -966,6 +970,8 @@ function PositionSheet({
   sandbox: boolean
   /** M5.20: the working orders behind the position, for Stop, Target and Exit part. */
   cover: PositionCover
+  /** SUDARSHAN M6.9 (v0.26.0): the page reads its positions again after a conversion. */
+  onConverted: () => void
   onClose: () => void
   onExit: () => void
   onAdd: () => void
@@ -1071,6 +1077,15 @@ function PositionSheet({
               cover={cover}
               exitHeld={held !== null}
               modifyHere
+            />
+            {/* SUDARSHAN M6.9 (v0.26.0): draws nothing unless the server's setting offers it. */}
+            <ConvertEntry
+              position={position}
+              apiKey={apiKey}
+              sandbox={sandbox}
+              cover={cover}
+              exitHeld={held !== null}
+              onConverted={onConverted}
             />
             {contract.isPending && apiKey !== null && (
               <p className="text-xs font-medium text-muted-foreground">Reading the lot size.</p>

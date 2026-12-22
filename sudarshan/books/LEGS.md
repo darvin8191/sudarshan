@@ -201,3 +201,97 @@ holds this table to it).
    NRML.
 6. In Settings, Risk, turn the kill switch on and place a set: it is refused whole. Turn it off.
 7. Set the setting back to `off`: the button is gone and **Trade the legs** is as before.
+
+## 3. A position converted from Intraday
+
+An Intraday (MIS) position is squared off before the close. To keep it, it has to be converted, and
+until now that meant Upstox's own app. With this setting on, a position's sheet on the phone has
+**Convert to NRML** (a future or an option of NSE or BSE, bought or sold) or **Convert to Delivery**
+(shares that were bought). Nothing else is converted, and nothing back to MIS.
+
+The sheet says first: what changes; how much of the position (all of it, or whole lots of it; shares
+one by one); the margin it needs in the new product beside what it needs now, with a warning when the
+difference is more than is available; and each stop or target that stays in MIS.
+
+```
+one tap -> POST /sudarshan/books/api/convert (books/convert/ConvertEntry.tsx, blueprints/sudarshan_books.py)
+        -> the setting, the app's mode against the mode on screen, the login, the kill switch
+        -> claimed: this request once, and the position (exit_guard.converting), so no exit of it is
+           sized from a row that is about to move, and none on its way is overtaken
+        -> the contract's books read fresh inside the claim: the side shown is still held, no more than
+           is held, whole lots, no market order at work on it, not held the other way in NRML
+        -> Upstox asked once, never again (broker/upstox/api/convert_api.py); in Analyze mode the
+           sandbox moves it on its own positions and funds, in one commit (convert_sandbox.py)
+        -> the positions looked at for three seconds: the answer is what they show
+```
+
+### What each answer becomes
+
+Every row is a test by this name (`tests/test_books_convert.py`; `test_books_leftover_docs.py` holds
+this table to it).
+
+| Case | What the owner is told | Exits of the position |
+|---|---|---|
+| converted, and the positions show it | converted | go |
+| taken, and the positions lag | accepted | held for a minute |
+| refused for margin | refused | go |
+| no connection was made | refused | go |
+| no answer, and nothing moved | unconfirmed | held for a minute |
+| no answer, and the positions show it | converted | go |
+| Upstox broke | unconfirmed | held for a minute |
+| an answer of another shape, nothing moved | unconfirmed | held for a minute |
+| an answer of another shape, the positions show it | converted | go |
+
+Why exits are held: Upstox's positions can lag. An Exit of the old MIS row after the quantity has moved
+to NRML would sell in MIS what is no longer there and leave both open.
+
+### To confirm from Upstox's documentation before `on`
+
+The repository holds no documentation of the call and the page could not be read when this was
+written. Everything assumed is in one function, `_upstox_conversion` in
+`broker/upstox/api/convert_api.py`. Compare it with the page "Convert Positions" of Upstox's developer
+documentation, point by point; until then use `off` or `sandbox`.
+
+1. The method and the address: `PUT https://api.upstox.com/v2/portfolio/convert-position`.
+2. The names of the fields, all of them and no other required one: `instrument_token`, `old_product`,
+   `new_product`, `transaction_type`, `quantity`.
+3. The product letters: `I` for Intraday, and `D` for both NRML and Delivery.
+4. `transaction_type`: `BUY` for a position that was bought, `SELL` for one that was sold (the
+   position's side, not the side that would close it).
+5. `quantity`: units, not lots, and a part of the position is allowed.
+6. The answer when it is done: `{"status": "success", "data": {"status": "complete"}}`, and whether any
+   other word than `complete` can come with `success`.
+7. Whether the call needs the registered static IP, as an order does, and which rate limit it counts in
+   (it takes its turn in the order budget here).
+8. Until what time an Intraday position can be converted, and whether one carried from another day can.
+
+If a point differs, only that function changes; the tests name it. Then, on the first Live use, one
+lot, with the Upstox app open: compare the positions before and after (`quantity`, `day_buy_quantity`
+and `day_sell_quantity` of both rows), because `fills.py` works out what is held from them.
+
+### Defaults the owner can change
+
+| Decision | Default |
+|---|---|
+| A stop or a target resting in MIS | stays, and is named before and after; nothing is cancelled or placed for it |
+| The kill switch is on | refused: a converted position stays open overnight |
+| Semi-Auto mode | converts: it is the owner's own tap, as his Exit is |
+| The same contract held the other way in NRML | refused |
+| MCX, currency, NRML to MIS, Delivery to MIS | not offered |
+| How long exits wait for a conversion the positions do not show | 60 seconds (`exit_guard.CONVERSION_SHOWS_WITHIN_S`) |
+
+### Checks in Analyze mode (the owner, with the setting at `sandbox`)
+
+1. Buy two lots of a NIFTY option as MIS and place a stop for both. Open the position:
+   **Convert to NRML** stands under Stop, Target and Exit part.
+2. Open it: the margin line shows figures and the stop is named as staying in MIS. Lower it to one
+   lot and press **Convert 65**: the message says one lot is converted; Positions shows one lot in MIS
+   and one in NRML; the funds have not changed by more than the difference of the two margins.
+3. Convert the other lot: the MIS row is gone. Cancel the MIS stop in Orders and place a new one from
+   the NRML position.
+4. Buy a few shares as MIS and convert them to Delivery: the available funds fall by about four
+   fifths of their value.
+5. With little cash left, try the same with more shares: it is refused, the words say how much more
+   it needs, and nothing changed.
+6. Exit a position that was converted: it closes in NRML.
+7. Set the setting back to `off`: the button is gone.

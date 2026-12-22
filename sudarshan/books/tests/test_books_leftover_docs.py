@@ -1,11 +1,13 @@
 """LEGS.md's tables of cases are the tested ones: every row by name, in the same order, and what
-it says is cancelled (M5.20, N10.4) or sent (M11.7) is what the tests hold."""
+it says is cancelled (M5.20, N10.4), sent (M11.7) or told (M6.9) is what the tests hold."""
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from leftover_table import CASES
+from test_books_convert import ANSWERS
 from test_books_legs import STOPS
 
 DOC = Path(__file__).resolve().parents[1] / "LEGS.md"
@@ -13,7 +15,7 @@ DOC = Path(__file__).resolve().parents[1] / "LEGS.md"
 
 def rows(heading: str = "### The table of cases") -> list[list[str]]:
     text = DOC.read_text(encoding="utf-8")
-    table = text.split(heading)[1].split("### Defaults")[0]
+    table = text.split(heading)[1].split("\n### ")[0]
     lines = [line for line in table.splitlines() if line.startswith("| ")][1:]
     return [[cell.strip() for cell in line.strip("|").split("|")] for line in lines]
 
@@ -32,6 +34,30 @@ def test_each_row_says_whether_something_is_cancelled_and_left():
 def test_where_a_set_of_legs_stops_is_the_tested_table():
     said = [(name, int(sent)) for name, sent, _words in rows("### Where a set stops")]
     assert said == [(name, sent) for name, _fates, sent, _states, _why, _at in STOPS]
+
+
+def test_what_each_answer_of_a_conversion_becomes_is_the_tested_table():
+    said = [
+        (name, told, exits != "go") for name, told, exits in rows("### What each answer becomes")
+    ]
+    assert said == [(name, told, held) for name, _fate, _lag, told, _code, held in ANSWERS]
+
+
+def test_what_is_to_be_confirmed_is_what_the_code_assumes():
+    """The list the owner's side compares with Upstox's page names each thing the one function takes
+    for granted, and no Live use is suggested before it."""
+    from broker.upstox.api import convert_api
+
+    text = DOC.read_text(encoding="utf-8")
+    listed = text.split("### To confirm from Upstox's documentation before `on`")[1].split(
+        "\n### "
+    )[0]
+    call = convert_api._upstox_conversion("T", "I", "D", "BUY", 65)
+    assert f"`{call.method} {call.url}`" in listed
+    assert all(f"`{name}`" in listed for name in call.body)
+    done = '{"status": "success", "data": {"status": "complete"}}'
+    assert done in listed and call.is_done(json.loads(done))
+    assert "until then use `off` or `sandbox`" in " ".join(listed.split())
 
 
 def test_the_waits_the_document_names_are_the_code_s():

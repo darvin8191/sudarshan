@@ -426,8 +426,8 @@ function Review({
         value={rule}
         onPick={setRule}
         options={[
-          { value: 'MARKET', name: 'Market', meaning: 'at the best price now' },
-          { value: 'LIMIT', name: 'Limit', meaning: 'at the price you set' },
+          { value: 'MARKET', name: 'Market', meaning: 'best price now' },
+          { value: 'LIMIT', name: 'Limit', meaning: 'your price' },
         ]}
       />
       <Choice
