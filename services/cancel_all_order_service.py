@@ -205,6 +205,8 @@ def cancel_all_orders_with_auth(
     for name in ("skipped_orders", "refusals"):  # SUDARSHAN v0.25.0: only when there are any
         if told.get(name):
             response_data[name] = list(told[name])
+    if told.get("note"):  # SUDARSHAN v0.26.0: the orders there was no time to reach, named
+        response_data["note"] = str(told["note"])
 
     bus.publish(AllOrdersCancelledEvent(
         mode="live", api_type=API_TYPE,
