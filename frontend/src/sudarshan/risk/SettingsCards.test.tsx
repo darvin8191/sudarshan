@@ -8,7 +8,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { DailyStatus, RiskSettings, SettingsAnswer } from '@/api/risk'
+import type { DailyStatus, RiskSettings, RiskStage, SettingsAnswer } from '@/api/risk'
 
 const saveSettings = vi.hoisted(() => vi.fn())
 
@@ -23,6 +23,9 @@ import {
   BandCard,
   BRAKE_COUNTS,
   DailyLimitEditor,
+  LiveLimit,
+  liveLimitNote,
+  liveLimitWords,
   locksTodayWords,
   PacingCard,
   PHRASE_FOR_CHANGE,
@@ -313,7 +316,7 @@ describe("the daily limit, typed at or below the day's loss", () => {
     wrap(
       <DailyLimitEditor
         settings={{ ...SETTINGS, daily_loss_limit: 6000 }}
-        days={{ live: today({}), sandbox: today({ figure: -500 }) }}
+        days={{ sandbox: today({}), live: today({ figure: -90000 }) }}
       />
     )
     fireEvent.change(screen.getByLabelText('Limit for the day'), { target: { value: '4000' } })
@@ -337,7 +340,7 @@ describe("the daily limit, typed at or below the day's loss", () => {
       <DailyLimitEditor
         settings={{ ...SETTINGS, daily_loss_limit: 6000 }}
         days={{
-          live: today({ in_session: false }),
+          live: today({}),
           sandbox: today({ lock: { at: '2026-10-28T05:00:00+00:00', figure: -4100, limit: 4000 } }),
         }}
       />
@@ -348,7 +351,7 @@ describe("the daily limit, typed at or below the day's loss", () => {
     wrap(
       <DailyLimitEditor
         settings={{ ...SETTINGS, daily_loss_limit: 6000 }}
-        days={{ live: today({}) }}
+        days={{ sandbox: today({}) }}
       />
     )
     fireEvent.change(screen.getByLabelText('Limit for the day'), { target: { value: '5000' } })
@@ -365,7 +368,7 @@ describe("the daily limit, typed at or below the day's loss", () => {
     wrap(
       <DailyLimitEditor
         settings={{ ...SETTINGS, daily_loss_limit: 6000 }}
-        days={{ live: today({}) }}
+        days={{ sandbox: today({}) }}
       />
     )
     fireEvent.change(screen.getByLabelText('Limit for the day'), { target: { value: '4000' } })
@@ -403,7 +406,7 @@ describe("the daily limit, typed at or below the day's loss", () => {
 
   it('stops warning once the limit typed is the limit saved', () => {
     saveSettings.mockResolvedValue(answer())
-    const days = { live: today({}) }
+    const days = { sandbox: today({}) }
     const { unmount } = wrap(
       <DailyLimitEditor settings={{ ...SETTINGS, daily_loss_limit: 4000 }} days={days} />
     )
@@ -414,5 +417,145 @@ describe("the daily limit, typed at or below the day's loss", () => {
     fireEvent.change(screen.getByLabelText('Limit for the day'), { target: { value: '4000' } })
     expect(screen.queryByTestId('daily-locks-today')).toBeNull()
     unmount()
+  })
+})
+
+/**
+ * v0.26.0: Live's own limits. They are not the sandbox's, start empty, say so in words and are
+ * filled in through the same forms, each sending only Live's own names.
+ */
+describe('Live’s own limits', () => {
+  const LIVE: Partial<RiskSettings> = {
+    live_daily_loss_limit: 10000,
+    live_band_on: true,
+    live_band_opt_pct: 10,
+    live_band_opt_min_rs: 1,
+    live_band_fut_pct: 0.5,
+    live_band_cash_pct: 2,
+    live_band_both_sides: false,
+    live_size_on: true,
+    live_max_lots_fo: 1,
+    live_max_qty_cash: 1500,
+  }
+
+  function band(settings: RiskSettings, stage: RiskStage = 'sandbox') {
+    return wrap(
+      <LiveLimit settings={settings} kind="band" stage={stage}>
+        <BandCard settings={settings} live />
+      </LiveLimit>
+    )
+  }
+
+  it('says "not set yet", what that means today, and keeps its form closed', () => {
+    band(SETTINGS)
+    const live = screen.getByRole('region', { name: 'Live' })
+    expect(live).toHaveTextContent('Live: not set yet')
+    expect(live).toHaveTextContent('This server checks sandbox orders only for now.')
+    expect(screen.queryByTestId('live-band-card')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Set for Live' })).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    )
+  })
+
+  it('opens an empty form, never the sandbox’s numbers, and sends Live’s own names only', async () => {
+    saveSettings.mockResolvedValue(answer())
+    band({ ...SETTINGS, band_on: true, band_opt_pct: 35 })
+    fireEvent.click(screen.getByRole('button', { name: 'Set for Live' }))
+    for (const label of ['Options', 'Options, at least', 'Futures', 'Cash']) {
+      expect(screen.getByLabelText(label)).toHaveValue('')
+    }
+    const typed = { Options: '10', 'Options, at least': '1', Futures: '0.5', Cash: '2' }
+    for (const [label, value] of Object.entries(typed)) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } })
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Save the Live price band' }))
+    await waitFor(() =>
+      expect(saveSettings).toHaveBeenCalledWith(
+        {
+          live_band_on: true, // opened to be set, so its switch opens on
+          live_band_opt_pct: 10,
+          live_band_opt_min_rs: 1,
+          live_band_fut_pct: 0.5,
+          live_band_cash_pct: 2,
+          live_band_both_sides: false,
+        },
+        undefined
+      )
+    )
+    expect(await screen.findByText('Saved.')).toBeInTheDocument()
+  })
+
+  it('leaves out a number not filled in, for the server to ask for it', async () => {
+    const missing =
+      'Fill in both numbers of the Live order size before turning it on. Nothing was saved.'
+    saveSettings.mockResolvedValue(answer({ code: 400, ok: false, message: missing }))
+    wrap(<SizeCard settings={SETTINGS} live />)
+    fireEvent.change(screen.getByLabelText('F&O order'), { target: { value: '1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save the Live size limit' }))
+    await waitFor(() =>
+      expect(saveSettings).toHaveBeenCalledWith(
+        { live_size_on: true, live_max_lots_fo: 1 },
+        undefined
+      )
+    )
+    expect(await screen.findByText(missing)).toBeInTheDocument()
+  })
+
+  it('says what is set, in its numbers, and what is off', () => {
+    const set = { ...SETTINGS, ...LIVE }
+    expect(liveLimitWords(set, 'daily')).toBe('₹10,000 of loss a day')
+    expect(liveLimitWords(set, 'band')).toBe(
+      'options 10% (at least ₹1), futures 0.5%, cash 2%'
+    )
+    expect(liveLimitWords({ ...set, live_band_both_sides: true }, 'band')).toBe(
+      'options 10% (at least ₹1), futures 0.5%, cash 2%, on both sides'
+    )
+    expect(liveLimitWords(set, 'size')).toBe('1 lot an F&O order, 1,500 shares a cash order')
+    expect(liveLimitWords({ ...set, live_size_on: false }, 'size')).toBe('off')
+    for (const kind of ['daily', 'band', 'size'] as const) {
+      expect(liveLimitWords(SETTINGS, kind)).toBe('not set yet')
+    }
+  })
+
+  it('never reads as protection it is not', () => {
+    expect(liveLimitNote('sandbox', true)).toContain('sandbox orders only for now')
+    expect(liveLimitNote('on', true)).toBe('Checked at every new Live order.')
+    expect(liveLimitNote('on', false)).toBe(
+      'Live orders are not held to a limit here until you set one.'
+    )
+    band({ ...SETTINGS, ...LIVE, live_band_on: false }, 'on')
+    expect(screen.getByRole('region', { name: 'Live' })).toHaveTextContent('Live: off')
+    expect(screen.getByRole('region', { name: 'Live' })).toHaveTextContent('are not held to')
+  })
+
+  it('sets a daily limit of Live’s own, and warns about Live’s loss, not the sandbox’s', async () => {
+    saveSettings.mockResolvedValue(answer())
+    const day = (figure: number): DailyStatus => ({
+      figure,
+      approximate: false,
+      read_at: '2026-12-23T05:12:07+00:00',
+      in_session: true,
+      opens_at: null,
+      reached: false,
+      lock: null,
+      unchecked: false,
+    })
+    wrap(
+      <DailyLimitEditor
+        settings={{ ...SETTINGS, daily_loss_limit: 4000 }}
+        days={{ live: day(-2500), sandbox: day(-90000) }}
+        live
+      />
+    )
+    fireEvent.change(screen.getByLabelText('Set a limit for the day'), { target: { value: '3000' } })
+    expect(screen.queryByTestId('daily-locks-today')).toBeNull() // the sandbox's loss is not Live's
+    fireEvent.change(screen.getByLabelText('Set a limit for the day'), { target: { value: '2000' } })
+    expect(screen.getByTestId('daily-locks-today')).toHaveTextContent(locksTodayWords(2500))
+    fireEvent.change(screen.getByLabelText('Set a limit for the day'), { target: { value: '3000' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Turn the Live daily limit on' }))
+    await waitFor(() =>
+      expect(saveSettings).toHaveBeenCalledWith({ live_daily_loss_limit: 3000 }, undefined)
+    )
   })
 })

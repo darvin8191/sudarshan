@@ -40,10 +40,14 @@ import {
 } from '@/sudarshan/risk/parts'
 import { ResumeSheet } from '@/sudarshan/risk/ResumeSheet'
 import {
+  BAND_NOTE,
   BandCard,
   DailyLimitEditor,
+  LiveLimit,
   PacingCard,
   PhraseCard,
+  SandboxLimit,
+  SIZE_NOTE,
   SizeCard,
 } from '@/sudarshan/risk/SettingsCards'
 import { TurnOnSheet } from '@/sudarshan/risk/TurnOnSheet'
@@ -378,15 +382,36 @@ export default function Risk() {
       />
       <Card title="Daily loss limit" icon={<Lock aria-hidden="true" className="size-5" />}>
         <DailyCard status={data} receivedAt={status.dataUpdatedAt} />
-        {data.settings && <DailyLimitEditor settings={data.settings} days={data.daily} />}
+        {data.settings && (
+          <>
+            <SandboxLimit>
+              <DailyLimitEditor settings={data.settings} days={data.daily} />
+            </SandboxLimit>
+            <LiveLimit settings={data.settings} kind="daily" stage={data.stage}>
+              <DailyLimitEditor settings={data.settings} days={data.daily} live />
+            </LiveLimit>
+          </>
+        )}
       </Card>
       {data.settings ? (
         <>
           <Card title="Price band" icon={<Crosshair aria-hidden="true" className="size-5" />}>
-            <BandCard settings={data.settings} />
+            <p className="text-[0.9375rem] leading-snug">{BAND_NOTE}</p>
+            <SandboxLimit>
+              <BandCard settings={data.settings} />
+            </SandboxLimit>
+            <LiveLimit settings={data.settings} kind="band" stage={data.stage}>
+              <BandCard settings={data.settings} live />
+            </LiveLimit>
           </Card>
           <Card title="Order size" icon={<Weight aria-hidden="true" className="size-5" />}>
-            <SizeCard settings={data.settings} />
+            <p className="text-[0.9375rem] leading-snug">{SIZE_NOTE}</p>
+            <SandboxLimit>
+              <SizeCard settings={data.settings} />
+            </SandboxLimit>
+            <LiveLimit settings={data.settings} kind="size" stage={data.stage}>
+              <SizeCard settings={data.settings} live />
+            </LiveLimit>
           </Card>
           <Card title="Orders per second" icon={<Gauge aria-hidden="true" className="size-5" />}>
             <PacingCard settings={data.settings} perSecond={data.pacing?.per_second ?? null} />

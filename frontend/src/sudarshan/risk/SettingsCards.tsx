@@ -1,7 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { CircleCheck, Loader2, TriangleAlert } from 'lucide-react'
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
-import { type RiskSettings, type RiskStatus, riskApi, type SettingsChange } from '@/api/risk'
+import {
+  type RiskPipe,
+  type RiskSettings,
+  type RiskStage,
+  type RiskStatus,
+  riskApi,
+  type SettingsChange,
+} from '@/api/risk'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -16,6 +23,10 @@ import { PHRASE_FORGOTTEN, PHRASE_HINT } from './phrase'
  * band, the order size limit, the burst brake and the confirm phrase. Every guard ships off
  * (R4); the fields hold what turning one on would start from.
  *
+ * The first three have a second set for Live orders (v0.26.0, `live_...`), since the money is
+ * another: empty until the owner fills it in, so each card says "Live: not set yet" under the
+ * sandbox's own (`LiveLimit`) and opens the same form for it. The rest is one for both.
+ *
  * The page decides nothing: it sends what changed, and the server says whether it loosens a
  * limit. When it does, the server asks for the confirm phrase and the page shows the field
  * (settings_rules.py); the phrase is never read back.
@@ -25,6 +36,11 @@ const NOT_SAVED = 'The risk settings could not be saved. Try again in a few seco
 /** Limits review L5: what the phrase is asked for, never the phrase itself. */
 export const PHRASE_FOR_LOOSENING = 'This lets more risk through, so it needs your confirm phrase.'
 export const PHRASE_FOR_CHANGE = 'Changing the phrase needs the one it replaces.'
+/** What the price band and the order size do, above the sandbox's numbers and Live's. */
+export const BAND_NOTE =
+  'A new order priced too far from the market is refused before it is sent. Exits and market orders are never held to it.'
+export const SIZE_NOTE =
+  'A new order bigger than this is refused before it is sent; a basket or a split is held to it whole. Exits are never limited.'
 /** What the burst brake counts (M5.14), as the gate counts it. */
 export const BRAKE_COUNTS =
   'It counts new orders that add risk; a basket, a split or a multi-leg order counts as one. Changes to an order and exits are never counted or paused.'
@@ -276,18 +292,40 @@ function useFields<T extends Record<string, string | boolean>>(
   return [fields, (patch) => setFields((current) => ({ ...current, ...patch }))]
 }
 
+/** A limit's value in the set it belongs to: the sandbox's own, or Live's (null: not set). */
+function valueIn(settings: RiskSettings, name: string, live: boolean) {
+  return settings[(live ? `live_${name}` : name) as keyof RiskSettings] ?? null
+}
+
+/** A number as its field shows it: empty while it is not set. */
+function textIn(settings: RiskSettings, name: string, live: boolean): string {
+  const value = valueIn(settings, name, live)
+  return value === null ? '' : String(value)
+}
+
+/**
+ * A switch as its form opens with it. Live's opens on while it was never set: the owner opened
+ * it to set the limit, and the server asks for the numbers it needs.
+ */
+function flagIn(settings: RiskSettings, name: string, live: boolean, unset = false): boolean {
+  const value = valueIn(settings, name, live)
+  return value === null ? unset : value === true
+}
+
 /** What changed, as the server takes it: numbers as numbers, switches as true or false. */
 function changed<T extends Record<string, string | boolean>>(
   settings: RiskSettings,
-  fields: T
+  fields: T,
+  live = false
 ): SettingsChange {
   const out: Record<string, unknown> = {}
   for (const [name, value] of Object.entries(fields)) {
-    const before = settings[name as keyof RiskSettings]
+    const before = valueIn(settings, name, live)
+    if (value === '' && before === null) continue // still not filled in
     const typed = typeof value === 'boolean' ? value : numberOf(value)
     // Not a number: sent as typed, so the server's sentence says what the field takes.
     const next = typeof typed === 'number' && Number.isNaN(typed) ? value : typed
-    if (next !== before) out[name] = next
+    if (next !== before) out[live ? `live_${name}` : name] = next
   }
   return out as SettingsChange
 }
@@ -295,16 +333,13 @@ function changed<T extends Record<string, string | boolean>>(
 // -- the cards' bodies ---------------------------------------------------------------------------
 
 /**
- * Today's loss in a book the limit would lock at the next new order: one in session, not
- * locked yet (outside the session no order looks at the figure). The largest, or null.
+ * Today's loss in the pipe's book, which its limit would lock at the next new order: in session,
+ * not locked yet (outside the session no order looks at the figure). Null when there is none.
  */
-export function lossToday(days: RiskStatus['daily']): number | null {
-  let largest: number | null = null
-  for (const day of Object.values(days ?? {})) {
-    if (!day || day.lock || !day.in_session || day.figure === null || day.figure >= 0) continue
-    largest = Math.max(largest ?? 0, -day.figure)
-  }
-  return largest
+export function lossToday(days: RiskStatus['daily'], pipe: RiskPipe): number | null {
+  const day = days?.[pipe]
+  if (!day || day.lock || !day.in_session || day.figure === null || day.figure >= 0) return null
+  return -day.figure
 }
 
 /** Limits review M4: a limit at or below today's loss locks the day at the next new order. */
@@ -312,15 +347,19 @@ export function locksTodayWords(loss: number): string {
   return `Today's loss is already ${wholeRupees.format(loss)}: saving locks new orders until tomorrow.`
 }
 
-/** The daily loss limit: set, change or turn off (the card above shows today's figure). */
+/** A daily loss limit: set, change or turn off (the card above shows today's figure). */
 export function DailyLimitEditor({
   settings,
   days,
+  live = false,
 }: {
   settings: RiskSettings
   days?: RiskStatus['daily']
+  live?: boolean
 }) {
-  const current = settings.daily_loss_limit
+  const name = live ? 'live_daily_loss_limit' : 'daily_loss_limit'
+  const the = live ? 'the Live' : 'the'
+  const current = settings[name] ?? null
   const [text, setText] = useState(current === null ? '' : String(current))
   // The limit the lock warning was confirmed for: a second tap on the same figure saves it.
   const [confirmed, setConfirmed] = useState<number | null>(null)
@@ -329,7 +368,7 @@ export function DailyLimitEditor({
   // or fail), and an edit or the first tap of a new try brings it back.
   const [answered, setAnswered] = useState<unknown>(undefined)
   const saver = useSaveSettings((changes) => {
-    setAnswered(changes.daily_loss_limit)
+    setAnswered(changes[name])
     setConfirmed(null)
   })
   // biome-ignore lint/correctness/useExhaustiveDependencies: refilled per saved version only
@@ -340,7 +379,7 @@ export function DailyLimitEditor({
     setAnswered(undefined)
   }, [settings.updated_at, saver.phraseNeeded])
   const typed = numberOf(text)
-  const loss = lossToday(days)
+  const loss = lossToday(days, live ? 'live' : 'sandbox')
   // Only while the typed limit is not the saved one: once saved, the day card says the rest.
   const locks =
     !Number.isNaN(typed) && typed > 0 && typed !== current && loss !== null && typed <= loss
@@ -356,12 +395,12 @@ export function DailyLimitEditor({
       setConfirmed(typed) // the first tap: the card says what saving does, the second saves
       return
     }
-    void saver.save({ daily_loss_limit: typed })
+    void saver.save({ [name]: typed })
   }
-  let label = current === null ? 'Turn the daily limit on' : 'Save the daily limit'
+  let label = current === null ? `Turn ${the} daily limit on` : `Save ${the} daily limit`
   if (asking) label = 'Save, and lock new orders until tomorrow'
   return (
-    <div className="flex flex-col gap-3 border-t border-[color:var(--divider)] pt-3">
+    <div className="flex flex-col gap-3">
       <NumberField
         label={current === null ? 'Set a limit for the day' : 'Limit for the day'}
         unit="₹ of loss"
@@ -385,38 +424,34 @@ export function DailyLimitEditor({
         <Button
           variant="outline"
           className="h-12 text-base"
-          onClick={() => void saver.save({ daily_loss_limit: null })}
+          onClick={() => void saver.save({ [name]: null })}
           disabled={saver.busy}
         >
-          Turn the daily limit off ({wholeRupees.format(current)})
+          {`Turn ${the} daily limit off (${wholeRupees.format(current)})`}
         </Button>
       )}
     </div>
   )
 }
 
-/** The price band (design section 6). */
-export function BandCard({ settings }: { settings: RiskSettings }) {
+/** The price band (design section 6): the sandbox's, or Live's own. */
+export function BandCard({ settings, live = false }: { settings: RiskSettings; live?: boolean }) {
   const saver = useSaveSettings()
   const [fields, set] = useFields(
     settings,
     (s) => ({
-      band_on: s.band_on,
-      band_opt_pct: String(s.band_opt_pct),
-      band_opt_min_rs: String(s.band_opt_min_rs),
-      band_fut_pct: String(s.band_fut_pct),
-      band_cash_pct: String(s.band_cash_pct),
-      band_both_sides: s.band_both_sides,
+      band_on: flagIn(s, 'band_on', live, live),
+      band_opt_pct: textIn(s, 'band_opt_pct', live),
+      band_opt_min_rs: textIn(s, 'band_opt_min_rs', live),
+      band_fut_pct: textIn(s, 'band_fut_pct', live),
+      band_cash_pct: textIn(s, 'band_cash_pct', live),
+      band_both_sides: flagIn(s, 'band_both_sides', live),
     }),
     saver.phraseNeeded
   )
-  const changes = changed(settings, fields)
+  const changes = changed(settings, fields, live)
   return (
-    <div className="flex flex-col gap-3" data-testid="band-card">
-      <p className="text-[0.9375rem] leading-snug">
-        A new order priced too far from the market is refused before it is sent. Exits and market
-        orders are never held to it.
-      </p>
+    <div className="flex flex-col gap-3" data-testid={live ? 'live-band-card' : 'band-card'}>
       <OnOff
         label="Check prices against the market"
         checked={fields.band_on}
@@ -455,7 +490,7 @@ export function BandCard({ settings }: { settings: RiskSettings }) {
       />
       <SaveRow
         saver={saver}
-        label="Save the price band"
+        label={live ? 'Save the Live price band' : 'Save the price band'}
         onSave={() => void saver.save(changes)}
         disabled={Object.keys(changes).length === 0}
       />
@@ -463,25 +498,21 @@ export function BandCard({ settings }: { settings: RiskSettings }) {
   )
 }
 
-/** The order size limit. */
-export function SizeCard({ settings }: { settings: RiskSettings }) {
+/** The order size limit: the sandbox's, or Live's own. */
+export function SizeCard({ settings, live = false }: { settings: RiskSettings; live?: boolean }) {
   const saver = useSaveSettings()
   const [fields, set] = useFields(
     settings,
     (s) => ({
-      size_on: s.size_on,
-      max_lots_fo: String(s.max_lots_fo),
-      max_qty_cash: String(s.max_qty_cash),
+      size_on: flagIn(s, 'size_on', live, live),
+      max_lots_fo: textIn(s, 'max_lots_fo', live),
+      max_qty_cash: textIn(s, 'max_qty_cash', live),
     }),
     saver.phraseNeeded
   )
-  const changes = changed(settings, fields)
+  const changes = changed(settings, fields, live)
   return (
-    <div className="flex flex-col gap-3" data-testid="size-card">
-      <p className="text-[0.9375rem] leading-snug">
-        A new order bigger than this is refused before it is sent; a basket or a split is held to it
-        whole. Exits are never limited.
-      </p>
+    <div className="flex flex-col gap-3" data-testid={live ? 'live-size-card' : 'size-card'}>
       <OnOff
         label="Limit the size of a new order"
         checked={fields.size_on}
@@ -505,11 +536,101 @@ export function SizeCard({ settings }: { settings: RiskSettings }) {
       </div>
       <SaveRow
         saver={saver}
-        label="Save the size limit"
+        label={live ? 'Save the Live size limit' : 'Save the size limit'}
         onSave={() => void saver.save(changes)}
         disabled={Object.keys(changes).length === 0}
       />
     </div>
+  )
+}
+
+// -- Live's own limits ---------------------------------------------------------------------------
+
+export type LiveLimitKind = 'daily' | 'band' | 'size'
+
+const plain = groupedNumber({ maximumFractionDigits: 2 })
+
+/** Live's own limit in words (v0.26.0): "not set yet", "off", or its numbers. */
+export function liveLimitWords(settings: RiskSettings, kind: LiveLimitKind): string {
+  if (kind === 'daily') {
+    const limit = settings.live_daily_loss_limit ?? null
+    return limit === null ? 'not set yet' : `${wholeRupees.format(limit)} of loss a day`
+  }
+  const on = (kind === 'band' ? settings.live_band_on : settings.live_size_on) ?? null
+  if (on === null) return 'not set yet'
+  if (!on) return 'off'
+  const said = (name: string) => plain.format(Number(valueIn(settings, name, true) ?? 0))
+  if (kind === 'size') {
+    return `${said('max_lots_fo')} ${settings.live_max_lots_fo === 1 ? 'lot' : 'lots'} an F&O order, ${said('max_qty_cash')} shares a cash order`
+  }
+  const least = `at least ₹${said('band_opt_min_rs')}`
+  const sides = settings.live_band_both_sides ? ', on both sides' : ''
+  return `options ${said('band_opt_pct')}% (${least}), futures ${said('band_fut_pct')}%, cash ${said('band_cash_pct')}%${sides}`
+}
+
+/** What a Live limit does on this server today: it never reads as protection it is not. */
+export function liveLimitNote(stage: RiskStage, inForce: boolean): string {
+  if (stage !== 'on') {
+    return 'This server checks sandbox orders only for now. What you set here is kept for the day it checks Live orders too.'
+  }
+  return inForce
+    ? 'Checked at every new Live order.'
+    : 'Live orders are not held to a limit here until you set one.'
+}
+
+/**
+ * Live's own limit under the sandbox's: what it stands at in words, what it does today, and its
+ * form behind a button, so the sandbox's numbers and Live's are never one row of fields.
+ */
+export function LiveLimit({
+  settings,
+  kind,
+  stage,
+  children,
+}: {
+  settings: RiskSettings
+  kind: LiveLimitKind
+  stage: RiskStage
+  children: ReactNode
+}) {
+  const [open, setOpen] = useState(false)
+  const words = liveLimitWords(settings, kind)
+  const unset = words === 'not set yet'
+  return (
+    <section
+      aria-label="Live"
+      data-testid={`live-${kind}`}
+      className="flex flex-col gap-3 border-t border-[color:var(--divider)] pt-3"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h3 className="min-w-0 flex-1 text-[0.9375rem] leading-snug font-bold">{`Live: ${words}`}</h3>
+        <Button
+          variant="outline"
+          className="h-12 shrink-0 text-base"
+          aria-expanded={open}
+          onClick={() => setOpen((shown) => !shown)}
+        >
+          {open ? 'Close' : unset ? 'Set for Live' : 'Change for Live'}
+        </Button>
+      </div>
+      <p className="text-[0.8125rem] text-[color:var(--text-secondary)]">
+        {liveLimitNote(stage, !unset && words !== 'off')}
+      </p>
+      {open && children}
+    </section>
+  )
+}
+
+/** The sandbox's own limit in a card that also has Live's. */
+export function SandboxLimit({ children }: { children: ReactNode }) {
+  return (
+    <section
+      aria-label="Sandbox"
+      className="flex flex-col gap-3 border-t border-[color:var(--divider)] pt-3"
+    >
+      <h3 className="text-[0.9375rem] font-bold">Sandbox</h3>
+      {children}
+    </section>
   )
 }
 
