@@ -249,11 +249,15 @@ def iv_rank(history: Sequence[float], today: float) -> float | Why:
     return (today - low) / (high - low) * 100.0
 
 
-def iv_percentile(history: Sequence[float], today: float) -> Fraction | Why:
-    """The share of stored days whose IV was strictly below today's, in percent."""
+def percentile(history: Sequence[float], today: float) -> Fraction | Why:
+    """The share of stored days that were strictly below today, in percent: an ATM IV's (IV
+    percentile) or a nearest future's open interest (OI percentile)."""
     if (short := _short(history)) is not None:
         return short
     return Fraction(100 * sum(1 for value in history if value < today), len(history))
+
+
+iv_percentile = percentile
 
 
 def iv_change(now: float | None, ago: float | None) -> float | Why:

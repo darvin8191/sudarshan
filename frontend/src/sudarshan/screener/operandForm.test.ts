@@ -60,8 +60,11 @@ describe('the operand sheet offers what the service can read', () => {
     expect(searchItems('qqqq')).toEqual([])
   })
 
-  it('starts a rollover with nothing to measure it from (M9.9)', () => {
-    expect(itemsOf('oi').map((item) => item.key)).toContain('oi:rollover')
+  it('starts a rollover and an OI percentile with nothing to measure them from (M9.9)', () => {
+    expect(itemsOf('oi').map((item) => item.key)).toEqual(
+      expect.arrayContaining(['oi:rollover', 'oi:oi_pctile'])
+    )
+    expect(starting({ kind: 'oi', what: 'oi_pctile' }, 5)).toEqual({ oi: 'oi_pctile' })
     const picked = starting({ kind: 'oi', what: 'rollover' }, 15)
     expect(picked).toEqual({ oi: 'rollover' })
     expect(tabOfPick(pickOf(picked))).toBe('oi')

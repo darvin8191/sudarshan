@@ -313,7 +313,9 @@ def values_text(
         value = found.get(clause["id"])
         if isinstance(value, dict) and value.get("l") is not None:
             left = clause["left"]
-            share = "breadth" in left or left.get("oi") == "rollover"  # never read as a count
+            of_oi = cat.OI.get(left.get("oi"))
+            # a share is said in percent, so it is never read as a count
+            share = "breadth" in left or (of_oi is not None and not of_oi.windowed)
             parts.append(f"{_label(left)} {value['l']}{'%' if share else ''}".strip())
         if len(parts) == VALUE_COLUMNS:
             break

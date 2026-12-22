@@ -388,7 +388,10 @@ clock's sessions:
   by its own close), one `oi_daily` row for each futures or option contract the screener follows
   that does not expire that day: the last open interest the feed delivered by then, with its last
   price and volume (the feed's figure, not the exchange's published one), and India VIX's last
-  value by the cash close on the IV rows.
+  value by the cash close on the IV rows. Each underlying's nearest future is kept a second time
+  under its underlying (`near:RELIANCE` in the key column, no new column): a contract's key says
+  nothing once it has expired, and the OI percentile ranks today among months of days. The first
+  record of this release fills the days recorded before it from the contracts still listed.
 
 From 15:10 to a minute after the second instant it follows the two indices, India VIX, each
 underlying's nearest expiry (21 strikes), its monthly expiry's ATM strike and one each side, the
@@ -414,8 +417,9 @@ with today's OpenAlgo symbol, so a missed session is named and never measured fr
 off; with both switches off the board says the record is not kept.
 
 A run reads the record: "OI since yesterday's close" takes the previous session's row, IV rank and
-percentile the stored sessions before today, India VIX's rank its recorded closes, and IV change
-over a day candle the nearest expiry's ATM IV of the session before.
+percentile the stored sessions before today, India VIX's rank its recorded closes, IV change
+over a day candle the nearest expiry's ATM IV of the session before, and OI percentile each
+underlying's nearest future on the days before.
 
 IV rank and percentile compare like with like: the stored days are the monthly expiry's ATM IV,
 so today's figure is read on the same expiry. A screen with such a line follows that expiry's ATM
@@ -547,6 +551,14 @@ whole month, and the key limit counts them when the screen is saved: at the usua
 screen of every F&O future does not fit ("With this screen the screener would follow 418 instruments
 tick by tick, 98 over its limit of 320. 209 of them are futures for its Rollover line. ..."), one of
 the NIFTY 50 list does. A future that has not traded yet today is read from the feed's frame of today.
+
+**OI percentile (M9.9, the day's record).** `{"oi": "oi_pctile"}`, on F&O and index futures: the
+share of the days recorded on which the underlying's nearest future closed with less open interest
+than the row holds at the run's candle close. It needs 20 days ("Not checked: needs 20 stored days
+for a rank, 7 so far") and reads up to the 120 kept. Two things it cannot tell apart, both said
+where it is picked: in the week before the monthly expiry positions move to next month's future, so
+the nearest one reads low on its own; and a split or a bonus changes how many shares a position is,
+so the days before one are not on the same footing.
 
 **Unusual activity (M9.11, `unusual.py`).** `{"opt": "unusual"}`, on option strikes: how many times
 its usual pace a strike traded in the last 15 minutes, their volume against an average 15 minutes of

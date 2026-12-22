@@ -316,6 +316,17 @@ OI: dict[str, OiSpec] = {
         "last 5 sessions before the monthly expiry and on that day. The screener follows next "
         "month's future for it, which counts toward its limit of instruments.",
     ),
+    "oi_pctile": OiSpec(
+        PCT, "OI percentile", frozenset({"fno_futures", "index_futures"}),
+        "OI percentile ranks a future's open interest among the days the screener has recorded. "
+        "Look at F&O futures or index futures.",
+        False,
+        "Where the open interest of the nearest future stands among the days the screener has "
+        "recorded: 90 means it was lower on 90 of every 100 of them. One figure a day is kept, for "
+        "up to 120 days, and this waits for 20. In the week before the monthly expiry positions "
+        "move to next month's future, so it reads low then; and after a split or a bonus the "
+        "earlier days are not on the same footing.",
+    ),
 }  # fmt: skip
 OI_WHATS = {what: spec.unit for what, spec in OI.items()}
 #: What a change in open interest is measured from: yesterday's close, the open, some minutes ago,

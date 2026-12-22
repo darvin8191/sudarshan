@@ -30,7 +30,7 @@ from sudarshan.alerts.market.clock import Market
 from . import catalog as cat
 from . import events, moments
 from .bars import Bars
-from .types import NO_CANDLE, NO_DATA, OVER_LIMIT, ROLLOVER, Why
+from .types import OVER_LIMIT, ROLLOVER, Why
 
 #: The kind of the universe a rollover line needs followed: its ``id`` names the screen's own.
 ROLL = "roll"
@@ -72,25 +72,6 @@ def followed(
     }
 
 
-def _oi(
-    key: str,
-    at: int,
-    bars: Bars,
-    market: Market,
-    frame: Mapping[str, Any] | None,
-    before: int | None,
-) -> int | Why:
-    found = moments.at(bars, key, at, market)
-    if isinstance(found, moments.Moment):
-        return found.oi if found.oi > 0 else Why(NO_DATA, ("oi",))
-    if found.code != NO_CANDLE:
-        return found
-    if bars.first(key) is not None:  # its first trade came after the moment: as it closed yesterday
-        return before if before else Why(NO_DATA, ("oi",))
-    oi = (frame or {}).get("oi")
-    return int(oi) if oi else Why(NO_DATA, ("oi",))  # 0 is "not sent" on the feed
-
-
 def answer(
     months: Sequence[tuple[int, str]],
     at: int,
@@ -116,7 +97,7 @@ def answer(
     pair = [key for _, key in months[:2]]
     if over.intersection(pair):
         return Why(OVER_LIMIT, (limit,))
-    read = [_oi(key, at, bars, market, frames.get(key), prev_oi.get(key)) for key in pair]
+    read = [moments.oi_at(bars, key, at, market, frames.get(key), prev_oi.get(key)) for key in pair]
     for found in read:
         if isinstance(found, Why):
             return found

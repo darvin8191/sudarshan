@@ -62,6 +62,7 @@ from . import (
     events,
     forward_job,
     moments,
+    options,
     record,
     rollover,
     universe,
@@ -309,8 +310,10 @@ class LiveSource:
         self.iv_history: dict[str, tuple[float, ...]] = {}
         self.vix_history: tuple[float, ...] = ()
         self.iv_before: dict[str, float] = {}
-        #: Each recorded key's open interest of the session before today (oi_daily).
+        #: Each recorded key's open interest of the session before today (oi_daily), and each
+        #: underlying's nearest future's on every session recorded before today.
         self.prev_oi: dict[str, int] = {}
+        self.oi_history: dict[str, tuple[int, ...]] = {}
         #: The day's closing record: today's instants, which are done, and the record's universes
         #: (followed outside the screens' key limit while its window is open).
         self.instants: record.Instants | None = None
@@ -355,6 +358,8 @@ class LiveSource:
             row = {**(row or {}), "rollover": self._rollover(member, boundary)}
         if "unusual" in plan.uses:
             row = {**(row or {}), "unusual": self._unusual(member, boundary)}
+        if "oi_pctile" in plan.uses:
+            row = {**(row or {}), "oi_pctile": self._oi_rank(member, frame, boundary)}
         return Subject(
             member.symbol,
             series,
@@ -385,6 +390,17 @@ class LiveSource:
             days=self._ahead if self._ahead[:1] == (session,) else (),
             over=self._over, limit=self.settings.max_keys,
         )  # fmt: skip
+
+    def _oi_rank(self, member: Member, frame: Mapping[str, Any] | None, boundary: int):
+        """Where a future's open interest stands among the days recorded of its underlying's
+        nearest future (M9.9, the day's closing record)."""
+        now = moments.oi_at(
+            self.bars, member.key, boundary, self.market, frame, self.prev_oi.get(member.key)
+        )
+        if isinstance(now, Why):
+            return now
+        under = chains.underlying_of(member.symbol, member.segment)
+        return options.percentile(self.oi_history.get(under, ()), now)
 
     def _unusual(self, member: Member, boundary: int):
         """How many times its usual pace an option strike traded just now (M9.11): its whole window
@@ -636,6 +652,7 @@ class LiveSource:
         # today's record is read by read_record, which the feed job awaits next (review L1)
         self.instants, self.record_left_out, self.record_left_first = None, {}, {}
         self.prev_oi, self.iv_history, self.vix_history, self.iv_before = {}, {}, (), {}
+        self.oi_history = {}
         return True
 
     def follow_calendar(self, now: int) -> bool:
@@ -676,13 +693,15 @@ class LiveSource:
         def read(tx: Tx):
             facts = tx.record_facts()
             days = {u: tx.daily("iv_daily", u, 400) for u in record.UNDERLYINGS}
-            return facts, tx.oi_of_session(previous) if previous else {}, days
+            return (
+                facts, tx.oi_of_session(previous) if previous else {}, days, tx.oi_near(today)
+            )  # fmt: skip
 
         try:
-            facts, prev_oi, days = await self.store.aread(OWNER, read)
+            facts, prev_oi, days, near = await self.store.aread(OWNER, read)
         except StoreError:
             log.exception("the day's closing record could not be read")
-            facts, prev_oi, days = {}, {}, {}
+            facts, prev_oi, days, near = {}, {}, {}, {}
         if self.market.today != today:  # a later day began meanwhile: it reads its own
             return
         done = [
@@ -693,7 +712,7 @@ class LiveSource:
         self.record_book.start(today, done)
         self.record_words = dict(facts)
         before = {u: [r for r in rows if r["session"] < today] for u, rows in days.items()}
-        self.prev_oi = prev_oi
+        self.prev_oi, self.oi_history = prev_oi, near
         self.iv_history = {u: _series(rows, "atm_iv") for u, rows in before.items()}
         self.vix_history = _series(before.get(record.UNDERLYINGS[0], []), "vix")
         self.iv_before = {
@@ -779,9 +798,14 @@ class LiveSource:
             for r in record.measure_oi(listings, self._last, inst, self._today)
         ]
         vix = record.vix_close(self._last.get(self.index_keys().get(chains.VIX, "")), inst)
+        near = {  # each underlying's nearest future, whether or not a screen follows it too
+            m.key: chains.underlying_of(m.symbol, m.segment)
+            for m in self._universes.get(RECORD_FUTURES, ())
+        }
 
         def write(tx: Tx) -> dict[str, Any]:
-            tx.daily_put("oi_daily", rows)
+            tx.oi_near_fill(near, session)
+            tx.daily_put("oi_daily", rows + record.near_rows(rows, near))
             tx.vix_put(session, vix)
             tx.record_prune(now)
             return tx.record_facts()

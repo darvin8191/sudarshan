@@ -480,6 +480,12 @@ export const OI_NOW: OiNowInfo[] = [
     about:
       "How much of an underlying's open interest is already in next month's future: next month's, out of this month's and next month's together, so 40 means 40 of every 100. Counted in the last 5 sessions before the monthly expiry and on that day. The screener follows next month's future for it, which counts toward its limit of instruments.",
   },
+  {
+    id: 'oi_pctile',
+    label: 'OI percentile',
+    about:
+      "Where the open interest of the nearest future stands among the days the screener has recorded: 90 means it was lower on 90 of every 100 of them. One figure a day is kept, for up to 120 days, and this waits for 20. In the week before the monthly expiry positions move to next month's future, so it reads low then; and after a split or a bonus the earlier days are not on the same footing.",
+  },
 ]
 
 /** SUDARSHAN M9.13 (GA8.3): days to an event of the instrument's (catalog.py EVENTS). */

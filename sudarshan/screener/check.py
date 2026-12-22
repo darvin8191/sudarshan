@@ -58,6 +58,7 @@ from . import (
     chains,
     events,
     moments,
+    options,
     rollover,
     scheduler,
     spec,
@@ -118,6 +119,8 @@ class ReplaySource:
     #: yesterday's open interest by key, the stored days of each underlying's monthly ATM IV and
     #: of India VIX before the replayed day (oldest first), and the session before's nearest IV.
     prev_oi: Mapping[str, int] = field(default_factory=dict)
+    #: Each underlying's nearest future's closing open interest on the days before.
+    oi_history: Mapping[str, Sequence[int]] = field(default_factory=dict)
     iv_history: Mapping[str, Sequence[float]] = field(default_factory=dict)
     vix_history: Sequence[float] = ()
     iv_before: Mapping[str, float] = field(default_factory=dict)
@@ -174,6 +177,8 @@ class ReplaySource:
             row = {**(row or {}), "rollover": self._rollover(member, boundary)}
         if "unusual" in plan.uses:
             row = {**(row or {}), "unusual": self._unusual(member, boundary)}
+        if "oi_pctile" in plan.uses:
+            row = {**(row or {}), "oi_pctile": self._oi_rank(member, frame, boundary)}
         return Subject(
             member.symbol,
             series,
@@ -189,6 +194,16 @@ class ReplaySource:
 
     def _moments(self, key: str, window: tuple, boundary: int):
         return moments.pair(self.bars, key, window, boundary, self.market)
+
+    def _oi_rank(self, member: Member, frame: Mapping[str, Any] | None, boundary: int):
+        """As the live source's, on the days screener.db holds before the replayed one."""
+        now = moments.oi_at(
+            self.bars, member.key, boundary, self.market, frame, self.prev_oi.get(member.key)
+        )
+        if isinstance(now, Why):
+            return now
+        under = chains.underlying_of(member.symbol, member.segment)
+        return options.percentile(self.oi_history.get(under, ()), now)
 
     def _unusual(self, member: Member, boundary: int):
         """As the live source's, on the window screener.db says was followed."""
@@ -914,6 +929,10 @@ def _record_from_db(engine, day: date, calendar) -> dict[str, Any]:
             oi = conn.execute(
                 text("SELECT key, oi FROM oi_daily WHERE session = :s"), {"s": previous}
             ).all()
+            nearest = conn.execute(
+                text("SELECT key, oi FROM oi_daily WHERE key LIKE 'near:%' AND session < :s"),
+                {"s": today},
+            ).all()
             days = (
                 conn.execute(
                     text(
@@ -935,10 +954,14 @@ def _record_from_db(engine, day: date, calendar) -> dict[str, Any]:
         values = [float(r[column]) for r in rows if r[column] is not None][:252]
         return tuple(reversed(values))
 
-    from .record import UNDERLYINGS
+    from .record import NEAR, UNDERLYINGS
 
+    near: dict[str, list[int]] = {}
+    for key, value in nearest:
+        near.setdefault(key[len(NEAR) :], []).append(int(value))
     return {
-        "prev_oi": {key: int(value) for key, value in oi},
+        "prev_oi": {key: int(value) for key, value in oi if not key.startswith(NEAR)},
+        "oi_history": {name: tuple(days) for name, days in near.items()},
         "iv_history": {name: series(rows, "atm_iv") for name, rows in by_name.items()},
         "vix_history": series(by_name.get(UNDERLYINGS[0], []), "vix"),
         "iv_before": {

@@ -272,7 +272,9 @@ def _oi(raw: dict, scope: Scope, path: str):
     what = raw["oi"]
     spec = cat.OI.get(what) if what.__class__ is str else None
     if spec is None:
-        raise SpecError(path, "Pick the open interest build-up, its change or the rollover.")
+        raise SpecError(
+            path, "Pick the open interest build-up, its change, the rollover or its percentile."
+        )
     if scope.universe not in (spec.universes or cat.OI_UNIVERSES):
         raise SpecError(path, spec.refusal or _no_oi())
     if not spec.windowed:  # one figure at the check: its source fills it in for the row

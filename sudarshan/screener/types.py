@@ -258,7 +258,8 @@ class Ind:
 
 @dataclass(frozen=True, slots=True)
 class Oi:
-    what: str  # a name of catalog.OI: "buildup", "oi_change_pct", "oi_change", "rollover"
+    what: str  # a name of catalog.OI: "buildup", "oi_change_pct", "oi_change", "rollover",
+    #: "oi_pctile"
     #: ("day",) since yesterday's close, ("open",) since the open, ("minutes", n) or ("candles",
     #: n); ("now",) for one figure at the check, which nothing measures from an earlier moment.
     window: tuple
@@ -366,7 +367,8 @@ class Plan:
     need: Mapping[TF, int]
     #: What outside data the plan reads: "options", "index", "oi", "vix", "events", "greeks" (the
     #: row's own), "breadth", "rollover" (the row's underlying's two nearest futures),
-    #: "unusual" (an option strike's pace of trading).
+    #: "unusual" (an option strike's pace of trading), "oi_pctile" (the days recorded of the row's
+    #: underlying's nearest future).
     uses: frozenset
 
 

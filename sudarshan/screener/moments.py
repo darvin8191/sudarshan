@@ -15,17 +15,19 @@ the moment, so a late run and the replay check read what the run at the time wou
   a strike first followed, or first traded, later in the day has no such figure and says so. A
   pause inside those first minutes changes nothing: the figure read is still one of them.
 - ``pair``: the two ends of a window, ("open",) or ("minutes", n), at a run's boundary.
+- ``oi_at``: a contract's open interest at a moment, one that has not traded today included.
 """
 
 from __future__ import annotations
 
-from typing import NamedTuple
+from collections.abc import Mapping
+from typing import Any, NamedTuple
 
 from sudarshan.alerts.market.clock import Market, paused_during, within
 from sudarshan.alerts.market.sessions import Session, segment_of
 
 from .bars import MINUTE_MS, Bar, Bars
-from .types import NO_CANDLE, NOT_FROM_OPEN, PAUSED, SHORT_SPAN, WARMING, Why
+from .types import NO_CANDLE, NO_DATA, NOT_FROM_OPEN, PAUSED, SHORT_SPAN, WARMING, Why
 
 #: "Since the open" reads the first minute an instrument traded in, by 09:20 at the latest.
 OPEN_WITHIN_MS = 5 * MINUTE_MS
@@ -102,4 +104,27 @@ def pair(bars: Bars, key: str, window: tuple, boundary: int, market: Market) -> 
     return then if isinstance(then, Why) else (then, now)
 
 
-__all__ = ["OPEN_WITHIN_MS", "Moment", "Pair", "at", "opening", "pair"]
+def oi_at(
+    bars: Bars,
+    key: str,
+    moment: int,
+    market: Market,
+    frame: Mapping[str, Any] | None = None,
+    before: int | None = None,
+) -> int | Why:
+    """The open interest of ``key`` at ``moment``. A contract that has not traded today still has
+    one: what the feed's frame of today says; and one whose first trade came after the moment (a
+    late run) stood then as it closed yesterday (``before``, the day's closing record)."""
+    missing = Why(NO_DATA, ("oi",))
+    found = at(bars, key, moment, market)
+    if isinstance(found, Moment):
+        return found.oi if found.oi > 0 else missing
+    if found.code != NO_CANDLE:
+        return found
+    if bars.first(key) is not None:
+        return before if before else missing
+    oi = (frame or {}).get("oi")
+    return int(oi) if oi else missing  # 0 is "not sent" on the feed
+
+
+__all__ = ["OPEN_WITHIN_MS", "Moment", "Pair", "at", "oi_at", "opening", "pair"]
