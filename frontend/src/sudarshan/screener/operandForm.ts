@@ -47,7 +47,7 @@ export interface Item {
 }
 
 const VOLUME_FIELDS = new Set(['volume', 'turnover'])
-const VOLUME_INDICATORS = new Set(['obv', 'rvol'])
+const VOLUME_INDICATORS = new Set(['obv', 'rvol', 'avg_turnover'])
 
 const fieldItem = (id: string, tab: OperandTab): Item => ({
   key: `field:${id}`,
@@ -69,7 +69,7 @@ export const ITEMS: Item[] = [
     })
   ),
   ...[...VOLUME_FIELDS].map((id) => fieldItem(id, 'volume')),
-  ...INDICATORS.filter((i) => i.id === 'obv' || i.id === 'rvol').map(
+  ...INDICATORS.filter((i) => VOLUME_INDICATORS.has(i.id)).map(
     (i): Item => ({
       key: `ind:${i.id}`,
       label: i.label,

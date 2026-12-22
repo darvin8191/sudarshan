@@ -154,6 +154,8 @@ class Candle(NamedTuple):
 #: trade or the exchange's own 1-minute candle; and today's day candle whose open, high and low the
 #: exchange has not given yet (no frame carried its day candle: they are not the first trade's).
 UNVERIFIED, REPAIRED, LATE, FROM_I1, NO_EXCHANGE_DAY = 1, 2, 4, 8, 16
+#: A day before a split whose volume still counts the old shares (history/basis.py, M9.1 D4).
+OLD_SHARES = 32
 _COLUMNS = ("start", "end", "session", "o", "h", "l", "c", "v", "oi", "atp", "flags")
 
 

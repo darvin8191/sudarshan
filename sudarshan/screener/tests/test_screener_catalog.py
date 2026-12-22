@@ -120,7 +120,9 @@ def test_the_library_indicators_are_the_ones_that_count_toward_the_limit():
         "obv",
     }  # fmt: skip
     own = {name for name, spec in cat.IND.items() if spec.family == "price"}
-    assert own == {"highest", "lowest", "orb_high", "orb_low", "pivot", "rs", "pattern"}
+    assert own == {
+        "highest", "lowest", "avg_turnover", "orb_high", "orb_low", "pivot", "rs", "pattern",
+    }  # fmt: skip
 
 
 def test_units_follow_the_source_of_an_average():

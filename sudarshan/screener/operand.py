@@ -461,10 +461,9 @@ _SHORTER = "Use a shorter length or a smaller timeframe."
 
 def _account_field(item: Field, extra: int, scope: Scope, path: str) -> None:
     if item.tf is None:
-        if item.name in cat.DAY_LEVELS or item.name in ("year_high", "year_low"):
-            scope.require(
-                DAY, 2 if item.name.startswith("prev_day") else 1, "Reading the day", _SMALLER, path
-            )
+        if item.name in cat.DAY_LEVELS or item.name in cat.PAST_LEVELS:
+            count = cat.PAST_LEVELS.get(item.name, 1)
+            scope.require(DAY, count, "Reading the day", _SMALLER, path)
         return
     ago = _ago(item.at)
     who = f"Looking {ago} candles back" if ago else "Reading it"

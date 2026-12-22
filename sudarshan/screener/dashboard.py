@@ -23,6 +23,7 @@ from typing import Any
 
 from . import scheduler, words
 from . import types as T
+from .history.book import KEEP_SESSIONS  # M9.1 D4
 from .store import VALUE_CLAUSES_MAX, WIDGET_KINDS, WIDGET_ORDERS, WIDGET_ROWS, WIDGET_SORTS
 
 #: How long the ``dashboard`` read spends working cards out before the rest answer "rows pending".
@@ -32,6 +33,8 @@ SERIES_MAX = 80
 SERIES_SLOT_MS = 5 * 60_000
 #: Minutes of a cash trading day: the span ``waits_of`` takes when it is not told the screen's own.
 DAY_MINUTES = 375
+#: Week candles past days give: the sessions kept, five a week, without the first (M9.1 D4).
+KEPT_WEEKS = KEEP_SESSIONS // 5 - 1
 VALUE_COLUMNS = VALUE_CLAUSES_MAX
 #: The longest clause id a widget may name; the screen's own ids are far shorter.
 ID_MAX = 64
@@ -71,15 +74,19 @@ def mode_of(run: Mapping[str, Any], only_day: bool) -> tuple[str, str]:
     return mode, words.mode_words(mode, tf, after)
 
 
-def waits_of(need: Mapping[Any, int], day_ms: int = DAY_MINUTES * 60_000) -> str | None:
-    """Why the screen cannot judge yet: it needs more candles than today alone gives, so it waits
-    for the history download (not built yet). The day candles first, then the minute sizes.
-    ``day_ms`` is the span of the screen's session today, as the engine counts it
+def waits_of(
+    need: Mapping[Any, int], day_ms: int = DAY_MINUTES * 60_000, *, past_days: bool = False
+) -> str | None:
+    """Why the screen cannot judge yet: it needs more candles than today alone gives. Day and week
+    candles come from the past days while they are switched on (``past_days``, M9.1 D4), as many
+    as are kept; the minute candles of earlier days are not kept. The day candles first, then the
+    minute sizes. ``day_ms`` is the span of the screen's session today, as the engine counts it
     (``runtime._day_holds``): the longest of its segments' sessions."""
-    if T.WEEK in need:
-        return words.waits_words(T.WEEK, need[T.WEEK], 0)
-    if need.get(T.DAY, 0) > 1:
-        return words.waits_words(T.DAY, need[T.DAY], 1)
+    for tf, gives, kept in ((T.WEEK, 0, KEPT_WEEKS), (T.DAY, 1, KEEP_SESSIONS + 1)):
+        if need.get(tf, 0) > (kept if past_days else gives):
+            wanted = need[tf]
+            return (words.kept_words(tf, wanted, kept) if past_days
+                    else words.waits_words(tf, wanted, gives))  # fmt: skip
     for tf in sorted(k for k in need if isinstance(k, int)):
         most = T.candles_in(tf, day_ms)
         if need[tf] > most:

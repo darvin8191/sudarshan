@@ -19,7 +19,7 @@ VECTORS = json.loads((Path(__file__).parent / "vectors" / "dashboard.json").read
 FLOORS = {
     "modes": 4,
     "day_only": 5,
-    "waits": 8,
+    "waits": 12,
     "clauses": 4,
     "sorts": 4,
     "series": 4,
@@ -56,7 +56,7 @@ def test_day_only_from_a_plans_needs(v):
 
 @pytest.mark.parametrize("v", VECTORS["waits"], ids=lambda v: v["id"])
 def test_what_a_screen_waits_for(v):
-    assert d.waits_of(need_of(v["need"])) == v["expect"]
+    assert d.waits_of(need_of(v["need"]), past_days=v.get("past_days", False)) == v["expect"]
 
 
 @pytest.mark.parametrize("v", VECTORS["clauses"], ids=lambda v: v["id"])

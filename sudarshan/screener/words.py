@@ -101,6 +101,9 @@ _NOUNS = {
     "opening range": "opening range",
     "index": "index prices",
     "earlier option values": "earlier option values",
+    # M9.1 D4
+    "last_week": "whole last week among its past days",
+    "last_month": "whole last month among its past days",
 }
 _OI_READINGS = {"buildup": "build-up", "oi_change_pct": "open interest change"}
 #: Why an event operand cannot count (M9.13): what the owner can do about each.
@@ -113,6 +116,39 @@ _EVENTS_UNKNOWN = {
 }
 _TF_WORDS = {"1": "1 minute", "D": "a day", "W": "a week"}
 _UNKNOWN = "could not be checked this time"
+#: Past days (M9.1 D4): switched off, and what keeps an instrument's from being used while they
+#: are on (history/book.py), with what happens next.
+PAST_OFF = "needs past days, which are switched off"
+_READ_AGAIN = "they are read after the close and before 08:30"
+_PAST = {
+    "unread": f"its past days are not read yet; {_READ_AGAIN}",
+    "none": "Upstox has no past days of it",
+    "kind": "past days are kept for shares and indices, not for futures and options",
+    "limit": "past days are kept for {} instruments, and it is past them",
+    "behind": f"its past days end on {{}}; {_READ_AGAIN}",
+    "moved": "a split, a bonus or rights changed its price today; earlier days are used again once "
+    "Upstox has adjusted them",
+    "apart": "its days before {} are from before a split, a bonus or a long break, and Upstox has "
+    "not adjusted them",
+    "long_ago": "it last traded on {}, too long ago to compare with today",
+    "volume": "its earlier volumes count the shares of before a split, and Upstox has not adjusted "
+    "them",
+}
+
+
+def _session_words(session: int) -> str:
+    """20261218 -> '18 Dec 2026'."""
+    day = datetime(session // 10000, session // 100 % 100, session % 100)
+    return f"{day.day} {day:%b %Y}"
+
+
+def _past_reason(what: str, *detail: int) -> str:
+    text = _PAST.get(what)
+    if text is None or text.count("{}") != len(detail):
+        return _UNKNOWN
+    if what == "limit":
+        return text.format(quantity(*detail))
+    return text.format(*(_session_words(session) for session in detail))
 
 
 def _reason(why: T.Why) -> str:
@@ -165,12 +201,18 @@ def _reason(why: T.Why) -> str:
         if code == T.NO_EVENTS:
             (what,) = detail
             return _EVENTS_UNKNOWN.get(what, _UNKNOWN)
+        if code == T.PAST_DAYS:
+            return _past_reason(*detail)
         if code == T.NEEDS_HISTORY:
             need, tf, most = detail
+            if str(tf) in (T.DAY, T.WEEK):
+                kind = "day candle" if str(tf) == T.DAY else "week candle"
+                gives = quantity(most) if most else "none"
+                return f"{PAST_OFF}: {_count(need, kind, f'{kind}s')}, and today gives {gives}"
             span = _TF_WORDS.get(str(tf)) or f"{quantity(int(tf))} minutes"
             return (
                 f"needs {_count(need, 'candle', 'candles')} of {span}; a day gives "
-                f"{quantity(most)}, and history before today waits for its download (not set up yet)"
+                f"{quantity(most)}, and the minute candles of earlier days are not kept yet"
             )
     except (TypeError, ValueError, OverflowError, OSError):
         pass
@@ -602,20 +644,13 @@ def mode_words(mode: str, tf: int | None, after_close: str) -> str:
 
 def waits_words(tf: T.TF, need: int, most: int) -> str:
     """Why a screen cannot judge yet: it needs more candles than today gives."""
-    if tf == T.WEEK:
-        return (
-            f"Waits for the history download: needs {_count(need, 'week candle', 'week candles')}, "
-            "and today gives none."
-        )
-    if tf == T.DAY:
-        return (
-            f"Waits for the history download: needs {_count(need, 'day candle', 'day candles')}, "
-            f"and today gives {quantity(most)}."
-        )
-    return (
-        f"Waits for the history download: needs {_count(need, 'candle', 'candles')} of {tf} "
-        f"minutes, and a day gives {quantity(most)}."
-    )
+    return f"{why_words(T.Why(T.NEEDS_HISTORY, (need, str(tf), most)))}."
+
+
+def kept_words(tf: T.TF, need: int, kept: int) -> str:
+    """Why a screen cannot judge even with past days (M9.1 D4): it needs more than are kept."""
+    kind = "day candles" if tf == T.DAY else "week candles"
+    return f"Needs {quantity(need)} {kind}, and {quantity(kept)} are kept. Use a shorter length."
 
 
 def series_words(points: Sequence[tuple[int, int]]) -> str:

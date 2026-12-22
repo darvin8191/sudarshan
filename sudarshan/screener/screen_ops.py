@@ -41,6 +41,7 @@ from . import chains, events, presets, scheduler, spec, words
 from . import membership as mem
 from . import runs as runs_module
 from .contract import EVENT_STATE, MEMBERSHIP_ACTIONS, SCREEN_ACTIONS, WORDS
+from .history.reader import past_sessions  # M9.1 D4
 from .operand import SpecError
 from .ops import ApiError, op
 from .store import OWNER, NotFound, StoreError, Tx, VersionConflict
@@ -978,14 +979,17 @@ def _refusal(action: str, row: mem.Row) -> str:
 
 
 async def recorded(ctx) -> dict[str, int] | None:
-    """The day's record's sessions a preset waits for (M9.25), read off the loop; None when the
-    store cannot say (the presets then wait as listed)."""
+    """The day's record's sessions a preset waits for (M9.25), read off the loop, and the past
+    sessions kept (M9.1 D4, absent while they are switched off); None when the store cannot say
+    (the presets then wait as listed)."""
     if ctx.store is None:
         return None
     try:
-        return await ctx.store.aread(OWNER, lambda tx: tx.record_counts())
+        found = await ctx.store.aread(OWNER, lambda tx: tx.record_counts())
     except StoreError:
         return None
+    past = past_sessions(ctx)
+    return found if past is None else {**found, "past_sessions": past}
 
 
 @op("presets")

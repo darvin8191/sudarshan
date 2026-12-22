@@ -75,6 +75,13 @@ FIELDS: dict[str, FieldSpec] = {
     "prev_day_high": FieldSpec(PAISE, False, "Yesterday's high"),
     "prev_day_low": FieldSpec(PAISE, False, "Yesterday's low"),
     "prev_day_close": FieldSpec(PAISE, False, "Yesterday's close"),
+    # M9.1 D4: the last week and the last calendar month before today's
+    "prev_week_high": FieldSpec(PAISE, False, "Last week's high"),
+    "prev_week_low": FieldSpec(PAISE, False, "Last week's low"),
+    "prev_week_close": FieldSpec(PAISE, False, "Last week's close"),
+    "prev_month_high": FieldSpec(PAISE, False, "Last month's high"),
+    "prev_month_low": FieldSpec(PAISE, False, "Last month's low"),
+    "prev_month_close": FieldSpec(PAISE, False, "Last month's close"),
     "year_high": FieldSpec(PAISE, False, "52-week high"),
     "year_low": FieldSpec(PAISE, False, "52-week low"),
     "gap_pct": FieldSpec(PCT, False, "Opening gap %"),
@@ -85,6 +92,14 @@ RUNNING_LEVELS = frozenset({"day_open", "day_high", "day_low"})
 DAY_LEVELS = frozenset(
     {"day_open", "day_high", "day_low", "prev_day_high", "prev_day_low", "prev_day_close", "gap_pct"}
 )  # fmt: skip
+
+#: Session levels that need days before today, and how many day candles (today's among them) hold
+#: them (M9.1 D4): yesterday; the 52 weeks; a week and a month up to the day before they began.
+PAST_LEVELS: dict[str, int] = {
+    "prev_day_high": 2, "prev_day_low": 2, "prev_day_close": 2, "year_high": 246, "year_low": 246,
+    "prev_week_high": 7, "prev_week_low": 7, "prev_week_close": 7,
+    "prev_month_high": 23, "prev_month_low": 23, "prev_month_close": 23,
+}  # fmt: skip
 
 PRICE_SOURCES = ("close", "open", "high", "low", "hl2", "hlc3", "ohlc4")
 VOLUME_SOURCES = ("volume", "oi", "obv")
@@ -250,6 +265,9 @@ IND: dict[str, IndSpec] = {
     "lowest": IndSpec("Lowest", "price",
                       (_length(20), _source("low", (*_PRICE_ONLY, "volume"))), ("value",),
                       {"value": "source"}, _times(1), _named("Lowest", "length")),
+    "avg_turnover": IndSpec("Average turnover", "price", (_length(20),), ("value",),
+                            {"value": RUPEES}, _times(1),
+                            _named("Average turnover", "length")),  # M9.1 D4
     "orb_high": IndSpec("Opening range high", "price",
                         (Param("minutes", "int", 15, 5, 60, words="minutes"),), ("value",),
                         {"value": PAISE}, lambda p, out: 1, _named("Opening range high", "minutes"),
@@ -270,6 +288,14 @@ IND: dict[str, IndSpec] = {
     "pattern": IndSpec("Candle pattern", "price", (), ("state",), {"state": STATE},
                        lambda p, out: 1, lambda p: "Candle pattern"),
 }  # fmt: skip
+#: Indicators that read volume whatever their source (M9.1 D4: a split's old shares).
+VOLUME_READERS = frozenset({"vwma", "mfi", "cmf", "rvol", "obv", "avg_turnover"})
+
+
+def reads_volume(name: str, params: Mapping) -> bool:
+    return name in VOLUME_READERS or params.get("source") in ("volume", "obv")
+
+
 PIVOT_OUTS = {"classic": _CLASSIC, "cpr": _CPR}
 PATTERNS = (
     "bullish_engulfing", "bearish_engulfing", "doji", "hammer", "shooting_star", "inside_bar", "nr7",

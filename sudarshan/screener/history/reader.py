@@ -28,6 +28,7 @@ from typing import Any, NamedTuple
 
 from sudarshan.alerts.market.sessions import day_key, key_day
 from sudarshan.autologin.schedule import IST
+from sudarshan.feed.rest import MarketHours
 from sudarshan.screener import chains, universe
 from sudarshan.screener.store import OWNER, StoreError
 
@@ -210,7 +211,7 @@ class Reader:
         except universe.MasterUnavailable:
             return  # the list held stays; asked again in ten minutes
         self.wanted = found[:LIMIT]
-        self.book.over(want.key for want in found[LIMIT:])
+        self.book.over((want.key for want in found[LIMIT:]), LIMIT)
         await self._forget(now)
 
     async def _forget(self, now: int) -> None:
@@ -360,6 +361,14 @@ class Reader:
                 slot.target, facts["ready"], facts["wanted"],
             )  # fmt: skip
 
+    def sessions_ready(self) -> int:
+        """How many past sessions a screen can count on: those of the leading index, once nine in
+        ten of the instruments are complete; 0 while they are still being read."""
+        lead, facts = self._lead(), past_book.facts(self.book.reads(), self.wanted, self.target())
+        if lead is None or facts["ready"] * 10 < facts["wanted"] * 9:
+            return 0
+        return len(self.book.sessions(lead.key))
+
     def target(self) -> int:
         """The session the days should be complete up to: the slot's, or the last one asked."""
         if self.slot is not None:
@@ -377,17 +386,49 @@ class Reader:
             "switch": "on",
             "up_to": target or None,
             **past_book.facts(reads, self.wanted, target),
-            "left_out": len(self.book._over),
+            "left_out": self.book.left_out,
             "in_trouble": trouble[:NAMED],
             "requests": self.requests,
         }
 
 
+def past_book_of(service: Any) -> past_book.Book | None:
+    """The days before today for the runs; None while they are switched off."""
+    reader = (getattr(service, "parts", None) or {}).get("past")
+    return reader.book if reader is not None and reader.book.on else None
+
+
+def past_sessions(service: Any) -> int | None:
+    """``Reader.sessions_ready``; None while past days are switched off."""
+    return None if past_book_of(service) is None else service.parts["past"].sessions_ready()
+
+
+def _made(service: Any) -> Reader:
+    settings, calendar = service.settings, service.ensure_calendar()
+
+    def members() -> Iterable[Any]:
+        source = service.parts.get("source")
+        return source.followed() if source is not None else ()
+
+    listed = service.parts.get("exdates")
+    return Reader(
+        service.store,
+        gov.Governor(settings.feed_url),
+        calendar=calendar,
+        hours=MarketHours(calendar),
+        clock=lambda: service.clock(),
+        master=universe.Master(settings.openalgo_db) if settings.openalgo_db else None,
+        members=members,
+        events=listed.of_key if listed is not None else None,
+        changed=service.screens_changed,
+    )
+
+
 async def run_past(service: Any) -> None:
-    """The job "past": see the module's words. It waits for the feed job's master contract."""
-    reader = service.parts.get("past")
-    if reader is None:
+    """The job "past": see the module's words. ``/health`` shows it as ``parts.past``."""
+    if service.store is None:
         return
+    reader = service.parts["past"] = _made(service)
     while True:
         try:
             wait = await reader.step()
@@ -400,4 +441,6 @@ async def run_past(service: Any) -> None:
         await asyncio.sleep(wait)
 
 
-__all__ = ["INDICES", "LIMIT", "Reader", "Want", "run_past", "wanted_of"]
+__all__ = [
+    "INDICES", "LIMIT", "Reader", "Want", "past_book_of", "past_sessions", "run_past", "wanted_of",
+]  # fmt: skip

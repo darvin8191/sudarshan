@@ -23,7 +23,7 @@ from typing import NamedTuple
 import numpy as np
 
 from sudarshan.alerts.market.sessions import day_key, key_day
-from sudarshan.screener.types import DAY, NO_DATA, WARMING, WEEK, Series, Why
+from sudarshan.screener.types import DAY, NO_DATA, OLD_SHARES, PAST_DAYS, WARMING, WEEK, Series, Why
 
 YEAR_DAYS = 364
 #: The names the reasons carry (words.py says them).
@@ -90,6 +90,14 @@ def year_before(days: Series, session: int) -> tuple[int, int] | Why:
     return int(days.h[first:after].max()), int(days.l[first:after].min())
 
 
+def other_shares(series: Series, first: int, after: int) -> Why | None:
+    """Why the volumes of the candles ``[first, after)`` cannot be read together: one of them
+    counts the shares of before a split."""
+    if np.any(series.flags[max(first, 0) : after] & OLD_SHARES):
+        return Why(PAST_DAYS, ("volume",))
+    return None
+
+
 def average_turnover(series: Series, index: int, n: int) -> Fraction | Why:
     """Close times volume over the ``n`` candles up to ``index``, averaged, in rupees."""
     if index + 1 < n:
@@ -127,5 +135,5 @@ def weeks(days: Series, week: np.ndarray, boundary: int, week_end: int) -> Serie
 
 __all__ = [
     "LAST_MONTH", "LAST_WEEK", "LAST_YEAR", "LEVELS", "Span", "average_turnover", "level",
-    "monday", "previous_month", "previous_week", "weeks", "year_before",
+    "monday", "other_shares", "previous_month", "previous_week", "weeks", "year_before",
 ]  # fmt: skip

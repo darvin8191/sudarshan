@@ -15,7 +15,10 @@ What a run is refused, each for this instrument alone:
     behind    the last sessions are missing: the days end before yesterday
     moved     today's price is on another footing than the last stored close (a split, a bonus or
               rights today): nothing before today is compared with it
-    apart     nothing on today's footing is left before today, or its last day is weeks ago
+    apart     nothing on today's footing is left before today
+    long_ago  its last day is weeks ago
+    volume    (figures.other_shares, for one line) a volume it reads counts the shares of before
+              a split, while the prices beside it were adjusted
 
 A past day starts at 09:15 and ends at 15:30 of its date, whatever hours it had, so the same day of
 a share and of the index are the same candle.
@@ -31,7 +34,7 @@ import numpy as np
 
 from sudarshan.alerts.market.sessions import key_day
 from sudarshan.autologin.schedule import IST
-from sudarshan.screener.types import DAY, PAST_DAYS, Series, Why
+from sudarshan.screener.types import DAY, OLD_SHARES, PAST_DAYS, Series, Why
 
 from . import basis, figures
 from .days import Day
@@ -49,11 +52,9 @@ FOOTING_KINDS = frozenset({"split", "bonus", "rights"})
 #: On such a day an open this near the stored close (percent) stands on the same footing: the
 #: smallest bonus moves the price 4.8%.
 OPEN_NEAR = 4
-#: A candle whose volume counts the shares of before a split (a flag beside types' own).
-OLD_SHARES = 32
 
 UNREAD, NONE, KIND, LIMIT = "unread", "none", "kind", "limit"
-BEHIND, MOVED, APART = "behind", "moved", "apart"
+BEHIND, MOVED, APART, LONG_AGO, VOLUME = "behind", "moved", "apart", "long_ago", "volume"
 
 
 class Joined(NamedTuple):
@@ -137,6 +138,7 @@ class Book:
         self._held: dict[str, Held] = {}
         self._reads: dict[str, Read] = {}
         self._over: frozenset[str] = frozenset()
+        self._limit = 0
         self._clock = Clock()
         #: The session each instrument's price was last seen on another footing in.
         self._moved: dict[str, int] = {}
@@ -168,9 +170,13 @@ class Book:
         self._held, self._reads, self._over = {}, {}, frozenset()
         self._moved, self.notes = {}, {}
 
-    def over(self, keys: Iterable[str]) -> None:
-        """The instruments left out by the reader's limit."""
-        self._over = frozenset(keys)
+    def over(self, keys: Iterable[str], limit: int) -> None:
+        """The instruments left out by the reader's ``limit``."""
+        self._over, self._limit = frozenset(keys), limit
+
+    @property
+    def left_out(self) -> int:
+        return len(self._over)
 
     def reads(self) -> Mapping[str, Read]:
         return self._reads
@@ -202,7 +208,7 @@ class Book:
         held, read = self._held.get(key), self._reads.get(key)
         if held is None or not len(held.session):
             if key in self._over:
-                return Why(PAST_DAYS, (LIMIT,))
+                return Why(PAST_DAYS, (LIMIT, self._limit))
             gone = read is not None and read.state in (REFUSED, EMPTY)
             return Why(PAST_DAYS, (NONE if gone else UNREAD,))
         if held.read.complete_to < now.previous:
@@ -212,7 +218,7 @@ class Book:
             return Why(PAST_DAYS, (APART, held.read.usable_from or 0))
         last = int(held.session[after - 1])
         if (key_day(now.session) - key_day(last)).days > basis.HOLE_DAYS:
-            return Why(PAST_DAYS, (APART, last))
+            return Why(PAST_DAYS, (LONG_AGO, last))
         if self._on_other_footing(key, int(held.c[after - 1]), now):
             return Why(PAST_DAYS, (MOVED,))
         return held
@@ -272,6 +278,6 @@ def facts(reads: Mapping[str, Read], wanted: Sequence[Any], target: int) -> dict
 
 
 __all__ = [
-    "APART", "BEHIND", "KEEP_SESSIONS", "KIND", "LIMIT", "MOVED", "NONE", "OLD_SHARES", "UNREAD",
+    "APART", "BEHIND", "KEEP_SESSIONS", "KIND", "LIMIT", "LONG_AGO", "MOVED", "NONE", "UNREAD", "VOLUME",
     "Book", "Joined", "Today", "facts",
 ]  # fmt: skip
