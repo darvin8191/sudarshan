@@ -11,6 +11,10 @@ The request names nothing about the install: a fixed User-Agent and the
 headers GitHub's API asks for, no version and no address of the server.
 Setting ``OPENALGO_UPDATE_CHECK = 'False'`` in ``.env`` turns it off, and then
 no request is made at all.
+
+SUDARSHAN M0.2: off unless ``.env`` says ``'True'``. OpenAlgo's releases reach this
+app through SUDARSHAN's own, and the steps this check shows run ``update.sh``,
+which would replace SUDARSHAN with plain OpenAlgo.
 """
 
 from __future__ import annotations
@@ -52,7 +56,7 @@ REQUEST_HEADERS = {
     "X-GitHub-Api-Version": "2022-11-28",
 }
 
-_OFF = frozenset({"false", "0", "no", "off"})
+_ON = frozenset({"true", "1", "yes", "on"})  # SUDARSHAN M0.2: off by default
 
 
 class _Latest:
@@ -71,8 +75,8 @@ Wait = Callable[[float], bool]
 
 
 def enabled() -> bool:
-    """Whether the update check is on. Anything but an explicit off keeps it on."""
-    return os.getenv(SWITCH, "").strip().strip("'\"").lower() not in _OFF
+    """Whether the update check is on. SUDARSHAN M0.2: only an explicit on turns it on."""
+    return os.getenv(SWITCH, "").strip().strip("'\"").lower() in _ON
 
 
 def available_update() -> Release | None:

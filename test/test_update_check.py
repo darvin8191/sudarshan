@@ -396,9 +396,13 @@ def test_a_check_that_raises_does_not_end_the_checker(github, monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("value", ["False", "'false'", "0", "off", " NO "])
+# SUDARSHAN M0.2: a missing value is off too (None).
+@pytest.mark.parametrize("value", [None, "", "False", "'false'", "0", "off", " NO "])
 def test_switched_off_no_request_is_made_and_nothing_shows(github, monkeypatch, value):
-    monkeypatch.setenv(checker.SWITCH, value)
+    if value is None:
+        monkeypatch.delenv(checker.SWITCH, raising=False)
+    else:
+        monkeypatch.setenv(checker.SWITCH, value)
     spawned: list = []
     monkeypatch.setattr(checker, "spawn_background", lambda work, name: spawned.append(name))
     checker._latest.release = _release()
@@ -409,14 +413,18 @@ def test_switched_off_no_request_is_made_and_nothing_shows(github, monkeypatch, 
     assert checker.status() == {"enabled": False, "current_version": CURRENT, "update": None}
 
 
-@pytest.mark.parametrize("value", [None, "True", "'TRUE'", "yes"])
-def test_a_missing_or_on_value_keeps_the_check_on(monkeypatch, value):
-    if value is None:
-        monkeypatch.delenv(checker.SWITCH, raising=False)
-    else:
-        monkeypatch.setenv(checker.SWITCH, value)
+# SUDARSHAN M0.2: only an explicit on.
+@pytest.mark.parametrize("value", ["True", "'TRUE'", "yes"])
+def test_an_on_value_turns_the_check_on(monkeypatch, value):
+    monkeypatch.setenv(checker.SWITCH, value)
 
     assert checker.enabled() is True
+
+
+def test_the_sample_settings_ship_it_off():
+    """SUDARSHAN M0.2: .env files are copied from here, and update.sh is not this app's way up."""
+    text = (ROOT / ".sample.env").read_text(encoding="utf-8")
+    assert "\nOPENALGO_UPDATE_CHECK = 'False'\n" in text
 
 
 def test_start_runs_one_checker_for_the_process(monkeypatch):
