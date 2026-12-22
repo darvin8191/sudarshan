@@ -90,6 +90,8 @@ interface Fixture {
   down?: boolean
   /** N16.2: today's Upstox login has lapsed (the server's session check says so). */
   lapsed?: boolean
+  /** v0.26.0: 19:10, the market shut: the quotes carry no previous close, as Upstox's do then. */
+  evening?: boolean
 }
 
 /** Readiness L1: the follow row's rule, and the contract the server resolves it to. */
@@ -126,12 +128,14 @@ const caught = {
   unrouted: [] as string[],
   prefs: [] as unknown[],
   asked: [] as string[],
+  history: [] as string[],
 }
 test.beforeEach(() => {
   caught.outside = []
   caught.unrouted = []
   caught.prefs = []
   caught.asked = []
+  caught.history = []
 })
 test.afterEach(() => {
   expect(caught.outside, 'a request to another host').toEqual([])
@@ -145,7 +149,7 @@ const json = (body: unknown, status = 200) => ({
 
 async function serve(page: Page, fixture: Fixture) {
   const rows = fixture.expired ? [...ROWS, EXPIRED] : ROWS
-  await page.clock.install({ time: NOW })
+  await page.clock.install({ time: fixture.evening ? ist('19:10') : NOW })
   const pref = { sort: 'list', descending: false, basis: 'close', held: false, cols: fixture.cols }
   const timings = ['NSE', 'BSE', 'NFO', 'BFO', 'MCX', 'CDS'].map((exchange) => ({
     exchange,
@@ -314,6 +318,15 @@ async function serve(page: Page, fixture: Fixture) {
       const row = ROWS.find((each) => each.symbol === (body as { symbol: string }).symbol) ?? ROWS[0]
       return json({ status: 'success', data: { ltp: row.ltp, prev_close: row.prev, bid: row.ltp - 0.05, ask: row.ltp + 0.05 } })
     },
+    // v0.26.0: the daily candles to Friday 20 Nov, whose close a Monday's change is measured from.
+    '/api/v1/history': (body) => {
+      const { symbol, interval, end_date } = body as Record<string, string>
+      caught.history.push(`${symbol}:${interval}:${end_date}`)
+      const close = ROWS.find((each) => each.symbol === symbol)?.prev ?? 0
+      const at = Date.parse('2026-11-20T00:00:00+05:30') / 1000
+      const row = { timestamp: at, open: close, high: close, low: close, close, volume: 1, oi: 1 }
+      return json({ status: 'success', data: interval === 'D' && fixture.evening ? [row] : [] })
+    },
     // As the server answers: an error entry for a symbol its master lacks, 400 naming them when it
     // lists none of the call (TD1).
     '/api/v1/multiquotes': (body) => {
@@ -329,7 +342,7 @@ async function serve(page: Page, fixture: Fixture) {
           exchange: row.exchange,
           data: {
             ltp: row.ltp,
-            prev_close: row.prev,
+            prev_close: fixture.evening ? 0 : row.prev,
             open: row.open,
             high: row.high,
             low: row.low,
@@ -1015,3 +1028,41 @@ for (const cols of [SIX, []]) {
     })
   })
 }
+
+// v0.26.0: opened in the evening, when the feed's previous close has moved on to each instrument's
+// own close: every row read 0.00%. The day's change is settled from the daily candles, once a row,
+// the "Prev" figure is the close it is measured from, and the line above names the day.
+for (const screen of [
+  { width: 360, height: 800, large: false },
+  { width: 320, height: 640, large: true },
+])
+  test.describe(`a list opened in the evening, ${screen.width} px${screen.large ? ' with Larger text' : ''} (v0.26.0)`, () => {
+    test.use({ viewport: { width: screen.width, height: screen.height }, hasTouch: true, isMobile: true })
+
+    test("every row keeps the day's change, and the line names the day", async ({ page }, info) => {
+      if (screen.large) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      const feed = await serve(page, { cols: ['prev'], evening: true })
+      await expect.poll(() => feed.subscribed.size).toBe(ROWS.length)
+      for (const row of ROWS)
+        feed.send(row.symbol, row.exchange, { ltp: row.ltp, prev_close: row.ltp, last_trade_time: ist('15:29') })
+      const row = (name: RegExp) => page.getByRole('button', { name })
+      await expect(row(/^INFY/)).toContainText('+12.30 (+0.80%)')
+      await expect(row(/^HDFCBANK/)).toContainText('−7.35 (−0.43%)')
+      await expect(row(/^NIFTY 50/)).toContainText('+108.45 (+0.42%)')
+      await expect(row(/^NIFTY 25900 CE/)).toContainText('+13.10 (+10.88%)')
+      await expect(page.getByText('0.00%')).toHaveCount(0)
+      const whose = page.getByTestId('list-change-of')
+      await expect(whose).toHaveText('· change on Mon 23 Nov')
+      await expect(page.locator('[data-feed]').first()).toHaveText('Market closed')
+      const box = (await whose.boundingBox()) as DOMRect
+      expect(box.x + box.width, 'the words end inside the screen').toBeLessThanOrEqual(screen.width)
+      const checks = await figureChecks(page)
+      expect(checks.sideways, 'sideways scroll').toBe(false)
+      expect(checks.rows.filter((each) => each.cut.length > 0 || each.nameCut)).toEqual([])
+      if (!screen.large) await expect(row(/^INFY/).locator('[data-figure="prev"]')).toContainText('1,540.10')
+      expect([...caught.history].sort(), 'one daily read a row').toEqual(
+        ROWS.map((each) => `${each.symbol}:D:2026-11-22`).sort()
+      )
+      await page.screenshot({ path: info.outputPath(`evening-list-${screen.width}.png`) })
+    })
+  })
