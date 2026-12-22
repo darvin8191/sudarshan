@@ -13,7 +13,9 @@ closes are paise, so an EMA is in paise too, and an RSI is 0 to 100.
 
 A chart has more candles behind it than this service reads, so its seed is older. What is left of
 the seed after k candles is (1 - a) to the power k for an EMA and ((n - 1) / n) to the power k for
-an RSI, so ``ema_need`` and ``rsi_need`` ask for enough of them to leave under about 0.05% of it.
+an RSI. ``ema_need`` and ``rsi_need`` ask for enough of them to leave under about 0.05% of it, and
+``ema_enough`` and ``rsi_enough``, the least a figure is judged on, for under 2%: a seed is a few
+percent off the price at most, so that is a few hundredths of a percent of the price.
 
 The screener's EMA (screener/library.py) is seeded with the first close instead, its library's
 convention; after the same warm-up the two agree to the same 0.05%.
@@ -27,9 +29,10 @@ from typing import NamedTuple
 #: Lengths the kind takes: a chart's usual ones and room around them.
 EMA_LENGTHS = (2, 200)
 RSI_LENGTHS = (2, 50)
-#: Closed candles asked for, as a multiple of the length: e^-8 of the seed is left after 4 n
-#: candles of an EMA, e^-9 after 10 n of an RSI (the seed's own n included).
+#: Closed candles asked for, and the least judged on, as multiples of the length, the seed's own
+#: included: e^-8 and e^-4 of the seed are left for an EMA, e^-9 and e^-4 for an RSI.
 EMA_TIMES, RSI_TIMES = 5, 10
+EMA_ENOUGH, RSI_ENOUGH = 3, 5
 
 
 class Rsi(NamedTuple):
@@ -52,8 +55,16 @@ def ema_need(length: int) -> int:
     return EMA_TIMES * length
 
 
+def ema_enough(length: int) -> int:
+    return EMA_ENOUGH * length
+
+
 def rsi_need(length: int) -> int:
     return RSI_TIMES * length
+
+
+def rsi_enough(length: int) -> int:
+    return RSI_ENOUGH * length
 
 
 def ema_next(before: float, close: float, length: int) -> float:

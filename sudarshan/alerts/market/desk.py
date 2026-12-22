@@ -45,6 +45,7 @@ from sudarshan.alerts.market.api import OWNER, SERVICE, ApiError
 from sudarshan.alerts.market.book import BASE_CHANGED
 from sudarshan.alerts.market.engine import NOT_CHECKED, NOT_JUDGED, Reason, stop_reason
 from sudarshan.alerts.market.feedlink import FeedRefused, FeedUnreachable
+from sudarshan.alerts.market.kinds import MODULES
 from sudarshan.alerts.market.members import Unavailable
 from sudarshan.alerts.market.sessions import AUCTION, next_session
 from sudarshan.alerts.market.store import (
@@ -128,6 +129,8 @@ WORDS = {
     "card.",
     "time_list": "A time alert is set on one instrument, not on a list.",
 }
+#: The kinds, besides a time alert, whose card is pushed when its waiting line moves on.
+FOLLOWED = frozenset({"volume", *MODULES})
 #: A time alert's "Next:" looks this many days ahead for trading days.
 NEXT_DAYS = 15
 #: A card line for an Active alert that is never sent as it stands: it says what to change, and
@@ -835,7 +838,7 @@ class OwnerDesk:
             alert = rt.alert(alert_id)
             if alert is None or alert.status != "active":
                 continue
-            if alert.cond.mode != spec.TIME and alert.kind != "volume":
+            if alert.cond.mode != spec.TIME and alert.kind not in FOLLOWED:
                 continue
             briefs.append({"id": alert.id, "version": alert.version, "status": alert.status,
                            "status_reason": "", "check": self.check(alert, now),
@@ -928,6 +931,9 @@ class OwnerDesk:
         waiting = rt.book.waiting(alert.id)
         if waiting is not None:
             return _line("waiting", words.note_words(rt.book.waiting_reason(alert.id, now)), True)
+        unread = rt.book.unread(alert, rt.market)
+        if unread is not None:  # its candles are being read (warmup.py)
+            return _line("waiting", words.note_words(Reason(unread, None)), True)
         if rt.no_prices(alert.key, now):  # design 2.3, review M7
             return _line("waiting", words.NO_PRICES, True)
         if quotes and (rt.last_frame(alert.key) or {}).get(alert.cond.source) is None:
