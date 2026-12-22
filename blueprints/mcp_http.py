@@ -58,6 +58,7 @@ import httpx
 from flask import Blueprint, Response, jsonify, request, stream_with_context
 
 from limiter import limiter
+from sudarshan.assistant import calls as sudarshan_calls  # SUDARSHAN M17.9 (U8)
 from sudarshan.assistant import cutoff as sudarshan_cutoff  # SUDARSHAN M17.9
 from sudarshan.assistant import policy as sudarshan_policy  # SUDARSHAN M17.9 (S3b)
 from utils import runtime, stream_registry
@@ -618,6 +619,7 @@ def _audit_log(entry: dict[str, Any]) -> None:
             with path.open("a", encoding="utf-8") as f:
                 f.write(line)
             _trim_audit_log_locked(path)
+        sudarshan_calls.keep(entry)  # SUDARSHAN M17.9 (U8): a year of them, for the owner
     except Exception as e:
         # Don't let an audit-log failure break the request. Log to the
         # central logger so the operator at least sees the failure.

@@ -1575,7 +1575,7 @@ the Tax pack off, neither is built.
 | `orders.csv` | every request that placed, changed or cancelled an order and what was answered, live and sandbox. Never the API key |
 | `risk-history.csv` | orders the risk layer refused, the kill switch, the days a daily loss limit was reached. The risk layer keeps 90 days of refusals, so until that changes this file starts in January |
 | `alerts.csv` | the market alerts that fired, and where each was sent |
-| `assistant-calls.csv` | the AI assistant's calls. No year of them is kept yet (OpenAlgo's `log/mcp.jsonl` holds the last 5,000), so the file holds its header only |
+| `assistant-calls.csv` | what the AI assistant asked: when, which app, which tool, a hash of the question and what became of it. Never the question or the answer |
 | `server-diary.jsonl` | every server notice of the year |
 
 Each file says on the first page how many rows it holds and from which day to which, so a store
@@ -1601,6 +1601,7 @@ setting changes it, the setting is named. "For ever" means nothing in the code r
 | `db/latency.db` | timings: an order's timings for ever; every other request's 7 days | 7 days (orders: for ever) | OpenAlgo |
 | `db/health.db` | health samples | 7 days | `HEALTH_RETENTION_DAYS` |
 | `log/` | OpenAlgo's log files; `log/errors.jsonl` | 14 days; the newest 1,000 errors, cut when OpenAlgo starts | `LOG_RETENTION` |
+| `log/assistant-calls/` | a line a question of the AI assistant, one file a year. Not in the nightly backup: the year's records pack holds them | for ever, at most 64 MB a year (some 300,000 questions) | `sudarshan/assistant/calls.py` |
 | `db/historify.duckdb` | market history you download | no limit; the watch warns from 3 GB and you delete on the Historify page | - |
 | `db/sudarshan_risk.db` | risk limits, the kill switch's state, the days a daily loss limit was reached | for ever | - |
 | `db/sudarshan_risk.db`, history | orders refused, kill switch and settings changes | 90 days | `sudarshan/guard/store.py` |

@@ -18,7 +18,7 @@ from typing import Any
 from sudarshan.ops.files import read_regular
 from utils.logging import get_logger
 
-from . import policy
+from . import calls, policy
 
 logger = get_logger(__name__)
 
@@ -57,7 +57,7 @@ def _apps() -> list[dict[str, Any]]:
         oauth_db.db_session.remove()
     found: dict[str, dict[str, Any]] = {}
     for name, family, created in live:
-        said = " ".join(str(name or "").split())[:60] or "An AI app"
+        said = calls.app_name(name)
         at = _ms(since.get(family) or created)
         first = found.setdefault(said, {"name": said, "since_ms": at})
         if at is not None and (first["since_ms"] is None or at < first["since_ms"]):

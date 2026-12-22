@@ -57,6 +57,10 @@ out of the answers, and the answer says so.
 account, like anything you type there. If you would rather keep some of it to yourself, see "Let
 it see less" below, or do not switch it on.
 
+SUDARSHAN keeps a line for each question: when, which app, which tool and whether it was
+answered, never the question or the answer. The year's records pack lists them
+(`assistant-calls.csv`).
+
 ## Switching it on (once, about ten minutes)
 
 Do this outside market hours: it needs one restart of SUDARSHAN.
@@ -121,6 +125,7 @@ settings (`revoke_mcp`, on by default).
 | `consent.py` | the page on which the owner allows an app, his alone |
 | `cutoff.py` | ending access at once |
 | `link.py` | who is connected and when it last read, for the System page |
+| `calls.py` | a line a question, kept for the year's records pack |
 | `tools.py` | how a tool is made, answered and registered; OpenAlgo's long tables cut to size |
 | `answer.py`, `fmt.py`, `days.py` | the one shape of an answer, figures with units, days in words |
 | `ring.py` | the sealed client to the services: a short list of reads, nothing else is ever sent |

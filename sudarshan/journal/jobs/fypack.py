@@ -15,7 +15,7 @@ pack: one zip in the Reports archive (report kind ``records``, key ``FY2627``) h
     orders.csv                   every order request and its answer (OpenAlgo's own log)
     risk-history.csv             what the risk layer refused, the kill switch, daily limits
     alerts.csv                   the market alerts that fired
-    assistant-calls.csv          the AI assistant's calls: the header alone until it is built
+    assistant-calls.csv          the AI assistant's calls (``sudarshan/assistant/calls.py``)
     server-diary.jsonl           every server notice of the year (the watch's diary)
 
 * **The order of the day.** 4 April, 07:00: the Tax pack is rebuilt, then this pack, which
@@ -54,6 +54,8 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from sudarshan.assistant import calls  # SUDARSHAN M17.9 (U8): standard library only
+
 from ..core import kinds, words
 from ..core.money import IST, ist_clock, ist_day, to_date
 from ..openalgo_ro import ORDER_COLUMNS, RecordsUnavailable, _ReadOnly, records_for
@@ -84,9 +86,6 @@ ALERT_COLUMNS = (
     "time_ist", "exchange", "symbol", "kind", "title", "line", "detail", "note", "value",
     "level", "found_later", "at_the_open", "telegram", "telegram_reason", "app",
 )  # fmt: skip
-#: What the assistant's calls file will carry once its tools exist (P8 U8): the header is fixed
-#: now so a year with no calls and a year with calls open the same way.
-ASSISTANT_COLUMNS = ("time_ist", "client", "tool", "arguments_sha256", "outcome")
 ALERT_PAGE = 2000
 #: One diary line is one notice: a longer line is not one, and a file past this is not read on.
 DIARY_LINE_MAX, DIARY_BYTES_MAX = 64 * 1024, 64 << 20
@@ -114,10 +113,6 @@ KEEP_LINE = (
     "Keep this pack with those papers. How many years they must be kept is a question for "
     "your CA; SUDARSHAN keeps one archive of each year for 8."
 )
-NO_ASSISTANT = (
-    "assistant-calls.csv holds its header only: the AI assistant's own tools are not part of "
-    "this release, so it made no calls to list."
-)
 NO_TAX_PACK = (
     "The year's Tax pack is not in the Reports archive, so it is not in this pack. Build the "
     "Tax pack from Reports, then build this pack again."
@@ -137,12 +132,14 @@ WHAT = {
     "orders.csv": "order requests and their answers",
     "risk-history.csv": "lines of the risk layer's history",
     "alerts.csv": "market alerts that fired",
+    "assistant-calls.csv": "questions from the AI assistant",
     "server-diary.jsonl": "server notices",
 }
 STORE = {
     "orders.csv": "OpenAlgo's order log",
     "risk-history.csv": "the risk layer's history",
     "alerts.csv": "the alerts' history",
+    "assistant-calls.csv": "the AI assistant's log",
     "server-diary.jsonl": "the server diary",
 }
 
@@ -266,23 +263,25 @@ def _cell(value: Any) -> str:
     return "" if value is None else " ".join(str(value).split())[:_CELL]
 
 
-def diary_lines(folder: Path | None, span: Span) -> Iterator[tuple[bytes, date]]:
+def diary_lines(
+    folder: Path | None, span: Span, sub: str = DIARY_FOLDER, what: str = "the server diary"
+) -> Iterator[tuple[bytes, date]]:
     """The server diary's lines of the span, as the watch wrote them, with each one's India
     date. A financial year lies in two of the diary's calendar-year files. Only whole lines
     count: the watch may be appending, so a last line without its end is left for next time
     (CLAUDE.md, "read a file a killed process writes as possibly cut off"). Raises ``NotKept``
     when the server keeps no diary and ``RecordsUnavailable`` when a year's file cannot be read."""
-    if folder is None or not (folder / DIARY_FOLDER).is_dir():
-        raise NotKept("the server diary")
+    if folder is None or not (folder / sub).is_dir():
+        raise NotKept(what)
     first, after_last = (ms // 1000 for ms in _bounds(span))
     for year in range(to_date(span.start).year, to_date(span.end).year + 1):
-        path = folder / DIARY_FOLDER / f"{year}.jsonl"
+        path = folder / sub / f"{year}.jsonl"
         try:
             fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
         except FileNotFoundError:
             continue
         except OSError as exc:
-            raise RecordsUnavailable("the server diary") from exc
+            raise RecordsUnavailable(what) from exc
         with os.fdopen(fd, "rb") as handle:
             read = 0
             for raw in handle:
@@ -298,6 +297,14 @@ def diary_lines(folder: Path | None, span: Span) -> Iterator[tuple[bytes, date]]
                 if isinstance(at, int | float) and not isinstance(at, bool):
                     if first <= at < after_last:
                         yield raw, datetime.fromtimestamp(at, IST).date()
+
+
+def _assistant(folder: Path | None, span: Span) -> Iterator[dict[str, str]]:
+    """SUDARSHAN M17.9 (U8): the AI assistant's calls. A server where it was never on has none."""
+    if folder is not None and not (folder / calls.FOLDER).is_dir():
+        return
+    for raw, _ in diary_lines(folder, span, calls.FOLDER, "the AI assistant's log"):
+        yield calls.row(json.loads(raw))
 
 
 # ---- the zip -----------------------------------------------------------------------------------
@@ -399,7 +406,6 @@ def pack_text(span: Span, parts: list[Part], tax_pack: bool) -> str:
             if tax_pack
             else NO_TAX_PACK,
             *(part.line() for part in parts),
-            NO_ASSISTANT,
             f"{ADD_HEADING}:",
             *CHECKLIST,
             KEEP_LINE,
@@ -414,7 +420,6 @@ def first_page(span: Span, parts: list[Part], tax_pack: bool, now: int) -> bytes
         if tax_pack
         else NO_TAX_PACK,
         *(part.line() for part in parts),
-        NO_ASSISTANT,
     )
     blocks = (
         D.Note(WHOSE),
@@ -462,7 +467,8 @@ def assemble(service: Any, span: Span, now: int, strict: bool) -> tuple[bytes, s
         trades.saw(to_date(int(trip["close_day"])))
     orders, risk = Part("orders.csv"), Part("risk-history.csv")
     alerts, diary = Part("alerts.csv"), Part("server-diary.jsonl")
-    parts = [trades, orders, risk, alerts, diary]
+    assistant = Part("assistant-calls.csv")
+    parts = [trades, orders, risk, alerts, assistant, diary]
     settings = service.settings
     out = _Zip(now)
     try:
@@ -478,7 +484,13 @@ def assemble(service: Any, span: Span, now: int, strict: bool) -> tuple[bytes, s
                 alerts, ALERT_COLUMNS, alert_rows(getattr(settings, "alerts_dir", None), span)
             ),
         )
-        out.table(Part("assistant-calls.csv"), ASSISTANT_COLUMNS, ())
+        _guarded(
+            assistant,
+            strict,
+            lambda: out.table(
+                assistant, calls.COLUMNS, _assistant(getattr(settings, "log_dir", None), span)
+            ),
+        )
         _guarded(
             diary,
             strict,

@@ -28,7 +28,7 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 import pytest
 
-from sudarshan.assistant import drafts, policy, ring
+from sudarshan.assistant import calls, drafts, policy, ring
 from sudarshan.assistant.tests.ring_fakes import FakeRing
 from sudarshan.assistant.tests.test_assistant_journal import book as book  # noqa: F401  (a fixture)
 from sudarshan.family.tests.test_g5_routes import probe_environment
@@ -470,3 +470,7 @@ def test_nothing_left_the_machine_and_no_order_was_ever_made(instance, trap):
     no_order_in(instance.holds())
     log = (instance.here / "log" / "mcp.jsonl").read_text(encoding="utf-8")
     assert '"tool": "journal_trades"' in log and "SBIN" not in log  # what was asked is a hash
+    (kept,) = (instance.here / "log" / calls.FOLDER).glob("*.jsonl")  # and the year's own copy
+    year = [calls.row(json.loads(line)) for line in kept.read_text(encoding="utf-8").splitlines()]
+    assert {"Claude"} <= {line["client"] for line in year}
+    assert {"journal_trades", "alert_get"} <= {line["tool"] for line in year}
