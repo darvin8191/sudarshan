@@ -30,7 +30,7 @@ import utils.auth_utils as auth_utils
 
 REPO = Path(__file__).resolve().parents[3]
 
-#: Everything handle_auth_success calls, as of OpenAlgo 2.0.3.6. Browser-only: _refused_login (the
+#: Everything handle_auth_success calls, as of OpenAlgo 2.0.4.4. Browser-only: _refused_login (the
 #: page a refused login is sent to), g.get (what a browser's login staged: nothing for the
 #: auto-login), get_real_ip, get_session_expiry_time, is_ajax_request, jsonify, mark_signed_in
 #: (the browser's sign-in stamp), redirect, request.headers.get, set_session_login_time, url_for.
@@ -65,10 +65,8 @@ HANDLE_AUTH_SUCCESS_CALLS = {
     "restore_published",
     "secrets.token_hex",
     "set_session_login_time",
-    "should_download_master_contract",
     "socketio.emit",
-    "try_start_cached_master_contract_load",
-    "try_start_master_contract_download",
+    "start_master_contract_for_login",
     "upsert_auth",
     "url_for",
 }
@@ -114,20 +112,14 @@ class _Upsert(Recorder):
         return super().__call__(*args, **kwargs)
 
 
-def _recorders(monkeypatch, module, log, *, should_download):
+def _recorders(monkeypatch, module, log):
     """Point every persistence call of ``module``'s login path at shared recorders."""
     import utils.broker_keys as broker_keys
 
     targets = {
         "upsert_auth": _Upsert("upsert_auth", log, 1),
-        "should_download_master_contract": Recorder(
-            "should_download_master_contract", log, (should_download, "reason")
-        ),
-        "try_start_master_contract_download": Recorder(
-            "try_start_master_contract_download", log, True
-        ),
-        "try_start_cached_master_contract_load": Recorder(
-            "try_start_cached_master_contract_load", log, True
+        "start_master_contract_for_login": Recorder(
+            "start_master_contract_for_login", log, "cached"
         ),
     }
     for name, recorder in targets.items():
@@ -158,10 +150,10 @@ def _recorders(monkeypatch, module, log, *, should_download):
         monkeypatch.setattr(module, "_keep_session_row", Recorder("_keep_session_row", log))
 
 
-def _manual_upstox_login(monkeypatch, *, should_download):
+def _manual_upstox_login(monkeypatch):
     """What brlogin's generic OAuth branch does for Upstox after a successful code exchange."""
     log: list = []
-    _recorders(monkeypatch, auth_utils, log, should_download=should_download)
+    _recorders(monkeypatch, auth_utils, log)
     app = Flask("parity")
     app.secret_key = "test-only"  # pragma: allowlist secret
     with app.test_request_context(
@@ -171,10 +163,10 @@ def _manual_upstox_login(monkeypatch, *, should_download):
     return log
 
 
-def _auto_login(monkeypatch, vault, *, should_download):
+def _auto_login(monkeypatch, vault):
     """The auto-login's store, inside a request as the worker's report runs it (no cookie)."""
     log: list = []
-    _recorders(monkeypatch, bp_module, log, should_download=should_download)
+    _recorders(monkeypatch, bp_module, log)
     monkeypatch.setattr(bp_module, "_vault", lambda: vault)
     app = Flask("parity")
     app.secret_key = "test-only"  # pragma: allowlist secret
@@ -194,11 +186,10 @@ def _row_first(names: list[str]) -> list[str]:
     return moved
 
 
-@pytest.mark.parametrize("should_download", [True, False])
-def test_same_calls_same_order_same_token_arguments(monkeypatch, vault, should_download):
-    manual = _manual_upstox_login(monkeypatch, should_download=should_download)
+def test_same_calls_same_order_same_token_arguments(monkeypatch, vault):
+    manual = _manual_upstox_login(monkeypatch)
     monkeypatch.undo()
-    auto = _auto_login(monkeypatch, vault, should_download=should_download)
+    auto = _auto_login(monkeypatch, vault)
 
     assert [name for name, _, _ in auto] == _row_first([name for name, _, _ in manual])
     by_name = {name: (args, kwargs) for name, args, kwargs in manual}
@@ -224,9 +215,7 @@ def test_same_calls_same_order_same_token_arguments(monkeypatch, vault, should_d
             assert args == manual_args == (KEYS,)
             assert manual_kwargs.get("if_generation") is None and kwargs == {}
         elif name in (
-            "should_download_master_contract",
-            "try_start_master_contract_download",
-            "try_start_cached_master_contract_load",
+            "start_master_contract_for_login",
             "get_active_sessions",
             "socketio.emit",
         ):

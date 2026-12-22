@@ -167,7 +167,7 @@ class FakeSocketIO:
 
 
 def stub_outside_world(
-    monkeypatch, *, should_download: bool = True, token_check: str | None = "dead"
+    monkeypatch, *, token_check: str | None = "dead"
 ) -> list:
     """Replace everything that would leave the process; returns the shared call log.
 
@@ -196,21 +196,11 @@ def stub_outside_world(
     monkeypatch.setattr(
         order_updates, "stop_order_update_adapter", Recorder("stop_order_adapter", calls)
     )
-    # After upsert_auth: the master contract (same functions handle_auth_success calls).
+    # After upsert_auth: the master contract (the function handle_auth_success calls).
     monkeypatch.setattr(
         bp_module,
-        "should_download_master_contract",
-        Recorder("should_download_master_contract", calls, (should_download, "test")),
-    )
-    monkeypatch.setattr(
-        bp_module,
-        "try_start_master_contract_download",
-        Recorder("try_start_master_contract_download", calls, True),
-    )
-    monkeypatch.setattr(
-        bp_module,
-        "try_start_cached_master_contract_load",
-        Recorder("try_start_cached_master_contract_load", calls, True),
+        "start_master_contract_for_login",
+        Recorder("start_master_contract_for_login", calls, "download"),
     )
     monkeypatch.setattr(bp_module, "socketio", FakeSocketIO(calls))
     if token_check is not None:

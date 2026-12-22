@@ -440,6 +440,12 @@ def _never_expires(broker):
     return broker_type(broker) == "crypto"
 
 
+#: The login records that date a token. SUDARSHAN M2.20: the auto-login's too (its own type,
+#: blueprints/sudarshan_autologin.py): it stores a token Upstox issued at that moment, and one
+#: read as yesterday's would be revoked by the owner's next sign-in.
+_ISSUING_LOGINS = ("oauth", "auto_totp")
+
+
 def token_issued_since_rollover(username: str, broker: str) -> bool:
     """Whether the broker issued the stored token during the current trading day.
 
@@ -458,9 +464,8 @@ def token_issued_since_rollover(username: str, broker: str) -> bool:
     from utils.session import last_rollover_boundary
 
     latest = (
-        LoginAttempt.query.filter_by(
-            username=username, status="success", login_type="oauth", broker=broker
-        )
+        LoginAttempt.query.filter_by(username=username, status="success", broker=broker)
+        .filter(LoginAttempt.login_type.in_(_ISSUING_LOGINS))  # SUDARSHAN M2.20
         .order_by(LoginAttempt.timestamp.desc())
         .first()
     )

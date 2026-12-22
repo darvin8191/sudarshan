@@ -33,9 +33,7 @@ cache_invalidation.publish_all_cache_invalidation = _quiet
 broker_factory.cleanup_pools_for_user = lambda *a, **k: 0
 order_updates.start_order_update_adapter = _quiet
 order_updates.stop_order_update_adapter = _quiet
-bp_module.should_download_master_contract = lambda broker: (False, "test")
-bp_module.try_start_cached_master_contract_load = _quiet
-bp_module.try_start_master_contract_download = _quiet
+bp_module.start_master_contract_for_login = _quiet
 telegram_alerts.TelegramAlertService.is_bot_active = lambda self: False
 
 
