@@ -35,6 +35,7 @@ import {
   countText,
   type DayGroup,
   dayWords,
+  endWords,
   excursionBar,
   groupByDay,
   holdWords,
@@ -66,7 +67,7 @@ export const ASIDE_PAGE = 50
 export const ASIDE_ALL = 500
 
 export const ASIDE_WORDS =
-  'The journal has no result for these: it did not see them opened or did not see them closed, or they ended at expiry with no fill. They are not in your figures; Upstox’s own report has them.'
+  'The journal has no result for these. One that ended at expiry needs its settlement value and one opened before the journal needs its opening price: open it, type it, and it counts. A closing the journal did not see is in Upstox’s own report only.'
 
 export const ASIDE_NEWEST_WORDS = `These are the newest ${ASIDE_PAGE} of each kind: not seen opened or closed, and ended at expiry.`
 export const ASIDE_CUT_WORDS = `These are the newest ${ASIDE_ALL} of each kind. Upstox’s own report has the earlier ones.`
@@ -253,10 +254,10 @@ function AsideCard({ trip, onOpen }: { trip: TripRow; onOpen: (id: number) => vo
                   : ''
               }`
             : unseen
-              ? `${trip.side === 'long' ? 'Sold' : 'Bought back'} ${countText(trip.exit_qty)} qty; the price it was opened at is not known here`
+              ? `${trip.side === 'long' ? 'Sold' : 'Bought back'} ${countText(trip.exit_qty)} qty; type the price it was opened at and it counts`
               : `${countText(openQty(trip))} qty at ${priceText(trip.entry_avg_u)}${
                   trip.close_day !== null ? `, expired ${dayWords(trip.close_day)}` : ''
-                }`}
+                }; type the settlement value and it counts`}
         </span>
       </button>
     </li>
@@ -364,6 +365,7 @@ function ClosedCard({
 }) {
   const net = trip.net_paise
   const strategy = strategyOf(trip)
+  const ended = endWords(trip)
   return (
     <li>
       <button
@@ -400,6 +402,16 @@ function ClosedCard({
             <span className="inline-flex items-center gap-1">
               <Clock aria-hidden="true" className="size-3.5" />
               Held {holdWords(trip.hold_s * 1000)}
+            </span>
+          )}
+          {ended !== null && (
+            <span className="inline-flex items-center gap-1" data-testid="trip-ended">
+              {trip.expired_day !== null && trip.expired_day !== undefined ? (
+                <CalendarX aria-hidden="true" className="size-3.5" />
+              ) : (
+                <History aria-hidden="true" className="size-3.5" />
+              )}
+              {ended}
             </span>
           )}
           <StrategyChip name={strategy} />

@@ -5,9 +5,14 @@ import {
   buildUpdate,
   changedFields,
   checklistFor,
+  dayInput,
   formOf,
+  openedBefore,
   parseChecklist,
+  parseDay,
+  parsePriceU,
   parseRupees,
+  priceInput,
   problemsOf,
   rebase,
   recentStrategies,
@@ -157,6 +162,108 @@ describe('what Save sends', () => {
     expect(long).toEqual(['The strategy name can have up to 40 characters. Shorten it.'])
     expect(problemsOf({ ...start, risk: '12.345' })[0]).toMatch(/rupee amount above zero/)
     expect(problemsOf({ ...start, notes: 'n'.repeat(4001) })[0]).toMatch(/up to 4,000 characters/)
+  })
+})
+
+describe('what the fills do not say (M14.1, M14.3)', () => {
+  it.each([
+    ['200.50', 2_005_000, true],
+    ['25,873.4', 258_734_000, true],
+    ['₹ 0.05', 500, true],
+    ['84.3025', 843_025, true],
+    ['', null, true],
+    ['0', null, false],
+    ['-5', null, false],
+    ['1.23456', null, false],
+    ['two hundred', null, false],
+    ['1e3', null, false],
+  ])('%j is %j as a price (valid %j)', (text, u, valid) => {
+    expect(parsePriceU(text)).toEqual({ u, valid })
+  })
+
+  it('writes a price and a day back as their boxes show them', () => {
+    expect(priceInput(2_005_000)).toBe('200.5')
+    expect(priceInput(258_734_000)).toBe('25873.4')
+    expect(priceInput(500)).toBe('0.05')
+    expect(priceInput(1_000_000)).toBe('100')
+    expect(priceInput(null)).toBe('')
+    expect(dayInput(20260410)).toBe('2026-04-10')
+    expect(dayInput(null)).toBe('')
+    expect(parseDay('2026-04-10')).toBe(20260410)
+    expect(parseDay('')).toBeNull()
+    expect(parseDay('10/04/2026')).toBeNull()
+  })
+
+  const before = trip({ id: 9, status: 'unmatched', held_qty: 65, version: 2 })
+  const start = formOf(before, null)
+
+  it('asks for the opening only of a trade opened before the journal', () => {
+    expect(openedBefore(before)).toBe(true)
+    expect(openedBefore(trip({ id: 1, status: 'open' }))).toBe(false)
+    // one whose closing was not seen opened in front of the journal: nothing to ask
+    expect(openedBefore(trip({ id: 2, status: 'unmatched', held_qty: 0 }))).toBe(false)
+  })
+
+  it('sends the opening price and its day as one entry, and clears them as one', () => {
+    const typed = { ...start, openedAt: '200.50', openedOn: '2026-04-10' }
+    expect(buildUpdate(before, start, typed)).toEqual({
+      id: 9,
+      version: 2,
+      own_open_u: 2_005_000,
+      own_open_day: 20260410,
+    })
+    const kept = { ...before, own_open_u: 2_005_000, own_open_day: 20260410 }
+    const saved = formOf(kept, null)
+    expect([saved.openedAt, saved.openedOn]).toEqual(['200.5', '2026-04-10'])
+    // the same price written another way is no change
+    expect(buildUpdate(kept, saved, { ...saved, openedAt: '200.50' })).toBeNull()
+    expect(buildUpdate(kept, saved, { ...saved, openedAt: '', openedOn: '' })).toEqual({
+      id: 9,
+      version: 2,
+      own_open_u: null,
+      own_open_day: null,
+    })
+  })
+
+  it('says what to correct in an opening with one box filled, or a price that is none', () => {
+    const one = 'An opening needs both its price and its day. Fill both boxes, or clear both.'
+    expect(problemsOf({ ...start, openedAt: '200.50' })).toEqual([one])
+    expect(problemsOf({ ...start, openedOn: '2026-04-10' })).toEqual([one])
+    expect(problemsOf({ ...start, openedAt: '0', openedOn: '2026-04-10' })[0]).toMatch(
+      /what one unit was opened at, above zero/
+    )
+    expect(problemsOf({ ...start, settled: 'near 25,900' })[0]).toMatch(/such as 25,873\.40/)
+  })
+
+  it('sends a settlement value alone, and starts from the one typed before', () => {
+    const settlement = {
+      underlying: 'NIFTY',
+      day: 20261222,
+      basis: 'half_hour' as const,
+      left_qty: 65,
+      server_u: 258_731_200,
+      server_estimated: true,
+      owner_u: null,
+      others: 0,
+      exercise_paise: null,
+      delivery: false,
+    }
+    const expired = { ...trip({ id: 5, status: 'expired', version: 4 }), settlement }
+    const form = formOf(expired, null)
+    expect(form.settled).toBe('') // the server's estimate is never shown as something he typed
+    expect(buildUpdate(expired, form, { ...form, settled: '25,873.40' })).toEqual({
+      id: 5,
+      version: 4,
+      settle_level_u: 258_734_000,
+    })
+    const own = { ...expired, settlement: { ...settlement, owner_u: 258_734_000 } }
+    const typed = formOf(own, null)
+    expect(typed.settled).toBe('25873.4')
+    expect(buildUpdate(own, typed, { ...typed, settled: '' })).toEqual({
+      id: 5,
+      version: 4,
+      settle_level_u: null,
+    })
   })
 })
 

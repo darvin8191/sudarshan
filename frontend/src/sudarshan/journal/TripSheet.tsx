@@ -16,7 +16,7 @@ import {
   History,
   LoaderCircle,
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { cn } from '@/lib/utils'
 import { istTime } from '@/sudarshan/books/time'
@@ -35,8 +35,11 @@ import {
   buildUpdate,
   changedFields,
   checklistFor,
+  dayInput,
   formOf,
   MOODS,
+  openedBefore,
+  parsePriceU,
   parseRupees,
   problemsOf,
   rebase,
@@ -50,6 +53,7 @@ import {
   type FillSource,
   LIMITS,
   type Playbook,
+  type Settlement,
   type Tag,
   type Trip,
   type TripUpdateReq,
@@ -97,18 +101,54 @@ export const ORPHAN_WORDS =
 export const ORPHAN_FILLS =
   'This earlier record keeps no fills: they belong to the trade as it is now.'
 /**
- * The two kinds of position the journal pairs no result for (the service's "unmatched" and
- * "expired"): never a LONG or SHORT, never a live figure, never in the analytics or a report.
+ * The two kinds of trade the fills alone do not finish (the service's "unmatched" and "expired").
+ * Until what is missing is known neither has a result, and it is in no figure; each says what it
+ * needs, and the box for it is in the form below.
  */
 export const UNMATCHED_WORDS =
-  'This position was opened before the journal started, so the price it was opened at is not known here. Upstox’s own report has it. It is not in your figures.'
+  'This position was opened before the journal started, so the price it was opened at is not known here. Type it below, once, and the trade counts in your figures.'
+export const OPENED_BY_YOU_WORDS =
+  'This position was opened before the journal started. Its result is worked out from the opening price you typed; what that opening cost in charges is not in it.'
 /** A trade the journal saw opened and did not see closed (the nightly count against holdings). */
 export function unclosedWords(day: number | null): string {
   const when = day === null ? '' : ` on ${dayWords(day)}`
   return `The journal saw this trade opened but did not see it closed. When it checked your Upstox holdings${when}, these shares were not all there; they may have been sold while the journal was off. Upstox’s own report has the result. It is not in your figures.`
 }
+/** An answer of an earlier service, which says nothing of what the contract settled on. */
 export const EXPIRED_WORDS =
   'This contract ended at expiry. An expiry has no fill, so the journal cannot work out its result; Upstox’s own report has it. It is not in your figures.'
+
+/** What an expiry day's contracts settle on, as a sentence names it. */
+export const basisWords = (basis: Settlement['basis']): string =>
+  basis === 'half_hour'
+    ? 'the average of its last half hour, 15:00 to 15:30'
+    : 'its official close of that day'
+
+/** How a contract held to its expiry got its result, or what is still missing for one. */
+export function expiryWords(trip: TripDetail): string {
+  const s = trip.settlement
+  if (!s) return EXPIRED_WORDS
+  const lead = `Held to its expiry on ${dayWords(s.day)}.`
+  const own = s.delivery
+    ? ' A share contract settles by delivery, so this is the contract’s own result; the shares that came or went are a trade of their own at the strike price.'
+    : ''
+  const worth = trip.settle_u
+  const level = trip.settle_level_u
+  if (worth === null || worth === undefined || level === null || level === undefined) {
+    return `${lead} What it was worth depends on where ${s.underlying} settled: ${basisWords(s.basis)}. This server has no record of it. Type it below and the trade counts in your figures.`
+  }
+  const was = worth === 0 ? 'It was worth nothing' : `Each unit was worth ₹${priceText(worth)}`
+  if (trip.settle_source === 'owner') {
+    return `${lead} ${was} at the settlement value you typed, ${priceText(level)}.${own}`
+  }
+  if (trip.settle_source === 'close') {
+    return `${lead} ${was} at ${s.underlying}’s official close, ${priceText(level)}.${own}`
+  }
+  if (!trip.settle_estimated) {
+    return `${lead} It was worth nothing at any value ${s.underlying} had from 15:00 to 15:30.${own}`
+  }
+  return `${lead} ${was}, as an estimate: ${s.underlying} averaged ${priceText(level)} from 15:00 to 15:30 on this server’s record. The exchange weighs that half hour by volume, so its own value can be a few points away. Type it below for the exact result.${own}`
+}
 
 /** A fill's part in this trade, when it is less than the whole fill (a reversal). */
 export function partOf(fill: SheetFill): number | null {
@@ -273,7 +313,7 @@ export function sheetDescription(status: Trip['status'], unclosed = false): stri
   if (status === 'orphan') return 'Earlier record, kept for your notes'
   if (status === 'unmatched' && unclosed) return 'Closing not seen by the journal'
   if (status === 'unmatched') return 'Opened before the journal started'
-  if (status === 'expired') return 'Ended at expiry'
+  if (status === 'expired') return 'Held to expiry'
   return 'Closed trade'
 }
 
@@ -409,6 +449,82 @@ function TypedNotes({ text, onAdd }: { text: string; onAdd: () => void }) {
   )
 }
 
+/** What the fills alone do not say: the price a trade was opened at, or where a contract settled. */
+function MissingParts({
+  trip,
+  form,
+  set,
+}: {
+  trip: TripDetail
+  form: SheetForm
+  set: <K extends keyof SheetForm>(key: K, value: SheetForm[K]) => void
+}) {
+  const s = trip.settlement
+  const hintId = useId()
+  return (
+    <>
+      {openedBefore(trip) && (
+        <Section title="Opened before the journal">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <label className="flex flex-col gap-1">
+              <span className={LABEL}>
+                Opened at, one unit in rupees ({countText(trip.held_qty)} qty)
+              </span>
+              <input
+                type="text"
+                inputMode="decimal"
+                value={form.openedAt}
+                placeholder="For example 200.50"
+                onChange={(event) => set('openedAt', event.target.value)}
+                aria-invalid={!parsePriceU(form.openedAt).valid}
+                className={FIELD}
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className={LABEL}>Opened on</span>
+              <input
+                type="date"
+                value={form.openedOn}
+                max={dayInput(trip.open_day)}
+                onChange={(event) => set('openedOn', event.target.value)}
+                className={FIELD}
+              />
+            </label>
+          </div>
+        </Section>
+      )}
+      {s && (
+        <Section title="Settlement">
+          <label className="flex flex-col gap-1">
+            <span className={LABEL}>
+              {s.underlying} settled at, on {dayWords(s.day)}
+            </span>
+            <input
+              type="text"
+              inputMode="decimal"
+              value={form.settled}
+              placeholder={
+                s.server_u === null ? 'For example 25,873.40' : `${priceText(s.server_u)} on record`
+              }
+              onChange={(event) => set('settled', event.target.value)}
+              aria-invalid={!parsePriceU(form.settled).valid}
+              aria-describedby={hintId}
+              className={FIELD}
+            />
+          </label>
+          <p id={hintId} className="text-xs font-medium text-[color:var(--text-tertiary)]">
+            {`The value of ${s.underlying} itself, not of the contract: ${basisWords(s.basis)}.`}
+            {s.others > 0 &&
+              ` It also settles your ${countText(s.others)} other ${s.underlying} ${
+                s.others === 1 ? 'contract' : 'contracts'
+              } of that day.`}
+          </p>
+        </Section>
+      )}
+    </>
+  )
+}
+
 function Editor({
   trip,
   draft,
@@ -422,7 +538,7 @@ function Editor({
   onSave,
   onReopen,
 }: {
-  trip: Trip
+  trip: TripDetail
   draft: Draft
   tags: readonly Tag[]
   playbooks: readonly Playbook[]
@@ -505,6 +621,7 @@ function Editor({
             ` It also changed ${draft.overlap.join(', ')}; what it saved is shown there.`}
         </output>
       )}
+      <MissingParts trip={trip} form={form} set={set} />
       <Section title="Strategy and setup">
         <label className="flex flex-col gap-1">
           <span className={LABEL}>Strategy (up to {LIMITS.strategy_name} characters)</span>
@@ -889,11 +1006,15 @@ export function TripSheet({
     const kept = trip.status === 'orphan'
     const unclosed = closingNotSeen(trip)
     const unseen = trip.status === 'unmatched' && !unclosed
-    const expired = trip.status === 'expired'
-    const aside = unseen || unclosed || expired
-    const closed = trip.status !== 'open' && !expired
+    // A contract held to its expiry, one opened before the journal among them.
+    const expired = trip.status === 'expired' || (trip.expired_day ?? null) !== null
+    // The trades their fills do not finish; `aside` while what is missing is not known.
+    const unfinished = unseen || unclosed || expired
+    const aside = unfinished && trip.net_paise === null
+    const opening = unseen && (trip.own_open_u ?? null) === null
+    const closed = trip.status !== 'open' && !(expired && aside)
     const stillOpen = unclosed ? 'Not seen' : kept || unseen ? '-' : 'Still open'
-    const notKnown = unseen || unclosed ? 'Not known' : 'Not worked out'
+    const notKnown = opening || unclosed ? 'Not known' : 'Not worked out'
     const charges = trip.charges_actual_paise ?? trip.charges_est_paise
     const unpriced = trip.charges_modelled === false && trip.charges_actual_paise === null
     const estimate = chargesWord(trip)
@@ -933,7 +1054,7 @@ export function TripSheet({
               {ORPHAN_WORDS}
             </p>
           )}
-          {aside && (
+          {unfinished && (
             <p
               role="note"
               data-testid="aside-note"
@@ -941,20 +1062,28 @@ export function TripSheet({
             >
               {unclosed ? (
                 <EyeOff aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-              ) : unseen ? (
+              ) : opening || !expired ? (
                 <History aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
               ) : (
                 <CalendarX aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
               )}
-              {unclosed ? unclosedWords(trip.close_day) : unseen ? UNMATCHED_WORDS : EXPIRED_WORDS}
+              {unclosed
+                ? unclosedWords(trip.close_day)
+                : opening
+                  ? UNMATCHED_WORDS
+                  : expired
+                    ? expiryWords(trip)
+                    : OPENED_BY_YOU_WORDS}
             </p>
           )}
           <Section title="Result">
             <dl className="flex flex-col gap-1.5">
               <Row label="Quantity">{countText(closed ? trip.qty_max : openQty(trip))}</Row>
-              <Row label="Entry average">{unseen ? notKnown : priceText(trip.entry_avg_u)}</Row>
+              <Row label="Entry average">
+                {opening ? 'Not known' : priceText(trip.entry_avg_u)}
+              </Row>
               <Row label="Exit average">
-                {expired
+                {expired && aside
                   ? 'Ended at expiry'
                   : trip.exit_avg_u === null
                     ? stillOpen
@@ -994,6 +1123,16 @@ export function TripSheet({
                   {trip.charges_note}
                 </p>
               )}
+              {trip.settlement?.exercise_paise != null && trip.charges_actual_paise === null && (
+                <p
+                  data-testid="trip-exercise"
+                  className="text-xs text-[color:var(--text-secondary)]"
+                >
+                  {`${paiseAmount(trip.settlement.exercise_paise)} of it is for the ${
+                    trip.side === 'long' ? 'exercise' : 'assignment'
+                  } at expiry, an estimate.`}
+                </p>
+              )}
               <Row label="Net">
                 {aside ? (
                   notKnown
@@ -1011,7 +1150,13 @@ export function TripSheet({
                 )}
               </Row>
               <Row label="Held">
-                {aside ? '-' : trip.hold_s === null ? stillOpen : holdWords(trip.hold_s * 1000)}
+                {(trip.own_open_day ?? null) !== null
+                  ? `Since ${dayWords(trip.own_open_day ?? 0)}`
+                  : aside
+                    ? '-'
+                    : trip.hold_s === null
+                      ? stillOpen
+                      : holdWords(trip.hold_s * 1000)}
               </Row>
               {trip.latency_ms !== null && trip.latency_ms !== undefined && (
                 <Row label="First entry order">answered in {countText(trip.latency_ms)} ms</Row>
@@ -1021,7 +1166,7 @@ export function TripSheet({
           <Section title="Fills">
             <FillsTable fills={trip.fills} kept={kept} side={trip.side} />
           </Section>
-          {!aside && (
+          {!aside && !unseen && (
             <Section title="How far it went">
               <Excursion trip={trip} capture={capture} />
             </Section>
@@ -1062,9 +1207,10 @@ export function TripSheet({
       title={
         <span className="inline-flex items-center gap-2">
           {named ? named.title : 'Trade'}
-          {trip && (trip.status !== 'unmatched' || closingNotSeen(trip)) && (
-            <SideChip side={trip.side} />
-          )}
+          {trip &&
+            (trip.status !== 'unmatched' || closingNotSeen(trip) || trip.net_paise !== null) && (
+              <SideChip side={trip.side} />
+            )}
         </span>
       }
       description={

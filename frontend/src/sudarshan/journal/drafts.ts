@@ -4,7 +4,7 @@
  * Written while the sheet holds changes, cleared on Save and on Discard, kept a week at most.
  * Storage that cannot be used (a private tab) simply keeps nothing.
  */
-import type { SheetForm } from './sheetForm'
+import { NO_ENTRIES, type SheetForm } from './sheetForm'
 
 const PREFIX = 'sd-journal-draft:'
 export const DRAFT_KEEP_MS = 7 * 24 * 60 * 60 * 1000
@@ -60,8 +60,9 @@ export function readDraft(id: number, now = Date.now()): StoredDraft | null {
     }
     return {
       version: draft.version,
-      base: draft.base,
-      form: draft.form,
+      // One kept by the release before has no boxes for an opening or a settlement value.
+      base: { ...NO_ENTRIES, ...draft.base },
+      form: { ...NO_ENTRIES, ...draft.form },
       typedNotes: typeof draft.typedNotes === 'string' ? draft.typedNotes : null,
       at: draft.at,
     }

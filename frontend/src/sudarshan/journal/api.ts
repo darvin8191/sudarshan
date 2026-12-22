@@ -17,6 +17,7 @@ import {
   OPS,
   type OpName,
   type OpSpec,
+  type Settlement,
   type Trip,
   type TripNote,
 } from './types'
@@ -45,6 +46,8 @@ export interface TripDetail extends Trip {
    * the platform recorded one (the service's `latency_ms`); never a later order's.
    */
   latency_ms?: number | null
+  /** What a contract held to its expiry settles on; null for any other trade. */
+  settlement?: Settlement | null
 }
 
 /** What a trip's detail answers: the contract says `Trip`; the detail is a superset of it. */

@@ -559,6 +559,82 @@
    "text": "सुदर्शन · SUDARSHAN\nThu 12 Nov · Day report · corrected at 22:04\nRealised +₹812.50 · Unrealised −₹120.00 · Net +₹692.50 (before charges, est. ₹124.95) · net after est. charges +₹567.55\nTrades 1 · won 1, lost 0\nBy strategy: ORB +₹812.50 (1)\nCarried overnight: 1 position (NIFTY 25000 PE NRML, 65)\nKill switch off · Daily loss limit not reached\nFills: 2 recorded live; the close check agreed."
   },
   {
+   "id": "W20",
+   "fn": "eod",
+   "note": "v0.26.0: a day with one contract held to its expiry, on an estimate; Upstox's unrealised still lists it",
+   "args": {
+    "day": 20261222,
+    "realised_paise": 0,
+    "unrealised_paise": -125000,
+    "charges_est_paise": 8255,
+    "trades": 1,
+    "wins": 0,
+    "losses": 1,
+    "flats": 0,
+    "by_strategy": [
+     {
+      "name": "Manual",
+      "net_paise": -133255,
+      "trades": 1
+     }
+    ],
+    "carried": [],
+    "kill_switch": false,
+    "daily_lock_at": null,
+    "fills_recorded": 0,
+    "check_at": "15:50",
+    "at_expiry": {
+     "contracts": 1,
+     "net_paise": -133255,
+     "estimated": 1
+    }
+   },
+   "text": "सुदर्शन · SUDARSHAN\nTue 22 Dec · Day report\nRealised ₹0.00 · Unrealised −₹1,250.00 · Net −₹1,250.00 (before charges, est. ₹82.55) · net after est. charges −₹1,332.55\nTrades 1 · won 0, lost 1\nBy strategy: Manual −₹1,332.55 (1)\nHeld to expiry: 1 contract, net −₹1,332.55, on an estimated settlement value; Upstox's unrealised above still holds it\nCarried overnight: none\nKill switch off · Daily loss limit not reached\nFills: 0 recorded live; the day's book is checked at 15:50."
+  },
+  {
+   "id": "W21",
+   "fn": "eod",
+   "note": "v0.26.0: three held to expiry, one of them on an estimate, and one still waiting for its value",
+   "args": {
+    "day": 20261222,
+    "realised_paise": 431250,
+    "unrealised_paise": 0,
+    "charges_est_paise": 48620,
+    "trades": 6,
+    "wins": 4,
+    "losses": 2,
+    "flats": 0,
+    "by_strategy": [
+     {
+      "name": "ORB",
+      "net_paise": 290000,
+      "trades": 2
+     },
+     {
+      "name": "Manual",
+      "net_paise": 81250,
+      "trades": 4
+     }
+    ],
+    "carried": [],
+    "kill_switch": false,
+    "daily_lock_at": null,
+    "fills_recorded": 12,
+    "check_at": "15:50",
+    "at_expiry": {
+     "contracts": 3,
+     "net_paise": 150000,
+     "estimated": 1
+    },
+    "left_out": {
+     "unmatched": 0,
+     "expired": 1,
+     "unclosed": 0
+    }
+   },
+   "text": "सुदर्शन · SUDARSHAN\nTue 22 Dec · Day report\nRealised +₹4,312.50 · Unrealised ₹0.00 · Net +₹4,312.50 (before charges, est. ₹486.20) · net after est. charges +₹3,826.30\nTrades 6 · won 4, lost 2\nBy strategy: ORB +₹2,900.00 (2) · Manual +₹812.50 (4)\nHeld to expiry: 3 contracts, net +₹1,500.00, on an estimated settlement value for 1 of them; Upstox's unrealised above still holds them\nNot in the trade count: 1 contract that ended at expiry. Type the settlement value on a trade's sheet and it counts; Upstox's own report has it.\nCarried overnight: none\nKill switch off · Daily loss limit not reached\nFills: 12 recorded live; the day's book is checked at 15:50."
+  },
+  {
    "id": "F1",
    "fn": "family_line",
    "note": "all shown",

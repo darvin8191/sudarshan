@@ -33,7 +33,8 @@ FUT = "NSE_FO|50002"  # NIFTY18NOV2625000CE in the rig's master, expiring Wed 18
 FUT_SYMBOL = "NIFTY18NOV2625000CE"
 LINE = (
     "Not in these figures: 1 position opened before the journal started, 1 contract that "
-    "ended at expiry. Upstox's own report has them."
+    "ended at expiry. Type the opening price or the settlement value on a trade's sheet and it "
+    "counts; Upstox's own report has them."
 )
 
 
@@ -191,7 +192,8 @@ def test_a_position_opened_before_the_journal_is_not_one_whose_closing_was_not_s
     assert trip["status"] == "unmatched" and not unclosed(trip)
     assert words.left_out_line(1, 0, unclosed=2) == (
         "Not in these figures: 1 position opened before the journal started, 2 trades the "
-        "journal did not see closed. Upstox's own report has them."
+        "journal did not see closed. Type the opening price on a trade's sheet and it counts; "
+        "Upstox's own report has them."
     )
     assert words.left_out_line(0, 0, unclosed=1) == (
         "Not in these figures: 1 trade the journal did not see closed. Upstox's own report has it."
@@ -451,11 +453,12 @@ def test_a_monthly_statement_says_what_its_figures_leave_out_and_leaves_them_out
 def test_the_left_out_line_reads_for_one_and_for_many():
     assert words.left_out_line(0, 0) is None
     assert words.left_out_line(1, 0) == (
-        "Not in these figures: 1 position opened before the journal started. Upstox's own "
-        "report has it."
+        "Not in these figures: 1 position opened before the journal started. Type the opening "
+        "price on a trade's sheet and it counts; Upstox's own report has it."
     )
     assert words.left_out_line(2, 3, "Not in the trade count") == (
         "Not in the trade count: 2 positions opened before the journal started, 3 contracts "
-        "that ended at expiry. Upstox's own report has them."
+        "that ended at expiry. Type the opening price or the settlement value on a trade's sheet "
+        "and it counts; Upstox's own report has them."
     )
     assert OPT["symbol"] != FUT_SYMBOL  # the rig's two options: one expires on 25 Nov, one 18 Nov

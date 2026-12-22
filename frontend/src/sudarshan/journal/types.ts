@@ -19,6 +19,10 @@ export const LIMITS = {
   claims: 50,
   beta_days: 60,
   beta_min_days: 20,
+  photos_per_trade: 4,
+  photo_side: 2048,
+  photo_bytes: 409600,
+  photos_total_mb: 100,
 } as const
 
 export const LIMITS_PER_MIN = {
@@ -26,6 +30,8 @@ export const LIMITS_PER_MIN = {
   write: 60,
   download: 20,
   reconcile: 2,
+  upload: 20,
+  picture: 120,
 } as const
 
 export const RATIO_PLACES = {
@@ -71,6 +77,9 @@ export const OP_NAMES = [
   'trips',
   'trip_get',
   'trip_update',
+  'photo_add',
+  'photo_get',
+  'photo_remove',
   'tags_list',
   'tag_create',
   'tag_update',
@@ -118,7 +127,10 @@ export type Surface =
   | 'history'
   | 'unknown'
 export type ExcursionSource = 'recording' | 'candles' | 'none'
+export type SettleSource = 'owner' | 'close' | 'half_hour'
+export type SettleBasis = 'close' | 'half_hour'
 export type Mood = 'planned' | 'calm' | 'rushed' | 'fomo' | 'revenge' | 'tired'
+export type PhotoKind = 'photo' | 'chart'
 export type TagKind = 'mistake' | 'label'
 export type TagColour = 'brand' | 'gold' | 'info' | 'neutral' | 'loss'
 export type ReportKind = 'brief' | 'eod' | 'weekly' | 'monthly' | 'fy' | 'records'
@@ -142,7 +154,7 @@ export type RatioState =
   | 'short'
   | 'no_capital'
 export type DurationState = 'none' | 'recovered' | 'still_in_drawdown'
-export type Cls = 'read' | 'write' | 'download' | 'reconcile'
+export type Cls = 'read' | 'write' | 'download' | 'reconcile' | 'upload' | 'picture'
 export type NudgeKind = 'orders' | 'holdings'
 export type LevelName = 'loss' | 'profit' | 'giveback'
 
@@ -212,6 +224,14 @@ export interface Trip {
   version: number
   charges_modelled: boolean
   charges_actual_basis: ChargeBasis | null
+  held_qty: number
+  own_open_u: number | null
+  own_open_day: number | null
+  expired_day: number | null
+  settle_u: number | null
+  settle_level_u: number | null
+  settle_source: SettleSource | null
+  settle_estimated: boolean
 }
 
 export interface TripNote {
@@ -597,6 +617,19 @@ export interface DayLevels {
   spoken: LevelName[]
 }
 
+export interface Settlement {
+  underlying: string
+  day: number
+  basis: SettleBasis
+  left_qty: number
+  server_u: number | null
+  server_estimated: boolean
+  owner_u: number | null
+  others: number
+  exercise_paise: number | null
+  delivery: boolean
+}
+
 export interface State {
   enabled: boolean
   fills_today: number
@@ -615,6 +648,10 @@ export interface Limits {
   claims: number
   beta_days: number
   beta_min_days: number
+  photos_per_trade: number
+  photo_side: number
+  photo_bytes: number
+  photos_total_mb: number
 }
 
 export interface Done {
@@ -647,6 +684,22 @@ export interface OrderRef {
   placed_ms: number | null
   rtt_ms: number | null
   total_latency_ms: number | null
+}
+
+export interface Photo {
+  id: number
+  kind: PhotoKind
+  width: number
+  height: number
+  bytes: number
+  created_ms: number
+}
+
+export interface PhotoFile {
+  id: number
+  file_mime: string
+  file_sha256: string
+  file_b64: string
 }
 
 export interface TripRow {
@@ -688,6 +741,14 @@ export interface TripRow {
   version: number
   charges_modelled: boolean
   charges_actual_basis: ChargeBasis | null
+  held_qty: number
+  own_open_u: number | null
+  own_open_day: number | null
+  expired_day: number | null
+  settle_u: number | null
+  settle_level_u: number | null
+  settle_source: SettleSource | null
+  settle_estimated: boolean
   mistakes: number[]
 }
 
@@ -749,6 +810,14 @@ export interface TripDetail {
   version: number
   charges_modelled: boolean
   charges_actual_basis: ChargeBasis | null
+  held_qty: number
+  own_open_u: number | null
+  own_open_day: number | null
+  expired_day: number | null
+  settle_u: number | null
+  settle_level_u: number | null
+  settle_source: SettleSource | null
+  settle_estimated: boolean
   legs: TripLeg[]
   fills: TripFill[]
   note: TripNote | null
@@ -758,6 +827,8 @@ export interface TripDetail {
   orders: OrderRef[]
   charges_actual: ChargeActual | null
   charges_note?: string | null
+  settlement: Settlement | null
+  photos: Photo[]
 }
 
 export interface OpSpec {
@@ -772,6 +843,9 @@ export const OPS: readonly OpSpec[] = [
   { name: 'trips', method: 'GET', route: '/trips', cls: 'read' },
   { name: 'trip_get', method: 'GET', route: '/trips/<id>', cls: 'read' },
   { name: 'trip_update', method: 'PATCH', route: '/trips/<id>', cls: 'write' },
+  { name: 'photo_add', method: 'POST', route: '/trips/<id>/photos', cls: 'upload' },
+  { name: 'photo_get', method: 'GET', route: '/photos/<id>', cls: 'picture' },
+  { name: 'photo_remove', method: 'DELETE', route: '/photos/<id>', cls: 'write' },
   { name: 'tags_list', method: 'GET', route: '/tags', cls: 'read' },
   { name: 'tag_create', method: 'POST', route: '/tags', cls: 'write' },
   { name: 'tag_update', method: 'PATCH', route: '/tags/<id>', cls: 'write' },
@@ -823,6 +897,24 @@ export interface TripUpdateReq {
   mistakes?: number[]
   checklist?: string
   mood?: Mood | null
+  own_open_u?: number | null
+  own_open_day?: number | null
+  settle_level_u?: number | null
+}
+
+export interface PhotoAddReq {
+  id: number
+  kind: PhotoKind
+  image_b64: string
+  request_id?: string
+}
+
+export interface PhotoGetReq {
+  id: number
+}
+
+export interface PhotoRemoveReq {
+  id: number
 }
 
 export type TagsListReq = Record<string, never>
@@ -957,6 +1049,9 @@ export interface JournalOps {
   trips: { req: TripsReq; res: TripRow[] }
   trip_get: { req: TripGetReq; res: TripDetail }
   trip_update: { req: TripUpdateReq; res: Done }
+  photo_add: { req: PhotoAddReq; res: Photo }
+  photo_get: { req: PhotoGetReq; res: PhotoFile }
+  photo_remove: { req: PhotoRemoveReq; res: Done }
   tags_list: { req: TagsListReq; res: Tag[] }
   tag_create: { req: TagCreateReq; res: Done }
   tag_update: { req: TagUpdateReq; res: Done }
