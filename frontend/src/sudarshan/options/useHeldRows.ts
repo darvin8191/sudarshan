@@ -4,8 +4,9 @@
  * market is open), never on a timer of its own. The other mode's book is another book: nothing of
  * this one's is shown while it is read.
  *
- * The Chain tab reads the same book to mark the legs held (N15.4), without the 45 s re-read
- * (`resync: false`): when the chain opens, after an order event, on a reconnect and on return.
+ * The Chain tab reads the same book to mark the legs held (N15.4), by the same rules since v0.26.0
+ * (through `ticket/useHeldTickets.ts`). A sheet that reads as it opens leaves the 45 s re-read out
+ * (`resync: false`): it is not open long enough to need it.
  * While the read is off nothing is kept: each time it is switched on, the rows are null until
  * that opening's read answers.
  */
@@ -35,7 +36,7 @@ export function useHeldRows({
   apiKey: string | null
   enabled: boolean
   marketOpen: () => boolean | null
-  /** The books' 45 s re-read while a market is open; false for none (the Chain tab's marks). */
+  /** The books' 45 s re-read while a market is open; false for none (a sheet's own read). */
   resync?: boolean
 }): HeldRows {
   const [rows, setRows] = useState<Position[] | null>(null)

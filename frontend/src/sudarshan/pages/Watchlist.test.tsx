@@ -1206,6 +1206,18 @@ describe('Watchlist sheet', () => {
     expect(remote.getPositions).toHaveBeenCalledTimes(2)
   })
 
+  // v0.26.0 (F6): bought outside SUDARSHAN with the order stream down, nothing told the page.
+  it('takes a contract bought elsewhere at the books’ 45 s re-read, and reads none of it once shut', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    renderPage()
+    await waitFor(() => expect(remote.getPositions).toHaveBeenCalledTimes(1))
+    await pass(45_000)
+    expect(remote.getPositions).toHaveBeenCalledTimes(2)
+    calendar.state.open = false
+    await pass(180_000)
+    expect(remote.getPositions).toHaveBeenCalledTimes(2)
+  })
+
   it('reads no positions without the key, and a sheet then says nothing of holdings', async () => {
     useAuthStore.setState({ apiKey: null })
     renderPage()
