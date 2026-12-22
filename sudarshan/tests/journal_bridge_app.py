@@ -146,9 +146,8 @@ class FakeJournal:
         if not path.startswith("/v1/") or op in self.unknown:
             return 404, {"status": "error", "code": "not_found", "message": "not found"}
         try:
-            message = open_sealed(
-                self.fernet, body, op=op, seen=self.nonces, max_bytes=bp_module.API_MAX_BYTES
-            )
+            most = bp_module.PHOTO_MAX_BYTES if op == "photo_add" else bp_module.API_MAX_BYTES
+            message = open_sealed(self.fernet, body, op=op, seen=self.nonces, max_bytes=most)
         except HandoffRejected as exc:
             self.refused.append(str(exc))
             return 403, {"status": "error", "code": "forbidden", "message": "Forbidden."}

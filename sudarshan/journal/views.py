@@ -23,6 +23,7 @@ FILL = fields_of("Fill")
 NOTE = fields_of("TripNote")
 TAG = fields_of("Tag")
 PLAYBOOK = fields_of("Playbook")
+PHOTO = tuple(name for name in fields_of("Photo") if name != "created_ms")
 ORDER_REF = fields_of("OrderRef")
 
 
@@ -83,6 +84,11 @@ def actual_out(row: Mapping[str, Any]) -> dict[str, Any] | None:
 
 def note_out(row: Mapping[str, Any] | None) -> dict[str, Any] | None:
     return None if row is None else pick(row, NOTE)
+
+
+def photo_out(row: Mapping[str, Any]) -> dict[str, Any]:
+    """A picture on a trade (``Photo``), without its bytes."""
+    return {**pick(row, PHOTO), "created_ms": int(row["created_at"])}
 
 
 def tag_out(row: Mapping[str, Any]) -> dict[str, Any]:

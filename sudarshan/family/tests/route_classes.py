@@ -794,6 +794,8 @@ protected     /sudarshan/journal/api/charges/reconcile                          
 protected     /sudarshan/journal/api/day                                                sudarshan_journal.day_curve
 protected     /sudarshan/journal/api/day/levels                                         sudarshan_journal.day_levels_get
 protected     /sudarshan/journal/api/day/levels                                         sudarshan_journal.day_levels_set
+protected     /sudarshan/journal/api/photos/<int:id>                                    sudarshan_journal.photo_get
+protected     /sudarshan/journal/api/photos/<int:id>                                    sudarshan_journal.photo_remove
 protected     /sudarshan/journal/api/playbooks                                          sudarshan_journal.playbook_create
 protected     /sudarshan/journal/api/playbooks                                          sudarshan_journal.playbooks_list
 protected     /sudarshan/journal/api/playbooks/<int:id>                                 sudarshan_journal.playbook_update
@@ -811,6 +813,7 @@ protected     /sudarshan/journal/api/tags/<int:id>                              
 protected     /sudarshan/journal/api/trips                                              sudarshan_journal.trips
 protected     /sudarshan/journal/api/trips/<int:id>                                     sudarshan_journal.trip_get
 protected     /sudarshan/journal/api/trips/<int:id>                                     sudarshan_journal.trip_update
+protected     /sudarshan/journal/api/trips/<int:id>/photos                              sudarshan_journal.photo_add
 protected     /sudarshan/options/api/chain                                              sudarshan_options.chain
 protected     /sudarshan/options/api/expiries                                           sudarshan_options.expiries
 protected     /sudarshan/options/api/futures                                            sudarshan_options.futures_list

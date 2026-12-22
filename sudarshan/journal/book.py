@@ -130,10 +130,12 @@ def expiry_of(exchange: str, symbol: str, instrument_key: str | None,
 
 
 def owned(tx: Tx, trip: Mapping[str, Any]) -> bool:
-    """Whether the owner wrote anything on a trip: a note, a strategy, a playbook, a risk."""
+    """Whether the owner put anything on a trip: a note, a strategy, a playbook, a risk, a
+    picture."""
     if any(trip.get(name) is not None for name in OWNERS_FIELDS):
         return True
-    return tx.note_of(int(trip["id"])) is not None
+    trip_id = int(trip["id"])
+    return tx.note_of(trip_id) is not None or bool(tx.photos_of(trip_id))
 
 
 OrderKey = tuple[str, int]

@@ -18,6 +18,7 @@ from ..views import (
     fill_out,
     leg_out,
     note_out,
+    photo_out,
     ref_out,
     row_out,
     trip_out,
@@ -128,6 +129,7 @@ async def trip_get(ctx, args):
             "charges_actual": actual_out(row),
             "charges_note": charges_note(tx, row, legs, sched),
             "settlement": settlement_out(tx, row, plan_of(tx)),
+            "photos": [photo_out(p) for p in tx.photos_of(trip_id)],
             "latency_ms": (first_ref or {}).get("rtt_ms"),
             "orders": [ref_out(refs[o]) for o in sorted(refs)],
         }

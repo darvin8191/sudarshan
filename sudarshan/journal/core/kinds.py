@@ -53,6 +53,10 @@ PRINCIPALS = {
 }
 #: The largest sealed request each purpose takes (cross-design X9), checked before it is opened.
 SEAL_LIMITS = {"api": 64 * 1024, "delivery": 16 * 1024, "nudge": 4 * 1024, "family": 4 * 1024}
+#: A picture (M14.4) is base64 twice on its way in, in the JSON and in the seal: the one op that
+#: carries one takes this much under the owner's purpose, and every other op stays at 64 KiB.
+PHOTO_SEAL_BYTES = 800 * 1024
+OP_SEAL_LIMITS = {"photo_add": PHOTO_SEAL_BYTES}
 #: The largest answer the API gives: a report's file, base64 inside the envelope (design 7.2).
 ANSWER_MAX_BYTES = 8 * 1024 * 1024
 #: The largest stored file ``report_file`` answers: its base64 (4 bytes for every 3) with 64 KiB
@@ -83,6 +87,13 @@ LIMITS = {
     "claims": 50,
     "beta_days": 60,
     "beta_min_days": 20,
+    # M14.4: pictures on a trade. The phone makes each one smaller before it is sent; the total is
+    # small because every nightly archive holds journal.db, pictures and all (50 archives of 100 MB
+    # are half of the backups' 10 GB).
+    "photos_per_trade": 4,
+    "photo_side": 2_048,
+    "photo_bytes": 400 * 1024,
+    "photos_total_mb": 100,
 }
 #: A fill with no placement row after this long came from outside OpenAlgo (design 3.3).
 OUTSIDE_ORDER_WAIT_S = 60
@@ -124,6 +135,8 @@ SETTLE_SOURCES = ("owner", "close", "half_hour")
 #: Which value an expiry day's contracts settle on, by the rule of that day.
 SETTLE_BASES = ("close", "half_hour")
 MOODS = ("planned", "calm", "rushed", "fomo", "revenge", "tired")
+#: A picture on a trade: one from the owner's phone, or SUDARSHAN's own chart as he saw it.
+PHOTO_KINDS = ("photo", "chart")
 TAG_KINDS = ("mistake", "label")
 TAG_COLOURS = ("brand", "gold", "info", "neutral", "loss")
 REPORT_KINDS = ("brief", "eod", "weekly", "monthly", "fy", "records")
@@ -180,6 +193,9 @@ OP_NAMES = (
     "trips",
     "trip_get",
     "trip_update",
+    "photo_add",
+    "photo_get",
+    "photo_remove",
     "tags_list",
     "tag_create",
     "tag_update",
@@ -204,7 +220,9 @@ OP_NAMES = (
     "nudge",
 )
 #: Classes of op and what the bridge lets through a minute (design 7.3).
-LIMITS_PER_MIN = {"read": 120, "write": 60, "download": 20, "reconcile": 2}
+LIMITS_PER_MIN = {
+    "read": 120, "write": 60, "download": 20, "reconcile": 2, "upload": 20, "picture": 120,
+}  # fmt: skip
 
 PRIMITIVES = ("string", "int", "number", "bool")
 ENUMS = {
@@ -220,6 +238,7 @@ ENUMS = {
     "SettleSource": SETTLE_SOURCES,
     "SettleBasis": SETTLE_BASES,
     "Mood": MOODS,
+    "PhotoKind": PHOTO_KINDS,
     "TagKind": TAG_KINDS,
     "TagColour": TAG_COLOURS,
     "ReportKind": REPORT_KINDS,
@@ -393,6 +412,10 @@ RECORDS = {
     "OrderRef": "order_id:string, strategy:string|null, surface:Surface, pricetype:string|null, "
     "placed_ms:int|null, rtt_ms:int|null, total_latency_ms:int|null",
 }
+# A picture on a trade (M14.4), without its bytes: the page shows it from the bridge's own address.
+RECORDS["Photo"] = "id:int, kind:PhotoKind, width:int, height:int, bytes:int, created_ms:int"
+# The picture itself, checked against its digest by the bridge before a byte is sent on.
+RECORDS["PhotoFile"] = "id:int, file_mime:string, file_sha256:string, file_b64:string"
 #: ``trip_get``'s answer: the trip, its legs, the owner's note and its orders' references.
 # A row of the trades list: the trip and its mistake tags (the ids of its note's ``mistakes``).
 RECORDS["TripRow"] = RECORDS["Trip"] + ", mistakes:int[]"
@@ -409,7 +432,8 @@ RECORDS["TripFill"] = RECORDS["Fill"] + ", trip_qty:int"
 RECORDS["TripDetail"] = RECORDS["Trip"] + (
     ", legs:TripLeg[], fills:TripFill[], note:TripNote|null, excursion:Excursion|null, "
     "charges:ChargeEstimate|null, latency_ms:int|null, orders:OrderRef[], "
-    "charges_actual:ChargeActual|null, charges_note?:string|null, settlement:Settlement|null"
+    "charges_actual:ChargeActual|null, charges_note?:string|null, settlement:Settlement|null, "
+    "photos:Photo[]"
 )
 
 
@@ -497,6 +521,12 @@ OPS = (
         "mood?:Mood|null, own_open_u?:int|null, own_open_day?:int|null, settle_level_u?:int|null",
         "Done",
     ),
+    # M14.4: pictures on a trade. ``photo_add``'s id is the trade's; the other two take the
+    # picture's own. The bridge answers ``photo_get`` with the picture itself.
+    OpSpec("photo_add", "POST", "/trips/<id>/photos", "upload",
+           "id:int, kind:PhotoKind, image_b64:string, request_id?:string", "Photo"),
+    OpSpec("photo_get", "GET", "/photos/<id>", "picture", "id:int", "PhotoFile"),
+    OpSpec("photo_remove", "DELETE", "/photos/<id>", "write", "id:int", "Done"),
     OpSpec("tags_list", "GET", "/tags", "read", "", "Tag[]"),
     OpSpec("tag_create", "POST", "/tags", "write", "kind:TagKind, name:string, "
            "colour?:TagColour, request_id?:string", "Done"),

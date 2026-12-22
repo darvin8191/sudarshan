@@ -596,9 +596,40 @@ def _v9(conn: Connection) -> None:
         conn.exec_driver_sql(sql)
 
 
+#: Step 10 (M14.4): the pictures the owner puts on a trade, as this service drew them again
+#: (``photos.py``), beside what a list needs to show without reading a byte of them. They live in
+#: journal.db so that the deploy's copy and the nightly archive hold them with the trade.
+V10 = (
+    """CREATE TABLE IF NOT EXISTS trade_photo (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        principal TEXT NOT NULL,
+        round_trip_id INTEGER NOT NULL,
+        kind TEXT NOT NULL,
+        width INTEGER NOT NULL,
+        height INTEGER NOT NULL,
+        bytes INTEGER NOT NULL,
+        file_mime TEXT NOT NULL,
+        file_sha256 TEXT NOT NULL,
+        file_bytes BLOB NOT NULL,
+        request_id TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+    )""",
+    "CREATE INDEX IF NOT EXISTS trade_photo_trip ON trade_photo (principal, round_trip_id)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS trade_photo_request ON trade_photo (principal, request_id) "
+    "WHERE request_id IS NOT NULL",
+)
+
+
+def _v10(conn: Connection) -> None:
+    for sql in V10:
+        conn.exec_driver_sql(sql)
+
+
 Step = tuple[int, Callable[[Connection], None]]
 STEPS: tuple[Step, ...] = (
     (1, _v1), (2, _v2), (3, _v3), (4, _v4), (5, _v5), (6, _v6), (7, _v7), (8, _v8), (9, _v9),
+    (10, _v10),
 )  # fmt: skip
 LATEST = STEPS[-1][0]
 

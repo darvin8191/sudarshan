@@ -7,7 +7,8 @@ The browser never calls this. Four purposes open here, each with its own key (de
 OpenAlgo's pepper in ``sudarshan/vault/keys.py``), its own principal, its own size limit and its
 own list of ops:
 
-    api       principal ``owner``             64 KiB  the ops of OpenAlgo's bridge (kinds.OPS)
+    api       principal ``owner``             64 KiB  the ops of OpenAlgo's bridge (kinds.OPS);
+                                                      photo_add, which carries a picture, 800 KiB
     delivery  principal ``sudarshan-alerts``  16 KiB  report_get, report_file, delivery (Y8)
     nudge     principal ``sudarshan-alerts``   4 KiB  nudge (Y17): kind, sandbox and at
     family    principal ``sudarshan-family``   4 KiB  family_day (Y16): counts only
@@ -73,9 +74,12 @@ ALLOWED = {
     "nudge": frozenset(kinds.NUDGE_OPS),
     "family": frozenset(kinds.FAMILY_OPS),
 }
-#: The largest sealed request each op takes: the largest limit of the purposes that open it.
+#: The largest sealed request each op takes: the largest limit of the purposes that open it, or
+#: the op's own where it carries a picture (M14.4).
 LIMITS = {
-    name: max(kinds.SEAL_LIMITS[p] for p, opened in ALLOWED.items() if name in opened)
+    name: kinds.OP_SEAL_LIMITS.get(
+        name, max(kinds.SEAL_LIMITS[p] for p, opened in ALLOWED.items() if name in opened)
+    )
     for name in sorted(set().union(*ALLOWED.values()))
 }
 #: The fields of a seal that are the seal's own, never an op's argument.
@@ -292,10 +296,13 @@ class JournalApi:
         wrong op, a replayed nonce) ends the search at once."""
         reason = "seal"
         for purpose in self.purposes:
+            most = purpose.max_bytes
+            if op in purpose.ops:
+                most = kinds.OP_SEAL_LIMITS.get(op, most)
             try:
                 return purpose, open_sealed(
                     purpose.fernet, body, op=op, seen=self.nonces, now=self.clock(),
-                    max_bytes=purpose.max_bytes,
+                    max_bytes=most,
                 )  # fmt: skip
             except NoncesFull:
                 log.warning("the journal's API is refusing requests: too many in two minutes")

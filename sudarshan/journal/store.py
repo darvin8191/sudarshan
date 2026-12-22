@@ -815,10 +815,11 @@ class Tx:
         return [self.out(row) for row in self.conn.execute(query).mappings()]
 
     def trip_forget(self, trip_id: int) -> None:
-        """A trip the pairing no longer makes and nobody wrote on: it goes with its legs and
-        its price path."""
+        """A trip the pairing no longer makes and nobody wrote on: it goes with its legs, its
+        price path and whatever hangs on it."""
         for name, column in (("fill_leg", "round_trip_id"), ("trip_track", "round_trip_id"),
-                             ("trade_note", "round_trip_id")):  # fmt: skip
+                             ("trade_note", "round_trip_id"),
+                             ("trade_photo", "round_trip_id")):  # fmt: skip
             t = self._t(name)
             self.conn.execute(delete(t).where(self._mine(t), t.c[column] == trip_id))
         self.remove("round_trip", trip_id)
@@ -853,6 +854,32 @@ class Tx:
             .where(self._mine(t), t.c.round_trip_id == trip_id)
             .values(**self.encode(values), updated_at=now, version=t.c.version + 1)
         )
+
+    # ---- the pictures on a trade (M14.4) ----
+    def photos_of(self, trip_id: int) -> list[dict[str, Any]]:
+        """A trade's pictures in the order they were added, without their bytes."""
+        t = self._t("trade_photo")
+        plain = [c for c in t.c if c.name not in HIDDEN_COLUMNS]
+        found = self.conn.execute(
+            select(*plain).where(self._mine(t), t.c.round_trip_id == trip_id).order_by(t.c.id)
+        ).mappings()
+        return [self.out(row) for row in found]
+
+    def photo_bytes(self, photo_id: int) -> dict[str, Any] | None:
+        """One picture as it is kept: its type, its digest and its bytes."""
+        t = self._t("trade_photo")
+        row = self.conn.execute(
+            select(t.c.id, t.c.file_mime, t.c.file_sha256, t.c.file_bytes).where(
+                self._mine(t), t.c.id == photo_id
+            )
+        ).mappings().first()  # fmt: skip
+        return None if row is None else {**row, "file_bytes": bytes(row["file_bytes"])}
+
+    def photos_size(self) -> int:
+        """What every picture kept takes, in bytes."""
+        t = self._t("trade_photo")
+        total = select(func.coalesce(func.sum(t.c.bytes), 0)).where(self._mine(t))
+        return int(self.conn.execute(total).scalar() or 0)
 
     def trips_page(
         self, mode: str, *, status: str | None = None, before_ms: int | None = None,
