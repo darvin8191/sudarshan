@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ast
 import sys
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -55,15 +56,34 @@ ROWS = [
     listed("INFY29DEC261500CE", "NFO", "INFY", "NSE_FO|500002", expiry="29-DEC-26",
            instrumenttype="CE", underlying="INFY", strike=1500.0, lotsize=400),
 ]  # fmt: skip
+#: Two expiries still to come and one that is over, whatever the day the suite runs on.
+SOON, LATER, OVER = (date.today() + timedelta(days=n) for n in (10, 40, -10))
+MONTHS = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
+
+
+def option(day: date, strike: int, side: str, **more):
+    made = f"{day.day:02d}{MONTHS[day.month - 1]}{day.year % 100}"
+    dashed = f"{day.day:02d}-{MONTHS[day.month - 1]}-{day.year % 100}"
+    return listed(f"NIFTY{made}{strike}{side}", "NFO", "NIFTY", f"NSE_FO|{day:%m%d}{strike}{side}",
+                  expiry=dashed, instrumenttype=side, underlying="NIFTY", strike=float(strike),
+                  lotsize=65, **more)  # fmt: skip
+
+
+ROWS += [option(day, strike, side) for day in (OVER, SOON, LATER)
+         for strike in (24_000, 24_050, 24_100) for side in ("CE", "PE")
+         if (strike, side) != (24_100, "PE")]  # fmt: skip
 #: A request each part takes, by the contract.
-SAMPLE = {"symbols": {"q": "INF"}}
+SAMPLE = {"symbols": {"q": "INF"}, "chain": {"index": "NIFTY"}}
 #: The switch that opens each part.
-OPENS = {"symbols": ("own_list", "own")}
+OPENS = {"symbols": ("own_list", "own"), "chain": ("chain", "NIFTY")}
 
 
 @pytest.fixture(scope="module", autouse=True)
 def _users():
+    from database import market_calendar_db
+
     reset_users()
+    market_calendar_db.Base.metadata.create_all(market_calendar_db.engine)
 
 
 @pytest.fixture
@@ -308,11 +328,57 @@ def test_a_field_added_to_the_contract_list_never_reaches_the_family(monkeypatch
         assert not names_in(found) & {"my_quantity", "brsymbol", "token"}
 
 
+# ---- the contracts of an option chain ----------------------------------------------------------------
+def test_a_chain_is_the_contracts_of_the_nearest_expiry_by_name_and_no_figure(world):
+    give("chain", "NIFTY")
+    found = data_of(ask(world.client, "chain", index="NIFTY"))
+    assert_shape(found, "InternalChain")
+    assert found["loaded"] and found["exchange"] == "NFO" and found["lot_size"] == 65
+    assert (found["spot"]["symbol"], found["spot"]["instrument_key"]) == (
+        "NIFTY",
+        "NSE_INDEX|Nifty 50",
+    )
+    assert [e["date"] for e in found["expiries"]] == [str(SOON), str(LATER)]  # none that is over
+    assert found["expiry"] == str(SOON)
+    assert [row["strike"] for row in found["strikes"]] == [24_000.0, 24_050.0, 24_100.0]
+    assert found["strikes"][0]["call"] == {
+        "symbol": option(SOON, 24_000, "CE").symbol,
+        "instrument_key": option(SOON, 24_000, "CE").token}  # fmt: skip
+    assert found["strikes"][2]["put"] is None  # not listed: absent, not guessed
+    assert not names_in(found) & {"ltp", "oi", "expiry_ts", "iv"}
+
+
+def test_a_chain_answers_the_index_the_note_names_and_no_other(world):
+    give("chain", "BANKNIFTY")
+    refused(ask(world.client, "chain", index="NIFTY"), 403, "not_shared")
+    assert data_of(ask(world.client, "chain", index="BANKNIFTY"))["strikes"] == []
+    for bad in ("RELIANCE", "INFY", 7):
+        refused(ask(world.client, "chain", index=bad), 400, "unreadable")
+
+
+def test_another_expiry_has_its_own_contracts_and_one_that_is_over_has_none(world):
+    give("chain", "NIFTY")
+    later = data_of(ask(world.client, "chain", index="NIFTY", expiry=str(LATER)))
+    assert later["expiry"] == str(LATER) and len(later["strikes"]) == 3
+    over = data_of(ask(world.client, "chain", index="NIFTY", expiry=str(OVER)))
+    assert (over["expiry"], over["strikes"]) == (None, []) and len(over["expiries"]) == 2
+    refused(ask(world.client, "chain", index="NIFTY", expiry="next week"), 400, "unreadable")
+
+
+def test_a_chain_without_a_contract_list_is_not_loaded(monkeypatch, tmp_path):
+    with opened(monkeypatch, tmp_path, None) as world:
+        give("chain", "NIFTY")
+        found = data_of(ask(world.client, "chain", index="NIFTY"))
+        assert_shape(found, "InternalChain")
+        assert found["loaded"] is False and found["strikes"] == []
+
+
 # ---- what the publisher may touch ------------------------------------------------------------------
 #: Every module of SUDARSHAN or OpenAlgo a part may name. Nothing here sends an order, reads the
 #: books or holds the owner's daily token; a new line is a decision, not a convenience.
 MAY_IMPORT = {
-    "sudarshan.watchlists": {"master", "search"},
+    "sudarshan.watchlists": {"master", "search", "dynamic", "sessions"},
+    "sudarshan.options": {"mapping"},  # the ladder of an expiry: pure, no token and no read
 }
 
 

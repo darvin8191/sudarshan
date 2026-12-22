@@ -58,6 +58,6 @@ Part = Callable[[Mapping[str, Any], Grant], dict[str, Any]]
 def parts() -> dict[str, Part]:
     """The contract's ``INTERNAL_PARTS``, each with its function (imported when first asked:
     OpenAlgo's bridge loads no part before one is read)."""
-    from . import symbols
+    from . import chain, symbols
 
-    return {"symbols": symbols.answer}
+    return {"symbols": symbols.answer, "chain": chain.answer}
