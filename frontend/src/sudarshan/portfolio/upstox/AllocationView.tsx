@@ -270,9 +270,9 @@ export function AllocationView({
             sectors={[
               ...new Set(lines.flatMap((line) => (line.sector ? [line.sector] : []))),
             ].sort()}
-            onSaved={(next) => {
+            onSaved={(next, was) => {
               onClassified(next)
-              setSaved(savedWords(next))
+              setSaved(savedWords(next, was))
               setEditing(null)
             }}
             onClose={() => setEditing(null)}

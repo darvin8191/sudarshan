@@ -744,7 +744,10 @@ SHARED_LISTS = {
     "SETTING_KEYS": SETTING_KEYS,
     "SWITCH_NAMES": SWITCH_NAMES,
 }
-SHARED_STRINGS = {"API_PREFIX": API_PREFIX}
+#: The owner's choice on an ETF, word for word wherever it is offered (v0.26.0; the tax core's
+#: ``words.EQUITY_ETF``, and a test holds the two together).
+EQUITY_ETF_LABEL = "Equity ETF (taxed like shares)"
+SHARED_STRINGS = {"API_PREFIX": API_PREFIX, "EQUITY_ETF_LABEL": EQUITY_ETF_LABEL}
 SHARED_LABELS = {
     "ACTIVITY_KIND_LABELS": ACTIVITY_KIND_LABELS,
     "ACCOUNT_KIND_LABELS": ACCOUNT_KIND_LABELS,

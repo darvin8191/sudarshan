@@ -21,6 +21,7 @@ from test_portfolio_tax_ops import ctx as ctx  # noqa: F401  (the store fixture)
 
 from sudarshan.portfolio import etfs, migrations, upstox_views
 from sudarshan.portfolio import store as store_module
+from sudarshan.portfolio.core import kinds
 from sudarshan.portfolio.resolver import Listing
 from sudarshan.portfolio.store import DB_FILENAME, PortfolioStore, Scope
 from sudarshan.tax import words
@@ -148,6 +149,10 @@ def test_one_tag_an_etf_and_the_same_save_sent_again_is_the_same_row(paper):
     assert tag(paper, request_id="t-1")["row"] == first
     wrong = refused(paper, "tax_input_set", kind="equity_etf", row={"isin": NIFTY})
     assert wrong.message == "This ETF is already tagged as an equity ETF."
+
+
+def test_the_choice_has_one_wording():
+    assert kinds.EQUITY_ETF_LABEL == words.EQUITY_ETF == "Equity ETF (taxed like shares)"
 
 
 # ---- an ETF the records do not name: today's list of shares, the holdings last read --------------

@@ -2109,6 +2109,8 @@ export interface TaxCharges {
   state: ReportState
 }
 
+/** The owner's choice on an ETF, word for word wherever it is offered. */
+export const EQUITY_ETF_LABEL = 'Equity ETF (taxed like shares)'
 /** The ETFs that are never taxed like shares, by their name or the owner's class. */
 export type EtfKind = 'gold' | 'silver' | 'liquid' | 'bond' | 'overseas'
 
