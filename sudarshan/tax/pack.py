@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field, is_dataclass
 
 from . import business, capgains, losses, lots, rules, words
-from .classify import DERIVATIVE_SEGMENTS, NOT_COMPUTED, head_of, why_not
+from .classify import DERIVATIVE_SEGMENTS, NOT_COMPUTED, head_of, is_tagged_etf, why_not
 from .model import Settings
 from .units import fy_first, fy_label, fy_last, fy_of, rupees
 
@@ -137,6 +137,14 @@ def build_pack(given: PackInputs) -> dict:
     taxable = schedule["taxable"]
     if set_off["available_other_heads_paise"] and taxable["st_paise"] + taxable["lt_paise"]:
         notes.append(words.BUSINESS_LOSS_AND_GAINS)
+    # The ETFs the owner's tag alone put in the year's figures: how many, for the CA to confirm.
+    names = lots.names_of(given.aliases, given.actions)
+    by_tag = {lots.canonical(t.instrument, names) for t in trades if is_tagged_etf(t)}
+    sold = {d.isin for d in book.disposals if fy_of(d.sale_day) == fy}
+    sold |= {r.instrument for r in book.intraday if fy_of(r.close_day) == fy}
+    etfs = sorted(by_tag & sold)
+    if etfs:
+        notes.insert(0, words.equity_etfs(etfs))
     not_computed = list(words.NOT_COMPUTED)
     if outside:
         value = rupees(sum(t.amount_paise for t in outside))
@@ -178,6 +186,7 @@ def build_pack(given: PackInputs) -> dict:
                       "total_paise": buyback_dividends, "tds_expected_paise": None,
                       "unconfirmed_count": 0},
         "charges": {"by_segment": given.charges, "state": given.charges_state},
+        "equity_etfs": [{"isin": isin} for isin in etfs],
         "not_computed": not_computed,
         "not_computed_sales": [
             {"instrument": t.instrument, "day": t.day, "amount_paise": t.amount_paise,

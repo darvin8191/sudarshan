@@ -134,9 +134,10 @@ NOT_COMPUTED = (
     "Other business expenses (data, software, internet, an office).",
     "Rules against wash sales and bonus or dividend stripping.",
     "The extra tax on a promoter in a buyback.",
-    "ETF units (equity ones too), REIT and InvIT units, gold bonds, government securities, "
-    "debentures and preference shares: of what trades on the exchange, only a company's "
-    "equity share is computed. A sale of any other is listed with its value.",
+    "ETF units you have not tagged as an equity ETF, REIT and InvIT units, gold bonds, "
+    "government securities, debentures and preference shares: of what trades on the exchange, "
+    "only a company's equity share, or an equity ETF by your own tag, is computed. A sale of any "
+    "other is listed with its value.",
     "Debt funds, unlisted shares, property, gold, crypto and foreign assets.",
 )
 CESS_LABEL = "cess at 4%, before surcharge"
@@ -193,8 +194,40 @@ def not_computed_sales(count: int, amount: str) -> str:
 #: kind is computed.
 WHY_NOT = {
     "no_isin": "Add its ISIN in the tab to have it computed.",
-    "etf_unit": "ETF units are not computed in this release.",
+    "etf_unit": (
+        "An ETF is counted only once you tag it as an equity ETF (taxed like shares). Tag it only "
+        "if it holds Indian shares."
+    ),
 }
+#: The owner's choice on an ETF, word for word wherever it is offered (types.ts has the twin).
+EQUITY_ETF = "Equity ETF (taxed like shares)"
+#: What each kind of ETF that is never offered the choice is called (``classify.ETF_KINDS``).
+ETF_NOUNS = {
+    "gold": "a gold ETF",
+    "silver": "a silver ETF",
+    "liquid": "a liquid ETF",
+    "bond": "a bond ETF",
+    "overseas": "an overseas ETF",
+}
+
+
+def etf_not_equity(kind: str) -> str:
+    """Why the choice is not offered on an ETF whose name or class says what it is."""
+    return (
+        f"This is {ETF_NOUNS[kind]} by its name or class. It is not taxed like shares, so it is "
+        "not counted here: ask your CA."
+    )
+
+
+def equity_etfs(isins: list[str]) -> str:
+    """How many holdings the owner's tag alone put in the figures, for the CA to confirm."""
+    one = len(isins) == 1
+    return (
+        f"{count_of(len(isins), 'holding is', 'holdings are')} counted as "
+        f"{'an equity ETF' if one else 'equity ETFs'}, taxed like shares, by your own tag: "
+        f"{', '.join(isins)}. Your CA should confirm that {'it is' if one else 'each is'} an "
+        "equity ETF."
+    )
 
 
 EXPENSES_ALLOCATED = (
