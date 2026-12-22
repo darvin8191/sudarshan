@@ -152,12 +152,12 @@ describe('a cancel or a change that was refused', () => {
   it('says when Upstox gave no reason, never "Failed to cancel order"', () => {
     const error = answered(400, { status: 'error', message: 'Failed to cancel order' })
     expect(refusedToast('cancel', { error })).toEqual({
-      text: 'Not cancelled: Upstox refused it and gave no reason.',
+      text: 'Not cancelled: it was refused and no reason was given.',
       detail: NEXT,
     })
     expect(
       refusedToast('modify', { body: { status: 'error', message: 'Failed to modify order' } }).text
-    ).toBe('Not changed: Upstox refused it and gave no reason.')
+    ).toBe('Not changed: it was refused and no reason was given.')
   })
 
   it('says one that never left was not sent, and that the order still stands', () => {

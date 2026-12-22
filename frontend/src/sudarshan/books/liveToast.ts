@@ -175,14 +175,14 @@ export const REFUSED_READ_MS = 8_000
 const REFUSED_WORDS = {
   cancel: {
     lead: 'Not cancelled',
-    unsaid: 'Not cancelled: Upstox refused it and gave no reason.',
+    unsaid: 'Not cancelled: it was refused and no reason was given.',
     unsent: 'Not cancelled: the cancel could not be sent.',
     next: 'It may have filled or ended already. Your orders are being read again: if this one still works, cancel it again.',
     resend: 'The order still stands. Check your connection, then cancel it again.',
   },
   modify: {
     lead: 'Not changed',
-    unsaid: 'Not changed: Upstox refused it and gave no reason.',
+    unsaid: 'Not changed: it was refused and no reason was given.',
     unsent: 'Not changed: the change could not be sent.',
     next: 'The order stands as it was. Correct the figures and send it again, or check it in Orders: it may have filled or ended already.',
     resend: 'The order stands as it was. Check your connection, then change it again.',
