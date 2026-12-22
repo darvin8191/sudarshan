@@ -5,8 +5,7 @@
  * takes the whole order and those are the parts that make it the same one.
  */
 
-import { useEffect, useState } from 'react'
-import { Badge } from '@/components/ui/badge'
+import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -23,6 +22,7 @@ import { useThemeStore } from '@/stores/themeStore'
 import { modifyHeldWords } from '@/sudarshan/books/modifyHold'
 import { modifyMark, useSentMarks } from '@/sudarshan/books/sent'
 import type { DockOrder } from './blotter'
+import { SideTag } from './cells'
 
 export interface ModifyValues {
   quantity: number
@@ -50,16 +50,21 @@ export function ModifyOrderDialog({ order, onOpenChange, onSubmit }: Props) {
   const [values, setValues] = useState<ModifyValues>({ quantity: 0, price: 0, trigger_price: 0 })
   const [busy, setBusy] = useState(false)
 
-  // Prefilled from the row each time a different order is opened.
-  useEffect(() => {
-    if (!order) return
-    setValues({
-      quantity: order.quantity,
-      price: order.price,
-      trigger_price: order.trigger_price,
-    })
-    setBusy(false)
-  }, [order])
+  // Prefilled from the row each time a different order is opened. Done while
+  // rendering, when the order differs from the last render's, so the dialog
+  // never opens on the previous order's numbers for a frame.
+  const [prefilledFor, setPrefilledFor] = useState<DockOrder | null>(null)
+  if (order !== prefilledFor) {
+    setPrefilledFor(order)
+    if (order) {
+      setValues({
+        quantity: order.quantity,
+        price: order.price,
+        trigger_price: order.trigger_price,
+      })
+      setBusy(false)
+    }
+  }
 
   // SUDARSHAN M6.9 (v0.25.0): a change of this order on its way, or sent and not yet shown by
   // the book, from this dialog or any other screen: said, and Modify stays off until it settles.
@@ -89,17 +94,18 @@ export function ModifyOrderDialog({ order, onOpenChange, onSubmit }: Props) {
     <Dialog open={order !== null} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-[380px]">
         <DialogHeader>
+          {/* The side stays inside the title, where it is part of the dialog's name. */}
           <DialogTitle className="flex items-center gap-2">
             Modify order
-            {order && (
-              <Badge variant={order.action === 'BUY' ? 'default' : 'destructive'}>
-                {order.action}
-              </Badge>
-            )}
+            {order && <SideTag action={order.action} />}
           </DialogTitle>
           <DialogDescription>
-            {order?.symbol} on {order?.exchange}, {order?.pricetype} {order?.product}, id{' '}
-            <span className="font-mono">{order?.orderid}</span>
+            <span className="font-mono font-medium text-foreground">{order?.symbol}</span> on{' '}
+            <span className="font-mono text-foreground">{order?.exchange}</span>,{' '}
+            <span className="font-mono text-foreground">
+              {order?.pricetype} {order?.product}
+            </span>
+            , id <span className="font-mono text-foreground">{order?.orderid}</span>
           </DialogDescription>
         </DialogHeader>
         <form
@@ -118,7 +124,7 @@ export function ModifyOrderDialog({ order, onOpenChange, onSubmit }: Props) {
               step={1}
               value={values.quantity}
               onChange={(e) => setValues((v) => ({ ...v, quantity: Number(e.target.value) }))}
-              className="h-8 text-right tabular-nums"
+              className="h-8 text-right font-mono tabular-nums"
             />
           </div>
           {withPrice && (
@@ -131,7 +137,7 @@ export function ModifyOrderDialog({ order, onOpenChange, onSubmit }: Props) {
                 step="any"
                 value={values.price}
                 onChange={(e) => setValues((v) => ({ ...v, price: Number(e.target.value) }))}
-                className="h-8 text-right tabular-nums"
+                className="h-8 text-right font-mono tabular-nums"
               />
             </div>
           )}
@@ -147,16 +153,22 @@ export function ModifyOrderDialog({ order, onOpenChange, onSubmit }: Props) {
                 onChange={(e) =>
                   setValues((v) => ({ ...v, trigger_price: Number(e.target.value) }))
                 }
-                className="h-8 text-right tabular-nums"
+                className="h-8 text-right font-mono tabular-nums"
               />
             </div>
           )}
+<<<<<<< ours
           {held && (
             <p data-testid="dock-modify-held" className="text-[12px] text-muted-foreground">
               {held}
             </p>
           )}
           <DialogFooter>
+||||||| base
+          <DialogFooter>
+=======
+          <DialogFooter className="pt-1">
+>>>>>>> theirs
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Keep as is
             </Button>

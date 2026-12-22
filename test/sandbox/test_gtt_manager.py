@@ -2076,44 +2076,6 @@ class TestMarginUnderflowGuard:
         assert _used_margin(fm) == before
 
 
-class TestFandOCloseFollowsCAS:
-    """NFO and BFO trade past the cash close under SEBI's Closing Auction Session."""
-
-    def test_default_timings_close_fo_at_1540(self):
-        from database.market_calendar_db import DEFAULT_MARKET_TIMINGS
-
-        fo_close = (15 * 3600 + 40 * 60) * 1000
-        cash_close = (15 * 3600 + 30 * 60) * 1000
-        for ex in ("NFO", "BFO"):
-            assert DEFAULT_MARKET_TIMINGS[ex]["end_offset"] == fo_close, ex
-        # Cash is unchanged: CAS applies to the equity segment, which stops
-        # continuous trading earlier, not later.
-        for ex in ("NSE", "BSE"):
-            assert DEFAULT_MARKET_TIMINGS[ex]["end_offset"] == cash_close, ex
-
-    def test_expiry_settlement_matches_the_new_close(self):
-        """Settling at 15:30 would close an expiring contract before it stops
-        trading. SUDARSHAN: the stop comes from the regime table by date
-        (15:40 until 6 Dec 2026; from 7 Dec an index contract stops at 15:30
-        and a stock contract at 15:45, sudarshan/tests/test_regimes_sandbox.py)."""
-        from datetime import date
-        from datetime import time as dt_time
-
-        from sandbox.position_manager import expiry_close_time
-
-        for ex in ("NFO", "BFO"):
-            assert expiry_close_time(date(2026, 12, 4), ex) == dt_time(15, 40)
-            assert expiry_close_time(date(2026, 12, 4), ex, "NIFTY04DEC2625900CE") == dt_time(15, 40)
-
-    def test_migration_only_touches_rows_still_on_the_old_close(self):
-        """An admin's customised timing must not be reset to a default."""
-        from database.market_calendar_db import CAS_CLOSE_MIGRATION
-
-        for ex, spec in CAS_CLOSE_MIGRATION.items():
-            assert spec["old_end"] == (15 * 3600 + 30 * 60) * 1000, ex
-            assert spec["new_end"] == (15 * 3600 + 40 * 60) * 1000, ex
-
-
 class TestFundPrimitivesRejectBadAmounts:
     """Every committing fund method must refuse an amount that invents money."""
 

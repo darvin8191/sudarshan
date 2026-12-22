@@ -43,11 +43,23 @@ export function LogoutConfirmDialog({ open, onOpenChange, onConfirm }: LogoutCon
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
+<<<<<<< ours
           {/* SUDARSHAN: both answers are 48 dp touch targets (rules file). */}
           <AlertDialogCancel className="min-h-12">Cancel</AlertDialogCancel>
+||||||| base
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+=======
+          <AlertDialogCancel className="max-md:h-11">Cancel</AlertDialogCancel>
+>>>>>>> theirs
           <AlertDialogAction
             onClick={onConfirm}
+<<<<<<< ours
             className="min-h-12 bg-destructive text-destructive-foreground hover:bg-destructive/90"
+||||||| base
+            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+=======
+            className="bg-destructive text-destructive-foreground hover:bg-destructive/90 max-md:h-11"
+>>>>>>> theirs
           >
             Yes, Logout
           </AlertDialogAction>

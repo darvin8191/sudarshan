@@ -4,6 +4,7 @@ import { Providers } from '@/app/providers'
 import { AuthSync } from '@/components/auth/AuthSync'
 import { FullWidthLayout } from '@/components/layout/FullWidthLayout'
 import { Layout } from '@/components/layout/Layout'
+import { ScrollToTop } from '@/components/layout/ScrollToTop'
 import { PageLoader } from '@/components/ui/page-loader'
 import { usePageTitle } from '@/hooks/usePageTitle'
 import { useBrokerStore } from '@/stores/brokerStore'
@@ -25,6 +26,8 @@ const ResetPassword = lazy(() => import('@/pages/ResetPassword'))
 const Download = lazy(() => import('@/pages/Download'))
 const ServerError = lazy(() => import('@/pages/ServerError'))
 const RateLimited = lazy(() => import('@/pages/RateLimited'))
+// Device sign-in: the approval page a device's link opens (outside Layout, for phones)
+const DeviceApprove = lazy(() => import('@/pages/DeviceApprove'))
 const NotFound = lazy(() => import('@/pages/NotFound'))
 
 // Broker auth
@@ -44,6 +47,7 @@ const Search = lazy(() => import('@/pages/Search'))
 const ApiKey = lazy(() => import('@/pages/ApiKey'))
 const AgentIndex = lazy(() => import('@/pages/agent/AgentIndex'))
 const AgentConfig = lazy(() => import('@/pages/agent/AgentConfig'))
+const AgentAutomations = lazy(() => import('@/pages/agent/AgentAutomations'))
 const Profile = lazy(() => import('@/pages/Profile'))
 const About = lazy(() => import('@/sudarshan/pages/About'))
 const MasterContract = lazy(() => import('@/pages/MasterContract'))
@@ -75,6 +79,7 @@ const FamilySettings = lazy(() => import('@/sudarshan/family/pages/FamilySetting
 const FamilyLogin = lazy(() => import('@/sudarshan/family/pages/FamilyLogin'))
 const FamilyJoin = lazy(() => import('@/sudarshan/family/pages/FamilyJoin'))
 const FamilyMembers = lazy(() => import('@/sudarshan/pages/FamilyMembers'))
+const ConnectedDevices = lazy(() => import('@/pages/ConnectedDevices'))
 
 // Platform pages
 const Platforms = lazy(() => import('@/pages/Platforms'))
@@ -171,6 +176,7 @@ const Holidays = lazy(() => import('@/pages/admin/Holidays'))
 const MarketTimings = lazy(() => import('@/pages/admin/MarketTimings'))
 const Diagnostics = lazy(() => import('@/pages/admin/Diagnostics'))
 const RemoteMcp = lazy(() => import('@/pages/admin/RemoteMcp'))
+const DeviceSignIn = lazy(() => import('@/pages/admin/DeviceSignIn'))
 
 // Telegram pages
 const TelegramIndex = lazy(() => import('@/pages/telegram/TelegramIndex'))
@@ -203,6 +209,7 @@ function App() {
     <Providers>
       <BrowserRouter>
         <PageTitleUpdater />
+        <ScrollToTop />
         <AuthSync>
           <Suspense fallback={<PageLoader />}>
             <Routes>
@@ -229,6 +236,9 @@ function App() {
               </Route>
               <Route path="/error" element={<ServerError />} />
               <Route path="/rate-limited" element={<RateLimited />} />
+              {/* Device sign-in approval: public, so a signed-out phone keeps its
+                  code through the login and comes back here. */}
+              <Route path="/device" element={<DeviceApprove />} />
 
               {/* Broker auth routes */}
               <Route path="/broker" element={<BrokerSelect />} />
@@ -347,6 +357,7 @@ function App() {
                 <Route path="/admin/timings" element={<MarketTimings />} />
                 <Route path="/admin/diagnostics" element={<Diagnostics />} />
                 <Route path="/admin/remote-mcp" element={<RemoteMcp />} />
+                <Route path="/admin/device-sign-in" element={<DeviceSignIn />} />
                 {/* Phase 7: Telegram */}
                 <Route path="/telegram" element={<TelegramIndex />} />
                 <Route path="/telegram/config" element={<TelegramConfig />} />
@@ -387,6 +398,8 @@ function App() {
                 <Route path="/trinetra" element={<Trinetra />} />
                 {/* SUDARSHAN P6 D2: the owner's Family page (members, invites, privacy) */}
                 <Route path="/family-members" element={<FamilyMembers />} />
+                {/* Device sign-in: phones and TVs signed in with a code */}
+                <Route path="/devices" element={<ConnectedDevices />} />
               </Route>
 
               {/* Full-width protected routes */}
@@ -399,14 +412,19 @@ function App() {
                 {/* The agent is an application surface, not a document: the
                     thread scrolls inside a fixed viewport with the composer
                     pinned under it, and a conversation sidebar sits beside it.
-                    Layout's centred, page-scrolling container cannot hold that,
-                    so it renders its own Navbar like /trading does. */}
+                    Layout's page-scrolling body cannot hold that, so it draws the
+                    app frame itself (AppChrome in fill mode) around a fixed
+                    viewport. */}
                 <Route path="/agent" element={<AgentIndex />} />
+                <Route path="/agent/c/:conversationId" element={<AgentIndex />} />
+                <Route path="/agent/inbox" element={<AgentIndex />} />
                 {/* Config shares the agent's shell rather than Layout's: the
                     registry and the provider catalog are wide, and a returning
                     operator moves between the two surfaces without the chrome
                     changing under them. */}
-                <Route path="/agent/config" element={<AgentConfig />} />
+                <Route path="/agent/config/:section?" element={<AgentConfig />} />
+                <Route path="/agent/config/connectors/:kind/:name" element={<AgentConfig />} />
+                <Route path="/agent/automations/:bot?" element={<AgentAutomations />} />
                 <Route path="/historify" element={<Historify />} />
                 <Route path="/historify/charts" element={<HistorifyCharts />} />
                 <Route path="/historify/charts/:symbol" element={<HistorifyCharts />} />

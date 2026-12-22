@@ -7,7 +7,9 @@ import {
   mobileSheetItems,
   NAV_GROUPS,
   NAV_WITH_CHILDREN,
+  navGroups,
   navItems,
+  navSection,
   profileMenuItems,
 } from './navigation'
 
@@ -84,7 +86,7 @@ describe('menu groups', () => {
 describe('Navigation Config', () => {
   describe('navItems', () => {
     it('contains the expected main navigation items', () => {
-      expect(navItems).toHaveLength(9)
+      expect(navItems).toHaveLength(10)
 
       const labels = navItems.map((item) => item.label)
       expect(labels).toContain('Dashboard')
@@ -250,6 +252,59 @@ describe('Navigation Config', () => {
       expect(isActiveRoute('/options/saved', '/options/saved', known)).toBe(true)
       expect(isActiveRoute('/options/saved', '/options', known)).toBe(false)
       expect(isActiveRoute('/options/NFO/NIFTY', '/options', known)).toBe(true)
+    })
+  })
+
+  // SUDARSHAN: upstream groups its side rail by hand; here the groups are the phone menu's own
+  // sections, so one list serves both and nothing can be left out of one of them.
+  describe('navGroups', () => {
+    const grouped = navGroups.flatMap((group) => group.items)
+
+    it("holds the phone menu's four sections, in its order", () => {
+      expect(navGroups.map((group) => group.label)).toEqual([
+        'Trade',
+        'Analyse',
+        'Automate',
+        'System',
+      ])
+    })
+
+    it('lists every navbar and profile menu entry exactly once, and no Docs', () => {
+      const expected = [...navItems, ...profileMenuItems].map((item) => item.href)
+      const hrefs = grouped.map((item) => item.href)
+
+      expect(new Set(hrefs).size).toBe(hrefs.length)
+      expect([...hrefs].sort()).toEqual([...new Set(expected)].sort())
+    })
+
+    it("keeps each entry's label and icon from the menu it came from", () => {
+      for (const item of [...navItems, ...profileMenuItems]) {
+        const regrouped = grouped.find((candidate) => candidate.href === item.href)
+        expect(regrouped?.label).toBe(item.label)
+        expect(regrouped?.icon).toBe(item.icon)
+      }
+    })
+  })
+
+  describe('navSection', () => {
+    const entries = navGroups.flatMap((group) => group.items)
+
+    it('is the page itself when it has an entry', () => {
+      expect(navSection('/logs', entries)?.href).toBe('/logs')
+    })
+
+    it('is the entry whose path is the longest prefix of a sub-page', () => {
+      expect(navSection('/logs/live', entries)?.href).toBe('/logs')
+      expect(navSection('/python/42/edit', entries)?.href).toBe('/python')
+    })
+
+    it('does not match a longer name that merely starts with an entry', () => {
+      expect(navSection('/orderbookextra', entries)).toBeUndefined()
+    })
+
+    it('puts a page the Tools hub lists under Tools', () => {
+      expect(navSection('/optionchain', entries, ['/optionchain'])?.href).toBe('/tools')
+      expect(navSection('/optionchain', entries)).toBeUndefined()
     })
   })
 })

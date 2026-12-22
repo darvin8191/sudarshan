@@ -7,7 +7,7 @@
  * time. Select Broker asks first, naming what stops and what stays.
  */
 
-import { AlertTriangle } from 'lucide-react'
+import { TriangleAlert } from 'lucide-react'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -57,7 +57,7 @@ export function BrokerSwitchConfirm({
       <AlertDialogContent {...guard.handlers} data-settling={guard.settling ? '' : undefined}>
         <AlertDialogHeader>
           <AlertDialogTitle className="flex items-center gap-2">
-            <AlertTriangle className="h-5 w-5 text-yellow-500" />
+            <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-warning" />
             End your {from} session?
           </AlertDialogTitle>
           <AlertDialogDescription asChild>
@@ -78,11 +78,21 @@ export function BrokerSwitchConfirm({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
+<<<<<<< ours
           {/* SUDARSHAN: both answers are 48 dp touch targets (rules file). */}
           <AlertDialogCancel className="min-h-12" onClick={onCancel}>
             Cancel
           </AlertDialogCancel>
           <AlertDialogAction className="min-h-12" onClick={onConfirm}>
+||||||| base
+          <AlertDialogCancel onClick={onCancel}>Cancel</AlertDialogCancel>
+          <AlertDialogAction onClick={onConfirm}>
+=======
+          <AlertDialogCancel className="max-md:h-11" onClick={onCancel}>
+            Cancel
+          </AlertDialogCancel>
+          <AlertDialogAction className="max-md:h-11" onClick={onConfirm}>
+>>>>>>> theirs
             {newKeys ? 'End session and save' : `Log in to ${to}`}
           </AlertDialogAction>
         </AlertDialogFooter>

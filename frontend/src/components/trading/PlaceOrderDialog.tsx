@@ -2,9 +2,16 @@
 // Reusable order placement dialog with real-time quotes and market depth
 // Uses WebSocket for real-time data with REST API fallback (like Holdings/Positions)
 
+<<<<<<< ours
 import { X } from 'lucide-react'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
+||||||| base
+import { useCallback, useEffect, useState } from 'react'
+=======
+import { type ReactNode, useCallback, useId, useState } from 'react'
+>>>>>>> theirs
 import { tradingApi } from '@/api/trading'
+import { MODE_PLATE } from '@/components/layout/AccountControls'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -24,8 +31,12 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { useLiveQuote } from '@/hooks/useLiveQuote'
+import { MICRO, RULE_LINE as RULE } from '@/lib/classes'
+import { ChromeIcon } from '@/lib/trading/glyphs'
+import { currencySign } from '@/lib/trading/quoteCurrency'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
+<<<<<<< ours
 import { useThemeStore } from '@/stores/themeStore'
 // SUDARSHAN M5.20 (N9): what a ticket opened from a position is told; it changes nothing sent.
 import { type PositionTicket, stopLimitFor } from '@/sudarshan/books/positionOrders'
@@ -62,7 +73,12 @@ import {
 } from '@/sudarshan/ticket/ticketFailure'
 // SUDARSHAN M6.9: a ticket that has just opened takes no tap for half a second.
 import { useOpenGuard } from '@/sudarshan/watchlist/openGuard'
+||||||| base
+=======
+import { useThemeStore } from '@/stores/themeStore'
+>>>>>>> theirs
 import { showToast } from '@/utils/toast'
+import { CloseButton } from './dialogs/DialogParts'
 import { MarketDepthPanel } from './MarketDepthPanel'
 import { QuoteHeader } from './QuoteHeader'
 
@@ -75,16 +91,196 @@ const PRICE_TYPES = [
   { value: 'SL', label: 'SL-L' }, // Stop Loss Limit (trigger + price)
 ] as const
 
-// Product types based on exchange
+// Product types based on exchange. The code is the value sent; the plain word
+// beside it says what the code means.
 const FNO_PRODUCT_TYPES = [
-  { value: 'NRML', label: 'NRML' },
-  { value: 'MIS', label: 'MIS' },
+  { value: 'NRML', label: 'NRML', word: 'Overnight' },
+  { value: 'MIS', label: 'MIS', word: 'Intraday' },
 ] as const
 
 const EQUITY_PRODUCT_TYPES = [
-  { value: 'CNC', label: 'CNC' },
-  { value: 'MIS', label: 'MIS' },
+  { value: 'CNC', label: 'CNC', word: 'Delivery' },
+  { value: 'MIS', label: 'MIS', word: 'Intraday' },
 ] as const
+
+/** A note under a field: lot size, tick size. */
+const NOTE = 'text-xs leading-4 text-text-3 whitespace-nowrap'
+
+/** 36 in the dialog, 44 where a finger does the pointing. */
+const CONTROL_HEIGHT = 'h-11 md:h-9'
+
+/**
+ * Radix Select sets its height through data-size, which a plain height class
+ * cannot outrank.
+ */
+const SELECT_HEIGHT = 'data-[size=default]:h-11 md:data-[size=default]:h-9'
+
+/**
+ * A finger's 44 for each row of the ticket's pickers on a phone; the desk
+ * keeps the list's own rows.
+ */
+const OPTION = 'max-md:min-h-11'
+
+/**
+ * The sheet a phone opens the ticket as: the screen's width, standing on its
+ * bottom edge, the hairline along its top only and its top corners rounded.
+ * It rises from the edge it stands on rather than growing from the middle,
+ * and stops short of the top so the band above it stays in sight.
+ */
+const PHONE_SHEET = [
+  'max-md:top-auto max-md:bottom-0 max-md:left-0 max-md:max-h-[calc(100dvh-3rem)] max-md:max-w-none sm:max-md:max-w-none',
+  'max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-b-none max-md:border-x-0 max-md:border-b-0',
+  'max-md:data-[state=open]:slide-in-from-bottom max-md:data-[state=closed]:slide-out-to-bottom max-md:data-[state=open]:zoom-in-100 max-md:data-[state=closed]:zoom-out-100',
+].join(' ')
+
+/**
+ * The coin a crypto symbol is counted in: BTC for BTCUSDT, BTCINR and
+ * BTC26DEC2698000CE, C98 for C98USDT, 1000SHIB for 1000SHIBUSDFUT. The coin
+ * may hold digits, so it ends at the quote currency or at an expiry
+ * (26DEC26), not at the first digit. Undefined when neither follows it.
+ */
+function coinOf(symbol: string): string | undefined {
+  return /^([A-Z0-9]+?)(?=USDT|USD|INR|\d{2}[A-Z]{3}\d{2})/.exec(symbol)?.[1]
+}
+
+/**
+ * What a crypto quantity counts, where the ticket can tell. A fractional lot
+ * is a step of the coin on every venue, so the coin is the word. A whole lot
+ * is contracts on one venue and coins on another, and the ticket is not told
+ * which, so it names neither rather than the wrong one.
+ */
+function cryptoUnit(symbol: string, lotSize: number): string | undefined {
+  return Number.isInteger(lotSize) ? undefined : coinOf(symbol)
+}
+
+/**
+ * The second half of the Lots toggle: units on an Indian derivative, and on
+ * crypto the coin where it is known.
+ */
+function unitsWord(exchange: string, symbol: string, lotSize: number): string {
+  return (exchange === 'CRYPTO' && cryptoUnit(symbol, lotSize)) || 'Units'
+}
+
+/**
+ * The word after the quantity. Indian cash counts shares and Indian
+ * derivatives lots or units. Where the Lots toggle shows, the word is the
+ * chosen half's; otherwise crypto counts the coin where that is known.
+ */
+function quantityUnit(
+  exchange: string,
+  symbol: string,
+  lotSize: number,
+  usesLots: boolean,
+  mode: 'lots' | 'shares'
+): string | undefined {
+  if (usesLots) return mode === 'lots' ? 'Lots' : unitsWord(exchange, symbol, lotSize)
+  if (exchange === 'CRYPTO') return cryptoUnit(symbol, lotSize)
+  return isFnOExchange(exchange) ? 'Units' : 'Shares'
+}
+
+/** A labelled field: the micro label (with anything beside it) over its control. */
+function Field({
+  label,
+  htmlFor,
+  aside,
+  className,
+  children,
+}: {
+  label: string
+  htmlFor?: string
+  aside?: ReactNode
+  className?: string
+  children: ReactNode
+}) {
+  return (
+    <div className={cn('flex min-w-0 flex-col gap-2', className)}>
+      <div className="flex min-h-4 items-center justify-between gap-2">
+        <Label htmlFor={htmlFor} className={MICRO}>
+          {label}
+        </Label>
+        {aside}
+      </div>
+      {children}
+    </div>
+  )
+}
+
+/**
+ * A price box between a minus and a plus that move it one tick. The two are
+ * named "-" and "+", while the glyphs are what the eye reads.
+ *
+ * On a phone the three are drawn as one 44 box, the steps on the box's own
+ * ground with a hairline between each part, the figure in the middle between
+ * the two steps and the currency's sign quiet at the box's left, before the
+ * figure, as the dock prints money. Each part keeps its own edge rather than
+ * the box drawing one round all three, so every part is the full 44 to a
+ * finger.
+ */
+function PriceStepper({
+  id,
+  value,
+  tickSize,
+  currency,
+  className,
+  onChange,
+  onBlur,
+  onStep,
+}: {
+  id: string
+  value: number
+  tickSize: number
+  currency: string
+  className?: string
+  onChange: (value: number) => void
+  onBlur: () => void
+  onStep: (direction: 'up' | 'down') => void
+}) {
+  return (
+    <div className={cn('flex items-center gap-1 max-md:gap-0', className)}>
+      <Button
+        type="button"
+        variant="outline"
+        size="icon-lg"
+        className="size-11 md:size-9 max-md:rounded-r-none max-md:bg-raised"
+        onClick={() => onStep('down')}
+      >
+        <ChromeIcon id="minus" size={16} />
+        <span className="sr-only">-</span>
+      </Button>
+      <div className="relative min-w-0 flex-1">
+        <Input
+          id={id}
+          type="number"
+          value={value}
+          onChange={(e) => onChange(parseFloat(e.target.value) || 0)}
+          onBlur={onBlur}
+          className={cn(
+            CONTROL_HEIGHT,
+            'text-right font-mono max-md:rounded-none max-md:border-x-0 max-md:px-8 max-md:text-center'
+          )}
+          step={tickSize}
+          min={0}
+        />
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm text-text-3 md:hidden"
+        >
+          {currency}
+        </span>
+      </div>
+      <Button
+        type="button"
+        variant="outline"
+        size="icon-lg"
+        className="size-11 md:size-9 max-md:rounded-l-none max-md:bg-raised"
+        onClick={() => onStep('up')}
+      >
+        <ChromeIcon id="plus" size={16} />
+        <span className="sr-only">+</span>
+      </Button>
+    </div>
+  )
+}
 
 export interface PlaceOrderDialogProps {
   open: boolean
@@ -294,11 +490,17 @@ export function PlaceOrderDialog({
   onSend,
 }: PlaceOrderDialogProps) {
   const { apiKey } = useAuthStore()
+<<<<<<< ours
   // SUDARSHAN B5: Analyze mode's funds are the sandbox's; the margin line says so.
   const sandbox = useThemeStore((state) => state.appMode) === 'analyzer'
   // SUDARSHAN M6.9: the second tap of a double tap on the Add, Buy more or Sell
   // that opened the ticket lands on it (on SELL, at 412x915, after "Buy more").
   const guard = useOpenGuard(open)
+||||||| base
+=======
+  const appMode = useThemeStore((s) => s.appMode)
+  const fieldId = useId()
+>>>>>>> theirs
 
   // Form state
   // SUDARSHAN (SCR-P item 7): each number box is its label's, so it has a name to be found and read by.
@@ -347,8 +549,32 @@ export function PlaceOrderDialog({
     useDepthFallback: true,
   })
 
-  // Reset form when dialog opens with new values
-  useEffect(() => {
+  // Reset the form when the dialog opens, or when its values change while it
+  // is open. Done during render rather than in an effect, so the dialog never
+  // shows the previous order's figures for a frame.
+  const formInputs = {
+    open,
+    initialAction,
+    initialQuantity,
+    lotSize,
+    initialPriceType,
+    initialProduct,
+    initialPrice,
+    initialTriggerPrice,
+    exchange,
+  }
+  // Null until the first render, so a dialog mounted already open is reset too:
+  // its initial state is not checked against the exchange. Compared with
+  // Object.is, as effect dependencies are, so a NaN price counts as unchanged
+  // instead of resetting the form on every render.
+  const [seenInputs, setSeenInputs] = useState<typeof formInputs | null>(null)
+  if (
+    seenInputs === null ||
+    (Object.keys(formInputs) as Array<keyof typeof formInputs>).some(
+      (key) => !Object.is(formInputs[key], seenInputs[key])
+    )
+  ) {
+    setSeenInputs(formInputs)
     if (open) {
       setFormAction(initialAction)
       setFormQuantity(initialQuantity ?? lotSize)
@@ -378,17 +604,7 @@ export function PlaceOrderDialog({
       setLotMultiplier(lotsFor(initialQuantity, lotSize))
       setFormExchange(exchange)
     }
-  }, [
-    open,
-    initialAction,
-    initialQuantity,
-    lotSize,
-    initialPriceType,
-    initialProduct,
-    initialPrice,
-    initialTriggerPrice,
-    exchange,
-  ])
+  }
 
   // Use data from centralized hook
   const mergedData = {
@@ -406,6 +622,7 @@ export function PlaceOrderDialog({
   const displayChange = mergedData.change
   const displayChangePercent = mergedData.change_percent
 
+<<<<<<< ours
   // Set price to LTP when switching to LIMIT and LTP is available
   useEffect(() => {
     if (formPriceType !== 'MARKET' && mergedData.ltp && formPrice === 0) {
@@ -417,6 +634,20 @@ export function PlaceOrderDialog({
       setFormPrice((current) => (current === 0 ? roundToTick(ltp, tickSize) : current))
     }
   }, [formPriceType, mergedData.ltp, formPrice, tickSize])
+||||||| base
+  // Set price to LTP when switching to LIMIT and LTP is available
+  useEffect(() => {
+    if (formPriceType !== 'MARKET' && mergedData.ltp && formPrice === 0) {
+      setFormPrice(roundToTick(mergedData.ltp, tickSize))
+    }
+  }, [formPriceType, mergedData.ltp, formPrice, tickSize])
+=======
+  // Set price to LTP when switching to LIMIT and LTP is available. During
+  // render, so the box never shows 0 first; it settles at once because the
+  // price it writes is never 0.
+  const ltpPrice = mergedData.ltp ? roundToTick(mergedData.ltp, tickSize) : 0
+  if (formPriceType !== 'MARKET' && formPrice === 0 && ltpPrice !== 0) setFormPrice(ltpPrice)
+>>>>>>> theirs
 
   // Validation - determine which price fields are needed:
   // LIMIT: price only
@@ -575,6 +806,7 @@ export function PlaceOrderDialog({
   // Determine if we're still loading initial data
   const isLoading = isLoadingQuotes && !mergedData.ltp && !isConnected
 
+<<<<<<< ours
   const line = orderLine({
     action: formAction,
     quantity: formQuantity,
@@ -624,18 +856,131 @@ export function PlaceOrderDialog({
     .filter(Boolean)
     .join(' ')
 
+||||||| base
+=======
+  // Crypto venues have no product types, so the ticket shows no Product
+  // picker there; the order carries the product it was opened with.
+  const isCrypto = exchange_ === 'CRYPTO'
+  const unit = quantityUnit(exchange_, symbol, lotSize, usesLots, quantityMode)
+  const currency = currencySign(exchange_, symbol)
+  const isBuy = formAction === 'BUY'
+  const ids = {
+    quantity: `${fieldId}-quantity`,
+    unit: `${fieldId}-unit`,
+    exchange: `${fieldId}-exchange`,
+    priceType: `${fieldId}-price-type`,
+    product: `${fieldId}-product`,
+    price: `${fieldId}-price`,
+    trigger: `${fieldId}-trigger`,
+  }
+
+  const sideButton = (side: 'BUY' | 'SELL') => {
+    const on = formAction === side
+    return (
+      <Button
+        type="button"
+        variant={on ? (side === 'BUY' ? 'buy' : 'sell') : 'outline'}
+        size="lg"
+        aria-pressed={on}
+        className={cn(CONTROL_HEIGHT, 'flex-1 font-mono text-sm', !on && 'text-text-2')}
+        onClick={() => setFormAction(side)}
+      >
+        {side}
+      </Button>
+    )
+  }
+
+  // The Lots / Units switch sits on the overlay, so the chosen half is the
+  // lighter of the two grounds in every look.
+  const modeButton = (mode: 'lots' | 'shares', label: string) => (
+    <button
+      type="button"
+      aria-pressed={quantityMode === mode}
+      onClick={() => setQuantityMode(mode)}
+      className={cn(
+        'relative inline-flex items-center rounded-sm border px-[7px] text-xs font-medium transition-colors duration-120 motion-reduce:transition-none',
+        // A finger needs 44: the half draws 28 on a phone, at least 44 wide,
+        // and its target reaches 8 further above and below its edge. The
+        // layer is placed from inside the 1px border, hence 9.
+        'after:absolute after:inset-x-0 after:-inset-y-[9px] md:after:content-none max-md:min-w-11 max-md:justify-center',
+        'focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+        quantityMode === mode
+          ? 'border-line bg-surface text-foreground dark:border-line-strong dark:bg-pressed'
+          : 'border-transparent text-text-2 hover:text-foreground'
+      )}
+    >
+      {label}
+    </button>
+  )
+
+  // The tick size note sits under the box on the desk and at the label's
+  // right on a phone, where the sheet has the width beside the label and not
+  // the height under the box. One note placed by the grid, so it reads once.
+  const priceField = (
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2">
+      <Label htmlFor={ids.price} className={cn(MICRO, 'col-start-1 row-start-1')}>
+        Price
+      </Label>
+      <PriceStepper
+        id={ids.price}
+        value={formPrice}
+        tickSize={tickSize}
+        currency={currency}
+        className="col-span-2 row-start-2"
+        onChange={setFormPrice}
+        onBlur={() => setFormPrice(roundToTick(formPrice, tickSize))}
+        onStep={(direction) => setFormPrice(adjustPrice(formPrice, tickSize, direction))}
+      />
+      <p
+        className={cn(
+          NOTE,
+          'col-start-2 row-start-1 justify-self-end md:col-span-2 md:col-start-1 md:row-start-3 md:-mt-1 md:justify-self-start'
+        )}
+      >
+        Tick size: <span className="font-mono text-text-2">{tickSize}</span>
+      </p>
+    </div>
+  )
+
+  const triggerField = (
+    <Field label="Trigger Price" htmlFor={ids.trigger}>
+      <PriceStepper
+        id={ids.trigger}
+        value={formTriggerPrice}
+        tickSize={tickSize}
+        currency={currency}
+        onChange={setFormTriggerPrice}
+        onBlur={() => setFormTriggerPrice(roundToTick(formTriggerPrice, tickSize))}
+        onStep={(direction) =>
+          setFormTriggerPrice(adjustPrice(formTriggerPrice, tickSize, direction))
+        }
+      />
+    </Field>
+  )
+
+>>>>>>> theirs
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+<<<<<<< ours
         {...guard.handlers}
         data-settling={guard.settling || undefined}
         // SUDARSHAN: on a short window the body scrolls inside the viewport and the title and
         // the Place / Cancel buttons stay in reach (the dialog is a three-row grid).
         className="sm:max-w-[420px] max-h-[calc(100dvh-1rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-3 overflow-hidden p-4"
+||||||| base
+        className="sm:max-w-[420px]"
+=======
+        className={cn(
+          'flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[420px]',
+          PHONE_SHEET
+        )}
+>>>>>>> theirs
         aria-describedby={undefined}
         container={container}
         showCloseButton={false}
       >
+<<<<<<< ours
         <DialogHeader>
           {/* M20.2 (v0.16.0 phone review H2): the symbol wraps under the side when the title
               has no room for it (Larger text at 320 px read "SELL S..."); it is never cut.
@@ -647,7 +992,56 @@ export function PlaceOrderDialog({
             <span className={SIDE_INK[formAction]}>{formAction}</span>
             {/* SUDARSHAN M20.2 N17.4: "NIFTY 25,900 CE · 8 Dec" over its code; a share as before. */}
             <TicketTitleSymbol symbol={symbol} exchange={exchange} />
+||||||| base
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <span>Place Order -</span>
+            <span className={formAction === 'BUY' ? 'text-green-500' : 'text-red-500'}>
+              {formAction}
+            </span>
+            <span className="text-muted-foreground font-normal text-sm truncate">{symbol}</span>
+=======
+        {/* The side rule: the whole ticket takes the side's colour. In
+            Analyzer it is hatched, as every draft surface is. */}
+        <div
+          aria-hidden="true"
+          className={cn(
+            'h-1 shrink-0',
+            isBuy
+              ? 'bg-buy [.analyzer_&]:bg-[repeating-linear-gradient(135deg,var(--buy)_0_1.5px,var(--buy-soft)_1.5px_6px)]'
+              : 'bg-sell [.analyzer_&]:bg-[repeating-linear-gradient(135deg,var(--sell)_0_1.5px,var(--sell-soft)_1.5px_6px)]'
+          )}
+        />
+        {/* The phone sheet's grabber, as the app's other phone sheets draw
+            it, in its own row so a title that wraps never runs into it. */}
+        <span
+          aria-hidden="true"
+          className="mx-auto mt-1 h-1 w-9 shrink-0 rounded-full bg-line-strong md:hidden"
+        />
+
+        <DialogHeader className="shrink-0 flex-row items-center justify-between gap-3 pt-4 pr-4 pb-3 pl-5 max-md:pt-0 max-md:pr-1.5 max-md:pb-0 max-md:pl-4">
+          {/* A long option symbol wraps to its own line rather than losing its strike. */}
+          <DialogTitle className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 leading-6">
+            <span className="shrink-0 whitespace-nowrap">Place Order -</span>
+            <span
+              className={cn(
+                'shrink-0 font-mono font-medium whitespace-nowrap',
+                isBuy ? 'text-buy' : 'text-sell'
+              )}
+            >
+              {formAction}
+            </span>
+            <span className="min-w-0 max-w-full truncate font-mono text-sm leading-5 font-normal text-text-3">
+              {symbol}
+            </span>
+>>>>>>> theirs
           </DialogTitle>
+          <span className={cn(MODE_PLATE, 'h-5 px-1.5')}>
+            {appMode === 'live' ? 'Live' : 'Analyze'}
+          </span>
+          <DialogClose asChild>
+            <CloseButton />
+          </DialogClose>
         </DialogHeader>
         {/* SUDARSHAN (review M2): the close button at 48 dp, over the title row's corner. */}
         <DialogClose
@@ -657,6 +1051,7 @@ export function PlaceOrderDialog({
           <X className="size-5" aria-hidden="true" />
         </DialogClose>
 
+<<<<<<< ours
         {/* M20.2 (test day V5): below 360 px with Larger text its top padding goes (`sd-ticket-body`). */}
         <div
           data-testid="ticket-body"
@@ -691,7 +1086,61 @@ export function PlaceOrderDialog({
           {/* SUDARSHAN (review H1): side, quantity, price type, product, price and trigger come
               first, in that order, so a phone held upright shows them without scrolling. Size by
               risk, the exchange and the depth follow. */}
+||||||| base
+        <div className="space-y-4 py-2">
+          {/* Quote Header - merged WebSocket + REST data */}
+          <QuoteHeader
+            exchange={exchange_}
+            ltp={mergedData.ltp}
+            prevClose={mergedData.close}
+            change={displayChange}
+            changePercent={displayChangePercent}
+            bidPrice={mergedData.bidPrice}
+            askPrice={mergedData.askPrice}
+            bidSize={mergedData.bidSize}
+            askSize={mergedData.askSize}
+            isLoading={isLoading}
+          />
+
+          {/* Market Depth Panel - only from WebSocket */}
+          <MarketDepthPanel
+            depth={mergedData.depth}
+            isExpanded={isDepthExpanded}
+            onToggle={() => setIsDepthExpanded(!isDepthExpanded)}
+            maxLevels={5}
+          />
+
+=======
+        <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-5 pb-5 max-md:px-4">
+          {/* Quote and depth - merged WebSocket + REST data */}
+          <div className="flex flex-col gap-2">
+            <QuoteHeader
+              symbol={symbol}
+              exchange={exchange_}
+              ltp={mergedData.ltp}
+              prevClose={mergedData.close}
+              change={displayChange}
+              changePercent={displayChangePercent}
+              bidPrice={mergedData.bidPrice}
+              askPrice={mergedData.askPrice}
+              bidSize={mergedData.bidSize}
+              askSize={mergedData.askSize}
+              isLoading={isLoading}
+              currency={currency}
+            />
+
+            {/* Market Depth Panel - only from WebSocket */}
+            <MarketDepthPanel
+              depth={mergedData.depth}
+              isExpanded={isDepthExpanded}
+              onToggle={() => setIsDepthExpanded(!isDepthExpanded)}
+              maxLevels={5}
+            />
+          </div>
+
+>>>>>>> theirs
           {/* Action Toggle */}
+<<<<<<< ours
           <div className="space-y-1">
             <Label id={`${fieldId}-action`} className="text-xs">
               Action
@@ -714,7 +1163,34 @@ export function PlaceOrderDialog({
                   {side}
                 </Button>
               ))}
+||||||| base
+          <div className="space-y-2">
+            <Label className="text-xs">Action</Label>
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                variant={formAction === 'BUY' ? 'default' : 'outline'}
+                className={cn('flex-1', formAction === 'BUY' && 'bg-green-600 hover:bg-green-700')}
+                onClick={() => setFormAction('BUY')}
+              >
+                BUY
+              </Button>
+              <Button
+                type="button"
+                variant={formAction === 'SELL' ? 'default' : 'outline'}
+                className={cn('flex-1', formAction === 'SELL' && 'bg-red-600 hover:bg-red-700')}
+                onClick={() => setFormAction('SELL')}
+              >
+                SELL
+              </Button>
+=======
+          <Field label="Action">
+            <div className="flex gap-2">
+              {sideButton('BUY')}
+              {sideButton('SELL')}
+>>>>>>> theirs
             </div>
+<<<<<<< ours
           </div>
 
           {/* Quantity with Mode Toggle */}
@@ -773,29 +1249,180 @@ export function PlaceOrderDialog({
                       {mode === 'lots' ? 'Lots' : 'Shares'}
                     </button>
                   ))}
+||||||| base
+          </div>
+
+          {/* Quantity with Mode Toggle */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <Label className="text-xs">Quantity</Label>
+              {/* Cash equity trades in shares - there is no lot. Showing a
+                  Lots/Shares toggle and "Lot size: 1" on NSE/BSE is noise that
+                  implies a concept the segment does not have. */}
+              {usesLots && (
+                <div className="flex gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setQuantityMode('lots')}
+                    className={cn(
+                      'px-2 py-0.5 text-[10px] rounded',
+                      quantityMode === 'lots'
+                        ? 'bg-primary text-primary-foreground'
+                        : 'bg-muted text-muted-foreground hover:bg-muted/80'
+                    )}
+                  >
+                    Lots
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setQuantityMode('shares')}
+                    className={cn(
+                      'px-2 py-0.5 text-[10px] rounded',
+                      quantityMode === 'shares'
+                        ? 'bg-primary text-primary-foreground'
+                        : 'bg-muted text-muted-foreground hover:bg-muted/80'
+                    )}
+                  >
+                    Shares
+                  </button>
+=======
+          </Field>
+
+          {/* Quantity, with the exchange beside it on cash equity */}
+          <div className="flex gap-3">
+            <Field
+              label="Quantity"
+              htmlFor={ids.quantity}
+              className="flex-1"
+              aside={
+                // Cash equity trades in shares - there is no lot. Showing a
+                // Lots/Units toggle and "Lot size: 1" on NSE/BSE is noise that
+                // implies a concept the segment does not have.
+                usesLots && (
+                  <div className="flex h-8 gap-0.5 rounded-md bg-raised p-0.5 md:h-6 dark:bg-surface">
+                    {modeButton('lots', 'Lots')}
+                    {modeButton('shares', unitsWord(exchange_, symbol, lotSize))}
+                  </div>
+                )
+              }
+            >
+              <div className="flex flex-col gap-1">
+                <div className="relative">
+                  {/* The figure sits at the right with its unit after it, as
+                      "250 Shares". The padding is the unit's own width, so the
+                      browser's spinner sits between the two and never under
+                      the word. The unit describes the box to a screen reader. */}
+                  <Input
+                    id={ids.quantity}
+                    type="number"
+                    value={displayQuantity}
+                    onChange={(e) => handleQuantityChange(e.target.value)}
+                    min={1}
+                    aria-describedby={unit ? ids.unit : undefined}
+                    className={cn(CONTROL_HEIGHT, 'text-right font-mono')}
+                    style={unit ? { paddingRight: `calc(${unit.length}ch + 1rem)` } : undefined}
+                  />
+                  {unit && (
+                    <span
+                      id={ids.unit}
+                      className="pointer-events-none absolute inset-y-0 right-3 flex items-center font-mono text-base text-text-3 md:text-sm"
+                    >
+                      {unit}
+                    </span>
+                  )}
+>>>>>>> theirs
                 </div>
+<<<<<<< ours
               )}
             </div>
+||||||| base
+              )}
+            </div>
+            <Input
+              type="number"
+              value={displayQuantity}
+              onChange={(e) => handleQuantityChange(e.target.value)}
+              min={1}
+            />
+            {usesLots && (
+              <div className="flex justify-between text-[10px] text-muted-foreground">
+                <span>Lot size: {lotSize}</span>
+                <span>Total qty: {formQuantity}</span>
+              </div>
+            )}
+=======
+                {usesLots && (
+                  <div className="flex justify-between gap-2 tabular-nums">
+                    <span className={NOTE}>
+                      Lot size: <span className="font-mono text-text-2">{lotSize}</span>
+                    </span>
+                    {/* One element of plain text: the figure cannot take its
+                        own span here without splitting the line. */}
+                    <span className={NOTE}>Total qty: {formQuantity}</span>
+                  </div>
+                )}
+              </div>
+            </Field>
+
+            {/* Exchange, for cash equity only. The same scrip is listed on both
+                NSE and BSE, so the user picks where to route. Derivatives are
+                contract-specific and stay on the exchange they came from. */}
+            {isEquityExchange && (
+              <Field label="Exchange" htmlFor={ids.exchange} className="w-28 shrink-0">
+                <Select value={exchange_} onValueChange={setFormExchange}>
+                  <SelectTrigger id={ids.exchange} className={cn(SELECT_HEIGHT, 'font-mono')}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="NSE" className={cn(OPTION, 'font-mono')}>
+                      NSE
+                    </SelectItem>
+                    <SelectItem value="BSE" className={cn(OPTION, 'font-mono')}>
+                      BSE
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
+            )}
+>>>>>>> theirs
           </div>
 
           {/* Price Type and Product in row */}
+<<<<<<< ours
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
               <Label id={`${fieldId}-pricetype`} className="text-xs">
                 Price Type
               </Label>
+||||||| base
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-2">
+              <Label className="text-xs">Price Type</Label>
+=======
+          {/* Side by side from the small breakpoint; a phone stacks them, or
+              "NRML · Overnight" loses its word to the chevron. */}
+          <div className={cn('grid grid-cols-1 gap-3', !isCrypto && 'sm:grid-cols-2')}>
+            <Field label="Price Type" htmlFor={ids.priceType}>
+>>>>>>> theirs
               <Select
                 value={formPriceType}
                 onValueChange={(v) => setFormPriceType(v as typeof formPriceType)}
               >
+<<<<<<< ours
                 <SelectTrigger
                   aria-labelledby={`${fieldId}-pricetype`}
                   className="data-[size=default]:h-12"
                 >
+||||||| base
+                <SelectTrigger>
+=======
+                <SelectTrigger id={ids.priceType} className={SELECT_HEIGHT}>
+>>>>>>> theirs
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   {PRICE_TYPES.map((pt) => (
+<<<<<<< ours
                     <SelectItem key={pt.value} value={pt.value} className="min-h-12">
                       {pt.label}
                     </SelectItem>
@@ -820,11 +1447,35 @@ export function PlaceOrderDialog({
                 <SelectContent>
                   {productTypes.map((pt) => (
                     <SelectItem key={pt.value} value={pt.value} className="min-h-12">
+||||||| base
+                    <SelectItem key={pt.value} value={pt.value}>
                       {pt.label}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
+            </div>
+            <div className="space-y-2">
+              <Label className="text-xs">Product</Label>
+              <Select
+                value={formProduct}
+                onValueChange={(v) => setFormProduct(v as typeof formProduct)}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {productTypes.map((pt) => (
+                    <SelectItem key={pt.value} value={pt.value}>
+=======
+                    <SelectItem key={pt.value} value={pt.value} className={OPTION}>
+>>>>>>> theirs
+                      {pt.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+<<<<<<< ours
             </div>
           </div>
 
@@ -846,7 +1497,31 @@ export function PlaceOrderDialog({
                   className={STEP}
                   aria-label="Lower the price by one tick"
                   onClick={() => changePrice(adjustPrice(formPrice, tickSize, 'down'))}
+||||||| base
+            </div>
+          </div>
+
+          {/* Price Input (conditional) */}
+          {needsPrice && (
+            <div className="space-y-2">
+              <Label className="text-xs">Price</Label>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="px-2"
+                  onClick={() => setFormPrice(adjustPrice(formPrice, tickSize, 'down'))}
+=======
+            </Field>
+            {!isCrypto && (
+              <Field label="Product" htmlFor={ids.product}>
+                <Select
+                  value={formProduct}
+                  onValueChange={(v) => setFormProduct(v as typeof formProduct)}
+>>>>>>> theirs
                 >
+<<<<<<< ours
                   -
                 </Button>
                 <Input
@@ -872,7 +1547,51 @@ export function PlaceOrderDialog({
               </div>
             </div>
           )}
+||||||| base
+                  -
+                </Button>
+                <Input
+                  type="number"
+                  value={formPrice}
+                  onChange={(e) => setFormPrice(parseFloat(e.target.value) || 0)}
+                  onBlur={() => setFormPrice(roundToTick(formPrice, tickSize))}
+                  className="flex-1 text-center"
+                  step={tickSize}
+                  min={0}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="px-2"
+                  onClick={() => setFormPrice(adjustPrice(formPrice, tickSize, 'up'))}
+                >
+                  +
+                </Button>
+              </div>
+              <p className="text-[10px] text-muted-foreground">Tick size: {tickSize}</p>
+            </div>
+          )}
+=======
+                  <SelectTrigger id={ids.product} className={SELECT_HEIGHT}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {productTypes.map((pt) => (
+                      <SelectItem key={pt.value} value={pt.value} className={OPTION}>
+                        <span className="font-mono font-medium">{pt.label}</span>
+                        <span className="text-text-3">·</span>
+                        <span className="text-text-2">{pt.word}</span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+            )}
+          </div>
+>>>>>>> theirs
 
+<<<<<<< ours
           {/* Trigger Price Input (conditional) */}
           {needsTrigger && (
             <div className="space-y-1">
@@ -910,7 +1629,51 @@ export function PlaceOrderDialog({
                   +
                 </Button>
               </div>
+||||||| base
+          {/* Trigger Price Input (conditional) */}
+          {needsTrigger && (
+            <div className="space-y-2">
+              <Label className="text-xs">Trigger Price</Label>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="px-2"
+                  onClick={() =>
+                    setFormTriggerPrice(adjustPrice(formTriggerPrice, tickSize, 'down'))
+                  }
+                >
+                  -
+                </Button>
+                <Input
+                  type="number"
+                  value={formTriggerPrice}
+                  onChange={(e) => setFormTriggerPrice(parseFloat(e.target.value) || 0)}
+                  onBlur={() => setFormTriggerPrice(roundToTick(formTriggerPrice, tickSize))}
+                  className="flex-1 text-center"
+                  step={tickSize}
+                  min={0}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="px-2"
+                  onClick={() => setFormTriggerPrice(adjustPrice(formTriggerPrice, tickSize, 'up'))}
+                >
+                  +
+                </Button>
+              </div>
+=======
+          {/* Price and trigger: side by side when the order takes both */}
+          {needsPrice && needsTrigger ? (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {priceField}
+              {triggerField}
+>>>>>>> theirs
             </div>
+<<<<<<< ours
           )}
 
           {/* SUDARSHAN B4 (M5.11): a risk and a stop give whole lots for the quantity box. */}
@@ -995,8 +1758,18 @@ export function PlaceOrderDialog({
               triggerPrice: formTriggerPrice,
             }}
           />
+||||||| base
+          )}
+=======
+          ) : needsPrice ? (
+            priceField
+          ) : needsTrigger ? (
+            triggerField
+          ) : null}
+>>>>>>> theirs
         </div>
 
+<<<<<<< ours
         {/* SUDARSHAN (v0.17.0 review L3): outside the body, so it is on screen when Place is. */}
         {passed && <PassedTriggerLine id={`${fieldId}-passed`} text={passed} />}
         {/* SUDARSHAN M5.20 (N9.2): beside it, what the order would make or lose from the average. */}
@@ -1007,6 +1780,43 @@ export function PlaceOrderDialog({
             id={`${fieldId}-held`}
             data-testid="ticket-held-note"
             className="text-[0.8125rem] leading-snug font-semibold text-[color:var(--text-secondary)]"
+||||||| base
+        <DialogFooter className="gap-2 sm:gap-0">
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={isSubmitting}>
+            Cancel
+          </Button>
+          <Button
+            onClick={handleSubmit}
+            disabled={!isValid() || isSubmitting}
+            className={cn(
+              formAction === 'BUY'
+                ? 'bg-green-600 hover:bg-green-700'
+                : 'bg-red-600 hover:bg-red-700'
+            )}
+=======
+        {/* On a phone the row stands clear of the home indicator. */}
+        <DialogFooter
+          className={cn(
+            'shrink-0 flex-row gap-2 border-t px-5 py-3 max-md:px-4 max-md:pb-[max(0.75rem,env(safe-area-inset-bottom))]',
+            RULE
+          )}
+        >
+          <Button
+            variant="outline"
+            size="lg"
+            className={CONTROL_HEIGHT}
+            onClick={() => onOpenChange(false)}
+            disabled={isSubmitting}
+          >
+            Cancel
+          </Button>
+          <Button
+            variant={isBuy ? 'buy' : 'sell'}
+            size="lg"
+            onClick={handleSubmit}
+            disabled={!isValid() || isSubmitting}
+            className={cn(CONTROL_HEIGHT, 'flex-1')}
+>>>>>>> theirs
           >
             {heldNote}
           </p>
