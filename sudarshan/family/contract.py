@@ -151,13 +151,29 @@ PRIVACY_DEFAULTS = {
 BOOK_PARTS = ("positions", "holdings", "orders", "trades", "funds")
 READ_STATES = ("ok", "budget", "unreachable", "portfolio_off", "not_shared", "closed")
 FEED_STATES = ("realtime", "reconnecting", "closed")
-SCREENS = ("dashboard", "positions", "holdings", "orders", "trades", "watchlist", "portfolio")
+SCREENS = ("dashboard", "positions", "holdings", "orders", "trades", "watchlist", "portfolio",
+           "chart", "chain")  # fmt: skip
 #: What the owner can switch on for one member beyond the books, each off until he does: kind ->
 #: (the refs it takes, the levels it takes). One share row a switch, for that member alone: never
 #: a role's and never every member's (``switches.py``).
 MEMBER_KINDS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "own_list": (("own",), ("view",)),
+    "chart": (("prices",), ("view",)),
+    # one switch an index: only the chains of the indices the owner shares are ever answered
+    "chain": (("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX"), ("view",)),
 }
+CHAIN_INDICES = MEMBER_KINDS["chain"][0]
+#: What a leg's change in open interest is counted from (M11.12): yesterday's close, or the first
+#: open interest this service saw today while no history says it.
+CHAIN_BASES = ("close", "seen")
+#: Why a chain has no strikes yet, for the phone to say in words.
+CHAIN_NOTES = ("not_loaded", "none_listed", "no_spot")
+#: The chart (M4.17): a day of one-minute candles, or six months of daily ones; where they came
+#: from (Upstox's history, or this service's own ticks since it began following the price); and
+#: why there is no history, for the phone to say in words.
+CHART_SPANS = ("day", "months")
+CHART_SOURCES = ("history", "here", "none")
+CHART_NOTES = ("history_off", "history_down")
 SHARE_KINDS = ("watchlist", "book", *MEMBER_KINDS)
 SHARE_LEVELS = ("view", "restricted")
 CHANNELS = ("push", "telegram")
@@ -260,6 +276,9 @@ WORD_KEYS = (
     "search_short",
     "search_down",
     "search_busy",
+    "chart_busy",
+    "chain_down",
+    "chain_expiry",
 )
 
 PRIMITIVES = ("string", "int", "number", "bool", "json")
@@ -273,6 +292,12 @@ ENUMS = {
     "ReadState": READ_STATES,
     "FeedState": FEED_STATES,
     "Screen": SCREENS,
+    "ChartSpan": CHART_SPANS,
+    "ChartSource": CHART_SOURCES,
+    "ChartNote": CHART_NOTES,
+    "ChainIndex": CHAIN_INDICES,
+    "ChainBase": CHAIN_BASES,
+    "ChainNote": CHAIN_NOTES,
     "ShareKind": SHARE_KINDS,
     "ShareLevel": SHARE_LEVELS,
     "Channel": CHANNELS,
@@ -299,7 +324,7 @@ RECORDS = {
     "current:bool, notifications:string|null",
     # What the owner switched on for this member (``MEMBER_KINDS``): a page the phone's menu
     # leaves out while it is off.
-    "Shows": "own_list:bool",
+    "Shows": "own_list:bool, chart:bool, chain:ChainIndex[]",
     "Me": "member:Member, privacy:Privacy, hidden:Category[], limited:bool, device:Device, "
     "expires_at:int, shows:Shows",
     # ---- the books and what is shared (viewer; F5 to F7) ----
@@ -318,6 +343,22 @@ RECORDS = {
     # The member's own list (M8.15): names here, prices over the socket; ``most`` it may hold.
     "OwnList": "rows:ListRow[], most:int",
     "SymbolHits": "hits:ListRow[]",
+    # The chart of one symbol the member already sees (M4.17): the candles as columns, oldest
+    # first; ``t`` is each candle's start in epoch seconds. ``since``: from when this service
+    # built them itself (``source`` here).
+    "ChartCandles": "t:int[], o:number[], h:number[], l:number[], c:number[]",
+    "ChartView": "symbol:string, exchange:string, name:string, span:ChartSpan, minutes:int, "
+    "candles:ChartCandles, source:ChartSource, since:int|null, note:ChartNote|null, at:int",
+    # The read-only option chain of an index the owner shares (M11.12): the strikes nearest the
+    # index, each with its call and its put. A leg is followed on the socket like any symbol; its
+    # tick then carries ``oi``. ``before``: what its change in open interest is counted from
+    # (``base``, and ``since`` when for "seen"); null until the first one is seen.
+    "ChainExpiry": "date:string, stops_at:int",
+    "ChainLeg": "symbol:string, ltp:number|null, close:number|null, oi:int|null, before:int|null",
+    "ChainRow": "strike:number, call:ChainLeg|null, put:ChainLeg|null",
+    "ChainView": "index:ChainIndex, name:string, exchange:string|null, spot:ListRow|null, "
+    "spot_price:number|null, lot_size:int|null, expiries:ChainExpiry[], expiry:string|null, "
+    "rows:ChainRow[], listed:int, base:ChainBase, since:int|null, note:ChainNote|null, at:int",
     # ---- notifications, Telegram and settings (viewer; F8, F10) ----
     "Quiet": "from:string, to:string, digest:bool, alerts:bool",
     "Notify": "digest_push:bool, digest_telegram:bool",
@@ -329,8 +370,9 @@ RECORDS = {
     # ---- the WebSocket's messages (F6): what the phone sends, and what the service sends ----
     "WsSymbol": "symbol:string, exchange:string",
     "WsClient": "action:WsAction, family?:bool, symbols?:WsSymbol[], mode?:int, name?:Screen",
+    # ``oi``: only on a leg of an option chain (M11.12), which is followed with it.
     "Tick": "ltp:number, change:number|null, change_percent:number|null, close:number|null, "
-    "ltt:int|null, timestamp:int|null",
+    "ltt:int|null, timestamp:int|null, oi?:int",
     "WsMarketData": "type:WsType, symbol:string, exchange:string, mode:int, data:Tick",
     "WsFeedState": "type:WsType, state:FeedState, since:int",
     "WsBook": "type:WsType, part:BookPart, read_at:int",
@@ -344,6 +386,12 @@ RECORDS = {
     # ``loaded``: today's contract list is there; without it nothing can be found, which is not
     # the same as nothing found.
     "InternalSymbols": "loaded:bool, hits:InternalRow[]",
+    # The contracts of one expiry of an index (M11.12), from today's contract list: names and
+    # keys, no figure at all. ``loaded`` as above.
+    "InternalLeg": "symbol:string, instrument_key:string",
+    "InternalStrike": "strike:number, call:InternalLeg|null, put:InternalLeg|null",
+    "InternalChain": "loaded:bool, exchange:string|null, spot:InternalRow|null, "
+    "lot_size:int|null, expiries:ChainExpiry[], expiry:string|null, strikes:InternalStrike[]",
     # ---- the owner's admin ops (sealed) ----
     "MemberCard": "id:int, handle:string|null, display_name:string, role:Role, "
     "status:MemberStatus, privacy:Privacy, language:Language, devices:int, "
@@ -424,6 +472,11 @@ VIEWER_OPS = (
     ViewerOp("own_remove", "POST", "/own_list/remove", "session",
              "symbol:string, exchange:string", "OwnList"),
     ViewerOp("symbols", "GET", "/symbols", "session", "q:string", "SymbolHits"),
+    # the view-only chart of a symbol the member sees (M4.17)
+    ViewerOp("chart", "GET", "/chart", "session",
+             "symbol:string, exchange:string, span:ChartSpan", "ChartView"),
+    # the read-only option chain of an index the owner shares (M11.12)
+    ViewerOp("chain", "GET", "/chain", "session", "index:ChainIndex, expiry?:string", "ChainView"),
     # settings, notifications and Telegram (F8, F10)
     ViewerOp("settings", "GET", "/settings", "session", "", "Settings"),
     ViewerOp("settings_set", "PUT", "/settings", "session",
@@ -471,6 +524,8 @@ INTERNAL_OPS = (
 INTERNAL_PARTS = (
     SealedOp("symbols", "member_id:int, role:Role, q?:string, pairs?:WsSymbol[]",
              "InternalSymbols"),
+    SealedOp("chain", "member_id:int, role:Role, index:ChainIndex, expiry?:string",
+             "InternalChain"),
 )  # fmt: skip
 
 VIEWER_OP_NAMES = tuple(op.name for op in VIEWER_OPS)

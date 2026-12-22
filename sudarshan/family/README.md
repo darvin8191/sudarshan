@@ -185,6 +185,7 @@ never everyone), and takes the part off their phone within seconds when you turn
 | part | what the member gets | what it never carries |
 |---|---|---|
 | A list of their own | up to 10 shares or indices they choose, on their Watchlist screen: names and prices | futures, options, quantities, alerts; anything of yours |
+| Price charts | a line or candles of today, or of the last six months, for a symbol they already see: an index, a row of the books, of a shared list, of their own list | your orders, positions, levels, drawings or indicators; any other symbol ("Not shared with you", whether it exists or not) |
 
 How it is kept safe, the same for every part:
 
@@ -197,6 +198,13 @@ How it is kept safe, the same for every part:
 - **No new way out.** The family process has the same keys, the same ports and the same addresses as
   before. What a part needs from another service on this server, OpenAlgo asks for it
   (`sudarshan/family/publish/`, run by the bridge and never imported here).
+- **The chart's history** comes through the price feed's request governor on this server, on the
+  read-only Analytics Token, with the token this service already claims prices with (`chart.py`).
+  The governor ships **off** (`SUDARSHAN_FEED_REST` in `/etc/sudarshan/feed.env`): until you turn it
+  on, the chart is made of the prices this service has seen since it began following the symbol
+  that day, and the phone says so: "Older prices are switched off on the server. This chart starts
+  at 10:42, when the family view began following this price." Six months are then not shown, in
+  words. Nothing polls: one read as a chart opens (30 s shared by every phone), then the ticks.
 - **The own list comes last.** The service follows at most its share of the price feed's symbols. When
   that is full, the account's positions and the lists you share keep their places and the member's
   own symbols say "Not real-time · too many symbols open".
@@ -224,7 +232,7 @@ How it is kept safe, the same for every part:
 | `accounts.py`, `sessions.py`, `invites.py`, `lockout.py`, `members.py` | passwords, codes, sign-ins, sessions, invites, lockout, the owner's members | F3 |
 | `service.py`, `listener.py`, `ws.py`, `admin_api.py`, `health.py`, `config.py`, `__main__.py` | the process, its one listener and its doors | F2 |
 | `viewer_api.py` | the viewer API: cookies, CSRF, sign-in, the member's own account | F4 |
-| `switches.py`, `parts.py`, `ownlist.py` | what the owner switched on for one member: the switches, where each part is seated, the member's own small list | v0.26.0 |
+| `switches.py`, `parts.py`, `ownlist.py`, `chart.py` | what the owner switched on for one member: the switches, where each part is seated, the member's own small list, the view-only chart | v0.26.0 |
 | `publish/` | OpenAlgo's half of the parts: run by the bridge in OpenAlgo's process, never imported by this service | v0.26.0 |
 | `notices.py`, `backup.py` | the owner's notices, the store's copy for the nightly backup | F11 |
 | `derive.py`, `check.py` | the one-time set-up's pieces (the deploy runs them) | O2' |

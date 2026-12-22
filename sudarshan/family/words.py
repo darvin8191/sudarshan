@@ -109,6 +109,9 @@ WORDS: dict[str, str] = {
     "search_short": f"Type at least {_LIM['search_min']} letters of the name or the symbol.",
     "search_down": "Symbols cannot be searched just now. Try again in a minute.",
     "search_busy": "That was many searches in a minute. Wait a little, then search again.",
+    "chart_busy": "That was many charts in a minute. Wait a little, then open it again.",
+    "chain_down": "The option chain cannot be read just now. Try again in a minute.",
+    "chain_expiry": "That expiry is not trading any more. Pick another one.",
 }
 
 GU: dict[str, str] = {
@@ -129,6 +132,9 @@ GU: dict[str, str] = {
     "search_short": f"નામ કે સિમ્બોલના ઓછામાં ઓછા {_LIM['search_min']} અક્ષર લખો.",
     "search_down": "અત્યારે સિમ્બોલ શોધી શકાતા નથી. એક મિનિટ પછી ફરી પ્રયાસ કરો.",
     "search_busy": "એક મિનિટમાં ઘણી વાર શોધ્યું. થોડી વાર રહીને ફરી શોધો.",
+    "chart_busy": "એક મિનિટમાં ઘણા ચાર્ટ ખોલ્યા. થોડી વાર રહીને ફરી ખોલો.",
+    "chain_down": "ઓપ્શન ચેઇન અત્યારે વાંચી શકાતી નથી. એક મિનિટ પછી ફરી પ્રયાસ કરો.",
+    "chain_expiry": "આ એક્સપાયરીનું ટ્રેડિંગ પૂરું થઈ ગયું છે. બીજી પસંદ કરો.",
 }
 
 #: The one sentence for a refused share of a part of the books (review H1 of v0.12.0): the family

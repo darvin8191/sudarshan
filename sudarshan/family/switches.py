@@ -67,7 +67,11 @@ def live(rows: Rows, now: int) -> dict[str, dict[str, str]]:
 
 def shows_of(found: Mapping[str, Mapping[str, str]]) -> dict[str, Any]:
     """The contract's ``Shows``: which of the switched parts the phone's menu lists."""
-    return {"own_list": "own_list" in found}
+    return {
+        "own_list": "own_list" in found,
+        "chart": "chart" in found,
+        "chain": [ref for ref in MEMBER_KINDS["chain"][0] if ref in found.get("chain", {})],
+    }
 
 
 class Switches:

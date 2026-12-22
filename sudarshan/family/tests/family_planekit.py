@@ -200,7 +200,11 @@ CHILD = {"pnl": False, "qty": False, "funds": False, "orders": False}
 class FakeFeed:
     """sudarshan-feed as the family service sees it, on ephemeral ports (never 5580 or 5581):
     PUT/DELETE /claims/<client> (recorded with the Authorization header), GET /health, GET
-    /snapshot over HTTP, and a ZMQ PUB the test publishes ticks and health on."""
+    /snapshot over HTTP, and a ZMQ PUB the test publishes ticks and health on.
+
+    ``GET /upstox/...`` is the request governor (v0.26.0): each is kept in ``asked`` (path,
+    headers) and answered by ``upstox`` (path -> status, body, X-Sudarshan-Reason or None), after
+    ``delay`` seconds; off until a test gives one, as the governor ships."""
 
     def __init__(self):
         self.calls: list[tuple[str, str, dict | None, str | None]] = []
@@ -209,6 +213,10 @@ class FakeFeed:
                                        "subscribed": {"ltpc": 60, "full": 40, "total": 100}}  # fmt: skip
         self.snapshots: dict[str, dict] = {}
         self.status: dict[str, int] = {"PUT": 200, "DELETE": 200}
+        self.asked: list[tuple[str, dict[str, str]]] = []
+        self.upstox: Callable[[str], tuple[int, Any, str | None]] = lambda path: (
+            503, {"error": "Upstox requests through the price feed are switched off."}, "off")  # fmt: skip
+        self.delay = 0.0
         self.server: asyncio.Server | None = None
         self.ctx: Any = None
         self.pub: Any = None
@@ -260,8 +268,13 @@ class FakeFeed:
             url = urlsplit(target)
             body = json.loads(raw) if raw else None
             self.calls.append((method, url.path, body, headers.get("authorization")))
-            status, payload = 200, {"ok": True}
-            if url.path.startswith("/claims/"):
+            status, payload, reason = 200, {"ok": True}, None
+            if url.path.startswith("/upstox/"):
+                self.asked.append((target, headers))
+                if self.delay:
+                    await asyncio.sleep(self.delay)
+                status, payload, reason = self.upstox(target.removeprefix("/upstox"))
+            elif url.path.startswith("/claims/"):
                 status = self.status.get(method, 200)
                 payload = {"ok": True} if status == 200 else {"error": "over the quota"}
             elif url.path == "/health":
@@ -269,8 +282,9 @@ class FakeFeed:
             elif url.path == "/snapshot":
                 keys = ",".join(parse_qs(url.query).get("keys", [])).split(",")
                 payload = {"ticks": {k: self.snapshots.get(k) for k in keys if k}}
-            data = json.dumps(payload).encode()
-            writer.write(f"HTTP/1.1 {status} X\r\nContent-Type: application/json\r\n"
+            data = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
+            why = f"X-Sudarshan-Reason: {reason}\r\n" if reason else ""
+            writer.write(f"HTTP/1.1 {status} X\r\nContent-Type: application/json\r\n{why}"
                          f"Content-Length: {len(data)}\r\nConnection: close\r\n\r\n".encode() + data)  # fmt: skip
             await writer.drain()
         finally:
@@ -303,7 +317,9 @@ class FakeOpenAlgo:
     ``part_calls`` holds what each asked."""
 
     #: part -> the kind of switch that opens it (``sudarshan/family/publish``)
-    KIND_OF = {"symbols": "own_list"}
+    KIND_OF = {"symbols": "own_list", "chain": "chain"}
+    #: part -> the field of the request that names the switch's ref, where a kind has several
+    REF_IN = {"chain": "index"}
 
     def __init__(self, fernet: Fernet):
         self.fernet = fernet
@@ -363,8 +379,9 @@ class FakeOpenAlgo:
         self.part_calls.append((op, asked))
         if self.down:
             return 500, {"status": "error", "code": "failed", "message": "Not now."}
-        kind = self.KIND_OF[op]
-        mine = [1 for member, k, _ in self.switched if (member, k) == (asked["member_id"], kind)]
+        kind, ref = self.KIND_OF[op], asked.get(self.REF_IN.get(op, ""))
+        mine = [1 for member, k, r in self.switched
+                if (member, k) == (asked["member_id"], kind) and ref in (None, r)]  # fmt: skip
         if not mine and not self.trusting:
             return 403, {"status": "error", "code": "not_shared", "message": "Not switched on."}
         return ok(self.parts[op](asked))

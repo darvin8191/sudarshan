@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import ownlist
+from . import chain, chart, ownlist
 from .switches import Switches
 
 
@@ -41,8 +41,50 @@ def install(plane: Any, service: Any) -> None:
     plane.reports["own_lists"] = own.health
     plane.own = own
 
+    charts = chart.Charts(http=plane.http, feed_url=service.settings.feed_url,
+                          etc_dir=service.settings.etc_dir, symbols=plane.symbols, dialect=dialect,
+                          market=plane.market, switches=switches, clock=service.clock)  # fmt: skip
+    viewer._chart = charts.route
+    plane.closers.append(charts.close)
+    plane.reports["charts"] = charts.health
+    plane.charts = charts
+
+    chains = chain.Chains(client=plane.internal, symbols=plane.symbols, dialect=dialect,
+                          feed=plane.feed, charts=charts, switches=switches,
+                          clock=service.clock)  # fmt: skip
+    dialect.sources.append(chains)
+    plane.feed.mode_of = chains.mode_of
+    viewer._chain = chains.route
+    plane.reports["chains"] = chains.health
+    plane.chains = chains
+    _heard(plane.feed, charts, chains)
+
     def changed(member_id: int) -> None:
         own.forget(member_id)
+        chains.forget(member_id)
         dialect.settle_member(member_id)
 
     switches.on_change.append(changed)
+
+
+def _heard(feed: Any, charts: Any, chains: Any) -> None:
+    """The feed link's ticks and claims go to the sockets, as ever, and then to the charts, whose
+    one-minute candles are made of them, and to the chains, which keep a leg's first open interest
+    of the day. A part comes after the phones, so it never costs one its tick."""
+    to_sockets, claims, states = feed.on_tick, feed.on_claims, feed.on_state
+
+    def ticked(key: str, data: dict[str, Any]) -> None:
+        to_sockets(key, data)
+        charts.tick(key, data)
+        chains.tick(key, data)
+
+    def claimed(allocated: frozenset[str]) -> None:
+        claims(allocated)
+        charts.bars.followed(allocated)
+
+    def stated(state: str, since: int) -> None:
+        states(state, since)
+        if state == "reconnecting":
+            charts.bars.broken()
+
+    feed.on_tick, feed.on_claims, feed.on_state = ticked, claimed, stated

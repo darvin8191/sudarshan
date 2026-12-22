@@ -81,7 +81,15 @@ export type Screen =
   | 'trades'
   | 'watchlist'
   | 'portfolio'
-export type ShareKind = 'watchlist' | 'book' | 'own_list'
+  | 'chart'
+  | 'chain'
+export type ChartSpan = 'day' | 'months'
+export type ChartSource = 'history' | 'here' | 'none'
+export type ChartNote = 'history_off' | 'history_down'
+export type ChainIndex = 'NIFTY' | 'BANKNIFTY' | 'FINNIFTY' | 'MIDCPNIFTY' | 'SENSEX'
+export type ChainBase = 'close' | 'seen'
+export type ChainNote = 'not_loaded' | 'none_listed' | 'no_spot'
+export type ShareKind = 'watchlist' | 'book' | 'own_list' | 'chart' | 'chain'
 export type ShareLevel = 'view' | 'restricted'
 export type Channel = 'push' | 'telegram'
 export type NudgeKind = 'orders' | 'holdings'
@@ -201,6 +209,8 @@ export interface Device {
 
 export interface Shows {
   own_list: boolean
+  chart: boolean
+  chain: ChainIndex[]
 }
 
 export interface Me {
@@ -309,6 +319,63 @@ export interface SymbolHits {
   hits: ListRow[]
 }
 
+export interface ChartCandles {
+  t: number[]
+  o: number[]
+  h: number[]
+  l: number[]
+  c: number[]
+}
+
+export interface ChartView {
+  symbol: string
+  exchange: string
+  name: string
+  span: ChartSpan
+  minutes: number
+  candles: ChartCandles
+  source: ChartSource
+  since: number | null
+  note: ChartNote | null
+  at: number
+}
+
+export interface ChainExpiry {
+  date: string
+  stops_at: number
+}
+
+export interface ChainLeg {
+  symbol: string
+  ltp: number | null
+  close: number | null
+  oi: number | null
+  before: number | null
+}
+
+export interface ChainRow {
+  strike: number
+  call: ChainLeg | null
+  put: ChainLeg | null
+}
+
+export interface ChainView {
+  index: ChainIndex
+  name: string
+  exchange: string | null
+  spot: ListRow | null
+  spot_price: number | null
+  lot_size: number | null
+  expiries: ChainExpiry[]
+  expiry: string | null
+  rows: ChainRow[]
+  listed: number
+  base: ChainBase
+  since: number | null
+  note: ChainNote | null
+  at: number
+}
+
 export interface Quiet {
   from: string
   to: string
@@ -370,6 +437,7 @@ export interface Tick {
   close: number | null
   ltt: number | null
   timestamp: number | null
+  oi?: number
 }
 
 export interface WsMarketData {
@@ -422,6 +490,27 @@ export interface InternalWatchlists {
 export interface InternalSymbols {
   loaded: boolean
   hits: InternalRow[]
+}
+
+export interface InternalLeg {
+  symbol: string
+  instrument_key: string
+}
+
+export interface InternalStrike {
+  strike: number
+  call: InternalLeg | null
+  put: InternalLeg | null
+}
+
+export interface InternalChain {
+  loaded: boolean
+  exchange: string | null
+  spot: InternalRow | null
+  lot_size: number | null
+  expiries: ChainExpiry[]
+  expiry: string | null
+  strikes: InternalStrike[]
 }
 
 export interface MemberCard {
@@ -543,6 +632,8 @@ export const VIEWER_OPS: readonly ViewerOpSpec[] = [
   { name: 'own_add', method: 'POST', route: '/own_list', auth: 'session' },
   { name: 'own_remove', method: 'POST', route: '/own_list/remove', auth: 'session' },
   { name: 'symbols', method: 'GET', route: '/symbols', auth: 'session' },
+  { name: 'chart', method: 'GET', route: '/chart', auth: 'session' },
+  { name: 'chain', method: 'GET', route: '/chain', auth: 'session' },
   { name: 'settings', method: 'GET', route: '/settings', auth: 'session' },
   { name: 'settings_set', method: 'PUT', route: '/settings', auth: 'session' },
   { name: 'push_key', method: 'GET', route: '/push/key', auth: 'session' },
@@ -580,6 +671,8 @@ export type ViewerOpName =
   | 'own_add'
   | 'own_remove'
   | 'symbols'
+  | 'chart'
+  | 'chain'
   | 'settings'
   | 'settings_set'
   | 'push_key'
@@ -680,6 +773,17 @@ export interface OwnRemoveReq {
 
 export interface SymbolsReq {
   q: string
+}
+
+export interface ChartReq {
+  symbol: string
+  exchange: string
+  span: ChartSpan
+}
+
+export interface ChainReq {
+  index: ChainIndex
+  expiry?: string
 }
 
 export type SettingsReq = Record<string, never>
@@ -828,6 +932,8 @@ export interface ViewerOps {
   own_add: { req: OwnAddReq; res: OwnList }
   own_remove: { req: OwnRemoveReq; res: OwnList }
   symbols: { req: SymbolsReq; res: SymbolHits }
+  chart: { req: ChartReq; res: ChartView }
+  chain: { req: ChainReq; res: ChainView }
   settings: { req: SettingsReq; res: Settings }
   settings_set: { req: SettingsSetReq; res: Done }
   push_key: { req: PushKeyReq; res: PushKey }

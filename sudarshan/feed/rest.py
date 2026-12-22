@@ -2,7 +2,7 @@
 
     GET http://127.0.0.1:5580/upstox/<Upstox path>?<query>
         X-Sudarshan-Client:   sudarshan-screener | sudarshan-portfolio | sudarshan-alerts |
-                              sudarshan-journal
+                              sudarshan-journal | sudarshan-family
         X-Sudarshan-Priority: repair | interactive | bulk
 
 The feed holds the Analytics Token and re-reads it when its file changes; the other services
@@ -19,8 +19,8 @@ rules G1-G8 (27 Oct 2026):
 - G3b (Y19): the clients' ceilings may sum above TOTAL (with the journal they do, in the minute
   and 30-minute windows); TOTAL binds first come within a priority, and the ceilings stop any one
   client from taking it all. The journal's candle calls are bulk (after 16:00, Y19.3); a trade
-  sheet the owner opens may ask as interactive. The family service joins with the phone chart
-  (M4.15), not before.
+  sheet the owner opens may ask as interactive. The family service has the journal's share since
+  the phone chart (M4.17, v0.26.0): one read as a phone opens a chart, interactive.
 - G4: repair first, then interactive, then bulk, first come first served within a class. Bulk
   (warm starts, backfills, the 16:10 option chains) is refused at once from 08:30 to 16:00 IST on
   a trading day, and around a special day's own window with the same margins. A request waits at
@@ -81,6 +81,7 @@ CEILINGS = {
     "sudarshan-portfolio": (2, 25, 100),  # 5%
     "sudarshan-alerts": (2, 25, 100),  # 5%
     "sudarshan-journal": (1, 10, 50),  # 2.5% a second, 5% a minute, 6.25% per 30 min (Y19, G3b)
+    "sudarshan-family": (1, 10, 50),  # M4.17: the journal's share, for the family phones' chart
 }
 PRIORITIES = ("repair", "interactive", "bulk")  # G4: served in this order
 BULK = PRIORITIES.index("bulk")

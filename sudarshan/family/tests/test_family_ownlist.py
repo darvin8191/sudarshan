@@ -62,7 +62,9 @@ def test_a_member_has_no_list_of_their_own_until_the_owner_switches_it_on(tmp_pa
         async with PartsWorld(tmp_path) as world:
             _, cookie = await world.member()
             world.openalgo.parts["symbols"] = book_of(share(1))
-            assert (await world.get("/me", cookie))[1]["data"]["shows"] == {"own_list": False}
+            shows = (await world.get("/me", cookie))[1]["data"]["shows"]
+            assert_shape(shows, "Shows")
+            assert not any(shows.values())  # nothing is switched on by itself, now or later
             for path in ("/own_list", "/symbols?q=OWN"):
                 status, answer = await world.get(path, cookie)
                 assert (status, answer["code"]) == (403, "not_shared"), path
