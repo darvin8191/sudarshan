@@ -1,9 +1,10 @@
 """OpenAlgo's market calendar on both sides of 7 Dec 2026 (database/market_calendar_db.py).
 
 NFO and BFO end at 15:40 until 6 Dec 2026 and at 15:45 from 7 Dec, read by date from the regime
-table: a row that holds a close OpenAlgo or SUDARSHAN shipped (15:30 or 15:40) follows it, and a
-close the owner set is left alone on every date. Nothing is stored, so an install keeps 15:40 for
-every day before 7 Dec. Run against a real (throwaway) calendar database, seeded as at startup,
+table: a row that holds a close OpenAlgo or SUDARSHAN shipped (15:30, 15:40, or 15:45, which
+OpenAlgo's migrate_fo_close_dec_2026 moves the older two to) follows it, and a close the owner set
+to anything else is left alone on every date. So an install keeps 15:40 for every day before 7 Dec
+though its row says 15:45. Run against a real (throwaway) calendar database, seeded as at startup,
 and against rows forced back to the old values.
 """
 
@@ -19,6 +20,7 @@ VECTORS = json.loads(Path(__file__).with_name("regimes_vectors.json").read_text(
 FRI, MON, TUE, THU = date(2026, 12, 4), date(2026, 12, 7), date(2026, 12, 8), date(2026, 12, 10)
 SHIPPED_BEFORE_CAS = 15 * 3_600_000 + 30 * 60_000  # 15:30, the close before 3 Aug 2026
 SHIPPED = 15 * 3_600_000 + 40 * 60_000  # 15:40
+SHIPPED_NOW = 15 * 3_600_000 + 45 * 60_000  # 15:45
 
 
 @pytest.fixture
@@ -103,16 +105,32 @@ def test_the_rows_the_chart_reads_carry_the_change_as_the_vectors_say(calendar):
     assert rows["MCX"]["changes"] == [] and rows["CDS"]["changes"] == []
 
 
-def test_a_row_still_on_the_old_15_30_close_is_unchanged_before_7_december(calendar):
-    """A populated database forced back to the close shipped before SEBI's auction."""
-    set_row(calendar, "NFO", "09:15", "15:30")
-    assert window(calendar, FRI, "NFO") == ("09:15", "15:30")
+@pytest.mark.parametrize("stored", ["15:30", "15:40", "15:45"])
+def test_a_row_on_any_close_ever_shipped_reads_each_date_s_own(calendar, stored):
+    """A populated database forced back to an older shipped close, and one already moved."""
+    set_row(calendar, "NFO", "09:15", stored)
+    assert window(calendar, FRI, "NFO") == ("09:15", "15:40")
     assert window(calendar, THU, "NFO") == ("09:15", "15:45")
     rows = {row["exchange"]: row for row in calendar.get_all_market_timings()}
-    assert rows["NFO"]["end_time"] == "15:30" and rows["NFO"]["changes"][0]["end_time"] == "15:45"
+    assert rows["NFO"]["end_time"] == stored
+    assert [change["end_time"] for change in rows["NFO"]["changes"]] == ["15:40", "15:45"]
 
 
-@pytest.mark.parametrize("end", ["15:35", "15:45", "16:00", "15:29"])
+@pytest.mark.parametrize("stored", ["15:30", "15:40"])
+def test_startup_moves_an_older_shipped_close_and_the_past_keeps_its_own(calendar, stored):
+    """OpenAlgo's migration at startup: the row says 15:45, and 4 Dec still closed at 15:40."""
+    set_row(calendar, "NFO", "09:15", stored)
+    set_row(calendar, "BFO", "09:15", "16:00")  # the owner's own
+    calendar.migrate_fo_close_dec_2026()
+    calendar.clear_market_calendar_cache()
+    rows = {row["exchange"]: row for row in calendar.get_all_market_timings()}
+    assert (rows["NFO"]["end_time"], rows["BFO"]["end_time"]) == ("15:45", "16:00")
+    assert window(calendar, FRI, "NFO") == ("09:15", "15:40")
+    assert window(calendar, THU, "NFO") == ("09:15", "15:45")
+    assert window(calendar, FRI, "BFO") == ("09:15", "16:00")
+
+
+@pytest.mark.parametrize("end", ["15:35", "16:00", "15:29"])
 def test_a_close_the_owner_set_is_left_alone_on_every_date(calendar, end):
     set_row(calendar, "BFO", "09:15", end)
     assert window(calendar, FRI, "BFO") == ("09:15", end)
@@ -135,7 +153,8 @@ def test_without_rows_the_shipped_defaults_follow_the_same_rule(calendar):
     assert window(calendar, FRI, "NFO") == ("09:15", "15:40")
     assert window(calendar, THU, "NFO") == ("09:15", "15:45")
     rows = {row["exchange"]: row for row in calendar.get_all_market_timings()}
-    assert rows["NFO"]["id"] is None and rows["NFO"]["changes"][0]["from"] == "2026-12-07"
+    assert rows["NFO"]["id"] is None
+    assert [change["from"] for change in rows["NFO"]["changes"]] == ["1970-01-01", "2026-12-07"]
 
 
 def test_a_holiday_and_a_weekend_stay_closed(calendar):
@@ -149,8 +168,12 @@ def test_timing_on_moves_the_close_and_its_hh_mm_together(calendar):
     assert calendar.timing_on("NFO", row, FRI) == row
     moved = calendar.timing_on("NFO", row, MON)
     assert (moved["end_time"], moved["end_offset"], moved["start_time"]) == ("15:45", 56_700_000, "09:15")
+    # The other way too: a row that holds today's close reads 15:40 for a day before 7 Dec.
+    held = {**row, "end_time": "15:45", "end_offset": SHIPPED_NOW}
+    assert calendar.timing_on("NFO", held, MON) == held
+    assert calendar.timing_on("NFO", held, FRI) == row
     assert calendar.timing_on("MCX", {**row, "exchange": "MCX"}, MON)["end_time"] == "15:40"
-    assert calendar.timing_changes("NFO", {"end_offset": SHIPPED_BEFORE_CAS})[0]["from"] == "2026-12-07"
+    assert calendar.timing_changes("NFO", {"end_offset": SHIPPED_BEFORE_CAS})[1]["from"] == "2026-12-07"
     assert calendar.timing_changes("NFO", {"end_offset": None}) == []
     assert calendar.timing_changes("NFO", None) == []
 

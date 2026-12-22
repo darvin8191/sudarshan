@@ -87,11 +87,19 @@ def test_each_contract_stops_on_its_expiry_day(case):
     assert clock(stops, expiry) == case["stop"]
 
 
-def test_the_changes_a_shipped_close_follows_are_the_later_regimes():
-    """The market calendar's rows follow these; the vectors' timings carry the same."""
-    assert regimes.fo_changes() == ((date(2026, 12, 7), (555, 945)),)
+def test_a_shipped_close_reads_every_regime_s_own_the_past_ones_too():
+    """The market calendar's rows follow these; the vectors' timings carry the same. OpenAlgo's own
+    row holds 15:45 from 2.0.4.1 on, so the days before 7 Dec 2026 need their 15:40 said."""
+    assert regimes.fo_history() == (
+        (date(1970, 1, 1), (555, 940)),
+        (date(2026, 12, 7), (555, 945)),
+    )
     nfo = next(row for row in VECTORS["timings"] if row["exchange"] == "NFO")
-    assert nfo["changes"] == [{"from": "2026-12-07", "end_offset": 945 * 60_000, "end_time": "15:45"}]
+    assert nfo["end_offset"] == 945 * 60_000
+    assert nfo["changes"] == [
+        {"from": "1970-01-01", "end_offset": 940 * 60_000, "end_time": "15:40"},
+        {"from": "2026-12-07", "end_offset": 945 * 60_000, "end_time": "15:45"},
+    ]
 
 
 def test_sessions_py_reads_the_one_table():
