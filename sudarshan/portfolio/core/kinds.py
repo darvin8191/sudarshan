@@ -233,6 +233,12 @@ XIRR_STATES = ("shown", "later", "none")
 BENCHMARKS = ("nifty50", "nifty500")
 BENCHMARK_LABELS = {"nifty50": "NIFTY 50", "nifty500": "NIFTY 500"}
 
+#: Futures and options in the owner's own tabs (M7.20, v0.26.0): the exchanges whose contracts can
+#: be entered, what a contract is, and the most lots of one entry.
+FO_EXCHANGES = ("NFO", "BFO")
+FO_KINDS = ("FUT", "CE", "PE")
+FO_LOTS_MAX = 10_000
+
 JOB_NAMES = (
     "eod",
     "settle",
@@ -597,6 +603,11 @@ OPS = (
         query=(("view", "str"),),
         download=True,
     ),
+    OpSpec("fo_get", "GET", "/tabs/<id>/fo", "read"),
+    OpSpec("fo_add", "POST", "/tabs/<id>/fo", "write"),
+    OpSpec("fo_change", "PATCH", "/fo/<id>", "write"),
+    OpSpec("fo_delete", "DELETE", "/fo/<id>", "write"),
+    OpSpec("fo_settle", "PUT", "/fo/contracts/<id>/settlement", "write"),
 )
 OP_NAMES = tuple(op.name for op in OPS)
 #: A write op whose body may carry ``dry_run``: the bridge counts those against the dry-run
@@ -688,6 +699,7 @@ SHARED_NUMBERS = {
     "STAT_MIN_DAYS": STAT_MIN_DAYS,
     "CALENDAR_PAST_DAYS": CALENDAR_PAST_DAYS,
     "CALENDAR_NEXT_DAYS": CALENDAR_NEXT_DAYS,
+    "FO_LOTS_MAX": FO_LOTS_MAX,
 }
 SHARED_LISTS = {
     "ACTIVITY_KINDS": ACTIVITY_KINDS,
@@ -743,6 +755,8 @@ SHARED_LISTS = {
     "EXPORT_VIEWS": EXPORT_VIEWS,
     "SETTING_KEYS": SETTING_KEYS,
     "SWITCH_NAMES": SWITCH_NAMES,
+    "FO_EXCHANGES": FO_EXCHANGES,
+    "FO_KINDS": FO_KINDS,
 }
 #: The owner's choice on an ETF, word for word wherever it is offered (v0.26.0; the tax core's
 #: ``words.EQUITY_ETF``, and a test holds the two together).

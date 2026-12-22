@@ -79,6 +79,9 @@ class PriceBook(Prices):
         self._asked: set[tuple[int, str]] = set()
         self._auction: dict[int, tuple] = {}
         self._indexes: tuple[str, ...] | None = None
+        #: What the last ``follow`` claimed beside the owner's assets (the Upstox account's shares,
+        #: the tabs' open F&O contracts): a read's own claim keeps them.
+        self._beside: tuple[str, ...] = ()
 
     async def aclose(self) -> None:
         await self.feed.aclose()
@@ -109,19 +112,21 @@ class PriceBook(Prices):
 
     async def follow(self, store: PortfolioStore | None, now: int, reader: Any = None) -> bool:
         """Keep the feed's set of this service's keys current: the indexes first, then every
-        listed asset, then the Upstox holdings the reader last saw. The "claims" job calls this."""
+        listed asset, the F&O contracts open in the tabs, then the Upstox holdings the reader last
+        saw. The "claims" job calls this."""
         if store is None:
             return False
         loop = asyncio.get_running_loop()
 
-        def keys(tx: Tx) -> list[str]:
-            return self._by_value(tx)
+        def keys(tx: Tx) -> tuple[list[str], list[str]]:
+            from .fo import live_keys
 
-        mine = await loop.run_in_executor(None, lambda: store.read(Scope.owner(), keys))
+            return self._by_value(tx), live_keys(tx, _day(now))
+
+        mine, contracts = await loop.run_in_executor(None, lambda: store.read(Scope.owner(), keys))
         theirs = reader.held_keys() if reader is not None and hasattr(reader, "held_keys") else []
-        return await self.claims.sync(
-            [*await self._index_keys(), *mine, *sorted(set(theirs) - set(mine))], now
-        )
+        self._beside = (*contracts, *sorted(set(theirs) - set(mine)))
+        return await self.claims.sync([*await self._index_keys(), *mine, *self._beside], now)
 
     @staticmethod
     def _by_value(tx: Tx) -> list[str]:
@@ -236,7 +241,7 @@ class PriceBook(Prices):
         session = _day(now)
         if self._quotes and next(iter(self._quotes))[0] != session:
             self._quotes, self._asked = {}, set()  # a quote is kept for its session only (P18)
-        await self.claims.sync([*await self._index_keys(), *order], now)
+        await self.claims.sync([*await self._index_keys(), *order, *self._beside], now)
         ticks = await self._snapshot([*await self._index_keys(), *sorted({*keyed, *more})])
         self._ticks = ticks  # a whole generation at once
         need = [k for k, (_, has_eod) in keyed.items() if k not in ticks and not has_eod]

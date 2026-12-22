@@ -70,6 +70,8 @@ export const STAT_DAYS = 60
 export const STAT_MIN_DAYS = 20
 export const CALENDAR_PAST_DAYS = 90
 export const CALENDAR_NEXT_DAYS = 180
+/** The most lots one F&O entry takes (v0.26.0). */
+export const FO_LOTS_MAX = 10_000
 
 // ---- lists: the same members, in the same order, as core/kinds.py ----
 export const ACTIVITY_KINDS = [
@@ -301,6 +303,13 @@ export type SettingKey = (typeof SETTING_KEYS)[number]
 /** The phase's switches, each off on the server until a release turns it on. */
 export const SWITCH_NAMES = ['tax', 'insights', 'goals'] as const
 export type SwitchName = (typeof SWITCH_NAMES)[number]
+
+/** Futures and options in the owner's own tabs (M7.20, v0.26.0): NSE and BSE F&O only. */
+export const FO_EXCHANGES = ['NFO', 'BFO'] as const
+export type FoExchange = (typeof FO_EXCHANGES)[number]
+/** A future, a call, a put. */
+export const FO_KINDS = ['FUT', 'CE', 'PE'] as const
+export type FoKind = (typeof FO_KINDS)[number]
 
 // ---- strings ----
 export const API_PREFIX = '/sudarshan/portfolio/api'
@@ -614,6 +623,11 @@ export const OPS: readonly OpSpec[] = [
     query: [['view', 'str']],
     download: true,
   },
+  { name: 'fo_get', method: 'GET', route: '/tabs/<id>/fo', cls: 'read' },
+  { name: 'fo_add', method: 'POST', route: '/tabs/<id>/fo', cls: 'write' },
+  { name: 'fo_change', method: 'PATCH', route: '/fo/<id>', cls: 'write' },
+  { name: 'fo_delete', method: 'DELETE', route: '/fo/<id>', cls: 'write' },
+  { name: 'fo_settle', method: 'PUT', route: '/fo/contracts/<id>/settlement', cls: 'write' },
 ]
 
 // ---- the answer every op gives ----
@@ -2756,6 +2770,140 @@ export interface RiskReport {
   live: RiskLive
 }
 
+// ---- futures and options in the owner's own tabs (M7.20, v0.26.0) ----
+// A class of its own on the tab's page: in none of the tab's value, allocation, return, risk or
+// capital gains, and business income in the tax paper. No op here is a family op.
+
+/** A contract as a form names it. */
+export interface FoContractInput {
+  exchange: FoExchange
+  /** "NIFTY", "RELIANCE". */
+  underlying: string
+  expiry: Day
+  option_type: FoKind
+  /** Left out for a future. */
+  strike_u?: PriceU | null
+  /** Left out for a contract in today's list, whose lot size SUDARSHAN knows. */
+  lot_size?: number | null
+}
+
+export interface FoContract {
+  id: number
+  exchange: FoExchange
+  underlying: string
+  expiry: Day
+  /** 0 for a future. */
+  strike_u: PriceU
+  option_type: FoKind
+  /** OpenAlgo's symbol, "NIFTY24DEC2624000CE": what a tick is followed by. */
+  symbol: string
+  /** "NIFTY 24 Dec 2026 24,000 CE" */
+  name: string
+  lot_size: number
+  /** In today's list of contracts and still trading: only then does a tick price it. */
+  listed: boolean
+  /** The settlement the owner confirmed: 0 is an option that expired worthless, null is none yet. */
+  settle_price_u: PriceU | null
+  settled_at: EpochMs | null
+  version: number
+}
+
+export interface FoEntryInput {
+  side: 'BUY' | 'SELL'
+  lots: number
+  /** The price of one unit. */
+  price_u: PriceU
+  trade_date: Day
+  account_id: number
+  charges_paise?: Paise
+  note?: string | null
+}
+
+export interface FoEntry {
+  id: number
+  contract_id: number
+  account_id: number
+  side: 'BUY' | 'SELL'
+  trade_date: Day
+  lots: number
+  qty_u: QtyU
+  price_u: PriceU
+  amount_paise: Paise
+  charges_paise: Paise
+  note: string | null
+  version: number
+}
+
+/** What is open of one contract in one account, first in, first out. */
+export interface FoPosition {
+  contract_id: number
+  account_id: number
+  side: 'long' | 'short'
+  /** Never negative: `side` says which way. */
+  qty_u: QtyU
+  lots: number
+  /** What the open units were bought for, or sold for when short. */
+  opened_paise: Paise
+  avg_price_u: PriceU
+  /** The day of the oldest open entry. */
+  since: Day
+  /** `to_settle`: past its expiry, and it waits for the settlement the owner confirms. */
+  state: 'open' | 'to_settle'
+  price: PriceInfo
+  fresh: Freshness
+  /** Null when there is no price, and while it waits for its settlement: not known, never 0. */
+  pnl_paise: Paise | null
+  /** `to_settle` only: what it last traded at on its last day, to check a settlement against. */
+  suggested_u: PriceU | null
+}
+
+/** What is closed of one contract in one account, before charges. */
+export interface FoClosed {
+  contract_id: number
+  account_id: number
+  pnl_paise: Paise
+  qty_u: QtyU
+  last_day: Day
+}
+
+export interface FoBook {
+  tab_id: number
+  today: Day
+  read_at: EpochMs
+  contracts: FoContract[]
+  /** The ones to settle first, then by expiry. */
+  positions: FoPosition[]
+  closed: FoClosed[]
+  /** Newest first. */
+  entries: FoEntry[]
+  /** Of the open positions with a price; null when none has one. */
+  pnl_paise: Paise | null
+  /** Open positions with no price: left out of `pnl_paise`. */
+  unpriced: number
+  to_settle: number
+  /** Before charges; null when nothing is closed yet. */
+  booked_paise: Paise | null
+  charges_paise: Paise
+}
+
+export interface FoAddArgs extends Targets {
+  request_id: string
+  contract: FoContractInput
+  entry: FoEntryInput
+}
+
+export interface FoChangeArgs extends Targets, Versioned {
+  /** The whole entry: it replaces the old one on the same contract. */
+  entry: FoEntryInput
+}
+
+export type FoDeleteArgs = Targets & Versioned
+
+export interface FoSettleArgs extends Targets, Versioned {
+  /** Null takes the settlement back. */
+  price_u: PriceU | null
+}
+
 export interface OwnerSettings {
   risk_free_bp: number
   max_holding_pct: Pct
@@ -2882,6 +3030,11 @@ export interface PortfolioOps {
   goal_create: { args: GoalCreateArgs; data: GoalsList }
   goal_update: { args: GoalUpdateArgs; data: GoalsList }
   export_pdf: { args: ExportArgs; data: ExportPdf }
+  fo_get: { args: Targets; data: FoBook }
+  fo_add: { args: FoAddArgs; data: FoBook }
+  fo_change: { args: FoChangeArgs; data: FoBook }
+  fo_delete: { args: FoDeleteArgs; data: FoBook }
+  fo_settle: { args: FoSettleArgs; data: FoContract }
 }
 
 export type OpName = keyof PortfolioOps

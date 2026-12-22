@@ -16,6 +16,10 @@ import {
   type ExportArgs,
   type ExportFile,
   type ExportPdf,
+  type FoAddArgs,
+  type FoChangeArgs,
+  type FoDeleteArgs,
+  type FoSettleArgs,
   type GoalCreateArgs,
   type GoalUpdateArgs,
   OPS,
@@ -269,6 +273,11 @@ export const listGoals = (signal?: AbortSignal) => portfolioCall('goals_list', {
 export const createGoal = (args: GoalCreateArgs) => portfolioCall('goal_create', args)
 export const updateGoal = (args: GoalUpdateArgs) => portfolioCall('goal_update', args)
 export const getExportPdf = (args: ExportArgs) => portfolioCall('export_pdf', args)
+export const getFo = (id: number, signal?: AbortSignal) => portfolioCall('fo_get', { id }, signal)
+export const addFo = (args: FoAddArgs) => portfolioCall('fo_add', args)
+export const changeFo = (args: FoChangeArgs) => portfolioCall('fo_change', args)
+export const deleteFo = (args: FoDeleteArgs) => portfolioCall('fo_delete', args)
+export const settleFo = (args: FoSettleArgs) => portfolioCall('fo_settle', args)
 
 /** A downloaded file handed to the phone to keep: CSV text as UTF-8, a PDF from its base64. */
 export function saveDownload(file: ExportFile | ExportPdf): void {

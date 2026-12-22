@@ -617,8 +617,73 @@ def _v6(conn: Connection) -> None:
         conn.exec_driver_sql(sql)
 
 
+#: V7 (v0.26.0, M7.20): futures and options in the owner's own tabs (``fo.py``). A contract once,
+#: with the settlement he confirms after its expiry, and each purchase or sale of it. Additive: two
+#: new tables, no row of any other touched. They are apart from ``activity`` because a tab's
+#: ledger holds what is owned: it never goes short, and nothing of F&O may reach its figures.
+V7 = (
+    """CREATE TABLE IF NOT EXISTS fo_contract (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        principal TEXT NOT NULL,
+        exchange TEXT NOT NULL CHECK (exchange IN ('NFO', 'BFO')),
+        underlying TEXT NOT NULL,
+        expiry INTEGER NOT NULL,
+        strike_u INTEGER NOT NULL DEFAULT 0,
+        option_type TEXT NOT NULL CHECK (option_type IN ('FUT', 'CE', 'PE')),
+        symbol TEXT NOT NULL,
+        instrument_key TEXT,
+        lot_size INTEGER NOT NULL,
+        close_price_u INTEGER,
+        close_day INTEGER,
+        close_at INTEGER,
+        settle_price_u INTEGER,
+        settled_at INTEGER,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        version INTEGER NOT NULL DEFAULT 1
+    )""",
+    """CREATE UNIQUE INDEX IF NOT EXISTS fo_contract_one
+        ON fo_contract (principal, exchange, symbol)""",
+    """CREATE TABLE IF NOT EXISTS fo_entry (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        principal TEXT NOT NULL,
+        tab_id INTEGER NOT NULL,
+        contract_id INTEGER NOT NULL,
+        account_id INTEGER NOT NULL,
+        side TEXT NOT NULL CHECK (side IN ('BUY', 'SELL')),
+        trade_date INTEGER NOT NULL,
+        lots INTEGER NOT NULL,
+        qty_u INTEGER NOT NULL,
+        price_u INTEGER NOT NULL,
+        amount_paise INTEGER NOT NULL,
+        charges_paise INTEGER NOT NULL DEFAULT 0,
+        note TEXT,
+        request_id TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        version INTEGER NOT NULL DEFAULT 1
+    )""",
+    "CREATE INDEX IF NOT EXISTS fo_entry_tab ON fo_entry (principal, tab_id, trade_date, id)",
+    """CREATE UNIQUE INDEX IF NOT EXISTS fo_entry_request
+        ON fo_entry (principal, request_id) WHERE request_id IS NOT NULL""",
+)
+
+
+def _v7(conn: Connection) -> None:
+    for sql in V7:
+        conn.exec_driver_sql(sql)
+
+
 Step = tuple[int, Callable[[Connection], None]]
-STEPS: tuple[Step, ...] = ((1, _v1), (2, _v2), (3, _v3), (4, _v4), (5, _v5), (6, _v6))
+STEPS: tuple[Step, ...] = (
+    (1, _v1),
+    (2, _v2),
+    (3, _v3),
+    (4, _v4),
+    (5, _v5),
+    (6, _v6),
+    (7, _v7),
+)
 LATEST = STEPS[-1][0]
 
 

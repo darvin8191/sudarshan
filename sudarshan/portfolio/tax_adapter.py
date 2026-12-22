@@ -40,7 +40,7 @@ from sudarshan.tax.model import Action, Carry, OpeningLot, Settings, Trade, buil
 from sudarshan.tax.pack import PackInputs
 from sudarshan.tax.units import day_text, fy_first, fy_label, fy_last, fy_of, value_paise
 
-from . import corpactions, etfs
+from . import corpactions, etfs, fo
 from .migrations import tax_mode_of
 
 REPORT_SEGMENTS = ("EQ", "FO", "COM", "CD", "MF")
@@ -438,6 +438,10 @@ def inputs(tx, taxpayer: int, fy: int, as_of_day: int, as_of_ms: int) -> PackInp
         )
     trades += _marks([m for m in own["tax_trade_mark"] if m["account_id"] in counted], taxpayer)
     prices, closing = settlements_of(pairs, trades)
+    # The F&O of the owner's own tabs (v0.26.0), with the settlements he confirmed: business
+    # income, never a capital gain. An account counts by its ledger here as for its shares.
+    contracts, settled, words = fo.for_tax(tx, ledger, taxpayer, len(trades), fy_last(fy), as_of_ms)
+    trades, missing, prices = trades + contracts, missing + words, {**prices, **settled}
     charges = {
         s: rec["payload"]["charges"]
         for s in PNL_SEGMENTS
@@ -516,7 +520,11 @@ def _count(n: int, one: str, many: str) -> str:
 def _upstox_pnl(records, fy: int, trades) -> dict[str, int] | None:
     """Upstox's own profit per derivative scrip for the year, for the core's cross-check; None
     unless every derivative segment traded in the year has its P&L report read in full."""
-    traded = {t.segment for t in trades if t.segment in DERIVATIVES and fy_of(t.day) == fy}
+    traded = {
+        t.segment
+        for t in trades
+        if t.segment in DERIVATIVES and t.source != "ledger" and fy_of(t.day) == fy
+    }
     out: dict[str, int] = {}
     for segment in traded:
         record = records.get(("pnl", fy, segment)) or {}

@@ -218,6 +218,11 @@ two types, and a test holds this table, that map and `kinds.py` to each other.
 | `goal_create` | POST | `/goals` | write | | `GoalCreateArgs` | `GoalsList` | P7 `goals` |
 | `goal_update` | PATCH | `/goals/<id>` | write | | `GoalUpdateArgs` | `GoalsList` | P7 `goals` |
 | `export_pdf` | GET | `/tabs/<id>/export.pdf` | read | `view:str` | `ExportArgs` | `ExportPdf` | P7 `goals`, download |
+| `fo_get` | GET | `/tabs/<id>/fo` | read | | `Targets` | `FoBook` | owner only: the tab's futures and options |
+| `fo_add` | POST | `/tabs/<id>/fo` | write | | `FoAddArgs` | `FoBook` | owner only; `request_id` |
+| `fo_change` | PATCH | `/fo/<id>` | write | | `FoChangeArgs` | `FoBook` | owner only; the entry replaces the old one |
+| `fo_delete` | DELETE | `/fo/<id>` | write | | `FoDeleteArgs` | `FoBook` | owner only |
+| `fo_settle` | PUT | `/fo/contracts/<id>/settlement` | write | | `FoSettleArgs` | `FoContract` | owner only; the settlement of an expired contract, null takes it back |
 
 The bridge builds all of these routes from one table (`OPS` in `kinds.py`), so a later op never
 means editing it. An op the service does not have yet answers `not_ready` ("This part of the
@@ -469,6 +474,24 @@ row `holding` and `watchlist` and leaves out a share that is neither any more; i
 says when the lists were read, or why their shares are not shown (not read yet, Watchlists v2
 switched off, a night that could not read them, which keeps the last shares). No family op reads
 any of it.
+
+**Futures and options in the owner's own tabs** (`fo.py`, `ops/fo_ops.py`; v0.26.0, schema step 7
+`fo_contract` and `fo_entry`). A tab's ledger holds what is owned and never goes short, so F&O is
+kept beside it: nothing of it is in the tab's value, allocation, return, export, the risk view or a
+capital gain, and no family op reads it. The page shows it as a class of its own. A contract is an
+exchange (NFO or BFO; commodity and currency contracts are refused, their money is not quantity
+times price), an underlying, an expiry, a strike and a kind; its symbol is OpenAlgo's, made from
+those, and today's list of contracts gives its lot size and the key the feed prices it by. A
+contract no longer listed is entered with the lot size of the contract note and has no price. An
+entry buys or sells whole lots; what it opens or closes is worked out by the tax core's own pairing
+(`sudarshan.tax.business.pair`: first in, first out per account and contract, long and short), so
+what the tab books is what the paper counts. After the expiry (from 15:30 of its last day) what is
+still open waits for the settlement price the owner confirms: 0 for an option that expired
+worthless, never assumed. A settlement is the contract's, closes it in every tab and can be taken
+back. In the tax paper the entries of an account that counts by its ledger are non-speculative
+business income with their own charges; a contract still waiting is listed as unknown, an option
+too, and `inputs.missing` names it. The feed follows the open contracts (`PriceBook.follow`) and the
+closing record keeps each one's last price for when there is no tick.
 
 **Risk with the Upstox account** (`ops/risk_ops.py`, `upstox_risk.py`; in it since v0.26.0).
 `risk` answers one custom tab, the Upstox tab, or every custom tab and the Upstox account together

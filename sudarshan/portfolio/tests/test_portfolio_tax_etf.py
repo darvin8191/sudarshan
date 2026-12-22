@@ -317,7 +317,8 @@ def at_step_five(tmp_path):
     made.close()
     store_module.stop()
     with sqlite3.connect(path) as conn:
-        conn.execute("DROP TABLE tax_etf")
+        for name in ("tax_etf", "fo_entry", "fo_contract"):
+            conn.execute(f"DROP TABLE {name}")
         conn.execute("PRAGMA user_version = 5")
     return path
 
