@@ -40,8 +40,8 @@ never a move to another port.
 | 5000 | OpenAlgo (REST `/api/v1`, the pages, the bridges to the ring) |
 | 8765 | OpenAlgo's WebSocket proxy |
 | 5555 | OpenAlgo's own ZMQ bus (its proxy's SUB binds; publishers connect) |
-| 5580 | `sudarshan-feed` HTTP: `/health`, `/snapshot`, `/claims` (M18.1), and the REST governor under `/upstox/` (M18.9, off by default) |
-| 5581 | `sudarshan-feed` ZMQ PUB: ticks and `__health__` |
+| 5580 | `sudarshan-feed` HTTP: `/health`, open; `/snapshot`, `/subscriptions`, `/claims` (M18.1) and the REST governor under `/upstox/` (M18.9, off by default), with a client's key |
+| 5581 | `sudarshan-feed` ZMQ PUB: ticks and `__health__` (open to any account on the server) |
 | 5582 | `sudarshan-alerts`: the market alerts' sealed local API, and `GET /health` (the release installed and what the service is doing; the one listener, no other port) |
 | 5583 | `sudarshan-portfolio`: its sealed local API, and `GET /health` (the release installed and what the service is doing; the one listener, no other port; a taken port is tried again every minute) |
 | 5584 | `sudarshan-screener`: its sealed local API |
