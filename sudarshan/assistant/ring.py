@@ -69,10 +69,12 @@ SERVICES = {
         {"trips": READ_S, "trip_get": READ_S, "analytics": READ_S, "day_curve": READ_S,
          "reports_list": READ_S, "tags_list": READ_S, "playbooks_list": READ_S},
     ),
-    # Asked for one thing only: the family members' names, so that they are never told.
     "portfolio": Service(
-        "The portfolio", 5583, "PORTFOLIO", vault.PORTFOLIO_API_INFO, {"state": READ_S}
+        "The portfolio", 5583, "PORTFOLIO", vault.PORTFOLIO_API_INFO,
+        {"state": READ_S, "summary": SLOW_S, "tab_get": READ_S, "performance": READ_S,
+         "risk": READ_S, "upstox_book": SLOW_S, "upstox_performance": SLOW_S},
     ),
+    # Asked for one thing only: the family members' names, so that they are never told.
     "family": Service(
         "The family view", 5585, "FAMILY", vault.FAMILY_ADMIN_INFO, {"member_list": READ_S},
         flat=True, path="/v1/admin/", account="sudarshan-family",

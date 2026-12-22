@@ -30,12 +30,13 @@ def services(monkeypatch):
 
 
 def contracts() -> dict[str, set[str]]:
-    """Per service, the ops its own page's bridge calls a plain read: a GET of the class "read"."""
+    """Per service, the ops its own page's bridge calls a read: a GET, of a class that writes
+    nothing ("upstox" is a read that may ask Upstox)."""
     from blueprints import sudarshan_family, sudarshan_journal
     from sudarshan.portfolio.core import kinds as portfolio
 
     def reads(ops):
-        return {op.name for op in ops if (op.method, op.cls) == ("GET", "read")}
+        return {op.name for op in ops if op.method == "GET" and op.cls in ("read", "upstox")}
 
     return {
         "journal": reads(sudarshan_journal.OPS),

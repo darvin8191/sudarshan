@@ -88,7 +88,7 @@ def tool(title: str) -> Callable[[Callable[..., dict]], Callable[..., str]]:
 
 def made() -> dict[str, _Made]:
     """Every tool of SUDARSHAN's, by name."""
-    from . import journal  # noqa: F401 -- importing a module is what marks its tools
+    from . import journal, portfolio, risk  # noqa: F401 -- importing them marks their tools
 
     return dict(_MADE)
 

@@ -43,6 +43,9 @@ AREAS = {
     "market": "Prices: quotes, market depth, price history, option chains and indicators.",
     "books": "Today's books: orders, trades, positions, holdings and funds.",
     "journal": "Your trade journal: trades with your notes, a day, the statistics and the reports.",
+    "portfolio": "Your portfolio: each tab's holdings, value, gain, returns and risk. Names of "
+    "family members are taken out.",
+    "risk": "The risk layer: the kill switch, today's lock, your limits and what it has done.",
 }
 
 
@@ -87,6 +90,9 @@ TOOLS: tuple[Tool, ...] = (
     # SUDARSHAN's own (``tools.py`` and one module an area)
     *_ours("journal", "journal_trades", "journal_trade", "journal_day", "journal_stats",
            "journal_report"),
+    *_ours("portfolio", "portfolio_summary", "portfolio_tab", "portfolio_returns",
+           "portfolio_risk"),
+    *_ours("risk", "risk_state"),
 )  # fmt: skip
 
 _BY_NAME = {tool.name: tool for tool in TOOLS}
