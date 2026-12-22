@@ -28,6 +28,7 @@ differences, so the page replays them.
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple, Protocol
@@ -42,6 +43,9 @@ from .store import OWNER, Tx, VersionConflict
 from .types import HIT, MISS, NO_FEED, NOT_CHECKED, Outcome, Plan, Why
 
 SLICE = 25
+#: The most a slice may take before the loop has its turn, whatever it still holds (seconds): well
+#: inside the 50 ms the loop may ever be held, with room for the instrument it is in the middle of.
+SLICE_S = 0.015
 #: The ``run_value`` row of a run's not-checked instruments, grouped (no instrument key has a "*").
 NOT_CHECKED_KEY = "*not_checked"
 #: The names a group keeps; its count carries the rest.
@@ -117,27 +121,32 @@ async def evaluate(
     *,
     slice_size: int = SLICE,
     yielder: Callable[[], Any] | None = None,
+    clock: Callable[[], float] = time.monotonic,
 ) -> list[Judged]:
-    """Judge every member at ``ctx.boundary``; a yield to the loop after each slice."""
+    """Judge every member at ``ctx.boundary``; a yield to the loop after each slice: ``slice_size``
+    members, or fewer once they have taken ``SLICE_S``. The loop also takes the ticks, and late in
+    the day 25 futures with an hour's candles took 55 ms of it on their own (v0.26.0)."""
     out: list[Judged] = []
-    for start in range(0, len(members), slice_size):
-        for member in members[start : start + slice_size]:
-            subject = source.subject(member, plan, ctx.boundary)
-            if subject is None:
-                outcome = Outcome(NOT_CHECKED, (Why(NO_FEED),))
-            elif isinstance(subject, Why):  # the source knows why it cannot be judged yet
-                outcome = Outcome(NOT_CHECKED, (subject,))
-            else:
-                # each instrument its own indicator memo: one memo for the run gave every
-                # instrument after the first the first one's moving averages, RSI and the rest
-                # (engine.Reading: "never for another"), and failed the run with an IndexError
-                # when two instruments held a different number of candles
-                outcome = judge(plan, subject, ctx, {})
-            out.append(Judged(member, outcome, source.prices(member)))
-        if start + slice_size < len(members):
+    since, began = 0, clock()
+    for member in members:
+        subject = source.subject(member, plan, ctx.boundary)
+        if subject is None:
+            outcome = Outcome(NOT_CHECKED, (Why(NO_FEED),))
+        elif isinstance(subject, Why):  # the source knows why it cannot be judged yet
+            outcome = Outcome(NOT_CHECKED, (subject,))
+        else:
+            # each instrument its own indicator memo: one memo for the run gave every
+            # instrument after the first the first one's moving averages, RSI and the rest
+            # (engine.Reading: "never for another"), and failed the run with an IndexError
+            # when two instruments held a different number of candles
+            outcome = judge(plan, subject, ctx, {})
+        out.append(Judged(member, outcome, source.prices(member)))
+        since += 1
+        if len(out) < len(members) and (since >= slice_size or clock() - began >= SLICE_S):
             if yielder is not None:
                 yielder()
             await asyncio.sleep(0)
+            since, began = 0, clock()
     return out
 
 
@@ -574,6 +583,7 @@ __all__ = [
     "NOT_CHECKED_KEY",
     "NO_LIST",
     "SLICE",
+    "SLICE_S",
     "Judged",
     "Member",
     "Report",
