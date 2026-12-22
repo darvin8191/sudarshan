@@ -10,7 +10,8 @@
 // own membership is not market data: it is read when the screen opens and re-read once a minute.
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, X } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { type ReactNode, useMemo, useState } from 'react'
+import { Link } from 'react-router'
 import { cn } from '@/lib/utils'
 import {
   EmptyCard,
@@ -28,6 +29,7 @@ import { useFamilyFeed } from '../familyManager'
 import { familyMarketOpen } from '../feedLine'
 import { OUTLINE, Problem } from '../forms'
 import { useSay } from '../lang'
+import { chartPath } from '../navigation'
 import { useShows } from '../session'
 import { LIMITS, type ListRow, type OwnList } from '../types'
 import { useFamilyScreen } from '../useBook'
@@ -49,6 +51,7 @@ function Row({
   tick,
   stale,
   capped,
+  chart,
   remove,
 }: {
   row: ListRow
@@ -57,6 +60,8 @@ function Row({
   tick: 'up' | 'down' | null
   stale: boolean
   capped: boolean
+  /** Where the owner switched charts on: the row opens its symbol's, and this is what it says. */
+  chart?: string
   /** On the member's own list only: takes the row off it. */
   remove?: { label: string; onClick: () => void; disabled: boolean }
 }) {
@@ -74,7 +79,7 @@ function Row({
         remove ? 'pl-4' : 'px-4'
       )}
     >
-      <span className="flex min-w-0 flex-1 flex-col gap-1 py-3">
+      <RowBody row={row} chart={chart}>
         <span className="flex items-baseline justify-between gap-3">
           <span
             className="min-w-0 truncate text-[0.9375rem] leading-tight font-semibold"
@@ -101,7 +106,7 @@ function Row({
           {!capped && <SignedPercent value={percent} stale={stale} className="font-semibold" />}
         </span>
         {capped && <NotRealTime readAt={null} />}
-      </span>
+      </RowBody>
       {remove && (
         <button
           type="button"
@@ -114,6 +119,25 @@ function Row({
         </button>
       )}
     </li>
+  )
+}
+
+const BODY = 'flex min-h-14 min-w-0 flex-1 flex-col justify-center gap-1 py-2.5'
+
+/** A row's own lines: a link to its chart where charts are switched on, else just the lines. */
+function RowBody({ row, chart, children }: { row: ListRow; chart?: string; children: ReactNode }) {
+  if (!chart) return <span className={BODY}>{children}</span>
+  return (
+    <Link
+      to={chartPath(row)}
+      aria-label={chart}
+      className={cn(
+        BODY,
+        'rounded-[0.75rem] outline-none focus-visible:ring-2 focus-visible:ring-ring'
+      )}
+    >
+      {children}
+    </Link>
   )
 }
 
@@ -191,7 +215,7 @@ function Chip({
 export default function FamilyWatchlist() {
   useFamilyScreen('watchlist')
   const say = useSay()
-  const ownOn = useShows().own_list
+  const { own_list: ownOn, chart: chartOn } = useShows()
   const feed = useFamilyFeed().state
   const marketOpen = useMemo(() => familyMarketOpen(feed), [feed])
   const lists = useQuery({
@@ -264,6 +288,7 @@ export default function FamilyWatchlist() {
               tick={live.directions.get(keyOf(row)) ?? null}
               stale={live.stale({ symbol: row.symbol, exchange: row.exchange })}
               capped={live.capped.has(keyOf(row))}
+              chart={chartOn ? say('chartOpen', { symbol: row.symbol }) : undefined}
               remove={
                 mine
                   ? {

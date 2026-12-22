@@ -99,6 +99,42 @@ function sendScreen(): void {
   socket.send(JSON.stringify({ action: 'screen', name: screen }))
 }
 
+interface Named {
+  symbol: string
+  exchange: string
+}
+
+/**
+ * What a screen follows, in one message (v0.26.0). The shared manager sends a message for each
+ * symbol, and the service lets a phone send 40 in ten seconds: a list of 50 rows, or an option
+ * chain opened on another expiry, went past that and lost its socket until the next try. The
+ * subscribes and unsubscribes of one moment are gathered here and sent together, in their order.
+ */
+function gathering(opened: WebSocket): void {
+  const send = opened.send.bind(opened)
+  let waiting: Array<{ action: string; symbols: Named[]; mode?: number }> = []
+  const flush = () => {
+    const gathered = waiting
+    waiting = []
+    if (opened.readyState !== WebSocket.OPEN) return // the next socket follows everything again
+    for (const message of gathered) send(JSON.stringify(message))
+  }
+  opened.send = (data) => {
+    const message = typeof data === 'string' ? JSON.parse(data) : null
+    if (message?.action !== 'subscribe' && message?.action !== 'unsubscribe') {
+      flush() // anything else keeps its place after what was asked before it
+      send(data)
+      return
+    }
+    const last = waiting[waiting.length - 1]
+    if (last?.action === message.action) last.symbols.push(...message.symbols)
+    else {
+      if (waiting.length === 0) queueMicrotask(flush)
+      waiting.push(message)
+    }
+  }
+}
+
 const PARTS: readonly BookPart[] = ['positions', 'holdings', 'orders', 'trades', 'funds']
 const STATES: readonly FeedState[] = ['realtime', 'reconnecting', 'closed']
 
@@ -126,6 +162,7 @@ export function getFamilyManager(): MarketDataManager {
       url,
       authenticate: (opened) => {
         socket = opened
+        gathering(opened)
         opened.send(JSON.stringify({ action: 'authenticate', family: true }))
         // The screen follows the sign-in on the same socket, in order.
         sendScreen()

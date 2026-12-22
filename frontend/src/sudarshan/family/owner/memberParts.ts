@@ -20,6 +20,12 @@ export const MEMBER_PARTS: readonly MemberPart[] = [
     name: 'A list of their own',
     line: `Up to ${LIMITS.own_symbols} shares or indices they choose. Names and prices only.`,
   },
+  {
+    kind: 'chart',
+    ref: 'prices',
+    name: 'Price charts',
+    line: 'Of the indices, your lists and the symbols they already see. View only; none of your orders or positions is on it.',
+  },
 ]
 
 export const PARTS_TITLE = 'Also show them'

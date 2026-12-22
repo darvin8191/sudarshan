@@ -29,6 +29,7 @@ describe('the family routes in App.tsx', () => {
     ['FamilyTrades', "import('@/sudarshan/family/pages/FamilyTrades')"],
     ['FamilyWatchlist', "import('@/sudarshan/family/pages/FamilyWatchlist')"],
     ['FamilyPortfolio', "import('@/sudarshan/family/pages/FamilyPortfolio')"],
+    ['FamilyChart', "import('@/sudarshan/family/pages/FamilyChart')"],
     ['FamilySettings', "import('@/sudarshan/family/pages/FamilySettings')"],
     ['FamilyLogin', "import('@/sudarshan/family/pages/FamilyLogin')"],
     ['FamilyJoin', "import('@/sudarshan/family/pages/FamilyJoin')"],
@@ -47,6 +48,7 @@ describe('the family routes in App.tsx', () => {
       ['trades', 'FamilyTrades'],
       ['watchlist', 'FamilyWatchlist'],
       ['portfolio', 'FamilyPortfolio'],
+      ['chart', 'FamilyChart'],
       ['settings', 'FamilySettings'],
     ]) {
       expect(FAMILY_BLOCK).toContain(`<Route path="${path}" element={<${page} />} />`)
@@ -105,13 +107,28 @@ describe('the viewer menu (family/navigation.ts)', () => {
     ])
   })
 
-  it('has Orders, Trades, Portfolio and Settings behind More', () => {
+  it('has Orders, Trades, Portfolio, the parts switched on, and Settings behind More', () => {
     expect(familyMoreItems.map((item) => [item.label, item.href])).toEqual([
       ['Orders', '/family/orders'],
       ['Trades', '/family/trades'],
       ['Portfolio', '/family/portfolio'],
+      ['Chart', '/family/chart'],
       ['Settings', '/family/settings'],
     ])
+  })
+
+  it('lists a part only for a member the owner switched it on for', () => {
+    const parts = familyMoreItems.filter((item) => item.part)
+    expect(parts.length).toBeGreaterThan(0)
+    const none = familyMenu(meOf()).more.map((item) => item.href)
+    for (const { href, part } of parts) {
+      expect(none).not.toContain(href)
+      const on = meOf('viewer', { shows: { ...meOf().shows, [part as string]: true } })
+      expect(familyMenu(on).more.map((item) => item.href)).toContain(href)
+    }
+    // an answer from a service older than this page has no `shows`: none of them is listed
+    const { shows: _shows, ...old } = meOf()
+    expect(familyMenu(old as never).more.some((item) => item.part)).toBe(false)
   })
 
   it("speaks the member's language, on the bar, behind More and in the title", () => {

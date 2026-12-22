@@ -67,6 +67,7 @@ describe('the family market manager', () => {
     socket.open()
     socket.say({ type: 'auth', status: 'success' })
     manager.subscribe('NIFTY', 'NSE_INDEX', 'Quote', () => undefined)
+    await Promise.resolve() // what one moment follows goes out together
     const sent = socket.sent.map((text) => JSON.parse(text))
     const subscribe = sent.find((message) => message.action === 'subscribe')
     expect(subscribe).toEqual({
@@ -74,6 +75,34 @@ describe('the family market manager', () => {
       symbols: [{ symbol: 'NIFTY', exchange: 'NSE_INDEX' }],
       mode: 1,
     })
+  })
+
+  it('follows a whole list in one message, and lets it go in one', async () => {
+    const manager = getFamilyManager()
+    await manager.connect()
+    const socket = FakeSocket.last()
+    socket.open()
+    socket.say({ type: 'auth', status: 'success' })
+    socket.sent = []
+    const names = Array.from({ length: 60 }, (_, n) => `ROW${n}`)
+    const stops = names.map((name) => manager.subscribe(name, 'NSE', 'LTP', () => undefined))
+    await Promise.resolve()
+    const sent = () => socket.sent.map((text) => JSON.parse(text))
+    expect(sent()).toHaveLength(1) // one a symbol was 60, past the 40 in ten seconds it may send
+    expect(sent()[0].action).toBe('subscribe')
+    expect(sent()[0].symbols.map((each: { symbol: string }) => each.symbol)).toEqual(names)
+    // another expiry: the old rows go and the new ones come, in that order
+    for (const stop of stops) stop()
+    await vi.advanceTimersByTimeAsync(5_000)
+    manager.subscribe('NEXT', 'NSE', 'LTP', () => undefined)
+    setFamilyScreen('watchlist')
+    expect(sent().map((message) => message.action)).toEqual([
+      'subscribe',
+      'unsubscribe',
+      'subscribe',
+      'screen',
+    ])
+    expect(sent()[1].symbols).toHaveLength(60)
   })
 
   it('hands ticks to subscribers', async () => {

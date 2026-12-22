@@ -20,6 +20,7 @@ const WORDS = {
   menuOrders: ['Orders', 'ઓર્ડર'],
   menuTrades: ['Trades', 'ટ્રેડ'],
   menuPortfolio: ['Portfolio', 'પોર્ટફોલિયો'],
+  menuChart: ['Chart', 'ચાર્ટ'],
   menuSettings: ['Settings', 'સેટિંગ્સ'],
   menuMore: ['More', 'વધુ'],
   noAnswer: [
@@ -70,6 +71,43 @@ const WORDS = {
   ],
   findPick: ['Add {symbol}, {exchange}', '{symbol}, {exchange} ઉમેરો'],
   findOn: ['On your list', 'યાદીમાં છે'],
+  // the view-only chart
+  chartOpen: ['Chart of {symbol}', '{symbol} નો ચાર્ટ'],
+  chartIndices: ['Indices', 'ઇન્ડેક્સ'],
+  chartSpan: ['Time shown', 'કેટલા સમયનું'],
+  chartDay: ['Today', 'આજે'],
+  chartMonths: ['6 months', '6 મહિના'],
+  chartShape: ['Drawn as', 'દેખાવ'],
+  chartLine: ['Line', 'લાઇન'],
+  chartCandles: ['Candles', 'કેન્ડલ'],
+  chartSpoken: [
+    'Price of {symbol}. Use the arrow keys to read a moment.',
+    '{symbol} નો ભાવ. કોઈ ક્ષણ વાંચવા એરો કી વાપરો.',
+  ],
+  chartReading: [
+    '{time} · open {open}, high {high}, low {low}, close {close}',
+    '{time} · ખૂલ્યો {open}, ઊંચો {high}, નીચો {low}, બંધ {close}',
+  ],
+  chartOlder: ['Prices of {day}, the last trading day.', '{day} ના ભાવ, છેલ્લો ટ્રેડિંગ દિવસ.'],
+  chartSize: ['Each candle is {minutes} min.', 'દરેક કેન્ડલ {minutes} મિનિટની છે.'],
+  chartWeekly: ['Each candle is one week.', 'દરેક કેન્ડલ એક અઠવાડિયાની છે.'],
+  chartTouch: ['Touch the chart to read a price.', 'ભાવ વાંચવા ચાર્ટ પર આંગળી મૂકો.'],
+  chartEmpty: ['No prices to draw yet', 'હજી દોરવા માટે ભાવ નથી'],
+  chartEmptyHint: ['The chart fills in as prices arrive.', 'ભાવ આવતા જશે તેમ ચાર્ટ બનતો જશે.'],
+  chartHistoryOff: ['Older prices are switched off on the server.', 'જૂના ભાવ સર્વર પર બંધ રાખેલા છે.'],
+  chartHistoryDown: ['Older prices could not be read just now.', 'જૂના ભાવ અત્યારે વાંચી શકાયા નહીં.'],
+  chartSince: [
+    'This chart starts at {time}, when the family view began following this price.',
+    'આ ચાર્ટ {time} થી શરૂ થાય છે, જ્યારથી ફેમિલી વ્યૂ આ ભાવ જોઈ રહ્યું છે.',
+  ],
+  chartFromNow: [
+    'This chart fills in from now, as prices arrive.',
+    'ભાવ આવતા જશે તેમ આ ચાર્ટ હવેથી બનતો જશે.',
+  ],
+  chartNoMonths: ['The last six months are not shown.', 'છેલ્લા છ મહિના બતાવ્યા નથી.'],
+  chartTable: ['The same prices as a table', 'આ જ ભાવ કોષ્ટકમાં'],
+  chartTime: ['From', 'ક્યારથી'],
+  chartPrice: ['Last price', 'છેલ્લો ભાવ'],
 } as const satisfies Record<string, readonly [string, string]>
 
 export type WordKey = keyof typeof WORDS

@@ -4,6 +4,7 @@
 import {
   Bookmark,
   Briefcase,
+  ChartLine,
   ClipboardList,
   LayoutDashboard,
   type LucideIcon,
@@ -13,7 +14,8 @@ import {
   Wallet,
 } from 'lucide-react'
 import { type WordKey, wording } from './lang'
-import type { Category, Language, Me } from './types'
+import { showsOf } from './session'
+import type { Category, Language, Me, Shows } from './types'
 
 export interface FamilyNavItem {
   href: string
@@ -23,6 +25,8 @@ export interface FamilyNavItem {
   icon: LucideIcon
   /** The page is absent (not greyed) for a member whose mask hides this category. */
   needs?: Category
+  /** v0.26.0: the page exists only while the owner has switched this part on for the member. */
+  part?: keyof Shows
 }
 
 /**
@@ -55,11 +59,13 @@ export const familyMoreItems: FamilyNavItem[] = [
   },
   { href: '/family/trades', label: 'Trades', word: 'menuTrades', icon: Receipt, needs: 'orders' },
   { href: '/family/portfolio', label: 'Portfolio', word: 'menuPortfolio', icon: Briefcase },
+  { href: '/family/chart', label: 'Chart', word: 'menuChart', icon: ChartLine, part: 'chart' },
   { href: '/family/settings', label: 'Settings', word: 'menuSettings', icon: Settings },
 ]
 
-/** Whether a member's mask hides a page's whole subject. */
+/** Whether the member has the page: not one their mask hides, nor a part not switched on. */
 function allowed(item: FamilyNavItem, me: Me | null): boolean {
+  if (item.part && !showsOf(me)[item.part]) return false
   if (!item.needs) return true
   if (!me) return false
   return !me.hidden.includes(item.needs) && me.privacy[item.needs]
@@ -72,6 +78,10 @@ export function familyMenu(me: Me | null): { bar: FamilyNavItem[]; more: FamilyN
     items.filter((item) => allowed(item, me)).map((item) => ({ ...item, label: say(item.word) }))
   return { bar: shown(familyBarItems), more: shown(familyMoreItems) }
 }
+
+/** The view-only chart of a symbol (M4.17), for a member it is switched on for. */
+export const chartPath = (row: { symbol: string; exchange: string }): string =>
+  `/family/chart?${new URLSearchParams({ symbol: row.symbol, exchange: row.exchange })}`
 
 /** The screen title for a path (the app bar carries it), in the member's language. */
 export function familyTitle(pathname: string, language?: Language): string {

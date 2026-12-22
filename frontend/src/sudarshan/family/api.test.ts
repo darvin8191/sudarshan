@@ -43,6 +43,7 @@ describe('every viewer route of the contract has a call', () => {
     own_add: { symbol: 'INFY', exchange: 'NSE' },
     own_remove: { symbol: 'INFY', exchange: 'NSE' },
     symbols: { q: 'infy' },
+    chart: { symbol: 'NIFTY', exchange: 'NSE_INDEX', span: 'day' },
   }
   it.each(VIEWER_OPS.map((spec) => [spec.name, spec]))('%s', async (_name, spec) => {
     const router = routeFetch({ '/family/api': ok({}) })

@@ -27,15 +27,16 @@ export function useFamilyMeOptional(): Me | null {
 }
 
 /** Nothing beyond the books and the lists: what a member has until the owner switches a part on. */
-const NOTHING: Shows = { own_list: false }
+const NOTHING: Shows = { own_list: false, chart: false }
 
 /**
  * v0.26.0: which parts the owner switched on for the member. A page outside the shell, and an
  * answer from a service older than this page (the minute of a deploy), show none of them.
  */
+export const showsOf = (me: Me | null): Shows => ({ ...NOTHING, ...me?.shows })
+
 export function useShows(): Shows {
-  const me = useContext(FamilyMeContext)
-  return { ...NOTHING, ...me?.shows }
+  return showsOf(useContext(FamilyMeContext))
 }
 
 /** Which member each query client's family queries were filled for. */

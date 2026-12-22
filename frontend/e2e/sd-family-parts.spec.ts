@@ -85,6 +85,7 @@ async function serve(
     (url) => url.pathname === '/family/ws',
     (ws: WebSocketRoute) => {
       const say = (message: unknown) => ws.send(JSON.stringify(message))
+      const past = new Map<string, { symbol: string; exchange: string }>()
       ws.onMessage((raw) => {
         const message = JSON.parse(String(raw)) as {
           action: string
@@ -96,11 +97,9 @@ async function serve(
         } else if (message.action === 'subscribe') {
           const symbols = message.symbols ?? []
           say({ type: 'subscribe', status: 'success', symbols })
-          say({
-            type: 'quotes',
-            quotes: [],
-            capped: symbols.filter((each) => capped.includes(each.symbol)),
-          })
+          // as the service does: every symbol of this socket past the feed's limit, each time
+          for (const each of symbols) if (capped.includes(each.symbol)) past.set(each.symbol, each)
+          say({ type: 'quotes', quotes: [], capped: [...past.values()] })
           for (const each of symbols) {
             const price = prices[each.symbol]
             if (!price || capped.includes(each.symbol)) continue
