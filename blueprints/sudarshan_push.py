@@ -40,9 +40,8 @@ from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 from database.user_db import find_user_by_username
 from limiter import limiter
 from sudarshan.alerts import loopback
-from sudarshan.autologin.config import is_loopback_url
 from sudarshan.autologin.handoff import seal
-from sudarshan.push.owner import contract
+from sudarshan.push.owner import contract, inbox
 from sudarshan.vault import PUSH_API_INFO, fernet_for, pepper_from
 from utils.httpx_client import get_httpx_client
 from utils.lazy import LazyInit
@@ -55,7 +54,6 @@ logger = get_logger(__name__)
 sudarshan_push_bp = Blueprint("sudarshan_push", __name__, url_prefix=contract.API_PREFIX)
 
 (PRINCIPAL,) = contract.PRINCIPALS["api"]
-LOCAL_HOST = "127.0.0.1"
 API_MAX_BYTES = contract.SEAL_LIMITS["api"]
 CONNECT_TIMEOUT_S = 1.0
 HEALTH_TIMEOUT_S = 1.0
@@ -78,11 +76,7 @@ def _fernet():
 
 def _service_url() -> str:
     """The service's local API: the setting when it is plain http on this server, else 5589."""
-    port = (os.environ.get("SUDARSHAN_PUSH_HTTP_PORT") or "").strip()
-    held = int(port) if port.isdecimal() and 0 < int(port) < 65536 else contract.PORT
-    fallback = f"http://{LOCAL_HOST}:{held}"
-    url = (os.environ.get("SUDARSHAN_PUSH_API_URL") or fallback).rstrip("/")
-    return url if url.startswith("http://") and is_loopback_url(url) else fallback
+    return inbox.service_url(os.environ)
 
 
 def _warn_once(kind: str, message: str, *args) -> None:
