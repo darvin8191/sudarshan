@@ -34,11 +34,20 @@ export type Operand =
   | { field: string; tf?: TimeFrame; at?: Offset }
   | { ind: string; p?: Record<string, number | string>; out?: string; tf?: TimeFrame; at?: Offset }
   | {
-      oi: 'buildup' | 'oi_change_pct'
-      window: { kind: 'day' } | { kind: 'candles'; n: number }
+      oi: OiFigure
+      /** 'day' is since yesterday's close. */
+      window: { kind: 'day' } | TodayWindow | { kind: 'candles'; n: number }
       tf?: TimeFrame
     }
-  | { opt: string; underlying?: string; tf?: TimeFrame; side?: OptionSide }
+  | {
+      opt: string
+      underlying?: string
+      tf?: TimeFrame
+      side?: OptionSide
+      /** Strikes each side of the ATM that a figure near the money adds up, and over what. */
+      strikes?: number
+      window?: TodayWindow
+    }
   // SUDARSHAN M9.13 (GA8.3): trading days to a share's next ex-date (of one kind, or any) or to
   // a contract's expiry; 0 is the day itself.
   | { event: 'ex_days'; kind?: EventKind }
@@ -48,6 +57,9 @@ export type Operand =
 export type EventKind = 'any' | 'dividend' | 'bonus' | 'split' | 'rights'
 /** The call or the put of a figure that is one side's (M9.10). */
 export type OptionSide = 'CE' | 'PE'
+export type OiFigure = 'buildup' | 'oi_change_pct' | 'oi_change'
+/** A stretch of today an open interest change is measured over (M9.9). */
+export type TodayWindow = { kind: 'open' } | { kind: 'minutes'; n: 15 | 30 | 60 }
 
 export interface Clause {
   id: string
@@ -536,7 +548,7 @@ export const WORDS = {
 export type IndOperand = Extract<Operand, { ind: string }>
 export type OptOperand = Extract<Operand, { opt: string }>
 export type EventOperand = Extract<Operand, { event: string }>
-export type OiOperand = Extract<Operand, { oi: 'buildup' | 'oi_change_pct' }>
+export type OiOperand = Extract<Operand, { oi: OiFigure }>
 export type FieldOperand = Extract<Operand, { field: string }>
 
 // ---- the day's closing record (M9.25, `day_record`) -----------------------------------------------

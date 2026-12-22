@@ -52,7 +52,7 @@ from sudarshan.autologin.schedule import (
 )
 
 from . import alerting as al
-from . import candles, chains, events, scheduler, spec, words
+from . import candles, chains, events, moments, scheduler, spec, words
 from . import membership as mem
 from . import ops as _ops  # noqa: F401  (first: screen_ops and dashboard_ops import each other)
 from .bars import Bars
@@ -153,7 +153,11 @@ class ReplaySource:
             underlying=chains.underlying_of(member.symbol, member.segment),
             prev_oi=self.prev_oi.get(member.key),
             row=row,
+            moments=lambda window: self._moments(member.key, window, boundary),
         )
+
+    def _moments(self, key: str, window: tuple, boundary: int):
+        return moments.pair(self.bars, key, window, boundary, self.market)
 
     def context(self, boundary: int, session: int) -> Context:
         """As the live source's: the index's candles from the recording's bars, the chains from
@@ -169,6 +173,7 @@ class ReplaySource:
                 windows, index_keys, self.last, at=at, boundary=boundary, marks=self.iv_marks,
                 monthlies=monthlies, iv_history=self.iv_history, iv_before=self.iv_before,
                 vix_history=self.vix_history, **chains.closes_of(self.market.sessions),
+                moments=lambda key, window: self._moments(key, window, boundary),
             )  # fmt: skip
 
         def read(key: str, tf) -> Series | None:

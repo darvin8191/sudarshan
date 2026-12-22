@@ -56,7 +56,11 @@
 {"id": "W62", "why": ["no_events", "calendar"], "sentence": "The exchange's holiday list is not on the server", "line": "Not checked: the exchange's holiday list is not on the server", "note": "M9.13: no trading days to count on"}, 
 {"id": "W64", "why": ["no_events", "far"], "sentence": "It expires more than 400 days ahead, past the days the screener counts", "line": "Not checked: it expires more than 400 days ahead, past the days the screener counts", "note": "M9.13: a long-dated contract"}, 
 {"id": "W63", "why": ["no_events", "something else"], "sentence": "Could not be checked this time", "line": "Not checked: could not be checked this time", "note": "a date name the words do not know"},
- {"id": "W65", "why": ["no_data", "greeks"], "sentence": "No Greeks from Upstox yet", "line": "Not checked: no Greeks from Upstox yet", "note": "M9.10: a strike Upstox sent no Greeks for, or none within 2 minutes"}],
+ {"id": "W65", "why": ["no_data", "greeks"], "sentence": "No Greeks from Upstox yet", "line": "Not checked: no Greeks from Upstox yet", "note": "M9.10: a strike Upstox sent no Greeks for, or none within 2 minutes"},
+ {"id": "W66", "why": ["short_span", 30, 14], "sentence": "Needs 30 minutes of today, 14 so far", "line": "Not checked: needs 30 minutes of today, 14 so far", "note": "M9.9: a change over 30 minutes at 09:29"},
+ {"id": "W67", "why": ["short_span", 15, 1], "sentence": "Needs 15 minutes of today, 1 so far", "line": "Not checked: needs 15 minutes of today, 1 so far"},
+ {"id": "W68", "why": ["not_from_open", "@2026-10-28 11:02"], "sentence": "The screener first has it at 11:02, so what it stood at just after the open is not known", "line": "Not checked: the screener first has it at 11:02, so what it stood at just after the open is not known", "note": "M9.9: a strike followed after the window moved"},
+ {"id": "W69", "why": ["near_strikes"], "sentence": "Not every strike around the money is followed yet", "line": "Not checked: not every strike around the money is followed yet", "note": "M9.9: the money at the edge of the chain"}],
 "not_checked": [
 {"id": "N1", "whys": [], "line": "Not checked"}, 
 {"id": "N2", "whys": [["warming", 50, 37]], "line": "Not checked: warming up (37 of 50 candles so far)"}, 

@@ -69,7 +69,7 @@ def test_the_states_are_the_catalogues():
     # Every option figure but a strike's own, which its source fills in (Subject.row).
     assert {name for name, spec in cat.OPT.items() if not spec.row} == {
         "pcr", "max_pain", "atm_iv", "iv_change", "straddle", "iv_rank", "iv_pct", "vix_rank",
-        "vix_pct", *opt.ATM_GREEKS,
+        "vix_pct", *opt.ATM_GREEKS, "atm_oi_change", "atm_oi_change_pct",
     }  # fmt: skip
 
 

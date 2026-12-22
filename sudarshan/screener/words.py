@@ -157,6 +157,17 @@ def _reason(why: T.Why) -> str:
             return f"{label} for the day is read from today's candles only"
         if code == T.NO_FEED:
             return "no price from Upstox yet"
+        if code == T.SHORT_SPAN:
+            need, have = detail
+            return f"needs {_count(need, 'minute', 'minutes')} of today, {quantity(have)} so far"
+        if code == T.NOT_FROM_OPEN:
+            (start,) = detail
+            return (
+                f"the screener first has it at {hm(start)}, so what it stood at just after the "
+                "open is not known"
+            )
+        if code == T.NEAR_STRIKES:
+            return "not every strike around the money is followed yet"
         if code == T.OVER_LIMIT:
             (limit,) = detail
             return (

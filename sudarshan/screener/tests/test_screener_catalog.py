@@ -220,7 +220,7 @@ def test_the_greeks_say_their_sign_and_are_the_strikes_own_or_the_atm_calls_or_p
         own, atm = cat.OPT[name], cat.OPT[f"atm_{name}"]
         assert own.row and not own.side and not own.underlying
         assert atm.side and atm.underlying and not atm.row
-        assert own.unit == atm.unit and own.unit in UNITS
+        assert own.unit == atm.unit and own.unit in UNITS and not atm.near
         assert "0" in own.about and own.about.endswith("over 2 minutes old.")
         assert "strike nearest the index" in atm.about
     assert "puts type a number below 0" in cat.OPT["delta"].about

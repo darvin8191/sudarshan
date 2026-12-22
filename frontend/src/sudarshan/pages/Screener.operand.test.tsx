@@ -226,6 +226,48 @@ describe('the operand sheet', () => {
     ).toBeTruthy()
   })
 
+  it('measures open interest since the open or over the last minutes (M9.9)', async () => {
+    renderPage(['/screener?new=1'])
+    await openLeft()
+    await userEvent.click(screen.getByRole('button', { name: 'Change' }))
+    await userEvent.click(screen.getByRole('tab', { name: 'OI & options' }))
+    await userEvent.click(screen.getByRole('button', { name: 'OI change %' }))
+    const pressed = (name: string) =>
+      screen.getByRole('button', { name }).getAttribute('aria-pressed')
+    expect(pressed("Since yesterday's close")).toBe('true')
+    await userEvent.click(screen.getByRole('button', { name: 'Since the open' }))
+    expect(pressed('Since the open')).toBe('true')
+    expect(screen.getByText(/first minute of the day, by 09:20 at the latest/)).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Last 30 min' }))
+    expect(pressed('Since the open')).toBe('false')
+    await userEvent.click(screen.getByRole('button', { name: 'Use this' }))
+    await waitFor(() => expect(where()).toBe('/screener?new=1'))
+    const card = clauseCard('c1')
+    expect(
+      within(card).getByRole('button', { name: 'Value: OI change % (last 30 min)' })
+    ).toBeTruthy()
+    expect(within(card).queryByRole('button', { name: /^Candles:/ })).toBeNull()
+  })
+
+  it('adds up the puts around the ATM over a stretch of today (M9.9)', async () => {
+    renderPage(['/screener?new=1'])
+    await openLeft()
+    await userEvent.click(screen.getByRole('button', { name: 'Change' }))
+    await userEvent.click(screen.getByRole('tab', { name: 'OI & options' }))
+    await userEvent.click(screen.getByRole('button', { name: 'ATM OI change' }))
+    expect(screen.queryByRole('button', { name: "Since yesterday's close" })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Put' }))
+    await userEvent.click(screen.getByRole('button', { name: '2' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Last 15 min' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Use this' }))
+    await waitFor(() => expect(where()).toBe('/screener?new=1'))
+    expect(
+      within(clauseCard('c1')).getByRole('button', {
+        name: 'Value: ATM OI change (NIFTY put, 2 strikes each side, last 15 min)',
+      })
+    ).toBeTruthy()
+  })
+
   it('applies the ATM put delta, saying which sign it carries (M9.10)', async () => {
     renderPage(['/screener?new=1'])
     await openLeft()

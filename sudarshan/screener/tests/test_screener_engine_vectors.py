@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 from screener_helpers import assert_same, candle, day_key, ladder, ms, want
 
-from sudarshan.screener import engine, events, library, options, spec
+from sudarshan.screener import engine, events, library, moments, options, spec
 from sudarshan.screener import types as T
 from sudarshan.screener.types import Candle, Outcome, Series, Why
 
@@ -127,6 +127,18 @@ def view_of(raw: dict) -> options.View:
     )
 
 
+def moments_of(raw: dict):
+    """``Subject.moments`` from {"open" or "minutes:30": [[price, oi], [price, oi]] or a why}."""
+
+    def read(window: tuple):
+        found = raw[":".join(str(part) for part in window)]
+        if isinstance(found, dict):
+            return want(found)
+        return tuple(moments.Moment(0, price, oi, 0) for price, oi in found)
+
+    return read
+
+
 def subject_of(case: dict) -> engine.Subject:
     return engine.Subject(
         "TEST",
@@ -144,6 +156,7 @@ def subject_of(case: dict) -> engine.Subject:
             else None
         ),
         row={name: want(raw) for name, raw in case["row"].items()} if "row" in case else None,
+        moments=moments_of(case["moments"]) if "moments" in case else None,
     )
 
 

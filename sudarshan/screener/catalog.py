@@ -282,8 +282,16 @@ STATES = {"buildup": BUILDUP_STATES, "pattern": PATTERNS}
 PATTERN_NEEDS = dict.fromkeys(PATTERNS, 2) | {"doji": 1, "hammer": 1, "shooting_star": 1, "nr7": 7}
 
 # ---- open interest and options -----------------------------------------------------------------
-OI_WHATS = {"buildup": STATE, "oi_change_pct": PCT}
-OI_WINDOWS = ("day", "candles")
+OI_WHATS = {"buildup": STATE, "oi_change_pct": PCT, "oi_change": QTY}
+#: What a change in open interest is measured from: yesterday's close, the open, some minutes ago,
+#: or some of the screen's candles ago.
+OI_WINDOWS = ("day", "open", "minutes", "candles")
+#: The minutes a "minutes" window can take, and the windows read inside today (moments.pair).
+OI_MINUTES = (15, 30, 60)
+TODAY_WINDOWS = frozenset({"open", "minutes"})
+#: How many strikes each side of the ATM a figure near the money may add up: a followed window
+#: always holds ``universe.EDGE`` (3) beyond the money before it is placed again.
+NEAR_EACH = 3
 UNDERLYINGS = ("NIFTY", "BANKNIFTY")
 
 
@@ -299,6 +307,9 @@ class OptSpec:
     row: bool = False
     #: True: one side's figure: names the call (CE) or the put (PE).
     side: bool = False
+    #: True: adds up the strikes around the ATM over a stretch of today: names how many strikes
+    #: each side (0 to ``NEAR_EACH``) and the stretch ("open", or "minutes" of ``OI_MINUTES``).
+    near: bool = False
     #: What the figure is and which sign it carries, said on the phone where it is picked
     #: (frontend catalog.ts holds the same words; test_ui_catalog_matches.py).
     about: str = ""
@@ -322,6 +333,11 @@ _VEGA = (
     "How far the option's price moves, in rupees a share, when implied volatility moves by one "
     "point. It is above 0 for calls and puts alike."
 )
+_NEAR = (
+    "How far the open interest of the calls, or of the puts, moved over a stretch of today, on the "
+    "strike nearest the index and as many strikes each side as you pick, added up. Since the open "
+    "is against each strike's first minute of the day, by 09:20 at the latest."
+)
 _UPSTOX = " Worked out by Upstox; not read when it is over 2 minutes old."
 _AT_MONEY = " Read on the strike nearest the index, at the nearest expiry."
 
@@ -343,6 +359,8 @@ OPT: dict[str, OptSpec] = {
     "atm_gamma": OptSpec(GAMMA, "ATM gamma", side=True, about=_GAMMA + _AT_MONEY + _UPSTOX),
     "atm_theta": OptSpec(PAISE, "ATM theta", side=True, about=_THETA + _AT_MONEY + _UPSTOX),
     "atm_vega": OptSpec(PAISE, "ATM vega", side=True, about=_VEGA + _AT_MONEY + _UPSTOX),
+    "atm_oi_change": OptSpec(QTY, "ATM OI change", side=True, near=True, about=_NEAR),
+    "atm_oi_change_pct": OptSpec(PCT, "ATM OI change %", side=True, near=True, about=_NEAR),
 }
 #: The Greeks, in the order the phone lists them; "atm_<name>" is the ATM strike's.
 GREEKS = ("delta", "gamma", "theta", "vega")

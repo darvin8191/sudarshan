@@ -17,7 +17,7 @@ import {
   type ParamInfo,
   TIMEFRAMES,
 } from './catalog'
-import type { Offset, Operand, TimeFrame } from './types'
+import type { Offset, OiFigure, Operand, TimeFrame } from './types'
 
 export type OperandTab = 'price' | 'indicators' | 'volume' | 'oi' | 'events' | 'number'
 
@@ -33,7 +33,7 @@ export const OPERAND_TABS: Array<{ id: OperandTab; label: string }> = [
 export type Pick =
   | { kind: 'field'; id: string }
   | { kind: 'ind'; id: string }
-  | { kind: 'oi'; what: 'buildup' | 'oi_change_pct' }
+  | { kind: 'oi'; what: OiFigure }
   | { kind: 'opt'; id: string }
   | { kind: 'event'; id: 'ex_days' | 'expiry_days' }
   | { kind: 'num' }
@@ -84,6 +84,12 @@ export const ITEMS: Item[] = [
     label: 'OI change %',
     tab: 'oi',
     pick: { kind: 'oi', what: 'oi_change_pct' },
+  },
+  {
+    key: 'oi:oi_change',
+    label: 'OI change (quantity)',
+    tab: 'oi',
+    pick: { kind: 'oi', what: 'oi_change' },
   },
   ...OPTIONS.map(
     (o): Item => ({
@@ -174,6 +180,7 @@ export function starting(pick: Pick, tf: TimeFrame): Operand {
         ...(info?.underlying ? { underlying: 'NIFTY' } : {}),
         ...(info?.timed ? { tf } : {}),
         ...(info?.side ? { side: 'CE' as const } : {}),
+        ...(info?.near ? { strikes: 0, window: { kind: 'open' as const } } : {}),
       }
     }
     case 'event':

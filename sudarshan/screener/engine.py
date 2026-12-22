@@ -58,7 +58,7 @@ from typing import NamedTuple
 import numpy as np
 
 from sudarshan.screener import catalog as cat
-from sudarshan.screener import events, library, options, patterns, price
+from sudarshan.screener import events, library, moments, options, patterns, price
 from sudarshan.screener.types import (
     DAY,
     DAYS,
@@ -137,7 +137,9 @@ class Subject:
     (YYYYMMDD) and ``ex_dates`` the share's corporate actions, ``(kind, ex_day)``, as SUDARSHAN read
     them, None when it does not read them (M9.13). ``row`` holds the figures of the instrument
     itself that are on no candle, by name, each a value or its ``Why``: an option strike's Greeks
-    (chains.row_greeks), for the plans that read them.
+    (chains.row_greeks), for the plans that read them. ``moments`` answers what the instrument
+    stood at the two ends of a stretch of today, ``("open",)`` or ``("minutes", n)``, up to the
+    boundary (moments.pair).
     """
 
     symbol: str
@@ -151,6 +153,7 @@ class Subject:
     expiry: int | None = None
     ex_dates: tuple[tuple[str, int], ...] | None = None
     row: Mapping[str, Value] | None = None
+    moments: Callable[[tuple], moments.Pair | Why] | None = None
 
 
 def _no_opens(session: int) -> int | None:
@@ -588,7 +591,24 @@ class Reading:
             return pause
         return price.pivot(dict(ind.params)["kind"], ind.out, days, self.ctx.session)
 
+    def _oi_today(self, oi: Oi, back: int) -> Value:
+        """An open interest change over a stretch of today, from the day's minutes."""
+        if back:
+            return Why(NO_DATA, ("earlier option values",))
+        read = self.subject.moments
+        found = read(oi.window) if read is not None else Why(NO_DATA, ("oi",))
+        if isinstance(found, Why):
+            return found
+        then, now = found
+        if min(then.oi, now.oi) < 0:
+            return Why(NO_DATA, ("oi",))
+        return options.oi_answer(
+            oi.what, (then.price, now.price), (then.oi, now.oi), oi.min_price, oi.min_oi
+        )
+
     def _oi(self, oi: Oi, back: int) -> Value:
+        if oi.window[0] in cat.TODAY_WINDOWS:
+            return self._oi_today(oi, back)
         found = self.locate(oi.tf, 0, back)
         if isinstance(found, Why):
             return found
@@ -617,9 +637,9 @@ class Reading:
             forming = found.forming and at == index
             if (pause := self._read(series, at, at + 1, forming, ohl=False)) is not None:
                 return pause
-        if oi.what == "buildup":
-            return options.buildup(price_now, price_ref, oi_now, oi_ref, oi.min_price, oi.min_oi)
-        return options.oi_change_pct(oi_now, oi_ref)
+        return options.oi_answer(
+            oi.what, (price_ref, price_now), (oi_ref, oi_now), oi.min_price, oi.min_oi
+        )
 
     def _opt(self, opt: Opt, back: int) -> Value:
         if back:

@@ -77,6 +77,32 @@ describe('a clause in the owner words', () => {
     expect(text({ opt: 'pcr', underlying: 'self' })).toBe('PCR')
   })
 
+  it('writes what an open interest change is measured from (M9.9)', () => {
+    const text = (operand: Clause['left']) => operandChips(operand).text
+    expect(operandChips({ oi: 'oi_change_pct', window: { kind: 'day' } })).toEqual({
+      tf: null,
+      text: "OI change % (since yesterday's close)",
+      at: null,
+    })
+    expect(text({ oi: 'oi_change', window: { kind: 'open' } })).toBe('OI change (since the open)')
+    expect(text({ oi: 'buildup', window: { kind: 'minutes', n: 30 } })).toBe(
+      'OI build-up (last 30 min)'
+    )
+    expect(operandChips({ oi: 'buildup', window: { kind: 'candles', n: 3 }, tf: 5 })).toEqual({
+      tf: '5 min',
+      text: 'OI build-up (3 candles)',
+      at: null,
+    })
+    const near = { opt: 'atm_oi_change', underlying: 'NIFTY', side: 'PE' as const }
+    expect(text({ ...near, strikes: 0, window: { kind: 'open' } })).toBe(
+      'ATM OI change (NIFTY put, since the open)'
+    )
+    expect(text({ ...near, strikes: 1, window: { kind: 'minutes', n: 15 } })).toBe(
+      'ATM OI change (NIFTY put, 1 strike each side, last 15 min)'
+    )
+    expect(text({ ...near, strikes: 2, window: { kind: 'open' } })).toContain('2 strikes each side')
+  })
+
   it('writes days to an ex-date with its kind, and days to an expiry (M9.13)', () => {
     expect(operandChips({ event: 'ex_days', kind: 'dividend' })).toEqual({
       tf: null,

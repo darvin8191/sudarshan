@@ -500,6 +500,23 @@ divide by one. A frame over 2 minutes old is not read, and four zeros with no im
 beside them are "not sent": "Not checked: no Greeks from Upstox yet". After the F&O close they read
 as they stood at the close.
 
+**Open interest over the day (M9.9).** A row's build-up, its open interest change in percent
+(`oi_change_pct`) and as a quantity (`oi_change`) can be measured from yesterday's close
+(`{"kind": "day"}`, the day's closing record), from the open (`{"kind": "open"}`), over the last 15,
+30 or 60 minutes (`{"kind": "minutes", "n": 30}`), or over some candles. The two in the middle read the
+day's own sealed minutes (`moments.py`), which carry each strike's open interest as its last trade
+left it, are kept in `screener.db` and come back after a restart: what a strike stood at a moment is
+its last minute that closed by then. "Since the open" is against the first minute the strike
+traded in, by 09:20 at the latest. A strike first followed later ("the screener first has it at
+11:02, so what it stood at just after the open is not known"), a stretch longer than the day so far
+("needs 30 minutes of today, 14 so far") and a moment inside a pause are "Not checked", never
+measured from another moment.
+Any screen can add up the calls or the puts around the ATM (`{"opt": "atm_oi_change", "underlying":
+"NIFTY", "side": "PE", "strikes": 2, "window": {"kind": "open"}}`, and `atm_oi_change_pct`): the strike
+nearest the index and 0 to 3 strikes each side in the followed window, summed before the percent is
+taken; one strike without its figure leaves the sum "Not checked". A window always holds three
+strikes beyond the money before it is placed again, so three is the most each side.
+
 ## After entry: how a screen's entries moved (M9.20)
 
 Each entry is kept with the price at its check (step 6 above). Its exits are worked out from the

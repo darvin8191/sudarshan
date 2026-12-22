@@ -59,7 +59,8 @@ def _said(name: str) -> str:
 
 def test_the_greeks_say_the_same_on_the_phone():
     """M9.10: the meaning and the sign convention are the catalogue's, word for word."""
-    said = {name: _said(name) for name in ("DELTA", "GAMMA", "THETA", "VEGA", "UPSTOX", "AT_MONEY")}
+    names = ("DELTA", "GAMMA", "THETA", "VEGA", "UPSTOX", "AT_MONEY", "NEAR")
+    said = {name: _said(name) for name in names}
     chunks = _chunks("OPTIONS: OptionInfo[]")
     for key, spec in cat.OPT.items():
         assert f"label: '{spec.words}'" in chunks[key], key
@@ -69,6 +70,10 @@ def test_the_greeks_say_the_same_on_the_phone():
         parts = re.search(r"about: ([A-Z_ +]+)", chunks[key]).group(1).split(" + ")
         assert "".join(said[part.strip()] for part in parts) == spec.about, key
         assert ("...OWN" if spec.row else "...AT_ATM") in chunks[key], key
+        assert ("near: true" in chunks[key]) is spec.near, key
+    minutes = re.search(r"OI_MINUTES = \[([^\]]*)\]", TS).group(1)
+    assert tuple(int(n) for n in minutes.split(",")) == cat.OI_MINUTES
+    assert f"NEAR_EACH = {cat.NEAR_EACH}\n" in TS
 
 
 def test_events_and_the_kinds_of_corporate_action_match():

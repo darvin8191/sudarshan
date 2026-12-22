@@ -124,6 +124,10 @@ NO_FEED = "no_feed"  # (): no price from the feed yet
 #: (need, tf, most): more candles of ``tf`` than today alone can give, before the history download
 NEEDS_HISTORY = "needs_history"
 OVER_LIMIT = "over_limit"  # (limit,): past the instruments the screener may follow tick by tick
+SHORT_SPAN = "short_span"  # (need, have): fewer minutes of today than the window asks for
+#: (start,): it has no figure from the first minutes of the day; the first is of the minute given
+NOT_FROM_OPEN = "not_from_open"
+NEAR_STRIKES = "near_strikes"  # (): not every strike around the money is followed
 #: (what,): the dates an event operand counts to are not known here: "ex_dates" (a share whose
 #: corporate actions SUDARSHAN does not read), "expiry" (no contract), "calendar" (no exchange days)
 NO_EVENTS = "no_events"
@@ -248,8 +252,9 @@ class Ind:
 
 @dataclass(frozen=True, slots=True)
 class Oi:
-    what: str  # "buildup" | "oi_change_pct"
-    window: tuple  # ("day",) or ("candles", n)
+    what: str  # "buildup" | "oi_change_pct" | "oi_change"
+    #: ("day",) since yesterday's close, ("open",) since the open, ("minutes", n) or ("candles", n)
+    window: tuple
     tf: TF
     #: Smallest |price move| and |OI move| (percent) that count as a state at all.
     min_price: Fraction
@@ -266,6 +271,10 @@ class Opt:
     unit: str
     #: The call ("CE") or the put ("PE") of a figure that is one side's; "" for the others.
     side: str = ""
+    #: Strikes each side of the ATM it adds up (0: the ATM strike alone), and over which stretch
+    #: of the day, as ``Oi.window``; () for a figure of the moment.
+    strikes: int = 0
+    window: tuple = ()
     kind = "opt"
 
 

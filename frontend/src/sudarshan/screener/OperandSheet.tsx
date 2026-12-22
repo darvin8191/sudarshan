@@ -3,7 +3,15 @@ import { type ReactNode, useId, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { ACTION, OUTLINED } from '@/sudarshan/books/cards/parts'
 import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
-import { EVENT_BY_ID, EVENT_KINDS, INDICATOR_BY_ID, OPTION_BY_ID, type ParamInfo } from './catalog'
+import {
+  EVENT_BY_ID,
+  EVENT_KINDS,
+  INDICATOR_BY_ID,
+  NEAR_EACH,
+  OI_MINUTES,
+  OPTION_BY_ID,
+  type ParamInfo,
+} from './catalog'
 import {
   AGO_WORDS,
   type Item,
@@ -30,6 +38,7 @@ import type {
   Operand,
   OptOperand,
   TimeFrame,
+  TodayWindow,
 } from './types'
 import { offsetWords, operandChips, tfWords } from './words'
 
@@ -391,6 +400,31 @@ function Option({ draft, onChange }: { draft: OptOperand; onChange: (next: Opera
           </div>
         </fieldset>
       )}
+      {info.near && (
+        <>
+          <fieldset className="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0">
+            <legend className="pb-1 text-sm font-semibold">Strikes each side of the ATM</legend>
+            <div className="flex flex-wrap gap-1.5">
+              {Array.from({ length: NEAR_EACH + 1 }, (_, each) => each).map((each) => (
+                <button
+                  key={each}
+                  type="button"
+                  aria-pressed={(draft.strikes ?? 0) === each}
+                  onClick={() => onChange({ ...draft, strikes: each })}
+                  className={CHOICE((draft.strikes ?? 0) === each)}
+                >
+                  {each === 0 ? 'ATM only' : each}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+          <OiWindows
+            today
+            window={draft.window ?? { kind: 'open' }}
+            onPick={(window) => onChange({ ...draft, window: window as TodayWindow })}
+          />
+        </>
+      )}
       {info.timed && (
         <TimeFrames
           value={(draft as { tf?: TimeFrame }).tf}
@@ -446,6 +480,65 @@ function EventSettings({
   )
 }
 
+/** Chips for what an open interest change is measured from; `today` leaves out the ones that are not a stretch of today. */
+function OiWindows({
+  window,
+  today = false,
+  onPick,
+}: {
+  window: OiOperand['window']
+  today?: boolean
+  onPick: (next: OiOperand['window']) => void
+}) {
+  const choices: Array<{ label: string; on: boolean; next: OiOperand['window'] }> = [
+    ...(today
+      ? []
+      : [
+          {
+            label: "Since yesterday's close",
+            on: window.kind === 'day',
+            next: { kind: 'day' } as const,
+          },
+        ]),
+    { label: 'Since the open', on: window.kind === 'open', next: { kind: 'open' } },
+    ...OI_MINUTES.map((n) => ({
+      label: `Last ${n} min`,
+      on: window.kind === 'minutes' && window.n === n,
+      next: { kind: 'minutes', n } as const,
+    })),
+    ...(today
+      ? []
+      : [
+          {
+            label: 'The last few candles',
+            on: window.kind === 'candles',
+            next: { kind: 'candles', n: 3 } as const,
+          },
+        ]),
+  ]
+  return (
+    <fieldset className="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0">
+      <legend className="pb-1 text-sm font-semibold">Measured from</legend>
+      <div className="flex flex-wrap gap-1.5">
+        {choices.map(({ label, on, next }) => (
+          <button
+            key={label}
+            type="button"
+            aria-pressed={on}
+            onClick={() => onPick(next)}
+            className={CHOICE(on)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  )
+}
+
+const SINCE_OPEN =
+  "Since the open is against the instrument's first minute of the day, by 09:20 at the latest."
+
 function OpenInterest({
   draft,
   onChange,
@@ -453,36 +546,21 @@ function OpenInterest({
   draft: OiOperand
   onChange: (next: Operand) => void
 }) {
-  const candles = draft.window.kind === 'candles'
   return (
     <>
-      <fieldset className="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0">
-        <legend className="pb-1 text-sm font-semibold">Over</legend>
-        <div className="flex flex-wrap gap-1.5">
-          <button
-            type="button"
-            aria-pressed={!candles}
-            onClick={() => onChange({ ...draft, window: { kind: 'day' }, tf: undefined })}
-            className={CHOICE(!candles)}
-          >
-            Today
-          </button>
-          <button
-            type="button"
-            aria-pressed={candles}
-            onClick={() =>
-              onChange({
-                ...draft,
-                window: { kind: 'candles', n: 3 },
-                tf: (draft as { tf?: TimeFrame }).tf ?? 15,
-              })
-            }
-            className={CHOICE(candles)}
-          >
-            The last few candles
-          </button>
-        </div>
-      </fieldset>
+      <OiWindows
+        window={draft.window}
+        onPick={(window) =>
+          onChange({
+            ...draft,
+            window,
+            tf: window.kind === 'candles' ? ((draft as { tf?: TimeFrame }).tf ?? 15) : undefined,
+          })
+        }
+      />
+      {draft.window.kind === 'open' && (
+        <p className="text-sm font-medium text-[color:var(--text-secondary)]">{SINCE_OPEN}</p>
+      )}
       {draft.window.kind === 'candles' && (
         <>
           <Field label="How many candles">

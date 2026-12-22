@@ -278,6 +278,9 @@ def _oi(raw: dict, scope: Scope, path: str):
     if kind == "day":
         stored_window, compiled_window, tf = {"kind": "day"}, ("day",), scope.tf
         stored_tf = {}
+    elif kind in cat.TODAY_WINDOWS:
+        stored_window, compiled_window = _today_window(window, f"{path}.window")
+        stored_tf, tf = {}, scope.tf
     elif kind == "candles":
         tf = timeframe(raw.get("tf"), scope, f"{path}.tf")
         n = whole(window.get("n"), f"{path}.window.n", 1, 50, "The number of candles")
@@ -287,7 +290,7 @@ def _oi(raw: dict, scope: Scope, path: str):
             {"tf": tf},
         )
     else:
-        raise SpecError(f"{path}.window", "Pick the day so far or a number of candles.")
+        raise SpecError(f"{path}.window", WINDOW_WORDS)
     stored = {"oi": what, "window": stored_window, **stored_tf}
     zero = Fraction(0)
     min_price = min_oi = zero
@@ -303,6 +306,23 @@ def _oi(raw: dict, scope: Scope, path: str):
                 min_oi = value
     scope.uses.add("oi")
     return stored, Oi(what, compiled_window, tf, min_price, min_oi, cat.OI_WHATS[what])
+
+
+WINDOW_WORDS = (
+    "Pick what the open interest is measured from: yesterday's close, the open, the last 15, 30 or "
+    "60 minutes, or some candles ago."
+)
+
+
+def _today_window(raw, path: str) -> tuple[dict, tuple]:
+    """(stored, compiled) of a stretch of today: since the open, or the last 15, 30 or 60 minutes."""
+    kind = raw.get("kind") if raw.__class__ is dict else None
+    if kind == "open":
+        return {"kind": "open"}, ("open",)
+    minutes = raw.get("n") if kind == "minutes" else None
+    if minutes.__class__ is not int or minutes not in cat.OI_MINUTES:
+        raise SpecError(path, "Pick since the open, or the last 15, 30 or 60 minutes.")
+    return {"kind": "minutes", "n": minutes}, ("minutes", minutes)
 
 
 def _opt(raw: dict, scope: Scope, path: str):
@@ -331,12 +351,21 @@ def _opt(raw: dict, scope: Scope, path: str):
         if side not in cat.SIDES:
             raise SpecError(f"{path}.side", "Pick the call or the put.")
         stored["side"] = side
+    strikes, window = 0, ()
+    if spec.near:
+        strikes = whole(
+            raw.get("strikes", 0), f"{path}.strikes", 0, cat.NEAR_EACH, "Strikes each side"
+        )
+        stored["strikes"] = strikes
+        stored["window"], window = _today_window(
+            raw.get("window") or {"kind": "open"}, f"{path}.window"
+        )
     tf = None
     if spec.timed:
         tf = timeframe(raw.get("tf"), scope, f"{path}.tf")
         stored["tf"] = tf
     scope.uses.add("options" if spec.underlying else "vix")
-    return stored, Opt(what, underlying, tf, spec.unit, side)
+    return stored, Opt(what, underlying, tf, spec.unit, side, strikes, window)
 
 
 def _own_strike(what: str) -> str:
@@ -463,6 +492,9 @@ def account(item: Operand, extra: int, scope: Scope, path: str, state: str | Non
         _account_field(item, extra, scope, path)
     elif kind == "ind":
         _account_ind(item, extra, scope, path, state)
+    elif kind == "oi" and item.window[0] in cat.TODAY_WINDOWS:
+        # read from the day's minutes (moments), so only the run's own candle is asked for
+        scope.require(scope.tf, 1, "Reading the run's candle", _SMALLER, path)
     elif kind == "oi":
         count = 1 if item.window[0] == "day" else item.window[1] + 1
         scope.require(item.tf, count + extra, "Looking back that far", _SMALLER, path)
@@ -609,6 +641,12 @@ def _unary(op: str, left: Operand, cid: str) -> None:
             f"{cid}.op",
             f"{cat.EVENTS[left.what].words} is a count of days, not a line on candles. Use "
             "'Is at or below', 'Equals' or 'Is between'.",
+        )
+    if left.kind == "oi" and left.window[0] in cat.TODAY_WINDOWS and op in ("rising", "falling"):
+        raise SpecError(
+            f"{cid}.op",
+            "An open interest change over a stretch of today is one figure, not a line on candles. "
+            "Use 'Is above', 'Is below' or 'Is between'.",
         )
     if is_obv(left) and op not in ("rising", "falling"):
         raise SpecError(f"{cid}.left", OBV_WORDS)

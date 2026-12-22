@@ -55,7 +55,7 @@ from sudarshan.autologin.schedule import IST
 from sudarshan.feed.client_auth import auth_headers  # FL1
 from sudarshan.tasks import cancel_and_wait
 
-from . import candles, chains, events, forward_job, record, universe
+from . import candles, chains, events, forward_job, moments, record, universe
 from . import catalog as cat
 from .bars import UNFOLLOWED, Bar, Bars, Followed, Sealed
 from .config import MAX_KEYS_CEILING
@@ -344,7 +344,12 @@ class LiveSource:
             if session_of(boundary) == self.market.today
             else None,
             row=row,
+            moments=lambda window: self._moments(member.key, window, boundary),
         )
+
+    def _moments(self, key: str, window: tuple, boundary: int):
+        """What ``key`` stood at the two ends of a stretch of today, up to ``boundary``."""
+        return moments.pair(self.bars, key, window, boundary, self.market)
 
     def context(self, boundary: int, session: int) -> Context:
         days = self._ahead if self._ahead[:1] == (session,) else ()
@@ -356,6 +361,7 @@ class LiveSource:
                 windows, index_keys, self._last, at=self.clock(), boundary=boundary,
                 marks=self.iv_marks, iv_history=self.iv_history, iv_before=self.iv_before,
                 vix_history=self.vix_history, monthlies=monthlies,
+                moments=lambda key, window: self._moments(key, window, boundary),
                 **chains.closes_of(self.market.sessions),
             )  # fmt: skip
         return Context(

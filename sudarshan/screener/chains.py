@@ -235,6 +235,47 @@ def chain_of(
     return options.Chain(underlying, spot, strikes)
 
 
+def near_change(
+    windows: Mapping[str, Iterable[Any]],
+    spots: Callable[[str], int | None],
+    moments: Callable[[str, tuple], Any],
+) -> Callable[[str, Any], Any]:
+    """``options.View.near`` for one run: how far one side's open interest moved over a stretch of
+    today on the ATM strike and some strikes each side (M9.9). ``moments(key, window)`` is a key's
+    (then, now) or why it is not known. The ATM is placed among every strike of the window, so a
+    strike whose figure is missing is never stepped over; each answer is worked out once a run."""
+    kept: dict[tuple, Any] = {}
+
+    def read(name: str, opt: Any) -> Any:
+        asked = (name, opt.what, opt.side, opt.strikes, opt.window)
+        if asked not in kept:
+            kept[asked] = work(name, opt)
+        return kept[asked]
+
+    def work(name: str, opt: Any) -> Any:
+        keys = {
+            row.strike: row.key
+            for row in windows.get(name, ())
+            if row.kind == opt.side and row.strike is not None
+        }
+        strikes = options.near_money(sorted(keys), spots(name), opt.strikes)
+        if isinstance(strikes, Why):
+            return strikes
+        return options.summed_change(
+            [oi_pair(moments(keys[strike], opt.window)) for strike in strikes], opt.what
+        )
+
+    return read
+
+
+def oi_pair(found: Any) -> tuple[int, int] | Why:
+    """The open interest of a (then, now) pair of moments, or why it is not known."""
+    if isinstance(found, Why):
+        return found
+    then, now = found
+    return Why(NO_DATA, ("oi",)) if min(then.oi, now.oi) < 0 else (then.oi, now.oi)
+
+
 class IvMarks:
     """Each followed underlying's ATM IV at every minute close, today only."""
 
@@ -300,12 +341,14 @@ def view(
     monthlies: Mapping[str, Sequence[Any]] | None = None,
     fo_close: int | None = None,
     index_close: int | None = None,
+    moments: Callable[[str, tuple], Any] | None = None,
 ) -> options.View:
     """What a run reads about options: each followed chain now, its ATM IV at the close of the
     candle before (minute candles from the marks, the day's from ``iv_before``), the stored days,
     each underlying's followed monthly legs (``monthlies``, for the ranks) and India VIX's value
     when it is fresh. ``fo_close`` and ``index_close`` are the ends of the day's F&O and index
-    sessions: a run made after them reads the chains and India VIX as they stood at the close."""
+    sessions: a run made after them reads the chains and India VIX as they stood at the close.
+    ``moments`` reads what a key stood at the two ends of a stretch of today (``near_change``)."""
     chains: dict[str, options.Chain | Why] = {}
     ago: dict[tuple, float] = {}
     for name, window in windows.items():
@@ -325,8 +368,11 @@ def view(
         name: chain_of(name, legs, frames, spot_of(index_keys, frames, name), at, fo_close)
         for name, legs in (monthlies or {}).items()
     }
+    near = None
+    if moments is not None:
+        near = near_change(windows, lambda name: spot_of(index_keys, frames, name), moments)
     return options.View(
-        chains, dict(iv_history or {}), ago, vix_now, tuple(vix_history), monthly=monthly
+        chains, dict(iv_history or {}), ago, vix_now, tuple(vix_history), monthly=monthly, near=near
     )
 
 

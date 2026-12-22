@@ -118,6 +118,29 @@ describe('the Greeks', () => {
   })
 })
 
+// M9.9: how far open interest moved over a stretch of today.
+describe('open interest over today', () => {
+  it('offers the change as a quantity too, and the calls or puts around the ATM', () => {
+    expect(starting({ kind: 'oi', what: 'oi_change' }, 15)).toEqual({
+      oi: 'oi_change',
+      window: { kind: 'day' },
+    })
+    expect(starting({ kind: 'opt', id: 'atm_oi_change' }, 15)).toEqual({
+      opt: 'atm_oi_change',
+      underlying: 'NIFTY',
+      side: 'CE',
+      strikes: 0,
+      window: { kind: 'open' },
+    })
+    expect(searchItems('oi change').map((item) => item.key)).toEqual([
+      'oi:oi_change_pct',
+      'oi:oi_change',
+      'opt:atm_oi_change',
+      'opt:atm_oi_change_pct',
+    ])
+  })
+})
+
 // M9.13 (GA8.3): days to a share's next ex-date and to a contract's expiry, on the Events tab.
 describe('the event operands', () => {
   it('offers days to an ex-date and days to an expiry, started as the service stores them', () => {

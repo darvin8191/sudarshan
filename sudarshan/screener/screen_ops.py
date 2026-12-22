@@ -266,7 +266,7 @@ def _label(operand: Mapping[str, Any]) -> str:
     if "ind" in operand:
         return str(operand["ind"]).upper()
     if "oi" in operand:
-        return "OI change" if operand["oi"] == "oi_change_pct" else "OI"
+        return "OI" if operand["oi"] == "buildup" else "OI change"
     if "opt" in operand:
         found = operand["opt"]
         return cat.opt_label(found, operand.get("side", "")) if found in cat.OPT else str(found)

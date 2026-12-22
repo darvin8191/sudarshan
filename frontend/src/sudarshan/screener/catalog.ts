@@ -47,6 +47,8 @@ export interface OptionInfo {
   row?: boolean
   /** True: one side's figure, so the call or the put is picked. */
   side?: boolean
+  /** True: added up over the strikes near the ATM and a stretch of today, so both are picked. */
+  near?: boolean
   /** What the figure is and which sign it carries, as catalog.py says it. */
   about?: string
 }
@@ -415,6 +417,8 @@ const THETA =
   "What one day takes off the option's price, in rupees a share. It is below 0 for calls and puts alike: -12 means the price loses about 12 rupees a day."
 const VEGA =
   "How far the option's price moves, in rupees a share, when implied volatility moves by one point. It is above 0 for calls and puts alike."
+const NEAR =
+  "How far the open interest of the calls, or of the puts, moved over a stretch of today, on the strike nearest the index and as many strikes each side as you pick, added up. Since the open is against each strike's first minute of the day, by 09:20 at the latest."
 const UPSTOX = ' Worked out by Upstox; not read when it is over 2 minutes old.'
 const AT_MONEY = ' Read on the strike nearest the index, at the nearest expiry.'
 /** The option strike's own figure, and the ATM call's or put's. */
@@ -439,7 +443,13 @@ export const OPTIONS: OptionInfo[] = [
   { id: 'atm_gamma', label: 'ATM gamma', ...AT_ATM, about: GAMMA + AT_MONEY + UPSTOX },
   { id: 'atm_theta', label: 'ATM theta', ...AT_ATM, about: THETA + AT_MONEY + UPSTOX },
   { id: 'atm_vega', label: 'ATM vega', ...AT_ATM, about: VEGA + AT_MONEY + UPSTOX },
+  { id: 'atm_oi_change', label: 'ATM OI change', ...AT_ATM, near: true, about: NEAR },
+  { id: 'atm_oi_change_pct', label: 'ATM OI change %', ...AT_ATM, near: true, about: NEAR },
 ]
+
+/** The minutes an open interest change can look back over, and the strikes each side of the ATM. */
+export const OI_MINUTES = [15, 30, 60] as const
+export const NEAR_EACH = 3
 
 /** SUDARSHAN M9.13 (GA8.3): days to an event of the instrument's (catalog.py EVENTS). */
 export interface EventInfo {
