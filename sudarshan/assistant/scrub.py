@@ -48,7 +48,7 @@ _PATTERNS = (
 )
 #: A mobile number, looked for only where the owner types (a note): a bare count of ten digits in
 #: a market answer is a volume.
-_PHONE = re.compile(r"(?<![\d,.\w])(?:\+?91[ -]?)?[6-9]\d{4}[ -]?\d{5}(?![\d,.\w])")
+_PHONE = re.compile(r"(?<![\w+])(?<!\d[,.])(?:\+?91[ -]?)?[6-9]\d{4}[ -]?\d{5}(?!\w|[,.]\d)")
 #: The members' names, asked for at most every ten minutes and kept when they cannot be read.
 _NAMES_TTL_S = 600
 _fresh = LockedTTLCache(maxsize=1, ttl=_NAMES_TTL_S)

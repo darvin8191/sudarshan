@@ -1,0 +1,272 @@
+"""The assistant's client to SUDARSHAN's services, which can only read (M17.3, A0), and the net
+under every answer (M17.9). Against a sealed fake on 127.0.0.1."""
+
+from __future__ import annotations
+
+import re
+
+import httpx
+import pytest
+
+from sudarshan.alerts import loopback
+from sudarshan.assistant import ring, scrub
+from sudarshan.assistant.answer import NotNow
+from sudarshan.assistant.tests.ring_fakes import FakeRing, Refused
+from sudarshan.tests.fdwatch import FdWatch
+from utils.thread_safe_cache import LockedTTLCache
+
+
+@pytest.fixture
+def services(monkeypatch):
+    fake = FakeRing()
+    fake.point(monkeypatch)
+    monkeypatch.setattr(ring, "_holder", lambda service, url: loopback.holder(url))
+    monkeypatch.setattr(ring, "_warned", LockedTTLCache(maxsize=32, ttl=600))
+    yield fake
+    fake.close()
+
+
+# -- what it may ask -------------------------------------------------------------------------------
+
+
+def contracts() -> dict[str, set[str]]:
+    """Per service, the ops its own page's bridge calls a plain read: a GET of the class "read"."""
+    from blueprints import sudarshan_family, sudarshan_journal
+    from sudarshan.portfolio.core import kinds as portfolio
+
+    def reads(ops):
+        return {op.name for op in ops if (op.method, op.cls) == ("GET", "read")}
+
+    return {
+        "journal": reads(sudarshan_journal.OPS),
+        "portfolio": reads(portfolio.OPS),
+        "family": set(sudarshan_family.READS),
+    }
+
+
+def test_every_op_it_may_ask_is_a_read_in_the_services_own_contract():
+    known = contracts()
+    assert set(known) == set(ring.SERVICES)
+    for name, service in ring.SERVICES.items():
+        assert set(service.reads) <= known[name], name
+        assert all(0 < wait <= ring.SLOW_S for wait in service.reads.values())
+
+
+@pytest.mark.parametrize("op", ["trip_update", "settings_set", "report_build", "../v1/trips", ""])
+def test_any_other_op_is_refused_before_a_byte_leaves(services, op):
+    with pytest.raises(ValueError, match="may not ask"):
+        ring.ask("journal", op, {"id": 1})
+    assert services.headers == []
+
+
+def test_a_read_is_sealed_as_the_owners_own_page_seals_it(services):
+    services.answers["journal", "trips"] = [{"id": 1}]
+    assert ring.ask("journal", "trips", {"mode": "live", "status": None}) == [{"id": 1}]
+    assert services.calls == [("journal", "trips", {"mode": "live"})]  # what is not given: unsent
+    assert services.headers[0]["Content-Type"] == "application/octet-stream"
+
+
+def test_the_familys_door_takes_its_fields_beside_the_op(services):
+    services.answers["family", "member_list"] = []
+    assert ring.ask("family", "member_list") == []
+    assert services.calls == [("family", "member_list", {})]
+
+
+def test_no_proxy_in_the_environment_is_ever_used(services, monkeypatch):
+    for name in ("http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"):
+        monkeypatch.setenv(name, "http://127.0.0.1:9")
+    monkeypatch.setattr(ring, "_client", ring.LazyInit(ring._client._factory, "test-ring"))
+    services.answers["journal", "tags_list"] = []
+    assert ring.ask("journal", "tags_list") == []
+    ring._client.get().close()
+
+
+def test_an_address_outside_this_server_is_never_asked(monkeypatch):
+    journal = ring.SERVICES["journal"]
+    monkeypatch.setenv("SUDARSHAN_JOURNAL_API_URL", "http://journal.example.invalid:5586")
+    assert ring.address(journal) == "http://127.0.0.1:5586"
+    monkeypatch.setenv("SUDARSHAN_JOURNAL_API_URL", "https://127.0.0.1:5586")
+    assert ring.address(journal) == "http://127.0.0.1:5586"
+    monkeypatch.delenv("SUDARSHAN_JOURNAL_API_URL")
+    monkeypatch.setenv("SUDARSHAN_JOURNAL_HTTP_PORT", "6001")
+    assert ring.address(journal) == "http://127.0.0.1:6001"
+
+
+# -- when there is nothing to give ------------------------------------------------------------------
+
+
+def words_of(op="trips", service="journal") -> str:
+    with pytest.raises(NotNow) as caught:
+        ring.ask(service, op)
+    said = caught.value.words
+    assert said.endswith(".") and not re.search(r"\b\d{3,4}\b|v1|http|Error|sealed", said), said
+    return said
+
+
+def test_a_service_that_is_not_running_says_so(monkeypatch):
+    monkeypatch.setattr(ring, "_holder", lambda service, url: loopback.NOBODY)
+    assert words_of() == (
+        "The journal is not answering just now. Nothing is lost; try again in a minute."
+    )
+
+
+def test_nothing_is_sent_to_another_programs_port(services, monkeypatch):
+    monkeypatch.setattr(ring, "_holder", lambda service, url: loopback.OTHER)
+    assert words_of().startswith("Another program on the server holds the port the journal uses")
+    assert services.headers == []
+
+
+def test_a_service_that_was_never_set_up_is_not_answering(monkeypatch):
+    def nobody(name):
+        raise KeyError(name)
+
+    monkeypatch.setattr(ring.pwd, "getpwnam", nobody)
+    assert words_of("member_list", "family").startswith("The family view is not answering")
+
+
+@pytest.mark.parametrize(
+    ("said", "want"),
+    [
+        ({"enabled": False}, "The journal is switched off on the server."),
+        ({"enabled": False, "message": "The journal is switched off: settings."},
+         "The journal is switched off: settings."),
+        (Refused("not_found", "This trade is not in the journal.", 404),
+         "This trade is not in the journal."),
+        (Refused("off", "SQLITE_BUSY at 0x7f"),  # not a sentence: never repeated
+         "The journal could not answer that just now. Try again in a minute."),
+        (Refused("not_ready", "", 501),
+         "The journal could not answer that just now. Try again in a minute."),
+        (Refused("forbidden", "", 403),
+         "The journal could not confirm that this request came from SUDARSHAN. If OpenAlgo's "
+         "settings file was changed, restart the journal."),
+    ],
+)  # fmt: skip
+def test_each_refusal_is_one_plain_sentence(services, said, want):
+    services.answers["journal", "trips"] = said
+    assert words_of() == want
+
+
+@pytest.mark.parametrize(
+    "raw", [(200, b"<html>"), (200, b"[]"), (502, b""), (302, b"{}"), (200, b'{"data": 1}')]
+)
+def test_an_answer_that_is_not_the_services_is_not_answering(services, raw):
+    services.raw["journal"] = raw
+    assert words_of().startswith("The journal is not answering just now")
+
+
+def test_an_answer_larger_than_any_read_is_dropped(services, monkeypatch):
+    monkeypatch.setattr(ring, "MAX_ANSWER", 10)
+    services.answers["journal", "trips"] = ["x" * 50]
+    assert words_of().startswith("The journal is not answering just now")
+
+
+def test_a_slow_service_gives_way_in_its_time(services, monkeypatch):
+    import threading
+
+    held = threading.Event()
+    slow = ring.SERVICES["journal"]._replace(reads={"trips": 0.2})
+    monkeypatch.setitem(ring.SERVICES, "journal", slow)
+    services.answers["journal", "trips"] = lambda args: held.wait(5) and []
+    assert words_of().startswith("The journal is not answering just now")
+    held.set()
+
+
+def test_a_failed_and_a_good_read_leave_no_socket_behind(services, monkeypatch):
+    monkeypatch.setattr(
+        ring,
+        "_client",
+        ring.LazyInit(
+            lambda: httpx.Client(trust_env=False, limits=httpx.Limits(max_keepalive_connections=0)),
+            "test-ring",
+        ),
+    )
+    services.answers["journal", "trips"] = []
+    ring.ask("journal", "trips")
+    watch = FdWatch()
+    for _ in range(5):
+        ring.ask("journal", "trips")
+        with pytest.raises(NotNow):
+            ring.ask("journal", "analytics")
+    watch.assert_clean()
+    ring._client.get().close()
+
+
+# -- the net under every answer --------------------------------------------------------------------
+
+ENV = {
+    "APP_KEY": "0a1b2c3d4e5f60718293a4b5c6d7e8f9",  # pragma: allowlist secret
+    "BROKER_API_SECRET": "'fake-secret-q9'",  # pragma: allowlist secret
+    "TELEGRAM_BOT_TOKEN": "123456789:AAFakeFakeFakeFakeFakeFakeFakeFakeFak",
+    "SOME_PIN": "482913",
+    "HOST_SERVER": "https://trade.example.invalid",
+    "VALID_BROKERS": "upstox",
+    "LOG_KEYWORD_FOLDER": "/var/log/keys",
+}
+
+
+@pytest.mark.parametrize(
+    "leak",
+    [
+        ENV["APP_KEY"], "fake-secret-q9", ENV["TELEGRAM_BOT_TOKEN"], "trade.example.invalid",
+        "https://127.0.0.1:5000/api/v1/funds", "wss://feed.example.invalid/x", "203.0.113.9",
+        "10.0.0.7:5586", "owner@example.invalid", "Bearer abcdefghijkl",
+        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJvd25lciJ9.c2lnbmF0dXJlMTIzNDU2",
+        "gAAAAABmFakeFakeFakeFakeFakeFakeFakeFakeFakeFake0", "f" * 64,
+    ],
+)  # fmt: skip
+def test_a_secret_or_an_address_never_leaves(leak):
+    said = scrub.clean(f'{{"notes": ["The read of {leak} failed."]}}', environ=ENV)
+    assert leak not in said and scrub.HIDDEN in said and said.endswith('failed."]}')
+
+
+def test_openalgos_own_api_key_never_leaves(monkeypatch):
+    from types import SimpleNamespace
+
+    key = "plain-openalgo-key"  # pragma: allowlist secret
+    monkeypatch.setitem(scrub.sys.modules, "openalgo_mcp_server", SimpleNamespace(api_key=key))
+    assert scrub.clean(f"used {key} here", environ={}) == f"used {scrub.HIDDEN} here"
+
+
+@pytest.mark.parametrize(
+    "plain",
+    [
+        '{"net": "−₹1,82,400.00", "volume": 9876543210, "ltp": 24050.35}',
+        "NIFTY25NOV2625000CE BUY 1,300 at ₹112.50 on 9 Nov 2026, 10:42:05 IST",
+        "upstox; a very long sentence without a single digit in it stays whole, as it should",
+        "2026-12-23T03:15:00+05:30 and 0.0000123456",
+    ],
+)
+def test_figures_and_words_pass_untouched(plain):
+    assert scrub.clean(plain, environ=ENV) == plain
+
+
+def test_a_members_name_becomes_a_family_member():
+    text = "Talked it over with Member Asha; ASHA agreed. Ashapura Mills up 2%. Me and Joint."
+    said = scrub.clean(text, names=("Asha Example", "Me", "Joint"), environ={})
+    assert said == (
+        "Talked it over with Member a family member; a family member agreed. Ashapura Mills up "
+        "2%. Me and Joint."
+    )
+
+
+def test_a_phone_number_goes_from_the_owners_words_and_a_volume_stays():
+    note = "call 98765 43210 or +91 9876543210, volume 9,876,543,210"
+    assert scrub.clean(note, names=(), environ={}) == (
+        f"call {scrub.HIDDEN} or {scrub.HIDDEN}, volume 9,876,543,210"
+    )
+
+
+def test_the_names_are_asked_of_both_books_and_kept_when_they_stop_answering(services, monkeypatch):
+    monkeypatch.setattr(scrub, "_fresh", LockedTTLCache(maxsize=1, ttl=600))
+    monkeypatch.setattr(scrub, "_last", ())
+    services.answers["portfolio", "state"] = {
+        "members": [{"name": "Asha  Example"}, {"name": "Me"}]
+    }
+    services.answers["family", "member_list"] = [{"display_name": "Bela Sample"}]
+    assert scrub.member_names() == ("Asha Example", "Bela Sample", "Me")
+    asked = len(services.calls)
+    assert scrub.member_names() == ("Asha Example", "Bela Sample", "Me")
+    assert len(services.calls) == asked  # once in ten minutes
+    services.answers.clear()
+    scrub._fresh.clear()
+    assert scrub.member_names() == ("Asha Example", "Bela Sample", "Me")

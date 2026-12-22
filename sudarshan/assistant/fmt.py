@@ -17,8 +17,15 @@ MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", 
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 
-def _is_number(value: object) -> bool:
-    return isinstance(value, int | float | Decimal) and not isinstance(value, bool)
+def _exact(value: object, places: str = "0.01") -> Decimal | None:
+    """A number, or a ready one as text, rounded; None for anything else (not a number included)."""
+    if not isinstance(value, int | float | Decimal | str) or isinstance(value, bool):
+        return None
+    try:
+        exact = Decimal(str(value)).quantize(Decimal(places), rounding=ROUND_HALF_UP)
+    except InvalidOperation:
+        return None
+    return exact if exact.is_finite() else None
 
 
 def group(digits: str) -> str:
@@ -47,13 +54,8 @@ def rupees(paise: object, *, signed: bool = False) -> str | None:
 
 def money(value: object, *, signed: bool = False) -> str | None:
     """Rupees as a number (a service that answers in rupees) as ``₹1,82,400.00``."""
-    if not _is_number(value):
-        return None
-    try:
-        exact = Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    except InvalidOperation:  # not a finite number
-        return None
-    return rupees(int(exact * 100), signed=signed)
+    exact = None if isinstance(value, str) else _exact(value)
+    return None if exact is None else rupees(int(exact * 100), signed=signed)
 
 
 def price(price_u: object, *, sign: str = RUPEE) -> str | None:
@@ -75,26 +77,16 @@ def quantity(value: object) -> str | None:
 
 def percent(text: object, *, signed: bool = False) -> str | None:
     """A ready ratio (``"54.7600"`` or 54.76) as ``54.76%``."""
-    if not isinstance(text, str) and not _is_number(text):
-        return None
-    try:
-        exact = Decimal(str(text)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    except InvalidOperation:
-        return None
-    return _signed(f"{abs(exact)}%", exact < 0, exact == 0, signed)
+    exact = _exact(text)
+    return None if exact is None else _signed(f"{abs(exact)}%", exact < 0, exact == 0, signed)
 
 
 def ratio(
     text: object, places: str = "0.01", *, signed: bool = False, unit: str = ""
 ) -> str | None:
     """A ready ratio with no percent sign: a profit factor ``1.85``, an R ``+1.20R``."""
-    if not isinstance(text, str) and not _is_number(text):
-        return None
-    try:
-        exact = Decimal(str(text)).quantize(Decimal(places), rounding=ROUND_HALF_UP)
-    except InvalidOperation:
-        return None
-    return _signed(f"{abs(exact)}{unit}", exact < 0, exact == 0, signed)
+    exact = _exact(text, places)
+    return None if exact is None else _signed(f"{abs(exact)}{unit}", exact < 0, exact == 0, signed)
 
 
 def count(n: int, one: str, many: str | None = None) -> str:

@@ -38,6 +38,7 @@ OPENALGO_MAX_CHARS = 24_000
 #: OpenAlgo's tables whose newest rows are last: those are the ones kept.
 NEWEST_LAST = frozenset({"get_historical_data"})
 ASK_FOR_LESS = "Ask for a shorter period or fewer names to see them."
+TOO_LONG = "That answer is too long for a chat. Ask for a shorter period or fewer names."
 
 
 class _Made(NamedTuple):
@@ -106,15 +107,17 @@ def register(openalgo_tool: Callable[..., Any]) -> dict[str, Callable[..., str]]
 # -- OpenAlgo's own read tools ---------------------------------------------------------------------
 
 
+def _written(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
+
+
 def _tables(value: Any, path: tuple = ()) -> list[tuple[int, tuple]]:
     """Every list in an answer with how long it is written out, and the way to it."""
-    found = []
     if isinstance(value, list):
-        found.append((len(json.dumps(value, default=str)), path))
+        return [(len(_written(value)), path)]
     if isinstance(value, dict):
-        for name, inner in value.items():
-            found += _tables(inner, (*path, name))
-    return found
+        return [found for name, inner in value.items() for found in _tables(inner, (*path, name))]
+    return []
 
 
 def compact(name: str, text: str, limit: int = OPENALGO_MAX_CHARS) -> str:
@@ -123,34 +126,30 @@ def compact(name: str, text: str, limit: int = OPENALGO_MAX_CHARS) -> str:
     try:
         said = json.loads(text)
     except (TypeError, ValueError):
-        return text[:limit] if isinstance(text, str) else json.dumps(text, default=str)
-    whole = json.dumps(said, ensure_ascii=False, separators=(",", ":"))
-    for _ in range(4):  # a few tables at most (calls and puts)
+        return text[:limit] if isinstance(text, str) else _written(text)
+    whole = _written(said)
+    if len(whole) > limit and isinstance(said, list):
+        said = {"data": said}
+    came: dict[tuple, int] = {}  # each table's rows as they came
+    for _ in range(8):  # a few tables at most (calls and puts), each cut once or twice
         if len(whole) <= limit:
+            return whole
+        size, path = max(_tables(said), default=(0, ()))
+        if size < 200:
             break
-        tables = sorted(_tables(said), key=lambda table: table[0], reverse=True)
-        if not tables or tables[0][0] < 200:
-            break
-        size, path = tables[0]
         holder = said
         for step in path[:-1]:
             holder = holder[step]
-        rows = holder[path[-1]] if path else said
+        rows = holder[path[-1]]
+        total = came.setdefault(path, len(rows))
         room = max(0, size - (len(whole) - limit) - 200)
         keep = min(len(rows) - 1, len(rows) * room // size)
-        left = answer.more(len(rows) - keep, False, ASK_FOR_LESS)
-        if name in NEWEST_LAST:
-            cut, left = rows[len(rows) - keep :], f"{left} These are the newest."
-        else:
-            cut = rows[:keep]
-        if not path:
-            said = {"data": cut, "more": left}
-        else:
-            holder[path[-1]] = cut
-            if isinstance(holder, dict):
-                holder[f"{path[-1]}_more"] = left
-        whole = json.dumps(said, ensure_ascii=False, separators=(",", ":"))
-    return whole
+        left = answer.more(total - keep, False, ASK_FOR_LESS)
+        newest = name in NEWEST_LAST
+        holder[path[-1]] = rows[len(rows) - keep :] if newest else rows[:keep]
+        holder[f"{path[-1]}_more"] = f"{left} These are the newest." if newest else left
+        whole = _written(said)
+    return whole if len(whole) <= limit else _written({"available": False, "words": TOO_LONG})
 
 
 def guarded(name: str, fn: Callable[..., str]) -> Callable[..., str]:
