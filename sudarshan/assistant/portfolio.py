@@ -386,21 +386,25 @@ def _benchmark_notes(report: Mapping[str, Any]) -> list[str]:
 
 @tool("Portfolio: how risky it is")
 def portfolio_risk(tab: str = "") -> dict[str, Any]:
-    """How risky the owner's own tabs have been and how concentrated they are: the deepest fall,
+    """How risky the owner's portfolio has been and how concentrated it is: the deepest fall,
     volatility, Sharpe and Sortino, the largest holdings and sectors against his own limits, and
-    how many months of expenses his liquid money covers.
+    how many months of expenses his liquid money covers. The notes say what is counted.
 
     Args:
-        tab: A tab's name, or empty for every tab he keeps, as one.
+        tab: A tab's name, or empty for the whole portfolio, as one.
     """
-    now, args = now_ms(), {}
-    title = "every tab the owner keeps, as one"
+    now, args, title = now_ms(), {}, None
     if str(tab or "").strip():
         found = _find(tab)
-        if found.get("system"):
-            raise NotNow("Risk is worked out on the tabs the owner keeps, not the Upstox account.")
         args, title = {"tab": found["id"]}, found["name"]
     report = ring.ask("portfolio", "risk", args) or {}
+    # the Upstox account's part of the figures, from the release that counts it (M7.32)
+    theirs = report.get("upstox") or {}
+    title = title or (
+        "every tab the owner keeps and his Upstox account, as one"
+        if theirs.get("as_of_day")
+        else "every tab the owner keeps, as one"
+    )
     risk = report.get("risk") or {}
     fall, crowd = risk.get("drawdown") or {}, risk.get("concentration") or {}
     spare = risk.get("emergency") or {}
@@ -426,7 +430,12 @@ def portfolio_risk(tab: str = "") -> dict[str, Any]:
         figures=figures,
         rows=rows,
         hint="The Risk view in SUDARSHAN has them all.",
-        notes=[report.get("basis"), *(report.get("words") or []), *(crowd.get("flags") or [])],
+        notes=[
+            report.get("basis"),
+            *(report.get("words") or []),
+            *(theirs.get("words") or []),
+            *(crowd.get("flags") or []),
+        ],
     )
 
 

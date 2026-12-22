@@ -243,6 +243,63 @@ def test_the_days_own_figure_says_when_and_how_sure(monkeypatch):
     fake.close()
 
 
+def test_a_trade_the_fills_do_not_finish_counts_once_its_result_is_known(monkeypatch):
+    """As the journal answers from v0.26.0: a contract held to expiry and a position opened before
+    the journal are among the closed trades as soon as what was missing is known, and TRINETRA's
+    regime at entry is told where there is one."""
+    fake = FakeRing()
+    fake.point(monkeypatch, "journal")
+    monkeypatch.setattr(journal, "now_ms", lambda: NOW)
+    monkeypatch.setattr(journal, "today", lambda: TODAY)
+    monkeypatch.setattr(scrub, "member_names", lambda: scrub.Names(()))
+    one = {"id": 1, "symbol": "NIFTY03NOV2625000CE", "exchange": "NFO", "side": "long",
+           "product": "NRML", "mode": "live", "qty_max": 65, "entry_avg_u": 1_000_000,
+           "exit_avg_u": 1_250_000, "opened_ms": ist_ms(20261102, "10:00:00"),
+           "closed_ms": ist_ms(20261103, "15:30:00"), "gross_paise": 162_500,
+           "net_paise": 150_000, "charges_est_paise": 12_500, "hold_s": 106_200}  # fmt: skip
+    held = {**one, "status": "expired", "expired_day": 20261103, "settle_level_u": 250_250_000,
+            "settle_source": "half_hour", "settle_estimated": True}  # fmt: skip
+    before = {**one, "id": 2, "status": "unmatched", "own_open_day": 20260928, "hold_s": None,
+              "net_paise": -90_000}  # fmt: skip
+    waiting = {**one, "id": 3, "status": "expired", "expired_day": 20261103, "gross_paise": None,
+               "net_paise": None, "exit_avg_u": None}  # fmt: skip
+    fake.answers["journal", "trips"] = [held, before]
+    said = json.loads(journal.journal_trades())
+    assert said["figures"] == {
+        "closed trades": "2 (won 1, lost 1)", "result after est. charges": "+₹600.00",
+    }  # fmt: skip
+    first, second = said["rows"]
+    assert first["status"] == ("held to its expiry on Tue 3 Nov 2026, settlement value estimated")
+    assert first["result"] == "+₹1,500.00 after est. charges"
+    assert first["sold at"] == "₹125.00 on average, 3 Nov 15:30" and first["side"] == "LONG"
+    assert second["status"] == "the owner gave its opening price"
+    assert second["bought at"] == "₹100.00 on average, Mon 28 Sep 2026"
+    fake.answers["journal", "trips"] = [waiting]
+    (row,) = json.loads(journal.journal_trades(status="expired"))["rows"]
+    assert row["status"] == "Ended at expiry, which has no fill: its result is not known here."
+    assert "result" not in row and "sold at" not in row
+
+    fake.answers["journal", "trip_get"] = {
+        **held, "fills": [], "settlement": {"underlying": "NIFTY"},
+        "context": {"instrument": "NIFTY", "known": True, "label": "FII distribution"}}  # fmt: skip
+    figures = json.loads(journal.journal_trade(trade=1))["figures"]
+    assert figures["contract settled at"] == (
+        "NIFTY 25,025.00, the average of the last half hour, an estimate"
+    )
+    assert figures["TRINETRA at its entry"] == "NIFTY: FII distribution"
+    block = {"trips": 2, "wins": 1, "losses": 1, "net_paise": 60_000, "charges_estimated": True}
+    fake.answers["journal", "analytics"] = {
+        "metrics": block,
+        "by_regime": {"rows": [{"name": "FII distribution", "metrics": block}], "without": 1}}  # fmt: skip
+    stats = json.loads(journal.journal_stats())
+    assert stats["rows"] == [{"by": "TRINETRA's regime at entry", "name": "FII distribution",
+                              "trades": "2", "net after charges": "+₹600.00 est."}]  # fmt: skip
+    assert stats["notes"][-1] == (
+        "1 trade had no fresh reading of TRINETRA at entry: no regime counts them."
+    )
+    fake.close()
+
+
 def test_more_trades_than_a_chat_holds_are_counted(monkeypatch):
     fake = FakeRing()
     fake.point(monkeypatch, "journal")

@@ -36,9 +36,14 @@ REPORTS = {
 NO_RESULT = {
     "unmatched": "Opened before the journal started, or its closing was not seen: Upstox's own "
     "report has the result.",
-    "expired": "Ended at expiry: an expiry has no fill, so the result is not known here.",
+    "expired": "Ended at expiry, which has no fill: its result is not known here.",
     "orphan": "Its opening was not seen.",
 }
+#: Where the value a contract settled at came from (the journal's ``SettleSource``).
+SETTLED_BY = {
+    "owner": "the owner's own entry", "close": "the official close",
+    "half_hour": "the average of the last half hour",
+}  # fmt: skip
 RATIO_WORDS = {"no_trades": "no trades yet", "no_losing_trades": "no losing trades"}
 
 
@@ -48,6 +53,21 @@ def _paise(row: Mapping[str, Any], name: str, **how: Any) -> str | None:
 
 def _estimated(trip: Mapping[str, Any]) -> bool:
     return trip.get("charges_actual_paise") is None
+
+
+def _done(trip: Mapping[str, Any]) -> bool:
+    """Whether the trade has a result: closed by its fills, or ended without one (held to expiry,
+    opened before the journal) with what was missing known since. The journal lists both as
+    closed, and counts both."""
+    return trip.get("status") not in ("open", "orphan") and isinstance(trip.get("net_paise"), int)
+
+
+def _ended(trip: Mapping[str, Any]) -> str | None:
+    """How a trade ended that its fills did not finish, once its result is known."""
+    if trip.get("expired_day"):
+        about = ", settlement value estimated" if trip.get("settle_estimated") else ""
+        return f"held to its expiry on {fmt.day(trip['expired_day'])}{about}"
+    return "the owner gave its opening price" if trip.get("status") == "unmatched" else None
 
 
 def _net_words(trip: Mapping[str, Any]) -> str | None:
@@ -60,8 +80,9 @@ def _net_words(trip: Mapping[str, Any]) -> str | None:
 
 
 def _side(trip: Mapping[str, Any]) -> str | None:
-    """LONG or SHORT, but never for a position the journal did not see opened."""
-    return str(trip.get("side") or "").upper() if trip.get("status") != "unmatched" else None
+    """LONG or SHORT, but never for a position whose opening is not known."""
+    known = trip.get("status") != "unmatched" or _done(trip)
+    return str(trip.get("side") or "").upper() if known else None
 
 
 def _places(trip: Mapping[str, Any], name: str) -> str | None:
@@ -71,11 +92,11 @@ def _places(trip: Mapping[str, Any], name: str) -> str | None:
 
 def trade_row(trip: Mapping[str, Any], tags: Mapping[int, str], on: date) -> dict[str, Any]:
     """One trade as a line: what, which way, how many, in and out, and what it made."""
-    status = str(trip.get("status") or "")
-    long = trip.get("side") != "short"
+    status, done = str(trip.get("status") or ""), _done(trip)
+    long, seen = trip.get("side") != "short", status not in ("unmatched", "orphan")
     entry, exit_ = _places(trip, "entry_avg_u"), _places(trip, "exit_avg_u")
-    opened, closed = fmt.when(trip.get("opened_ms"), on), fmt.when(trip.get("closed_ms"), on)
-    known = status not in ("unmatched", "orphan")
+    opened = fmt.when(trip.get("opened_ms"), on) if seen else fmt.day(trip.get("own_open_day"))
+    closed = fmt.when(trip.get("closed_ms"), on)
     risk = trip.get("risk_paise")
     net = trip.get("net_paise")
     multiple = net / risk if isinstance(risk, int) and risk > 0 and isinstance(net, int) else None
@@ -85,16 +106,18 @@ def trade_row(trip: Mapping[str, Any], tags: Mapping[int, str], on: date) -> dic
         "side": _side(trip),
         "product": trip.get("product"),
         "quantity": fmt.quantity(trip.get("qty_max")),
-        "bought at" if long else "sold at": f"{entry} on average, {opened}"
-        if known and entry else None,
+        "bought at" if long else "sold at": ", ".join(
+            part for part in (f"{entry} on average", opened) if part)
+        if entry and (seen or done) else None,
         "sold at" if long else "bought back at": f"{exit_} on average, {closed}"
-        if exit_ and status == "closed" else None,
-        "status": "still open" if status == "open" else NO_RESULT.get(status),
-        "result": _net_words(trip) if status == "closed" else None,
-        "before charges": _paise(trip, "gross_paise", signed=True) if status == "closed" else None,
+        if exit_ and done else None,
+        "status": "still open" if status == "open" else _ended(trip) if done
+        else NO_RESULT.get(status),
+        "result": _net_words(trip) if done else None,
+        "before charges": _paise(trip, "gross_paise", signed=True) if done else None,
         "held for": fmt.held(trip.get("hold_s")),
         "against its planned risk": fmt.ratio(multiple, signed=True, unit="R")
-        if multiple is not None and status == "closed" else None,
+        if multiple is not None and done else None,
         "strategy": trip.get("strategy_override") or trip.get("strategy") or "Manual",
         "mistakes noted": [tags[t] for t in trip.get("mistakes") or [] if t in tags],
     }  # fmt: skip
@@ -109,9 +132,7 @@ def _tags() -> dict[int, str]:
 
 
 def _counted(trips: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    closed = [
-        t for t in trips if t.get("status") == "closed" and isinstance(t.get("net_paise"), int)
-    ]
+    closed = [t for t in trips if _done(t)]
     if not closed:
         return {}
     nets = [int(t["net_paise"]) for t in closed]
@@ -142,7 +163,8 @@ def journal_trades(
         start: First day, such as 2026-11-09, in place of a period.
         end: Last day, such as 2026-11-30.
         status: closed (with a result), open, or all. "not known" lists positions opened before
-            the journal started, "expired" contracts that ended at expiry with no closing fill.
+            the journal started and "expired" contracts that ended at expiry, each while its
+            result is not known.
         strategy: Only trades of this strategy, by its name.
         mode: live (real orders) or sandbox (Analyze mode). The two are never mixed.
     """
@@ -203,6 +225,8 @@ def journal_trade(trade: int) -> dict[str, Any]:
         "furthest against him while open": fmt.rupees(went.get("mae_paise"), signed=True),
         "furthest in his favour while open": fmt.rupees(went.get("mfe_paise"), signed=True),
         "kept of the best": fmt.percent(went.get("capture_pct")),
+        "contract settled at": _settled(found),
+        "TRINETRA at its entry": _regime(found.get("context") or {}),
         "playbook": books.get(found.get("setup_id")),
         "planned risk": fmt.rupees(found.get("risk_paise")),
         "mood he noted": note.get("mood"),
@@ -225,6 +249,24 @@ def journal_trade(trade: int) -> dict[str, Any]:
         hint="They are all on the trade's page in SUDARSHAN.",
         notes=[went.get("note"), found.get("charges_note")],
     )
+
+
+def _settled(found: Mapping[str, Any]) -> str | None:
+    """The underlying's value a contract held to its expiry settled at, and whose value it is."""
+    level = fmt.price(found.get("settle_level_u"), sign="")
+    if level is None:
+        return None
+    parts = [SETTLED_BY.get(str(found.get("settle_source")))]
+    parts += ["an estimate"] if found.get("settle_estimated") else []
+    name = (found.get("settlement") or {}).get("underlying") or "its underlying"
+    return ", ".join([f"{name} {level}", *(part for part in parts if part)])
+
+
+def _regime(context: Mapping[str, Any]) -> str | None:
+    """TRINETRA's regime when the trade was opened, in TRINETRA's own word."""
+    if not context.get("known") or not context.get("label"):
+        return None
+    return f"{context.get('instrument')}: {context['label']}"
 
 
 def _charges(found: Mapping[str, Any]) -> dict[str, Any]:
@@ -361,6 +403,11 @@ def journal_stats(
     rows += [
         _block_row(b["name"], b["metrics"], by="playbook") for b in found.get("by_playbook") or []
     ]
+    regime = found.get("by_regime") or {}
+    rows += [
+        _block_row(b["name"], b["metrics"], by="TRINETRA's regime at entry")
+        for b in regime.get("rows") or []
+    ]
     rows += [_block_row(name, block, by="expiry") for name, block in (
         ("on an index expiry day", expiry.get("index_expiry") or {}),
         ("on other days", expiry.get("not_index_expiry") or {})) if block.get("trips")]  # fmt: skip
@@ -378,7 +425,9 @@ def journal_stats(
         rows=rows,
         hint="The Analytics page in SUDARSHAN has every one.",
         notes=["Under about 30 trades these figures say little: one trade can turn them."
-               if metrics["trips"] < 30 else None],
+               if metrics["trips"] < 30 else None,
+               f"{fmt.count(int(regime['without']), 'trade')} had no fresh reading of TRINETRA at "
+               "entry: no regime counts them." if regime.get("without") else None],
     )  # fmt: skip
 
 

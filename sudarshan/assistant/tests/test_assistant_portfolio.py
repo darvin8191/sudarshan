@@ -218,16 +218,37 @@ def test_the_returns_say_why_a_figure_is_not_there_yet(asked):
 
 def test_the_risk_of_every_tab_as_one_and_the_switch_that_is_off(asked, desk):
     said = asked(portfolio.portfolio_risk)
-    assert said["about"] == "Risk of every tab the owner keeps, as one."
+    assert said["about"].startswith("Risk of every tab the owner keeps")
     assert said["figures"]["volatility a year"].endswith(".")  # a sentence: too few days
     held = [r for r in said["rows"] if "holding" in r]
     assert held[0]["share"] == "81.63%" and held[0]["over the owner's limit"] == "yes"
-    assert asked(portfolio.portfolio_risk, tab="Upstox")["available"] is False
     svc = desk[0]
     svc.settings = dataclasses.replace(svc.settings, insights=False)
     assert asked(portfolio.portfolio_risk)["words"] == (
         "This part of the portfolio is not ready yet."
     )
+
+
+def test_the_risk_says_when_the_upstox_account_is_counted_in_it(monkeypatch):
+    fake = FakeRing()
+    fake.point(monkeypatch, "portfolio")
+    monkeypatch.setattr(scrub, "member_names", lambda: scrub.Names(()))
+    fake.answers["portfolio", "state"] = {"tabs": [
+        {"id": 1, "name": "Upstox", "system": True, "archived": False, "kind": "upstox"}]}  # fmt: skip
+    counted = "Your Upstox shares are those of its closing record of 22 Dec 2026."
+    fake.answers["portfolio", "risk"] = {
+        "basis": "On closing values.", "words": [], "risk": {"days": 90},
+        "upstox": {"from_day": 20260901, "as_of_day": 20261222, "words": [counted]}}  # fmt: skip
+    said = json.loads(portfolio.portfolio_risk())
+    assert said["about"] == "Risk of every tab the owner keeps and his Upstox account, as one."
+    assert said["notes"] == ["On closing values.", counted]
+    assert json.loads(portfolio.portfolio_risk(tab="upstox"))["about"] == "Risk of Upstox."
+    assert [args for op, args in fake.asked("portfolio") if op == "risk"] == [{}, {"tab": 1}]
+    fake.answers["portfolio", "risk"] = {"risk": {}, "upstox": {"as_of_day": None, "words": ["No record."]}}  # fmt: skip
+    said = json.loads(portfolio.portfolio_risk())
+    assert said["about"] == "Risk of every tab the owner keeps, as one."
+    assert said["notes"] == ["No record."]
+    fake.close()
 
 
 def test_the_upstox_accounts_returns_or_why_not(monkeypatch):

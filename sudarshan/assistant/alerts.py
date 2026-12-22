@@ -43,6 +43,7 @@ def _alert_row(alert: Mapping[str, Any]) -> dict[str, Any]:
         "what": instrument(str(alert.get("symbol") or ""), today()),
         "exchange": alert.get("exchange"),
         "tells when": words.get("condition"),
+        "its level": words.get("checks_at"),
         "how often": words.get("meta"),
         "is": f"{status}: {reason}" if status and reason else status,
         "now": check.get("line"),
@@ -272,8 +273,8 @@ def _setting(alert_id: int) -> dict[str, Any]:
     for one in _state().get("alerts") or []:
         if one.get("id") == alert_id:
             row = _alert_row(one)
-            asked = {"it is set to tell when": row["tells when"], "how often": row["how often"],
-                     "the alert is": row["is"]}  # fmt: skip
+            asked = {"it is set to tell when": row["tells when"], "its level": row["its level"],
+                     "how often": row["how often"], "the alert is": row["is"]}  # fmt: skip
             return asked | {"set by": "a list alert" if one.get("group_id") is not None else None}
     return {"the alert is": "deleted since"}
 
