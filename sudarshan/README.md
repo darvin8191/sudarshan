@@ -1193,8 +1193,9 @@ Tests: `sudarshan/guard/tests/test_guard_phrase.py`.
 
 A logout, a password change or a password reset on one device signs every device out at its next
 page, read or reconnect, a phone that was asleep at the time included (v0.8.0). The server keeps
-that moment (`session_cutoffs`) and refuses a session that logged in before it. A second device's
-login never signs the first one out.
+that moment (`session_revocations`, OpenAlgo's own record; SUDARSHAN's second one was folded into it
+in v0.26.0) and refuses a session that signed in before it. A second device's login never signs the
+first one out.
 
 What they do not change:
 
