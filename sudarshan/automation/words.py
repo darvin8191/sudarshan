@@ -289,6 +289,11 @@ def mode_refused(name: str, reason: str, target: int) -> str:
             "for your tap, and automation does not use it. Set order mode to Auto, or trade this "
             "one by hand."
         )
+    if reason == "mode_unread":
+        return (
+            f"{name}'s {what} was not sent: the app could not read whether it holds orders for "
+            "your tap. If you still want this trade, place it by hand."
+        )
     return (
         f"{name} is a Live strategy, and automation on this server is in Sandbox only, so its "
         f"{what} was not sent anywhere. If {name} still has a position at Upstox, close it "
