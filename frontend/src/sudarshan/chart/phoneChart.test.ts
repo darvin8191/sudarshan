@@ -1072,6 +1072,104 @@ describe("the last session's closing value on a chart opened later (v0.25.0)", (
     expect(internals(chart).bars.at(-1)).toMatchObject({ time: dec(10, 15, 25), close: CLOSING })
   })
 
+  /** The proxy's frame of NIFTY: a price with its own time, and Upstox's previous close beside it. */
+  const niftyFrame = (ltp: number, at: number, prev_close?: number) => ({
+    type: 'market_data',
+    symbol: 'NIFTY',
+    exchange: 'NSE_INDEX',
+    mode: 1,
+    data: {
+      ltp,
+      last_trade_time: at * 1000,
+      timestamp: Date.now(),
+      ...(prev_close === undefined ? {} : { prev_close }),
+    },
+  })
+
+  it("Fri 11 Dec 08:45: the marker names Thursday's closing value and its time, not Market closed (v0.26.0)", async () => {
+    vi.setSystemTime(dec(11, 8, 45) * 1000)
+    historyReply = historyUntil(10)
+    factsReply = factsFor(11, { day: 10, holdsUntil: dec(11, 9, 0) })
+    const { heard, socket } = await open('5m')
+    expect(lastLine(heard)).toEqual({ kind: 'closed' }) // a quote alone carries no time
+    socket.receive(niftyFrame(CLOSING, dec(10, 15, 44, 49), 25_840))
+    expect(lastLine(heard)).toEqual({ kind: 'closed', closingAt: dec(10, 15, 44, 49) * 1000 })
+    await vi.advanceTimersByTimeAsync(dec(11, 9, 0, 1) * 1000 - Date.now())
+    expect(lastLine(heard)).toEqual({ kind: 'closed', preOpenUntil: dec(11, 9, 15) * 1000 })
+  })
+
+  it.each([
+    '1m',
+    '5m',
+    '15m',
+    '1h',
+    'D',
+  ])("Fri 11 Dec 09:05, %s: opened in the pre-open, Thursday's last candle closes by the previous close the stream sends (v0.26.0)", async (interval) => {
+    vi.setSystemTime(dec(11, 9, 5) * 1000)
+    // The market's own calendar, whose pre-open opens no candle however its values advance.
+    mocks.calendar = new SessionCalendar({
+      timezone: 'Asia/Kolkata',
+      sessions: ['0915-1530:23456'],
+      preMarketMinutes: 15,
+    })
+    historyReply = historyUntil(10)
+    factsReply = factsFor(11, { day: 10, holdsUntil: dec(11, 9, 0) })
+    quoteReply = () => ({ status: 'success', data: { ltp: 26_002.55, prev_close: CLOSING } })
+    const { chart, heard, socket } = await open(interval)
+    const last = lastCandles[interval](10)[2]
+    // The quote does not say whose previous close it carries: nothing yet.
+    expect(internals(chart).bars.at(-1)).toMatchObject({ time: last, close: VALUE_1529 })
+    socket.receive(niftyFrame(26_002.55, dec(11, 9, 4, 58), CLOSING))
+    expect(internals(chart).bars.at(-1)).toMatchObject({
+      time: last,
+      close: CLOSING,
+      high: CLOSING,
+    })
+    expect(lastLine(heard)).toEqual({ kind: 'closed', preOpenUntil: dec(11, 9, 15) * 1000 })
+    // Today's pre-open price is the header's, never a candle's.
+    socket.receive(niftyFrame(26_004, dec(11, 9, 5, 2), CLOSING))
+    expect(heard.ticks.at(-1)?.ltp).toBe(26_004)
+    expect(internals(chart).bars.at(-1)).toMatchObject({
+      time: last,
+      close: CLOSING,
+      high: CLOSING,
+    })
+  })
+
+  it('Fri 11 Dec 10:00: opened in the session, and kept when history is read again (v0.26.0)', async () => {
+    vi.setSystemTime(dec(11, 10, 0, 10) * 1000)
+    const both = (body: Record<string, unknown>) => {
+      const today = [9 * 60 + 50, 9 * 60 + 55, 10 * 60]
+        .map((minute) => dec(11, 0, minute))
+        .map((time) => ({
+          time,
+          timestamp: time,
+          open: 26_000,
+          high: 26_010,
+          low: 25_990,
+          close: 26_005,
+        }))
+      return { status: 'success', data: [...historyUntil(10)(body).data, ...today] }
+    }
+    historyReply = both
+    factsReply = factsFor(11, { day: 10, holdsUntil: dec(11, 9, 0) })
+    quoteReply = () => ({ status: 'success', data: { ltp: 26_008, prev_close: CLOSING } })
+    const { chart, socket } = await open('5m')
+    const at = (time: number) => internals(chart).bars.find((bar) => bar.time === time)
+    expect(at(dec(10, 15, 25))).toMatchObject({ close: VALUE_1529 })
+    socket.receive(niftyFrame(26_010, dec(11, 10, 0, 11), CLOSING))
+    expect(at(dec(10, 15, 25))).toMatchObject({ close: CLOSING, high: CLOSING })
+    expect(at(dec(11, 9, 55))).toMatchObject({ close: 26_005 })
+    expect(internals(chart).bars.at(-1)).toMatchObject({ time: dec(11, 10, 0), close: 26_010 })
+    // The stream drops and comes back: history is read again, still ending Thursday at 15:29.
+    socket.drop()
+    await vi.advanceTimersByTimeAsync(2_000)
+    latestSocket().accept()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(calls.filter((call) => call.path === 'history').length).toBeGreaterThan(1)
+    expect(at(dec(10, 15, 25))).toMatchObject({ close: CLOSING })
+  })
+
   it("from the pre-open on, a price shown is the new session's: nothing changes Thursday's candles", async () => {
     // Opened at 08:45: Thursday's candle closed. Left open, the pre-open's values come from 09:00.
     vi.setSystemTime(dec(11, 8, 45) * 1000)
