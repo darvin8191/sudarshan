@@ -94,7 +94,7 @@ def asked(book, monkeypatch):
     monkeypatch.setattr(ring, "_holder", lambda service, url: loopback.holder(url))
     monkeypatch.setattr(journal, "now_ms", lambda: NOW)
     monkeypatch.setattr(journal, "today", lambda: TODAY)
-    monkeypatch.setattr(scrub, "member_names", lambda: ("Asha Example",))
+    monkeypatch.setattr(scrub, "member_names", lambda: scrub.Names(("Asha Example",)))
     return lambda tool, **args: json.loads(tool(**args))
 
 
@@ -220,7 +220,7 @@ def test_the_days_own_figure_says_when_and_how_sure(monkeypatch):
     fake.point(monkeypatch, "journal")
     monkeypatch.setattr(journal, "now_ms", lambda: NOW)
     monkeypatch.setattr(journal, "today", lambda: TODAY)
-    monkeypatch.setattr(scrub, "member_names", tuple)
+    monkeypatch.setattr(scrub, "member_names", lambda: scrub.Names(()))
     fake.answers["journal", "trips"] = []
     fake.answers["journal", "day_curve"] = {
         "day": 20261109, "points": [],
@@ -246,7 +246,7 @@ def test_the_days_own_figure_says_when_and_how_sure(monkeypatch):
 def test_more_trades_than_a_chat_holds_are_counted(monkeypatch):
     fake = FakeRing()
     fake.point(monkeypatch, "journal")
-    monkeypatch.setattr(scrub, "member_names", tuple)
+    monkeypatch.setattr(scrub, "member_names", lambda: scrub.Names(()))
     one = {"symbol": "SBIN", "exchange": "NSE", "side": "long", "status": "closed", "product": "CNC",
            "qty_max": 10, "net_paise": 100, "opened_ms": NOW, "closed_ms": NOW, "mode": "live",
            "entry_avg_u": 8_000_000, "exit_avg_u": 8_001_000, "charges_actual_paise": 5}  # fmt: skip

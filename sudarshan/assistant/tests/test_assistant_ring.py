@@ -139,18 +139,20 @@ def test_nothing_is_sent_to_another_programs_port(services, monkeypatch):
     assert services.headers == []
 
 
-def test_a_service_that_was_never_set_up_is_not_answering(monkeypatch):
+def test_a_service_that_was_never_set_up_says_so(monkeypatch):
     def nobody(name):
         raise KeyError(name)
 
     monkeypatch.setattr(ring.pwd, "getpwnam", nobody)
-    assert words_of("member_list", "family").startswith("The family view is not answering")
+    assert words_of("member_list", "family") == "The family view was never set up on this server."
 
 
 @pytest.mark.parametrize(
     ("said", "want"),
     [
         ({"enabled": False}, "The journal is switched off on the server."),
+        ({"enabled": False, "engine": {"code": "off", "line": "Switched off on the server"}},
+         "The journal is switched off on the server."),
         ({"enabled": False, "message": "The journal is switched off: settings."},
          "The journal is switched off: settings."),
         (Refused("not_found", "This trade is not in the journal.", 404),
@@ -279,17 +281,68 @@ def test_a_phone_number_goes_from_the_owners_words_and_a_volume_stays():
     )
 
 
-def test_the_names_are_asked_of_both_books_and_kept_when_they_stop_answering(services, monkeypatch):
-    monkeypatch.setattr(scrub, "_fresh", LockedTTLCache(maxsize=1, ttl=600))
-    monkeypatch.setattr(scrub, "_last", ())
+@pytest.fixture
+def books(services, monkeypatch):
+    """The two books that know the family, and a memory that starts empty."""
+    for name, value in (("_fresh", LockedTTLCache(maxsize=1, ttl=600)),
+                        ("_tried", LockedTTLCache(maxsize=1, ttl=600)), ("_last", {})):  # fmt: skip
+        monkeypatch.setattr(scrub, name, value)
     services.answers["portfolio", "state"] = {
         "members": [{"name": "Asha  Example"}, {"name": "Me"}]
     }
     services.answers["family", "member_list"] = [{"display_name": "Bela Sample"}]
-    assert scrub.member_names() == ("Asha Example", "Bela Sample", "Me")
-    asked = len(services.calls)
-    assert scrub.member_names() == ("Asha Example", "Bela Sample", "Me")
-    assert len(services.calls) == asked  # once in ten minutes
-    services.answers.clear()
-    scrub._fresh.clear()
-    assert scrub.member_names() == ("Asha Example", "Bela Sample", "Me")
+    return services
+
+
+def test_the_names_are_asked_of_both_books_and_kept_when_they_stop_answering(books):
+    everybody = scrub.Names(("Asha Example", "Bela Sample", "Me"), True)
+    assert scrub.member_names() == everybody
+    asked = len(books.calls)
+    assert scrub.member_names() == everybody
+    assert len(books.calls) == asked  # once in ten minutes
+    books.raw["portfolio"] = books.raw["family"] = (502, b"")
+    scrub._fresh.clear(), scrub._tried.clear()
+    assert scrub.member_names() == everybody
+
+
+@pytest.mark.parametrize("how", ["silent", "refused"])
+def test_a_book_that_should_answer_and_did_not_is_not_a_book_with_nobody_in_it(books, how):
+    """Down since the start: whom to hide is not known, so what the owner wrote stays here."""
+    told = books.answers["family", "member_list"]
+    if how == "silent":
+        books.raw["family"] = (502, b"")
+    else:
+        books.answers["family", "member_list"] = Refused("busy", "Try again in a minute.", 503)
+    assert scrub.member_names() == scrub.Names(("Asha Example", "Me"), False)
+    asked = len(books.calls)
+    scrub.member_names()
+    assert len(books.calls) == asked  # not asked again by every question
+    books.raw.pop("family", None)
+    books.answers["family", "member_list"] = told
+    scrub._tried.clear()  # 15 s later
+    assert scrub.member_names().whole
+
+
+@pytest.mark.parametrize(
+    "off", [{"enabled": False, "message": "It is switched off."}, "never set up"]
+)
+def test_a_book_that_is_switched_off_or_was_never_set_up_has_nobody(books, monkeypatch, off):
+    if isinstance(off, dict):
+        books.answers["family", "member_list"] = off
+    else:
+        real = ring._holder
+
+        def holder(service, url):
+            if service.account:
+                raise ring.Off("It was never set up on this server.")
+            return real(service, url)
+
+        monkeypatch.setattr(ring, "_holder", holder)
+    assert scrub.member_names() == scrub.Names(("Asha Example", "Me"), True)
+
+
+def test_a_book_switched_off_later_still_hides_the_names_it_gave(books):
+    everybody = scrub.member_names()
+    books.answers["portfolio", "state"] = {"enabled": False, "message": "It is switched off."}
+    scrub._fresh.clear(), scrub._tried.clear()
+    assert scrub.member_names() == everybody

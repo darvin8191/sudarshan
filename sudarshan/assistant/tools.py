@@ -63,14 +63,16 @@ def _answered(fn: Callable[..., dict]) -> Callable[..., str]:
     @functools.wraps(fn)
     def run(*args: Any, **kwargs: Any) -> str:
         inspect.signature(fn).bind(*args, **kwargs)  # a wrong argument name is the caller's: said
+        names = scrub.member_names()
         try:
-            said = answer.text(fn(*args, **kwargs))
+            said = fn(*args, **kwargs)
+            text = answer.text(said if names.whole else answer.without_own_words(said))
         except NotNow as exc:
-            said = answer.text(answer.not_now(exc.words, now_ms=now_ms()))
+            text = answer.text(answer.not_now(exc.words, now_ms=now_ms()))
         except Exception:
             logger.exception(f"The assistant's {fn.__name__} could not answer")
-            said = answer.text(answer.not_now(COULD_NOT, now_ms=now_ms()))
-        return scrub.clean(said, names=scrub.member_names())
+            text = answer.text(answer.not_now(COULD_NOT, now_ms=now_ms()))
+        return scrub.clean(text, names=names.known)
 
     # FastMCP reads the signature to describe the tool: the text leaves here, not the dict
     run.__signature__ = inspect.signature(fn, eval_str=True).replace(return_annotation=str)

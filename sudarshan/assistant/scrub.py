@@ -17,6 +17,7 @@ import os
 import re
 import sys
 from collections.abc import Iterable, Mapping
+from typing import NamedTuple
 from urllib.parse import urlsplit
 
 from utils.logging import get_logger
@@ -51,8 +52,20 @@ _PATTERNS = (
 _PHONE = re.compile(r"(?<![\w+])(?<!\d[,.])(?:\+?91[ -]?)?[6-9]\d{4}[ -]?\d{5}(?!\w|[,.]\d)")
 #: The members' names, asked for at most every ten minutes and kept when they cannot be read.
 _NAMES_TTL_S = 600
+#: While a book does not answer it is asked again after this long, not by every question.
+_RETRY_S = 15
 _fresh = LockedTTLCache(maxsize=1, ttl=_NAMES_TTL_S)
-_last: tuple[str, ...] = ()
+_tried = LockedTTLCache(maxsize=1, ttl=_RETRY_S)
+#: What each book last said, by service; a book that has not answered yet is not in it.
+_last: dict[str, tuple[str, ...]] = {}
+
+
+class Names(NamedTuple):
+    """The family members' names, longest first. ``whole`` is False while a book that should
+    answer has not, not once since the start: whom else to hide is then not known."""
+
+    known: tuple[str, ...]
+    whole: bool = True
 
 
 def _secrets(environ: Mapping[str, str]) -> set[str]:
@@ -81,35 +94,41 @@ def _host(address: str) -> str:
         return ""
 
 
-def _asked_names() -> tuple[str, ...]:
+def _asked_names() -> Names:
     """The members' names, as the portfolio and the family view say them. They are asked for only to
     be hidden."""
     from . import ring
     from .answer import NotNow
 
-    names: set[str] = set()
-    answered = False
+    whole = True
     for service, op, field in (("portfolio", "state", "name"),
                                ("family", "member_list", "display_name")):  # fmt: skip
         try:
             data = ring.ask(service, op)
-        except NotNow:
+        except ring.Off:  # it has no members to name, and those it named before stay hidden
+            _last.setdefault(service, ())
             continue
-        answered = True
+        except NotNow:
+            whole = whole and service in _last
+            continue
         rows = data.get("members") if isinstance(data, dict) else data
-        for row in rows if isinstance(rows, list) else []:
-            value = row.get(field) if isinstance(row, dict) else None
-            if isinstance(value, str) and value.strip():
-                names.add(" ".join(value.split()))
-    global _last
-    if answered or not _last:
-        _last = tuple(sorted(names, key=len, reverse=True))
-    return _last
+        values = [row.get(field) for row in rows or () if isinstance(row, dict)]
+        _last[service] = tuple(
+            " ".join(value.split()) for value in values if isinstance(value, str) and value.strip()
+        )
+    names = {name for said in _last.values() for name in said}
+    return Names(tuple(sorted(names, key=lambda name: (-len(name), name))), whole)
 
 
-def member_names() -> tuple[str, ...]:
-    """The family members' names, longest first, asked for at most once in ten minutes."""
-    return _fresh.get_or_load("names", _asked_names)
+def member_names() -> Names:
+    """The family members' names, asked for at most once in ten minutes, and once in 15 seconds
+    while a book does not answer."""
+    kept = _fresh.get("names")
+    if kept is None:
+        kept = _tried.get_or_load("names", _asked_names)
+        if kept.whole:
+            _fresh["names"] = kept
+    return kept
 
 
 def _parts(name: str) -> list[str]:

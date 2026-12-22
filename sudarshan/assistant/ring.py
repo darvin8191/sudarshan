@@ -61,6 +61,13 @@ class Service(NamedTuple):
     path: str = "/v1/"
     #: The account that holds the port, when it is not this process's own.
     account: str | None = None
+    #: What "switched off" says, where it is less than the whole service.
+    off: str | None = None
+
+
+class Off(NotNow):
+    """The service is switched off, or was never set up here: it has nothing to tell. Every other
+    ``NotNow`` leaves open what it would have said."""
 
 
 SERVICES = {
@@ -77,6 +84,7 @@ SERVICES = {
     "alerts": Service(
         "The alert service", 5582, "ALERTS", vault.ALERTS_API_INFO,
         {"state": READ_S, "events": READ_S}, flat=True,
+        off="Market alerts are switched off on the server.",
     ),
     "screener": Service(
         "The screener", 5584, "SCREENER", vault.SCREENER_API_INFO,
@@ -103,6 +111,7 @@ SEALED = (
     "was changed, restart {lower}."
 )
 OFF = "{said} is switched off on the server."
+NOT_SET_UP = "{said} was never set up on this server."
 FAILED = "{said} could not answer that just now. Try again in a minute."
 
 #: The service is on this server: no proxy the environment names, no redirect, few connections.
@@ -162,7 +171,7 @@ def _holder(service: Service, url: str) -> str:
     try:
         uid = pwd.getpwnam(service.account).pw_uid
     except KeyError:
-        return loopback.NOBODY  # that service was never set up on this server
+        raise Off(_words(NOT_SET_UP, service)) from None
     return loopback.holder(url, expected_uid=uid)
 
 
@@ -213,7 +222,7 @@ def _data(name: str, service: Service, op: str, body: Any) -> Any:
     if body["status"] == "success":
         data = body.get("data")
         if isinstance(data, dict) and data.get("enabled") is False:
-            raise NotNow(sentence(data.get("message")) or _words(OFF, service))
+            raise Off(sentence(data.get("message")) or service.off or _words(OFF, service))
         return data
     error = body.get("error") if isinstance(body.get("error"), dict) else body
     if error.get("code") in ("forbidden", "principal"):

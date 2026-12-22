@@ -49,7 +49,9 @@ and no setting opens any of them.
 Keys, tokens, passwords, the server's address, account numbers, and the names of your family
 members (a tab called "Gold for ..." is read out as "Gold for a family member"). If you write a
 name in a trade's note that SUDARSHAN does not know as a member's, it cannot tell it from any
-other word: leave such names out of your notes.
+other word: leave such names out of your notes. SUDARSHAN knows the names you entered in the
+portfolio and in the family view. While one of these is on but not answering, your notes are left
+out of the answers, and the answer says so.
 
 **What you should know first.** What Claude reads becomes part of that chat in your Claude
 account, like anything you type there. If you would rather keep some of it to yourself, see "Let

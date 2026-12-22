@@ -25,7 +25,7 @@ AT = 1_792_557_602_000  # 21 Oct 2026, 10:10:02 IST
 
 @pytest.fixture(autouse=True)
 def _here(monkeypatch):
-    monkeypatch.setattr(scrub, "member_names", tuple)
+    monkeypatch.setattr(scrub, "member_names", lambda: scrub.Names(()))
     monkeypatch.setattr(alerts, "today", lambda: TODAY)
     monkeypatch.setattr(ring, "_holder", lambda service, url: loopback.holder(url))
 

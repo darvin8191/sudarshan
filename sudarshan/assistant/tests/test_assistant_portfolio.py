@@ -139,7 +139,8 @@ def asked(desk, monkeypatch):
                         if service.port == DEFAULT_HTTP_PORT else loopback.NOBODY)  # fmt: skip
     monkeypatch.setattr(ring, "_warned", LockedTTLCache(maxsize=32, ttl=600))
     monkeypatch.setattr(scrub, "_fresh", LockedTTLCache(maxsize=1, ttl=600))
-    monkeypatch.setattr(scrub, "_last", ())
+    monkeypatch.setattr(scrub, "_tried", LockedTTLCache(maxsize=1, ttl=600))
+    monkeypatch.setattr(scrub, "_last", {})
     return lambda tool, **args: json.loads(tool(**args))
 
 
@@ -232,7 +233,7 @@ def test_the_risk_of_every_tab_as_one_and_the_switch_that_is_off(asked, desk):
 def test_the_upstox_accounts_returns_or_why_not(monkeypatch):
     fake = FakeRing()
     fake.point(monkeypatch, "portfolio")
-    monkeypatch.setattr(scrub, "member_names", tuple)
+    monkeypatch.setattr(scrub, "member_names", lambda: scrub.Names(()))
     fake.answers["portfolio", "state"] = {"tabs": [
         {"id": 1, "name": "Upstox", "system": True, "archived": False, "kind": "upstox"}]}  # fmt: skip
     fake.answers["portfolio", "upstox_performance"] = {

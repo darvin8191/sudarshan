@@ -27,7 +27,7 @@ PEPPER = os.environ["API_KEY_PEPPER"]
 
 @pytest.fixture(autouse=True)
 def _here(monkeypatch):
-    monkeypatch.setattr(scrub, "member_names", tuple)
+    monkeypatch.setattr(scrub, "member_names", lambda: scrub.Names(()))
     monkeypatch.setattr(ring, "_holder", lambda service, url: loopback.holder(url))
 
 

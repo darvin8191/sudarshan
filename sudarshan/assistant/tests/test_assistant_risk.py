@@ -17,7 +17,7 @@ from sudarshan.guard.store import RiskStore
 @pytest.fixture
 def asked(risk_store, monkeypatch):
     monkeypatch.setattr(risk_gate, "GATE", risk_gate.Gate())
-    monkeypatch.setattr(scrub, "member_names", tuple)
+    monkeypatch.setattr(scrub, "member_names", lambda: scrub.Names(()))
     monkeypatch.setenv("SUDARSHAN_RISK_GUARD", "on")
     return lambda: json.loads(risk.risk_state())
 

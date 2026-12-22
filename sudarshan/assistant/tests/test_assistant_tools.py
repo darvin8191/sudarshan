@@ -16,7 +16,7 @@ from sudarshan.assistant.answer import NotNow
 
 @pytest.fixture(autouse=True)
 def _no_names(monkeypatch):
-    monkeypatch.setattr(scrub, "member_names", lambda: ("Asha Example",))
+    monkeypatch.setattr(scrub, "member_names", lambda: scrub.Names(("Asha Example",)))
 
 
 def test_the_tools_made_are_exactly_the_ones_the_list_calls_ours():
@@ -85,6 +85,25 @@ def test_a_family_members_name_in_a_note_does_not_leave():
         return answer.reading("A note.", now_ms=1, figures={"his note": "Asha said hold."})
 
     assert run(noted)["figures"] == {"his note": f"{scrub.MEMBER} said hold."}
+
+
+def test_while_the_familys_names_are_not_known_the_owners_own_words_stay_here(monkeypatch):
+    def noted():
+        return answer.reading("A trade.", now_ms=1, figures={"his note": "Bela said hold.", "n": "1"},
+                              rows=[{"alert": "#1", "his note": "for Bela"}], total=3, hint="Ask.")  # fmt: skip
+
+    monkeypatch.setattr(scrub, "member_names", lambda: scrub.Names(("Asha Example",), False))
+    got = run(noted)
+    assert got["figures"] == {"n": "1"} and got["rows"] == [{"alert": "#1"}]
+    assert got["notes"] == [answer.LEFT_OUT] and got["more"] == "and 2 more. Ask."
+    plain = lambda: answer.reading("Asha's tab.", now_ms=1, figures={"n": "1"})  # noqa: E731
+    plain.__name__ = "plain"
+    got = run(plain)  # what is known is still hidden, and nothing is said where nothing went
+    assert got == {
+        "read_at": got["read_at"],
+        "about": "a family member's tab.",
+        "figures": {"n": "1"},
+    }
 
 
 # -- OpenAlgo's own tables -------------------------------------------------------------------------

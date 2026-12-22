@@ -71,6 +71,30 @@ def reading(
     return said
 
 
+#: Where a tool puts what the owner wrote himself, or a text that may repeat it.
+OWN_WORDS = frozenset({"his note", "report"})
+LEFT_OUT = (
+    "The owner's own words are left out just now: SUDARSHAN could not read the family members' "
+    "names, so it could not take them out. Try again in a minute."
+)
+
+
+def without_own_words(said: Mapping[str, Any]) -> dict[str, Any]:
+    """The answer less what the owner wrote, with the sentence that says so if anything went."""
+    kept, went = dict(said), False
+    for part in ("figures", "rows"):
+        held = said.get(part)
+        for one in (held,) if isinstance(held, Mapping) else held or ():
+            went = went or bool(OWN_WORDS & one.keys())
+        if isinstance(held, Mapping):
+            kept[part] = {k: v for k, v in held.items() if k not in OWN_WORDS}
+        elif held:
+            kept[part] = [{k: v for k, v in r.items() if k not in OWN_WORDS} for r in held]
+    if went:
+        kept["notes"] = [*said.get("notes", ()), LEFT_OUT]
+    return kept
+
+
 def not_now(words: str, *, now_ms: int) -> dict[str, Any]:
     return {"read_at": fmt.stamp(now_ms), "available": False, "words": words}
 
