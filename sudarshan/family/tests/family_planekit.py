@@ -21,7 +21,7 @@ from cryptography.fernet import Fernet
 from sudarshan.autologin.handoff import HandoffRejected, NonceBook, open_sealed
 from sudarshan.autologin.schedule import IST
 from sudarshan.family import sessions
-from sudarshan.family.contract import COOKIE, INTERNAL_PATH
+from sudarshan.family.contract import COOKIE, INTERNAL_PATH, INTERNAL_PREFIX
 
 #: The portfolio's family ops and principal (a test holds them to sudarshan/portfolio/core/kinds).
 FAMILY_OPS = ("state", "summary", "tab_get", "performance", "upstox_book", "upstox_history",
@@ -295,7 +295,15 @@ class FakeOpenAlgo:
     for named. Like the real one (review M3), it answers only the lists its own note (``shared``:
     ``("member", id, list)`` or ``("role", role, list)``) gives that member or role, and every
     other id as gone (``("all", None, list)``: every member's). ``down``: each request is answered
-    500. ``calls`` holds what each asked."""
+    500. ``calls`` holds what each asked.
+
+    The parts (v0.26.0) answer the same way: a part whose kind ``switched`` does not give the
+    member is 403 ``not_shared``, whatever was asked, unless ``trusting`` (a publisher that forgot
+    to look: the service must still refuse). ``parts`` gives each part its data, from the message;
+    ``part_calls`` holds what each asked."""
+
+    #: part -> the kind of switch that opens it (``sudarshan/family/publish``)
+    KIND_OF = {"symbols": "own_list"}
 
     def __init__(self, fernet: Fernet):
         self.fernet = fernet
@@ -304,6 +312,10 @@ class FakeOpenAlgo:
         self.calls: list[dict[str, Any]] = []
         self.refused: list[str] = []
         self.down = False
+        self.switched: dict[tuple[int, str, str], str] = {}  # (member, kind, ref) -> level
+        self.trusting = False
+        self.parts: dict[str, Callable[[dict[str, Any]], Any]] = {}
+        self.part_calls: list[tuple[str, dict[str, Any]]] = []
         self.nonces = NonceBook(4096)
         self.server: asyncio.Server | None = None
 
@@ -328,13 +340,34 @@ class FakeOpenAlgo:
             length = next(int(v) for k, _, v in (line.partition(":") for line in lines[1:])
                           if k.strip().lower() == "content-length")  # fmt: skip
             body = await reader.readexactly(length)
-            status, payload = self._judge(body) if path == INTERNAL_PATH else (404, {})
+            if path == INTERNAL_PATH:
+                status, payload = self._judge(body)
+            elif path.startswith(INTERNAL_PREFIX):
+                status, payload = self._judge_part(path[len(INTERNAL_PREFIX) :], body)
+            else:
+                status, payload = 404, {}
             data = json.dumps(payload).encode()
             writer.write(f"HTTP/1.1 {status} X\r\nContent-Type: application/json\r\n"
                          f"Content-Length: {len(data)}\r\nConnection: close\r\n\r\n".encode() + data)  # fmt: skip
             await writer.drain()
         finally:
             writer.close()
+
+    def _judge_part(self, op: str, body: bytes) -> tuple[int, Any]:
+        try:
+            message = open_sealed(self.fernet, body, op=op, seen=self.nonces)
+        except HandoffRejected as exc:
+            self.refused.append(str(exc))
+            return 403, {"status": "error", "code": "forbidden", "message": "refused"}
+        asked = {k: v for k, v in message.items() if k not in ("op", "nonce", "principal")}
+        self.part_calls.append((op, asked))
+        if self.down:
+            return 500, {"status": "error", "code": "failed", "message": "Not now."}
+        kind = self.KIND_OF[op]
+        mine = [1 for member, k, _ in self.switched if (member, k) == (asked["member_id"], kind)]
+        if not mine and not self.trusting:
+            return 403, {"status": "error", "code": "not_shared", "message": "Not switched on."}
+        return ok(self.parts[op](asked))
 
     def _judge(self, body: bytes) -> tuple[int, Any]:
         refused = {"status": "error", "code": "forbidden", "message": "refused"}

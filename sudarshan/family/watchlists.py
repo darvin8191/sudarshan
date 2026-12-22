@@ -10,7 +10,9 @@ of ``share_list`` (review H1 of v0.12.0): nothing ever read such a row, so it wa
 did nothing. Which books a member opens is decided by the Upstox tab's share in the portfolio and
 by the member's Orders and Funds switches (``words.BOOK_SHARE_REFUSED`` says so); a row of that
 kind already stored stays unread. A share with neither a member
-nor a role is a share with every member (the owner's Family page offers it so). OpenAlgo's owner bridge notes
+nor a role is a share with every member (the owner's Family page offers it so). The kinds of
+``contract.MEMBER_KINDS`` are the switches of one member (``switches.py``), kept in the same table
+by the same ops, always for that member alone. OpenAlgo's owner bridge notes
 each watchlist share as it passes (review M3), and its internal route serves no list that note
 does not name for the member: a share made here alone shows nothing.
 
@@ -35,8 +37,8 @@ from typing import Any
 
 from sudarshan.tasks import cancel_and_wait
 
-from . import audit
-from .contract import LIMITS, ROLES, SHARE_KINDS, SHARE_LEVELS
+from . import audit, switches
+from .contract import LIMITS, MEMBER_KINDS, ROLES, SHARE_KINDS, SHARE_LEVELS
 from .errors import FamilyError, Invalid, NotFound, VersionConflict
 from .listener import Response
 from .portfolio_client import Refusal
@@ -107,7 +109,9 @@ def share_set(tx: Any, args: dict[str, Any], now: int) -> dict[str, Any]:
     if kind == "book":
         # Review H1 (v0.12.0): no reader ever enforced a book share, so none is taken.
         raise Invalid("book_share", field="kind")
-    if list_ref(ref) is None:
+    if kind in MEMBER_KINDS:
+        switches.check(kind, ref, level, args.get("member_id"), args.get("role"))
+    elif list_ref(ref) is None:
         raise Invalid(field="ref")
     if level not in SHARE_LEVELS:
         raise Invalid(field="level")
@@ -150,11 +154,14 @@ def share_remove(tx: Any, args: dict[str, Any], now: int) -> dict[str, Any]:
 
 
 def share_list(tx: Any) -> list[dict[str, Any]]:
-    """Every list share, oldest first; a removed member's are left out (they serve no one), and
-    so is a row of kind ``book`` (review H1 of v0.12.0: it decides nothing, so it is not shown)."""
+    """Every list share and every member's switch, oldest first; a removed member's are left out
+    (they serve no one), and so is a row of kind ``book`` (review H1 of v0.12.0: it decides
+    nothing, so it is not shown). OpenAlgo's note forgets what this list no longer names, so a
+    kind left out here would stop being served (``_share_list`` in the bridge)."""
     gone = {row["id"] for row in tx.rows("member", status="removed")}
-    return [share_of(r) for r in tx.rows("share", "id", kind="watchlist")
-            if r["member_id"] not in gone]  # fmt: skip
+    shown = ("watchlist", *MEMBER_KINDS)
+    return [share_of(r) for r in tx.rows("share", "id")
+            if r["kind"] in shown and r["member_id"] not in gone]  # fmt: skip
 
 
 def shares_with(row: Mapping[str, Any], member: Mapping[str, Any]) -> bool:
@@ -378,6 +385,7 @@ def install(plane: Any, service: Any, internal_key: Any) -> Watchlists:
     from .internal_client import InternalClient
 
     client = InternalClient(service.settings.openalgo_url, internal_key, plane.http)
+    plane.internal = client  # the parts' calls go through it too (parts.install)
     lists = Watchlists(service.store, client, plane.symbols, clock=service.clock)
     lists.dialect = plane.dialect
     plane.dialect.sources.append(lists)
@@ -389,6 +397,8 @@ def install(plane: Any, service: Any, internal_key: Any) -> Watchlists:
         async def call(args: dict[str, Any]) -> Any:
             done = await service.store.write(lambda tx: decide(tx, args, service.clock()))
             lists.changed()
+            if plane.switches is not None:  # a member's switch may be what changed
+                await plane.switches.changed()
             return done
 
         return call

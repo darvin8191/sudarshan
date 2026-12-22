@@ -121,6 +121,8 @@ class Dialect:
         self.judge, self.symbols, self.books, self.mono = judge, symbols, books, monotonic
         self.feed: Any = None  # the FeedLink, seated by install
         self.sources: list[Source] = []
+        #: The sources whose symbols are claimed after everyone else's (a member's own list).
+        self.last: list[Source] = []
         self.on_screen: list[Callable[[Seat], None]] = []
         self.seats: dict[Any, Seat] = {}
         self.by_key: dict[str, set[tuple[Any, Pair]]] = {}
@@ -316,6 +318,14 @@ class Dialect:
         if not all(source.known(member_id) for source in self.sources):
             self._ensure(member)
 
+    def settle_member(self, member_id: int) -> None:
+        """``settle`` for a member known here only by id: their row is the one an open socket of
+        theirs last read (a part is never asked for with half a member: the books' reads take
+        the mask from the row). With no socket open there is nothing to settle."""
+        seat = next((s for s in self.seats.values() if int(s.member["id"]) == member_id), None)
+        if seat is not None:
+            self.settle(seat.member)
+
     def _ensure(self, member: Mapping[str, Any]) -> None:
         member_id, now = int(member["id"]), self.mono()
         if now - self._ensured.get(member_id, -1e9) < ENSURE_EVERY_S:
@@ -332,11 +342,23 @@ class Dialect:
 
     # ---- what the feed link asks and tells -----------------------------------------------------
     def wanted(self) -> tuple[list[str], list[str]]:
-        """Followed keys in the order first followed: the members' book rows, then the rest."""
+        """Followed keys in the order first followed: the members' book rows, then the rest, and
+        after them what only a member's own list holds (``last``): it takes no place from the
+        account's positions or from what the owner shared."""
         book = self.books.book_keys()
         keys = sorted(self.by_key, key=lambda k: self.order.get(k, 0))
         first = [k for k in keys if k in book and k not in INDEX_KEYS]
-        return first, [k for k in keys if k not in book and k not in INDEX_KEYS]
+        rest = [k for k in keys if k not in book and k not in INDEX_KEYS]
+        mine = self._only_last(rest) if self.last and rest else frozenset()
+        return first, [k for k in rest if k not in mine] + [k for k in rest if k in mine]
+
+    def _only_last(self, keys: list[str]) -> frozenset[str]:
+        """The keys among ``keys`` that every member following them holds only through a source
+        of ``last``."""
+        members = {int(seat.member["id"]) for seat in self.seats.values()}
+        others = [source for source in self.sources if source not in self.last]
+        shared = set().union(*(s.keys(m) for s in others for m in members)) if members else set()
+        return frozenset(k for k in keys if k not in shared)
 
     def sockets(self) -> int:
         return len(self.seats)
