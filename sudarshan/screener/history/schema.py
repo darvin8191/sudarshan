@@ -1,0 +1,70 @@
+"""Step 8 of screener.db (migrations.py): the days before today and the day's option chains.
+
+- ``day_candle``: one row an instrument and session, prices in paise. A read replaces an
+  instrument's rows whole (rows.replace), so days on two price footings are never mixed. At most
+  ``book.KEEP_SESSIONS`` rows an instrument.
+- ``day_read``: how each instrument's read stands: its state, the last session it is complete up
+  to, how many tries failed and when it may be asked again. A restart goes on from here.
+- ``chain_day``: one row an underlying, session and expiry: the whole chain after the close,
+  packed, with the figures worked out from it. At most ``chain.KEEP_SESSIONS`` sessions.
+- ``entry.bench``: NIFTY 50's level when a screen's entry was made (paise), what the index's move
+  over the same days is measured from; NULL for an entry made before, or when it was not known.
+
+New tables and one nullable column: nothing is backfilled, nothing existing is changed.
+"""
+
+from __future__ import annotations
+
+from sqlalchemy.engine import Connection
+
+from sudarshan.alerts.market import migrations as shared
+
+V8 = (
+    """CREATE TABLE IF NOT EXISTS day_candle (
+        key TEXT NOT NULL,
+        session INTEGER NOT NULL,
+        o INTEGER NOT NULL,
+        h INTEGER NOT NULL,
+        l INTEGER NOT NULL,
+        c INTEGER NOT NULL,
+        v INTEGER NOT NULL,
+        PRIMARY KEY (key, session)
+    ) WITHOUT ROWID""",
+    """CREATE TABLE IF NOT EXISTS day_read (
+        key TEXT PRIMARY KEY,
+        symbol TEXT NOT NULL,
+        state TEXT NOT NULL,
+        why TEXT,
+        complete_to INTEGER NOT NULL DEFAULT 0,
+        usable_from INTEGER,
+        old_shares_to INTEGER,
+        seen_session INTEGER,
+        seen_close INTEGER,
+        tries INTEGER NOT NULL DEFAULT 0,
+        next_at INTEGER NOT NULL DEFAULT 0,
+        read_at INTEGER,
+        updated_at INTEGER NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS chain_day (
+        underlying TEXT NOT NULL,
+        session INTEGER NOT NULL,
+        expiry INTEGER NOT NULL,
+        spot INTEGER,
+        strikes INTEGER NOT NULL,
+        ce_oi INTEGER,
+        pe_oi INTEGER,
+        pcr TEXT,
+        max_pain INTEGER,
+        packed BLOB NOT NULL,
+        read_at INTEGER NOT NULL,
+        PRIMARY KEY (underlying, session, expiry)
+    )""",
+    "CREATE INDEX IF NOT EXISTS chain_day_session ON chain_day (session)",
+)
+
+
+def step(conn: Connection) -> None:
+    """Idempotent, as every step: tables and the index only when missing, the column likewise."""
+    for statement in V8:
+        conn.exec_driver_sql(statement)
+    shared.add_column(conn, "entry", "bench", "INTEGER")
