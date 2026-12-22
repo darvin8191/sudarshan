@@ -505,9 +505,7 @@ describe('Live’s own limits', () => {
   it('says what is set, in its numbers, and what is off', () => {
     const set = { ...SETTINGS, ...LIVE }
     expect(liveLimitWords(set, 'daily')).toBe('₹10,000 of loss a day')
-    expect(liveLimitWords(set, 'band')).toBe(
-      'options 10% (at least ₹1), futures 0.5%, cash 2%'
-    )
+    expect(liveLimitWords(set, 'band')).toBe('options 10% (at least ₹1), futures 0.5%, cash 2%')
     expect(liveLimitWords({ ...set, live_band_both_sides: true }, 'band')).toBe(
       'options 10% (at least ₹1), futures 0.5%, cash 2%, on both sides'
     )
@@ -548,11 +546,17 @@ describe('Live’s own limits', () => {
         live
       />
     )
-    fireEvent.change(screen.getByLabelText('Set a limit for the day'), { target: { value: '3000' } })
+    fireEvent.change(screen.getByLabelText('Set a limit for the day'), {
+      target: { value: '3000' },
+    })
     expect(screen.queryByTestId('daily-locks-today')).toBeNull() // the sandbox's loss is not Live's
-    fireEvent.change(screen.getByLabelText('Set a limit for the day'), { target: { value: '2000' } })
+    fireEvent.change(screen.getByLabelText('Set a limit for the day'), {
+      target: { value: '2000' },
+    })
     expect(screen.getByTestId('daily-locks-today')).toHaveTextContent(locksTodayWords(2500))
-    fireEvent.change(screen.getByLabelText('Set a limit for the day'), { target: { value: '3000' } })
+    fireEvent.change(screen.getByLabelText('Set a limit for the day'), {
+      target: { value: '3000' },
+    })
     fireEvent.click(screen.getByRole('button', { name: 'Turn the Live daily limit on' }))
     await waitFor(() =>
       expect(saveSettings).toHaveBeenCalledWith({ live_daily_loss_limit: 3000 }, undefined)

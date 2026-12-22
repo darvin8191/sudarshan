@@ -522,9 +522,12 @@ describe('Live Cancel all’s toast says what it left working (v0.25.0)', () => 
       note,
     }
     expect(cancelAllToast(answer)).toEqual({ text: `1 order cancelled. ${note}`, style: 'warning' })
-    expect(cancelAllToast({ ...answer, canceled_orders: [], failed_cancellations: ['A1'] })).toEqual(
-      { text: `No order was cancelled: 1 could not be. Check Orders for it. ${note}`, style: 'error' }
-    )
+    expect(
+      cancelAllToast({ ...answer, canceled_orders: [], failed_cancellations: ['A1'] })
+    ).toEqual({
+      text: `No order was cancelled: 1 could not be. Check Orders for it. ${note}`,
+      style: 'error',
+    })
   })
 
   it('gives each refusal’s reason once, without its code, and still counts', () => {
