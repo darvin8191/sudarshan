@@ -115,6 +115,12 @@ export interface LiveCheck {
   sentence: string
 }
 
+export interface DeletedStrategy {
+  id: number
+  name: string
+  deleted_ms: number
+}
+
 export interface HeldBook {
   quantity: number
   average_price: number
@@ -174,6 +180,11 @@ export interface TokenRequest {
   version: number
 }
 
+export interface DeleteRequest {
+  id: number
+  version: number
+}
+
 export interface CheckRequest {
   id: number
   message: string
@@ -188,6 +199,7 @@ export interface ListAnswer {
   kill_switch_on: boolean
   notes: string[]
   strategies: Strategy[]
+  deleted: DeletedStrategy[]
 }
 
 export interface OneAnswer {
@@ -202,6 +214,11 @@ export interface CreateAnswer {
   token: string
   link_path: string
   messages: AlertMessages
+}
+
+export interface DeleteAnswer {
+  status: 'success'
+  message: string
 }
 
 export interface AlertsAnswer {
@@ -245,6 +262,7 @@ export const AUTOMATION_ROUTES = {
   state: { method: 'POST', path: '/sudarshan/automation/api/state' }, // OneAnswer
   mode: { method: 'POST', path: '/sudarshan/automation/api/mode' }, // OneAnswer
   token: { method: 'POST', path: '/sudarshan/automation/api/token' }, // CreateAnswer
+  delete: { method: 'POST', path: '/sudarshan/automation/api/delete' }, // DeleteAnswer
   alerts: { method: 'GET', path: '/sudarshan/automation/api/alerts' }, // AlertsAnswer
   check: { method: 'POST', path: '/sudarshan/automation/api/check' }, // CheckAnswer
   others: { method: 'GET', path: '/sudarshan/automation/api/others' }, // OthersAnswer

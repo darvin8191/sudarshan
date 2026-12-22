@@ -2,7 +2,7 @@
 // sentence (contract.clean), so nothing here decides what a strategy may be. A strategy is born
 // in the Sandbox and Stopped; while it holds a position only its name and limits can change.
 import { useQueryClient } from '@tanstack/react-query'
-import { Loader2, TriangleAlert } from 'lucide-react'
+import { Loader2, Trash2, TriangleAlert } from 'lucide-react'
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -198,12 +198,15 @@ export function StrategySheet({
   onClose,
   strategy,
   onCreated,
+  onDelete,
 }: {
   open: boolean
   onClose: () => void
   /** The strategy to edit; none for a new one. */
   strategy: Strategy | null
   onCreated: (answer: CreateAnswer) => void
+  /** Ask whether to delete the strategy being edited. */
+  onDelete: () => void
 }) {
   const queryClient = useQueryClient()
   const [draft, setDraft] = useState<Draft>(BLANK)
@@ -480,6 +483,19 @@ export function StrategySheet({
           {sending && <Loader2 aria-hidden="true" className="size-5 animate-spin" />}
           {strategy ? 'Save' : 'Create strategy'}
         </Button>
+        {strategy && (
+          <Button
+            type="button"
+            variant="outline"
+            className="h-12 text-[color:var(--down)]"
+            aria-haspopup="dialog"
+            disabled={sending}
+            onClick={onDelete}
+          >
+            <Trash2 aria-hidden="true" className="size-5" />
+            Delete this strategy
+          </Button>
+        )}
       </form>
     </BottomSheet>
   )

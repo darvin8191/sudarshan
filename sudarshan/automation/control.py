@@ -20,7 +20,7 @@ from utils.logging import get_logger
 from . import contract, flag, messages, rules, symbols, words
 from . import model as m
 from .desk import Desk
-from .intake import LOCK_WAIT_S, LOCKS, local_sender_seen_ms
+from .intake import LOCK_WAIT_S, LOCKS, local_sender_seen_ms, settle
 from .store import AutomationStore, Conflict, Missing, Taken, shared
 
 logger = get_logger(__name__)
@@ -241,7 +241,10 @@ def create(
     try:
         columns = contract.clean(form)
         if store.count() >= contract.STRATEGIES_MOST:
-            raise contract.Refused(f"You can have at most {contract.STRATEGIES_MOST} strategies.")
+            raise contract.Refused(
+                f"You can have at most {contract.STRATEGIES_MOST} strategies. Delete one you no "
+                "longer use first: Edit, then Delete."
+            )
         return store.create(columns)
     except contract.Refused as refused:
         raise Refused(str(refused), 400) from refused
@@ -295,6 +298,72 @@ def update(
             raise Refused(str(refused), 400) from refused
 
     return _write(strategy_id, change, store)
+
+
+def _in_the_way(
+    strategy: m.Strategy, state: m.State, desk: Desk, store: AutomationStore
+) -> str | None:
+    """Why a strategy cannot be deleted now, or ``None``: the position its note names is open, or an
+    order it sent today may still open one. The book decides, not the note: a position closed by
+    hand stays on the note until the next alert."""
+    name, symbol = strategy.name, state.held_symbol
+    if not symbol:
+        return None
+    api_key, analyze = desk.api_key(), strategy.mode != m.LIVE
+    quantity = (
+        desk.held_quantity(state.held_exchange, symbol, strategy.product, api_key, analyze)
+        if api_key
+        else None
+    )
+    if quantity is None:
+        return words.delete_unread(name)
+    if quantity:
+        return words.delete_holds(name, symbol, state.held_side or "", strategy.mode)
+    entry, today = store.last_entry(strategy.id), symbols.india_date(int(desk.now() * 1000))
+    if entry is None or symbols.india_date(entry["received_ms"]) < today:
+        return None  # an order ends with its day, so nothing of an earlier one can still fill
+    order_id = entry["order_id"]
+    working = desk.order_working(order_id, api_key, analyze) if order_id else None
+    if working is None:
+        return words.delete_unsure(name, symbol)
+    return words.delete_working(name, symbol) if working else None
+
+
+def delete(
+    strategy_id: int,
+    version: int,
+    surface: str,
+    *,
+    desk: Desk | None = None,
+    store: AutomationStore | None = None,
+) -> str:
+    """Take a strategy away for good, and return what the owner reads. Holding its lock.
+
+    An alert being handled finishes first, and is then seen here; one that waited for the lock finds
+    a link nobody holds. Refused while the strategy holds a position, or while what an earlier order
+    of its did is not known: with the strategy gone, no alert would ever close that position. Its
+    alert log is kept.
+    """
+    desk, store = desk or Desk(), store or shared()
+
+    def change() -> m.Strategy:
+        before = store.strategy(strategy_id)
+        if before is None:
+            raise Missing(strategy_id)
+        # An answer that was never written is settled from the books first, as the next alert would.
+        if settle(strategy_id, desk, store, before):
+            raise Refused(words.delete_unread(before.name))
+        state = _state_today(before, store.state(strategy_id), desk, store)
+        why = _in_the_way(before, state, desk, store)
+        if why:
+            raise Refused(why)
+        store.delete(strategy_id, version, int(desk.now() * 1000))
+        return replace(before, state=m.STOPPED)
+
+    gone = _write(strategy_id, change, store)
+    said = words.deleted(gone.name)
+    _said(desk, gone, f"{said} Changed from {surface}.", "deleted")
+    return said
 
 
 CLAIMED_STALE_MS = 180_000
@@ -399,6 +468,7 @@ def listing(*, desk: Desk | None = None, store: AutomationStore | None = None) -
             view(strategy, store, now_ms, desk.trading_day, desk.held_book)
             for strategy in store.strategies()
         ],
+        "deleted": store.deleted(),
     }
 
 

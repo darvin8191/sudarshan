@@ -66,6 +66,7 @@ def render() -> str:
         "AlertLine": c.ALERT,
         "SandboxRecord": c.RECORD,
         "LiveCheck": c.LIVE_CHECK,
+        "DeletedStrategy": c.DELETED,
         "HeldBook": c.HELD_BOOK,
         "AlertMessages": c.ALERT_MESSAGES,
         "OtherAutomation": c.OTHER,

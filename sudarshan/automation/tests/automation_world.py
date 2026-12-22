@@ -92,6 +92,7 @@ class FakeDesk:
         self.book_reads: list[tuple] = []  # every read of what the account holds (M2)
         self.held_book_reads: list[tuple] = []  # every read of a card's book row (GA10.4)
         self.books_unreadable = False
+        self.working: dict[str, bool | None] = {}  # an order that can still fill; ended otherwise
         self.placed: list[dict[str, Any]] = []
         self.script: list[Any] = []  # answers to give next, before the book is asked
         self.delay = 0.0
@@ -239,6 +240,10 @@ class FakeDesk:
         if self.books_unreadable:
             return None
         return self.positions.get((analyze, exchange, symbol, product), 0)
+
+    def order_working(self, order_id, api_key, analyze) -> bool | None:
+        assert api_key == self.key
+        return None if self.books_unreadable else self.working.get(order_id, False)
 
     def held_book(self, mode, exchange, symbol, product) -> dict[str, Any] | None:
         """The card's book row (GA10.4): what ``positions`` holds, at an average of 25,000."""

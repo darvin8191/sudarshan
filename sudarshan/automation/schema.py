@@ -2,7 +2,12 @@
 
 Schema 2 (v0.26.0) adds what the market's hours need to ``auto_state``: ``unsent_target``,
 ``unsent_ms`` and ``told_closed_ms``, all null until an alert comes while its exchange is closed; and
-to ``auto_strategy`` ``set_ms``, when what the strategy trades was last changed.
+to ``auto_strategy`` ``set_ms``, when what the strategy trades was last changed, and ``deleted_ms``
+with ``deleted_name`` for one the owner deleted.
+
+A deleted strategy keeps its row, so its alert lines keep their strategy and its id is never given
+to another. The row is Stopped, its link's token is nobody's, and it gives up its name (``#3``, which
+no form can save); the store hands it to no reader but the list of deleted ones.
 
 A file of its own, so no upstream table changes and a rebase never meets it, and in ``db/`` so the
 deploy's backup loop copies it with OpenAlgo's databases. ``SUDARSHAN_AUTOMATION_DB`` points
@@ -97,6 +102,8 @@ class StrategyRow(Base):
     created_ms = Column(BigInteger, nullable=False, server_default="0")
     updated_ms = Column(BigInteger, nullable=False, server_default="0")
     set_ms = Column(BigInteger)
+    deleted_ms = Column(BigInteger)
+    deleted_name = Column(String(40))
     version = Column(Integer, nullable=False, server_default="1")
 
     __table_args__ = (

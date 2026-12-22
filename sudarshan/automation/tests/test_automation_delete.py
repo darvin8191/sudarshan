@@ -1,0 +1,403 @@
+"""Deleting a strategy (M12.1, piece C6). ORDER PATH: with a strategy gone, nothing closes what it
+opened, so it goes only when its book shows nothing open and nothing of it can still fill.
+
+The two races are staged where they live: an alert that lands between the last check and the write
+of the delete, and a delete that lands while an alert's order is being placed.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+
+import pytest
+from automation_world import API_KEY, NOW, TV, FakeDesk, at, indicator_alert
+
+from sudarshan.automation import contract, control, flag, intake, readiness, telegram, words
+from sudarshan.automation import model as m
+from sudarshan.automation.desk import Desk
+from sudarshan.automation.schema import AlertRow, StrategyRow
+from sudarshan.automation.store import Missing, Taken, token_hash
+
+FORM = {"name": "ORB", "kind": "future", "underlying": "NIFTY", "product": "NRML", "lots": 1}
+NOV = "NIFTY24NOV26FUT"
+BOOK = (True, "NFO", NOV, "NRML")
+
+
+@pytest.fixture
+def desk():
+    return FakeDesk()
+
+
+@pytest.fixture(autouse=True)
+def _sandbox_stage(monkeypatch):
+    monkeypatch.setenv(flag.ENV, "sandbox")
+    intake._per_link.clear()
+    intake._refused.clear()
+    intake._unrecorded.clear()
+
+
+def make(store, state=m.ACTIVE, **change):
+    strategy, token = store.create(contract.clean({**FORM, **change}))
+    if state != m.STOPPED:
+        strategy = store.set_state(strategy.id, strategy.version, state)
+    return strategy, token
+
+
+def fire(store, desk, token, position="long", after=1.0):
+    desk.clock += after
+    return intake.handle(token, indicator_alert(position, desk.clock - 1), TV, desk, store)
+
+
+def delete(store, desk, strategy_id=1):
+    version = store.strategy(strategy_id).version
+    return control.delete(strategy_id, version, "the app", desk=desk, store=store)
+
+
+def refused(store, desk) -> str:
+    with pytest.raises(control.Refused) as why:
+        delete(store, desk)
+    assert why.value.status == 409 and store.strategy(1) is not None  # it is still there, whole
+    return str(why.value)
+
+
+# ---- what a delete does -------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("state", m.STATES)
+def test_a_strategy_that_never_traded_goes_and_its_log_stays(store, desk, state):
+    strategy, token = make(store, state)
+    fire(store, desk, token, "flat")
+    lines = store.alerts(strategy.id)
+    assert len(lines) == 1
+    said = delete(store, desk)
+    assert said == (
+        "ORB is deleted. Its alert link no longer works, so remove its alert in TradingView too. "
+        "Its log is kept."
+    )
+    assert store.strategies() == [] and store.count() == 0
+    assert store.strategy(1) is None and store.both(1) is None and store.by_token(token) is None
+    assert store.alerts(strategy.id) == lines
+    assert store.deleted() == [{"id": 1, "name": "ORB", "deleted_ms": int(desk.clock * 1000)}]
+    assert desk.told[-1] == (1, "deleted", f"{said} Changed from the app.")
+    assert desk.emitted[-1]["name"] == "ORB" and desk.emitted[-1]["state"] == "stopped"
+
+
+def test_its_link_is_nobodys_and_an_alert_on_it_leaves_nothing(store, desk):
+    _, token = make(store)
+    delete(store, desk)
+    with store._session() as session:  # the row that is kept, whatever a later reader forgets
+        kept = session.get(StrategyRow, 1)
+        assert kept.token_sha256 != token_hash(token) and kept.token_tail == ""
+        assert (kept.state, kept.name, kept.deleted_name) == ("stopped", "#1", "ORB")
+    got = fire(store, desk, token)
+    assert (got.status, got.body) == intake.UNKNOWN and desk.placed == []
+    assert store.alerts() == [] and store.deleted() == []  # no line, so nothing to list either
+
+
+def test_its_name_its_contract_and_its_place_are_free_and_its_number_is_not(
+    store, desk, monkeypatch
+):
+    monkeypatch.setattr(contract, "STRATEGIES_MOST", 1)
+    _, token = make(store)
+    fire(store, desk, token, "flat")
+    with pytest.raises(
+        control.Refused, match="Delete one you no longer use first: Edit, then Delete."
+    ):
+        control.create({**FORM, "name": "Second"}, desk=desk, store=store)
+    delete(store, desk)
+    again, _ = control.create(FORM, desk=desk, store=store)  # the same name, the newest row gone
+    assert (again.id, again.name) == (2, "ORB")
+    assert store.set_state(2, 1, m.ACTIVE).state == m.ACTIVE  # the contract is free
+    # A number given twice would hand the new strategy the old one's log, claims and record.
+    assert store.alerts(2) == [] and store.record(2, 0)["verdicts"] == {}
+    assert [gone["id"] for gone in store.deleted()] == [1]
+
+
+def test_the_contract_is_owned_until_the_delete(store, desk):
+    make(store)
+    second, _ = make(store, m.STOPPED, name="Second")
+    with pytest.raises(Taken):
+        store.set_state(second.id, second.version, m.ACTIVE)
+    delete(store, desk)
+    assert store.set_state(second.id, second.version, m.ACTIVE).state == m.ACTIVE
+
+
+def test_nothing_changes_or_reads_a_deleted_strategy(store, desk):
+    make(store)
+    version = store.strategy(1).version
+    delete(store, desk)
+    for change in (
+        lambda: control.switch(1, version, m.ACTIVE, "the app", desk=desk, store=store),
+        lambda: control.switch(1, None, m.ACTIVE, "Telegram", desk=desk, store=store),
+        lambda: control.set_mode(1, version, m.LIVE, "the app", desk=desk, store=store),
+        lambda: control.update(1, version, {"max_age_s": 60}, desk=desk, store=store),
+        lambda: control.new_link(1, version, "the app", desk=desk, store=store),
+        lambda: control.delete(1, version, "the app", desk=desk, store=store),
+    ):
+        with pytest.raises(control.Refused) as why:
+            change()
+        assert (str(why.value), why.value.status) == (words.NOT_FOUND, 404)
+    # and at the store itself, whatever version is named: the row that is kept can never trade
+    for version in (None, 1, 2, 3, 4):
+        with pytest.raises(Missing):
+            store.set_state(1, version, m.ACTIVE)
+    assert readiness.read(1, desk=desk, store=store) is None
+    assert intake.check(1, b"{}", desk, store)["sentence"] == words.NOT_FOUND
+    assert control.listing(desk=desk, store=store)["strategies"] == []
+
+
+def test_a_strategy_changed_on_another_screen_is_not_deleted(store, desk):
+    make(store)
+    with pytest.raises(control.Refused) as why:
+        control.delete(1, 1, "the app", desk=desk, store=store)  # started since: version 2
+    assert (str(why.value), why.value.status) == (words.CHANGED_ELSEWHERE, 409)
+    assert store.strategy(1).state == m.ACTIVE
+
+
+def test_a_deleted_strategys_log_goes_with_its_lines_after_ninety_days(store, desk):
+    _, token = make(store)
+    fire(store, desk, token, "flat")
+    delete(store, desk)
+    day = 86_400_000
+    store.prune(int(desk.clock * 1000) + 89 * day)
+    assert len(store.deleted()) == 1
+    store.prune(int(desk.clock * 1000) + 91 * day)
+    assert store.deleted() == [] and store.alerts(1) == []
+
+
+def test_telegrams_auto_no_longer_knows_it(store, desk):
+    make(store)
+    delete(store, desk)
+    assert telegram._find(store, "ORB") is None and "ORB" not in telegram.status_text(store)
+
+
+# ---- what holds a delete back -------------------------------------------------------------------
+
+
+def test_a_strategy_holding_a_position_stays_and_can_still_close_it(store, desk):
+    _, token = make(store)
+    assert fire(store, desk, token).verdict == "sent"
+    assert refused(store, desk) == (
+        "ORB was not deleted: it holds NIFTY 24 Nov FUT long in the Sandbox, and with ORB gone no "
+        "alert would close it. Close it in Positions first."
+    )
+    assert fire(store, desk, token, "flat").verdict == "sent" and desk.positions[BOOK] == 0
+    delete(store, desk)
+    assert store.strategies() == []
+
+
+def test_a_position_closed_by_hand_no_longer_holds_it_back(store, desk):
+    """The note stays until the next alert; the book says the position is gone."""
+    _, token = make(store)
+    fire(store, desk, token)
+    desk.positions[BOOK] = 0
+    assert store.state(1).held_symbol == NOV
+    delete(store, desk)
+    assert store.strategies() == []
+    assert desk.book_reads[-1] == BOOK
+
+
+def test_an_order_that_can_still_fill_holds_it_back(store, desk):
+    """Flat in the book, because the entry rests at its protected price: the fill would open a
+    position no alert closes."""
+    _, token = make(store)
+    fire(store, desk, token)
+    (order_id,) = [line["order_id"] for line in store.alerts(1)]
+    desk.positions[BOOK] = 0
+    desk.working[order_id] = True
+    assert refused(store, desk) == (
+        "ORB was not deleted: its order for NIFTY 24 Nov FUT is still open and could fill, and "
+        "with ORB gone no alert would close that position. Cancel it in Orders first."
+    )
+    desk.working[order_id] = None  # the order book does not say
+    assert (
+        "whether its last order for NIFTY 24 Nov FUT can still fill could not be read"
+        in refused(store, desk)
+    )
+    desk.clock = at("2026-11-17 09:20:00")  # an order ends with its day
+    delete(store, desk)
+    assert store.strategies() == []
+
+
+def test_an_exit_that_was_not_confirmed_does_not_once_the_book_is_flat(store, desk):
+    """The exit went through: the entry it closed is yesterday's, and an exit opens nothing."""
+    _, token = make(store)
+    fire(store, desk, token)
+    desk.clock = at("2026-11-17 10:00:00")
+    desk.script = [(False, {"status": "error", "message": "This order is not confirmed."}, 500)]
+    assert fire(store, desk, token, "flat").verdict == "not_confirmed"
+    assert store.state(1).held_symbol == NOV
+    desk.positions[BOOK] = 0
+    delete(store, desk)
+    assert store.strategies() == []
+
+
+def test_an_entry_that_was_not_confirmed_holds_it_back_for_the_day(store, desk):
+    _, token = make(store)
+    desk.script = [(False, {"status": "error", "message": "This order is not confirmed."}, 500)]
+    assert fire(store, desk, token).verdict == "not_confirmed"
+    assert store.state(1).held_symbol == NOV  # it may have gone, and no order id says which it is
+    assert "can still fill could not be read" in refused(store, desk)
+    desk.clock = at("2026-11-17 09:20:00")
+    delete(store, desk)
+
+
+@pytest.mark.parametrize("break_", ["books", "key"])
+def test_a_book_that_cannot_be_read_holds_it_back(store, desk, break_):
+    _, token = make(store)
+    fire(store, desk, token)
+    desk.positions[BOOK] = 0
+    if break_ == "books":
+        desk.books_unreadable = True
+    else:
+        desk.key = None
+    assert refused(store, desk) == (
+        "ORB was not deleted: whether its position is closed could not be read just now. Look at "
+        "Positions, and try again in a minute."
+    )
+
+
+def test_yesterdays_intraday_position_does_not_hold_it_back(store, desk):
+    _, token = make(store, product="MIS")
+    fire(store, desk, token)
+    desk.clock = at("2026-11-17 09:20:00")
+    desk.books_unreadable = True  # not asked: an intraday position does not outlive its day
+    delete(store, desk)
+    assert store.strategies() == []
+
+
+def test_a_live_strategy_is_judged_on_upstoxs_book(store, desk):
+    strategy, _ = make(store)
+    store.set_mode(1, strategy.version, m.LIVE)
+    store.write_state(1, {"held_exchange": "NFO", "held_symbol": NOV, "held_side": "long",
+                          "held_since_ms": int(NOW * 1000), "last_target": 1})  # fmt: skip
+    desk.positions[(False, "NFO", NOV, "NRML")] = 65
+    assert "it holds NIFTY 24 Nov FUT long at Upstox" in refused(store, desk)
+    desk.positions[(False, "NFO", NOV, "NRML")] = 0
+    delete(store, desk)
+    assert desk.book_reads[-1] == (False, "NFO", NOV, "NRML")
+
+
+def lost_answer(store, desk) -> None:
+    """An alert's row as a server that stopped mid-order leaves it: claimed, its order's answer
+    never written, and the state's note without the order."""
+    with store._session() as session:
+        session.add(AlertRow(
+            strategy_id=1, received_ms=int(desk.clock * 1000), claim="lost", verdict="claimed",
+            sentence="", exchange="NFO", symbol=NOV, action="BUY", quantity=65, target=1,
+            mode="sandbox",
+        ))  # fmt: skip
+        session.commit()
+
+
+def test_an_order_whose_answer_was_lost_is_settled_from_the_book_first(store, desk):
+    make(store)
+    lost_answer(store, desk)
+    desk.positions[BOOK] = 65  # it went through
+    assert "it holds NIFTY 24 Nov FUT long in the Sandbox" in refused(store, desk)
+    assert store.unsettled(1) == [] and store.state(1).held_symbol == NOV  # and is on record now
+
+
+def test_an_order_whose_answer_was_lost_with_the_book_unread_holds_it_back(store, desk):
+    make(store)
+    lost_answer(store, desk)
+    desk.books_unreadable = True
+    assert "could not be read just now" in refused(store, desk)
+    desk.books_unreadable = False
+    assert desk.positions == {}  # it never went
+    delete(store, desk)
+    assert store.strategies() == []
+
+
+# ---- the two races ------------------------------------------------------------------------------
+
+
+def test_an_alert_that_lands_at_the_write_of_the_delete_sends_nothing(store, desk, monkeypatch):
+    """The competing alert has read its link and waits for the strategy's lock when the delete is
+    written. Without the lock it opened a position for a strategy that was gone."""
+    _, token = make(store)
+    write, landed = store.delete, {}
+
+    def with_an_alert(*args):
+        thread = threading.Thread(target=lambda: landed.update(got=fire(store, desk, token)))
+        thread.start()
+        time.sleep(0.5)  # long past its link's lookup: it is at the lock, or it has sent its order
+        landed.update(thread=thread, placed_before=list(desk.placed))
+        return write(*args)
+
+    monkeypatch.setattr(store, "delete", with_an_alert)
+    delete(store, desk)
+    landed["thread"].join(20)
+    assert landed["placed_before"] == [] and desk.placed == []
+    assert (landed["got"].status, landed["got"].body) == intake.UNKNOWN
+    assert store.strategies() == [] and store.alerts(1) == []
+
+
+def test_a_delete_pressed_while_an_alerts_order_is_placed_waits_and_is_refused(store, desk):
+    _, token = make(store)
+    version, landed = store.strategy(1).version, {}
+
+    def press():
+        try:
+            landed["said"] = control.delete(1, version, "the app", desk=desk, store=store)
+        except control.Refused as why:
+            landed["why"] = str(why)
+
+    def before_place(order):
+        landed["thread"] = threading.Thread(target=press)
+        landed["thread"].start()
+        time.sleep(0.5)
+        assert "said" not in landed and "why" not in landed  # it waits for the order's answer
+
+    desk.before_place = before_place
+    assert fire(store, desk, token).verdict == "sent"
+    landed["thread"].join(20)
+    assert "it holds NIFTY 24 Nov FUT long in the Sandbox" in landed["why"]
+    assert store.strategy(1) is not None and store.state(1).held_symbol == NOV
+
+
+# ---- the real desk's read of one order ----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("status", "working"),
+    [("open", True), ("trigger pending", True), ("complete", False), ("rejected", False),
+     ("cancelled", False)],
+)  # fmt: skip
+def test_the_sandboxs_order_book_says_whether_an_order_can_fill(status, working):
+    from database import sandbox_db
+
+    sandbox_db.Base.metadata.create_all(sandbox_db.engine)
+    try:
+        sandbox_db.db_session.add(sandbox_db.SandboxOrders(
+            orderid="D1", user_id="owner-delete", symbol=NOV, exchange="NFO", action="BUY",
+            quantity=65, price_type="MARKET", product="NRML", order_status=status, pending_quantity=0,
+        ))  # fmt: skip
+        sandbox_db.db_session.commit()
+        assert Desk().order_working("D1", API_KEY, True) is working
+        assert Desk().order_working("D2", API_KEY, True) is None  # not in the book
+    finally:
+        sandbox_db.SandboxOrders.query.filter_by(user_id="owner-delete").delete()
+        sandbox_db.db_session.commit()
+        sandbox_db.db_session.remove()
+
+
+def test_upstoxs_order_book_says_whether_an_order_can_fill(monkeypatch):
+    import broker.upstox.api.order_api as upstox
+
+    made, rows = Desk(), [
+        {"order_id": "U1", "status": "open"}, {"order_id": "U2", "status": "complete"},
+        {"order_id": "U3", "status": "after market order req received"},
+    ]  # fmt: skip
+    session = ["token", "upstox"]
+    monkeypatch.setattr(made, "broker_session", lambda api_key: tuple(session))
+    monkeypatch.setattr(upstox, "_read_order_rows", lambda token, limit: rows)
+    got = [made.order_working(f"U{n}", API_KEY, False) for n in (1, 2, 3, 4)]
+    assert got == [True, False, True, None]
+    monkeypatch.setattr(upstox, "_read_order_rows", lambda token, limit: None)
+    assert made.order_working("U1", API_KEY, False) is None
+    session[:] = [None, None]
+    assert made.order_working("U1", API_KEY, False) is None
+    monkeypatch.setattr(made, "broker_session", lambda api_key: 1 / 0)
+    assert made.order_working("U1", API_KEY, False) is None

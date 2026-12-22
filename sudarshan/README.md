@@ -1037,6 +1037,14 @@ positions and fills, and the risk guard all apply as they do to an order you pla
   - If the calendar cannot be read, an entry is refused with that reason and an exit goes.
 - **Sandbox or Live is the strategy's own**, never the app's mode or its order mode. Stopped or
   Active is one switch per strategy; `/auto` on Telegram shows and moves it.
+- **A strategy you no longer use can be deleted** (C6): Edit, then Delete this strategy, and one
+  question. Its link stops working at once (remove its alert in TradingView too), its name, its
+  contract and its place among the 50 are free, and its log can still be read under Deleted
+  strategies, as long as the log keeps a line of it. Its trades stay in the journal under its name,
+  so a new strategy of the same name shares them.
+  - It is not deleted while it holds a position, while an order it sent today could still fill, or
+    while that cannot be read: with the strategy gone, no alert would close the position. Positions
+    decides, not the strategy's own note, so one you closed by hand does not hold it back.
 - **An alert's own time is never trusted more than 5 s ahead of the server's clock.** New link,
   or Stop and then Start, begins the order of alerts again.
 - **If an order went and its result could not be recorded**, you are told at once on Telegram,

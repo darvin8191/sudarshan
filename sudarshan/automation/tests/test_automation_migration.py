@@ -120,12 +120,14 @@ def test_a_populated_file_forced_back_is_completed_and_keeps_its_rows(tmp_path):
 
 def test_a_file_of_v0_25_gains_this_releases_columns_and_keeps_its_rows(tmp_path):
     """Schema 1 to 2 (C6): three columns of ``auto_state``, null for a strategy that has had no
-    alert while the market was closed, and ``auto_strategy.set_ms``, null for one made before."""
+    alert while the market was closed, and of ``auto_strategy`` ``set_ms``, null for one made before,
+    and the two of a deleted one: null, so no strategy of an older file reads as deleted."""
     path = tmp_path / "sudarshan_automation.db"
     _populated(path)
     added = [
         ("auto_state", "unsent_target"), ("auto_state", "unsent_ms"),
         ("auto_state", "told_closed_ms"), ("auto_strategy", "set_ms"),
+        ("auto_strategy", "deleted_ms"), ("auto_strategy", "deleted_name"),
     ]  # fmt: skip
     with closing(sqlite3.connect(path)) as db, db:
         for table, column in added:
@@ -137,8 +139,10 @@ def test_a_file_of_v0_25_gains_this_releases_columns_and_keeps_its_rows(tmp_path
     with closing(sqlite3.connect(path)) as db, db:
         row = "SELECT last_target, alerts_today, unsent_target, unsent_ms, told_closed_ms FROM auto_state"
         assert db.execute(row).fetchall() == [(1, 7, None, None, None)]
-        kept = db.execute("SELECT name, state, set_ms FROM auto_strategy").fetchall()
-        assert kept == [("ORB", "active", None)]
+        kept = db.execute(
+            "SELECT name, state, set_ms, deleted_ms, deleted_name FROM auto_strategy"
+        ).fetchall()
+        assert kept == [("ORB", "active", None, None, None)]
     assert "Up to date. Nothing to do." in _run(path, "--status").stdout
 
 

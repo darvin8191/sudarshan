@@ -132,6 +132,16 @@ APP = textwrap.dedent(
             return jsonify(status="error", message=str(refused)), refused.status
         return jsonify(status="success", state=changed.state)
 
+    @app.route("/delete", methods=["POST"])
+    def delete():
+        from sudarshan.automation import control
+        sid = request.get_json()["id"]
+        try:
+            said = control.delete(sid, STORE.strategy(sid).version, "the app", desk=DESK, store=STORE)
+        except control.Refused as refused:
+            return jsonify(status="error", message=str(refused)), refused.status
+        return jsonify(status="success", message=said)
+
     @app.route("/seen")
     def seen():
         sid = int(request.args.get("id", 0))
@@ -472,6 +482,29 @@ def test_a_stop_and_an_alert_under_a_real_worker(server):
     server.alert(token, indicator_alert("short", server.now()))
     assert [a["verdict"] for a in server.seen(sid)["alerts"]] == ["sent", "stopped"]
     assert len(server.seen(sid)["placed"]) == 1  # nothing after the stop was answered
+
+
+def test_a_delete_and_an_alert_under_a_real_worker(server):
+    """The delete waits for the order being placed and is then refused, because the strategy holds
+    what that order opened; once it is closed the strategy goes, and its link is nobody's."""
+    sid, token = server.make()
+    server.json("/desk", {"delay": 1.0})
+    alert, out = _in_background(server.alert, token, indicator_alert("long", server.now()))
+    time.sleep(0.3)  # the alert holds the strategy's lock and its order is on its way
+    started = time.monotonic()
+    answer = server.json("/delete", {"id": sid})
+    waited = time.monotonic() - started
+    alert.join(10)
+    assert out["result"][0] == 200 and waited > 0.5
+    assert answer["status"] == "error" and "it holds NIFTY 24 Nov FUT long" in answer["message"]
+    server.json("/desk", {"delay": 0.0})
+    server.alert(token, indicator_alert("flat", server.now()))
+    assert server.json("/delete", {"id": sid})["status"] == "success"
+    status, body, _ = server.alert(token, indicator_alert("long", server.now()))
+    assert (status, body["message"]) == (404, "Not found")
+    seen = server.seen(sid)
+    assert [a["verdict"] for a in seen["alerts"]] == ["sent", "sent"] and len(seen["placed"]) == 2
+    assert seen["locks"] == 0
 
 
 def test_a_long_wait_for_the_strategys_lock(server):

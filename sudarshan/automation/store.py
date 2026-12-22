@@ -25,7 +25,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import delete, exists, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
@@ -46,6 +46,10 @@ SENTENCE_KEEP = 600
 #: strategy: a leaked link can add 60 lines a minute, and must not be able to fill the disk.
 KEEP_DAYS = 90
 KEEP_ROWS = 20_000
+#: The most deleted strategies the page lists. One whose last line has gone is not listed at all.
+DELETED_SHOWN = 50
+#: A strategy that was not deleted.
+_KEPT = StrategyRow.deleted_ms.is_(None)
 
 
 class Conflict(Exception):
@@ -53,7 +57,7 @@ class Conflict(Exception):
 
 
 class Missing(Exception):
-    """No such strategy."""
+    """No such strategy, or one that was deleted."""
 
 
 class Taken(Exception):
@@ -79,6 +83,13 @@ def token_hash(token: str) -> str:
 
 def _strategy(row: StrategyRow) -> m.Strategy:
     return m.from_row(m.Strategy, row)
+
+
+def _row(session, strategy_id: int) -> StrategyRow | None:
+    """A strategy's row, or ``None`` when there is none or it was deleted. Every read by id that is
+    not of the alert log goes through here."""
+    row = session.get(StrategyRow, strategy_id)
+    return None if row is None or row.deleted_ms is not None else row
 
 
 def _state(row: StateRow | None, strategy_id: int) -> m.State:
@@ -161,23 +172,24 @@ class AutomationStore:
 
     def count(self) -> int:
         with self._session() as session:
-            return session.scalar(select(func.count()).select_from(StrategyRow)) or 0
+            mine = select(func.count()).select_from(StrategyRow).where(_KEPT)
+            return session.scalar(mine) or 0
 
     def strategies(self) -> list[m.Strategy]:
         with self._session() as session:
-            rows = session.scalars(select(StrategyRow).order_by(StrategyRow.id)).all()
+            rows = session.scalars(select(StrategyRow).where(_KEPT).order_by(StrategyRow.id)).all()
             return [_strategy(row) for row in rows]
 
     def strategy(self, strategy_id: int) -> m.Strategy | None:
         with self._session() as session:
-            row = session.get(StrategyRow, strategy_id)
+            row = _row(session, strategy_id)
             return None if row is None else _strategy(row)
 
     def by_token(self, token: str) -> m.Strategy | None:
         """The strategy a link's token belongs to. The lookup is by hash; the token is not kept."""
         with self._session() as session:
             row = session.scalar(
-                select(StrategyRow).where(StrategyRow.token_sha256 == token_hash(token))
+                select(StrategyRow).where(StrategyRow.token_sha256 == token_hash(token), _KEPT)
             )
             return None if row is None else _strategy(row)
 
@@ -188,7 +200,7 @@ class AutomationStore:
     def both(self, strategy_id: int) -> tuple[m.Strategy, m.State] | None:
         """The strategy and its state in one read."""
         with self._session() as session:
-            row = session.get(StrategyRow, strategy_id)
+            row = _row(session, strategy_id)
             if row is None:
                 return None
             return _strategy(row), _state(session.get(StateRow, strategy_id), strategy_id)
@@ -197,7 +209,7 @@ class AutomationStore:
         """One versioned update. ``version`` None writes whatever version is there (the intake's
         own changes, made under the strategy's lock)."""
         with self._session() as session:
-            where = [StrategyRow.id == strategy_id]
+            where = [StrategyRow.id == strategy_id, _KEPT]
             if version is not None:
                 where.append(StrategyRow.version == version)
             try:
@@ -211,7 +223,7 @@ class AutomationStore:
                 session.rollback()
                 raise self._why_refused(strategy_id, values, exc) from exc
             row = session.get(StrategyRow, strategy_id)
-            if row is None:
+            if row is None or (done.rowcount != 1 and row.deleted_ms is not None):
                 raise Missing(strategy_id)
             if done.rowcount != 1:
                 raise Conflict(strategy_id)
@@ -271,6 +283,53 @@ class AutomationStore:
         )
         return strategy, token
 
+    def delete(self, strategy_id: int, version: int, at_ms: int) -> None:
+        """Take a strategy away and keep its alert lines, in one write: Stopped, its link nobody's,
+        its name and its contract free for another. Call it holding the strategy's lock."""
+        self._write(
+            strategy_id,
+            version,
+            {
+                "deleted_ms": at_ms,
+                "deleted_name": StrategyRow.name,  # the row's own, read by the same statement
+                "name": f"#{strategy_id}",
+                "state": m.STOPPED,
+                "stopped_why": "deleted",
+                "token_sha256": token_hash(new_token()),  # of a token nobody was given
+                "token_tail": "",
+            },
+        )
+
+    def last_entry(self, strategy_id: int) -> dict[str, Any] | None:
+        """The strategy's newest alert whose order opened, added or turned, or may have: when it
+        came and its order's id, ``None`` when the answer was not confirmed."""
+        with self._session() as session:
+            row = session.execute(
+                select(AlertRow.received_ms, AlertRow.order_id)
+                .where(
+                    AlertRow.strategy_id == strategy_id,
+                    AlertRow.target != 0,
+                    AlertRow.verdict.in_(("sent", "not_confirmed")),
+                )
+                .order_by(AlertRow.id.desc())
+                .limit(1)
+            ).first()
+            return None if row is None else {"received_ms": row[0], "order_id": row[1]}
+
+    def deleted(self, limit: int = DELETED_SHOWN) -> list[dict[str, Any]]:
+        """Deleted strategies that still have lines in the log, newest first."""
+        with self._session() as session:
+            rows = session.execute(
+                select(StrategyRow.id, StrategyRow.deleted_name, StrategyRow.deleted_ms)
+                .where(
+                    StrategyRow.deleted_ms.is_not(None),
+                    exists().where(AlertRow.strategy_id == StrategyRow.id),
+                )
+                .order_by(StrategyRow.deleted_ms.desc(), StrategyRow.id.desc())
+                .limit(limit)
+            ).all()
+            return [{"id": id_, "name": name, "deleted_ms": at} for id_, name, at in rows]
+
     # -- alerts -------------------------------------------------------------------------------
 
     def claim_alert(
@@ -291,7 +350,7 @@ class AutomationStore:
         gone, or when ``token`` is given and is no longer its link's.
         """
         with self._session() as session:
-            row = session.get(StrategyRow, strategy_id)
+            row = _row(session, strategy_id)
             if row is None or (token is not None and row.token_sha256 != token_hash(token)):
                 return None
             state_row = session.get(StateRow, strategy_id)

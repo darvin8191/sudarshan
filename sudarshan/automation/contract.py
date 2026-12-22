@@ -45,6 +45,7 @@ ROUTES = (
     ("POST", "/state", "StateRequest", "OneAnswer", "write"),
     ("POST", "/mode", "ModeRequest", "OneAnswer", "write"),
     ("POST", "/token", "TokenRequest", "CreateAnswer", "write"),
+    ("POST", "/delete", "DeleteRequest", "DeleteAnswer", "write"),
     ("GET", "/alerts", "strategy, before", "AlertsAnswer", "read"),
     ("POST", "/check", "CheckRequest", "CheckAnswer", "read"),
     ("GET", "/others", "", "OthersAnswer", "read"),
@@ -168,6 +169,8 @@ RECORD = {
 }
 #: One thing a sound decision looks at. ``ok`` false: still missing, or in the way.
 LIVE_CHECK = {"key": "string", "ok": "boolean", "sentence": "string"}
+#: A strategy the owner deleted, as long as the alert log has lines of it.
+DELETED = {"id": "number", "name": "string", "deleted_ms": "number"}
 EVENT_FIELDS = {
     "kind": "'alert' | 'strategy'",
     "strategy_id": "number",
@@ -188,6 +191,7 @@ ANSWERS = {
         "kill_switch_on": "boolean",
         "notes": "string[]",  # sentences for the top of the page (a set-up fault the owner can fix)
         "strategies": "Strategy[]",
+        "deleted": "DeletedStrategy[]",  # newest first; their log can still be read
     },
     "OneAnswer": {"status": "'success'", "strategy": "Strategy", "messages": "AlertMessages"},
     "CreateAnswer": {
@@ -197,6 +201,7 @@ ANSWERS = {
         "link_path": "string",
         "messages": "AlertMessages",
     },
+    "DeleteAnswer": {"status": "'success'", "message": "string"},
     "AlertsAnswer": {"status": "'success'", "alerts": "AlertLine[]", "more": "boolean"},
     "CheckAnswer": {
         "status": "'success'",
@@ -225,6 +230,7 @@ REQUESTS = {
     },
     "ModeRequest": {"id": "number", "version": "number", "mode": "Mode", "phrase?": "string"},
     "TokenRequest": {"id": "number", "version": "number"},
+    "DeleteRequest": {"id": "number", "version": "number"},
     "CheckRequest": {"id": "number", "message": "string"},
 }
 ALERT_MESSAGES = {"strategy": "string", "indicator": "string", "condition": "string[]"}

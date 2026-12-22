@@ -76,6 +76,7 @@ export function listOf(strategies: Strategy[], over: Partial<ListAnswer> = {}): 
     kill_switch_on: false,
     notes: [],
     strategies,
+    deleted: [],
     ...over,
   }
 }

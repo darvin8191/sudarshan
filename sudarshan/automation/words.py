@@ -807,6 +807,45 @@ def new_link(name: str, surface: str) -> str:
     return f"{name} has a new alert link. The old one no longer works. Changed from {surface}."
 
 
+def deleted(name: str) -> str:
+    return (
+        f"{name} is deleted. Its alert link no longer works, so remove its alert in TradingView "
+        "too. Its log is kept."
+    )
+
+
+def delete_holds(name: str, symbol: str, side_: str, mode: str) -> str:
+    """Why a strategy with an open position stays: no alert would ever close it."""
+    where = "at Upstox" if mode == m.LIVE else "in the Sandbox"
+    return (
+        f"{name} was not deleted: it holds {contract_name(symbol)} {side_} {where}, and with "
+        f"{name} gone no alert would close it. Close it in Positions first."
+    )
+
+
+def delete_unread(name: str) -> str:
+    return (
+        f"{name} was not deleted: whether its position is closed could not be read just now. Look "
+        "at Positions, and try again in a minute."
+    )
+
+
+def delete_working(name: str, symbol: str) -> str:
+    """Its last order has not filled: a fill after the delete would be a position nobody closes."""
+    return (
+        f"{name} was not deleted: its order for {contract_name(symbol)} is still open and could "
+        f"fill, and with {name} gone no alert would close that position. Cancel it in Orders first."
+    )
+
+
+def delete_unsure(name: str, symbol: str) -> str:
+    return (
+        f"{name} was not deleted: whether its last order for {contract_name(symbol)} can still fill "
+        "could not be read. Check Orders and Positions, then try again. From tomorrow it can be "
+        "deleted: an order ends with its day."
+    )
+
+
 def contract_taken(name: str, other: str) -> str:
     return (
         f"{name} was not started: {other} already trades the same contract and product. Two "

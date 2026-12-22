@@ -42,6 +42,7 @@ ROUTES = [
     ("post", f"{API}/state", {"id": 1, "version": 1, "state": "active"}),
     ("post", f"{API}/mode", {"id": 1, "version": 1, "mode": "live", "phrase": "STOP"}),
     ("post", f"{API}/token", {"id": 1, "version": 1}),
+    ("post", f"{API}/delete", {"id": 1, "version": 1}),
     ("get", f"{API}/alerts", None),
     ("post", f"{API}/check", {"id": 1, "message": "{}"}),
     ("get", f"{API}/others", None),
@@ -126,7 +127,7 @@ def test_every_route_that_is_not_a_get_is_in_write_routes():
                     if methods - {"GET"} and node.name != "alert":
                         found.add(node.name)
     listed = {path.rsplit("/", 1)[1] for _method, path in routes.WRITE_ROUTES}
-    assert found == {f"api_{name}" for name in listed} and len(listed) == 6
+    assert found == {f"api_{name}" for name in listed} and len(listed) == 7
     assert {(method, API + path) for method, path, *_ in contract.ROUTES} >= set(
         routes.WRITE_ROUTES
     )
@@ -192,9 +193,8 @@ def test_at_most_fifty_strategies(client, store, monkeypatch):
     make(client)
     make(client, name="Second")
     third = owner(client, "post", f"{API}/create", {**FORM, "name": "Third"})
-    assert (
-        third.status_code == 400
-        and third.get_json()["message"] == "You can have at most 2 strategies."
+    assert third.status_code == 400 and third.get_json()["message"] == (
+        "You can have at most 2 strategies. Delete one you no longer use first: Edit, then Delete."
     )
 
 
@@ -277,6 +277,54 @@ def test_while_a_position_is_held_only_the_name_and_the_limits_change(client, st
     )  # fmt: skip
     assert ok.status_code == 200 and ok.get_json()["strategy"]["name"] == "ORB 5m"
     assert ok.get_json()["strategy"]["held_symbol"] == "NIFTY24NOV26FUT"
+
+
+def test_a_strategy_is_deleted_once_and_its_log_can_still_be_read(client, store, desk):
+    """The page's whole path: refused while it holds a position, then gone from the list, with its
+    log under its old name."""
+    made = make(client)
+    owner(client, "post", f"{API}/state", {"id": 1, "version": 1, "state": "active"})
+    intake.handle(made["token"], indicator_alert("long", NOW - 1), TV, desk, store)
+    version = store.strategy(1).version
+    held = owner(client, "post", f"{API}/delete", {"id": 1, "version": version})
+    assert held.status_code == 409
+    assert held.get_json()["message"].startswith("ORB was not deleted: it holds NIFTY 24 Nov FUT")
+    assert owner(client, "get", f"{API}/list").get_json()["deleted"] == []
+    desk.clock += 60
+    intake.handle(made["token"], indicator_alert("flat", desk.clock - 1), TV, desk, store)
+    gone = owner(client, "post", f"{API}/delete", {"id": 1, "version": version})
+    assert gone.status_code == 200 and set(gone.get_json()) == set(contract.ANSWERS["DeleteAnswer"])
+    assert gone.get_json()["message"].startswith("ORB is deleted.")
+    listing = owner(client, "get", f"{API}/list").get_json()
+    assert listing["strategies"] == []
+    (kept,) = listing["deleted"]
+    assert set(kept) == set(contract.DELETED) and (kept["id"], kept["name"]) == (1, "ORB")
+    log = owner(client, "get", f"{API}/alerts?strategy=1").get_json()["alerts"]
+    assert [line["verdict"] for line in log] == ["sent", "sent"]
+    again = owner(client, "post", f"{API}/delete", {"id": 1, "version": version + 1})
+    assert (again.status_code, again.get_json()["message"]) == (404, words.NOT_FOUND)
+    assert owner(client, "get", f"{API}/one?id=1").status_code == 404
+
+
+def test_a_deleted_strategys_unfinished_line_still_names_it(client, store, desk):
+    make(client)
+    store.note_alert(1, received_ms=int(NOW * 1000) - 600_000, verdict="claimed", sentence="")
+    desk.books_unreadable = True  # settled as not confirmed long ago would name it too
+    version = store.strategy(1).version
+    store.delete(1, version, int(NOW * 1000))
+    (line,) = owner(client, "get", f"{API}/alerts").get_json()["alerts"]
+    assert line["verdict"] == "not_confirmed" and "ORB" in line["sentence"]
+    assert "#1" not in line["sentence"]
+
+
+@pytest.mark.parametrize(
+    "body", [{}, {"id": 1}, {"version": 1}, {"id": "1", "version": 1}, {"id": True, "version": 1}]
+)
+def test_a_delete_that_names_no_strategy_and_version_changes_nothing(client, store, body):
+    make(client)
+    refused = owner(client, "post", f"{API}/delete", body)
+    assert (refused.status_code, refused.get_json()["message"]) == (400, words.CHANGED_ELSEWHERE)
+    assert store.count() == 1
 
 
 # ---- the switch ---------------------------------------------------------------------------------

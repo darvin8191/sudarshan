@@ -447,6 +447,31 @@ class Desk:
             logger.exception("Automation: the position could not be read")
             return None
 
+    def order_working(self, order_id: str, api_key: str, analyze: bool) -> bool | None:
+        """Whether an order of today can still fill, in the book it went to: ``False`` once it is
+        complete, rejected or cancelled. ``None`` when the book could not be read or does not list
+        it. Only reads; asked when a strategy whose position reads as closed is deleted."""
+        from sudarshan.books import exit_guard
+
+        try:
+            if analyze:
+                from database.sandbox_db import SandboxOrders
+
+                row = SandboxOrders.query.filter_by(orderid=order_id).first()
+                status = None if row is None else row.order_status
+            else:
+                token, broker = self.broker_session(api_key)
+                if token is None or broker != "upstox":
+                    return None
+                import broker.upstox.api.order_api as upstox
+
+                rows = upstox._read_order_rows(token, exit_guard.EXIT_ORDERS_READ_S)
+                status = (upstox._order_statuses(rows) or {}).get(order_id)
+            return None if not status else status not in exit_guard.FINAL_STATUSES
+        except Exception:
+            logger.exception("Automation: an order's status could not be read")
+            return None
+
     def held_book(
         self, mode: str, exchange: str, symbol: str, product: str
     ) -> dict[str, Any] | None:

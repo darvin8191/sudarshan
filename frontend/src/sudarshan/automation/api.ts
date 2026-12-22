@@ -7,6 +7,7 @@ import {
   AUTOMATION_ROUTES,
   type CheckAnswer,
   type CreateAnswer,
+  type DeleteAnswer,
   type ListAnswer,
   type Mode,
   type OneAnswer,
@@ -98,6 +99,9 @@ export const automationApi = {
     ask<OneAnswer>(AUTOMATION_ROUTES.state, { id, version, state, ...(phrase && { phrase }) }),
   setMode: (id: number, version: number, mode: Mode, phrase?: string) =>
     ask<OneAnswer>(AUTOMATION_ROUTES.mode, { id, version, mode, ...(phrase && { phrase }) }),
+  /** Take a strategy away; its log is kept. Refused while it holds a position (C6). */
+  remove: (id: number, version: number) =>
+    ask<DeleteAnswer>(AUTOMATION_ROUTES.delete, { id, version }),
   /** One page of a strategy's alert lines, newest first; `before` is the last line's id. */
   alerts: (strategy: number, before?: number) =>
     read<AlertsAnswer>(AUTOMATION_ROUTES.alerts, { strategy, ...(before && { before }) }),

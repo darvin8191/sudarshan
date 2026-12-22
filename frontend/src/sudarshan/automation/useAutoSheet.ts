@@ -3,7 +3,7 @@
 import { useCallback } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
 
-const KINDS = ['new', 'edit', 'setup', 'log', 'switch', 'live'] as const
+const KINDS = ['new', 'edit', 'setup', 'log', 'switch', 'live', 'delete'] as const
 export type SheetKind = (typeof KINDS)[number]
 export interface AutoSheet {
   kind: SheetKind

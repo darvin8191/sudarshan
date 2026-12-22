@@ -5,10 +5,11 @@
  * the phrase: each whole and inside the sheet, every target 48 x 48, no sideways scroll, no
  * contrast finding. The second tap of a double tap does not close the step that opened under the
  * finger; three quick taps on Set to Live send one change; Back closes the step. The card says
- * what is left to do after an exit alert that came while the market was closed.
+ * what is left to do after an exit alert that came while the market was closed. Deleting a strategy,
+ * from Edit: the question whole, one change for three quick taps, and its log still there to read.
  *
- * Nothing reaches a server: every answer is a fixture here, and the one change it makes (a
- * strategy's mode) is answered by a fixture and counted. No order address is ever asked. The page's
+ * Nothing reaches a server: every answer is a fixture here, and the changes it makes (a
+ * strategy's mode, a delete) are answered by a fixture and counted. No order address is ever asked. The page's
  * clock is Monday 16 November 2026, 10:20 in India. Every name and figure is synthetic.
  *
  *   npx playwright test -c playwright.sd.config.ts e2e/sd-automation.spec.ts
@@ -146,12 +147,35 @@ const READY = {
   live_blocked_why: null,
 }
 
+const LINE = {
+  id: 7,
+  strategy_id: 1,
+  received_ms: NOW - 3_600_000,
+  fired_s: (NOW - 3_600_000) / 1000,
+  verdict: 'sent',
+  sentence: `${NAME}: exit sent for NIFTY 24 Nov FUT.`,
+  exchange: 'NFO',
+  symbol: FUTURE,
+  action: 'SELL',
+  quantity: 65,
+  target: 0,
+  mode: 'sandbox',
+  order_id: '26111600000001',
+  tv_delay_ms: 1200,
+  answer_ms: 310,
+}
+
 const routes = watchUnrouted()
 /** Every address that places, changes or cancels an order. */
 const ORDER_ADDRESSES = /(order|closeposition|close_position|close_all_positions)$/
-let caught = { outside: [] as string[], orders: [] as string[], modes: [] as unknown[] }
+let caught = {
+  outside: [] as string[],
+  orders: [] as string[],
+  modes: [] as unknown[],
+  deletes: [] as unknown[],
+}
 test.beforeEach(() => {
-  caught = { outside: [], orders: [], modes: [] }
+  caught = { outside: [], orders: [], modes: [], deletes: [] }
 })
 test.afterEach(() => {
   expect(caught.outside, 'a request to another host').toEqual([])
@@ -176,6 +200,7 @@ async function serve(page: Page, path: string, fixture: Fixture = {}) {
   )
   await routes.catchUnrouted(page)
   let strategies = fixture.strategies ?? [strategy()]
+  let deleted: unknown[] = []
   const list = () => ({
     status: 'success',
     stage: fixture.live ? 'on' : 'sandbox',
@@ -189,6 +214,7 @@ async function serve(page: Page, path: string, fixture: Fixture = {}) {
     kill_switch_on: false,
     notes: [],
     strategies,
+    deleted,
   })
   const answers: Record<string, unknown> = {
     '/auth/session-status': {
@@ -242,6 +268,21 @@ async function serve(page: Page, path: string, fixture: Fixture = {}) {
     strategies = [strategy({ mode: 'live', version: 4 })]
     return route.fulfill(json({ status: 'success', strategy: strategies[0], messages: {} }))
   })
+  await page.route('**/sudarshan/automation/api/delete', async (route) => {
+    caught.deletes.push(route.request().postDataJSON())
+    await fixture.hold
+    strategies = []
+    deleted = [{ id: 1, name: NAME, deleted_ms: NOW }]
+    return route.fulfill(
+      json({
+        status: 'success',
+        message: `${NAME} is deleted. Its alert link no longer works, so remove its alert in TradingView too. Its log is kept.`,
+      })
+    )
+  })
+  await page.route('**/sudarshan/automation/api/alerts**', (route) =>
+    route.fulfill(json({ status: 'success', alerts: [LINE], more: false }))
+  )
   await page.route(
     (url) => ORDER_ADDRESSES.test(url.pathname),
     (route) => {
@@ -355,6 +396,64 @@ for (const screen of [
       await expect(step).toHaveCount(0)
       expect(caught.modes).toEqual([{ id: 1, version: 3, mode: 'live', phrase: 'STOP' }])
       await expect(page.getByTestId('auto-mode')).toHaveText('Live')
+    })
+  })
+}
+
+for (const screen of [
+  { label: 'at 360 x 800', viewport: { width: 360, height: 800 }, text: 'usual' },
+  { label: 'at 320 x 640 with Larger text', viewport: { width: 320, height: 640 }, text: 'large' },
+] as const) {
+  test.describe(`deleting a strategy ${screen.label}`, () => {
+    test.use({ viewport: screen.viewport, hasTouch: true, isMobile: true })
+
+    test('Edit, the question, three quick taps, one delete, and its log can still be read', async ({
+      page,
+    }, info) => {
+      if (screen.text === 'large')
+        await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      let answer = () => {}
+      const hold = new Promise<void>((resolve) => {
+        answer = resolve
+      })
+      await serve(page, '/automation?sheet=edit&id=1', { hold })
+      const way = page.getByRole('button', { name: 'Delete this strategy' })
+      await page.clock.runFor(600) // the sheet's half second against a double tap
+      await way.scrollIntoViewIfNeeded()
+      await expect(way).toBeInViewport({ ratio: 0.99 })
+      await page.screenshot({ path: info.outputPath('edit-foot.png') })
+      await way.tap()
+      const asked = page.getByRole('dialog', { name: 'Delete this strategy?' })
+      await expect(asked.getByText(NAME, { exact: true })).toBeVisible()
+      await page.clock.runFor(600)
+      expect(await ticketCuts(asked), 'something cut').toEqual([])
+      expect(await smallTargets(asked), 'targets under 48 x 48').toEqual([])
+      expect(await sideways(page), 'sideways scroll').toBe(false)
+      await page.screenshot({ path: info.outputPath('question.png') })
+      const scan = await new AxeBuilder({ page })
+        .include('[role="dialog"]')
+        .withRules(['color-contrast', 'link-in-text-block'])
+        .analyze()
+      expect(scan.violations.map((each) => each.id)).toEqual([])
+      const button = asked.getByRole('button', { name: 'Delete it' })
+      const at = await button.boundingBox()
+      if (!at) throw new Error('the button is not on screen')
+      for (let taps = 0; taps < 3; taps += 1)
+        await page.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2)
+      await expect.poll(() => caught.deletes.length).toBe(1)
+      answer()
+      await expect(asked).toHaveCount(0)
+      await expect(page.getByTestId('auto-card-1')).toHaveCount(0)
+      expect(caught.deletes).toEqual([{ id: 1, version: 3 }])
+      expect(new URL(page.url()).search).toBe('')
+      const gone = page.getByRole('region', { name: 'Deleted strategies' }).getByRole('button')
+      await gone.scrollIntoViewIfNeeded()
+      expect((await gone.boundingBox())?.height).toBeGreaterThanOrEqual(47.5)
+      expect(await sideways(page), 'sideways scroll').toBe(false)
+      await page.screenshot({ path: info.outputPath('gone.png') })
+      await gone.tap()
+      const log = page.getByRole('dialog', { name: `Log: ${NAME}` })
+      await expect(log.getByText(LINE.sentence)).toBeVisible()
     })
   })
 }
