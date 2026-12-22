@@ -8,6 +8,7 @@ import {
   ClipboardList,
   Layers,
   LayoutDashboard,
+  ListFilter,
   type LucideIcon,
   Receipt,
   Settings,
@@ -62,6 +63,7 @@ export const familyMoreItems: FamilyNavItem[] = [
   { href: '/family/portfolio', label: 'Portfolio', word: 'menuPortfolio', icon: Briefcase },
   { href: '/family/chart', label: 'Chart', word: 'menuChart', icon: ChartLine, part: 'chart' },
   { href: '/family/chain', label: 'Option chain', word: 'menuChain', icon: Layers, part: 'chain' },
+  { href: '/family/scans', label: 'Scans', word: 'menuScans', icon: ListFilter, part: 'scans' },
   { href: '/family/settings', label: 'Settings', word: 'menuSettings', icon: Settings },
 ]
 

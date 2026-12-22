@@ -17,6 +17,7 @@ import {
   PARTS_UNREAD,
 } from './memberParts'
 import { SaidLine, SwitchRow, useOnce } from './parts'
+import { ScanSwitches } from './ScanSwitches'
 import { rowFor } from './shareRules'
 
 interface SwitchProps {
@@ -125,22 +126,30 @@ export function MemberSwitches({ card }: { card: MemberCard }) {
           {`${PARTS_UNREAD} ${shares.error.message}`}
         </p>
       ) : (
-        kinds.map((kind) => {
-          const parts = MEMBER_PARTS.filter((part) => part.kind === kind)
-          const group = GROUPS[kind]
-          if (!group) return parts.map((part) => <PartRow key={part.ref} {...switchOf(part)} />)
-          return (
-            <fieldset key={kind} className="flex flex-col gap-1 py-1.5">
-              <legend className="text-sm leading-none font-medium">{group.title}</legend>
-              <p className="text-[0.8125rem] text-[color:var(--text-tertiary)]">{group.line}</p>
-              <div className="flex flex-wrap gap-x-2">
-                {parts.map((part) => (
-                  <PartChip key={part.ref} {...switchOf(part)} />
-                ))}
-              </div>
-            </fieldset>
-          )
-        })
+        <>
+          {kinds.map((kind) => {
+            const parts = MEMBER_PARTS.filter((part) => part.kind === kind)
+            const group = GROUPS[kind]
+            if (!group) return parts.map((part) => <PartRow key={part.ref} {...switchOf(part)} />)
+            return (
+              <fieldset key={kind} className="flex flex-col gap-1 py-1.5">
+                <legend className="text-sm leading-none font-medium">{group.title}</legend>
+                <p className="text-[0.8125rem] text-[color:var(--text-tertiary)]">{group.line}</p>
+                <div className="flex flex-wrap gap-x-2">
+                  {parts.map((part) => (
+                    <PartChip key={part.ref} {...switchOf(part)} />
+                  ))}
+                </div>
+              </fieldset>
+            )
+          })}
+          <ScanSwitches
+            shares={shares.data ?? []}
+            memberId={card.id}
+            disabled={once.pending || shares.isPending}
+            onFlip={flip}
+          />
+        </>
       )}
     </section>
   )

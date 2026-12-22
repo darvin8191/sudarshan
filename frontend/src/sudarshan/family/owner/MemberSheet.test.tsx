@@ -22,6 +22,8 @@ vi.mock('../ownerApi', async () => ({
   ...(await vi.importActual<typeof import('../ownerApi')>('../ownerApi')),
   ownerApi: api,
 }))
+const screener = vi.hoisted(() => ({ state: vi.fn() }))
+vi.mock('@/sudarshan/screener/api', () => ({ screenerApi: screener }))
 const floors = vi.hoisted(() => ({ list: vi.fn(), floor: vi.fn(), set: vi.fn(), remove: vi.fn() }))
 vi.mock('./portfolioShares', async () => ({
   ...(await vi.importActual<typeof import('./portfolioShares')>('./portfolioShares')),
@@ -93,6 +95,7 @@ beforeEach(() => {
   for (const fn of [...Object.values(api), ...Object.values(floors)]) fn.mockReset()
   api.deviceList.mockResolvedValue([])
   api.shareList.mockResolvedValue([])
+  screener.state.mockResolvedValue({ enabled: true, screens: [] })
   floors.list.mockResolvedValue({ shares: [], privacy: [floorRow()] })
   floors.floor.mockImplementation(async (args: { version: number | null }) =>
     floorRow({ ...args, version: (args.version ?? 0) + 1 })

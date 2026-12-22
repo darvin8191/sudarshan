@@ -73,6 +73,7 @@ const FamilyWatchlist = lazy(() => import('@/sudarshan/family/pages/FamilyWatchl
 const FamilyPortfolio = lazy(() => import('@/sudarshan/family/pages/FamilyPortfolio'))
 const FamilyChart = lazy(() => import('@/sudarshan/family/pages/FamilyChart'))
 const FamilyChain = lazy(() => import('@/sudarshan/family/pages/FamilyChain'))
+const FamilyScans = lazy(() => import('@/sudarshan/family/pages/FamilyScans'))
 const FamilySettings = lazy(() => import('@/sudarshan/family/pages/FamilySettings'))
 const FamilyLogin = lazy(() => import('@/sudarshan/family/pages/FamilyLogin'))
 const FamilyJoin = lazy(() => import('@/sudarshan/family/pages/FamilyJoin'))
@@ -229,6 +230,7 @@ function App() {
                 <Route path="portfolio" element={<FamilyPortfolio />} />
                 <Route path="chart" element={<FamilyChart />} />
                 <Route path="chain" element={<FamilyChain />} />
+                <Route path="scans" element={<FamilyScans />} />
                 <Route path="settings" element={<FamilySettings />} />
               </Route>
               <Route path="/error" element={<ServerError />} />

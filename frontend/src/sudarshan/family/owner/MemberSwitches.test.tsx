@@ -11,11 +11,15 @@ vi.mock('../ownerApi', async () => ({
   ownerApi: api,
 }))
 
+const screener = vi.hoisted(() => ({ state: vi.fn() }))
+vi.mock('@/sudarshan/screener/api', () => ({ screenerApi: screener }))
+
 import { OwnerError } from '../ownerApi'
 import type { Share } from '../types'
 import { cardOf, shareOf } from './fixtures'
 import { MemberSwitches } from './MemberSwitches'
 import { MEMBER_PARTS, PARTS_NOTE } from './memberParts'
+import { SCANS_NONE, SCANS_UNREAD } from './ScanSwitches'
 
 function mount(shares: Share[] | Error = [], card = cardOf()) {
   let rows = shares instanceof Error ? [] : [...shares]
@@ -46,6 +50,7 @@ const ready = async () => waitFor(() => expect(screen.getAllByRole('switch')[0])
 
 beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset()
+  screener.state.mockReset().mockResolvedValue({ enabled: true, screens: [] })
 })
 
 describe('the parts a member can be given', () => {
@@ -99,5 +104,64 @@ describe('the parts a member can be given', () => {
     mount(new OwnerError('unavailable', 'The family service is not answering.'))
     expect(await screen.findByText(/could not be read just now/)).toBeTruthy()
     expect(screen.queryAllByRole('switch')).toHaveLength(0)
+  })
+})
+
+describe('the saved scans', () => {
+  const screens = [
+    { id: 7, name: 'Morning breakout', where: 'F&O stocks · 15-min' },
+    { id: 9, name: 'After the close', where: 'NIFTY 500 · after the close' },
+  ]
+  const on = (name: string) => screen.getByRole('switch', { name }).getAttribute('aria-checked')
+
+  it('are one switch each, by the name the owner gave them', async () => {
+    screener.state.mockResolvedValue({ enabled: true, screens })
+    mount([shareOf({ id: 5, kind: 'scan', ref: '9', member_id: 1 })])
+    await screen.findByRole('switch', { name: 'Morning breakout' })
+    await ready()
+    expect([on('Morning breakout'), on('After the close')]).toEqual(['false', 'true'])
+    await userEvent.click(screen.getByRole('switch', { name: 'Morning breakout' }))
+    expect(api.shareSet.mock.calls[0][0]).toMatchObject({ kind: 'scan', ref: '7', member_id: 1 })
+    await waitFor(() => expect(on('Morning breakout')).toBe('true'))
+    await userEvent.click(screen.getByRole('switch', { name: 'After the close' }))
+    expect(api.shareRemove).toHaveBeenCalledWith({ id: 5, version: 1 })
+  })
+
+  it('one deleted since can still be switched off', async () => {
+    screener.state.mockResolvedValue({ enabled: true, screens })
+    mount([shareOf({ id: 6, kind: 'scan', ref: '70', member_id: 1 })])
+    const gone = await screen.findByRole('switch', { name: 'A scan that is no longer there' })
+    await ready()
+    await userEvent.click(gone)
+    expect(api.shareRemove).toHaveBeenCalledWith({ id: 6, version: 1 })
+  })
+
+  it('ten are the most: the rest wait until one is switched off', async () => {
+    const many = Array.from({ length: 12 }, (_, n) => ({ id: n + 1, name: `S${n + 1}`, where: '' }))
+    screener.state.mockResolvedValue({ enabled: true, screens: many })
+    mount(
+      many
+        .slice(0, 10)
+        .map(({ id }) => shareOf({ id, kind: 'scan', ref: String(id), member_id: 1 }))
+    )
+    const last = await screen.findByRole('switch', { name: 'S12' })
+    await ready()
+    expect(last).toBeDisabled()
+    expect(screen.getByRole('switch', { name: 'S1' })).toBeEnabled()
+  })
+
+  it('says so when there is none, when the screener is off, and when it was not read', async () => {
+    mount()
+    expect(await screen.findByText(SCANS_NONE)).toBeTruthy()
+    screener.state.mockResolvedValue({
+      enabled: false,
+      screens: [],
+      engine: { line: 'The screener is switched off on the server.' },
+    })
+    mount()
+    expect(await screen.findByText('The screener is switched off on the server.')).toBeTruthy()
+    screener.state.mockRejectedValue(new Error('no'))
+    mount()
+    expect(await screen.findByText(SCANS_UNREAD)).toBeTruthy()
   })
 })

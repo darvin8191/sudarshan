@@ -7,7 +7,6 @@
 // move the last candle (rule 7: nothing polls). What is not shown is said in words under the chart:
 // the history switched off on the server, or not read just now, and from when the prices are.
 import { useQuery } from '@tanstack/react-query'
-import { Info } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { cn } from '@/lib/utils'
@@ -23,6 +22,7 @@ import { formatPrice } from '@/sudarshan/dashboard/format'
 import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
 import { describe, priceDecimals } from '@/sudarshan/watchlist/rows'
 import { familyApi } from '../api'
+import { NoteLine } from '../bits'
 import {
   type Candle,
   inMinutes,
@@ -319,15 +319,7 @@ export default function FamilyChart() {
         {view && drawn.length === 0 && !query.error && (
           <EmptyCard title={say('chartEmpty')} hint={note ? undefined : say('chartEmptyHint')} />
         )}
-        {note && (
-          <output
-            data-testid="chart-note"
-            className="flex items-start gap-2 rounded-xl bg-[color:var(--gold-tint)] px-3 py-2.5 text-[0.8125rem] leading-snug font-semibold text-[color:var(--warning-text)]"
-          >
-            <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-            <span>{note}</span>
-          </output>
-        )}
+        {note && <NoteLine testId="chart-note" text={note} />}
         {view?.note === 'history_down' && (
           <button type="button" className={OUTLINE} onClick={() => void refetch()}>
             {say('tryAgain')}

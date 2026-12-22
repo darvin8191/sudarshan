@@ -106,6 +106,19 @@ describe('the axes', () => {
     expect(priceTicks(23_981, 24_112)).toEqual([24_000, 24_050, 24_100])
     expect(priceTicks(99.1, 101.2)).toEqual([99.5, 100, 100.5, 101])
     expect(priceTicks(5, 5)).toEqual([5])
+    for (const [low, high] of [
+      [1, 9],
+      [0.05, 0.9],
+      [57_000, 58_430],
+      [12.3, 12.9],
+      [1, 100_000],
+    ]) {
+      const ticks = priceTicks(low, high)
+      expect(ticks.length).toBeGreaterThanOrEqual(2)
+      expect(ticks.length).toBeLessThanOrEqual(6)
+      expect(ticks[0]).toBeGreaterThanOrEqual(low)
+      expect(ticks[ticks.length - 1]).toBeLessThanOrEqual(high)
+    }
     expect(axisDecimals([24_000, 24_050], 2)).toBe(0)
     expect(axisDecimals([99.5, 100], 2)).toBe(2)
   })

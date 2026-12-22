@@ -106,9 +106,9 @@ export function sizeFor(rows: readonly Candle[], most = MOST_CANDLES): number {
 export function priceTicks(low: number, high: number, about = 4): number[] {
   const span = high - low
   if (!(span > 0)) return [low]
-  const raw = span / about
-  const power = 10 ** Math.floor(Math.log10(raw))
-  const step = ([1, 2, 2.5, 5, 10].find((times) => times * power >= raw) ?? 10) * power
+  const least = span / (about + 1) // never more than about + 1 steps across the range
+  const power = 10 ** Math.floor(Math.log10(least))
+  const step = ([1, 2, 2.5, 5, 10].find((times) => times * power >= least) ?? 10) * power
   const ticks: number[] = []
   for (let n = Math.ceil(low / step); n * step <= high + step * 1e-9; n += 1) {
     ticks.push(Number((n * step).toFixed(6)))

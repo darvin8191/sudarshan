@@ -22,6 +22,7 @@ const WORDS = {
   menuPortfolio: ['Portfolio', 'પોર્ટફોલિયો'],
   menuChart: ['Chart', 'ચાર્ટ'],
   menuChain: ['Option chain', 'ઓપ્શન ચેઇન'],
+  menuScans: ['Scans', 'સ્કેન'],
   menuSettings: ['Settings', 'સેટિંગ્સ'],
   menuMore: ['More', 'વધુ'],
   noAnswer: [
@@ -142,6 +143,40 @@ const WORDS = {
     'No option of this index is trading right now.',
     'આ ઇન્ડેક્સનો કોઈ ઓપ્શન અત્યારે ટ્રેડ થતો નથી.',
   ],
+  // the scans the owner shares
+  scansLine: [
+    'Scans the account owner shares with you. A scan is a list made at a time, not a live one.',
+    'એકાઉન્ટ માલિકે શેર કરેલા સ્કેન. સ્કેન એ કોઈ એક સમયે બનેલી યાદી છે, લાઇવ યાદી નહીં.',
+  ],
+  scansNone: [
+    'No scan is shared with you yet. Ask the account owner.',
+    'હજી કોઈ સ્કેન તમારી સાથે શેર કરેલું નથી. એકાઉન્ટ માલિકને પૂછો.',
+  ],
+  scansOff: [
+    'The screener is switched off on the server, so there is no result to show.',
+    'સર્વર પર સ્ક્રીનર બંધ છે, તેથી બતાવવા માટે કોઈ પરિણામ નથી.',
+  ],
+  scansDown: [
+    'The screener is not answering just now. Try again in a minute.',
+    'સ્ક્રીનર અત્યારે જવાબ આપતું નથી. એક મિનિટ પછી ફરી પ્રયાસ કરો.',
+  ],
+  scanMade: ['Made today at {time}', 'આજે {time} વાગ્યે બનેલું'],
+  scanMadeOn: ['Made on {day} at {time}', '{day} ના {time} વાગ્યે બનેલું'],
+  scanNever: ['Not run yet', 'હજી ચાલ્યું નથી'],
+  scanPaused: ['Paused by the account owner', 'એકાઉન્ટ માલિકે અટકાવ્યું છે'],
+  scanFound: ['{count} found', '{count} મળ્યા'],
+  scanUnchecked: ['{count} not checked', '{count} તપાસાયા નથી'],
+  scanUncheckedTitle: ['Not checked ({count})', 'તપાસાયા નથી ({count})'],
+  scanNotMiss: [
+    'Not checked is not a miss: the scan had no answer for these.',
+    'તપાસાયા નથી એટલે નાપાસ નહીં: આ માટે સ્કેન પાસે જવાબ નહોતો.',
+  ],
+  scanEmpty: ['Nothing matched at this time', 'આ સમયે કંઈ મળ્યું નહીં'],
+  scanThen: ['Then {price}', 'ત્યારે {price}'],
+  scanThenUnknown: ['Its price then is not known', 'ત્યારનો ભાવ ખબર નથી'],
+  scanShown: ['The first {count} of {total} are shown.', '{total} માંથી પહેલા {count} બતાવ્યા છે.'],
+  scanGone: ['This scan is no longer there', 'આ સ્કેન હવે અહીં નથી'],
+  scanBack: ['All scans', 'બધા સ્કેન'],
   chainNoSpot: [
     'Waiting for the price of the index. The strikes appear when it comes.',
     'ઇન્ડેક્સના ભાવની રાહ જોઈએ છીએ. તે આવે એટલે સ્ટ્રાઇક દેખાશે.',

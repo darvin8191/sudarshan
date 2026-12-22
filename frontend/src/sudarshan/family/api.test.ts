@@ -45,6 +45,7 @@ describe('every viewer route of the contract has a call', () => {
     symbols: { q: 'infy' },
     chart: { symbol: 'NIFTY', exchange: 'NSE_INDEX', span: 'day' },
     chain: { index: 'NIFTY' },
+    scan: { id: 7 },
   }
   it.each(VIEWER_OPS.map((spec) => [spec.name, spec]))('%s', async (_name, spec) => {
     const router = routeFetch({ '/family/api': ok({}) })

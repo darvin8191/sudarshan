@@ -8,7 +8,6 @@
 // middle of them, when its first price comes, and after the socket was lost (the service forgets
 // what a phone follows when it restarts, so the legs are followed again only after its answer).
 import { useQuery } from '@tanstack/react-query'
-import { Info } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { EmptyCard, Last, LoadingCards, ProblemCard, STALE } from '@/sudarshan/books/cards/parts'
@@ -21,6 +20,7 @@ import {
 } from '@/sudarshan/dashboard/format'
 import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
 import { familyApi } from '../api'
+import { Chips, NoteLine } from '../bits'
 import {
   drifted,
   type LegNow,
@@ -69,46 +69,6 @@ const CLOCK = new Intl.DateTimeFormat('en-IN', {
   minute: '2-digit',
   hourCycle: 'h23',
 })
-
-function Chips<T extends string>({
-  legend,
-  options,
-  value,
-  onChange,
-}: {
-  legend: string
-  options: ReadonlyArray<{ value: T; label: string }>
-  value: T | null
-  onChange: (next: T) => void
-}) {
-  return (
-    <fieldset className="-mx-4 min-w-0">
-      <legend className="sr-only">{legend}</legend>
-      <div data-scrolls="" className="flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none]">
-        {options.map((option) => (
-          <button
-            key={option.value}
-            type="button"
-            aria-pressed={option.value === value}
-            onClick={() => onChange(option.value)}
-            className="group flex min-h-12 shrink-0 items-center outline-none"
-          >
-            <span
-              className={cn(
-                'flex h-9 items-center rounded-full border px-3.5 text-sm whitespace-nowrap group-focus-visible:ring-2 group-focus-visible:ring-ring',
-                option.value === value
-                  ? 'border-primary bg-[color:var(--primary-tint)] font-bold text-primary'
-                  : 'border-input bg-card font-semibold text-[color:var(--text-secondary)]'
-              )}
-            >
-              {option.label}
-            </span>
-          </button>
-        ))}
-      </div>
-    </fieldset>
-  )
-}
 
 function OiCell({ leg, most, side }: { leg: LegNow | null; most: number; side: 'call' | 'put' }) {
   const oi = leg?.oi ?? null
@@ -435,13 +395,9 @@ export default function FamilyChain() {
               </p>
             )}
             {note && (
-              <output
-                data-testid="chain-note"
-                className="mx-3 flex items-start gap-2 rounded-xl bg-[color:var(--gold-tint)] px-3 py-2.5 text-[0.8125rem] leading-snug font-semibold text-[color:var(--warning-text)]"
-              >
-                <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-                <span>{note}</span>
-              </output>
+              <div className="px-3">
+                <NoteLine testId="chain-note" text={note} />
+              </div>
             )}
           </section>
         )

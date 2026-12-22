@@ -48,7 +48,7 @@ const meOf = (language: Lang, shows: Record<string, unknown>, over: Record<strin
     notifications: null,
   },
   expires_at: 9_999_999_999_999,
-  shows: { own_list: false, chart: false, chain: [], ...shows },
+  shows: { own_list: false, chart: false, chain: [], scans: false, ...shows },
   ...over,
 })
 
@@ -271,6 +271,51 @@ for (const lang of LANGS) {
       await page.getByRole('button', { name: lang === 'en' ? '6 months' : '6 મહિના' }).click()
       await expect(chart).toHaveCount(0)
       await fits(page, info, `chart-no-history-${lang}`)
+      expect(caught.writes).toEqual([])
+    })
+
+    test('a shared scan says when it was made and what it did not check (M9.27)', async ({ page }, info) => {
+      const run = { at: Date.now() - 1_800_000, candle: '10:15 to 10:30', matches: 180, entered: 4, exited: 1, not_checked: 148 }
+      const scan = { id: 7, name: 'Stocks breaking out of a tight 20 day range with volume', where: 'F&O stocks · 15-min', active: true, run }
+      const names = ['RELIANCE', 'BAJAJHLDNG', 'M&MFIN', 'NIFTY29DEC2624500CE', 'TCS']
+      await serve(
+        page,
+        meOf(lang, { scans: true, chart: true }),
+        {
+          '/family/api/scans': () => ok({ state: 'ok', scans: [scan, { ...scan, id: 8, active: false, run: null }] }),
+          '/family/api/scans/7': () =>
+            ok({
+              state: 'ok',
+              scan,
+              rows: names.map((symbol, n) => ({
+                rank: n + 1,
+                symbol,
+                exchange: symbol.endsWith('CE') ? 'NFO' : 'NSE',
+                ltp: 1_234.55 * (n + 1),
+                change_percent: n % 2 ? -1.25 : 2.5,
+              })),
+              not_checked: {
+                count: 148,
+                groups: [
+                  { reason: 'Not checked: warming up (37 of 50 candles so far)', count: 140, symbols: ['ACC', 'BEL', 'CIPLA'] },
+                  { reason: 'Not checked: no price from Upstox yet', count: 8, symbols: ['DLF'] },
+                ],
+              },
+            }),
+        },
+        { RELIANCE: { ltp: 1_300.1, close: 1_280 }, TCS: { ltp: 6_200, close: 6_172.75 } }
+      )
+      await page.goto('/family/scans')
+      await expect(page.locator('[data-scan="7"]')).toBeVisible()
+      await fits(page, info, `scans-${lang}`)
+      await page.locator('[data-scan="7"]').click()
+      await expect(page.locator('[data-symbol="RELIANCE"]')).toContainText('1,300.10')
+      await expect(page.locator('[data-symbol="RELIANCE"]')).toContainText('1,234.55')
+      const unchecked = page.getByTestId('not-checked')
+      await unchecked.locator('summary').click()
+      await expect(unchecked).toContainText('ACC, BEL, CIPLA, ...')
+      if (lang === 'gu') await expect(page.getByTestId('scan-facts')).toHaveText(GUJARATI)
+      await fits(page, info, `scan-${lang}`)
       expect(caught.writes).toEqual([])
     })
 
