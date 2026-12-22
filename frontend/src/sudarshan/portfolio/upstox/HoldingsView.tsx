@@ -58,7 +58,14 @@ export function HoldingsView({
               {rupeesText(totals.valuePaise)}
             </span>
           </Figure>
-          <Figure label="Overall P&L">
+          <Figure
+            label="Overall P&L"
+            note={
+              totals.noCost > 0
+                ? `Without ${totals.noCost} holding${totals.noCost === 1 ? '' : 's'} Upstox gives no buying price for`
+                : undefined
+            }
+          >
             <Signed
               paise={totals.pnlPaise}
               pct={totals.pnlPct}
@@ -148,7 +155,8 @@ function HoldingCard({
         <span className="min-w-0">
           <span className="block truncate text-base font-bold">{row.symbol ?? row.name}</span>
           <span className="block text-sm text-[color:var(--text-secondary)]">
-            {quantityText(row.qty_u)} shares · avg {priceText(row.avg_price_u)}
+            {quantityText(row.qty_u)} shares ·{' '}
+            {figures.costed ? `avg ${priceText(row.avg_price_u)}` : 'no buying price'}
           </span>
         </span>
         <span className="text-right">
@@ -176,7 +184,11 @@ function HoldingCard({
         </span>
         <span className="flex flex-col">
           <span className="text-xs font-semibold text-muted-foreground">P&amp;L</span>
-          <Signed paise={figures.pnlPaise} pct={figures.pnlPct} stale={stale} />
+          {figures.costed ? (
+            <Signed paise={figures.pnlPaise} pct={figures.pnlPct} stale={stale} />
+          ) : (
+            <span className="text-[color:var(--text-secondary)]">Not known</span>
+          )}
         </span>
       </span>
     </button>

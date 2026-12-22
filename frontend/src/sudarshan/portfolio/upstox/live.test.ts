@@ -63,6 +63,23 @@ describe('a holding', () => {
     expect(totals.todayUnknown).toBe(1)
     expect(holdingsTotals([b]).todayPaise).toBeNull()
   })
+
+  it('counts shares received and not bought in the value and never in the P&L', () => {
+    // Upstox gives no buying price for an IPO allotment, a bonus or a transfer (OpenAlgo #2642).
+    const bought = holdingNow(holding(), undefined, READ_AT)
+    const received = holdingNow(
+      holding({ avg_price_u: 0, pnl_paise: 1_500_000 }),
+      tick(1510),
+      READ_AT
+    )
+    expect([bought.costed, received.costed]).toEqual([true, false])
+    const totals = holdingsTotals([bought, received])
+    expect(totals.valuePaise).toBe(1_500_000 + 1_510_000)
+    expect(totals.investedPaise).toBe(bought.investedPaise)
+    expect(totals.pnlPaise).toBe(bought.pnlPaise)
+    expect(totals.pnlPct).toBe(bought.pnlPct)
+    expect(totals.noCost).toBe(1)
+  })
 })
 
 describe('a position', () => {
