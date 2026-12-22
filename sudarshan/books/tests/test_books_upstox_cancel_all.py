@@ -379,20 +379,47 @@ def test_with_nothing_working_the_answer_says_so_in_the_sandboxs_words(world, mo
         }
 
 
-# -- A single cancel answers as before ---------------------------------------------------------
+# -- A single cancel says why Upstox refused it (v0.26.0) --------------------------------------
 
 
-def test_a_single_cancel_s_refusal_is_unchanged_and_keeps_upstox_s_words_only_when_asked(world):
+def test_a_single_cancel_refused_says_so_in_upstox_s_words_without_the_code(world):
+    """It answered "Failed to cancel order", which names no cause: Upstox's error body carries its
+    words under ``errors``, with no top-level message. The request is as before (the journal of
+    the tests above), and ``keep_words`` still adds them on their own for Cancel all."""
+    words = "Order is being modified. Try again later."
     refused = next(r for r in world.book if r["status"] == "modify pending")["order_id"]
-    assert upstox.cancel_order(refused, TOKEN) == (
-        {"status": "error", "message": "Failed to cancel order"},
-        400,
-    )
+    assert upstox.cancel_order(refused, TOKEN) == ({"status": "error", "message": words}, 400)
     assert upstox.cancel_order(refused, TOKEN, keep_words=True) == (
-        {
-            "status": "error",
-            "message": "Failed to cancel order",
-            "upstox_words": "Order is being modified. Try again later.",
-        },
+        {"status": "error", "message": words, "upstox_words": words},
         400,
     )
+
+
+@pytest.mark.parametrize(
+    ("body", "said"),
+    [
+        (
+            {"status": "error", "errors": [{"errorCode": "UDAPI1", "message": "Price is off."}]},
+            "Price is off.",
+        ),
+        (
+            {"status": "error", "errors": [{"message": "UDAPI100050: Order is complete"}]},
+            "Order is complete",
+        ),
+        ({"status": "error", "message": "Order already completed"}, "Order already completed"),
+        ({"status": "error", "errors": []}, None),
+        ({"status": "error"}, None),
+    ],
+)
+def test_a_refused_cancel_or_change_names_upstox_s_reason_or_keeps_the_old_words(
+    monkeypatch, body, said
+):
+    monkeypatch.setattr(upstox, "get_api_response", lambda *args, **kwargs: dict(body))
+    monkeypatch.setattr(upstox, "transform_modify_order_data", lambda data: {})
+    assert upstox.cancel_order("251021000000001", TOKEN) == (
+        {"status": "error", "message": said or "Failed to cancel order"},
+        400,
+    )
+    answer, code = upstox.modify_order({"orderid": "251021000000001"}, TOKEN)
+    assert code == 400
+    assert answer == {"status": "error", "message": said or "Failed to modify order"}

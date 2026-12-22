@@ -8,6 +8,14 @@ import { useSessionStore } from '@/stores/sessionStore'
 import { installMarketAlerts } from '@/sudarshan/alerts/marketAlerts' // SUDARSHAN M10.7
 // SUDARSHAN: the shared connection and the app-wide order alerts (src/sudarshan/books).
 import { claimOrderSound } from '@/sudarshan/books/chime'
+// SUDARSHAN v0.26.0: a Live order's and a Live exit's toast in words, one with the page's own.
+import {
+  type ExitSent,
+  exitSentWords,
+  type OrderPlacedEvent,
+  orderPlacedToast,
+  orderToastId,
+} from '@/sudarshan/books/liveToast'
 import { installOrderAlerts, noteAppCancelEvent } from '@/sudarshan/books/orderAlerts'
 // SUDARSHAN TD6: a GTT set or changed in the sandbox says so, never "Order Placed".
 import { gttToast } from '@/sudarshan/books/protect/protect'
@@ -50,6 +58,11 @@ interface ClosePositionEventData {
   status: string
   /** SUDARSHAN M6.9: some exits may have gone through. */
   not_confirmed?: boolean
+  /** SUDARSHAN v0.26.0: one position's exit names it, its order and what it sent. */
+  symbol?: string
+  exchange?: string
+  orderid?: string
+  sent?: ExitSent['sent']
 }
 
 interface MasterContractData {
@@ -280,22 +293,28 @@ export function useSocket() {
         )
         return
       }
+      // SUDARSHAN v0.26.0: one position's exit shares its toast with the page that sent it, both in
+      // the same words ("Position close order placed successfully." showed beside "Exit sent: ...").
+      if (data.symbol) {
+        showCategoryToast('success', exitSentWords(data), 'positions', orderToastId(data.orderid))
+        return
+      }
       showCategoryToast('success', data.message || 'All Open Positions Squared Off', 'positions')
     })
 
     // Order placement notification
-    socket.on('order_event', (data: OrderEventData) => {
+    // SUDARSHAN v0.26.0: the event carries what was placed, for its toast (books/liveToast.ts).
+    socket.on('order_event', (data: OrderEventData & OrderPlacedEvent) => {
       const shouldPlayAudio = !data.batch_order || data.is_last_order
       if (shouldPlayAudio) {
         playAlertSound('orders')
       }
 
-      const message = `${data.action.toUpperCase()} Order Placed for Symbol: ${data.symbol}, Order ID: ${data.orderid}`
-      if (data.action.toUpperCase() === 'BUY') {
-        showCategoryToast('success', message, 'orders')
-      } else {
-        showCategoryToast('error', message, 'orders')
-      }
+      // SUDARSHAN v0.26.0: "Order placed: sell 10 SBIN at market", one toast with Holdings' own; it
+      // read "SELL Order Placed for Symbol: SBIN, Order ID: ...", in the style of a refusal.
+      const said = orderPlacedToast(data)
+      if (said) showCategoryToast(said.style, said.text, 'orders', said.id)
+      else showCategoryToast('success', 'Order placed. See it in Orders.', 'orders')
     })
 
     // Generic order notification handler

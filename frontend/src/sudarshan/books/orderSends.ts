@@ -18,13 +18,12 @@
  * what each returns are unchanged.
  */
 import { tradingApi } from '@/api/trading'
-import { units } from '@/sudarshan/books/cards/format'
 import type { Order, Position } from '@/types/trading'
 import { showToast } from '@/utils/toast'
+import { exitSentWords, orderToastId, REFUSED_READ_MS, refusedToast } from './liveToast'
 import {
   APP_EXIT_STRATEGY,
   changeSentToast,
-  contractOf,
   type SandboxRequest,
   type SandboxToast,
   sandboxOrderToast,
@@ -56,14 +55,34 @@ function fromSandbox(body: unknown): boolean {
 }
 
 /** One toast, with the id another sender of the same result shares and a line under it. */
-function say(style: Style, text: string, category: Category, id?: string, detail?: string) {
-  if (id || detail) {
+function say(
+  style: Style,
+  text: string,
+  category: Category,
+  id?: string,
+  detail?: string,
+  duration?: number
+) {
+  if (id || detail || duration) {
     showToast[style](text, category, {
       ...(id ? { id } : {}),
       ...(detail ? { description: detail } : {}),
+      ...(duration ? { duration } : {}),
     })
   } else showToast[style](text, category)
 }
+
+/**
+ * v0.26.0: a refused cancel or change: the cause and what to do next (`liveToast.ts`), on screen
+ * long enough to read. It read "Failed to cancel order", and the order was still working.
+ */
+function sayRefused(kind: 'cancel' | 'modify', answer: { body?: unknown; error?: unknown }) {
+  const { text, detail } = refusedToast(kind, answer)
+  say('error', text, 'orders', undefined, detail, REFUSED_READ_MS)
+}
+
+/** What a Live cancel that went says: the row says which order, so never its id. */
+export const CANCEL_SENT = 'Cancel sent. The order shows as cancelled once Orders has it.'
 
 /** A sandbox answer's toast, as the sandbox's own event says it (books/sandboxToast.ts). */
 function sayAsSandbox(said: SandboxToast, style: Style, category: Category, id?: string) {
@@ -138,13 +157,11 @@ export async function closePositionSend(
         : null
       if (said) sayAsSandbox(said, 'success', 'positions', sandboxToastId(request))
       else {
-        const contract = contractOf(position)
-        showToast.success(
-          held === 0
-            ? `Exit sent: ${contract}`
-            : `Exit sent: ${side.toLowerCase()} ${units(Math.abs(held))} ${contract}`,
-          'positions'
-        )
+        // v0.26.0: one toast with the server's own word on this exit (hooks/useSocket.ts), which
+        // showed a second one: the same words under the order's id.
+        const went = held === 0 ? null : sent
+        const words = exitSentWords({ ...position, sent: went })
+        say('success', words, 'positions', orderToastId(sentOrderId(response)))
       }
       refresh()
       // The orders this placed are the exit's own, not any other on its side.
@@ -208,8 +225,7 @@ export async function cancelOrderSend(
       const said = fromSandbox(response) ? sandboxOrderToast(request, response) : null
       if (said) sayAsSandbox(said, 'success', 'orders', sandboxToastId(request))
       // A sentence, never the order's id (v0.23.0 phone review L8): the row itself says which.
-      else
-        showToast.success('Cancel sent. The order shows as cancelled once Orders has it.', 'orders')
+      else showToast.success(CANCEL_SENT, 'orders')
       readSoon(refresh, gone)
       return 'sent'
     }
@@ -219,7 +235,7 @@ export async function cancelOrderSend(
       readSoon(refresh, gone)
       return held
     }
-    showToast.error(response.message || 'Failed to cancel order', 'orders')
+    sayRefused('cancel', { body: response })
   } catch (error) {
     const outcome = thrownOutcome(error)
     const body = answerBody(error)
@@ -229,10 +245,11 @@ export async function cancelOrderSend(
       return outcome
     }
     const reason = refusalReason(error)
-    if (!sayRefusedAsSandbox(request, body, reason, 'orders')) {
-      showToast.error(reason ?? 'Failed to cancel order', 'orders')
-    }
+    if (!sayRefusedAsSandbox(request, body, reason, 'orders')) sayRefused('cancel', { error })
   }
+  // v0.26.0: a refused cancel is most often for an order that has filled or ended: the book on
+  // screen is read again, so the row says so.
+  readSoon(refresh, gone)
   return 'refused'
 }
 
@@ -299,7 +316,7 @@ export async function modifyOrderSend(
       readSoon(refresh, gone)
       return held
     }
-    showToast.error(withoutCode(response.message) || 'Failed to modify order', 'orders')
+    sayRefused('modify', { body: response })
   } catch (error) {
     const outcome = thrownOutcome(error)
     const answer = answerBody(error)
@@ -314,9 +331,7 @@ export async function modifyOrderSend(
       return outcome
     }
     const reason = withoutCode(refusalReason(error))
-    if (!sayRefusedAsSandbox(request, answer, reason, 'orders')) {
-      showToast.error(reason || 'Failed to modify order', 'orders')
-    }
+    if (!sayRefusedAsSandbox(request, answer, reason, 'orders')) sayRefused('modify', { error })
   }
   return 'refused'
 }

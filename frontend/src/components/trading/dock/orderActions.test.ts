@@ -101,6 +101,37 @@ describe('the dock order actions', () => {
     )
   })
 
+  // SUDARSHAN v0.26.0: it read "Order cancelled: 42" and "Failed to cancel order".
+  it('says a cancel went in a sentence, and a refused one with its cause and the next step', async () => {
+    await cancelDockOrder(order, ctx())
+    expect(fake.toast.success.mock.calls).toEqual([
+      ['Cancel sent. The order shows as cancelled once Orders has it.', 'orders'],
+    ])
+    fake.api.cancelOrder.mockRejectedValueOnce(
+      new AxiosError('Request failed', 'ERR_BAD_REQUEST', undefined, undefined, {
+        status: 400,
+        statusText: '',
+        headers: {},
+        config: { headers: new AxiosHeaders() },
+        data: { status: 'error', message: 'UDAPI100050: Order is complete' },
+      })
+    )
+    const c = ctx()
+    expect(await cancelDockOrder(order, c)).toBe(false)
+    expect(fake.toast.error.mock.calls).toEqual([
+      [
+        'Not cancelled: Order is complete.',
+        'orders',
+        {
+          description:
+            'It may have filled or ended already. Your orders are being read again: if this one still works, cancel it again.',
+          duration: 8_000,
+        },
+      ],
+    ])
+    expect(c.refresh).toHaveBeenCalled()
+  })
+
   it('says Cancel all found none open without calling it a failure', async () => {
     // SUDARSHAN M6.9: the app answers "info" only when there were no open orders.
     fake.api.cancelAllOrders.mockResolvedValueOnce({

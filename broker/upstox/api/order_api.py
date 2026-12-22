@@ -1510,8 +1510,8 @@ def cancel_order(orderid, auth, keep_words=False):
     Cancels a specific order by its ID.
 
     SUDARSHAN v0.25.0: ``keep_words`` (only Cancel all passes it, with its switch on) keeps
-    Upstox's own words for a refusal under ``upstox_words``; the request and the rest of the
-    answer are the same.
+    Upstox's own words for a refusal under ``upstox_words``, empty when it gave none; the request
+    and the rest of the answer are the same.
     """
     logger.debug(f"Attempting to cancel order ID: {orderid}")
     try:
@@ -1533,7 +1533,9 @@ def cancel_order(orderid, auth, keep_words=False):
             logger.error(f"Cancel of order {orderid} not confirmed: {response_data}")
             return {"status": "error", "message": _CANCEL_NOT_CONFIRMED, "not_confirmed": True}, 502
         else:
-            error_msg = response_data.get("message", "Failed to cancel order")
+            # SUDARSHAN M6.9 (v0.26.0): Upstox's own words, which its error body carries under
+            # `errors` with no top-level message: a refused cancel said only that it failed.
+            error_msg = _upstox_words(response_data) or "Failed to cancel order"
             logger.error(
                 f"Failed to cancel order {orderid}: {error_msg} | Response: {response_data}"
             )
@@ -1579,7 +1581,8 @@ def modify_order(data, auth):
             logger.error(f"Modify of order {data.get('orderid')} not confirmed: {response_data}")
             return {"status": "error", "message": _MODIFY_NOT_CONFIRMED, "not_confirmed": True}, 502
         else:
-            error_msg = response_data.get("message", "Failed to modify order")
+            # SUDARSHAN M6.9 (v0.26.0): Upstox's own words, as for a cancel.
+            error_msg = _upstox_words(response_data) or "Failed to modify order"
             logger.error(f"Failed to modify order: {error_msg} | Response: {response_data}")
             return {"status": "error", "message": error_msg}, 400
 

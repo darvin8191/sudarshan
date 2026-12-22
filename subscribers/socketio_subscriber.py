@@ -27,8 +27,26 @@ def on_order_placed(event):
                 "price_type": event.pricetype,
                 "product_type": event.product,
                 "mode": "live",
+                **_placed_figures(event),  # SUDARSHAN M6.9 (v0.26.0)
             },
         )
+
+
+def _placed_figures(event):
+    """SUDARSHAN M6.9 (v0.26.0): what the app's toast needs to say a placed order in words ("Order
+    placed: sell 10 SBIN at market"), where it could only name the symbol and the order's id. A
+    smart order's request carries the alert's own quantity, so it says what was sent, or nothing."""
+    request = event.request_data if isinstance(event.request_data, dict) else {}
+    answer = event.response_data if isinstance(event.response_data, dict) else {}
+    figures = {name: request[name] for name in ("price", "trigger_price") if request.get(name)}
+    if event.api_type == "placesmartorder":
+        sent = answer.get("sent")
+        if isinstance(sent, dict):
+            figures["sent"] = {name: sent.get(name) for name in ("action", "quantity", "closes")}
+        figures["smart"] = True
+    elif event.quantity:
+        figures["quantity"] = event.quantity
+    return figures
 
 
 def on_order_failed(event):
@@ -128,6 +146,14 @@ def on_position_closed(event):
         }
         if answered.get("not_confirmed"):
             payload["not_confirmed"] = True  # some exits may have gone through
+        # SUDARSHAN M6.9 (v0.26.0): one position's exit names it, its order and what was sent, so
+        # the app says one exit once, in the words of the page that sent it (hooks/useSocket.ts).
+        if event.symbol:
+            named = {"symbol": event.symbol, "exchange": event.exchange, "product": event.product}
+            payload.update(named, orderid=event.orderid)
+            sent = answered.get("sent")
+            if isinstance(sent, dict):
+                payload["sent"] = {name: sent.get(name) for name in ("action", "quantity")}
         socketio.emit("close_position_event", payload)
 
 

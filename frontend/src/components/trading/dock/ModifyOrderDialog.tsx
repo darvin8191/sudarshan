@@ -5,7 +5,7 @@
  * takes the whole order and those are the parts that make it the same one.
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -33,6 +33,8 @@ export interface ModifyValues {
 interface Props {
   /** The order being modified; null closes the dialog. */
   order: DockOrder | null
+  /** SUDARSHAN v0.26.0: that order as the book has it now, when it still lists it. */
+  inBook?: DockOrder | null
   onOpenChange(open: boolean): void
   /** Resolves true once the modification was accepted, which closes the dialog. */
   onSubmit(order: DockOrder, values: ModifyValues): Promise<boolean>
@@ -46,13 +48,20 @@ export function sendsTrigger(pricetype: string): boolean {
   return pricetype === 'SL' || pricetype === 'SL-M'
 }
 
-export function ModifyOrderDialog({ order, onOpenChange, onSubmit }: Props) {
+export function ModifyOrderDialog({ order, inBook, onOpenChange, onSubmit }: Props) {
   const [values, setValues] = useState<ModifyValues>({ quantity: 0, price: 0, trigger_price: 0 })
   const [busy, setBusy] = useState(false)
+  // SUDARSHAN v0.26.0: which opening of the form this is, and the order's figures its boxes hold
+  // where nothing was typed.
+  const opening = useRef(0)
+  const filled = useRef<ModifyValues | null>(null)
 
   // Prefilled from the row each time a different order is opened.
   useEffect(() => {
+    opening.current += 1
     if (!order) return
+    const { quantity, price, trigger_price } = order
+    filled.current = { quantity, price, trigger_price }
     setValues({
       quantity: order.quantity,
       price: order.price,
@@ -60,6 +69,26 @@ export function ModifyOrderDialog({ order, onOpenChange, onSubmit }: Props) {
     })
     setBusy(false)
   }, [order])
+
+  // SUDARSHAN v0.26.0: a form left open while the order changes (a first change landing, a change
+  // made on the phone) follows the book in every box not typed in, so sending it does not put the
+  // old figures back.
+  useEffect(() => {
+    const had = filled.current
+    if (!inBook || !had) return
+    const now = {
+      quantity: inBook.quantity,
+      price: inBook.price,
+      trigger_price: inBook.trigger_price,
+    }
+    filled.current = now
+    setValues((typed) => ({
+      quantity: typed.quantity === had.quantity ? now.quantity : typed.quantity,
+      price: typed.price === had.price ? now.price : typed.price,
+      trigger_price:
+        typed.trigger_price === had.trigger_price ? now.trigger_price : typed.trigger_price,
+    }))
+  }, [inBook])
 
   // SUDARSHAN M6.9 (v0.25.0): a change of this order on its way, or sent and not yet shown by
   // the book, from this dialog or any other screen: said, and Modify stays off until it settles.
@@ -77,11 +106,14 @@ export function ModifyOrderDialog({ order, onOpenChange, onSubmit }: Props) {
   const submit = async () => {
     if (!order || !valid || busy) return
     setBusy(true)
+    // SUDARSHAN v0.26.0: a late answer closes the form it was sent from, never one opened since.
+    const sentFrom = opening.current
+    const stillOpen = () => opening.current === sentFrom
     try {
       const ok = await onSubmit(order, values)
-      if (ok) onOpenChange(false)
+      if (ok && stillOpen()) onOpenChange(false)
     } finally {
-      setBusy(false)
+      if (stillOpen()) setBusy(false)
     }
   }
 
