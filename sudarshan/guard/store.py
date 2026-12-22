@@ -17,12 +17,13 @@ never across a database call.
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import and_, delete, func, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
@@ -45,7 +46,19 @@ from .schema import (
 logger = get_logger(__name__)
 
 IST = timezone(timedelta(hours=5, minutes=30), "IST")  # India keeps no daylight saving
-AUDIT_KEEP = timedelta(days=90)
+#: The history is kept for the financial year it happened in and the whole year after (M19.10,
+#: ``audit_floor``): 24 months at most.
+FY_START_MONTH = 4
+#: Of the lines orders write, the newest this many: a script whose orders are refused for months
+#: cannot grow the file without end. The owner's own lines (the kill switch, the settings, a daily
+#: loss limit reached) go by their date alone, never to make room for an order's.
+ORDER_KINDS = ("order_refused", "guard_error", "guard_unavailable")
+AUDIT_MAX_ORDER_ROWS = 50_000
+#: The clean-up deletes this many lines at a time, each batch in a short transaction of its own
+#: (a file has one writer, and an order being refused writes a line too), and this many batches
+#: at most in one go; the next line written takes up the rest.
+PRUNE_BATCH = 500
+PRUNE_BATCHES = 20
 #: Refusals of the same kind, surface and symbol within this many seconds share one audit row.
 REFUSAL_MERGE_S = 60.0
 CACHE_TTL_S = 60.0
@@ -58,6 +71,16 @@ def utcnow() -> datetime:
 def ist_date(at: datetime) -> str:
     """The date in India for an aware moment, as YYYY-MM-DD."""
     return at.astimezone(IST).date().isoformat()
+
+
+def audit_floor(now: datetime) -> datetime:
+    """The first moment (1 April, 00:00 in India) whose history is still kept at ``now``: the
+    start of the financial year before the running one. The records pack built on 1 and 4 April
+    so lists the whole of the year just ended, and that year stays readable on the Risk page
+    until the next one ends."""
+    today = now.astimezone(IST)
+    running = today.year if today.month >= FY_START_MONTH else today.year - 1
+    return datetime(running - 1, FY_START_MONTH, 1, tzinfo=IST)
 
 
 def _to_db(value: datetime | None) -> datetime | None:
@@ -429,20 +452,53 @@ class RiskStore:
         self._prune(now)
 
     def _prune(self, now: datetime) -> None:
-        """Drop audit rows older than ``AUDIT_KEEP``, at most once a day."""
+        """Drop the lines no longer kept, at most once a day; never fails the write before it."""
         today = ist_date(now)
         with self._lock:
             if self._pruned_on == today:
                 return
             self._pruned_on = today
+        done = False
         try:
-            with self._session() as session:
-                session.execute(delete(AuditRow).where(AuditRow.last_at < _to_db(now - AUDIT_KEEP)))
-                session.commit()
+            done = self._prune_some(now)
         except Exception:
             logger.exception("Old risk audit rows could not be pruned")
+        if not done:  # it broke, or more is left: the next line written goes on with it
             with self._lock:
                 self._pruned_on = None
+
+    def _prune_some(self, now: datetime) -> bool:
+        """Up to ``PRUNE_BATCHES`` batches of the lines from before ``audit_floor`` and of the
+        orders' lines over ``AUDIT_MAX_ORDER_ROWS``; returns whether none is left."""
+        row = AuditRow.__table__.c
+        floor = _to_db(audit_floor(now))
+        with self._session() as session:
+            newest_over = session.execute(
+                select(row.id)
+                .where(row.kind.in_(ORDER_KINDS))
+                .order_by(row.id.desc())
+                .offset(AUDIT_MAX_ORDER_ROWS)
+                .limit(1)
+            ).scalar_one_or_none()
+        gone = [and_(row.at < floor, row.last_at < floor)]
+        if newest_over is not None:
+            gone.append(and_(row.id <= newest_over, row.kind.in_(ORDER_KINDS)))
+        batches = PRUNE_BATCHES
+        for old in gone:
+            while True:
+                if not batches:
+                    return False
+                batches -= 1
+                some = select(row.id).where(old).limit(PRUNE_BATCH)
+                with self._session() as session:
+                    dropped = session.execute(
+                        delete(AuditRow.__table__).where(row.id.in_(some))
+                    ).rowcount
+                    session.commit()
+                if dropped < PRUNE_BATCH:
+                    break
+                time.sleep(0)  # under eventlet the other requests run between two batches
+        return True
 
     def history(self, limit: int = 50) -> list[AuditEntry]:
         """The newest audit rows first, by when each happened: a kill switch's row is written

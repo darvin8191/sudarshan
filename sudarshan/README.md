@@ -1552,7 +1552,7 @@ Each April, for the year just ended:
 | the strategy behind each automated order: the TradingView alert's name and the Pine script as it was | TradingView; the order's strategy name in the journal | you: export the scripts with the year |
 | every fill, paired into trades, with charges; the monthly statements and the tax pack | the journal (`journal.db`, the Reports page) | SUDARSHAN, for ever; download the tax pack and the year's statements |
 | every order request and the broker's answer | OpenAlgo's order log (`order_logs` in `db/openalgo.db`) | SUDARSHAN, for ever |
-| what the risk layer refused, and the kill switch's history | `sudarshan_risk.db` (Settings > Risk > History) | SUDARSHAN, for 90 days: the year's records pack holds what was still there when it was built |
+| what the risk layer refused, and the kill switch's history | `sudarshan_risk.db` (Settings > Risk > History) | SUDARSHAN, through the financial year and the whole year after it; the year's records pack holds all of the year |
 | market alerts that fired | the alerts' history | SUDARSHAN, through the financial year and until the end of the April after it |
 | one full archive of the server from just after the year's end, with the year's Tax pack, its records pack and March's charges in it | the nightly backup: the first complete archive made from 4 April on, and its offsite copy under a name starting `sudarshan-fy-` ("Nightly backups") | SUDARSHAN, for 8 years on the server and in the bucket (once both delete rules carry the prefix filter of step 3); a copy with the year's papers costs nothing |
 | installs, rollbacks, backup failures, restore drills, family sign-ins and every notice the watch told | the server diary, `/var/lib/sudarshan-watch/log/<year>.jsonl` ("Watching the server"), which the nightly backup takes | SUDARSHAN, for 8 years |
@@ -1573,7 +1573,7 @@ the Tax pack off, neither is built.
 | `SUDARSHAN_Tax-pack_FY….pdf` | the year's Tax pack as Reports keeps it (left out, with a line saying so, when none was built) |
 | `trades.csv` | the journal's closed trades of the year, with charges |
 | `orders.csv` | every request that placed, changed or cancelled an order and what was answered, live and sandbox. Never the API key |
-| `risk-history.csv` | orders the risk layer refused, the kill switch, the days a daily loss limit was reached. The risk layer keeps 90 days of refusals, so until that changes this file starts in January |
+| `risk-history.csv` | orders the risk layer refused, the kill switch, the days a daily loss limit was reached. The whole year: the risk layer keeps each line through its financial year and the year after (its first line is from November 2026, when it came) |
 | `alerts.csv` | the market alerts that fired, and where each was sent |
 | `assistant-calls.csv` | the AI assistant's calls. The assistant's own tools are not built yet, so the file holds its header only |
 | `server-diary.jsonl` | every server notice of the year |
@@ -1603,7 +1603,7 @@ setting changes it, the setting is named. "For ever" means nothing in the code r
 | `log/` | OpenAlgo's log files; `log/errors.jsonl` | 14 days; the newest 1,000 errors, cut when OpenAlgo starts | `LOG_RETENTION` |
 | `db/historify.duckdb` | market history you download | no limit; the watch warns from 3 GB and you delete on the Historify page | - |
 | `db/sudarshan_risk.db` | risk limits, the kill switch's state, the days a daily loss limit was reached | for ever | - |
-| `db/sudarshan_risk.db`, history | orders refused, kill switch and settings changes | 90 days | `sudarshan/guard/store.py` |
+| `db/sudarshan_risk.db`, history | orders refused, kill switch and settings changes | the financial year and the whole year after it: 24 months at most; of the lines refused orders write, the newest 50,000 | `sudarshan/guard/store.py` |
 | `db/sudarshan-vault/` | sealed sign-in details | for ever; the list of auto-login tries 30 days | `sudarshan/vault/store.py` |
 | feed recording (`/var/lib/sudarshan-feed/ticks`) | every tick, compressed | 7 days, and at most 1,024 MB a day | `SUDARSHAN_FEED_RECORD_KEEP_DAYS`, `SUDARSHAN_FEED_RECORD_MAX_MB` |
 | feed snapshot | the last tick of each instrument | 30 days after nothing follows it | `sudarshan/feed/service.py` |

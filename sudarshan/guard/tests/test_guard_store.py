@@ -135,7 +135,7 @@ def test_refusals_within_a_minute_share_one_row(risk_store, monkeypatch):
 
 
 def test_old_rows_are_pruned_at_most_once_a_day(risk_store, monkeypatch):
-    now = [datetime(2026, 7, 1, 5, 0, tzinfo=UTC)]
+    now = [datetime(2025, 3, 31, 5, 0, tzinfo=UTC)]
     monkeypatch.setattr(store, "utcnow", lambda: now[0])
     risk_store.audit("ks_on", "old")
     now[0] = datetime(2026, 10, 27, 5, 0, tzinfo=UTC)
@@ -159,6 +159,159 @@ def test_old_rows_are_pruned_at_most_once_a_day(risk_store, monkeypatch):
     risk_store.audit("ks_on", "newer")
     assert len(deletes) == 1
     assert [row.summary for row in risk_store.history()] == ["newer", "new"]
+
+
+def _ist(*at) -> datetime:
+    return datetime(*at, tzinfo=store.IST)
+
+
+@pytest.mark.parametrize(
+    ("now", "floor"),
+    [
+        (_ist(2026, 12, 23, 4, 0), _ist(2025, 4, 1)),
+        (_ist(2027, 3, 31, 23, 59, 59), _ist(2025, 4, 1)),
+        (_ist(2027, 4, 1), _ist(2026, 4, 1)),
+        (datetime(2027, 3, 31, 18, 30, tzinfo=UTC), _ist(2026, 4, 1)),  # midnight in India
+        (datetime(2027, 3, 31, 18, 29, tzinfo=UTC), _ist(2025, 4, 1)),
+        (_ist(2028, 2, 29, 12, 0), _ist(2026, 4, 1)),
+        (_ist(2028, 3, 31, 23, 59, 59), _ist(2026, 4, 1)),
+        (_ist(2028, 4, 1), _ist(2027, 4, 1)),
+    ],
+)
+def test_the_history_is_kept_for_its_financial_year_and_the_whole_next(now, floor):
+    assert store.audit_floor(now) == floor
+
+
+def _fill(risk_store, monkeypatch, rows) -> None:
+    """``(when, kind, words)`` rows, written without the clean-up."""
+    monkeypatch.setattr(risk_store, "_prune", lambda now: None)
+    for at, kind, said in rows:
+        monkeypatch.setattr(store, "utcnow", lambda at=at: at)
+        risk_store.audit(kind, said)
+    monkeypatch.undo()
+
+
+def _kept(risk_store) -> list[str]:
+    with sqlite3.connect(risk_store.path) as db:
+        return [row[0] for row in db.execute("SELECT summary FROM risk_audit ORDER BY id")]
+
+
+def test_a_line_goes_when_the_year_after_its_own_is_over(risk_store, monkeypatch):
+    """The first year's lines (from November 2026) stay through March 2028; until v0.26.0 each
+    went after 90 days, so the records pack of April 2027 would have begun in January."""
+    _fill(
+        risk_store,
+        monkeypatch,
+        [
+            (_ist(2026, 11, 4, 10, 0), "ks_on", "first year"),
+            (_ist(2027, 3, 31, 23, 59), "order_refused", "its last minute"),
+            (_ist(2027, 4, 1, 0, 0), "ks_off", "second year"),
+        ],
+    )
+    monkeypatch.setattr(store, "utcnow", lambda: _ist(2028, 3, 31, 23, 58))
+    risk_store.audit("settings_changed", "the last day")
+    assert _kept(risk_store) == ["first year", "its last minute", "second year", "the last day"]
+    monkeypatch.setattr(store, "utcnow", lambda: _ist(2028, 4, 1, 0, 1))
+    risk_store.audit("settings_changed", "the new year")
+    assert _kept(risk_store) == ["second year", "the last day", "the new year"]
+
+
+def test_the_records_pack_of_4_april_finds_the_whole_year(risk_store, monkeypatch):
+    from sudarshan.journal import risk_ro
+    from sudarshan.journal.core.money import to_day
+
+    _fill(
+        risk_store,
+        monkeypatch,
+        [
+            (_ist(2026, 11, 4, 10, 0), "ks_on", "November"),
+            (_ist(2027, 1, 5, 10, 0), "order_refused", "January"),
+            (_ist(2027, 3, 31, 15, 0), "daily_lock", "the last session"),
+        ],
+    )
+    monkeypatch.setattr(store, "utcnow", lambda: _ist(2027, 4, 1, 9, 15))
+    risk_store.audit("order_refused", "the new year's first line, which cleans up")
+    reader = risk_ro.RiskReader(risk_store.path)
+    first, last = to_day(datetime(2026, 4, 1).date()), to_day(datetime(2027, 3, 31).date())
+    said = [line["summary"] for line in risk_ro.history(reader, first, last)]
+    assert said == ["November", "January", "the last session"]
+
+
+def test_the_clean_up_goes_a_few_at_a_time_and_lets_others_write_between(risk_store, monkeypatch):
+    """250 old lines in batches of 100: three transactions, none deleting more, and another
+    writer gets in between two of them."""
+    _fill(
+        risk_store,
+        monkeypatch,
+        [(_ist(2024, 5, 2, 10, 0), "order_refused", f"old {n}") for n in range(250)],
+    )
+    monkeypatch.setattr(store, "PRUNE_BATCH", 100)
+    monkeypatch.setattr(store, "utcnow", lambda: _ist(2026, 12, 23, 10, 0))
+    left, wrote = [], []
+
+    def between(seconds):
+        left.append(len(_kept(risk_store)))
+        with sqlite3.connect(risk_store.path, timeout=0) as db:  # no wait: nothing is held
+            db.execute("UPDATE risk_state SET ks_actor = 'another writer' WHERE id = 1")
+        wrote.append(seconds)
+
+    monkeypatch.setattr(store.time, "sleep", between)
+    risk_store.audit("ks_on", "now")
+    assert left == [151, 51] and wrote == [0, 0]
+    assert _kept(risk_store) == ["now"]
+
+
+def test_a_large_clean_up_is_spread_over_the_lines_that_follow(risk_store, monkeypatch):
+    """No order waits behind it: a pass ends after ``PRUNE_BATCHES`` batches and the next line
+    written goes on, until none is left; then it rests until the next day."""
+    _fill(
+        risk_store,
+        monkeypatch,
+        [(_ist(2024, 5, 2, 10, 0), "order_refused", f"old {n}") for n in range(50)],
+    )
+    monkeypatch.setattr(store, "PRUNE_BATCH", 10)
+    monkeypatch.setattr(store, "PRUNE_BATCHES", 2)
+    monkeypatch.setattr(store, "utcnow", lambda: _ist(2026, 12, 23, 10, 0))
+    counts = []
+    for n in range(4):
+        risk_store.audit("ks_on", f"new {n}")
+        counts.append(sum(said.startswith("old") for said in _kept(risk_store)))
+    assert counts == [30, 10, 0, 0]
+    passes = []
+    monkeypatch.setattr(risk_store, "_prune_some", lambda now: passes.append(now) or True)
+    risk_store.audit("ks_on", "the same day")
+    assert passes == []
+
+
+def test_a_script_that_never_stops_cannot_push_out_the_owners_own_lines(risk_store, monkeypatch):
+    """Refused orders are capped, the oldest going first; the kill switch's and the settings'
+    lines beside them, older than all of them, stay for their two years."""
+    monkeypatch.setattr(store, "AUDIT_MAX_ORDER_ROWS", 20)
+    own = [
+        (_ist(2026, 11, 4, 10, 0), "ks_on", "on"),
+        (_ist(2026, 11, 4, 10, 5), "ks_off", "off"),
+        (_ist(2026, 11, 5, 10, 0), "settings_changed", "a limit"),
+        (_ist(2026, 11, 6, 10, 0), "daily_lock", "the day locked"),
+    ]
+    kinds = ("order_refused", "guard_error", "guard_unavailable")
+    orders = [(_ist(2026, 12, 1, 10, 0), kinds[n % 3], f"refused {n}") for n in range(30)]
+    _fill(risk_store, monkeypatch, own + orders)
+    monkeypatch.setattr(store, "AUDIT_MAX_ORDER_ROWS", 20)
+    monkeypatch.setattr(store, "utcnow", lambda: _ist(2026, 12, 23, 10, 0))
+    risk_store.audit("order_refused", "refused last")
+    assert _kept(risk_store) == [
+        "on", "off", "a limit", "the day locked",
+        *(f"refused {n}" for n in range(11, 30)), "refused last",
+    ]  # fmt: skip
+
+
+def test_a_clean_up_that_breaks_is_tried_again_and_the_line_is_written(risk_store, monkeypatch):
+    def broken(now):
+        raise RuntimeError("the disk is full")
+
+    monkeypatch.setattr(risk_store, "_prune_some", broken)
+    risk_store.audit("ks_on", "written")
+    assert _kept(risk_store) == ["written"] and risk_store._pruned_on is None
 
 
 def test_history_is_newest_first_and_bounded(risk_store):

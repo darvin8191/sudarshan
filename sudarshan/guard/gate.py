@@ -2174,7 +2174,7 @@ def _hhmm(at: datetime | None) -> str:
 def _surface() -> str:
     """Where the order came from: the route's pattern, or background work. Never the path
     itself: a webhook's token is in its path (/strategy/webhook/<token>, /flow/webhook/<token>),
-    and the audit is shown on the Risk page and kept 90 days."""
+    and the audit is shown on the Risk page and kept for up to two years."""
     try:
         from flask import has_request_context, request
 
