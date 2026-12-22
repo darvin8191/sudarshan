@@ -987,6 +987,11 @@ export class PhoneChart {
     this.chart.destroy()
   }
 
+  /** SUDARSHAN M14.4: the chart as it is drawn now, on one canvas, for a picture on a trade. */
+  picture(): HTMLCanvasElement | null {
+    return this.bars.length ? this.chart.takeScreenshot() : null
+  }
+
   /**
    * The candle the page's long-press reads under an x: the one drawn, so on
    * Heikin Ashi its own open, high, low and close (one element a bar).

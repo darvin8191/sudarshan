@@ -30,7 +30,8 @@ import { clearDraft, readDraft, writeDraft } from './drafts'
 import { JOURNAL_KEY } from './keys'
 import { closingNotSeen, countText, dayWords, holdWords, openQty, priceText } from './live'
 import { paiseAmount } from './money'
-import { Problem, SideChip, UnsavedQuestion } from './parts'
+import { Problem, Section, SideChip, UnsavedQuestion } from './parts'
+import { regimeAtEntry } from './regimeWords'
 import {
   buildUpdate,
   changedFields,
@@ -49,6 +50,7 @@ import {
   type SheetForm,
 } from './sheetForm'
 import { NewTag, TagChips } from './TagChips'
+import { TripPhotos } from './TripPhotos'
 import {
   type FillSource,
   LIMITS,
@@ -70,18 +72,6 @@ const SOURCE_WORDS: Record<FillSource, string> = {
 const LABEL = 'text-[0.8125rem] font-semibold text-[color:var(--text-secondary)]'
 const FIELD =
   'min-h-12 w-full rounded-[0.875rem] border border-input bg-card px-3 text-[0.9375rem] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50'
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section
-      aria-label={title}
-      className="flex flex-col gap-2 border-t border-[color:var(--divider)] pt-3"
-    >
-      <h3 className="text-[0.9375rem] font-bold">{title}</h3>
-      {children}
-    </section>
-  )
-}
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -1171,6 +1161,14 @@ export function TripSheet({
               <Excursion trip={trip} capture={capture} />
             </Section>
           )}
+          {trip.context && (
+            <Section title="Market at entry">
+              <p className="text-[0.9375rem] font-medium" data-testid="trip-regime">
+                {regimeAtEntry(trip.context)}
+              </p>
+            </Section>
+          )}
+          <TripPhotos tripId={trip.id} photos={trip.photos ?? []} />
           <Editor
             trip={trip}
             draft={draft}

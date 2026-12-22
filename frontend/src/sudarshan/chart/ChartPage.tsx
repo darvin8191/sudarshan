@@ -56,6 +56,7 @@ import { useNow } from '@/sudarshan/dashboard/hooks'
 import { LiveLine, stoppedWords } from '@/sudarshan/dashboard/LiveLine'
 import { keyOf } from '@/sudarshan/dashboard/live'
 import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
+import { TripSnapshot } from '@/sudarshan/journal/TripSnapshot' // SUDARSHAN M14.4
 import { RegimeChip, regimeInstrument } from '@/sudarshan/signals' // SUDARSHAN M13.4
 import {
   type HeldBook,
@@ -1125,6 +1126,14 @@ const ChartScreen = memo(function ChartScreen({
         </>
       )}
 
+      {/* SUDARSHAN M14.4: this chart as a picture on the trade it was opened from. */}
+      <TripSnapshot
+        tripId={tripIdOf(location.search)}
+        chart={owner}
+        symbol={symbol}
+        exchange={exchange}
+        interval={intervalLabel(timeframe)}
+      />
       {/* SUDARSHAN M14.8: why the trade is not shown as asked, until dismissed. */}
       {trip.notice && <TripNotice text={trip.notice} onDismiss={trip.dismiss} />}
       {/* SUDARSHAN M4.7 N7: a moved order the book still shows at its old price. */}

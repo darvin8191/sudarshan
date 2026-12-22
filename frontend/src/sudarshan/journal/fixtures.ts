@@ -177,6 +177,7 @@ export function analytics(over: Partial<Analytics> = {}): Analytics {
       not_own_expiry: metrics({ trips: 5, net_paise: 139750 }),
     },
     beta: null,
+    by_regime: null,
     ...over,
   }
 }
