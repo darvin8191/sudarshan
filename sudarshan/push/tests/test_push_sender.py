@@ -233,6 +233,31 @@ def test_no_answer_is_failing_and_is_tried_once(error, words):
     assert len(service.requests) == 1
 
 
+@pytest.mark.parametrize(
+    "error, reached",
+    [
+        (httpx.ConnectError("refused"), False),
+        (httpx.ConnectTimeout("slow"), False),
+        (httpx.PoolTimeout("busy"), False),
+        (httpx.ReadTimeout("slow"), True),
+        (httpx.WriteTimeout("slow"), True),
+        (httpx.RemoteProtocolError("cut off"), True),
+        (OSError("broken pipe"), True),
+    ],
+)
+def test_only_a_send_that_never_connected_is_known_not_to_have_arrived(error, reached):
+    """D13: the owner's sender sends again only when a second notification is impossible."""
+    result, _ = run(push(PushService(error=error)))
+    assert result.reached is reached
+    answered, _ = run(push(PushService(503)))
+    assert answered.reached is True  # an answer says what became of it
+
+
+def test_a_send_cut_off_by_the_deadline_may_have_arrived():
+    result, _ = run(push(PushService(201, delay=5.0), deadline_s=0.05))
+    assert result.outcome is Outcome.FAILING and result.reached is True
+
+
 def test_the_whole_send_has_a_deadline():
     service = PushService(201, delay=5.0)
     began = time.monotonic()
