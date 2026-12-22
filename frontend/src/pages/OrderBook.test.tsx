@@ -17,6 +17,7 @@ import type { Order, OrderStats } from '@/types/trading'
 const mocks = vi.hoisted(() => ({
   getOrders: vi.fn(),
   getQuotes: vi.fn(),
+  getDepth: vi.fn(), // SUDARSHAN: the Modify dialog reads the book while it is open
   modifyOrder: vi.fn(),
   cancelOrder: vi.fn(),
 }))
@@ -25,6 +26,7 @@ vi.mock('@/api/trading', () => ({
   tradingApi: {
     getOrders: mocks.getOrders,
     getQuotes: mocks.getQuotes,
+    getDepth: mocks.getDepth,
     modifyOrder: mocks.modifyOrder,
     cancelOrder: mocks.cancelOrder,
     cancelAllOrders: vi.fn(),
@@ -128,6 +130,7 @@ describe('OrderBook stop-loss orders', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.getQuotes.mockResolvedValue({ status: 'error' })
+    mocks.getDepth.mockResolvedValue({ status: 'error' })
   })
 
   it('offers Cancel and Modify on an SL-M order waiting for its trigger', async () => {
@@ -144,13 +147,13 @@ describe('OrderBook stop-loss orders', () => {
     const row = rowOf(SL.symbol)
     expect(row.getByRole('button', { name: `Cancel order ${SL.orderid}` })).toBeInTheDocument()
     expect(row.getByRole('button', { name: `Modify order for ${SL.symbol}` })).toBeInTheDocument()
-    expect(row.getByText('trigger pending')).toBeInTheDocument()
+    expect(row.getByText('waiting for trigger')).toBeInTheDocument() // SUDARSHAN: the cards' words
   })
 
-  it('shows the status as trigger pending, not as open', async () => {
+  it('shows the status as waiting for its trigger, not as open', async () => {
     await renderOrderBook([SL_M, LIMIT])
 
-    expect(rowOf(SL_M.symbol).getByText('trigger pending')).toBeInTheDocument()
+    expect(rowOf(SL_M.symbol).getByText('waiting for trigger')).toBeInTheDocument()
     expect(rowOf(SL_M.symbol).queryByText('open')).not.toBeInTheDocument()
     expect(rowOf(LIMIT.symbol).getByText('open')).toBeInTheDocument()
   })
@@ -194,7 +197,11 @@ describe('OrderBook stop-loss orders', () => {
     await userEvent.click(
       rowOf(SL_M.symbol).getByRole('button', { name: `Cancel order ${SL_M.orderid}` })
     )
-    expect(mocks.cancelOrder).toHaveBeenCalledWith(SL_M.orderid)
+    // SUDARSHAN TD4: it asks first, and sends once.
+    expect(mocks.cancelOrder).not.toHaveBeenCalled()
+    const question = screen.getByRole('dialog', { name: 'Cancel this order?' })
+    await userEvent.click(within(question).getByRole('button', { name: 'Cancel order' }))
+    expect(mocks.cancelOrder).toHaveBeenCalledExactlyOnceWith(SL_M.orderid)
   })
 
   it('counts stop-loss orders in Cancel All', async () => {

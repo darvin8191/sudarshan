@@ -6,13 +6,8 @@ import pytz
 from flask import redirect, session, url_for
 
 from utils.logging import get_logger
-from utils.thread_safe_cache import MISSING, LockedTTLCache
 
 logger = get_logger(__name__)
-
-#: SUDARSHAN (review HIGH-2): a failed read of the logout record is logged in full at most once
-#: every 10 minutes; every signed-in request asks, and would log it again.
-_cutoff_read_warned = LockedTTLCache(maxsize=1, ttl=600)
 
 
 def is_session_expiry_disabled():
@@ -194,13 +189,6 @@ def is_session_valid():
         logger.debug("Session invalid: 'login_time' not in session")
         return False
 
-    # SUDARSHAN (review HIGH-2): a logout of every device since this login has ended it, whatever
-    # the daily expiry says, so this comes first and holds with expiry disabled as well. Upstream's
-    # own record of the same endings (sign_in_revoked, below) is asked too: both only refuse.
-    if session_ended_elsewhere():
-        logger.info("Session invalid: a logout of every device came after this login")
-        return False
-
     if sign_in_revoked():
         logger.info("Session invalid: ended by a logout or password change")
         return False
@@ -325,69 +313,28 @@ def _login_time_ist():
     return pytz.timezone("Asia/Kolkata").localize(login) if login.tzinfo is None else login
 
 
-def session_ended_elsewhere() -> bool:
-    """SUDARSHAN (review HIGH-2): True when a logout of every device (a logout, a password change
-    or a reset, on any device) came after this cookie's login.
-
-    Flask's session is a cookie the server cannot reach, so the server keeps that moment per user
-    (database.auth_db.SessionCutoff) and this compares the cookie's own login time with it. The
-    session rows cannot answer this: register_session replaces the row of an earlier login from
-    the same address (a laptop and a phone on one Wi-Fi) and drops the oldest past five. A later
-    login is untouched, so a second device's login never ends the first, and nothing here reads
-    or changes the broker feed. A cookie without a user or a readable login time is not judged
-    (False), nor is one whose record cannot be read: that is logged and the daily expiry still
-    applies, where refusing would sign every device out over a database hiccup.
-    """
-    username = session.get("user")
-    login = _login_time_ist() if username else None
-    if login is None:
-        return False
-    try:
-        from database.auth_db import get_sessions_valid_after
-
-        cutoff = get_sessions_valid_after(username)
-    except Exception:
-        if _cutoff_read_warned.get("warned", MISSING) is MISSING:
-            _cutoff_read_warned["warned"] = True
-            logger.exception("Could not read when every session was last ended; not judged")
-        return False
-    return cutoff is not None and login < cutoff
-
-
 def end_every_session(username, *, keep_server_logins: bool = False) -> bool:
     """SUDARSHAN (review HIGH-2): end every session of ``username`` on every device, now.
 
-    First the record every check reads, so each other device's next request (a page, a read, a
-    socket's reconnect) is refused; then the rows, so Active Sessions lists none of them. For a
+    First the record every check reads (database.auth_db.revoke_all_sessions, read by
+    sign_in_revoked, which also cancels a broker login started before now), so each other device's
+    next request (a page, a read, a socket's reconnect) is refused; then the rows, so Active
+    Sessions lists none of them. The rows alone cannot end a session: register_session replaces
+    the row of an earlier login from the same address (a laptop and a phone on one Wi-Fi). For a
     logout and a password change or reset, each of which does its own broker, Socket.IO and
     cookie work as before.
 
-    Upstream's own record of the same ending (database.auth_db.revoke_all_sessions, read by
-    sign_in_revoked) is written as well, and it also cancels a broker login started before now.
-    Either record refuses every other device's next request, so the answer reports a failure only
-    when neither could be written.
-
-    Returns whether a record was written. Ours is tried once more, for the same moment, when the
-    first write fails (review L6); when it and upstream's both fail the rows are still cleared,
-    every other device stays signed in until the daily expiry, and the caller says so in its
-    answer.
+    Returns whether it was recorded. The write is tried once more when the first fails (review
+    L6); when both fail the rows are still cleared, every other device stays signed in until the
+    daily expiry, and the caller says so in its answer.
 
     ``keep_server_logins`` (a password change or reset, review L7) keeps the auto-login's row,
     which is no device's session: database.auth_db.clear_browser_sessions. A logout clears every
-    row, as it revokes the Upstox login anyway. Upstream's record touches no row and no token.
+    row, as it revokes the Upstox login anyway. The record touches no row and no token.
     """
-    from database.auth_db import (
-        clear_browser_sessions,
-        clear_user_sessions,
-        revoke_all_sessions,
-        set_sessions_valid_after,
-    )
+    from database.auth_db import clear_browser_sessions, clear_user_sessions, revoke_all_sessions
 
-    now_ist = datetime.now(pytz.timezone("UTC")).astimezone(pytz.timezone("Asia/Kolkata"))
-    recorded = set_sessions_valid_after(username, now_ist) or set_sessions_valid_after(
-        username, now_ist
-    )
-    recorded = revoke_all_sessions(username) or recorded
+    recorded = revoke_all_sessions(username) or revoke_all_sessions(username)
     if keep_server_logins:
         clear_browser_sessions(username)
     else:
@@ -466,11 +413,9 @@ def revoke_user_tokens(revoke_db_tokens=True):
         # SUDARSHAN (review HIGH-2): a session another device ended is only signed out here. That
         # ending already did what it does to the broker login and the feed, and removed every
         # row, so the daily expiry's teardown below would find no login after 03:00 on record and
-        # revoke the Upstox login a password change keeps. A cookie also past the daily expiry
-        # takes that path, as before. Ended by either record: a logout writes both, and upstream's
-        # alone ends the other devices when ours could not be written (end_every_session) and on
-        # a broker switch, whose new login the teardown would revoke.
-        if (session_ended_elsewhere() or sign_in_revoked()) and not _past_daily_expiry():
+        # revoke the Upstox login a password change keeps, or the new one of a broker switch. A
+        # cookie also past the daily expiry takes that path, as before.
+        if sign_in_revoked() and not _past_daily_expiry():
             current_sid = session.get("session_id")
             if current_sid:
                 from database.auth_db import remove_session

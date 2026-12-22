@@ -180,7 +180,7 @@ def client(world, monkeypatch):
     import blueprints.sudarshan_session as route
     import utils.session as user_session
 
-    monkeypatch.setattr(user_session, "session_ended_elsewhere", lambda: False)
+    monkeypatch.setattr(user_session, "sign_in_revoked", lambda: False)
     monkeypatch.setattr(route, "_now_ms", lambda: at("2026-12-08 11:00"))
     app = Flask("sudarshan-day-facts-tests")
     app.secret_key = "test-only-secret-key-" + "2" * 32  # pragma: allowlist secret

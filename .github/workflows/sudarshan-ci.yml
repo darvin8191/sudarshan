@@ -1,6 +1,5 @@
-# Temporary (branch wip/v0260-up-all only): upstream's whole test folder on the merged tree, on
-# upstream's own tree and on the tree before the merge, each file in its own process, with no
-# network but loopback. Deleted once read.
+# Temporary (branch wip/v0260-up-all only): the merge head and the work after it, on the machines
+# that are free. Deleted once read.
 name: SUDARSHAN CI
 
 on:
@@ -14,112 +13,140 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  whole:
-    name: whole (${{ matrix.tree }}, ${{ matrix.part }})
+  frontend:
+    name: frontend (${{ matrix.tree }})
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        tree: [merged, upstream, base]
-        part: [1, 2]
+        include: [{tree: head, sha: d2bf5c806e0de8a575f3b9c415bbfa9130803670}, {tree: work, sha: 46f9fca898d6ca7a7b0d544f5a5aa8603002f489}]
+    defaults:
+      run:
+        working-directory: frontend
     steps:
       - uses: actions/checkout@v6
         with:
-          fetch-depth: 0
-      - name: The runner script, kept outside the tree under test
-        run: cp .github/whole_run.py /tmp/whole_run.py
-      - name: The tree under test
-        run: |
-          case "${{ matrix.tree }}" in
-            merged) git checkout -q ff93b68f899c31b5d50aa7ba90a64918c82ec824 ;;
-            upstream) git checkout -q f3615814f ;;
-            base) git checkout -q 7e2f7a1c9 ;;
-          esac
-          git log --oneline -1
-      - uses: astral-sh/setup-uv@v7
+          ref: ${{ matrix.sha }}
+      - uses: actions/setup-node@v7
         with:
-          enable-cache: true
-          python-version: "3.12"
-      - run: uv sync
-      - run: uv pip install "gunicorn>=25.0,<26" "eventlet==0.41.2"
-      - name: Every test file, one process each, loopback only
-        run: |
-          sudo unshare -n bash -c "ip link set lo up; exec sudo -u $USER env PATH='$PATH' HOME='$HOME' CI=true .venv/bin/python /tmp/whole_run.py ${{ matrix.part }} 2"
-      - uses: actions/upload-artifact@v6
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
         if: always()
-        with:
-          name: whole-${{ matrix.tree }}-${{ matrix.part }}
-          path: /tmp/whole
-          retention-days: 3
+      - run: npm run test:run
+        if: always()
 
-  boot:
-    name: boot (${{ matrix.worker }}, ${{ matrix.mode }})
+  phone-specs:
+    name: phone-specs (${{ matrix.tree }}, ${{ matrix.shard }})
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
+        tree: [head, work]
+        shard: [1, 2]
         include:
-          - worker: eventlet
-            mode: systemd
-            proxy: child
-            stop-within: 45
-          - worker: gthread
-            mode: systemd
-            proxy: child
-            stop-within: 45
-          - worker: gthread
-            mode: docker
-            proxy: external
-            stop-within: 10
+          - {tree: head, sha: d2bf5c806e0de8a575f3b9c415bbfa9130803670}
+          - {tree: work, sha: 46f9fca898d6ca7a7b0d544f5a5aa8603002f489}
+    defaults:
+      run:
+        working-directory: frontend
     steps:
       - uses: actions/checkout@v6
         with:
-          fetch-depth: 0
-      - run: git checkout -q ff93b68f899c31b5d50aa7ba90a64918c82ec824
+          ref: ${{ matrix.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps --only-shell chromium
+      - name: Roboto for system-ui, as on an Android phone
+        run: |
+          sudo apt-get install -y -qq fonts-roboto
+          mkdir -p ~/.config/fontconfig
+          cat > ~/.config/fontconfig/fonts.conf <<'XML'
+          <?xml version="1.0"?>
+          <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+          <fontconfig>
+            <alias binding="strong"><family>system-ui</family><prefer><family>Roboto</family></prefer></alias>
+            <alias binding="strong"><family>ui-sans-serif</family><prefer><family>Roboto</family></prefer></alias>
+            <alias binding="strong"><family>sans-serif</family><prefer><family>Roboto</family></prefer></alias>
+          </fontconfig>
+          XML
+          fc-match system-ui
+      - run: npx vite build
+      - run: npx playwright test -c playwright.sd.config.ts --shard=${{ matrix.shard }}/2
+        env:
+          SD_PREVIEW: "1"
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: phone-${{ matrix.tree }}-${{ matrix.shard }}
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+          retention-days: 3
+          if-no-files-found: ignore
+
+  backend:
+    name: backend (work, ${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 46f9fca898d6ca7a7b0d544f5a5aa8603002f489
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          python-version: "3.12"
+      - run: uv sync --dev
+      - run: uv pip install "gunicorn>=25.0,<26" "eventlet==0.41.2"
+      - run: uv run ruff check sudarshan
+      - name: Tests (sudarshan/ only, one shard of four)
+        run: |
+          files=$(uv run python -m sudarshan.tests.ci_shards ${{ matrix.shard }} 4)
+          case " $files " in
+            *test_nginx_text.py*)
+              sudo apt-get update -qq && sudo apt-get install -y -qq nginx-light
+              sudo systemctl stop nginx || true
+              export SUDARSHAN_NGINX_REQUIRED=1 ;;
+          esac
+          uv run pytest -q $files
+
+  upstream:
+    name: upstream (work, ${{ matrix.part }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [listed, adapted, gthread]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 46f9fca898d6ca7a7b0d544f5a5aa8603002f489
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
           python-version: "3.12"
       - run: uv sync
       - run: uv pip install "gunicorn>=25.0,<26" "eventlet==0.41.2"
-      - name: Throwaway .env
+      - name: Loopback only
         run: |
-          cp .sample.env .env
-          APP_KEY=$(.venv/bin/python -c 'import secrets; print(secrets.token_hex(32))')
-          PEPPER=$(.venv/bin/python -c 'import secrets; print(secrets.token_hex(32))')
-          sed -i "s|^APP_KEY *=.*|APP_KEY = '$APP_KEY'|; s|^API_KEY_PEPPER *=.*|API_KEY_PEPPER = '$PEPPER'|" .env
-          sed -i "s|^FLASK_PORT *=.*|FLASK_PORT = '5099'|; s|^WEBSOCKET_PORT *=.*|WEBSOCKET_PORT = '8799'|; s|^ZMQ_PORT *=.*|ZMQ_PORT = '5599'|" .env
-          sed -i "s|^HOST_SERVER *=.*|HOST_SERVER = 'http://127.0.0.1:5099'|; s|^REDIRECT_URL *=.*|REDIRECT_URL = 'http://127.0.0.1:5099/zerodha/callback'|" .env
-          echo "OPENALGO_WORKER_CLASS = '${{ matrix.worker }}'" >> .env
-          echo "ORDER_UPDATES_ENABLED = 'FALSE'" >> .env
-          mkdir -p db log
-      - name: Boot through the launcher and run the smoke, loopback only
-        run: |
-          cat > /tmp/boot.sh <<'SH'
-          if [ "${{ matrix.mode }}" = "docker" ]; then
-            export APP_MODE=standalone
-            .venv/bin/python -m websocket_proxy.server > proxy.log 2>&1 &
-            bash install/openalgo-gunicorn.sh --venv .venv --bind 127.0.0.1:5099 \
-              --proxy-mode external --timeout 300 --graceful-timeout 30 \
-              --worker-tmp-dir /tmp --log-level info > gunicorn.log 2>&1 &
-          else
-            bash install/openalgo-gunicorn.sh --venv .venv --bind 127.0.0.1:5099 \
-              --proxy-mode subprocess --log-level info > gunicorn.log 2>&1 &
-          fi
-          .venv/bin/python scripts/gthread_smoke.py --base-url http://127.0.0.1:5099 \
-            --worker ${{ matrix.worker }} --env-file .env --proxy-port 8799 \
-            --proxy ${{ matrix.proxy }} --pid $! --stop-within ${{ matrix.stop-within }} \
-            --log gunicorn.log
-          SH
-          sudo unshare -n bash -c "ip link set lo up; exec sudo -u $USER env PATH='$PATH' HOME='$HOME' bash /tmp/boot.sh"
-      - uses: actions/upload-artifact@v6
-        if: always()
-        with:
-          name: boot-${{ matrix.worker }}-${{ matrix.mode }}
-          path: |
-            gunicorn.log
-            proxy.log
-            log/errors.jsonl
-          retention-days: 3
+          case "${{ matrix.part }}" in
+            listed) files=$(grep -v -e '^#' -e '^[[:space:]]*$' sudarshan/tests/upstream_tests.txt) ;;
+            adapted) files="test/test_order_mode_fails_closed.py test/test_fo_close_dec_2026.py test/test_update_check.py test/test_device_auth_api_scope_map.py test/test_device_auth_daily_logout.py test/test_device_auth_password_signout.py test/test_upstox_quote_feed.py test/test_upstox_holdings_mapping.py test/test_claude_setup_portable.py test/test_auth_logout.py test/test_logout_csrf.py test/test_iv_above_cap.py test/test_greeks_expiry_day.py" ;;
+            gthread) files=$(ls test/test_gthread_*.py) ;;
+          esac
+          sudo unshare -n bash -c "ip link set lo up; exec sudo -u $USER env PATH='$PATH' HOME='$HOME' .venv/bin/python -m pytest $(echo $files) -o addopts= --timeout=300 -q -rfs"

@@ -45,6 +45,7 @@ from bridge_app import (
     OWNER,
     VIEWER,
     csrf_headers,
+    drop_ended_sessions,
     make_app,
     reset_session_cutoffs,
     reset_users,
@@ -485,6 +486,7 @@ def test_after_a_logout_elsewhere_the_login_page_and_the_session_read_sign_the_d
 
     monkeypatch.setattr(auth_module, "upsert_auth", lambda *a, **k: 1)
     app, browser, connect = world
+    drop_ended_sessions(app)
     app.register_blueprint(auth_module.auth_bp)
     laptop, phone, tablet = _devices(app, "192.0.2.1", "192.0.2.2", "192.0.2.3")
     json_read = {"Accept": "application/json"}

@@ -189,10 +189,12 @@ BANKNIFTY_QUOTE = _base(BANKNIFTY) | {
     "close": 55800.0,  # the previous close, not the 1d candle's running close
     "ltp": 56012.35,
     "last_trade_quantity": 0,
+    "last_quantity": 0,  # OpenAlgo's own name for it, and ltt for last_trade_time
     "volume": 0,
     # An index has no average price or book totals: left out, not sent as 0.
     "prev_close": 55800.0,
     "last_trade_time": LTT,
+    "ltt": LTT,
     "timestamp": TS,
 }
 RELIANCE_LTP = _ltp(RELIANCE, 1424.0, 1418.0, ltq=50)
@@ -203,12 +205,14 @@ RELIANCE_QUOTE = _base(RELIANCE) | {
     "close": 1418.0,
     "ltp": 1424.0,
     "last_trade_quantity": 50,
+    "last_quantity": 50,
     "volume": 100250,  # vtt, not the 1d candle's 100000
     "average_price": 1419.35,
     "total_buy_quantity": 250000,
     "total_sell_quantity": 310000,
     "prev_close": 1418.0,
     "last_trade_time": LTT,
+    "ltt": LTT,
     "timestamp": TS,
 }
 RELIANCE_DEPTH = RELIANCE_QUOTE | {"depth": _levels(RELIANCE_BOOK) | {"timestamp": TS}}
@@ -219,12 +223,14 @@ OPTION_QUOTE = _base(OPTION) | {
     "close": 95.25,
     "ltp": 101.5,
     "last_trade_quantity": 75,
+    "last_quantity": 75,
     "volume": 123450,
     "average_price": 99.87,
     "total_buy_quantity": 50025,
     "total_sell_quantity": 60075,
     "prev_close": 95.25,
     "last_trade_time": LTT,
+    "ltt": LTT,
     "oi": 4567800,
     "iv": 0.1432,
     "greeks": {"delta": 0.5213, "gamma": 0.0011, "theta": -12.3, "vega": 9.8, "rho": 0.0},
@@ -238,6 +244,7 @@ SBIN_FROM_LTPC = _base(SBIN) | {
     "ltt": LTT,
     "cp": 805.0,
     "last_trade_quantity": 10,
+    "last_quantity": 10,
     "prev_close": 805.0,
     "last_trade_time": LTT,
     "close": 805.0,
@@ -400,7 +407,9 @@ def test_a_book_only_frame_carries_the_last_trade_fields_and_day_candle(make_ada
 
     assert _feed(adapter, book_only) == {
         "NSE_RELIANCE_DEPTH": _canon(
-            RELIANCE_QUOTE | {"last_trade_quantity": 0, "depth": _levels(moved) | {"timestamp": TS}}
+            RELIANCE_QUOTE
+            | {"last_trade_quantity": 0, "last_quantity": 0}
+            | {"depth": _levels(moved) | {"timestamp": TS}}
         )
     }
 
@@ -464,19 +473,104 @@ def test_a_frame_without_a_trade_publishes_no_traded_quantity(make_adapter) -> N
     assert dict(adapter.published)["NFO_NIFTY27OCT2625100CE_LTP"]["ltq"] == 75
 
 
-def test_values_a_frame_does_not_carry_are_left_out_or_carried(make_adapter) -> None:
-    """Average price and the book totals are left out, not sent as 0, so a merging consumer
-    keeps its last values. Volume and the day's candle are carried from the last frame."""
+def test_what_a_frame_does_not_carry_is_carried_from_the_last_that_did(make_adapter) -> None:
+    """Every payload is whole, as OpenAlgo's own adapter's are: the server's tick cache and a
+    trader's own program keep the newest tick only, and lost the open interest, the average
+    price and the greeks with every frame that did not repeat them (v0.26.0)."""
     adapter = make_adapter()
     _hold(adapter, OPTION, 2)
     _feed(adapter, option_full_frame())
 
+    assert _feed(adapter, _book_only(OPTION, OPTION_BOOK)) == {
+        "NFO_NIFTY27OCT2625100CE_QUOTE": _canon(
+            OPTION_QUOTE | {"last_trade_quantity": 0, "last_quantity": 0}
+        )
+    }
+
+
+def _trade_only(instrument, ltp: float, cp: float, ltq: int) -> pb.FeedResponse:
+    """A full-feed frame that only reports a trade: no book, no candle, no volume."""
+    response = _response()
+    _ltpc(response.feeds[instrument[2]].fullFeed.marketFF.ltpc, ltp, cp, ltq=ltq)
+    return response
+
+
+def test_a_frame_that_only_reports_a_trade_keeps_the_last_book(make_adapter) -> None:
+    """THE DEFECT: such a frame sent a Depth subscriber five empty levels a side, so the ladder
+    blinked empty until the next frame with a book (v0.26.0, from OpenAlgo #2377)."""
+    adapter = make_adapter()
+    _hold(adapter, RELIANCE, 3)
+    _feed(adapter, equity_full_frame())
+
+    assert _feed(adapter, _trade_only(RELIANCE, 1424.5, 1418.0, 25)) == {
+        "NSE_RELIANCE_DEPTH": _canon(
+            RELIANCE_DEPTH | {"ltp": 1424.5, "last_trade_quantity": 25, "last_quantity": 25}
+        )
+    }
+
+
+def test_a_book_that_empties_is_shown_empty(make_adapter) -> None:
+    """A frame that carries the book and no level in it says nobody is quoting: the last book
+    is not kept over it."""
+    adapter = make_adapter()
+    _hold(adapter, RELIANCE, 3)
+    _feed(adapter, equity_full_frame())
+
+    emptied = _response()
+    emptied.feeds[RELIANCE[2]].fullFeed.marketFF.marketLevel.SetInParent()
+    _feed(adapter, emptied)
+    ((_topic, depth),) = adapter.published
+    assert {level["price"] for side in ("buy", "sell") for level in depth["depth"][side]} == {0.0}
+
+    _feed(adapter, _trade_only(RELIANCE, 1424.5, 1418.0, 25))
+    ((_topic, depth),) = adapter.published
+    assert {level["price"] for side in ("buy", "sell") for level in depth["depth"][side]} == {0.0}
+
+
+def test_a_total_that_falls_to_nothing_reads_0_and_not_its_last_value(make_adapter) -> None:
+    """At an upper circuit nobody sells: proto3 leaves the 0 off the wire, and the last total
+    must not stand in for it. The two totals are sent together, so one alone says so."""
+    adapter = make_adapter()
+    _hold(adapter, RELIANCE, 2)
+    _feed(adapter, equity_full_frame())
+
+    circuit = _response()
+    circuit.feeds[RELIANCE[2]].fullFeed.marketFF.tbq = 990000.0
+    _feed(adapter, circuit)
+    ((_topic, quote),) = adapter.published
+    assert (quote["total_buy_quantity"], quote["total_sell_quantity"]) == (990000, 0)
+
+
+def test_an_iv_upstox_can_no_longer_compute_is_left_out_and_not_carried(make_adapter) -> None:
+    adapter = make_adapter()
+    _hold(adapter, OPTION, 2)
+    _feed(adapter, option_full_frame())
+
+    frame = option_full_frame()
+    frame.feeds[OPTION[2]].fullFeed.marketFF.iv = float("nan")
+    _feed(adapter, frame)
+    ((_topic, quote),) = adapter.published
+    assert "iv" not in quote and quote["oi"] == 4567800
+
     _feed(adapter, _book_only(OPTION, OPTION_BOOK))
     ((_topic, quote),) = adapter.published
+    assert "iv" not in quote and quote["greeks"] == OPTION_QUOTE["greeks"]
 
-    assert not {"average_price", "total_buy_quantity", "total_sell_quantity"} & set(quote)
-    assert quote["volume"] == 123450
-    assert (quote["open"], quote["high"], quote["low"]) == (90.0, 110.0, 88.0)
+
+def test_a_key_released_and_taken_again_starts_from_nothing(make_adapter) -> None:
+    adapter = make_adapter()
+    symbol, exchange, key = OPTION
+    _hold(adapter, OPTION, 3)
+    _feed(adapter, option_full_frame())
+    assert key in adapter._day_carry
+    assert adapter.unsubscribe(symbol, exchange, 3)["status"] == "success"
+    assert key not in adapter._day_carry
+
+    _hold(adapter, OPTION, 3)
+    _feed(adapter, _trade_only(OPTION, 101.6, 95.25, 75))
+    ((_topic, depth),) = adapter.published
+    assert not {"oi", "iv", "greeks", "average_price", "total_buy_quantity"} & set(depth)
+    assert depth["depth"]["buy"][0]["price"] == 0.0
 
 
 def test_volume_never_falls_back_below_the_last_vtt(make_adapter) -> None:
@@ -1237,19 +1331,21 @@ def test_a_lagging_client_still_gets_what_only_the_merged_tick_carried(
     make_adapter, monkeypatch
 ) -> None:
     """A trade frame (open interest, iv, greeks, average price) waits behind a slow send, and
-    a book-only frame of the same stream, which leaves those out, merges into it. The client
-    gets one Quote message: the newer frame's values and the older one's open interest and
-    greeks, never old open interest left on screen as current."""
+    an ltpc frame of the same key, which leaves those out, merges into it. The client gets one
+    Quote message: the newer frame's price and the older one's open interest and greeks, never
+    old open interest left on screen as current."""
     adapter = make_adapter()
     _hold(adapter, OPTION, 2)
     _hold(adapter, SBIN, 1)  # another stream, whose tick occupies the sender
     published = []
-    for frame in (ltpc_only_frame(), option_full_frame(), _book_only(OPTION, OPTION_BOOK)):
+    price_only = _response()
+    _ltpc(price_only.feeds[OPTION[2]].ltpc, 101.7, 95.25, ltq=75)
+    for frame in (ltpc_only_frame(), option_full_frame(), price_only):
         adapter.published.clear()
         adapter.decoder._process_binary_message(frame.SerializeToString())
         published.extend(adapter.published)
-    trade, book_only = published[1][1], published[2][1]
-    assert "oi" in trade and "oi" not in book_only
+    trade, newer = published[1][1], published[2][1]
+    assert "oi" in trade and "oi" not in newer
 
     monkeypatch.setattr(proxy_server, "get_market_data_service", _MarketDataServiceStub)
     proxy = _proxy_with_clients({7: (OPTION[0], OPTION[1], 2)})
@@ -1259,7 +1355,7 @@ def test_a_lagging_client_still_gets_what_only_the_merged_tick_carried(
         phone = _GatedPhone()
         proxy.clients[7] = phone
         proxy._open_outbox(7, phone)
-        await _deliver(proxy, published)  # SBIN in flight, the trade waiting, then book-only
+        await _deliver(proxy, published)  # SBIN in flight, the trade waiting, then the ltpc
         phone.gate.set()
         for _ in range(20):
             await asyncio.sleep(0)
@@ -1270,5 +1366,4 @@ def test_a_lagging_client_still_gets_what_only_the_merged_tick_carried(
     (quote,) = [message["data"] for message in sent if message["symbol"] == OPTION[0]]
     assert (quote["oi"], quote["iv"], quote["average_price"]) == (4567800, 0.1432, 99.87)
     assert quote["greeks"] == trade["greeks"]
-    assert quote["last_trade_quantity"] == 0  # the newer frame reports no new trade
-    assert (quote["ltp"], quote["volume"]) == (101.5, 123450)
+    assert (quote["ltp"], quote["volume"]) == (101.7, 123450)

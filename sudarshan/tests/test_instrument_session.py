@@ -134,7 +134,7 @@ def test_the_route_answers_the_facts_and_refuses_a_request_without_an_instrument
     import blueprints.sudarshan_session as route
     import utils.session as user_session
 
-    monkeypatch.setattr(user_session, "session_ended_elsewhere", lambda: False)
+    monkeypatch.setattr(user_session, "sign_in_revoked", lambda: False)
     monkeypatch.setattr(route, "_now_ms", lambda: ms(date(2026, 12, 8), "12:00"))
     app = Flask("sudarshan-session-tests")
     app.secret_key = "test-only-secret-key-" + "1" * 32  # pragma: allowlist secret
@@ -238,7 +238,7 @@ def test_the_route_answers_the_last_session_s_window_before_the_pre_open(world, 
     import utils.session as user_session
 
     fri = date(2026, 12, 11)
-    monkeypatch.setattr(user_session, "session_ended_elsewhere", lambda: False)
+    monkeypatch.setattr(user_session, "sign_in_revoked", lambda: False)
     monkeypatch.setattr(route, "_now_ms", lambda: ms(fri, "08:45"))
     app = Flask("sudarshan-session-tests")
     app.secret_key = "test-only-secret-key-" + "2" * 32  # pragma: allowlist secret

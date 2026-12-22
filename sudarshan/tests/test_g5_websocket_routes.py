@@ -20,7 +20,7 @@ this file sets, and every owner request was rightly refused. Each test runs at m
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import pytz
@@ -104,17 +104,21 @@ def clock(request, monkeypatch):
 
 
 def _no_logout_on_record():
-    """No logout of every device on record: ours (SessionCutoff) and, since upstream 2.0.3.3,
-    upstream's own (SessionRevocation). An earlier test's logout stamps the real clock, later
+    """No logout of every device on record. An earlier test's logout stamps the real clock, later
     than every moment this file stops the clock at, and would end each of its sessions."""
-    models = (auth_db.SessionCutoff, auth_db.SessionRevocation)
-    for model in models:  # every table first: a create waits on the session's open delete
-        model.__table__.create(auth_db.engine, checkfirst=True)
-    for model in models:
-        model.query.delete()
+    auth_db.SessionRevocation.__table__.create(auth_db.engine, checkfirst=True)
+    auth_db.SessionRevocation.query.delete()
     auth_db.db_session.commit()
     auth_db.db_session.remove()
-    auth_db.session_cutoff_cache.invalidate()
+    auth_db._session_revocation_cache.invalidate()
+
+
+def _logged_out_everywhere_at(moment: datetime):
+    """A logout of every device on record at ``moment``: the row revoke_all_sessions writes,
+    whose clock is not this file's."""
+    when = moment.astimezone(UTC).replace(tzinfo=None)
+    auth_db.db_session.add(auth_db.SessionRevocation(username=OWNER, revoked_at=when))
+    auth_db.db_session.commit()
     auth_db._session_revocation_cache.invalidate()
 
 
@@ -175,7 +179,7 @@ def browser(app, who: str, login=None):
         session["login_time"] = login.isoformat()
     if who == "ended on every device":
         assert login < now  # the logout of every device came after the login, and before now
-        assert auth_db.set_sessions_valid_after(OWNER, login + (now - login) / 2)
+        _logged_out_everywhere_at(login + (now - login) / 2)
     return client
 
 
@@ -200,9 +204,7 @@ def test_the_api_key_goes_to_the_owner_s_valid_session_and_to_nothing_else(app):
     for who in ("password step only", "past the daily expiry", "ended on every device", "none"):
         answer = browser(app, who).get("/api/websocket/apikey")
         assert FAKE_API_KEY not in answer.get_data(as_text=True), who
-        auth_db.SessionCutoff.query.delete()
-        auth_db.db_session.commit()
-        auth_db.session_cutoff_cache.invalidate()
+        _no_logout_on_record()
     owner = browser(app, "owner").get("/api/websocket/apikey")
     assert (owner.status_code, owner.get_json()) == (200, {"status": "success", "api_key": FAKE_API_KEY})
 

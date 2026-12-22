@@ -352,7 +352,9 @@ def calculate_portfolio_statistics(holdings_data):
     # price for (IPO allotments, bonuses, transfers). Such a row has a value
     # but no cost, so it is left out of the cost and of the P&L measured on it.
     priced = [item for item in holdings_data if item.get("last_price") is not None]
-    costed = [item for item in holdings_data if item.get("average_price") is not None]
+    # SUDARSHAN M6.9: a 0 is no price either (transform_holdings_data, below, sends both as 0), so
+    # these totals and the ones the pages move with ticks leave out the same rows.
+    costed = [item for item in holdings_data if item.get("average_price")]
     totalholdingvalue = sum(float(item["last_price"]) * item["quantity"] for item in priced)
     totalinvvalue = sum(float(item["average_price"]) * item["quantity"] for item in costed)
     totalprofitandloss = sum(float(item["pnl"]) for item in costed if item.get("pnl") is not None)

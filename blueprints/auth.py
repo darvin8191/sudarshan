@@ -47,7 +47,6 @@ from utils.session import (
     is_session_valid,
     mark_signed_in,
     revoke_user_tokens,
-    session_ended_elsewhere,  # SUDARSHAN: review HIGH-2
 )
 
 # Initialize logger
@@ -1032,7 +1031,6 @@ def reset_password():
             # logged-in browser is theirs. Force re-login everywhere.
             # SUDARSHAN (review HIGH-2): every device's cookie too, not only the rows; the
             # auto-login's row stays (review L7) and a failed write is said (review L6).
-            # end_every_session also writes upstream's revocation (revoke_all_sessions).
             ended = end_every_session(user.username, keep_server_logins=True)
             # The phone and TV apps too: the email and authenticator paths
             # both store the password here (reset_password_email only opens
@@ -1160,7 +1158,6 @@ def change_password():
             # who already has a valid cookie from continuing to hold it.
             # SUDARSHAN (review HIGH-2): every device's cookie too, not only the rows; the
             # auto-login's row stays (review L7) and a failed write is said (review L6).
-            # end_every_session also writes upstream's revocation (revoke_all_sessions).
             ended = end_every_session(username, keep_server_logins=True)
             _sign_out_devices(username)
             socketio.emit("force_logout", {
@@ -1355,14 +1352,6 @@ def _touch_session_heartbeat():
 @auth_bp.route("/session-status", methods=["GET"])
 def get_session_status():
     """Return current session status for React SPA."""
-    # SUDARSHAN: review HIGH-2 (SIO1 asked about the session row, and on ?for=login only). A
-    # cookie from before a logout of every device is signed out and cleared here for every
-    # caller, as every route behind the session check refuses it: a page load and the login page
-    # (?for=login, now answered the same) then show the login form, never the dashboard, whose
-    # guard sent the device straight back (a loop). A same-IP login that replaced this device's
-    # row no longer signs it out.
-    if session_ended_elsewhere():
-        session.clear()
     if "user" not in session:
         # Return 200 with authenticated: false instead of 401
         # This prevents unnecessary console errors in the browser.
@@ -1682,9 +1671,9 @@ def _end_broker_session(username, message):
         logger.error(f"Failed to upsert auth token for user: {username}")
 
     # Every device: the sign-ins end with the broker session. SUDARSHAN (review HIGH-2): every
-    # device's cookie as well as the rows, before the sockets close below, so each reconnect and
-    # each device's next request is refused; end_every_session writes upstream's revocation
-    # (revoke_all_sessions) too, and says whether either record was written (review L6).
+    # device's cookie (revoke_all_sessions, which end_every_session calls) as well as the rows,
+    # before the sockets close below, so each reconnect and each device's next request is
+    # refused; it says whether that was recorded (review L6).
     ended_everywhere = end_every_session(username)
 
     socketio.emit("force_logout", {"message": message})
@@ -1708,10 +1697,6 @@ def end_broker_session_keeping_this_browser(username, message):
     _end_broker_session(username, message)
     session.pop("logged_in", None)
     session.pop("broker", None)
-    # SUDARSHAN (review HIGH-2): the broker login's time goes with it, or this browser's cookie
-    # reads as one the end above recorded (utils.session.session_ended_elsewhere) and is signed
-    # out at its next session check. The next broker login stamps a new one.
-    session.pop("login_time", None)
     mark_signed_in()
 
 
@@ -1910,7 +1895,6 @@ def change_password_api():
         # attacker holding a stolen cookie is kicked out at the same moment.
         # SUDARSHAN (review HIGH-2): every device's cookie too, not only the rows; the
         # auto-login's row stays (review L7) and a failed write is said (review L6).
-        # end_every_session also writes upstream's revocation (revoke_all_sessions).
         ended = end_every_session(username, keep_server_logins=True)
         _sign_out_devices(username)
         socketio.emit("force_logout", {

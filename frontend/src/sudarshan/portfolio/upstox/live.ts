@@ -5,7 +5,9 @@
  * `last_price` is only the anchor (design 3.4, cross-design P18). Only a WebSocket tick counts:
  *
  * - Holding value = quantity x tick price.
- * - Holding P&L = Upstox `pnl` + quantity x (tick price - `last_price` at the read).
+ * - Holding P&L = Upstox `pnl` + quantity x (tick price - `last_price` at the read). Shares
+ *   received and not bought (an IPO allotment, a bonus, a transfer) have a value and no buying
+ *   price: they are left out of the cost and of the P&L measured on it (`costed`).
  * - Holding today = quantity x (tick price - `close_price`), Upstox's convention. No close: not
  *   known yet, never 0.
  * - Position P&L = Upstox `pnl` + net quantity x multiplier x (tick price - `last_price`). A
@@ -24,6 +26,8 @@ export function movedPriceU(tick: Tick | undefined, readAt: EpochMs | null): num
 export interface HoldingNow {
   priceU: number
   moved: boolean
+  /** Upstox gives a buying price; without one there is no P&L to show. */
+  costed: boolean
   valuePaise: number
   investedPaise: number
   pnlPaise: number
@@ -48,6 +52,7 @@ export function holdingNow(
   return {
     priceU,
     moved: tickU !== null,
+    costed: row.avg_price_u > 0,
     valuePaise: valuePaise(row.qty_u, priceU),
     investedPaise: invested,
     pnlPaise: pnl,
@@ -66,6 +71,8 @@ export interface HoldingsTotals {
   todayPaise: number | null
   /** Rows left out of Today for want of a previous close. */
   todayUnknown: number
+  /** Rows left out of the P&L for want of a buying price. */
+  noCost: number
 }
 
 export function holdingsTotals(rows: readonly HoldingNow[]): HoldingsTotals {
@@ -77,7 +84,7 @@ export function holdingsTotals(rows: readonly HoldingNow[]): HoldingsTotals {
   for (const row of rows) {
     value += row.valuePaise
     invested += row.investedPaise
-    pnl += row.pnlPaise
+    if (row.costed) pnl += row.pnlPaise
     if (row.todayPaise !== null) {
       today += row.todayPaise
       counted += 1
@@ -90,6 +97,7 @@ export function holdingsTotals(rows: readonly HoldingNow[]): HoldingsTotals {
     pnlPct: pct(pnl, invested),
     todayPaise: counted > 0 ? today : null,
     todayUnknown: rows.length - counted,
+    noCost: rows.filter((row) => !row.costed).length,
   }
 }
 

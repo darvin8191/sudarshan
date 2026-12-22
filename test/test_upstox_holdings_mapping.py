@@ -1,3 +1,5 @@
+import pytest
+
 from broker.upstox.mapping.order_data import (
     calculate_portfolio_statistics,
     transform_holdings_data,
@@ -171,11 +173,12 @@ def test_portfolio_statistics_survive_a_null_average_price():
     assert stats["totalpnlpercentage"] == 20.0
 
 
-def test_portfolio_statistics_measure_pnl_only_where_the_cost_is_known():
+@pytest.mark.parametrize("none", [None, 0, 0.0])  # SUDARSHAN: a 0 is no price either
+def test_portfolio_statistics_measure_pnl_only_where_the_cost_is_known(none):
     stats = calculate_portfolio_statistics(
         [
             {"quantity": 2, "average_price": 100, "last_price": 120, "pnl": 40},
-            {"quantity": 1, "average_price": None, "last_price": 50, "pnl": 50},
+            {"quantity": 1, "average_price": none, "last_price": 50, "pnl": 50},
         ]
     )
 

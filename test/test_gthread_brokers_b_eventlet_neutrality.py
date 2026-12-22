@@ -125,6 +125,11 @@ def test_green_smart_orders_for_one_symbol_place_one_order(tmp_path, broker):
         module._position_book_ok = lambda _data: True
         module.place_order_api = place_order_api
         module.get_open_position = get_open_position
+        if "{broker}" == "upstox":
+            # SUDARSHAN M6.9: a size the positions already show is checked against the day's
+            # order book. Here it gives no answer, so the positions stand; without this stand-in
+            # the test asked Upstox itself, with a token that is not one.
+            module.get_order_book = lambda auth: None
 
         order = {{"symbol": "SBIN", "exchange": "NSE", "product": "MIS", "pricetype": "MARKET",
                   "action": "BUY", "quantity": "10", "position_size": "10"}}

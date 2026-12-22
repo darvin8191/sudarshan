@@ -118,6 +118,15 @@ describe('the IV tab', () => {
     expect(document.querySelector('[data-iv-facts]')).toHaveTextContent('ATM IV—not available')
   })
 
+  it('says why there is no IV while the contracts still trade with their price fixed', () => {
+    render(<IvTab model={modelOf(STOPS_AT - 5 * 60_000)} dim={false} />)
+    expect(
+      screen.getByText(
+        'What these contracts settle at was fixed at 15:30, so there is no IV to work out.'
+      )
+    ).toBeInTheDocument()
+  })
+
   it('signs the skew, and shows one that rounds to nothing without a sign', () => {
     expect([1.44, -0.76, 0.04, -0.04].map(skewWords)).toEqual(['+1.4', '−0.8', '0.0', '0.0'])
   })

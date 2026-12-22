@@ -552,6 +552,12 @@ def scalping_monitor(monkeypatch):
     monkeypatch.setattr(monitor, "_mode", lambda: "live")
     monkeypatch.setattr(monitor, "_resolve_auth", lambda: (KEY, None, None))
     monkeypatch.setattr(monitor, "_live_net_qty", lambda *_args: 1)
+    # SUDARSHAN M6.9: a Live close is sized from the broker's own two books first; here they show
+    # the one share held and no order working.
+    from sudarshan.books import surface_exits
+
+    held_books = surface_exits.Book(statuses={}, held=1)
+    monkeypatch.setattr(surface_exits, "book_reader", lambda *_args: lambda *_position: held_books)
     monkeypatch.setattr(monitor, "_unsubscribe", lambda _symbols: None)
     monkeypatch.setattr(monitor, "_emit_update", lambda *_args, **_kwargs: None)
     deleted = []
