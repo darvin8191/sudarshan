@@ -20,10 +20,9 @@ import { useBookSync } from '@/sudarshan/books/useBookSync'
 import { SymbolChartLink } from '@/sudarshan/chart/SymbolChartLink'
 import { PRODUCT_MEANING, type Product } from '@/sudarshan/ticket/productPref'
 import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
-import { describe } from '@/sudarshan/watchlist/rows'
 import type { GttLeg, GttOrder } from '@/types/trading'
 import { showToast } from '@/utils/toast'
-import { figure, type OrderState, units } from './format'
+import { describe, figure, type OrderState, units } from './format'
 import { cancelWords } from './OrderCards'
 import {
   ActionWords,

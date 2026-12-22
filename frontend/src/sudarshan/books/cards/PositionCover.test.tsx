@@ -192,7 +192,7 @@ async function renderPhone(position: Position, ...book: unknown[]) {
 }
 
 const user = () => userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
-const card = () => screen.getByRole('button', { name: /NIFTY 25900 CE/ })
+const card = () => screen.getByRole('button', { name: /NIFTY 25,900 CE/ })
 const sheet = () => screen.getByRole('dialog')
 const ticket = () => screen.queryByRole('region', { name: 'Order ticket' })
 
@@ -370,7 +370,7 @@ describe('a closing order left with no position behind it (N10.3)', () => {
     expect([api.getOrders.mock.calls.length, api.getPositions.mock.calls.length]).toEqual(reads)
     const shown = screen.getByRole('region', { name: '1 order has no position behind it' })
     expect(shown).toHaveTextContent(
-      'NIFTY 25900 CE is closed, but your SELL stop for 65 (trigger ₹88.00) is still working. If it triggers it opens a new short position.'
+      'NIFTY 25,900 CE is closed, but your SELL stop for 65 (trigger ₹88.00) is still working. If it triggers it opens a new short position.'
     )
     expect(within(shown).getByRole('button', { name: /^Cancel order/ })).toBeEnabled()
   })
@@ -407,14 +407,14 @@ describe('what an exit and Exit all leave behind, in their questions (N14.4)', (
     [...dialog.querySelectorAll('[data-stays]')].map((line) => line.textContent)
   const STOP_STAYS = 'Your stop for 65 (trigger ₹88.00) stays working. Cancel it in Orders after.'
   const LEFT_OPEN =
-    'NIFTY 25900 CE stays open: an order is working to close it. Cancel that order in Orders first to close it here.'
+    'NIFTY 25,900 CE stays open: an order is working to close it. Cancel that order in Orders first to close it here.'
 
   it('Exit with a stop working says it stays working and where to cancel it', async () => {
     const tap = user()
     await renderAt('phone', [LONG], BUY, STOP)
     await tap.click(card())
     await tap.click(within(sheet()).getByRole('button', { name: /^Exit(?! part)/ }))
-    const exit = asked('Exit NIFTY 25900 CE?')
+    const exit = asked('Exit NIFTY 25,900 CE?')
     expect(exit).toHaveTextContent('Sells 65 (MIS) at market price to close this position.')
     expect(stays(exit)).toEqual([STOP_STAYS])
   })
@@ -424,7 +424,7 @@ describe('what an exit and Exit all leave behind, in their questions (N14.4)', (
     await renderAt('phone', [LONG], BUY)
     await tap.click(card())
     await tap.click(within(sheet()).getByRole('button', { name: /^Exit(?! part)/ }))
-    expect(stays(asked('Exit NIFTY 25900 CE?'))).toEqual([])
+    expect(stays(asked('Exit NIFTY 25,900 CE?'))).toEqual([])
   })
 
   it('Exit all names what it closes, the position a stop keeps open in Live, and cancels nothing', async () => {
@@ -472,10 +472,10 @@ describe('what an exit and Exit all leave behind, in their questions (N14.4)', (
     await tap.click(screen.getByRole('button', { name: 'Exit all' }))
     const all = asked('Exit all positions?')
     expect(all).toHaveTextContent(
-      'This closes all 2 open positions at market price in the sandbox: sell 65 NIFTY 25900 CE and sell 20 RELIANCE.'
+      'This closes all 2 open positions at market price in the sandbox: sell 65 NIFTY 25,900 CE and sell 20 RELIANCE.'
     )
     expect(stays(all)).toEqual([
-      'Your working order is not cancelled. Your stop for 65 (trigger ₹88.00) on NIFTY 25900 CE stays working after the exit: cancel it in Orders after.',
+      'Your working order is not cancelled. Your stop for 65 (trigger ₹88.00) on NIFTY 25,900 CE stays working after the exit: cancel it in Orders after.',
     ])
   })
 
@@ -525,7 +525,7 @@ describe('what an exit and Exit all leave behind, in their questions (N14.4)', (
   // old: a stop cancelled outside the app with no push kept it off ("This closes nothing").
   describe('on a wide screen, Close All decides on the order book read as its question opens', () => {
     const CLOSES =
-      'This closes your open position at market price: sell 65 NIFTY 25900 CE. This cannot be undone.'
+      'This closes your open position at market price: sell 65 NIFTY 25,900 CE. This cannot be undone.'
 
     it('a stop gone since the table’s read does not keep it off', async () => {
       const tap = user()
@@ -621,7 +621,7 @@ describe('what an exit and Exit all leave behind, in their questions (N14.4)', (
   // over a position it would close, for as long as the page stayed open.
   describe('on a phone, Exit all decides on the order book read as its question opens', () => {
     const CLOSES =
-      'This closes your open position at market price: sell 65 NIFTY 25900 CE. This cannot be undone.'
+      'This closes your open position at market price: sell 65 NIFTY 25,900 CE. This cannot be undone.'
     const NOTHING =
       'This closes nothing: an order is working to close your open position. Cancel it in Orders first.'
     const READING =
@@ -813,9 +813,9 @@ describe('what an exit and Exit all leave behind, in their questions (N14.4)', (
   ])('Exit and Exit all send what they always sent, with %s', async (_case, book) => {
     const tap = user()
     await renderAt('phone', [LONG, SHARES], ...book)
-    await tap.click(screen.getByRole('button', { name: /NIFTY 25900 CE/ }))
+    await tap.click(screen.getByRole('button', { name: /NIFTY 25,900 CE/ }))
     await tap.click(within(sheet()).getByRole('button', { name: /^Exit(?! part)/ }))
-    await tap.click(within(asked('Exit NIFTY 25900 CE?')).getByRole('button', { name: 'Exit' }))
+    await tap.click(within(asked('Exit NIFTY 25,900 CE?')).getByRole('button', { name: 'Exit' }))
     await settle()
     expect(api.closePosition.mock.calls).toEqual([[CALL, 'NFO', 'MIS']])
     await act(async () => {

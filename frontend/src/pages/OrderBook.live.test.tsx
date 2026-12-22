@@ -244,7 +244,7 @@ describe('Order book chart link', () => {
     const screenNow = fakeScreen('phone')
     render(<OrderBook />)
     await pass(0)
-    act(() => screen.getByRole('button', { name: /NIFTY 25900 CE/ }).click())
+    act(() => screen.getByRole('button', { name: /NIFTY 25,900 CE/ }).click())
     expect(screen.getByRole('link', { name: `Open the chart for ${CALL} on NFO` })).toHaveAttribute(
       'href',
       `/chart/NFO/${CALL}`

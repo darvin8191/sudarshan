@@ -126,11 +126,11 @@ export function OrdersTable({
               </td>
               <td className={TD}>
                 <StatusBadge status={order.order_status} />
+                {/* SUDARSHAN v0.26.0: whole, on lines of its own under the status. It was cut at
+                    220 px, the rest only under a hovering pointer; on one line a long one would
+                    push the other rows' Modify and Cancel out of view. */}
                 {order.rejection_reason && (
-                  <span
-                    className="ml-1.5 max-w-[220px] truncate align-middle text-[11px] text-muted-foreground"
-                    title={order.rejection_reason}
-                  >
+                  <span className="mt-0.5 block w-max max-w-[18rem] whitespace-normal text-[11px] leading-snug text-muted-foreground">
                     {order.rejection_reason}
                   </span>
                 )}

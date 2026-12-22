@@ -517,7 +517,8 @@ export default function TradeBook() {
             <div className="text-center py-12 text-muted-foreground">{error}</div>
           ) : sortedAndFilteredTrades.length === 0 ? (
             <div className="text-center py-12 text-muted-foreground">
-              {hasActiveFilters ? (
+              {/* SUDARSHAN v0.26.0: an empty book is empty, whatever filter is set. */}
+              {hasActiveFilters && trades.length > 0 ? (
                 <div>
                   <p className="mb-4">No trades match your filters</p>
                   <Button variant="ghost" size="sm" onClick={clearFilters}>

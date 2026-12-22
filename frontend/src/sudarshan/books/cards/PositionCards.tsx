@@ -46,12 +46,12 @@ import {
 import { SettlementLine } from '@/sudarshan/ticket/SettlementLine'
 import { contractOf } from '@/sudarshan/watchlist/api'
 import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
-import { describe, spokenContract } from '@/sudarshan/watchlist/rows'
+import { spokenContract } from '@/sudarshan/watchlist/rows'
 import type { Position } from '@/types/trading'
 import { showToast } from '@/utils/toast'
 // SUDARSHAN M5.20 (N10.3): a closing order left with no position behind it (its own file).
 import { CoverCard } from './CoverCard'
-import { figure, sideOf, signedUnits, units } from './format'
+import { describe, figure, sideOf, signedUnits, units } from './format'
 // SUDARSHAN M5.20 (N9.3): Stop, Target and Exit part, and what covers a position (its own file).
 import {
   type AskedCover,

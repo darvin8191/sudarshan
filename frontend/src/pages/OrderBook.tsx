@@ -73,6 +73,7 @@ import {
   pushedStatuses,
   useOrderUpdates,
 } from '@/sudarshan/books/orderFold'
+import { byShownPrice, shownPrice } from '@/sudarshan/books/orderPrice' // SUDARSHAN v0.26.0
 import { cancelOrderSend, modifyOrderSend } from '@/sudarshan/books/orderSends'
 import { QuoteStatus } from '@/sudarshan/books/QuoteStatus'
 // SUDARSHAN v0.25.0: Cancel all's one toast, shared with the sandbox's own in Analyze mode.
@@ -285,12 +286,9 @@ export default function OrderBook() {
         return sortConfig.direction === 'asc' ? aTime - bTime : bTime - aTime
       }
 
-      // Numeric comparison for Price (broker payloads may carry it as string)
-      if (sortConfig.key === 'price') {
-        const aPrice = Number(aValue) || 0
-        const bPrice = Number(bValue) || 0
-        return sortConfig.direction === 'asc' ? aPrice - bPrice : bPrice - aPrice
-      }
+      // SUDARSHAN v0.26.0: by the price the column shows (a market order's average, not the price
+      // the sandbox keeps for its margin); broker payloads may carry it as string.
+      if (sortConfig.key === 'price') return byShownPrice(a, b, sortConfig.direction)
 
       // Standard string comparison for Symbol, Action, and Status
       if (aValue < bValue) return sortConfig.direction === 'asc' ? -1 : 1
@@ -299,7 +297,7 @@ export default function OrderBook() {
       // Symbol sort groups orders by instrument; order each group by price
       // so the book reads as a ladder per instrument (issue #1339 part 2).
       if (sortConfig.key === 'symbol') {
-        return (Number(a.price) || 0) - (Number(b.price) || 0)
+        return byShownPrice(a, b, 'asc') // SUDARSHAN v0.26.0: the price shown
       }
       return 0
     })
@@ -564,7 +562,7 @@ export default function OrderBook() {
         sanitizeCSV(o.exchange),
         sanitizeCSV(o.action),
         sanitizeCSV(o.quantity),
-        sanitizeCSV(o.price),
+        sanitizeCSV(shownPrice(o) ?? ''), // SUDARSHAN v0.26.0: the price shown, or none
         sanitizeCSV(o.trigger_price),
         sanitizeCSV(o.pricetype),
         ...(isCrypto ? [] : [sanitizeCSV(o.product)]),
@@ -817,7 +815,8 @@ export default function OrderBook() {
               ) : error ? (
                 <div className="text-center py-12 text-muted-foreground">{error}</div>
               ) : sortedAndFilteredOrders.length === 0 ? (
-                hasActiveFilters ? (
+                // SUDARSHAN v0.26.0: an empty book is empty, whatever filter is set.
+                hasActiveFilters && orders.length > 0 ? (
                   <EmptyState
                     icon={FilterX}
                     title="No orders match your filters"

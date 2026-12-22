@@ -25,6 +25,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 // SUDARSHAN: new sandbox requests appear as they happen (analyzer_update).
+import { cancelledOrder } from '@/sudarshan/books/analyzerWords'
 import { useBookSync } from '@/sudarshan/books/useBookSync'
 
 interface ApiRequest {
@@ -149,9 +150,8 @@ export default function Analyzer() {
   }
 
   const getRequestDetails = (request: ApiRequest): string => {
-    if (request.api_type === 'cancelorder') {
-      return `OrderID: ${request.orderid}`
-    }
+    // SUDARSHAN v0.26.0: what the cancelled order was ("OrderID: <number>" before).
+    if (request.api_type === 'cancelorder') return cancelledOrder(request, data?.requests ?? [])
 
     let details = request.symbol || ''
     if (request.quantity) {

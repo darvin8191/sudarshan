@@ -31,8 +31,7 @@ import type { MaskedOrder } from '@/sudarshan/family/ordersView'
 import { useViewerLive } from '@/sudarshan/family/useViewerLive'
 import { PRODUCT_MEANING, type Product } from '@/sudarshan/ticket/productPref'
 import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
-import { describe } from '@/sudarshan/watchlist/rows'
-import { signedUnits } from './format'
+import { describe, signedUnits } from './format'
 import { Hidden } from './Hidden'
 import {
   CARD,

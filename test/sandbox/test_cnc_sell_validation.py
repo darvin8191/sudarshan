@@ -69,7 +69,8 @@ def test_cnc_sell_without_position():
         }
     )
 
-    if not success and "No positions or holdings available" in response.get("message", ""):
+    # SUDARSHAN v0.26.0: the sentence in a trader's words (sudarshan/books/sandbox_words.py).
+    if not success and "no RELIANCE left to sell in Delivery" in response.get("message", ""):
         print(f"PASS: {response['message']}")
     else:
         raise AssertionError(f"Expected rejection, got: {response}")
@@ -155,7 +156,8 @@ def test_cnc_sell_exceeding_position():
         }
     )
 
-    if not success and "Only 50 shares available" in response.get("message", ""):
+    # SUDARSHAN v0.26.0: as above.
+    if not success and "50 shares of RELIANCE left to sell" in response.get("message", ""):
         print(f"PASS: {response['message']}")
     else:
         raise AssertionError(f"Expected rejection for exceeding quantity, got: {response}")

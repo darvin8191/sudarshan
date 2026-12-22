@@ -104,7 +104,7 @@ group('Exit says which of its orders stay working', () => {
 group('Cancel says when it takes a position’s only stop', () => {
   it('says the position is left with no stop, with its side and size', () => {
     expect(cancelLeaves(STOP, coverOf([LONG], [STOP, TARGET]))).toBe(
-      'This is the only stop on your +65 NIFTY 25900 CE: once it is cancelled, the position has no stop.'
+      'This is the only stop on your +65 NIFTY 25,900 CE: once it is cancelled, the position has no stop.'
     )
     const cover = order({
       symbol: SOLD,
@@ -115,7 +115,7 @@ group('Cancel says when it takes a position’s only stop', () => {
       trigger_price: 120,
     })
     expect(cancelLeaves(cover, coverOf([SHORT], [cover]))).toBe(
-      'This is the only stop on your −65 NIFTY 26000 CE: once it is cancelled, the position has no stop.'
+      'This is the only stop on your −65 NIFTY 26,000 CE: once it is cancelled, the position has no stop.'
     )
   })
 
@@ -141,7 +141,7 @@ group('Exit all names what it closes and what stays', () => {
   it('lists each position it closes, side and size, and says no order is cancelled', () => {
     expect(words([LONG, SHORT, SHARES], [ENTRY])).toEqual({
       sends:
-        'This closes all 3 open positions at market price: sell 65 NIFTY 25900 CE, buy 65 NIFTY 26000 CE and sell 20 RELIANCE.',
+        'This closes all 3 open positions at market price: sell 65 NIFTY 25,900 CE, buy 65 NIFTY 26,000 CE and sell 20 RELIANCE.',
       leftOpen: null,
       stays: 'Your working order is not cancelled.',
       closesNothing: false,
@@ -152,9 +152,9 @@ group('Exit all names what it closes and what stays', () => {
   it('in Live, leaves out a position an order is working to close, and says so', () => {
     expect(words([LONG, SHORT, SHARES], [STOP, ENTRY])).toEqual({
       sends:
-        'This closes 2 of your 3 open positions at market price: buy 65 NIFTY 26000 CE and sell 20 RELIANCE.',
+        'This closes 2 of your 3 open positions at market price: buy 65 NIFTY 26,000 CE and sell 20 RELIANCE.',
       leftOpen:
-        'NIFTY 25900 CE stays open: an order is working to close it. Cancel that order in Orders first to close it here.',
+        'NIFTY 25,900 CE stays open: an order is working to close it. Cancel that order in Orders first to close it here.',
       stays: 'Your 2 working orders are not cancelled.',
       closesNothing: false,
     })
@@ -205,10 +205,10 @@ group('Exit all names what it closes and what stays', () => {
   it('in Analyze closes every position, and says which stop is left working', () => {
     expect(words([LONG, SHARES], [STOP, ENTRY], true)).toEqual({
       sends:
-        'This closes all 2 open positions at market price in the sandbox: sell 65 NIFTY 25900 CE and sell 20 RELIANCE.',
+        'This closes all 2 open positions at market price in the sandbox: sell 65 NIFTY 25,900 CE and sell 20 RELIANCE.',
       leftOpen: null,
       stays:
-        'Your 2 working orders are not cancelled. Your stop for 65 (trigger ₹88.00) on NIFTY 25900 CE stays working after the exit: cancel it in Orders after.',
+        'Your 2 working orders are not cancelled. Your stop for 65 (trigger ₹88.00) on NIFTY 25,900 CE stays working after the exit: cancel it in Orders after.',
       closesNothing: false,
     })
   })
@@ -225,7 +225,7 @@ group('Exit all names what it closes and what stays', () => {
       closesNothing: false,
     })
     expect(words([LONG], null).sends).toBe(
-      'This closes your open position at market price: sell 65 NIFTY 25900 CE.'
+      'This closes your open position at market price: sell 65 NIFTY 25,900 CE.'
     )
   })
 })

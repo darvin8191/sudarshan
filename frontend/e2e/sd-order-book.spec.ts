@@ -501,10 +501,10 @@ for (const screen of [
       book.analyze = true
       await open(page, screen.larger, 'li[data-order="E1"]')
       await page.locator('li[data-order="E1"] button').first().tap()
-      const sheet = page.getByRole('dialog', { name: 'NIFTY 25900 CE', exact: true })
+      const sheet = page.getByRole('dialog', { name: 'NIFTY 25,900 CE', exact: true })
       await expect(sheet).toBeVisible()
       await page.clock.runFor(700)
-      const title = sheet.getByRole('heading', { name: 'NIFTY 25900 CE' })
+      const title = sheet.getByRole('heading', { name: 'NIFTY 25,900 CE' })
       const whole = await title.evaluate((node) => ({
         wide: node.scrollWidth <= node.clientWidth + 1,
         tall: node.scrollHeight <= node.clientHeight + 1,

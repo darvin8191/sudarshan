@@ -149,7 +149,7 @@ const orders = (...rows: unknown[]) => ({ status: 'success', data: { orders: row
 
 const user = () => userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
 const row = () => screen.getByRole('button', { name: /^NIFTY 25,900 CE/ })
-const sheet = () => openDialog('NIFTY 25900 CE') as HTMLElement
+const sheet = () => openDialog('NIFTY 25,900 CE') as HTMLElement
 const inSheet = (name: string | RegExp) => within(sheet()).getByRole('button', { name })
 const ticket = () => screen.queryByRole('region', { name: 'Order ticket' })
 
@@ -245,17 +245,17 @@ describe("a position's row on the dashboard opens that position's own sheet", ()
     await settle()
     back()
     await settle()
-    expect(openDialog('NIFTY 25900 CE')).toBeNull()
+    expect(openDialog('NIFTY 25,900 CE')).toBeNull()
     expect(where()).toBe('/dashboard')
 
     await tap.click(row())
     await settle()
     await tap.click(inSheet(/^Exit(?! part)/))
     await settle()
-    expect(openDialog('Exit NIFTY 25900 CE?')).not.toBeNull()
+    expect(openDialog('Exit NIFTY 25,900 CE?')).not.toBeNull()
     back()
     await settle()
-    expect(openDialog('Exit NIFTY 25900 CE?')).toBeNull()
+    expect(openDialog('Exit NIFTY 25,900 CE?')).toBeNull()
     expect(where()).toBe('/dashboard')
     back()
     await settle()
@@ -270,7 +270,7 @@ describe("a position's row on the dashboard opens that position's own sheet", ()
     await settle()
     await tap.click(inSheet(/^Exit(?! part)/))
     await settle()
-    const asks = openDialog('Exit NIFTY 25900 CE?') as HTMLElement
+    const asks = openDialog('Exit NIFTY 25,900 CE?') as HTMLElement
     expect(asks).toHaveTextContent('Sells 65 (NRML) at market price to close this position.')
     expect(asks).toHaveTextContent(
       'Your stop for 65 (trigger ₹88.00) stays working. Cancel it in Orders after.'
@@ -303,7 +303,7 @@ describe("a position's row on the dashboard opens that position's own sheet", ()
     await tap.click(inSheet(/^Exit(?! part)/))
     await settle()
     await tap.click(
-      within(openDialog('Exit NIFTY 25900 CE?') as HTMLElement).getByRole('button', {
+      within(openDialog('Exit NIFTY 25,900 CE?') as HTMLElement).getByRole('button', {
         name: 'Exit',
       })
     )
@@ -384,7 +384,7 @@ describe("a position's row on the dashboard opens that position's own sheet", ()
     expect(sheet()).toHaveTextContent('+65LONG')
     api.getPositions.mockResolvedValue(book())
     await pass(45_000)
-    expect(openDialog('NIFTY 25900 CE')).toBeNull()
+    expect(openDialog('NIFTY 25,900 CE')).toBeNull()
     expect(where()).toBe('/dashboard')
   })
 
@@ -397,7 +397,7 @@ describe("a position's row on the dashboard opens that position's own sheet", ()
     api.getPositions.mockResolvedValue(book())
     await renderDashboard(`/dashboard?row=${encodeURIComponent(ID)}`)
     await settle()
-    expect(openDialog('NIFTY 25900 CE')).toBeNull()
+    expect(openDialog('NIFTY 25,900 CE')).toBeNull()
     expect(where()).toBe('/dashboard')
   })
 
@@ -410,7 +410,7 @@ describe("a position's row on the dashboard opens that position's own sheet", ()
     expect(inSheet(/^Exit(?! part)/)).toHaveTextContent('Sell 65 in the sandbox')
     await tap.click(inSheet(/^Exit(?! part)/))
     await settle()
-    expect(openDialog('Exit NIFTY 25900 CE?')).toHaveTextContent(
+    expect(openDialog('Exit NIFTY 25,900 CE?')).toHaveTextContent(
       'Analyze mode is on, so nothing goes to Upstox.'
     )
   })
@@ -424,7 +424,7 @@ describe("a position's row on the dashboard opens that position's own sheet", ()
     await tap.click(inSheet(/^Exit(?! part)/))
     await settle()
     await tap.click(
-      within(openDialog('Exit NIFTY 25900 CE?') as HTMLElement).getByRole('button', {
+      within(openDialog('Exit NIFTY 25,900 CE?') as HTMLElement).getByRole('button', {
         name: 'Exit',
       })
     )

@@ -213,7 +213,7 @@ describe('Positions chart link', () => {
         <Positions />
       </QueryClientProvider>
     )
-    const card = await screen.findByRole('button', { name: /NIFTY 25000 CE/ })
+    const card = await screen.findByRole('button', { name: /NIFTY 25,000 CE/ })
     act(() => card.click())
 
     expect(

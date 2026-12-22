@@ -248,7 +248,12 @@ describe('g: a cancel sent', () => {
     )
     await open(WORKING)
     await cancelOnce(tap)
-    expect(toast.error).toHaveBeenCalledWith('Order is already complete', 'orders')
+    // v0.26.0: the cause and the next step; a refusal with no reason read "Failed to cancel order".
+    expect(toast.error).toHaveBeenCalledWith(
+      'Not cancelled: Order is already complete.',
+      'orders',
+      expect.objectContaining({ description: expect.stringContaining('cancel it again') })
+    )
     expect((await sheetButtons(tap)).offered).toBe(true)
   })
 

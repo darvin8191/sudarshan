@@ -12,9 +12,8 @@
 import type { InstrumentCover } from '@/sudarshan/books/coverBooks'
 import { instrumentKey } from '@/sudarshan/books/coverBooks'
 import { type BookOrder, isFinalStatus } from '@/sudarshan/books/orderFold'
-import { describe } from '@/sudarshan/watchlist/rows'
 import type { Order, Position } from '@/types/trading'
-import { figure, signedUnits, units } from './format'
+import { describe, figure, signedUnits, units } from './format'
 import { price } from './parts'
 
 const word = (value: unknown): string =>

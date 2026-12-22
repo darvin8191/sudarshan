@@ -291,7 +291,7 @@ async function open(
 
 type Box = { x: number; y: number; width: number; height: number }
 const card = (page: Page) => page.locator(`li[data-position="NFO:${CALL}:MIS"] button`)
-const sheet = (page: Page) => page.getByRole('dialog', { name: /NIFTY 25900 CE/ })
+const sheet = (page: Page) => page.getByRole('dialog', { name: /NIFTY 25,900 CE/ })
 const ticket = (page: Page) => page.getByRole('dialog', { name: /Place Order|SELL/ })
 
 async function openSheet(page: Page) {
@@ -353,7 +353,7 @@ for (const screen of [
 
     // N14.2 (design F1): moving a stop was four taps away, in Orders. One covering order now opens
     // its own modify sheet over the position: the Orders page's sheet, its call and its hold.
-    const modifySheet = (page: Page) => page.getByRole('dialog', { name: 'Modify NIFTY 25900 CE' })
+    const modifySheet = (page: Page) => page.getByRole('dialog', { name: 'Modify NIFTY 25,900 CE' })
     const openModify = async (page: Page) => {
       await sheet(page).getByRole('button', { name: 'Modify stop' }).tap()
       await expect(modifySheet(page)).toBeVisible()
@@ -396,7 +396,7 @@ for (const screen of [
       const edge = (await modify.boundingBox()) as Box
       expect(edge.y).toBeGreaterThanOrEqual(0)
       expect(edge.y + edge.height).toBeLessThanOrEqual(screen.height + 0.5)
-      const title = (await modify.getByRole('heading', { name: 'Modify NIFTY 25900 CE' }).boundingBox()) as Box
+      const title = (await modify.getByRole('heading', { name: 'Modify NIFTY 25,900 CE' }).boundingBox()) as Box
       expect(title.y).toBeGreaterThanOrEqual(0)
       for (const control of await modify.locator('button, input').all()) {
         const box = (await control.boundingBox()) as Box
@@ -559,7 +559,7 @@ for (const screen of [
       await open(page, screen.larger, [BOUGHT, STOP], [POSITION, shares])
       await openSheet(page)
       await sheet(page).getByRole('button', { name: /^Exit(?! part)/ }).tap()
-      const exit = page.getByRole('dialog', { name: 'Exit NIFTY 25900 CE?' })
+      const exit = page.getByRole('dialog', { name: 'Exit NIFTY 25,900 CE?' })
       await expect(exit.locator('[data-stays]')).toHaveText([
         'Your stop for 65 (trigger ₹88.00) stays working. Cancel it in Orders after.',
       ])
@@ -574,7 +574,7 @@ for (const screen of [
         'This closes 1 of your 2 open positions at market price: sell 20 RELIANCE. This cannot be undone.'
       )
       await expect(all.locator('[data-stays]')).toHaveText([
-        'NIFTY 25900 CE stays open: an order is working to close it. Cancel that order in Orders first to close it here.',
+        'NIFTY 25,900 CE stays open: an order is working to close it. Cancel that order in Orders first to close it here.',
         'Your working order is not cancelled.',
       ])
       await page.clock.runFor(600)
@@ -639,7 +639,7 @@ for (const screen of [
       release()
       await expect(all.getByRole('status')).toHaveCount(0)
       await expect(all).toContainText(
-        'This closes your open position at market price: sell 65 NIFTY 25900 CE. This cannot be undone.'
+        'This closes your open position at market price: sell 65 NIFTY 25,900 CE. This cannot be undone.'
       )
       await expect(all.getByRole('button', { name: 'Exit all' })).toBeEnabled()
       await wholeOnScreen(all)
@@ -767,7 +767,7 @@ for (const screen of [
       await open(page, screen.larger)
       await openSheet(page)
       // v0.23.0 phone review L6: the sheet's title was cut to "NIFTY 259…" at 320 px, Larger text.
-      const title = sheet(page).getByRole('heading', { name: 'NIFTY 25900 CE' })
+      const title = sheet(page).getByRole('heading', { name: 'NIFTY 25,900 CE' })
       expect(
         await title.evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1),
         'the title is whole'
@@ -795,7 +795,7 @@ for (const screen of [
       await open(page, screen.larger, [BOUGHT, STOP, sold], closed)
       const shown = page.getByRole('region', { name: '1 order has no position behind it' })
       await expect(shown).toContainText(
-        'NIFTY 25900 CE is closed, but your SELL stop for 65 (trigger ₹88.00) is still working. If it triggers it opens a new short position.'
+        'NIFTY 25,900 CE is closed, but your SELL stop for 65 (trigger ₹88.00) is still working. If it triggers it opens a new short position.'
       )
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(screen.width)
       const edge = (await shown.boundingBox()) as Box

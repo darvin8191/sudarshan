@@ -759,7 +759,21 @@ describe('PlaceOrderDialog: one press, and the line is the order', () => {
     expect(
       orderLine({ ...base, symbol: 'NIFTY28MAR2420800CE', exchange: 'NFO', usualExchange: 'NFO' })
         .rest
-    ).toBe('1 NIFTY28MAR2420800CE · LIMIT 803.15 · CNC')
+    ).toBe('1 NIFTY 20,800 CE · 28 Mar 2024 · LIMIT 803.15 · CNC')
+  })
+
+  // v0.26.0: beside Place the contract was its code, where a wrong strike or expiry costs money.
+  it('names a contract in words beside Place, as the title does, and a share by its symbol', () => {
+    const ticket = render(
+      <PlaceOrderDialog {...nifty} symbol="NIFTY28MAR3320800CE" />
+    )
+    expect(screen.getByTestId('ticket-summary')).toHaveTextContent(
+      /^BUY 150 \(2 lots\) NIFTY 20,800 CE · 28 Mar 2033 · MARKET · NRML$/
+    )
+    expect(screen.getByTestId('ticket-summary')).not.toHaveTextContent('NIFTY28MAR3320800CE')
+    ticket.unmount()
+    render(<PlaceOrderDialog {...sbin} />)
+    expect(screen.getByTestId('ticket-summary')).toHaveTextContent(/ SBIN · /)
   })
 
   it('keeps the decimals a tick needs, in the line and in the price (N2)', () => {

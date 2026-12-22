@@ -815,7 +815,7 @@ for (const screen of [
       return served
     }
     const row = (page: Page) => page.getByRole('button', { name: /^NIFTY 25,900 CE/ })
-    const sheet = (page: Page) => page.getByRole('dialog', { name: 'NIFTY 25900 CE' })
+    const sheet = (page: Page) => page.getByRole('dialog', { name: 'NIFTY 25,900 CE' })
     /** A finger on the row's middle, which must be the row, on screen. */
     const tapRow = async (page: Page) => {
       await row(page).scrollIntoViewIfNeeded()
@@ -903,7 +903,7 @@ for (const screen of [
       await tapRow(page)
       await expect(sheet(page)).not.toHaveAttribute('data-settling', 'true')
       await sheet(page).getByRole('button', { name: /^Exit(?! part)/ }).tap()
-      const asks = page.getByRole('dialog', { name: 'Exit NIFTY 25900 CE?' })
+      const asks = page.getByRole('dialog', { name: 'Exit NIFTY 25,900 CE?' })
       await expect(asks).toContainText('Sells 65 (NRML) at market price to close this position. This cannot be undone.')
       await expect(asks).not.toHaveAttribute('data-settling', 'true')
       expect(await whole(page, asks)).toEqual(['Keep it', 'Exit'])
