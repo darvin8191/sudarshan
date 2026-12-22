@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetFamilyManagerForTests } from './familyManager'
 import { LINES } from './lang'
 import { chartPath } from './navigation'
+import { LINGER_MS } from './PhoneChart'
 import FamilyChart from './pages/FamilyChart'
 import FamilyDashboard from './pages/FamilyDashboard'
 import FamilyWatchlist from './pages/FamilyWatchlist'
@@ -156,6 +157,25 @@ describe('what it shows', () => {
     expect(reading()).toMatch(/^09:15 · /)
     fireEvent.pointerLeave(chart)
     expect(reading()).toMatch(/^10:00 · /)
+  })
+
+  it('keeps what a finger read for a few seconds after it lifts, and nothing while scrolling', async () => {
+    service(viewOf(46))
+    mount(ON)
+    const chart = await screen.findByTestId('phone-chart')
+    vi.useFakeTimers()
+    try {
+      fireEvent.pointerDown(chart, { clientX: 0, pointerType: 'touch' })
+      fireEvent.pointerLeave(chart, { pointerType: 'touch' })
+      expect(reading()).toMatch(/^09:15 · /)
+      act(() => vi.advanceTimersByTime(LINGER_MS))
+      expect(reading()).toMatch(/^10:00 · /)
+      fireEvent.pointerDown(chart, { clientX: 0, pointerType: 'touch' })
+      fireEvent.pointerCancel(chart, { pointerType: 'touch' })
+      expect(reading()).toMatch(/^10:00 · /)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('has the same prices as a table', async () => {

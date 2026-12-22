@@ -2,7 +2,7 @@
 // in the order the member's sheet shows it. One row is one switch: a share of its kind and ref
 // for that member alone (sudarshan/family/contract.py, `MEMBER_KINDS`), off until the owner turns
 // it on. Nothing here is on by default, and nothing here is ever given to a role or to everyone.
-import { CHAIN_INDICES, LIMITS, type ShareKind } from '../types'
+import { CHAIN_INDICES, LIMITS, type ShareKind, type ShareLevel } from '../types'
 
 export interface MemberPart {
   kind: ShareKind
@@ -12,6 +12,10 @@ export interface MemberPart {
   line: string
   /** One of several of a kind, drawn together as small buttons under one heading (`GROUPS`). */
   short?: string
+  /** What the switch gives while it is on: `view` unless it says less. */
+  level?: ShareLevel
+  /** A second switch under it, there while it is on: the same share at a level that gives more. */
+  more?: { level: ShareLevel; name: string; line: string; hidden: string }
 }
 
 /** The kinds with a switch for each thing they can show: their heading and what it gives. */
@@ -34,6 +38,20 @@ export const MEMBER_PARTS: readonly MemberPart[] = [
     ref: 'prices',
     name: 'Price charts',
     line: 'Of the indices, your lists and the symbols they already see. View only; none of your orders or positions is on it.',
+  },
+  {
+    kind: 'journal',
+    ref: 'trades',
+    name: 'Journal and day report',
+    line: 'How many trades you closed, by day, and how many won and lost. Never a symbol, a price, a note or a strategy.',
+    level: 'restricted',
+    more: {
+      level: 'view',
+      name: 'With the money',
+      line: "Your net and charges, and each day's net.",
+      hidden:
+        'Their profit and loss is hidden above, so they see no money, and not what won or lost.',
+    },
   },
   ...CHAIN_INDICES.map((index) => ({
     kind: 'chain' as const,

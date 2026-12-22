@@ -25,18 +25,36 @@ interface SwitchProps {
   on: boolean
   disabled: boolean
   onFlip: (on: boolean) => void
+  /** The second switch (`MemberPart.more`): whether it is on, and what its tap does. */
+  more: { on: boolean; hides: boolean; onFlip: (on: boolean) => void }
 }
 
-function PartRow({ part, on, disabled, onFlip }: SwitchProps) {
+function PartRow({ part, on, disabled, onFlip, more }: SwitchProps) {
+  const id = `part-${part.kind}-${part.ref}`
   return (
-    <SwitchRow
-      id={`part-${part.kind}-${part.ref}`}
-      name={part.name}
-      line={part.line}
-      checked={on}
-      disabled={disabled}
-      onCheckedChange={onFlip}
-    />
+    <>
+      <SwitchRow
+        id={id}
+        name={part.name}
+        line={part.line}
+        checked={on}
+        disabled={disabled}
+        onCheckedChange={onFlip}
+      />
+      {part.more && on && (
+        <div className="border-l-2 border-[color:var(--divider)] pl-3">
+          <SwitchRow
+            id={`${id}-more`}
+            name={part.more.name}
+            label={`${part.name}: ${part.more.name.toLowerCase()}`}
+            line={more.hides ? part.more.hidden : part.more.line}
+            checked={more.on}
+            disabled={disabled}
+            onCheckedChange={more.onFlip}
+          />
+        </div>
+      )}
+    </>
   )
 }
 
@@ -80,6 +98,25 @@ export function MemberSwitches({ card }: { card: MemberCard }) {
     if (error === null || error.unconfirmed || error.code === 'conflict') void reread()
   })
 
+  // The same share at another level, at its own version: what the member sees changes at once.
+  const relevel = (part: MemberPart, row: Share | undefined, on: boolean) => {
+    const { more } = part
+    if (!row || !more || on === (row.level === more.level)) return
+    void once.run(
+      () =>
+        ownerApi.shareSet({
+          kind: part.kind,
+          ref: part.ref,
+          member_id: card.id,
+          role: null,
+          level: on ? more.level : (part.level ?? 'view'),
+          expires_at: row.expires_at,
+          version: row.version,
+        }),
+      () => `${part.name}, ${more.name.toLowerCase()}: switched ${on ? 'on' : 'off'}.`
+    )
+  }
+
   const flip = (part: MemberPart, row: Share | undefined, on: boolean) => {
     if (on === (row !== undefined)) return
     if (row) {
@@ -96,7 +133,7 @@ export function MemberSwitches({ card }: { card: MemberCard }) {
           ref: part.ref,
           member_id: card.id,
           role: null,
-          level: 'view',
+          level: part.level ?? 'view',
           expires_at: null,
         }),
       () => `${part.name}: switched on.`
@@ -111,6 +148,11 @@ export function MemberSwitches({ card }: { card: MemberCard }) {
       on: row !== undefined,
       disabled: once.pending || shares.isPending,
       onFlip: (on) => flip(part, row, on),
+      more: {
+        on: row !== undefined && row.level === part.more?.level,
+        hides: !card.privacy.pnl,
+        onFlip: (on) => relevel(part, row, on),
+      },
     }
   }
 

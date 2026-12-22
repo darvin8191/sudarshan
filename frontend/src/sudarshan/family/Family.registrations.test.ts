@@ -32,6 +32,7 @@ describe('the family routes in App.tsx', () => {
     ['FamilyChart', "import('@/sudarshan/family/pages/FamilyChart')"],
     ['FamilyChain', "import('@/sudarshan/family/pages/FamilyChain')"],
     ['FamilyScans', "import('@/sudarshan/family/pages/FamilyScans')"],
+    ['FamilyJournal', "import('@/sudarshan/family/pages/FamilyJournal')"],
     ['FamilySettings', "import('@/sudarshan/family/pages/FamilySettings')"],
     ['FamilyLogin', "import('@/sudarshan/family/pages/FamilyLogin')"],
     ['FamilyJoin', "import('@/sudarshan/family/pages/FamilyJoin')"],
@@ -53,6 +54,7 @@ describe('the family routes in App.tsx', () => {
       ['chart', 'FamilyChart'],
       ['chain', 'FamilyChain'],
       ['scans', 'FamilyScans'],
+      ['journal', 'FamilyJournal'],
       ['settings', 'FamilySettings'],
     ]) {
       expect(FAMILY_BLOCK).toContain(`<Route path="${path}" element={<${page} />} />`)
@@ -119,6 +121,7 @@ describe('the viewer menu (family/navigation.ts)', () => {
       ['Chart', '/family/chart'],
       ['Option chain', '/family/chain'],
       ['Scans', '/family/scans'],
+      ['Journal', '/family/journal'],
       ['Settings', '/family/settings'],
     ])
   })
@@ -129,7 +132,8 @@ describe('the viewer menu (family/navigation.ts)', () => {
     const none = familyMenu(meOf()).more.map((item) => item.href)
     for (const { href, part } of parts) {
       expect(none).not.toContain(href)
-      const given = Array.isArray(meOf().shows[part as 'chain']) ? ['NIFTY'] : true
+      const off = meOf().shows[part as 'chain'] as unknown
+      const given = Array.isArray(off) ? ['NIFTY'] : typeof off === 'string' ? 'counts' : true
       const on = meOf('viewer', { shows: { ...meOf().shows, [part as string]: given } })
       expect(familyMenu(on).more.map((item) => item.href)).toContain(href)
     }

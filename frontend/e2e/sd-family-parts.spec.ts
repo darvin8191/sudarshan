@@ -48,7 +48,7 @@ const meOf = (language: Lang, shows: Record<string, unknown>, over: Record<strin
     notifications: null,
   },
   expires_at: 9_999_999_999_999,
-  shows: { own_list: false, chart: false, chain: [], scans: false, ...shows },
+  shows: { own_list: false, chart: false, chain: [], scans: false, journal: 'none', ...shows },
   ...over,
 })
 
@@ -316,6 +316,43 @@ for (const lang of LANGS) {
       await expect(unchecked).toContainText('ACC, BEL, CIPLA, ...')
       if (lang === 'gu') await expect(page.getByTestId('scan-facts')).toHaveText(GUJARATI)
       await fits(page, info, `scan-${lang}`)
+      expect(caught.writes).toEqual([])
+    })
+
+    test("the journal and a day's report, counts and money (M14.9, M16.14)", async ({ page }, info) => {
+      const month = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }).slice(0, 7).replace('-', '')
+      const days = [1, 2, 3].map((n) => ({ day: Number(`${month}0${n}`), trades: 12, won: 7, net_paise: 123_45_678 }))
+      const money = {
+        net_paise: -12_34_567_89,
+        gross_paise: 98_76_543_21,
+        charges_paise: 1_23_45_678,
+        charges_estimated: true,
+        charges_missing: 12,
+      }
+      await serve(page, meOf(lang, { journal: 'money' }), {
+        '/family/api/journal': (url) => {
+          const day = Number(url.searchParams.get('day')) || null
+          return ok({
+            state: 'ok',
+            period: day ? null : url.searchParams.get('period'),
+            day,
+            totals: { trades: 1_284, won: 760, lost: 480, flat: 44, won_percent: 61.29 },
+            money,
+            days: day ? days.slice(0, 1) : days,
+            hidden: [],
+            at: Date.now(),
+          })
+        },
+      })
+      await page.goto('/family/journal')
+      await expect(page.getByTestId('journal-trades')).toHaveText('1,284')
+      await expect(page.getByTestId('journal-money')).toContainText('−₹12,34,567.89')
+      if (lang === 'gu') await expect(page.getByTestId('journal-share')).toHaveText(GUJARATI)
+      await fits(page, info, `journal-${lang}`)
+      await page.locator(`[data-day="${days[1].day}"]`).click()
+      await expect(page.locator('[data-day]')).toHaveCount(0)
+      await expect(page.getByTestId('journal-trades')).toHaveText('1,284')
+      await fits(page, info, `journal-day-${lang}`)
       expect(caught.writes).toEqual([])
     })
 

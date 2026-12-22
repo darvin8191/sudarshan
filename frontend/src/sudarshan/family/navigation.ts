@@ -10,6 +10,7 @@ import {
   LayoutDashboard,
   ListFilter,
   type LucideIcon,
+  NotebookPen,
   Receipt,
   Settings,
   TrendingUp,
@@ -64,13 +65,21 @@ export const familyMoreItems: FamilyNavItem[] = [
   { href: '/family/chart', label: 'Chart', word: 'menuChart', icon: ChartLine, part: 'chart' },
   { href: '/family/chain', label: 'Option chain', word: 'menuChain', icon: Layers, part: 'chain' },
   { href: '/family/scans', label: 'Scans', word: 'menuScans', icon: ListFilter, part: 'scans' },
+  {
+    href: '/family/journal',
+    label: 'Journal',
+    word: 'menuJournal',
+    icon: NotebookPen,
+    part: 'journal',
+  },
   { href: '/family/settings', label: 'Settings', word: 'menuSettings', icon: Settings },
 ]
 
-/** Whether a part is switched on for the member: a yes, or a list with something on it. */
+/** Whether a part is switched on for the member: a yes, a list with something on it, or a level. */
 function given(me: Me | null, part: keyof Shows): boolean {
   const on = showsOf(me)[part]
-  return Array.isArray(on) ? on.length > 0 : on === true
+  if (Array.isArray(on)) return on.length > 0
+  return on === true || (typeof on === 'string' && on !== 'none')
 }
 
 /** Whether the member has the page: not one their mask hides, nor a part not switched on. */

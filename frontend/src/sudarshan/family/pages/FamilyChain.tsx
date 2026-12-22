@@ -160,14 +160,19 @@ export default function FamilyChain() {
 
   // The socket was lost and came back: the service may be a new one that knows no chain of ours, so
   // the legs are let go, the chain is asked for, and its legs are followed again.
+  // The first time it speaks is no return: the chain on the screen is that service's own.
   const [paused, setPaused] = useState(false)
-  const before = useRef(feed)
+  const link = useRef<'new' | 'up' | 'lost'>('new')
   useEffect(() => {
-    if (before.current === null && feed !== null && view !== undefined) {
+    if (feed === null) {
+      if (link.current === 'up') link.current = 'lost'
+      return
+    }
+    if (link.current === 'lost' && view !== undefined) {
       setPaused(true)
       void refetch().finally(() => setPaused(false))
     }
-    before.current = feed
+    link.current = 'up'
   }, [feed, refetch, view])
 
   const instruments = useMemo<Instrument[]>(() => {

@@ -88,6 +88,41 @@ describe('the parts a member can be given', () => {
     await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('false'))
   })
 
+  it('the journal starts as counts, and its money is a second switch on the same share', async () => {
+    mount([shareOf({ id: 7, kind: 'journal', ref: 'trades', level: 'restricted', version: 4 })])
+    await ready()
+    const { name, more } = part('journal')
+    const money = screen.getByRole('switch', { name: `${name}: ${more?.name.toLowerCase()}` })
+    expect(money.getAttribute('aria-checked')).toBe('false')
+    await userEvent.click(money)
+    expect(api.shareSet.mock.calls[0][0]).toMatchObject({
+      kind: 'journal',
+      ref: 'trades',
+      member_id: 1,
+      level: 'view',
+      version: 4,
+    })
+  })
+
+  it('switching the journal on never gives the money, and the second switch waits for it', async () => {
+    mount()
+    await ready()
+    expect(screen.queryByRole('switch', { name: /with the money/ })).toBeNull()
+    await userEvent.click(screen.getByRole('switch', { name: part('journal').name }))
+    expect(api.shareSet.mock.calls[0][0]).toMatchObject({ kind: 'journal', level: 'restricted' })
+    expect(await screen.findByRole('switch', { name: /with the money/ })).toHaveAttribute(
+      'aria-checked',
+      'false'
+    )
+  })
+
+  it('says that a member whose profit and loss is hidden sees no money whatever it says', async () => {
+    const card = cardOf({ privacy: { pnl: false, qty: true, funds: false, orders: true } })
+    mount([shareOf({ id: 7, kind: 'journal', ref: 'trades', level: 'view' })], card)
+    await ready()
+    expect(screen.getByText(part('journal').more?.hidden as string)).toBeTruthy()
+  })
+
   it('shows the sentence of a refusal, and reads the switches again after a conflict', async () => {
     mount()
     await ready()

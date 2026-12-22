@@ -23,6 +23,7 @@ const WORDS = {
   menuChart: ['Chart', 'ચાર્ટ'],
   menuChain: ['Option chain', 'ઓપ્શન ચેઇન'],
   menuScans: ['Scans', 'સ્કેન'],
+  menuJournal: ['Journal', 'જર્નલ'],
   menuSettings: ['Settings', 'સેટિંગ્સ'],
   menuMore: ['More', 'વધુ'],
   noAnswer: [
@@ -177,6 +178,60 @@ const WORDS = {
   scanShown: ['The first {count} of {total} are shown.', '{total} માંથી પહેલા {count} બતાવ્યા છે.'],
   scanGone: ['This scan is no longer there', 'આ સ્કેન હવે અહીં નથી'],
   scanBack: ['All scans', 'બધા સ્કેન'],
+  // the journal and one day's report
+  journalLine: [
+    'Trades the account owner has closed. No symbol, price or note is shown here.',
+    'એકાઉન્ટ માલિકના પૂરા થયેલા ટ્રેડ. સિમ્બોલ, ભાવ કે નોંધ અહીં બતાવતા નથી.',
+  ],
+  journalPeriod: ['Time shown', 'કેટલા સમયનું'],
+  journalToday: ['Today', 'આજે'],
+  journalWeek: ['This week', 'આ અઠવાડિયે'],
+  journalMonth: ['This month', 'આ મહિને'],
+  journalYear: ['Since 1 April', '1 એપ્રિલથી'],
+  journalTrades: ['Trades closed', 'પૂરા થયેલા ટ્રેડ'],
+  journalShare: ['{percent} won', '{percent} નફામાં'],
+  journalWon: ['Won', 'નફામાં'],
+  journalLost: ['Lost', 'નુકસાનમાં'],
+  journalFlat: ['Flat', 'સરભર'],
+  journalNet: ['Net, after charges', 'ચોખ્ખું, ચાર્જ પછી'],
+  journalGross: ['Before charges', 'ચાર્જ પહેલાં'],
+  journalCharges: ['Charges', 'ચાર્જ'],
+  journalEstimated: [
+    "The charges are an estimate until the broker's own figures are in.",
+    'બ્રોકરના પોતાના આંકડા આવે ત્યાં સુધી ચાર્જ અંદાજિત છે.',
+  ],
+  journalMissingOne: [
+    '1 trade is on an exchange whose charges are not estimated, so none are counted for it.',
+    '1 ટ્રેડ એવા એક્સચેન્જ પર છે જેના ચાર્જનો અંદાજ નથી, તેથી તેના ચાર્જ ગણ્યા નથી.',
+  ],
+  journalMissing: [
+    '{count} trades are on an exchange whose charges are not estimated, so none are counted for them.',
+    '{count} ટ્રેડ એવા એક્સચેન્જ પર છે જેના ચાર્જનો અંદાજ નથી, તેથી તેમના ચાર્જ ગણ્યા નથી.',
+  ],
+  journalDays: ['Day by day', 'દિવસ પ્રમાણે'],
+  journalOneTrade: ['1 trade', '1 ટ્રેડ'],
+  journalManyTrades: ['{count} trades', '{count} ટ્રેડ'],
+  journalDayWon: ['{count} won', '{count} નફામાં'],
+  journalReport: ['Report of {day}', '{day} નો અહેવાલ'],
+  journalBack: ['All days', 'બધા દિવસ'],
+  journalNone: ['No trade was closed in this time', 'આ સમયમાં કોઈ ટ્રેડ પૂરો થયો નથી'],
+  journalNoPnl: [
+    'Profit and loss is hidden from you, so what won and lost is not shown.',
+    'નફો-નુકસાન તમારાથી છુપાવેલું છે, તેથી કેટલા ટ્રેડ નફામાં કે નુકસાનમાં ગયા તે બતાવ્યું નથી.',
+  ],
+  journalNoOrders: [
+    'Orders are hidden from you, so the number of trades is not shown.',
+    'ઓર્ડર તમારાથી છુપાવેલા છે, તેથી ટ્રેડની સંખ્યા બતાવી નથી.',
+  ],
+  journalOff: [
+    'The journal is switched off on the server, so there is nothing to show.',
+    'સર્વર પર જર્નલ બંધ છે, તેથી બતાવવા માટે કંઈ નથી.',
+  ],
+  journalDown: [
+    'The journal is not answering just now. Try again in a minute.',
+    'જર્નલ અત્યારે જવાબ આપતું નથી. એક મિનિટ પછી ફરી પ્રયાસ કરો.',
+  ],
+  journalRead: ['Counted at {time}', '{time} વાગ્યે ગણેલું'],
   chainNoSpot: [
     'Waiting for the price of the index. The strikes appear when it comes.',
     'ઇન્ડેક્સના ભાવની રાહ જોઈએ છીએ. તે આવે એટલે સ્ટ્રાઇક દેખાશે.',

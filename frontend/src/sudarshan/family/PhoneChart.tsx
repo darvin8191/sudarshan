@@ -5,11 +5,14 @@
 //
 // Up and down are told by shape as well as colour (a rising candle is hollow, a falling one is
 // filled). A finger or the arrow keys move the reading, which the line above the chart says in
-// words; the page has the same figures as a table.
+// words, and which stays a few seconds after the finger has lifted; the page has the same figures
+// as a table.
 import { type KeyboardEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { axisDecimals, type Candle, priceTicks, rangeOf, timeMarks } from './chartData'
 
 export const HEIGHT = 264
+/** A finger covers what it reads: the reading stays this long after it lifts. */
+export const LINGER_MS = 4_000
 const TOP = 10
 const BOTTOM = 26
 /** Until the page has been measured (and in a test, which has no layout). */
@@ -88,7 +91,11 @@ export function PhoneChart({
   const body = Math.max(1.5, Math.min(14, pitch * 0.62))
   const marks = timeMarks(rows, months)
 
+  const letGo = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const hold = () => clearTimeout(letGo.current)
+  useEffect(() => () => clearTimeout(letGo.current), [])
   const read = (event: PointerEvent<HTMLDivElement>) => {
+    hold()
     const left = event.clientX - (box.current?.getBoundingClientRect().left ?? 0)
     let best = 0
     for (let i = 1; i < rows.length; i += 1) {
@@ -96,7 +103,13 @@ export function PhoneChart({
     }
     onRead(best)
   }
+  const leave = (event: PointerEvent<HTMLDivElement>) => {
+    hold()
+    if (event.pointerType === 'touch') letGo.current = setTimeout(() => onRead(null), LINGER_MS)
+    else onRead(null)
+  }
   const keys = (event: KeyboardEvent) => {
+    hold()
     const step = { ArrowLeft: -1, ArrowRight: 1, PageUp: 10, PageDown: -10 }[event.key]
     if (event.key === 'Escape') onRead(null)
     else if (event.key === 'Home') onRead(0)
@@ -125,8 +138,11 @@ export function PhoneChart({
       data-testid="phone-chart"
       onPointerDown={read}
       onPointerMove={(event) => (event.pointerType === 'mouse' || event.buttons > 0) && read(event)}
-      onPointerLeave={() => onRead(null)}
-      onPointerCancel={() => onRead(null)}
+      onPointerLeave={leave}
+      onPointerCancel={() => {
+        hold() // the page is being scrolled: the finger was not reading
+        onRead(null)
+      }}
       onKeyDown={keys}
       className="w-full touch-pan-y rounded-[0.75rem] outline-none select-none focus-visible:ring-2 focus-visible:ring-ring"
     >
