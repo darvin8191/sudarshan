@@ -345,9 +345,17 @@ describe('Order book, wide: one change of an order at a time', () => {
       'This order changed while this was open. It is now 65 at 121.00. Check the boxes before you send.'
     )
     expect(box('Price')).toHaveValue(121)
+    modifyOrder.mockReturnValue(new Promise(() => {}))
     act(() => send().click())
     // The phone's price goes with this edit, not the one the form opened with.
     expect(modifyOrder).toHaveBeenCalledWith(OPEN.orderid, { ...BODY, quantity: 130, price: 121 })
+    // And this change is held by its own figures: a book read that still shows the phone's
+    // change alone does not let it go.
+    act(() => socket.fire('order_update', { orderid: OPEN.orderid }))
+    await pass(500)
+    expect(dialog()).toHaveTextContent(WAIT)
+    expect(send()).toBeDisabled()
+    expect(modifyOrder).toHaveBeenCalledTimes(1)
   })
 
   // v0.26.0: a first change's late answer closed whatever Modify form was open by then.

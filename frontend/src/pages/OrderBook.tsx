@@ -549,7 +549,9 @@ export default function OrderBook() {
   const handleWideModify = () => {
     if (!modifyingOrder) return
     const sandbox = appMode === 'analyzer'
-    const going = sendModifyHeld(sandbox, modifyingOrder, handleModifyOrder)
+    // SUDARSHAN v0.26.0: held from the order's figures as the book has them now, not as the form
+    // opened: a form that followed a change would otherwise be let go by the book it followed.
+    const going = sendModifyHeld(sandbox, modifyingNow ?? modifyingOrder, handleModifyOrder)
     if (going) return void going.catch(() => {})
     const why = modifyHeldNow(sandbox, modifyingOrder.orderid)
     if (why) showToast.warning(why, 'orders')

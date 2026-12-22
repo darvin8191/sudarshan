@@ -92,7 +92,8 @@ export function ModifyOrderDialog({ order, inBook, onOpenChange, onSubmit }: Pro
     const sentFrom = opening.current
     const stillOpen = () => opening.current === sentFrom
     try {
-      const ok = await onSubmit(order, values)
+      // SUDARSHAN v0.26.0: the order as the book has it now, which the hold on it is told from.
+      const ok = await onSubmit(inBook ?? order, values)
       if (ok && stillOpen()) onOpenChange(false)
     } finally {
       if (stillOpen()) setBusy(false)
