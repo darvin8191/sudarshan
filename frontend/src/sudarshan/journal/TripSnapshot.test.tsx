@@ -67,19 +67,19 @@ describe('the chart on a trade', () => {
     const button = screen.getByRole('button', { name: 'Save to this trade' })
     expect(button.className).toContain('min-h-12')
     await tap('Save to this trade')
+    expect(await screen.findByText(/This chart is on the trade now/)).toBeTruthy()
     expect(drawnText[0]).toBe('NIFTY 25800 CE · 5m')
     expect(drawnText[1]).toMatch(/^NFO · 22 Dec 2026 · as on .+, \d\d:\d\d:\d\d IST$/)
     expect(api.data.mock.calls.map(([op, args]) => [op, args.id, args.kind])).toEqual([
       ['photo_add', 7, 'chart'],
     ])
-    expect(screen.getByText(/This chart is on the trade now/)).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Save again' })).toBeTruthy()
   })
 
   it('says the chart is not drawn yet, and sends nothing', async () => {
     show({ chart: { picture: () => null } })
     await tap('Save to this trade')
-    expect(screen.getByText(PHOTO_WORDS.noChart)).toBeTruthy()
+    expect(await screen.findByText(PHOTO_WORDS.noChart)).toBeTruthy()
     expect(api.data).not.toHaveBeenCalled()
   })
 
@@ -90,12 +90,13 @@ describe('the chart on a trade', () => {
     const picture = vi.fn(() => canvas())
     show({ chart: { picture } })
     await tap('Save to this trade')
-    expect(screen.getByText(words)).toBeTruthy()
+    expect(await screen.findByText(words)).toBeTruthy()
     await tap('Send it again')
+    expect(await screen.findByText(/This chart is on the trade now/)).toBeTruthy()
     expect(picture).toHaveBeenCalledTimes(1)
     const ids = api.data.mock.calls.map(([, args]) => args.request_id)
+    expect(ids).toHaveLength(2)
     expect(ids[0]).toBe(ids[1])
-    expect(screen.getByText(/This chart is on the trade now/)).toBeTruthy()
   })
 
   it('keeps the chart’s own sharpness under the strip', () => {

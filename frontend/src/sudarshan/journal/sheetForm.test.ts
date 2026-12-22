@@ -7,6 +7,7 @@ import {
   checklistFor,
   dayInput,
   formOf,
+  NO_ENTRIES,
   openedBefore,
   parseChecklist,
   parseDay,
@@ -290,6 +291,7 @@ describe('rebase (review M1)', () => {
     mistakes: [1],
     mood: 'calm',
     notes: 'First words.',
+    ...NO_ENTRIES,
   }
 
   it('keeps what was typed where the other screen changed nothing, and takes its other changes', () => {
