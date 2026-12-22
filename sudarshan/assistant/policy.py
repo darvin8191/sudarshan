@@ -98,7 +98,7 @@ TOOLS: tuple[Tool, ...] = (
            "portfolio_risk"),
     *_ours("risk", "risk_state"),
     *_ours("alerts", "alert_list", "alert_history", "alert_get"),
-    *_ours("screener", "screener_list", "screener_results"),
+    *_ours("screener", "screener_list", "screener_results", "screener_language", "screener_draft"),
     *_ours("trinetra", "trinetra_readings", "trinetra_changes"),
     *_ours("server", "server_health"),
 )  # fmt: skip

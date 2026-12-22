@@ -25,7 +25,10 @@ def sign_ins(tmp_path, monkeypatch, risk_store):
     engine = create_db_engine(f"sqlite:///{tmp_path}/oauth.db")
     session = scoped_session(sessionmaker(bind=engine))
     monkeypatch.setattr(oauth_db, "db_session", session)
-    monkeypatch.setattr(oauth_db.Base, "query", session.query_property())  # OpenAlgo's own reads
+    # OpenAlgo's own reads go through Base.query (not monkeypatch: it reads what it replaces, and
+    # the property cannot be read on a class that is no table)
+    theirs = vars(oauth_db.Base)["query"]
+    oauth_db.Base.query = session.query_property()
     oauth_db.Base.metadata.create_all(engine)
 
     def add(name, *, client=None, family="f1", days_ago=0, expires_in=14, **over):
@@ -42,8 +45,8 @@ def sign_ins(tmp_path, monkeypatch, risk_store):
         session.remove()
         return made
 
-    add.oauth = oauth_db
     yield add
+    oauth_db.Base.query = theirs
     session.remove()
     engine.dispose()
 

@@ -95,7 +95,16 @@ def tool(title: str) -> Callable[[Callable[..., dict]], Callable[..., str]]:
 def made() -> dict[str, _Made]:
     """Every tool of SUDARSHAN's, by name."""
     # importing an area's module is what marks its tools
-    from . import alerts, journal, portfolio, risk, screener, server, trinetra  # noqa: F401
+    from . import (  # noqa: F401
+        alerts,
+        drafts,
+        journal,
+        portfolio,
+        risk,
+        screener,
+        server,
+        trinetra,
+    )
 
     return dict(_MADE)
 

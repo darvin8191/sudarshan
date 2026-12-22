@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from sudarshan.alerts import loopback
-from sudarshan.assistant import ring, screener, screenwords, scrub, server, trinetra
+from sudarshan.assistant import drafts, ring, screener, screenwords, scrub, server, trinetra
 from sudarshan.assistant.tests.ring_fakes import Running
 from sudarshan.screener import spec
 from sudarshan.screener.types import DAY
@@ -98,6 +98,59 @@ def test_open_interest_and_options_in_words():
     )
     pcr = {"left": {"opt": "pcr", "underlying": "NIFTY"}, "op": "lt", "right": {"num": "0.8"}}
     assert screenwords.conditions(checked(pcr)) == "PCR of NIFTY is below 0.8"
+
+
+# -- a draft from a sentence (D1) -------------------------------------------------------------------
+
+
+def test_the_language_names_everything_the_checker_takes_and_its_example_is_a_screen():
+    from sudarshan.screener import catalog as cat
+
+    text = drafts.screener_language()
+    figures = json.loads(text)["figures"]
+    assert len(text) < 14_000
+    assert set(figures["fields"]) == set(cat.FIELDS)
+    assert set(figures["indicators"]) == set(cat.IND)
+    assert set(figures["operators"]) == set(cat.OPS)
+    assert set(cat.UNIVERSES) < set(figures["universe"])
+    assert figures["indicators"]["rsi"] == "RSI: p length 14 (2 to 200)"
+    assert figures["operators"]["between"] == "Is between (args low, high)"
+    drafted = said(drafts.screener_draft, screen=json.dumps(figures["example"]))
+    assert drafted["figures"]["json"]["name"] == "Volume breakout"
+
+
+def test_a_draft_is_the_compilers_own_form_in_words_and_nothing_is_asked_or_saved(monkeypatch):
+    monkeypatch.setattr(ring, "ask", lambda *a, **k: pytest.fail("a draft asks no service"))
+    got = said(drafts.screener_draft, screen=json.dumps(
+        {"name": "RSI up", "universe": {"kind": "fno_stocks"}, "where": RSI}))  # fmt: skip
+    figures = got["figures"]
+    assert got["about"] == "A draft of a screen called RSI up. Nothing was saved."
+    assert figures["conditions"] == "RSI 14 on 15-min candles crosses above 60"
+    assert figures["looks at"] == "F&O stocks · 15-min"
+    assert figures["ranked by"] == "% change from the previous close on day candles, highest first"
+    assert "15-min candles" in figures["history it needs before it is ready"]
+    assert figures["json"] == spec.check(figures["json"])  # complete, as the screener keeps it
+    assert figures["json"]["target"] is None  # it would fill no list
+    assert "builds it himself" in got["notes"][0]
+
+
+@pytest.mark.parametrize(
+    ("screen", "words"),
+    [
+        ({"name": "x", "universe": {"kind": "fno_stocks"}, "where": {
+            "left": {"field": "close"}, "op": "gt", "right": {"field": "volume"}}},
+         "Not a screen yet, at c1.right: Compare like with like: a price with a price, a volume "
+         "with a volume, a % with a %."),
+        ({"name": "x"}, "Not a screen yet, at universe: Pick where to look: F&O stocks, futures, a "
+         "NIFTY list, option strikes or a watchlist."),
+        ([1], "The screen is a JSON object. screener_language gives an example."),
+        ("RSI above 60", "The screen is not JSON. screener_language gives an example."),
+        ("x" * 13_000, "That is longer than any screen. Write it with fewer conditions."),
+    ],
+)  # fmt: skip
+def test_a_draft_that_cannot_be_says_what_to_put_right(screen, words):
+    text = screen if isinstance(screen, str) else json.dumps(screen)
+    assert said(drafts.screener_draft, screen=text)["words"] == words
 
 
 # -- the real screener -----------------------------------------------------------------------------

@@ -17,7 +17,7 @@ It **only reads**. It is **switched off** until you turn it on, and it is for yo
 | The portfolio | each tab's holdings, value, gain, returns and risk | "Is any one share too large in my Long term tab?" |
 | The risk layer | the kill switch, today's lock, your limits, what it did | "Was any order stopped today, and why?" |
 | Alerts | what is set, what fired, one alert in full | "Explain #482" |
-| The screener | your screens, their conditions, what matches | "What came into Breakouts today?" |
+| The screener | your screens, their conditions, what matches; it can also draft a new one | "What came into Breakouts today?" |
 | TRINETRA | its published readings and what changed | "What does TRINETRA say of BANKNIFTY?" |
 | The server | which checks are fine and which need you | "Is everything running?" |
 
@@ -28,6 +28,10 @@ the answer says so in one sentence.
 **Two useful ones.** "Read me this morning's brief in Gujarati" retells the morning brief in the
 language you ask for. And while the assistant is on, every market alert on Telegram ends with a
 short number, such as `#482`: send that number, or the whole line, and ask why it came.
+
+**A screen from a sentence.** "Draft a screen: F&O stocks above VWAP with twice their usual volume"
+gives you the screen in words, checked by the screener itself. It is a draft: nothing is saved and
+nothing runs. If you like it, build it on the Screener page (New screen).
 
 ## What it can never do
 
@@ -120,7 +124,8 @@ settings (`revoke_mcp`, on by default).
 | `ring.py` | the sealed client to the services: a short list of reads, nothing else is ever sent |
 | `scrub.py` | the net under every answer |
 | `shortid.py` | the `#482` at the end of an alert's Telegram line |
-| `journal.py`, `portfolio.py`, `risk.py`, `alerts.py`, `screener.py`, `screenwords.py`, `trinetra.py`, `server.py` | the tools, a module an area |
+| `journal.py`, `portfolio.py`, `risk.py`, `alerts.py`, `screener.py`, `trinetra.py`, `server.py` | the tools, a module an area |
+| `drafts.py`, `screenwords.py` | a draft of a screen, and a screen's conditions in words |
 
 To add a tool: write it in its area's module with `@tool("Area: what it does")`, name it in
 `policy.TOOLS`, and if it asks a service for something new, name that op in `ring.SERVICES`. The
