@@ -16,6 +16,7 @@ from sudarshan.push.owner import contract as c
 from sudarshan.push.owner import keys, migrate, migrations
 from sudarshan.push.owner.store import (
     KEEP_MESSAGES_MS,
+    REMOVED_MAX,
     PushStore,
     StoreError,
     TooManyDevices,
@@ -96,6 +97,21 @@ def test_phones_are_added_kept_and_removed_by_their_marks(store):
     assert new and [d.mark for d in store.devices()] == [fresh]
     assert store.device_remove(fresh) and not store.device_remove(fresh)
     assert store.devices() == []
+
+
+def test_a_phone_the_owner_took_out_is_remembered_and_one_that_ended_is_not(store):
+    """The app puts a phone back by itself when its subscription ended, never when he removed it."""
+    one, two = keep(store, Phone(1))[0], keep(store, Phone(2))[0]
+    store.device_remove(one, NOW)
+    store.device_remove(two)  # the push service said it is gone
+    store.device_remove("f" * 16, NOW)  # not in the list: nothing to remember
+    assert store.removed() == [one] and store.devices() == []
+    keep(store, Phone(1))  # he turned it on again there himself
+    assert store.removed() == []
+    for n in range(REMOVED_MAX + 3):
+        store.device_remove(keep(store, Phone(n))[0], NOW + n)
+    assert len(store.removed()) == REMOVED_MAX
+    assert store.removed()[0] == mark_of(Phone(REMOVED_MAX + 2).endpoint), "the newest are kept"
 
 
 def test_no_more_than_five_phones(store):

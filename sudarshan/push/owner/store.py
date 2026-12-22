@@ -41,6 +41,8 @@ THREAD_PREFIX = "push-store"
 #: A message's id is kept this long: longer than any message may live, so one that comes again
 #: (a restart, a second post) is never shown twice.
 KEEP_MESSAGES_MS = 7 * 86_400_000
+#: Marks of phones the owner took out of the list, newest kept.
+REMOVED_MAX = 20
 DEFAULTS = {"kinds": {kind.name: False for kind in c.KINDS}, "hide": True, "version": 1}
 FAILED = c.WORDS["failed"]
 
@@ -245,6 +247,7 @@ class PushStore:
         def write(conn: Connection) -> tuple[str, bool]:
             if replaces and replaces != mark:
                 conn.exec_driver_sql("DELETE FROM device WHERE mark = ?", (replaces,))
+            conn.exec_driver_sql("DELETE FROM removed WHERE mark = ?", (mark,))
             known = conn.exec_driver_sql(
                 "UPDATE device SET p256dh = ?, auth = ?, made_with = ?, label = ?, seen_ms = ? "
                 "WHERE mark = ?", (p256dh, auth, made_with, label, now, mark),
@@ -263,9 +266,30 @@ class PushStore:
 
         return self._write(write)
 
-    def device_remove(self, mark: str) -> bool:
-        return bool(self._write(lambda conn: conn.exec_driver_sql(
-            "DELETE FROM device WHERE mark = ?", (mark,)).rowcount))  # fmt: skip
+    def device_remove(self, mark: str, by_owner_at: int | None = None) -> bool:
+        """Forget a phone. ``by_owner_at``: he took it out himself, then; remembered, so the phone
+        does not put itself back."""
+
+        def write(conn: Connection) -> bool:
+            gone = conn.exec_driver_sql("DELETE FROM device WHERE mark = ?", (mark,)).rowcount
+            if gone and by_owner_at is not None:
+                conn.exec_driver_sql(
+                    "INSERT OR REPLACE INTO removed (mark, at) VALUES (?, ?)", (mark, by_owner_at)
+                )
+                conn.exec_driver_sql(
+                    "DELETE FROM removed WHERE mark NOT IN "
+                    "(SELECT mark FROM removed ORDER BY at DESC, rowid DESC LIMIT ?)",
+                    (REMOVED_MAX,),
+                )
+            return bool(gone)
+
+        return self._write(write)
+
+    def removed(self) -> list[str]:
+        """The marks of the phones the owner took out of the list, newest first."""
+        return self._read(lambda conn: [
+            row[0] for row in conn.exec_driver_sql("SELECT mark FROM removed ORDER BY at DESC, rowid DESC")
+        ])  # fmt: skip
 
     def drop_other_keys(self, public_key: str) -> int:
         """Forget the phones that subscribed with another key pair: every push to one would be

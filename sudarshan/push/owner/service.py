@@ -235,6 +235,7 @@ class Service:
         self.lanes: dict[str, Lane] = {}
         self.prefs: dict[str, Any] = {**DEFAULTS, "kinds": dict(DEFAULTS["kinds"])}
         self.last_sent: dict[str, int] = {}
+        self.removed: list[str] = []  # phones the owner took out of the list (their marks)
         self.folding = policy.Folding()
         #: Why it is off although the switch is on, in the owner's words.
         self.off_reason: str | None = None
@@ -345,6 +346,7 @@ class Service:
                          "again when the app is opened on it", dropped)  # fmt: skip
             self.prefs = await store.call(store.settings)
             self.last_sent = await store.call(store.last_sent)
+            self.removed = await store.call(store.removed)
             devices = await store.call(store.devices)
         except StoreError as exc:
             log.error("push.db cannot be read (%s): phone notifications stay off", exc.cause)
@@ -495,6 +497,7 @@ class Service:
             "hide": self.prefs["hide"],
             "version": self.prefs["version"],
             "phones": sorted(phones, key=lambda phone: phone["added_ms"]),
+            "removed": self.removed,
             "server_ms": self.clock(),
         }  # fmt: skip
 
@@ -543,6 +546,7 @@ class Service:
                 label=c.text(args.get("label"), LABEL_MAX) or UNNAMED,
             ))  # fmt: skip
             devices = await self.store.call(self.store.devices)
+            self.removed = await self.store.call(self.store.removed)
         except TooManyDevices as exc:
             raise ApiError(400, "bad_request", str(exc)) from None
         except StoreError as exc:
@@ -565,7 +569,8 @@ class Service:
             raise ApiError(400, "bad_request", c.WORDS["bad_request"])
         known = mark in self.lanes
         try:
-            await self.store.call(self.store.device_remove, mark)
+            await self.store.call(self.store.device_remove, mark, self.clock())
+            self.removed = await self.store.call(self.store.removed)
         except StoreError as exc:  # still in the record: say so, and keep it here too
             raise self._store_refused(exc) from None
         await self.forget(mark)

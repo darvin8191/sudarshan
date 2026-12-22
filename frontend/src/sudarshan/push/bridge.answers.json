@@ -62,6 +62,7 @@
       }
      ],
      "phones": [],
+     "removed": [],
      "server_ms": 1794890700000,
      "version": 1
     },
@@ -138,6 +139,7 @@
        "words": null
       }
      ],
+     "removed": [],
      "server_ms": 1794890700000,
      "version": 1
     },
@@ -214,6 +216,7 @@
        "words": null
       }
      ],
+     "removed": [],
      "server_ms": 1794890700000,
      "version": 2
     },
@@ -303,6 +306,7 @@
        "words": null
       }
      ],
+     "removed": [],
      "server_ms": 1794890700000,
      "version": 3
     },
@@ -419,6 +423,7 @@
        "words": null
       }
      ],
+     "removed": [],
      "server_ms": 1794891300000,
      "version": 3
     },
@@ -511,6 +516,7 @@
        "words": null
       }
      ],
+     "removed": [],
      "server_ms": 1794891300000,
      "version": 3
     },
@@ -623,6 +629,9 @@
        "seen_ms": 1794891300000,
        "words": null
       }
+     ],
+     "removed": [
+      "5a6e1f0fbcc8cb38"
      ],
      "server_ms": 1794891300000,
      "version": 3

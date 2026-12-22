@@ -11,6 +11,9 @@ change is a new step. Instants are epoch milliseconds.
     message  the once-only record: a message's id, its kind and when it was taken. Never a title, a
              line or an address. 7 days.
     sent     per kind, when one last reached a phone.
+    removed  the marks of the phones the owner took out of the list, and when: such a phone does not
+             put itself back when the app is opened on it. One whose subscription simply ended is
+             not here, and does.
     meta     the switches, with their version.
 """
 
@@ -44,6 +47,7 @@ V1 = (
     )""",
     "CREATE INDEX IF NOT EXISTS message_taken ON message (taken_ms)",
     "CREATE TABLE IF NOT EXISTS sent (kind TEXT PRIMARY KEY, at INTEGER NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS removed (mark TEXT PRIMARY KEY, at INTEGER NOT NULL)",
     "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
 )
 

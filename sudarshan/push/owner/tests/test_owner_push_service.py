@@ -421,6 +421,7 @@ def test_a_phone_is_in_the_list_by_its_mark_and_never_by_its_address(tmp_path):
             assert list(service.lanes) == [mark_of(new.endpoint)]
             gone = await page(settings.http_port, "device_remove", {"mark": mark_of(new.endpoint)})
             assert gone["phones"] == [] and service.lanes == {}
+            assert gone["removed"] == [mark_of(new.endpoint)] and state["removed"] == []
             again = await page(settings.http_port, "device_remove", {"mark": mark_of(new.endpoint)})
             assert again["phones"] == []  # taken out already: no error
 
