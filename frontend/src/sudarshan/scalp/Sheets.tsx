@@ -4,6 +4,7 @@
  * half a second after they open, one answer however fast it is tapped), and each names what it
  * sends: the contract, the quantity, the price and the book it goes to.
  */
+import { Check } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import type { AppMode } from '@/stores/themeStore'
@@ -28,10 +29,18 @@ import { expiryDay, expirySpeech } from '@/sudarshan/options/words'
 import { PRODUCT_MEANING } from '@/sudarshan/ticket/productPref'
 import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
 import type { Position } from '@/types/trading'
-import { type OrderKind, STEPS } from './rules'
+import { INDICES, type Index, type OrderKind, STEPS } from './rules'
 import type { QuickSettings, Reach } from './setting'
 import { costOf, type Target } from './target'
-import { kindWords, lotsWords, priceWords, roundRupees, slippageWords, strikeName } from './words'
+import {
+  kindWords,
+  lotsWords,
+  priceWords,
+  roundRupees,
+  slippageWords,
+  strikeName,
+  waitingWords,
+} from './words'
 
 const goesTo = (sandbox: boolean): string =>
   sandbox ? SANDBOX_SENTENCE : 'This is a real order at Upstox.'
@@ -123,6 +132,7 @@ export function ExitConfirm({
   asked,
   warnings,
   cover,
+  waiting,
   sandbox,
   onConfirm,
   onClose,
@@ -130,6 +140,8 @@ export function ExitConfirm({
   asked: AskedExit | null
   warnings: readonly string[]
   cover: PositionCover
+  /** Buys on the same contract still waiting to be filled. */
+  waiting: number
   sandbox: boolean
   onConfirm: () => void
   onClose: () => void
@@ -158,6 +170,7 @@ export function ExitConfirm({
               : `This closes the position (${asked.position.product}). `}
             {goesTo(sandbox)}
             {stays && <StaysLine text={stays} />}
+            {waiting > 0 && <StaysLine text={waitingWords(waiting) ?? ''} />}
           </>
         )
       }
@@ -177,6 +190,7 @@ export function ExitAllConfirm({
   others,
   warnings,
   stays,
+  waiting,
   sandbox,
   onConfirm,
   onClose,
@@ -189,6 +203,8 @@ export function ExitAllConfirm({
   warnings: readonly string[]
   /** A stop or a target works on one of them. */
   stays: boolean
+  /** Option buys still waiting to be filled. */
+  waiting: number
   sandbox: boolean
   onConfirm: () => void
   onClose: () => void
@@ -222,6 +238,7 @@ export function ExitAllConfirm({
           {stays && (
             <StaysLine text="Their working stops and targets stay working. Cancel them in Orders after." />
           )}
+          {waiting > 0 && <StaysLine text={waitingWords(waiting) ?? ''} />}
         </>
       }
       cancelLabel="Keep them"
@@ -230,6 +247,48 @@ export function ExitAllConfirm({
       onConfirm={onConfirm}
       onClose={onClose}
     />
+  )
+}
+
+/** The indices whose options this screen buys. */
+export function IndexSheet({
+  open,
+  index,
+  onPick,
+  onClose,
+}: {
+  open: boolean
+  index: Index
+  onPick: (index: Index) => void
+  onClose: () => void
+}) {
+  return (
+    <BottomSheet
+      open={open}
+      onOpenChange={(shown) => !shown && onClose()}
+      title="Index"
+      description="Another index starts at one lot, on its own ATM"
+    >
+      <ul className="flex flex-col gap-2">
+        {INDICES.map((each) => (
+          <li key={each.underlying}>
+            <button
+              type="button"
+              aria-pressed={each === index}
+              onClick={() => onPick(each)}
+              className={cn(
+                OUTLINED,
+                'w-full justify-between',
+                each === index && 'border-primary font-bold'
+              )}
+            >
+              {each.underlying}
+              {each === index && <Check aria-hidden="true" className="size-5 text-primary" />}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </BottomSheet>
   )
 }
 
@@ -389,7 +448,7 @@ export function SettingsSheet({
             detail={
               marketOrders
                 ? 'Fills at whatever is offered, however far that is from the ask.'
-                : 'Not offered on this expiry: it trades too thinly. It goes as a limit.'
+                : 'Not offered on an expiry this far away: few trade it, and it could fill far from the ask. It goes as a limit.'
             }
             checked={settings.kind === 'MARKET'}
             onPick={() => pick('MARKET')}

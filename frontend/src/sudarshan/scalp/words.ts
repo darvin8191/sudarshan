@@ -228,6 +228,14 @@ export function askWarnings(
   return said
 }
 
+/** What an exit leaves in the order book: the buys that still wait, on what it closes. */
+export function waitingWords(buys: number): string | null {
+  if (buys === 0) return null
+  return buys === 1
+    ? 'A buy on it is still waiting to be filled, and stays. Cancel it in Orders.'
+    : `${buys} buys are still waiting to be filled, and stay. Cancel them in Orders.`
+}
+
 /** "25,900 CE" */
 export const strikeName = (strike: number, side: Side): string =>
   `${strikeWords(strike)} ${SIDE_WORD[side]}`

@@ -15,7 +15,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { type ReactNode, useId } from 'react'
 import { Link } from 'react-router'
 import { cn } from '@/lib/utils'
 import type { AppMode } from '@/stores/themeStore'
@@ -104,7 +104,7 @@ function Note({
 
 export function BuyBar({
   mode,
-  product,
+  products,
   asks,
   targets,
   picks,
@@ -127,7 +127,8 @@ export function BuyBar({
   onNext,
 }: {
   mode: AppMode
-  product: Product
+  /** What each side's buy goes as: they differ when one of the two is held in another product. */
+  products: Record<Side, Product>
   /** Each order asks first. */
   asks: boolean
   targets: Record<Side, Target | null>
@@ -158,62 +159,66 @@ export function BuyBar({
   onNext: (block: Block) => void
 }) {
   const waits = hold === 'sending' || hold === 'unsure'
+  const why = useId()
   const slippage = targets.ce?.slippage ?? targets.pe?.slippage ?? null
   return (
     <section
       aria-label="Buy"
       data-testid="quick-buy-bar"
-      className="-mx-4 sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-10 mt-auto flex flex-col gap-2 border-t bg-card px-4 pt-2 pb-2 shadow-[0_-6px_18px_rgb(16_24_40/0.08)] md:bottom-0"
+      className="-mx-4 sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-10 mt-auto flex flex-col gap-1.5 border-t bg-card px-4 pt-1.5 pb-2 shadow-[0_-6px_18px_rgb(16_24_40/0.08)] md:bottom-0"
     >
-      {news && (
-        <Note
-          tone={news.tone}
-          title={news.title}
-          wait={news.wait}
-          testId="quick-news"
-          onDismiss={news.done ? onDismiss : undefined}
-          actions={
-            news.orders && (
-              <>
-                {!news.done && (
-                  <button type="button" onClick={onLook} className={LINK}>
-                    Check Orders now
-                  </button>
-                )}
-                <Link to="/orderbook" className={LINK}>
-                  Open Orders
-                </Link>
-              </>
-            )
-          }
-        >
-          {news.detail}
-        </Note>
-      )}
-      {block && !waits && (
-        <Note
-          tone="warn"
-          testId="quick-block"
-          actions={
-            block.next && (
-              <button type="button" onClick={() => onNext(block)} className={LINK}>
-                {block.next.to === 'risk'
-                  ? 'Open Risk'
-                  : block.next.to === 'settings'
-                    ? 'Open its settings'
-                    : 'Pick the next expiry'}
-              </button>
-            )
-          }
-        >
-          {block.why}
-        </Note>
-      )}
-      {!block && !waits && warning && (
-        <Note tone="warn" testId="quick-old">
-          {warning}
-        </Note>
-      )}
+      {/* Never so tall that it would push Buy off a small screen: it scrolls within itself. */}
+      <div id={why} className="flex max-h-[26dvh] flex-col gap-2 overflow-y-auto empty:hidden">
+        {news && (
+          <Note
+            tone={news.tone}
+            title={news.title}
+            wait={news.wait}
+            testId="quick-news"
+            onDismiss={news.done ? onDismiss : undefined}
+            actions={
+              news.orders && (
+                <>
+                  {!news.done && (
+                    <button type="button" onClick={onLook} className={LINK}>
+                      Check Orders now
+                    </button>
+                  )}
+                  <Link to="/orderbook" className={LINK}>
+                    Open Orders
+                  </Link>
+                </>
+              )
+            }
+          >
+            {news.detail}
+          </Note>
+        )}
+        {block && !waits && (
+          <Note
+            tone="warn"
+            testId="quick-block"
+            actions={
+              block.next && (
+                <button type="button" onClick={() => onNext(block)} className={LINK}>
+                  {block.next.to === 'risk'
+                    ? 'Open Risk'
+                    : block.next.to === 'settings'
+                      ? 'Open its settings'
+                      : 'Pick the next expiry'}
+                </button>
+              )
+            }
+          >
+            {block.why}
+          </Note>
+        )}
+        {!block && !waits && warning && (
+          <Note tone="warn" testId="quick-old">
+            {warning}
+          </Note>
+        )}
+      </div>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.8125rem] font-semibold text-[color:var(--text-secondary)]">
         <span
           data-testid="quick-mode"
@@ -226,8 +231,15 @@ export function BuyBar({
           <span aria-hidden="true" className={cn('size-1.5 rounded-full', MODE_DOT[mode])} />
           {mode === 'live' ? 'Live' : 'Analyze'}
         </span>
-        <ProductChip product={product} />
-        <span className="sr-only">{PRODUCT_MEANING[product]}</span>
+        {products.ce === products.pe ? (
+          <ProductName product={products.ce} />
+        ) : (
+          (['ce', 'pe'] as const).map((side) => (
+            <span key={side} className="inline-flex items-center gap-1">
+              {SIDE_WORD[side]} <ProductName product={products[side]} />
+            </span>
+          ))
+        )}
         <span>{asks ? 'Asks before each order' : 'One press sends'}</span>
         {(picks.ce !== null || picks.pe !== null) && (
           <button type="button" onClick={onFollow} className={cn(LINK, 'ml-auto')}>
@@ -253,7 +265,9 @@ export function BuyBar({
           >
             <span className="text-[0.9375rem] font-bold whitespace-nowrap">{lotsWords(lots)}</span>
             <span className="text-xs font-medium text-[color:var(--text-secondary)]">
-              {lot === null ? 'size not read' : formatAmount(lots * lot, 0)}
+              {lot === null
+                ? 'size not read'
+                : `${formatAmount(lots * lot, 0)}${lots >= cap && cap > 0 ? ' (most)' : ''}`}
             </span>
           </output>
           <button
@@ -290,6 +304,7 @@ export function BuyBar({
             target={targets[side]}
             follows={picks[side] === null}
             off={block !== null || hold !== null}
+            why={why}
             press={press}
             onBuy={onBuy}
           />
@@ -299,11 +314,21 @@ export function BuyBar({
   )
 }
 
+function ProductName({ product }: { product: Product }) {
+  return (
+    <>
+      <ProductChip product={product} />
+      <span className="sr-only">{PRODUCT_MEANING[product]}</span>
+    </>
+  )
+}
+
 function BuyButton({
   side,
   target,
   follows,
   off,
+  why,
   press,
   onBuy,
 }: {
@@ -312,6 +337,8 @@ function BuyButton({
   follows: boolean
   /** Nothing can be bought just now: the bar says why above the buttons. */
   off: boolean
+  /** Where the bar says it. */
+  why: string
   press: PressLock
   onBuy: (side: Side, target: Target, pressedAt: number) => void
 }) {
@@ -325,6 +352,7 @@ function BuyButton({
       data-buy={side}
       data-strike={target?.strike}
       aria-disabled={shut || undefined}
+      aria-describedby={off ? why : undefined}
       onPointerDown={() => press.land(`buy:${side}`, target)}
       onClick={() => {
         const pressed = press.take(`buy:${side}`, target)
@@ -332,10 +360,10 @@ function BuyButton({
       }}
       className={cn(
         shut ? UNAVAILABLE : cn(ACTION, BUY_FILL),
-        'min-h-14 flex-col gap-0 px-2 text-center leading-tight'
+        'min-h-14 flex-col gap-0 px-1 text-center leading-tight'
       )}
     >
-      <span className="text-[1.0625rem] font-bold">Buy {what}</span>
+      <span className="text-base font-bold">Buy {what}</span>
       <span className="text-[0.8125rem] font-semibold tabular-nums">
         {at}
         {follows && target !== null && ' · ATM'}

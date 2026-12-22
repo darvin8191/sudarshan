@@ -62,6 +62,7 @@ import { feed } from '@/test/marketDataHarness'
 import type { Position } from '@/types/trading'
 import { ANSWER_MS, QUIET_MS, resetBuysForTests } from './buys'
 import { resetHalvesForTests } from './halves'
+import { LINGER_MS } from './held'
 import { RELEASE_MS } from './press'
 import QuickOrderPage from './QuickOrderPage'
 import { JUST_MOVED_MS } from './rules'
@@ -298,7 +299,9 @@ describe('what the screen shows', () => {
       words: null,
       listing: { ...LISTING, underlying: 'BANKNIFTY' },
     })
-    fireEvent.click(screen.getByRole('button', { name: 'BANKNIFTY' }))
+    fireEvent.click(screen.getByRole('button', { name: /Change the index/ }))
+    await settle()
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'BANKNIFTY' }))
     await settle()
     expect(screen.getByTestId('quick-lots')).toHaveTextContent('1 lot65')
     expect(buy('ce')).toHaveTextContent('· ATM')
@@ -653,6 +656,38 @@ describe('what is held', () => {
     )
   })
 
+  it('a buy the price ran away from is said under it, with the way to cancel it', async () => {
+    holding(held({ quantity: 65 }))
+    ordersAre(orderRow({ order_status: 'open', average_price: 0, orderid: 'A7' }))
+    await open()
+    await ticks()
+    const link = screen.getByRole('link', { name: /Waiting to buy 65 NIFTY 25,900 CE/ })
+    expect(link).toHaveTextContent('at 102.55: change or cancel it')
+    expect(link.getAttribute('href')).toContain('/orderbook')
+    press(button('all'))
+    await settle()
+    expect(dialog()).toHaveTextContent('A buy on it is still waiting to be filled, and stays.')
+  })
+
+  it('a buy of something already held goes in the product it is held in', async () => {
+    noQuestions()
+    holding(held({ product: 'NRML', quantity: 65 }))
+    await open()
+    await ticks()
+    await tick(1_000)
+    expect(screen.getByTestId('quick-buy-bar')).toHaveTextContent(
+      'CE NRMLCarry forwardPE MISIntraday'
+    )
+    press(buy('ce'))
+    await tick(QUIET_MS)
+    press(buy('pe'))
+    await settle()
+    expect(place.mock.calls.map((call) => (call[0] as { product: string }).product)).toEqual([
+      'NRML',
+      'MIS',
+    ])
+  })
+
   it('Exit asks, sends once, and its row keeps its place when it has closed', async () => {
     holding(held(), held({ symbol: symbolOf(25_950, 'CE'), quantity: 65 }))
     close.mockResolvedValue({ status: 'success', orderid: 'B1' } as never)
@@ -672,6 +707,15 @@ describe('what is held', () => {
     expect(listed[0]).toBe(row())
     expect(row()).toHaveTextContent('Closed')
     expect(button('all')).toBeNull()
+    await tick(LINGER_MS + 1_000)
+    expect(row()).toBeNull()
+    // The one below has moved up: a press that lands just then asks, with the switch off too.
+    noQuestions()
+    await ticks()
+    press(button('all', symbolOf(25_950, 'CE')))
+    await settle()
+    expect(close).toHaveBeenCalledTimes(1)
+    expect(dialog()).toHaveTextContent('Exit NIFTY 25,950 CE · 17 Nov: sell 65 at market?')
   })
 
   it('Exit half sells half in whole lots, and the rest can go the moment half is left', async () => {
@@ -680,10 +724,13 @@ describe('what is held', () => {
     half.mockResolvedValue({ status: 'success', orderid: 'B1' })
     await open()
     await ticks()
-    expect(button('half')).toHaveTextContent('Exit half (65)')
+    expect(button('half')).toHaveTextContent('Exit half 65')
     press(button('half'))
-    await tick()
+    press(button('half'))
     press(button('all'))
+    await settle()
+    press(button('all'))
+    await settle()
     expect(half).toHaveBeenCalledTimes(1)
     expect(half.mock.calls[0][0]).toMatchObject({ action: 'SELL', quantity: 65 })
     expect(close).not.toHaveBeenCalled()

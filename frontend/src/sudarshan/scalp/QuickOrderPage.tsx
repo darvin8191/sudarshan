@@ -24,13 +24,14 @@ import { useBookOverlay } from '@/sudarshan/books/cards/useBookOverlay'
 import { useFramePrices } from '@/sudarshan/books/cards/useFramePrices'
 import { useBookFeed } from '@/sudarshan/books/feed'
 import { useMarketCalendar } from '@/sudarshan/books/market'
+import { contractOf } from '@/sudarshan/books/sandboxToast'
 import { exitMark, isHeld, sentMarksNow, useSentMarks } from '@/sudarshan/books/sent'
 import { formatPrice } from '@/sudarshan/dashboard/format'
 import { useNow } from '@/sudarshan/dashboard/hooks'
 import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
 import { useHeaderHeight } from '@/sudarshan/layout/headerHeight'
 import { SpotChange } from '@/sudarshan/options/Header'
-import { expiryDay, expirySpeech } from '@/sudarshan/options/words'
+import { expiryLabel, expirySpeech } from '@/sudarshan/options/words'
 import { useKillSwitch } from '@/sudarshan/risk/killSwitch'
 import { heldMarks, heldProduct } from '@/sudarshan/ticket/held'
 import { ticketProduct } from '@/sudarshan/ticket/productPref'
@@ -50,7 +51,7 @@ import {
 import { useLotCap } from './freeze'
 import { type Block, screenBlock, sideBlock } from './gate'
 import { type ExitWhat, HeldList } from './HeldList'
-import { dayTotal, isOpenRow, listOrder, optionRows } from './held'
+import { dayTotal, isOpenRow, type Listed, listRows, optionRows, waitingBuys } from './held'
 import { Ladder, type LadderRow } from './Ladder'
 import { exitHalf, exitPosition, exitPositions, halfOf, sendBuy } from './orders'
 import { useChangedAt, useFrozen, usePressLock } from './press'
@@ -66,7 +67,14 @@ import {
   type PriceState,
   type Side,
 } from './rules'
-import { BuyConfirm, ExitAllConfirm, ExitConfirm, ExpirySheet, SettingsSheet } from './Sheets'
+import {
+  BuyConfirm,
+  ExitAllConfirm,
+  ExitConfirm,
+  ExpirySheet,
+  IndexSheet,
+  SettingsSheet,
+} from './Sheets'
 import {
   asksFirst,
   changeSettings,
@@ -367,12 +375,19 @@ function Screen({ settings }: { settings: QuickSettings }) {
 
   // -- holding -----------------------------------------------------------------------------
   const rows = optionRows(books.positions.rows)
-  const listed = useRef<{ sandbox: boolean; ids: string[] }>({ sandbox, ids: [] })
-  const before = listed.current.sandbox === sandbox ? listed.current.ids : []
-  const order = books.positions.at === null ? before : listOrder(before, rows, index.underlying)
+  const listed = useRef<{ sandbox: boolean; rows: Listed[] }>({ sandbox, rows: [] })
+  const before = listed.current.sandbox === sandbox ? listed.current.rows : []
+  const list = books.positions.at === null ? before : listRows(before, rows, index.underlying, now)
   useEffect(() => {
-    listed.current = { sandbox, ids: order }
+    listed.current = { sandbox, rows: list }
   })
+  // The list stands still under a finger too, and an exit pressed just after it moved asks first.
+  const order = useFrozen(
+    list.map((each) => each.id),
+    press.down,
+    mode
+  )
+  const moved = useChangedAt(order.join(' '))
   const priced = useFramePrices({ items: rows, bookAt: books.positions.at, marketOpen: isOpen })
   const feed = useBookFeed(
     priced.rows.map((row) => ({
@@ -401,6 +416,7 @@ function Screen({ settings }: { settings: QuickSettings }) {
   const openRows = shownRows.filter(({ row }) => isOpenRow(row.item))
   const freeRows = openRows.filter(({ mark }) => !isHeld(mark))
   const others = books.positions.rows.filter(isOpenRow).length - openRows.length
+  const waiting = waitingBuys(books.cover.orders.rows)
   /** How current the price an exit goes at is, for what it says first. */
   const rowPrice = (each: (typeof heldRows)[number]): PriceState => {
     const venue = isOpen(each.row.item.exchange)
@@ -412,7 +428,12 @@ function Screen({ settings }: { settings: QuickSettings }) {
     void (what === 'half'
       ? exitHalf(position, ofLot, sandbox, reread)
       : exitPosition(position, sandbox, reread))
-  const pressExit = (position: Position, what: ExitWhat, ofLot: number | null) => {
+  const pressExit = (
+    position: Position,
+    what: ExitWhat,
+    ofLot: number | null,
+    pressedAt: number
+  ) => {
     const id = positionId(position)
     const mark = exitMark(sentMarksNow(), sandbox, id)
     const earlier = mark?.expired === true
@@ -422,8 +443,8 @@ function Screen({ settings }: { settings: QuickSettings }) {
       asks,
       earlier,
       price: rowPrice(each),
-      changedAt: null,
-      pressedAt: Date.now(),
+      changedAt: order.length > 1 ? moved.at() : null,
+      pressedAt,
     })
     if (why.length === 0) return exitNow(position, what, ofLot)
     setAskedExit({ id, what, lot: ofLot, why })
@@ -432,10 +453,11 @@ function Screen({ settings }: { settings: QuickSettings }) {
   const exitWords = (
     why: readonly AskWhy[],
     price: PriceState,
-    mark: ReturnType<typeof exitMark>
+    mark: ReturnType<typeof exitMark>,
+    contract: string
   ) => {
     const said = exitWarning(mark)
-    return [...(said ? [said] : []), ...askWarnings(why, { earlier: null, price, contract: '' })]
+    return [...(said ? [said] : []), ...askWarnings(why, { earlier: null, price, contract })]
   }
   const exiting = askedExit && overlay?.act === 'exit' ? byId.get(askedExit.id) : undefined
   const exitQuantity = exiting
@@ -467,58 +489,54 @@ function Screen({ settings }: { settings: QuickSettings }) {
     [navigate, open]
   )
   const sheet = overlay?.act === 'sheet' ? overlay.row : null
+  /** The level is not of this moment, and the line beside it says how old it is. */
+  const quiet = chain.live.line.kind !== 'live' && chain.live.line.kind !== 'closed'
 
   return (
     <div
       data-quick-order={settings.reach}
       onPointerDownCapture={press.onPointerDownCapture}
       style={{ minHeight: `calc(100dvh - ${header}px - 5.75rem - env(safe-area-inset-bottom))` }}
-      className="-mb-5 flex flex-col gap-2.5 md:mx-auto md:mb-0 md:max-w-xl"
+      className="-mb-5 flex flex-col gap-2 md:mx-auto md:mb-0 md:max-w-xl"
     >
-      <div className="flex items-center justify-between gap-2">
-        <h1 className="sd-display text-[1.75rem] leading-none font-bold">Quick order</h1>
+      <div className="-mt-2 flex flex-wrap items-center gap-x-1.5">
         <button
           type="button"
           aria-haspopup="dialog"
-          onClick={() => open({ act: 'sheet', row: 'settings' })}
-          className="inline-flex size-12 items-center justify-center rounded-[0.75rem] text-[color:var(--text-secondary)] outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={() => open({ act: 'sheet', row: 'index' })}
+          className="-ml-1 inline-flex min-h-12 items-center gap-1 rounded-[0.75rem] px-1 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <Settings2 aria-hidden="true" className="size-5" />
-          <span className="sr-only">Quick order settings</span>
+          <h1 className="sd-display text-[1.75rem] leading-none font-bold">
+            <span className="sr-only">Quick order: </span>
+            {index.underlying}
+          </h1>
+          <ChevronDown aria-hidden="true" className="size-5 text-[color:var(--text-secondary)]" />
+          <span className="sr-only">Change the index</span>
         </button>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <fieldset className="flex flex-1 gap-1">
-          <legend className="sr-only">Index</legend>
-          {INDICES.map((each) => (
-            <button
-              key={each.underlying}
-              type="button"
-              aria-pressed={each === index}
-              onClick={() => each !== index && goTo(each, null)}
-              className={cn(
-                'min-h-12 flex-1 rounded-[0.75rem] border px-2 text-[0.8125rem] outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                each === index
-                  ? 'border-primary bg-[color:var(--primary-tint)] font-bold text-primary underline underline-offset-4'
-                  : 'border-[color:var(--border-subtle)] bg-card font-semibold text-[color:var(--text-secondary)]'
-              )}
-            >
-              {each.underlying}
-            </button>
-          ))}
-        </fieldset>
         {expiry !== null && (
           <button
             type="button"
             aria-haspopup="dialog"
             aria-label={`Expiry ${expirySpeech(expiry, now)}. Change it`}
             onClick={() => open({ act: 'sheet', row: 'expiry' })}
-            className="inline-flex min-h-12 items-center gap-1 rounded-[0.75rem] border border-input bg-card px-2 text-[0.8125rem] font-bold whitespace-nowrap outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+            className="ml-auto inline-flex min-h-12 items-center gap-1 rounded-[0.75rem] border border-input bg-card px-2.5 text-sm font-bold whitespace-nowrap outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
           >
-            {expiryDay(expiry)}
+            {expiryLabel(expiry, now)}
             <ChevronDown aria-hidden="true" className="size-4" />
           </button>
         )}
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          onClick={() => open({ act: 'sheet', row: 'settings' })}
+          className={cn(
+            '-mr-3 inline-flex size-12 items-center justify-center rounded-[0.75rem] text-[color:var(--text-secondary)] outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring',
+            expiry === null && 'ml-auto'
+          )}
+        >
+          <Settings2 aria-hidden="true" className="size-5" />
+          <span className="sr-only">Quick order settings</span>
+        </button>
       </div>
       {!ready ? (
         <NotReady access={access} />
@@ -528,12 +546,19 @@ function Screen({ settings }: { settings: QuickSettings }) {
             {chain.live.spot.ltp !== null && (
               <span
                 data-testid="quick-level"
-                className="text-xl leading-none font-bold tabular-nums"
+                className={cn(
+                  'text-xl leading-none font-bold tabular-nums',
+                  quiet && 'text-[color:var(--stale)]'
+                )}
               >
                 {formatPrice(chain.live.spot.ltp, 2)}
               </span>
             )}
-            <SpotChange change={chain.live.spot.change} changePct={chain.live.spot.changePct} />
+            <SpotChange
+              change={chain.live.spot.change}
+              changePct={chain.live.spot.changePct}
+              quiet={quiet}
+            />
             <LiveLine line={chain.live.line} now={now} className="ml-auto" />
           </div>
           {drawn.ladder.length > 0 ? (
@@ -548,6 +573,7 @@ function Screen({ settings }: { settings: QuickSettings }) {
           )}
           <HeldList
             rows={shownRows}
+            waiting={waiting}
             others={others}
             apiKey={access.apiKey}
             sandbox={sandbox}
@@ -556,12 +582,13 @@ function Screen({ settings }: { settings: QuickSettings }) {
             state={
               books.positions.failed ? 'failed' : books.positions.at === null ? 'reading' : 'ready'
             }
+            press={press}
             onExit={pressExit}
             onExitAll={() => open({ act: 'exitall', row: null })}
           />
           <BuyBar
             mode={mode}
-            product={targets.ce?.product ?? targets.pe?.product ?? usual}
+            products={{ ce: targets.ce?.product ?? usual, pe: targets.pe?.product ?? usual }}
             asks={asks}
             targets={targets}
             picks={picks}
@@ -612,8 +639,20 @@ function Screen({ settings }: { settings: QuickSettings }) {
               }
             : null
         }
-        warnings={exiting ? exitWords(askedExit?.why ?? [], rowPrice(exiting), exiting.mark) : []}
+        warnings={
+          exiting
+            ? exitWords(
+                askedExit?.why ?? [],
+                rowPrice(exiting),
+                exiting.mark,
+                contractOf(exiting.row.item)
+              )
+            : []
+        }
         cover={books.cover}
+        waiting={
+          exiting ? waiting.filter((each) => each.symbol === exiting.row.item.symbol).length : 0
+        }
         sandbox={sandbox}
         onConfirm={() =>
           exiting && askedExit && exitNow(exiting.row.item, askedExit.what, askedExit.lot)
@@ -632,6 +671,7 @@ function Screen({ settings }: { settings: QuickSettings }) {
           books.cover.state === 'ready' &&
           freeRows.some(({ row }) => exitStays(coverFor(books.cover, row.item), row.item) !== null)
         }
+        waiting={waiting.length}
         sandbox={sandbox}
         onConfirm={() =>
           void exitPositions(
@@ -640,6 +680,15 @@ function Screen({ settings }: { settings: QuickSettings }) {
             reread
           )
         }
+        onClose={close}
+      />
+      <IndexSheet
+        open={sheet === 'index'}
+        index={index}
+        onPick={(to) => {
+          close()
+          if (to !== index) goTo(to, null)
+        }}
         onClose={close}
       />
       <ExpirySheet

@@ -12,6 +12,7 @@ import {
   roundRupees,
   slippageWords,
   strikeName,
+  waitingWords,
   waitWords,
 } from './words'
 
@@ -123,6 +124,12 @@ describe('the small words', () => {
     expect(waitWords(80_000)).toBe('1 min 20 s')
     expect(waitWords(120_000)).toBe('2 min')
     expect(waitWords(1)).toBe('1 s')
+  })
+
+  it('of the buys an exit leaves waiting', () => {
+    expect(waitingWords(0)).toBeNull()
+    expect(waitingWords(1)).toMatch(/still waiting to be filled, and stays/)
+    expect(waitingWords(2)).toMatch(/^2 buys are still waiting/)
   })
 
   it('of a price that is not current', () => {

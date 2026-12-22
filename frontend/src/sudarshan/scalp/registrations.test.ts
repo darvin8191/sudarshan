@@ -48,18 +48,19 @@ describe('the quick-order screen is registered three times', () => {
 })
 
 describe('what it sends goes through the app’s own senders', () => {
-  it('and from one file: no other file here posts anything but the lot size’s question', () => {
+  it('and from one file: no other file here asks the server for anything but the lot size', () => {
     for (const name of files) {
       const source = code(read(dir, name))
-      const posts = /\.(post|put|patch|delete)\(|method: '(POST|PUT|PATCH|DELETE)'/.test(source)
-      expect(posts, name).toBe(
-        name === 'freeze.ts' || /buys|halves|press/.test(name) ? posts : false
-      )
+      const asks = /\b(apiClient|webClient|authClient|axios)\b|\bfetch\(/.test(source)
+      expect(asks, name).toBe(name === 'freeze.ts' || name === 'orders.ts')
       const sends = /placeOrder|closePosition\b|closePositionSend|closeLeg|closeAll/.test(source)
       expect(sends, name).toBe(name === 'orders.ts')
     }
     expect(code(read(dir, 'freeze.ts')).match(/\.post[^(]*\('[^']+'/g)).toHaveLength(1)
     expect(read(dir, 'freeze.ts')).toContain("('/symbol'")
+    expect(code(read(dir, 'orders.ts')).match(/fetch\('[^']+'/g)).toEqual([
+      "fetch('/auth/analyzer-mode'",
+    ])
   })
 
   it('has no way to send again by itself', () => {
@@ -76,7 +77,7 @@ describe('the words the quick-order screen uses', () => {
     [
       ...(code(source).match(/'[^'\n]*'|"[^"\n]*"|`[^`]*`/g) ?? []),
       ...(code(source).match(/>[^<>{}]+</g) ?? []),
-    ].filter((text) => text.includes(' ') && !/^['"`]([a-z0-9[\]:/._()-]+ ?)+['"`]$/.test(text))
+    ].filter((text) => text.includes(' ') && !/^['"`][a-z0-9 [\]:/._()-]*['"`]$/.test(text))
 
   it('reads every source file in the folder', () => {
     expect(files.length).toBeGreaterThanOrEqual(16)

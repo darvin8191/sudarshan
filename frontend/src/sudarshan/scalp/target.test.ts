@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { LegView } from '@/sudarshan/options/model'
-import type { Position } from '@/types/trading'
-import { dayTotal, isOpenRow, listOrder, optionOf, optionRows } from './held'
+import type { Order, Position } from '@/types/trading'
+import { dayTotal, LINGER_MS, listRows, optionOf, optionRows, waitingBuys } from './held'
 import { costOf, orderOf, targetOf } from './target'
 
 const leg = (over: Partial<LegView> = {}): LegView =>
@@ -86,18 +86,49 @@ describe('the options held', () => {
     expect(optionRows([row(CE), row('NIFTY24NOV26FUT')])).toHaveLength(1)
   })
 
-  it('are listed with the index on the screen first, and keep their places once closed', () => {
+  it('are listed with the index on the screen first, each in its place', () => {
     const rows = [row(BANK), row(CE), row('NIFTY17NOV2626000CE', { quantity: 0 })]
-    const first = listOrder([], rows, 'NIFTY')
-    expect(first).toEqual([id(CE), id(BANK)])
-    const closed = [row(BANK), row(CE, { quantity: 0 }), row('NIFTY17NOV2625950PE')]
-    expect(listOrder(first, closed, 'BANKNIFTY')).toEqual([
+    const first = listRows([], rows, 'NIFTY', 0)
+    expect(first.map((each) => each.id)).toEqual([id(CE), id(BANK)])
+    const more = [row('NIFTY17NOV2625950PE'), ...rows]
+    expect(listRows(first, more, 'BANKNIFTY', 0).map((each) => each.id)).toEqual([
       id(CE),
       id(BANK),
       id('NIFTY17NOV2625950PE'),
     ])
-    expect(listOrder(first, [row(BANK)], 'NIFTY')).toEqual([id(BANK)])
-    expect(isOpenRow(closed[1])).toBe(false)
+    expect(listRows(first, [row(BANK)], 'NIFTY', 0).map((each) => each.id)).toEqual([id(BANK)])
+  })
+
+  it('keep a closed one in its place for a few seconds, then let it go', () => {
+    const first = listRows([], [row(CE), row(BANK)], 'NIFTY', 1_000)
+    const closed = [row(CE, { quantity: 0 }), row(BANK)]
+    const then = listRows(first, closed, 'NIFTY', 2_000)
+    expect(then).toEqual([
+      { id: id(CE), closedAt: 2_000 },
+      { id: id(BANK), closedAt: null },
+    ])
+    const kept = listRows(then, closed, 'NIFTY', 2_000 + LINGER_MS - 1)
+    expect(kept[0]).toEqual({ id: id(CE), closedAt: 2_000 })
+    expect(listRows(kept, closed, 'NIFTY', 2_000 + LINGER_MS)).toHaveLength(1)
+    // Bought again meanwhile: it is open, in the same place.
+    expect(listRows(kept, [row(CE), row(BANK)], 'NIFTY', 60_000)[0]).toEqual({
+      id: id(CE),
+      closedAt: null,
+    })
+  })
+
+  it('come with the option buys that still wait, and with no other order', () => {
+    const order = (over: Partial<Order>): Order =>
+      ({ ...row(CE), action: 'BUY', order_status: 'open', orderid: 'A1', ...over }) as Order
+    const orders = [
+      order({}),
+      order({ orderid: 'A2', order_status: 'complete' }),
+      order({ orderid: 'A3', order_status: 'rejected' }),
+      order({ orderid: 'A4', action: 'SELL' }),
+      order({ orderid: 'A5', symbol: 'INFY', exchange: 'NSE' }),
+      order({ orderid: 'A6', order_status: 'pending' }),
+    ]
+    expect(waitingBuys(orders).map((each) => each.orderid)).toEqual(['A1', 'A6'])
   })
 
   it('have a day’s P&L once every one of them has a figure', () => {

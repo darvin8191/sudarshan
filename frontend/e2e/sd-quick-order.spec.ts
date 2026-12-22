@@ -283,8 +283,19 @@ async function pageChecks(page: Page, scope = 'main') {
     const figures = [
       ...document.querySelectorAll<HTMLElement>(`${within} [class*="--up)"], ${within} [class*="--down)"]`),
     ].filter((el) => el.textContent?.trim() && el.getBoundingClientRect().width > 0)
+    // Any words of a button that reach past its own edge.
     const cut = [...document.querySelectorAll<HTMLElement>(`${within} button, ${within} label`)]
-      .filter((el) => el.scrollWidth > el.clientWidth + 1)
+      .filter((el) => {
+        const edge = el.getBoundingClientRect()
+        return [...el.querySelectorAll<HTMLElement>('span:not(.sr-only)'), el]
+          .filter((part) => part.getBoundingClientRect().width > 1)
+          .some((part) => {
+            const words = document.createRange()
+            words.selectNodeContents(part)
+            const box = words.getBoundingClientRect()
+            return !part.querySelector('.sr-only, svg') && box.right > edge.right + 0.5
+          })
+      })
       .map((el) => el.textContent?.trim())
     const doc = document.documentElement
     return {
@@ -304,10 +315,10 @@ async function axeFindings(page: Page, scope = 'main') {
   return scan.violations.map((each) => `${each.id}: ${each.nodes.map((node) => node.target).join(' ')}`)
 }
 
-async function sound(page: Page, scope = 'main') {
+async function sound(page: Page, scope = 'main', least = 2) {
   const checks = await pageChecks(page, scope)
   expect(checks.sideways, 'no sideways scroll').toBe(false)
-  expect(checks.targets, 'targets measured').toBeGreaterThan(1)
+  expect(checks.targets, 'targets measured').toBeGreaterThanOrEqual(least)
   expect(checks.small, 'targets under 48 x 48').toEqual([])
   expect(checks.cut, 'words cut off in a button').toEqual([])
   expect(checks.colourOnly, 'figures told by colour alone').toEqual([])
@@ -355,7 +366,15 @@ for (const phone of PHONES) {
         'analyze' in phone.scene ? 'Analyze' : 'Live'
       )
       await expect(page.locator('[data-held]')).toHaveCount(2)
-      await expect(page.locator('[data-exit="half"]').first()).toContainText('(65)')
+      await expect(page.locator('[data-exit="half"]').first()).toContainText('Exit half 65')
+      // The first position's Exit is on the screen without a scroll, on a phone of this height.
+      if (phone.height > 700 && !('analyze' in phone.scene)) {
+        const [bar, exit] = [
+          await page.getByTestId('quick-buy-bar').boundingBox(),
+          await page.locator('[data-exit="all"]').first().boundingBox(),
+        ]
+        if (bar && exit) expect(exit.y + exit.height).toBeLessThanOrEqual(bar.y + 0.5)
+      }
       await buyInReach(page)
       await page.screenshot({ path: info.outputPath(shot('open')) })
       await sound(page)
@@ -400,8 +419,10 @@ for (const phone of PHONES) {
       await expect(page.getByTestId('quick-news')).toContainText('Sending the buy')
       await expect(page.getByTestId('quick-news')).toContainText('Not sure if it was placed', { timeout: 15_000 })
       expect(await buy(page, 'ce').boundingBox(), 'a message never moves Buy').toEqual(before)
-      await buy(page, 'ce').tap()
-      await buy(page, 'pe').tap()
+      // Shut, as it says it is; pressed all the same.
+      await buy(page, 'ce').tap({ force: true })
+      await buy(page, 'pe').tap({ force: true })
+      await page.waitForTimeout(300)
       expect(sent).toHaveLength(1)
       await buyInReach(page)
       await page.screenshot({ path: info.outputPath(shot('not-sure')) })
@@ -437,7 +458,7 @@ test.describe('the quick-order screen’s other states at 360 x 740', () => {
       await buyInReach(page)
       await sound(page)
       await page.screenshot({ path: info.outputPath(`${name.replaceAll(/[ ,]+/g, '-')}.png`) })
-      await buy(page, 'ce').tap()
+      await buy(page, 'ce').tap({ force: true })
       await page.waitForTimeout(300)
       expect(sent, 'nothing goes at one press').toEqual([])
     })
@@ -446,7 +467,7 @@ test.describe('the quick-order screen’s other states at 360 x 740', () => {
   test('off, as it ships', async ({ page }, info) => {
     await serve(page, { settings: null })
     await expect(page.getByText('Quick order is off')).toBeVisible()
-    await sound(page)
+    await sound(page, 'main', 1)
     await page.screenshot({ path: info.outputPath('off.png') })
     await page.getByRole('button', { name: 'Turn on for Analyze mode' }).tap()
     await expect(page.getByText('Quick order buys in Analyze mode only for now.')).toBeVisible()
