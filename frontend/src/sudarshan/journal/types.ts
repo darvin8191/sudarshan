@@ -23,6 +23,7 @@ export const LIMITS = {
   photo_side: 2048,
   photo_bytes: 409600,
   photos_total_mb: 100,
+  few_trades: 20,
 } as const
 
 export const LIMITS_PER_MIN = {
@@ -504,6 +505,7 @@ export interface Analytics {
   by_playbook: BlockRow[]
   expiry: ExpirySplit
   beta: Beta | null
+  by_regime: RegimeSplit | null
 }
 
 export interface Report {
@@ -652,6 +654,7 @@ export interface Limits {
   photo_side: number
   photo_bytes: number
   photos_total_mb: number
+  few_trades: number
 }
 
 export interface Done {
@@ -684,6 +687,20 @@ export interface OrderRef {
   placed_ms: number | null
   rtt_ms: number | null
   total_latency_ms: number | null
+}
+
+export interface TripContext {
+  instrument: string
+  known: boolean
+  label: string | null
+  bias: string | null
+  confidence: string | null
+}
+
+export interface RegimeSplit {
+  rows: BlockRow[]
+  without: number
+  few: number
 }
 
 export interface Photo {
@@ -829,6 +846,7 @@ export interface TripDetail {
   charges_note?: string | null
   settlement: Settlement | null
   photos: Photo[]
+  context: TripContext | null
 }
 
 export interface OpSpec {

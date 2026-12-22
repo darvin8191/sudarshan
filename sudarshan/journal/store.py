@@ -819,7 +819,8 @@ class Tx:
         price path and whatever hangs on it."""
         for name, column in (("fill_leg", "round_trip_id"), ("trip_track", "round_trip_id"),
                              ("trade_note", "round_trip_id"),
-                             ("trade_photo", "round_trip_id")):  # fmt: skip
+                             ("trade_photo", "round_trip_id"),
+                             ("trade_context", "round_trip_id")):  # fmt: skip
             t = self._t(name)
             self.conn.execute(delete(t).where(self._mine(t), t.c[column] == trip_id))
         self.remove("round_trip", trip_id)
@@ -854,6 +855,63 @@ class Tx:
             .where(self._mine(t), t.c.round_trip_id == trip_id)
             .values(**self.encode(values), updated_at=now, version=t.c.version + 1)
         )
+
+    # ---- the regime at a trade's entry (J1) ----
+    def trips_without_context(self, before_ms: int, limit: int) -> list[dict[str, Any]]:
+        """The trades of both modes entered before ``before_ms`` whose regime at entry has not
+        been asked for, newest first; one opened before the journal has no entry to ask about.
+        ``timeless``: its entry was rebuilt from Upstox's history, which gives a day and no time."""
+        t, kept = self._t("round_trip"), self._t("trade_context")
+        legs, fills = self._t("fill_leg"), self._t("fill")
+        rebuilt = (
+            select(fills.c.id)
+            .join(legs, legs.c.fill_id == fills.c.id)
+            .where(
+                fills.c.principal == self.who,
+                legs.c.round_trip_id == t.c.id,
+                legs.c.role == "entry",
+                fills.c.source == "history",
+                fills.c.exch_ts_ms == t.c.opened_ms,
+            )
+            .correlate(t)
+            .exists()
+        )
+        joined = t.outerjoin(
+            kept, (kept.c.round_trip_id == t.c.id) & (kept.c.principal == t.c.principal)
+        )
+        query = (
+            select(t.c.id, t.c.exchange, t.c.symbol, t.c.opened_ms, rebuilt.label("timeless"))
+            .select_from(joined)
+            .where(
+                self._mine(t),
+                kept.c.round_trip_id.is_(None),
+                t.c.status != "orphan",
+                t.c.held_qty == 0,
+                t.c.opened_ms <= before_ms,
+            )
+            .order_by(t.c.opened_ms.desc(), t.c.id.desc())
+            .limit(limit)
+        )
+        return [dict(row) for row in self.conn.execute(query).mappings()]
+
+    def context_put(self, trip_id: int, values: Mapping[str, Any], now: int) -> None:
+        """Keep what the regime was at a trade's entry, in place of what was kept before."""
+        t = self._t("trade_context")
+        self.conn.execute(delete(t).where(self._mine(t), t.c.round_trip_id == trip_id))
+        self.conn.execute(insert(t).values(
+            **values, principal=self.who, round_trip_id=trip_id, created_at=now, updated_at=now,
+        ))  # fmt: skip
+
+    def contexts_of(self, trip_ids: Iterable[int]) -> dict[int, dict[str, Any]]:
+        """What was kept of each trade's entry, by trade."""
+        t = self._t("trade_context")
+        out: dict[int, dict[str, Any]] = {}
+        for batch in chunks(sorted(set(trip_ids))):
+            for row in self.conn.execute(
+                select(t).where(self._mine(t), t.c.round_trip_id.in_(batch))
+            ).mappings():
+                out[row["round_trip_id"]] = self.out(row)
+        return out
 
     # ---- the pictures on a trade (M14.4) ----
     def photos_of(self, trip_id: int) -> list[dict[str, Any]]:

@@ -9,12 +9,13 @@ from __future__ import annotations
 def register_all() -> None:
     """Register every job of the service, each from its own module. Called once by the entry
     point, before the service starts."""
-    from .. import daywatch, feedlink, nudge, reports
+    from .. import context, daywatch, feedlink, nudge, reports
     from . import catchup, check, day, digest, excursion, fypack, statement
 
     nudge.register_jobs()
     feedlink.register_jobs()
     daywatch.register_jobs()
+    context.register_jobs()
     reports.register_jobs()
     day.register_jobs()
     check.register_jobs()

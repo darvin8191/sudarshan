@@ -94,6 +94,8 @@ LIMITS = {
     "photo_side": 2_048,
     "photo_bytes": 400 * 1024,
     "photos_total_mb": 100,
+    # J2: a group of results with fewer trades than this is marked as too few to go by.
+    "few_trades": 20,
 }
 #: A fill with no placement row after this long came from outside OpenAlgo (design 3.3).
 OUTSIDE_ORDER_WAIT_S = 60
@@ -349,7 +351,7 @@ RECORDS = {
     "turnover_paise:int, day:int, rate_card:RateCard, left_out:string[]",
     "Analytics": "metrics:Metrics, hold:HoldBucketRow[], calendar:Calendar, equity:Equity, "
     "heat:HeatCell[], by_strategy:BlockRow[], by_tag:BlockRow[], by_playbook:BlockRow[], "
-    "expiry:ExpirySplit, beta:Beta|null",
+    "expiry:ExpirySplit, beta:Beta|null, by_regime:RegimeSplit|null",
     # ``period_key``: 20261109 for a day, 2026W45 a week, 202610 a month, FY2627 a year;
     # ``reason``: why the last delivery did not send it whole, in the owner's words.
     "Report": "id:int, kind:ReportKind, period_key:string, built_ms:int, status:ReportStatus, "
@@ -412,6 +414,15 @@ RECORDS = {
     "OrderRef": "order_id:string, strategy:string|null, surface:Surface, pricetype:string|null, "
     "placed_ms:int|null, rtt_ms:int|null, total_latency_ms:int|null",
 }
+# TRINETRA's regime at a trade's entry (J1): the index it was read for, and, when a fresh reading
+# stood then (``known``), its label in TRINETRA's own words, its bias (bull, bear or neutral) and
+# its confidence as "0.71". Null in ``TripDetail`` while the TRINETRA view is switched off.
+RECORDS["TripContext"] = (
+    "instrument:string, known:bool, label:string|null, bias:string|null, confidence:string|null"
+)
+# The results by that regime (J2): the largest group first, the trades with no reading counted
+# apart, and the count under which a group says little. Null while the view is switched off.
+RECORDS["RegimeSplit"] = "rows:BlockRow[], without:int, few:int"
 # A picture on a trade (M14.4), without its bytes: the page shows it from the bridge's own address.
 RECORDS["Photo"] = "id:int, kind:PhotoKind, width:int, height:int, bytes:int, created_ms:int"
 # The picture itself, checked against its digest by the bridge before a byte is sent on.
@@ -433,7 +444,7 @@ RECORDS["TripDetail"] = RECORDS["Trip"] + (
     ", legs:TripLeg[], fills:TripFill[], note:TripNote|null, excursion:Excursion|null, "
     "charges:ChargeEstimate|null, latency_ms:int|null, orders:OrderRef[], "
     "charges_actual:ChargeActual|null, charges_note?:string|null, settlement:Settlement|null, "
-    "photos:Photo[]"
+    "photos:Photo[], context:TripContext|null"
 )
 
 

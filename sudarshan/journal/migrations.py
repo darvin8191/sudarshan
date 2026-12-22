@@ -626,10 +626,35 @@ def _v10(conn: Connection) -> None:
         conn.exec_driver_sql(sql)
 
 
+#: Step 11 (J1): what TRINETRA's regime was at a trade's entry (``context.py``), as its reader
+#: answered for that moment. ``state`` empty: no fresh reading stood then. A trade with no row has
+#: not been asked about yet; the trades already kept are asked about as new ones are.
+V11 = (
+    """CREATE TABLE IF NOT EXISTS trade_context (
+        principal TEXT NOT NULL,
+        round_trip_id INTEGER NOT NULL,
+        at_ms INTEGER NOT NULL,
+        instrument TEXT NOT NULL,
+        state TEXT,
+        label TEXT,
+        bias TEXT,
+        confidence TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (principal, round_trip_id)
+    )""",
+)
+
+
+def _v11(conn: Connection) -> None:
+    for sql in V11:
+        conn.exec_driver_sql(sql)
+
+
 Step = tuple[int, Callable[[Connection], None]]
 STEPS: tuple[Step, ...] = (
     (1, _v1), (2, _v2), (3, _v3), (4, _v4), (5, _v5), (6, _v6), (7, _v7), (8, _v8), (9, _v9),
-    (10, _v10),
+    (10, _v10), (11, _v11),
 )  # fmt: skip
 LATEST = STEPS[-1][0]
 

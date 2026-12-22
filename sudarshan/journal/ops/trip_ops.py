@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .. import actual
+from .. import actual, context
 from ..book import plan_of, update_trip
 from ..core import kinds
 from ..core.metrics import strategy_of
@@ -130,6 +130,7 @@ async def trip_get(ctx, args):
             "charges_note": charges_note(tx, row, legs, sched),
             "settlement": settlement_out(tx, row, plan_of(tx)),
             "photos": [photo_out(p) for p in tx.photos_of(trip_id)],
+            "context": context.shown(ctx, tx.contexts_of([trip_id]).get(trip_id)),
             "latency_ms": (first_ref or {}).get("rtt_ms"),
             "orders": [ref_out(refs[o]) for o in sorted(refs)],
         }
