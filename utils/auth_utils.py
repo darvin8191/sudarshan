@@ -722,26 +722,30 @@ def handle_auth_success(auth_token, user_session_key, broker, feed_token=None, u
         session.permanent = True
         set_session_login_time()  # Set the login timestamp
 
+        # Register active session for multi-device tracking
+        # SUDARSHAN M2.20: in the token's own commit, not after the feed teardown below. The 03:00
+        # teardown of another device's stale cookie (utils.session.revoke_user_tokens) spares the
+        # stored token only when a login from after 03:00 is on record, and it asks under this
+        # guard: with the row written later, such a request landing in between revoked this login.
+        import secrets
+        session_id = secrets.token_hex(32)
+        session["session_id"] = session_id  # Store in cookie for logout cleanup
+
+        from database.auth_db import register_session, get_active_sessions
+        register_session(
+            username=user_session_key,
+            session_id=session_id,
+            device_info=request.headers.get("User-Agent", "")[:500],
+            ip_address=get_real_ip(),
+            broker=broker,
+        )
+
     # The feed teardown and the notices, once the guard is released.
     for effect in after:
         try:
             effect()
         except Exception:
             logger.exception(f"Could not finish the switch to {broker}")
-
-    # Register active session for multi-device tracking
-    import secrets
-    session_id = secrets.token_hex(32)
-    session["session_id"] = session_id  # Store in cookie for logout cleanup
-
-    from database.auth_db import register_session, get_active_sessions
-    register_session(
-        username=user_session_key,
-        session_id=session_id,
-        device_info=request.headers.get("User-Agent", "")[:500],
-        ip_address=get_real_ip(),
-        broker=broker,
-    )
 
     # Emit session count update via SocketIO (event-driven, no polling)
     from extensions import socketio

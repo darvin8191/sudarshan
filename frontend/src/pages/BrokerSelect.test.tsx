@@ -202,6 +202,7 @@ describe('A login that came back refused', () => {
     ['signed_out', /Your SUDARSHAN sign-in ended while this broker login was in progress/],
     ['account_unverified', /did not confirm which account this login is for/],
     ['account_inactive', /Upstox reports no active trading segment on this account/],
+    ['broker_no_answer', /Upstox did not answer, so this login was not completed/],
     ['login_failed', /The broker login did not complete/],
   ])("shows the %s sentence on that broker's card", async (code, sentence) => {
     list = brokerList([saved(brokerEntry('zerodha', 'Zerodha', 'redirect'), {})])
@@ -220,6 +221,7 @@ describe('A login that came back refused', () => {
     'signed_out',
     'account_unverified',
     'account_inactive',
+    'broker_no_answer',
     'login_failed',
   ])('names SUDARSHAN, never OpenAlgo, for %s', async (code) => {
     list = brokerList([saved(brokerEntry('zerodha', 'Zerodha', 'redirect'), {})])
