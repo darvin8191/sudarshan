@@ -215,6 +215,36 @@ The deploy tool also asks the market gate again right before it stops OpenAlgo, 
 window opened during the download. `sudarshan-deploy --check` shows what the latest release
 would change. Tests: `sudarshan/ops/tests/test_deploy_calendar.py`.
 
+### Each year's trading holidays
+
+NSE publishes the next year's trading holidays in the second half of December. A release carries
+them in two places, and one change writes both (`sudarshan/tests/test_nse_holidays.py` holds them
+equal):
+
+- `[nse_holidays.txt]` in `ops/deploy/nse-calendar.conf`, for the day file the deploy tool,
+  auto-login, the feed, the alerts, the backups and the other ring services read;
+- `sudarshan/nse_holidays.py`, for OpenAlgo's own market calendar (the sandbox's sessions,
+  scheduled strategies, the chart's hours, the phone's day line). OpenAlgo seeds only an empty
+  calendar, so the app adds the list at its next start and `upgrade/migrate_nse_holidays_2027.py`
+  adds it on the upgrade (`--status` shows what it would do). A date with an entry of yours on the
+  Holidays page is left as you wrote it, and one you removed after the list came stays removed.
+
+**2027** (NSE circular NSE/FAOP/78112 of 22 December 2026, F&O): 26 January, 10, 22 and 26 March,
+14, 15 and 19 April, 17 May, 16 June and 29 October. Three reports of that day agree with it on
+all ten weekdays, and on the nine holidays that fall on a weekend and close nothing extra: ANI's
+(as Punjab Kesari carried it), INDmoney's (NSE and BSE) and Univest's (BSE's list). January's
+monthly contracts expire on Monday the 25th, because the last Tuesday is Republic Day, and
+SENSEX's contracts of the week of 15 April on Tuesday the 13th; both days come from the master
+contract, never from a weekday. Still to come, each with a later release:
+
+- **29 October, Diwali Laxmi Pujan.** NSE holds a Muhurat session that day and has not announced
+  its hours, so the day is closed everywhere until then. The release that brings them adds
+  `line 2027-10-29 HH:MM-HH:MM  # Muhurat ...` under `[nse_extra_trading_days.txt]` and a migration
+  that turns OpenAlgo's entry into a special session, as `upgrade/migrate_muhurat_2026.py` did.
+- **MCX.** On 23 December 2026 no report carried an official 2027 list from MCX (the pages that
+  name its days call them tentative). OpenAlgo's calendar therefore says nothing about MCX on
+  these days and gives it its usual hours, 09:00 to 23:55, as in any year it has no list for.
+
 ## The ring's databases in a deploy's backup (M18.11)
 
 Each ring service keeps its state in `/var/lib/sudarshan-<service>/` (`alerts.db`, `market.db`,
