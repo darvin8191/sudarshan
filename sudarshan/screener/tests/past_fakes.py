@@ -44,6 +44,9 @@ class FakeMaster:
         self.index_rows = [Listing(names[key], "NSE_INDEX", key, "INDEX") for key in indices]
         self.stocks = {f"SHARE{n:03d}": f"NSE_EQ|INE{n:03d}A01010" for n in range(stocks)}
 
+    def ready(self) -> bool:
+        return True
+
     def download(self):
         return self.status
 

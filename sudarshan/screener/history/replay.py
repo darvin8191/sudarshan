@@ -22,7 +22,9 @@ def book_from(engine: Any, keys: Iterable[str], session: int) -> Book | None:
     book = Book()
     with engine.connect() as conn:
         try:
-            on = conn.execute(text("SELECT value FROM meta WHERE name = :n"), {"n": SWITCH}).scalar()
+            on = conn.execute(
+                text("SELECT value FROM meta WHERE name = :n"), {"n": SWITCH}
+            ).scalar()
             found = conn.execute(text(f"SELECT {', '.join(_FIELDS)} FROM day_read")).all()
         except SQLAlchemyError:
             return None

@@ -1474,7 +1474,7 @@
       "note": "None measured."
      }
     ],
-    "sample": "This screen checks once a day, after the close. Its entries need the next days' prices, which come in a later release.",
+    "sample": "This screen checks once a day, after the close. Its entries need the days after them, and past days are switched off.",
     "line": "Worked out at 09:00 on Wed 25 Nov from the screener's own prices.",
     "row_ids": [
      7,

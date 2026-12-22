@@ -34,6 +34,7 @@ from sudarshan.autologin.schedule import IST
 
 from . import events, forward
 from .bars import Bar
+from .history.after import INDEX_KEY  # M9.20 D4: the index beside each entry
 from .store import OWNER, StoreError, Tx
 
 log = logging.getLogger("sudarshan.screener")
@@ -89,10 +90,12 @@ def exits_from(
     now: int,
     *,
     check: Callable[[], None] | None = None,
+    bench: Sequence[Bar] = (),
 ) -> list[tuple[Mapping[str, Any], dict[str, dict[str, Any]]]]:
     """Each entry (all of one day) with its exits, from its instrument's bars (``bars``, by key)
-    and the day's pauses. Pure: it reads nothing, so it runs on any thread. ``check`` is called
-    before each entry and raises to stop (the returns op's budget)."""
+    and the day's pauses, NIFTY 50's level beside each (``bench``, its bars of the day). Pure: it
+    reads nothing, so it runs on any thread. ``check`` is called before each entry and raises to
+    stop (the returns op's budget)."""
     out = []
     for entry in entries:
         if check is not None:
@@ -108,8 +111,15 @@ def exits_from(
             now=now,
             until=forward.print_until(key, sessions),
         )
-        out.append((entry, found))
+        out.append((entry, forward.with_index(entry, found, bench)))
     return out
+
+
+def bench_bars(tx: Tx, entries: Sequence[Mapping[str, Any]], session: int) -> list[Bar]:
+    """NIFTY 50's bars of the day, when an entry of it noted the index's level (M9.20 D4)."""
+    if not any(entry.get("bench") is not None for entry in entries):
+        return []
+    return day_bars(tx, INDEX_KEY, session)
 
 
 def worked_out(
@@ -127,7 +137,10 @@ def worked_out(
     session = entries[0]["session"]
     shared, own = pauses_of(tx, session)
     bars = {key: day_bars(tx, key, session) for key in dict.fromkeys(e["key"] for e in entries)}
-    return exits_from(entries, bars, with_stop(shared, sessions, seen), own, sessions, now)
+    return exits_from(
+        entries, bars, with_stop(shared, sessions, seen), own, sessions, now,
+        bench=bench_bars(tx, entries, session),
+    )  # fmt: skip
 
 
 def measure(

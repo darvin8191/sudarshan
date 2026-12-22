@@ -672,6 +672,20 @@ class LiveSource:
             {"kind": RECORD_FUTURES},
         ]
 
+    def outside_specs(self, now: int) -> list[dict[str, str]]:
+        """What is followed outside the screens' key limit: the record's (``record_specs``), and
+        NIFTY 50 while past days are kept, the index each entry is measured against (M9.20 D4)."""
+        bench = [chains.bench_spec("NIFTY")] if self.past() is not None else []
+        return [*self.record_specs(now), *bench]
+
+    def bench_level(self, now: int) -> int | None:
+        """M9.20 D4: NIFTY 50's level at a check, in paise; None when its price is not current."""
+        key = self._index_key("NIFTY") if self.past() is not None else None
+        frame = self._last.get(key) if key is not None else None
+        if frame is None or now - self._heard.get(key, 0) > chains.STALE_MS:
+            return None
+        return paise(frame.get("ltp"))
+
     def record_moved(self, now: int) -> bool:
         """Whether the record's window opened or closed since the universes were last built."""
         return bool(self.record_specs(now)) != self._record_open
@@ -927,7 +941,8 @@ class LiveSource:
         """The universes the active screens use, from the master; the keys to follow.
 
         ``outside`` are followed past the key limit: the day's closing record (``record_specs``),
-        whose keys the screener's feed quota holds beside the screens' (M9.25).
+        whose keys the screener's feed quota holds beside the screens' (M9.25), and the index the
+        entries are measured against (``outside_specs``).
 
         A full rebuild (the day, the master) reads every universe again; while the master is being
         downloaded or is empty, the universes already built stay as they are and the master
@@ -953,7 +968,8 @@ class LiveSource:
         outside_names = {_uni_key(s) for s in outside} - set(wanted)
         for kind_spec in outside:
             wanted.setdefault(_uni_key(kind_spec), kind_spec)
-        self._outside, self._record_open = frozenset(outside_names), bool(outside)
+        self._outside = frozenset(outside_names)
+        self._record_open = any(s["kind"] in (RECORD, RECORD_FUTURES) for s in outside)
         again = (set(rebuild) | self.stale_windows(now)) & set(self._universes) if reuse else set()
         found = {
             n: self._universes[n]
@@ -1244,7 +1260,7 @@ class LiveSource:
             return False
         self.refresh_universes(
             specs, now, reuse=True, lists={list_id: items}, rebuild={name},
-            outside=self.record_specs(now),
+            outside=self.outside_specs(now),
         )  # fmt: skip
         self.counts_extra["lists_reread"] += 1
         await self.claim()
@@ -1606,7 +1622,7 @@ async def run_feed(service, *, tick_s: float = TICK_S) -> None:
                 else:
                     lists = await _watchlists(service, specs)
                     source.refresh_universes(
-                        specs, now, reuse=not full, lists=lists, outside=source.record_specs(now)
+                        specs, now, reuse=not full, lists=lists, outside=source.outside_specs(now)
                     )
                 if full:
                     last_master_min = _minute(now)

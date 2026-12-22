@@ -93,11 +93,20 @@ class Held:
         self.session, self.o, self.h, self.low, self.c, self.v = table
         self.start = np.array([clock.start(s) for s in self.session.tolist()], dtype=np.int64)
         self.week = np.array([clock.monday(s) for s in self.session.tolist()], dtype=np.int64)
-        self.mark()
+        self._mark()
 
-    def mark(self) -> None:
+    def _mark(self) -> None:
         old = self.read.old_shares_to
         self.flags = np.where(self.session <= (old or 0), OLD_SHARES, 0).astype(np.int64)
+
+    def with_read(self, read: Read) -> Held:
+        """The same days under a new read; this one stays as it is for whoever reads it."""
+        made = object.__new__(Held)
+        for name in Held.__slots__:
+            setattr(made, name, getattr(self, name))
+        made.read = read
+        made._mark()
+        return made
 
     def bounds(self, session: int) -> tuple[int, int]:
         """The days that may be used before ``session``: [first, after)."""
@@ -156,8 +165,7 @@ class Book:
         if days is not None:
             self._held[read.key] = Held(read, days, self._clock)
         elif held is not None:
-            held.read = read
-            held.mark()
+            self._held[read.key] = held.with_read(read)
 
     def drop(self, keys: Iterable[str]) -> None:
         for key in keys:
@@ -180,6 +188,11 @@ class Book:
 
     def reads(self) -> Mapping[str, Read]:
         return self._reads
+
+    def held(self, keys: Iterable[str]) -> dict[str, Held]:
+        """The instruments' days as they stand: a later read puts new ones in their place, so
+        another thread may go on reading these (the After entry answer)."""
+        return {key: self._held[key] for key in keys if key in self._held}
 
     def sessions(self, key: str) -> list[int]:
         """The sessions held of one instrument, oldest first."""

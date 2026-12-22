@@ -314,7 +314,7 @@ describe('the After entry tab', () => {
 
   it('a day screen says it waits for the next days, with no card of zeros', async () => {
     const sentence =
-      "This screen checks once a day, after the close. Its entries need the next days' prices, which come in a later release."
+      "This screen checks once a day, after the close. Its entries need the days after them, and past days are switched off."
     http.get.mockImplementation(() =>
       ok(answer({ tf: 'after_close', words: { ...answer().words, sample: sentence } }))
     )
