@@ -874,6 +874,11 @@ protected     /sudarshan/portfolio/api/upstox/history                           
 protected     /sudarshan/portfolio/api/upstox/performance                               sudarshan_portfolio.upstox_performance
 protected     /sudarshan/portfolio/api/views/<int:id>                                   sudarshan_portfolio.view_delete
 protected     /sudarshan/portfolio/api/views/<int:id>                                   sudarshan_portfolio.view_update
+protected     /sudarshan/push/api/devices                                               sudarshan_push.device_put
+protected     /sudarshan/push/api/devices/remove                                        sudarshan_push.device_remove
+protected     /sudarshan/push/api/settings                                              sudarshan_push.settings_set
+protected     /sudarshan/push/api/state                                                 sudarshan_push.state
+protected     /sudarshan/push/api/test                                                  sudarshan_push.test
 protected     /sudarshan/risk/audit                                                     sudarshan_risk_bp.audit
 protected     /sudarshan/risk/killswitch                                                sudarshan_risk_bp.turn_on
 protected     /sudarshan/risk/preview                                                   sudarshan_risk_bp.preview

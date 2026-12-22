@@ -1,0 +1,712 @@
+{
+ "about": "Recorded by sudarshan/tests/test_push_page_answers.py from OpenAlgo's real bridge in front of the real sudarshan-push, with invented phones at a fixed clock. Do not edit by hand: re-record with SUDARSHAN_WRITE_ANSWERS=1.",
+ "now_ms": 1794890700000,
+ "answers": {
+  "empty": {
+   "op": "state",
+   "method": "GET",
+   "path": "/sudarshan/push/api/state",
+   "status": 200,
+   "answer": {
+    "data": {
+     "hide": true,
+     "key": "BJ8rj_z-tG4Uo_ut8Q-NP8QDxisUwfPhBIZWB76LMgytFOMepPBBQgYlMNhwxEmT7706Fq4cTErqn59ozncX2UE",
+     "kinds": [
+      {
+       "kind": "orders",
+       "label": "Fills and rejections",
+       "last_sent_ms": null,
+       "money": true,
+       "on": false,
+       "what": "An order filled, part filled, rejected or cancelled, a stop that triggered, and an order left working after its position closed."
+      },
+      {
+       "kind": "market",
+       "label": "Market alerts",
+       "last_sent_ms": null,
+       "money": false,
+       "on": false,
+       "what": "Each alert you set on the Market alerts page, as it fires."
+      },
+      {
+       "kind": "screener",
+       "label": "Screener results",
+       "last_sent_ms": null,
+       "money": false,
+       "on": false,
+       "what": "What a screen found or dropped, for the screens that send alerts."
+      },
+      {
+       "kind": "automation",
+       "label": "Automation",
+       "last_sent_ms": null,
+       "money": true,
+       "on": false,
+       "what": "A TradingView alert that was not sent as an order, and why."
+      },
+      {
+       "kind": "server",
+       "label": "Server and login problems",
+       "last_sent_ms": null,
+       "money": false,
+       "on": false,
+       "what": "The Upstox login failing, a service that stopped, a release or a backup that did not go through."
+      },
+      {
+       "kind": "reports",
+       "label": "Reports",
+       "last_sent_ms": null,
+       "money": true,
+       "on": false,
+       "what": "The day report, the morning brief and the other reports, when each is ready."
+      }
+     ],
+     "phones": [],
+     "server_ms": 1794890700000,
+     "version": 1
+    },
+    "enabled": true,
+    "status": "success"
+   }
+  },
+  "added": {
+   "op": "device_put",
+   "method": "POST",
+   "path": "/sudarshan/push/api/devices",
+   "status": 200,
+   "answer": {
+    "data": {
+     "hide": true,
+     "key": "BJ8rj_z-tG4Uo_ut8Q-NP8QDxisUwfPhBIZWB76LMgytFOMepPBBQgYlMNhwxEmT7706Fq4cTErqn59ozncX2UE",
+     "kinds": [
+      {
+       "kind": "orders",
+       "label": "Fills and rejections",
+       "last_sent_ms": null,
+       "money": true,
+       "on": false,
+       "what": "An order filled, part filled, rejected or cancelled, a stop that triggered, and an order left working after its position closed."
+      },
+      {
+       "kind": "market",
+       "label": "Market alerts",
+       "last_sent_ms": null,
+       "money": false,
+       "on": false,
+       "what": "Each alert you set on the Market alerts page, as it fires."
+      },
+      {
+       "kind": "screener",
+       "label": "Screener results",
+       "last_sent_ms": null,
+       "money": false,
+       "on": false,
+       "what": "What a screen found or dropped, for the screens that send alerts."
+      },
+      {
+       "kind": "automation",
+       "label": "Automation",
+       "last_sent_ms": null,
+       "money": true,
+       "on": false,
+       "what": "A TradingView alert that was not sent as an order, and why."
+      },
+      {
+       "kind": "server",
+       "label": "Server and login problems",
+       "last_sent_ms": null,
+       "money": false,
+       "on": false,
+       "what": "The Upstox login failing, a service that stopped, a release or a backup that did not go through."
+      },
+      {
+       "kind": "reports",
+       "label": "Reports",
+       "last_sent_ms": null,
+       "money": true,
+       "on": false,
+       "what": "The day report, the morning brief and the other reports, when each is ready."
+      }
+     ],
+     "phones": [
+      {
+       "added_ms": 1794890700000,
+       "label": "Pixel 9 · Chrome",
+       "last_ok_ms": null,
+       "mark": "7c694c5893ea1766",
+       "seen_ms": 1794890700000,
+       "words": null
+      }
+     ],
+     "server_ms": 1794890700000,
+     "version": 1
+    },
+    "enabled": true,
+    "status": "success"
+   }
+  },
+  "kinds_on": {
+   "op": "settings_set",
+   "method": "PUT",
+   "path": "/sudarshan/push/api/settings",
+   "status": 200,
+   "answer": {
+    "data": {
+     "hide": true,
+     "key": "BJ8rj_z-tG4Uo_ut8Q-NP8QDxisUwfPhBIZWB76LMgytFOMepPBBQgYlMNhwxEmT7706Fq4cTErqn59ozncX2UE",
+     "kinds": [
+      {
+       "kind": "orders",
+       "label": "Fills and rejections",
+       "last_sent_ms": null,
+       "money": true,
+       "on": true,
+       "what": "An order filled, part filled, rejected or cancelled, a stop that triggered, and an order left working after its position closed."
+      },
+      {
+       "kind": "market",
+       "label": "Market alerts",
+       "last_sent_ms": null,
+       "money": false,
+       "on": true,
+       "what": "Each alert you set on the Market alerts page, as it fires."
+      },
+      {
+       "kind": "screener",
+       "label": "Screener results",
+       "last_sent_ms": null,
+       "money": false,
+       "on": false,
+       "what": "What a screen found or dropped, for the screens that send alerts."
+      },
+      {
+       "kind": "automation",
+       "label": "Automation",
+       "last_sent_ms": null,
+       "money": true,
+       "on": false,
+       "what": "A TradingView alert that was not sent as an order, and why."
+      },
+      {
+       "kind": "server",
+       "label": "Server and login problems",
+       "last_sent_ms": null,
+       "money": false,
+       "on": true,
+       "what": "The Upstox login failing, a service that stopped, a release or a backup that did not go through."
+      },
+      {
+       "kind": "reports",
+       "label": "Reports",
+       "last_sent_ms": null,
+       "money": true,
+       "on": false,
+       "what": "The day report, the morning brief and the other reports, when each is ready."
+      }
+     ],
+     "phones": [
+      {
+       "added_ms": 1794890700000,
+       "label": "Pixel 9 · Chrome",
+       "last_ok_ms": null,
+       "mark": "7c694c5893ea1766",
+       "seen_ms": 1794890700000,
+       "words": null
+      }
+     ],
+     "server_ms": 1794890700000,
+     "version": 2
+    },
+    "enabled": true,
+    "status": "success"
+   }
+  },
+  "conflict": {
+   "op": "settings_set",
+   "method": "PUT",
+   "path": "/sudarshan/push/api/settings",
+   "status": 409,
+   "answer": {
+    "error": {
+     "code": "version_conflict",
+     "message": "The settings were changed on another screen. Here they are as they are now; make your change again."
+    },
+    "status": "error"
+   }
+  },
+  "details_shown": {
+   "op": "settings_set",
+   "method": "PUT",
+   "path": "/sudarshan/push/api/settings",
+   "status": 200,
+   "answer": {
+    "data": {
+     "hide": false,
+     "key": "BJ8rj_z-tG4Uo_ut8Q-NP8QDxisUwfPhBIZWB76LMgytFOMepPBBQgYlMNhwxEmT7706Fq4cTErqn59ozncX2UE",
+     "kinds": [
+      {
+       "kind": "orders",
+       "label": "Fills and rejections",
+       "last_sent_ms": null,
+       "money": true,
+       "on": true,
+       "what": "An order filled, part filled, rejected or cancelled, a stop that triggered, and an order left working after its position closed."
+      },
+      {
+       "kind": "market",
+       "label": "Market alerts",
+       "last_sent_ms": null,
+       "money": false,
+       "on": true,
+       "what": "Each alert you set on the Market alerts page, as it fires."
+      },
+      {
+       "kind": "screener",
+       "label": "Screener results",
+       "last_sent_ms": null,
+       "money": false,
+       "on": false,
+       "what": "What a screen found or dropped, for the screens that send alerts."
+      },
+      {
+       "kind": "automation",
+       "label": "Automation",
+       "last_sent_ms": null,
+       "money": true,
+       "on": false,
+       "what": "A TradingView alert that was not sent as an order, and why."
+      },
+      {
+       "kind": "server",
+       "label": "Server and login problems",
+       "last_sent_ms": null,
+       "money": false,
+       "on": true,
+       "what": "The Upstox login failing, a service that stopped, a release or a backup that did not go through."
+      },
+      {
+       "kind": "reports",
+       "label": "Reports",
+       "last_sent_ms": null,
+       "money": true,
+       "on": false,
+       "what": "The day report, the morning brief and the other reports, when each is ready."
+      }
+     ],
+     "phones": [
+      {
+       "added_ms": 1794890700000,
+       "label": "Pixel 9 · Chrome",
+       "last_ok_ms": null,
+       "mark": "7c694c5893ea1766",
+       "seen_ms": 1794890700000,
+       "words": null
+      }
+     ],
+     "server_ms": 1794890700000,
+     "version": 3
+    },
+    "enabled": true,
+    "status": "success"
+   }
+  },
+  "tested": {
+   "op": "test",
+   "method": "POST",
+   "path": "/sudarshan/push/api/test",
+   "status": 200,
+   "answer": {
+    "data": {
+     "at_ms": 1794890700000,
+     "gone": false,
+     "sent": true,
+     "words": "Sent at 10:15:00. It shows on this phone within a few seconds."
+    },
+    "enabled": true,
+    "status": "success"
+   }
+  },
+  "test_failed": {
+   "op": "test",
+   "method": "POST",
+   "path": "/sudarshan/push/api/test",
+   "status": 200,
+   "answer": {
+    "data": {
+     "at_ms": 1794890700000,
+     "gone": false,
+     "sent": false,
+     "words": "Not sent: Google's notification service is having trouble; try again later."
+    },
+    "enabled": true,
+    "status": "success"
+   }
+  },
+  "two_phones": {
+   "op": "device_put",
+   "method": "POST",
+   "path": "/sudarshan/push/api/devices",
+   "status": 200,
+   "answer": {
+    "data": {
+     "hide": false,
+     "key": "BJ8rj_z-tG4Uo_ut8Q-NP8QDxisUwfPhBIZWB76LMgytFOMepPBBQgYlMNhwxEmT7706Fq4cTErqn59ozncX2UE",
+     "kinds": [
+      {
+       "kind": "orders",
+       "label": "Fills and rejections",
+       "last_sent_ms": null,
+       "money": true,
+       "on": true,
+       "what": "An order filled, part filled, rejected or cancelled, a stop that triggered, and an order left working after its position closed."
+      },
+      {
+       "kind": "market",
+       "label": "Market alerts",
+       "last_sent_ms": null,
+       "money": false,
+       "on": true,
+       "what": "Each alert you set on the Market alerts page, as it fires."
+      },
+      {
+       "kind": "screener",
+       "label": "Screener results",
+       "last_sent_ms": null,
+       "money": false,
+       "on": false,
+       "what": "What a screen found or dropped, for the screens that send alerts."
+      },
+      {
+       "kind": "automation",
+       "label": "Automation",
+       "last_sent_ms": null,
+       "money": true,
+       "on": false,
+       "what": "A TradingView alert that was not sent as an order, and why."
+      },
+      {
+       "kind": "server",
+       "label": "Server and login problems",
+       "last_sent_ms": null,
+       "money": false,
+       "on": true,
+       "what": "The Upstox login failing, a service that stopped, a release or a backup that did not go through."
+      },
+      {
+       "kind": "reports",
+       "label": "Reports",
+       "last_sent_ms": null,
+       "money": true,
+       "on": false,
+       "what": "The day report, the morning brief and the other reports, when each is ready."
+      }
+     ],
+     "phones": [
+      {
+       "added_ms": 1794890700000,
+       "label": "Pixel 9 · Chrome",
+       "last_ok_ms": 1794890700000,
+       "mark": "7c694c5893ea1766",
+       "seen_ms": 1794890700000,
+       "words": "The last 3 messages could not be delivered to this phone."
+      },
+      {
+       "added_ms": 1794891300000,
+       "label": "Android phone · Chrome",
+       "last_ok_ms": null,
+       "mark": "3995d3a172b513d5",
+       "seen_ms": 1794891300000,
+       "words": null
+      }
+     ],
+     "server_ms": 1794891300000,
+     "version": 3
+    },
+    "enabled": true,
+    "status": "success"
+   }
+  },
+  "test_gone": {
+   "op": "test",
+   "method": "POST",
+   "path": "/sudarshan/push/api/test",
+   "status": 200,
+   "answer": {
+    "data": {
+     "at_ms": 1794891300000,
+     "gone": true,
+     "sent": false,
+     "words": "This phone's notifications have ended: they were cleared in Chrome or expired. Turn them on again here."
+    },
+    "enabled": true,
+    "status": "success"
+   }
+  },
+  "after_gone": {
+   "op": "state",
+   "method": "GET",
+   "path": "/sudarshan/push/api/state",
+   "status": 200,
+   "answer": {
+    "data": {
+     "hide": false,
+     "key": "BJ8rj_z-tG4Uo_ut8Q-NP8QDxisUwfPhBIZWB76LMgytFOMepPBBQgYlMNhwxEmT7706Fq4cTErqn59ozncX2UE",
+     "kinds": [
+      {
+       "kind": "orders",
+       "label": "Fills and rejections",
+       "last_sent_ms": null,
+       "money": true,
+       "on": true,
+       "what": "An order filled, part filled, rejected or cancelled, a stop that triggered, and an order left working after its position closed."
+      },
+      {
+       "kind": "market",
+       "label": "Market alerts",
+       "last_sent_ms": null,
+       "money": false,
+       "on": true,
+       "what": "Each alert you set on the Market alerts page, as it fires."
+      },
+      {
+       "kind": "screener",
+       "label": "Screener results",
+       "last_sent_ms": null,
+       "money": false,
+       "on": false,
+       "what": "What a screen found or dropped, for the screens that send alerts."
+      },
+      {
+       "kind": "automation",
+       "label": "Automation",
+       "last_sent_ms": null,
+       "money": true,
+       "on": false,
+       "what": "A TradingView alert that was not sent as an order, and why."
+      },
+      {
+       "kind": "server",
+       "label": "Server and login problems",
+       "last_sent_ms": null,
+       "money": false,
+       "on": true,
+       "what": "The Upstox login failing, a service that stopped, a release or a backup that did not go through."
+      },
+      {
+       "kind": "reports",
+       "label": "Reports",
+       "last_sent_ms": null,
+       "money": true,
+       "on": false,
+       "what": "The day report, the morning brief and the other reports, when each is ready."
+      }
+     ],
+     "phones": [
+      {
+       "added_ms": 1794891300000,
+       "label": "Android phone · Chrome",
+       "last_ok_ms": null,
+       "mark": "3995d3a172b513d5",
+       "seen_ms": 1794891300000,
+       "words": null
+      }
+     ],
+     "server_ms": 1794891300000,
+     "version": 3
+    },
+    "enabled": true,
+    "status": "success"
+   }
+  },
+  "too_many": {
+   "op": "device_put",
+   "method": "POST",
+   "path": "/sudarshan/push/api/devices",
+   "status": 400,
+   "answer": {
+    "error": {
+     "code": "bad_request",
+     "message": "Five phones are in the list already. Remove one you no longer use, then turn notifications on here."
+    },
+    "status": "error"
+   }
+  },
+  "removed": {
+   "op": "device_remove",
+   "method": "POST",
+   "path": "/sudarshan/push/api/devices/remove",
+   "status": 200,
+   "answer": {
+    "data": {
+     "hide": false,
+     "key": "BJ8rj_z-tG4Uo_ut8Q-NP8QDxisUwfPhBIZWB76LMgytFOMepPBBQgYlMNhwxEmT7706Fq4cTErqn59ozncX2UE",
+     "kinds": [
+      {
+       "kind": "orders",
+       "label": "Fills and rejections",
+       "last_sent_ms": null,
+       "money": true,
+       "on": true,
+       "what": "An order filled, part filled, rejected or cancelled, a stop that triggered, and an order left working after its position closed."
+      },
+      {
+       "kind": "market",
+       "label": "Market alerts",
+       "last_sent_ms": null,
+       "money": false,
+       "on": true,
+       "what": "Each alert you set on the Market alerts page, as it fires."
+      },
+      {
+       "kind": "screener",
+       "label": "Screener results",
+       "last_sent_ms": null,
+       "money": false,
+       "on": false,
+       "what": "What a screen found or dropped, for the screens that send alerts."
+      },
+      {
+       "kind": "automation",
+       "label": "Automation",
+       "last_sent_ms": null,
+       "money": true,
+       "on": false,
+       "what": "A TradingView alert that was not sent as an order, and why."
+      },
+      {
+       "kind": "server",
+       "label": "Server and login problems",
+       "last_sent_ms": null,
+       "money": false,
+       "on": true,
+       "what": "The Upstox login failing, a service that stopped, a release or a backup that did not go through."
+      },
+      {
+       "kind": "reports",
+       "label": "Reports",
+       "last_sent_ms": null,
+       "money": true,
+       "on": false,
+       "what": "The day report, the morning brief and the other reports, when each is ready."
+      }
+     ],
+     "phones": [
+      {
+       "added_ms": 1794891300000,
+       "label": "Android phone · Chrome",
+       "last_ok_ms": null,
+       "mark": "3995d3a172b513d5",
+       "seen_ms": 1794891300000,
+       "words": null
+      },
+      {
+       "added_ms": 1794891300000,
+       "label": "Phone 3 · Chrome",
+       "last_ok_ms": null,
+       "mark": "c7993bf2f076a17c",
+       "seen_ms": 1794891300000,
+       "words": null
+      },
+      {
+       "added_ms": 1794891300000,
+       "label": "Phone 4 · Chrome",
+       "last_ok_ms": null,
+       "mark": "3d75e4e2283d2530",
+       "seen_ms": 1794891300000,
+       "words": null
+      },
+      {
+       "added_ms": 1794891300000,
+       "label": "Phone 5 · Chrome",
+       "last_ok_ms": null,
+       "mark": "027930cc16dc697b",
+       "seen_ms": 1794891300000,
+       "words": null
+      }
+     ],
+     "server_ms": 1794891300000,
+     "version": 3
+    },
+    "enabled": true,
+    "status": "success"
+   }
+  },
+  "other_key": {
+   "op": "device_put",
+   "method": "POST",
+   "path": "/sudarshan/push/api/devices",
+   "status": 400,
+   "answer": {
+    "error": {
+     "code": "bad_request",
+     "message": "This phone was set up with an older key. Turn notifications off and on again on this phone."
+    },
+    "status": "error"
+   }
+  },
+  "bad_request": {
+   "op": "settings_set",
+   "method": "PUT",
+   "path": "/sudarshan/push/api/settings",
+   "status": 400,
+   "answer": {
+    "error": {
+     "code": "bad_request",
+     "message": "That could not be read. Reload the page, then try again."
+    },
+    "status": "error"
+   }
+  },
+  "unauthorized": {
+   "op": "state",
+   "method": "GET",
+   "path": "/sudarshan/push/api/state",
+   "status": 401,
+   "answer": {
+    "error": {
+     "code": "unauthorized",
+     "message": "Your sign-in has ended. Log in again, then open this page."
+    },
+    "status": "error"
+   }
+  },
+  "forbidden": {
+   "op": "state",
+   "method": "GET",
+   "path": "/sudarshan/push/api/state",
+   "status": 403,
+   "answer": {
+    "error": {
+     "code": "forbidden",
+     "message": "Only the account owner can use phone notifications."
+    },
+    "status": "error"
+   }
+  },
+  "not_answering": {
+   "op": "state",
+   "method": "GET",
+   "path": "/sudarshan/push/api/state",
+   "status": 503,
+   "answer": {
+    "error": {
+     "code": "unavailable",
+     "message": "The phone notifications service is not answering. Telegram is not affected. Try again in a minute; if it stays, look at the System page."
+    },
+    "status": "error"
+   }
+  },
+  "off": {
+   "op": "state",
+   "method": "GET",
+   "path": "/sudarshan/push/api/state",
+   "status": 200,
+   "answer": {
+    "data": null,
+    "enabled": false,
+    "message": "Phone notifications are switched off on the server.",
+    "status": "success"
+   }
+  }
+ }
+}
