@@ -114,3 +114,90 @@ positions lag the last fill) and, where the sandbox can hold it, against the san
 5. Buy one lot, place a stop for two lots and a target for one: when the target fills, the stop
    stays and the card names it.
 6. Set the setting back to `off`: step 1 leaves the stop working, as before.
+
+## 2. All the picked legs placed together
+
+Up to four legs are picked on the option chain, each with its side and lots, and the payoff shows
+what they make together. **Trade the legs** opens the order ticket for one leg after another. With
+this setting on, **Place all legs together** stands under it: one confirmation, then every leg.
+
+The confirmation shows, before anything is sent: every leg in the order it goes; one price rule for
+the set (at market, or a limit price for each leg, which he can edit); the product (a leg already
+held goes in the product that holds it, and says so); the margin for the set, with a warning when it
+is more than is available; and what happens when one leg does not go. In Analyze mode it says that
+nothing goes to Upstox.
+
+```
+one tap -> POST /sudarshan/books/api/legs (options/legsRun.ts, blueprints/sudarshan_books.py)
+        -> checked whole, nothing sent on a refusal (books/legs.py): the setting, the app's mode
+           against the mode on screen, the login, Semi-Auto, whole lots of a listed contract, the
+           price on its tick, no exit of a leg's position on its way
+        -> claimed under one lock: this request, this book, the same legs a moment ago
+        -> the kill switch and the owner's limits, for the whole set (guard/batch.py, a basket's)
+        -> one leg at a time, bought legs first, each through the app's own place_order_with_auth;
+           each is looked up in the order book before the next
+        -> what became of each leg, on the screen as it happens (GET .../<request>)
+```
+
+### Where a set stops
+
+Two bought and two sold legs. Nothing after the leg it stops at is sent, and nothing before it is
+undone. Every row is a test by this name (`tests/test_books_legs.py`; `test_books_leftover_docs.py`
+holds this table to it).
+
+| Case | Orders sent | What the screen says |
+|---|---|---|
+| the first bought leg is refused | 1 | that leg was refused, with Upstox's reason |
+| the second bought leg is refused | 2 | the first is filled, with its Exit |
+| a bought leg is taken, then rejected for margin | 1 | as a refusal |
+| the first sold leg is refused | 3 | both bought legs are filled, with their Exits |
+| the first sold leg is taken, then rejected for margin | 3 | as a refusal |
+| the last leg is refused | 4 | the other three are filled, with their Exits |
+| no answer comes for a leg | 1 | not confirmed: check Orders |
+| the answer names no order | 3 | not confirmed: check Orders |
+| a bought leg waits for its price | 2 | no sold leg was sent; its order still waits in Orders |
+| a bought leg fills in part | 2 | no sold leg was sent; how much of it filled |
+| the rest of a bought leg is cancelled | 1 | it ended before it filled whole |
+| a bought leg ends as complete with less than asked | 1 | it ended before it filled whole |
+| the order book does not show a leg | 1 | check Orders |
+| a sold leg waits for its price: the hedge is there, the next one goes | 4 | every leg was sent; which one still waits |
+
+### Defaults the owner can change
+
+| Decision | Default |
+|---|---|
+| Price rule the confirmation opens with | Market, as the ticket does; Limit starts at each leg's last price |
+| Product | the one last picked for F&O on this phone, else Intraday (MIS); a held leg keeps its own |
+| How long the bought legs may take to fill before the first sold one | 10 seconds (`legs.FILL_S`), then the set stops with their orders left working |
+| How long one leg's own result is waited for | 3 seconds (`legs.SETTLE_S`) |
+| When no further leg is sent, however it goes | 45 seconds after the first (`legs.SENDS_FOR_S`) |
+| The same legs again within two minutes | asked about first: the next confirmation says when they were placed |
+| Semi-Auto mode | refused: the legs could not follow one another |
+| The margin is more than is available | said, never held back |
+
+### What it does not do
+
+- It never cancels, exits or retries anything by itself.
+- It does not go through the basket service, which sends every leg at once: that cannot stop at a
+  refusal or wait for a hedge.
+- A restart of the server in the middle sends no further leg. The screen then says the set is not
+  confirmed; Orders has every leg that went.
+- The Exit it offers is the Positions page's: it closes all that is held of the contract in that
+  product, and says so when that is more than the set bought.
+- Futures and options of NSE and BSE only, as the payoff.
+
+### Checks in Analyze mode (the owner, with the setting at `sandbox`)
+
+1. On the NIFTY chain pick one call to buy and a higher one to sell. Open **Payoff**, then
+   **Place all 2 legs together**. The confirmation lists the bought leg first, each with its
+   product and "At market", and the margin.
+2. Press **Place 2 legs**. Both legs read "Filled at ₹...", and Positions shows both.
+3. Pick the same two legs again within two minutes and place them: it says when they were placed.
+   Press Done, open it again: the confirmation says "This places them a second time".
+4. Pick two other legs. Choose **Limit**, set the bought leg's price well below its last price and
+   place: after about ten seconds it says the bought leg has not filled and no sold leg was sent.
+   Orders shows one order waiting. Cancel it there.
+5. Pick a leg you hold in NRML with one you do not hold: the confirmation says the held one goes in
+   NRML.
+6. In Settings, Risk, turn the kill switch on and place a set: it is refused whole. Turn it off.
+7. Set the setting back to `off`: the button is gone and **Trade the legs** is as before.

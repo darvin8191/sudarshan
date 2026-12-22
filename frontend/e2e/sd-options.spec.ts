@@ -179,6 +179,8 @@ interface State {
   wide?: boolean
   /** The positions book, where a test holds something else than the call spread. */
   held?: Array<Record<string, unknown>>
+  /** M11.7: the server's setting for the picked legs placed together: off as it ships. */
+  legsTogether?: 'sandbox' | 'on'
 }
 
 /**
@@ -279,6 +281,7 @@ async function serve(page: Page, state: State, path = '/options/NFO/NIFTY', head
         api_key: 'test-key',
         broker_session_expired: state.lapsed === true,
         active_sessions: 1,
+        order_features: { legs_together: state.legsTogether ?? 'off', convert_position: 'off' },
       }),
     '/auth/csrf-token': () => json({ csrf_token: 'test' }),
     '/auth/app-info': () => json({ status: 'success', data: {} }),
@@ -1431,6 +1434,145 @@ test.describe('the payoff of picked legs: margin, and Trade the legs (N11.3)', (
     const checks = await pageChecks(page)
     expect(checks.sideways, 'no sideways scroll').toBe(false)
     expect(checks.small, 'targets under 48 x 48').toEqual([])
+  })
+})
+
+/**
+ * M11.7: every picked leg from one confirmation. The server's route is answered here with what it
+ * says of a set (sudarshan/books/legs.py): nothing is placed anywhere.
+ */
+test.describe('the picked legs placed together (M11.7)', () => {
+  const BOUGHT = 'NIFTY17NOV2625900CE'
+  const SOLD = 'NIFTY17NOV2626000CE'
+  const told = (request: string, sold: string, more: Record<string, unknown>) => ({
+    status: 'success',
+    request,
+    book: 'live',
+    at: Date.parse(OPEN.clock) / 1000,
+    done: true,
+    stopped: '',
+    stopped_at: null,
+    legs: [
+      { exchange: 'NFO', symbol: BOUGHT, action: 'BUY', quantity: 65, product: 'MIS', pricetype: 'MARKET', price: 0, state: 'filled', orderid: '1', filled: 65, average: 102.4, over: true, said: '' },
+      { exchange: 'NFO', symbol: SOLD, action: 'SELL', quantity: 65, product: 'MIS', pricetype: 'MARKET', price: 0, state: sold, orderid: '2', filled: 0, average: 0, over: sold === 'refused', said: sold === 'refused' ? 'UDAPI1150: Margin is short by \u20b912,450.00 for this order' : '' },
+    ],
+    ...more,
+  })
+
+  test('off, as it ships, the payoff offers the tickets alone', async ({ page }) => {
+    await serve(page, OPEN, PICKS_PATH, PAYOFF_HEADING)
+    await expect(page.getByRole('button', { name: 'Trade the legs' })).toBeVisible()
+    await expect(page.getByRole('button', { name: /together/ })).toHaveCount(0)
+  })
+
+  for (const size of [
+    { name: '360 x 800', width: 360, height: 800, larger: false },
+    { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true },
+  ])
+    test(`${size.name}: one confirmation says it all, one tap asks once, and a set that stops offers the Exit`, async ({ page }, info) => {
+      await page.setViewportSize({ width: size.width, height: size.height })
+      if (size.larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      const held: Array<Record<string, unknown>> = []
+      const { seen } = await serve(page, { ...OPEN, legsTogether: 'on', held }, PICKS_PATH, PAYOFF_HEADING)
+      const asked: Array<Record<string, unknown>> = []
+      const exits: Array<Record<string, unknown>> = []
+      let answer: (() => Promise<void>) | null = null
+      await page.route('**/sudarshan/books/api/legs', (route) => {
+        asked.push(route.request().postDataJSON() as Record<string, unknown>)
+        const request = String(asked[0].request)
+        answer = () =>
+          route.fulfill({ json: told(request, 'refused', { stopped: 'refused', stopped_at: 1 }) })
+      })
+      await page.route('**/sudarshan/books/api/legs/*', (route) =>
+        route.fulfill({ json: told(String(asked[0]?.request), 'sending', { done: false }) })
+      )
+      await page.route('**/close_position', (route) => {
+        exits.push(route.request().postDataJSON() as Record<string, unknown>)
+        return route.fulfill({ json: { status: 'success', message: 'Exit sent', orderid: '3' } })
+      })
+
+      const open = page.getByRole('button', { name: 'Place all 2 legs together' })
+      await expect(page.locator('[data-payoff-margin="read"]')).toBeVisible()
+      await open.tap()
+      const sheet = page.getByRole('dialog', { name: 'Place 2 legs together?' })
+      await settled(page, sheet)
+      // The bought leg is first, though the sold one was picked first.
+      await expect(sheet.locator('[data-set-review]').nth(0)).toContainText('1. Buy 1 x 25,900 CE')
+      await expect(sheet.locator('[data-set-review]').nth(1)).toContainText('2. Sell 1 x 26,000 CE')
+      await expect(sheet.locator('[data-set-review]').nth(0)).toContainText('At market')
+      await expect(sheet.locator('[data-payoff-margin="read"]')).toContainText('₹48,200.00')
+      await expect(sheet).toContainText('No sold leg goes until every bought one has filled.')
+      const check = async (scope: string, what: string) => {
+        const checks = await pageChecks(page, scope)
+        expect(checks.sideways, `${what}: no sideways scroll`).toBe(false)
+        expect(checks.small, `${what}: targets under 48 x 48`).toEqual([])
+        expect(await axeFindings(page, scope), what).toEqual([])
+      }
+      await check('[role="dialog"]', 'the confirmation')
+      await page.screenshot({ path: info.outputPath(`legs-confirm-${size.width}.png`) })
+      // Limit prices: a field each, 48 px tall, inside the sheet.
+      await sheet.getByRole('radio', { name: /^Limit/ }).check({ force: true })
+      for (const name of ['Limit price for Buy 1 x 25,900 CE', 'Limit price for Sell 1 x 26,000 CE']) {
+        const box = await sheet.getByLabel(name).boundingBox()
+        expect(box?.height ?? 0, name).toBeGreaterThanOrEqual(47.5)
+        expect((box?.x ?? 0) + (box?.width ?? 0), name).toBeLessThanOrEqual(size.width)
+      }
+      await check('[role="dialog"]', 'the limit prices')
+      await page.screenshot({ path: info.outputPath(`legs-limit-${size.width}.png`) })
+      await sheet.getByRole('radio', { name: /^Market/ }).check({ force: true })
+      expect(asked, 'nothing is asked before the tap').toEqual([])
+
+      await sheet.getByRole('button', { name: 'Place 2 legs' }).tap()
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      await expect(page.locator('[data-legs-run="placing"]')).toBeVisible()
+      // Each leg as it goes, while the answer is on its way.
+      await expect(page.locator('[data-set-state="filled"]')).toContainText('Filled at ₹102.40')
+      await expect(page.locator('[data-set-state="sending"]')).toContainText('Sell 1 x 26,000 CE')
+      await check('main', 'placing')
+      held.push({ symbol: BOUGHT, exchange: 'NFO', product: 'MIS', quantity: 65, average_price: 102.4, ltp: 0, pnl: 0, pnlpercent: 0 })
+      await (answer as unknown as () => Promise<void>)()
+      await expect(page.locator('[data-set-end="refused"]')).toHaveText(
+        'Stopped: Sell 1 x 26,000 CE was refused, so nothing after it was sent.'
+      )
+      await expect(page.locator('[data-set-state="refused"]')).toContainText('Refused: Margin is short by ₹12,450.00 for this order')
+      await expect(page.getByText('UDAPI')).toHaveCount(0)
+      expect(asked, 'asked once').toHaveLength(1)
+      expect(asked[0]).toMatchObject({ mode: 'live', again: false })
+      expect((asked[0].legs as Array<{ symbol: string; action: string }>).map((leg) => `${leg.action} ${leg.symbol}`)).toEqual([
+        `BUY ${BOUGHT}`,
+        `SELL ${SOLD}`,
+      ])
+      // What filled is offered its Exit; nothing is sent until he says so.
+      const exit = page.getByRole('button', { name: 'Exit NIFTY 25,900 CE: sell 65' })
+      await expect(exit).toBeVisible()
+      await exit.scrollIntoViewIfNeeded()
+      await check('main', 'stopped')
+      await page.screenshot({ path: info.outputPath(`legs-stopped-${size.width}.png`), fullPage: true })
+      expect(exits).toEqual([])
+      await exit.tap()
+      const question = page.getByRole('dialog', { name: 'Exit NIFTY 25,900 CE?' })
+      await settled(page, question)
+      await expect(question).toContainText('Sells 65 (MIS) at market price to close this position.')
+      await check('[role="dialog"]', 'the exit question')
+      await question.getByRole('button', { name: 'Exit', exact: true }).tap()
+      await expect(page.getByRole('button', { name: 'Exit sent: NIFTY 25,900 CE' })).toBeDisabled()
+      expect(exits).toEqual([{ symbol: BOUGHT, exchange: 'NFO', product: 'MIS' }])
+      expect(seen.orders, 'no order of its own').toBe(0)
+    })
+
+  test('Back closes the confirmation, stays on the payoff and asks nothing', async ({ page }) => {
+    await serve(page, { ...OPEN, legsTogether: 'on', held: [] }, PICKS_PATH, PAYOFF_HEADING)
+    let asked = 0
+    await page.route('**/sudarshan/books/api/legs', (route) => {
+      asked += 1
+      return route.abort()
+    })
+    await page.getByRole('button', { name: 'Place all 2 legs together' }).tap()
+    await settled(page, page.getByRole('dialog', { name: 'Place 2 legs together?' }))
+    await page.goBack()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.getByRole('heading', { level: 1, name: PAYOFF_HEADING })).toBeVisible()
+    expect(asked).toBe(0)
   })
 })
 
