@@ -15,6 +15,7 @@ from flask_wtf.csrf import CSRFProtect, generate_csrf
 import blueprints.sudarshan_system as bp_module
 from database import user_db
 from limiter import limiter
+from sudarshan.assistant.policy import AREAS
 from sudarshan.tests.fdwatch import FdWatch
 from sudarshan.tests.session_clock import login_stamp
 
@@ -120,10 +121,13 @@ def test_the_owner_reads_what_the_watch_last_saw(server):
     ]  # fmt: skip
     assert "extra" not in watch
     assert data["drill"]["outcome"] == "failed" and "secret" not in data["drill"]
-    assert data["assistant"] == {
+    assistant = data["assistant"]
+    assert len(assistant.pop("reads")) == len(AREAS)  # U8: a sentence an area
+    assert assistant == {
         "switched_on": False, "read_only": False, "write_scope_offered": True,
         "approval_required": False, "running": False, "registered": False, "address": "",
         "words": "The assistant is switched off.",
+        "connected": False, "apps": [], "last_read": None,
     }  # fmt: skip
 
 
