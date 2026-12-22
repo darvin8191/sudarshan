@@ -708,14 +708,38 @@ html[data-cvd='1'] {
 /* -----------------------------------------------------------------------------
    Shell toast (M1.18)
    -----------------------------------------------------------------------------
-   The toast's close button as a 48 dp target (owner rule): the library draws a
-   20 px circle hung on the toast's corner. Here it is a 48 x 48 button at the
-   end of the toast, level with the sentence, which keeps clear of it. Outside
-   any layer and more specific than the library's rules, because the library's own sheet
-   is unlayered and arrives at run time. The toasts' colours are in
-   `components/ui/sonner.tsx`.
+   The toast on the D look's tint of its kind, the sentence in that tint's ink
+   (the pairs are in `components/ui/sonner.tsx`), and its close button as a 48 dp
+   target (owner rule) at the end of the toast, level with the sentence, which
+   keeps clear of it. The library's sheet is unlayered and arrives at run time, and
+   OpenAlgo's own toast rules (index.css) lead with two attributes to outrank it:
+   these lead with the same two and the class, so they outrank both.
    ----------------------------------------------------------------------------- */
-[data-sonner-toaster].toaster [data-sonner-toast][data-styled='true'] [data-close-button] {
+[data-sonner-toaster][data-sonner-theme].toaster [data-sonner-toast][data-styled='true'][data-type='success'] {
+  background: var(--success-bg);
+  border-color: var(--success-border);
+  color: var(--success-text);
+}
+[data-sonner-toaster][data-sonner-theme].toaster [data-sonner-toast][data-styled='true'][data-type='error'] {
+  background: var(--error-bg);
+  border-color: var(--error-border);
+  color: var(--error-text);
+}
+[data-sonner-toaster][data-sonner-theme].toaster [data-sonner-toast][data-styled='true'][data-type='warning'] {
+  background: var(--warning-bg);
+  border-color: var(--warning-border);
+  color: var(--warning-text);
+}
+[data-sonner-toaster][data-sonner-theme].toaster [data-sonner-toast][data-styled='true'][data-type='info'] {
+  background: var(--info-bg);
+  border-color: var(--info-border);
+  color: var(--info-text);
+}
+[data-sonner-toaster][data-sonner-theme].toaster [data-sonner-toast][data-styled='true'][data-type] :is([data-icon], [data-title], [data-description]) {
+  color: inherit;
+}
+[data-sonner-toaster][data-sonner-theme].toaster [data-sonner-toast][data-styled='true'] [data-close-button] {
+  position: absolute;
   top: 50%;
   right: 0;
   left: auto;
@@ -727,14 +751,64 @@ html[data-cvd='1'] {
   background: transparent;
   color: inherit;
 }
-[data-sonner-toaster].toaster [data-sonner-toast][data-styled='true'] [data-close-button] svg {
+[data-sonner-toaster][data-sonner-theme].toaster [data-sonner-toast][data-styled='true'] [data-close-button] svg {
   width: 1.125rem;
   height: 1.125rem;
 }
-[data-sonner-toaster].toaster [data-sonner-toast][data-styled='true']:hover [data-close-button]:hover {
+[data-sonner-toaster][data-sonner-theme].toaster [data-sonner-toast][data-styled='true'] [data-close-button]:hover {
   background: color-mix(in oklab, currentColor 10%, transparent);
+  color: inherit;
 }
-[data-sonner-toaster].toaster [data-sonner-toast][data-styled='true']:has([data-close-button]) {
+[data-sonner-toaster][data-sonner-theme].toaster [data-sonner-toast][data-styled='true']:has([data-close-button]) {
+  align-items: center;
   min-height: 3.5rem;
   padding-right: 3.25rem;
+}
+
+/* -----------------------------------------------------------------------------
+   48 dp under a thumb, on OpenAlgo's pages (owner rule)
+   -----------------------------------------------------------------------------
+   OpenAlgo's pages draw a phone's controls 44 px high (h-11 and its kin, and a
+   44 px area around a 16 px box or switch). Below 48rem each of those is 48 here.
+   A plain h-11 with a phone size of its own beside it keeps that size. Outside any
+   layer, so it comes before every utility.
+   ----------------------------------------------------------------------------- */
+@media (width < 48rem) {
+  .h-11:not([class*='max-md:h-']):not([class*='max-sm:h-']),
+  .max-md\:h-11 {
+    height: 3rem;
+  }
+  .min-h-11:not([class*='max-md:min-h-']):not([class*='max-sm:min-h-']),
+  .max-md\:min-h-11 {
+    min-height: 3rem;
+  }
+  .size-11:not([class*='max-md:size-']):not([class*='max-sm:size-']),
+  .max-md\:size-11 {
+    width: 3rem;
+    height: 3rem;
+  }
+  .max-md\:w-11 {
+    width: 3rem;
+  }
+  .max-md\:min-w-11 {
+    min-width: 3rem;
+  }
+  /* The hidden areas count from inside the control's 1 px edge. */
+  .max-md\:after\:-inset-3\.5::after {
+    inset: -1.0625rem;
+  }
+  .max-md\:after\:-inset-x-2::after {
+    inset-inline: -0.6875rem;
+  }
+  .max-md\:after\:-inset-y-3\.5::after {
+    inset-block: -1.0625rem;
+  }
+}
+@media (width < 40rem) {
+  .max-sm\:h-11 {
+    height: 3rem;
+  }
+  .max-sm\:w-11 {
+    width: 3rem;
+  }
 }

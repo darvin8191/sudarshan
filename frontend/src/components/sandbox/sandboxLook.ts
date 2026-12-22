@@ -18,10 +18,10 @@ export const FIGURE = 'font-mono tabular-nums'
 
 /**
  * Real tabs drawn as a segmented control, for the in-page views: assistive
- * technology and the pages' tests read them as tabs. 44 on a phone,
- * where the track stretches; 28 from 768.
+ * technology and the pages' tests read them as tabs. SUDARSHAN: each tab is 48
+ * on a phone, where the track stretches; 28 from 768.
  */
 export const SEGMENTED_LIST =
-  'h-11 w-full gap-0.5 rounded-md border-0 bg-raised p-0.5 md:h-7 md:w-fit'
+  'h-13 w-full gap-0.5 rounded-md border-0 bg-raised p-0.5 md:h-7 md:w-fit'
 export const SEGMENTED_TRIGGER =
   'h-full flex-1 rounded-sm border border-transparent px-[7px] text-sm text-text-2 after:hidden data-[state=active]:border-line data-[state=active]:bg-surface data-[state=active]:text-foreground md:flex-none md:text-xs'

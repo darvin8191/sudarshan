@@ -259,16 +259,39 @@ describe('SUDARSHAN tokens', () => {
 
   it('makes the toast’s close button a 48 dp target, level with the sentence', () => {
     const rule =
-      /\[data-sonner-toaster\]\.toaster \[data-sonner-toast\]\[data-styled='true'\] \[data-close-button\] \{([^}]*)\}/.exec(
+      /\[data-sonner-toaster\]\[data-sonner-theme\]\.toaster \[data-sonner-toast\]\[data-styled='true'\] \[data-close-button\] \{([^}]*)\}/.exec(
         css
       )?.[1] ?? ''
     expect(rule).toMatch(/width:\s*3rem/)
     expect(rule).toMatch(/height:\s*3rem/)
+    expect(rule, 'OpenAlgo sets it in the row').toMatch(/position:\s*absolute/)
+    // OpenAlgo's own toast rules (index.css) lead with the same two attributes: every rule here
+    // has the class as well, so neither sheet's order decides.
+    const block = css.slice(css.indexOf('Shell toast (M1.18)'), css.indexOf('48 dp under a thumb'))
+    const selectors = [...block.matchAll(/^(\[data-[^{]*)\{/gm)].map(([, selector]) => selector)
+    expect(selectors.length).toBeGreaterThan(6)
+    for (const selector of selectors) {
+      expect(selector).toMatch(/^\[data-sonner-toaster\]\[data-sonner-theme\]\.toaster /)
+    }
     // Outside every layer: the library's sheet is unlayered, and a layered rule would lose to it.
     const before = css.slice(0, css.indexOf('Shell toast (M1.18)'))
     const opened = (before.match(/\{/g) ?? []).length
     const closed = (before.match(/\}/g) ?? []).length
     expect(opened).toBe(closed)
+  })
+
+  it('draws OpenAlgo’s 44 px phone controls 48 px high', () => {
+    const block = css.slice(css.indexOf('48 dp under a thumb'))
+    for (const [name, sizes] of [
+      ['max-md\\:h-11', ['height: 3rem']],
+      ['max-md\\:min-h-11', ['min-height: 3rem']],
+      ['max-md\\:size-11', ['width: 3rem', 'height: 3rem']],
+      ['max-sm\\:h-11', ['height: 3rem']],
+    ] as const) {
+      const rule = block.slice(block.indexOf(`.${name} {`))
+      expect(block, name).toContain(`.${name} {`)
+      for (const size of sizes) expect(rule.slice(0, rule.indexOf('}')), name).toContain(size)
+    }
   })
 
   it.each([

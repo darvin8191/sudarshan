@@ -224,26 +224,27 @@ export default function AlertsIndex() {
                         return (
                           <td
                             key={channel.name}
-                            className="px-2 text-center align-middle max-md:flex max-md:h-11 max-md:items-center max-md:justify-center"
+                            className="px-2 text-center align-middle max-md:flex max-md:items-center max-md:justify-center max-md:px-0"
                           >
-                            <Checkbox
-                              aria-label={`${category.label} on ${channel.label}`}
-                              // The box is 16; a phone gets a 44 target around it.
-                              className="relative align-middle max-md:after:absolute max-md:after:-inset-3.5"
-                              checked={ticked}
-                              disabled={pending.has(key)}
-                              onCheckedChange={(next) =>
-                                change(
-                                  channel,
-                                  {
-                                    categories: next
-                                      ? [...channel.categories, category.id]
-                                      : channel.categories.filter((id) => id !== category.id),
-                                  },
-                                  key
-                                )
-                              }
-                            />
+                            {/* SUDARSHAN (L2): on a phone the whole 48 dp cell ticks the box. */}
+                            <label className="inline-flex cursor-pointer items-center justify-center align-middle max-md:size-12">
+                              <Checkbox
+                                aria-label={`${category.label} on ${channel.label}`}
+                                checked={ticked}
+                                disabled={pending.has(key)}
+                                onCheckedChange={(next) =>
+                                  change(
+                                    channel,
+                                    {
+                                      categories: next
+                                        ? [...channel.categories, category.id]
+                                        : channel.categories.filter((id) => id !== category.id),
+                                    },
+                                    key
+                                  )
+                                }
+                              />
+                            </label>
                           </td>
                         )
                       })}
@@ -279,14 +280,15 @@ function ChannelCard({ channel, pending, onToggle, onTest }: ChannelCardProps) {
       <div className="flex min-h-7 items-center gap-2 max-md:min-h-11">
         <div className="text-base leading-6 font-semibold text-foreground">{channel.label}</div>
         <StatusBadge channel={channel} />
-        <Switch
-          aria-label={`Send alerts to ${channel.label}`}
-          // The track is 28 by 16; a phone gets a 44 target around it.
-          className="relative ml-auto max-md:after:absolute max-md:after:-inset-x-2 max-md:after:-inset-y-3.5"
-          checked={channel.enabled}
-          disabled={pending.has(`toggle:${channel.name}`) || (!channel.enabled && !canSwitchOn)}
-          onCheckedChange={onToggle}
-        />
+        {/* SUDARSHAN (L2): a 48 dp target around the switch on a phone. */}
+        <label className="ml-auto inline-flex shrink-0 cursor-pointer items-center justify-end max-md:size-12">
+          <Switch
+            aria-label={`Send alerts to ${channel.label}`}
+            checked={channel.enabled}
+            disabled={pending.has(`toggle:${channel.name}`) || (!channel.enabled && !canSwitchOn)}
+            onCheckedChange={onToggle}
+          />
+        </label>
       </div>
       <p className="mt-2 text-sm leading-5 text-text-2">{status.detail}</p>
       <div className="mt-3 flex flex-wrap items-center gap-3">

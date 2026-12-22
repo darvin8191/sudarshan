@@ -189,14 +189,14 @@ export function PlanTab({
           </p>
         </div>
         {/* Level with the label's first line. The switch draws 16 x 28; its own ::after takes
-            the taps around it (insets count from inside its 1px edge): 44 x 44 on a phone,
-            36 tall from 768. */}
+            the taps around it (insets count from inside its 1px edge): 48 x 48 on a phone
+            (SUDARSHAN), 36 tall from 768. */}
         <div className="flex h-5 shrink-0 items-center">
           <Switch
             id="charges-enabled"
             checked={enabled}
             onCheckedChange={onEnabled}
-            className="relative after:absolute after:-inset-x-[9px] after:-inset-y-[15px] md:after:-inset-y-[11px]"
+            className="relative after:absolute after:-inset-x-[11px] after:-inset-y-[17px] md:after:-inset-x-[9px] md:after:-inset-y-[11px]"
           />
         </div>
       </div>

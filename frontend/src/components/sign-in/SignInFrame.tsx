@@ -28,7 +28,8 @@ export function SignInFrame({ children }: { children: React.ReactNode }) {
         <BrandLockup />
       </header>
       <main className="flex flex-1 flex-col bg-canvas">{children}</main>
-      <Footer />
+      {/* SUDARSHAN: as in Layout, a phone has no footer; its About page has the same credit. */}
+      <Footer className="hidden md:block" />
     </div>
   )
 }
@@ -61,7 +62,8 @@ export function CentredSignInFrame({
       >
         {children}
       </main>
-      <Footer />
+      {/* SUDARSHAN: as in Layout, a phone has no footer; its About page has the same credit. */}
+      <Footer className="hidden md:block" />
     </div>
   )
 }
