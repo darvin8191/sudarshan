@@ -71,14 +71,6 @@ export default function OITracker() {
     defaultToolsFnoExchange: defaultFnoExchange,
     defaultUnderlyings,
   } = useSupportedExchanges()
-<<<<<<< ours
-  const isAnalyzer = appMode === 'analyzer'
-  const isDark = mode === 'dark'
-||||||| base
-  const isAnalyzer = appMode === 'analyzer'
-  const isDark = mode === 'dark' || isAnalyzer
-=======
->>>>>>> theirs
 
   const [selectedExchange, setSelectedExchange] = useState(defaultFnoExchange)
   const [underlyings, setUnderlyings] = useState<string[]>(

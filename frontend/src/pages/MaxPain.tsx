@@ -58,14 +58,6 @@ function convertExpiryForAPI(expiry: string): string {
 export default function MaxPain() {
   const { mode, appMode } = useThemeStore()
   const { toolsFnoExchanges, defaultToolsFnoExchange, defaultUnderlyings } = useSupportedExchanges()
-<<<<<<< ours
-  const isAnalyzer = appMode === 'analyzer'
-  const isDark = mode === 'dark'
-||||||| base
-  const isAnalyzer = appMode === 'analyzer'
-  const isDark = mode === 'dark' || isAnalyzer
-=======
->>>>>>> theirs
 
   const [selectedExchange, setSelectedExchange] = useState(defaultToolsFnoExchange)
   const [underlyings, setUnderlyings] = useState<string[]>(

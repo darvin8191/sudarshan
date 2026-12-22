@@ -24,23 +24,13 @@ import {
   withAlpha,
 } from 'openalgo-charts'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-<<<<<<< ours
-import { tradingApi } from '@/api/trading'
-||||||| base
-=======
 import { fetchCSRFToken } from '@/api/client'
+import { tradingApi } from '@/api/trading'
 import { BookBand, StatCell, StatStrip } from '@/components/books-a/BookParts'
 import { BAND_BUTTON, MISSING, RULE, signTone } from '@/components/books-a/bookStyles'
->>>>>>> theirs
 import { Button } from '@/components/ui/button'
-<<<<<<< ours
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { useMarketData } from '@/hooks/useMarketData'
-||||||| base
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-=======
 import { Spinner } from '@/components/ui/page-loader'
->>>>>>> theirs
+import { useMarketData } from '@/hooks/useMarketData'
 import { buildChartTheme } from '@/lib/trading/chartTheme'
 import { cn, makeFormatCurrency } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
@@ -63,33 +53,8 @@ import {
 import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
 import { showToast } from '@/utils/toast'
 
-<<<<<<< ours
-async function fetchCSRFToken(): Promise<string> {
-  const response = await fetch('/auth/csrf-token', {
-    credentials: 'include',
-  })
-  const data = await response.json()
-  return data.csrf_token
-}
-
-// Use html2canvas-pro which has native oklch color support
-import html2canvas from 'html2canvas-pro'
 import { CHART_BRANDING } from '@/sudarshan/brand'
 
-||||||| base
-async function fetchCSRFToken(): Promise<string> {
-  const response = await fetch('/auth/csrf-token', {
-    credentials: 'include',
-  })
-  const data = await response.json()
-  return data.csrf_token
-}
-
-// Use html2canvas-pro which has native oklch color support
-import html2canvas from 'html2canvas-pro'
-
-=======
->>>>>>> theirs
 // PnL and drawdown are plotted in separate panes rather than sharing one price
 // scale. Drawdown is always <= 0 and usually an order of magnitude smaller than
 // MTM, so overlaying the two flattened both. Split 3:1 in favour of the PnL
@@ -226,31 +191,11 @@ export default function PnLTracker() {
   // State
   const [isLoading, setIsLoading] = useState(false)
   const [isCapturing, setIsCapturing] = useState(false)
-<<<<<<< ours
   // SUDARSHAN: when the tracker's own figures were last worked out.
   const [trackerAt, setTrackerAt] = useState<number | null>(null)
-  const [metrics, setMetrics] = useState({
-    currentMtm: 0,
-    maxMtm: 0,
-    maxMtmTime: '--:--',
-    minMtm: 0,
-    minMtmTime: '--:--',
-    maxDrawdown: 0,
-  })
-||||||| base
-  const [metrics, setMetrics] = useState({
-    currentMtm: 0,
-    maxMtm: 0,
-    maxMtmTime: '--:--',
-    minMtm: 0,
-    minMtmTime: '--:--',
-    maxDrawdown: 0,
-  })
-=======
   // Null until a read succeeds, so a failed read reads -- and never a zero;
   // a Refresh that fails keeps the figures of the last read that worked.
   const [metrics, setMetrics] = useState<PnLMetrics | null>(null)
->>>>>>> theirs
 
   // Refs
   const chartContainerRef = useRef<HTMLDivElement>(null)
@@ -547,14 +492,16 @@ export default function PnLTracker() {
     loadPnLData()
   }, [loadPnLData])
 
-<<<<<<< ours
+  const figure = (value: number | undefined) =>
+    value === undefined ? MISSING : formatCurrency(value)
+
   // SUDARSHAN: the live figure: the book's total P&L moved by ticks, or the
   // tracker's own figure when the book could not be read.
   const bookTotal = book
     ? book.positions.reduce((sum, position) => sum + (Number(position.pnl) || 0), 0)
     : null
-  const currentMtm = bookTotal === null ? metrics.currentMtm : bookTotal + move.delta
-  const mtmDirection = directionOf(currentMtm)
+  const currentMtm = bookTotal === null ? metrics?.currentMtm : bookTotal + move.delta
+  const mtmDirection = directionOf(currentMtm ?? 0)
   const mtmLine = feedLine({
     now,
     marketOpen:
@@ -567,13 +514,8 @@ export default function PnLTracker() {
     connected: feedUp && !feedPaused,
   })
   const mtmStale = (mtmLine.kind === 'delayed' || mtmLine.kind === 'connecting') && mtmLine.stale
+  const mtmTone = mtmStale ? 'text-muted-foreground' : TREND_TEXT[mtmDirection]
 
-||||||| base
-=======
-  const figure = (value: number | undefined) =>
-    value === undefined ? MISSING : formatCurrency(value)
-
->>>>>>> theirs
   return (
     <div data-page-flush className="flex min-w-0 flex-col">
       <BookBand
@@ -622,183 +564,37 @@ export default function PnLTracker() {
       />
 
       {/* Screenshot Container */}
-<<<<<<< ours
-      <div ref={screenshotContainerRef}>
-        {/* Metrics Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-          {/* Current MTM */}
-          {/* SUDARSHAN: live, with its status; greyed (sign and arrow kept) when stale. */}
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-sm font-medium text-muted-foreground">
-                Current MTM
-                {book && <LiveLine line={mtmLine} now={now} />}
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div
-                className={cn(
-                  'flex items-center gap-1.5 text-2xl font-bold font-mono',
-                  mtmStale ? 'text-muted-foreground' : TREND_TEXT[mtmDirection]
-                )}
-                data-testid="current-mtm"
-              >
-                <TrendArrow direction={mtmDirection} className="size-3.5" />
-                {formatCurrency(currentMtm)}
-              </div>
-              <div
-                className={cn(
-                  'text-sm',
-                  mtmStale ? 'text-muted-foreground' : TREND_TEXT[mtmDirection]
-                )}
-              >
-                {currentMtm >= 0 ? '+' : ''}
-                {((currentMtm / 100000) * 100).toFixed(2)}%
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Max MTM */}
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-1">
-                <TrendingUp className="h-4 w-4 text-green-500" />
-                Max MTM
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold font-mono text-green-500">
-                {formatCurrency(metrics.maxMtm)}
-              </div>
-              <div className="text-sm text-muted-foreground">at {metrics.maxMtmTime}</div>
-            </CardContent>
-          </Card>
-
-          {/* Min MTM */}
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-1">
-                <TrendingDown className="h-4 w-4 text-red-500" />
-                Min MTM
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold font-mono text-red-500">
-                {formatCurrency(metrics.minMtm)}
-              </div>
-              <div className="text-sm text-muted-foreground">at {metrics.minMtmTime}</div>
-            </CardContent>
-          </Card>
-
-          {/* Max Drawdown */}
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-1">
-                <AlertTriangle className="h-4 w-4 text-yellow-500" />
-                Max Drawdown
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold font-mono text-yellow-500">
-                {formatCurrency(Math.abs(metrics.maxDrawdown))}
-              </div>
-              <div className="text-sm text-muted-foreground">Peak to trough</div>
-            </CardContent>
-          </Card>
-        </div>
-||||||| base
-      <div ref={screenshotContainerRef}>
-        {/* Metrics Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-          {/* Current MTM */}
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-medium text-muted-foreground">
-                Current MTM
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div
-                className={`text-2xl font-bold font-mono ${metrics.currentMtm >= 0 ? 'text-green-500' : 'text-red-500'}`}
-              >
-                {formatCurrency(metrics.currentMtm)}
-              </div>
-              <div
-                className={`text-sm ${metrics.currentMtm >= 0 ? 'text-green-500' : 'text-red-500'}`}
-              >
-                {metrics.currentMtm >= 0 ? '+' : ''}
-                {((metrics.currentMtm / 100000) * 100).toFixed(2)}%
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Max MTM */}
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-1">
-                <TrendingUp className="h-4 w-4 text-green-500" />
-                Max MTM
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold font-mono text-green-500">
-                {formatCurrency(metrics.maxMtm)}
-              </div>
-              <div className="text-sm text-muted-foreground">at {metrics.maxMtmTime}</div>
-            </CardContent>
-          </Card>
-
-          {/* Min MTM */}
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-1">
-                <TrendingDown className="h-4 w-4 text-red-500" />
-                Min MTM
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold font-mono text-red-500">
-                {formatCurrency(metrics.minMtm)}
-              </div>
-              <div className="text-sm text-muted-foreground">at {metrics.minMtmTime}</div>
-            </CardContent>
-          </Card>
-
-          {/* Max Drawdown */}
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-1">
-                <AlertTriangle className="h-4 w-4 text-yellow-500" />
-                Max Drawdown
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold font-mono text-yellow-500">
-                {formatCurrency(Math.abs(metrics.maxDrawdown))}
-              </div>
-              <div className="text-sm text-muted-foreground">Peak to trough</div>
-            </CardContent>
-          </Card>
-        </div>
-=======
       <div ref={screenshotContainerRef} className="bg-surface flex min-w-0 flex-col">
         {/* Metrics: Current MTM leads. Below 1024 it takes the first row, so
             the three after it have room for six-figure amounts. */}
         <StatStrip className="grid-cols-3 lg:grid-cols-[minmax(0,4fr)_repeat(3,minmax(0,3fr))]">
+          {/* SUDARSHAN: live, with its status; greyed (sign and arrow kept) when stale. */}
           <StatCell
             label="Current MTM"
-            value={figure(metrics?.currentMtm)}
-            tone={metrics ? signTone(metrics.currentMtm) : undefined}
+            value={
+              currentMtm === undefined ? (
+                MISSING
+              ) : (
+                <span className="flex items-center gap-1.5" data-testid="current-mtm">
+                  <TrendArrow direction={mtmDirection} className="size-3.5" />
+                  {formatCurrency(currentMtm)}
+                </span>
+              )
+            }
+            tone={currentMtm === undefined ? undefined : mtmTone}
             size="hero"
             className="col-span-3 lg:col-span-1"
             caption={
-              metrics ? (
-                <span className={cn('font-mono', signTone(metrics.currentMtm))}>
-                  {metrics.currentMtm >= 0 ? '+' : ''}
-                  {((metrics.currentMtm / 100000) * 100).toFixed(2)}%
-                </span>
-              ) : (
+              currentMtm === undefined ? (
                 MISSING
+              ) : (
+                <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                  <span className={cn('font-mono', mtmTone)}>
+                    {currentMtm >= 0 ? '+' : ''}
+                    {((currentMtm / 100000) * 100).toFixed(2)}%
+                  </span>
+                  {book && <LiveLine line={mtmLine} now={now} />}
+                </span>
               )
             }
           />
@@ -824,10 +620,9 @@ export default function PnLTracker() {
             caption="Peak to trough"
           />
         </StatStrip>
->>>>>>> theirs
 
         {/* SUDARSHAN: where each figure comes from, in a trader's words. */}
-        <p className="-mt-2 mb-4 text-xs text-muted-foreground" data-testid="mtm-sources">
+        <p className="px-3 py-3 text-xs text-muted-foreground xl:px-4" data-testid="mtm-sources">
           Current MTM is your open positions as the broker reports them, moving with every tick. Max
           MTM, Min MTM, Max Drawdown and the curve are worked out from today's trades and one-minute
           prices{trackerAt === null ? '' : `, as at ${istTime(trackerAt)}`}; Refresh brings them up

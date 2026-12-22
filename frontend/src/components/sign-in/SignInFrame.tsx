@@ -3,14 +3,15 @@ import type * as React from 'react'
 import { DraftTape } from '@/components/layout/DraftTape'
 import { Footer } from '@/components/layout/Footer'
 import { cn } from '@/lib/utils'
+import { BrandLockup } from '@/sudarshan/BrandLockup'
 import { PLATE_TITLE, RULE } from './signInStyles'
 
 /**
  * The frame of the pages before the app opens (Reset Password, Broker
  * Configuration and the other broker sign-in pages, and the status pages);
  * Sign in, Setup and Select Broker use CentredSignInFrame. No rail, top bar or
- * mode switch: the Analyzer tape, then a 48 band with the mark and the
- * wordmark, then the page body, then the footer the home page ends with. The
+ * mode switch: the Analyzer tape, then a band with the bilingual lockup, then
+ * the page body, then the footer the home page ends with. The
  * band is not a link.
  */
 export function SignInFrame({ children }: { children: React.ReactNode }) {
@@ -19,14 +20,12 @@ export function SignInFrame({ children }: { children: React.ReactNode }) {
       <DraftTape />
       <header
         className={cn(
-          'flex h-12 shrink-0 items-center gap-2 border-b border-line bg-canvas px-4 md:px-6',
+          'flex min-h-14 shrink-0 items-center gap-2 border-b border-line bg-canvas px-4 md:px-6',
           RULE
         )}
       >
-        <img src="/logo.png" alt="" className="size-6" />
-        <span className="text-base leading-6 font-semibold tracking-[-0.01em] font-stretch-[112.5%]">
-          OpenAlgo
-        </span>
+        {/* SUDARSHAN rule 2: the bilingual lockup, as in the app bar. */}
+        <BrandLockup />
       </header>
       <main className="flex flex-1 flex-col bg-canvas">{children}</main>
       <Footer />

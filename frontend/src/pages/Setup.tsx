@@ -152,57 +152,6 @@ export default function Setup() {
   }
 
   return (
-<<<<<<< ours
-    <div className="min-h-screen bg-background flex items-center justify-center py-12 px-4">
-      <div className="container max-w-6xl">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-16 items-center">
-          {/* Left side content */}
-          <div className="space-y-6 lg:pr-8">
-            <div className="space-y-4">
-              <h1 className="text-4xl lg:text-5xl font-bold leading-tight">
-                Initial <span className="text-primary">Setup</span>
-              </h1>
-              <p className="text-lg lg:text-xl text-muted-foreground leading-relaxed">
-                Welcome to {BRAND.full}. Create your administrator account to get started with
-                algorithmic trading. This account will have full access to manage the platform.
-              </p>
-            </div>
-
-            <Alert>
-              <Info className="h-5 w-5" />
-              <AlertDescription>
-                <strong className="block mb-1">First Time Setup</strong>
-                This form will create the initial administrator account. After signing in, open your
-                Profile and scan the TOTP QR code there to enable two-factor authentication and
-                TOTP-based password resets.
-              </AlertDescription>
-            </Alert>
-||||||| base
-    <div className="min-h-screen bg-background flex items-center justify-center py-12 px-4">
-      <div className="container max-w-6xl">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-16 items-center">
-          {/* Left side content */}
-          <div className="space-y-6 lg:pr-8">
-            <div className="space-y-4">
-              <h1 className="text-4xl lg:text-5xl font-bold leading-tight">
-                Initial <span className="text-primary">Setup</span>
-              </h1>
-              <p className="text-lg lg:text-xl text-muted-foreground leading-relaxed">
-                Welcome to OpenAlgo! Create your administrator account to get started with
-                algorithmic trading. This account will have full access to manage the platform.
-              </p>
-            </div>
-
-            <Alert>
-              <Info className="h-5 w-5" />
-              <AlertDescription>
-                <strong className="block mb-1">First Time Setup</strong>
-                This form will create the initial administrator account. After signing in, open your
-                Profile and scan the TOTP QR code there to enable two-factor authentication and
-                TOTP-based password resets.
-              </AlertDescription>
-            </Alert>
-=======
     <CentredSignInFrame>
       {/* As main laid it out: the heading and the note lead on a phone, and from
           1024 they sit at the left of the form. */}
@@ -216,7 +165,6 @@ export default function Setup() {
               Welcome to OpenAlgo! Create your administrator account to get started with algorithmic
               trading. This account will have full access to manage the platform.
             </p>
->>>>>>> theirs
           </div>
           <Alert>
             <Info />

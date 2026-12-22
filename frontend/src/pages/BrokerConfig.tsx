@@ -50,7 +50,6 @@ import { draftName, type KeyDrafts, partsProblem, typedKey } from '@/lib/brokerK
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
 import { useBrokerStore } from '@/stores/brokerStore'
-import { BrandLockup } from '@/sudarshan/BrandLockup' // SUDARSHAN rule 2
 import { inOurName } from '@/sudarshan/brand'
 import { useOpenGuard } from '@/sudarshan/watchlist/openGuard'
 
@@ -69,8 +68,6 @@ import { useOpenGuard } from '@/sudarshan/watchlist/openGuard'
  */
 
 const KEEP_HINT = 'Leave blank to keep the saved value.'
-/** SUDARSHAN (v0.20.0 phone review L3): every control here is a 48 dp touch target (rules file). */
-const TARGET = 'min-h-12'
 
 /*
  * The selects take this form's field height and keep bg-background, the
@@ -111,23 +108,10 @@ function FieldInput({ field, drafts, onChange }: KeyInputProps) {
         value={drafts[name] ?? ''}
         onChange={(e) => onChange(name, e.target.value)}
         placeholder={field.saved ? KEEP_HINT : `Enter ${field.label}`}
-<<<<<<< ours
-        className={TARGET}
-||||||| base
-=======
         className={FIELD}
->>>>>>> theirs
       />
-<<<<<<< ours
-      <p className="text-xs text-muted-foreground">
-        {inOurName(field.hint)}
-||||||| base
-      <p className="text-xs text-muted-foreground">
-        {field.hint}
-=======
       <p className={CAPTION}>
-        {field.hint}
->>>>>>> theirs
+        {inOurName(field.hint)}
         {field.saved ? ` ${KEEP_HINT}` : ''}
       </p>
     </div>
@@ -172,7 +156,7 @@ function PartInputs({ field, drafts, onChange }: KeyInputProps) {
               className={FIELD}
             />
             <p className={CAPTION}>
-              {part.hint}
+              {inOurName(part.hint)}
               {last && field.saved
                 ? ` Leave every box blank to keep the saved ${field.label}.`
                 : ''}
@@ -399,43 +383,6 @@ export default function BrokerConfig() {
   }
 
   return (
-<<<<<<< ours
-    <div className="min-h-screen bg-background py-8 px-4">
-      <div className="container mx-auto max-w-2xl space-y-6">
-        {/* SUDARSHAN rule 2 (v0.19.0 phone review L6): the lockup, as on Select Broker. */}
-        <BrandLockup variant="stacked" align="start" />
-        <div className="space-y-2">
-          <Link
-            to="/broker"
-            className={`inline-flex ${TARGET} items-center gap-1 text-sm text-muted-foreground hover:text-foreground`}
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Back to Select Broker
-          </Link>
-          <h1 className="text-2xl font-bold tracking-tight">Broker Configuration</h1>
-          <p className="text-sm text-muted-foreground">
-            Save the keys for each broker you use. Keys stay saved per broker, so switching back to
-            a broker needs only a login. One broker is logged in at a time.
-          </p>
-        </div>
-||||||| base
-    <div className="min-h-screen bg-background py-8 px-4">
-      <div className="container mx-auto max-w-2xl space-y-6">
-        <div className="space-y-2">
-          <Link
-            to="/broker"
-            className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Back to Select Broker
-          </Link>
-          <h1 className="text-2xl font-bold tracking-tight">Broker Configuration</h1>
-          <p className="text-sm text-muted-foreground">
-            Save the keys for each broker you use. Keys stay saved per broker, so switching back to
-            a broker needs only a login. One broker is logged in at a time.
-          </p>
-        </div>
-=======
     <SignInFrame>
       <form onSubmit={handleSave} className="flex flex-1 flex-col">
         <SignInSplit
@@ -444,7 +391,7 @@ export default function BrokerConfig() {
               <div className="flex flex-col gap-3 lg:gap-4">
                 <Link
                   to="/broker"
-                  className="inline-flex h-11 w-fit items-center gap-1.5 rounded-sm text-sm leading-5 text-text-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:h-auto"
+                  className="inline-flex h-12 w-fit items-center gap-1.5 rounded-sm text-sm leading-5 text-text-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:h-auto"
                 >
                   <ArrowLeft aria-hidden="true" className="size-4" />
                   Back to Select Broker
@@ -455,7 +402,6 @@ export default function BrokerConfig() {
                   back to a broker needs only a login. One broker is logged in at a time.
                 </p>
               </div>
->>>>>>> theirs
 
               {list.error &&
                 !(list.error instanceof BrokerConfigError && list.error.status === 401) && (
@@ -488,12 +434,6 @@ export default function BrokerConfig() {
                   className={SELECT}
                   value={selected}
                   onChange={(e) => chooseBroker(e.target.value)}
-<<<<<<< ours
-                  className={`flex h-9 ${TARGET} w-full rounded-md border border-input bg-background px-3 py-1 text-sm text-foreground shadow-xs focus-visible:border-ring focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50`}
-||||||| base
-                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm text-foreground shadow-xs focus-visible:border-ring focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-=======
->>>>>>> theirs
                 >
                   <option value="">Select a broker...</option>
                   {brokers.map((b) => (
@@ -524,7 +464,7 @@ export default function BrokerConfig() {
                   </div>
 
                   {broker.docs_url && (
-                    <Button asChild variant="link" size="sm" className="h-11 w-fit p-0 lg:h-auto">
+                    <Button asChild variant="link" size="sm" className="h-12 w-fit p-0 lg:h-auto">
                       <a href={broker.docs_url} target="_blank" rel="noopener noreferrer">
                         <BookOpen aria-hidden="true" />
                         How to get your {broker.name} keys
@@ -547,72 +487,6 @@ export default function BrokerConfig() {
                   />
                 ))}
 
-<<<<<<< ours
-                  {broker.redirect_url !== null && (
-                    <div className="space-y-2">
-                      <Label htmlFor="broker-redirect-url">Redirect URL</Label>
-                      <Input
-                        id="broker-redirect-url"
-                        type="url"
-                        spellCheck={false}
-                        value={redirectDraft}
-                        onChange={(e) => setRedirectDraft(e.target.value)}
-                        placeholder={redirectAutomatic}
-                        className={TARGET}
-                      />
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="text-xs text-muted-foreground">
-                          {redirectDraft.trim() === '' || redirectDraft.trim() === redirectAutomatic
-                            ? 'Automatic: your Host Server URL.'
-                            : 'Custom address.'}{' '}
-                          {broker.redirect_hint && inOurName(broker.redirect_hint)}
-                        </p>
-                        {redirectDraft.trim() !== redirectAutomatic && (
-                          <Button
-                            type="button"
-                            variant="link"
-                            size="sm"
-                            className={`h-auto ${TARGET} p-0`}
-                            onClick={() => setRedirectDraft(redirectAutomatic)}
-                          >
-                            <RotateCcw className="mr-1 h-3 w-3" />
-                            Use automatic
-                          </Button>
-                        )}
-                      </div>
-||||||| base
-                  {broker.redirect_url !== null && (
-                    <div className="space-y-2">
-                      <Label htmlFor="broker-redirect-url">Redirect URL</Label>
-                      <Input
-                        id="broker-redirect-url"
-                        type="url"
-                        spellCheck={false}
-                        value={redirectDraft}
-                        onChange={(e) => setRedirectDraft(e.target.value)}
-                        placeholder={redirectAutomatic}
-                      />
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="text-xs text-muted-foreground">
-                          {redirectDraft.trim() === '' || redirectDraft.trim() === redirectAutomatic
-                            ? 'Automatic: your Host Server URL.'
-                            : 'Custom address.'}{' '}
-                          {broker.redirect_hint}
-                        </p>
-                        {redirectDraft.trim() !== redirectAutomatic && (
-                          <Button
-                            type="button"
-                            variant="link"
-                            size="sm"
-                            className="h-auto p-0"
-                            onClick={() => setRedirectDraft(redirectAutomatic)}
-                          >
-                            <RotateCcw className="mr-1 h-3 w-3" />
-                            Use automatic
-                          </Button>
-                        )}
-                      </div>
-=======
                 {broker.redirect_url !== null && (
                   <div className={FIELD_STACK}>
                     <Label htmlFor="broker-redirect-url">Redirect URL</Label>
@@ -630,21 +504,20 @@ export default function BrokerConfig() {
                         {redirectDraft.trim() === '' || redirectDraft.trim() === redirectAutomatic
                           ? 'Automatic: your Host Server URL.'
                           : 'Custom address.'}{' '}
-                        {broker.redirect_hint}
+                        {broker.redirect_hint && inOurName(broker.redirect_hint)}
                       </p>
                       {redirectDraft.trim() !== redirectAutomatic && (
                         <Button
                           type="button"
                           variant="link"
                           size="sm"
-                          className="h-11 p-0 text-xs lg:h-auto"
+                          className="h-12 p-0 text-xs lg:h-auto"
                           onClick={() => setRedirectDraft(redirectAutomatic)}
                         >
                           <RotateCcw />
                           Use automatic
                         </Button>
                       )}
->>>>>>> theirs
                     </div>
                   </div>
                 )}
@@ -671,31 +544,12 @@ export default function BrokerConfig() {
                           (p) => p.id === (broker.rate_plan ?? broker.rate_plans?.[0]?.id)
                         )?.hint
                       }{' '}
-                      OpenAlgo paces {broker.name} requests to stay within these limits. It applies
+                      SUDARSHAN paces {broker.name} requests to stay within these limits. It applies
                       at once and does not sign you out.
                     </p>
                   </div>
                 )}
 
-<<<<<<< ours
-                  <div className="flex flex-wrap gap-3">
-                    <Button type="submit" disabled={saving || !hasChanges} className={TARGET}>
-                      {saving ? (
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      ) : (
-                        <Save className="mr-2 h-4 w-4" />
-                      )}
-                      {saving ? 'Saving...' : 'Save'}
-||||||| base
-                  <div className="flex flex-wrap gap-3">
-                    <Button type="submit" disabled={saving || !hasChanges}>
-                      {saving ? (
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      ) : (
-                        <Save className="mr-2 h-4 w-4" />
-                      )}
-                      {saving ? 'Saving...' : 'Save'}
-=======
                 {message && (
                   <Alert role="status">
                     <Info />
@@ -724,59 +578,7 @@ export default function BrokerConfig() {
                     >
                       <Trash2 />
                       Forget this broker
->>>>>>> theirs
                     </Button>
-<<<<<<< ours
-                    {broker.configured && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className={`${TARGET} text-destructive`}
-                        disabled={forgetting}
-                        onClick={() => setConfirmForget(true)}
-                      >
-                        <Trash2 className="mr-2 h-4 w-4" />
-                        Forget this broker
-                      </Button>
-                    )}
-                    {broker.configured && !broker.active && (
-                      <Button asChild type="button" variant="ghost" className={TARGET}>
-                        <Link to="/broker">Log in</Link>
-                      </Button>
-                    )}
-                  </div>
-                </>
-              )}
-            </form>
-          </CardContent>
-        </Card>
-      </div>
-||||||| base
-                    {broker.configured && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="text-destructive"
-                        disabled={forgetting}
-                        onClick={() => setConfirmForget(true)}
-                      >
-                        <Trash2 className="mr-2 h-4 w-4" />
-                        Forget this broker
-                      </Button>
-                    )}
-                    {broker.configured && !broker.active && (
-                      <Button asChild type="button" variant="ghost">
-                        <Link to="/broker">Log in</Link>
-                      </Button>
-                    )}
-                  </div>
-                </>
-              )}
-            </form>
-          </CardContent>
-        </Card>
-      </div>
-=======
                   )}
                   {broker.configured && !broker.active && (
                     <Button asChild type="button" variant="ghost" className={ACTION}>
@@ -789,7 +591,6 @@ export default function BrokerConfig() {
           }
         />
       </form>
->>>>>>> theirs
 
       <BrokerSwitchConfirm
         from={confirmNewKeys && broker ? broker.name : null}
@@ -828,20 +629,12 @@ export default function BrokerConfig() {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-<<<<<<< ours
-            <AlertDialogCancel className={TARGET}>Cancel</AlertDialogCancel>
-            <AlertDialogAction className={TARGET} onClick={handleForget}>
-||||||| base
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleForget}>
-=======
-            <AlertDialogCancel className="max-md:h-11">Cancel</AlertDialogCancel>
+            <AlertDialogCancel className="max-md:h-12">Cancel</AlertDialogCancel>
             {/* Forgetting removes saved keys, so the action takes the loss colour. */}
             <AlertDialogAction
-              className={cn(buttonVariants({ variant: 'destructive' }), 'max-md:h-11')}
+              className={cn(buttonVariants({ variant: 'destructive' }), 'max-md:h-12')}
               onClick={handleForget}
             >
->>>>>>> theirs
               {broker?.active ? 'Sign out and forget' : 'Forget'}
             </AlertDialogAction>
           </AlertDialogFooter>

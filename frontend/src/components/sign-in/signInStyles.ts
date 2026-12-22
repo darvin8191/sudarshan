@@ -33,11 +33,11 @@ export const CAPTION = 'text-xs leading-4 text-text-2'
 export const MICRO =
   'text-xs leading-4 font-medium tracking-[0.06em] uppercase font-stretch-[90%] text-text-3'
 
-/** A field on a calm form: 36 from 1024, 44 on touch widths. */
-export const FIELD = 'h-11 lg:h-9'
+/** A field on a calm form: 36 from 1024, 48 on touch widths (SUDARSHAN: 48 dp, rules file). */
+export const FIELD = 'h-12 lg:h-9'
 
-/** A button on a calm form: 36 from 1024, 44 on touch widths. */
-export const ACTION = 'h-11 px-[15px] lg:h-9'
+/** A button on a calm form: 36 from 1024, 48 on touch widths (SUDARSHAN: 48 dp, rules file). */
+export const ACTION = 'h-12 px-[15px] lg:h-9'
 
 /** The fields of a form, 20 apart. */
 export const FORM_STACK = 'flex flex-col gap-5'

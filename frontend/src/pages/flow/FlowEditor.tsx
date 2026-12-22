@@ -26,13 +26,6 @@ import {
   Home,
   Keyboard,
   Loader2,
-<<<<<<< ours
-  LogOut,
-||||||| base
-  LogOut,
-  Moon,
-=======
->>>>>>> theirs
   MoreVertical,
   Pause,
   Play,
@@ -648,10 +641,8 @@ function FlowEditorContent() {
     broker: user?.broker,
     username: user?.username,
     appMode,
-    mode,
     isTogglingMode,
     onModeToggle: handleModeToggle,
-    onThemeToggle: toggleMode,
     profileMenuItems,
     onNavigate: (href: string) => navigate(href),
     onLogout: () => setShowLogoutDialog(true),
@@ -705,36 +696,6 @@ function FlowEditorContent() {
           >
             <ArrowLeft />
           </Button>
-<<<<<<< ours
-
-          <Button variant="ghost" size="sm" className="h-7 text-xs" asChild>
-            <Link to="/dashboard">
-              <Home className="h-3.5 w-3.5 mr-1.5" />
-              Dashboard
-            </Link>
-          </Button>
-||||||| base
-
-          {/* Theme Toggle */}
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-8 w-8"
-            onClick={toggleMode}
-            disabled={appMode !== 'live'}
-            title={mode === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
-            aria-label={mode === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
-          >
-            {mode === 'light' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-          </Button>
-
-          <Button variant="ghost" size="sm" className="h-7 text-xs" asChild>
-            <Link to="/dashboard">
-              <Home className="h-3.5 w-3.5 mr-1.5" />
-              Dashboard
-            </Link>
-          </Button>
-=======
           <span className="text-text-3 hidden shrink-0 text-xs leading-4 md:inline">
             Flow Editor<span aria-hidden="true"> /</span>
           </span>
@@ -753,7 +714,6 @@ function FlowEditorContent() {
           >
             {isActive ? 'Workflow active' : 'Workflow inactive'}
           </Badge>
->>>>>>> theirs
 
           <div className="ml-auto flex shrink-0 items-center gap-2">
             <Button

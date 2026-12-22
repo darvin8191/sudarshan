@@ -412,24 +412,6 @@ export default function Arbitrage() {
     }
   }, [tradeRow, tradeDir, apiKey, lots, pricetype, product, nearPrice, farPrice])
 
-<<<<<<< ours
-  const connBadge = () => {
-    if (conn.isFallbackMode) return <Badge variant="secondary">REST fallback (after-hours)</Badge>
-    // SUDARSHAN T3b (M1.18): connected, not "Live", which names the trading mode;
-    // each row's mark says whether its ticks are arriving.
-    if (conn.isAuthenticated)
-      return <Badge className="bg-[color:var(--up-tint)] text-[color:var(--up)]">Connected</Badge>
-    if (conn.isConnected) return <Badge variant="secondary">Authenticating…</Badge>
-    return <Badge variant="outline">Connecting…</Badge>
-  }
-||||||| base
-  const connBadge = () => {
-    if (conn.isFallbackMode) return <Badge variant="secondary">REST fallback (after-hours)</Badge>
-    if (conn.isAuthenticated) return <Badge className="bg-emerald-600 text-white">Live</Badge>
-    if (conn.isConnected) return <Badge variant="secondary">Authenticating…</Badge>
-    return <Badge variant="outline">Connecting…</Badge>
-  }
-=======
   const meta = `${visibleRows.length} of ${pairs.length} pairs${
     generatedAt ? ` · universe ${new Date(generatedAt).toLocaleTimeString()}` : ''
   }`
@@ -453,7 +435,6 @@ export default function Arbitrage() {
           </SelectContent>
         </Select>
       </div>
->>>>>>> theirs
 
       <div className="flex flex-col gap-1.5 md:flex-row md:items-center md:gap-2">
         <Label className="text-xs font-normal text-text-2">Pair type</Label>
@@ -544,225 +525,6 @@ export default function Arbitrage() {
             <h2 className="text-sm leading-5 font-semibold text-foreground">Opportunities</h2>
             <span className="font-mono text-xs text-text-2 md:hidden">{meta}</span>
           </div>
-<<<<<<< ours
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base flex items-center gap-2">
-            Opportunities
-            <span className="text-sm font-normal text-muted-foreground">
-              {visibleRows.length} of {pairs.length} pairs
-              {generatedAt ? ` · universe ${new Date(generatedAt).toLocaleTimeString()}` : ''}
-            </span>
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          {universeError ? (
-            <div className="text-sm text-destructive py-8 text-center">{universeError}</div>
-          ) : loading ? (
-            <div className="text-sm text-muted-foreground py-8 text-center">
-              Loading futures universe…
-            </div>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="w-10">#</TableHead>
-                  <TableHead>Underlying</TableHead>
-                  <TableHead>Exch</TableHead>
-                  <TableHead>Type</TableHead>
-                  <TableHead>Near (bid/ask)</TableHead>
-                  <TableHead>Far (bid/ask)</TableHead>
-                  <TableHead className="text-right">Net</TableHead>
-                  <TableHead className="text-right">Spread %</TableHead>
-                  <TableHead>Direction</TableHead>
-                  <TableHead className="text-right">Trade</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {visibleRows.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={10} className="text-center text-muted-foreground py-8">
-                      No pairs match the current filters (or no live quotes yet).
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  visibleRows.map((row, idx) => {
-                    const pctColor =
-                      row.spreadPct == null || row.spreadPct === 0
-                        ? ''
-                        : row.spreadPct > 0
-                          ? 'text-[color:var(--up)]'
-                          : 'text-[color:var(--down)]'
-                    return (
-                      <TableRow key={row.pair.id}>
-                        <TableCell className="text-muted-foreground">{idx + 1}</TableCell>
-                        <TableCell className="font-medium">
-                          <div className="flex items-center gap-1.5">
-                            <span
-                              aria-hidden="true"
-                              className={`inline-block h-2 w-2 rounded-full ${
-                                row.fresh ? 'bg-[color:var(--up)]' : 'bg-muted-foreground/40'
-                              }`}
-                              title={row.fresh ? 'Real-time' : 'Stale / no recent tick'}
-                            />
-                            <span className="sr-only">{row.fresh ? 'Real-time, ' : 'Stale, '}</span>
-                            {row.pair.underlying}
-                          </div>
-                        </TableCell>
-                        <TableCell>{row.pair.exchange}</TableCell>
-                        <TableCell>
-                          <Badge variant="outline" className="font-normal">
-                            {row.pair.type === 'near-next' ? 'Next' : 'Third'}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap">
-                          <div className="text-xs text-muted-foreground">
-                            {row.pair.near.expiry}
-                          </div>
-                          {fmt(row.near?.bid)} / {fmt(row.near?.ask)}
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap">
-                          <div className="text-xs text-muted-foreground">{row.pair.far.expiry}</div>
-                          {fmt(row.far?.bid)} / {fmt(row.far?.ask)}
-                        </TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {fmt(row.bestCredit)}
-                        </TableCell>
-                        <TableCell className={`text-right tabular-nums font-semibold ${pctColor}`}>
-                          {row.spreadPct == null
-                            ? '—'
-                            : `${row.spreadPct > 0 ? '+' : ''}${row.spreadPct.toFixed(2)}%`}
-                        </TableCell>
-                        <TableCell className="text-xs">
-                          {row.direction ? directionLabel(row.direction) : '—'}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={!row.hasData}
-                            onClick={() => openTrade(row)}
-                          >
-                            Trade
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    )
-                  })
-                )}
-              </TableBody>
-            </Table>
-||||||| base
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base flex items-center gap-2">
-            Opportunities
-            <span className="text-sm font-normal text-muted-foreground">
-              {visibleRows.length} of {pairs.length} pairs
-              {generatedAt ? ` · universe ${new Date(generatedAt).toLocaleTimeString()}` : ''}
-            </span>
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          {universeError ? (
-            <div className="text-sm text-destructive py-8 text-center">{universeError}</div>
-          ) : loading ? (
-            <div className="text-sm text-muted-foreground py-8 text-center">
-              Loading futures universe…
-            </div>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="w-10">#</TableHead>
-                  <TableHead>Underlying</TableHead>
-                  <TableHead>Exch</TableHead>
-                  <TableHead>Type</TableHead>
-                  <TableHead>Near (bid/ask)</TableHead>
-                  <TableHead>Far (bid/ask)</TableHead>
-                  <TableHead className="text-right">Net</TableHead>
-                  <TableHead className="text-right">Spread %</TableHead>
-                  <TableHead>Direction</TableHead>
-                  <TableHead className="text-right">Trade</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {visibleRows.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={10} className="text-center text-muted-foreground py-8">
-                      No pairs match the current filters (or no live quotes yet).
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  visibleRows.map((row, idx) => {
-                    const pctColor =
-                      row.spreadPct == null
-                        ? ''
-                        : row.spreadPct > 0
-                          ? 'text-emerald-600'
-                          : 'text-red-600'
-                    return (
-                      <TableRow key={row.pair.id}>
-                        <TableCell className="text-muted-foreground">{idx + 1}</TableCell>
-                        <TableCell className="font-medium">
-                          <div className="flex items-center gap-1.5">
-                            <span
-                              className={`inline-block h-2 w-2 rounded-full ${
-                                row.fresh ? 'bg-emerald-500' : 'bg-muted-foreground/40'
-                              }`}
-                              title={row.fresh ? 'Live' : 'Stale / no recent tick'}
-                            />
-                            {row.pair.underlying}
-                          </div>
-                        </TableCell>
-                        <TableCell>{row.pair.exchange}</TableCell>
-                        <TableCell>
-                          <Badge variant="outline" className="font-normal">
-                            {row.pair.type === 'near-next' ? 'Next' : 'Third'}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap">
-                          <div className="text-xs text-muted-foreground">
-                            {row.pair.near.expiry}
-                          </div>
-                          {fmt(row.near?.bid)} / {fmt(row.near?.ask)}
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap">
-                          <div className="text-xs text-muted-foreground">{row.pair.far.expiry}</div>
-                          {fmt(row.far?.bid)} / {fmt(row.far?.ask)}
-                        </TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {fmt(row.bestCredit)}
-                        </TableCell>
-                        <TableCell className={`text-right tabular-nums font-semibold ${pctColor}`}>
-                          {row.spreadPct == null ? '—' : `${row.spreadPct.toFixed(2)}%`}
-                        </TableCell>
-                        <TableCell className="text-xs">
-                          {row.direction ? directionLabel(row.direction) : '—'}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={!row.hasData}
-                            onClick={() => openTrade(row)}
-                          >
-                            Trade
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    )
-                  })
-                )}
-              </TableBody>
-            </Table>
-=======
           <span className="hidden font-mono text-xs text-text-2 md:inline">{meta}</span>
           {!wide && (
             <Sheet open={filtersOpen} onOpenChange={setFiltersOpen}>
@@ -778,7 +540,6 @@ export default function Arbitrage() {
                 <div className="flex flex-col gap-4 px-4 pb-4">{filterControls}</div>
               </SheetContent>
             </Sheet>
->>>>>>> theirs
           )}
         </div>
 
@@ -957,20 +718,32 @@ export default function Arbitrage() {
 }
 
 function spreadTone(row: SpreadRow): string {
-  return row.spreadPct == null ? 'text-text-3' : row.spreadPct > 0 ? 'text-profit' : 'text-loss'
+  // SUDARSHAN T3b (M1.18): nothing gained or lost at 0, and a gain carries its sign.
+  if (row.spreadPct == null) return 'text-text-3'
+  if (row.spreadPct === 0) return ''
+  return row.spreadPct > 0 ? 'text-profit' : 'text-loss'
 }
 
 function spreadText(row: SpreadRow): string {
-  return row.spreadPct == null ? '--' : `${row.spreadPct.toFixed(2)}%`
+  return row.spreadPct == null
+    ? '--'
+    : `${row.spreadPct > 0 ? '+' : ''}${row.spreadPct.toFixed(2)}%`
 }
 
-/** Whether a pair's legs ticked lately: the profit dot when live, text 3 when stale. */
+/**
+ * Whether a pair's legs ticked lately: the profit dot while they do, text 3 when stale.
+ * SUDARSHAN T3b (M1.18): said in a word too, "Real-time" and never "Live".
+ */
 function FreshDot({ fresh }: { fresh: boolean }) {
   return (
-    <span
-      className={`inline-block size-1.5 shrink-0 rounded-full ${fresh ? 'bg-profit' : 'bg-text-3'}`}
-      title={fresh ? 'Live' : 'Stale / no recent tick'}
-    />
+    <>
+      <span
+        aria-hidden="true"
+        className={`inline-block size-1.5 shrink-0 rounded-full ${fresh ? 'bg-profit' : 'bg-text-3'}`}
+        title={fresh ? 'Real-time' : 'Stale / no recent tick'}
+      />
+      <span className="sr-only">{fresh ? 'Real-time, ' : 'Stale, '}</span>
+    </>
   )
 }
 
@@ -1136,7 +909,11 @@ function PairItem({ row, onTrade }: { row: SpreadRow; onTrade: (row: SpreadRow) 
   )
 }
 
-/** The feed's state as a tag: the first of REST fallback, Live, Authenticating and Connecting that holds. */
+/**
+ * The feed's state as a tag: the first of REST fallback, Connected, Authenticating and
+ * Connecting that holds. SUDARSHAN T3b (M1.18): connected, not "Live", which names the trading
+ * mode; each row's mark says whether its ticks are arriving.
+ */
 function FeedState({
   fallback,
   authenticated,
@@ -1147,7 +924,7 @@ function FeedState({
   connected: boolean
 }) {
   if (fallback) return <FeedTag dot="bg-warning">REST fallback (after-hours)</FeedTag>
-  if (authenticated) return <FeedTag dot="bg-profit">Live</FeedTag>
+  if (authenticated) return <FeedTag dot="bg-profit">Connected</FeedTag>
   if (connected) return <FeedTag dot="bg-text-2">Authenticating…</FeedTag>
   return <FeedTag dot="bg-text-3">Connecting…</FeedTag>
 }

@@ -7,12 +7,8 @@ import { SignInFrame, SignInSplit } from '@/components/sign-in/SignInFrame'
 import { ACTION, LEAD, STATUS_CODE, STATUS_TITLE } from '@/components/sign-in/signInStyles'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-<<<<<<< ours
 import { useAuthStore } from '@/stores/authStore'
-||||||| base
-=======
 import { cn } from '@/lib/utils'
->>>>>>> theirs
 import { showToast } from '@/utils/toast'
 
 export default function ServerError() {

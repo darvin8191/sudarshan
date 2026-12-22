@@ -95,15 +95,6 @@ function formatCandleTime(candle: CandleData): string {
 
 export default function OIProfile() {
   const { mode, appMode } = useThemeStore()
-<<<<<<< ours
-  const { toolsFnoExchanges, defaultToolsFnoExchange, defaultUnderlyings } = useSupportedExchanges()
-  const isAnalyzer = appMode === 'analyzer'
-  const isDark = mode === 'dark'
-||||||| base
-  const { toolsFnoExchanges, defaultToolsFnoExchange, defaultUnderlyings } = useSupportedExchanges()
-  const isAnalyzer = appMode === 'analyzer'
-  const isDark = mode === 'dark' || isAnalyzer
-=======
   const { toolsFnoExchanges, defaultToolsFnoExchange, defaultUnderlyings, isCrypto } =
     useSupportedExchanges()
   // Indian exchanges group the price scale the Indian way and count open
@@ -112,7 +103,6 @@ export default function OIProfile() {
   // From 768 the three panes sit side by side; a phone shows one at a time
   const wide = useMediaQuery(TABLET_UP_QUERY)
   const [phonePane, setPhonePane] = useState('futures')
->>>>>>> theirs
 
   const [selectedExchange, setSelectedExchange] = useState(defaultToolsFnoExchange)
   const [underlyings, setUnderlyings] = useState<string[]>(

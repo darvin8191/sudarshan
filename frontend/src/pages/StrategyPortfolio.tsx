@@ -596,104 +596,6 @@ export default function StrategyPortfolio() {
   }
 
   return (
-<<<<<<< ours
-    <div className="space-y-4 py-6">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => navigate('/strategybuilder')}
-            className="mt-1"
-          >
-            <ArrowLeft className="mr-1.5 h-3.5 w-3.5" />
-            Back
-          </Button>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-2xl font-bold">Strategy Portfolio</h1>
-              {streamingState === 'streaming' && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                  {/* SUDARSHAN M1.21 (T4): a still mark beside the word, never a pinging one,
-                      and never "Live" for the feed (the word PnLTab uses for the same state). */}
-                  <span className="inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                  Streaming
-                </span>
-              )}
-              {streamingState === 'paused' && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">
-                  <Radio className="h-2.5 w-2.5" />
-                  Paused
-                </span>
-              )}
-              {streamingState === 'fallback' && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-sky-700 dark:text-sky-400">
-                  <Wifi className="h-2.5 w-2.5" />
-                  Polling
-                </span>
-              )}
-              {streamingState === 'connecting' && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                  <WifiOff className="h-2.5 w-2.5" />
-                  Connecting
-                </span>
-              )}
-            </div>
-            <p className="text-sm text-muted-foreground">
-              Saved strategies across your two watchlists.
-            </p>
-          </div>
-        </div>
-||||||| base
-    <div className="space-y-4 py-6">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => navigate('/strategybuilder')}
-            className="mt-1"
-          >
-            <ArrowLeft className="mr-1.5 h-3.5 w-3.5" />
-            Back
-          </Button>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-2xl font-bold">Strategy Portfolio</h1>
-              {streamingState === 'streaming' && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                  <span className="relative flex h-1.5 w-1.5">
-                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-                    <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                  </span>
-                  Live
-                </span>
-              )}
-              {streamingState === 'paused' && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">
-                  <Radio className="h-2.5 w-2.5" />
-                  Paused
-                </span>
-              )}
-              {streamingState === 'fallback' && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-sky-700 dark:text-sky-400">
-                  <Wifi className="h-2.5 w-2.5" />
-                  Polling
-                </span>
-              )}
-              {streamingState === 'connecting' && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                  <WifiOff className="h-2.5 w-2.5" />
-                  Connecting
-                </span>
-              )}
-            </div>
-            <p className="text-sm text-muted-foreground">
-              Saved strategies across your two watchlists.
-            </p>
-          </div>
-        </div>
-=======
     <div data-page-flush className="flex min-w-0 max-w-full flex-col">
       {/* The top bar carries the page name; the heading stays for assistive tech. */}
       <h1 className="sr-only">Strategy Portfolio</h1>
@@ -714,7 +616,8 @@ export default function StrategyPortfolio() {
         {streamingState === 'streaming' && (
           <span className={FEED_TAG}>
             <span aria-hidden="true" className="size-1.5 rounded-full bg-profit" />
-            Live
+            {/* SUDARSHAN: never "Live" for the feed, the word PnLTab uses for the same state. */}
+            Streaming
           </span>
         )}
         {streamingState === 'paused' && (
@@ -731,11 +634,10 @@ export default function StrategyPortfolio() {
         )}
         {streamingState === 'connecting' && (
           <span className={FEED_TAG}>
-            <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-text-3" />
+            <span aria-hidden="true" className="size-1.5 rounded-full bg-text-3" />
             Connecting
           </span>
         )}
->>>>>>> theirs
       </div>
 
       <Tabs value={tab} onValueChange={(v) => setTab(v as Watchlist)} className="gap-0">

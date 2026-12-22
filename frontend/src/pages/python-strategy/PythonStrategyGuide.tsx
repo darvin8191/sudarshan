@@ -111,115 +111,6 @@ export default function PythonStrategyGuide() {
         <div className="flex gap-4">
           <StepNumber>4</StepNumber>
           <div>
-<<<<<<< ours
-            <p className="font-medium mb-3">Worked Examples</p>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm border-collapse">
-                <thead>
-                  <tr className="border-b">
-                    <th className="text-left py-2 pr-3 font-medium">Scenario</th>
-                    <th className="text-left py-2 pr-3 font-medium">Exchange</th>
-                    <th className="text-left py-2 font-medium">Strategy Behavior</th>
-                  </tr>
-                </thead>
-                <tbody className="text-muted-foreground">
-                  <tr className="border-b">
-                    <td className="py-2 pr-3" rowSpan={3}>
-                      <strong>14-Apr-2026</strong>
-                      <br />
-                      <span className="text-xs">Ambedkar Jayanti</span>
-                    </td>
-                    <td className="py-2 pr-3">NSE / BSE / NFO</td>
-                    <td className="py-2">Closed all day. Strategies paused at 00:01 IST</td>
-                  </tr>
-                  <tr className="border-b">
-                    <td className="py-2 pr-3">MCX</td>
-                    <td className="py-2">
-                      Open 17:00&ndash;23:55. MCX strategies auto-start at 17:00
-                    </td>
-                  </tr>
-                  <tr className="border-b">
-                    <td className="py-2 pr-3">CRYPTO</td>
-                    <td className="py-2">Unaffected (24/7)</td>
-                  </tr>
-                  <tr className="border-b">
-                    <td className="py-2 pr-3" rowSpan={3}>
-                      <strong>8-Nov-2026</strong>
-                      <br />
-                      <span className="text-xs">Sunday Diwali Muhurat</span>
-                    </td>
-                    <td className="py-2 pr-3">NSE / BSE / MCX</td>
-                    <td className="py-2">
-                      SPECIAL_SESSION 14:20&ndash;15:30 (NFO to 15:40). Runs only inside that
-                      window, despite being Sunday
-                    </td>
-                  </tr>
-                  <tr className="border-b">
-                    <td className="py-2 pr-3">MCX</td>
-                    <td className="py-2">SPECIAL_SESSION 14:20&ndash;15:30</td>
-                  </tr>
-                  <tr className="border-b">
-                    <td className="py-2 pr-3">CRYPTO</td>
-                    <td className="py-2">Unaffected (24/7)</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-||||||| base
-            <p className="font-medium mb-3">Worked Examples</p>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm border-collapse">
-                <thead>
-                  <tr className="border-b">
-                    <th className="text-left py-2 pr-3 font-medium">Scenario</th>
-                    <th className="text-left py-2 pr-3 font-medium">Exchange</th>
-                    <th className="text-left py-2 font-medium">Strategy Behavior</th>
-                  </tr>
-                </thead>
-                <tbody className="text-muted-foreground">
-                  <tr className="border-b">
-                    <td className="py-2 pr-3" rowSpan={3}>
-                      <strong>14-Apr-2026</strong>
-                      <br />
-                      <span className="text-xs">Ambedkar Jayanti</span>
-                    </td>
-                    <td className="py-2 pr-3">NSE / BSE / NFO</td>
-                    <td className="py-2">Closed all day. Strategies paused at 00:01 IST</td>
-                  </tr>
-                  <tr className="border-b">
-                    <td className="py-2 pr-3">MCX</td>
-                    <td className="py-2">
-                      Open 17:00&ndash;23:55. MCX strategies auto-start at 17:00
-                    </td>
-                  </tr>
-                  <tr className="border-b">
-                    <td className="py-2 pr-3">CRYPTO</td>
-                    <td className="py-2">Unaffected (24/7)</td>
-                  </tr>
-                  <tr className="border-b">
-                    <td className="py-2 pr-3" rowSpan={3}>
-                      <strong>8-Nov-2026</strong>
-                      <br />
-                      <span className="text-xs">Sunday Diwali Muhurat</span>
-                    </td>
-                    <td className="py-2 pr-3">NSE / BSE / NFO</td>
-                    <td className="py-2">
-                      SPECIAL_SESSION 14:20&ndash;15:30 (NFO to 15:40). Runs only inside that
-                      window, despite being Sunday
-                    </td>
-                  </tr>
-                  <tr className="border-b">
-                    <td className="py-2 pr-3">MCX</td>
-                    <td className="py-2">SPECIAL_SESSION 14:20&ndash;15:30</td>
-                  </tr>
-                  <tr className="border-b">
-                    <td className="py-2 pr-3">CRYPTO</td>
-                    <td className="py-2">Unaffected (24/7)</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-=======
             <p className="font-medium">Upload and configure</p>
             <p className="text-sm text-text-2">
               On the{' '}
@@ -229,7 +120,6 @@ export default function PythonStrategyGuide() {
               page, click <strong>Add Strategy</strong>. Pick a name, select the exchange (NSE / MCX
               / CRYPTO / etc.), and add any custom parameters as environment variables.
             </p>
->>>>>>> theirs
           </div>
         </div>
         <div className="flex gap-4">

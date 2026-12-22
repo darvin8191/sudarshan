@@ -579,63 +579,6 @@ export default function IVChart() {
               <span className="text-loss font-mono">{getLatestValue('PE', 'iv')}</span>
             </div>
           </div>
-<<<<<<< ours
-
-          {/* Info bar */}
-          {chartData && (
-            <div className="flex flex-wrap items-center gap-x-6 gap-y-1 mb-4 text-sm">
-              <div>
-                <span className="text-muted-foreground">ATM Strike: </span>
-                <span className="font-medium">{chartData.atm_strike}</span>
-              </div>
-              <div>
-                <span className="text-muted-foreground">LTP: </span>
-                <span className="font-medium">{chartData.underlying_ltp?.toFixed(2)}</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="inline-block h-2.5 w-2.5 rounded-full bg-[color:var(--up)]" />
-                <span className="text-muted-foreground">CE: </span>
-                <span className="font-medium">{chartData.ce_symbol}</span>
-                <span className="text-[color:var(--up)] font-medium ml-1">
-                  {getLatestValue('CE', 'iv')}
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="inline-block h-2.5 w-2.5 rounded-full bg-[color:var(--down)]" />
-                <span className="text-muted-foreground">PE: </span>
-                <span className="font-medium">{chartData.pe_symbol}</span>
-                <span className="text-[color:var(--down)] font-medium ml-1">
-                  {getLatestValue('PE', 'iv')}
-                </span>
-||||||| base
-
-          {/* Info bar */}
-          {chartData && (
-            <div className="flex flex-wrap items-center gap-x-6 gap-y-1 mb-4 text-sm">
-              <div>
-                <span className="text-muted-foreground">ATM Strike: </span>
-                <span className="font-medium">{chartData.atm_strike}</span>
-              </div>
-              <div>
-                <span className="text-muted-foreground">LTP: </span>
-                <span className="font-medium">{chartData.underlying_ltp?.toFixed(2)}</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="inline-block h-2.5 w-2.5 rounded-full bg-green-500" />
-                <span className="text-muted-foreground">CE: </span>
-                <span className="font-medium">{chartData.ce_symbol}</span>
-                <span className="text-green-600 dark:text-green-400 font-medium ml-1">
-                  {getLatestValue('CE', 'iv')}
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="inline-block h-2.5 w-2.5 rounded-full bg-red-500" />
-                <span className="text-muted-foreground">PE: </span>
-                <span className="font-medium">{chartData.pe_symbol}</span>
-                <span className="text-red-600 dark:text-red-400 font-medium ml-1">
-                  {getLatestValue('PE', 'iv')}
-                </span>
-=======
         )}
       </div>
 
@@ -659,119 +602,7 @@ export default function IVChart() {
                   </span>
                 </div>
                 <div ref={refCallbacks[`${metric}-ce`]} className={CHART_HOST} />
->>>>>>> theirs
               </div>
-<<<<<<< ours
-            </div>
-          )}
-
-          {/* Metric tabs */}
-          <Tabs value={activeTab} onValueChange={handleTabChange}>
-            <TabsList className="grid w-full max-w-md grid-cols-5">
-              {METRICS.map((m) => (
-                <TabsTrigger key={m} value={m}>
-                  {METRIC_CONFIG[m].label}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
-
-          {/* Chart panels — all 10 rendered, only active tab visible */}
-          <div className="mt-4">
-            {METRICS.map((metric) => (
-              <div
-                key={metric}
-                className={activeTab !== metric ? 'h-0 overflow-hidden pointer-events-none' : ''}
-              >
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {/* CE chart */}
-                  <div>
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-sm font-medium text-[color:var(--up)]">
-                        {chartData?.ce_symbol || 'CE'} {METRIC_CONFIG[metric].label}
-                      </span>
-                      <span className="text-sm tabular-nums text-muted-foreground">
-                        {getLatestValue('CE', metric)}
-                      </span>
-                    </div>
-                    <div
-                      ref={refCallbacks[`${metric}-ce`]}
-                      className="relative w-full rounded-lg border border-border/50"
-                      style={{ height: CHART_HEIGHT }}
-                    />
-                  </div>
-                  {/* PE chart */}
-                  <div>
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-sm font-medium text-[color:var(--down)]">
-                        {chartData?.pe_symbol || 'PE'} {METRIC_CONFIG[metric].label}
-                      </span>
-                      <span className="text-sm tabular-nums text-muted-foreground">
-                        {getLatestValue('PE', metric)}
-                      </span>
-                    </div>
-                    <div
-                      ref={refCallbacks[`${metric}-pe`]}
-                      className="relative w-full rounded-lg border border-border/50"
-                      style={{ height: CHART_HEIGHT }}
-                    />
-                  </div>
-||||||| base
-            </div>
-          )}
-
-          {/* Metric tabs */}
-          <Tabs value={activeTab} onValueChange={handleTabChange}>
-            <TabsList className="grid w-full max-w-md grid-cols-5">
-              {METRICS.map((m) => (
-                <TabsTrigger key={m} value={m}>
-                  {METRIC_CONFIG[m].label}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
-
-          {/* Chart panels — all 10 rendered, only active tab visible */}
-          <div className="mt-4">
-            {METRICS.map((metric) => (
-              <div
-                key={metric}
-                className={activeTab !== metric ? 'h-0 overflow-hidden pointer-events-none' : ''}
-              >
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {/* CE chart */}
-                  <div>
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-sm font-medium text-green-600 dark:text-green-400">
-                        {chartData?.ce_symbol || 'CE'} {METRIC_CONFIG[metric].label}
-                      </span>
-                      <span className="text-sm tabular-nums text-muted-foreground">
-                        {getLatestValue('CE', metric)}
-                      </span>
-                    </div>
-                    <div
-                      ref={refCallbacks[`${metric}-ce`]}
-                      className="relative w-full rounded-lg border border-border/50"
-                      style={{ height: CHART_HEIGHT }}
-                    />
-                  </div>
-                  {/* PE chart */}
-                  <div>
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-sm font-medium text-red-600 dark:text-red-400">
-                        {chartData?.pe_symbol || 'PE'} {METRIC_CONFIG[metric].label}
-                      </span>
-                      <span className="text-sm tabular-nums text-muted-foreground">
-                        {getLatestValue('PE', metric)}
-                      </span>
-                    </div>
-                    <div
-                      ref={refCallbacks[`${metric}-pe`]}
-                      className="relative w-full rounded-lg border border-border/50"
-                      style={{ height: CHART_HEIGHT }}
-                    />
-                  </div>
-=======
               {/* PE chart */}
               <div className="min-w-0">
                 <div className="border-line flex min-h-10 items-center justify-between gap-3 border-b px-3 py-2 [--tw-border-style:var(--rule-style)] xl:px-4">
@@ -781,7 +612,6 @@ export default function IVChart() {
                   <span className="text-foreground shrink-0 font-mono text-base leading-5">
                     {getLatestValue('PE', metric)}
                   </span>
->>>>>>> theirs
                 </div>
                 <div ref={refCallbacks[`${metric}-pe`]} className={CHART_HOST} />
               </div>

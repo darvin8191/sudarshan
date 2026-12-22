@@ -195,10 +195,6 @@ function signedINR(value: number): string {
   return value > 0 ? `+${formatINR(value)}` : formatINR(value)
 }
 
-function pnlTone(value: number): string {
-  return value > 0 ? 'text-[color:var(--up)]' : value < 0 ? 'text-[color:var(--down)]' : ''
-}
-
 export default function CustomStraddle() {
   const { mode, appMode } = useThemeStore()
   const {
@@ -745,125 +741,6 @@ export default function CustomStraddle() {
           Qty: <span className="font-mono font-medium text-foreground">{lotSize * numLots}</span>
         </div>
 
-<<<<<<< ours
-          {/* Summary bar */}
-          {summary && latestPoint && (
-            <div className="flex flex-wrap items-center gap-x-6 gap-y-1 mb-4 text-sm">
-              <div>
-                <span className="text-muted-foreground">P&L </span>
-                <span className={`font-semibold ${pnlTone(summary.total_pnl)}`}>
-                  {signedINR(summary.total_pnl)}
-                </span>
-              </div>
-              <div>
-                <span className="text-muted-foreground">Adjustments </span>
-                <span className="font-medium">{summary.total_adjustments}</span>
-              </div>
-              <div>
-                <span className="text-muted-foreground">Max </span>
-                <span className={`font-medium ${pnlTone(summary.max_pnl)}`}>
-                  {signedINR(summary.max_pnl)}
-                </span>
-              </div>
-              <div>
-                <span className="text-muted-foreground">Min </span>
-                <span className={`font-medium ${pnlTone(summary.min_pnl)}`}>
-                  {signedINR(summary.min_pnl)}
-                </span>
-              </div>
-              <div>
-                <span className="text-muted-foreground">Spot </span>
-                <span className="font-medium">{latestPoint.spot.toFixed(2)}</span>
-              </div>
-              <div>
-                <span className="text-muted-foreground">Entry Strike </span>
-                <span className="font-medium">{latestPoint.entry_strike}</span>
-              </div>
-            </div>
-          )}
-
-          {/* Chart */}
-          <div className="relative">
-            {/* The engine tracks this box's size itself, so it needs a real height. */}
-            <div
-              ref={chartContainerRef}
-              className="relative w-full overflow-hidden rounded-lg border border-border/50"
-              style={{ height: CHART_HEIGHT }}
-            />
-            {/* Filled and placed from the crosshair; hidden until a bar is hovered. */}
-            <div
-              ref={tooltipRef}
-              data-testid="straddle-pnl-tooltip"
-              className="pointer-events-none absolute z-10 hidden whitespace-nowrap rounded-md border border-border bg-popover/95 px-3 py-2 font-mono text-xs leading-relaxed text-popover-foreground shadow-sm"
-            />
-            {isLoading && (
-              <div className="absolute inset-0 flex items-center justify-center bg-background/60 rounded-lg">
-                <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <div className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                  Running simulation...
-                </div>
-              </div>
-            )}
-          </div>
-||||||| base
-          {/* Summary bar */}
-          {summary && latestPoint && (
-            <div className="flex flex-wrap items-center gap-x-6 gap-y-1 mb-4 text-sm">
-              <div>
-                <span className="text-muted-foreground">P&L </span>
-                <span
-                  className={`font-semibold ${summary.total_pnl >= 0 ? 'text-green-500' : 'text-red-500'}`}
-                >
-                  {formatINR(summary.total_pnl)}
-                </span>
-              </div>
-              <div>
-                <span className="text-muted-foreground">Adjustments </span>
-                <span className="font-medium">{summary.total_adjustments}</span>
-              </div>
-              <div>
-                <span className="text-muted-foreground">Max </span>
-                <span className="font-medium text-green-500">{formatINR(summary.max_pnl)}</span>
-              </div>
-              <div>
-                <span className="text-muted-foreground">Min </span>
-                <span className="font-medium text-red-500">{formatINR(summary.min_pnl)}</span>
-              </div>
-              <div>
-                <span className="text-muted-foreground">Spot </span>
-                <span className="font-medium">{latestPoint.spot.toFixed(2)}</span>
-              </div>
-              <div>
-                <span className="text-muted-foreground">Entry Strike </span>
-                <span className="font-medium">{latestPoint.entry_strike}</span>
-              </div>
-            </div>
-          )}
-
-          {/* Chart */}
-          <div className="relative">
-            {/* The engine tracks this box's size itself, so it needs a real height. */}
-            <div
-              ref={chartContainerRef}
-              className="relative w-full overflow-hidden rounded-lg border border-border/50"
-              style={{ height: CHART_HEIGHT }}
-            />
-            {/* Filled and placed from the crosshair; hidden until a bar is hovered. */}
-            <div
-              ref={tooltipRef}
-              data-testid="straddle-pnl-tooltip"
-              className="pointer-events-none absolute z-10 hidden whitespace-nowrap rounded-md border border-border bg-popover/95 px-3 py-2 font-mono text-xs leading-relaxed text-popover-foreground shadow-sm"
-            />
-            {isLoading && (
-              <div className="absolute inset-0 flex items-center justify-center bg-background/60 rounded-lg">
-                <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <div className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                  Running simulation...
-                </div>
-              </div>
-            )}
-          </div>
-=======
         {/* Starts the second band on a tablet */}
         <div aria-hidden="true" className="hidden md:order-1 md:block md:basis-full xl:hidden" />
 
@@ -923,18 +800,17 @@ export default function CustomStraddle() {
           items={[
             {
               label: 'P&L',
-              value: formatINR(summary.total_pnl),
+              value: signedINR(summary.total_pnl),
               tone: summary.total_pnl >= 0 ? 'text-profit' : 'text-loss',
             },
             { label: 'Adjustments', value: summary.total_adjustments },
-            { label: 'Max', value: formatINR(summary.max_pnl), tone: signTone(summary.max_pnl) },
-            { label: 'Min', value: formatINR(summary.min_pnl), tone: signTone(summary.min_pnl) },
+            { label: 'Max', value: signedINR(summary.max_pnl), tone: signTone(summary.max_pnl) },
+            { label: 'Min', value: signedINR(summary.min_pnl), tone: signTone(summary.min_pnl) },
             { label: 'Spot', value: latestPoint.spot.toFixed(2) },
             { label: 'Entry Strike', value: latestPoint.entry_strike },
           ]}
         />
       )}
->>>>>>> theirs
 
       {/* The series toggles sit in the chart panel's header */}
       <PanelHeader className="justify-start gap-x-1 py-1 md:py-1.5">
@@ -1039,38 +915,6 @@ function strikeText(trade: TradeEntry): string {
 /** One trade on a phone: type and strike with Cumulative, the time with Leg P&L, then the prices. */
 function TradeItem({ trade }: { trade: TradeEntry }) {
   const { date, time } = formatIST(trade.time)
-<<<<<<< ours
-  const typeColor =
-    trade.type === 'ENTRY'
-      ? 'text-blue-500'
-      : trade.type === 'ADJUSTMENT'
-        ? 'text-[color:var(--warning-text)]'
-        : 'text-purple-500'
-
-  const pnlColor = pnlTone(trade.leg_pnl)
-  const cumColor = pnlTone(trade.cumulative_pnl)
-
-  const strikeDisplay =
-    trade.type === 'ADJUSTMENT' && trade.old_strike
-      ? `${trade.old_strike} -> ${trade.strike}`
-      : `${trade.strike}`
-||||||| base
-  const typeColor =
-    trade.type === 'ENTRY'
-      ? 'text-blue-500'
-      : trade.type === 'ADJUSTMENT'
-        ? 'text-amber-500'
-        : 'text-purple-500'
-
-  const pnlColor = trade.leg_pnl > 0 ? 'text-green-500' : trade.leg_pnl < 0 ? 'text-red-500' : ''
-  const cumColor =
-    trade.cumulative_pnl > 0 ? 'text-green-500' : trade.cumulative_pnl < 0 ? 'text-red-500' : ''
-
-  const strikeDisplay =
-    trade.type === 'ADJUSTMENT' && trade.old_strike
-      ? `${trade.old_strike} -> ${trade.strike}`
-      : `${trade.strike}`
-=======
   return (
     <li
       className={`flex flex-col gap-1.5 border-b border-grid py-3 text-sm last:border-b-0 ${INSET}`}
@@ -1083,7 +927,7 @@ function TradeItem({ trade }: { trade: TradeEntry }) {
         <span className="text-text-2">
           Cumulative{' '}
           <span className={`font-mono ${signTone(trade.cumulative_pnl)}`}>
-            {formatINR(trade.cumulative_pnl)}
+            {signedINR(trade.cumulative_pnl)}
           </span>
         </span>
       </div>
@@ -1096,7 +940,7 @@ function TradeItem({ trade }: { trade: TradeEntry }) {
           <span
             className={`font-mono ${trade.type === 'ENTRY' ? 'text-text-3' : signTone(trade.leg_pnl)}`}
           >
-            {trade.type === 'ENTRY' ? '-' : formatINR(trade.leg_pnl)}
+            {trade.type === 'ENTRY' ? '-' : signedINR(trade.leg_pnl)}
           </span>
         </span>
       </div>
@@ -1120,7 +964,6 @@ function TradeItem({ trade }: { trade: TradeEntry }) {
     </li>
   )
 }
->>>>>>> theirs
 
 function TradeRow({ trade }: { trade: TradeEntry }) {
   const { date, time } = formatIST(trade.time)
@@ -1133,25 +976,6 @@ function TradeRow({ trade }: { trade: TradeEntry }) {
       <td className="font-mono text-text-2">
         {date} {time}
       </td>
-<<<<<<< ours
-      <td className={`py-2 pr-4 font-medium ${typeColor}`}>{trade.type}</td>
-      <td className="py-2 pr-4 text-right font-mono">{strikeDisplay}</td>
-      <td className="py-2 pr-4 text-right font-mono">{trade.ce_price.toFixed(2)}</td>
-      <td className="py-2 pr-4 text-right font-mono">{trade.pe_price.toFixed(2)}</td>
-      <td className="py-2 pr-4 text-right font-mono">{trade.straddle.toFixed(2)}</td>
-      <td className="py-2 pr-4 text-right font-mono">{trade.spot.toFixed(2)}</td>
-      <td className={`py-2 pr-4 text-right font-mono ${pnlColor}`}>
-        {trade.type === 'ENTRY' ? '-' : signedINR(trade.leg_pnl)}
-||||||| base
-      <td className={`py-2 pr-4 font-medium ${typeColor}`}>{trade.type}</td>
-      <td className="py-2 pr-4 text-right font-mono">{strikeDisplay}</td>
-      <td className="py-2 pr-4 text-right font-mono">{trade.ce_price.toFixed(2)}</td>
-      <td className="py-2 pr-4 text-right font-mono">{trade.pe_price.toFixed(2)}</td>
-      <td className="py-2 pr-4 text-right font-mono">{trade.straddle.toFixed(2)}</td>
-      <td className="py-2 pr-4 text-right font-mono">{trade.spot.toFixed(2)}</td>
-      <td className={`py-2 pr-4 text-right font-mono ${pnlColor}`}>
-        {trade.type === 'ENTRY' ? '-' : formatINR(trade.leg_pnl)}
-=======
       <td>
         <TypeTag type={trade.type} />
       </td>
@@ -1163,18 +987,11 @@ function TradeRow({ trade }: { trade: TradeEntry }) {
       <td
         className={`text-right font-mono ${trade.type === 'ENTRY' ? 'text-text-3' : signTone(trade.leg_pnl)}`}
       >
-        {trade.type === 'ENTRY' ? '-' : formatINR(trade.leg_pnl)}
->>>>>>> theirs
+        {trade.type === 'ENTRY' ? '-' : signedINR(trade.leg_pnl)}
       </td>
-<<<<<<< ours
-      <td className={`py-2 text-right font-mono ${cumColor}`}>{signedINR(trade.cumulative_pnl)}</td>
-||||||| base
-      <td className={`py-2 text-right font-mono ${cumColor}`}>{formatINR(trade.cumulative_pnl)}</td>
-=======
       <td className={`text-right font-mono ${signTone(trade.cumulative_pnl)}`}>
-        {formatINR(trade.cumulative_pnl)}
+        {signedINR(trade.cumulative_pnl)}
       </td>
->>>>>>> theirs
     </tr>
   )
 }

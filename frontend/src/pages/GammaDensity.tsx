@@ -66,14 +66,6 @@ export default function GammaDensity() {
     defaultToolsFnoExchange: defaultFnoExchange,
     defaultUnderlyings,
   } = useSupportedExchanges()
-<<<<<<< ours
-  const isAnalyzer = appMode === 'analyzer'
-  const isDark = mode === 'dark'
-||||||| base
-  const isAnalyzer = appMode === 'analyzer'
-  const isDark = mode === 'dark' || isAnalyzer
-=======
->>>>>>> theirs
 
   const [selectedExchange, setSelectedExchange] = useState(defaultFnoExchange)
   const [underlyings, setUnderlyings] = useState<string[]>(
@@ -199,54 +191,8 @@ export default function GammaDensity() {
     return () => window.clearInterval(id)
   }, [autoRefresh, selectedExpiry, fetchData])
 
-<<<<<<< ours
-  const themeColors = useMemo(
-    () => ({
-      bg: 'rgba(0,0,0,0)',
-      text: isDark ? '#e0e0e0' : '#333333',
-      grid: isDark
-        ? isAnalyzer
-          ? 'rgba(180,160,255,0.1)'
-          : 'rgba(255,255,255,0.08)'
-        : 'rgba(0,0,0,0.08)',
-      density: '#f59e0b', // amber — Γ×OI line
-      densityFill: 'rgba(245,158,11,0.12)',
-      convexity: '#067A45', // SUDARSHAN T3b: the D look's up, for the convexity bell
-      convexityFill: 'rgba(34,197,94,0.14)',
-      spot: isDark ? '#60a5fa' : '#2563eb',
-      band: isDark ? 'rgba(96,165,250,0.10)' : 'rgba(37,99,235,0.07)',
-      hoverBg: isDark ? (isAnalyzer ? '#2d2545' : '#1e293b') : '#ffffff',
-      hoverFont: isDark ? '#e0e0e0' : '#333333',
-      hoverBorder: isDark ? (isAnalyzer ? '#7c3aed' : '#475569') : '#e2e8f0',
-    }),
-    [isDark, isAnalyzer]
-  )
-||||||| base
-  const themeColors = useMemo(
-    () => ({
-      bg: 'rgba(0,0,0,0)',
-      text: isDark ? '#e0e0e0' : '#333333',
-      grid: isDark
-        ? isAnalyzer
-          ? 'rgba(180,160,255,0.1)'
-          : 'rgba(255,255,255,0.08)'
-        : 'rgba(0,0,0,0.08)',
-      density: '#f59e0b', // amber — Γ×OI line
-      densityFill: 'rgba(245,158,11,0.12)',
-      convexity: '#22c55e', // green — convexity bell
-      convexityFill: 'rgba(34,197,94,0.14)',
-      spot: isDark ? '#60a5fa' : '#2563eb',
-      band: isDark ? 'rgba(96,165,250,0.10)' : 'rgba(37,99,235,0.07)',
-      hoverBg: isDark ? (isAnalyzer ? '#2d2545' : '#1e293b') : '#ffffff',
-      hoverFont: isDark ? '#e0e0e0' : '#333333',
-      hoverBorder: isDark ? (isAnalyzer ? '#7c3aed' : '#475569') : '#e2e8f0',
-    }),
-    [isDark, isAnalyzer]
-  )
-=======
   // The chart's colours, read from the theme tokens of the look that is on.
   const look = useMemo(() => plotLook(mode, appMode), [mode, appMode])
->>>>>>> theirs
 
   // Build one Plotly panel (Intraday or To Expiry)
   const buildPanel = useCallback(
@@ -517,69 +463,14 @@ export default function GammaDensity() {
           <ToolFigure
             label="Sigma Move"
             value={`±${formatNum(data?.sigma_move)}`}
-<<<<<<< ours
-            sub={`${formatNum(data?.dte_days, 1)}d to expiry`}
-          />
-          {/* SUDARSHAN T3b (M1.18): low and high in the down and up tokens; the labels name them. */}
-          <StatCard
-            label="1σ Low"
-            value={formatNum(data?.one_sigma_low, 0)}
-            valueClass="text-[color:var(--down)]"
-          />
-          <StatCard
-            label="1σ High"
-            value={formatNum(data?.one_sigma_high, 0)}
-            valueClass="text-[color:var(--up)]"
-||||||| base
-            sub={`${formatNum(data?.dte_days, 1)}d to expiry`}
-          />
-          <StatCard
-            label="1σ Low"
-            value={formatNum(data?.one_sigma_low, 0)}
-            valueClass="text-red-500"
-          />
-          <StatCard
-            label="1σ High"
-            value={formatNum(data?.one_sigma_high, 0)}
-            valueClass="text-green-500"
-=======
             caption={`${formatNum(data?.dte_days, 1)}d to expiry`}
->>>>>>> theirs
           />
-<<<<<<< ours
-          <StatCard
-            label="2σ Lower Tail"
-            value={formatNum(data?.two_sigma_low, 0)}
-            valueClass="text-[color:var(--down)]"
-          />
-          <StatCard
-            label="2σ Upper Tail"
-            value={formatNum(data?.two_sigma_high, 0)}
-            valueClass="text-[color:var(--up)]"
-          />
-          <StatCard label="DTE" value={formatNum(data?.dte_days, 1)} sub="days" />
-        </div>
-||||||| base
-          <StatCard
-            label="2σ Lower Tail"
-            value={formatNum(data?.two_sigma_low, 0)}
-            valueClass="text-red-500"
-          />
-          <StatCard
-            label="2σ Upper Tail"
-            value={formatNum(data?.two_sigma_high, 0)}
-            valueClass="text-green-500"
-          />
-          <StatCard label="DTE" value={formatNum(data?.dte_days, 1)} sub="days" />
-        </div>
-=======
           <ToolFigure label="1σ Low" value={formatNum(data?.one_sigma_low, 0)} />
           <ToolFigure label="1σ High" value={formatNum(data?.one_sigma_high, 0)} />
           <ToolFigure label="2σ Lower Tail" value={formatNum(data?.two_sigma_low, 0)} />
           <ToolFigure label="2σ Upper Tail" value={formatNum(data?.two_sigma_high, 0)} />
           <ToolFigure label="DTE" value={formatNum(data?.dte_days, 1)} caption="days" />
         </ToolFigureStrip>
->>>>>>> theirs
       )}
 
       {/* Charts: two panels side by side on a hairline from 1024 up. The rule's

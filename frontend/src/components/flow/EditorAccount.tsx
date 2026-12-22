@@ -1,9 +1,9 @@
 // components/flow/EditorAccount.tsx
 // The account end of the Flow editor's band: broker, mode plate, the Live and
-// Analyze switch, light or dark, and the profile menu. Presentational only:
-// the editor owns every handler and passes it in unchanged.
+// Analyze switch, and the profile menu. Presentational only: the editor owns
+// every handler and passes it in unchanged. SUDARSHAN is light only: no theme switch.
 
-import { BarChart3, BookOpen, LogOut, Moon, Sun, Zap } from 'lucide-react'
+import { BarChart3, BookOpen, LogOut, Zap } from 'lucide-react'
 import type { ComponentType } from 'react'
 import { MODE_PLATE } from '@/components/layout/AccountControls'
 import { Badge } from '@/components/ui/badge'
@@ -31,10 +31,8 @@ interface EditorAccountProps {
   broker?: string | null
   username?: string | null
   appMode: 'live' | 'analyzer'
-  mode: 'light' | 'dark'
   isTogglingMode: boolean
   onModeToggle: () => void
-  onThemeToggle: () => void
   profileMenuItems: ProfileMenuItem[]
   onNavigate: (href: string) => void
   onLogout: () => void
@@ -46,10 +44,8 @@ export function EditorAccount({
   broker,
   username,
   appMode,
-  mode,
   isTogglingMode,
   onModeToggle,
-  onThemeToggle,
   profileMenuItems,
   onNavigate,
   onLogout,
@@ -93,19 +89,6 @@ export function EditorAccount({
         ) : (
           <BarChart3 />
         )}
-      </Button>
-
-      {/* Theme Toggle */}
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        className={TABLET_HIT}
-        onClick={onThemeToggle}
-        disabled={appMode !== 'live'}
-        title={mode === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
-        aria-label={mode === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
-      >
-        {mode === 'light' ? <Sun /> : <Moon />}
       </Button>
 
       {/* Profile Dropdown */}

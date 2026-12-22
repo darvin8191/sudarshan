@@ -25,13 +25,9 @@ import {
 } from '@/components/ui/select'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useSupportedExchanges } from '@/hooks/useSupportedExchanges'
-<<<<<<< ours
-import { TradingViewNotice } from '@/sudarshan/automation/TradingViewNotice' // SUDARSHAN M12.1
-||||||| base
-=======
 import { readJsonReply } from '@/lib/jsonReply'
 import { cn } from '@/lib/utils'
->>>>>>> theirs
+import { TradingViewNotice } from '@/sudarshan/automation/TradingViewNotice' // SUDARSHAN M12.1
 import { showToast } from '@/utils/toast'
 
 interface SearchResult {

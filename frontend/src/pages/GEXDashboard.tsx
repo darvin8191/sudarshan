@@ -3,7 +3,6 @@ import type * as PlotlyTypes from 'plotly.js'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { type GEXDataResponse, gexApi } from '@/api/gex'
 import {
-  AutoToggle,
   BODY_ROW,
   ChartMessage,
   CONTROL,
@@ -78,14 +77,6 @@ function convertExpiryForAPI(expiry: string): string {
 export default function GEXDashboard() {
   const { mode, appMode } = useThemeStore()
   const { toolsFnoExchanges, defaultToolsFnoExchange, defaultUnderlyings } = useSupportedExchanges()
-<<<<<<< ours
-  const isAnalyzer = appMode === 'analyzer'
-  const isDark = mode === 'dark'
-||||||| base
-  const isAnalyzer = appMode === 'analyzer'
-  const isDark = mode === 'dark' || isAnalyzer
-=======
->>>>>>> theirs
 
   const [selectedExchange, setSelectedExchange] = useState(defaultToolsFnoExchange)
   const [underlyings, setUnderlyings] = useState<string[]>(
@@ -100,14 +91,10 @@ export default function GEXDashboard() {
   const [gexData, setGexData] = useState<GEXDataResponse | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [autoRefresh, setAutoRefresh] = useState(false)
-<<<<<<< ours
   // SUDARSHAN (M11.5, T6): when the figures on the page were read.
   const [updatedAt, setUpdatedAt] = useState<number | null>(null)
-||||||| base
-=======
   // Which chart a phone shows; from 768 both are on the page
   const [phoneChart, setPhoneChart] = useState('oi')
->>>>>>> theirs
   const requestIdRef = useRef(0)
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
@@ -227,54 +214,6 @@ export default function GEXDashboard() {
     }
   }, [autoRefresh, fetchGEXData, selectedExpiry])
 
-<<<<<<< ours
-  // Theme colors for Plotly
-  const themeColors = useMemo(
-    () => ({
-      bg: 'rgba(0,0,0,0)',
-      paper: 'rgba(0,0,0,0)',
-      text: isDark ? '#e0e0e0' : '#333333',
-      grid: isDark
-        ? isAnalyzer
-          ? 'rgba(180,160,255,0.1)'
-          : 'rgba(255,255,255,0.1)'
-        : 'rgba(0,0,0,0.08)',
-      // SUDARSHAN T3b (M1.18): the D look's up and down.
-      ceBar: '#067A45',
-      peBar: '#C3282E',
-      positiveGex: '#3b82f6',
-      negativeGex: '#f97316',
-      atmLine: isDark ? 'rgba(255,255,255,0.6)' : 'rgba(0,0,0,0.5)',
-      hoverBg: isDark ? (isAnalyzer ? '#2d2545' : '#1e293b') : '#ffffff',
-      hoverFont: isDark ? '#e0e0e0' : '#333333',
-      hoverBorder: isDark ? (isAnalyzer ? '#7c3aed' : '#475569') : '#e2e8f0',
-    }),
-    [isDark, isAnalyzer]
-  )
-||||||| base
-  // Theme colors for Plotly
-  const themeColors = useMemo(
-    () => ({
-      bg: 'rgba(0,0,0,0)',
-      paper: 'rgba(0,0,0,0)',
-      text: isDark ? '#e0e0e0' : '#333333',
-      grid: isDark
-        ? isAnalyzer
-          ? 'rgba(180,160,255,0.1)'
-          : 'rgba(255,255,255,0.1)'
-        : 'rgba(0,0,0,0.08)',
-      ceBar: '#22c55e',
-      peBar: '#ef4444',
-      positiveGex: '#3b82f6',
-      negativeGex: '#f97316',
-      atmLine: isDark ? 'rgba(255,255,255,0.6)' : 'rgba(0,0,0,0.5)',
-      hoverBg: isDark ? (isAnalyzer ? '#2d2545' : '#1e293b') : '#ffffff',
-      hoverFont: isDark ? '#e0e0e0' : '#333333',
-      hoverBorder: isDark ? (isAnalyzer ? '#7c3aed' : '#475569') : '#e2e8f0',
-    }),
-    [isDark, isAnalyzer]
-  )
-=======
   // Theme colors for Plotly: the app's tokens. Calls in profit and puts in loss,
   // as on the Option Chain; a net exposure's sign in info and warning, since it
   // is not money; the current strike in the accent.
@@ -292,7 +231,6 @@ export default function GEXDashboard() {
       atmLine: look.accent,
     }
   }, [mode, appMode])
->>>>>>> theirs
 
   // Plotly config
   const plotConfig: Partial<PlotlyTypes.Config> = useMemo(
@@ -581,140 +519,6 @@ export default function GEXDashboard() {
             >
               <span className="min-w-0 text-left leading-4 whitespace-normal [overflow-wrap:anywhere]">
                 {selectedUnderlying || 'Underlying'}
-<<<<<<< ours
-                <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent className="w-48 p-0" align="start">
-              <Command>
-                <CommandInput placeholder="Search underlying..." />
-                <CommandList>
-                  <CommandEmpty>No underlying found</CommandEmpty>
-                  <CommandGroup>
-                    {underlyings.map((u) => (
-                      <CommandItem
-                        key={u}
-                        value={u}
-                        onSelect={() => {
-                          setSelectedUnderlying(u)
-                          setUnderlyingOpen(false)
-                        }}
-                      >
-                        <Check
-                          className={`mr-2 h-4 w-4 ${selectedUnderlying === u ? 'opacity-100' : 'opacity-0'}`}
-                        />
-                        {u}
-                      </CommandItem>
-                    ))}
-                  </CommandGroup>
-                </CommandList>
-              </Command>
-            </PopoverContent>
-          </Popover>
-
-          {/* Expiry selector */}
-          <Select
-            value={selectedExpiry}
-            onValueChange={setSelectedExpiry}
-            disabled={expiries.length === 0}
-          >
-            <SelectTrigger className="w-[160px]">
-              <SelectValue placeholder="Expiry" />
-            </SelectTrigger>
-            <SelectContent>
-              {expiries.map((e) => (
-                <SelectItem key={e} value={e}>
-                  {e}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
-          {/* SUDARSHAN (M11.5, T6): the timer is off unless switched on, and says what it is */}
-          <TimedRefresh
-            id="timed-refresh"
-            everyMs={AUTO_REFRESH_INTERVAL}
-            on={autoRefresh}
-            onChange={setAutoRefresh}
-            updatedAt={gexData ? updatedAt : null}
-            disabled={!selectedExpiry}
-          />
-
-          {/* Refresh */}
-          <Button variant="outline" size="sm" onClick={fetchGEXData} disabled={isLoading}>
-            {isLoading ? 'Loading...' : 'Refresh'}
-          </Button>
-        </div>
-      </div>
-
-      {/* Info badges */}
-||||||| base
-                <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent className="w-48 p-0" align="start">
-              <Command>
-                <CommandInput placeholder="Search underlying..." />
-                <CommandList>
-                  <CommandEmpty>No underlying found</CommandEmpty>
-                  <CommandGroup>
-                    {underlyings.map((u) => (
-                      <CommandItem
-                        key={u}
-                        value={u}
-                        onSelect={() => {
-                          setSelectedUnderlying(u)
-                          setUnderlyingOpen(false)
-                        }}
-                      >
-                        <Check
-                          className={`mr-2 h-4 w-4 ${selectedUnderlying === u ? 'opacity-100' : 'opacity-0'}`}
-                        />
-                        {u}
-                      </CommandItem>
-                    ))}
-                  </CommandGroup>
-                </CommandList>
-              </Command>
-            </PopoverContent>
-          </Popover>
-
-          {/* Expiry selector */}
-          <Select
-            value={selectedExpiry}
-            onValueChange={setSelectedExpiry}
-            disabled={expiries.length === 0}
-          >
-            <SelectTrigger className="w-[160px]">
-              <SelectValue placeholder="Expiry" />
-            </SelectTrigger>
-            <SelectContent>
-              {expiries.map((e) => (
-                <SelectItem key={e} value={e}>
-                  {e}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
-          {/* Auto-refresh toggle */}
-          <Button
-            variant={autoRefresh ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setAutoRefresh(!autoRefresh)}
-          >
-            {autoRefresh ? 'Auto: ON' : 'Auto: OFF'}
-          </Button>
-
-          {/* Refresh */}
-          <Button variant="outline" size="sm" onClick={fetchGEXData} disabled={isLoading}>
-            {isLoading ? 'Loading...' : 'Refresh'}
-          </Button>
-        </div>
-      </div>
-
-      {/* Info badges */}
-=======
               </span>
               <ChevronsUpDown className="size-4 shrink-0 text-text-3" />
             </Button>
@@ -765,12 +569,17 @@ export default function GEXDashboard() {
           </SelectContent>
         </Select>
 
-        {/* Auto-refresh toggle */}
-        <AutoToggle
-          on={autoRefresh}
-          onClick={() => setAutoRefresh(!autoRefresh)}
-          className="col-start-2 md:ml-auto"
-        />
+        {/* SUDARSHAN (M11.5, T6): the timer is off unless switched on, and says what it is */}
+        <div className="col-span-full md:ml-auto">
+          <TimedRefresh
+            id="timed-refresh"
+            everyMs={AUTO_REFRESH_INTERVAL}
+            on={autoRefresh}
+            onChange={setAutoRefresh}
+            updatedAt={gexData ? updatedAt : null}
+            disabled={!selectedExpiry}
+          />
+        </div>
 
         {/* Refresh */}
         <Button onClick={fetchGEXData} disabled={isLoading} className={CONTROL}>
@@ -779,7 +588,6 @@ export default function GEXDashboard() {
       </ToolBand>
 
       {/* Readouts */}
->>>>>>> theirs
       {gexData && gexData.status === 'success' && (
         <StatStrip
           sentences
@@ -871,109 +679,6 @@ export default function GEXDashboard() {
 
       {/* Top Strikes Tables */}
       {gexData?.chain && gexData.chain.length > 0 && (
-<<<<<<< ours
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {/* Top Call OI */}
-          <Card>
-            <CardContent className="p-4">
-              <h3 className="font-semibold mb-3 text-sm">Top Call OI (Resistance)</h3>
-              <div className="space-y-1">
-                {topStrikes.topCallOI.map((item, idx) => (
-                  <div
-                    key={item.strike}
-                    className="flex justify-between text-sm py-1 border-b border-border/50 last:border-0"
-                  >
-                    <span className="text-muted-foreground">
-                      {idx + 1}. {item.strike}
-                    </span>
-                    <span className="font-medium text-[color:var(--down)]">
-                      {formatNumber(item.value)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Top Put OI */}
-          <Card>
-            <CardContent className="p-4">
-              <h3 className="font-semibold mb-3 text-sm">Top Put OI (Support)</h3>
-              <div className="space-y-1">
-                {topStrikes.topPutOI.map((item, idx) => (
-                  <div
-                    key={item.strike}
-                    className="flex justify-between text-sm py-1 border-b border-border/50 last:border-0"
-                  >
-                    <span className="text-muted-foreground">
-                      {idx + 1}. {item.strike}
-                    </span>
-                    <span className="font-medium text-[color:var(--up)]">
-                      {formatNumber(item.value)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Top Net GEX */}
-          <Card>
-            <CardContent className="p-4">
-              <h3 className="font-semibold mb-3 text-sm">Top Net GEX Strikes</h3>
-              <div className="space-y-1">
-                {topStrikes.topNetGex.map((item, idx) => (
-                  <div
-||||||| base
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {/* Top Call OI */}
-          <Card>
-            <CardContent className="p-4">
-              <h3 className="font-semibold mb-3 text-sm">Top Call OI (Resistance)</h3>
-              <div className="space-y-1">
-                {topStrikes.topCallOI.map((item, idx) => (
-                  <div
-                    key={item.strike}
-                    className="flex justify-between text-sm py-1 border-b border-border/50 last:border-0"
-                  >
-                    <span className="text-muted-foreground">
-                      {idx + 1}. {item.strike}
-                    </span>
-                    <span className="font-medium text-red-500">{formatNumber(item.value)}</span>
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Top Put OI */}
-          <Card>
-            <CardContent className="p-4">
-              <h3 className="font-semibold mb-3 text-sm">Top Put OI (Support)</h3>
-              <div className="space-y-1">
-                {topStrikes.topPutOI.map((item, idx) => (
-                  <div
-                    key={item.strike}
-                    className="flex justify-between text-sm py-1 border-b border-border/50 last:border-0"
-                  >
-                    <span className="text-muted-foreground">
-                      {idx + 1}. {item.strike}
-                    </span>
-                    <span className="font-medium text-green-500">{formatNumber(item.value)}</span>
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Top Net GEX */}
-          <Card>
-            <CardContent className="p-4">
-              <h3 className="font-semibold mb-3 text-sm">Top Net GEX Strikes</h3>
-              <div className="space-y-1">
-                {topStrikes.topNetGex.map((item, idx) => (
-                  <div
-=======
         <div className="grid grid-cols-1 md:grid-cols-3">
           {(
             [
@@ -990,7 +695,6 @@ export default function GEXDashboard() {
               <ol className={`py-1 ${INSET}`}>
                 {rows.map((item, idx) => (
                   <li
->>>>>>> theirs
                     key={item.strike}
                     className="flex h-8 items-center justify-between gap-3 border-b border-grid text-sm last:border-0"
                   >
@@ -1013,133 +717,6 @@ export default function GEXDashboard() {
 
       {/* GEX Data Table */}
       {gexData?.chain && gexData.chain.length > 0 && (
-<<<<<<< ours
-        <Card>
-          <CardContent className="p-4">
-            <h3 className="font-semibold mb-3 text-sm">GEX Table</h3>
-            <div className="overflow-x-auto max-h-[500px] overflow-y-auto">
-              <table className="w-full text-sm">
-                <thead className="sticky top-0 bg-background z-10">
-                  <tr className="border-b border-border">
-                    <th className="text-left py-2 px-3 font-medium text-muted-foreground">
-                      Strike
-                    </th>
-                    <th className="text-right py-2 px-3 font-medium text-muted-foreground">
-                      Call GEX
-                    </th>
-                    <th className="text-right py-2 px-3 font-medium text-muted-foreground">
-                      Put GEX
-                    </th>
-                    <th className="text-right py-2 px-3 font-medium text-muted-foreground">
-                      Net GEX
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {gexData.chain.map((item) => {
-                    const isATM = item.strike === gexData.atm_strike
-                    return (
-                      <tr
-                        key={item.strike}
-                        className={`border-b border-border/30 ${isATM ? 'bg-[color:var(--gold-tint)] font-semibold' : 'hover:bg-muted/50'}`}
-                      >
-                        <td className="py-1.5 px-3">
-                          {item.strike}
-                          {isATM && (
-                            <span className="ml-2 text-xs text-[color:var(--warning-text)]">
-                              ATM
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-1.5 px-3 text-right text-[color:var(--down)]">
-                          {item.ce_gex.toFixed(2)}
-                        </td>
-                        <td className="py-1.5 px-3 text-right text-[color:var(--up)]">
-                          {item.pe_gex.toFixed(2)}
-                        </td>
-                        <td
-                          className={`py-1.5 px-3 text-right font-medium ${item.net_gex >= 0 ? 'text-blue-500' : 'text-orange-500'}`}
-                        >
-                          {item.net_gex >= 0 ? '+' : ''}
-                          {item.net_gex.toFixed(2)}
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-                <tfoot className="sticky bottom-0 bg-background border-t-2 border-border">
-                  <tr className="font-semibold">
-                    <td className="py-2 px-3">Total</td>
-                    <td className="py-2 px-3 text-right text-[color:var(--down)]">
-                      {(gexData.total_ce_gex || 0).toFixed(2)}
-                    </td>
-                    <td className="py-2 px-3 text-right text-[color:var(--up)]">
-                      {(gexData.total_pe_gex || 0).toFixed(2)}
-                    </td>
-                    <td
-                      className={`py-2 px-3 text-right ${(gexData.total_net_gex || 0) >= 0 ? 'text-blue-500' : 'text-orange-500'}`}
-||||||| base
-        <Card>
-          <CardContent className="p-4">
-            <h3 className="font-semibold mb-3 text-sm">GEX Table</h3>
-            <div className="overflow-x-auto max-h-[500px] overflow-y-auto">
-              <table className="w-full text-sm">
-                <thead className="sticky top-0 bg-background z-10">
-                  <tr className="border-b border-border">
-                    <th className="text-left py-2 px-3 font-medium text-muted-foreground">
-                      Strike
-                    </th>
-                    <th className="text-right py-2 px-3 font-medium text-muted-foreground">
-                      Call GEX
-                    </th>
-                    <th className="text-right py-2 px-3 font-medium text-muted-foreground">
-                      Put GEX
-                    </th>
-                    <th className="text-right py-2 px-3 font-medium text-muted-foreground">
-                      Net GEX
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {gexData.chain.map((item) => {
-                    const isATM = item.strike === gexData.atm_strike
-                    return (
-                      <tr
-                        key={item.strike}
-                        className={`border-b border-border/30 ${isATM ? 'bg-yellow-500/10 font-semibold' : 'hover:bg-muted/50'}`}
-                      >
-                        <td className="py-1.5 px-3">
-                          {item.strike}
-                          {isATM && <span className="ml-2 text-xs text-yellow-500">ATM</span>}
-                        </td>
-                        <td className="py-1.5 px-3 text-right text-red-500">
-                          {item.ce_gex.toFixed(2)}
-                        </td>
-                        <td className="py-1.5 px-3 text-right text-green-500">
-                          {item.pe_gex.toFixed(2)}
-                        </td>
-                        <td
-                          className={`py-1.5 px-3 text-right font-medium ${item.net_gex >= 0 ? 'text-blue-500' : 'text-orange-500'}`}
-                        >
-                          {item.net_gex >= 0 ? '+' : ''}
-                          {item.net_gex.toFixed(2)}
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-                <tfoot className="sticky bottom-0 bg-background border-t-2 border-border">
-                  <tr className="font-semibold">
-                    <td className="py-2 px-3">Total</td>
-                    <td className="py-2 px-3 text-right text-red-500">
-                      {(gexData.total_ce_gex || 0).toFixed(2)}
-                    </td>
-                    <td className="py-2 px-3 text-right text-green-500">
-                      {(gexData.total_pe_gex || 0).toFixed(2)}
-                    </td>
-                    <td
-                      className={`py-2 px-3 text-right ${(gexData.total_net_gex || 0) >= 0 ? 'text-blue-500' : 'text-orange-500'}`}
-=======
         <section>
           <PanelHeader title={<h3>GEX Table</h3>} />
           <div className="max-h-[500px] overflow-auto">
@@ -1159,7 +736,6 @@ export default function GEXDashboard() {
                     <tr
                       key={item.strike}
                       className={`${BODY_ROW} font-mono ${isATM ? `${CURRENT_ROW} font-semibold` : 'hover:bg-raised'}`}
->>>>>>> theirs
                     >
                       <td>
                         {formatStrike(item.strike)}

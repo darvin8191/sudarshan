@@ -1,32 +1,6 @@
-<<<<<<< ours
-import {
-  Activity,
-  AlertTriangle,
-  BarChart3,
-  CheckCircle,
-  Download,
-  Eye,
-  Filter,
-  Users,
-} from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
-||||||| base
-import {
-  Activity,
-  AlertTriangle,
-  BarChart3,
-  CheckCircle,
-  Download,
-  Eye,
-  Filter,
-  Users,
-} from 'lucide-react'
-import { useEffect, useState } from 'react'
-=======
 import { Download, Eye, Funnel, Inbox } from 'lucide-react'
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { ActionTag, CELL, HEAD, LIST_ROWS, Missing } from '@/components/log-pages/parts'
->>>>>>> theirs
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -45,16 +19,12 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-<<<<<<< ours
-// SUDARSHAN: new sandbox requests appear as they happen (analyzer_update).
-import { useBookSync } from '@/sudarshan/books/useBookSync'
-||||||| base
-=======
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { PHONE_QUERY } from '@/lib/breakpoints'
 import { RULE } from '@/lib/classes'
 import { cn } from '@/lib/utils'
->>>>>>> theirs
+// SUDARSHAN: new sandbox requests appear as they happen (analyzer_update).
+import { useBookSync } from '@/sudarshan/books/useBookSync'
 
 interface ApiRequest {
   timestamp: string
@@ -197,21 +167,13 @@ export default function Analyzer() {
     fetchData()
   }, [])
 
-<<<<<<< ours
-  // SUDARSHAN: `quiet` re-reads in place, without the full-page spinner.
-  const fetchData = async (start?: string, end?: string, quiet = false) => {
-    if (!quiet) setIsLoading(true)
-||||||| base
-  const fetchData = async (start?: string, end?: string) => {
-    setIsLoading(true)
-=======
   // Only the newest request may fill the page: a slow first load answering
   // after a filter was applied would otherwise put the unfiltered list back.
+  // SUDARSHAN: `quiet` re-reads in place, without the full-page spinner.
   const dataRequest = useRef(0)
-  const fetchData = async (start?: string, end?: string) => {
+  const fetchData = async (start?: string, end?: string, quiet = false) => {
     const request = ++dataRequest.current
-    setIsLoading(true)
->>>>>>> theirs
+    if (!quiet) setIsLoading(true)
     try {
       const params = new URLSearchParams()
       if (start) params.append('start_date', start)
@@ -231,13 +193,7 @@ export default function Analyzer() {
       }
     } catch (_error) {
     } finally {
-<<<<<<< ours
-      if (!quiet) setIsLoading(false)
-||||||| base
-      setIsLoading(false)
-=======
       if (request === dataRequest.current) setIsLoading(false)
->>>>>>> theirs
     }
   }
 

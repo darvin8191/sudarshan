@@ -46,7 +46,6 @@ import { putCallRatio } from '@/lib/putCallRatio'
 import { serverSentence } from '@/lib/serverSentence'
 import {
   compactIndian,
-  formatDateTimeIst,
   formatIndian,
   formatRatio,
   formatStrike,
@@ -88,14 +87,6 @@ export default function OIRange() {
     defaultToolsFnoExchange: defaultFnoExchange,
     defaultUnderlyings,
   } = useSupportedExchanges()
-<<<<<<< ours
-  const isAnalyzer = appMode === 'analyzer'
-  const isDark = mode === 'dark'
-||||||| base
-  const isAnalyzer = appMode === 'analyzer'
-  const isDark = mode === 'dark' || isAnalyzer
-=======
->>>>>>> theirs
 
   const [selectedExchange, setSelectedExchange] = useState(defaultFnoExchange)
   const [underlyings, setUnderlyings] = useState<string[]>(
@@ -574,47 +565,17 @@ export default function OIRange() {
           </Button>
         }
       >
-        {/* Auto-refresh toggle (off by default) */}
-        <div className="flex min-h-11 items-center gap-2 md:ml-2 md:min-h-8">
-          <Switch
-            id="auto-refresh"
-            checked={autoRefresh}
-            onCheckedChange={setAutoRefresh}
-            disabled={!selectedExpiry}
-          />
-          <label
-            htmlFor="auto-refresh"
-            className="text-foreground cursor-pointer text-sm whitespace-nowrap"
-          >
-            Auto-refresh (1m)
-          </label>
-        </div>
+        {/* SUDARSHAN (M11.5, T6): the timer is off unless switched on, and says what it is */}
+        <TimedRefresh
+          id="auto-refresh"
+          everyMs={AUTO_REFRESH_MS}
+          on={autoRefresh}
+          onChange={setAutoRefresh}
+          updatedAt={lastUpdated ? lastUpdated.getTime() : null}
+          disabled={!selectedExpiry}
+        />
       </ToolControlBand>
 
-<<<<<<< ours
-          {/* SUDARSHAN (M11.5, T6): the timer is off unless switched on, and says what it is */}
-          <TimedRefresh
-            id="auto-refresh"
-            everyMs={AUTO_REFRESH_MS}
-            on={autoRefresh}
-            onChange={setAutoRefresh}
-            updatedAt={lastUpdated ? lastUpdated.getTime() : null}
-            disabled={!selectedExpiry}
-          />
-||||||| base
-          {/* Auto-refresh toggle (off by default) */}
-          <div className="flex items-center gap-2">
-            <Switch
-              id="auto-refresh"
-              checked={autoRefresh}
-              onCheckedChange={setAutoRefresh}
-              disabled={!selectedExpiry}
-            />
-            <label htmlFor="auto-refresh" className="text-sm whitespace-nowrap cursor-pointer">
-              Auto-refresh (1m)
-            </label>
-          </div>
-=======
       {/* Strike range controls */}
       <div className="border-line bg-surface grid grid-cols-2 items-end gap-x-3 gap-y-3 border-b px-3 py-2 [--tw-border-style:var(--rule-style)] md:flex md:flex-wrap md:items-center md:gap-x-6 md:gap-y-2 xl:px-4">
         {/* Min strike */}
@@ -652,7 +613,6 @@ export default function OIRange() {
               <Plus className="h-4 w-4" />
             </Button>
           </div>
->>>>>>> theirs
         </div>
 
         {/* Max strike */}
@@ -736,60 +696,6 @@ export default function OIRange() {
         <ToolFigureStrip>
           <ToolFigure joined label="Spot" value={formatIndian(oiData?.spot_price, 2)} />
           {oiData?.futures_price && (
-<<<<<<< ours
-            <Badge variant="secondary" className="text-sm px-3 py-1">
-              Futures: {oiData.futures_price.toFixed(1)}
-            </Badge>
-          )}
-          <Badge variant="secondary" className="text-sm px-3 py-1">
-            Lot Size: {oiData?.lot_size}
-          </Badge>
-          <Badge variant="secondary" className="text-sm px-3 py-1">
-            ATM: {oiData?.atm_strike}
-          </Badge>
-          <Badge variant="secondary" className="text-sm px-3 py-1">
-            Strikes in range: {visibleChain.length}
-          </Badge>
-          <Badge variant="secondary" className="text-sm px-3 py-1">
-            PCR (range): {rangeStats.pcr.toFixed(2)}
-          </Badge>
-          <Badge variant="secondary" className="text-sm px-3 py-1">
-            Total CE OI: {formatNumber(rangeStats.totalCe)}
-          </Badge>
-          <Badge variant="secondary" className="text-sm px-3 py-1">
-            Total PE OI: {formatNumber(rangeStats.totalPe)}
-          </Badge>
-        </div>
-||||||| base
-            <Badge variant="secondary" className="text-sm px-3 py-1">
-              Futures: {oiData.futures_price.toFixed(1)}
-            </Badge>
-          )}
-          <Badge variant="secondary" className="text-sm px-3 py-1">
-            Lot Size: {oiData?.lot_size}
-          </Badge>
-          <Badge variant="secondary" className="text-sm px-3 py-1">
-            ATM: {oiData?.atm_strike}
-          </Badge>
-          <Badge variant="secondary" className="text-sm px-3 py-1">
-            Strikes in range: {visibleChain.length}
-          </Badge>
-          <Badge variant="secondary" className="text-sm px-3 py-1">
-            PCR (range): {rangeStats.pcr.toFixed(2)}
-          </Badge>
-          <Badge variant="secondary" className="text-sm px-3 py-1">
-            Total CE OI: {formatNumber(rangeStats.totalCe)}
-          </Badge>
-          <Badge variant="secondary" className="text-sm px-3 py-1">
-            Total PE OI: {formatNumber(rangeStats.totalPe)}
-          </Badge>
-          {lastUpdated && (
-            <span className="text-xs text-muted-foreground ml-auto">
-              Last updated: {lastUpdated.toLocaleTimeString()}
-            </span>
-          )}
-        </div>
-=======
             <ToolFigure joined label="Futures" value={formatIndian(oiData.futures_price, 2)} />
           )}
           <ToolFigure joined label="Lot Size" value={formatIndian(oiData?.lot_size, 0)} />
@@ -799,7 +705,6 @@ export default function OIRange() {
           <ToolFigure joined label="Total CE OI" value={compactIndian(rangeStats.totalCe)} />
           <ToolFigure joined label="Total PE OI" value={compactIndian(rangeStats.totalPe)} />
         </ToolFigureStrip>
->>>>>>> theirs
       )}
 
       {/* Chart: Plotly sets the title in the panel's header, drawn here as a hairline.
@@ -811,11 +716,6 @@ export default function OIRange() {
         )}
         style={PLOT_MODEBAR_GLYPHS}
       >
-        {hasData && lastUpdated && (
-          <span className="text-text-3 absolute top-8 left-4 z-10 font-mono text-xs leading-4 whitespace-nowrap md:top-3 md:right-44 md:left-auto">
-            Last updated: {formatDateTimeIst(lastUpdated)} IST
-          </span>
-        )}
         {isLoading && !oiData ? (
           <ToolChartState loading>Loading OI data...</ToolChartState>
         ) : visibleChain.length > 0 ? (

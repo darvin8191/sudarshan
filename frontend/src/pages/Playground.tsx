@@ -4,25 +4,9 @@ import {
   Home,
   Key,
   LogOut,
-<<<<<<< ours
-  Menu,
-||||||| base
-  Menu,
-  Moon,
-=======
-  Moon,
   PanelLeft,
->>>>>>> theirs
   Plus,
   Send,
-<<<<<<< ours
-  Terminal,
-||||||| base
-  Sun,
-  Terminal,
-=======
-  Sun,
->>>>>>> theirs
   X,
   Zap,
 } from 'lucide-react'
@@ -656,32 +640,6 @@ export default function Playground() {
     </div>
   )
 
-<<<<<<< ours
-          <Button variant="ghost" size="sm" className="h-7 text-xs" asChild>
-            <Link to="/dashboard">
-              <Home className="h-3.5 w-3.5 mr-1.5" />
-              Dashboard
-            </Link>
-||||||| base
-          {/* Theme Toggle */}
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-8 w-8"
-            onClick={toggleMode}
-            disabled={appMode !== 'live'}
-            title={mode === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
-            aria-label={mode === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
-          >
-            {mode === 'light' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-          </Button>
-
-          <Button variant="ghost" size="sm" className="h-7 text-xs" asChild>
-            <Link to="/dashboard">
-              <Home className="h-3.5 w-3.5 mr-1.5" />
-              Dashboard
-            </Link>
-=======
   // Right: account controls
   const bandAccount = (
     <div
@@ -718,19 +676,6 @@ export default function Playground() {
         {isTogglingMode ? <Spinner /> : appMode === 'live' ? <Zap /> : <BarChart3 />}
       </Button>
 
-      {/* Theme Toggle */}
-      <Button
-        variant="ghost"
-        size="icon"
-        className="max-md:size-11 max-md:[&_svg:not([class*=size-])]:size-5"
-        onClick={toggleMode}
-        disabled={appMode !== 'live'}
-        title={mode === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
-        aria-label={mode === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
-      >
-        {mode === 'light' ? <Sun /> : <Moon />}
-      </Button>
-
       {/* Profile Dropdown */}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -743,7 +688,6 @@ export default function Playground() {
             <span className="flex size-7 items-center justify-center rounded-full bg-ink text-xs leading-4 font-semibold text-on-ink uppercase outline-brand outline-offset-2 group-hover:bg-ink/88 group-data-[state=open]:outline-2 max-md:size-9 max-md:text-sm">
               {user?.username?.[0]?.toUpperCase() || 'O'}
             </span>
->>>>>>> theirs
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-56">

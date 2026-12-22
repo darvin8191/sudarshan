@@ -1076,7 +1076,8 @@ export default function Historify() {
         const renamed: BulkAddRename[] = data.renamed ?? []
 
         let summary = `Added ${data.added} symbol${data.added === 1 ? '' : 's'}`
-        if (data.skipped > 0) summary += `, ${data.skipped} already in watchlist`
+        // SUDARSHAN M8.19
+        if (data.skipped > 0) summary += `, ${data.skipped} already in the download list`
         const renamedNote =
           renamed.length > 0
             ? `Added as: ${renamed.map((r) => `${r.from} as ${r.to}`).join(', ')}`
@@ -1804,52 +1805,6 @@ export default function Historify() {
     </div>
   )
 
-<<<<<<< ours
-            {/* Charts Link - navigates with first available symbol */}
-            <Link
-              to={
-                watchlist.length > 0
-                  ? `/historify/charts/${watchlist[0].symbol}?exchange=${watchlist[0].exchange}&interval=D`
-                  : groupedCatalog.length > 0
-                    ? `/historify/charts/${groupedCatalog[0].symbol}?exchange=${groupedCatalog[0].exchange}&interval=D`
-                    : '/historify/charts'
-              }
-            >
-              <Button variant="outline" size="sm">
-                <LineChart className="h-4 w-4 mr-1" />
-                <span className="hidden sm:inline">Charts</span>
-              </Button>
-            </Link>
-||||||| base
-            {/* Theme Toggle */}
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8"
-              onClick={toggleMode}
-              disabled={appMode !== 'live'}
-              title={mode === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
-              aria-label={mode === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
-            >
-              {mode === 'light' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </Button>
-
-            {/* Charts Link - navigates with first available symbol */}
-            <Link
-              to={
-                watchlist.length > 0
-                  ? `/historify/charts/${watchlist[0].symbol}?exchange=${watchlist[0].exchange}&interval=D`
-                  : groupedCatalog.length > 0
-                    ? `/historify/charts/${groupedCatalog[0].symbol}?exchange=${groupedCatalog[0].exchange}&interval=D`
-                    : '/historify/charts'
-              }
-            >
-              <Button variant="outline" size="sm">
-                <LineChart className="h-4 w-4 mr-1" />
-                <span className="hidden sm:inline">Charts</span>
-              </Button>
-            </Link>
-=======
   const watchlistTable = (
     <ScrollArea className="md:min-h-0 md:flex-1">
       <Table className="md:[&_td]:py-0.5">
@@ -1880,7 +1835,8 @@ export default function Historify() {
             <TableRow className="hover:bg-transparent">
               <TableCell colSpan={5} className="py-12 text-center text-text-2">
                 <Target className="mx-auto mb-3 size-6 text-text-3" />
-                <p className="text-sm font-medium text-foreground">No symbols in watchlist</p>
+                {/* SUDARSHAN M8.19 */}
+                <p className="text-sm font-medium text-foreground">No symbols in the download list</p>
                 <p className="mt-1 text-sm">Add symbols using the search above</p>
               </TableCell>
             </TableRow>
@@ -1943,8 +1899,8 @@ export default function Historify() {
                       size="icon-sm"
                       className="text-loss hover:text-loss max-md:size-11"
                       onClick={() => removeFromWatchlist(item.symbol, item.exchange)}
-                      title="Remove from watchlist"
-                      aria-label={`Remove ${item.symbol} from watchlist`}
+                      title="Remove from the download list" // SUDARSHAN M8.19
+                      aria-label={`Remove ${item.symbol} from the download list`} // SUDARSHAN M8.19
                     >
                       <X />
                     </Button>
@@ -1980,7 +1936,6 @@ export default function Historify() {
               {user.broker.toUpperCase()}
             </Badge>
           )}
->>>>>>> theirs
 
           {/* Mode Badge */}
           <Badge
@@ -2010,19 +1965,6 @@ export default function Historify() {
             ) : (
               <BarChart3 />
             )}
-          </Button>
-
-          {/* Theme Toggle */}
-          <Button
-            variant="ghost"
-            size="icon"
-            className="max-md:size-11"
-            onClick={toggleMode}
-            disabled={appMode !== 'live'}
-            title={mode === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
-            aria-label={mode === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
-          >
-            {mode === 'light' ? <Sun /> : <Moon />}
           </Button>
 
           {/* Dashboard Link */}
@@ -2143,36 +2085,6 @@ export default function Historify() {
           className="flex min-h-0 flex-1 flex-col gap-0"
         >
           {/* Tab Navigation - Scrollable on mobile */}
-<<<<<<< ours
-          <div className="border-b border-border px-4 overflow-x-auto">
-            <TabsList className="h-10 bg-transparent w-max min-w-full sm:w-auto">
-              <TabsTrigger
-                value="watchlist"
-                aria-label={DOWNLOAD_LIST} // SUDARSHAN M8.19: the phone shows a short label
-                className="gap-1.5 data-[state=active]:bg-muted"
-              >
-                <Target className="h-4 w-4" />
-                <span className="hidden sm:inline">{DOWNLOAD_LIST}</span>
-                <span className="sm:hidden">List</span>
-                {/* SUDARSHAN M8.19 */}
-                {watchlist.length > 0 && (
-                  <Badge variant="secondary" className="ml-1 h-5 min-w-5 text-xs">
-                    {watchlist.length}
-                  </Badge>
-                )}
-||||||| base
-          <div className="border-b border-border px-4 overflow-x-auto">
-            <TabsList className="h-10 bg-transparent w-max min-w-full sm:w-auto">
-              <TabsTrigger value="watchlist" className="gap-1.5 data-[state=active]:bg-muted">
-                <Target className="h-4 w-4" />
-                <span className="hidden sm:inline">Watchlist</span>
-                <span className="sm:hidden">Watch</span>
-                {watchlist.length > 0 && (
-                  <Badge variant="secondary" className="ml-1 h-5 min-w-5 text-xs">
-                    {watchlist.length}
-                  </Badge>
-                )}
-=======
           <div
             className={cn(
               'shrink-0 overflow-x-auto border-b border-line px-1 [scrollbar-width:none] xl:px-2',
@@ -2180,12 +2092,15 @@ export default function Historify() {
             )}
           >
             <TabsList className="h-10 w-max border-b-0 max-md:h-11">
-              <TabsTrigger value="watchlist" className="flex-none">
+              <TabsTrigger
+                value="watchlist"
+                aria-label={DOWNLOAD_LIST} // SUDARSHAN M8.19: the phone shows a short label
+                className="flex-none"
+              >
                 <Target />
-                <span className="hidden sm:inline">Watchlist</span>
-                <span className="sm:hidden">Watch</span>
+                <span className="hidden sm:inline">{DOWNLOAD_LIST}</span>
+                <span className="sm:hidden">List</span>
                 {watchlist.length > 0 && <Badge variant="count">{watchlist.length}</Badge>}
->>>>>>> theirs
               </TabsTrigger>
               <TabsTrigger value="scheduler" className="flex-none">
                 <RefreshCw />
@@ -2218,631 +2133,6 @@ export default function Historify() {
           {/* Tab Content */}
           <div className="min-h-0 flex-1 overflow-hidden">
             {/* Export/Import Tab */}
-<<<<<<< ours
-            <TabsContent value="catalog" className="h-full m-0 p-4 overflow-auto">
-              <div className="space-y-4">
-                {/* Quick Add Symbol */}
-                <Card>
-                  <CardContent className="p-4">
-                    <div className="flex flex-col sm:flex-row gap-3">
-                      <div className="flex-1 relative" ref={searchContainerRef}>
-                        <Input
-                          placeholder="Quick add symbol to the download list..." // SUDARSHAN M8.19
-                          value={newSymbol}
-                          onChange={(e) => setNewSymbol(e.target.value.toUpperCase())}
-                          className="h-9"
-                        />
-                        {showSearchResults && searchResults.length > 0 && (
-                          <div className="absolute top-full left-0 right-0 mt-1 bg-popover border border-border rounded-md shadow-lg z-50 max-h-60 overflow-auto">
-                            {searchResults.map((result) => (
-                              <div
-                                key={`${result.symbol}-${result.exchange}`}
-                                className="px-3 py-2 hover:bg-muted cursor-pointer"
-                                onClick={() => {
-                                  setNewSymbol(result.symbol)
-                                  setNewExchange(result.exchange)
-                                  setShowSearchResults(false)
-                                }}
-                              >
-                                <div className="font-medium">{result.symbol}</div>
-                                <div className="text-xs text-muted-foreground">
-                                  {result.name} - {result.exchange}
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                      <Select value={newExchange} onValueChange={setNewExchange}>
-                        <SelectTrigger className="w-full sm:w-28 h-9">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {exchanges.map((ex) => (
-                            <SelectItem key={ex} value={ex}>
-                              {ex}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <Button onClick={addToWatchlist} className="h-9" size="sm">
-                        <Plus className="h-4 w-4 mr-1" />
-                        Add to download list
-                        {/* SUDARSHAN M8.19 */}
-                      </Button>
-                      <Button
-                        variant="outline"
-                        onClick={() => setBulkAddDialogOpen(true)}
-                        className="h-9"
-                        size="sm"
-                      >
-                        <ListPlus className="h-4 w-4 mr-1" />
-                        Bulk
-                      </Button>
-                    </div>
-                  </CardContent>
-                </Card>
-
-                {/* Filters */}
-                <Card>
-                  <CardContent className="p-4">
-                    <div className="flex flex-col sm:flex-row gap-3">
-                      <div className="flex-1">
-                        <Input
-                          placeholder="Filter symbols..."
-                          value={catalogFilter.search}
-                          onChange={(e) =>
-                            setCatalogFilter((prev) => ({ ...prev, search: e.target.value }))
-                          }
-                          className="h-9"
-                        />
-                      </div>
-                      <Select
-                        value={catalogFilter.exchange || '__all__'}
-                        onValueChange={(v) =>
-                          setCatalogFilter((prev) => ({ ...prev, exchange: v }))
-                        }
-                      >
-                        <SelectTrigger className="w-full sm:w-32 h-9">
-                          <SelectValue placeholder="Exchange" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="__all__">All</SelectItem>
-                          {exchanges.map((ex) => (
-                            <SelectItem key={ex} value={ex}>
-                              {ex}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <Select
-                        value={catalogFilter.interval || '__all__'}
-                        onValueChange={(v) =>
-                          setCatalogFilter((prev) => ({ ...prev, interval: v }))
-                        }
-                      >
-                        <SelectTrigger
-                          className="w-full sm:w-32 h-9"
-                          title="Filter symbols that have this interval"
-                        >
-                          <SelectValue placeholder="Has Interval" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="__all__">All Intervals</SelectItem>
-                          {(historifyIntervals?.storage_intervals || ['1m', 'D']).map((int) => (
-                            <SelectItem key={int} value={int}>
-                              Has {int}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <div className="flex gap-2">
-                        {catalogSelectedSymbols.size > 0 && (
-                          <Button
-                            variant="destructive"
-                            size="sm"
-                            onClick={() => setBulkDeleteDialogOpen(true)}
-                            className="h-9"
-                          >
-                            <Trash2 className="h-4 w-4 mr-1" />
-                            Delete ({catalogSelectedSymbols.size})
-                          </Button>
-                        )}
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setExportDialogOpen(true)}
-                          disabled={catalog.length === 0}
-                          className="h-9"
-                        >
-                          <FileDown className="h-4 w-4 mr-1" />
-                          Export
-                        </Button>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setUploadDialogOpen(true)}
-                          className="h-9"
-                        >
-                          <Upload className="h-4 w-4 mr-1" />
-                          Import
-                        </Button>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-
-                {/* Catalog Table - Grouped by Symbol */}
-                <Card>
-                  <ScrollArea className="h-[calc(100vh-380px)]">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead className="w-10">
-                            <Checkbox
-                              checked={
-                                catalogSelectedSymbols.size === filteredGroupedCatalog.length &&
-                                filteredGroupedCatalog.length > 0
-                              }
-                              onCheckedChange={(checked) => {
-                                if (checked) {
-                                  setCatalogSelectedSymbols(
-                                    new Set(
-                                      filteredGroupedCatalog.map((c) => `${c.symbol}:${c.exchange}`)
-                                    )
-                                  )
-                                } else {
-                                  setCatalogSelectedSymbols(new Set())
-                                }
-                              }}
-                            />
-                          </TableHead>
-                          <TableHead>Symbol</TableHead>
-                          <TableHead className="hidden sm:table-cell">Exchange</TableHead>
-                          <TableHead>Available Intervals</TableHead>
-                          <TableHead className="text-right hidden sm:table-cell">
-                            Total Records
-                          </TableHead>
-                          <TableHead className="hidden md:table-cell">Date Range</TableHead>
-                          <TableHead className="w-20"></TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {filteredGroupedCatalog.length === 0 ? (
-                          <TableRow>
-                            <TableCell
-                              colSpan={7}
-                              className="text-center py-8 text-muted-foreground"
-                            >
-                              No data available. Add symbols to the download list and download data.
-                              {/* SUDARSHAN M8.19 */}
-                            </TableCell>
-                          </TableRow>
-                        ) : (
-                          filteredGroupedCatalog.map((item) => (
-                            <TableRow key={`${item.symbol}-${item.exchange}`}>
-                              <TableCell>
-                                <Checkbox
-                                  checked={catalogSelectedSymbols.has(
-                                    `${item.symbol}:${item.exchange}`
-                                  )}
-                                  onCheckedChange={() =>
-                                    toggleCatalogSymbol(item.symbol, item.exchange)
-                                  }
-                                />
-                              </TableCell>
-                              <TableCell className="font-medium">
-                                <div>
-                                  {item.symbol}
-                                  <span className="sm:hidden text-xs text-muted-foreground ml-1">
-                                    ({item.exchange})
-                                  </span>
-                                </div>
-                              </TableCell>
-                              <TableCell className="hidden sm:table-cell">
-                                <Badge variant="outline">{item.exchange}</Badge>
-                              </TableCell>
-                              <TableCell>
-                                <div className="flex flex-wrap gap-1">
-                                  {item.intervals.map((int) => (
-                                    <Badge
-                                      key={int.interval}
-                                      variant={
-                                        int.interval === '1m'
-                                          ? 'default'
-                                          : int.interval === 'D'
-                                            ? 'secondary'
-                                            : 'outline'
-                                      }
-                                      className="text-xs cursor-pointer hover:bg-primary/80"
-                                      title={`${int.record_count.toLocaleString()} records (${int.first_date} - ${int.last_date})`}
-                                      onClick={() => {
-                                        // Navigate to charts with this interval
-                                        window.location.href = `/historify/charts/${item.symbol}?exchange=${item.exchange}&interval=${int.interval}`
-                                      }}
-                                    >
-                                      {int.interval}
-                                      <span className="ml-1 opacity-70">
-                                        {int.record_count > 1000
-                                          ? `${Math.round(int.record_count / 1000)}k`
-                                          : int.record_count}
-                                      </span>
-                                    </Badge>
-                                  ))}
-                                </div>
-                              </TableCell>
-                              <TableCell className="text-right hidden sm:table-cell">
-                                {item.total_records.toLocaleString()}
-                              </TableCell>
-                              <TableCell className="hidden md:table-cell text-muted-foreground text-sm">
-                                {item.earliest_date} - {item.latest_date}
-                              </TableCell>
-                              <TableCell>
-                                <div className="flex gap-1">
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-7 w-7"
-                                    asChild
-                                    aria-label={`View ${item.symbol} chart`}
-                                  >
-                                    <Link
-                                      to={`/historify/charts/${item.symbol}?exchange=${item.exchange}&interval=${item.intervals[0]?.interval || 'D'}`}
-                                    >
-                                      <LineChart className="h-3.5 w-3.5" />
-                                    </Link>
-                                  </Button>
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-7 w-7 text-destructive hover:text-destructive"
-                                    onClick={() => {
-                                      setDeleteTarget({
-                                        symbol: item.symbol,
-                                        exchange: item.exchange,
-                                      })
-                                      setDeleteDialogOpen(true)
-                                    }}
-                                    aria-label={`Delete the data of ${item.symbol}`} // SUDARSHAN M8.19: it deletes data, not a list entry
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </Button>
-                                </div>
-                              </TableCell>
-                            </TableRow>
-                          ))
-                        )}
-                      </TableBody>
-                    </Table>
-                  </ScrollArea>
-                </Card>
-              </div>
-            </TabsContent>
-
-            {/* Watchlist Tab - Two Column Layout */}
-            <TabsContent value="watchlist" className="h-full m-0 p-4 overflow-auto">
-              {/* Add Symbol Row */}
-              <Card className="mb-4">
-                <CardContent className="p-4">
-                  <div className="flex flex-col sm:flex-row gap-3">
-                    <div className="flex-1 relative" ref={searchContainerRef}>
-                      <Input
-                        placeholder="Search symbol to add..."
-                        value={newSymbol}
-                        onChange={(e) => setNewSymbol(e.target.value.toUpperCase())}
-                        className="h-9"
-||||||| base
-            <TabsContent value="catalog" className="h-full m-0 p-4 overflow-auto">
-              <div className="space-y-4">
-                {/* Quick Add Symbol */}
-                <Card>
-                  <CardContent className="p-4">
-                    <div className="flex flex-col sm:flex-row gap-3">
-                      <div className="flex-1 relative" ref={searchContainerRef}>
-                        <Input
-                          placeholder="Quick add symbol to watchlist..."
-                          value={newSymbol}
-                          onChange={(e) => setNewSymbol(e.target.value.toUpperCase())}
-                          className="h-9"
-                        />
-                        {showSearchResults && searchResults.length > 0 && (
-                          <div className="absolute top-full left-0 right-0 mt-1 bg-popover border border-border rounded-md shadow-lg z-50 max-h-60 overflow-auto">
-                            {searchResults.map((result) => (
-                              <div
-                                key={`${result.symbol}-${result.exchange}`}
-                                className="px-3 py-2 hover:bg-muted cursor-pointer"
-                                onClick={() => {
-                                  setNewSymbol(result.symbol)
-                                  setNewExchange(result.exchange)
-                                  setShowSearchResults(false)
-                                }}
-                              >
-                                <div className="font-medium">{result.symbol}</div>
-                                <div className="text-xs text-muted-foreground">
-                                  {result.name} - {result.exchange}
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                      <Select value={newExchange} onValueChange={setNewExchange}>
-                        <SelectTrigger className="w-full sm:w-28 h-9">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {exchanges.map((ex) => (
-                            <SelectItem key={ex} value={ex}>
-                              {ex}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <Button onClick={addToWatchlist} className="h-9" size="sm">
-                        <Plus className="h-4 w-4 mr-1" />
-                        Add to Watchlist
-                      </Button>
-                      <Button
-                        variant="outline"
-                        onClick={() => setBulkAddDialogOpen(true)}
-                        className="h-9"
-                        size="sm"
-                      >
-                        <ListPlus className="h-4 w-4 mr-1" />
-                        Bulk
-                      </Button>
-                    </div>
-                  </CardContent>
-                </Card>
-
-                {/* Filters */}
-                <Card>
-                  <CardContent className="p-4">
-                    <div className="flex flex-col sm:flex-row gap-3">
-                      <div className="flex-1">
-                        <Input
-                          placeholder="Filter symbols..."
-                          value={catalogFilter.search}
-                          onChange={(e) =>
-                            setCatalogFilter((prev) => ({ ...prev, search: e.target.value }))
-                          }
-                          className="h-9"
-                        />
-                      </div>
-                      <Select
-                        value={catalogFilter.exchange || '__all__'}
-                        onValueChange={(v) =>
-                          setCatalogFilter((prev) => ({ ...prev, exchange: v }))
-                        }
-                      >
-                        <SelectTrigger className="w-full sm:w-32 h-9">
-                          <SelectValue placeholder="Exchange" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="__all__">All</SelectItem>
-                          {exchanges.map((ex) => (
-                            <SelectItem key={ex} value={ex}>
-                              {ex}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <Select
-                        value={catalogFilter.interval || '__all__'}
-                        onValueChange={(v) =>
-                          setCatalogFilter((prev) => ({ ...prev, interval: v }))
-                        }
-                      >
-                        <SelectTrigger
-                          className="w-full sm:w-32 h-9"
-                          title="Filter symbols that have this interval"
-                        >
-                          <SelectValue placeholder="Has Interval" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="__all__">All Intervals</SelectItem>
-                          {(historifyIntervals?.storage_intervals || ['1m', 'D']).map((int) => (
-                            <SelectItem key={int} value={int}>
-                              Has {int}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <div className="flex gap-2">
-                        {catalogSelectedSymbols.size > 0 && (
-                          <Button
-                            variant="destructive"
-                            size="sm"
-                            onClick={() => setBulkDeleteDialogOpen(true)}
-                            className="h-9"
-                          >
-                            <Trash2 className="h-4 w-4 mr-1" />
-                            Delete ({catalogSelectedSymbols.size})
-                          </Button>
-                        )}
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setExportDialogOpen(true)}
-                          disabled={catalog.length === 0}
-                          className="h-9"
-                        >
-                          <FileDown className="h-4 w-4 mr-1" />
-                          Export
-                        </Button>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setUploadDialogOpen(true)}
-                          className="h-9"
-                        >
-                          <Upload className="h-4 w-4 mr-1" />
-                          Import
-                        </Button>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-
-                {/* Catalog Table - Grouped by Symbol */}
-                <Card>
-                  <ScrollArea className="h-[calc(100vh-380px)]">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead className="w-10">
-                            <Checkbox
-                              checked={
-                                catalogSelectedSymbols.size === filteredGroupedCatalog.length &&
-                                filteredGroupedCatalog.length > 0
-                              }
-                              onCheckedChange={(checked) => {
-                                if (checked) {
-                                  setCatalogSelectedSymbols(
-                                    new Set(
-                                      filteredGroupedCatalog.map((c) => `${c.symbol}:${c.exchange}`)
-                                    )
-                                  )
-                                } else {
-                                  setCatalogSelectedSymbols(new Set())
-                                }
-                              }}
-                            />
-                          </TableHead>
-                          <TableHead>Symbol</TableHead>
-                          <TableHead className="hidden sm:table-cell">Exchange</TableHead>
-                          <TableHead>Available Intervals</TableHead>
-                          <TableHead className="text-right hidden sm:table-cell">
-                            Total Records
-                          </TableHead>
-                          <TableHead className="hidden md:table-cell">Date Range</TableHead>
-                          <TableHead className="w-20"></TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {filteredGroupedCatalog.length === 0 ? (
-                          <TableRow>
-                            <TableCell
-                              colSpan={7}
-                              className="text-center py-8 text-muted-foreground"
-                            >
-                              No data available. Add symbols to watchlist and download data.
-                            </TableCell>
-                          </TableRow>
-                        ) : (
-                          filteredGroupedCatalog.map((item) => (
-                            <TableRow key={`${item.symbol}-${item.exchange}`}>
-                              <TableCell>
-                                <Checkbox
-                                  checked={catalogSelectedSymbols.has(
-                                    `${item.symbol}:${item.exchange}`
-                                  )}
-                                  onCheckedChange={() =>
-                                    toggleCatalogSymbol(item.symbol, item.exchange)
-                                  }
-                                />
-                              </TableCell>
-                              <TableCell className="font-medium">
-                                <div>
-                                  {item.symbol}
-                                  <span className="sm:hidden text-xs text-muted-foreground ml-1">
-                                    ({item.exchange})
-                                  </span>
-                                </div>
-                              </TableCell>
-                              <TableCell className="hidden sm:table-cell">
-                                <Badge variant="outline">{item.exchange}</Badge>
-                              </TableCell>
-                              <TableCell>
-                                <div className="flex flex-wrap gap-1">
-                                  {item.intervals.map((int) => (
-                                    <Badge
-                                      key={int.interval}
-                                      variant={
-                                        int.interval === '1m'
-                                          ? 'default'
-                                          : int.interval === 'D'
-                                            ? 'secondary'
-                                            : 'outline'
-                                      }
-                                      className="text-xs cursor-pointer hover:bg-primary/80"
-                                      title={`${int.record_count.toLocaleString()} records (${int.first_date} - ${int.last_date})`}
-                                      onClick={() => {
-                                        // Navigate to charts with this interval
-                                        window.location.href = `/historify/charts/${item.symbol}?exchange=${item.exchange}&interval=${int.interval}`
-                                      }}
-                                    >
-                                      {int.interval}
-                                      <span className="ml-1 opacity-70">
-                                        {int.record_count > 1000
-                                          ? `${Math.round(int.record_count / 1000)}k`
-                                          : int.record_count}
-                                      </span>
-                                    </Badge>
-                                  ))}
-                                </div>
-                              </TableCell>
-                              <TableCell className="text-right hidden sm:table-cell">
-                                {item.total_records.toLocaleString()}
-                              </TableCell>
-                              <TableCell className="hidden md:table-cell text-muted-foreground text-sm">
-                                {item.earliest_date} - {item.latest_date}
-                              </TableCell>
-                              <TableCell>
-                                <div className="flex gap-1">
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-7 w-7"
-                                    asChild
-                                    aria-label={`View ${item.symbol} chart`}
-                                  >
-                                    <Link
-                                      to={`/historify/charts/${item.symbol}?exchange=${item.exchange}&interval=${item.intervals[0]?.interval || 'D'}`}
-                                    >
-                                      <LineChart className="h-3.5 w-3.5" />
-                                    </Link>
-                                  </Button>
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-7 w-7 text-destructive hover:text-destructive"
-                                    onClick={() => {
-                                      setDeleteTarget({
-                                        symbol: item.symbol,
-                                        exchange: item.exchange,
-                                      })
-                                      setDeleteDialogOpen(true)
-                                    }}
-                                    aria-label={`Delete ${item.symbol} from watchlist`}
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </Button>
-                                </div>
-                              </TableCell>
-                            </TableRow>
-                          ))
-                        )}
-                      </TableBody>
-                    </Table>
-                  </ScrollArea>
-                </Card>
-              </div>
-            </TabsContent>
-
-            {/* Watchlist Tab - Two Column Layout */}
-            <TabsContent value="watchlist" className="h-full m-0 p-4 overflow-auto">
-              {/* Add Symbol Row */}
-              <Card className="mb-4">
-                <CardContent className="p-4">
-                  <div className="flex flex-col sm:flex-row gap-3">
-                    <div className="flex-1 relative" ref={searchContainerRef}>
-                      <Input
-                        placeholder="Search symbol to add..."
-                        value={newSymbol}
-                        onChange={(e) => setNewSymbol(e.target.value.toUpperCase())}
-                        className="h-9"
-=======
             <TabsContent
               value="catalog"
               className="m-0 flex h-full min-h-0 flex-col overflow-auto md:overflow-hidden"
@@ -2853,7 +2143,7 @@ export default function Historify() {
                   <div className="relative md:w-[340px]" ref={searchContainerRef}>
                     <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-text-3" />
                     <Input
-                      placeholder="Quick add symbol to watchlist..."
+                      placeholder="Quick add symbol to the download list..." // SUDARSHAN M8.19
                       value={newSymbol}
                       onChange={(e) => setNewSymbol(e.target.value.toUpperCase())}
                       className="pl-8 max-md:h-11"
@@ -2866,7 +2156,6 @@ export default function Historify() {
                           setNewExchange(result.exchange)
                           setShowSearchResults(false)
                         }}
->>>>>>> theirs
                       />
                     )}
                   </div>
@@ -2885,7 +2174,8 @@ export default function Historify() {
                     </Select>
                     <Button onClick={addToWatchlist} className="max-md:h-11">
                       <Plus />
-                      Add to Watchlist
+                      Add to download list
+                      {/* SUDARSHAN M8.19 */}
                     </Button>
                     <Button
                       variant="outline"
@@ -3018,7 +2308,8 @@ export default function Historify() {
                     {filteredGroupedCatalog.length === 0 ? (
                       <TableRow className="hover:bg-transparent">
                         <TableCell colSpan={7} className="py-8 text-center text-text-2">
-                          No data available. Add symbols to watchlist and download data.
+                          No data available. Add symbols to the download list and download data.
+                          {/* SUDARSHAN M8.19 */}
                         </TableCell>
                       </TableRow>
                     ) : (
@@ -3120,7 +2411,7 @@ export default function Historify() {
                                     })
                                     setDeleteDialogOpen(true)
                                   }}
-                                  aria-label={`Delete ${item.symbol} from watchlist`}
+                                  aria-label={`Delete the data of ${item.symbol}`} // SUDARSHAN M8.19: it deletes data, not a list entry
                                 >
                                   <Trash2 />
                                 </Button>
@@ -3196,7 +2487,10 @@ export default function Historify() {
                   <div className="px-3 py-12 text-center text-text-2">
                     <DownloadCloud className="mx-auto mb-3 size-6 text-text-3" />
                     <p className="text-sm font-medium text-foreground">No download jobs yet</p>
-                    <p className="mt-1 text-sm">Start a download from the Watchlist tab</p>
+                    <p className="mt-1 text-sm">
+                      Start a download from the {DOWNLOAD_LIST} tab
+                      {/* SUDARSHAN M8.19 */}
+                    </p>
                   </div>
                 ) : (
                   <div className="divide-y divide-line md:grid md:grid-cols-[minmax(0,1fr)_11rem_10rem_auto] md:gap-x-4 xl:grid-cols-[minmax(0,17rem)_12rem_10rem_minmax(0,1fr)_auto] [&>*]:[--tw-border-style:var(--rule-style)]">
@@ -3235,7 +2529,7 @@ export default function Historify() {
                                 Job {job.id}
                               </span>
                               <Badge variant="outline" className="font-mono">
-                                {job.job_type}
+                                {downloadListWords(job.job_type) /* SUDARSHAN M8.19 */}
                               </Badge>
                             </div>
                             <div className="mt-0.5 font-mono text-xs leading-4 text-text-2">
@@ -3501,94 +2795,6 @@ export default function Historify() {
                           </Button>
                         </div>
                       </div>
-<<<<<<< ours
-                    </div>
-                  </CardHeader>
-                  <CardContent className="flex-1 p-0 overflow-hidden">
-                    <ScrollArea className="h-full">
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead className="w-10">
-                              <Checkbox
-                                checked={
-                                  watchlistSelectedSymbols.size === watchlist.length &&
-                                  watchlist.length > 0
-                                }
-                                onCheckedChange={(checked) => {
-                                  if (checked) {
-                                    setWatchlistSelectedSymbols(
-                                      new Set(watchlist.map((w) => `${w.symbol}:${w.exchange}`))
-                                    )
-                                  } else {
-                                    setWatchlistSelectedSymbols(new Set())
-                                  }
-                                }}
-                              />
-                            </TableHead>
-                            <TableHead>Symbol</TableHead>
-                            <TableHead className="hidden sm:table-cell">Exchange</TableHead>
-                            <TableHead className="hidden md:table-cell">Added</TableHead>
-                            <TableHead className="w-20 text-right">Actions</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {watchlist.length === 0 ? (
-                            <TableRow>
-                              <TableCell
-                                colSpan={5}
-                                className="text-center py-12 text-muted-foreground"
-                              >
-                                <Target className="h-12 w-12 mx-auto mb-4 opacity-50" />
-                                <p>No symbols in the download list</p>
-                                {/* SUDARSHAN M8.19 */}
-                                <p className="text-sm mt-1">Add symbols using the search above</p>
-                              </TableCell>
-                            </TableRow>
-||||||| base
-                    </div>
-                  </CardHeader>
-                  <CardContent className="flex-1 p-0 overflow-hidden">
-                    <ScrollArea className="h-full">
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead className="w-10">
-                              <Checkbox
-                                checked={
-                                  watchlistSelectedSymbols.size === watchlist.length &&
-                                  watchlist.length > 0
-                                }
-                                onCheckedChange={(checked) => {
-                                  if (checked) {
-                                    setWatchlistSelectedSymbols(
-                                      new Set(watchlist.map((w) => `${w.symbol}:${w.exchange}`))
-                                    )
-                                  } else {
-                                    setWatchlistSelectedSymbols(new Set())
-                                  }
-                                }}
-                              />
-                            </TableHead>
-                            <TableHead>Symbol</TableHead>
-                            <TableHead className="hidden sm:table-cell">Exchange</TableHead>
-                            <TableHead className="hidden md:table-cell">Added</TableHead>
-                            <TableHead className="w-20 text-right">Actions</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {watchlist.length === 0 ? (
-                            <TableRow>
-                              <TableCell
-                                colSpan={5}
-                                className="text-center py-12 text-muted-foreground"
-                              >
-                                <Target className="h-12 w-12 mx-auto mb-4 opacity-50" />
-                                <p>No symbols in watchlist</p>
-                                <p className="text-sm mt-1">Add symbols using the search above</p>
-                              </TableCell>
-                            </TableRow>
-=======
 
                       {/* Execution History (expandable) */}
                       {expandedSchedule === schedule.id && (
@@ -3599,7 +2805,6 @@ export default function Historify() {
                           {!scheduleExecutions[schedule.id] ||
                           scheduleExecutions[schedule.id].length === 0 ? (
                             <p className="text-sm text-text-2">No executions yet</p>
->>>>>>> theirs
                           ) : (
                             <>
                               {/* A phone lists each run: the time and status, then the counts and any error. */}
@@ -3609,251 +2814,12 @@ export default function Historify() {
                                   RULE
                                 )}
                               >
-<<<<<<< ours
-                                <TableCell>
-                                  <Checkbox
-                                    checked={watchlistSelectedSymbols.has(
-                                      `${item.symbol}:${item.exchange}`
-                                    )}
-                                    onCheckedChange={() => {
-                                      setWatchlistSelectedSymbols((prev) => {
-                                        const next = new Set(prev)
-                                        const key = `${item.symbol}:${item.exchange}`
-                                        if (next.has(key)) next.delete(key)
-                                        else next.add(key)
-                                        return next
-                                      })
-                                    }}
-                                  />
-                                </TableCell>
-                                <TableCell className="font-medium">
-                                  {item.symbol}
-                                  <span className="sm:hidden text-xs text-muted-foreground ml-1">
-                                    ({item.exchange})
-                                  </span>
-                                </TableCell>
-                                <TableCell className="hidden sm:table-cell">
-                                  <Badge variant="outline">{item.exchange}</Badge>
-                                </TableCell>
-                                <TableCell className="hidden md:table-cell text-muted-foreground text-sm">
-                                  {new Date(item.added_at).toLocaleDateString()}
-                                </TableCell>
-                                <TableCell>
-                                  <div className="flex items-center justify-end gap-1">
-                                    <Button
-                                      variant="ghost"
-                                      size="icon"
-                                      className="h-7 w-7"
-                                      asChild
-                                      title="View chart"
-                                      aria-label="View chart"
-                                    >
-                                      <Link
-                                        to={`/historify/charts/${item.symbol}?exchange=${item.exchange}&interval=D`}
-                                      >
-                                        <LineChart className="h-4 w-4" />
-                                      </Link>
-                                    </Button>
-                                    <Button
-                                      variant="ghost"
-                                      size="icon"
-                                      className="h-7 w-7 text-destructive hover:text-destructive"
-                                      onClick={() =>
-                                        removeFromWatchlist(item.symbol, item.exchange)
-                                      }
-                                      title="Remove from the download list" // SUDARSHAN M8.19
-                                      aria-label={`Remove ${item.symbol} from the download list`} // SUDARSHAN M8.19
-                                    >
-                                      <X className="h-4 w-4" />
-                                    </Button>
-                                  </div>
-                                </TableCell>
-                              </TableRow>
-                            ))
-                          )}
-                        </TableBody>
-                      </Table>
-                    </ScrollArea>
-                  </CardContent>
-                </Card>
-              </div>
-            </TabsContent>
-
-            {/* Download Jobs Tab */}
-            <TabsContent value="jobs" className="h-full m-0 p-4 overflow-auto">
-              <div className="space-y-4">
-                {/* Jobs List */}
-                <Card>
-                  <CardHeader className="pb-3">
-                    <div className="flex items-center justify-between">
-                      <CardTitle className="text-base">Download Jobs</CardTitle>
-                      <Button variant="outline" size="sm" onClick={loadJobs} disabled={jobsLoading}>
-                        <RefreshCw className={cn('h-4 w-4 mr-1', jobsLoading && 'animate-spin')} />
-                        Refresh
-                      </Button>
-                    </div>
-                  </CardHeader>
-                  <CardContent className="p-0">
-                    <ScrollArea className="h-[calc(100vh-280px)]">
-                      {jobs.length === 0 ? (
-                        <div className="text-center py-12 text-muted-foreground">
-                          <DownloadCloud className="h-12 w-12 mx-auto mb-4 opacity-50" />
-                          <p>No download jobs yet</p>
-                          <p className="text-sm mt-1">
-                            Start a download from the {DOWNLOAD_LIST} tab
-                            {/* SUDARSHAN M8.19 */}
-                          </p>
-                        </div>
-                      ) : (
-                        <div className="divide-y divide-border">
-                          {jobs.map((job) => {
-                            const progress = jobProgress[job.id]
-                            const percent =
-                              progress?.percent ||
-                              (job.total_symbols > 0
-                                ? Math.round((job.completed_symbols / job.total_symbols) * 100)
-                                : 0)
-
-                            return (
-                              <div key={job.id} className="p-4 hover:bg-muted/50 transition-colors">
-                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                                  <div className="flex-1 min-w-0">
-                                    <div className="flex items-center gap-2 mb-1">
-                                      <div
-                                        className={cn(
-                                          'w-2 h-2 rounded-full',
-                                          getJobStatusColor(job.status)
-                                        )}
-                                      />
-                                      <span className="font-medium truncate">Job {job.id}</span>
-                                      <Badge variant="outline" className="text-xs">
-                                        {downloadListWords(job.job_type) /* SUDARSHAN M8.19 */}
-                                      </Badge>
-||||||| base
-                                <TableCell>
-                                  <Checkbox
-                                    checked={watchlistSelectedSymbols.has(
-                                      `${item.symbol}:${item.exchange}`
-                                    )}
-                                    onCheckedChange={() => {
-                                      setWatchlistSelectedSymbols((prev) => {
-                                        const next = new Set(prev)
-                                        const key = `${item.symbol}:${item.exchange}`
-                                        if (next.has(key)) next.delete(key)
-                                        else next.add(key)
-                                        return next
-                                      })
-                                    }}
-                                  />
-                                </TableCell>
-                                <TableCell className="font-medium">
-                                  {item.symbol}
-                                  <span className="sm:hidden text-xs text-muted-foreground ml-1">
-                                    ({item.exchange})
-                                  </span>
-                                </TableCell>
-                                <TableCell className="hidden sm:table-cell">
-                                  <Badge variant="outline">{item.exchange}</Badge>
-                                </TableCell>
-                                <TableCell className="hidden md:table-cell text-muted-foreground text-sm">
-                                  {new Date(item.added_at).toLocaleDateString()}
-                                </TableCell>
-                                <TableCell>
-                                  <div className="flex items-center justify-end gap-1">
-                                    <Button
-                                      variant="ghost"
-                                      size="icon"
-                                      className="h-7 w-7"
-                                      asChild
-                                      title="View chart"
-                                      aria-label="View chart"
-                                    >
-                                      <Link
-                                        to={`/historify/charts/${item.symbol}?exchange=${item.exchange}&interval=D`}
-                                      >
-                                        <LineChart className="h-4 w-4" />
-                                      </Link>
-                                    </Button>
-                                    <Button
-                                      variant="ghost"
-                                      size="icon"
-                                      className="h-7 w-7 text-destructive hover:text-destructive"
-                                      onClick={() =>
-                                        removeFromWatchlist(item.symbol, item.exchange)
-                                      }
-                                      title="Remove from watchlist"
-                                      aria-label={`Remove ${item.symbol} from watchlist`}
-                                    >
-                                      <X className="h-4 w-4" />
-                                    </Button>
-                                  </div>
-                                </TableCell>
-                              </TableRow>
-                            ))
-                          )}
-                        </TableBody>
-                      </Table>
-                    </ScrollArea>
-                  </CardContent>
-                </Card>
-              </div>
-            </TabsContent>
-
-            {/* Download Jobs Tab */}
-            <TabsContent value="jobs" className="h-full m-0 p-4 overflow-auto">
-              <div className="space-y-4">
-                {/* Jobs List */}
-                <Card>
-                  <CardHeader className="pb-3">
-                    <div className="flex items-center justify-between">
-                      <CardTitle className="text-base">Download Jobs</CardTitle>
-                      <Button variant="outline" size="sm" onClick={loadJobs} disabled={jobsLoading}>
-                        <RefreshCw className={cn('h-4 w-4 mr-1', jobsLoading && 'animate-spin')} />
-                        Refresh
-                      </Button>
-                    </div>
-                  </CardHeader>
-                  <CardContent className="p-0">
-                    <ScrollArea className="h-[calc(100vh-280px)]">
-                      {jobs.length === 0 ? (
-                        <div className="text-center py-12 text-muted-foreground">
-                          <DownloadCloud className="h-12 w-12 mx-auto mb-4 opacity-50" />
-                          <p>No download jobs yet</p>
-                          <p className="text-sm mt-1">Start a download from the Watchlist tab</p>
-                        </div>
-                      ) : (
-                        <div className="divide-y divide-border">
-                          {jobs.map((job) => {
-                            const progress = jobProgress[job.id]
-                            const percent =
-                              progress?.percent ||
-                              (job.total_symbols > 0
-                                ? Math.round((job.completed_symbols / job.total_symbols) * 100)
-                                : 0)
-
-                            return (
-                              <div key={job.id} className="p-4 hover:bg-muted/50 transition-colors">
-                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                                  <div className="flex-1 min-w-0">
-                                    <div className="flex items-center gap-2 mb-1">
-                                      <div
-                                        className={cn(
-                                          'w-2 h-2 rounded-full',
-                                          getJobStatusColor(job.status)
-                                        )}
-                                      />
-                                      <span className="font-medium truncate">Job {job.id}</span>
-                                      <Badge variant="outline" className="text-xs">
-                                        {job.job_type}
-                                      </Badge>
-=======
                                 {scheduleExecutions[schedule.id].map((exec) => (
                                   <li key={exec.id} className="space-y-0.5 px-3 py-2">
                                     <div className="flex items-center justify-between gap-3">
                                       <span className="font-mono text-sm">
                                         {new Date(exec.started_at).toLocaleString()}
                                       </span>
->>>>>>> theirs
                                       <Badge
                                         variant={jobStatusPill(exec.status)}
                                         className="font-mono"
@@ -3973,16 +2939,8 @@ export default function Historify() {
               <Input
                 value={scheduleName}
                 onChange={(e) => setScheduleName(e.target.value)}
-<<<<<<< ours
                 placeholder="Daily download list update" // SUDARSHAN M8.19
-                className="mt-1"
-||||||| base
-                placeholder="Daily Watchlist Update"
-                className="mt-1"
-=======
-                placeholder="Daily Watchlist Update"
                 className="mt-1 max-md:h-11"
->>>>>>> theirs
               />
             </div>
             <div>
@@ -3990,16 +2948,8 @@ export default function Historify() {
               <Input
                 value={scheduleDescription}
                 onChange={(e) => setScheduleDescription(e.target.value)}
-<<<<<<< ours
                 placeholder="Downloads daily data for every symbol in the download list" // SUDARSHAN M8.19
-                className="mt-1"
-||||||| base
-                placeholder="Downloads daily data for all watchlist symbols"
-                className="mt-1"
-=======
-                placeholder="Downloads daily data for all watchlist symbols"
                 className="mt-1 max-md:h-11"
->>>>>>> theirs
               />
             </div>
             <div className="grid grid-cols-2 gap-4">
@@ -4162,17 +3112,9 @@ export default function Historify() {
                 onChange={(e) => setScheduleLookbackDays(parseInt(e.target.value, 10) || 1)}
                 className="mt-1 max-md:h-11"
               />
-<<<<<<< ours
-              <p className="text-xs text-muted-foreground mt-1">
+              <p className="text-xs text-text-2 mt-1">
                 Incremental download from the download list. Lookback used only for new symbols.
                 {/* SUDARSHAN M8.19 */}
-||||||| base
-              <p className="text-xs text-muted-foreground mt-1">
-                Incremental download from watchlist. Lookback used only for new symbols.
-=======
-              <p className="text-xs text-text-2 mt-1">
-                Incremental download from watchlist. Lookback used only for new symbols.
->>>>>>> theirs
               </p>
             </div>
           </div>
@@ -4741,17 +3683,9 @@ NIFTY24DEC25000CE,NFO"
               {/* SUDARSHAN M8.19 */}
             </AlertDialogTitle>
             <AlertDialogDescription>
-<<<<<<< ours
               Are you sure you want to remove the selected symbols from your download list?
               {/* SUDARSHAN M8.19 */}
-              <div className="mt-2 max-h-32 overflow-y-auto text-sm">
-||||||| base
-              Are you sure you want to remove the selected symbols from your watchlist?
-              <div className="mt-2 max-h-32 overflow-y-auto text-sm">
-=======
-              Are you sure you want to remove the selected symbols from your watchlist?
               <div className="mt-2 max-h-32 overflow-y-auto rounded-md bg-raised p-2 font-mono text-sm">
->>>>>>> theirs
                 {Array.from(watchlistSelectedSymbols)
                   .slice(0, 10)
                   .map((key) => (

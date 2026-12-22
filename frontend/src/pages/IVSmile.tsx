@@ -3,7 +3,6 @@ import type * as PlotlyTypes from 'plotly.js'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { type IVSmileDataResponse, ivSmileApi } from '@/api/iv-smile'
 import {
-  AutoToggle,
   BODY_ROW,
   ChartMessage,
   CONTROL,
@@ -71,14 +70,6 @@ function convertExpiryForAPI(expiry: string): string {
 export default function IVSmile() {
   const { mode, appMode } = useThemeStore()
   const { toolsFnoExchanges, defaultToolsFnoExchange, defaultUnderlyings } = useSupportedExchanges()
-<<<<<<< ours
-  const isAnalyzer = appMode === 'analyzer'
-  const isDark = mode === 'dark'
-||||||| base
-  const isAnalyzer = appMode === 'analyzer'
-  const isDark = mode === 'dark' || isAnalyzer
-=======
->>>>>>> theirs
 
   const [selectedExchange, setSelectedExchange] = useState(defaultToolsFnoExchange)
   const [underlyings, setUnderlyings] = useState<string[]>(
@@ -214,50 +205,6 @@ export default function IVSmile() {
     }
   }, [autoRefresh, fetchIVSmileData, selectedExpiry])
 
-<<<<<<< ours
-  // Theme colors for Plotly
-  const themeColors = useMemo(
-    () => ({
-      bg: 'rgba(0,0,0,0)',
-      paper: 'rgba(0,0,0,0)',
-      text: isDark ? '#e0e0e0' : '#333333',
-      grid: isDark
-        ? isAnalyzer
-          ? 'rgba(180,160,255,0.1)'
-          : 'rgba(255,255,255,0.1)'
-        : 'rgba(0,0,0,0.08)',
-      // SUDARSHAN T3b (M1.18): the D look's info blue and down, as the table's tokens.
-      callIV: '#006A9D',
-      putIV: '#C3282E',
-      spotLine: isDark ? 'rgba(255,255,255,0.6)' : 'rgba(0,0,0,0.5)',
-      hoverBg: isDark ? (isAnalyzer ? '#2d2545' : '#1e293b') : '#ffffff',
-      hoverFont: isDark ? '#e0e0e0' : '#333333',
-      hoverBorder: isDark ? (isAnalyzer ? '#7c3aed' : '#475569') : '#e2e8f0',
-    }),
-    [isDark, isAnalyzer]
-  )
-||||||| base
-  // Theme colors for Plotly
-  const themeColors = useMemo(
-    () => ({
-      bg: 'rgba(0,0,0,0)',
-      paper: 'rgba(0,0,0,0)',
-      text: isDark ? '#e0e0e0' : '#333333',
-      grid: isDark
-        ? isAnalyzer
-          ? 'rgba(180,160,255,0.1)'
-          : 'rgba(255,255,255,0.1)'
-        : 'rgba(0,0,0,0.08)',
-      callIV: '#3b82f6',
-      putIV: '#ef4444',
-      spotLine: isDark ? 'rgba(255,255,255,0.6)' : 'rgba(0,0,0,0.5)',
-      hoverBg: isDark ? (isAnalyzer ? '#2d2545' : '#1e293b') : '#ffffff',
-      hoverFont: isDark ? '#e0e0e0' : '#333333',
-      hoverBorder: isDark ? (isAnalyzer ? '#7c3aed' : '#475569') : '#e2e8f0',
-    }),
-    [isDark, isAnalyzer]
-  )
-=======
   // Theme colors for Plotly: the app's tokens. Calls in profit and puts in loss,
   // as on the Option Chain; spot a quiet reference, the ATM strike in the accent.
   const themeColors = useMemo(() => {
@@ -271,7 +218,6 @@ export default function IVSmile() {
       atmLine: look.accent,
     }
   }, [mode, appMode])
->>>>>>> theirs
 
   // Plotly config
   const plotConfig: Partial<PlotlyTypes.Config> = useMemo(
@@ -445,140 +391,6 @@ export default function IVSmile() {
             >
               <span className="min-w-0 text-left leading-4 whitespace-normal [overflow-wrap:anywhere]">
                 {selectedUnderlying || 'Underlying'}
-<<<<<<< ours
-                <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent className="w-48 p-0" align="start">
-              <Command>
-                <CommandInput placeholder="Search underlying..." />
-                <CommandList>
-                  <CommandEmpty>No underlying found</CommandEmpty>
-                  <CommandGroup>
-                    {underlyings.map((u) => (
-                      <CommandItem
-                        key={u}
-                        value={u}
-                        onSelect={() => {
-                          setSelectedUnderlying(u)
-                          setUnderlyingOpen(false)
-                        }}
-                      >
-                        <Check
-                          className={`mr-2 h-4 w-4 ${selectedUnderlying === u ? 'opacity-100' : 'opacity-0'}`}
-                        />
-                        {u}
-                      </CommandItem>
-                    ))}
-                  </CommandGroup>
-                </CommandList>
-              </Command>
-            </PopoverContent>
-          </Popover>
-
-          {/* Expiry selector */}
-          <Select
-            value={selectedExpiry}
-            onValueChange={setSelectedExpiry}
-            disabled={expiries.length === 0}
-          >
-            <SelectTrigger className="w-[160px]">
-              <SelectValue placeholder="Expiry" />
-            </SelectTrigger>
-            <SelectContent>
-              {expiries.map((e) => (
-                <SelectItem key={e} value={e}>
-                  {e}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
-          {/* SUDARSHAN (M11.5, T6): the timer is off unless switched on, and says what it is */}
-          <TimedRefresh
-            id="timed-refresh"
-            everyMs={AUTO_REFRESH_INTERVAL}
-            on={autoRefresh}
-            onChange={setAutoRefresh}
-            updatedAt={ivData ? updatedAt : null}
-            disabled={!selectedExpiry}
-          />
-
-          {/* Refresh */}
-          <Button variant="outline" size="sm" onClick={fetchIVSmileData} disabled={isLoading}>
-            {isLoading ? 'Loading...' : 'Refresh'}
-          </Button>
-        </div>
-      </div>
-
-      {/* Info badges */}
-||||||| base
-                <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent className="w-48 p-0" align="start">
-              <Command>
-                <CommandInput placeholder="Search underlying..." />
-                <CommandList>
-                  <CommandEmpty>No underlying found</CommandEmpty>
-                  <CommandGroup>
-                    {underlyings.map((u) => (
-                      <CommandItem
-                        key={u}
-                        value={u}
-                        onSelect={() => {
-                          setSelectedUnderlying(u)
-                          setUnderlyingOpen(false)
-                        }}
-                      >
-                        <Check
-                          className={`mr-2 h-4 w-4 ${selectedUnderlying === u ? 'opacity-100' : 'opacity-0'}`}
-                        />
-                        {u}
-                      </CommandItem>
-                    ))}
-                  </CommandGroup>
-                </CommandList>
-              </Command>
-            </PopoverContent>
-          </Popover>
-
-          {/* Expiry selector */}
-          <Select
-            value={selectedExpiry}
-            onValueChange={setSelectedExpiry}
-            disabled={expiries.length === 0}
-          >
-            <SelectTrigger className="w-[160px]">
-              <SelectValue placeholder="Expiry" />
-            </SelectTrigger>
-            <SelectContent>
-              {expiries.map((e) => (
-                <SelectItem key={e} value={e}>
-                  {e}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
-          {/* Auto-refresh toggle */}
-          <Button
-            variant={autoRefresh ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setAutoRefresh(!autoRefresh)}
-          >
-            {autoRefresh ? 'Auto: ON' : 'Auto: OFF'}
-          </Button>
-
-          {/* Refresh */}
-          <Button variant="outline" size="sm" onClick={fetchIVSmileData} disabled={isLoading}>
-            {isLoading ? 'Loading...' : 'Refresh'}
-          </Button>
-        </div>
-      </div>
-
-      {/* Info badges */}
-=======
               </span>
               <ChevronsUpDown className="size-4 shrink-0 text-text-3" />
             </Button>
@@ -629,12 +441,17 @@ export default function IVSmile() {
           </SelectContent>
         </Select>
 
-        {/* Auto-refresh toggle */}
-        <AutoToggle
-          on={autoRefresh}
-          onClick={() => setAutoRefresh(!autoRefresh)}
-          className="col-start-2 md:ml-auto"
-        />
+        {/* SUDARSHAN (M11.5, T6): the timer is off unless switched on, and says what it is */}
+        <div className="col-span-full md:ml-auto">
+          <TimedRefresh
+            id="timed-refresh"
+            everyMs={AUTO_REFRESH_INTERVAL}
+            on={autoRefresh}
+            onChange={setAutoRefresh}
+            updatedAt={ivData ? updatedAt : null}
+            disabled={!selectedExpiry}
+          />
+        </div>
 
         {/* Refresh */}
         <Button onClick={fetchIVSmileData} disabled={isLoading} className={CONTROL}>
@@ -643,7 +460,6 @@ export default function IVSmile() {
       </ToolBand>
 
       {/* Readouts */}
->>>>>>> theirs
       {ivData && ivData.status === 'success' && (
         <StatStrip
           sentences
@@ -710,41 +526,12 @@ export default function IVSmile() {
             <PanelHeader title={<h3>IV Near ATM</h3>} />
             <div className="overflow-auto lg:absolute lg:inset-x-0 lg:top-10 lg:bottom-0">
               <table className="w-full text-sm">
-<<<<<<< ours
-                <thead>
-                  <tr className="border-b border-border">
-                    <th className="text-left py-2 px-3 font-medium text-muted-foreground">
-                      Strike
-                    </th>
-                    {/* SUDARSHAN T3b (M1.18): calls in the info blue, puts in the down token, as the chart's lines. */}
-                    <th className="text-right py-2 px-3 font-medium text-[color:var(--info)]">
-                      Call IV
-                    </th>
-                    <th className="text-right py-2 px-3 font-medium text-[color:var(--down)]">
-                      Put IV
-                    </th>
-                    <th className="text-right py-2 px-3 font-medium text-muted-foreground">
-                      Diff (PE-CE)
-                    </th>
-||||||| base
-                <thead>
-                  <tr className="border-b border-border">
-                    <th className="text-left py-2 px-3 font-medium text-muted-foreground">
-                      Strike
-                    </th>
-                    <th className="text-right py-2 px-3 font-medium text-blue-500">Call IV</th>
-                    <th className="text-right py-2 px-3 font-medium text-red-500">Put IV</th>
-                    <th className="text-right py-2 px-3 font-medium text-muted-foreground">
-                      Diff (PE-CE)
-                    </th>
-=======
                 <thead className="sticky top-0 z-10 bg-raised">
                   <tr className={HEAD_ROW}>
                     <th>Strike</th>
                     <th className="text-right">Call IV</th>
                     <th className="text-right">Put IV</th>
                     <th className="text-right">Diff (PE-CE)</th>
->>>>>>> theirs
                   </tr>
                 </thead>
                 <tbody>
@@ -759,48 +546,14 @@ export default function IVSmile() {
                           <span className="ml-1 font-sans text-xs text-text-3">(ATM)</span>
                         )}
                       </td>
-<<<<<<< ours
-                      <td className="text-right py-2 px-3 text-[color:var(--info)]">
-                        {row.ce_iv !== null ? `${row.ce_iv}%` : '-'}
-||||||| base
-                      <td className="text-right py-2 px-3 text-blue-500">
-                        {row.ce_iv !== null ? `${row.ce_iv}%` : '-'}
-=======
                       <td className="text-right">
                         {row.ce_iv !== null ? formatPercent(row.ce_iv, 2) : '--'}
->>>>>>> theirs
                       </td>
-<<<<<<< ours
-                      <td className="text-right py-2 px-3 text-[color:var(--down)]">
-                        {row.pe_iv !== null ? `${row.pe_iv}%` : '-'}
-||||||| base
-                      <td className="text-right py-2 px-3 text-red-500">
-                        {row.pe_iv !== null ? `${row.pe_iv}%` : '-'}
-=======
                       <td className="text-right">
                         {row.pe_iv !== null ? formatPercent(row.pe_iv, 2) : '--'}
->>>>>>> theirs
                       </td>
                       <td
-<<<<<<< ours
-                        className={`text-right py-2 px-3 ${
-                          row.diff !== null && row.diff > 0
-                            ? 'text-[color:var(--down)]'
-                            : row.diff !== null && row.diff < 0
-                              ? 'text-[color:var(--info)]'
-                              : 'text-muted-foreground'
-                        }`}
-||||||| base
-                        className={`text-right py-2 px-3 ${
-                          row.diff !== null && row.diff > 0
-                            ? 'text-red-500'
-                            : row.diff !== null && row.diff < 0
-                              ? 'text-blue-500'
-                              : 'text-muted-foreground'
-                        }`}
-=======
                         className={`text-right ${row.diff === null ? 'text-text-3' : netTone(row.diff)}`}
->>>>>>> theirs
                       >
                         {row.diff !== null
                           ? `${row.diff > 0 ? '+' : ''}${formatPercent(row.diff, 2)}`

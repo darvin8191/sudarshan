@@ -1,10 +1,8 @@
-import { Moon, Sun } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { DraftTape } from '@/components/layout/DraftTape'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { useThemeStore } from '@/stores/themeStore'
 import { PublicMenuSheet } from './PublicMenuSheet'
 import { linksFor, type PublicPage } from './publicLinks'
 import { RULE } from './publicStyles'
@@ -12,11 +10,10 @@ import { RULE } from './publicStyles'
 /**
  * The header of Home, FAQ and Download: the menu button below 1024, the logo,
  * the links from 1024 with the current page underlined in the accent, Download
- * (marked current on its own page), and the light and dark switch, which is
- * locked in Analyze mode as in the app's top bar.
+ * (marked current on its own page). SUDARSHAN is light only, so it has no light
+ * and dark switch.
  */
 export function PublicHeader({ page }: { page: PublicPage }) {
-  const { mode, appMode, toggleMode } = useThemeStore()
   const links = linksFor(page)
 
   return (
@@ -79,20 +76,6 @@ export function PublicHeader({ page }: { page: PublicPage }) {
               Download
             </Button>
           </Link>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="max-md:size-11"
-            onClick={toggleMode}
-            disabled={appMode !== 'live'}
-            aria-label={mode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-          >
-            {mode === 'dark' ? (
-              <Sun className="size-5 md:size-4" />
-            ) : (
-              <Moon className="size-5 md:size-4" />
-            )}
-          </Button>
         </div>
       </nav>
     </header>
