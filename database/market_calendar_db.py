@@ -20,7 +20,8 @@ from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import scoped_session, sessionmaker
 from sqlalchemy.pool import NullPool
 
-from sudarshan import regimes  # SUDARSHAN: the exchange's own timing changes (7 Dec 2026)
+# SUDARSHAN: the exchange's own timing changes (7 Dec 2026), and NSE's 2027 holidays (M3.7)
+from sudarshan import nse_holidays, regimes
 from utils.constants import CRYPTO_EXCHANGES, EXCHANGE_CRYPTO
 from utils.logging import get_logger
 from utils.thread_safe_cache import MISSING, LockedTTLCache
@@ -183,6 +184,7 @@ def init_db():
     except Exception as e:
         db_session.rollback()
         logger.debug(f"Market Calendar DB: Holiday seeding may have race condition: {e}")
+    nse_holidays.add_shipped()  # SUDARSHAN M3.7: on a new install and on one seeded before it
 
 
 def seed_holidays_2025():
