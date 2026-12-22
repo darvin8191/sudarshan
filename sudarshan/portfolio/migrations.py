@@ -592,8 +592,33 @@ def tax_mode_of(account: Mapping[str, Any]) -> str:
     return account.get("tax_mode") or ("reports" if account.get("kind") == "upstox" else "ledger")
 
 
+#: V6 (v0.26.0, M7.27): the ETFs the owner tagged "Equity ETF (taxed like shares)", one row per
+#: ISIN (``etfs.py``). Additive: one new table, no row of any other touched. Without a row in it
+#: every ETF is as it was: listed in the tax paper with its value and in no figure.
+V6 = (
+    """CREATE TABLE IF NOT EXISTS tax_etf (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        principal TEXT NOT NULL,
+        isin TEXT NOT NULL,
+        treat TEXT NOT NULL CHECK (treat IN ('equity_etf')),
+        request_id TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        version INTEGER NOT NULL DEFAULT 1
+    )""",
+    "CREATE UNIQUE INDEX IF NOT EXISTS tax_etf_one ON tax_etf (principal, isin)",
+    """CREATE UNIQUE INDEX IF NOT EXISTS tax_etf_request
+        ON tax_etf (principal, request_id) WHERE request_id IS NOT NULL""",
+)
+
+
+def _v6(conn: Connection) -> None:
+    for sql in V6:
+        conn.exec_driver_sql(sql)
+
+
 Step = tuple[int, Callable[[Connection], None]]
-STEPS: tuple[Step, ...] = ((1, _v1), (2, _v2), (3, _v3), (4, _v4), (5, _v5))
+STEPS: tuple[Step, ...] = ((1, _v1), (2, _v2), (3, _v3), (4, _v4), (5, _v5), (6, _v6))
 LATEST = STEPS[-1][0]
 
 

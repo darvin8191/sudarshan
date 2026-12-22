@@ -89,6 +89,8 @@ STRUCTURAL = frozenset(
         # what was confirmed for a bonus or a split (its ratio, words and choices are hidden),
         # one by one in the list of every one confirmed
         "fix", "decided", "confirmed",
+        # which ETFs the owner tagged as equity ones, and which kind any other is (v0.26.0)
+        "etfs", "equity_etfs", "equity_etf", "etf", "not_equity",
         # whose a calendar row's share is (held, traded or in a tab; on a watchlist), and when
         # the watchlists were read with how many shares they hold: no figure of the owner's
         # (GA8.1; the calendar itself is hidden by ``qty``)

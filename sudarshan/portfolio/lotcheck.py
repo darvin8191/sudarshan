@@ -27,7 +27,8 @@ share's sales "to check".
   ratio, ex-dates within ``TWICE_DAYS``): holdings equal to the lots without it are otherwise
   what a late credit of the new shares, or a sale not yet in Upstox's trade history, looks
   like, and the row says so.
-* **Only what the paper computes.** An ETF, a bond or a fund has no lots here and is passed over.
+* **Only what the paper computes.** An ETF the owner has not tagged as an equity one, a bond or a
+  fund has no lots here and is passed over.
 """
 
 from __future__ import annotations
@@ -40,7 +41,7 @@ from sudarshan.tax import lots as tax_lots
 from sudarshan.tax.classify import is_equity_share
 from sudarshan.tax.units import fy_first, fy_label
 
-from . import corpactions, tax_adapter
+from . import corpactions, etfs, tax_adapter
 from .core import corpactions as core
 from .core.days import add_days, day_of_instant, days_between, financial_year
 from .core.kinds import REPORT_YEARS
@@ -100,6 +101,7 @@ class TaxLots:
         #: The first year of share trades the lots are replayed from, and the earlier years
         #: Upstox keeps that are not read in full (a purchase in them is missing until they are).
         self.first_year, self.unread = financial_year(today), []
+        self._etfs = etfs.counted(tx)
         self._trades: dict[str, list] = {}
         self._opening: dict[str, list] = {}
         self._actions: dict[str, list] = {}
@@ -128,6 +130,10 @@ class TaxLots:
     def ready(self) -> bool:
         """Whether the year's share trades are read in full: without them the lots say nothing."""
         return self.given is not None
+
+    def computed(self, isin: str) -> bool:
+        """Whether the paper keeps lots of it: a company's share, or an ETF the owner tagged."""
+        return is_equity_share(isin) or isin in self._etfs
 
     def isins(self) -> set[str]:
         """Every share the replay could hold a lot of."""
@@ -396,7 +402,7 @@ def _check(tx: Tx, today: int, now: int, lots: TaxLots | None, *, insights: bool
     skip = recent | lots.traded_on(day)
     rows, unrecorded = [], 0
     for isin in sorted(set(held) | lots.isins() | set(applied)):
-        if not is_equity_share(isin) or isin in skip:
+        if not lots.computed(isin) or isin in skip:
             continue
         have, in_lots = held.get(isin, 0), lots.qty(isin, day) or 0
         if have == in_lots:

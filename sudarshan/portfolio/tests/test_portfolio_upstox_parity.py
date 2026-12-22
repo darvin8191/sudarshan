@@ -140,7 +140,10 @@ def test_the_answers_have_the_fields_the_phone_reads():
     figures = [*performance.summary([], 0, 20261023), "twr", "benchmarks"]
     assert figures == members(found["UpstoxReturn"])
     assert members(found["UpstoxUncounted"]) == ["isin", "symbol", "name", "qty_u", "value_paise"]
-    assert members(found["UpstoxHoldingClass"]) == ["instrument_key", "asset_class", "sector"]
+    # ``etf`` only on an ETF while the tax paper is on (test_portfolio_tax_etf.py)
+    assert members(found["UpstoxHoldingClass"]) == [
+        "instrument_key", "asset_class", "sector", "etf"
+    ]  # fmt: skip
 
 
 def test_neither_op_is_a_family_op_and_the_masks_hide_their_figures_anyway():

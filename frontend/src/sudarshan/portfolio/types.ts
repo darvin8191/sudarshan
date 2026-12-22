@@ -267,6 +267,7 @@ export const TAX_INPUT_KINDS = [
   'trade_mark',
   'settings',
   'account_mode',
+  'equity_etf',
 ] as const
 export type TaxInputKind = (typeof TAX_INPUT_KINDS)[number]
 export const TAX_MODES = ['reports', 'ledger', 'none'] as const
@@ -1368,6 +1369,8 @@ export interface UpstoxHoldingClass {
   instrument_key: string
   asset_class: AssetClass | null
   sector: string | null
+  /** An ETF, while the tax paper is on: whether it is tagged as an equity one, or may be. */
+  etf?: TaxEtf
 }
 
 /** The Upstox holdings by class and by sector. The bars are worked out at the prices of the
@@ -1943,6 +1946,9 @@ export interface TaxGain {
   buyback: 'exempt' | 'dividend_and_loss' | 'capital_gain' | null
   /** The share's lots and the Upstox holdings differ: check this line before relying on it. */
   to_check: boolean
+  /** An ETF counted as a share by the owner's own tag ("Equity ETF (taxed like shares)"): for the
+   * CA to confirm. */
+  equity_etf: boolean
   dividend_paise: Paise
 }
 
@@ -2103,14 +2109,34 @@ export interface TaxCharges {
   state: ReportState
 }
 
+/** The ETFs that are never taxed like shares, by their name or the owner's class. */
+export type EtfKind = 'gold' | 'silver' | 'liquid' | 'bond' | 'overseas'
+
+/** An ETF the records know, and the owner's tag on it: "Equity ETF (taxed like shares)". */
+export interface TaxEtf {
+  isin: string
+  name: string | null
+  symbol: string | null
+  /** Which of the five kinds it is; null when the tag may be offered. */
+  not_equity: EtfKind | null
+  /** Why the tag is not offered, in words. */
+  words: string | null
+  /** The tag's row and version (`tax_input_delete` with kind `equity_etf`); both null untagged. */
+  id: number | null
+  version: number | null
+}
+
 /** A sale the paper does not compute (a manual asset, a fund that is not equity). */
 export interface TaxSaleOutside {
   /** The ISIN of what trades on the exchange; a contract or a manual asset names itself. */
   instrument: string
   /** What the ISIN is (an ETF, a REIT, a gold bond), where a record names it; else null or absent. */
   name?: string | null
-  /** What the owner is told of it (add the ISIN; ETF units are not computed), where there is something. */
+  /** What the owner is told of it (add the ISIN; tag an equity ETF), where there is something. */
   why?: string | null
+  /** An ETF's unit: "offer" when the owner may tag it "Equity ETF (taxed like shares)", else the
+   * kind its name or class says, which is never offered; absent for anything else. */
+  etf?: 'offer' | EtfKind | null
   day: Day
   amount_paise: Paise
 }
@@ -2138,6 +2164,8 @@ export interface TaxPack {
   business: BusinessIncome
   dividends: TaxDividends
   charges: TaxCharges
+  /** The ETFs in the year's figures by the owner's tag alone; the first note says how many. */
+  equity_etfs: { isin: string; name: string | null }[]
   not_computed: string[]
   not_computed_sales: TaxSaleOutside[]
   notes: string[]
@@ -2237,7 +2265,17 @@ export interface TaxInputs {
   carries: TaxCarryInput[]
   day_overrides: TaxDayOverride[]
   trade_marks: TaxTradeMark[]
+  /** Every ETF the records know: the tagged ones first, those never offered the tag last. */
+  etfs: TaxEtf[]
   settings: TaxSettings
+}
+
+/** The owner's tag on an ETF as it is kept (`tax_input_set` kind `equity_etf`, row `isin`). */
+export interface TaxEtfTag {
+  id: number
+  isin: string
+  treat: 'equity_etf'
+  version: number
 }
 
 export type TaxInputRecord =
@@ -2246,6 +2284,7 @@ export type TaxInputRecord =
   | TaxCarryInput
   | TaxDayOverride
   | TaxTradeMark
+  | TaxEtfTag
   | TaxSettings
   | TaxAccount
 
@@ -2263,6 +2302,8 @@ export interface TaxInputSetArgs {
   dry_run?: boolean
   /** The year whose figures a dry run compares; none is the year running. */
   fy?: number
+  /** Whose paper a dry run compares where the row names no one (a price, an ETF's tag). */
+  member?: number
 }
 
 export interface TaxInputSaved {

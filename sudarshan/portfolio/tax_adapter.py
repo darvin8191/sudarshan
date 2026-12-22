@@ -24,6 +24,9 @@ rule (heads, lots, gains, business income, set-off) is the core's; a rule change
   both reach one account. A lot whose quantity is in later units (a transfer in after a split, an
   Upstox pair sold after one) is put back into the units of its purchase day for its account's
   own splits, so the core does not apply one twice.
+* **An ETF counts only by the owner's tag** (v0.26.0): one he tagged "Equity ETF (taxed like
+  shares)" (``etfs.counted``) goes to the core as ``EQUITY_ETF``, from Upstox's history, its P&L
+  pairs and the tabs alike; any other ETF keeps its class, which the core never computes.
 """
 
 from __future__ import annotations
@@ -32,12 +35,12 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
 
-from sudarshan.tax.classify import is_equity_share
+from sudarshan.tax.classify import EQUITY_ETF, is_equity_share
 from sudarshan.tax.model import Action, Carry, OpeningLot, Settings, Trade, build
 from sudarshan.tax.pack import PackInputs
 from sudarshan.tax.units import day_text, fy_first, fy_label, fy_last, fy_of, value_paise
 
-from . import corpactions
+from . import corpactions, etfs
 from .migrations import tax_mode_of
 
 REPORT_SEGMENTS = ("EQ", "FO", "COM", "CD", "MF")
@@ -138,8 +141,9 @@ def _holders(entries, accounts) -> dict[tuple, set]:
     return found
 
 
-def ledger_inputs(entries, accounts, assets, aliases, taxpayer: int, seq0: int):
-    """Trades, purchases from before the records, actions and words from the custom tabs."""
+def ledger_inputs(entries, accounts, assets, aliases, taxpayer: int, seq0: int, tagged=frozenset()):
+    """Trades, purchases from before the records, actions and words from the custom tabs.
+    ``tagged``: the ISINs of the ETFs the owner counts as equity ones."""
     trades, opening, actions, missing, arrived = [], [], {}, [], {}
     unbroken, holders = 0, _holders(entries, accounts)
     order = sorted(entries, key=lambda e: (e["trade_date"], e["tab_id"], e["seq"], e["id"]))
@@ -179,7 +183,7 @@ def ledger_inputs(entries, accounts, assets, aliases, taxpayer: int, seq0: int):
                     _amount(entry),
                     "ledger",
                     charges,
-                    asset_class=tax_class(asset),
+                    asset_class=EQUITY_ETF if key in tagged else tax_class(asset),
                 )
             )
         elif kind == "BONUS" and accounts.get(account) is not None:
@@ -242,15 +246,16 @@ def _amount(entry: Mapping[str, Any]) -> int:
     return value_paise(entry["qty_u"], entry["price_u"])
 
 
-def pair_lots(pairs, before: int, taxpayer: int, account: int, owned: set[str], actions=()):
+def pair_lots(pairs, before: int, taxpayer: int, account: int, owned: set[str], actions=(),
+              tagged=frozenset()):  # fmt: skip
     """Purchases from before ``before`` that Upstox's P&L pairs name for shares sold since, for
     each share the owner entered none of his own for, in the units of their purchase day. A pair
-    of anything the core does not compute as a share (an ETF, a REIT, a bond: the core's own
-    ``is_equity_share``) opens no lot, since its sale would never close one."""
+    of anything the core does not compute as a share (an ETF not in ``tagged``, a REIT, a bond:
+    the core's own ``is_equity_share``) opens no lot, since its sale would never close one."""
     kept = [
         row
         for row in pairs
-        if is_equity_share(row.get("isin"))
+        if (is_equity_share(row.get("isin")) or row.get("isin") in tagged)
         and row["isin"] not in owned
         and row.get("buy_date")
         and row["buy_date"] < before
@@ -350,6 +355,8 @@ def inputs(tx, taxpayer: int, fy: int, as_of_day: int, as_of_ms: int) -> PackInp
         for key in (a.get("isin"), *aliases.get(a["id"], []))
         if key
     }
+    tagged = etfs.counted(tx, assets, aliases)
+    classes.update(dict.fromkeys(tagged, EQUITY_ETF))
     trades, opening, missing, sources = [], [], [], []
     own = tx.tax_inputs(taxpayer)
     run = _complete_run(records, fy) if upstox and upstox["tax_mode"] == "reports" else []
@@ -419,10 +426,10 @@ def inputs(tx, taxpayer: int, fy: int, as_of_day: int, as_of_ms: int) -> PackInp
     if upstox and run:
         owned = {r["isin"] for r in own["tax_opening_lot"] if r["account_id"] == upstox["id"]}
         before = fy_first(run[0])
-        opening += pair_lots(pairs, before, taxpayer, upstox["id"], owned, upstox_actions)
+        opening += pair_lots(pairs, before, taxpayer, upstox["id"], owned, upstox_actions, tagged)
     entries = [e for e in tx.rows("activity") if e["trade_date"] <= fy_last(fy)]
     more, bonus, actions, words = ledger_inputs(
-        entries, ledger, assets, aliases, taxpayer, len(trades)
+        entries, ledger, assets, aliases, taxpayer, len(trades), tagged
     )
     trades, opening, missing = trades + more, opening + bonus, missing + words
     if ledger:

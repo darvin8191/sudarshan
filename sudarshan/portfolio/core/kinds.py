@@ -246,8 +246,9 @@ JOB_NAMES = (
 JOB_STATUSES = ("ok", "late", "failed", "skipped")
 
 # ---- the money features of phase P7: tax, insights, goals ------------------------------------
-#: What a tax input is (one op writes the six small tables, ``kind`` checked against this list;
-#: ``account_mode`` sets how an account of the owner's own counts, owner decision 9),
+#: What a tax input is (one op writes the seven small tables, ``kind`` checked against this list;
+#: ``account_mode`` sets how an account of the owner's own counts, owner decision 9; ``equity_etf``
+#: is his tag on an ETF, "Equity ETF (taxed like shares)", v0.26.0),
 #: how an account counts for tax, and the schedules the tax CSV gives. The buckets, methods and
 #: readings are the tax core's (sudarshan/tax: model.BUCKETS and the rule rows); a test holds the
 #: two copies together once both are in the tree.
@@ -259,6 +260,7 @@ TAX_INPUT_KINDS = (
     "trade_mark",
     "settings",
     "account_mode",
+    "equity_etf",
 )
 TAX_MODES = ("reports", "ledger", "none")
 TAX_SCHEDULES = ("capital_gains", "business", "losses", "dividends")

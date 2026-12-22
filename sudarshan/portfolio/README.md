@@ -426,6 +426,8 @@ two exists in this release. Each purpose has its own principal and its own list 
   confirmed its own write, so a half-done edit can only leave the member seeing less. "Every member"
   is a share for each role (`role:viewer`, `role:child`); a role share reaches a member once their
   floor names their role.
+* **Schema step 6** (v0.26.0) adds `tax_etf`, the ETFs the owner tagged as equity ones; one new
+  table, no row of any other touched.
 * **Schema step 5** (phase P7, one step for the whole phase) adds `owner_setting`, the tax inputs
   (`tax_opening_lot`, `tax_fmv`, `tax_carry`, `tax_day_override`, `tax_trade_mark`), Upstox's
   corporate actions (`ca_event`, `ca_read`: public facts, no principal) with the owner's
@@ -491,11 +493,25 @@ Each sale in `capital_gains` (`schedule`, `needs_fmv`, `unknown_cost`, `exempt_b
 `name` beside its `isin`: the holding's own name (under each ISIN it has had), else the scrip name
 of Upstox's trade history, else null. The tax core knows a share by its ISIN only.
 
+**Equity ETFs** (v0.26.0; `etfs.py`, schema step 6 `tax_etf`). Nothing in an ISIN tells an equity ETF
+from a gold or liquid one, so an ETF's sale is listed and not computed until the owner tags that
+ISIN "Equity ETF (taxed like shares)" (`tax_input_set` kind `equity_etf`, row `isin`). The tag is a
+fact of the fund: it counts for every account and taxpayer and under each ISIN its holding has had.
+The core then works it out as a share (`tax/classify.EQUITY_ETF`): 12 months, the share rates, the
+31 Jan 2018 price, one yearly exemption with the shares, intraday first. The paper says how many
+holdings were counted this way, for the CA to confirm (`equity_etfs` and a note), marks each sale
+(`equity_etf`, a column in the CSV) and its lots join the lot check. An ETF whose name, symbol or
+class says gold, silver, liquid, bond or overseas (`tax/classify.etf_kind`, `etfs.KIND_OF_CLASS`)
+is never offered the tag and is refused with the reason; an ISIN neither the records nor today's
+list of shares names is refused too. `tax_inputs` lists every ETF the records know (`etfs`), a
+sale outside the paper says whether the tag may be offered (`etf`), and `upstox_allocation` carries
+the choice on each ETF held while the tax paper is on.
+
 `tax_input_set` keeps one input of a closed kind (`TAX_INPUT_KINDS`): a 31 Jan 2018 price (one
 per share), a purchase from before the records (it wins over Upstox's pair for that share), a loss
-brought forward (one per year, kind and source), a day of delivery, a buyback tender, the
-readings of the open rules (`owner_setting` `tax:<member id>`, saved from the version it was read
-at, 0 before the first save), or how an account counts (`account_mode`: row `member_id`,
+brought forward (one per year, kind and source), a day of delivery, a buyback tender, an equity
+ETF's tag, the readings of the open rules (`owner_setting` `tax:<member id>`, saved from the version
+it was read at, 0 before the first save), or how an account counts (`account_mode`: row `member_id`,
 `account_id`, `tax_mode` of `ledger` or `none`, saved from the account's version; the Upstox
 account is refused, the change is logged by ids, and `tax_input_delete` refuses the kind). Every field is checked and refused in a sentence naming it; a new
 row is made once per `request_id`; an existing one changes from its version. With `dry_run` it

@@ -15,7 +15,9 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
-from . import corpactions
+from sudarshan.tax.classify import is_etf_unit
+
+from . import corpactions, etfs
 from .core import history, performance, upstoxbook
 from .core.allocation import BookLine, allocate_book_all
 from .core.days import day_of_instant
@@ -53,9 +55,11 @@ WORDS = {
 
 
 # ---- allocation ------------------------------------------------------------------------------
-def allocation(tx: Tx, part: Mapping[str, Any]) -> dict[str, Any]:
+def allocation(tx: Tx, part: Mapping[str, Any], tax: bool = False) -> dict[str, Any]:
     """types.ts ``UpstoxAllocation``: the holdings part's bars by class and by sector, and the
-    class and sector of each holding for the phone to move the bars with ticks."""
+    class and sector of each holding for the phone to move the bars with ticks. While the tax
+    paper is on (``tax``), an ETF's holding also carries ``etf``: whether it is tagged "Equity
+    ETF (taxed like shares)" or may be (``etfs.shown``)."""
     rows = part.get("data")
     out = {
         "state": part.get("state"),
@@ -72,6 +76,7 @@ def allocation(tx: Tx, part: Mapping[str, Any]) -> dict[str, Any]:
             by_isin[asset["isin"]] = asset
         if asset.get("instrument_key"):
             by_key[asset["instrument_key"]] = asset
+    tags = {row["isin"]: row for row in tx.rows(etfs.TABLE)} if tax else {}
     lines = []
     for row in rows:
         isin = row.get("isin") or corpactions.isin_of_key(row["instrument_key"])
@@ -81,6 +86,10 @@ def allocation(tx: Tx, part: Mapping[str, Any]) -> dict[str, Any]:
         out["classes"].append(
             {"instrument_key": row["instrument_key"], "asset_class": asset_class, "sector": sector}
         )
+        if tax and is_etf_unit(isin):
+            said = {"name": row.get("name"), "symbol": row.get("symbol"), "asset_class": asset_class,
+                    "names": (row.get("name"), row.get("symbol"), (asset or {}).get("name"))}  # fmt: skip
+            out["classes"][-1]["etf"] = etfs.shown(isin, said, tags.get(isin))
         lines.append(
             BookLine(
                 row["instrument_key"],
