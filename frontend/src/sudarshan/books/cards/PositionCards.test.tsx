@@ -725,9 +725,12 @@ describe('Positions on a phone: the sheet and its actions', () => {
       within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit(?! part)/ })
     )
     await tap.click(
-      within(screen.getByRole('dialog', { name: 'Exit BANKNIFTY 57,500 PE?' })).getByRole('button', {
-        name: 'Exit',
-      })
+      within(screen.getByRole('dialog', { name: 'Exit BANKNIFTY 57,500 PE?' })).getByRole(
+        'button',
+        {
+          name: 'Exit',
+        }
+      )
     )
     expect(api.closePosition).toHaveBeenCalledTimes(1)
     expect(api.closePosition).toHaveBeenCalledWith(PUT, 'NFO', 'NRML')

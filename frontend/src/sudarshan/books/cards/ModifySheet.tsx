@@ -3,6 +3,7 @@ import { type ComponentProps, useEffect, useRef, useState } from 'react'
 import { Input } from '@/components/ui/input'
 import { useLiveQuote } from '@/hooks/useLiveQuote'
 import { cn } from '@/lib/utils'
+import { figuresMoved, movedWords } from '@/sudarshan/books/followOrder'
 import { figuresOf, modifyHeldWords, sendModifyHeld } from '@/sudarshan/books/modifyHold'
 import { isFinalStatus } from '@/sudarshan/books/orderFold'
 import { modifyOrderSend } from '@/sudarshan/books/orderSends'
@@ -383,13 +384,7 @@ function ModifyBody({
   const ended = isFinalStatus(order.order_status)
   const valid = !quantityProblem && !priceProblem && !triggerProblem && !crossed
   // F4: said once the book shows it, and not for this sheet's own change, still being answered.
-  const atOpening = figuresOf(opened)
-  const moved =
-    !busy &&
-    !ended &&
-    (start.quantity !== atOpening.quantity ||
-      start.price !== atOpening.price ||
-      start.trigger_price !== atOpening.trigger_price)
+  const moved = !busy && !ended && figuresMoved(figuresOf(opened), start)
 
   const ltp = typeof quote.ltp === 'number' && quote.ltp > 0 ? quote.ltp : undefined
   // A stop the last price has already reached would trigger the moment it is taken.
@@ -566,12 +561,7 @@ function ModifyBody({
           className="flex items-start gap-1.5 text-[0.8125rem] font-semibold text-[color:var(--warning-text)]"
         >
           <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-          <span>
-            This order changed while this was open. It is now {units(start.quantity)}
-            {withPrice && ` at ${money(start.price)}`}
-            {withTrigger && `, trigger ${money(start.trigger_price)}`}. Check the boxes before you
-            send.
-          </span>
+          {movedWords(order, decimals)}
         </p>
       )}
 

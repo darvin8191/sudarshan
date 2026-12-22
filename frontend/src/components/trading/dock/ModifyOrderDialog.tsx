@@ -19,9 +19,11 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useThemeStore } from '@/stores/themeStore'
+import { movedWords, useFollowOrder } from '@/sudarshan/books/followOrder' // SUDARSHAN v0.26.0
 // SUDARSHAN M6.9 (v0.25.0): the hold on a second change of an order, in the Modify sheet's words.
 import { modifyHeldWords } from '@/sudarshan/books/modifyHold'
 import { modifyMark, useSentMarks } from '@/sudarshan/books/sent'
+import { priceDecimals } from '@/sudarshan/watchlist/rows'
 import type { DockOrder } from './blotter'
 
 export interface ModifyValues {
@@ -51,17 +53,13 @@ export function sendsTrigger(pricetype: string): boolean {
 export function ModifyOrderDialog({ order, inBook, onOpenChange, onSubmit }: Props) {
   const [values, setValues] = useState<ModifyValues>({ quantity: 0, price: 0, trigger_price: 0 })
   const [busy, setBusy] = useState(false)
-  // SUDARSHAN v0.26.0: which opening of the form this is, and the order's figures its boxes hold
-  // where nothing was typed.
+  // SUDARSHAN v0.26.0: which opening of the form this is.
   const opening = useRef(0)
-  const filled = useRef<ModifyValues | null>(null)
 
   // Prefilled from the row each time a different order is opened.
   useEffect(() => {
     opening.current += 1
     if (!order) return
-    const { quantity, price, trigger_price } = order
-    filled.current = { quantity, price, trigger_price }
     setValues({
       quantity: order.quantity,
       price: order.price,
@@ -71,24 +69,8 @@ export function ModifyOrderDialog({ order, inBook, onOpenChange, onSubmit }: Pro
   }, [order])
 
   // SUDARSHAN v0.26.0: a form left open while the order changes (a first change landing, a change
-  // made on the phone) follows the book in every box not typed in, so sending it does not put the
-  // old figures back.
-  useEffect(() => {
-    const had = filled.current
-    if (!inBook || !had) return
-    const now = {
-      quantity: inBook.quantity,
-      price: inBook.price,
-      trigger_price: inBook.trigger_price,
-    }
-    filled.current = now
-    setValues((typed) => ({
-      quantity: typed.quantity === had.quantity ? now.quantity : typed.quantity,
-      price: typed.price === had.price ? now.price : typed.price,
-      trigger_price:
-        typed.trigger_price === had.trigger_price ? now.trigger_price : typed.trigger_price,
-    }))
-  }, [inBook])
+  // made on the phone) follows the book in every box not typed in, and says so below.
+  const moved = useFollowOrder(order, inBook, setValues)
 
   // SUDARSHAN M6.9 (v0.25.0): a change of this order on its way, or sent and not yet shown by
   // the book, from this dialog or any other screen: said, and Modify stays off until it settles.
@@ -182,6 +164,12 @@ export function ModifyOrderDialog({ order, inBook, onOpenChange, onSubmit }: Pro
                 className="h-8 text-right tabular-nums"
               />
             </div>
+          )}
+          {/* SUDARSHAN v0.26.0: changed elsewhere while this was open: what it is now. */}
+          {moved && inBook && !busy && (
+            <output className="block text-[12px] text-[color:var(--warning-text)]">
+              {movedWords(inBook, priceDecimals(inBook.exchange))}
+            </output>
           )}
           {held && (
             <p data-testid="dock-modify-held" className="text-[12px] text-muted-foreground">

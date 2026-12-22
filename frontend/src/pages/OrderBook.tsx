@@ -13,7 +13,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { tradingApi } from '@/api/trading'
 import GttTab from '@/components/trading/GttTab'
 import { Badge } from '@/components/ui/badge'
@@ -59,6 +59,7 @@ import { rejectionWords } from '@/sudarshan/books/cards/OrderSheet'
 import { useOrderCancels } from '@/sudarshan/books/cards/useOrderCancels'
 // SUDARSHAN: live status, the LTP of working orders, the book re-read (src/sudarshan/books).
 import { useBookFeed } from '@/sudarshan/books/feed'
+import { movedWords, useFollowOrder } from '@/sudarshan/books/followOrder' // SUDARSHAN v0.26.0
 import { TickPrice } from '@/sudarshan/books/LiveFigures'
 // SUDARSHAN M4.7: the cancel and modify calls, shared with the phone chart's line sheet.
 import { modifyHeldNow, sendModifyHeld } from '@/sudarshan/books/modifyHold'
@@ -98,6 +99,7 @@ import { BookSymbolLink } from '@/sudarshan/chart/BookSymbolLink'
 import { usePhoneLayout } from '@/sudarshan/chart/usePhoneLayout'
 import { useMarketOpen } from '@/sudarshan/dashboard/hooks'
 import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
+import { priceDecimals } from '@/sudarshan/watchlist/rows'
 import type { Order, OrderStats } from '@/types/trading'
 import { showToast } from '@/utils/toast'
 
@@ -244,6 +246,8 @@ export default function OrderBook() {
   // Modify order state
   const [modifyDialogOpen, setModifyDialogOpen] = useState(false)
   const [modifyingOrder, setModifyingOrder] = useState<Order | null>(null)
+  /** SUDARSHAN v0.26.0: which opening of the Modify form is on screen. */
+  const modifyOpening = useRef(0)
   // SUDARSHAN: the modify dialog's quote ticks while it is open, instead of
   // being read once (useLiveQuote: one REST snapshot, then the socket).
   const {
@@ -502,6 +506,7 @@ export default function OrderBook() {
   })
 
   const openModifyDialog = async (order: Order) => {
+    modifyOpening.current += 1 // SUDARSHAN v0.26.0
     setModifyingOrder(order)
     setModifyForm({
       quantity: order.quantity,
@@ -517,12 +522,25 @@ export default function OrderBook() {
   // SUDARSHAN M4.7: the call itself lives in books/orderSends.ts, as the cancel above.
   const handleModifyOrder = async () => {
     if (!modifyingOrder) return
+    const sentFrom = modifyOpening.current // SUDARSHAN v0.26.0
     // SUDARSHAN: a modify that may have gone (not confirmed) closes the form too, onto the book.
     const outcome = await modifyOrderSend(modifyingOrder, modifyForm, () => void fetchOrders(true))
-    if (outcome !== 'refused') setModifyDialogOpen(false)
+    // SUDARSHAN v0.26.0: the form it was sent from, never one opened on another order since.
+    if (outcome !== 'refused' && modifyOpening.current === sentFrom) setModifyDialogOpen(false)
     // SUDARSHAN N14.1: the phone sheet marks the order while its change is not confirmed.
     return outcome
   }
+
+  // SUDARSHAN v0.26.0 (F4): the form follows an order changed elsewhere while it is open
+  // (books/followOrder.ts): the boxes not typed in, and a line saying what the order is now.
+  const modifyingNow = modifyDialogOpen
+    ? orders.find((order) => order.orderid === modifyingOrder?.orderid)
+    : undefined
+  const modifyMoved = useFollowOrder(
+    modifyDialogOpen ? modifyingOrder : null,
+    modifyingNow,
+    setModifyForm
+  )
 
   // SUDARSHAN v0.25.0: the wide dialog's button keeps the hold the phone sheet keeps
   // (books/modifyHold.ts): one change however it is pressed, none while an earlier change of
@@ -1261,6 +1279,12 @@ export default function OrderBook() {
               </div>
             )}
           </div>
+          {/* SUDARSHAN v0.26.0 (F4): changed elsewhere while this was open: what it is now. */}
+          {modifyMoved && modifyingNow && (
+            <output className="block text-sm font-semibold text-[color:var(--warning-text)]">
+              {movedWords(modifyingNow, priceDecimals(modifyingNow.exchange))}
+            </output>
+          )}
           {/* SUDARSHAN v0.25.0: a change of this order held: said here, and the button waits. */}
           {wideChangeHeld && (
             <output className="block text-sm font-semibold text-[color:var(--warning-text)]">
