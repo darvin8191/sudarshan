@@ -128,6 +128,8 @@ SHORT_SPAN = "short_span"  # (need, have): fewer minutes of today than the windo
 #: (start,): it has no figure from the first minutes of the day; the first is of the minute given
 NOT_FROM_OPEN = "not_from_open"
 NEAR_STRIKES = "near_strikes"  # (): not every strike around the money is followed
+#: (have, total): too few of the F&O stocks have a current price to say how the market stands
+BREADTH_SHORT = "breadth_short"
 #: (what,): the dates an event operand counts to are not known here: "ex_dates" (a share whose
 #: corporate actions SUDARSHAN does not read), "expiry" (no contract), "calendar" (no exchange days)
 NO_EVENTS = "no_events"
@@ -290,6 +292,16 @@ class Event:
 
 
 @dataclass(frozen=True, slots=True)
+class Breadth:
+    """The share of the F&O stocks that are something at the run (breadth.py): one figure, the same
+    for every row."""
+
+    what: str  # a name of catalog.BREADTH
+    unit: str = PCT
+    kind = "breadth"
+
+
+@dataclass(frozen=True, slots=True)
 class Math:
     op: str  # add | sub | mul | div
     a: Operand
@@ -298,7 +310,7 @@ class Math:
     kind = "math"
 
 
-Operand = Num | Field | Ind | Oi | Opt | Math | Event
+Operand = Num | Field | Ind | Oi | Opt | Math | Event | Breadth
 
 
 @dataclass(frozen=True, slots=True)
@@ -348,7 +360,7 @@ class Plan:
     #: Candles each timeframe must hold for the plan to be fully ready.
     need: Mapping[TF, int]
     #: What outside data the plan reads: "options", "index", "oi", "vix", "events", "greeks" (the
-    #: row's own).
+    #: row's own), "breadth".
     uses: frozenset
 
 

@@ -41,6 +41,8 @@ class Moment(NamedTuple):
     oi: int
     #: The exchange's running volume of the day through it.
     volume: int
+    #: The day's VWAP then (paise); 0: none (an index has none).
+    vwap: int = 0
 
 
 #: The two ends of a window: (then, now).
@@ -48,7 +50,7 @@ Pair = tuple[Moment, Moment]
 
 
 def _moment(bar: Bar, cum: int) -> Moment:
-    return Moment(bar.start, bar.c, bar.oi, cum)
+    return Moment(bar.start, bar.c, bar.oi, cum, bar.atp)
 
 
 def _grid(bars: Bars, key: str, market: Market) -> Session | None:

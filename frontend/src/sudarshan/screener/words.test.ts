@@ -103,6 +103,23 @@ describe('a clause in the owner words', () => {
     expect(text({ ...near, strikes: 2, window: { kind: 'open' } })).toContain('2 strikes each side')
   })
 
+  it('writes a share of the F&O stocks as the percent it is (M9.9)', () => {
+    expect(operandChips({ breadth: 'above_vwap' })).toEqual({
+      tf: null,
+      text: '% of F&O stocks above VWAP',
+      at: null,
+    })
+    expect(
+      clauseSentence({
+        id: 'c1',
+        on: true,
+        left: { breadth: 'long_buildup' },
+        op: 'gt',
+        right: { breadth: 'short_buildup' },
+      })
+    ).toBe('% of F&O stocks in long build-up is above % of F&O stocks in short build-up')
+  })
+
   it('writes days to an ex-date with its kind, and days to an expiry (M9.13)', () => {
     expect(operandChips({ event: 'ex_days', kind: 'dividend' })).toEqual({
       tf: null,

@@ -87,6 +87,19 @@ def test_events_and_the_kinds_of_corporate_action_match():
     assert re.findall(r"id: '([^']+)'", kinds) == list(cat.EVENT_KINDS)
 
 
+def test_the_breadth_says_the_same_on_the_phone():
+    """M9.9: the names, their labels and what each counts are the catalogue's."""
+    assert _ids("BREADTH: BreadthInfo[]") == list(cat.BREADTH)
+    parts = {name: _said(name) for name in ("SHARE", "BUILDUPS")}
+    for key, chunk in _chunks("BREADTH: BreadthInfo[]").items():
+        spec = cat.BREADTH[key]
+        assert re.search(r"label: (['\"])(.*?)\1,\n", chunk).group(2) == spec.words, key
+        about = re.search(r"about: `(.*?)`", chunk).group(1)
+        for name, text in parts.items():
+            about = about.replace("${" + name + "}", text)
+        assert about == spec.about, key
+
+
 def test_states_lists_and_limits_match():
     patterns = re.search(r"PATTERNS = \[([^\]]*)\]", TS, re.S).group(1)
     assert re.findall(r"'([^']+)'", patterns) == list(cat.PATTERNS)

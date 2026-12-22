@@ -55,7 +55,16 @@ from sudarshan.autologin.schedule import IST
 from sudarshan.feed.client_auth import auth_headers  # FL1
 from sudarshan.tasks import cancel_and_wait
 
-from . import candles, chains, events, forward_job, moments, record, universe
+from . import (
+    breadth,
+    candles,
+    chains,
+    events,
+    forward_job,
+    moments,
+    record,
+    universe,
+)
 from . import catalog as cat
 from .bars import UNFOLLOWED, Bar, Bars, Followed, Sealed
 from .config import MAX_KEYS_CEILING
@@ -284,6 +293,8 @@ class LiveSource:
         self.counts = {"frames": 0, "trades": 0, "sealed": 0, "late": 0}
         #: Each followed underlying's ATM IV at the day's minute closes (chains.IvMarks).
         self.iv_marks = chains.IvMarks()
+        #: The F&O breadth last worked out, with what it was asked for.
+        self._breadth: tuple[tuple[int, int], breadth.Breadth] | None = None
         #: The stored days an option rank reads, by underlying, and India VIX's (oldest first),
         #: and each underlying's ATM IV of the session before, for a change over a day candle.
         self.iv_history: dict[str, tuple[float, ...]] = {}
@@ -367,8 +378,28 @@ class LiveSource:
         return Context(
             boundary, session, self.market.previous, opens=self._opens,
             bench=chains.bench(index_keys, lambda key, tf: self._candles(key, tf, boundary)),
-            options=view, trading_days=days,
+            options=view, trading_days=days, breadth=lambda what: self.breadth(boundary).share(what),
         )  # fmt: skip
+
+    # ---- the F&O breadth (M9.9) -------------------------------------------------------------------
+    def breadth(self, at: int) -> breadth.Breadth:
+        """How the F&O stocks stand at the minute's close ``at``, from what the screens follow;
+        worked out once a minute for each moment asked (a closing print may still move it)."""
+        asked = (at, self.clock() // 60_000)
+        if self._breadth is None or self._breadth[0] != asked:
+            found = breadth.read(
+                self.bars, self.market, self._last, at,
+                stocks=self._universes.get("fno_stocks"),
+                futures=self._universes.get("fno_futures"),
+                prev_oi=self.prev_oi if session_of(at) == self.market.today else {},
+            )  # fmt: skip
+            self._breadth = (asked, found)
+        return self._breadth[1]
+
+    def breadth_now(self, now: int) -> breadth.Breadth | None:
+        """The breadth at the last closed minute of the cash session, for the page's line."""
+        at = breadth.moment_of(self.market.sessions.get("NSE_EQ"), now)
+        return self.breadth(at) if at is not None else None
 
     def _candles(self, key: str, tf, boundary: int) -> Series | None:
         if tf in MINUTE_TFS or tf == DAY:

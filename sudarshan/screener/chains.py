@@ -16,7 +16,9 @@ option window's placing:
   side (six keys), for IV rank and percentile: the stored days they are ranked against are that
   expiry's ATM IV (the day's record, R3), so the live figure is read on the same legs and not
   on the nearest expiry's window. A screen whose only option lines are ranks follows these six
-  keys and its index, not the window.
+  keys and its index, not the window;
+- ``{"kind": "fno_stocks"}`` and ``{"kind": "fno_futures"}``: the shares, or the nearest futures, of
+  every F&O stock, which a breadth line counts (M9.9). A screen on that universe adds nothing.
 
 The figures are built from each key's latest frame: a frame older than ``STALE_MS`` at the run is
 left out, so a strike that stopped ticking never stands in for a current one; nothing left is
@@ -88,16 +90,19 @@ def bench_spec(symbol: str) -> dict[str, str]:
 def needs(plan: Plan, universe: Mapping[str, Any]) -> list[dict[str, str]]:
     """The universe specs a plan's lines need followed besides its own universe, in a fixed
     order (indices first: an option window is placed on its index's price)."""
-    if not plan.uses & {"index", "options", "vix"}:
+    if not plan.uses & {"index", "options", "vix", "breadth"}:
         return []
     indices: set[str] = set()
     chains: set[str] = set()
     months: set[str] = set()
+    market: set[str] = set()
     for found in operands(plan):
         if found.kind == "ind" and found.name == "rs":
             symbol = RS_INDEX.get(dict(found.params).get("index", ""))
             if symbol is not None:
                 indices.add(symbol)
+        elif found.kind == "breadth":
+            market.add(cat.BREADTH[found.what].universe)
         elif found.kind == "opt" and not cat.OPT[found.what].row:  # a row's own needs no chain
             into = months if found.what in RANKED else chains
             if found.what in ("vix_rank", "vix_pct"):
@@ -111,6 +116,7 @@ def needs(plan: Plan, universe: Mapping[str, Any]) -> list[dict[str, str]]:
         [bench_spec(s) for s in sorted(indices)]
         + [{"kind": OPTIONS, "underlying": u} for u in sorted(chains)]
         + [{"kind": MONTHLY, "underlying": u} for u in sorted(months)]
+        + [{"kind": kind} for kind in sorted(market)]
     )
 
 

@@ -60,6 +60,7 @@ import numpy as np
 from sudarshan.screener import catalog as cat
 from sudarshan.screener import events, library, moments, options, patterns, price
 from sudarshan.screener.types import (
+    BREADTH_SHORT,
     DAY,
     DAYS,
     FALSE,
@@ -173,6 +174,7 @@ class Context:
     to its start; ``bench`` returns an index's candles on a timeframe; ``options`` answers an option
     operand (``options.View``). ``trading_days`` are the exchange's sessions from this one on,
     ascending, as its calendar knows them (``events.ahead``); empty: not known (M9.13).
+    ``breadth`` answers a share of the F&O stocks at the boundary (breadth.py, M9.9).
     """
 
     boundary: int
@@ -182,6 +184,7 @@ class Context:
     bench: Callable[[str, TF], Series | None] = _no_bench
     options: Callable[..., Value] | None = None
     trading_days: tuple[int, ...] = ()
+    breadth: Callable[[str], Value] | None = None
 
 
 # ---- numbers --------------------------------------------------------------------------------------
@@ -458,6 +461,9 @@ class Reading:
             return self._opt(op, back)
         if kind == "event":
             return self._event(op, back)
+        if kind == "breadth":
+            read = self.ctx.breadth
+            return Why(BREADTH_SHORT, (0, 0)) if back or read is None else read(op.what)
         return self._math(op, back)
 
     def _math(self, op: Math, back: int) -> Value:

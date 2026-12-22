@@ -104,6 +104,8 @@ def operand(item) -> dict:
         }  # fmt: skip
     if kind == "event":
         return {"event": item.what, "kinds": list(item.kinds), "unit": item.unit}
+    if kind == "breadth":
+        return {"breadth": item.what, "unit": item.unit}
     return {"math": item.op, "args": [operand(item.a), operand(item.b)], "unit": item.unit}
 
 

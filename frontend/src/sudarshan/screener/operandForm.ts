@@ -1,10 +1,11 @@
 /**
  * What the operand sheet offers and builds (design 5.2), as plain functions a test calls: the
- * tabs (Price, Indicators, Volume, OI & options, Events, Number), the items of each, an operand
+ * tabs (Price, Indicators, Volume, OI & options, Events, Market, Number), the items of each, an operand
  * started from an item with the screen's own timeframe, and the range of each parameter in words.
  * Events (M9.13, GA8.3): days to a share's next ex-date and to a contract's expiry.
  */
 import {
+  BREADTH,
   BUILDUP_STATES,
   EVENTS,
   FIELD_BY_ID,
@@ -17,9 +18,9 @@ import {
   type ParamInfo,
   TIMEFRAMES,
 } from './catalog'
-import type { Offset, OiFigure, Operand, TimeFrame } from './types'
+import type { BreadthFigure, Offset, OiFigure, Operand, TimeFrame } from './types'
 
-export type OperandTab = 'price' | 'indicators' | 'volume' | 'oi' | 'events' | 'number'
+export type OperandTab = 'price' | 'indicators' | 'volume' | 'oi' | 'events' | 'market' | 'number'
 
 export const OPERAND_TABS: Array<{ id: OperandTab; label: string }> = [
   { id: 'price', label: 'Price' },
@@ -27,6 +28,7 @@ export const OPERAND_TABS: Array<{ id: OperandTab; label: string }> = [
   { id: 'volume', label: 'Volume' },
   { id: 'oi', label: 'OI & options' },
   { id: 'events', label: 'Events' },
+  { id: 'market', label: 'Market' },
   { id: 'number', label: 'Number' },
 ]
 
@@ -36,6 +38,7 @@ export type Pick =
   | { kind: 'oi'; what: OiFigure }
   | { kind: 'opt'; id: string }
   | { kind: 'event'; id: 'ex_days' | 'expiry_days' }
+  | { kind: 'breadth'; id: BreadthFigure }
   | { kind: 'num' }
   | { kind: 'math' }
 
@@ -107,6 +110,14 @@ export const ITEMS: Item[] = [
       pick: { kind: 'event', id: e.id },
     })
   ),
+  ...BREADTH.map(
+    (b): Item => ({
+      key: `breadth:${b.id}`,
+      label: b.label,
+      tab: 'market',
+      pick: { kind: 'breadth', id: b.id },
+    })
+  ),
   { key: 'num', label: 'A number', tab: 'number', pick: { kind: 'num' } },
 ]
 
@@ -122,11 +133,7 @@ export function searchItems(text: string): Item[] {
 /** The tab an item is on: where the sheet opens for an operand already chosen. */
 export function tabOfPick(pick: Pick): OperandTab {
   const key =
-    pick.kind === 'field' || pick.kind === 'ind' || pick.kind === 'opt' || pick.kind === 'event'
-      ? `${pick.kind}:${pick.id}`
-      : pick.kind === 'oi'
-        ? `oi:${pick.what}`
-        : pick.kind
+    'id' in pick ? `${pick.kind}:${pick.id}` : pick.kind === 'oi' ? `oi:${pick.what}` : pick.kind
   return ITEMS.find((item) => item.key === key)?.tab ?? 'price'
 }
 
@@ -138,6 +145,7 @@ export function pickOf(operand: Operand): Pick {
   if ('oi' in operand) return { kind: 'oi', what: operand.oi }
   if ('opt' in operand) return { kind: 'opt', id: operand.opt }
   if ('event' in operand) return { kind: 'event', id: operand.event }
+  if ('breadth' in operand) return { kind: 'breadth', id: operand.breadth }
   return { kind: 'math' }
 }
 
@@ -185,6 +193,8 @@ export function starting(pick: Pick, tf: TimeFrame): Operand {
     }
     case 'event':
       return pick.id === 'ex_days' ? { event: 'ex_days', kind: 'any' } : { event: 'expiry_days' }
+    case 'breadth':
+      return { breadth: pick.id }
     default:
       return { num: '0' }
   }

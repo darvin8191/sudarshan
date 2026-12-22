@@ -31,13 +31,14 @@ const VECTORS = JSON.parse(
 const said = (id: string) => VECTORS.cases.find((each) => each.id === id)?.error?.message
 
 describe('the operand sheet offers what the service can read', () => {
-  it('has the six tabs, each with something to pick', () => {
+  it('has the seven tabs, each with something to pick', () => {
     expect(OPERAND_TABS.map((tab) => tab.label)).toEqual([
       'Price',
       'Indicators',
       'Volume',
       'OI & options',
       'Events',
+      'Market',
       'Number',
     ])
     for (const tab of OPERAND_TABS) expect(itemsOf(tab.id).length).toBeGreaterThan(0)
@@ -57,6 +58,20 @@ describe('the operand sheet offers what the service can read', () => {
     expect(searchItems('pcr')[0].key).toBe('opt:pcr')
     expect(searchItems('  ')).toEqual([])
     expect(searchItems('qqqq')).toEqual([])
+  })
+
+  it('offers the breadth of the F&O stocks as one figure, with no timeframe of its own (M9.9)', () => {
+    expect(itemsOf('market').map((item) => item.key)).toEqual([
+      'breadth:above_vwap',
+      'breadth:above_close',
+      'breadth:long_buildup',
+      'breadth:short_buildup',
+    ])
+    const picked = starting({ kind: 'breadth', id: 'above_vwap' }, 15)
+    expect(picked).toEqual({ breadth: 'above_vwap' })
+    expect(pickOf(picked)).toEqual({ kind: 'breadth', id: 'above_vwap' })
+    expect(tabOfPick({ kind: 'breadth', id: 'above_vwap' })).toBe('market')
+    expect(readsCandles(picked)).toBe(false)
   })
 
   it('starts an operand from an item on the screen own candles, parameters at their defaults', () => {

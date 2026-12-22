@@ -25,6 +25,7 @@ from sudarshan.screener.types import (
     STATE,
     TF,
     WEEK,
+    Breadth,
     Clause,
     Event,
     Field,
@@ -152,7 +153,7 @@ def _ago(at) -> int:
 
 
 # ---- operands ----------------------------------------------------------------------------------
-_KINDS = ("num", "field", "ind", "oi", "opt", "event", "math")
+_KINDS = ("num", "field", "ind", "oi", "opt", "event", "breadth", "math")
 
 
 def operand(
@@ -398,6 +399,18 @@ def _event(raw: dict, scope: Scope, path: str):
     return stored, Event(what, kinds, DAYS)
 
 
+def _breadth(raw: dict, scope: Scope, path: str):
+    """A share of the F&O stocks (breadth.py): on any universe, since it is the market's."""
+    what = raw["breadth"]
+    if what.__class__ is not str or what not in cat.BREADTH:
+        raise SpecError(
+            path,
+            "Pick how many F&O stocks are above VWAP, above yesterday's close, or in a build-up.",
+        )
+    scope.uses.add("breadth")
+    return {"breadth": what}, Breadth(what)
+
+
 def _math(raw: dict, scope: Scope, path: str):
     op, args = raw["math"], raw.get("args")
     if op not in cat.MATH_OPS or args.__class__ is not list or len(args) != 2:
@@ -441,7 +454,9 @@ def _math(raw: dict, scope: Scope, path: str):
 
 
 _BUILD = {"num": _num, "field": _field, "ind": _ind, "oi": _oi, "opt": _opt, "event": _event,
-          "math": _math}  # fmt: skip
+          "breadth": _breadth, "math": _math}  # fmt: skip
+#: The operands that are one figure at a check, with no candles behind them: never crossed.
+_ONE_FIGURE = ("oi", "opt", "event", "breadth")
 
 
 def adopt(num: Num, unit: str) -> Num:
@@ -470,7 +485,7 @@ OBV_WORDS = (
 def tfs_of(item: Operand) -> set:
     if item.kind == "math":
         return tfs_of(item.a) | tfs_of(item.b)
-    if item.kind in ("num", "opt", "event") and getattr(item, "tf", None) is None:
+    if item.kind in ("num", "opt", "event", "breadth") and getattr(item, "tf", None) is None:
         return set()
     if item.kind == "field" and item.tf is None:
         return set()
@@ -500,7 +515,7 @@ def account(item: Operand, extra: int, scope: Scope, path: str, state: str | Non
         scope.require(item.tf, count + extra, "Looking back that far", _SMALLER, path)
     elif kind == "opt" and item.tf is not None:
         scope.require(item.tf, 2, "Reading the change in implied volatility", _SMALLER, path)
-    elif kind == "event":
+    elif kind in ("event", "breadth"):
         # Judged at each check of an instrument that traded in the run's candle (engine._early):
         # with no line on candles, that candle is what the source builds.
         scope.require(scope.tf, 1, "Reading the run's candle", _SMALLER, path)
@@ -610,7 +625,7 @@ def _binary(spec: cat.OpSpec, op: str, left: Operand, right: Operand, cid: str) 
             "A cross compares two lines on the same candles. Pick the same timeframe on both sides.",
         )
     for side, name in ((left, "left"), (right, "right")):
-        if side.kind in ("oi", "opt", "event"):
+        if side.kind in _ONE_FIGURE:
             raise SpecError(
                 f"{cid}.{name}",
                 "A cross needs a line with candles behind it. Use 'Is above' or 'Is below' for this one.",
@@ -641,6 +656,12 @@ def _unary(op: str, left: Operand, cid: str) -> None:
             f"{cid}.op",
             f"{cat.EVENTS[left.what].words} is a count of days, not a line on candles. Use "
             "'Is at or below', 'Equals' or 'Is between'.",
+        )
+    if left.kind == "breadth" and op in ("rising", "falling"):
+        raise SpecError(
+            f"{cid}.op",
+            "The share of the F&O stocks is one figure at each check, not a line on candles. Use "
+            "'Is above', 'Is below' or 'Is between'.",
         )
     if left.kind == "oi" and left.window[0] in cat.TODAY_WINDOWS and op in ("rising", "falling"):
         raise SpecError(

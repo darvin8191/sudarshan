@@ -21,6 +21,8 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import ROUND_HALF_UP, Decimal
+from fractions import Fraction
 
 from sudarshan.alerts.messages import quantity
 from sudarshan.autologin.schedule import IST
@@ -28,7 +30,9 @@ from sudarshan.autologin.schedule import IST
 from . import alerting as al
 from . import membership as mem
 from . import types as T
+from .breadth import Breadth, Count
 
+CENT = Decimal("0.01")
 #: How many distinct reasons a "Not checked" line spells out before it counts the rest.
 REASONS_SHOWN = 2
 #: How many exits the watchlist's "Exited today" line names before it counts the rest.
@@ -168,6 +172,14 @@ def _reason(why: T.Why) -> str:
             )
         if code == T.NEAR_STRIKES:
             return "not every strike around the money is followed yet"
+        if code == T.BREADTH_SHORT:
+            have, total = detail
+            if not total:
+                return "the F&O stocks are not loaded yet"
+            return (
+                f"only {quantity(have)} of the {quantity(total)} F&O stocks have a price from the "
+                "last 5 minutes"
+            )
         if code == T.OVER_LIMIT:
             (limit,) = detail
             return (
@@ -367,6 +379,47 @@ def told_words(decision: al.Decision, policy: al.Policy) -> str:
     if decision.held:
         return f"No alert: nothing new ({quantity(decision.held)} already told today)"
     return "No alert: nothing new"
+
+
+# ---- the F&O breadth (M9.9) --------------------------------------------------------------------------------
+def two_places(value: Fraction) -> str:
+    """'62.44': a share to two places, half up, for a card's figure."""
+    return str((Decimal(value.numerator) / value.denominator).quantize(CENT, ROUND_HALF_UP))
+
+
+def _counts(found: Breadth, names: Sequence[tuple[str, str]]) -> str | None:
+    """'128 of 205 above VWAP, 117 above yesterday's close': the second total only when it differs."""
+    counts = [(c, tail) for what, tail in names if isinstance(c := found.figures.get(what), Count)]
+    parts, of = [], None
+    for count, tail in counts:
+        whole = "" if count.of == of else f" of {quantity(count.of)}"
+        parts.append(f"{quantity(count.n)}{whole} {tail}")
+        of = count.of
+    return ", ".join(parts) or None
+
+
+#: What each figure of the line says after its number, a line's half at a time.
+_HALVES = (
+    (("above_vwap", "above VWAP"), ("above_close", "above yesterday's close")),
+    (("long_buildup", "in long build-up"), ("short_buildup", "in short build-up")),
+)
+
+
+def breadth_line(found: Breadth, now: int) -> str:
+    """The Screener page's small line: 'F&O breadth at 10:15: 128 of 205 above VWAP, 117 above
+    yesterday's close · 34 of 207 in long build-up, 22 in short build-up'. A half that could not be
+    counted says why once; one nobody follows is left out."""
+    said = []
+    for names in _HALVES:
+        counted = _counts(found, names)
+        if counted is not None:
+            said.append(counted)
+            continue
+        whys = [found.figures[what] for what, _ in names if what in found.figures]
+        if whys:
+            what = "build-ups" if names[0][0] == "long_buildup" else "prices"
+            said.append(f"{what} not counted: {_reason(whys[0])}")
+    return f"F&O breadth at {when(found.at, now)}: {' · '.join(said)}"
 
 
 # ---- the engine line ------------------------------------------------------------------------------------

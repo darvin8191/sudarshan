@@ -2,7 +2,17 @@
 // sudarshan/screener/catalog.py (the service checks every screen against that one, in the
 // owner's words; test_ui_catalog_matches.py fails when the two name different things). It holds
 // only what the builder needs to offer a choice and to write a clause as a sentence.
-import type { Clause, EventKind, Group, GroupKind, Node, Offset, Operand, TimeFrame } from './types'
+import type {
+  BreadthFigure,
+  Clause,
+  EventKind,
+  Group,
+  GroupKind,
+  Node,
+  Offset,
+  Operand,
+  TimeFrame,
+} from './types'
 
 export interface FieldInfo {
   id: string
@@ -471,6 +481,41 @@ export const EVENT_KINDS: Array<{ id: EventKind; label: string }> = [
   { id: 'rights', label: 'Rights' },
 ]
 
+/** SUDARSHAN M9.9: a share of the F&O stocks, the same for every row (catalog.py BREADTH). */
+export interface BreadthInfo {
+  id: BreadthFigure
+  label: string
+  about: string
+}
+
+const SHARE =
+  ' A share of the F&O stocks in percent, the same for every row; not read when fewer than 9 in 10 of them have traded in the last 5 minutes.'
+const BUILDUPS =
+  " on its nearest future since yesterday's close, by at least 0.1% and 1%, as the build-up board counts it. Needs the day's closing record."
+
+export const BREADTH: BreadthInfo[] = [
+  {
+    id: 'above_vwap',
+    label: 'F&O stocks above VWAP',
+    about: `How many of the F&O stocks trade above their own VWAP of the day.${SHARE}`,
+  },
+  {
+    id: 'above_close',
+    label: "F&O stocks above yesterday's close",
+    about: `How many of the F&O stocks trade above yesterday's close.${SHARE}`,
+  },
+  {
+    id: 'long_buildup',
+    label: 'F&O stocks in long build-up',
+    about: `How many of the F&O stocks have the price up and open interest up${BUILDUPS}${SHARE}`,
+  },
+  {
+    id: 'short_buildup',
+    label: 'F&O stocks in short build-up',
+    about: `How many of the F&O stocks have the price down and open interest up${BUILDUPS}${SHARE}`,
+  },
+]
+
 export const PATTERNS = [
   'bullish_engulfing',
   'bearish_engulfing',
@@ -516,6 +561,7 @@ export const INDICATOR_BY_ID = new Map(INDICATORS.map((indicator) => [indicator.
 export const OPERATOR_BY_ID = new Map(OPERATORS.map((operator) => [operator.id, operator]))
 export const OPTION_BY_ID = new Map(OPTIONS.map((option) => [option.id, option]))
 export const EVENT_BY_ID = new Map(EVENTS.map((event) => [event.id as string, event]))
+export const BREADTH_BY_ID = new Map(BREADTH.map((each) => [each.id as string, each]))
 
 export const GROUP_TITLES: Record<GroupKind, string> = {
   all: 'Match all of these',

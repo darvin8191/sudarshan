@@ -116,6 +116,9 @@ const json = (body: unknown, status = 200) => ({
 const ok = (data: unknown) => json({ status: 'success', enabled: true, data })
 
 const caught = { outside: [] as string[], asked: [] as string[] }
+/** What the page's home says of the F&O stocks (words.py `breadth_line`), both halves counted. */
+const BREADTH_LINE =
+  "F&O breadth at 14:01: 128 of 205 above VWAP, 117 above yesterday's close · 34 of 207 in long build-up, 22 in short build-up"
 test.beforeEach(() => {
   caught.outside = []
   caught.asked = []
@@ -199,6 +202,8 @@ async function serve(
     '/sudarshan/screener/api/runs/70': () => ok({ ...results(), values_note: null }),
     '/sudarshan/screener/api/dashboard': () =>
       ok(dashboard(widgets, { version: widgets.length > 0 ? 3 : 0, suggested: false, server_time: NOW })),
+    // SUDARSHAN M9.9: the F&O breadth, at its longest, on the page's home.
+    '/sudarshan/screener/api/breadth': () => ok({ at: NOW - 60_000, line: BREADTH_LINE, figures: [] }),
     // GA12: read by this screen and left unanswered here on purpose, as before; listed so a new read fails.
     '/admin/api/holidays': notHere,
     '/admin/api/timings': notHere,
@@ -446,6 +451,7 @@ for (const size of [
       await expect(page.getByText('Above hundred').first()).toBeVisible()
       await expect(page.getByText('Nothing on the dashboard yet')).toHaveCount(0)
       await expect(page).toHaveURL(/[?&]tab=screens/)
+      await expect(page.locator('[data-breadth]')).toHaveText(BREADTH_LINE)
       expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth), 'sideways scroll').toBe(false)
       for (const tab of await page.getByRole('tab').all()) {
         const box = await tab.boundingBox()

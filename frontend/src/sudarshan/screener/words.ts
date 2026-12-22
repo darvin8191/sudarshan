@@ -3,6 +3,7 @@
  * [15 min] [EMA 50]` (design 5.2). Plain functions, so a test can call them.
  */
 import {
+  BREADTH_BY_ID,
   EVENT_BY_ID,
   EVENT_KINDS,
   FIELD_BY_ID,
@@ -145,6 +146,13 @@ export function operandChips(operand: Operand | undefined): Chips {
       ? ` (${EVENT_KINDS.find((k) => k.id === operand.kind)?.label ?? operand.kind})`
       : ''
     return { tf: null, text: `${base}${of}`, at: null }
+  }
+  if ('breadth' in operand) {
+    return {
+      tf: null,
+      text: `% of ${BREADTH_BY_ID.get(operand.breadth)?.label ?? 'F&O stocks'}`,
+      at: null,
+    }
   }
   const sign = { add: '+', sub: '-', mul: '×', div: '÷' }[operand.math]
   const [a, b] = operand.args.map((arg) => inline(arg))

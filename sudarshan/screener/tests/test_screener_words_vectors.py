@@ -37,6 +37,7 @@ CODES = {
     T.SHORT_SPAN,
     T.NOT_FROM_OPEN,
     T.NEAR_STRIKES,
+    T.BREADTH_SHORT,
 }
 FLOORS = {
     "reasons": 49,

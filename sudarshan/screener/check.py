@@ -52,7 +52,7 @@ from sudarshan.autologin.schedule import (
 )
 
 from . import alerting as al
-from . import candles, chains, events, moments, scheduler, spec, words
+from . import breadth, candles, chains, events, moments, scheduler, spec, words
 from . import membership as mem
 from . import ops as _ops  # noqa: F401  (first: screen_ops and dashboard_ops import each other)
 from .bars import Bars
@@ -100,6 +100,8 @@ class ReplaySource:
     iv_history: Mapping[str, Sequence[float]] = field(default_factory=dict)
     vix_history: Sequence[float] = ()
     iv_before: Mapping[str, float] = field(default_factory=dict)
+    #: The F&O breadth last worked out, with the moment it was asked for.
+    counted: tuple[int, breadth.Breadth] | None = None
 
     def members(self, universe: Mapping[str, Any]) -> Sequence[Member]:
         return self.members_by_universe.get(_uni_key(universe), [])
@@ -184,7 +186,19 @@ class ReplaySource:
         return Context(
             boundary, session, self.market.previous, opens=self._opens,
             bench=chains.bench(index_keys, read), options=view, trading_days=days,
+            breadth=lambda what: self.breadth(boundary).share(what),
         )  # fmt: skip
+
+    def breadth(self, at: int) -> breadth.Breadth:
+        """The F&O breadth as the live source reads it, on the universes screener.db kept."""
+        if self.counted is None or self.counted[0] != at:
+            found = breadth.read(
+                self.bars, self.market, self.last, at,
+                stocks=self.members_by_universe.get("fno_stocks"),
+                futures=self.members_by_universe.get("fno_futures"), prev_oi=self.prev_oi,
+            )  # fmt: skip
+            self.counted = (at, found)
+        return self.counted[1]
 
     def _opens(self, session: int) -> int | None:
         """When the cash session of ``session`` opened, as the live source answers it: what an
@@ -604,7 +618,7 @@ def main(argv: Sequence[str] | None = None, say: Callable[[str], None] = _say) -
             wanted = chains.with_needs(
                 (row["spec"]["universe"], spec.compile_plan(row["spec"])) for row in screens
             )
-            lines = ("bench", "options", chains.MONTHLY)
+            lines = ("bench", "options", chains.MONTHLY, "fno_stocks", "fno_futures")
             names = [chains.uni_key(s) for s in wanted if s["kind"] in lines]
             found, listings = _lines_universes_from_db(engine, names)
             universes = {**found, **universes}

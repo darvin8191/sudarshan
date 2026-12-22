@@ -403,6 +403,46 @@ EVENTS: dict[str, EventSpec] = {
     ),
 }  # fmt: skip
 
+
+# ---- the market's breadth (M9.9) ----------------------------------------------------------------
+@dataclass(frozen=True, slots=True)
+class BreadthSpec:
+    words: str
+    #: The universe it is counted on, followed for any screen that reads it (chains.needs).
+    universe: str
+    about: str
+
+
+_SHARE = (
+    " A share of the F&O stocks in percent, the same for every row; not read when fewer than 9 in "
+    "10 of them have traded in the last 5 minutes."
+)
+_BUILDUPS = (
+    " on its nearest future since yesterday's close, by at least 0.1% and 1%, as the build-up "
+    "board counts it. Needs the day's closing record."
+)
+BREADTH: dict[str, BreadthSpec] = {
+    "above_vwap": BreadthSpec(
+        "F&O stocks above VWAP", "fno_stocks",
+        "How many of the F&O stocks trade above their own VWAP of the day." + _SHARE,
+    ),
+    "above_close": BreadthSpec(
+        "F&O stocks above yesterday's close", "fno_stocks",
+        "How many of the F&O stocks trade above yesterday's close." + _SHARE,
+    ),
+    "long_buildup": BreadthSpec(
+        "F&O stocks in long build-up", "fno_futures",
+        "How many of the F&O stocks have the price up and open interest up" + _BUILDUPS + _SHARE,
+    ),
+    "short_buildup": BreadthSpec(
+        "F&O stocks in short build-up", "fno_futures",
+        "How many of the F&O stocks have the price down and open interest up" + _BUILDUPS + _SHARE,
+    ),
+}  # fmt: skip
+#: The build-up board's own minimums (frontend options/buildup.ts, vectors/buildup.json), in
+#: percent of the previous close and of yesterday's open interest.
+BOARD_MIN_PRICE, BOARD_MIN_OI = Fraction(1, 10), Fraction(1)
+
 # ---- operators -------------------------------------------------------------------------------
 BINARY, UNARY = "binary", "unary"
 

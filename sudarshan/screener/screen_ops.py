@@ -273,6 +273,9 @@ def _label(operand: Mapping[str, Any]) -> str:
     if "event" in operand:
         spec = cat.EVENTS.get(operand["event"])
         return spec.words if spec else "days"
+    if "breadth" in operand:
+        found = cat.BREADTH.get(operand["breadth"])
+        return found.words if found else "breadth"
     if "math" in operand:
         return "value"
     return ""
@@ -307,7 +310,8 @@ def values_text(
         value = found.get(clause["id"])
         if isinstance(value, dict) and value.get("l") is not None:
             label = _label(clause["left"])
-            parts.append(f"{label} {value['l']}".strip())
+            tail = "%" if "breadth" in clause["left"] else ""  # a share, never read as a count
+            parts.append(f"{label} {value['l']}{tail}".strip())
         if len(parts) == VALUE_COLUMNS:
             break
     return " · ".join(parts)

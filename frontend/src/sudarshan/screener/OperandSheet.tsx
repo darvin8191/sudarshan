@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils'
 import { ACTION, OUTLINED } from '@/sudarshan/books/cards/parts'
 import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
 import {
+  BREADTH_BY_ID,
   EVENT_BY_ID,
   EVENT_KINDS,
   INDICATOR_BY_ID,
@@ -254,6 +255,11 @@ function Editor({
       {'opt' in draft && <Option draft={draft} onChange={onChange} />}
       {'event' in draft && <EventSettings draft={draft} onChange={onChange} />}
       {'oi' in draft && <OpenInterest draft={draft} onChange={onChange} />}
+      {'breadth' in draft && (
+        <p className="text-sm font-medium text-[color:var(--text-secondary)]">
+          {BREADTH_BY_ID.get(draft.breadth)?.about}
+        </p>
+      )}
 
       {readsCandles(pick) && <Candles pick={pick} draft={draft as Candled} onChange={onChange} />}
 

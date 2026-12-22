@@ -34,9 +34,11 @@ EVENT_STATE = "sudarshan_screener_state"
 #: The dashboard's layout changed on another screen (M9.16): ``{version}``; a page whose version is
 #: older reads the dashboard again.
 EVENT_DASHBOARD = "sudarshan_screener_dashboard"
+#: The F&O breadth as each minute closes (M9.9): the ``breadth`` op's answer (types.ts Breadth).
+EVENT_BREADTH = "sudarshan_screener_breadth"
 #: Every event the bridge forwards to the owner's room. A new event is added here and nowhere else:
 #: the bridge derives its set from this tuple, and a test holds it to it.
-PUSH_EVENTS = (EVENT_RUN, EVENT_LISTS, EVENT_STATE, EVENT_DASHBOARD)
+PUSH_EVENTS = (EVENT_RUN, EVENT_LISTS, EVENT_STATE, EVENT_DASHBOARD, EVENT_BREADTH)
 OWNER_ROOM = "sudarshan_owner"
 
 #: ``not_ready`` the op is not built yet; ``bad_request`` the arguments are wrong; ``not_found``
@@ -153,6 +155,9 @@ OPS = (
     # (M11.11 N6.1): ``{session, expected, rows: [{symbol, exchange, oi, at}], words}``, the rows
     # only when ``session`` is ``expected``; answered while only the record runs.
     OpSpec("oi_record", "GET", "/oi_record", "read"),
+    # How many F&O stocks are above VWAP, above yesterday's close or in a build-up (M9.9), at the
+    # last closed minute: ``{at, line, figures}``, empty while no Active screen follows them.
+    OpSpec("breadth", "GET", "/breadth", "read"),
 )
 OP_NAMES = tuple(op.name for op in OPS)
 #: The membership moves the owner may make (PATCH /membership/<id>, ``{"action": ..., "version"}``).

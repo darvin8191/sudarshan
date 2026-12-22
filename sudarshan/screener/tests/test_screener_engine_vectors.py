@@ -184,6 +184,7 @@ def context_of(case: dict) -> engine.Context:
         bench=lambda index, tf: bench.get((index, tf)),
         options=view_of(case["view"]) if "view" in case else None,
         trading_days=days_of(case.get("days")),
+        breadth=(lambda what: want(case["breadth"][what])) if "breadth" in case else None,
     )
 
 

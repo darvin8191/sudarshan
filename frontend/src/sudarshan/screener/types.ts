@@ -52,9 +52,12 @@ export type Operand =
   // a contract's expiry; 0 is the day itself.
   | { event: 'ex_days'; kind?: EventKind }
   | { event: 'expiry_days' }
+  // SUDARSHAN M9.9: a share of the F&O stocks in percent, the same for every row.
+  | { breadth: BreadthFigure }
   | { math: 'add' | 'sub' | 'mul' | 'div'; args: [Operand, Operand] }
 
 export type EventKind = 'any' | 'dividend' | 'bonus' | 'split' | 'rights'
+export type BreadthFigure = 'above_vwap' | 'above_close' | 'long_buildup' | 'short_buildup'
 /** The call or the put of a figure that is one side's (M9.10). */
 export type OptionSide = 'CE' | 'PE'
 export type OiFigure = 'buildup' | 'oi_change_pct' | 'oi_change'
@@ -502,6 +505,29 @@ export interface Returns {
   horizons: ReturnsHorizon[]
   rows: ReturnsRow[]
   words: { title: string; sample: string; caution: string; line: string }
+}
+
+// ---- the F&O breadth (M9.9, `breadth`) ----------------------------------------------------------
+/** One figure: how many of how many, or why it could not be counted. */
+export interface BreadthCount {
+  what: BreadthFigure
+  label: string
+  n?: number
+  /** Of those that could be judged, of the F&O stocks looked at. */
+  of?: number
+  total?: number
+  /** `n` of `of` in percent, two places. */
+  pct?: string
+  why?: string
+}
+
+/** The op's answer and the push, one shape: what the page's line shows and a card can draw. */
+export interface Breadth {
+  /** The minute's close it was read at (epoch ms); null when there is nothing to show. */
+  at: number | null
+  /** The service's sentence; null while no Active screen follows the F&O stocks. */
+  line: string | null
+  figures: BreadthCount[]
 }
 
 // ---- pushes (design 4.5) ------------------------------------------------------------------------

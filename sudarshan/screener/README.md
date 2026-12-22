@@ -101,6 +101,7 @@ then forwards one sealed request to the service and passes its answer back. The 
 | `/membership/<id>` | PATCH | `membership_update` | `{version, action: "pin", "unpin", "dismiss", "restore"}` |
 | `/presets`, `/universes`, `/today` | GET | `presets`, `universes`, `today` | - |
 | `/screens/<id>/returns` | GET | `returns` | `?days=10\|30\|100&all=1` |
+| `/breadth` | GET | `breadth` | - |
 
 Every answer is one envelope:
 
@@ -162,6 +163,9 @@ What the data carries (the shapes of `types.ts`):
   `recent` (`symbol`, `exchange`, `kind`, `at`, `screen`: the day's real entries and exits, from
   the membership), `unseen_alerts` (runs that raised an alert and were not opened since, of the
   screens still there; a digest dropped for good is not one), `session`.
+- `breadth`: `at` (the minute it is read at), `line` (the sentence the page shows) and `figures`
+  (each `what`, `label`, and `n`, `of`, `total`, `pct`, or `why` in words); `at` and `line` are
+  null while no Active screen follows the F&O stocks or their futures.
 
 Units everywhere (cross-design X3): prices in paise as integers, percentages as decimal strings,
 instants in epoch milliseconds, a trading day as `YYYYMMDD`.
@@ -171,7 +175,9 @@ only) and then receives `sudarshan_screener_run` (`{screen_id, run_id, run_key, 
 entered, exited, missing, not_checked}, entered, exited, more_entered, more_exited, marks, alert}`: at most 40 names a
 side, the counts carry the rest; `alert` says the run raised one), `sudarshan_screener_lists` (`{list_id}`: a target list changed) and
 `sudarshan_screener_state` (`{engine, screens: [], removed: []}`, sent whenever the engine line's state or
-words change, so an open page never keeps "Real-time" after the feed stops). The service's two internal routes
+words change, so an open page never keeps "Real-time" after the feed stops). `sudarshan_screener_breadth`
+carries the whole answer of `breadth` once a minute, 5 s after the minute's end, and only when it
+says something else than the last one. The service's two internal routes
 (`/sudarshan/screener/internal/watchlist?op=watchlist_read|watchlist_apply` and
 `/sudarshan/screener/internal/push`) are sealed under their own purpose, refused with 404 when
 nginx forwarded them, and never called by the page.
@@ -516,6 +522,21 @@ Any screen can add up the calls or the puts around the ATM (`{"opt": "atm_oi_cha
 nearest the index and 0 to 3 strikes each side in the followed window, summed before the percent is
 taken; one strike without its figure leaves the sum "Not checked". A window always holds three
 strikes beyond the money before it is placed again, so three is the most each side.
+
+**F&O breadth (M9.9, `breadth.py`).** One figure for every row of a run: the percent of the F&O stocks
+above their VWAP (`{"breadth": "above_vwap"}`), above yesterday's close (`above_close`), or whose nearest
+future is in long or short build-up since yesterday's close (`long_buildup`, `short_buildup`, by the
+build-up board's own least moves: price 0.1% and open interest 1%). It is read at the run's own
+candle close. A stock is counted when it traded in the last 5 minutes and its figure is known, and
+the share is of those counted; with fewer than 9 of 10 it is "Not checked: only 120 of the 209 F&O
+stocks have a price from the last 5 minutes", never a share of whatever happened to tick. After the
+cash close it stands as at the close. A line on it makes the screener follow every F&O stock, or
+every stock's nearest future, which the key limit counts when the screen is saved.
+
+The Screener page shows the same count as one small line, "F&O breadth at 10:15: 128 of 205 above VWAP,
+...", for the halves an Active screen already follows: the line itself never claims an instrument.
+A dashboard card reads it the same way: `useBreadth` (`BreadthLine.tsx`) for the `breadth` op, and
+`useScreenerPush` for its push; there is no timer in either.
 
 ## After entry: how a screen's entries moved (M9.20)
 
