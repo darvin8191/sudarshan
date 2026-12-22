@@ -23,9 +23,13 @@ import numpy as np
 
 # Timeframes: minutes, then the day and the week.
 TF = int | str
-MINUTE_TFS: tuple[int, ...] = (1, 3, 5, 15, 30, 60)
+MINUTE_TFS: tuple[int, ...] = (1, 2, 3, 5, 10, 15, 20, 30, 60, 120, 240)
 DAY, WEEK = "D", "W"
 TIMEFRAMES: tuple[TF, ...] = (*MINUTE_TFS, DAY, WEEK)
+#: The runs of a screen that checks once a day (``Plan.on``), besides "close", every candle close:
+#: at the close of the day's first minute, on the finished day as the market closes, and at 16:05.
+MARKET_OPEN, MARKET_CLOSE, AFTER_CLOSE = "market_open", "market_close", "after_close"
+ONCE_A_DAY = (MARKET_OPEN, MARKET_CLOSE, AFTER_CLOSE)
 #: Offsets other than "n candles ago" (an int, 0 is the latest candle).
 FIRST_TODAY, LAST_PREV_DAY = "first_today", "last_prev_day"
 MAX_AGO = 100
@@ -353,7 +357,8 @@ Node = Clause | Group | Not
 class Plan:
     """A screen compiled for the engine: lines that are off are gone."""
 
-    #: "close" (every candle end of ``tf``) or "after_close" (16:05, day and week candles).
+    #: "close" (every candle end of ``tf``), or once a day: "market_open" (the day's first minute,
+    #: ``tf`` 1), "market_close" (the finished day) or "after_close" (16:05, day and week candles).
     on: str
     tf: TF
     root: Node
@@ -396,7 +401,7 @@ class RunKey(NamedTuple):
     screen: int
     version: int
     session: int
-    tf: str  # "1", "3", "5", "15", "30", "60" or "after_close"
+    tf: str  # the minutes of ``MINUTE_TFS`` ("15"), or a name of ``ONCE_A_DAY``
     k: int
 
     def __str__(self) -> str:

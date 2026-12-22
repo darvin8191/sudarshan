@@ -60,6 +60,7 @@ import numpy as np
 from sudarshan.screener import catalog as cat
 from sudarshan.screener import events, library, moments, options, patterns, price
 from sudarshan.screener.types import (
+    AFTER_CLOSE,
     BREADTH_SHORT,
     DAY,
     DAYS,
@@ -68,7 +69,7 @@ from sudarshan.screener.types import (
     GAMMA,
     HIT,
     LAST_PREV_DAY,
-    MINUTE_TFS,
+    MARKET_CLOSE,
     MISS,
     NO_AUCTION,
     NO_CANDLE,
@@ -779,7 +780,7 @@ class Reading:
         """NOT_DUE or NO_AUCTION when the instrument is not to be judged at this boundary."""
         subject, ctx = self.subject, self.ctx
         waiting = subject.auction_end is not None and not subject.printed
-        if plan.on == "after_close":
+        if plan.on in (MARKET_CLOSE, AFTER_CLOSE):  # the day's own candle, once it is whole
             days = subject.series.get(DAY)
             found = base_index(days, ctx.boundary) if days is not None else None
             if found is None or found[1] or int(days.session[found[0]]) != ctx.session:
@@ -794,14 +795,11 @@ class Reading:
 
 
 def timeframes(plan: Plan) -> tuple[TF, ...]:
-    """The timeframes a source builds for ``plan``: those its lines read, and the run's own minute
-    timeframe, whose candle ending at the boundary says the instrument traded in it (``_early``).
-    Without it a screen whose lines read only day candles was never due at a minute close (round-3
-    review HIGH-B1)."""
-    found = tuple(plan.need)
-    if plan.on == "close" and plan.tf in MINUTE_TFS and plan.tf not in plan.need:
-        found += (plan.tf,)
-    return found
+    """The timeframes a source builds for ``plan``: those its lines read, and the run's own, whose
+    candle ending at the boundary says the instrument traded in it (``_early``). Without it a
+    screen whose lines read only day candles was never due at a minute close (round-3 review
+    HIGH-B1), nor one checked after the close whose lines read no candle at all (IV rank alone)."""
+    return tuple(plan.need) if plan.tf in plan.need else (*plan.need, plan.tf)
 
 
 def judge(plan: Plan, subject: Subject, ctx: Context, memo: dict | None = None) -> Outcome:

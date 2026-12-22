@@ -22,13 +22,14 @@ def per_day(tf: int) -> int:
     return -(-SESSION_MINUTES // tf)
 
 
-@pytest.mark.parametrize("tf", [1, 3, 5, 15, 30])
+@pytest.mark.parametrize("tf", [1, 2, 3, 5, 10, 15, 20, 30])
 def test_minute_candles_are_built_from_30_days_of_1_minute_bars(tf):
     assert cat.KEPT[tf] == min(CAP, DAYS_30 * per_day(tf))
 
 
-def test_60_minute_candles_come_from_90_days_of_hourly_bars():
-    assert cat.KEPT[60] == DAYS_90 * per_day(60) == 441
+@pytest.mark.parametrize(("tf", "kept"), [(60, 441), (120, 252), (240, 126)])
+def test_60_minute_candles_and_longer_come_from_90_days_of_hourly_bars(tf, kept):
+    assert cat.KEPT[tf] == DAYS_90 * per_day(tf) == kept
 
 
 def test_the_day_and_week_history():

@@ -18,7 +18,9 @@ from sudarshan.screener.types import (
     DAY,
     DELTA,
     GAMMA,
+    MINUTE_TFS,
     NUM,
+    ONCE_A_DAY,
     PAISE,
     PCT,
     QTY,
@@ -36,14 +38,15 @@ MAX_CLAUSES = 20
 MAX_DEPTH = 3
 MAX_INSTANCES = 12
 #: Candles the screener holds per timeframe (series length is capped at 1,600). The history it
-#: loads once is 30 days of 1-minute bars (3 to 30-minute candles are built from them), 90 days of
-#: 60-minute bars and the daily candles; 63 trading days of 7 sixty-minute candles is 441.
-KEPT: dict[TF, int] = {1: 1600, 3: 1600, 5: 1575, 15: 525, 30: 273, 60: 441, DAY: 1600, WEEK: 320}
-
-TF_WORDS: dict[TF, str] = {
-    1: "1-min", 3: "3-min", 5: "5-min", 15: "15-min", 30: "30-min", 60: "60-min",
-    DAY: "day", WEEK: "week",
+#: loads once is 30 days of 1-minute bars (2 to 30-minute candles are built from them, 21 trading
+#: days of each), 90 days of 60-minute bars (and 120 and 240-minute candles from them) and the
+#: daily candles; 63 trading days of 7 sixty-minute candles is 441.
+KEPT: dict[TF, int] = {
+    1: 1600, 2: 1600, 3: 1600, 5: 1575, 10: 798, 15: 525, 20: 399, 30: 273,
+    60: 441, 120: 252, 240: 126, DAY: 1600, WEEK: 320,
 }  # fmt: skip
+
+TF_WORDS: dict[TF, str] = {tf: f"{tf}-min" for tf in MINUTE_TFS} | {DAY: "day", WEEK: "week"}
 
 
 def candles_of(tf: TF) -> str:
@@ -180,7 +183,8 @@ def _named(label: str, *names: str) -> Callable[[Mapping], str]:
 _CLASSIC = ("P", "R1", "R2", "R3", "S1", "S2", "S3")
 _CPR = ("P", "TC", "BC")
 _PRICE_ONLY = ("close", "open", "high", "low")
-_MINUTES = (1, 3, 5, 15, 30, 60)
+#: An opening range is built from whole candles of 60 minutes at most.
+_MINUTES = tuple(tf for tf in MINUTE_TFS if tf <= 60)
 
 IND: dict[str, IndSpec] = {
     "sma": IndSpec("SMA", "library", (_length(20), _source()), ("value",),
@@ -542,8 +546,8 @@ INDEX_LISTS: dict[str, tuple[str, bool]] = {
 }
 #: Universes with open interest.
 OI_UNIVERSES = frozenset({"fno_futures", "index_futures", "options", "watchlist"})
-RUN_ON = ("close", "after_close")
-RUN_TFS = (1, 3, 5, 15, 30, 60)
+RUN_ON = ("close", *ONCE_A_DAY)
+RUN_TFS = MINUTE_TFS
 GRACE_MODES = ("runs", "day_end", "never")
 AFTER_TRIGGER = ("continue", "pause")
 ALERT_COLUMNS = ("ltp", "change_pct", "value")

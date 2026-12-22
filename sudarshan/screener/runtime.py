@@ -75,7 +75,9 @@ from .engine import Context, Subject, timeframes
 from .runs import Member
 from .store import OWNER, StoreError, Tx
 from .types import (
+    AFTER_CLOSE,
     DAY,
+    MARKET_CLOSE,
     MINUTE_TFS,
     NEEDS_HISTORY,
     NO_OPTIONS,
@@ -526,10 +528,12 @@ class LiveSource:
         closed = [b for b in scheduler.boundaries(screen, self.market.sessions) if b.at <= now]
         empty = {"count": 0, "first": [], "not_checked": {"count": 0, "reasons": []}}
         if not closed:
-            return {
-                "label": "No candle has closed yet today; the preview waits for the first.",
-                **empty,
-            }
+            waits = (
+                "This screen checks the finished day, so its preview waits for the close."
+                if plan.on in (MARKET_CLOSE, AFTER_CLOSE)
+                else "No candle has closed yet today; the preview waits for the first."
+            )
+            return {"label": waits, **empty}
         boundary = closed[-1]
         members = list(self.members(stored["universe"]))
         if not members and _uni_key(stored["universe"]) not in self._universes:

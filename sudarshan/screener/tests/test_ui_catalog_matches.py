@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 
 from sudarshan.screener import catalog as cat
-from sudarshan.screener import universe
+from sudarshan.screener import types, universe
 
 UI = Path(__file__).resolve().parents[3] / "frontend" / "src" / "sudarshan" / "screener"
 TS = (UI / "catalog.ts").read_text(encoding="utf-8")
@@ -108,6 +108,15 @@ def test_the_breadth_says_the_same_on_the_phone():
         for name, text in parts.items():
             about = about.replace("${" + name + "}", text)
         assert about == spec.about, key
+
+
+def test_the_candle_sizes_and_the_checks_once_a_day_match():
+    """M9.14: what "When it checks" offers is what the service runs."""
+    sizes = re.search(r"RUN_TIMEFRAMES: MinuteFrame\[\] = \[([^\]]*)\]", TS).group(1)
+    assert tuple(int(n) for n in sizes.split(",")) == cat.RUN_TFS == types.MINUTE_TFS
+    assert "TIMEFRAMES: TimeFrame[] = [...RUN_TIMEFRAMES, 'D', 'W']" in TS
+    chunk = re.search(r"export const ONCE_A_DAY.*? = \[(.*?)\n\]", TS, re.S).group(1)
+    assert re.findall(r"id: '([^']+)'", chunk) == list(cat.RUN_ON[1:])
 
 
 def test_states_lists_and_limits_match():

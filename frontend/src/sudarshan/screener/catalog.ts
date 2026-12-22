@@ -8,9 +8,11 @@ import type {
   EventKind,
   Group,
   GroupKind,
+  MinuteFrame,
   Node,
   Offset,
   OiNowFigure,
+  OnceADay,
   Operand,
   TimeFrame,
 } from './types'
@@ -348,7 +350,7 @@ export const INDICATORS: IndicatorInfo[] = [
     family: 'price',
     params: [{ name: 'minutes', kind: 'int', default: 15, low: 5, high: 60, choices: [] }],
     outs: ['value'],
-    tfs: [1, 3, 5, 15, 30, 60],
+    tfs: [1, 2, 3, 5, 10, 15, 20, 30, 60],
   },
   {
     id: 'orb_low',
@@ -356,7 +358,7 @@ export const INDICATORS: IndicatorInfo[] = [
     family: 'price',
     params: [{ name: 'minutes', kind: 'int', default: 15, low: 5, high: 60, choices: [] }],
     outs: ['value'],
-    tfs: [1, 3, 5, 15, 30, 60],
+    tfs: [1, 2, 3, 5, 10, 15, 20, 30, 60],
   },
   {
     id: 'pivot',
@@ -580,11 +582,31 @@ export const MAX_DEPTH = 3
 export const MAX_INSTANCES = 12
 export const NAME_MAX = 60
 
-export const TIMEFRAMES: TimeFrame[] = [1, 3, 5, 15, 30, 60, 'D', 'W']
-export const RUN_TIMEFRAMES = [1, 3, 5, 15, 30, 60] as const
+/** The candle sizes a screen can be checked on, and those a line can read. */
+export const RUN_TIMEFRAMES: MinuteFrame[] = [1, 2, 3, 5, 10, 15, 20, 30, 60, 120, 240]
+export const TIMEFRAMES: TimeFrame[] = [...RUN_TIMEFRAMES, 'D', 'W']
+
+/**
+ * SUDARSHAN M9.14: the checks that come once a day, in the order of the day (catalog.py RUN_ON).
+ * `label` is the choice, `says` the sentence under it.
+ */
+export const ONCE_A_DAY: Array<{ id: OnceADay; label: string; says: string }> = [
+  {
+    id: 'market_open',
+    label: 'Market open',
+    says: "Once a day at market open (09:16), on the day's first minute",
+  },
+  {
+    id: 'market_close',
+    label: 'Market close',
+    says: 'Once a day at market close, on the finished day, as soon as its last prices are in',
+  },
+  { id: 'after_close', label: 'After the close', says: 'After the close (16:05)' },
+]
 
 export const FIELD_BY_ID = new Map(FIELDS.map((field) => [field.id, field]))
 export const INDICATOR_BY_ID = new Map(INDICATORS.map((indicator) => [indicator.id, indicator]))
+export const ONCE_BY_ID = new Map(ONCE_A_DAY.map((each) => [each.id as string, each]))
 export const OPERATOR_BY_ID = new Map(OPERATORS.map((operator) => [operator.id, operator]))
 export const OPTION_BY_ID = new Map(OPTIONS.map((option) => [option.id, option]))
 export const EVENT_BY_ID = new Map(EVENTS.map((event) => [event.id as string, event]))

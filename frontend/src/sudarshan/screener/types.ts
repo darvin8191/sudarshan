@@ -24,7 +24,10 @@ export interface EngineLine {
 }
 
 export type ScreenStatus = 'active' | 'paused' | 'stopped'
-export type TimeFrame = 1 | 3 | 5 | 15 | 30 | 60 | 'D' | 'W'
+export type MinuteFrame = 1 | 2 | 3 | 5 | 10 | 15 | 20 | 30 | 60 | 120 | 240
+export type TimeFrame = MinuteFrame | 'D' | 'W'
+/** The runs that come once a day (SUDARSHAN M9.14), besides every candle close. */
+export type OnceADay = 'market_open' | 'market_close' | 'after_close'
 
 // ---- the screen, as the owner writes it (design 3.2) -------------------------------------------
 export type Offset = 0 | { ago: number } | 'first_today' | 'last_prev_day'
@@ -95,7 +98,7 @@ export interface ScreenSpec {
   schema: 1
   name: string
   universe: Universe
-  run: { on: 'close'; tf: 1 | 3 | 5 | 15 | 30 | 60 } | { on: 'after_close' }
+  run: { on: 'close'; tf: MinuteFrame } | { on: OnceADay }
   where: Group
   rank?: { by: Operand; order: 'asc' | 'desc' } | null
   target?: {
@@ -299,7 +302,8 @@ export interface Today {
 
 // ---- the dashboard (M9.16): a widget is addressed by its screen and its kind, never by an id ----
 export type WidgetKind = 'table' | 'count'
-export type CheckMode = 'intraday' | 'forming_day' | 'after_close'
+/** `after_close`, `market_open` and `market_close` check once a day. */
+export type CheckMode = 'intraday' | 'forming_day' | OnceADay
 
 export interface WidgetSort {
   by: 'change_pct' | 'ltp' | 'entered' | 'value'

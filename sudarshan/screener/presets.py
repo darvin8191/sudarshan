@@ -441,6 +441,12 @@ PRESETS: tuple[Preset, ...] = (
 )  # fmt: skip
 
 _BY_KEY = {item.key: item for item in PRESETS}
+#: When a screen that checks once a day does, as its line says it.
+_ONCE = {
+    "market_open": "at market open",
+    "market_close": "at market close",
+    "after_close": "after the close",
+}
 _GROUPS = {
     "fno_stocks": "F&O stocks",
     "fno_futures": "F&O stock futures",
@@ -469,7 +475,7 @@ def where(stored: dict) -> str:
         group = "A watchlist"
     else:
         group = _GROUPS[kind]
-    when = "after the close" if run["on"] == "after_close" else cat.TF_WORDS[run["tf"]]
+    when = _ONCE.get(run["on"]) or cat.TF_WORDS[run["tf"]]
     return f"{group} · {when}"
 
 

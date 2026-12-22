@@ -40,7 +40,10 @@ from sudarshan.screener.types import (
 
 NUMBER_LIMIT = 10**12
 NUMBER_PLACES = 6
-ALL_TFS_WORDS = "Pick a timeframe: 1, 3, 5, 15, 30 or 60 minutes, day or week."
+ALL_TFS_WORDS = (
+    f"Pick a timeframe: {', '.join(map(str, MINUTE_TFS[:-1]))} or {MINUTE_TFS[-1]} minutes, day or "
+    "week."
+)
 
 
 class SpecError(ValueError):
@@ -56,8 +59,8 @@ class SpecError(ValueError):
 class Scope:
     """What the screen being checked says about itself, and what its operands add up to."""
 
-    on: str  # "close" | "after_close"
-    tf: TF  # the run's candle: DAY after the close
+    on: str  # a name of catalog.RUN_ON
+    tf: TF  # the run's candle: 1 at the market's open, DAY at its close and after it
     universe: str
     need: dict = field(default_factory=dict)
     instances: set = field(default_factory=set)
@@ -251,7 +254,7 @@ def _ind(raw: dict, scope: Scope, path: str):
 
 
 def _tfs_words(tfs: tuple) -> str:
-    return "day candles" if tfs == (DAY,) else "minute candles"
+    return "day candles" if tfs == (DAY,) else f"candles of {max(tfs)} minutes or less"
 
 
 def _related(spec: cat.IndSpec, name: str, values: dict, tf: TF, path: str) -> None:

@@ -13,6 +13,7 @@ import {
   OI_NOW_BY_ID,
   OPTION_BY_ID,
   type ParamInfo,
+  RUN_TIMEFRAMES,
 } from './catalog'
 import {
   AGO_WORDS,
@@ -597,7 +598,7 @@ function OpenInterest({
           </Field>
           <TimeFrames
             value={(draft as { tf?: TimeFrame }).tf}
-            options={[1, 3, 5, 15, 30, 60]}
+            options={RUN_TIMEFRAMES}
             onPick={(tf) => onChange({ ...draft, tf })}
           />
         </>

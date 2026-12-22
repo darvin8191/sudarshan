@@ -34,7 +34,7 @@ from typing import Any, NamedTuple, Protocol
 
 from . import alerting as al
 from . import catalog as cat
-from . import digests, forward, words
+from . import digests, forward, scheduler, words
 from . import membership as mem
 from .engine import ENGINE_VERSION, Context, Subject, judge
 from .scheduler import Due
@@ -407,7 +407,9 @@ def record(
         for key, row in tx.told(screen["id"], due.key.session).items()
     }
     decision = al.decide(policy, facts, told, paused=bool(state.get("alerts_paused")))
-    marks = words.run_marks(repaired=repaired, late_at=late_at)
+    marks = words.run_marks(
+        repaired=repaired, late_at=late_at, short=scheduler.short_of(due.boundary)
+    )
     if ex_dates is not None:
         marks[words.M_EX_DATES] = dict(ex_dates)
     if applied.waiting:  # matches the list could not take this run (MEDIUM-2)
@@ -539,7 +541,9 @@ def _not_loaded(
         groups = not_checked_groups((r["symbol"], words.NOT_LOADED) for r in held)
         tx.run_values_put(run["id"], {NOT_CHECKED_KEY: {"groups": groups}})
     counts = {"matched": 0, "entered": 0, "exited": 0, "missing": 0, "not_checked": len(held)}
-    marks = words.run_marks(late_at=now if due.late else None, not_loaded=True)
+    marks = words.run_marks(
+        late_at=now if due.late else None, not_loaded=True, short=scheduler.short_of(due.boundary)
+    )
     tx.run_finish(run["id"], marks, **counts)
     tx.state_put(screen["id"], now, last_run_key=str(due.key), last_run_at=now)
     if push:

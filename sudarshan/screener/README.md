@@ -482,6 +482,14 @@ straddle, PCR and max pain stay the nearest expiry's.
   without either checks at 15:30:05. A held check holds the screen's later checks, which then run
   in order, and it is marked late only when made more than a minute after its hold ended.
 
+- A screen checks at every close of its candles, of 1, 2, 3, 5, 10, 15, 20, 30, 60, 120 or 240
+  minutes, or once a day: at market open (09:16:05, on the day's first minute), at market close (on
+  the finished day, when the last of its instruments closes and its closing prints are in: 15:30:05
+  to 15:45:05), or after the close (16:05, day and week candles only). Candles of every size start
+  at 09:15. A size that does not divide the day leaves a short last candle (15:15 to 15:30 of 60
+  minutes, 13:15 to 15:30 of 240), which is judged as it is and marked on that check: "short last
+  candle: 15 of 60 minutes".
+
 - The event lines (M9.13). "Days to expiry" counts the sessions to a future's or an option's
   expiry, read from its symbol; an expiry on a holiday is the session before it. "Days to
   ex-date" counts the sessions to a share's next ex-date of the kind chosen; one on a weekend or a
@@ -589,9 +597,10 @@ an expiring contract's day ends at its own stop). A horizon is not measured, and
 ends after the close or the check came after it (`after_close`), when it ended before a late
 check (`late`), when a pause over 10 s (the feed's, the service's or the instrument's own gap)
 touched the time from the check to it or its candle is not whole (`paused`), when the run kept no
-price (`no_price`), when the day's bars were gone (`no_bars`), and for a screen that checks after
-the close, whose exits need the next days' prices (`next_day`). Today's horizon whose candle has
-not closed is pending, never measured.
+price (`no_price`), when the day's bars were gone (`no_bars`), and for a screen that checks at
+market close or after it, whose exits need the next days' prices (`next_day`). Today's horizon whose
+candle has not closed is pending, never measured. A screen that checks at market open is judged on
+a 1-minute candle, so its horizons are 1, 3, 5 and 10 minutes and the close.
 
 The job `forward` (`forward_job.py`) keeps each day's exits from 16:15 on a trading day (after
 the 16:05 checks), and looks again each half minute that evening; a start or midnight first keeps
@@ -607,7 +616,9 @@ or 100 sessions."), made under its current conditions (the earlier ones are coun
 by the same rule, so only candles already closed count. Per horizon: `n` measured, `rose`, `fell`,
 `flat` (by the move as shown), `average`, `median`, `p25` and `p75` as decimal strings (null under
 10 measured), `missed` by reason, `pending`, and `note`: under 10 measured "6 measured: too few to
-work out a rate.", 10 to 29 "Few entries: a rough guide only.". With `screen_id`, `days`, `all`,
+work out a rate.", 10 to 29 "Few entries: a rough guide only.", and for a horizon that no check of
+the day can reach "Never measured: the day is over before 3 candles of 240 minutes pass after a
+check.". With `screen_id`, `days`, `all`,
 `tf`, `from_session`, `to_session`, `sessions`, `entries`, `counting_since` (when the file began
 keeping entries), `rule_since`, `earlier`, `rows` (the newest 50: `entry_id`, `session`, `at`,
 `symbol`, `exchange`, `price` in paise, `moves` and `pending`) and `words` (`title`, `sample`,
@@ -623,7 +634,7 @@ period chips (10, 30 or 100 sessions), "Show earlier entries too" when there are
 one card a horizon (stacked upright, two columns from 40rem) with each figure signed and in
 `--up` or `--down`, and the newest 50 entries. It is read when the tab opens and again 2 s after
 the screen's own `sudarshan_screener_run` push or a reconnect (`useReturns.ts`), never on a timer.
-A screen that checks after the close shows only its sentence.
+A screen that checks at market close or after it shows only its sentence.
 
 ## Not built yet
 

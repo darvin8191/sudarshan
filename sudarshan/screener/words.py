@@ -244,6 +244,8 @@ def auction_words(price_at: int) -> str:
 
 #: The keys of a run's ``marks`` (a JSON object): what is true of the run as a whole.
 M_REPAIRED, M_LATE, M_WOULD_TELL, M_NOT_LOADED = "repaired", "late", "would_tell", "not_loaded"
+#: The run's candle was cut short by the day's end: ``[minutes it holds, minutes of a whole one]``.
+M_SHORT = "short"
 #: Matches the list could not take at the run: ``{"count", "full", "max_adds"}`` (MEDIUM-2).
 M_WAITING = "waiting"
 #: A run that counted days to an ex-date (M9.13, v0.18.0): ``{"as_of"}``, when Upstox's corporate
@@ -262,13 +264,17 @@ def run_marks(
     late_at: int | None = None,
     would_tell: bool = False,
     not_loaded: bool = False,
+    short: tuple[int, int] | None = None,
 ) -> dict[str, object]:
     """The ``run.marks`` object: a candle read at the run had been repaired after a pause, the run was
     made late (``late_at``, epoch ms), it would have raised an alert (before alerts are connected),
-    or it had no instrument to judge (``not_loaded``)."""
+    it had no instrument to judge (``not_loaded``), or its candle is the day's short last one
+    (``short``, scheduler.short_of)."""
     marks: dict[str, object] = {}
     if not_loaded:
         marks[M_NOT_LOADED] = True
+    if short is not None:
+        marks[M_SHORT] = list(short)
     if repaired:
         marks[M_REPAIRED] = True
     if late_at is not None:
@@ -284,6 +290,9 @@ def mark_words(marks: Mapping[str, object] | None) -> tuple[str, ...]:
     out = []
     if marks.get(M_NOT_LOADED):
         out.append(NOT_LOADED[0].lower() + NOT_LOADED[1:])
+    short = marks.get(M_SHORT)
+    if isinstance(short, (list, tuple)) and len(short) == 2:
+        out.append(f"short last candle: {short[0]} of {_count(short[1], 'minute', 'minutes')}")
     if marks.get(M_REPAIRED):
         out.append("repaired after a pause")
     late = marks.get(M_LATE)
@@ -666,12 +675,25 @@ DASH_NO_SERIES = "No checks yet today."
 
 #: The ways a card describes how its screen is checked.
 MODE_INTRADAY, MODE_FORMING_DAY, MODE_AFTER_CLOSE = "intraday", "forming_day", "after_close"
+MODE_MARKET_OPEN, MODE_MARKET_CLOSE = "market_open", "market_close"
+#: The ways that check once a day.
+ONCE_MODES = (MODE_MARKET_OPEN, MODE_MARKET_CLOSE, MODE_AFTER_CLOSE)
+
+
+def once_words(mode: str, after_close: str) -> str:
+    """When a screen that checks once a day does: 'at market open (09:16)', 'at market close',
+    'after the close (16:05)'."""
+    if mode == MODE_MARKET_OPEN:
+        return "at market open (09:16)"
+    return "at market close" if mode == MODE_MARKET_CLOSE else f"after the close ({after_close})"
 
 
 def mode_words(mode: str, tf: int | None, after_close: str) -> str:
-    """'5-min closes', 'Forming day candle · each 15-min close', 'After the close (16:05)'."""
-    if mode == MODE_AFTER_CLOSE:
-        return f"After the close ({after_close})"
+    """'5-min closes', 'Forming day candle · each 15-min close', 'After the close (16:05)', 'At
+    market open (09:16)'."""
+    if mode in ONCE_MODES:
+        said = once_words(mode, after_close)
+        return said[0].upper() + said[1:]
     if mode == MODE_FORMING_DAY:
         return f"Forming day candle · each {tf}-min close"
     return f"{tf}-min closes"
@@ -756,15 +778,17 @@ def card_line_words(
     now: int,
     after_close: str,
     next_at: int | None = None,
+    mode: str = MODE_AFTER_CLOSE,
 ) -> str:
     """The sentence under a card's head (design 3.6): the card's own for a screen that is stopped,
-    paused or checked after the close; the engine line's own words, as they are, for the rest."""
+    paused or checked once a day (kind ``after_close``, which ``mode`` words); the engine line's own
+    words, as they are, for the rest."""
     if kind == "stopped":
         return f"Stopped · {reason}" if reason else "Stopped"
     if kind == "paused":
         return f"Paused · not checking{_as_of(run_at, now)}"
     if kind == "after_close":
-        return f"Checks after the close ({after_close}){_as_of(run_at, now)}"
+        return f"Checks {once_words(mode, after_close)}{_as_of(run_at, now)}"
     if kind == "closed":
         return f"{engine_line}{_as_of(run_at, now)}"
     if kind == "checking":  # a count card: checks arrive, no prices tick
