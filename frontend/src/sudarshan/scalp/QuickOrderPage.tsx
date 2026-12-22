@@ -34,6 +34,7 @@ import { expiryDay, expirySpeech } from '@/sudarshan/options/words'
 import { useKillSwitch } from '@/sudarshan/risk/killSwitch'
 import { heldMarks, heldProduct } from '@/sudarshan/ticket/held'
 import { ticketProduct } from '@/sudarshan/ticket/productPref'
+import { useRereadAfterPlace } from '@/sudarshan/ticket/useHeldTickets'
 import type { Position } from '@/types/trading'
 import { BuyBar } from './BuyBar'
 import {
@@ -160,6 +161,8 @@ function Screen({ settings }: { settings: QuickSettings }) {
   const { index } = at
   const [picks, setPicks] = useState<Picks>(FOLLOW)
   const [wanted, setWanted] = useState(1)
+  const [askedBuy, setAskedBuy] = useState<AskedBuy | null>(null)
+  const [askedExit, setAskedExit] = useState<AskedExitState | null>(null)
   const ready = access.state === 'ready'
   const chain = useQuickChain({
     index,
@@ -169,7 +172,11 @@ function Screen({ settings }: { settings: QuickSettings }) {
     isOpen,
     now,
     sides: settings.sides,
-    picks,
+    pins: [
+      ['ce', picks.ce],
+      ['pe', picks.pe],
+      ...(askedBuy ? [[askedBuy.target.side, askedBuy.target.strike] as const] : []),
+    ],
   })
   const { expiry } = chain
   // The expiry first shown stays the one shown, past its last minute too: it never rolls to the
@@ -199,6 +206,18 @@ function Screen({ settings }: { settings: QuickSettings }) {
   }
 
   const books = useQuickBooks({ apiKey: access.apiKey, marketOpen: anyOpen })
+  // After an order: the books now, and once more when the broker's should have caught up. An Exit
+  // all's answers come close together and share the first read.
+  const again = useRereadAfterPlace(books.refresh).onSuccess
+  const readAt = useRef(0)
+  const reread = useCallback(() => {
+    const at = Date.now()
+    if (Math.abs(at - readAt.current) >= 1_000) {
+      readAt.current = at
+      books.refresh()
+    }
+    again()
+  }, [books.refresh, again])
   const atmRow = chain.rowOf(chain.atm)
   const anyLeg = atmRow?.ce ?? atmRow?.pe ?? null
   const lot = anyLeg?.lot ?? null
@@ -280,8 +299,6 @@ function Screen({ settings }: { settings: QuickSettings }) {
   }, [unsure, look])
 
   // -- buying ------------------------------------------------------------------------------
-  const [askedBuy, setAskedBuy] = useState<AskedBuy | null>(null)
-  const [askedExit, setAskedExit] = useState<AskedExitState | null>(null)
   const shutAll = useRef(close)
   shutAll.current = close
   // Live and the sandbox are two books: a question asked in one is not answered in the other.
@@ -300,7 +317,7 @@ function Screen({ settings }: { settings: QuickSettings }) {
     const buy = claimBuy(order, { sandbox, known: books.orderIds })
     if (buy)
       void sendBuy(buy, access.apiKey).then((went) => {
-        if (went) books.refresh()
+        if (went) reread()
       })
   }
   const pressBuy = (side: Side, target: Target, pressedAt: number) => {
@@ -393,8 +410,8 @@ function Screen({ settings }: { settings: QuickSettings }) {
   }
   const exitNow = (position: Position, what: ExitWhat, ofLot: number | null) =>
     void (what === 'half'
-      ? exitHalf(position, ofLot, sandbox, books.refresh)
-      : exitPosition(position, sandbox, books.refresh))
+      ? exitHalf(position, ofLot, sandbox, reread)
+      : exitPosition(position, sandbox, reread))
   const pressExit = (position: Position, what: ExitWhat, ofLot: number | null) => {
     const id = positionId(position)
     const mark = exitMark(sentMarksNow(), sandbox, id)
@@ -620,7 +637,7 @@ function Screen({ settings }: { settings: QuickSettings }) {
           void exitPositions(
             freeRows.map(({ row }) => row.item),
             sandbox,
-            books.refresh
+            reread
           )
         }
         onClose={close}

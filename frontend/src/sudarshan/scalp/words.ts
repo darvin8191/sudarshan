@@ -53,10 +53,10 @@ export function kindWords(kind: OrderKind, step: number): string {
   return step === 0 ? 'Limit at the ask' : `Limit, ask + ${formatPrice(step, 2)}`
 }
 
-/** What a limit can cost over the ask, for the quantity on the screen. */
+/** What a limit can cost over the ask, for the quantity on the screen: "up to ₹32.50 more". */
 export function slippageWords(slippage: number | null): string {
   if (slippage === null) return 'no ask now'
-  return slippage === 0 ? 'nothing over the ask' : `up to ${roundRupees(slippage)} over the ask`
+  return slippage === 0 ? 'nothing more' : `up to ${roundRupees(slippage)} more`
 }
 
 /** "65 NIFTY 25,900 CE · 17 Nov": what an order is for. */
@@ -81,6 +81,8 @@ export interface BuyNews {
   tone: 'wait' | 'good' | 'warn' | 'bad'
   title: string
   detail: string
+  /** How long it can take still: it changes every second, so it is not read out as news. */
+  wait?: string
   /** The order book has something to say, or to change: a link to Orders goes with it. */
   orders: boolean
   /** It can be put away. */
@@ -117,22 +119,21 @@ export function buyNews(buy: Buy, now: number): BuyNews {
       done: true,
     }
   if (buy.phase === 'unsure') {
-    const sent = `Buy ${what}, sent at ${istTime(buy.pressedAt)}`
     const left = heldUntil(buy) - now
     if (left <= 0)
       return {
         tone: 'warn',
         title: NOT_SURE,
-        detail: `${sent}, was never confirmed. Look in Orders before you buy again.`,
+        detail: `The buy of ${what}, sent at ${istTime(buy.pressedAt)}, was never confirmed. Look in Orders before you buy again.`,
         orders: true,
         done: true,
       }
-    const looked =
-      buy.missingAt === null ? '' : ` Orders did not list it at ${istTime(buy.missingAt)}.`
+    const looked = buy.missingAt === null ? '' : `Not in Orders at ${istTime(buy.missingAt)}. `
     return {
       tone: 'warn',
       title: NOT_SURE,
-      detail: `${sent}: no word yet from ${where}.${looked} Buy stays off until it is known, ${waitWords(left)} at most.`,
+      detail: `No word yet from ${where} on ${what}, sent at ${istTime(buy.pressedAt)}.`,
+      wait: `${looked}Buy waits until it is known, ${waitWords(left)} at most.`,
       orders: true,
       done: false,
     }

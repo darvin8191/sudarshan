@@ -274,7 +274,7 @@ describe('what the screen shows', () => {
     expect(buy('ce')).toHaveTextContent('limit 102.55 · ATM')
     expect(buy('pe')).toHaveTextContent('Buy 25,900 PElimit 98.55 · ATM')
     expect(screen.getByTestId('quick-mode')).toHaveTextContent('Live')
-    expect(screen.getByText('up to ₹32.50 over the ask')).toBeInTheDocument()
+    expect(screen.getByText('up to ₹32.50 more')).toBeInTheDocument()
   })
 
   it('two strikes either side when that is chosen', async () => {
@@ -448,7 +448,7 @@ describe('one press, one order', () => {
     await tick(ANSWER_MS)
     await settle()
     expect(news()).toHaveTextContent('Not sure if it was placed')
-    expect(news()).toHaveTextContent('Buy stays off')
+    expect(news()).toHaveTextContent('Buy waits until it is known')
     expect(orders.mock.calls.length).toBeGreaterThan(reads)
     for (const side of ['ce', 'pe'] as const) {
       expect(buy(side)).toHaveAttribute('aria-disabled', 'true')

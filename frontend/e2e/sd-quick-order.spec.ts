@@ -318,7 +318,7 @@ const buy = (page: Page, side: 'ce' | 'pe') => page.locator(`[data-buy="${side}"
 
 /** Both Buy buttons whole on the screen, above the bottom menu. */
 async function buyInReach(page: Page) {
-  const menu = await page.locator('nav').filter({ hasText: 'More' }).last().boundingBox()
+  const menu = await page.locator('nav[aria-label="Main"]:visible').last().boundingBox()
   const box = await buy(page, 'ce').boundingBox()
   expect(menu && box).toBeTruthy()
   if (menu && box) expect(box.y + box.height, 'Buy above the bottom menu').toBeLessThanOrEqual(menu.y + 0.5)

@@ -21,6 +21,8 @@ const FOLLOW_SIDE = 6
 
 /** A strike the trader picked for one side; null follows the ATM. */
 export type Picks = Record<Side, number | null>
+/** A strike whose price must keep coming, wherever the money goes. */
+export type Pin = readonly [side: Side, strike: number | null]
 
 export interface QuickChain {
   read: { listing: Listing | null; state: ListingAnswer['state'] | 'reading'; words: string | null }
@@ -60,7 +62,7 @@ export function useQuickChain({
   isOpen,
   now,
   sides,
-  picks,
+  pins,
 }: {
   index: Index
   /** The expiry the address names. */
@@ -70,7 +72,7 @@ export function useQuickChain({
   isOpen: MarketOpen
   now: number
   sides: number
-  picks: Picks
+  pins: readonly Pin[]
 }): QuickChain {
   const day = useIstDay()
   const facts = useDayFactsShared(day)
@@ -92,9 +94,10 @@ export function useQuickChain({
   const marketOpen = isOpen(index.exchange)
 
   const legsOf = useRef<(strike: number | null) => StrikeView | undefined>(() => undefined)
-  // A strike picked far from the money is followed too: its key comes from the chain last drawn.
-  const pinned = (['ce', 'pe'] as const)
-    .map((side) => legsOf.current(picks[side])?.[side]?.key)
+  // A strike picked or asked about far from the money is followed too: its key comes from the
+  // chain last drawn.
+  const pinned = pins
+    .map(([side, strike]) => legsOf.current(strike)?.[side]?.key)
     .filter((key): key is string => key !== undefined)
   const live = useChainModel({
     listing,

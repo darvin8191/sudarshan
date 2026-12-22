@@ -65,7 +65,10 @@ describe('what became of the last buy', () => {
     const held = news('unsure', { noAnswer: true, missingAt: NOW + 9_000 }, NOW + 70_000)
     expect(held).toMatchObject({ tone: 'warn', title: NOT_SURE, orders: true, done: false })
     expect(held.detail).toBe(
-      'Buy 130 NIFTY 25,900 CE · 17 Nov, sent at 10:42:06: no word yet from Upstox. Orders did not list it at 10:42:15. Buy stays off until it is known, 1 min 20 s at most.'
+      'No word yet from Upstox on 130 NIFTY 25,900 CE · 17 Nov, sent at 10:42:06.'
+    )
+    expect(held.wait).toBe(
+      'Not in Orders at 10:42:15. Buy waits until it is known, 1 min 20 s at most.'
     )
     expect(news('unsure', { noAnswer: true, sandbox: true }).detail).toContain('the sandbox')
   })
@@ -109,8 +112,8 @@ describe('the small words', () => {
     expect(kindWords('MARKET', 0.5)).toBe('Market order')
     expect(priceWords('LIMIT', 102.9)).toBe('limit 102.90')
     expect(priceWords('MARKET', null)).toBe('at market')
-    expect(slippageWords(32.5)).toBe('up to ₹32.50 over the ask')
-    expect(slippageWords(0)).toBe('nothing over the ask')
+    expect(slippageWords(32.5)).toBe('up to ₹32.50 more')
+    expect(slippageWords(0)).toBe('nothing more')
     expect(slippageWords(null)).toBe('no ask now')
     expect(roundRupees(6_653.4)).toBe('₹6,653')
     expect(strikeName(25_900, 'pe')).toBe('25,900 PE')

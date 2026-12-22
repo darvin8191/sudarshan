@@ -57,6 +57,7 @@ const LOOK: Record<BuyNews['tone'], { icon: typeof Info; className: string }> = 
 function Note({
   tone,
   title,
+  wait,
   children,
   actions,
   onDismiss,
@@ -64,6 +65,8 @@ function Note({
 }: {
   tone: BuyNews['tone']
   title?: string
+  /** What changes by the second: beside the news, never read out as news. */
+  wait?: string
   children: ReactNode
   actions?: ReactNode
   onDismiss?: () => void
@@ -82,6 +85,7 @@ function Note({
           {title && <span className="text-sm font-bold">{title}</span>}
           <span className="font-medium">{children}</span>
         </output>
+        {wait && <span className="text-[0.8125rem] leading-snug font-medium">{wait}</span>}
         {actions && <span className="flex flex-wrap gap-x-4">{actions}</span>}
       </div>
       {onDismiss && (
@@ -165,6 +169,7 @@ export function BuyBar({
         <Note
           tone={news.tone}
           title={news.title}
+          wait={news.wait}
           testId="quick-news"
           onDismiss={news.done ? onDismiss : undefined}
           actions={
@@ -231,7 +236,7 @@ export function BuyBar({
         )}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <fieldset className="flex items-center gap-1">
+        <fieldset className="flex items-center gap-0.5">
           <legend className="sr-only">Lots</legend>
           <button
             type="button"
@@ -244,7 +249,7 @@ export function BuyBar({
           </button>
           <output
             data-testid="quick-lots"
-            className="flex min-w-14 flex-col items-center text-center leading-tight tabular-nums"
+            className="flex min-w-13 flex-col items-center text-center leading-tight tabular-nums"
           >
             <span className="text-[0.9375rem] font-bold whitespace-nowrap">{lotsWords(lots)}</span>
             <span className="text-xs font-medium text-[color:var(--text-secondary)]">
@@ -265,12 +270,12 @@ export function BuyBar({
           type="button"
           onClick={onKind}
           aria-haspopup="dialog"
-          className="flex min-h-12 min-w-36 flex-1 items-center justify-between gap-1 rounded-[0.75rem] border border-input bg-card px-2.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex min-h-12 min-w-32 flex-1 items-center justify-between gap-1 rounded-[0.75rem] border border-input bg-card px-2.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
         >
           <span className="flex min-w-0 flex-col leading-tight">
             <span className="text-[0.84375rem] font-bold">{kindWords(kind, step)}</span>
             <span className="text-xs font-medium text-[color:var(--text-secondary)]">
-              {kind === 'MARKET' ? 'at whatever is offered' : slippageWords(slippage)}
+              {kind === 'MARKET' ? 'whatever is offered' : slippageWords(slippage)}
             </span>
           </span>
           <ChevronDown aria-hidden="true" className="size-4 shrink-0" />

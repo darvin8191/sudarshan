@@ -74,7 +74,7 @@ export function BuyConfirm({
                 ['Price', priceWords(target.kind, target.limit)],
                 ['Ask now', target.ask === null ? 'none' : formatPrice(target.ask, 2)],
                 ...(target.kind === 'LIMIT'
-                  ? ([['Slippage', slippageWords(target.slippage)]] as const)
+                  ? ([['Over the ask', slippageWords(target.slippage)]] as const)
                   : []),
                 ['Cost', cost === null ? 'not known' : `about ${roundRupees(cost)}`],
                 ['Product', `${target.product}, ${PRODUCT_MEANING[target.product].toLowerCase()}`],
