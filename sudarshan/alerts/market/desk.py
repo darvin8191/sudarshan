@@ -807,6 +807,8 @@ class OwnerDesk:
             rt.tell_digest(event_id, line, at)
         if channels.get("app"):
             rt.push_digest(event_id, digest, said, at)
+        if rt.phone is not None and any(channels.values()):  # SUDARSHAN D13
+            rt.phone.screener(digest, said, at)
         log.info("screener digest recorded for screen %s (%s)", screen_id, run_key)
         return {"claimed": True, "event_id": event_id, "deliveries": channels}
 

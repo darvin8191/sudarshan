@@ -58,6 +58,7 @@ from .nudge import NudgeSender, is_sandbox, nudge_kind, receivers_for
 from .orders import Alert, OrderTracker
 from .outbox import OpenAlgoTelegram, Outbox, Pacer, PositionLane, Throttle
 from .owner import Owner, OwnerError, load_openalgo_modules, prepare_openalgo_env, read_owner
+from .phone import PhoneOutlet, outlet_for  # D13: the outbox's channel "On this phone"
 from .reports_desk import (  # M15.7: the journal's reports
     ORDER_ALERTS_OFF,
     ReportDesk,
@@ -129,11 +130,13 @@ class AlertService:
         owner_reader: Callable[[], Owner],
         clock: Callable[[], datetime] | None = None,
         pacer: Pacer | None = None,  # M10.5: one pace for every Telegram lane
+        phone: PhoneOutlet | None = None,  # D13: what Telegram is told, offered to his phone too
     ):
         self.settings = settings
         self.read_owner = owner_reader
         self.clock = clock or (lambda: datetime.now(IST))
         self.pacer = pacer
+        self.phone = phone
         calendar = TradingCalendar(settings.holidays_file, settings.extra_days_file)
         self.window = AlertWindow(
             calendar, settings.window, settings.always_on, settings.extra_days_file
@@ -206,6 +209,7 @@ class AlertService:
                 # process's one Pacer, after the order alerts (R8, Y18).
                 market_open=self.window.calendar.in_market_hours,
                 pace=LanePace(self.outbox.pacer),
+                phone=self.phone,  # D13
             )
             notices = asyncio.create_task(self.notices.run(), name="order alerts: server notices")
             # M13.10 (AL2): TRINETRA's changes, relayed by sudarshan-signals to the one listener
@@ -686,6 +690,8 @@ class AlertService:
                 self.positions.add(alerts)
                 return
             self.outbox.add(alerts)
+            if self.phone is not None:  # D13: after Telegram's own, to memory only
+                self.phone.orders(alerts)
 
     # ---- state ---------------------------------------------------------------------------------
     def _window_closed(self) -> None:
@@ -740,9 +746,12 @@ async def _serve(service: AlertService, market=None, api=None, port: int = 0) ->
         market, api = await _open_api(api, port, market)
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, _stop, service, market, f"signal {sig.name}")
+    # D13: a task of its own, so a phone service that is down or stuck holds nothing else back
+    phone = service.phone and asyncio.create_task(service.phone.run(), name="phone notifications")
     try:
         await asyncio.gather(service.run(), *([market.run()] if market else []))  # M10.1
     finally:
+        await cancel_and_wait(phone)  # D13: what still waits there, Telegram has
         if api is not None:
             await api.close()
 
@@ -870,8 +879,13 @@ def main() -> int:
         log.exception("sudarshan-alerts cannot load OpenAlgo's database modules")
         return 2
     pacer = Pacer()  # M10.5: fills first, market alerts in what is left
-    service = AlertService(settings, owner_reader=lambda: read_owner(db_path), pacer=pacer)
+    phone = outlet_for(os.environ)  # D13: off unless sudarshan-push says it is on
+    service = AlertService(
+        settings, owner_reader=lambda: read_owner(db_path), pacer=pacer, phone=phone
+    )
     runtime, api, port = _market(settings, market, db_path, pacer, market_off)  # M10.1
+    if hasattr(runtime, "phone"):  # D13: market alerts and the screener's results
+        runtime.phone = phone
     try:
         asyncio.run(_serve(service, runtime, api, port))
     except Exception:  # a bug: systemd restarts it
