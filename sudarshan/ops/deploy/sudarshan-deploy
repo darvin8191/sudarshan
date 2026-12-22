@@ -122,6 +122,9 @@ market_open() {   # 0 = trading hours (do not restart), 1 = safe. Trading when t
 # subshell with its own error handling: a missing jq, a full disk or a read-only folder costs the
 # notice, never an install or a rollback. The file and ${STATE} are made readable for the ring (mode
 # 644, the folder traversable), as is deployed_tag, which the services' health shows.
+# A line is on the disk before this goes on (sync FILE, then the folder when the file was made or
+# replaced), as the ring's own writers do (ops/events.py): each is told once, so one a power cut took
+# would never be told. This tool is the one writer of the file: every mode that records holds deploy.lock.
 EVENTS="${STATE}/events.jsonl"
 NOTICE_RUN=""            # the id the facts of this run share
 NOTICE_AT=""             # when it happened, if not now
@@ -129,7 +132,7 @@ ROLLBACK_WHY="error"     # why a rollback happens: health, migrations, settings 
 notice() {   # $1 = kind, $2 = event id, then fact=value words. An id already recorded is not recorded again
     (
         set +eEu; trap - ERR
-        local id="$2" pair line
+        local id="$2" pair line made=0
         local -a args
         args=(--arg v 1 --arg src deploy --arg kind "$1" --arg id "${id}" --arg at "${NOTICE_AT:-$(date +%s)}" --arg run "${NOTICE_RUN:-${id}}")
         shift 2
@@ -137,13 +140,16 @@ notice() {   # $1 = kind, $2 = event id, then fact=value words. An id already re
         # already recorded: a whole line (it ends in the closing brace) holds the id. A line cut off by a crash does not count
         if [[ -f "${EVENTS}" ]] && grep -F -- "\"id\":\"${id}\"" "${EVENTS}" | grep -q '}$'; then exit 0; fi
         line="$(jq -cn "${args[@]}" '$ARGS.named')" && [[ -n "${line}" ]] || exit 0
-        if [[ ! -e "${EVENTS}" ]]; then : > "${EVENTS}" && chmod 644 "${EVENTS}" || exit 0; fi
+        if [[ ! -e "${EVENTS}" ]]; then : > "${EVENTS}" && chmod 644 "${EVENTS}" || exit 0; made=1; fi
         # a last line a crash left without its newline is ended first, or this record would be glued to it and lost
         if [[ -s "${EVENTS}" && "$(tail -c 1 -- "${EVENTS}"; printf x)" != $'\nx' ]]; then printf '\n' >> "${EVENTS}" || exit 0; fi
         printf '%s\n' "${line}" >> "${EVENTS}" || exit 0
+        sync -- "${EVENTS}"
+        if (( made )); then sync -- "${STATE}"; fi
         chmod o+x "${STATE}"
         if (( $(wc -l < "${EVENTS}") > 400 )); then   # the newest 200 lines are kept
-            tail -n 200 "${EVENTS}" > "${EVENTS}.new" && chmod 644 "${EVENTS}.new" && mv -f "${EVENTS}.new" "${EVENTS}"
+            tail -n 200 "${EVENTS}" > "${EVENTS}.new" && chmod 644 "${EVENTS}.new" && sync -- "${EVENTS}.new" \
+                && mv -f "${EVENTS}.new" "${EVENTS}" && sync -- "${STATE}"
         fi
     ) > /dev/null 2>&1 || true
 }
