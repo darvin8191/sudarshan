@@ -13,8 +13,9 @@ import time
 from types import SimpleNamespace
 
 import pytest
-import restx_api  # noqa: F401 - imported first, as the app does, to settle its import cycle
 
+import restx_api  # noqa: F401 - imported first, as the app does, to settle its import cycle
+from services import place_order_service
 from sudarshan.books.tests import books_upstox_world as upstox_world
 from sudarshan.books.tests.books_upstox_world import Broker, FakeResponse
 from sudarshan.bracket import contract as c
@@ -74,6 +75,7 @@ def account(monkeypatch):
     def make(held: int = 65, lag: float = 0.0, stage: str = "on") -> Upstox:
         broker = Upstox({CE: held}, lag)
         upstox_world.install(monkeypatch, broker)
+        monkeypatch.setattr(place_order_service, "get_analyze_mode", lambda: False)
         monkeypatch.setenv(flag.ENV, stage)
         return broker
 
@@ -282,8 +284,6 @@ def test_w5_yesterdays_token_that_reads_nothing_is_a_lapsed_login_not_a_fault_of
 
 # ---- the app's own mode --------------------------------------------------------------------------
 def test_m1_a_live_exit_goes_to_upstox_while_the_app_is_in_analyze_mode(account, monkeypatch):
-    import services.place_order_service as place_order_service
-
     broker = account()
     monkeypatch.setattr(place_order_service, "get_analyze_mode", lambda: True)
     assert ask_exit()["outcome"] == c.SENT
@@ -362,9 +362,9 @@ def test_m3_the_exit_goes_while_the_kill_switch_refuses_new_orders(account, monk
 
     broker = account()
     monkeypatch.setenv(guard_flag.ENV, "on")
-    monkeypatch.setattr(
-        gate, "GATE", gate.Gate(lambda: store.KillSwitchState(on=True)), raising=False
-    )
+    switched_on = gate.Gate()
+    switched_on.set_state(store.KillSwitchState(on=True))
+    monkeypatch.setattr(gate, "GATE", switched_on)
     refused = _place_a_new_order(broker)
     assert not refused[0], "the switch is really on: a new order is refused"
     assert ask_exit()["outcome"] == c.SENT and broker.true_qty(CE) == 0
@@ -399,8 +399,6 @@ def test_the_sizing_reader_reads_what_the_other_surfaces_reader_reads(account):
 
 
 def test_a_failure_of_ours_after_the_send_is_never_a_refusal(account, monkeypatch):
-    import services.place_order_service as place_order_service
-
     account()
 
     def breaks(*_args, **_kwargs):

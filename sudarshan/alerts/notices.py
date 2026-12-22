@@ -467,6 +467,11 @@ _SERVICES = {
     "journal": ("journal", "The Journal and Reports pages are not updating."),
     # Told only while the view is switched on (the watch's rule): the page is the owner's own.
     "signals": ("TRINETRA reader", "The TRINETRA page shows no new readings."),
+    # SUDARSHAN M5.20: only while the watch is switched on (checks.SWITCH_KEY)
+    "bracket": (
+        "server watch",
+        "No position is being watched: set stop orders at Upstox for the ones you hold.",
+    ),
 }
 #: Where the owner looks (M20.8): the System page shows every check the watch makes.
 LOOK = "open the System page and have the server looked at"

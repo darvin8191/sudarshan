@@ -487,6 +487,15 @@ class Engine:
         for w in self.open.values():
             self._look_soon(w, 0.0)
 
+    def wants_orders(self) -> bool:
+        """Whether the order stream is worth holding: a position is watched and its hours are on,
+        or near (the proxy keeps an Upstox connection open for whoever is signed in to it)."""
+        now_ms = self.clock()
+        return any(
+            flag.covers(self.stage, w.record.book) and self._near_hours(w, now_ms)
+            for w in self.open.values()
+        )
+
     def _look_soon(self, w: Watched, wait: float) -> None:
         due = self.mono() + wait
         if w.look_at is None or due < w.look_at:

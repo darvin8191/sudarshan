@@ -32,6 +32,13 @@ def stage(env: Mapping[str, str] | None = None) -> str:
     return read((os.environ if env is None else env).get(ENV))
 
 
+def session_facts() -> dict[str, str]:
+    """What the page's session facts carry (blueprints/auth.py): the stage, and nothing at all
+    while the watch is off, so the answer is then what it was before this existed."""
+    now = stage()
+    return {} if now == OFF else {"server_watch": now}
+
+
 def covers(stage_now: str, book: str) -> bool:
     """Whether the server may watch, and close, a position in ``book`` at this stage."""
     if book == "live":
