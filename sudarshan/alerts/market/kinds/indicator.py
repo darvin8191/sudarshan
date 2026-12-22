@@ -281,6 +281,11 @@ def condition(alert) -> str:
     return f"{first} crosses{way} {second} on {size}"
 
 
+def today_words(alert, past, market, today: date) -> str | None:
+    """Nothing beside the condition: the line it crosses moves with every candle."""
+    return None
+
+
 def _waiting(detail) -> str:
     if not detail:
         return "Waiting for enough candles"

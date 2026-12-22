@@ -46,7 +46,10 @@ from sudarshan.alerts.market.spec import (
     UP,
     Alert,
 )
-from sudarshan.alerts.market.wording import amount, session_before
+from sudarshan.alerts.market.wording import amount, auction_close, session_before
+from sudarshan.alerts.market.wording import close_detail as _close_detail
+from sudarshan.alerts.market.wording import close_lead as _close_lead
+from sudarshan.alerts.market.wording import closing as _closing
 from sudarshan.alerts.market.wording import day_month as _day
 from sudarshan.alerts.market.wording import hm as _hm
 from sudarshan.alerts.market.wording import hms as _hms
@@ -292,14 +295,8 @@ def _auction(alert: Alert, fire: engine.Fire, name: str, way: str, level: str, v
 
     At candle close the print is the last candle's close: 'SBIN 15-min candle closed above
     ₹100.00 in the closing auction', and for the day 'SBIN auction close above ₹100.00'."""
-    detail, where = f"closing auction price {value}", " in the closing auction"
     closed = alert.frequency == AT_CLOSE
-    if closed and alert.candle_min == DAY:
-        name, where = f"{name} auction close", ""
-    elif closed:
-        name = f"{name} {alert.candle_min}-min candle closed"
-        if fire.span is not None:
-            detail += f" ({_hm(fire.span[0])} to {_hm(fire.span[1])})"
+    name, where, detail = auction_close(alert, fire, name, value)
     if alert.kind == "move":
         rise = "up" if fire.direction == UP else "down"
         on, base = ("on the day", "previous close")
@@ -314,25 +311,6 @@ def _auction(alert: Alert, fire: engine.Fire, name: str, way: str, level: str, v
     else:
         verb = f"crossed {way}" if alert.cond.mode == CROSS else f"closed at or {way}"
     return f"{name} {verb} {level}{where}", detail
-
-
-def _close_lead(alert: Alert, name: str) -> str:
-    """The Day candle judges the session's last trade, which is not the exchange's closing
-    price (the last half hour's weighted average) and can be on the other side of the level."""
-    if alert.candle_min == DAY:
-        return f"{name} ended the day's trading"
-    return f"{name} {alert.candle_min}-min candle closed"
-
-
-def _closing(alert: Alert) -> str:
-    return "last trade " if alert.candle_min == DAY else "close "
-
-
-def _close_detail(alert: Alert, fire: engine.Fire, value: str) -> str:
-    if fire.span is None:
-        return f"{_closing(alert)}{value}"
-    start, end = fire.span
-    return f"{_closing(alert)}{value} ({_hm(start)} to {_hm(end)})"
 
 
 def _share(alert: Alert, fire: engine.Fire) -> str:

@@ -10,6 +10,7 @@ from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from sudarshan.alerts.market.grain import rupees
+from sudarshan.alerts.market.kindbase import AT_CLOSE, DAY
 from sudarshan.alerts.market.sessions import INDEX_SEGMENTS
 from sudarshan.alerts.messages import quantity
 from sudarshan.autologin.schedule import IST
@@ -54,3 +55,36 @@ def session_before(day: date, today: date) -> str:
     if day == today - timedelta(days=1):
         return "yesterday's"
     return f"{day:%a} {day.day} {day:%b}'s"
+
+
+def close_lead(alert, name: str) -> str:
+    """The Day candle judges the session's last trade, which is not the exchange's closing
+    price (the last half hour's weighted average) and can be on the other side of the level."""
+    if alert.candle_min == DAY:
+        return f"{name} ended the day's trading"
+    return f"{name} {alert.candle_min}-min candle closed"
+
+
+def closing(alert) -> str:
+    return "last trade " if alert.candle_min == DAY else "close "
+
+
+def close_detail(alert, fire, value: str) -> str:
+    if fire.span is None:
+        return f"{closing(alert)}{value}"
+    start, end = fire.span
+    return f"{closing(alert)}{value} ({hm(start)} to {hm(end)})"
+
+
+def auction_close(alert, fire, name: str, value: str) -> tuple[str, str, str]:
+    """A fire on the closing auction's print, never passed off as an ordinary trade: (what leads
+    the title, what ends it, the detail). At candle close the print is the last candle's close:
+    'SBIN 15-min candle closed', and for the day 'SBIN auction close'."""
+    detail, where = f"closing auction price {value}", " in the closing auction"
+    if alert.frequency == AT_CLOSE and alert.candle_min == DAY:
+        return f"{name} auction close", "", detail
+    if alert.frequency == AT_CLOSE:
+        name = f"{name} {alert.candle_min}-min candle closed"
+        if fire.span is not None:
+            detail += f" ({hm(fire.span[0])} to {hm(fire.span[1])})"
+    return name, where, detail

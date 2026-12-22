@@ -96,7 +96,7 @@ from sudarshan.alerts.market.kindbase import Waiting
 from sudarshan.alerts.market.kinds import MODULES
 from sudarshan.alerts.market.past import Past
 from sudarshan.alerts.market.sessions import AUCTION, INDEX_SEGMENTS, day_key
-from sudarshan.alerts.market.spec import BREAK, CROSS, PER_CANDLE, TIME, Alert
+from sudarshan.alerts.market.spec import BREAK, CROSS, PER_CANDLE, REACH, TIME, Alert
 from sudarshan.autologin.schedule import IST
 
 #: A tick with nothing new for any alert on its key: no new trade, no quote one watches.
@@ -221,6 +221,11 @@ class Book:
         if need is None or self.past.stamp(alert.key, need[0], alert.segment, market) is not None:
             return None
         return MODULES[alert.kind].UNREAD
+
+    def today_words(self, alert: Alert, market: Market, today) -> str | None:
+        """Today's level of a kind that takes it from an earlier session (its module's words)."""
+        module = MODULES.get(alert.kind)
+        return None if module is None else module.today_words(alert, self.past, market, today)
 
     def waiting_reason(self, alert_id: int, now: int) -> Reason | None:
         """The same as a note for the words: a volume spike's carries when it has warmed up, or
@@ -469,7 +474,7 @@ class Book:
             return self._seed_reading(alert, frame, market)
         if alert is None or state.side is not None or alert.at_close:
             return False
-        if alert.cond.mode not in (CROSS, BREAK):
+        if alert.cond.mode not in (CROSS, BREAK, REACH):
             return False
         source = alert.cond.source
         if source in figures.SOURCES:
@@ -501,6 +506,8 @@ class Book:
             got = conditions.edges(alert, state, frame, value, at, market, self.past)
             if got.__class__ is not conditions.Edges:
                 return False
+            if alert.cond.mode == REACH and got.before is None:
+                return False  # set before today's open: its first trade is told, not taken as seen
             value, up, down = got.value, got.up, got.down
         side = 0 if alert.cond.mode == BREAK else (-1 if value < up else (1 if value > down else 0))
         self._states[alert_id] = state._replace(side=side, ref=value, seen_at=at)

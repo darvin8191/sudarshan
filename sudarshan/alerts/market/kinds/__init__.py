@@ -12,6 +12,6 @@ engine, book or words: those read this registry.
 
 from __future__ import annotations
 
-from sudarshan.alerts.market.kinds import indicator
+from sudarshan.alerts.market.kinds import indicator, prev_day
 
-MODULES = {module.NAME: module for module in (indicator,)}
+MODULES = {module.NAME: module for module in (indicator, prev_day)}

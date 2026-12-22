@@ -10,7 +10,7 @@ from datetime import date
 
 import pytest
 from alerts_fakes import FakeOpenAlgo, ist, wait_until
-from candles_fakes import BEFORE, DAY, SHARE, alert, at, minute_rows, read, row
+from candles_fakes import BEFORE, DAY, SHARE, alert, at, day_row, minute_rows, read, row
 from market_fakes import FakeFeed, ms
 from test_market_desk import closed, refused
 from test_market_history import FakeHistory
@@ -317,6 +317,48 @@ def test_the_page_sets_one_and_its_card_follows_the_read(alerts, quick, jumps):
             await wait_until(lambda: told() and told()[-1] is None)
             state = await office.call("state", {})
             assert state["alerts"][0]["check"] is None
+            await closed(rt, task)
+
+    asyncio.run(scenario())
+
+
+def test_the_previous_days_high_is_read_and_shown_and_its_break_is_told(alerts, quick, jumps):
+    """Kind prev_day through the desk: set in the evening, its candle not there yet the next
+    morning, then read; the card says today's level at once; the open above it is told."""
+
+    async def scenario():
+        clock = Clock(ist(2026, 12, 8, 9, 6))
+        async with FakeFeed(clock) as feed, FakeCandles() as openalgo:
+            openalgo.sizes[("SBIN", "D")] = [day_row(date(2026, 12, 4), 799, 820, 790)]
+            office, rt, task = await pushed(alerts(openalgo), feed, clock)
+            card = await office.call("create", {"alert": {
+                "symbol": "SBIN", "exchange": "NSE", "instrument_key": SBIN, "tick_size": "0.05",
+                "kind": "prev_day", "params": {"what": "high"}}})  # fmt: skip
+            assert card["words"] == {"condition": "Breaks the previous day's high",
+                                     "meta": "Once a day · ends 6 Feb 2027", "checks_at": None}  # fmt: skip
+            await wait_until(lambda: len(openalgo.calls) == 1)
+            assert openalgo.calls[0][1] == {"symbol": "SBIN", "exchange": "NSE", "interval": "D",
+                                            "start_date": "2026-11-28",
+                                            "end_date": "2026-12-07"}  # fmt: skip
+            clock.at = ist(2026, 12, 8, 9, 14)
+            assert (await office.call("state", {}))["alerts"][0]["words"]["checks_at"] is None
+            openalgo.sizes[("SBIN", "D")].append(day_row(BEFORE, 805, 812.4, 800))
+            rt.warmup._failed.clear()  # its wait is over
+            rt._daily_wake.set()
+
+            def told():
+                briefs = [b for state in items(openalgo, STATE_EVENT) for b in state["alerts"]]
+                return [b.get("checks_at") for b in briefs if b["id"] == card["id"]]
+
+            level = "Today's level: ₹812.40, yesterday's high"
+            await wait_until(lambda: told() and told()[-1] == level)
+            state = await office.call("state", {})
+            assert state["alerts"][0]["words"]["checks_at"] == level
+            await moved(rt, feed, clock, ist(2026, 12, 8, 9, 15, 1))
+            await feed.tick(SBIN, 813.0, cp=805.0)
+            await wait_until(lambda: len(said(openalgo)) == 1)
+            assert said(openalgo) == ["Alert: SBIN opened above yesterday's high ₹812.40: "
+                                      "first price ₹813.00 (NSE)"]  # fmt: skip
             await closed(rt, task)
 
     asyncio.run(scenario())

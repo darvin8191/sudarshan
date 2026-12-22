@@ -147,3 +147,8 @@ class KindModule(Protocol):
     @staticmethod
     def condition(alert) -> str:
         """The alert's check for its card (words.condition)."""
+
+    @staticmethod
+    def today_words(alert, past, market, today: date) -> str | None:
+        """Today's own level in words, where the condition does not say it ("Today's level:
+        ₹812.40, yesterday's high"); None while it is not known, or when there is none to say."""

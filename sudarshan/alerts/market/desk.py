@@ -840,10 +840,13 @@ class OwnerDesk:
                 continue
             if alert.cond.mode != spec.TIME and alert.kind not in FOLLOWED:
                 continue
-            briefs.append({"id": alert.id, "version": alert.version, "status": alert.status,
-                           "status_reason": "", "check": self.check(alert, now),
-                           "fired_today": _fired_today(rt.book.state(alert.id),
-                                                       rt.market.today)})  # fmt: skip
+            brief = {"id": alert.id, "version": alert.version, "status": alert.status,
+                     "status_reason": "", "check": self.check(alert, now),
+                     "fired_today": _fired_today(rt.book.state(alert.id),
+                                                 rt.market.today)}  # fmt: skip
+            if alert.kind in MODULES:  # today's level, once its candle is read
+                brief["checks_at"] = self._checks_at(alert, now)
+            briefs.append(brief)
         self._push(now, briefs)
 
     def _second(self, now: int) -> None:
@@ -1025,12 +1028,19 @@ class OwnerDesk:
             "words": {
                 "condition": words.condition(alert),
                 "meta": words.meta(alert, _day(now)),
-                "checks_at": words.checks_at(alert),
+                "checks_at": self._checks_at(alert, now),
             },
             "check": self.check(alert, now) if alert.status == "active" else None,
             "fired_today": _fired_today(state, today),
             "auction": auction,
         }  # fmt: skip
+
+    def _checks_at(self, alert: spec.Alert, now: int) -> str | None:
+        """What the condition leaves out: a level off the tick, or today's level of a kind that
+        takes it from the session before."""
+        if alert.kind in MODULES and alert.status == "active":
+            return self.rt.book.today_words(alert, self.rt.market, _day(now))
+        return words.checks_at(alert)
 
     def _limits(self) -> dict[str, int]:
         rt = self.rt
