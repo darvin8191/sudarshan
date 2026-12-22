@@ -38,7 +38,7 @@ export type Operand =
       window: { kind: 'day' } | { kind: 'candles'; n: number }
       tf?: TimeFrame
     }
-  | { opt: string; underlying?: string; tf?: TimeFrame }
+  | { opt: string; underlying?: string; tf?: TimeFrame; side?: OptionSide }
   // SUDARSHAN M9.13 (GA8.3): trading days to a share's next ex-date (of one kind, or any) or to
   // a contract's expiry; 0 is the day itself.
   | { event: 'ex_days'; kind?: EventKind }
@@ -46,6 +46,8 @@ export type Operand =
   | { math: 'add' | 'sub' | 'mul' | 'div'; args: [Operand, Operand] }
 
 export type EventKind = 'any' | 'dividend' | 'bonus' | 'split' | 'rights'
+/** The call or the put of a figure that is one side's (M9.10). */
+export type OptionSide = 'CE' | 'PE'
 
 export interface Clause {
   id: string

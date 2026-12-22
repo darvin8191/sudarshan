@@ -485,6 +485,21 @@ straddle, PCR and max pain stay the nearest expiry's.
   read, ...", never a miss; one read with nothing listed counts "none listed". `/health` shows
   the read's state, when the portfolio last read and how many shares (`parts.exdates`).
 
+## Figures on options, open interest and the market
+
+**Greeks (M9.10).** Upstox works out each option's delta, gamma, theta and vega and sends them with
+its frames; the screener computes none. A screen over option strikes reads each strike's own
+(`{"opt": "delta"}`), and any screen reads the ATM call's or put's of NIFTY, BANKNIFTY or the row's own
+underlying (`{"opt": "atm_delta", "underlying": "NIFTY", "side": "PE"}`): the strike nearest the index
+in the nearest expiry's followed window. The sign convention is one, held in `chains.greeks_of`
+whatever the feed sends, and said on the phone where the figure is picked (`catalog.OPT[...].about`,
+the page's copy held to it by `test_ui_catalog_matches.py`): a call's delta is 0 to 1 and a put's
+-1 to 0; gamma and vega are above 0 for both; theta is below 0 for both. Theta and vega are rupees a
+share (a day; one point of implied volatility), held in paise, so they compare with a price and
+divide by one. A frame over 2 minutes old is not read, and four zeros with no implied volatility
+beside them are "not sent": "Not checked: no Greeks from Upstox yet". After the F&O close they read
+as they stood at the close.
+
 ## After entry: how a screen's entries moved (M9.20)
 
 Each entry is kept with the price at its check (step 6 above). Its exits are worked out from the

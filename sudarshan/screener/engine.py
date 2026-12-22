@@ -64,6 +64,7 @@ from sudarshan.screener.types import (
     DAYS,
     FALSE,
     FIRST_TODAY,
+    GAMMA,
     HIT,
     LAST_PREV_DAY,
     MINUTE_TFS,
@@ -134,7 +135,9 @@ class Subject:
     end of the last candle of a stock that closes by auction (the cash close) and ``printed`` says
     whether its auction price has come. ``expiry`` is a future's or an option's own expiry
     (YYYYMMDD) and ``ex_dates`` the share's corporate actions, ``(kind, ex_day)``, as SUDARSHAN read
-    them, None when it does not read them (M9.13).
+    them, None when it does not read them (M9.13). ``row`` holds the figures of the instrument
+    itself that are on no candle, by name, each a value or its ``Why``: an option strike's Greeks
+    (chains.row_greeks), for the plans that read them.
     """
 
     symbol: str
@@ -147,6 +150,7 @@ class Subject:
     printed: bool = False
     expiry: int | None = None
     ex_dates: tuple[tuple[str, int], ...] | None = None
+    row: Mapping[str, Value] | None = None
 
 
 def _no_opens(session: int) -> int | None:
@@ -261,8 +265,8 @@ def show(value: Number | str, unit: str) -> str:
     """A value as the plain decimal text the page shows beside the rule.
 
     Prices and turnover in rupees with two places, volumes whole, percentages and ratios with up to
-    four places and no trailing zeros; a state is its name. Rounded half away from zero, for the
-    text only: nothing is decided on it.
+    four places (a gamma with six, it is that small) and no trailing zeros; a state is its name.
+    Rounded half away from zero, for the text only: nothing is decided on it.
     """
     if isinstance(value, str):
         return value
@@ -275,7 +279,7 @@ def show(value: Number | str, unit: str) -> str:
         return str(int(exact)) if exact.denominator == 1 else _trimmed(_fixed(exact, 2))
     if unit == DAYS and exact >= events.NONE_LISTED:
         return "none listed"
-    return _trimmed(_fixed(exact, 4))
+    return _trimmed(_fixed(exact, 6 if unit == GAMMA else 4))
 
 
 # ---- finding a candle -----------------------------------------------------------------------------
@@ -620,6 +624,8 @@ class Reading:
     def _opt(self, opt: Opt, back: int) -> Value:
         if back:
             return Why(NO_DATA, ("earlier option values",))
+        if cat.OPT[opt.what].row:  # the option strike's own figure, which its source filled in
+            return (self.subject.row or {}).get(opt.what, Why(NO_DATA, ("greeks",)))
         view = self.ctx.options if self.ctx.options is not None else options.View()
         return view(opt, self.subject.underlying)
 

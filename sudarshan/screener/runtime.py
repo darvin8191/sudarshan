@@ -327,6 +327,10 @@ class LiveSource:
         cp = frame.get("cp") if frame else None
         own = self.market.sessions.get(member.segment)
         auction_end = own.end if (member.cas and own is not None) else None
+        row = None
+        if "greeks" in plan.uses:  # an option strike's own Greeks (M9.10)
+            closed = chains.closes_of(self.market.sessions)["fo_close"]
+            row = chains.row_greeks(member.symbol, frame, self.clock(), closed)
         return Subject(
             member.symbol,
             series,
@@ -339,6 +343,7 @@ class LiveSource:
             prev_oi=self.prev_oi.get(member.key)
             if session_of(boundary) == self.market.today
             else None,
+            row=row,
         )
 
     def context(self, boundary: int, session: int) -> Context:

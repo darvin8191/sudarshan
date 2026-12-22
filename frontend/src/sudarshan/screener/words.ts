@@ -101,8 +101,18 @@ export function operandChips(operand: Operand | undefined): Chips {
   if ('opt' in operand) {
     const info = OPTION_BY_ID.get(operand.opt)
     const base = info?.label ?? operand.opt
-    const of = operand.underlying && operand.underlying !== 'self' ? ` (${operand.underlying})` : ''
-    return { tf: info?.timed ? tfWords(operand.tf) : null, text: `${base}${of}`, at: null }
+    // M9.10: 'ATM delta (NIFTY call)', 'ATM delta (put)' of the row's own underlying.
+    const of = [
+      operand.underlying && operand.underlying !== 'self' ? operand.underlying : null,
+      info?.side ? (operand.side === 'PE' ? 'put' : 'call') : null,
+    ]
+      .filter(Boolean)
+      .join(' ')
+    return {
+      tf: info?.timed ? tfWords(operand.tf) : null,
+      text: of ? `${base} (${of})` : base,
+      at: null,
+    }
   }
   if ('event' in operand) {
     // M9.13: 'Days to ex-date (Dividend)', 'Days to ex-date', 'Days to expiry'.

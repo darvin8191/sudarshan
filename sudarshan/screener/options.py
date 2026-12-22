@@ -1,4 +1,5 @@
-"""Open interest and option-chain figures: build-up, PCR, max pain, ATM IV, straddle, IV rank.
+"""Open interest and option-chain figures: build-up, PCR, max pain, ATM IV, straddle, IV rank,
+the Greeks.
 
 Pure, like the rest of the engine: every figure is computed from numbers handed in, and one that
 cannot be computed is a ``Why`` (never a guess, never a zero). Prices and strikes are paise
@@ -24,6 +25,8 @@ Definitions:
   screen that fired on it would fire all day.
 - ``iv_change``: how far the ATM IV has moved from its value one candle ago, in percent of that
   value.
+- ``Greeks``: one option's delta, gamma, theta and vega as Upstox works them out, theta and vega in
+  paise a share so they compare with a price; ``atm_greek`` is the ATM call's or put's.
 """
 
 from __future__ import annotations
@@ -32,6 +35,7 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
+from typing import NamedTuple
 
 from sudarshan.screener import catalog as cat
 from sudarshan.screener.price import percent_from
@@ -86,6 +90,20 @@ def oi_change_pct(oi_now: int, oi_ref: int | None) -> Fraction | Why:
 
 
 # ---- the strikes followed -----------------------------------------------------------------------
+class Greeks(NamedTuple):
+    """One option's Greeks (chains.greeks_of): a call's delta at or above 0 and a put's at or
+    below it, theta and vega in paise a share; None for one Upstox could not work out."""
+
+    delta: float | None = None
+    gamma: float | None = None
+    theta: float | None = None
+    vega: float | None = None
+
+
+#: The catalogue's ATM figures and the Greek each reads: {"atm_delta": "delta", ...}.
+ATM_GREEKS = {f"atm_{name}": name for name in cat.GREEKS}
+
+
 @dataclass(frozen=True, slots=True)
 class Strike:
     strike: int  # paise
@@ -95,6 +113,8 @@ class Strike:
     pe_iv: float | None = None
     ce_ltp: int | None = None  # paise
     pe_ltp: int | None = None
+    ce_greeks: Greeks | None = None
+    pe_greeks: Greeks | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,6 +181,16 @@ def straddle(chain: Chain) -> int | Why:
     if not (at.ce_ltp and at.ce_ltp > 0 and at.pe_ltp and at.pe_ltp > 0):
         return Why(NO_DATA, ("option price",))
     return at.ce_ltp + at.pe_ltp
+
+
+def atm_greek(chain: Chain, side: str, name: str) -> float | Why:
+    """One Greek of the ATM call (``side`` "CE") or put ("PE")."""
+    at = atm(chain)
+    if isinstance(at, Why):
+        return at
+    found = at.ce_greeks if side == "CE" else at.pe_greeks
+    value = getattr(found, name) if found is not None else None
+    return Why(NO_DATA, ("greeks",)) if value is None else value
 
 
 # ---- IV over time -------------------------------------------------------------------------------
@@ -238,6 +268,8 @@ class View:
             return max_pain(chain)
         if what == "straddle":
             return straddle(chain)
+        if what in ATM_GREEKS:
+            return atm_greek(chain, opt.side, ATM_GREEKS[what])
         iv = atm_iv(chain)
         if what == "atm_iv" or isinstance(iv, Why):
             return iv

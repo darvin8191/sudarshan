@@ -96,6 +96,7 @@ _NOUNS = {
     "year_low": "52-week low",
     "spot": "spot price",
     "iv": "implied volatility",
+    "greeks": "Greeks from Upstox",
     "option price": "option price",
     "India VIX": "India VIX value",
     "opening range": "opening range",

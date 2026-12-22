@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { GROUP_TITLES, INDICATOR_BY_ID } from './catalog'
+import { GROUP_TITLES, INDICATOR_BY_ID, OPTION_BY_ID } from './catalog'
 import {
   AGO_WORDS,
   ITEMS,
@@ -93,6 +93,28 @@ describe('the operand sheet offers what the service can read', () => {
     expect(tabOfPick({ kind: 'num' })).toBe('number')
     expect(readsCandles({ kind: 'field', id: 'prev_close' })).toBe(false)
     expect(readsCandles({ kind: 'ind', id: 'rsi' })).toBe(true)
+  })
+})
+
+// M9.10: an option strike's own Greeks, and the ATM call's or put's of an index.
+describe('the Greeks', () => {
+  it('starts the strike own figure with nothing more, and the ATM one with a side', () => {
+    expect(starting({ kind: 'opt', id: 'delta' }, 5)).toEqual({ opt: 'delta' })
+    expect(starting({ kind: 'opt', id: 'atm_vega' }, 5)).toEqual({
+      opt: 'atm_vega',
+      underlying: 'NIFTY',
+      side: 'CE',
+    })
+    expect(tabOfPick(pickOf({ opt: 'atm_delta', underlying: 'NIFTY', side: 'PE' }))).toBe('oi')
+    expect(searchItems('theta').map((item) => item.key)).toEqual(['opt:theta', 'opt:atm_theta'])
+    expect(readsCandles({ kind: 'opt', id: 'gamma' })).toBe(false)
+  })
+
+  it('says which sign each carries where it is picked', () => {
+    expect(OPTION_BY_ID.get('delta')?.about).toMatch(/a put's is -1 to 0/)
+    expect(OPTION_BY_ID.get('atm_theta')?.about).toMatch(/below 0 for calls and puts alike/)
+    expect(OPTION_BY_ID.get('pcr')?.about).toBeUndefined()
+    expect(said('SE68')).toMatch(/^Delta is an option strike's own figure\./)
   })
 })
 

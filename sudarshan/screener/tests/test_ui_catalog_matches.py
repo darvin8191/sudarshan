@@ -52,6 +52,25 @@ def test_operators_and_options_match():
     assert _ids("OPTIONS: OptionInfo[]") == list(cat.OPT)
 
 
+def _said(name: str) -> str:
+    """The text of one of the page's constants, whichever quotes the formatter chose."""
+    return re.search(rf"const {name} =\s+(['\"])(.*?)\1\n", TS, re.S).group(2)
+
+
+def test_the_greeks_say_the_same_on_the_phone():
+    """M9.10: the meaning and the sign convention are the catalogue's, word for word."""
+    said = {name: _said(name) for name in ("DELTA", "GAMMA", "THETA", "VEGA", "UPSTOX", "AT_MONEY")}
+    chunks = _chunks("OPTIONS: OptionInfo[]")
+    for key, spec in cat.OPT.items():
+        assert f"label: '{spec.words}'" in chunks[key], key
+        if not spec.about:
+            assert "about:" not in chunks[key], key
+            continue
+        parts = re.search(r"about: ([A-Z_ +]+)", chunks[key]).group(1).split(" + ")
+        assert "".join(said[part.strip()] for part in parts) == spec.about, key
+        assert ("...OWN" if spec.row else "...AT_ATM") in chunks[key], key
+
+
 def test_events_and_the_kinds_of_corporate_action_match():
     """M9.13 (GA8.3): the builder offers each event the checker takes, with its own label."""
     assert _ids("EVENTS: EventInfo[]") == list(cat.EVENTS)

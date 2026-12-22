@@ -268,7 +268,8 @@ def _label(operand: Mapping[str, Any]) -> str:
     if "oi" in operand:
         return "OI change" if operand["oi"] == "oi_change_pct" else "OI"
     if "opt" in operand:
-        return str(operand["opt"]).replace("_", " ")
+        found = operand["opt"]
+        return cat.opt_label(found, operand.get("side", "")) if found in cat.OPT else str(found)
     if "event" in operand:
         spec = cat.EVENTS.get(operand["event"])
         return spec.words if spec else "days"

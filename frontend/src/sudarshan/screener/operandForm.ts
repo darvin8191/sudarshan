@@ -173,6 +173,7 @@ export function starting(pick: Pick, tf: TimeFrame): Operand {
         opt: pick.id,
         ...(info?.underlying ? { underlying: 'NIFTY' } : {}),
         ...(info?.timed ? { tf } : {}),
+        ...(info?.side ? { side: 'CE' as const } : {}),
       }
     }
     case 'event':

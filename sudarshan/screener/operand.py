@@ -309,9 +309,16 @@ def _opt(raw: dict, scope: Scope, path: str):
     what = raw["opt"]
     spec = cat.OPT.get(what) if what.__class__ is str else None
     if spec is None:
-        raise SpecError(path, "Pick PCR, max pain, implied volatility, the straddle or a rank.")
+        raise SpecError(
+            path, "Pick PCR, max pain, implied volatility, the straddle, a rank or a Greek."
+        )
     stored: dict = {"opt": what}
-    underlying = "NIFTY"
+    if spec.row:  # the strike's own figure: the row is the option
+        if scope.universe not in cat.STRIKE_UNIVERSES:
+            raise SpecError(path, _own_strike(what))
+        scope.uses.add("greeks")
+        return stored, Opt(what, "self", None, spec.unit)
+    underlying, side = "NIFTY", ""
     if spec.underlying:
         underlying = raw.get("underlying", "self")
         if underlying not in (*cat.UNDERLYINGS, "self"):
@@ -319,12 +326,24 @@ def _opt(raw: dict, scope: Scope, path: str):
                 f"{path}.underlying", "Pick NIFTY, BANKNIFTY or the row's own underlying."
             )
         stored["underlying"] = underlying
+    if spec.side:
+        side = raw.get("side", cat.SIDES[0])
+        if side not in cat.SIDES:
+            raise SpecError(f"{path}.side", "Pick the call or the put.")
+        stored["side"] = side
     tf = None
     if spec.timed:
         tf = timeframe(raw.get("tf"), scope, f"{path}.tf")
         stored["tf"] = tf
     scope.uses.add("options" if spec.underlying else "vix")
-    return stored, Opt(what, underlying, tf, spec.unit)
+    return stored, Opt(what, underlying, tf, spec.unit, side)
+
+
+def _own_strike(what: str) -> str:
+    return (
+        f"{cat.OPT[what].words} is an option strike's own figure. Look at NIFTY or BANKNIFTY "
+        f"option strikes, or pick the ATM {cat.OPT[what].words.lower()}."
+    )
 
 
 def _event(raw: dict, scope: Scope, path: str):

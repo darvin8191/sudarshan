@@ -226,6 +226,27 @@ describe('the operand sheet', () => {
     ).toBeTruthy()
   })
 
+  it('applies the ATM put delta, saying which sign it carries (M9.10)', async () => {
+    renderPage(['/screener?new=1'])
+    await openLeft()
+    await userEvent.click(screen.getByRole('button', { name: 'Change' }))
+    await userEvent.click(screen.getByRole('tab', { name: 'OI & options' }))
+    await userEvent.click(screen.getByRole('button', { name: 'ATM delta' }))
+    expect(screen.getByText(/a put's is -1 to 0, so for puts type a number below 0/)).toBeTruthy()
+    const call = screen.getByRole('button', { name: 'Call' })
+    expect(call.getAttribute('aria-pressed')).toBe('true')
+    await userEvent.click(screen.getByRole('button', { name: 'Put' }))
+    await userEvent.click(screen.getByRole('button', { name: 'BANKNIFTY' }))
+    expect(screen.getByRole('button', { name: 'Put' }).getAttribute('aria-pressed')).toBe('true')
+    await userEvent.click(screen.getByRole('button', { name: 'Use this' }))
+    await waitFor(() => expect(where()).toBe('/screener?new=1'))
+    const card = clauseCard('c1')
+    expect(
+      within(card).getByRole('button', { name: 'Value: ATM delta (BANKNIFTY put)' })
+    ).toBeTruthy()
+    expect(within(card).queryByRole('button', { name: /^Candles:/ })).toBeNull()
+  })
+
   it('applies days to an ex-date of a dividend from the Events tab, with no candle chip (M9.13)', async () => {
     renderPage(['/screener?new=1'])
     await openLeft()

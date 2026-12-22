@@ -213,6 +213,23 @@ def test_option_measures():
     assert not cat.OPT["vix_rank"].underlying and cat.OPT["iv_rank"].underlying
 
 
+def test_the_greeks_say_their_sign_and_are_the_strikes_own_or_the_atm_calls_or_puts():
+    """M9.10: each Greek is offered twice, the row's own (option strikes only) and the ATM call's
+    or put's, and its words say which sign it carries: a put is below 0."""
+    for name in cat.GREEKS:
+        own, atm = cat.OPT[name], cat.OPT[f"atm_{name}"]
+        assert own.row and not own.side and not own.underlying
+        assert atm.side and atm.underlying and not atm.row
+        assert own.unit == atm.unit and own.unit in UNITS
+        assert "0" in own.about and own.about.endswith("over 2 minutes old.")
+        assert "strike nearest the index" in atm.about
+    assert "puts type a number below 0" in cat.OPT["delta"].about
+    assert cat.OPT["theta"].unit == cat.OPT["vega"].unit == "paise", "rupees a share"
+    assert cat.opt_label("atm_delta", "PE") == "ATM put delta"
+    assert cat.opt_label("atm_theta", "CE") == "ATM call theta"
+    assert cat.opt_label("delta") == "Delta" and cat.opt_label("pcr") == "PCR"
+
+
 def test_no_word_a_trader_reads_is_a_machine_word():
     """The platform never says arm, armed or arming where a trader reads (CLAUDE.md)."""
     machine = re.compile(r"\b(arm|armed|arming|paper|virtual)\b", re.IGNORECASE)

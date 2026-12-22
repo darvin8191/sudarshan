@@ -138,6 +138,11 @@ class ReplaySource:
             else:
                 series[tf] = Series.of(tf, [])
         own = self.market.sessions.get(member.segment)
+        row = None
+        if "greeks" in plan.uses:  # an option strike's own Greeks, as the live source reads them
+            closed = chains.closes_of(self.market.sessions)["fo_close"]
+            at = self.market.feed.heard_at or boundary
+            row = chains.row_greeks(member.symbol, frame, at, closed)
         return Subject(
             member.symbol,
             series,
@@ -147,6 +152,7 @@ class ReplaySource:
             expiry=events.contract_expiry(member.symbol, member.segment),
             underlying=chains.underlying_of(member.symbol, member.segment),
             prev_oi=self.prev_oi.get(member.key),
+            row=row,
         )
 
     def context(self, boundary: int, session: int) -> Context:

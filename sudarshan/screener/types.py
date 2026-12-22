@@ -34,7 +34,10 @@ MAX_AGO = 100
 PAISE, QTY, PCT, RUPEES, NUM, STATE = "paise", "qty", "pct", "rupees", "num", "state"
 #: A count of trading sessions (the event operands, M9.13).
 DAYS = "days"
-UNITS = (PAISE, QTY, PCT, RUPEES, NUM, STATE, DAYS)
+#: An option's delta and gamma (M9.10): numbers of a kind of their own, so neither is ever
+#: compared with the other or with an oscillator. Theta and vega are rupees a share (``PAISE``).
+DELTA, GAMMA = "delta", "gamma"
+UNITS = (PAISE, QTY, PCT, RUPEES, NUM, STATE, DAYS, DELTA, GAMMA)
 
 
 def plain(value: Fraction | int) -> str:
@@ -261,6 +264,8 @@ class Opt:
     underlying: str  # "NIFTY" | "BANKNIFTY" | "self"
     tf: TF | None  # only iv_change reads it
     unit: str
+    #: The call ("CE") or the put ("PE") of a figure that is one side's; "" for the others.
+    side: str = ""
     kind = "opt"
 
 
@@ -333,7 +338,8 @@ class Plan:
     instances: tuple
     #: Candles each timeframe must hold for the plan to be fully ready.
     need: Mapping[TF, int]
-    #: What outside data the plan reads: "options", "index", "oi", "vix".
+    #: What outside data the plan reads: "options", "index", "oi", "vix", "events", "greeks" (the
+    #: row's own).
     uses: frozenset
 
 

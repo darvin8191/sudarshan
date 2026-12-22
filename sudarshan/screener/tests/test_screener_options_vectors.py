@@ -38,7 +38,10 @@ def cases(section: str):
 
 
 def strike_of(row) -> opt.Strike:
-    return opt.Strike(row) if isinstance(row, int) else opt.Strike(**row)
+    if isinstance(row, int):
+        return opt.Strike(row)
+    greeks = {side: opt.Greeks(**row[side]) for side in ("ce_greeks", "pe_greeks") if side in row}
+    return opt.Strike(**{**row, **greeks})
 
 
 def chain_of(spot, rows, underlying: str = "NIFTY") -> opt.Chain:
@@ -63,9 +66,10 @@ def test_the_states_are_the_catalogues():
     )
     assert opt.NONE == cat.BUILDUP_STATES[4]
     # Every option figure the catalogue offers is one View answers (none falls through to a guess).
-    assert set(cat.OPT) == {
+    # Every option figure but a strike's own, which its source fills in (Subject.row).
+    assert {name for name, spec in cat.OPT.items() if not spec.row} == {
         "pcr", "max_pain", "atm_iv", "iv_change", "straddle", "iv_rank", "iv_pct", "vix_rank",
-        "vix_pct",
+        "vix_pct", *opt.ATM_GREEKS,
     }  # fmt: skip
 
 
@@ -254,7 +258,8 @@ def make_view() -> opt.View:
     "case", VECTORS["view"]["reads"], ids=[c["id"] for c in VECTORS["view"]["reads"]]
 )
 def test_a_view_answers_an_option_operand(case):
-    operand = T.Opt(case["what"], case["underlying"], case.get("tf"), cat.OPT[case["what"]].unit)
+    unit = cat.OPT[case["what"]].unit
+    operand = T.Opt(case["what"], case["underlying"], case.get("tf"), unit, case.get("side", ""))
     assert_same(make_view()(operand, case.get("own")), case["expect"])
 
 

@@ -23,6 +23,10 @@ left out, so a strike that stopped ticking never stands in for a current one; no
 "no option price yet", never a guess. ``IvMarks`` keeps each followed underlying's ATM IV at
 every minute close of the day, so a change over one candle compares with the close before.
 
+The Greeks (M9.10) come with the same frames, worked out by Upstox: ``greeks_of`` reads them with
+one sign convention (a call's delta at or above 0, a put's at or below it) and ``row_greeks``
+gives an option strike its own, for a screen whose rows are strikes.
+
 Pure: frames, listings, clocks and stored days come in as arguments.
 """
 
@@ -94,7 +98,7 @@ def needs(plan: Plan, universe: Mapping[str, Any]) -> list[dict[str, str]]:
             symbol = RS_INDEX.get(dict(found.params).get("index", ""))
             if symbol is not None:
                 indices.add(symbol)
-        elif found.kind == "opt":
+        elif found.kind == "opt" and not cat.OPT[found.what].row:  # a row's own needs no chain
             into = months if found.what in RANKED else chains
             if found.what in ("vix_rank", "vix_pct"):
                 indices.add(VIX)
@@ -127,6 +131,11 @@ def with_needs(rows: Iterable[tuple[Mapping[str, Any], Plan | None]]) -> list[Ma
     return list(out.values())
 
 
+def side_of(symbol: str) -> str:
+    """ "CE" for a call's symbol, "PE" for a put's, "" for anything else."""
+    return symbol[-2:] if symbol[-2:] in cat.SIDES and symbol[-3:-2].isdigit() else ""
+
+
 def underlying_of(symbol: str, segment: str) -> str:
     """The name a row's option chain is kept under: an index's own symbol, a derivative's
     underlying, a share's symbol (whose chain is not followed)."""
@@ -148,6 +157,50 @@ def fresh(frame: Mapping[str, Any] | None, at: int, closed_at: int | None = None
     if closed_at is not None and at > closed_at:
         return closed_at - STALE_MS <= int(heard) <= at
     return 0 <= at - int(heard) <= STALE_MS
+
+
+def _figure(raw: Mapping[str, Any], name: str) -> float | None:
+    value = raw.get(name)
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return None
+    return float(value)
+
+
+def greeks_of(frame: Mapping[str, Any] | None, side: str) -> options.Greeks | None:
+    """The Greeks a frame carries for a call ("CE") or a put ("PE"), or None when there are none.
+
+    The sign convention is held here, whatever the feed sends: a call's delta is at or above 0
+    and a put's at or below it. Theta and vega come in rupees a share and are kept in paise, as
+    every price is. A number not sent is 0 on the wire, so four zeros count as figures only beside
+    an implied volatility (a far strike on its last afternoon); without one, Upstox has not worked
+    them out."""
+    raw = (frame or {}).get("greeks")
+    if side not in cat.SIDES or not isinstance(raw, Mapping):
+        return None
+    delta, gamma, theta, vega = (_figure(raw, name) for name in cat.GREEKS)
+    if not any((delta, gamma, theta, vega)) and not (_figure(frame, "iv") or 0) > 0:
+        return None
+    if delta is not None:
+        delta = abs(delta) if side == "CE" else -abs(delta)
+    return options.Greeks(
+        delta,
+        gamma,
+        None if theta is None else theta * 100,
+        None if vega is None else vega * 100,
+    )
+
+
+def row_greeks(
+    symbol: str, frame: Mapping[str, Any] | None, at: int, closed_at: int | None = None
+) -> dict[str, float | Why]:
+    """An option strike's own Greeks at a run (``Subject.row``), each a figure or why there is
+    none: a frame that is not fresh (``fresh``) is not read."""
+    found = greeks_of(frame, side_of(symbol)) if fresh(frame, at, closed_at) else None
+    missing = Why(NO_DATA, ("greeks",))
+    return {
+        name: missing if found is None or getattr(found, name) is None else getattr(found, name)
+        for name in cat.GREEKS
+    }
 
 
 def chain_of(
@@ -175,6 +228,7 @@ def chain_of(
         row[f"{side}_oi"] = int(oi) if oi else None  # 0 is "not sent" on the feed
         row[f"{side}_iv"] = float(iv) if iv and math.isfinite(iv) and iv > 0 else None
         row[f"{side}_ltp"] = ltp if ltp and ltp > 0 else None
+        row[f"{side}_greeks"] = greeks_of(frame, listing.kind)
     if not rows:
         return Why(NO_DATA, ("option price",))
     strikes = tuple(options.Strike(k, **v) for k, v in sorted(rows.items()))
@@ -308,10 +362,13 @@ __all__ = [
     "bench",
     "chain_of",
     "closes_of",
+    "greeks_of",
     "mark_minute",
     "needs",
     "operands",
+    "row_greeks",
     "selves",
+    "side_of",
     "underlying_of",
     "uni_key",
     "view",

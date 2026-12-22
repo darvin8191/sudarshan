@@ -66,6 +66,17 @@ describe('a clause in the owner words', () => {
     expect(operatorChip({ op: 'is', args: { name: 'long_buildup' } })).toBe('Is Long build-up')
   })
 
+  it('writes a Greek with its underlying and its side (M9.10)', () => {
+    const text = (operand: Clause['left']) => operandChips(operand).text
+    expect(text({ opt: 'delta' })).toBe('Delta')
+    expect(text({ opt: 'atm_delta', underlying: 'NIFTY', side: 'PE' })).toBe(
+      'ATM delta (NIFTY put)'
+    )
+    expect(text({ opt: 'atm_vega', underlying: 'self', side: 'CE' })).toBe('ATM vega (call)')
+    expect(text({ opt: 'pcr', underlying: 'NIFTY' })).toBe('PCR (NIFTY)')
+    expect(text({ opt: 'pcr', underlying: 'self' })).toBe('PCR')
+  })
+
   it('writes days to an ex-date with its kind, and days to an expiry (M9.13)', () => {
     expect(operandChips({ event: 'ex_days', kind: 'dividend' })).toEqual({
       tf: null,

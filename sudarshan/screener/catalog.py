@@ -16,6 +16,8 @@ from fractions import Fraction
 
 from sudarshan.screener.types import (
     DAY,
+    DELTA,
+    GAMMA,
     NUM,
     PAISE,
     PCT,
@@ -291,9 +293,37 @@ class OptSpec:
     words: str
     #: True: reads a timeframe (the change over one candle).
     timed: bool = False
-    #: True: names an underlying; False: the India VIX stand-in.
+    #: True: names an underlying; False: the India VIX stand-in, or the row's own figure.
     underlying: bool = True
+    #: True: the option strike's own figure, which only the option strikes have.
+    row: bool = False
+    #: True: one side's figure: names the call (CE) or the put (PE).
+    side: bool = False
+    #: What the figure is and which sign it carries, said on the phone where it is picked
+    #: (frontend catalog.ts holds the same words; test_ui_catalog_matches.py).
+    about: str = ""
 
+
+#: The Greeks' meaning and sign convention (M9.10). Upstox works them out; a put's delta is
+#: always read below 0 and a call's above (chains.greeks_of), so the words hold.
+_DELTA = (
+    "How far the option's price moves for each point its index moves. A call's delta is 0 to 1 "
+    "and a put's is -1 to 0, so for puts type a number below 0, like -0.4."
+)
+_GAMMA = (
+    "How far the delta moves for each point the index moves. It is above 0 for calls and puts "
+    "alike, and small: 0.0008, say."
+)
+_THETA = (
+    "What one day takes off the option's price, in rupees a share. It is below 0 for calls and "
+    "puts alike: -12 means the price loses about 12 rupees a day."
+)
+_VEGA = (
+    "How far the option's price moves, in rupees a share, when implied volatility moves by one "
+    "point. It is above 0 for calls and puts alike."
+)
+_UPSTOX = " Worked out by Upstox; not read when it is over 2 minutes old."
+_AT_MONEY = " Read on the strike nearest the index, at the nearest expiry."
 
 OPT: dict[str, OptSpec] = {
     "pcr": OptSpec(NUM, "PCR"),
@@ -305,7 +335,27 @@ OPT: dict[str, OptSpec] = {
     "iv_pct": OptSpec(PCT, "IV percentile"),
     "vix_rank": OptSpec(PCT, "India VIX rank", underlying=False),
     "vix_pct": OptSpec(PCT, "India VIX percentile", underlying=False),
+    "delta": OptSpec(DELTA, "Delta", underlying=False, row=True, about=_DELTA + _UPSTOX),
+    "gamma": OptSpec(GAMMA, "Gamma", underlying=False, row=True, about=_GAMMA + _UPSTOX),
+    "theta": OptSpec(PAISE, "Theta", underlying=False, row=True, about=_THETA + _UPSTOX),
+    "vega": OptSpec(PAISE, "Vega", underlying=False, row=True, about=_VEGA + _UPSTOX),
+    "atm_delta": OptSpec(DELTA, "ATM delta", side=True, about=_DELTA + _AT_MONEY + _UPSTOX),
+    "atm_gamma": OptSpec(GAMMA, "ATM gamma", side=True, about=_GAMMA + _AT_MONEY + _UPSTOX),
+    "atm_theta": OptSpec(PAISE, "ATM theta", side=True, about=_THETA + _AT_MONEY + _UPSTOX),
+    "atm_vega": OptSpec(PAISE, "ATM vega", side=True, about=_VEGA + _AT_MONEY + _UPSTOX),
 }
+#: The Greeks, in the order the phone lists them; "atm_<name>" is the ATM strike's.
+GREEKS = ("delta", "gamma", "theta", "vega")
+SIDES = ("CE", "PE")
+SIDE_WORDS = {"CE": "call", "PE": "put"}
+#: The universe whose rows are option strikes: where a strike's own figure can be read.
+STRIKE_UNIVERSES = frozenset({"options"})
+
+
+def opt_label(what: str, side: str = "") -> str:
+    """An option figure's name with its side: 'ATM call delta', 'PCR'."""
+    words = OPT[what].words
+    return f"ATM {SIDE_WORDS[side]} {words.removeprefix('ATM ')}" if side in SIDES else words
 
 
 # ---- events (M9.13, gap audit GA8.3) -----------------------------------------------------------

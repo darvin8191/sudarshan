@@ -43,6 +43,12 @@ export interface OptionInfo {
   label: string
   timed: boolean
   underlying: boolean
+  /** True: the option strike's own figure; only a screen over option strikes has it. */
+  row?: boolean
+  /** True: one side's figure, so the call or the put is picked. */
+  side?: boolean
+  /** What the figure is and which sign it carries, as catalog.py says it. */
+  about?: string
 }
 
 export const FIELDS: FieldInfo[] = [
@@ -399,6 +405,22 @@ export const OPERATORS: OperatorInfo[] = [
   { id: 'is', label: 'Is', arity: 'unary', args: ['name'] },
 ]
 
+// M9.10: what each Greek means and which sign it carries. The service reads a put's delta below 0
+// and a call's above whatever the feed sends, so the words hold.
+const DELTA =
+  "How far the option's price moves for each point its index moves. A call's delta is 0 to 1 and a put's is -1 to 0, so for puts type a number below 0, like -0.4."
+const GAMMA =
+  'How far the delta moves for each point the index moves. It is above 0 for calls and puts alike, and small: 0.0008, say.'
+const THETA =
+  "What one day takes off the option's price, in rupees a share. It is below 0 for calls and puts alike: -12 means the price loses about 12 rupees a day."
+const VEGA =
+  "How far the option's price moves, in rupees a share, when implied volatility moves by one point. It is above 0 for calls and puts alike."
+const UPSTOX = ' Worked out by Upstox; not read when it is over 2 minutes old.'
+const AT_MONEY = ' Read on the strike nearest the index, at the nearest expiry.'
+/** The option strike's own figure, and the ATM call's or put's. */
+const OWN = { timed: false, underlying: false, row: true }
+const AT_ATM = { timed: false, underlying: true, side: true }
+
 export const OPTIONS: OptionInfo[] = [
   { id: 'pcr', label: 'PCR', timed: false, underlying: true },
   { id: 'max_pain', label: 'Max pain', timed: false, underlying: true },
@@ -409,6 +431,14 @@ export const OPTIONS: OptionInfo[] = [
   { id: 'iv_pct', label: 'IV percentile', timed: false, underlying: true },
   { id: 'vix_rank', label: 'India VIX rank', timed: false, underlying: false },
   { id: 'vix_pct', label: 'India VIX percentile', timed: false, underlying: false },
+  { id: 'delta', label: 'Delta', ...OWN, about: DELTA + UPSTOX },
+  { id: 'gamma', label: 'Gamma', ...OWN, about: GAMMA + UPSTOX },
+  { id: 'theta', label: 'Theta', ...OWN, about: THETA + UPSTOX },
+  { id: 'vega', label: 'Vega', ...OWN, about: VEGA + UPSTOX },
+  { id: 'atm_delta', label: 'ATM delta', ...AT_ATM, about: DELTA + AT_MONEY + UPSTOX },
+  { id: 'atm_gamma', label: 'ATM gamma', ...AT_ATM, about: GAMMA + AT_MONEY + UPSTOX },
+  { id: 'atm_theta', label: 'ATM theta', ...AT_ATM, about: THETA + AT_MONEY + UPSTOX },
+  { id: 'atm_vega', label: 'ATM vega', ...AT_ATM, about: VEGA + AT_MONEY + UPSTOX },
 ]
 
 /** SUDARSHAN M9.13 (GA8.3): days to an event of the instrument's (catalog.py EVENTS). */

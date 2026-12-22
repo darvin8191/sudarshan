@@ -98,11 +98,15 @@ def expand(node):
     return node
 
 
+def universe_of(raw) -> dict:
+    return raw if isinstance(raw, dict) else {"kind": raw}
+
+
 def screen_of(case: dict) -> dict:
     return {
         "schema": 1,
         "name": case["id"],
-        "universe": {"kind": case.get("universe", "fno_stocks")},
+        "universe": universe_of(case.get("universe", "fno_stocks")),
         "run": case.get("run", {"on": "close", "tf": 15}),
         "where": expand(case["where"]),
         "rank": case.get("rank"),
@@ -139,6 +143,7 @@ def subject_of(case: dict) -> engine.Subject:
             if "ex_dates" in case
             else None
         ),
+        row={name: want(raw) for name, raw in case["row"].items()} if "row" in case else None,
     )
 
 

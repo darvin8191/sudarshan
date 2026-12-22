@@ -96,7 +96,10 @@ def operand(item) -> dict:
             "min_price": plain(item.min_price), "min_oi": plain(item.min_oi), "unit": item.unit,
         }  # fmt: skip
     if kind == "opt":
-        return {"opt": item.what, "underlying": item.underlying, "tf": item.tf, "unit": item.unit}
+        side = {"side": item.side} if item.side else {}
+        return {
+            "opt": item.what, "underlying": item.underlying, "tf": item.tf, "unit": item.unit, **side
+        }  # fmt: skip
     if kind == "event":
         return {"event": item.what, "kinds": list(item.kinds), "unit": item.unit}
     return {"math": item.op, "args": [operand(item.a), operand(item.b)], "unit": item.unit}

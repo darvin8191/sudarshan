@@ -38,6 +38,11 @@ const INPUT =
 const CHOICE = (on: boolean) =>
   cn(OUTLINED, on && 'border-primary bg-[color:var(--brand-tint)] font-bold text-primary')
 
+const SIDES = [
+  ['CE', 'Call'],
+  ['PE', 'Put'],
+] as const
+
 /** The number a typed operand can be: digits with an optional sign and decimals. */
 export const isNumber = (text: string): boolean => /^-?\d+(\.\d+)?$/.test(text.trim())
 
@@ -343,6 +348,27 @@ function Option({ draft, onChange }: { draft: OptOperand; onChange: (next: Opera
   if (!info) return null
   return (
     <>
+      {info.about && (
+        <p className="text-sm font-medium text-[color:var(--text-secondary)]">{info.about}</p>
+      )}
+      {info.side && (
+        <fieldset className="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0">
+          <legend className="pb-1 text-sm font-semibold">Call or put</legend>
+          <div className="flex flex-wrap gap-1.5">
+            {SIDES.map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={(draft.side ?? 'CE') === id}
+                onClick={() => onChange({ ...draft, side: id })}
+                className={CHOICE((draft.side ?? 'CE') === id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+      )}
       {info.underlying && (
         <fieldset className="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0">
           <legend className="pb-1 text-sm font-semibold">Of which</legend>
