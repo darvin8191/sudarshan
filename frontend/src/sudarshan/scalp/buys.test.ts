@@ -188,6 +188,27 @@ describe('what the order book says of it', () => {
     expect(live()).toMatchObject({ phase: 'sent', orderid: 'A2' })
   })
 
+  it('never takes an earlier like buy of this screen’s own for it', () => {
+    const first = claim() as Buy
+    settleBuy(first.id, { phase: 'sent', orderid: 'A2' }, NOW + 90)
+    const second = claim(NOW + 4_000) as Buy // the book was not read in between: it knows only A1
+    settleBuy(second.id, { phase: 'unsure', noAnswer: true, said: null }, NOW + 12_000)
+    noteBuyBook(false, [row({ orderid: 'A1' }), row()], NOW + 12_100)
+    expect(live()).toMatchObject({ id: second.id, phase: 'unsure' })
+    noteBuyBook(false, [row(), row({ orderid: 'A3' })], NOW + 12_200)
+    expect(live()).toMatchObject({ id: second.id, phase: 'sent', orderid: 'A3' })
+  })
+
+  it('knows an earlier buy’s order by its late answer, though another buy took its place', () => {
+    const first = unsure()
+    const at = NOW + NO_ANSWER_HOLD_MS
+    const second = claim(at) as Buy
+    settleBuy(first.id, { phase: 'sent', orderid: 'A2' }, at + 50)
+    settleBuy(second.id, { phase: 'unsure', noAnswer: true, said: null }, at + 8_000)
+    noteBuyBook(false, [row({ timestamp: '2026-11-16 10:44:36' })], at + 8_100)
+    expect(live()).toMatchObject({ id: second.id, phase: 'unsure' })
+  })
+
   it('learns nothing from a book asked for before the press, or from the other book', () => {
     unsure()
     noteBuyBook(false, [row()], NOW - 1)
@@ -248,7 +269,7 @@ describe('a reload', () => {
     expect(buysNow().live).toBeNull()
     sessionStorage.setItem('sudarshan-quick-buys-v1', '{"live":{"id":3},"pressedAt":"x"}')
     reloadBuysForTests(NOW)
-    expect(buysNow()).toEqual({ live: null, sandbox: null, pressedAt: null })
+    expect(buysNow()).toEqual({ live: null, sandbox: null, pressedAt: null, ids: [] })
   })
 
   it('holds in memory where the tab’s storage is refused', () => {

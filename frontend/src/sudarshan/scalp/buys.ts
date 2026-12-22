@@ -16,7 +16,8 @@
  *
  * The order book names an order by its id when the answer gave one. With no id, ours is an order
  * the book did not list before the press, on the same contract, side, product and quantity, whose
- * own time is not earlier than the press.
+ * own time is not earlier than the press, and that is not an earlier buy of this screen's own: two
+ * like buys a few seconds apart are two orders, and the first never stands for the second.
  */
 import { useSyncExternalStore } from 'react'
 import { type BookOrder, bookStatus, reasonOf } from '@/sudarshan/books/orderFold'
@@ -32,6 +33,8 @@ export const ANSWER_MS = 8_000
 const CLOCK_SLACK_MS = 60_000
 /** A buy older than this is not brought back with the page. */
 const KEEP_MS = 8 * 60 * 60_000
+/** How many of this screen's own order ids are kept. */
+const IDS_KEPT = 100
 const STORAGE_KEY = 'sudarshan-quick-buys-v1'
 
 /** The order as it was pressed: the contract on the button, and what the button said it would pay. */
@@ -96,9 +99,11 @@ export interface Buys {
   sandbox: Buy | null
   /** The last press that claimed a buy, in either book. */
   pressedAt: number | null
+  /** The orders already known to be this screen's own, in either book. */
+  ids: readonly string[]
 }
 
-const NONE: Buys = { live: null, sandbox: null, pressedAt: null }
+const NONE: Buys = { live: null, sandbox: null, pressedAt: null, ids: [] }
 const bookOf = (sandbox: boolean): 'live' | 'sandbox' => (sandbox ? 'sandbox' : 'live')
 
 /** When an `unsure` buy stops holding the screen. */
@@ -142,10 +147,10 @@ export function orderMoment(timestamp: unknown): number | null {
   return Date.UTC(year, month - 1, day, hour, minute, second) - 5.5 * 3_600_000
 }
 
-function isOurs(row: BookOrder, buy: Buy): boolean {
+function isOurs(row: BookOrder, buy: Buy, others: readonly string[]): boolean {
   const { order } = buy
   const id = text(row.orderid)
-  if (!id || buy.known?.includes(id)) return false
+  if (!id || buy.known?.includes(id) || others.includes(id)) return false
   if (upper(row.symbol) !== order.symbol || upper(row.exchange) !== order.exchange) return false
   if (upper(row.action) !== 'BUY' || upper(row.product) !== order.product) return false
   if (Number(row.quantity) !== order.quantity) return false
@@ -172,15 +177,21 @@ const sameSeen = (a: Seen | null, b: Seen): boolean =>
 
 /**
  * What a book asked for at `askedAt` makes of a buy. It names the buy by its id, or, while it is
- * `unsure`, by the order that can only be ours. A book asked for before the press says nothing.
- * The same buy, unchanged, when it says nothing new.
+ * `unsure`, by the order that can only be ours (`others`: this screen's earlier orders, which it
+ * is not). A book asked for before the press says nothing. The same buy, unchanged, when it says
+ * nothing new.
  */
-export function readInto(buy: Buy, rows: readonly BookOrder[], askedAt: number): Buy {
+export function readInto(
+  buy: Buy,
+  rows: readonly BookOrder[],
+  askedAt: number,
+  others: readonly string[] = []
+): Buy {
   if (askedAt < buy.pressedAt || buy.phase === 'refused' || buy.phase === 'queued') return buy
   const row = buy.orderid
     ? rows.find((each) => text(each.orderid) === buy.orderid)
     : buy.phase === 'unsure'
-      ? rows.find((each) => isOurs(each, buy))
+      ? rows.find((each) => isOurs(each, buy, others))
       : undefined
   if (!row)
     return buy.phase === 'unsure' && buy.missingAt !== askedAt
@@ -224,10 +235,16 @@ function load(now: number): Buys {
       live: one(kept.live),
       sandbox: one(kept.sandbox),
       pressedAt: typeof kept.pressedAt === 'number' ? kept.pressedAt : null,
+      ids: Array.isArray(kept.ids) ? kept.ids.filter((id) => typeof id === 'string') : [],
     }
   } catch {
     return NONE
   }
+}
+
+/** The ids with one more of our own, when it is a new one. */
+function withId(ids: readonly string[], id: string | null): readonly string[] {
+  return id === null || ids.includes(id) ? ids : [...ids, id].slice(-IDS_KEPT)
 }
 
 const LOAD = Math.random().toString(36).slice(2, 8)
@@ -282,19 +299,26 @@ export function claimBuy(
  * answer after the order book has shown the order changes nothing.
  */
 export function settleBuy(id: string, answer: BuyAnswer, now = Date.now()): void {
+  const orderid = answer.phase === 'sent' ? answer.orderid : null
   const book = state.live?.id === id ? 'live' : state.sandbox?.id === id ? 'sandbox' : null
   const buy = book === null ? null : state[book]
-  if (book === null || buy === null) return
+  if (book === null || buy === null) {
+    // An earlier buy's, after a later one took its place: its order is ours, and not the later's.
+    const ids = withId(state.ids, orderid)
+    if (ids !== state.ids) commit({ ...state, ids })
+    return
+  }
   if (buy.phase !== 'sending' && buy.phase !== 'unsure') return
   commit({
     ...state,
+    ids: withId(state.ids, orderid),
     [book]: {
       ...buy,
       phase: answer.phase,
       answeredAt: now,
       noAnswer: answer.phase === 'unsure' && answer.noAnswer,
       said: answer.phase === 'sent' ? null : answer.said,
-      orderid: answer.phase === 'sent' ? answer.orderid : null,
+      orderid,
     },
   })
 }
@@ -304,8 +328,8 @@ export function noteBuyBook(sandbox: boolean, rows: readonly BookOrder[], askedA
   const book = bookOf(sandbox)
   const buy = state[book]
   if (!buy) return
-  const next = readInto(buy, rows, askedAt)
-  if (next !== buy) commit({ ...state, [book]: next })
+  const next = readInto(buy, rows, askedAt, state.ids)
+  if (next !== buy) commit({ ...state, ids: withId(state.ids, next.orderid), [book]: next })
 }
 
 /** The trader has read what became of the last buy: the line goes. A held one stays. */
