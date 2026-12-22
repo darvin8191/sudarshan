@@ -100,10 +100,14 @@ export interface ExitAllWords {
   stays: string | null
   /**
    * Live: every open position has an order working to close it, so Exit all would close nothing
-   * (the server leaves each out): the question says only that, and offers no Exit all.
+   * (the server leaves each out), or none is open any more: the question says only that, and
+   * offers no Exit all.
    */
   closesNothing: boolean
 }
+
+/** What Exit all's question says once nothing is open any more. */
+export const NOTHING_OPEN = 'Nothing is open any more, so there is nothing to exit.'
 
 /**
  * What Exit all's question says. `orders` and `byInstrument` are null while the order book has
@@ -145,6 +149,9 @@ export function exitAllWords({
     })
   )
   const where = sandbox ? ' in the sandbox' : ''
+
+  // v0.26.0: the last position closed while the question was open (read again as it opened).
+  if (n === 0) return { sends: NOTHING_OPEN, leftOpen: null, stays: null, closesNothing: true }
 
   let sends = `This closes ${n === 1 ? 'your open position' : `all ${n} open positions`} at market price${where}: ${exits}.`
   let leftOpen: string | null = null

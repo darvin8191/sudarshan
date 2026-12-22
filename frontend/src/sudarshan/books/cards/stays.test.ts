@@ -191,6 +191,17 @@ group('Exit all names what it closes and what stays', () => {
     expect(words([LONG], null).closesNothing).toBe(false)
   })
 
+  // v0.26.0: the positions are read again as the question opens, so the last one can close under it.
+  it('says that nothing is open any more, never "all 0 open positions", and offers no exit', () => {
+    for (const sandbox of [false, true])
+      expect(words([], [STOP], sandbox)).toEqual({
+        sends: 'Nothing is open any more, so there is nothing to exit.',
+        leftOpen: null,
+        stays: null,
+        closesNothing: true,
+      })
+  })
+
   it('in Analyze closes every position, and says which stop is left working', () => {
     expect(words([LONG, SHARES], [STOP, ENTRY], true)).toEqual({
       sends:

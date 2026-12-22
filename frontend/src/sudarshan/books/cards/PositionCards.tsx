@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { CandlestickChart, LogOut, OctagonX, Plus } from 'lucide-react'
+import { CandlestickChart, LogOut, OctagonX, Plus, RefreshCw, TriangleAlert } from 'lucide-react'
 import { memo, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { PlaceOrderDialog } from '@/components/trading/PlaceOrderDialog'
@@ -52,6 +52,7 @@ import { CoverCard } from './CoverCard'
 import { figure, sideOf, signedUnits, units } from './format'
 // SUDARSHAN M5.20 (N9.3): Stop, Target and Exit part, and what covers a position (its own file).
 import {
+  type AskedCover,
   CoverLine,
   coverFor,
   coverWords,
@@ -542,6 +543,16 @@ const PositionBoard = memo(function PositionBoard({
     )
   }
 
+  // v0.26.0: in Live, Exit all's question decides on the order book read as it opens (the wide
+  // table's rule, `useAskedCover`), and the positions are read again with it, so what it closes,
+  // what it leaves open and "This closes nothing" are never the last read's. In Analyze as before.
+  const askingAll = overlay?.act === 'exitall'
+  const asked = useAskedCover(cover, askingAll)
+  const allCover = sandbox ? cover : asked.cover
+  useEffect(() => {
+    if (askingAll && !sandbox) void onRefresh()
+  }, [askingAll, sandbox, onRefresh])
+
   const exiting = overlay?.act === 'exit' && targetOpen ? target : null
   const exitShown = useHeld(exiting)
   const exitName = exitShown ? describe(exitShown.item.symbol, exitShown.item.exchange).title : ''
@@ -560,10 +571,10 @@ const PositionBoard = memo(function PositionBoard({
     : null
   // Review L3: Exit all that would close nothing, worked out only while its question is open.
   const nothingToClose =
-    overlay?.act === 'exitall' &&
+    askingAll &&
     exitAllQuestionWords(
       held.map((row) => row.item),
-      cover,
+      allCover,
       sandbox
     ).closesNothing
 
@@ -635,13 +646,14 @@ const PositionBoard = memo(function PositionBoard({
       />
 
       <Confirm
-        open={overlay?.act === 'exitall'}
+        open={askingAll}
         title="Exit all positions?"
         description={
           <ExitAllQuestion
             earlier={allEarlier}
             held={held.map((row) => row.item)}
-            cover={cover}
+            cover={allCover}
+            orders={asked.orders}
             sandbox={sandbox}
           />
         }
@@ -1187,6 +1199,7 @@ function ExitAllQuestion({
   earlier,
   held,
   cover,
+  orders = null,
   sandbox,
 }: {
   earlier: string | null
@@ -1194,6 +1207,8 @@ function ExitAllQuestion({
   held: Position[]
   /** The order book beside them; left out, or unread, nothing is said of orders. */
   cover?: PositionCover
+  /** v0.26.0: how the read of the orders asked as the question opened stands, while it has none. */
+  orders?: AskedCover['orders']
   sandbox: boolean
 }) {
   const words = exitAllQuestionWords(held, cover, sandbox)
@@ -1206,7 +1221,38 @@ function ExitAllQuestion({
         : `${words.sends} ${sandbox ? SANDBOX_SENTENCE : 'This cannot be undone.'}`}
       {words.leftOpen && <StaysLine text={words.leftOpen} />}
       {words.stays && <StaysLine text={words.stays} />}
+      {orders && !words.closesNothing && <OrdersAsked state={orders} />}
     </>
+  )
+}
+
+/** v0.26.0: what Exit all's question says of the orders until it has read them, or when it cannot. */
+export const ORDERS_ASKED = {
+  reading:
+    'Reading your orders now. A position with an order working to close it stays open: this will name it.',
+  failed:
+    'Your orders could not be read just now, so this cannot say what stays open. Exit all reads them again before it sends anything, and names each position it leaves open.',
+} as const
+
+/** That line: said aloud when it changes, with a sign beside it, never colour alone. */
+function OrdersAsked({ state }: { state: 'reading' | 'failed' }) {
+  const Icon = state === 'reading' ? RefreshCw : TriangleAlert
+  return (
+    <output
+      data-orders={state}
+      className={cn(
+        'mt-2 flex items-start gap-1.5 font-semibold',
+        state === 'reading'
+          ? 'text-[color:var(--text-primary)]'
+          : 'text-[color:var(--warning-text)]'
+      )}
+    >
+      <Icon
+        aria-hidden="true"
+        className={cn('mt-0.5 size-4 shrink-0', state === 'reading' && 'animate-spin')}
+      />
+      {ORDERS_ASKED[state]}
+    </output>
   )
 }
 
@@ -1274,8 +1320,8 @@ export function usePositionExits({
   allClosesNothing: () => boolean
   /**
    * v0.25.0 (held review F5): tell it when Close All's question opens and closes. In Live the
-   * question decides on the order book read as it opens, not on the one shown beside the table:
-   * until that read answers, or when it fails, nothing is said of orders and Close All is offered.
+   * question decides on the order book read as it opens, never on an earlier read: until that one
+   * answers, or when it fails, it says so (v0.26.0) and Close All is offered.
    */
   allAsked: (open: boolean) => void
   dialog: ReactNode
@@ -1317,7 +1363,8 @@ export function usePositionExits({
   const read = cover?.state === 'ready'
   // Held review F5: Close All's question, in Live, on the order book read as it opened (a stop
   // cancelled outside the app since the table's read no longer keeps it off). Analyze as before.
-  const allRead = useAskedCover({ positions, apiKey })
+  const [askingAll, setAskingAll] = useState(false)
+  const allRead = useAskedCover(cover, askingAll)
   const allCover = sandbox ? cover : allRead.cover
 
   return {
@@ -1330,7 +1377,7 @@ export function usePositionExits({
     },
     // Held while any exit is, as the phone's Exit all is: it sizes from the same book.
     allClosesNothing: () => exitAllQuestionWords(open, allCover, sandbox).closesNothing,
-    allAsked: allRead.ask,
+    allAsked: setAskingAll,
     closeAll: () => {
       // Nothing it can close: nothing is sent, however the tap got here.
       if (exitAllQuestionWords(open, allCover, sandbox).closesNothing) return
@@ -1340,7 +1387,13 @@ export function usePositionExits({
     },
     allWarning,
     allQuestion: (
-      <ExitAllQuestion earlier={allWarning} held={open} cover={allCover} sandbox={sandbox} />
+      <ExitAllQuestion
+        earlier={allWarning}
+        held={open}
+        cover={allCover}
+        orders={allRead.orders}
+        sandbox={sandbox}
+      />
     ),
     dialog: (
       <TableExitConfirm

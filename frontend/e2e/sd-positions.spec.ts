@@ -87,9 +87,12 @@ const LEFT_UNANSWERED = [
 let caught = { outside: [] as string[], sent: [] as string[], modifies: [] as unknown[] }
 /** N14.2: how the fake modify address answers in this test; null refuses it like any order call. */
 let answerModify: ((route: Route) => unknown) | null = null
+/** v0.26.0: how the order book answers from now on in this test; null gives the page's own fixture. */
+let answerOrders: ((route: Route) => unknown) | null = null
 test.beforeEach(() => {
   caught = { outside: [], sent: [], modifies: [] }
   answerModify = null
+  answerOrders = null
 })
 test.afterEach(() => {
   expect(caught.outside, 'a request to another host').toEqual([])
@@ -229,6 +232,7 @@ async function serve(
           json({ status: 'success', data: Array.isArray(position) ? position : [position] })
         )
       case 'orderbook':
+        if (answerOrders) return answerOrders(route)
         return route.fulfill(json({ status: 'success', data: { orders, statistics: {} } }))
       case 'symbol':
         return route.fulfill(
@@ -605,6 +609,62 @@ for (const screen of [
       await page.touchscreen.tap(shut.x + shut.width / 2, shut.y + shut.height / 2)
       await expect(all).toHaveCount(0)
       // afterEach: no order call reached any address.
+    })
+
+    // v0.26.0: Exit all decided on the order book its cards last read, which nothing reads again by
+    // the clock: after a stop cancelled in Upstox's own app with no push, "This closes nothing".
+    test('Exit all reads the orders as its question opens, says so meanwhile, and closes what it can', async ({
+      page,
+    }) => {
+      await open(page, screen.larger, [BOUGHT, STOP])
+      await expect(card(page).locator('[data-cover]')).toHaveText('Stop ₹88.00 for 65')
+      let release: () => void = () => {}
+      const held = new Promise<void>((resolve) => (release = resolve))
+      let reads = 0
+      answerOrders = async (route) => {
+        reads += 1
+        await held
+        return route.fulfill(json({ status: 'success', data: { orders: [BOUGHT], statistics: {} } }))
+      }
+      await fingerTap(page, page.getByRole('button', { name: 'Exit all' }))
+      const all = page.getByRole('dialog', { name: 'Exit all positions?' })
+      await expect(all.getByRole('status')).toHaveText(
+        'Reading your orders now. A position with an order working to close it stays open: this will name it.'
+      )
+      await expect(all).not.toContainText('This closes nothing')
+      await page.clock.runFor(600)
+      await expect(all.getByRole('button', { name: 'Exit all' })).toBeEnabled()
+      await wholeOnScreen(all)
+      await page.screenshot({ path: test.info().outputPath(`exit-all-reading-${screen.width}.png`) })
+      release()
+      await expect(all.getByRole('status')).toHaveCount(0)
+      await expect(all).toContainText(
+        'This closes your open position at market price: sell 65 NIFTY 25900 CE. This cannot be undone.'
+      )
+      await expect(all.getByRole('button', { name: 'Exit all' })).toBeEnabled()
+      await wholeOnScreen(all)
+      expect(reads, 'one read of the order book').toBe(1)
+      await fingerTap(page, all.getByRole('button', { name: 'Cancel' }))
+      await expect(all).toHaveCount(0)
+      // The card follows the same read.
+      await expect(card(page).locator('[data-cover]')).toHaveText('No stop')
+    })
+
+    test('Exit all whose orders cannot be read says so, whole, and stays on', async ({ page }) => {
+      await open(page, screen.larger, [BOUGHT, STOP])
+      answerOrders = (route) => route.fulfill(json({ status: 'error', message: 'no' }, 500))
+      await fingerTap(page, page.getByRole('button', { name: 'Exit all' }))
+      const all = page.getByRole('dialog', { name: 'Exit all positions?' })
+      await expect(all.getByRole('status')).toHaveText(
+        'Your orders could not be read just now, so this cannot say what stays open. Exit all reads them again before it sends anything, and names each position it leaves open.'
+      )
+      await expect(all).not.toContainText('This closes nothing')
+      await page.clock.runFor(600)
+      await expect(all.getByRole('button', { name: 'Exit all' })).toBeEnabled()
+      await wholeOnScreen(all)
+      await page.screenshot({ path: test.info().outputPath(`exit-all-failed-${screen.width}.png`) })
+      await fingerTap(page, all.getByRole('button', { name: 'Cancel' }))
+      await expect(all).toHaveCount(0)
     })
 
     // N14.5 (design F8 a): the title, the export and Refresh row and the total card took 216 px at
