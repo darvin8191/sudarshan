@@ -146,6 +146,7 @@ they are.
 | figures inside them (P&L, quantities) | the member's P&L and Quantities switches | the portfolio service, and again here |
 | watchlists | the list's share, on the Family page | OpenAlgo's own note of shared lists |
 | your other portfolio tabs | each tab's share, in the same "Portfolio tabs" section | the portfolio service |
+| everything under "Also show them" on the member's card | that switch, for that member alone (next section) | OpenAlgo's own note of the switch, and again here |
 
 - There is no separate share for a single book: a "book share" decided nothing, so the service
   refuses one ("Which books a member can open is set by sharing the Upstox tab under Portfolio
@@ -175,6 +176,33 @@ they are.
   many tries" for as long as they keep at it. A member already signed in is not affected (a
   session lasts 30 days), and nginx's error log names the addresses.
 
+### What you switch on for one member ("Also show them", v0.26.0)
+
+Every part below is **off for every member** until you turn it on: Family page, tap the member,
+"Also show them". A switch works at once (there is no Save), is for that member alone (never a role,
+never everyone), and takes the part off their phone within seconds when you turn it off.
+
+| part | what the member gets | what it never carries |
+|---|---|---|
+| A list of their own | up to 10 shares or indices they choose, on their Watchlist screen: names and prices | futures, options, quantities, alerts; anything of yours |
+
+How it is kept safe, the same for every part:
+
+- **Two halves must agree.** OpenAlgo's bridge notes the switch when the service confirms it, in your
+  vault, and answers a part only on that note; the family service asks its own row again before
+  anything leaves for the phone. A row in only one of them shows nothing (tests hold both ways).
+- **Named fields only.** A part's answer is built field by field from the contract's record on both
+  sides (`publish/` in OpenAlgo's process, then the part's own module here), so a field added at the
+  source reaches nobody by itself.
+- **No new way out.** The family process has the same keys, the same ports and the same addresses as
+  before. What a part needs from another service on this server, OpenAlgo asks for it
+  (`sudarshan/family/publish/`, run by the bridge and never imported here).
+- **The own list comes last.** The service follows at most its share of the price feed's symbols. When
+  that is full, the account's positions and the lists you share keep their places and the member's
+  own symbols say "Not real-time · too many symbols open".
+- **Language.** The menu, the Watchlist screen and every newer screen are in English or Gujarati by
+  the language on the member's card; the screens of the first release stay in English.
+
 ## For the pages
 
 - Read `GET /family/api/me` once when a page opens: it answers the member (or 401 in words) and sets
@@ -196,6 +224,8 @@ they are.
 | `accounts.py`, `sessions.py`, `invites.py`, `lockout.py`, `members.py` | passwords, codes, sign-ins, sessions, invites, lockout, the owner's members | F3 |
 | `service.py`, `listener.py`, `ws.py`, `admin_api.py`, `health.py`, `config.py`, `__main__.py` | the process, its one listener and its doors | F2 |
 | `viewer_api.py` | the viewer API: cookies, CSRF, sign-in, the member's own account | F4 |
+| `switches.py`, `parts.py`, `ownlist.py` | what the owner switched on for one member: the switches, where each part is seated, the member's own small list | v0.26.0 |
+| `publish/` | OpenAlgo's half of the parts: run by the bridge in OpenAlgo's process, never imported by this service | v0.26.0 |
 | `notices.py`, `backup.py` | the owner's notices, the store's copy for the nightly backup | F11 |
 | `derive.py`, `check.py` | the one-time set-up's pieces (the deploy runs them) | O2' |
 | `bot.py`, `bot_words.py`, `telegram_client.py`, `quiet.py` (market hours) | the family bot: link codes, the read-only command table, two languages, its own pacer per chat | F8 |

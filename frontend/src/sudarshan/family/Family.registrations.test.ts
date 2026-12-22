@@ -114,6 +114,18 @@ describe('the viewer menu (family/navigation.ts)', () => {
     ])
   })
 
+  it("speaks the member's language, on the bar, behind More and in the title", () => {
+    const me = meOf()
+    const gu = familyMenu({ ...me, member: { ...me.member, language: 'gu' } })
+    const en = familyMenu(me)
+    expect(gu.bar.map((item) => item.href)).toEqual(en.bar.map((item) => item.href))
+    for (const item of [...gu.bar, ...gu.more]) {
+      expect(item.label).toMatch(/[\u0a80-\u0aff]/)
+      expect(familyTitle(item.href, 'gu')).toBe(item.label)
+    }
+    for (const item of [...en.bar, ...en.more]) expect(familyTitle(item.href)).toBe(item.label)
+  })
+
   it('points only at registered family routes, and none to an owner page', () => {
     for (const item of [...familyBarItems, ...familyMoreItems]) {
       const sub = item.href.replace('/family/', '')

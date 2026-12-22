@@ -14,6 +14,9 @@ const api = vi.hoisted(() => ({
   signinUnlock: vi.fn(),
   deviceList: vi.fn(),
   deviceRevoke: vi.fn(),
+  shareList: vi.fn(),
+  shareSet: vi.fn(),
+  shareRemove: vi.fn(),
 }))
 vi.mock('../ownerApi', async () => ({
   ...(await vi.importActual<typeof import('../ownerApi')>('../ownerApi')),
@@ -89,6 +92,7 @@ function later<T>() {
 beforeEach(() => {
   for (const fn of [...Object.values(api), ...Object.values(floors)]) fn.mockReset()
   api.deviceList.mockResolvedValue([])
+  api.shareList.mockResolvedValue([])
   floors.list.mockResolvedValue({ shares: [], privacy: [floorRow()] })
   floors.floor.mockImplementation(async (args: { version: number | null }) =>
     floorRow({ ...args, version: (args.version ?? 0) + 1 })

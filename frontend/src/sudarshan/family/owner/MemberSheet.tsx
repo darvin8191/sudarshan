@@ -39,6 +39,7 @@ import {
   type Role,
 } from '../types'
 import { devicesKey, MEMBERS_KEY, PORTFOLIO_SHARES_KEY } from './keys'
+import { MemberSwitches } from './MemberSwitches'
 import { Ask, SaidLine, SwitchRow, useOnce } from './parts'
 import {
   driftOf,
@@ -646,6 +647,8 @@ export function MemberSheet({
 
         {card ? (
           <>
+            <MemberSwitches card={card} />
+
             <section aria-labelledby="member-signin" className="flex flex-col gap-2">
               <h3 id="member-signin" className="text-sm font-semibold">
                 Sign-in

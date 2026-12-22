@@ -12,11 +12,14 @@ import {
   TrendingUp,
   Wallet,
 } from 'lucide-react'
-import type { Category, Me } from './types'
+import { type WordKey, wording } from './lang'
+import type { Category, Language, Me } from './types'
 
 export interface FamilyNavItem {
   href: string
+  /** In English; `familyMenu` puts it in the member's language (`word`). */
   label: string
+  word: WordKey
   icon: LucideIcon
   /** The page is absent (not greyed) for a member whose mask hides this category. */
   needs?: Category
@@ -35,18 +38,24 @@ export const bare = (path: string) => path.replace(/\/+$/, '') || '/'
 
 /** The four on the bar itself. */
 export const familyBarItems: FamilyNavItem[] = [
-  { href: FAMILY_HOME, label: 'Dashboard', icon: LayoutDashboard },
-  { href: '/family/positions', label: 'Positions', icon: TrendingUp },
-  { href: '/family/holdings', label: 'Holdings', icon: Wallet },
-  { href: '/family/watchlist', label: 'Watchlist', icon: Bookmark },
+  { href: FAMILY_HOME, label: 'Dashboard', word: 'menuDashboard', icon: LayoutDashboard },
+  { href: '/family/positions', label: 'Positions', word: 'menuPositions', icon: TrendingUp },
+  { href: '/family/holdings', label: 'Holdings', word: 'menuHoldings', icon: Wallet },
+  { href: '/family/watchlist', label: 'Watchlist', word: 'menuWatchlist', icon: Bookmark },
 ]
 
 /** The rest, in the sheet behind More. */
 export const familyMoreItems: FamilyNavItem[] = [
-  { href: '/family/orders', label: 'Orders', icon: ClipboardList, needs: 'orders' },
-  { href: '/family/trades', label: 'Trades', icon: Receipt, needs: 'orders' },
-  { href: '/family/portfolio', label: 'Portfolio', icon: Briefcase },
-  { href: '/family/settings', label: 'Settings', icon: Settings },
+  {
+    href: '/family/orders',
+    label: 'Orders',
+    word: 'menuOrders',
+    icon: ClipboardList,
+    needs: 'orders',
+  },
+  { href: '/family/trades', label: 'Trades', word: 'menuTrades', icon: Receipt, needs: 'orders' },
+  { href: '/family/portfolio', label: 'Portfolio', word: 'menuPortfolio', icon: Briefcase },
+  { href: '/family/settings', label: 'Settings', word: 'menuSettings', icon: Settings },
 ]
 
 /** Whether a member's mask hides a page's whole subject. */
@@ -56,17 +65,17 @@ function allowed(item: FamilyNavItem, me: Me | null): boolean {
   return !me.hidden.includes(item.needs) && me.privacy[item.needs]
 }
 
-/** The bar and the More sheet for a member: pages the mask hides are left out. */
+/** The bar and the More sheet for a member, in their language: pages the mask hides are left out. */
 export function familyMenu(me: Me | null): { bar: FamilyNavItem[]; more: FamilyNavItem[] } {
-  return {
-    bar: familyBarItems.filter((item) => allowed(item, me)),
-    more: familyMoreItems.filter((item) => allowed(item, me)),
-  }
+  const say = wording(me?.member.language)
+  const shown = (items: FamilyNavItem[]) =>
+    items.filter((item) => allowed(item, me)).map((item) => ({ ...item, label: say(item.word) }))
+  return { bar: shown(familyBarItems), more: shown(familyMoreItems) }
 }
 
-/** The screen title for a path (the app bar carries it). */
-export function familyTitle(pathname: string): string {
+/** The screen title for a path (the app bar carries it), in the member's language. */
+export function familyTitle(pathname: string, language?: Language): string {
   const all = [...familyBarItems, ...familyMoreItems]
   const hit = all.find((item) => bare(item.href) === bare(pathname))
-  return hit?.label ?? 'Family'
+  return hit ? wording(language)(hit.word) : 'Family'
 }
