@@ -42,6 +42,7 @@ READS = "SUDARSHAN_ASSISTANT_READS"
 AREAS = {
     "market": "Prices: quotes, market depth, price history, option chains and indicators.",
     "books": "Today's books: orders, trades, positions, holdings and funds.",
+    "journal": "Your trade journal: trades with your notes, a day, the statistics and the reports.",
 }
 
 
@@ -55,6 +56,10 @@ class Tool(NamedTuple):
 
 def _upstream(area: str, *names: str) -> tuple[Tool, ...]:
     return tuple(Tool(name, area) for name in names)
+
+
+def _ours(area: str, *names: str) -> tuple[Tool, ...]:
+    return tuple(Tool(name, area, True) for name in names)
 
 
 #: Every tool that may run. OpenAlgo's own read tools first. Left out on purpose, beside every
@@ -79,6 +84,9 @@ TOOLS: tuple[Tool, ...] = (
         "get_order_book", "get_trade_book", "get_position_book", "get_open_position",
         "get_order_status", "get_holdings", "get_funds", "calculate_margin", "analyzer_status",
     ),
+    # SUDARSHAN's own (``tools.py`` and one module an area)
+    *_ours("journal", "journal_trades", "journal_trade", "journal_day", "journal_stats",
+           "journal_report"),
 )  # fmt: skip
 
 _BY_NAME = {tool.name: tool for tool in TOOLS}

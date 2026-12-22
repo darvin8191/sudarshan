@@ -257,6 +257,10 @@ def get_tool_callable(tool_name: str) -> Callable | None:
     if module is None:
         return None
     fn = getattr(module, tool_name, None)
+    if callable(fn):  # SUDARSHAN M17.9: no key, address or name leaves in any answer
+        from sudarshan.assistant import tools as sudarshan_tools
+
+        fn = sudarshan_tools.guarded(tool_name, fn)
     return fn if callable(fn) else None
 
 

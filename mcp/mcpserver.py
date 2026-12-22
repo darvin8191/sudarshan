@@ -2684,6 +2684,14 @@ def correlation_beta(
         return _fail("calculating correlation/beta", e)
 
 
+# SUDARSHAN M17.3: the owner's own read-only tools (sudarshan/assistant/tools.py), on the remote
+# server only: a laptop's stdio server has none of SUDARSHAN's services beside it.
+if os.environ.get("OPENALGO_MCP_HTTP_BOOT") == "1":
+    from sudarshan.assistant import tools as _sudarshan_tools
+
+    globals().update(_sudarshan_tools.register(openalgo_tool))
+
+
 _finalize_registry()
 
 
