@@ -57,6 +57,12 @@ order to a position size of 0 that finds the position flat is a late or repeated
 order to a size other than 0 claims the position the same way when, as the positions row says,
 it reduces or crosses the position; one that only adds is never refused.
 
+A position being converted to another product (``sudarshan/books/convert.py``, v0.26.0) is busy
+too, from before the read the conversion is sized from: its row is about to move to another
+product with no order behind it, and an exit sized from the old row would open a position there.
+It stays busy for ``CONVERSION_SHOWS_WITHIN_S`` after a conversion Upstox's positions do not
+show yet, or one that is not confirmed; one they show ends at once.
+
 The sandbox's book shows each exit the moment it is placed, so nothing is noted
 there; the app's Exit still claims its position in the sandbox's book while it
 is placed.
@@ -104,6 +110,11 @@ EXIT_HOLD_KEPT_AT_MOST_S = 16 * 3600.0
 #: A single exit reads the order book with the gate's limit (sudarshan/guard/readers.READ_LIMIT_S),
 #: cut off there and never retried.
 EXIT_ORDERS_READ_S = 4.0
+
+#: How long, at most, no exit is sent for a position whose conversion to another product Upstox's
+#: positions do not show yet (they can show a fill a minute late, and nothing says a conversion is
+#: quicker).
+CONVERSION_SHOWS_WITHIN_S = 60.0
 
 #: Order statuses that end a hold: Upstox's order is done, whatever filled.
 FINAL_STATUSES = frozenset({"complete", "rejected", "cancelled"})
@@ -177,6 +188,22 @@ def on_its_way(position: Position, at: float, order: bool = False) -> str:
     return (
         f"An exit for {trader_name(position)} is already on its way (sent {clock(at)}). Check "
         "Orders, and exit it again only if it is still open."
+    )
+
+
+def being_converted(position: Position, at: float, order: bool = False) -> str:
+    """Why nothing was sent for a position that is being converted to another product since
+    ``at``, or was and Upstox's positions do not show it yet. ``order``: see ``on_its_way``."""
+    what = "this order was not sent" if order else "no exit was sent"
+    then = (
+        "send it again if the position still needs it"
+        if order
+        else "exit it in the product it shows"
+    )
+    return (
+        f"{trader_name(position)} was being converted from {position[2]} at {clock(at)}, and "
+        f"Upstox's positions do not show it yet, so {what}. Look at Positions in a minute, then "
+        f"{then}."
     )
 
 
@@ -551,6 +578,9 @@ class ExitsInFlight:
         self._every: set[str] = set()
         # Per book, the exits Upstox answered (or may have answered), until their orders end.
         self._placed: dict[str, dict[Position, Hold]] = {}
+        # (book, *position) -> (when its conversion began, epoch; when it stops counting,
+        # monotonic, or None while it is being sent).
+        self._converting: dict[tuple[str, str, str, str], tuple[float, float | None]] = {}
 
     def _since(self, book: str, position: Position, now: float) -> float | None:
         """When the position's latest exit began, or its latest exit with no order id was noted,
@@ -564,6 +594,67 @@ class ExitsInFlight:
         if noted is not None and not noted.order_ids and not noted.side:
             times.append(noted.at)
         return max(times) if times else None
+
+    def conversion_settled(self, book: str, position: Position) -> None:
+        """The conversion was refused, or the positions show it: exits of ``position`` may go once
+        ``converting`` ends."""
+        key = (book, *position)
+        with self._lock:
+            found = self._converting.get(key)
+            if found is not None:
+                self._converting[key] = (found[0], None)
+
+    def _moving(self, book: str, position: Position, now: float) -> float | None:
+        """When the conversion of ``position`` began, if it still holds it; under the lock."""
+        found = self._converting.get((book, *position))
+        if found is None:
+            return None
+        began, until = found
+        if until is not None and now >= until:
+            del self._converting[(book, *position)]
+            return None
+        return began
+
+    @contextmanager
+    def converting(self, book: str, position: Position) -> Iterator[str | None]:
+        """Claim ``position`` while it is converted to another product: no exit of it starts.
+
+        The claim is let go when the block ends, unless ``conversion_unseen`` was called in it
+        and ``conversion_settled`` was not after it.
+
+        Yields:
+            None while the claim is held; otherwise the sentence saying why nothing may be
+            converted now (an exit of it, an Exit all or another conversion holds it).
+        """
+        key = (book, *position)
+        now = time.monotonic()
+        since = moving = None
+        with self._lock:
+            busy = EXIT_ALL_BEING_PLACED if book in self._every else None
+            if busy is None:
+                since = self._since(book, position, now)
+                moving = self._moving(book, position, now)
+                if since is None and moving is None:
+                    self._converting[key] = (time.time(), None)
+        if since is not None:  # words built outside the lock
+            busy = on_its_way(position, since)
+        elif moving is not None:
+            busy = being_converted(position, moving)
+        try:
+            yield busy
+        finally:
+            if busy is None:
+                with self._lock:
+                    if self._converting.get(key, (0.0, 0.0))[1] is None:
+                        self._converting.pop(key, None)
+
+    def conversion_unseen(self, book: str, position: Position) -> None:
+        """The conversion may have gone and the positions do not show it: no exit of ``position``
+        for ``CONVERSION_SHOWS_WITHIN_S`` from now. Called inside ``converting``."""
+        key = (book, *position)
+        with self._lock:
+            began, _until = self._converting.get(key, (time.time(), None))
+            self._converting[key] = (began, time.monotonic() + CONVERSION_SHOWS_WITHIN_S)
 
     @contextmanager
     def one(self, book: str, position: Position, order: bool = False) -> Iterator[str | None]:
@@ -581,15 +672,20 @@ class ExitsInFlight:
             position is busy.
         """
         key = (book, *position)
+        moving = None
         with self._lock:
             if book in self._every:
                 busy, since = EXIT_ALL_BEING_PLACED, None
             else:
-                busy, since = None, self._since(book, position, time.monotonic())
-                if since is None:
+                now = time.monotonic()
+                busy, since = None, self._since(book, position, now)
+                moving = self._moving(book, position, now)
+                if since is None and moving is None:
                     self._positions[key] = time.time()
         if since is not None:
             busy = on_its_way(position, since, order)  # words built outside the lock
+        elif moving is not None:
+            busy = being_converted(position, moving, order)
         try:
             yield busy
         finally:
@@ -623,7 +719,11 @@ class ExitsInFlight:
         with self._lock:
             if book in self._every:
                 return EXIT_ALL_BEING_PLACED
-            since = self._since(book, position, time.monotonic())
+            now = time.monotonic()
+            since = self._since(book, position, now)
+            moving = self._moving(book, position, now)
+        if since is None and moving is not None:
+            return being_converted(position, moving)
         return None if since is None else on_its_way(position, since)
 
     def busy(self, book: str) -> dict[Position, str]:
@@ -641,7 +741,17 @@ class ExitsInFlight:
                 if claimed_in == book:
                     key = tuple(position)
                     since[key] = max(began, since.get(key, began))
-        return {position: on_its_way(position, at) for position, at in since.items()}
+            moving = {
+                tuple(position): self._moving(book, tuple(position), now)
+                for claimed_in, *position in list(self._converting)
+                if claimed_in == book
+            }
+        said = {
+            position: being_converted(position, at)
+            for position, at in moving.items()
+            if at is not None
+        }
+        return said | {position: on_its_way(position, at) for position, at in since.items()}
 
     def placed(
         self, book: str, position: Position, order_ids: tuple[str, ...] = (), side: str = ""

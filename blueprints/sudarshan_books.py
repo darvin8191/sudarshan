@@ -1,4 +1,4 @@
-"""SUDARSHAN (M5.20 N10.4, M11.7): the routes of the order features in ``sudarshan/books``.
+"""SUDARSHAN (M5.20 N10.4, M11.7, M6.9): the routes of the order features in ``sudarshan/books``.
 
 One route for ``sudarshan-alerts``, which has no session (its body is sealed under
 ``BOOKS_LEFTOVER_INFO``, a key only a process that can read OpenAlgo's .env can make; 404 to
@@ -15,11 +15,15 @@ The owner's own routes (OpenAlgo session + CSRF, the owner account only; a famil
 
     POST /sudarshan/books/api/legs             {"request", "mode", "legs", "again"}
     GET  /sudarshan/books/api/legs/<request>   what became of each leg so far
+    POST /sudarshan/books/api/convert          {"request", "mode", "exchange", "symbol", "side",
+                                                "quantity"}
 
 The legs picked on the option chain, placed one after another from one confirmation
-(``sudarshan/books/legs.py``). With ``SUDARSHAN_LEGS_TOGETHER`` off, the default, it is refused
-and nothing is sent. ``WRITE_ROUTES`` lists every route here that can change anything, for the test
-that a session which is not the owner's is refused each one.
+(``sudarshan/books/legs.py``, ``SUDARSHAN_LEGS_TOGETHER``), and a position converted from Intraday
+to a product that is kept (``sudarshan/books/convert.py``, ``SUDARSHAN_CONVERT_POSITION``). With its
+setting off, the default, each is refused and nothing is sent. ``WRITE_ROUTES`` lists every route
+here that can change anything, for the test that a session which is not the owner's is refused
+each one.
 
 No thread, timer, scheduler or event loop is added to the app; a request holds one green thread
 (eventlet) or one pool thread (gthread) while Upstox answers.
@@ -42,7 +46,7 @@ from sudarshan.autologin.handoff import (
     NoncesFull,
     open_sealed,
 )
-from sudarshan.books import leftover_cancel, legs, order_flags
+from sudarshan.books import convert, leftover_cancel, legs, order_flags
 from sudarshan.books.rate_limit import TOO_MANY
 from sudarshan.vault import BOOKS_LEFTOVER_INFO, fernet_for, pepper_from
 from utils import real_threading
@@ -55,12 +59,20 @@ logger = get_logger(__name__)
 sudarshan_books_bp = Blueprint("sudarshan_books", __name__, url_prefix="/sudarshan/books")
 
 #: Every owner route that can place, change or cancel anything (method, path).
-WRITE_ROUTES = (("POST", "/sudarshan/books/api/legs"),)
+WRITE_ROUTES = (
+    ("POST", "/sudarshan/books/api/legs"),
+    ("POST", "/sudarshan/books/api/convert"),
+)
 
 OWNER_ONLY = "Only the owner of this account can do this."
 #: The app broke after it may have sent something: never called a failure.
 NOT_CONFIRMED = (
     "This is not confirmed: some of it may have gone through. Check Orders before doing it again."
+)
+
+CONVERSION_NOT_CONFIRMED = (
+    "This conversion is not confirmed: it may have gone through. Check Positions, here and in the "
+    "Upstox app, before converting it again."
 )
 
 #: Set by nginx on every proxied location, or by a browser on every cross-origin POST: a request
@@ -111,22 +123,25 @@ def _body() -> dict:
     return body if isinstance(body, dict) else {}
 
 
+def _answered(asked, not_confirmed: str):
+    """The answer of ``asked(user, body)``. One that breaks may have broken after something went:
+    the screen says where to look, never "failed"."""
+    try:
+        answer, status = asked(session["user"], _body())
+    except Exception:
+        logger.exception("A request of the order features could not be answered")
+        said = {"status": "error", "message": not_confirmed, "not_confirmed": True}
+        return jsonify(said), 500
+    return jsonify(answer), status
+
+
 @sudarshan_books_bp.route("/api/legs", methods=["POST"])
 @check_session_validity
 @_owner_only
 @limiter.limit("10 per minute")
 def place_legs():
     """Place one confirmed set of picked legs, and answer what became of each."""
-    try:
-        answer, status = legs.place(session["user"], _body())
-    except Exception:
-        # It may have broken after a leg went: the screen says to check Orders, never "failed".
-        logger.exception("Legs placed together could not be answered")
-        return (
-            jsonify({"status": "error", "message": NOT_CONFIRMED, "not_confirmed": True}),
-            500,
-        )
-    return jsonify(answer), status
+    return _answered(legs.place, NOT_CONFIRMED)
 
 
 @sudarshan_books_bp.route("/api/legs/<request_id>", methods=["GET"])
@@ -140,6 +155,15 @@ def legs_so_far(request_id: str):
         message = "The server has no record of these legs. Check Orders before placing any again."
         return jsonify({"status": "error", "message": message}), 404
     return jsonify(told)
+
+
+@sudarshan_books_bp.route("/api/convert", methods=["POST"])
+@check_session_validity
+@_owner_only
+@limiter.limit("10 per minute")
+def convert_position():
+    """Convert one position from Intraday to a product that is kept, and say what became of it."""
+    return _answered(convert.convert, CONVERSION_NOT_CONFIRMED)
 
 
 @sudarshan_books_bp.route("/internal/leftover", methods=["POST"])
