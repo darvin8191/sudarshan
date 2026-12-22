@@ -882,6 +882,12 @@ def react_automation():
     return serve_react_app()
 
 
+# SUDARSHAN M10.6 (D13): the owner's Phone notifications page (API: /sudarshan/push/api/*)
+@react_bp.route("/phone-notifications", strict_slashes=False)
+def react_phone_notifications():
+    return serve_react_app()
+
+
 # SUDARSHAN M20.8: the System page (its API is /sudarshan/system/api/*)
 @react_bp.route("/system", strict_slashes=False)
 def react_system():
@@ -1091,6 +1097,17 @@ def serve_service_worker():
     response = _root_file("sw.js", "text/javascript")
     if response.status_code != 404:
         response.headers["Service-Worker-Allowed"] = "/family/"
+    return response
+
+
+@react_bp.route("/owner-sw.js")
+def serve_owner_notifications_worker():
+    """SUDARSHAN M10.6 (D13): the worker behind the owner's phone notifications (the frontend's
+    ``public/owner-sw.js``). Service-Worker-Allowed holds any registration of it to an address no
+    page has, so it stands in front of no screen, the owner's or the family's."""
+    response = _root_file("owner-sw.js", "text/javascript")
+    if response.status_code != 404:
+        response.headers["Service-Worker-Allowed"] = "/phone-notifications/"
     return response
 
 
