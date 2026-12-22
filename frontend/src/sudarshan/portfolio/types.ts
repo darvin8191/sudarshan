@@ -154,7 +154,7 @@ export const PRICE_SOURCES = ['feed', 'quote', 'amfi', 'manual'] as const
 export type PriceSource = (typeof PRICE_SOURCES)[number]
 export const PRICE_BASES = ['last', 'close', 'nav', 'manual'] as const
 export type PriceBasis = (typeof PRICE_BASES)[number]
-export const IMPORT_FORMATS = ['generic', 'zerodha'] as const
+export const IMPORT_FORMATS = ['generic', 'zerodha', 'trendlyne', 'tradingview'] as const
 export type ImportFormat = (typeof IMPORT_FORMATS)[number]
 export const IMPORT_STATUSES = ['preview', 'committed', 'discarded', 'undone'] as const
 export type ImportStatus = (typeof IMPORT_STATUSES)[number]
@@ -1657,11 +1657,13 @@ export interface MemberUpdateArgs extends Targets, Versioned {
   relation?: string | null
 }
 
-/** `id` is the tab. `text` is the file as UTF-8 text (at most IMPORT_MAX_FILE_BYTES, 5,000 rows). */
+/** `id` is the tab. The file (at most IMPORT_MAX_FILE_BYTES, 5,000 rows) is a CSV as UTF-8 `text`,
+ * or an Excel workbook (.xlsx) as the `file` itself: the bridge passes its bytes on as they are. */
 export interface ImportPreviewArgs extends Targets {
   format: ImportFormat
   filename: string
-  text: string
+  text?: string
+  file?: Blob
   /** The account for rows that do not name one. */
   account_id?: number
 }

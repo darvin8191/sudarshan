@@ -577,9 +577,10 @@ reviewed list of structural keys: a new field cannot reach a viewer by being for
 
 `import_preview` takes the file as UTF-8 text (`text`), at most 900,000 bytes and 5,000 rows;
 the sheet checks both before it sends, and a bigger file is told in the `import_too_big` sentence
-and never sent. Text, not base64: the seal is base64 already, and base64 inside it would not fit
-2 MiB. If a file under the limit still seals to more than 2 MiB (every field quoted and then
-some), the bridge tells the same sentence. It stores the normalised rows, never
+and never sent. An Excel workbook (v0.26.0) is not text: the bridge knows one by its first bytes
+and passes it as base64 with `encoding: "base64"`, which seals to about 1.6 MB at the limit. If a
+file under the limit still seals to more than 2 MiB (every field quoted and then some), the bridge
+tells the same sentence. It stores the normalised rows, never
 the file, and answers the counts, the problem rows first in words, and the tab version it saw.
 `import_commit` writes them in one transaction if the tab version still matches. `import_discard`
 drops a preview, or removes a committed import's rows if the tab stays valid (otherwise it is
@@ -589,6 +590,35 @@ generic format, so that exporting a tab and importing the file into an empty tab
 portfolio gives the same entries, for every kind of holding a tab allows: a listed share is
 written and read by its symbol, exchange and ISIN, and a holding with no symbol (gold, a plot, a
 deposit, a fund kept without an ISIN) by its name.
+
+**The kinds of file** (`IMPORT_FORMATS`; `imports/`): the generic columns (`generic.py`), the
+Zerodha tradebook (`zerodha.py`), and since v0.26.0 the transactions a TradingView or a Trendlyne
+portfolio exports (`exports.py`). Each is a CSV or an Excel workbook with the same columns.
+
+**Excel** (`imports/xlsx.py`, the standard library only: no spreadsheet package is in the lock). The
+first visible sheet with something in it is read into the same CSV text and goes through the same
+reader; the answer says which sheet it was. Dates are written by the cell's number format, numbers
+to the 15 digits Excel keeps, a formula by its last result. The file is bounded before it is
+believed: parts are unpacked a piece at a time and given up past 24 MiB each or 32 MiB together, a
+part that declares a document type or an entity is refused, a sheet has at most 5,020 rows and 100
+columns, and no link is followed. An `.xls`, a workbook with a password and one that is not whole
+are refused in words.
+
+**Trendlyne and TradingView files.** Neither was checked against a real download: no file was at
+hand, and their help pages could not be read when this was written. So the columns are matched
+loosely (case, spaces, brackets and full stops ignored; the header may stand under up to 14 title
+rows) against the spellings in `exports.py`. What was assumed, to check against the owner's first
+real file:
+
+- TradingView: `Symbol, Side, Qty, Fill Price, Commission, Closing Time`, symbols with the exchange in
+  front (`NSE:RELIANCE`), `_` for `&` and `-`, cash rows as `$CASH`, days with the year first (a day
+  such as 03/04/2026 is asked for, not guessed).
+- Trendlyne: a name or NSE code, an ISIN where there is one, a transaction type, a date (day first), a
+  quantity, a price and charges, in any of the usual spellings.
+
+Only purchases and sales are taken; every other row is said in words. A file with no day or no price
+is a list of holdings and is refused with where to find the transactions: a purchase is never dated
+or priced for the owner. A column spelt another way is one more word in `exports.py`.
 
 What the entries file does not bring back, because it holds entries and nothing else:
 

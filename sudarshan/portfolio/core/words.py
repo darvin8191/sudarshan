@@ -444,6 +444,27 @@ IMPORT_UNREADABLE = (
     "This file could not be read as a CSV table. "
     "Save it as CSV (UTF-8) from your spreadsheet and try again."
 )
+#: An Excel workbook (v0.26.0).
+XLSX_UNREADABLE = (
+    "This Excel file could not be read. Open it in Excel, save it again as .xlsx or as CSV "
+    "(UTF-8), and import that file."
+)
+XLSX_OLD = (
+    "This is an older Excel file (.xls) or one with a password. Open it in Excel, save it as "
+    ".xlsx with no password or as CSV (UTF-8), and import that file."
+)
+XLSX_TOO_LARGE = (
+    "This Excel file holds more than SUDARSHAN reads at once. Keep only the sheet with the "
+    "entries, split it into shorter date ranges and import each part."
+)
+XLSX_EMPTY = "This Excel file has no sheet with anything in it. Choose the file with the entries."
+
+
+def import_sheet(name: str) -> str:
+    """Which sheet of a workbook was read: only the first with something in it is."""
+    return f"Read from the sheet '{shown(name)}'."
+
+
 ROW_CELLS = (
     "This row has more columns than the first row. A note with a comma needs quotes around it."
 )
@@ -623,6 +644,45 @@ def import_not_tradebook(missing: Sequence[str]) -> str:
         f"Its first row has no {_list(list(missing))} column{'' if len(missing) == 1 else 's'}. "
         "Download the tradebook from Zerodha Console as CSV and choose that file."
     )
+
+
+# ---- a TradingView or a Trendlyne portfolio's transactions (v0.26.0) ------------------------------
+ROW_CASH = "Cash put in or taken out is not an entry here. The row is left out."
+
+
+def import_not_export(site: str, missing: Sequence[str]) -> str:
+    """The file has no table of purchases and sales: a list of holdings is the usual cause."""
+    lacks = "column" if len(missing) == 1 else "columns"
+    return (
+        f"No table of trades was found in this file: it has no {_list(list(missing))} {lacks}. "
+        f"In {site}, export the portfolio's transactions, not its holdings, and choose that file."
+    )
+
+
+def row_not_a_trade(text: str) -> str:
+    if not text.strip():
+        return "It does not say whether it is a purchase or a sale."
+    return (
+        f"'{shown(text)}' is not a purchase or a sale. Only those are read from this file; enter "
+        "this one in the tab yourself."
+    )
+
+
+def row_day_unclear(text: str) -> str:
+    return (
+        f"The date '{shown(text)}' can be read two ways. Write it with the year first, as "
+        "2026-03-10, in the file and choose it again."
+    )
+
+
+def row_other_market(symbol: str) -> str:
+    return f"'{shown(symbol)}' is not a share on NSE or BSE, so it cannot be entered here."
+
+
+def row_price_kept(price_u: int) -> str:
+    """An average price has more decimals than a price keeps; the amount is not touched by it."""
+    text = f"{price_u // PRICE_SCALE}.{price_u % PRICE_SCALE:04d}"
+    return f"The price is kept as {text}; the amount is worked out from the price as written."
 
 
 def row_segment(segment: str) -> str:

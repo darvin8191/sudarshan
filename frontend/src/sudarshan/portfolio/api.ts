@@ -177,10 +177,12 @@ function bodyOf(args: Record<string, unknown>): Record<string, unknown> {
 }
 
 function uploadOf(args: Record<string, unknown>): FormData {
-  const { id: _target, text: content, filename, ...fields } = args
+  const { id: _target, text: content, file, filename, ...fields } = args
   const form = new FormData()
   const name = typeof filename === 'string' && filename ? filename : 'import.csv'
-  form.append('file', new Blob([String(content ?? '')], { type: 'text/csv' }), name)
+  // An Excel workbook goes as the bytes it is; a CSV as its text.
+  const body = file instanceof Blob ? file : new Blob([String(content ?? '')], { type: 'text/csv' })
+  form.append('file', body, name)
   for (const [key, value] of Object.entries(fields)) {
     if (value !== undefined && value !== null) form.append(key, String(value))
   }

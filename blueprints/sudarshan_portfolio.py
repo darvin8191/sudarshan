@@ -34,6 +34,7 @@ How it forwards:
 - A write that was sent and not answered is "Not confirmed", never a failure.
 """
 
+import base64
 import os
 import re
 from functools import wraps
@@ -66,6 +67,8 @@ CONNECT_TIMEOUT_S = 1.0
 #: The most a query value or a name in a list may be, and the most items a list may hold.
 MAX_QUERY_TEXT = 200
 MAX_QUERY_ITEMS = 100
+#: What an Excel workbook starts with (.xlsx is a zip; .xls and a locked one are the other).
+WORKBOOK_MAGIC = (b"PK\x03\x04", b"\xd0\xcf\x11\xe0")
 LIMITS = {
     "read": f"{kinds.LIMITS_PER_MIN['read']} per minute",
     "upstox": f"{kinds.LIMITS_PER_MIN['read']} per minute",  # the upstox ops count as reads
@@ -85,7 +88,8 @@ WORDS = {
     "minute.",
     "unreadable": "That request could not be read. Open the page again, then repeat it.",
     "too_big": "That is too large for the portfolio. Send less at a time.",
-    "not_text": "This file is not text. Save it as a CSV file, then import it again.",
+    "not_text": "This file is neither a CSV nor an Excel (.xlsx) file. Save it as one of them, "
+    "then import it again.",
     "no_file": "Choose a file to import.",
 }
 
@@ -277,7 +281,8 @@ def _json_body() -> dict:
 
 
 def _upload() -> dict:
-    """An import's arguments: the form's fields and the file as UTF-8 text, sized before sealing."""
+    """An import's arguments: the form's fields and the file, sized before sealing: as UTF-8 text,
+    or an Excel workbook as base64 (``encoding`` says so)."""
     if (request.content_length or 0) > kinds.IMPORT_MAX_BYTES:
         raise RequestEntityTooLarge()
     request.max_content_length = kinds.IMPORT_MAX_BYTES
@@ -287,11 +292,14 @@ def _upload() -> dict:
     raw = file.stream.read(kinds.IMPORT_MAX_FILE_BYTES + 1)
     if len(raw) > kinds.IMPORT_MAX_FILE_BYTES:
         raise _Unreadable(WORDS["import_too_big"])
-    try:
-        text = raw.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        raise _Unreadable(WORDS["not_text"]) from None
-    fields: dict = {"filename": (file.filename or "import.csv")[:200], "text": text}
+    fields: dict = {"filename": (file.filename or "import.csv")[:200]}
+    if raw.startswith(WORKBOOK_MAGIC):  # an Excel workbook: the service unpacks it, within bounds
+        fields |= {"text": base64.b64encode(raw).decode("ascii"), "encoding": kinds.IMPORT_BASE64}
+    else:
+        try:
+            fields["text"] = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            raise _Unreadable(WORDS["not_text"]) from None
     for name, value in request.form.items():
         if name in ("format", "account_id", "version"):
             fields[name] = _int(value) if name != "format" else _text(value)

@@ -202,7 +202,10 @@ ASSET_CLASS_LABELS = {
 PRICE_SOURCES = ("feed", "quote", "amfi", "manual")
 PRICE_BASES = ("last", "close", "nav", "manual")
 
-IMPORT_FORMATS = ("generic", "zerodha")
+IMPORT_FORMATS = ("generic", "zerodha", "trendlyne", "tradingview")
+#: How the bridge sends a file that is not text: an Excel workbook, as base64 (v0.26.0). At the
+#: import limit of 900,000 bytes it seals to about 1.6 MB, under ``IMPORT_MAX_BYTES``.
+IMPORT_BASE64 = "base64"
 IMPORT_STATUSES = ("preview", "committed", "discarded", "undone")
 #: The ``action`` column of the generic CSV. TRANSFER (between two accounts of the tab) is an
 #: addition to the design's list, so that an export read back gives the same ledger (vector I7).
