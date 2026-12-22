@@ -207,6 +207,20 @@ def _by_strategy(trips: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
     return sorted(found.values(), key=lambda r: (-r["net_paise"], r["name"]))
 
 
+def held_to_expiry(trips: list[Mapping[str, Any]]) -> dict[str, int]:
+    """The contracts held to their expiry among a report's trades, as ``words.at_expiry_line``
+    says them."""
+    ended = [t for t in trips if t.get("expired_day") is not None]
+    return {"contracts": len(ended), "net_paise": sum(int(t["net_paise"] or 0) for t in ended),
+            "estimated": sum(1 for t in ended if t.get("settle_estimated"))}  # fmt: skip
+
+
+def when_text(ms: int, day: int) -> str:
+    """An instant in the report of ``day``: its clock, and its date when it is another day."""
+    clock, of = clock_text(ms) or "", ist_day(ms)
+    return clock if of == day else f"{clock} on {words.day_label(of)}"
+
+
 def _close_check(close: Mapping[str, Any], more: int) -> tuple[dict | None, str | None]:
     """The words' close check, and a line of its own when the check did more than add fills."""
     if close.get("reconciled_at") is None:
@@ -251,7 +265,8 @@ def eod_text(day: int, close: Mapping[str, Any], trips: list[Mapping[str, Any]],
         close_check=check,
         left_out=left_out,
         positions_read=close.get("read_at") is not None,  # review L1
-        corrected_at=clock_text(close["corrected_at"]) if corrected else None,
+        corrected_at=when_text(close["corrected_at"], day) if corrected else None,
+        at_expiry=held_to_expiry(trips),
     )
     lines = [text]
     best, worst = day_rule.extremes(minutes or [])
@@ -274,7 +289,7 @@ def eod_inputs(tx: Any, day: int) -> tuple | None:
     close = tx.day_close_get("live", day)
     if close is None:
         return None
-    trips = tx.trips_page("live", status="closed", from_day=day, to_day=day, limit=100_000)
+    trips = tx.trips_page("live", finished=True, from_day=day, to_day=day, limit=100_000)
     more = sum(1 for f in tx.fills_of("live", day=day) if f["source"] == "close_reconcile")
     return close, trips, more, tx.left_out("live", day, day), tx.day_minutes("live", day)
 
@@ -300,6 +315,31 @@ def rewrite_eod(tx: Any, day: int, now: int, check_at: str | None) -> dict[str, 
         values["reconciled_at"] = found[0]["reconciled_at"]
     tx.touch("report", have[0]["id"], values, now)
     return tx.get("report", have[0]["id"])
+
+
+def refigure_day(tx: Any, day: int, now: int) -> bool:
+    """A trade that ended on ``day`` was given its result after the day was closed (its
+    settlement value was found or typed, or its opening price typed): work the close's figures
+    out again, as the close check does, and rewrite the day report kept in the archive, saying
+    when and why. Nothing is sent: the owner reads it on the Reports page. True when the report
+    changed."""
+    from .jobs.day import recount
+
+    close, have = tx.day_close_get("live", day), tx.rows("report", kind="eod", period_key=str(day))
+    if close is None:
+        return False
+    values = recount(tx, day)
+    if any(close.get(name) != value for name, value in values.items()):
+        tx.day_close_put("live", day, values, now)
+    if not have:
+        return False
+    check_at = None if close.get("reconciled_at") else ""
+    if eod_draft(day, eod_inputs(tx, day), check_at)[0] == have[0]["text"]:
+        return False
+    tx.day_close_put("live", day, {"corrected_at": now,
+                                   "correction_note": words.eod_finished(when_text(now, day))},
+                     now)  # fmt: skip
+    return rewrite_eod(tx, day, now, check_at) is not None
 
 
 async def announce_correction(service: Any, now: int) -> bool | None:

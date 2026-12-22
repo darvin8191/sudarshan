@@ -782,7 +782,9 @@ def test_step_7_on_a_populated_step_6_file_and_forced_back(tmp_path, capsys):
     opened = JournalStore(where, now=NOW)
     try:
         assert opened.applied == [n for n, _ in migrations.STEPS if n > 6]  # 7 and every later one
-        assert raw(where, "SELECT * FROM round_trip") == trips
+        # a later step may add columns, after the ones already there
+        kept = [row[: len(trips[0])] for row in raw(where, "SELECT * FROM round_trip")]
+        assert kept == trips
         opened.write(OWNER, lambda tx: tx.day_minute_put("live", 20261109, MINUTE, NOW))
         opened.write(OWNER, lambda tx: tx.day_bases_put("live", 20261109, {"NSE_FO|1": 7}, NOW))
     finally:
@@ -796,7 +798,9 @@ def test_step_7_on_a_populated_step_6_file_and_forced_back(tmp_path, capsys):
             {"mode": "live", "day": 20261109, **MINUTE, "created_at": NOW, "updated_at": NOW}
         ]
         assert again.read(OWNER, lambda tx: tx.day_bases("live", 20261109)) == {"NSE_FO|1": 7}
-        assert raw(where, "SELECT * FROM round_trip") == trips
+        # a later step may add columns, after the ones already there
+        kept = [row[: len(trips[0])] for row in raw(where, "SELECT * FROM round_trip")]
+        assert kept == trips
     finally:
         again.close()
         store.stop()

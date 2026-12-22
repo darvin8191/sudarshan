@@ -91,7 +91,11 @@ def test_a_trade_opened_before_the_journal_is_finished_by_the_owners_opening_pri
     if vector["gross_paise"] is None:
         assert found is None
         return
+    exit_avg_u = found.pop("exit_avg_u")
     assert found == {k: vector[k] for k in ("gross_paise", "left_qty", "entry_avg_u")}
+    units = vector["held_qty"] + (vector.get("entry") or [0])[0]
+    sign = 1 if vector["side"] == "long" else -1  # the averages say the same result
+    assert sign * (exit_avg_u - found["entry_avg_u"]) * units // 100 == vector["gross_paise"]
 
 
 @pytest.mark.parametrize("vector", VECTORS["averages"], ids=ids("averages"))

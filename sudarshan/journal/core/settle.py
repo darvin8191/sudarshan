@@ -185,8 +185,8 @@ def left_qty(trip: Mapping[str, Any]) -> int:
 
 def outcome(trip: Mapping[str, Any], *, opened_u: int | None = None,
             worth: int | None = None) -> dict[str, int] | None:  # fmt: skip
-    """The finished trade: ``gross_paise``, ``left_qty`` (the units that ended at expiry) and
-    ``entry_avg_u`` over everything that opened it.
+    """The finished trade: ``gross_paise``, ``left_qty`` (the units that ended at expiry), and the
+    averages over everything that opened it and everything that ended it, expiry included.
 
     ``opened_u`` is the price the owner typed for the ``held_qty`` units held before the
     journal's first fill, ``worth`` what a unit was worth at expiry. None while something it
@@ -203,7 +203,19 @@ def outcome(trip: Mapping[str, Any], *, opened_u: int | None = None,
         "gross_paise": money.u_to_paise(diff),
         "left_qty": left,
         "entry_avg_u": money.avg_price_u(into, opened) if opened else 0,
+        "exit_avg_u": money.avg_price_u(out, opened) if opened else 0,
     }
+
+
+_EXERCISE = "expiry:"
+
+
+def expiry_day_of(order_id: str) -> int | None:
+    """The expiry day in an exercise's own order id (``exercise``), None for any other order."""
+    if not order_id.startswith(_EXERCISE):
+        return None
+    day = order_id[len(_EXERCISE) :].partition(":")[0]
+    return int(day) if day.isdecimal() else None
 
 
 def exercise(trip: Mapping[str, Any], contract: Contract, left: int, worth: int,
@@ -216,7 +228,8 @@ def exercise(trip: Mapping[str, Any], contract: Contract, left: int, worth: int,
         return None
     return {
         "mode": trip.get("mode") or "live",
-        "order_id": f"expiry:{day}:{trip['exchange']}:{trip['symbol']}:{trip['product_class']}",
+        "order_id": f"{_EXERCISE}{day}:{trip['exchange']}:{trip['symbol']}:"
+        f"{trip['product_class']}",
         "day": day,
         "action": "SELL" if trip["side"] == "long" else "BUY",
         "qty": left,

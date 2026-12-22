@@ -92,9 +92,11 @@ MODES = ("live", "sandbox")
 ACTIONS = ("BUY", "SELL")
 SIDES = ("long", "short")
 #: ``unmatched``: a position the journal did not see opened (held before its first fill of the
-#: instrument), so its entry and its result are not known here; ``expired``: an open contract
-#: whose own expiry day has passed with no closing fill (an expiry has none). Neither is shown as
-#: a position, priced live, claimed at the feed or counted in a figure (review B1).
+#: instrument), so its entry and its result are not known here until the owner types what it was
+#: opened at; ``expired``: an open contract whose own expiry day has passed with no closing fill
+#: (an expiry has none), its result known once its settlement value is. Neither is shown as a
+#: position, priced live or claimed at the feed, and each is counted in a figure only once it
+#: has a result (review B1, v0.26.0).
 TRIP_STATUSES = ("open", "closed", "orphan", "unmatched", "expired")
 LEG_ROLES = ("entry", "exit")
 #: MIS and I are intraday; NRML, CNC and D are one carry class (Upstox maps D to CNC).
@@ -116,6 +118,11 @@ SURFACES = (
     "unknown",
 )
 EXCURSION_SOURCES = ("recording", "candles", "none")
+#: Where an expiry's settlement value came from: the owner typed it, the official close, or the
+#: last half hour's average of what the server recorded (``core/settle.py``).
+SETTLE_SOURCES = ("owner", "close", "half_hour")
+#: Which value an expiry day's contracts settle on, by the rule of that day.
+SETTLE_BASES = ("close", "half_hour")
 MOODS = ("planned", "calm", "rushed", "fomo", "revenge", "tired")
 TAG_KINDS = ("mistake", "label")
 TAG_COLOURS = ("brand", "gold", "info", "neutral", "loss")
@@ -210,6 +217,8 @@ ENUMS = {
     "FillSource": FILL_SOURCES,
     "Surface": SURFACES,
     "ExcursionSource": EXCURSION_SOURCES,
+    "SettleSource": SETTLE_SOURCES,
+    "SettleBasis": SETTLE_BASES,
     "Mood": MOODS,
     "TagKind": TAG_KINDS,
     "TagColour": TAG_COLOURS,
@@ -241,7 +250,13 @@ RECORDS = {
     "own_expiry_day:bool, index_expiry_day:bool, risk_paise:int|null, mae_paise:int|null, "
     "mfe_paise:int|null, mae_ms:int|null, mfe_ms:int|null, excursion_source:ExcursionSource, "
     "excursion_note:string|null, version:int, charges_modelled:bool, "
-    "charges_actual_basis:ChargeBasis|null",
+    "charges_actual_basis:ChargeBasis|null, "
+    # Units held before the journal's first fill of it, and the owner's own entry for them.
+    "held_qty:int, own_open_u:int|null, own_open_day:int|null, "
+    # The day its contract ended at expiry with units left, what a unit was worth then (from the
+    # underlying's settlement value), where that value came from and whether it is an estimate.
+    "expired_day:int|null, settle_u:int|null, settle_level_u:int|null, "
+    "settle_source:SettleSource|null, settle_estimated:bool",
     "TripNote": "round_trip_id:int, notes:string, mistakes:int[], checklist:string, "
     "mood:Mood|null, version:int",
     "Tag": "id:int, kind:TagKind, name:string, colour:TagColour, archived:bool, version:int",
@@ -358,6 +373,14 @@ RECORDS = {
     # The levels the owner typed (null: not set), and which of them have spoken today.
     "DayLevels": "loss_paise:int|null, profit_paise:int|null, giveback_pct:int|null, "
     "giveback_floor_paise:int|null, version:int, spoken:LevelName[]",
+    # What a trade held to expiry settles on, for its sheet: ``left_qty`` the units that ended
+    # there, ``server_u`` the value the server has (an estimate when ``server_estimated``),
+    # ``owner_u`` the owner's own, ``others`` how many other trades the value serves,
+    # ``exercise_paise`` the estimate of what the exercise is charged, ``delivery`` whether the
+    # contract is a stock's, which settles by delivery of the shares.
+    "Settlement": "underlying:string, day:int, basis:SettleBasis, left_qty:int, "
+    "server_u:int|null, server_estimated:bool, owner_u:int|null, others:int, "
+    "exercise_paise:int|null, delivery:bool",
     "State": "enabled:bool, fills_today:int, open_trips:int, last_reconcile_ms:int|null, "
     "limits:Limits",
     "Limits": ", ".join(f"{k}:int" for k in LIMITS),
@@ -386,7 +409,7 @@ RECORDS["TripFill"] = RECORDS["Fill"] + ", trip_qty:int"
 RECORDS["TripDetail"] = RECORDS["Trip"] + (
     ", legs:TripLeg[], fills:TripFill[], note:TripNote|null, excursion:Excursion|null, "
     "charges:ChargeEstimate|null, latency_ms:int|null, orders:OrderRef[], "
-    "charges_actual:ChargeActual|null, charges_note?:string|null"
+    "charges_actual:ChargeActual|null, charges_note?:string|null, settlement:Settlement|null"
 )
 
 
@@ -471,7 +494,7 @@ OPS = (
         "write",
         "id:int, version:int, strategy_override?:string|null, setup_id?:int|null, "
         "risk_paise?:int|null, notes?:string, mistakes?:int[], checklist?:string, "
-        "mood?:Mood|null",
+        "mood?:Mood|null, own_open_u?:int|null, own_open_day?:int|null, settle_level_u?:int|null",
         "Done",
     ),
     OpSpec("tags_list", "GET", "/tags", "read", "", "Tag[]"),

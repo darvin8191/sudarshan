@@ -80,6 +80,7 @@ FLAG_COLUMNS = frozenset(
         "charges_modelled",
         "announced_partial",
         "complete",
+        "settle_estimated",
     }
 )
 #: Never leave the store in a row: who owns it, the client's retry key, and a report's file
@@ -609,13 +610,19 @@ class Tx:
         return [self.out(r) for r in self.conn.execute(query.order_by(t.c.opened_ms)).mappings()]
 
     def left_out(self, mode: str, start_day: int, end_day: int) -> dict[str, int]:
-        """What a period's figures leave out (review B1): ``unmatched``, the positions the
-        journal did not see opened that have a fill in the period; ``expired``, the contracts
-        that ended at expiry in it (an expired trip's ``close_day`` is its expiry day);
-        ``unclosed``, the trades the journal did not see closed, counted again in the period
-        (verification N2; ``pairing.unclosed``: ended holding more than its fills took off)."""
+        """What a period's figures leave out (review B1), each only while its result is not known
+        (no ``net_paise``): ``unmatched``, the positions the journal did not see opened that have
+        a fill in the period and no opening price from the owner; ``expired``, the contracts that
+        ended at expiry in it with no settlement value yet (an expired trip's ``close_day`` is
+        its expiry day); ``unclosed``, the trades the journal did not see closed, counted again
+        in the period (verification N2; ``pairing.unclosed``: ended holding more than its fills
+        took off, and not at an expiry)."""
         t, legs, fills = self._t("round_trip"), self._t("fill_leg"), self._t("fill")
-        cut = t.c.closed_ms.is_not(None) & (t.c.entry_qty > t.c.exit_qty)
+        cut = (
+            t.c.closed_ms.is_not(None)
+            & t.c.expired_day.is_(None)
+            & (t.c.entry_qty > t.c.exit_qty)
+        )
         joined = t.join(legs, legs.c.round_trip_id == t.c.id).join(
             fills, fills.c.id == legs.c.fill_id
         )
@@ -628,36 +635,70 @@ class Tx:
                 fills.c.principal == self.who,
                 t.c.mode == mode,
                 t.c.status == "unmatched",
+                t.c.net_paise.is_(None),
                 ~cut,
                 fills.c.day >= start_day,
                 fills.c.day <= end_day,
             )
         ).scalar()
-        unclosed = self.conn.execute(
-            select(func.count())
-            .select_from(t)
-            .where(
-                self._mine(t),
-                t.c.mode == mode,
-                t.c.status == "unmatched",
-                cut,
-                t.c.close_day >= start_day,
-                t.c.close_day <= end_day,
+
+        def ended(*which) -> int:
+            query = select(func.count()).select_from(t).where(
+                self._mine(t), t.c.mode == mode, t.c.net_paise.is_(None),
+                t.c.close_day >= start_day, t.c.close_day <= end_day, *which,
+            )  # fmt: skip
+            return int(self.conn.execute(query).scalar() or 0)
+
+        return {"unmatched": int(unmatched or 0), "expired": ended(t.c.status == "expired"),
+                "unclosed": ended(t.c.status == "unmatched", cut)}  # fmt: skip
+
+    # ---- what a contract's underlying settled at on its expiry day (v0.26.0) ----
+    def settlements_of(self, exchange: str, underlying: str, day: int) -> dict[str, dict[str, Any]]:
+        """The values kept for an underlying's expiry day, by source."""
+        t = self._t("settlement")
+        found = self.conn.execute(
+            select(t).where(self._mine(t), t.c.exchange == exchange,
+                            t.c.underlying == underlying, t.c.day == int(day))
+        ).mappings()  # fmt: skip
+        return {row["source"]: self.out(row) for row in found}
+
+    def settlement_put(self, exchange: str, underlying: str, day: int, source: str,
+                       level_u: int | None, now: int, low_u: int | None = None,
+                       high_u: int | None = None) -> None:  # fmt: skip
+        """Keep one source's value for an expiry day, in place of what it gave before; no
+        ``level_u`` takes the source's value away (the owner cleared his entry)."""
+        t = self._t("settlement")
+        self.conn.execute(
+            delete(t).where(self._mine(t), t.c.exchange == exchange,
+                            t.c.underlying == underlying, t.c.day == int(day),
+                            t.c.source == source)
+        )  # fmt: skip
+        if level_u is None:
+            return
+        self.conn.execute(
+            insert(t).values(
+                principal=self.who, exchange=exchange, underlying=underlying, day=int(day),
+                source=source, level_u=int(level_u), low_u=low_u, high_u=high_u, read_ms=now,
+                created_at=now, updated_at=now,
             )
-        ).scalar()
-        expired = self.conn.execute(
-            select(func.count())
-            .select_from(t)
-            .where(
-                self._mine(t),
-                t.c.mode == mode,
-                t.c.status == "expired",
-                t.c.close_day >= start_day,
-                t.c.close_day <= end_day,
-            )
-        ).scalar()
-        return {"unmatched": int(unmatched or 0), "expired": int(expired or 0),
-                "unclosed": int(unclosed or 0)}  # fmt: skip
+        )  # fmt: skip
+
+    def trips_expired(self, day: int | None = None, exchange: str | None = None,
+                      waiting: bool = False) -> list[dict[str, Any]]:  # fmt: skip
+        """The trades of both modes that ended at expiry (``expired_day``): of one day and
+        exchange when asked, and with ``waiting`` only those whose settlement value is not known
+        or is an estimate."""
+        t = self._t("round_trip")
+        query = select(t).where(self._mine(t), t.c.expired_day.is_not(None),
+                                t.c.status != "orphan")  # fmt: skip
+        if day is not None:
+            query = query.where(t.c.expired_day == int(day))
+        if exchange is not None:
+            query = query.where(t.c.exchange == exchange)
+        if waiting:
+            query = query.where(t.c.settle_source.is_(None) | (t.c.settle_estimated == 1))
+        found = self.conn.execute(query.order_by(t.c.expired_day, t.c.id)).mappings()
+        return [self.out(row) for row in found]
 
     def openings_of(self, mode: str) -> dict[tuple[str, str, str], dict[str, Any]]:
         """The kept openings of a mode by (exchange, symbol, product class)."""
@@ -816,17 +857,22 @@ class Tx:
     def trips_page(
         self, mode: str, *, status: str | None = None, before_ms: int | None = None,
         from_day: int | None = None, to_day: int | None = None, limit: int = 100,
-        setup_id: int | None = None,
+        setup_id: int | None = None, finished: bool = False, waiting: bool = False,
     ) -> list[dict[str, Any]]:  # fmt: skip
         """Trips newest first: open ones by their opening, closed ones by their close; ``before``
         an instant the page ends before. A day range is the close day of a closed trip and the
-        opening day of an open one."""
+        opening day of an open one. ``finished``: every trade with a result, whichever way it
+        ended (``_finished``): what a figure counts. ``waiting``: only those with none yet."""
         t = self._t("round_trip")
         moment = func.coalesce(t.c.closed_ms, t.c.opened_ms)
         day = func.coalesce(t.c.close_day, t.c.open_day)
         query = select(t).where(self._mine(t), t.c.mode == mode)
         if status is not None:
             query = query.where(t.c.status == status)
+        if finished:
+            query = query.where(self._finished(t))
+        if waiting:
+            query = query.where(t.c.net_paise.is_(None))
         if before_ms is not None:
             query = query.where(moment < before_ms)
         if from_day is not None:
@@ -837,6 +883,24 @@ class Tx:
             query = query.where(t.c.setup_id == setup_id)
         query = query.order_by((t.c.status != "open"), moment.desc(), t.c.id.desc()).limit(limit)
         return [self.out(r) for r in self.conn.execute(query).mappings()]
+
+    @staticmethod
+    def _finished(t: Table):
+        """The condition for a trade with a result, the one every figure uses: closed by its
+        fills, or one the fills do not finish (ended at expiry, opened before the journal) whose
+        missing part is known. An orphan keeps old figures and is never one."""
+        return (t.c.status == "closed") | (
+            t.c.status.in_(("expired", "unmatched")) & t.c.net_paise.is_not(None)
+        )
+
+    def first_finished_day(self, mode: str) -> int | None:
+        """The first close day of a trade with a result."""
+        t = self._t("round_trip")
+        query = select(func.min(t.c.close_day)).where(
+            self._mine(t), t.c.mode == mode, self._finished(t)
+        )
+        found = self.conn.execute(query).scalar()
+        return None if found is None else int(found)
 
     def fills_by_trade(self, mode: str, trade_ids: Iterable[str]) -> dict[str, dict[str, Any]]:
         """Fills of a mode by trade id."""
@@ -986,15 +1050,20 @@ class Tx:
 
     # ---- Upstox's actual charges, order by order (M14.2) ----
     def fill_days(self, mode: str) -> list[tuple[int, str]]:
-        """Each (day, exchange) the mode holds a fill of, withdrawn ones aside, oldest first."""
-        t = self._t("fill")
-        query = (
-            select(t.c.day, t.c.exchange)
-            .where(self._mine(t), t.c.mode == mode, t.c.source != "withdrawn")
-            .distinct()
-            .order_by(t.c.day, t.c.exchange)
+        """Each (day, exchange) the mode has charges of, oldest first: a day with a fill
+        (withdrawn ones aside), and an expiry day on which a contract still held was worth
+        something (its exercise is charged that day, whatever was traded)."""
+        t, trips = self._t("fill"), self._t("round_trip")
+        traded = select(t.c.day, t.c.exchange).where(
+            self._mine(t), t.c.mode == mode, t.c.source != "withdrawn"
         )
-        return [(int(day), str(exchange)) for day, exchange in self.conn.execute(query)]
+        ended = select(trips.c.expired_day, trips.c.exchange).where(
+            self._mine(trips), trips.c.mode == mode, trips.c.expired_day.is_not(None),
+            trips.c.status != "orphan", trips.c.settle_u > 0,
+        )  # fmt: skip
+        found = {(int(d), str(e)) for query in (traded.distinct(), ended.distinct())
+                 for d, e in self.conn.execute(query)}  # fmt: skip
+        return sorted(found)
 
     def charges_orders_put(self, mode: str, day: int, segment: str,
                            rows: Iterable[Mapping[str, Any]], now: int) -> int:  # fmt: skip
@@ -1122,14 +1191,17 @@ class Tx:
         return out
 
     def day_trades(self, mode: str, day: int) -> list[dict[str, Any]]:
-        """The trades that have a part in ``day``: every open one, and each closed on that day,
-        with their legs as ``{role, qty, price_u, day}``."""
+        """The trades that have a part in ``day``: every open one, each closed on that day, and
+        each whose contract ended at expiry on it, with their legs as ``{role, qty, price_u,
+        day}``. The part an expiry ended is a leg out at what it was worth, once that is known;
+        until then the trade reads as open at its last price."""
         t = self._t("round_trip")
         found = self.conn.execute(
             select(t).where(
                 self._mine(t),
                 t.c.mode == mode,
-                (t.c.status == "open") | ((t.c.status == "closed") & (t.c.close_day == day)),
+                (t.c.status == "open")
+                | (t.c.status.in_(("closed", "expired")) & (t.c.close_day == day)),
             ).order_by(t.c.id)
         ).mappings()
         out = []
@@ -1140,6 +1212,11 @@ class Tx:
                  "day": leg["day"]}
                 for leg in self.legs_of(trip["id"])
             ]  # fmt: skip
+            left = int(trip["entry_qty"]) - int(trip["exit_qty"])
+            if trip["status"] == "expired" and trip["settle_u"] is not None and left > 0:
+                trip["legs"].append(
+                    {"role": "exit", "qty": left, "price_u": trip["settle_u"], "day": day}
+                )
             out.append(trip)
         return out
 

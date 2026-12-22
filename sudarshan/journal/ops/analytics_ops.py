@@ -28,6 +28,7 @@ from typing import Any
 from ..core import benchmark, equity, kinds, metrics, splits
 from ..core.money import ist_day, to_date, to_day
 from ..errors import ApiError
+from ..finish import shown
 from ..portfolio import PortfolioUnavailable, link_for
 from ..schedule import schedule_for
 from . import op
@@ -68,11 +69,13 @@ def trading_days(plan: Any, start: int, end: int) -> list[int]:
 
 def for_core(trip: dict[str, Any], tags: dict[int, str], books: dict[int, str],
              note: dict[str, Any] | None) -> dict[str, Any]:  # fmt: skip
-    """A closed trip as ``core/metrics.py`` reads it: charges actual where known, else est."""
+    """A finished trip as ``core/metrics.py`` reads it: charges actual where known, else est., and
+    a trade the fills do not finish as ``finish.shown`` reads it."""
     charges = trip.get("charges_actual_paise")
     charges = trip.get("charges_est_paise") if charges is None else charges
     return {
         **trip,
+        **shown(trip),
         "charges_paise": int(charges or 0),
         "tags": [tags[t] for t in (note or {}).get("mistakes") or [] if t in tags],
         "playbook": books.get(trip.get("setup_id")),
@@ -142,13 +145,13 @@ async def analytics(ctx, args):
         raise ApiError(400, "bad_request", "The period starts after it ends.", "from")
 
     def read(tx):
-        trips = [t for t in tx.trips_page(mode, status="closed", from_day=start, to_day=end,
+        trips = [t for t in tx.trips_page(mode, finished=True, from_day=start, to_day=end,
                                           setup_id=playbook, limit=1_000_000)
                  if t["net_paise"] is not None]  # fmt: skip
         notes = tx.notes_of(t["id"] for t in trips)
         tags = {t["id"]: t["name"] for t in tx.rows("tag")}
         books = {b["id"]: b["name"] for b in tx.rows("playbook")}
-        first = tx.min_of("round_trip", "close_day", mode=mode, status="closed")
+        first = tx.first_finished_day(mode)
         return trips, notes, tags, books, first, tx.settings()
 
     trips, notes, tags, books, first_day, settings = await work(lambda: store.read(OWNER, read))

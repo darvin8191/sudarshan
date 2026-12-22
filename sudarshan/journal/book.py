@@ -61,11 +61,11 @@ from typing import Any
 
 from sudarshan.portfolio.core.kinds import QTY_SCALE
 
-from . import actual
+from . import actual, finish
 from .core import charges as charges_core
 from .core import kinds, pairing
 from .core.money import day_start_ms as money_day_start
-from .core.money import ist_day
+from .core.money import ist_day, to_date
 from .openalgo_ro import MANUAL, RecordsUnavailable, records_for
 from .portfolio import PortfolioUnavailable, link_for
 from .store import Invalid, NotFound, Refused, Scope, Tx
@@ -75,12 +75,12 @@ log = logging.getLogger("sudarshan.journal.book")
 OWNER = Scope.owner()
 #: What a trip carries from the pairing, written again at every replay.
 PAIRED = (
-    "exchange", "symbol", "product", "product_class", "side", "qty_max", "entry_qty", "exit_qty",
-    "entry_value_u", "exit_value_u", "entry_avg_u", "exit_avg_u", "opened_ms", "closed_ms",
+    "exchange", "symbol", "product", "product_class", "side", "qty_max", "held_qty", "entry_qty",
+    "exit_qty", "entry_value_u", "exit_value_u", "entry_avg_u", "exit_avg_u", "opened_ms", "closed_ms",
     "open_day", "close_day", "status", "gross_paise", "hold_s",
 )  # fmt: skip
 #: What the owner writes on a trip; any of it set keeps the trip as an orphan instead of losing it.
-OWNERS_FIELDS = ("strategy_override", "setup_id", "risk_paise")
+OWNERS_FIELDS = ("strategy_override", "setup_id", "risk_paise", "own_open_u")
 
 
 @dataclass
@@ -269,6 +269,16 @@ def _start(tx: Tx, mode: str, key: tuple[str, str, str], anchor: int,
     )
 
 
+def _ended_day(hit: Mapping[str, Any] | None, exchange: str, values: Mapping[str, Any],
+               facts: Facts, today: int) -> int | None:  # fmt: skip
+    """The day a trade that still holds units ended at its contract's expiry: the day a job of
+    that day marked it already, else its expiry day once that has passed; None while it trades."""
+    if hit is not None and (hit.get("expired_day") or hit["status"] == pairing.EXPIRED):
+        return int(hit.get("expired_day") or hit["close_day"])
+    expiry = expiry_of(exchange, values["symbol"], values["instrument_key"], facts.expiries)
+    return expiry if pairing.past_expiry(exchange, expiry, today, after_close=False) else None
+
+
 def replay_tx(tx: Tx, mode: str, days: Iterable[int], now: int, facts: Facts,
               keys: Mapping[tuple[str, str, str], int] | None = None) -> dict[str, int]:  # fmt: skip
     """Pair again every instrument the fills of ``days`` touch, and each of ``keys`` (a key and
@@ -334,12 +344,13 @@ def replay_tx(tx: Tx, mode: str, days: Iterable[int], now: int, facts: Facts,
             hits = [t for t in known.get((trip["opened_ms"], trip["side"]), [])
                     if t["id"] not in matched]  # fmt: skip
             hit = hits[0] if hits else None
-            if values["status"] == pairing.OPEN:
-                expiry = expiry_of(exchange, symbol, values["instrument_key"], facts.expiries)
-                if hit is not None and hit["status"] == pairing.EXPIRED:
-                    values.update(status=pairing.EXPIRED, close_day=hit["close_day"])
-                elif pairing.past_expiry(exchange, expiry, today, after_close=False):
-                    values.update(status=pairing.EXPIRED, close_day=expiry)
+            values.update(finish.NO_RESULT, gross_paise=values["gross_paise"],
+                          net_paise=values["net_paise"], hold_s=values["hold_s"],
+                          expired_day=None)  # fmt: skip
+            if finish.still_held(values):
+                ended = _ended_day(hit, exchange, values, facts, today)
+                if ended is not None:
+                    values.update(finish.ended_at_expiry(values, ended))
             counts["unmatched"] += values["status"] == pairing.UNMATCHED
             counts["expired"] += values["status"] == pairing.EXPIRED
             if hit is not None:
@@ -364,7 +375,9 @@ def replay_tx(tx: Tx, mode: str, days: Iterable[int], now: int, facts: Facts,
             else:
                 tx.trip_forget(int(trip["id"]))
                 counts["forgotten"] += 1
-    # The replay writes the estimate; Upstox's actual, where the orders have one, goes back on.
+    # A trade its fills do not finish takes its result from what else is known, then Upstox's
+    # actual charges, where the orders have them, go back over the estimate.
+    finish.apply(tx, written, facts.plan, now)
     actual.after_replay(tx, mode, days, written, facts.plan, now)
     return counts
 
@@ -556,14 +569,21 @@ async def replay(service: Any, mode: str, days: Iterable[int]) -> dict[str, int]
 
 
 async def expire_open(service: Any, now: int) -> int:
-    """The close check's part (review B1): every open trip whose contract can no longer trade
-    (its own expiry day has passed, or it is today and its derivatives closed at 15:30) becomes
-    ``expired``, ended on its expiry day and out of every figure. Returns how many."""
+    """The day's jobs' part (review B1): every trade still holding a contract that can no longer
+    trade (its own expiry day has passed, or it is today and its derivatives closed at 15:30)
+    ended on its expiry day. An open one becomes ``expired``; one opened before the journal stays
+    that, and ends. Each takes its result when what it needs is known already
+    (``finish.apply``; ``settlement.py`` finds the rest). Returns how many."""
     store, today = service.store, ist_day(now)
 
+    def held(row: Mapping[str, Any]) -> bool:
+        cash = str(row["exchange"]).upper() in pairing.CASH_EXCHANGES
+        return not cash and finish.still_held(row)
+
     def read(tx):
-        return [t for t in tx.rows("round_trip", status=pairing.OPEN)
-                if str(t["exchange"]).upper() not in pairing.CASH_EXCHANGES]  # fmt: skip
+        rows = [*tx.rows("round_trip", status=pairing.OPEN),
+                *tx.rows("round_trip", status=pairing.UNMATCHED)]  # fmt: skip
+        return [t for t in rows if held(t)]
 
     trips = await _thread(lambda: store.read(OWNER, read))
     if not trips:
@@ -583,18 +603,24 @@ async def expire_open(service: Any, now: int) -> int:
         return 0
 
     def write(tx):
-        done = 0
+        done = []
         for trip_id, expiry in due.items():
             row = tx.get("round_trip", trip_id)
-            if row is not None and row["status"] == pairing.OPEN:
-                tx.touch("round_trip", trip_id, {"status": pairing.EXPIRED, "close_day": expiry},
-                         now)  # fmt: skip
-                done += 1
-        return done
+            if row is not None and held(row):
+                tx.touch("round_trip", trip_id, finish.ended_at_expiry(row, expiry), now)
+                done.append(trip_id)
+        finish.apply(tx, done, plan_of(tx), now)
+        return len(done)
 
     done = await _thread(lambda: store.write(OWNER, write))
-    log.info("%d open trades ended at their contract's expiry", done)
+    log.info("%d trades ended at their contract's expiry", done)
     return done
+
+
+def plan_of(tx: Tx) -> str:
+    """The charges estimate's plan from the settings."""
+    plan = tx.settings().get("charges_plan")
+    return plan if plan in kinds.CHARGE_PLANS else charges_core.DEFAULT_PLAN
 
 
 # ---- the owner's fields ------------------------------------------------------------------------
@@ -603,6 +629,17 @@ WORDS = {
     "strategy": "A strategy name may be at most 40 characters.",
     "setup": "That playbook is not in the journal. Pick another one.",
     "risk": "The planned risk must be a whole rupee amount above zero, or left empty.",
+    "own_open": "Type both what a unit was opened at, above zero, and the day it was opened, or "
+    "clear both.",
+    "own_open_day": "The day it was opened must be a real date, on or before the journal's first "
+    "fill of this trade.",
+    "own_open_seen": "The journal saw this trade open, so its opening price comes from its fills.",
+    "settle_level": "Type the settlement value of the index or share itself, above zero, such as "
+    "25,873.40, or clear the box.",
+    "settle_far": "That is far from this contract's own price level. Type the value of the index "
+    "or share the contract is on, not what the contract was worth.",
+    "settle_not_ended": "This trade did not end at its contract's expiry, so it needs no "
+    "settlement value.",
     "notes": "Notes may be at most 4,000 characters.",
     "mistakes": "Pick mistakes from the list; one of them is not in the journal.",
     "checklist": "The checklist could not be read. Open the trade again and tick it once more.",
@@ -617,6 +654,11 @@ WORDS = {
     "description": "A description may be at most 1,000 characters.",
 }
 MAX_RISK_PAISE = 10**12
+MAX_PRICE_U = 10**12
+FIRST_OPEN_DAY = 19_900_101
+#: A typed settlement value more than this many times off the contract's own level is a slip of
+#: the finger (a digit short, the option's price in place of the index's), never a market.
+SETTLE_FAR = 3
 MAX_MISTAKES = 20
 CHECKLIST_ITEMS = 40
 CHECKLIST_TEXT = 4_000
@@ -650,6 +692,42 @@ def checklist_text(value: str) -> str:
     return json.dumps(items, ensure_ascii=False, separators=(",", ":")) if items else ""
 
 
+def _own_opening(trip: Mapping[str, Any], changes: Mapping[str, Any]) -> dict[str, Any]:
+    """The owner's opening price and day for the units held before the journal, checked: both or
+    neither, and only on a trade that has such units."""
+    price, day = (changes.get(name, trip.get(name)) for name in ("own_open_u", "own_open_day"))
+    if price is None and day is None:
+        return {"own_open_u": None, "own_open_day": None}
+    if not int(trip.get("held_qty") or 0):
+        raise Invalid(WORDS["own_open_seen"], "own_open_u")
+    if price.__class__ is not int or not 0 < price <= MAX_PRICE_U:
+        raise Invalid(WORDS["own_open"], "own_open_u")
+    if day is None:
+        raise Invalid(WORDS["own_open"], "own_open_day")
+    if day.__class__ is not int or not FIRST_OPEN_DAY <= day <= int(trip["open_day"]):
+        raise Invalid(WORDS["own_open_day"], "own_open_day")
+    try:
+        to_date(day)
+    except ValueError:
+        raise Invalid(WORDS["own_open_day"], "own_open_day") from None
+    return {"own_open_u": price, "own_open_day": day}
+
+
+def _own_level(trip: Mapping[str, Any], level: Any) -> int | None:
+    """The owner's settlement value, checked against the contract it is for."""
+    contract = finish.contract_of(trip)
+    if level is None:
+        return None
+    if contract is None or trip.get("expired_day") is None:
+        raise Invalid(WORDS["settle_not_ended"], "settle_level_u")
+    if level.__class__ is not int or not 0 < level <= MAX_PRICE_U:
+        raise Invalid(WORDS["settle_level"], "settle_level_u")
+    near = contract.strike_u or int(trip.get("entry_avg_u") or 0)
+    if near and not near <= level * SETTLE_FAR <= near * SETTLE_FAR * SETTLE_FAR:
+        raise Invalid(WORDS["settle_far"], "settle_level_u")
+    return level
+
+
 def update_trip(tx: Tx, trip_id: int, version: int, changes: Mapping[str, Any], now: int) -> int:
     """The owner's change of a trip and its note, from ``version``; returns the new version.
     Every field is checked first, so a refusal writes nothing."""
@@ -673,6 +751,9 @@ def update_trip(tx: Tx, trip_id: int, version: int, changes: Mapping[str, Any], 
         if value is not None and (value.__class__ is not int or not 0 < value <= MAX_RISK_PAISE):
             raise Invalid(WORDS["risk"], "risk_paise")
         own["risk_paise"] = value
+    if "own_open_u" in changes or "own_open_day" in changes:
+        own.update(_own_opening(trip, changes))
+    level = _own_level(trip, changes["settle_level_u"]) if "settle_level_u" in changes else None
     if "notes" in changes:
         value = changes["notes"]
         if not isinstance(value, str) or len(value) > kinds.LIMITS["notes"]:
@@ -702,6 +783,17 @@ def update_trip(tx: Tx, trip_id: int, version: int, changes: Mapping[str, Any], 
     done = tx.change("round_trip", trip_id, version, own, now, "version_conflict_trip")
     if note:
         tx.note_put(trip_id, note, now)
+    if "settle_level_u" in changes:
+        from .settlement import owner_value  # it finishes trades through this module
+
+        owner_value(tx, done, level, now)
+    if "own_open_u" in own:
+        from .reports import refigure_day
+
+        finish.apply(tx, [trip_id], plan_of(tx), now)
+        actual.after_replay(tx, done["mode"], [], [trip_id], plan_of(tx), now)
+        if done["mode"] == "live" and done.get("close_day") is not None:
+            refigure_day(tx, int(done["close_day"]), now)
     return int(done["version"])
 
 

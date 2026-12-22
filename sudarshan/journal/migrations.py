@@ -545,9 +545,60 @@ def _v8(conn: Connection) -> None:
     add_column(conn, "report", "correction_due", "INTEGER")
 
 
+#: Step 9 (v0.26.0): results of the trades the fills do not finish. ``settlement`` holds the value
+#: an underlying settled at on an expiry day (``level_u``), one row for each source that gave one:
+#: ``owner`` typed it on a trade's sheet, ``close`` is the official close, ``half_hour`` the
+#: average of the values recorded in the last half hour with the range they moved in
+#: (``core/settle.py`` says which of the last two settles a day's contracts).
+V9 = (
+    """CREATE TABLE IF NOT EXISTS settlement (
+        principal TEXT NOT NULL,
+        exchange TEXT NOT NULL,
+        underlying TEXT NOT NULL,
+        day INTEGER NOT NULL,
+        source TEXT NOT NULL,
+        level_u INTEGER NOT NULL,
+        low_u INTEGER,
+        high_u INTEGER,
+        read_ms INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (principal, exchange, underlying, day, source)
+    )""",
+)
+#: What each trade already listed as opened before the journal held then, from the row itself: an
+#: ended one closed what it held and what it added; one still running held at least its largest
+#: quantity less what it added since (its next replay writes the exact figure). A trade whose
+#: closing was not seen (more bought than sold, and ended) was opened in sight: 0.
+V9_HELD = """UPDATE round_trip SET held_qty = CASE
+    WHEN closed_ms IS NULL THEN MAX(qty_max - entry_qty, exit_qty - entry_qty, 0)
+    ELSE MAX(exit_qty - entry_qty, 0) END
+    WHERE status = 'unmatched'"""
+
+
+def _v9(conn: Connection) -> None:
+    """Step 9: ``held_qty``, the units a trade held before the journal's first fill of it, and the
+    owner's own entry for them (``own_open_u``, ``own_open_day``); ``expired_day``, the day a
+    contract ended at expiry with units left (the day each expired trade already carries), and
+    what a unit was worth then (``settle_u``, from the underlying's ``settle_level_u``), where
+    that came from and whether it is an estimate. No trade has a result of that kind yet."""
+    if add_column(conn, "round_trip", "held_qty", "INTEGER NOT NULL DEFAULT 0"):
+        conn.exec_driver_sql(V9_HELD)
+    if add_column(conn, "round_trip", "expired_day", "INTEGER"):
+        conn.exec_driver_sql(
+            "UPDATE round_trip SET expired_day = close_day WHERE status = 'expired'"
+        )
+    for name in ("own_open_u", "own_open_day", "settle_u", "settle_level_u"):
+        add_column(conn, "round_trip", name, "INTEGER")
+    add_column(conn, "round_trip", "settle_source", "TEXT")
+    add_column(conn, "round_trip", "settle_estimated", "INTEGER NOT NULL DEFAULT 0")
+    for sql in V9:
+        conn.exec_driver_sql(sql)
+
+
 Step = tuple[int, Callable[[Connection], None]]
 STEPS: tuple[Step, ...] = (
-    (1, _v1), (2, _v2), (3, _v3), (4, _v4), (5, _v5), (6, _v6), (7, _v7), (8, _v8),
+    (1, _v1), (2, _v2), (3, _v3), (4, _v4), (5, _v5), (6, _v6), (7, _v7), (8, _v8), (9, _v9),
 )  # fmt: skip
 LATEST = STEPS[-1][0]
 
