@@ -26,6 +26,7 @@ from candles_fakes import (
 )
 
 from sudarshan.alerts.market import check, clock, engine, sessions, spec, words
+from sudarshan.alerts.market.grain import Grain
 from sudarshan.alerts.market.kinds import indicator
 
 VECTORS = json.loads((Path(__file__).parent / "vectors" / "indicators.json").read_text("utf-8"))
@@ -356,6 +357,26 @@ def test_the_defaults():
 ])  # fmt: skip
 def test_what_is_refused(params, fields, field, message):
     assert refusal(params, **fields) == (field, message)
+
+
+#: The service's params from the text the phone's form holds (its indicatorParams, in Python).
+TYPED = {"price_ema": {"length": "length"}, "ema_ema": {"length": "fast", "slow": "slow"},
+         "rsi": {"length": "rsi", "level": "level"}}  # fmt: skip
+
+
+@pytest.mark.parametrize("case", VECTORS["typed"], ids=[v["id"] for v in VECTORS["typed"]])
+def test_what_the_form_sends_is_what_is_saved_or_refused_in_the_same_words(case):
+    own = case["own"]
+    params = {"what": own["what"], "direction": "above"}
+    for field, text in TYPED[own["what"]].items():
+        typed = own[text].strip()
+        params[field] = int(typed) if field != "level" and typed.isdigit() else typed
+    if "params" in case:
+        assert indicator.check(params, "NSE_EQ", Grain.of("0.05")) == case["params"]
+        return
+    with pytest.raises(spec.SpecError) as refused:
+        indicator.check(params, "NSE_EQ", Grain.of("0.05"))
+    assert {refused.value.field: refused.value.message} == case["refused"]
 
 
 def test_how_many_candles_it_asks_for():

@@ -4,7 +4,7 @@
  * The two forms (AlertForm.tsx, ListAlertForm.tsx) and every kind's own fields take them from here.
  */
 import { AlertTriangle, Info } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { type ReactNode, useEffect, useRef } from 'react'
 import type { Candle, Frequency } from '@/api/marketAlerts'
 import { cn } from '@/lib/utils'
 
@@ -48,6 +48,8 @@ const ONE_ROW = cn(
   '@max-[20rem]:[mask-image:linear-gradient(to_left,transparent,black_1.5rem)]'
 )
 const ONE_ROW_CHOICE = '@max-[20rem]:shrink-0 @max-[20rem]:grow-0'
+/** The width of that fade, in px: a choice under it does not count as in sight. */
+const FADE = 24
 
 /** A row of choices: one pressed; one that cannot be had is off, and says why under the row. */
 export function Choices<T extends string | number>({
@@ -67,11 +69,24 @@ export function Choices<T extends string | number>({
   oneRow?: boolean
 }) {
   const reasons = [...new Set(options.map((option) => option.off).filter(Boolean))]
+  // In one row, the pressed choice is brought into sight: an edit of a kind far along the row
+  // opened with nothing pressed on the screen.
+  const row = useRef<HTMLDivElement>(null)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each new choice is the trigger
+  useEffect(() => {
+    const box = row.current
+    const on = box?.querySelector('[aria-pressed="true"]')
+    if (!oneRow || !box || !on || box.scrollWidth <= box.clientWidth) return
+    const [inside, chip] = [box.getBoundingClientRect(), on.getBoundingClientRect()]
+    if (chip.left < inside.left) box.scrollLeft -= inside.left - chip.left
+    else if (chip.right > inside.right - FADE) box.scrollLeft += chip.right - inside.right + FADE
+  }, [oneRow, value])
   return (
     // A fieldset is as wide as its content unless told otherwise: one row would widen the form.
     <fieldset className={cn(FIELD, oneRow && 'min-w-0')}>
       <legend className={LEGEND}>{legend}</legend>
       <div
+        ref={row}
         className={cn(
           'flex flex-wrap gap-1 rounded-[0.875rem] bg-[color:var(--surface-2)] p-1',
           oneRow && ONE_ROW
@@ -172,4 +187,35 @@ export function FieldError({ id, text }: { id: string; text: string | null }) {
       {text}
     </p>
   )
+}
+
+/** What a kind's own fields are given by the form that draws them (KindFields.tsx). */
+export interface KindFieldsProps<F> {
+  own: F
+  set: (patch: Partial<F>, field?: string) => void
+  errorOf: (field: string) => ReactNode
+  invalid: (field: string) => Record<string, unknown>
+  inputId: (field: string) => string
+}
+
+/**
+ * The refusals of a kind's typed fields: the form's own one (`errorOf`, `invalid`), and beside it
+ * each field marked by what it holds (`bad`), since the form keeps one refusal at a time and a
+ * second bad field would be left unmarked until Save (v0.22.0 phone review L2).
+ */
+export function marksOf(
+  bad: Readonly<Record<string, string | null | undefined>>,
+  errorOf: KindFieldsProps<unknown>['errorOf'],
+  invalid: KindFieldsProps<unknown>['invalid'],
+  inputId: KindFieldsProps<unknown>['inputId']
+) {
+  const own = (field: string) => `${inputId(field)}-own`
+  return {
+    errorAt: (field: string): ReactNode =>
+      errorOf(field) ?? (bad[field] ? <FieldError id={own(field)} text={bad[field]} /> : null),
+    markAt: (field: string): Record<string, unknown> => ({
+      ...(bad[field] ? { 'aria-invalid': true, 'aria-describedby': own(field) } : {}),
+      ...invalid(field),
+    }),
+  }
 }

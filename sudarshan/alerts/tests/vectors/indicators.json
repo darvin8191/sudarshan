@@ -1,5 +1,5 @@
 {
-  "about": "Golden vectors for market/indicators.py (M10.2 type 3, kind indicator). 'closes' are candle closes, oldest first; 'values' the figure after each close from the first candle that has one, rounded to 'places' decimals. S1 and S2 are the worked examples published with StockCharts' ChartSchool pages on the EMA and the RSI, whose rules are the ones TradingView's ta.ema and ta.rsi use (the first value is a simple average; RSI smooths Wilder's way); the rest are worked by hand, each with its sum in 'why'. 'cross' runs alerts through the engine on 15-minute candles: 'history' closed candles at that price, then today's, one close each from 09:15; 'fires' are [candle index, way, what crossed, the line], to four decimals.",
+  "about": "Golden vectors for market/indicators.py (M10.2 type 3, kind indicator). 'closes' are candle closes, oldest first; 'values' the figure after each close from the first candle that has one, rounded to 'places' decimals. S1 and S2 are the worked examples published with StockCharts' ChartSchool pages on the EMA and the RSI, whose rules are the ones TradingView's ta.ema and ta.rsi use (the first value is a simple average; RSI smooths Wilder's way); the rest are worked by hand, each with its sum in 'why'. 'cross' runs alerts through the engine on 15-minute candles: 'history' closed candles at that price, then today's, one close each from 09:15; 'fires' are [candle index, way, what crossed, the line], to four decimals. 'typed' is the phone form's: what each typed text is saved as, or the field and the sentence that refuse it (an 'above' alert each time).",
   "ema": [
     {"id": "E1", "why": "n = 3, so a = 1/2: the seed is (1 + 2 + 3) / 3 = 2, then (4 + 2) / 2 = 3, (5 + 3) / 2 = 4", "length": 3, "places": 6, "closes": [1, 2, 3, 4, 5], "values": [2, 3, 4]},
     {"id": "E2", "why": "a = 2/3: the seed is the simple average (10 + 2) / 2 = 6, then 6 + (5 - 6) x 2/3 = 5.3333. Seeded with the first close, as the screener's library is, it would be 4.6667 and 4.8889", "length": 2, "places": 4, "closes": [10, 2, 5], "values": [6, 5.3333]},
@@ -28,5 +28,23 @@
     {"id": "X6", "why": "RSI 2 from a flat run (100, nothing fell): 99 -> rise 0, fall 0.5, RSI 0; 100 -> rise 0.5, fall 0.25, RSI 66.6667; 101 -> rise 0.75, fall 0.125, RSI 85.7143", "what": "rsi", "direction": "either", "length": 2, "level": "50", "history": [12, 100], "today": [99, 100, 101], "fires": [[0, "down", 0, 50], [1, "up", 66.6667, 50]]},
     {"id": "X7", "why": "the same RSI against 70: 0, then 66.6667 (still below), then 85.7143", "what": "rsi", "direction": "above", "length": 2, "level": "70", "history": [12, 100], "today": [99, 100, 101], "fires": [[2, "up", 85.7143, 70]]},
     {"id": "X8", "why": "a close exactly on the line is not above it: 100 -> 100 (on it), 99 -> 99.5 (below), 99.5 -> 99.5 (on it), 99 -> 99.25 (below)", "what": "price_ema", "direction": "above", "length": 3, "history": [12, 100], "today": [100, 99, 99.5, 99], "fires": []}
+  ],
+  "typed": [
+    {"id": "T1", "own": {"what": "price_ema", "length": "20"}, "params": {"what": "price_ema", "direction": "above", "length": 20}},
+    {"id": "T2", "own": {"what": "price_ema", "length": " 200 "}, "params": {"what": "price_ema", "direction": "above", "length": 200}},
+    {"id": "T3", "own": {"what": "price_ema", "length": "1"}, "refused": {"length": "Pick an EMA length from 2 to 200 candles."}},
+    {"id": "T4", "own": {"what": "price_ema", "length": "201"}, "refused": {"length": "Pick an EMA length from 2 to 200 candles."}},
+    {"id": "T5", "own": {"what": "price_ema", "length": "20.5"}, "refused": {"length": "Pick an EMA length from 2 to 200 candles."}},
+    {"id": "T6", "own": {"what": "ema_ema", "fast": "9", "slow": "21"}, "params": {"what": "ema_ema", "direction": "above", "length": 9, "slow": 21}},
+    {"id": "T7", "own": {"what": "ema_ema", "fast": "21", "slow": "21"}, "refused": {"length": "The first EMA must be the shorter one: give it a smaller length than the second."}},
+    {"id": "T8", "own": {"what": "ema_ema", "fast": "9", "slow": ""}, "refused": {"slow": "Pick the second EMA's length from 2 to 200 candles."}},
+    {"id": "T9", "own": {"what": "ema_ema", "fast": "nine", "slow": "21"}, "refused": {"length": "Pick the first EMA's length from 2 to 200 candles."}},
+    {"id": "T10", "own": {"what": "rsi", "rsi": "14", "level": "70"}, "params": {"what": "rsi", "direction": "above", "length": 14, "level": "70"}},
+    {"id": "T11", "own": {"what": "rsi", "rsi": "14", "level": "62.50"}, "params": {"what": "rsi", "direction": "above", "length": 14, "level": "62.5"}},
+    {"id": "T12", "own": {"what": "rsi", "rsi": "51", "level": "70"}, "refused": {"length": "Pick an RSI length from 2 to 50 candles."}},
+    {"id": "T13", "own": {"what": "rsi", "rsi": "14", "level": "100"}, "refused": {"level": "Enter the RSI level, from 1 to 99."}},
+    {"id": "T14", "own": {"what": "rsi", "rsi": "14", "level": "0.99"}, "refused": {"level": "Enter the RSI level, from 1 to 99."}},
+    {"id": "T15", "own": {"what": "rsi", "rsi": "14", "level": "99.004"}, "params": {"what": "rsi", "direction": "above", "length": 14, "level": "99"}},
+    {"id": "T16", "own": {"what": "rsi", "rsi": "14", "level": ""}, "refused": {"level": "Enter the RSI level, from 1 to 99."}}
   ]
 }

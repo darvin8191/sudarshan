@@ -67,6 +67,8 @@ import {
   snap,
   startPercent,
 } from './figures'
+import { KIND_FIELDS } from './KindFields'
+import { blankOwn, isOwnKind, OWN_KINDS, type OwnFields, type OwnKind, partOf } from './kinds'
 import { BusyIcon, HELD } from './lines'
 import { ALERTS_PATH } from './marketAlerts'
 import { needsQuote, segmentOpen } from './measure'
@@ -145,6 +147,8 @@ export interface Form {
   volTimes: string
   volDayTimes: string
   volFloor: string
+  /** What the kinds with a module of their own hold (kinds.ts). */
+  own: OwnFields
   frequency: Frequency
   candle: Candle
   cooldown: number
@@ -180,6 +184,7 @@ export function initialForm(row: AlertRow | null, prefill: AlertPrefill | null):
     volTimes: '3',
     volDayTimes: '1.5',
     volFloor: '',
+    own: blankOwn(),
     frequency: 'once',
     candle: 'day',
     cooldown: 0,
@@ -207,8 +212,10 @@ export function initialForm(row: AlertRow | null, prefill: AlertPrefill | null):
   const oi = row.kind === 'oi' ? (params as OiParams) : null
   const figure = row.kind === 'iv' || row.kind === 'greek' ? (params as FigureParams) : null
   const spike = row.kind === 'volume' ? (params as VolumeParams) : null
+  const part = partOf(row.kind)
   return {
     ...blank,
+    own: part ? { ...blank.own, [row.kind]: part.from(params) } : blank.own,
     instrument: { symbol: row.symbol, exchange: row.exchange, tick: row.tick_size },
     kind: row.kind,
     op: price?.op ?? figure?.op ?? blank.op,
@@ -264,6 +271,8 @@ export function paramsOf(form: Form): Params {
     return { greek: 'delta', op: form.op, level }
   }
   if (form.kind === 'volume') return volumeParams(form)
+  const part = partOf(form.kind)
+  if (part) return part.params(form.own[form.kind])
   return { direction: form.vwap }
 }
 
@@ -279,9 +288,7 @@ function draftOf(form: Form, instrument: Picked, price: number | null): AlertDra
     note: form.note.trim(),
     channels: form.channels,
   }
-  if (form.frequency === 'per_candle' || form.frequency === 'at_close') {
-    draft.candle = onceADay(form) ? 'day' : form.candle
-  }
+  if (hasCandle(form)) draft.candle = onceADay(form) ? 'day' : form.candle
   if (form.ends === 'date') draft.ends = form.endDate
   if (form.ends === 'none') draft.ends = null
   if (price !== null) draft.price = price
@@ -298,7 +305,17 @@ const KINDS: Array<{ value: AlertKind; label: string }> = [
   { value: 'iv', label: 'IV' },
   { value: 'greek', label: 'Delta' },
   { value: 'volume', label: 'Volume' },
+  ...OWN_KINDS.map((kind) => ({ value: kind, label: partOf(kind).label })),
 ]
+
+/** Whether the alert has a candle: by how often it fires, or because its kind is judged on one. */
+export function hasCandle(form: Pick<Form, 'kind' | 'frequency'>): boolean {
+  return (
+    form.frequency === 'per_candle' ||
+    form.frequency === 'at_close' ||
+    partOf(form.kind)?.candles !== undefined
+  )
+}
 
 /** A time alert and the day's volume against its average: once on a day, or once. */
 function onceADay(form: Form): boolean {
@@ -362,7 +379,9 @@ export function moreWords({
       ? `Once per ${candle} candle`
       : !timed && form.frequency === 'at_close' && candle
         ? `At ${candle} candle close`
-        : often,
+        : hasCandle(form) && !timed && candle
+          ? `Once, at a ${candle} candle’s close`
+          : often,
   ]
   if (!timed && form.cooldown > 0) parts.push(`${waitWords(form.cooldown)} between`)
   if (form.ends === 'default') parts.push(derivative ? 'ends at expiry' : 'ends in 60 days')
@@ -462,6 +481,8 @@ export function AlertFormSheet({
   const inputId = (field: string) => `${ids}-input-${field}`
 
   const { instrument } = form
+  const part = partOf(form.kind)
+  const OwnKindFields = isOwnKind(form.kind) ? KIND_FIELDS[form.kind] : null
   const index = instrument !== null && isIndex(instrument.exchange)
   // A stock in its closing auction says so, not "Delayed": the auction is known from the alert
   // being edited, or from any alert the page holds on the same instrument.
@@ -516,10 +537,18 @@ export function AlertFormSheet({
   // symbol starts empty too, the price it opened with as the hint until the first tick.
   const levelHint = ltp !== null ? levelFrom(ltp) : undefined
 
-  const set = (patch: Partial<Form>, field?: string) => {
-    setForm((now) => ({ ...now, ...patch }))
+  const change = (next: (now: Form) => Form, field?: string) => {
+    setForm(next)
     if (!field || problem?.field === field || problem?.field === null) setProblem(null)
   }
+  const set = (patch: Partial<Form>, field?: string) =>
+    change((now) => ({ ...now, ...patch }), field)
+  /** The kind's own fields, for a kind with a module of its own (kinds.ts). */
+  const setOwn = (patch: object, field?: string) =>
+    change((now) => {
+      const own = { ...(now.own[now.kind] as object), ...patch }
+      return { ...now, own: { ...now.own, [now.kind]: own } }
+    }, field)
   // A number typed as anything but plain digits is refused at once, in the form's own words.
   const setText = (field: 'level' | 'percent', text: string) => {
     set(field === 'level' ? { level: text } : { percent: text }, field)
@@ -542,6 +571,9 @@ export function AlertFormSheet({
   const kindOff = (kind: AlertKind): string | undefined => {
     if (kind === 'vwap') return index ? NOT_FOR.indexVwap : undefined
     if (kind === 'volume') return index ? NO_VOLUME : undefined
+    if (isOwnKind(kind)) {
+      return instrument ? partOf(kind).off?.(instrument.symbol, instrument.exchange) : undefined
+    }
     if (!FIGURE_KINDS.has(kind)) return undefined
     const unit = kind === 'iv' && state?.iv && !state.iv.ready ? state.iv.reason : undefined
     if (!instrument) return unit
@@ -554,7 +586,8 @@ export function AlertFormSheet({
   // N16.3: How often, Wait, Ends, Send to and Note fold under one row for a new alert (an edit
   // opens with them shown). A refusal of one of them opens the fold, and it stays open.
   const [more, setMore] = useState(row !== null)
-  const folded = marked !== null && MORE_FIELDS.has(marked)
+  const folded =
+    marked !== null && MORE_FIELDS.has(marked) && !(marked === 'candle' && part?.candles)
   const open = more || folded
   useEffect(() => {
     if (folded) setMore(true)
@@ -592,8 +625,9 @@ export function AlertFormSheet({
     !settings.isFetching &&
     !settings.isError
   const channels = form.channels ?? settings.data ?? null
-  const atClose =
-    form.kind === 'day_break'
+  const atClose = part
+    ? part.noClose
+    : form.kind === 'day_break'
       ? NOT_FOR.breakAtClose
       : FIGURE_KINDS.has(form.kind) || form.kind === 'volume'
         ? FIGURE_NOT_FOR.close
@@ -617,7 +651,8 @@ export function AlertFormSheet({
     const lost =
       (quoted && (form.kind === 'vwap' || form.kind === 'volume')) ||
       (form.kind === 'oi' && now === null) ||
-      ((form.kind === 'iv' || form.kind === 'greek') && now !== 'option')
+      ((form.kind === 'iv' || form.kind === 'greek') && now !== 'option') ||
+      part?.off?.(String(found.symbol), exchange) !== undefined
     set(
       {
         instrument: {
@@ -991,6 +1026,32 @@ export function AlertFormSheet({
           />
         )}
 
+        {part && OwnKindFields && (
+          <OwnKindFields
+            key={form.kind}
+            own={form.own[form.kind]}
+            set={setOwn}
+            errorOf={errorOf}
+            invalid={invalid}
+            inputId={inputId}
+          />
+        )}
+        {part?.candles && (
+          <Choices
+            legend="Candle"
+            value={form.candle}
+            options={part.candles}
+            onPick={(candle) => set({ candle }, 'candle')}
+            error={errorOf('candle')}
+          />
+        )}
+        {part?.note && (
+          <p className="-mt-1 flex items-start gap-1.5 text-xs font-medium text-muted-foreground">
+            <Info aria-hidden="true" className="mt-px size-3.5 shrink-0" />
+            {part.note(form.own[form.kind], form.candle)}
+          </p>
+        )}
+
         <button
           type="button"
           aria-expanded={open}
@@ -1026,7 +1087,7 @@ export function AlertFormSheet({
               options={
                 onceADay(form)
                   ? TIME_FREQUENCIES
-                  : FREQUENCIES.map((each) => ({
+                  : (part?.frequencies ?? FREQUENCIES).map((each) => ({
                       ...each,
                       off: each.value === 'at_close' ? atClose : undefined,
                     }))
@@ -1034,16 +1095,15 @@ export function AlertFormSheet({
               onPick={(frequency) => set({ frequency }, 'frequency')}
               error={errorOf('frequency')}
             />
-            {!onceADay(form) &&
-              (form.frequency === 'per_candle' || form.frequency === 'at_close') && (
-                <Choices
-                  legend="Candle"
-                  value={form.candle}
-                  options={CANDLES}
-                  onPick={(candle) => set({ candle }, 'candle')}
-                  error={errorOf('candle')}
-                />
-              )}
+            {!onceADay(form) && !part?.candles && hasCandle(form) && (
+              <Choices
+                legend="Candle"
+                value={form.candle}
+                options={CANDLES}
+                onPick={(candle) => set({ candle }, 'candle')}
+                error={errorOf('candle')}
+              />
+            )}
 
             {!onceADay(form) && (
               <Field
@@ -1282,12 +1342,14 @@ async function savedMeanwhile(
 
 /** A kind as it starts: its own frequency, candle and wait (contract 1.3). */
 export function kindDefaults(kind: AlertKind): Partial<Form> {
-  const start = KIND_DEFAULTS[kind]
+  const start = isOwnKind(kind) ? partOf(kind).start : KIND_DEFAULTS[kind]
   return { kind, frequency: start.frequency, candle: start.candle, cooldown: start.cooldown }
 }
 
-/** A figure kind's typed text that is not a plain number: the field and the form's sentence. */
+/** Typed text of a kind's own that the service would refuse: the field and the sentence. */
 function figureProblem(form: Form): { field: string; text: string } | null {
+  const part = partOf(form.kind)
+  if (part) return part.problem(form.own[form.kind])
   if (form.kind === 'oi' && snap('percent', form.oiPercent) === null) {
     return { field: 'percent', text: FIGURE_NOT_PLAIN.oi_percent }
   }
@@ -1310,7 +1372,7 @@ function figureProblem(form: Form): { field: string; text: string } | null {
 
 /** The fields on screen for the form as it stands, which a refusal can mark. */
 function shownFields(form: Form): Set<string> {
-  const kind = {
+  const builtIn: Record<Exclude<AlertKind, OwnKind>, string[]> = {
     price: ['op', 'level', 'source'],
     move: ['direction', 'percent', 'base'],
     day_break: ['side', 'after'],
@@ -1320,10 +1382,12 @@ function shownFields(form: Form): Set<string> {
     iv: ['op', 'level'],
     greek: ['op', 'level'],
     volume: ['way', 'window', 'times', 'floor'],
-  }[form.kind]
+  }
+  const kind = isOwnKind(form.kind)
+    ? partOf(form.kind).shown(form.own[form.kind])
+    : builtIn[form.kind]
   const timed = onceADay(form)
-  const candle =
-    !timed && (form.frequency === 'per_candle' || form.frequency === 'at_close') ? ['candle'] : []
+  const candle = !timed && hasCandle(form) ? ['candle'] : []
   const common = ['instrument', 'kind', 'frequency', 'ends', 'channels', 'note']
   if (!timed) common.push('cooldown_s')
   return new Set([...common, ...kind, ...candle])

@@ -12,6 +12,7 @@
 import type { AlertExchange, AlertKind, Candle, Frequency, PriceOp } from '@/api/marketAlerts'
 import { formatPrice, formatRupees } from '@/sudarshan/dashboard/format'
 import { isIndex } from '@/sudarshan/watchlist/rows'
+import type { OwnKind } from './kinds'
 
 interface Exact {
   /** The digits, without the point. */
@@ -183,9 +184,9 @@ export function priceNote(
   return null
 }
 
-/** What a kind starts with when the form leaves a field out (contract 1.3). */
+/** What a kind starts with when the form leaves a field out (contract 1.3); see kinds.ts too. */
 export const KIND_DEFAULTS: Record<
-  AlertKind,
+  Exclude<AlertKind, OwnKind>,
   { frequency: Frequency; candle: Candle; cooldown: number }
 > = {
   price: { frequency: 'once', candle: 'day', cooldown: 0 },

@@ -54,6 +54,7 @@ export type AlertKind =
   | 'iv'
   | 'greek'
   | 'volume'
+  | 'indicator'
 export type Frequency = 'once' | 'per_candle' | 'at_close' | 'every_time'
 export type CandleMin = 1 | 5 | 15 | 30 | 60 | 0
 export type PriceOp = 'crosses_above' | 'crosses_below' | 'crosses' | 'at_or_above' | 'at_or_below'
@@ -103,8 +104,22 @@ export type VolumeWindow = 1 | 5 | 15 | 30 | 60
 export type VolumeParams =
   | { way: 'window'; window: VolumeWindow; times: string; floor: number }
   | { way: 'day'; days: number; times: string }
+/**
+ * EMA and RSI on closed candles of `candle_min` (M10.2 type 3): the price against an EMA, two
+ * EMAs, or the RSI against a level. `length` counts candles; of two EMAs it is the shorter one.
+ */
+export interface IndicatorParams {
+  what: 'price_ema' | 'ema_ema' | 'rsi'
+  direction: 'above' | 'below' | 'either'
+  length: number
+  /** The longer of two EMAs. */
+  slow?: number
+  /** The RSI's level. */
+  level?: string
+}
 export type Params =
   | VolumeParams
+  | IndicatorParams
   | PriceParams
   | MoveParams
   | BreakParams
@@ -129,7 +144,7 @@ export interface AlertRow {
   expiry: string | null
   params: Params
   frequency: Frequency
-  /** 0 is the day; null unless per_candle or at_close. */
+  /** 0 is the day; null unless per_candle or at_close, or a kind judged on candles (indicator). */
   candle_min: CandleMin | null
   cooldown_s: number
   ends_at: number | null
@@ -238,7 +253,7 @@ export interface AlertDraft {
   kind: AlertKind
   params: Params
   frequency?: Frequency
-  /** per_candle and at_close only. */
+  /** per_candle and at_close, and a kind judged on candles however often it fires. */
   candle?: Candle
   cooldown_s?: number
   /** 'YYYY-MM-DD' (works through that day), an ISO datetime, or null (no end). */
