@@ -21,21 +21,9 @@
  * strike it belongs to.
  */
 
-<<<<<<< ours
-import { Check, ChevronsUpDown, RefreshCw } from 'lucide-react'
-import { useContext, useEffect, useMemo, useState } from 'react'
-
-import { useOptionChainLive } from '@/hooks/useOptionChainLive'
-||||||| base
-import { Check, ChevronsUpDown, RefreshCw } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
-
-import { useOptionChainLive } from '@/hooks/useOptionChainLive'
-=======
 // The engine has no up-and-down chevron, so that one glyph comes from the app's set.
 import { ChevronsUpDown } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
->>>>>>> theirs
+import { useContext, useEffect, useMemo, useState } from 'react'
 import { scalpingApi } from '@/api/scalping'
 import { Button } from '@/components/ui/button'
 import {
@@ -733,13 +721,6 @@ export function OptionChainPanel({ apiKey, onPick, activeSymbol }: Props) {
                         : undefined
                     }
                   />
-<<<<<<< ours
-                  <OrderPills leg={row.ce} onOrder={openOrder} />
-                  <span className="pointer-events-none relative tabular-nums">
-||||||| base
-                  <OrderPills leg={row.ce} onOrder={(leg, action) => setOrder({ leg, action })} />
-                  <span className="pointer-events-none relative tabular-nums">
-=======
                   {/* The leg's outer end: the order pills, over the OI bar's own
                       track. The bar grows from beside the figure outward and
                       never runs under it. Never narrower than the pills, so
@@ -757,14 +738,13 @@ export function OptionChainPanel({ apiKey, onPick, activeSymbol }: Props) {
                         aria-hidden="true"
                       />
                     )}
-                    <OrderPills leg={row.ce} onOrder={(leg, action) => setOrder({ leg, action })} />
+                    <OrderPills leg={row.ce} onOrder={openOrder} />
                   </span>
                   {/* At least six characters wide, the widest OI figure below
                       10Cr, so every row's track is the same width and every
                       bar is drawn to one scale, its inner end on one line. A
                       wider figure still shows whole. */}
                   <span className="pointer-events-none relative min-w-[6ch] shrink-0 text-right tabular-nums">
->>>>>>> theirs
                     {metricOf(row.ce, metric)}
                   </span>
                 </div>
@@ -819,11 +799,6 @@ export function OptionChainPanel({ apiKey, onPick, activeSymbol }: Props) {
                   <span className="pointer-events-none relative min-w-[6ch] shrink-0 text-left tabular-nums">
                     {metricOf(row.pe, metric)}
                   </span>
-<<<<<<< ours
-                  <OrderPills leg={row.pe} onOrder={openOrder} />
-||||||| base
-                  <OrderPills leg={row.pe} onOrder={(leg, action) => setOrder({ leg, action })} />
-=======
                   {/* The leg's outer end, mirrored: the bar's own track with
                       the order pills over its far end. */}
                   <span className="pointer-events-none relative flex h-5 flex-1 items-center justify-end">
@@ -835,9 +810,8 @@ export function OptionChainPanel({ apiKey, onPick, activeSymbol }: Props) {
                         aria-hidden="true"
                       />
                     )}
-                    <OrderPills leg={row.pe} onOrder={(leg, action) => setOrder({ leg, action })} />
+                    <OrderPills leg={row.pe} onOrder={openOrder} />
                   </span>
->>>>>>> theirs
                 </div>
               </div>
             )

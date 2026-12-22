@@ -16,17 +16,12 @@ function Card({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot="card"
-      // SUDARSHAN: the card shadow is the theme's (--shadow-card), lighter than shadow-sm.
+      // SUDARSHAN: a card has the D look's round corners, its soft shadow (--shadow-card) and a
+      // little more room inside than the flat panel.
       className={cn(
-<<<<<<< ours
-        'bg-card text-card-foreground flex flex-col gap-6 rounded-xl border py-6 shadow-[var(--shadow-card)]',
-||||||| base
-        'bg-card text-card-foreground flex flex-col gap-6 rounded-xl border py-6 shadow-sm',
-=======
-        'bg-card text-card-foreground flex flex-col border border-line',
+        'bg-card text-card-foreground flex flex-col rounded-xl border border-line shadow-[var(--shadow-card)]',
         RULE,
-        '[--card-pad:12px] xl:[--card-pad:16px]',
->>>>>>> theirs
+        '[--card-pad:14px] xl:[--card-pad:18px]',
         className
       )}
       {...props}

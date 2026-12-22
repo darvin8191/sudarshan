@@ -83,7 +83,6 @@ describe('GttTab under a refusing host', () => {
     await waitFor(() => expect(cancelGttOrder).toHaveBeenCalledWith('T1'))
   })
 })
-<<<<<<< ours
 
 // SUDARSHAN v0.25.0: its toasts read "GTT cancelled: T1" and "GTT modified: T1", the trigger id
 // and nothing else; the modify's checks named the request's fields ("triggerprice_sl").
@@ -187,8 +186,6 @@ describe('GttTab toasts in a trader words', () => {
     }
   })
 })
-||||||| base
-=======
 
 describe('GttTab with an empty book', () => {
   beforeEach(() => {
@@ -205,4 +202,3 @@ describe('GttTab with an empty book', () => {
     expect(empty.closest('.overflow-x-auto')).toBeNull()
   })
 })
->>>>>>> theirs

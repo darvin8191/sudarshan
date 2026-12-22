@@ -419,7 +419,6 @@ describe('study rows and Alerts in the chart menu', () => {
     expect(owner.historyPress).toHaveBeenCalledWith('undo')
   })
 })
-<<<<<<< ours
 
 // SUDARSHAN M8.2 (v0.25.0): the ticket One-Click off opens follows the ticket rule of every
 // screen (`sudarshan/ticket/held.ts`): held in one product, that product, saying so; else the
@@ -528,8 +527,6 @@ describe('the ticket One-Click off opens', () => {
     )
   })
 })
-||||||| base
-=======
 
 /**
  * The toolbar's quantity box counts lots wherever the instrument trades in
@@ -602,4 +599,3 @@ describe("the toolbar's end", () => {
     expect(tip).toHaveTextContent(/WebSocket \w+/)
   })
 })
->>>>>>> theirs
