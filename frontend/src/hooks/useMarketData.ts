@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useMarketDataContextOptional } from '@/contexts/MarketDataContext'
 import { MarketDataManager, type SubscriptionMode, type SymbolData } from '@/lib/MarketDataManager'
+import { framePacer } from '@/sudarshan/live/framePacer' // SUDARSHAN M11.1 (v0.26.0)
 
 // Re-export types for backward compatibility
 export type { DepthLevel, MarketData, SymbolData } from '@/lib/MarketDataManager'
@@ -19,6 +20,8 @@ interface UseMarketDataOptions {
   mode?: SubscriptionMode
   enabled?: boolean
   autoReconnect?: boolean
+  /** SUDARSHAN M11.1 (v0.26.0): draw the ticks of one frame together, for a screen of many symbols. */
+  perFrame?: boolean
 }
 
 interface UseMarketDataReturn {
@@ -39,6 +42,7 @@ export function useMarketData({
   mode = 'LTP',
   enabled = true,
   autoReconnect = true,
+  perFrame = false, // SUDARSHAN M11.1 (v0.26.0)
 }: UseMarketDataOptions): UseMarketDataReturn {
   // Try to get context (may be null if used outside provider, e.g., WebSocketTest page)
   const context = useMarketDataContextOptional()
@@ -113,9 +117,15 @@ export function useMarketData({
 
     // Subscribe to each symbol
     const unsubscribes: Array<() => void> = []
+    // SUDARSHAN M11.1 (v0.26.0): one draw a frame, however many symbols ticked in it.
+    const pacer = perFrame
+      ? framePacer((lines) => setMarketData((prev) => new Map([...prev, ...lines])))
+      : null
+    if (pacer) unsubscribes.push(pacer.stop)
 
     for (const { symbol, exchange } of symbols) {
       const unsubscribe = manager.subscribe(symbol, exchange, mode, (data: SymbolData) => {
+        if (pacer) return pacer.add(`${data.exchange}:${data.symbol}`, data) // SUDARSHAN M11.1
         setMarketData((prev) => {
           const key = `${data.exchange}:${data.symbol}`
           const updated = new Map(prev)
