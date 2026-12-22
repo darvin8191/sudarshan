@@ -32,7 +32,9 @@ from database.oauth_db import (
 )
 from database.user_db import User, find_user_by_exact_username
 from limiter import limiter
+from sudarshan.assistant import consent as sudarshan_consent  # SUDARSHAN M17.9 (S3b)
 from sudarshan.assistant import cutoff as sudarshan_cutoff  # SUDARSHAN M17.9
+from sudarshan.assistant import policy as sudarshan_policy  # SUDARSHAN M17.9 (S3b)
 from utils.logging import get_logger
 from utils.oauth_codes import consume as consume_code
 from utils.oauth_codes import discard as discard_code
@@ -609,6 +611,12 @@ _CONSENT_TEMPLATE = """\
 </body>
 </html>
 """
+
+# SUDARSHAN M17.9 (S3b): the page says in the owner's words what the app will read, only the
+# owner's account may open it, and only the scopes that read are offered or granted, whatever
+# .env says: sudarshan/assistant/consent.py and policy.py
+_CONSENT_TEMPLATE = sudarshan_consent.install(mcp_oauth_bp)
+_supported_scopes = sudarshan_policy.read_scopes_only(_supported_scopes)
 
 
 def _csrf_token_value() -> str:

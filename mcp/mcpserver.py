@@ -235,6 +235,15 @@ ACTIVE_TOOLSETS = frozenset(
 # also covers the stdio transport, where there is no token to scope.
 READ_ONLY = _env_flag("OPENALGO_MCP_READ_ONLY")
 
+# SUDARSHAN M17.9 (S3a): on the read-only remote server a tool is registered only when
+# SUDARSHAN's list names it (sudarshan/assistant/policy.py). A laptop's stdio server, which may
+# not have SUDARSHAN beside it, keeps OpenAlgo's own read-only rule.
+if READ_ONLY and os.environ.get("OPENALGO_MCP_HTTP_BOOT") == "1":
+    from sudarshan.assistant.policy import allows as _sudarshan_allows
+else:
+    def _sudarshan_allows(name: str) -> bool:
+        return True
+
 
 class ToolMeta:
     """Registration metadata for one MCP tool."""
@@ -328,6 +337,7 @@ def openalgo_tool(
     def decorator(fn):
         name = fn.__name__
         active = toolset in ACTIVE_TOOLSETS and not (READ_ONLY and is_write)
+        active = active and _sudarshan_allows(name)  # SUDARSHAN M17.9 (S3a)
 
         TOOL_META[name] = ToolMeta(
             name=name,

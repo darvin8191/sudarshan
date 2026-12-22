@@ -9,18 +9,14 @@ while the app still answers; with both locks set it answers, and no tool that wr
 from __future__ import annotations
 
 import io
-import json
 import logging
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 from dotenv import dotenv_values
 
-from sudarshan.assistant import locks
+from sudarshan.assistant import locks, policy
 from sudarshan.assistant.tests import locks_probe
-from sudarshan.family.tests.test_g5_routes import probe_environment
 
 REPO = Path(__file__).resolve().parents[3]
 SHIPPED = REPO / "sudarshan" / "ops" / "deploy" / "openalgo-env.conf"
@@ -133,26 +129,6 @@ def test_a_fresh_install_ends_locked_with_remote_mcp_still_off():
     assert not locks.switched_on(after)
 
 
-@pytest.fixture(scope="module")
-def starts(tmp_path_factory) -> dict:
-    here = tmp_path_factory.mktemp("locks-probe").resolve()
-    out, log = here / "report.json", here / "probe.log"
-    with log.open("w", encoding="utf-8") as sink:
-        done = subprocess.run(
-            [sys.executable, "-m", "sudarshan.assistant.tests.locks_probe", str(out)],
-            cwd=here,
-            env={**probe_environment(here), "SUDARSHAN_RISK_DB": f"{here}/sudarshan_risk.db"},
-            stdout=sink,
-            stderr=subprocess.STDOUT,
-            timeout=280,
-            check=False,
-        )
-    if done.returncode != 0 or not out.exists():
-        tail = log.read_text(encoding="utf-8", errors="replace")[-6000:]
-        pytest.fail(f"the locks probe did not finish (exit {done.returncode}):\n{tail}")
-    return json.loads(out.read_text(encoding="utf-8"))
-
-
 @pytest.mark.timeout(300)
 @pytest.mark.parametrize("case", [name for name in locks_probe.CASES if name != "locked"])
 def test_with_a_lock_open_the_app_starts_without_the_assistant(starts, case):
@@ -170,7 +146,9 @@ def test_with_both_locks_set_it_answers_and_no_tool_writes(starts):
     assert "resource_metadata" in seen["mcp_challenge"]
     assert seen["app_status"] == 200
     assert seen["write_tools_registered"] == []
-    assert len(seen["tools_registered"]) > 30, "the read tools are there"
+    assert seen["tools_registered"] == sorted(tool.name for tool in policy.TOOLS), (
+        "what is registered is SUDARSHAN's list, no more and no less"
+    )
     assert not ORDER_TOOLS & set(seen["tools_registered"])
 
 

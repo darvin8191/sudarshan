@@ -59,6 +59,7 @@ from flask import Blueprint, Response, jsonify, request, stream_with_context
 
 from limiter import limiter
 from sudarshan.assistant import cutoff as sudarshan_cutoff  # SUDARSHAN M17.9
+from sudarshan.assistant import policy as sudarshan_policy  # SUDARSHAN M17.9 (S3b)
 from utils import runtime, stream_registry
 from utils.logging import get_logger
 from utils.oauth_tokens import AccessTokenError, claims_have_scope, verify_access_token
@@ -737,6 +738,8 @@ def mcp_dispatch():
                 "protocolVersion": "2025-06-18",
                 "serverInfo": {"name": "openalgo", "version": _openalgo_version()},
                 "capabilities": {"tools": {"listChanged": False}},
+                # SUDARSHAN M17.9 (S3b): its name, and that this connection only reads
+                **sudarshan_policy.greeting(),
             },
         )
 

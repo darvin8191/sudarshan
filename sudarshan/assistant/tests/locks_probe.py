@@ -104,6 +104,97 @@ def cutoff_on_the_real_transport(app) -> dict:
     return seen
 
 
+APP_ID, GOES_TO = "probe-app", "https://claude.example.invalid/api/mcp/auth_callback"
+VERIFIER = "probe-verifier-" + "v" * 40
+
+
+def _rpc(client, token: str, method: str, **params) -> dict:
+    answer = client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
+        headers={"Authorization": f"Bearer {token}"},
+        base_url=g5_probe.BASE_URL,
+    )
+    return answer.get_json()
+
+
+def consent_on_the_real_app(app) -> dict:
+    """M17.9 (S3a, S3b): the consent page as each caller gets it, and what the sign-in it gives
+    can list and call."""
+    import base64
+    import hashlib
+    from urllib.parse import parse_qs, urlsplit
+
+    from database.oauth_db import OAuthClient, db_session
+
+    seen: dict = {}
+    with app.app_context():
+        g5_probe.add_owner()
+        db_session.add(
+            OAuthClient(client_id=APP_ID, client_name="Claude <b>bold</b>", approved=True,
+                        redirect_uris=json.dumps([GOES_TO]), client_secret_hash=None)
+        )  # fmt: skip
+        db_session.commit()
+        db_session.remove()
+    digest = hashlib.sha256(VERIFIER.encode()).digest()
+    asked = {
+        "response_type": "code", "client_id": APP_ID, "redirect_uri": GOES_TO, "state": "st-1",
+        "scope": "read:market read:account", "code_challenge_method": "S256",
+        "code_challenge": base64.urlsafe_b64encode(digest).rstrip(b"=").decode(),
+    }  # fmt: skip
+    login = {"logged_in": True, "login_time": g5_probe.ist_now()}
+    owner, token = g5_probe.session_cookie(app, {**login, "user": g5_probe.OWNER})
+    other, _ = g5_probe.session_cookie(app, {**login, "user": g5_probe.NOT_THE_OWNER})
+    client = app.test_client(use_cookies=False)
+
+    def page(cookie=None, **changed):
+        answer = client.get(
+            "/oauth/authorize", query_string={**asked, **changed}, base_url=g5_probe.BASE_URL,
+            headers={"Cookie": cookie} if cookie else {},
+        )  # fmt: skip
+        return {"status": answer.status_code, "to": answer.headers.get("Location", ""),
+                "csp": answer.headers.get("Content-Security-Policy", ""),
+                "body": answer.get_data(as_text=True)}  # fmt: skip
+
+    seen["nobody"], seen["owner"], seen["other"] = page(), page(owner), page(other)
+    seen["family"] = page(f"{g5_probe.FAMILY_COOKIE}=" + "f" * 43)
+    seen["write"] = page(owner, scope="read:market write:orders")
+    seen["registers"] = {}
+    for scope in ("read:market", "write:orders"):
+        answer = client.post(
+            "/oauth/register", base_url=g5_probe.BASE_URL,
+            json={"client_name": "x", "redirect_uris": [GOES_TO], "scope": scope},
+        )  # fmt: skip
+        seen["registers"][scope] = [answer.status_code, answer.get_json().get("error")]
+    offered = client.get("/.well-known/oauth-authorization-server", base_url=g5_probe.BASE_URL)
+    seen["offered"] = offered.get_json()["scopes_supported"]
+    allowed = client.post(
+        "/oauth/authorize", base_url=g5_probe.BASE_URL,
+        data={**asked, "decision": "approve", "csrf_token": token},
+        headers={"Cookie": owner, "Referer": f"{g5_probe.BASE_URL}/oauth/authorize"},
+    )  # fmt: skip
+    back = urlsplit(allowed.headers.get("Location", ""))
+    code = parse_qs(back.query).get("code", [""])[0]
+    seen["allowed"] = [allowed.status_code, f"{back.scheme}://{back.netloc}{back.path}", bool(code)]
+    exchange = client.post(
+        "/oauth/token", base_url=g5_probe.BASE_URL,
+        data={"grant_type": "authorization_code", "code": code, "redirect_uri": GOES_TO,
+              "code_verifier": VERIFIER, "client_id": APP_ID},
+    )  # fmt: skip
+    granted = exchange.get_json()
+    seen["granted"] = [exchange.status_code, granted.get("scope")]
+    access = granted.get("access_token", "")
+    seen["hello"] = _rpc(client, access, "initialize").get("result")
+    listed = _rpc(client, access, "tools/list").get("result", {}).get("tools", [])
+    seen["listed"] = {tool["name"]: tool.get("annotations", {}) for tool in listed}
+    seen["refused"] = {
+        name: _rpc(client, access, "tools/call", name=name, arguments={}).get("error")
+        for name in ("place_order", "cancel_all_orders", "analyzer_toggle", "send_telegram_alert",
+                     "get_instruments", "no_such_tool")
+    }  # fmt: skip
+    return seen
+
+
 def main(argv: list[str]) -> int:
     report_path = Path(argv[1])
     g5_probe.refuse_unless_isolated(Path.cwd().resolve())
@@ -142,6 +233,7 @@ def main(argv: list[str]) -> int:
         }
         if name == "locked":
             report[name]["cutoff"] = cutoff_on_the_real_transport(app)
+            report[name]["consent"] = consent_on_the_real_app(app)
             from utils.mcp_tool_registry import _load_mcpserver_module
 
             mcpserver = _load_mcpserver_module()
