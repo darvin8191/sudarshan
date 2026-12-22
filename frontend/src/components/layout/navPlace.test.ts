@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { getPageTitle } from '@/hooks/usePageTitle'
+import { BRAND } from '@/sudarshan/brand'
 import { pageHeading } from './navPlace'
 
 // The titles and trails the top bar shows. Written out rather than read from
@@ -53,13 +54,13 @@ describe('pageHeading', () => {
   })
 
   it.each([
-    ['/telegram', 'Telegram Bot', ['Alerts']],
-    ['/telegram/config', 'Bot Configuration', ['Alerts', 'Telegram Bot']],
-    ['/telegram/users', 'Telegram Users', ['Alerts', 'Telegram Bot']],
-    ['/telegram/analytics', 'Bot Analytics', ['Alerts', 'Telegram Bot']],
-    ['/whatsapp', 'WhatsApp Bot', ['Alerts']],
-    ['/slack', 'Slack alerts', ['Alerts']],
-    ['/discord', 'Discord alerts', ['Alerts']],
+    ['/telegram', 'Telegram Bot', ['Order alerts']],
+    ['/telegram/config', 'Bot Configuration', ['Order alerts', 'Telegram Bot']],
+    ['/telegram/users', 'Telegram Users', ['Order alerts', 'Telegram Bot']],
+    ['/telegram/analytics', 'Bot Analytics', ['Order alerts', 'Telegram Bot']],
+    ['/whatsapp', 'WhatsApp Bot', ['Order alerts']],
+    ['/slack', 'Slack alerts', ['Order alerts']],
+    ['/discord', 'Discord alerts', ['Order alerts']],
     ['/analyzer', 'Sandbox Request Monitor', ['Logs']],
     ['/health', 'System Health Monitor', ['Logs']],
     ['/search/token', 'Symbol Search', ['Data']],
@@ -151,7 +152,7 @@ describe('pageHeading', () => {
     ['/tradingview', 'TradingView Configuration'],
     ['/portfolio-backtester', 'Portfolio Backtester'],
     ['/portfolio-backtester/results', 'Backtest Report'],
-    ['/portfolio', 'OpenAlgo'],
+    ['/portfolio', 'Portfolio'], // SUDARSHAN's own page
     ['/sip-backtester', 'SIP Backtester'],
     ['/sip-backtester/results', 'SIP Backtester'],
     ['/portfolio-analyzer', 'Portfolio Analyzer'],
@@ -218,7 +219,7 @@ describe('pageHeading', () => {
     ['/telegram/users', 'Telegram Users'],
     ['/telegram/analytics', 'Bot Analytics'],
     ['/whatsapp', 'WhatsApp Bot'],
-    ['/alerts', 'Alerts'],
+    ['/alerts', 'Order alerts'], // SUDARSHAN
     ['/slack', 'Slack alerts'],
     ['/discord', 'Discord alerts'],
     ['/logs', 'Logs & Monitoring'],
@@ -248,7 +249,8 @@ describe('pageHeading', () => {
     ['/flow/editor/3', 'Flow Editor'],
     ['/no-such-page', 'OpenAlgo'],
   ])('gives %s the bar title %s', (pathname, title) => {
-    expect(pageHeading(pathname).title).toBe(title)
+    // SUDARSHAN: this product's name where upstream's says OpenAlgo.
+    expect(pageHeading(pathname).title).toBe(title === 'OpenAlgo' ? BRAND.full : title)
   })
 })
 
@@ -262,17 +264,17 @@ describe('getPageTitle', () => {
     expect(pageHeading('/python/7/schedule').title).toBe('Edit Schedule')
   })
 
-  it('leaves the tab of a page only the bar names as plain OpenAlgo', () => {
-    expect(getPageTitle('/admin/remote-mcp')).toBe('OpenAlgo')
+  it('leaves the tab of a page only the bar names as the plain product name', () => {
+    expect(getPageTitle('/admin/remote-mcp')).toBe(BRAND.full)
     expect(pageHeading('/admin/remote-mcp').title).toBe('Remote MCP')
-    expect(getPageTitle('/agent/config/models')).toBe('OpenAlgo')
+    expect(getPageTitle('/agent/config/models')).toBe(BRAND.full)
     expect(pageHeading('/agent/config/models').title).toBe('Agent settings')
   })
 
-  it('leaves the tab of a page the map does not name as plain OpenAlgo', () => {
-    // The top bar takes these from the navigation; the tab stays plain OpenAlgo.
+  it('leaves the tab of a page the map does not name as the plain product name', () => {
+    // The top bar takes these from the navigation; the tab stays the plain name.
     for (const pathname of ['/devices', '/alerts', '/trading', '/agent', '/arbitrage']) {
-      expect(getPageTitle(pathname), pathname).toBe('OpenAlgo')
+      expect(getPageTitle(pathname), pathname).toBe(BRAND.full)
     }
   })
 })

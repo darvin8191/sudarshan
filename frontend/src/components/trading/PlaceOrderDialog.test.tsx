@@ -600,7 +600,7 @@ describe('PlaceOrderDialog on a phone', () => {
       const group = screen.getByText(side).parentElement
       expect(classes(group)).toContain('whitespace-nowrap')
       expect(classes(group)).not.toContain('flex-wrap')
-      expect(classes(group?.parentElement)).toContain('flex-wrap')
+      expect(classes(group?.parentElement)).toContain('max-md:flex-wrap')
     }
     expect(screen.queryByText('|')).toBeNull()
     for (const name of ['Place BUY Order', 'Cancel'])

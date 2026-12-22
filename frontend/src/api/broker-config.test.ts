@@ -88,7 +88,7 @@ describe('brokerConfigApi', () => {
     expect(error).toBeInstanceOf(BrokerConfigError)
     expect(error).toMatchObject({
       status: 200,
-      message: 'OpenAlgo sent an answer this page could not read. Reload the page and try again.',
+      message: 'SUDARSHAN sent an answer this page could not read. Reload the page and try again.',
     })
   })
 })

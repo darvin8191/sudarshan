@@ -1,6 +1,7 @@
 import { render } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it } from 'vitest'
+import { BRAND } from '@/sudarshan/brand'
 import { usePageTitle } from './usePageTitle'
 
 function TitledPage() {
@@ -139,6 +140,11 @@ describe('usePageTitle', () => {
     ['/historify/charts/RELIANCE', 'Historify Charts | OpenAlgo'],
     ['/flow/editor/3', 'Flow Editor | OpenAlgo'],
     ['/no-such-page', 'OpenAlgo'],
+    // SUDARSHAN's own pages.
+    ['/watchlist', 'Watchlist | OpenAlgo'],
+    ['/about', 'About | OpenAlgo'],
+    ['/chart', 'Chart | OpenAlgo'],
+    ['/chart/NSE/RELIANCE', 'Chart | OpenAlgo'],
   ])('titles the tab of %s as %s', (pathname, title) => {
     render(
       <MemoryRouter initialEntries={[pathname]}>
@@ -146,6 +152,7 @@ describe('usePageTitle', () => {
       </MemoryRouter>
     )
 
-    expect(document.title).toBe(title)
+    // SUDARSHAN: the tab carries this product's name where upstream's says OpenAlgo.
+    expect(document.title).toBe(title.replace(/OpenAlgo$/, BRAND.full))
   })
 })

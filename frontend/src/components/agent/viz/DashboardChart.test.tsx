@@ -69,7 +69,7 @@ describe('a data view draws its marks in the dashboard library palette', () => {
   it.each([
     ['light', 'light', 'live'],
     ['dark', 'dark', 'live'],
-    ['dark', 'light', 'analyzer'],
+    ['light', 'light', 'analyzer'], // SUDARSHAN: Analyze mode is the light page
   ] as const)('%s palette, in %s %s mode', (palette, mode, appMode) => {
     useThemeStore.setState({ mode, appMode })
     const reference = referenceVariables(palette)

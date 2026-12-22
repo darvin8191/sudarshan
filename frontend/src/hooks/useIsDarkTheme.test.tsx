@@ -4,11 +4,12 @@ import { type AppMode, type ThemeMode, useThemeStore } from '@/stores/themeStore
 import { darkVariantSelector } from '@/test/darkVariant'
 import { useIsDarkTheme } from './useIsDarkTheme'
 
+// SUDARSHAN: there is one look, light, and Analyze mode is that page with a violet accent.
 const CASES: Array<[ThemeMode, AppMode, boolean]> = [
   ['light', 'live', false],
-  ['dark', 'live', true],
-  ['light', 'analyzer', true],
-  ['dark', 'analyzer', true],
+  ['dark', 'live', false],
+  ['light', 'analyzer', false],
+  ['dark', 'analyzer', false],
 ]
 
 function apply(mode: ThemeMode, appMode: AppMode) {
@@ -42,7 +43,7 @@ describe('useIsDarkTheme', () => {
 })
 
 describe('the dark variant', () => {
-  it('covers Analyzer mode, whose palette is always dark', () => {
-    expect(darkVariantSelector()).toBe('.dark *, .analyzer *')
+  it('leaves Analyze mode light', () => {
+    expect(darkVariantSelector()).toBe('.dark *')
   })
 })

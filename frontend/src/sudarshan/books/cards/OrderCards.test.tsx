@@ -381,7 +381,7 @@ describe('Order book on a phone: the cards', () => {
     renderBook('/orderbook', <OrderBook />)
     await settle()
     expect(screen.getByRole('tab', { name: 'Orders' })).not.toHaveClass('h-12')
-    expect(screen.getByRole('tablist')).toHaveClass('h-10')
+    expect(screen.getByRole('tablist')).toHaveClass('md:h-10')
   })
 
   it('gives the feed line a row of its own, apart from Refresh and Cancel all', async () => {

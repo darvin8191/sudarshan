@@ -38,14 +38,7 @@
  * component would take the whole conversation down with one bad frame.
  */
 
-import type {
-  Bar,
-  Chart,
-  ChartTheme,
-  LogoWatermarkOptions,
-  SeriesApi,
-  SeriesType,
-} from 'openalgo-charts'
+import type { Bar, Chart, ChartTheme, SeriesApi, SeriesType } from 'openalgo-charts'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { useIsDarkTheme } from '@/hooks/useIsDarkTheme'
 import { useCardSnapshots } from '@/lib/agent/cardImage'
@@ -288,18 +281,6 @@ export interface CandleVizProps {
  *     host that supplies its own header.
  *   className: Extra classes on the figure.
  */
-function brandMark(inline: boolean, _isDark: boolean): LogoWatermarkOptions {
-  // The brand mark, through the engine's own branding rather than as a
-  // primitive added on top of it. The engine draws one by default, so a
-  // host that adds its own gets two marks stacked in the corner. This
-  // configures the one that is already there.
-  //
-  // SUDARSHAN (v0.19.0 phone review L4): SUDARSHAN's corner mark, with no
-  // link, as on every chart of the app. Smaller on an inline card, because
-  // a mark sized for a full screen would sit on the candles.
-  return inline ? { ...CHART_BRANDING, height: 15 } : CHART_BRANDING
-}
-
 interface PricePaint {
   chart: Chart
   series: SeriesApi
@@ -405,7 +386,15 @@ export function CandleViz({
         shortcuts: false,
         timeNavigator: false,
         ...(timezone ? { timezone } : {}),
-        branding: brandMark(inline, isDark),
+        // The brand mark, through the engine's own branding rather than as a
+        // primitive added on top of it. The engine draws one by default, so a
+        // host that adds its own gets two marks stacked in the corner. This
+        // configures the one that is already there.
+        //
+        // SUDARSHAN (v0.19.0 phone review L4): SUDARSHAN's corner mark, with no
+        // link, as on every chart of the app. Smaller on an inline card, because
+        // a mark sized for a full screen would sit on the candles.
+        branding: inline ? { ...CHART_BRANDING, height: 15 } : CHART_BRANDING,
       })
       instance = created
       // The component can unmount inside the awaits above, in which case the

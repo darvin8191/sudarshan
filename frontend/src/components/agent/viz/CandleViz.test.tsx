@@ -407,7 +407,8 @@ describe('CandleViz colour by return', () => {
 
   it.each([
     ['dark', { mode: 'dark', appMode: 'live' }, RETURN_COLORS.dark.up],
-    ['the analyzer', { mode: 'light', appMode: 'analyzer' }, RETURN_COLORS.dark.up],
+    // SUDARSHAN: Analyze mode is the light page.
+    ['the analyzer', { mode: 'light', appMode: 'analyzer' }, RETURN_COLORS.light.up],
     ['light', { mode: 'light', appMode: 'live' }, RETURN_COLORS.light.up],
   ] as const)('takes the theme pair in %s', async (_name, theme, up) => {
     useThemeStore.setState(theme)

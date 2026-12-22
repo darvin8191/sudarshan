@@ -37,12 +37,13 @@ describe('the return rule', () => {
     expect(returnStyle('bar', 'down', 100, true)).toBeNull()
   })
 
-  it('takes its colours from the chart theme pair, dark in dark mode and in the analyzer', () => {
+  it('takes its colours from the chart theme pair, dark in dark mode only', () => {
     expect(CANDLE_PAIRS).toBe(RETURN_COLORS)
     expect(returnColors(isDarkTheme({ mode: 'light', appMode: 'live' }))).toBe(CANDLE_PAIRS.light)
     expect(returnColors(isDarkTheme({ mode: 'dark', appMode: 'live' }))).toBe(CANDLE_PAIRS.dark)
+    // SUDARSHAN: Analyze mode is the light page with a violet accent.
     expect(returnColors(isDarkTheme({ mode: 'light', appMode: 'analyzer' }))).toBe(
-      CANDLE_PAIRS.dark
+      CANDLE_PAIRS.light
     )
   })
 

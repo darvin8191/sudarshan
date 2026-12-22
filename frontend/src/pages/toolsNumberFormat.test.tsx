@@ -331,12 +331,13 @@ describe('IV Smile', () => {
 })
 
 describe('OI Range', () => {
-  it('writes the badges grouped and the update time with its date in IST', async () => {
+  it('writes the badges grouped and the time of the reading', async () => {
     const { default: OIRange } = await import('./OIRange')
     render(<OIRange />)
     expect(await screen.findByText('Spot: 25,752.80')).toBeInTheDocument()
     expect(screen.getByText('ATM: 25,750')).toBeInTheDocument()
-    expect(screen.getByText('Last updated: 07 Dec 2026, 10:15 IST')).toBeInTheDocument()
+    // SUDARSHAN (M11.5, T6): when the figures were read stands beside the timer switch.
+    expect(screen.getByText(/^Updated 10:15/)).toBeInTheDocument()
     await waitFor(() => expect(titleOf(lastPlot())).toContain('(25,700 - 25,800)'))
   })
 })

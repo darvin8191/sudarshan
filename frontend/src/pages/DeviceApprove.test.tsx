@@ -280,7 +280,7 @@ describe('the login page returns to the approval page', () => {
   async function signInWithPassword() {
     fireEvent.change(await screen.findByLabelText('Username'), { target: { value: 'trader' } })
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'secret' } })
-    fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
+    fireEvent.click(screen.getByRole('button', { name: /^login$/i })) // SUDARSHAN's own login page
   }
 
   it('after the password', async () => {

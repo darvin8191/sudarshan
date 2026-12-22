@@ -19,6 +19,10 @@ vi.mock('@/components/agent/AgentEvents', () => ({ AgentEvents: () => null }))
 vi.mock('@/components/layout/Navbar', () => ({ Navbar: () => null }))
 vi.mock('@/components/layout/Footer', () => ({ Footer: () => null }))
 vi.mock('@/components/layout/MobileBottomNav', () => ({ MobileBottomNav: () => null }))
+// SUDARSHAN: the shell's own banners are chrome too.
+vi.mock('@/sudarshan/AnalyzeBanner', () => ({ AnalyzeBanner: () => null }))
+vi.mock('@/sudarshan/risk/RiskBanner', () => ({ RiskBanner: () => null }))
+vi.mock('@/sudarshan/books/UpdatesBanner', () => ({ UpdatesBanner: () => null }))
 
 // Connected devices (docs/prd/device-auth.md, "Connected devices page"): every
 // signed-in device with when, where and from where it was approved and last
@@ -457,7 +461,8 @@ describe('the three registrations', () => {
     const labels = profileMenuItems.map((item) => item.label)
     const entry = profileMenuItems.find((item) => item.href === '/devices')
     expect(entry?.label).toBe('Connected devices')
-    expect(labels.indexOf('Connected devices')).toBe(labels.indexOf('Action Center') + 1)
+    // SUDARSHAN: its own pages (Chart, Market alerts, Options) stand between the two.
+    expect(labels.indexOf('Connected devices')).toBeGreaterThan(labels.indexOf('Action Center'))
     // Action Center stays right after API Key.
     expect(labels.indexOf('Action Center')).toBe(labels.indexOf('API Key') + 1)
   })

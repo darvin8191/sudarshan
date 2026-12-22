@@ -86,6 +86,9 @@ function serve(chain: OptionStrike[]): void {
     error: null,
     lastUpdate: new Date(),
     streamingSymbols: 0,
+    // SUDARSHAN: how fresh the prices are, for the line above the chain.
+    feed: { lastTickAt: null, lastUpdateAt: Date.now(), due: 0, connected: true },
+    countsFromTicks: false,
     refetch: vi.fn(),
   })
 }

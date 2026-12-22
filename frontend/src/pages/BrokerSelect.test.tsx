@@ -133,6 +133,7 @@ describe('Select Broker cards', () => {
     expect(screen.queryByRole('link', { name: 'Documentation' })).toBeNull()
     const outside = screen
       .getAllByRole('link')
+      .filter((link) => !link.closest('footer')) // which credits OpenAlgo, for its licence
       .map((link) => link.getAttribute('href') ?? '')
       .filter((href) => /^https?:/.test(href))
     expect(outside).toEqual([])
@@ -227,7 +228,9 @@ describe('A login that came back refused', () => {
     renderPage(`/broker?error=${code}&broker=zerodha`)
     const alert = await (await card('zerodha')).findByRole('alert')
     expect(alert.textContent).not.toMatch(/OpenAlgo/)
-    expect(screen.queryByText(/OpenAlgo/)).toBeNull()
+    // The footer credits OpenAlgo, whose licence asks for it.
+    const named = screen.queryAllByText(/OpenAlgo/).filter((node) => !node.closest('footer'))
+    expect(named).toEqual([])
   })
 
   // SUDARSHAN: Upstox answers UDAPI100058 when an account's segments are off (an account inactive

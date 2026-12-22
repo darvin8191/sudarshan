@@ -882,12 +882,10 @@ describe('chart setup saves follow configuration changes only', () => {
     await user.keyboard('{Escape}')
     expect(showToast.info).not.toHaveBeenCalled()
     expect(showToast.error).not.toHaveBeenCalled()
-    // The four names the toolbar pins stay as they are.
+    // The names the toolbar pins stay as they are. SUDARSHAN is light only: no light and dark switch.
     expect(screen.getByRole('link', { name: 'Dashboard' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Switch to Analyze mode' })).toBeInTheDocument()
-    expect(
-      screen.getByRole('button', { name: /^Switch to (dark|light) mode$/ })
-    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Switch to (dark|light) mode$/ })).toBeNull()
     expect(screen.getByRole('button', { name: 'Open user menu' })).toBeInTheDocument()
     first.unmount()
 

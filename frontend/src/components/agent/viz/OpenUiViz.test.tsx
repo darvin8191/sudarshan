@@ -269,7 +269,7 @@ describe('the theme of a view', () => {
     act(() => useThemeStore.setState({ mode: 'light', appMode: 'analyzer' }))
     const analyzer = themeOf(container)
     const vars = { ...APP.analyzer, ...analyzer.vars }
-    expect(analyzer.mode).toBe('dark')
+    expect(analyzer.mode).toBe('light') // SUDARSHAN: Analyze mode is the light page
     const body = resolve('var(--openui-text-neutral-primary)', vars)
     const card = resolve(viewTokens.canvas, vars)
     expect(card).toBe(APP.analyzer['--card'])

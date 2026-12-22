@@ -44,9 +44,10 @@ describe('PageHeading', () => {
   it('draws every parent in order, each followed by a slash', () => {
     const row = renderAt('/telegram/config')
 
-    expect(row).toHaveTextContent(/^Alerts\/Telegram Bot\/Bot Configuration$/)
+    // SUDARSHAN: "Order alerts", apart from the market alerts.
+    expect(row).toHaveTextContent(/^Order alerts\/Telegram Bot\/Bot Configuration$/)
     expect(slashes(row)).toEqual(['/', '/'])
-    for (const parent of ['Alerts', 'Telegram Bot']) {
+    for (const parent of ['Order alerts', 'Telegram Bot']) {
       expect(screen.getByText(parent)).toHaveClass('truncate')
       expect(screen.getByText(parent).parentElement).toHaveClass(
         'text-sm',

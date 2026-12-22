@@ -298,7 +298,8 @@ export function PnLTab({ legs, fnoExchange, fallbackPrices, formatCurrency }: Pn
           )}
           {streamingState === 'connecting' && (
             <span className={FEED_TAG}>
-              <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-text-3" />
+              {/* SUDARSHAN: a still dot; the word says it. */}
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-text-3" />
               Connecting
             </span>
           )}

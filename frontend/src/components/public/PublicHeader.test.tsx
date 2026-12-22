@@ -49,21 +49,11 @@ describe('PublicHeader', () => {
     expect(screen.queryByRole('link', { name: 'Varsity' })).not.toBeInTheDocument()
   })
 
-  it('switches light and dark in Live mode', async () => {
-    const user = userEvent.setup()
+  // SUDARSHAN is light only.
+  it('has no light and dark switch', () => {
     renderHeader('home')
 
-    await user.click(screen.getByRole('button', { name: 'Switch to dark mode' }))
-
-    expect(useThemeStore.getState().mode).toBe('dark')
-    expect(screen.getByRole('button', { name: 'Switch to light mode' })).toBeEnabled()
-  })
-
-  it('locks the light and dark switch in Analyze mode, where it never applied', () => {
-    useThemeStore.setState({ mode: 'dark', appMode: 'analyzer' })
-    renderHeader('home')
-
-    expect(screen.getByRole('button', { name: 'Switch to light mode' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: /(dark|light) mode/i })).not.toBeInTheDocument()
   })
 
   it('opens the menu with Download and closes it when a page is chosen', async () => {

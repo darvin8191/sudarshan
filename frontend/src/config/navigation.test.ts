@@ -86,7 +86,7 @@ describe('menu groups', () => {
 describe('Navigation Config', () => {
   describe('navItems', () => {
     it('contains the expected main navigation items', () => {
-      expect(navItems).toHaveLength(10)
+      expect(navItems).toHaveLength(9) // SUDARSHAN: the Agent is in the profile menu
 
       const labels = navItems.map((item) => item.label)
       expect(labels).toContain('Dashboard')

@@ -36,6 +36,7 @@ const PAGE_PARENTS: Record<string, readonly string[]> = {
   '/discord': ['Order alerts'],
   '/analyzer': ['Logs'],
   '/health': ['Logs'],
+  '/chart/test': [], // SUDARSHAN: not a page under the phone chart (/chart)
 }
 
 const DYNAMIC_PARENTS: Array<{ pattern: RegExp; parents: readonly string[] }> = [

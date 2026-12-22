@@ -360,7 +360,7 @@ describe('Broker Configuration', () => {
     const plan = await screen.findByLabelText('API plan')
     expect(plan).toHaveValue('standard')
     expect(screen.getByTestId('rate-plan-hint')).toHaveTextContent(
-      'Market data: 5 requests a second. OpenAlgo paces Fyers requests to stay within these limits.'
+      'Market data: 5 requests a second. SUDARSHAN paces Fyers requests to stay within these limits.'
     )
     fireEvent.change(plan, { target: { value: 'prime' } })
     expect(
@@ -557,6 +557,13 @@ describe('Broker Configuration confirmations, in their first 500 ms', () => {
 })
 
 describe('Broker Configuration speaks as SUDARSHAN (v0.19.0 phone review L6)', () => {
+  /** The page's words, without the footer: it credits OpenAlgo, whose licence asks for it. */
+  const words = () =>
+    (document.body.textContent ?? '').replace(
+      document.querySelector('footer')?.textContent ?? '',
+      ''
+    )
+
   it('carries the lockup, and no sentence on it names OpenAlgo', async () => {
     serve()
     list.brokers[0].fields[0] = {
@@ -570,7 +577,7 @@ describe('Broker Configuration speaks as SUDARSHAN (v0.19.0 phone review L6)', (
     )
     expect(screen.getByText('SUDARSHAN sends it with every login, as OpenAlgo Desktop does.'))
     expect(screen.getByRole('img', { name: 'सुदर्शन' })).toBeInTheDocument()
-    expect(document.body.textContent?.replaceAll('OpenAlgo Desktop', '')).not.toMatch(/OpenAlgo/)
+    expect(words().replaceAll('OpenAlgo Desktop', '')).not.toMatch(/OpenAlgo/)
   })
 
   it("says so in a form broker's banner", async () => {
@@ -590,6 +597,6 @@ describe('Broker Configuration speaks as SUDARSHAN (v0.19.0 phone review L6)', (
     expect(
       await screen.findByText(/SUDARSHAN stops placing stop-loss and target exits for Fyers/)
     ).toBeInTheDocument()
-    expect(document.body.textContent).not.toMatch(/OpenAlgo/)
+    expect(words()).not.toMatch(/OpenAlgo/)
   })
 })

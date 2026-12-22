@@ -35,7 +35,14 @@ vi.mock('@/stores/authStore', () => ({
   useAuthStore: () => ({ apiKey: 'test-api-key', user: { broker: 'zerodha' } }),
 }))
 
-vi.mock('@/stores/themeStore', () => ({ onModeChange: () => () => {} }))
+vi.mock('@/stores/themeStore', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/themeStore')>()),
+  onModeChange: () => () => {},
+}))
+// SUDARSHAN: the book reads the shell's socket for what the broker pushes.
+vi.mock('@/components/socket/SocketProvider', () => ({
+  useSocketContext: () => ({ socket: null, playAlertSound: () => {} }),
+}))
 vi.mock('@/hooks/useOrderEventRefresh', () => ({ useOrderEventRefresh: () => {} }))
 vi.mock('@/hooks/useSupportedExchanges', () => ({
   useSupportedExchanges: () => ({ isCrypto: false }),

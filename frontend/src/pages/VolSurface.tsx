@@ -69,7 +69,7 @@ export default function VolSurface() {
   const { mode, appMode } = useThemeStore()
   const { toolsFnoExchanges, defaultToolsFnoExchange, defaultUnderlyings } = useSupportedExchanges()
   const isAnalyzer = appMode === 'analyzer'
-  const isDark = mode === 'dark' || isAnalyzer
+  const isDark = mode === 'dark' // SUDARSHAN: Analyze mode is the light page
   // From 768 the IV % bar stands at the right; a phone lays it flat under the
   // surface, so the surface keeps the full width.
   const wide = useMediaQuery(TABLET_UP_QUERY)

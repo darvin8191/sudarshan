@@ -321,7 +321,8 @@ describe('SocketProvider', () => {
     await waitFor(() => {
       for (const event of Object.values(AGENT_EVENTS)) expect(socket.listenerCount(event)).toBe(1)
     })
-    expect(socket.listenerCount('connect')).toBe(1)
+    // SUDARSHAN: the shell's banners (kill switch, updates) hear a reconnect as well.
+    expect(socket.listenerCount('connect')).toBeGreaterThanOrEqual(1)
   })
 
   it('never has two connections open at once when the trader moves between pages', async () => {

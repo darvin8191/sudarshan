@@ -176,7 +176,7 @@
   --line: var(--border-subtle);
   --line-strong: oklch(0.837 0.016 257.2); /* #C3CAD4 a stronger divider, decorative */
   --edge: var(--border-strong); /* the edge of a control, seen outdoors */
-  --grid: oklch(0.935 0.005 236.5); /* #E7EAEC row rules on white, the chart's grid on the page */
+  --grid: oklch(0.935 0.005 236.5); /* #E6EAEC row rules on white, the chart's grid on the page */
   --text-2: var(--text-secondary);
   --text-3: var(--text-tertiary);
   /* Upstream's one primary action and its solid badges are ink; here they are the brand, as

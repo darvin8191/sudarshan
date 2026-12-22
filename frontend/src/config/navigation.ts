@@ -79,7 +79,6 @@ export const navItems: NavItem[] = [
     collapseBelow: 'lg',
     group: 'Trade',
   },
-  { href: '/agent', label: 'Agent', icon: Bot, collapseBelow: 'xl', group: 'System' },
   { href: '/platforms', label: 'Platforms', icon: Layers, collapseBelow: 'xl', group: 'Automate' },
   { href: '/strategy', label: 'Strategies', icon: Boxes, collapseBelow: 'xl', group: 'Trade' },
   { href: '/logs', label: 'Logs', icon: FileBarChart, collapseBelow: 'xl', group: 'System' },
@@ -117,6 +116,9 @@ export const profileMenuItems: NavItem[] = [
   // SUDARSHAN M11.1: the option chain on the phone. Under Trade it follows Chart; it sits after
   // Market alerts here because Market alerts is pinned right after Chart.
   { href: '/options', label: 'Options', icon: Layers3, group: 'Trade' },
+  // SUDARSHAN: upstream's bar has the Agent; here it stays in this menu, since it is left as it
+  // ships, not set up. Its settings are reached from its own page.
+  { href: '/agent', label: 'Agent', icon: Bot, group: 'System' },
   // Phones and TVs signed in with a code; opens before a broker login.
   { href: '/devices', label: 'Connected devices', icon: MonitorSmartphone, group: 'System' },
   { href: '/master-contract', label: 'Master Contract', icon: FileStack, group: 'System' },

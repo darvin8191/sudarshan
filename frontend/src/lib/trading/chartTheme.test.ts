@@ -89,9 +89,10 @@ describe('mutedTradeColors', () => {
  * was asked for it, which names the token each part of the theme reads.
  */
 describe('the chart theme reads the colour tokens', () => {
-  it('takes its accent from the brand, never from the primary button colour', () => {
-    expect(buildChartTheme('dark', 'live').lineColor).toBe('var(--brand)')
-    expect(buildChartTheme('dark', 'analyzer').lineColor).toBe('var(--brand)')
+  it('takes its accent from the look, which changes with the mode', () => {
+    // SUDARSHAN: --primary is the accent, blue in Live and violet in Analyze mode (theme.css).
+    expect(buildChartTheme('dark', 'live').lineColor).toBe('var(--primary)')
+    expect(buildChartTheme('dark', 'analyzer').lineColor).toBe('var(--primary)')
   })
 
   it('draws the grid in the grid token', () => {

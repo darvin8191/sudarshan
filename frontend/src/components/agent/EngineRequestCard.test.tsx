@@ -420,16 +420,15 @@ describe('the engine request card in Analyzer mode', () => {
     theme.appMode = 'live'
   })
 
-  it('takes its dark colours, since the Analyzer page is dark', () => {
+  // SUDARSHAN: Analyze mode is the light page with a violet accent.
+  it('keeps its light colours, since the Analyze page is light', () => {
     theme.appMode = 'analyzer'
     document.documentElement.classList.add('analyzer')
     const waiting = renderSave()
     const card = waiting.parentElement as HTMLElement
 
-    expect(card.className).toContain('dark:bg-amber-950/40')
-    expect(waiting.className).toContain('dark:text-amber-200')
-    expect(card.matches(darkVariantSelector())).toBe(true)
-    expect(waiting.matches(darkVariantSelector())).toBe(true)
+    expect(card.matches(darkVariantSelector())).toBe(false)
+    expect(waiting.matches(darkVariantSelector())).toBe(false)
   })
 
   it('keeps its light colours on a light page', () => {

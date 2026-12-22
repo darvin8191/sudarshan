@@ -60,7 +60,7 @@ describe('BacktestCard', () => {
   it.each([
     ['light', 'live', CANDLE_PAIRS.light],
     ['dark', 'live', CANDLE_PAIRS.dark],
-    ['light', 'analyzer', CANDLE_PAIRS.dark],
+    ['light', 'analyzer', CANDLE_PAIRS.light], // SUDARSHAN: Analyze mode is the light page
   ] as const)('colours each year by its sign with the chart theme in %s %s mode', (mode, appMode, pair) => {
     act(() => useThemeStore.setState({ mode, appMode }))
     render(<BacktestCard spec={BACKTEST_SPEC} />)

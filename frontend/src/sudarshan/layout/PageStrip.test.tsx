@@ -22,7 +22,7 @@ describe('the title strip over an OpenAlgo page', () => {
   it('says where a sub-page belongs', () => {
     at('/telegram/config')
     expect(screen.getByText('Bot Configuration')).toBeInTheDocument()
-    expect(screen.getByText('Alerts / Telegram Bot')).toBeInTheDocument()
+    expect(screen.getByText('Order alerts / Telegram Bot')).toBeInTheDocument()
   })
 
   it("draws nothing over SUDARSHAN's own pages, which write their title", () => {
