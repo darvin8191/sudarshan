@@ -141,9 +141,13 @@ describe('while the setting is off', () => {
     expect(screen.getByRole('region', { name: 'Server watch' })).toBeTruthy()
   })
 
-  it('offers nothing on a position that is closed', () => {
+  it.each([
+    ['closed', { quantity: 0 }],
+    ['a commodity', { exchange: 'MCX' }],
+    ['margin funded', { exchange: 'NSE', product: 'MTF' }],
+  ])('offers nothing on a position it cannot watch: %s', (_name, more) => {
     server({})
-    show({ position: { ...POSITION, quantity: 0 } as Position })
+    show({ position: { ...POSITION, ...more } as Position })
     expect(screen.queryByRole('region', { name: 'Server watch' })).toBeNull()
   })
 })

@@ -62,6 +62,11 @@ TELL_AFTER_S = 20.0
 TELL_GAP_S = 300.0
 #: An exit still open this long after it was sent is told (L11).
 WORKING_AFTER_S = 30.0
+#: An exit OpenAlgo has not answered for this long is told, while its answer is waited for (L9).
+NO_ANSWER_S = 15.0
+#: The claim is written before the exit is asked for, but a slow disk holds an exit up for no
+#: longer than this (R7): the claim in memory and OpenAlgo's own hold the position meanwhile.
+CLAIM_WRITE_S = 1.0
 #: An exit that may have gone is not read as "ended without a fill" before this: Upstox's order
 #: book can be a moment behind its own answer. OpenAlgo's own hold on it lasts longer (150 s).
 MAYBE_AT_LEAST_MS = 10_000
@@ -132,6 +137,7 @@ class Watched:
     refused_told: float | None = None  # the last
     told: dict[str, float] = field(default_factory=dict)  # what was told, and when
     task: asyncio.Task | None = None
+    asked_at: float = 0.0  # when the exit on its way was asked for
     saved_at: float = 0.0
     dirty: bool = False
     cannot: str | None = None  # why it is not being watched now, and since when
@@ -348,14 +354,15 @@ class Engine:
         r.state, r.note = c.EXITING, None
         r.version += 1
         w.epoch += 1
+        w.asked_at = self.mono()
         self.stats["exits"] += 1
         w.task = self._spawn(self._exit(w, r.claim), f"exit {r.id}")
 
     async def _exit(self, w: Watched, claim: Claim) -> None:
         """Write the claim, ask OpenAlgo once, act on its answer."""
         try:
-            await self._save(w)
-        except StoreError:
+            await asyncio.wait_for(asyncio.shield(self._save(w)), CLAIM_WRITE_S)
+        except (StoreError, TimeoutError):
             # R7: a stop not sent does more harm than a line not written; the claim in memory
             # holds the position, and OpenAlgo sizes the exit from fresh books.
             self.tell(self._told(w).not_recorded())
@@ -373,6 +380,9 @@ class Engine:
         if out in (c.SENT, c.UNCONFIRMED):
             claim.state = SENT if out == c.SENT else MAYBE
             claim.quantity = c.whole(answer.get("quantity")) or claim.quantity
+            # What the books held just before it went: more than the record knew when more was
+            # bought a moment ago, and the rest then goes as the next part (L14).
+            claim.held = c.whole(answer.get("held")) or claim.held
             w.looks, w.look_at = 0, self.mono() + AFTER_EXIT_S[0]
             told = self._told(w)
             if out == c.SENT:
@@ -726,6 +736,11 @@ class Engine:
         r, s = w.record, w.session
         if w.dirty and now - w.saved_at >= SAVE_EVERY_S:
             self._save(w)
+        claim = r.claim
+        if claim is not None and claim.state == ASKED and now - w.asked_at >= NO_ANSWER_S:
+            if self._once(w, "no_answer", SAME_AGAIN_S):
+                self._say(w, "The exit was asked for, and no answer has come yet. Check Orders.")
+                self.tell(self._told(w).no_answer_yet(claim.leg, claim.level, claim.price))
         if s is None:
             return  # the first look brings it
         if s.on(now_ms):

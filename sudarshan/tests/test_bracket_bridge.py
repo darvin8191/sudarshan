@@ -258,6 +258,13 @@ def test_a_position_that_is_not_one_is_refused_before_anything_is_read(bridge, w
     assert watch.calls == [] and books.looked == []
 
 
+@pytest.mark.parametrize("wrong", [{"exchange": "MCX"}, {"exchange": "NSE", "product": "MTF"}])
+def test_a_position_it_cannot_watch_is_refused_in_words(bridge, watch, books, wrong):
+    got = send(bridge, "POST", "/watches", {**BODY, **wrong}, as_owner(bridge))
+    assert got.status_code == 400 and error_of(got)["message"] == REFUSALS["not_watchable"]
+    assert books.looked == []
+
+
 def test_a_body_that_is_no_object_or_far_too_big_is_refused(bridge, watch, books):
     headers = as_owner(bridge)
     assert send(bridge, "POST", "/watches", [1, 2], headers).status_code == 400

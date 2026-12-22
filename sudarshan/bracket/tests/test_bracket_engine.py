@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 
 import pytest
 
@@ -393,6 +394,24 @@ def test_l6_a_refusal_beside_his_own_resting_order_says_to_cancel_that_one(world
     run(case())
 
 
+def test_p2_more_bought_in_the_moment_before_the_exit_is_closed_too_and_said_right(world):
+    """The books held 130 when the exit for 65 went: the other lot goes as the next part, and
+    nobody is told that an exit ended without a fill."""
+
+    async def case():
+        w = world()
+        await w.watch(stop=88)
+        w.books.outcomes = [{"outcome": c.SENT, "quantity": 65, "held": 130}]
+        await w.tick(87.0)
+        w.books.held = 65  # the first part filled; the lot bought a moment ago is left
+        w.engine.on_order(c.LIVE, "NFO", CE)
+        await w.pass_time(3)
+        assert [each["quantity"] for each in w.books.exits] == [65, 65] and w.books.held == 0
+        assert not any("NOT sent" in each for each in w.told), w.told
+
+    run(case())
+
+
 def test_l8_a_refused_exit_is_not_tried_while_the_price_is_back(world):
     async def case():
         w = world()
@@ -404,6 +423,24 @@ def test_l8_a_refused_exit_is_not_tried_while_the_price_is_back(world):
         assert len(w.books.exits) == 1
         await w.tick(88.0)
         assert len(w.books.exits) == 2
+
+    run(case())
+
+
+def test_l9_an_exit_without_an_answer_is_told_while_it_is_waited_for(world):
+    async def case():
+        w = world()
+        await w.watch(stop=88)
+        w.books.exit_gate = asyncio.Event()
+        await w.tick(87.0)
+        await w.pass_time(10)
+        assert w.told == []
+        await w.pass_time(30)
+        assert len(w.told) == 1 and "no answer to the exit yet" in w.told[0]
+        assert "Check Orders now" in w.told[0] and w.one["state"] == c.EXITING
+        w.books.exit_gate.set()
+        await w.settle()
+        assert len(w.books.exits) == 1 and "Exit sent" in w.told[1]
 
     run(case())
 
@@ -980,6 +1017,33 @@ def test_r7_a_file_that_cannot_be_written_does_not_hold_the_exit_back(world):
         await w.tick(86.0)
         assert len(w.books.exits) == 1, "sent once, held by the claim in memory"
         assert any("could not write" in each for each in w.told)
+
+    run(case())
+
+
+def test_r7_a_slow_disk_holds_the_exit_back_for_a_moment_only(world, monkeypatch):
+    monkeypatch.setattr(engine_module, "CLAIM_WRITE_S", 0.05)
+
+    async def case():
+        w = world()
+        await w.watch(stop=88)
+        stuck, save = threading.Event(), w.store.save
+
+        def slow(record):
+            stuck.wait(10)
+            save(record)
+
+        w.store.save = slow
+        w.engine.on_price(KEY, 87.0, w.now_ms)
+        for _ in range(200):
+            await asyncio.sleep(0.01)
+            if w.books.exits:
+                break
+        assert len(w.books.exits) == 1 and not stuck.is_set(), "the write is still waiting"
+        stuck.set()
+        await w.settle()
+        assert any("could not write" in each for each in w.told)
+        assert (await w.store.call(w.store.load, 0))[0].claim is not None, "written after all"
 
     run(case())
 

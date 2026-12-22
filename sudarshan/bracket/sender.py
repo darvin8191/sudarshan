@@ -487,7 +487,8 @@ def _exit_live(ask: dict, quantity: int, price: float | None) -> dict[str, Any]:
     if ok:
         named = surface_exits.order_ids(answer)
         logger.info(f"Server watch: exit sent for {symbol} ({side} {sent['quantity']})")
-        return _answer(c.SENT, quantity=sent["quantity"], orders=len(named), logged_in=True)
+        return _answer(c.SENT, quantity=sent["quantity"], held=abs(seen.get("held") or 0),
+                       orders=len(named), logged_in=True)  # fmt: skip
     if surface_exits.held(response, status):
         why = str(response.get("why") or "")
         outcome = _HELD_OUTCOMES.get(why, c.BUSY)
@@ -559,7 +560,7 @@ def _exit_sandbox(ask: dict, quantity: int, price: float | None) -> dict[str, An
             return _answer(c.UNCONFIRMED)
     response = response if isinstance(response, dict) else {}
     if ok and response.get("orderid"):
-        return _answer(c.SENT, quantity=abs(held), orders=1)
+        return _answer(c.SENT, quantity=abs(held), held=abs(held), orders=1)
     if ok:  # the sandbox found the position already closed
         return _answer(c.FLAT, held=0)
     if isinstance(status, int) and 400 <= status < 500:

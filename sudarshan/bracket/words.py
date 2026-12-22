@@ -61,8 +61,8 @@ REFUSALS = {
     "nothing was set. Try again in a minute.",
     "no_login": "SUDARSHAN is not logged in to Upstox, so the position could not be read. Log in, "
     "then set it again.",
-    "not_watchable": "The server cannot watch this one: only shares, futures and options of NSE and "
-    "BSE.",
+    "not_watchable": "The server cannot watch this one. It watches intraday and delivery shares, and "
+    "futures and options, of NSE and BSE.",
     "stopped": "This contract has stopped trading, so there is nothing left to watch.",
     "hours": "This contract's trading hours are not known yet. Try again in a minute.",
     "contract": "This contract is not in today's instrument list yet. Try again in a few minutes.",
@@ -231,6 +231,14 @@ class Told:
             f"{self._head('exit NOT confirmed')}\n{self._due(leg, level, price)} The exit may have "
             "reached Upstox, but no answer came. The server sends nothing more until your orders "
             "show what became of it. Check Orders now."
+        )
+
+    def no_answer_yet(self, leg: str, level: float, price: float) -> str:
+        return (
+            f"{self._head('no answer to the exit yet')}\n{self._due(leg, level, price)} The exit "
+            "was asked for, but SUDARSHAN's main app has not answered. The server waits for it and "
+            "sends nothing more meanwhile. Check Orders now, and close the position in the Upstox "
+            "app if no exit is there."
         )
 
     def own_order(self, leg: str, level: float, price: float, said: str) -> str:

@@ -243,7 +243,11 @@ def _forward(op: str, cls: str, **args):
 
 # -- reading what the owner sent -------------------------------------------------------------------
 class _Unreadable(Exception):
-    pass
+    """What was sent cannot be read; ``word`` is the sentence for the owner (words.REFUSALS)."""
+
+    def __init__(self, word: str = "bad_request"):
+        super().__init__(word)
+        self.word = word
 
 
 def _json_body() -> dict:
@@ -261,12 +265,10 @@ def _position_in(body: dict, *, side: bool = False) -> dict:
     exchange, symbol, product = (
         str(body.get(name) or "").strip().upper() for name in ("exchange", "symbol", "product")
     )
-    if (
-        exchange not in contract.EXCHANGES
-        or product not in PRODUCTS_OF[exchange]
-        or not SYMBOL.fullmatch(symbol)
-    ):
+    if not SYMBOL.fullmatch(symbol):
         raise _Unreadable()
+    if product not in PRODUCTS_OF.get(exchange, ()):
+        raise _Unreadable("not_watchable")  # a commodity, currency, or margin funded position
     found = {"exchange": exchange, "symbol": symbol, "product": product}
     if side:
         if body.get("side") not in (contract.LONG, contract.SHORT):
@@ -318,8 +320,8 @@ def watch():
     try:
         body = _json_body()
         position = _position_in(body)
-    except _Unreadable:
-        return _error("bad_request")
+    except _Unreadable as unread:
+        return _error("bad_request", REFUSALS[unread.word])
     book = body.get("book")
     if book not in contract.BOOKS:
         return _error("bad_request")
@@ -338,8 +340,8 @@ def change(ident: int):
     try:
         body = _json_body()
         position = _position_in(body)
-    except _Unreadable:
-        return _error("bad_request")
+    except _Unreadable as unread:
+        return _error("bad_request", REFUSALS[unread.word])
     book = body.get("book")
     if book not in contract.BOOKS or contract.whole(body.get("version")) is None:
         return _error("bad_request")

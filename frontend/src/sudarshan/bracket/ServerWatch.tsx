@@ -34,9 +34,18 @@ interface Props {
  */
 export function ServerWatch(props: Props) {
   const stage = useWatchStage()
-  if (!covers(stage, props.sandbox) || !Number(props.position.quantity)) return null
+  const { exchange, product, quantity } = props.position
+  if (!covers(stage, props.sandbox) || !Number(quantity) || !watchable(exchange, product)) {
+    return null
+  }
   return <Panel {...props} />
 }
+
+/** Shares held for the day or bought for delivery, and futures and options, of NSE and BSE. */
+const watchable = (exchange: string, product: string): boolean =>
+  exchange === 'NSE' || exchange === 'BSE'
+    ? product === 'MIS' || product === 'CNC'
+    : (exchange === 'NFO' || exchange === 'BFO') && (product === 'MIS' || product === 'NRML')
 
 const NOTE = 'text-[0.8125rem] leading-snug font-medium text-[color:var(--text-secondary)]'
 

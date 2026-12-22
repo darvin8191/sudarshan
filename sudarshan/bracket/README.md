@@ -141,7 +141,7 @@ fails when a row has none or a test names no row.
 | L6 | The owner's own stop order rests beside it, its trigger not reached | The exit goes; his order is named as still working ("cancel it in Orders") |
 | L7 | The owner's own stop or target is reached or triggered too | His order is the exit: nothing is sent beside it; if it does not fill, he is told what to do |
 | L8 | Upstox refuses the exit | The claim is released, he is told Upstox's words and what to do; tried again (B5) while the price is past the level |
-| L9 | No answer, or one that cannot be confirmed | The claim is kept, nothing is sent again until the books settle it; he is told to check Orders |
+| L9 | No answer, or one that cannot be confirmed | Told after 15 seconds without an answer. The claim is kept, nothing is sent again until the books settle it; he is told to check Orders |
 | L10 | The exit fills in part | Never a second order while the first works; when it ends, the rest is watched again |
 | L11 | The exit rests at its protected price | Waits; after 30 seconds he is told it is still working and where to change it |
 | L12 | The trail moves the stop | Only tighter, from the best price since the watch was set; shown on the sheet, kept across a restart |
@@ -195,7 +195,7 @@ to do instead: set a stop order at Upstox, or exit from the Upstox app.
 | R4 | A restart while watching | Read back from the file; the books are read before the first tick is judged |
 | R5 | A restart after the claim was written and before the answer | Treated as "may have gone" (L9): the books settle it, never a blind repeat |
 | R6 | A restart after a refusal | Watching again |
-| R7 | The file cannot be written when a level is reached | The exit still goes, held by the claim in memory; he is told the server could not record it |
+| R7 | The file cannot be written when a level is reached, or takes longer than a second | The exit still goes, held by the claim in memory; he is told the server could not record it |
 | R8 | The file was written by a newer release, or will not open | The service stays up, watches nothing and says so |
 
 ## Switching it on, and what the owner checks
