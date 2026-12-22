@@ -12,6 +12,7 @@ import re
 import pytest
 
 from sudarshan.guard import band, flag, rules, size, witness, words
+from sudarshan.guard.schema import LIVE_FIELDS
 
 POSITION = ("NFO", "NIFTY27OCT2625900CE", "MIS")
 SINCE = "10:42"
@@ -141,7 +142,11 @@ def daily_sentences() -> list[str]:
             words.daily_lock_told(-4125.5, 4000.0, pipe),
             words.daily_not_checked(pipe),
         ]
-    out += [words.daily_loosened_told(4000.0, after) for after in (6000.0, None)]
+    out += [
+        words.daily_loosened_told(4000.0, after, pipe)
+        for after in (6000.0, None)
+        for pipe in ("live", "sandbox")
+    ]
     out += [words.sandbox_gtt_refused(name) for name in ("SBIN", "NIFTY 25900 CE")]
     return out
 
@@ -195,6 +200,8 @@ def kill_switch_sentences() -> list[str]:
     out += [words.ks_preview(c, telegram=t) for c in counts for t in (False, True)]
     out += [words.setting_invalid(name) for name in (*words._SETTING_RANGES, "band_on")]
     out += [words.settings_changed(["band_on", "max_lots_fo"], looser) for looser in (False, True)]
+    out += [words.settings_changed(sorted(LIVE_FIELDS), True)]
+    out += [words.live_incomplete(name) for name in ("band_on", "size_on")]
     out += [
         words.phrase_refused(words.PHRASE_ASKED_KS_ON),
         words.phrase_refused(words.PHRASE_ASKED_KS_EXIT),

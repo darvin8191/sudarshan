@@ -118,7 +118,7 @@ def _day_figure(pipe: str, owner: killswitch.Owner):
     return daily.live_figure(rows)
 
 
-def _daily_status(owner: killswitch.Owner, limit: float | None) -> dict:
+def _daily_status(owner: killswitch.Owner, saved: risk_store.RiskSettings | None) -> dict:
     """The daily loss card: per pipe the guard covers, today's figure as read now (``read_at``,
     never live: Upstox updates its positions about once a minute), whether the F&O session is
     on and when it opens next, the limit's state and the lock. Outside the session the figure
@@ -127,6 +127,7 @@ def _daily_status(owner: killswitch.Owner, limit: float | None) -> dict:
     for pipe in _PIPES:
         if not flag.covers(pipe):
             continue
+        limit = saved.for_pipe(pipe).daily_loss_limit if saved is not None else None
         now = datetime.now(UTC)
         read_at = now
         try:
@@ -229,7 +230,6 @@ def status():
         logger.exception("The risk settings could not be read for the status")
         saved = settings = None
     owner = _session_owner()
-    limit = saved.daily_loss_limit if saved is not None else None
     return jsonify(
         {
             "status": "success",
@@ -241,7 +241,7 @@ def status():
                     **risk_gate.GATE.timing(),
                     "last_problem": risk_gate.GATE.last_problem(),
                 },
-                "daily": _daily_status(owner, limit),
+                "daily": _daily_status(owner, saved),
                 "pacing": _pacing(),
                 "upstox_kill_switch": _upstox_kill_switch(owner),
                 "broker": session.get("broker"),

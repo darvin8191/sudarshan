@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
+from guard_world import both
 
 from sudarshan.guard import band, flag, gate, readers, rules, words
 from sudarshan.guard.store import KillSwitchState
@@ -940,7 +941,7 @@ def test_a_change_or_a_gtt_that_reverses_is_refused_whole(the_gate, book):
 def test_a_reversal_with_nothing_refusing_is_judged_whole_by_the_limits(the_gate, book):
     """Only the kill switch and the day's lock cut a reversal; the price band holds it whole and
     names the exit that fits, which is never held to the band."""
-    the_gate._store.save_settings("owner", band_on=True)
+    the_gate._store.save_settings("owner", **both(band_on=True))
     book.rows = [row(CE, 65)]
     the_gate._read.quote = lambda *args: band.Quote(150.0, 149.9, 150.1)
     upstox = broker()

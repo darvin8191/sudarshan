@@ -11,6 +11,7 @@ from __future__ import annotations
 from sudarshan.books.exit_guard import clock, on_its_way, trader_name
 
 from . import rules, witness
+from .schema import LIVE_FIELDS
 
 RESUME_HOW = "To trade again, resume from Settings > Risk or send /killswitch in Telegram."
 EXITS_GO = "Exits and cancels still go."
@@ -622,7 +623,7 @@ PHRASE_ASKED_KS_OFF = "turn the kill switch off"
 
 
 def phrase_asked_settings(names: list[str]) -> str:
-    listed = ", ".join(_SETTING_LABELS.get(name, name) for name in names)
+    listed = ", ".join(_setting_label(name) for name in names)
     return f"change {listed}"
 
 
@@ -786,15 +787,34 @@ _SETTING_RANGES = {
 }
 
 
+def _setting_label(name: str) -> str:
+    """A setting as the history names it; Live's own say so: "the Live price band"."""
+    live = LIVE_FIELDS.get(name)
+    label = _SETTING_LABELS.get(live or name, name)
+    if live is None:
+        return label
+    return f"the Live {label.removeprefix('the ')}" if label.startswith("the ") else f"Live {label}"
+
+
 def setting_invalid(name: str) -> str:
     """Why one setting cannot be saved."""
     said = _SETTING_RANGES.get(name) or "A switch must be on or off."
     return f"{said} Nothing was saved."
 
 
+def live_incomplete(switch: str) -> str:
+    """Live's price band or order size asked to be on with a number missing."""
+    what = (
+        "all four numbers of the Live price band"
+        if switch == "band_on"
+        else ("both numbers of the Live order size")
+    )
+    return f"Fill in {what} before turning it on. Nothing was saved."
+
+
 def settings_changed(names: list[str], looser: bool) -> str:
     """The audit's line for a change of settings (the phrase itself never)."""
-    listed = ", ".join(_SETTING_LABELS.get(name, name) for name in names)
+    listed = ", ".join(_setting_label(name) for name in names)
     return f"Risk settings changed{', loosened' if looser else ''}: {listed}."
 
 
@@ -873,16 +893,16 @@ def daily_lock_told(loss: float, limit: float, pipe: str) -> str:
     )
 
 
-def daily_loosened_told(before: float, after: float | None) -> str:
-    """Telegram, when the daily limit is loosened (raised or turned off) on a day it has
-    locked."""
+def daily_loosened_told(before: float, after: float | None, pipe: str = "live") -> str:
+    """Telegram, when a daily limit is loosened (raised or turned off) on a day it has locked."""
+    which = "daily loss limit" if pipe == "live" else "sandbox's daily loss limit"
     if after is None:
         return (
-            f"The daily loss limit of {rupees(before)} was turned off after it locked today. "
+            f"The {which} of {rupees(before)} was turned off after it locked today. "
             "Today's lock stays: new orders open again tomorrow."
         )
     return (
-        f"The daily loss limit was raised from {rupees(before)} to {rupees(after)} after it "
+        f"The {which} was raised from {rupees(before)} to {rupees(after)} after it "
         "locked today. Today's lock stays: new orders open again tomorrow, under the new limit."
     )
 

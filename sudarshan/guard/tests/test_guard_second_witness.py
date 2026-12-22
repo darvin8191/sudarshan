@@ -15,6 +15,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
+from guard_world import both
 from test_guard_gate import (  # noqa: F401 - fixtures
     ON,
     TOKENS,
@@ -58,7 +59,7 @@ def _switch_on(the_gate, risk_store):
 
 def _day_locked(the_gate, risk_store):
     the_gate.set_state(KillSwitchState())
-    risk_store.save_settings("owner", daily_loss_limit=4000.0)
+    risk_store.save_settings("owner", **both(daily_loss_limit=4000.0))
     day = daily.day_of(gate.datetime.now(gate.UTC)).isoformat()
     risk_store.lock_day("live", day, -4200.0, 4000.0)
 
@@ -287,7 +288,7 @@ def test_a_kept_list_and_an_unread_order_list_are_corrected_by_the_trades(the_ga
 
 def test_a_limit_s_refusal_in_doubt_adds_the_way_out(the_gate, risk_store, book, now):
     the_gate.set_state(KillSwitchState())
-    risk_store.save_settings("owner", size_on=True, max_lots_fo=1)
+    risk_store.save_settings("owner", **both(size_on=True, max_lots_fo=1))
     book.lot_size = lambda symbol, exchange: 65.0
     _lay_out(book, BY_ID["B8"])
     said = refused_message(broker().place(order("SELL", 130), "token"))

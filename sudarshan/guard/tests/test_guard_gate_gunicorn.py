@@ -38,7 +38,7 @@ APP = textwrap.dedent(
     import os, threading, time
     from datetime import UTC, datetime
     from flask import Flask, jsonify, request
-    from sudarshan.guard import gate, store
+    from sudarshan.guard import gate, schema, store
     from sudarshan.guard.store import KillSwitchState
 
     BOOK = {"rows": []}
@@ -95,7 +95,9 @@ APP = textwrap.dedent(
 
     @app.route("/limits", methods=["POST"])
     def limits():
-        gate.GATE._the_store().save_settings("test", **request.get_json())
+        limits = request.get_json()  # the same for Live: its limits are its own (v0.26.0)
+        own = {f"live_{k}": v for k, v in limits.items() if f"live_{k}" in schema.LIVE_FIELDS}
+        gate.GATE._the_store().save_settings("test", **limits, **own)
         return jsonify(ok=True)
 
     @app.route("/basket", methods=["POST"])

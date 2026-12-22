@@ -1183,7 +1183,7 @@ class Gate:
         """The owner's settings and today's lock for the order's pipe (cached reads). Settings
         that cannot be read leave every guard but the kill switch and a written lock unchecked."""
         try:
-            settings = self._the_store().settings()
+            settings = self._the_store().settings().for_pipe(order.pipe)
         except Exception:
             logger.exception("The risk guard could not read its settings")
             settings = None

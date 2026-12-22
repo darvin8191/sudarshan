@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import json
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -35,6 +35,7 @@ from utils.thread_safe_cache import LockedTTLCache
 
 from .schema import (
     DEFAULTS,
+    LIVE_FIELDS,
     AuditRow,
     DailyLockRow,
     SettingsRow,
@@ -101,6 +102,7 @@ def _clip(value: Any, length: int) -> str | None:
 
 
 _ANY = object()
+LIVE = "live"  # the pipe whose limits are its own (gate.LIVE)
 
 
 class SettingsChanged(Exception):
@@ -109,7 +111,10 @@ class SettingsChanged(Exception):
 
 @dataclass(frozen=True)
 class RiskSettings:
-    """The owner's risk settings, one whole version. Every guard is off by default."""
+    """The owner's risk settings, one whole version. Every guard is off by default.
+
+    ``daily_loss_limit``, the band's and the size's fields are the sandbox's; Live has its own
+    (``live_...``, None: not set yet). An order is judged by ``for_pipe``."""
 
     daily_loss_limit: float | None = DEFAULTS["daily_loss_limit"]
     band_on: bool = DEFAULTS["band_on"]
@@ -126,13 +131,40 @@ class RiskSettings:
     burst_window_s: float = DEFAULTS["burst_window_s"]
     confirm_phrase: str = DEFAULTS["confirm_phrase"]
     revoke_mcp: bool = DEFAULTS["revoke_mcp"]
+    live_daily_loss_limit: float | None = None
+    live_band_on: bool | None = None
+    live_band_opt_pct: float | None = None
+    live_band_opt_min_rs: float | None = None
+    live_band_fut_pct: float | None = None
+    live_band_cash_pct: float | None = None
+    live_band_both_sides: bool | None = None
+    live_size_on: bool | None = None
+    live_max_lots_fo: int | None = None
+    live_max_qty_cash: int | None = None
     updated_at: datetime | None = None
     updated_by: str | None = None
 
+    def for_pipe(self, pipe: str) -> RiskSettings:
+        """The limits an order in ``pipe`` is held to: the sandbox's as they are; for Live its
+        own daily loss limit, price band and order size, each off until the owner has set it. The
+        burst brake, the confirm phrase and AI access are one setting for both.
+
+        A Live switch that is on beside a number that is missing (settings_rules never saves
+        that) is held to the number a guard ships with, never let go unchecked."""
+        if pipe != LIVE:
+            return self
+        own = {name: getattr(self, column) for column, name in LIVE_FIELDS.items()}
+        return replace(
+            self, **{name: DEFAULTS[name] if v is None else v for name, v in own.items()}
+        )
+
     @property
     def guards_on(self) -> bool:
-        """Whether any order guard (daily loss, band, size, burst) is turned on."""
-        return self.daily_loss_limit is not None or self.band_on or self.size_on or self.burst_on
+        """Whether any order guard (daily loss, band, size, burst) is turned on, in either pipe."""
+        return any(
+            one.daily_loss_limit is not None or one.band_on or one.size_on or one.burst_on
+            for one in (self, self.for_pipe(LIVE))
+        )
 
 
 SETTING_FIELDS = tuple(DEFAULTS)

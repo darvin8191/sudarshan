@@ -375,6 +375,30 @@ def test_status_shows_today_s_figure_the_limit_and_the_lock(world, monkeypatch):
     assert (day["lock"]["figure"], day["lock"]["limit"]) == (-4000.0, 4000.0)
 
 
+def test_the_status_holds_each_pipe_to_its_own_daily_limit(world, monkeypatch):
+    """With the guard on for Live too: a loss past the sandbox's limit is not said to have
+    reached Live's, which is not set, and the other way round once it is (v0.26.0)."""
+    client, account, store = world
+    from sudarshan.guard import flag
+
+    monkeypatch.setenv(flag.ENV, "on")
+    monkeypatch.setattr(gate.GATE, "_in_session", lambda exchange, at: True)
+    monkeypatch.setattr(
+        "blueprints.sudarshan_risk._day_figure", lambda pipe, owner: daily.DayFigure(-5000.0, 0.0)
+    )
+
+    def reached():
+        body = _owner_call(client, "get", "/sudarshan/risk/status").get_json()["data"]
+        return {pipe: day["reached"] for pipe, day in body["daily"].items()}, body["settings"]
+
+    store.save_settings("test", daily_loss_limit=4000.0)
+    said, settings = reached()
+    assert said == {"live": False, "sandbox": True}
+    assert settings["live_daily_loss_limit"] is None and settings["daily_loss_limit"] == 4000.0
+    store.save_settings("test", daily_loss_limit=9000.0, live_daily_loss_limit=4000.0)
+    assert reached()[0] == {"live": True, "sandbox": False}
+
+
 def test_outside_the_session_the_status_never_says_reached_and_says_when_it_opens(
     world, monkeypatch
 ):
@@ -658,8 +682,8 @@ def test_loosening_the_daily_limit_on_a_locked_day_is_told_and_the_lock_stays(wo
     assert _put(client, {"daily_loss_limit": None}, phrase="STOP").status_code == 200
     assert told == [
         (OWNER, words.daily_lock_told(-5000.0, 5000.0, "sandbox")),
-        (OWNER, words.daily_loosened_told(3000.0, 6000.0)),
-        (OWNER, words.daily_loosened_told(6000.0, None)),
+        (OWNER, words.daily_loosened_told(3000.0, 6000.0, "sandbox")),
+        (OWNER, words.daily_loosened_told(6000.0, None, "sandbox")),
     ]
     assert gate.GATE.day_lock("sandbox") is not None
 

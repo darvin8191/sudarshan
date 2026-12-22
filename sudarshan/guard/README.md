@@ -16,6 +16,21 @@ docstring holds its rules; this page holds what several of them share.
 | `store.py`, `schema.py` | `db/sudarshan_risk.db`: settings, the switch, day locks, the history |
 | `words.py` | every sentence the owner reads |
 
+## Whose numbers an order is held to
+
+The daily loss limit, the price band and the order size are kept twice (`schema.LIVE_FIELDS`), for
+the money behind each is another:
+
+| | sandbox orders | Live orders |
+|---|---|---|
+| daily loss limit, price band, order size | the settings as they always were | Live's own (`live_...`), empty until the owner fills them in on Settings > Risk |
+| burst brake, confirm phrase, AI access | one setting for both | the same |
+
+An empty Live limit holds no Live order: it is never the sandbox's number, nor one SUDARSHAN
+picked, and the page says "Live: not set yet". A Live switch is not saved as on while a number of
+it is missing. The gate takes the set of the order's own pipe in one place (`Gate._guards`,
+`RiskSettings.for_pipe`). Before a release sets the flag to `on`, the owner fills them in.
+
 ## Is it an exit? The table of cases
 
 Under the kill switch, or on a locked day, an order goes only when it closes a position. A wrong

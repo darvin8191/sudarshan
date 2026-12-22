@@ -10,6 +10,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
+from guard_world import both
 from test_guard_gate import CE, ON, PE, Book, broker, change, order, refused_message, row, working
 
 from sudarshan.guard import band, flag, gate, readers, rules, words
@@ -39,7 +40,9 @@ def banded(risk_store, monkeypatch):
     fresh.set_state(KillSwitchState())
     monkeypatch.setattr(gate, "GATE", fresh)
     monkeypatch.setenv(flag.ENV, "on")
-    risk_store.save_settings("owner", band_on=True)  # options 20% at least ₹2, futures 1%, cash 5%
+    risk_store.save_settings(
+        "owner", **both(band_on=True)
+    )  # options 20% at least ₹2, futures 1%, cash 5%
     book.quotes[PE] = band.Quote(ltp=150.0, bid=149.9, ask=150.1)
     return SimpleNamespace(gate=fresh, book=book, store=risk_store)
 
@@ -83,7 +86,7 @@ def test_a_market_order_is_never_held_to_the_band_and_costs_no_read(banded):
 
 
 def test_with_the_band_off_a_far_price_goes_and_nothing_is_read(banded):
-    banded.store.save_settings("owner", band_on=False)
+    banded.store.save_settings("owner", **both(band_on=False))
     assert broker().place(limit(price=500.0), "token")[2] == "OID0"
     assert banded.book.calls == []
 
@@ -91,7 +94,7 @@ def test_with_the_band_off_a_far_price_goes_and_nothing_is_read(banded):
 def test_the_passive_side_goes_unless_both_sides_are_checked(banded):
     upstox = broker()
     assert upstox.place(limit(price=60.0), "token")[2] == "OID0"  # a low bid rests
-    banded.store.save_settings("owner", band_both_sides=True)
+    banded.store.save_settings("owner", **both(band_both_sides=True))
     message = refused_message(upstox.place(limit(price=60.0), "token"))
     assert message.startswith("Your buy price ₹60.00 is 60% below the market (₹150.10);")
 
