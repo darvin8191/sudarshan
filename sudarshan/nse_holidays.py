@@ -26,8 +26,8 @@ OpenAlgo's own lists: 6 Mar, 1 May, 15 Aug, 4 Sep, 2 Oct, 9 Oct, 30 Oct, 14 Nov 
   whose hours it had not announced, and a guess is worse than none: 2026's guessed 18:00 session was
   a 14:20 one. The release that brings the hours turns the day into a special session.
 
-Nothing the owner typed on the Holidays page is changed: a date with any entry of his own is left
-as it is, and a date he removed after the list came stays removed.
+Nothing the owner typed on the Holidays page is changed: a date that has the owner's own entry is
+left as it is, and a date taken out after the list came stays out.
 """
 
 from __future__ import annotations

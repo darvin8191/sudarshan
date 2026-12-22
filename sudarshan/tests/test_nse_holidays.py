@@ -184,7 +184,7 @@ def test_laxmi_pujan_is_closed_all_day_until_the_sessions_hours_are_known(calend
 
 # ---- what the owner typed ----------------------------------------------------------------------
 def test_an_entry_the_owner_typed_is_left_as_it_is(calendar):
-    """His own words for a day, and a Muhurat session he entered with its hours."""
+    """The owner's words for a day, and a Muhurat session entered with its hours."""
     _enter(calendar, REPUBLIC_DAY, "Republic Day (office closed)")
     session = [{"exchange": "NSE", "start_time": _ms(LAXMI_PUJAN, 18, 15),
                 "end_time": _ms(LAXMI_PUJAN, 19, 15)}]  # fmt: skip

@@ -18,8 +18,8 @@ later release adds them. MCX's own 2027 list was not published either, so these
 entries say nothing about MCX and it keeps its usual hours in the calendar.
 
 Only a date with no entry gets one. A date the owner entered on the Holidays
-page stays as he wrote it, and one he removed after the list came stays
-removed. The app adds the same list at startup (sudarshan/nse_holidays.py), so
+page stays as it was written, and one taken out after the list came stays
+out. The app adds the same list at startup (sudarshan/nse_holidays.py), so
 this script is for upgrades and for looking with --status.
 
 Idempotent, and safe to re-run.
