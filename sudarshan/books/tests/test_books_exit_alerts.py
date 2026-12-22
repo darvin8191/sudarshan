@@ -900,9 +900,7 @@ def test_the_telegram_subscriber_tells_only_a_failure_marked_as_sending_nothing(
         )
 
     assert router.alert_for(failed({"status": "error", "message": "margin"})) is None
-    assert (
-        router.alert_for(failed({"status": "error", "message": "x", "nothing_sent": "yes"})) is None
-    )
+    assert router.alert_for(failed({"status": "error", "message": "x", "nothing_sent": "yes"})) is None
     assert router.alert_for(failed(None)) is None
     marked = {"status": "error", "message": "busy", "nothing_sent": True}
     raised = router.alert_for(failed(marked))
@@ -997,7 +995,5 @@ def test_a_share_and_every_other_alert_keep_their_symbol_as_it_was(alert, this_y
          "sent": {"action": "BUY", "quantity": 65, "closes": False}},
     )  # fmt: skip
     assert "Symbol: `NIFTY27OCT2625900CE`" in smart  # the golden above, unchanged
-    modified = alert(
-        "modifyorder", {**PLACED, "orderid": "1", "price": "90"}, {"status": "success"}
-    )
+    modified = alert("modifyorder", {**PLACED, "orderid": "1", "price": "90"}, {"status": "success"})
     assert "Symbol: `NIFTY27OCT2625900CE`" in modified

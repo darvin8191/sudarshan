@@ -60,3 +60,9 @@ def covers(name: str, book: str) -> bool:
     if book == LIVE_BOOK:
         return now == ON
     return book == SANDBOX_BOOK and now in (SANDBOX, ON)
+
+
+def for_page() -> dict[str, str]:
+    """The stages of the two features a screen shows, for the session facts the page reads
+    (``blueprints/auth.py``). They only decide what is offered: every request is checked again."""
+    return {"legs_together": stage(LEGS_TOGETHER), "convert_position": stage(CONVERT_POSITION)}

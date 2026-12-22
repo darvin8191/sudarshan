@@ -1,4 +1,4 @@
-"""SUDARSHAN (M5.20, N10.4): the routes of the order features in ``sudarshan/books``.
+"""SUDARSHAN (M5.20 N10.4, M11.7): the routes of the order features in ``sudarshan/books``.
 
 One route for ``sudarshan-alerts``, which has no session (its body is sealed under
 ``BOOKS_LEFTOVER_INFO``, a key only a process that can read OpenAlgo's .env can make; 404 to
@@ -9,16 +9,31 @@ anything that came through nginx or from a browser page):
 "This contract's position has closed and these orders still work": the answer says what became
 of each (``sudarshan/books/leftover_cancel.py``, which reads the books itself, decides, claims
 and cancels). With ``SUDARSHAN_LEFTOVER_CANCEL`` off, the default, it answers "off" and reads
-nothing. No thread, timer, scheduler or event loop is added to the app; the request holds one
-green thread (eventlet) or one pool thread (gthread) while Upstox answers.
+nothing.
+
+The owner's own routes (OpenAlgo session + CSRF, the owner account only; a family session never):
+
+    POST /sudarshan/books/api/legs             {"request", "mode", "legs", "again"}
+    GET  /sudarshan/books/api/legs/<request>   what became of each leg so far
+
+The legs picked on the option chain, placed one after another from one confirmation
+(``sudarshan/books/legs.py``). With ``SUDARSHAN_LEGS_TOGETHER`` off, the default, it is refused
+and nothing is sent. ``WRITE_ROUTES`` lists every route here that can change anything, for the test
+that a session which is not the owner's is refused each one.
+
+No thread, timer, scheduler or event loop is added to the app; a request holds one green thread
+(eventlet) or one pool thread (gthread) while Upstox answers.
 """
 
 from __future__ import annotations
 
 import os
+from functools import wraps
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, request, session
 
+from database.user_db import find_user_by_username
+from limiter import limiter
 from sudarshan.autologin.handoff import (
     MAX_SEALED_BYTES,
     SEAL_TTL_S,
@@ -27,15 +42,26 @@ from sudarshan.autologin.handoff import (
     NoncesFull,
     open_sealed,
 )
-from sudarshan.books import leftover_cancel, order_flags
+from sudarshan.books import leftover_cancel, legs, order_flags
+from sudarshan.books.rate_limit import TOO_MANY
 from sudarshan.vault import BOOKS_LEFTOVER_INFO, fernet_for, pepper_from
 from utils import real_threading
 from utils.lazy import LazyInit
 from utils.logging import get_logger
+from utils.session import check_session_validity
 
 logger = get_logger(__name__)
 
 sudarshan_books_bp = Blueprint("sudarshan_books", __name__, url_prefix="/sudarshan/books")
+
+#: Every owner route that can place, change or cancel anything (method, path).
+WRITE_ROUTES = (("POST", "/sudarshan/books/api/legs"),)
+
+OWNER_ONLY = "Only the owner of this account can do this."
+#: The app broke after it may have sent something: never called a failure.
+NOT_CONFIRMED = (
+    "This is not confirmed: some of it may have gone through. Check Orders before doing it again."
+)
 
 #: Set by nginx on every proxied location, or by a browser on every cross-origin POST: a request
 #: with any of them did not come from this server's sudarshan-alerts (blueprints/sudarshan_alerts).
@@ -60,6 +86,60 @@ _nonces = NonceBook(2 * SEAL_TTL_S * 5, lock=real_threading.RLock())
 
 def _refused(status: int, message: str):
     return jsonify({"status": "error", "message": message}), status
+
+
+def _owner_only(view):
+    """The logged-in session must be OpenAlgo's owner (admin) account."""
+
+    @wraps(view)
+    def wrapper(*args, **kwargs):
+        owner = find_user_by_username()
+        if owner is None or session.get("user") != owner.username:
+            return jsonify({"status": "error", "message": OWNER_ONLY}), 403
+        return view(*args, **kwargs)
+
+    return wrapper
+
+
+@sudarshan_books_bp.errorhandler(429)
+def _rate_limited(error):
+    return jsonify({"status": "error", "message": TOO_MANY}), 429
+
+
+def _body() -> dict:
+    body = request.get_json(silent=True)
+    return body if isinstance(body, dict) else {}
+
+
+@sudarshan_books_bp.route("/api/legs", methods=["POST"])
+@check_session_validity
+@_owner_only
+@limiter.limit("10 per minute")
+def place_legs():
+    """Place one confirmed set of picked legs, and answer what became of each."""
+    try:
+        answer, status = legs.place(session["user"], _body())
+    except Exception:
+        # It may have broken after a leg went: the screen says to check Orders, never "failed".
+        logger.exception("Legs placed together could not be answered")
+        return (
+            jsonify({"status": "error", "message": NOT_CONFIRMED, "not_confirmed": True}),
+            500,
+        )
+    return jsonify(answer), status
+
+
+@sudarshan_books_bp.route("/api/legs/<request_id>", methods=["GET"])
+@check_session_validity
+@_owner_only
+@limiter.limit("120 per minute")
+def legs_so_far(request_id: str):
+    """What a set has come to, for a screen that got no answer or is still waiting for one."""
+    told = legs.RUNS.told(request_id)
+    if told is None:
+        message = "The server has no record of these legs. Check Orders before placing any again."
+        return jsonify({"status": "error", "message": message}), 404
+    return jsonify(told)
 
 
 @sudarshan_books_bp.route("/internal/leftover", methods=["POST"])

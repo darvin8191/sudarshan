@@ -1257,7 +1257,7 @@ def get_session_status():
 
         # Get API key for the user
         api_key = get_api_key_for_tradingview(session.get("user"))
-        from sudarshan.books import protect_flag  # SUDARSHAN G1
+        from sudarshan.books import order_flags, protect_flag  # SUDARSHAN G1, M11.7, M6.9
 
         # Include active session count
         from database.auth_db import get_active_sessions
@@ -1275,6 +1275,9 @@ def get_session_status():
                 # SUDARSHAN G1 (M5.6): whether a holding's sheet may offer Protect. The page's
                 # switch only; no order code reads it.
                 "gtt_protect": protect_flag.stage(),
+                # SUDARSHAN M11.7, M6.9: whether the payoff may place its legs together and a
+                # position be converted. The page's switches only; each request is checked again.
+                "order_features": order_flags.for_page(),
             }
         )
 
