@@ -286,8 +286,61 @@ def risk_typed(count: int) -> str:
     return f"{held}; days without a new value count as no change, so the swings read steadier."
 
 
-#: The risk view is the owner's own tabs only (review M4).
-RISK_OWN_TABS = "Risk is worked out on your own tabs; the Upstox portfolio is not included yet."
+#: The Upstox account in the risk figures (v0.26.0): its shares come from the closing records.
+RISK_UPSTOX_NONE = (
+    "Your Upstox shares are not in these figures yet: there is no closing record of them. "
+    "SUDARSHAN takes one after the close of each trading day on which Upstox answers."
+)
+RISK_UPSTOX_NO_VALUE = (
+    "The fall and the swings leave your Upstox shares out for now: no closing record of them is "
+    "complete yet. The next one is taken after the close of a trading day."
+)
+#: How many shares a sentence names before it counts the rest.
+RISK_NAMED = 6
+
+
+def risk_upstox(as_of_day: int) -> str:
+    """Which closing record the quantities of the Upstox account are from."""
+    return (
+        f"Your Upstox shares are those of its closing record of {date(as_of_day)}; what you buy "
+        "or sell after it shows from the next record."
+    )
+
+
+def risk_upstox_from(from_day: int) -> str:
+    """From which day the Upstox account is part of the figures that rest on daily values."""
+    return (
+        f"In the fall and the swings your Upstox shares count from {date(from_day)}, the first "
+        "day with a complete closing record."
+    )
+
+
+def risk_upstox_trades(since: int) -> str:
+    """The money between two records is Upstox's share trades: unread, there is no return."""
+    return (
+        "The fall and the swings leave your Upstox shares out for now: Upstox's share trades "
+        f"since {date(since)} are not read in full yet. Open Trades on the Upstox tab, choose "
+        "this year and the EQ segment, and read them."
+    )
+
+
+def risk_once(names: Sequence[str]) -> str:
+    """The shares an own tab and the Upstox account both list: never added up."""
+    shown, more = list(names[:RISK_NAMED]), len(names) - RISK_NAMED
+    if more > 0:
+        shown.append(f"{more} more")
+    listed = " and ".join([", ".join(shown[:-1]), shown[-1]]) if len(shown) > 1 else shown[0]
+    are, each = ("is", "it") if len(names) == 1 else ("are", "each")
+    return (
+        f"{listed} {are} in your own tabs and at Upstox: {each} is counted once, with the larger "
+        "of the two quantities."
+    )
+
+
+def risk_upstox_unpriced(count: int) -> str:
+    """Upstox holdings the closing record has no price and no cost for."""
+    held = "1 Upstox holding has" if count == 1 else f"{count} Upstox holdings have"
+    return f"{held} no price in the closing record, so what it is worth is not known here."
 
 
 #: The names of the bars that hold what has no sector, no cap size or no tag (design 4.8), and the

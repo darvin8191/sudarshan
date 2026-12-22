@@ -688,6 +688,15 @@ class Tx:
         parts.append(tuple(self.conn.execute(select(func.count(), func.max(t.c.day))).one()))
         return tuple(parts)
 
+    def upstox_stamp(self) -> tuple:
+        """Changes whenever a closing record of the Upstox account or its trade history does."""
+        parts: list[Any] = []
+        for table in ("upstox_eod", "report_cache"):
+            t = self._t(table)
+            query = select(func.count(), func.max(t.c.updated_at)).where(self._mine(t))
+            parts += tuple(self.conn.execute(query).one())
+        return tuple(parts)
+
     def job_runs(self) -> list[dict[str, Any]]:
         t = self._t("job_run")
         found = self.conn.execute(select(t).order_by(t.c.day, t.c.at)).mappings()

@@ -470,6 +470,21 @@ says when the lists were read, or why their shares are not shown (not read yet, 
 switched off, a night that could not read them, which keeps the last shares). No family op reads
 any of it.
 
+**Risk with the Upstox account** (`ops/risk_ops.py`, `upstox_risk.py`; in it since v0.26.0).
+`risk` answers one custom tab, the Upstox tab, or every custom tab and the Upstox account together
+(no `tab`). Nothing is read from Upstox for it: the account's shares are those of its newest
+closing record (each at a newer price when SUDARSHAN has one), its daily values are the records',
+and the money between two of them is the share trades the report reader kept. It counts from the
+first complete record, when what it held comes in as money, never as a gain. A day of a delivery
+trade, a day past the last read of the trades and a day on which a bonus or a split has not
+reached the account yet have no value of their own; without the trades read in full the account is
+left out of the fall and the swings, and its shares stay in the bars. A share that an own tab lists
+too (by ISIN, an old one included, in an account of the same member) is counted once, on the side
+that holds more units now, for the whole report; another member's demat is another holding.
+`upstox.words` says since when it counts, what is left out and why, and which shares are counted
+once; the emergency fund counts an Upstox holding of the class cash and never the money in the
+trading account. F&O and funds held at Upstox are in none of it.
+
 **The tax working paper** (`ops/tax_ops.py`, `tax_adapter.py`). `tax_get` is one taxpayer's
 year (a member; none is the owner, the first member) among the three Upstox keeps; anything older
 is refused with `tax_years`. The adapter turns the reader's cache, Upstox's P&L pairs, the custom

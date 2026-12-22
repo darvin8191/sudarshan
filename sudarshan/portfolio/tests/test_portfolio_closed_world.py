@@ -64,6 +64,8 @@ STRUCTURAL = frozenset(
         "resolved_at", "price_day", "valuation_day", "first_flow_day", "nav_day", "ex_day",
         "acquired_day", "credited_day", "gone_at", "expires_at", "from", "to", "fy", "fy_label",
         "loss_fy", "night", "record_day",
+        # the first day the Upstox account counts in a risk report (v0.26.0)
+        "from_day",
         "auction_from", "auction_until", "auction_close",
         # states, flags and versions
         "state", "status", "detail", "version", "schema_version", "service_version",

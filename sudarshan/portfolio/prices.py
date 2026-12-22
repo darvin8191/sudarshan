@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import date
 from typing import Any
 
@@ -197,21 +197,30 @@ class PriceBook(Prices):
         return await self.feed.call(method, path, **kwargs)
 
     # ---- warming (all network work) -----------------------------------------------------------------
-    async def warm_for_read(self, store: PortfolioStore, now: int) -> None:
+    async def warm_for_read(
+        self, store: PortfolioStore, now: int, more: Iterable[str] = ()
+    ) -> None:
         """``warm`` for a read the phone waits on: short calls and a total budget, so a feed that
         never answers costs the read about a second and a half, not its whole time."""
         self.feed.call_timeout = READ_CALL_S
         try:
-            await asyncio.wait_for(self.warm(store, now), READ_BUDGET_S)
+            await asyncio.wait_for(self.warm(store, now, more=more), READ_BUDGET_S)
         except TimeoutError:
             self._say_once("slowfeed", "The price feed was too slow; this read used the last "
                            "prices it had.")  # fmt: skip
         finally:
             self.feed.call_timeout = None
 
-    async def warm(self, store: PortfolioStore, now: int, scope: Scope | None = None) -> None:
+    async def warm(
+        self,
+        store: PortfolioStore,
+        now: int,
+        scope: Scope | None = None,
+        more: Iterable[str] = (),
+    ) -> None:
         """Bring the feed's ticks, the quotes the governor allows, the claims and the auction flags
-        into memory for the listed assets in the book."""
+        into memory for the listed assets in the book. ``more`` keys (the Upstox account's shares)
+        have their ticks read too: they are followed already (``follow``), and none is quoted."""
         scope = scope or Scope.owner()
         loop = asyncio.get_running_loop()
 
@@ -228,7 +237,7 @@ class PriceBook(Prices):
         if self._quotes and next(iter(self._quotes))[0] != session:
             self._quotes, self._asked = {}, set()  # a quote is kept for its session only (P18)
         await self.claims.sync([*await self._index_keys(), *order], now)
-        ticks = await self._snapshot([*await self._index_keys(), *sorted(keyed)])
+        ticks = await self._snapshot([*await self._index_keys(), *sorted({*keyed, *more})])
         self._ticks = ticks  # a whole generation at once
         need = [k for k, (_, has_eod) in keyed.items() if k not in ticks and not has_eod]
         await self._quote([k for k in need if (session, k) not in self._asked], session, now)

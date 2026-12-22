@@ -2666,7 +2666,7 @@ export interface CalendarReport {
 // ---- phase P7: risk, settings and goals (M7.32, M7.34) ----
 
 export interface RiskArgs {
-  /** A custom tab; none is every tab together. */
+  /** A custom tab or the Upstox tab; none is every custom tab and the Upstox account together. */
   tab?: number
 }
 
@@ -2723,7 +2723,8 @@ export interface RiskFigures {
 
 /** What `concentration` was worked out from, read with it: the phone prices the rows from ticks
  * newer than `read_at` and applies the same rule (vectors/risk.json), so the bars move. One row
- * per holding of each tab asked for; the same asset in two tabs is two rows and one holding. */
+ * per holding of each tab asked for; the same asset in two tabs is two rows and one holding. An
+ * Upstox share the owner has in no tab has an asset id below zero, made up for this answer. */
 export interface RiskLive {
   read_at: EpochMs
   max_holding_pct: Pct
@@ -2731,13 +2732,26 @@ export interface RiskLive {
   rows: HoldingRow[]
 }
 
+/** The Upstox account's part of a risk report: its shares, from its closing records (v0.26.0).
+ * One that an own tab lists too is counted once where the two are added up. */
+export interface RiskUpstox {
+  /** The first day it counts in the figures on daily values; null while it does not. */
+  from_day: Day | null
+  /** The closing record its quantities are from; null while there is none. */
+  as_of_day: Day | null
+  /** Since when it counts, what is left out and why, and which shares are counted once. */
+  words: string[]
+}
+
 export interface RiskReport {
   tab_id: number | null
   as_of_day: Day
   /** "On closing values up to 13 Nov 2026." */
   basis: string
-  /** What the figures leave out or soften: "Risk is worked out on your own tabs; ...". */
+  /** What softens the figures: "2 holdings here have typed values; ...". */
   words: string[]
+  /** Null in the report of one custom tab. */
+  upstox: RiskUpstox | null
   risk: RiskFigures
   live: RiskLive
 }
