@@ -123,6 +123,17 @@ def is_cnc_sell(exchange: object, product: object, side: int | None) -> bool:
     )
 
 
+def held_in(exchange: object, product: object, position: int) -> int:
+    """What a net quantity holds. A CNC net sale in cash is a sale from holdings, not a short: an
+    order that buys the shares back opens a position, and closes none (the rule Exit all follows,
+    broker/upstox/api/order_api._sale_from_holdings)."""
+    delivery = (
+        str(product or "").strip().upper() == "CNC"
+        and str(exchange or "").strip().upper() in EQUITY_CASH
+    )
+    return max(0, position) if delivery else position
+
+
 def _whole(value: object) -> int:
     number = float(value)
     if number != int(number):
