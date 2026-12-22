@@ -146,6 +146,12 @@ function ticks() {
   })
 }
 
+/** `ms` on, with the screen's clock, which moves by the second, moved at once. */
+function later(ms: number) {
+  vi.mocked(Date.now).mockReturnValue(Date.now() + ms)
+  act(() => void document.dispatchEvent(new Event('visibilitychange')))
+}
+
 const rowOf = (name: string) =>
   document.querySelector(`[data-board-row="NFO:${name}29DEC26FUT"]`) as HTMLElement
 const order = () =>
@@ -243,7 +249,7 @@ describe('the build-up board', () => {
     expect(rowOf('BOLT')).toHaveTextContent('−12.0%')
     expect(rowOf('NIFTY')).toHaveTextContent('+5.4%')
     expect(document.querySelector('[data-buildup-record]')).toHaveTextContent(
-      "OI change is since the last session's record (Fri 4 Dec, 15:50). Upstox sends OI in steps, not with every trade."
+      /^OI change since Fri 4 Dec, 15:50$/
     )
   })
 
@@ -257,13 +263,11 @@ describe('the build-up board', () => {
     expect(screen.getByRole('button', { name: 'Long build-up 1' })).toBeInTheDocument()
     // Monday measures from Friday: the session is named, never called yesterday.
     const note = document.querySelector('[data-buildup-record]') as HTMLElement
-    expect(note).toHaveTextContent(
-      "OI change is since the last session's record (Fri 4 Dec, 15:50)."
-    )
+    expect(note).toHaveTextContent('OI change since Fri 4 Dec, 15:50')
     expect(note).not.toHaveTextContent(/yesterday/i)
   })
 
-  it('says yesterday when the session before today was yesterday', async () => {
+  it('names the day it measures from, and says yesterday beside a row with no figure', async () => {
     const tuesday = Date.parse('2026-12-08T05:00:00Z') // Tue 8 Dec, 10:30 in India
     vi.spyOn(Date, 'now').mockReturnValue(tuesday)
     const monday = (YESTERDAY as Extract<OiRecordRead, { state: 'ok' }>).record
@@ -279,7 +283,7 @@ describe('the build-up board', () => {
     await open()
     ticks()
     expect(document.querySelector('[data-buildup-record]')).toHaveTextContent(
-      "OI change is since yesterday's record (Mon 7 Dec, 15:50)."
+      'OI change since Mon 7 Dec, 15:50'
     )
     expect(rowOf('EMBER').querySelector('[data-buildup]')).toHaveTextContent(
       'no figure from yesterday'
@@ -309,6 +313,7 @@ describe('the build-up board', () => {
     for (const words of ['Long build-up', 'Short build-up', 'Short covering', 'Long unwinding'])
       expect(screen.getByRole('button', { name: `${words} 1` })).toBeInTheDocument()
     // DELTA +20%, BOLT -12%, NIFTY +5.4%, ACME +3%, CRANE -3%, then EMBER with no figure.
+    later(1000)
     expect(order()).toEqual(['DELTA', 'BOLT', 'NIFTY', 'ACME', 'CRANE', 'EMBER'])
     fireEvent.click(screen.getByRole('button', { name: 'Short covering 1' }))
     expect(order()).toEqual(['BOLT'])
@@ -319,13 +324,59 @@ describe('the build-up board', () => {
       'aria-pressed',
       'true'
     )
-    // A tick moves a row from one state to another at once.
+    // A tick moves a row from one state to another: counted at once, listed at the next ranking.
     act(() => {
       tick('ACME', 1008, 900_000)
       frames.flush()
     })
-    expect(order()).toEqual(['BOLT', 'ACME'])
     expect(screen.getByRole('button', { name: 'Short covering 2' })).toBeInTheDocument()
+    later(1000)
+    expect(order()).toEqual(['BOLT', 'ACME'])
+  })
+
+  // v0.26.0: ranked on every frame, a row moved from under the finger about to tap it.
+  it('keeps every row in its place while a finger is down, its figures still moving', async () => {
+    await open(kept)
+    ticks()
+    later(10_000)
+    const placed = ['DELTA', 'BOLT', 'NIFTY', 'ACME', 'CRANE', 'EMBER']
+    expect(order()).toEqual(placed)
+    const finger = (name: string, count: number) =>
+      act(() => {
+        const event = new Event(name, { bubbles: true })
+        Object.defineProperty(event, 'touches', { value: Array.from({ length: count }) })
+        rowOf('CRANE').dispatchEvent(event)
+      })
+    finger('touchstart', 1)
+    act(() => {
+      tick('CRANE', 980, 1_500_000) // +50%: the largest change of all
+      frames.flush()
+    })
+    later(30_000)
+    expect(order()).toEqual(placed)
+    expect(rowOf('CRANE')).toHaveTextContent('+50.0%')
+    expect(rowOf('CRANE').querySelector('[data-buildup="short_buildup"]')).not.toBeNull()
+    finger('touchend', 0)
+    later(1000)
+    expect(order()).toEqual(placed)
+    later(1000) // two seconds after the finger left
+    expect(order()).toEqual(['CRANE', 'DELTA', 'BOLT', 'NIFTY', 'ACME', 'EMBER'])
+  })
+
+  it('tells what the states mean, and how the list is sorted, from the info button', async () => {
+    await open(kept)
+    const info = screen.getByRole('button', { name: 'What the states mean' })
+    expect(info).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('list', { name: 'What the states mean' })).toBeNull()
+    fireEvent.click(info)
+    const help = screen.getByRole('list', { name: 'What the states mean' })
+    expect(info).toHaveAttribute('aria-expanded', 'true')
+    expect(info).toHaveAttribute('aria-controls', help.id)
+    expect(help).toHaveTextContent('Long build-up: price up and open interest up.')
+    expect(help).toHaveTextContent('Upstox sends OI in steps, not with every trade.')
+    expect(help).toHaveTextContent('never while a finger is on it')
+    fireEvent.click(info)
+    expect(screen.queryByRole('list', { name: 'What the states mean' })).toBeNull()
   })
 
   it('counts nothing until something is measured, and says prices come with the next session', async () => {
@@ -502,11 +553,9 @@ describe('the board’s sentences', () => {
   it('names the session it measures from, and the one that is missing', () => {
     expect(sessionDay(20261204)).toBe('Fri 4 Dec')
     const friday = { session: 20261204, at: null, yesterday: false }
-    expect(recordWords({ kind: 'ok', ...friday })).toBe(
-      "OI change is since the last session's record (Fri 4 Dec). Upstox sends OI in steps, not with every trade."
-    )
+    expect(recordWords({ kind: 'ok', ...friday })).toBe('OI change since Fri 4 Dec')
     expect(recordWords({ kind: 'ok', session: 20261207, at: null, yesterday: true })).toBe(
-      "OI change is since yesterday's record (Mon 7 Dec). Upstox sends OI in steps, not with every trade."
+      'OI change since Mon 7 Dec'
     )
     expect(recordWords({ kind: 'missed', expected: 20261204, yesterday: false })).toBe(
       "Fri 4 Dec's record is missing, so the board shows prices and open interest only. OI change returns after the next recorded close."
