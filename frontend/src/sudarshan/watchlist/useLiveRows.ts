@@ -11,9 +11,11 @@ import {
   type MarketOpen,
   priceOf,
 } from '@/sudarshan/dashboard/live'
+import { listChangeWords } from '@/sudarshan/live/changeWords'
+import { baseShown, type ShownBase, sessionBases } from '@/sudarshan/live/sessionBase'
+import { useBaseReads } from '@/sudarshan/live/useBaseReads'
 import { type FeedState, useFrameLines } from '@/sudarshan/live/useFrameLines'
 import { figureNumber } from './figures'
-import type { RowDaily } from './useDailyFigures'
 import { type FollowRow, followPlan, instrumentOf, rowFollowed } from './follow'
 import {
   expiredOn,
@@ -27,6 +29,7 @@ import {
   statusLine,
   type TickDirection,
 } from './rows'
+import type { RowDaily } from './useDailyFigures'
 import { useFollowWindow } from './useFollowWindow'
 import { type SnapshotStatus, useQuoteSnapshot } from './useQuoteSnapshot'
 import type { Basis } from './v2/types'
@@ -62,6 +65,8 @@ export interface LiveRow {
   expired?: string
   /** N4.3: the day's read behind its OI change or 52-week figures, while its list draws one. */
   daily?: RowDaily
+  /** v0.26.0: what its change is measured from, and the session it is the change of. */
+  base?: ShownBase
 }
 
 /** F9 (v2): what the page follows besides its rows. Absent with the switch off: every row is followed, as it always was. */
@@ -114,6 +119,8 @@ export function useLiveRows({
   rows: LiveRow[]
   /** What the line above the list says; null for an empty list. */
   line: FeedLine | null
+  /** v0.26.0: whose change the rows show while the market is shut ("change on Thu 17 Dec"), or null. */
+  whose: string | null
   now: number
   feed: FeedState
   snapshot: SnapshotStatus
@@ -275,6 +282,19 @@ export function useLiveRows({
     for (const key of ticks.keys()) if (!inList.has(key)) ticks.delete(key)
   }
 
+  // v0.26.0: every new frame is noted before any row is measured, so a row that did not trade in the
+  // exchange's last session is not taken for one of an earlier session's.
+  for (const { symbol, exchange } of items) {
+    const key = keyOf(symbol, exchange)
+    sessionBases.noteLine(key, lines.get(key), openOf(exchange), now)
+  }
+  /** v0.26.0: a row measured from the close before the session of its price (`sessionBase.ts`). */
+  const measured = (item: WatchlistItem, line?: SymbolData, snap?: Snapshot) => {
+    const { symbol, exchange } = item
+    const base = baseShown({ symbol, exchange, line, snapshot: snap, open: openOf(exchange), now })
+    return { base, view: rowView(snap, line, basis, base.close) } // F6
+  }
+
   const rows: LiveRow[] = items.map((item) => {
     const key = keyOf(item.symbol, item.exchange)
     const day = expired.get(key)
@@ -287,11 +307,10 @@ export function useLiveRows({
       // Not followed: the newer of the last tick it had and the last read, with the time of it, grey.
       const snap = snapshot.quotes.get(key)
       const kept = lastTicks.current.get(key)
-      const view = rowView(snap, kept, basis)
       return {
         item,
         key,
-        view,
+        ...measured(item, kept, snap),
         direction: null,
         stale: false,
         tickAt: null,
@@ -302,12 +321,13 @@ export function useLiveRows({
     }
     const line = lines.get(key)
     const snap = snapshot.quotes.get(key)
-    const view = rowView(snap, line, basis) // F6
+    const { base, view } = measured(item, line, snap)
     const tick = priceOf(line)
     return {
       item,
       key,
       view,
+      base,
       direction: directions.get(key) ?? null,
       stale: rowStale(view, now, openOf(item.exchange), feed.connected),
       tickAt: tick?.live ? tick.at : null,
@@ -315,6 +335,18 @@ export function useLiveRows({
       snap,
     }
   })
+
+  // v0.26.0: a change whose previous close this phone did not see in its session is settled by the
+  // daily candles, the followed rows only. A change from today's open needs none.
+  useBaseReads(
+    basis === 'close' ? apiKey : null,
+    rows.flatMap(({ item: { symbol, exchange }, base, view, outside }) =>
+      base?.ask && base.session !== null && view.ltp !== null && !outside
+        ? [{ symbol, exchange, session: base.session, missing: base.close === null }]
+        : []
+    ),
+    `${today}|${follow?.listKey ?? ''}|${itemsKey}`
+  )
 
   // Quiet rows: no tick for a minute while their market is open and the socket
   // is up. One REST read for them, at most once a minute, the first a minute
@@ -404,9 +436,17 @@ export function useLiveRows({
     })
   }
 
+  const whose =
+    line?.kind === 'closed' && basis === 'close'
+      ? listChangeWords(
+          rows.flatMap(({ base, view }) => (view.change !== null && base ? [base.session] : []))
+        )
+      : null
+
   return {
     rows,
     line,
+    whose,
     now,
     feed,
     snapshot: snapshot.status,

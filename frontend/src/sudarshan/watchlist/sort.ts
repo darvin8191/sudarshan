@@ -6,6 +6,7 @@
  * its place (`useSortOrder` takes a new snapshot only when the owner asks).
  */
 
+import { usableClose } from '@/sudarshan/dashboard/live'
 import { FOLLOW_CAP } from './follow'
 import { describe, rowView, type Snapshot } from './rows'
 import type { LiveRow } from './useLiveRows'
@@ -99,7 +100,11 @@ export function entryFromSnapshot(
   snapshot: Snapshot | undefined,
   basis: Basis
 ): SortEntry {
-  const view = rowView(snapshot, undefined, basis)
+  // v0.26.0: measured from the row's own previous close, as the row shows it; a row that has none
+  // takes the quote's, unless it is the price itself or zero (after the close).
+  const quote = snapshot?.quote
+  const base = row.view.prevClose ?? usableClose(quote?.prev_close, quote?.ltp ?? null)
+  const view = rowView(snapshot, undefined, basis, base)
   return { ...entryOf(row), ltp: view.ltp, changePercent: view.changePercent }
 }
 

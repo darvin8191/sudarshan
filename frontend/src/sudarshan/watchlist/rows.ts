@@ -6,12 +6,14 @@
  * Where a row's figures come from:
  * - **The level** is the newer of the REST snapshot and the newest tick
  *   (`indexView`), so a tick older than the read never undoes it.
- * - **The previous close** is a tick's `prev_close` whenever the tick carries
- *   one, and the snapshot's (Upstox `prev_close_price`) otherwise: the rule is
- *   `indexView`'s, shared with the dashboard's index strip. Upstox ticks carry
- *   it in every mode (M11.3); for a frame without it, the snapshot gives it. A
- *   frame that leaves a field out never clears it: the market-data manager
- *   keeps the last value of every field, so nothing here falls back to zero.
+ * - **The previous close** is the close before the session of the price shown
+ *   (`live/sessionBase.ts`, v0.26.0), which the list works out and hands to
+ *   `rowView`: Upstox's field moves on to the session's own close after it, and
+ *   a row then read 0.00%. A caller that hands none (one contract's sheet in
+ *   market hours) has `indexView`'s: a tick's `prev_close` whenever the tick
+ *   carries one, the snapshot's (Upstox `prev_close_price`) otherwise. A frame
+ *   that leaves a field out never clears it: the market-data manager keeps the
+ *   last value of every field, so nothing here falls back to zero.
  * - **The direction of the last tick** is worked out tick by tick where the
  *   ticks arrive (`useFrameLines`, with `tickDirection`).
  */
@@ -66,16 +68,19 @@ export interface RowView extends IndexView {
 
 /**
  * A row from its snapshot and its cache line in the market-data manager. The
- * change is measured from `indexView`'s previous close: a tick's when the line
- * holds one (a missing, zero or non-numeric one does not count), and the
- * snapshot's otherwise.
+ * change is measured from `prevClose` when the caller has worked it out (null:
+ * not known, so no change), else from `indexView`'s previous close: a tick's
+ * when the line holds one (a missing, zero or non-numeric one does not count),
+ * and the snapshot's otherwise.
  */
 export function rowView(
   snapshot: Snapshot | undefined,
   data: SymbolData | undefined,
-  basis: Basis = 'close' // F6
+  basis: Basis = 'close', // F6
+  prevClose?: number | null
 ): RowView {
-  const view = indexView(snapshot?.quote, snapshot?.at ?? null, data)
+  const read = indexView(snapshot?.quote, snapshot?.at ?? null, data)
+  const view = prevClose === undefined ? read : { ...read, prevClose }
   const { ltp } = view
   // F6: from today's open, which is the snapshot's `open` and nothing else: a missing, zero or
   // non-numeric one is not known, and the first trade the page saw is never taken for it.

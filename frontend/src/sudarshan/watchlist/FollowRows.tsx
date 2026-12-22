@@ -63,7 +63,15 @@ export function FollowRowItem({
   const contract = state.shown?.contract
   const cells =
     shown && shown.length > 0 && contract
-      ? cellsOf(shown, contract.symbol, contract.exchange, live?.snap, live?.line, live?.daily)
+      ? cellsOf(
+          shown,
+          contract.symbol,
+          contract.exchange,
+          live?.snap,
+          live?.line,
+          live?.daily,
+          live?.view.prevClose
+        )
       : []
   return (
     <li data-follow-row={state.id} data-stale={live?.stale || undefined}>
