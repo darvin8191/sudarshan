@@ -357,3 +357,608 @@ def setting_line(data: bytes, key: str, to: str) -> bytes:
         raise ValueError("a switch is on or off")
     end = b"\r\n" if data.split(b"\n", 1)[0].endswith(b"\r") else b"\n"
     return f"{key}='{to}'".encode("ascii") + end
+
+
+# ---- the server ------------------------------------------------------------------------------------
+
+REQUEST_DIR = "db/sudarshan-switches"
+REQUEST_NAME = "request.json"
+KEEP_RESULTS = 30
+KEEP_SEEN = 200
+KEEP_EVENTS = 200
+MAX_BODY = 1 << 20
+SYSTEMCTL = "/usr/bin/systemctl"
+#: Where a service of SUDARSHAN reads settings of its own that win over OpenAlgo's .env (its unit's
+#: EnvironmentFile): a line there would make a change in .env do nothing.
+OWN_FILE = {"journal": "journal.env", "portfolio": "portfolio.env"}
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+#: Loopback only, whatever proxy the environment names; no redirect is followed.
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+
+
+def http_get(url: str, timeout: float = 3.0) -> tuple[int, bytes] | None:
+    """One GET on this server: (status, body), or None when nothing answered in time."""
+    try:
+        with _OPENER.open(url, timeout=timeout) as answer:
+            return answer.status, answer.read(MAX_BODY)
+    except urllib.error.HTTPError as refused:
+        refused.close()
+        return refused.code, b""
+    except (OSError, ValueError, http.client.HTTPException):
+        return None
+
+
+def systemctl(*words: str) -> str | None:
+    """What ``systemctl`` with these words prints; None when it says no, or could not run or end."""
+    try:
+        done = subprocess.run(
+            [SYSTEMCTL, *words],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"},
+            timeout=240,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout.decode("ascii", errors="replace").strip() if done.returncode == 0 else None
+
+
+def say(text: str) -> None:
+    """One line in the system's journal: a switch's name, a way and an outcome, never a setting."""
+    sys.stdout.write(f"{text}\n")
+    sys.stdout.flush()
+
+
+def _field(document: Any, path: str) -> str | None:
+    """The state a health document gives at ``path``: "on", "off" or None. A TRINETRA reader that is
+    switched on and waits for its set-up says ``not_set_up``: the switch itself is on."""
+    for name in path.split("."):
+        document = document.get(name) if isinstance(document, dict) else None
+    if document is True or document in (ON, "not_set_up"):
+        return ON
+    return OFF if document is False or document == OFF else None
+
+
+@dataclass
+class Host:
+    """The server: its folders, its accounts, its services. A test gives it folders of its own."""
+
+    app: Path = Path("/opt/sudarshan/apps/openalgo")
+    etc: Path = Path("/etc/sudarshan")
+    family_etc: Path = Path("/etc/sudarshan-family")
+    state: Path = Path("/var/lib/sudarshan-switches")
+    units: Path = Path("/etc/systemd/system")
+    deploy_lock: Path = Path("/var/lib/sudarshan/deploy.lock")
+    account: str = "sudarshan"
+    family_account: str = "sudarshan-family"
+    clock: Callable[[], float] = time.time
+    sleep: Callable[[float], None] = time.sleep
+    monotonic: Callable[[], float] = time.monotonic
+    ask: Callable[[str], tuple[int, bytes] | None] = http_get
+    control: Callable[..., str | None] = systemctl
+    #: How often a restarted service is asked, and how long it must keep answering to count as up.
+    poll_s: float = 1.0
+    settle_s: float = 3.0
+    #: How long a service that answers may take to say the new state.
+    proof_s: float = 25.0
+    _openalgo: str | None = field(default=None, repr=False)
+
+    # -- accounts ------------------------------------------------------------------------------
+
+    @contextlib.contextmanager
+    def as_app(self) -> Iterator[None]:
+        """Act as the app's account: its folder is its own to plant links in, so root opens, writes
+        and removes nothing there by a path. Nothing to change when this already runs as it."""
+        who = pwd.getpwnam(self.account)
+        if os.geteuid() == who.pw_uid:
+            yield
+            return
+        groups, gid = os.getgroups(), os.getegid()
+        os.setgroups([who.pw_gid])
+        os.setegid(who.pw_gid)
+        os.seteuid(who.pw_uid)
+        try:
+            yield
+        finally:
+            os.seteuid(0)
+            os.setegid(gid)
+            os.setgroups(groups)
+
+    # -- the request ---------------------------------------------------------------------------
+
+    def take(self) -> bytes | None:
+        """The request's bytes, and the request gone: None when there is none (the app took it back,
+        or never wrote one). It is renamed first, so of the app and this program only one gets it,
+        and whatever sits there (a link, a folder, a pipe) can never start this service again."""
+        folder = self.app / REQUEST_DIR
+        with self.as_app():
+            for left in folder.glob(".taken-*"):  # by a run that was killed
+                self._discard(left)
+            mine = folder / f".taken-{secrets.token_hex(8)}"
+            try:
+                os.rename(folder / REQUEST_NAME, mine)
+            except FileNotFoundError:
+                return None
+            try:
+                return self._plain(mine, MAX_REQUEST + 1) or b""
+            finally:
+                self._discard(mine)
+
+    @staticmethod
+    def _discard(path: Path) -> None:
+        with contextlib.suppress(OSError):
+            if path.is_dir() and not path.is_symlink():
+                path.rmdir()
+            else:
+                path.unlink()
+
+    @staticmethod
+    def _plain(path: Path, limit: int) -> bytes | None:
+        """At most ``limit`` bytes of a plain file of this account's own that has no second name;
+        None for anything else. Never waits on a pipe and never follows a link."""
+        flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC
+        try:
+            fd = os.open(path, flags)
+        except OSError:
+            return None
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_nlink != 1:
+                return None
+            data = b""
+            while len(data) < limit and (part := os.read(fd, limit - len(data))):
+                data += part
+            return data
+        except OSError:
+            return None
+        finally:
+            os.close(fd)
+
+    # -- the settings files --------------------------------------------------------------------
+
+    def file_path(self, name: str) -> Path:
+        if name == "app":
+            return self.app / ".env"
+        return self.family_etc / "family.env" if name == "family" else self.etc / f"{name}.env"
+
+    def read_file(self, name: str) -> bytes:
+        """A settings file's bytes; empty for one of root's that is not there yet. Raises
+        ``Unusable`` for anything that is not a plain file of its owner's."""
+        path = self.file_path(name)
+        with self.as_app() if name == "app" else contextlib.nullcontext():
+            data = self._plain(path, MAX_SETTINGS + 1)
+            if data is None:
+                if name == "app" or os.path.lexists(path) or not path.parent.is_dir():
+                    raise Unusable(f"{name}: not a plain settings file")
+                return b""
+            return data
+
+    def write_file(self, name: str, data: bytes) -> None:
+        """The settings file replaced whole: written beside it, on the disk, then renamed over it. The
+        app's own keeps its mode and is written as the app's account; one of root's is made
+        root's, readable by the one group that reads it (mode 640)."""
+        path = self.file_path(name)
+        with self.as_app() if name == "app" else contextlib.nullcontext():
+            mode = 0o640
+            if name == "app":
+                info = path.lstat()
+                if not stat.S_ISREG(info.st_mode):
+                    raise Unusable(f"{name}: not a plain settings file")
+                mode = stat.S_IMODE(info.st_mode)
+            beside = path.with_name(f".{path.name}.{secrets.token_hex(8)}.switches")
+            fd = os.open(beside, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            try:
+                with os.fdopen(fd, "wb") as handle:
+                    if name != "app" and os.geteuid() == 0:
+                        group = self.family_account if name == "family" else self.account
+                        os.fchown(fd, 0, pwd.getpwnam(group).pw_gid)
+                    os.fchmod(fd, mode)
+                    handle.write(data)
+                    handle.flush()
+                    os.fsync(fd)
+                os.replace(beside, path)
+            except BaseException:
+                self._discard(beside)
+                raise
+            self._sync(path.parent)
+
+    @staticmethod
+    def _sync(folder: Path) -> None:
+        with contextlib.suppress(OSError):
+            fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+
+    def current(self, switch: str) -> str | None:
+        """The switch as its files have it; None when one says something else than on or off, or two
+        do not agree (a change by hand of one of them): either way may then be asked for."""
+        said = {
+            read_setting(self.read_file(name), SWITCHES[switch].key)
+            for name in SWITCHES[switch].files
+        }
+        return said.pop() if len(said) == 1 else None
+
+    # -- what must be there --------------------------------------------------------------------
+
+    def missing(self, switch: str) -> list[str]:
+        """What stands in the way: a service that is not installed or not started with the server, a
+        line of a service's own file that would win, and what turning it on needs first."""
+        entry, out = SWITCHES[switch], []
+        for unit in entry.units:
+            if unit != "openalgo" and not (
+                (self.units / self.unit_name(unit)).is_file()
+                and os.path.lexists(self.units / "multi-user.target.wants" / self.unit_name(unit))
+            ):
+                out.append(NO_SERVICE)
+                break
+        for unit in entry.units:
+            own = self.etc / OWN_FILE[unit] if unit in OWN_FILE else None
+            if own is not None and "app" in entry.files and os.path.lexists(own):
+                if any(
+                    _key(line) == entry.key
+                    for line in _lines(self._plain(own, MAX_SETTINGS + 1) or b"")
+                ):
+                    out.append(OVERRIDE)
+                    break
+        there = {
+            "token": lambda: (self.etc / "upstox_analytics_token").stat().st_size > 0,
+            "letterbox": lambda: (self.etc / "signals.env").is_file(),
+            "family_set_up": lambda: (self.family_etc / "provisioned").is_file(),
+            "portfolio": lambda: self.current("portfolio") == ON,
+        }
+        for need in entry.needs:
+            try:
+                if there[need]():
+                    continue
+            except (OSError, Unusable):
+                pass
+            out.append(need)
+        return out
+
+    def market_open(self) -> bool:
+        texts = []
+        for name in ("nse_holidays.txt", "nse_extra_trading_days.txt"):
+            try:
+                texts.append((self.etc / name).read_bytes().decode("utf-8", errors="replace"))
+            except OSError:
+                texts.append("")  # no file: only weekends are closed, as for every other reader
+        return in_market_hours(self.clock(), *texts)
+
+    # -- the services --------------------------------------------------------------------------
+
+    def unit_name(self, unit: str) -> str:
+        if unit != "openalgo":
+            return f"sudarshan-{unit}.service"
+        if self._openalgo is None:  # root's own file; the deploy tool restarts the same unit by it
+            name = "openalgo"
+            with contextlib.suppress(OSError):
+                text = (self.etc / "deploy.env").read_text(encoding="utf-8", errors="replace")
+                found = re.findall(
+                    r"^SERVICE=(['\"]?)([A-Za-z0-9][A-Za-z0-9_.@-]*)\1\s*$", text, re.M
+                )
+                name = found[-1][1].removesuffix(".service") if found else name
+            self._openalgo = f"{name}.service"
+        return self._openalgo
+
+    def restart(self, units: Sequence[str]) -> bool:
+        """Every one of them restarted, in order; False when systemd could not do one."""
+        done = [self.control("restart", self.unit_name(unit)) is not None for unit in units]
+        return all(done)
+
+    def doing(self, unit: str) -> str | None:
+        """What systemd says of a service: active, inactive, activating, failed, ..."""
+        return self.control("show", "--property=ActiveState", "--value", self.unit_name(unit))
+
+    def answers(self, unit: str) -> dict | None:
+        """A service that is up: its health document (an empty one for OpenAlgo), else None."""
+        if self.doing(unit) != "active":
+            return None
+        port = UNITS[unit].port
+        got = self.ask(f"http://127.0.0.1:{port}/{'' if unit == 'openalgo' else 'health'}")
+        if got is None:
+            return None
+        if unit == "openalgo":
+            return {} if got[0] in (200, 302) else None
+        try:
+            document = json.loads(got[1]) if got[0] == 200 else None
+        except (ValueError, RecursionError):
+            return None
+        return document if isinstance(document, dict) else None
+
+    def fine(self, unit: str, to: str) -> bool:
+        """Whether a service is as it should be: up and answering, or, with a feature just turned
+        off, ended by itself (the alerts service does when nothing is left for it to do)."""
+        return self.answers(unit) is not None or (to == OFF and self.doing(unit) == "inactive")
+
+    def comes_up(self, unit: str, to: str) -> bool:
+        """Whether a restarted service is fine within its time and still is a moment later."""
+        until = self.monotonic() + UNITS[unit].wait_s
+        while True:
+            if self.fine(unit, to):
+                self.sleep(self.settle_s)
+                if self.fine(unit, to):
+                    return True
+            if self.monotonic() >= until:
+                return False
+            self.sleep(self.poll_s)
+
+    def says(self, switch: str, to: str) -> bool:
+        """Whether the service that has a word for it says the switch is ``to`` now."""
+        proof = SWITCHES[switch].proof
+        if proof is None:
+            return True
+        until = self.monotonic() + self.proof_s
+        while _field(self.answers(proof[0]), proof[1]) != to:
+            if to == OFF and self.doing(proof[0]) == "inactive":
+                return True
+            if self.monotonic() >= until:
+                return False
+            self.sleep(self.poll_s)
+        return True
+
+    # -- its own records -----------------------------------------------------------------------
+
+    def keep(self, name: str, document: Any, mode: int = 0o640) -> None:
+        """One of its own files, replaced whole. Mode 640: the app reads it; 600: root only."""
+        path = self.state / name
+        path.parent.mkdir(mode=0o700, exist_ok=True)
+        beside = path.with_name(f".{path.name}.new")
+        data = document if isinstance(document, bytes) else json.dumps(document).encode() + b"\n"
+        fd = os.open(beside, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "wb") as handle:
+            os.fchmod(fd, mode)
+            handle.write(data)
+            handle.flush()
+            os.fsync(fd)
+        os.replace(beside, path)
+        self._sync(path.parent)
+
+    def kept(self, name: str) -> Any:
+        """One of its own files, or None when it is not there or not whole."""
+        try:
+            return json.loads((self.state / name).read_bytes())
+        except (OSError, ValueError, RecursionError):
+            return None
+
+    def forget(self, name: str) -> None:
+        (self.state / name).unlink(missing_ok=True)
+
+    def ledger(self) -> tuple[list[str], list[float]]:
+        """The ids of the requests seen, and when settings were changed in the last hour."""
+        found = self.kept("ledger.json")
+        lists = [
+            found.get(name) if isinstance(found, dict) else None for name in ("seen", "changes")
+        ]
+        seen, changes = (one if isinstance(one, list) else [] for one in lists)
+        return (
+            [one for one in seen if isinstance(one, str)],
+            [one for one in changes if isinstance(one, int | float)],
+        )
+
+    def note_ledger(self, *, seen: str = "", changed: float | None = None) -> None:
+        ids, changes = self.ledger()
+        if seen:
+            ids.append(seen)
+        if changed is not None:
+            changes = [at for at in changes if changed - HOUR_S < at <= changed] + [changed]
+        self.keep("ledger.json", {"seen": ids[-KEEP_SEEN:], "changes": changes}, 0o600)
+
+    def answer(self, asked: Asked, outcome: str, why: str = "") -> None:
+        """What came of a request, for the page and for Telegram. A refusal is told on the page
+        alone, except one the page could never have asked for: that is told to the owner."""
+        now = int(self.clock())
+        said = {"id": asked.ident, "switch": asked.switch, "to": asked.to, "outcome": outcome,
+                "why": why, "asked_at": asked.at, "at": now}  # fmt: skip
+        found = self.kept("results.json")
+        before = found.get("results") if isinstance(found, dict) else None
+        results = [said, *(before if isinstance(before, list) else [])][:KEEP_RESULTS]
+        self.keep("results.json", {"v": FORMAT, "results": results})
+        self.forget("now.json")
+        say(f"switches: {asked.switch or 'a request'} {asked.to}: {outcome} {why}".rstrip())
+        if outcome in ("done", "put_back", "failed"):
+            self.tell(f"switch_{outcome}", f"switch-{asked.ident}", now, asked, why)
+        elif why in ODD:
+            self.tell("switch_odd", f"switch-odd-{now // (12 * HOUR_S)}", now, asked, why)
+
+    def tell(self, kind: str, ident: str, now: int, asked: Asked, why: str) -> None:
+        """One line in the notice file sudarshan-alerts reads (sudarshan/ops/events.py has the
+        format; a line's id is told once). A notice that cannot be written never stops a change."""
+        path = self.state / "events.jsonl"
+        try:
+            old = path.read_bytes() if path.exists() else b""
+            lines = [
+                line for line in old.split(b"\n") if line.startswith(b"{") and line.endswith(b"}")
+            ]
+            if any(f'"id": "{ident}"'.encode() in line for line in lines):
+                return
+            line = {"v": "1", "id": ident, "src": "switches", "kind": kind, "at": str(now),
+                    "run": ident, "switch": asked.switch, "to": asked.to, "why": why}  # fmt: skip
+            lines.append(json.dumps(line).encode())
+            self.keep("events.jsonl", b"\n".join(lines[-KEEP_EVENTS:]) + b"\n")
+        except (OSError, ValueError):
+            say("switches: the notice for Telegram could not be written")
+
+    # -- one run -------------------------------------------------------------------------------
+
+    @contextlib.contextmanager
+    def locked(self, path: Path, *, make: bool) -> Iterator[bool]:
+        """Hold ``path`` alone while the block runs: False when another holds it, or, for a lock
+        that is not this program's to make, when it is there and cannot be opened."""
+        flags = os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | (os.O_CREAT if make else 0)
+        try:
+            fd = os.open(path, flags, 0o600)
+        except FileNotFoundError:
+            yield True  # no deploy tool on this server, so nothing to keep out of the way of
+            return
+        except OSError:
+            yield False
+            return
+        try:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                yield False
+                return
+            yield True
+        finally:
+            os.close(fd)
+
+    def run(self) -> None:
+        """What systemd starts: finish what was cut off, then the one request that waits, if any."""
+        with self.locked(self.state / "lock", make=True) as alone:
+            if not alone:
+                return  # another run is at work: it takes the next request too
+            with self.locked(self.deploy_lock, make=False) as free:
+                undo = self.kept("undo.json")
+                if free and undo is not None:
+                    self.recover(undo)
+                    undo = None
+                raw = self.take()
+                if raw is not None:
+                    self.handle(raw, free=free and undo is None)
+            self.keep(
+                "state.json",
+                {"v": FORMAT, "at": int(self.clock()),
+                 "switches": {name: [OFF, ON] for name in SWITCHES}},
+            )  # fmt: skip
+
+    def handle(self, raw: bytes, *, free: bool) -> None:
+        """One request, to its answer. Whatever goes wrong, there is one."""
+        asked = read_request(raw)
+        seen, changes = self.ledger()
+        try:
+            why, current, missing = asked.why, None, []
+            if not why:
+                current, missing = self.current(asked.switch), self.missing(asked.switch)
+                why = judge(asked, now=self.clock(), seen=seen, changes=changes,
+                            market=self.market_open(), current=current, missing=missing)  # fmt: skip
+        except (Unusable, OSError, KeyError):
+            why = FILE
+        if asked.ident and asked.ident not in seen:
+            self.note_ledger(seen=asked.ident)
+        if not why and not free:
+            why = BUSY  # an install, or the nightly backup's upload
+        if why:
+            self.answer(asked, "same" if why == SAME else "refused", why)
+            return
+        self.change(asked)
+
+    def stage(self, asked: Asked, step: str) -> None:
+        self.keep("now.json", {"id": asked.ident, "switch": asked.switch, "to": asked.to,
+                               "step": step, "at": int(self.clock())})  # fmt: skip
+
+    def change(self, asked: Asked) -> None:
+        """The line written, the services restarted and asked; the old line back when one of them
+        does not come up or does not say the new state."""
+        entry = SWITCHES[asked.switch]
+        self.stage(asked, "saving")
+        try:
+            plan, old = {}, {}
+            for name in entry.files:
+                data = self.read_file(name)
+                new, taken = put_lines(data, entry.key, [setting_line(data, entry.key, asked.to)])
+                plan[name] = new
+                old[name] = [line.decode("latin-1") for line in taken]
+                self.keep(f"before/{name}.env", data, 0o600)
+        except (Unusable, OSError, KeyError):
+            self.answer(asked, "refused", FILE)
+            return
+        self.note_ledger(changed=self.clock())
+        undo = {
+            "id": asked.ident,
+            "switch": asked.switch,
+            "to": asked.to,
+            "at": asked.at,
+            "old": old,
+        }
+        self.keep("undo.json", undo, 0o600)  # before the first write: the way back is on the disk
+        try:
+            for name, data in plan.items():
+                self.write_file(name, data)
+        except (Unusable, OSError, KeyError):
+            self.put_back(asked, old, FILE)
+            return
+        self.stage(asked, "restarting")
+        restarted = self.restart(entry.units)
+        self.stage(asked, "checking")
+        why = self.trouble(asked) if restarted else "down"
+        if why:
+            self.put_back(asked, old, why)
+            return
+        self.forget("undo.json")
+        self.answer(asked, "done")
+
+    def trouble(self, asked: Asked) -> str:
+        """Why a change does not stand: "down" or "unsaid"; "" when it does."""
+        if not all(self.comes_up(unit, asked.to) for unit in SWITCHES[asked.switch].units):
+            return "down"
+        return "" if self.says(asked.switch, asked.to) else "unsaid"
+
+    def put_back(self, asked: Asked, old: dict[str, list[str]], why: str) -> None:
+        """The setting as it was, and the services on it again."""
+        entry = SWITCHES[asked.switch]
+        self.stage(asked, "putting_back")
+        written = True
+        for name in entry.files:
+            lines = [line.encode("latin-1") for line in old.get(name) or []]
+            try:
+                self.write_file(name, put_lines(self.read_file(name), entry.key, lines)[0])
+            except (Unusable, OSError, KeyError):
+                written = False
+        restarted = self.restart(entry.units)
+        was = OFF if asked.to == ON else ON
+        up = restarted and all(self.comes_up(unit, was) for unit in entry.units)
+        self.forget("undo.json")
+        self.answer(asked, "put_back" if written and up else "failed", why)
+
+    def recover(self, undo: Any) -> None:
+        """A change a power cut or a stop cut off: it stands when the services came up on it and say
+        so, else the old line goes back. Its answer is told either way."""
+        try:
+            asked = Asked("", undo["id"], undo["switch"], undo["to"], int(undo["at"]))
+            old = {name: list(undo["old"][name]) for name in SWITCHES[asked.switch].files}
+        except (KeyError, TypeError, ValueError):
+            say(
+                "switches: the record of a change that was cut off cannot be read; nothing is undone"
+            )
+            self.forget("undo.json")
+            return
+        say(f"switches: {asked.switch} {asked.to}: was cut off; finishing it")
+        self.stage(asked, "checking")
+        try:
+            stands = self.current(asked.switch) == asked.to and not self.trouble(asked)
+        except (Unusable, OSError):
+            stands = False
+        if stands:
+            self.forget("undo.json")
+            self.answer(asked, "done", "cut_off")
+        else:
+            self.put_back(asked, old, "cut_off")
+
+
+def main() -> int:
+    if len(sys.argv) > 1:
+        sys.stderr.write(
+            "sudarshan-switches takes no words: systemd starts it when the app asks.\n"
+        )
+        return 2
+    if os.geteuid() != 0:
+        sys.stderr.write("sudarshan-switches is started by systemd, as root.\n")
+        return 2
+    os.umask(0o027)
+    Host().run()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
