@@ -829,7 +829,7 @@ def test_a_picture_is_shown_in_place_with_headers_that_leave_nothing_else_to_do(
         "Content-Type": "image/jpeg",
         "Content-Disposition": 'inline; filename="SUDARSHAN_trade.jpg"',
         "X-Content-Type-Options": "nosniff",
-        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
         "Cross-Origin-Resource-Policy": "same-origin",
         "Cache-Control": "private, no-store",
     }  # fmt: skip

@@ -55,8 +55,8 @@ How it forwards:
   CSV, ``text/csv`` under a ``.csv`` name, or it is not sent either.
 - A picture on a trade (M14.4) is the journal's own JPEG, checked against its sha256 and its first
   bytes, shown in place (``inline``) and with headers that leave a browser nothing else to do with
-  it: ``nosniff``, a content policy of ``default-src 'none'; sandbox``, ``same-origin`` only, and
-  ``no-store``, so no cache on the way or on the phone keeps one.
+  it: ``nosniff``, a content policy that loads nothing and runs nothing (``PICTURE_CSP``),
+  ``same-origin`` only, and ``no-store``, so no cache on the way or on the phone keeps one.
 - A download never answers 200 with anything but the file: a browser saves a 200 under the name
   it was asked for. The journal switched off is 503 with the service's sentence in the envelope
   there (review H4 of v0.11.0), as every other refusal of a download already is.
@@ -99,6 +99,9 @@ SERVICE_URL = f"http://{LOCAL_HOST}:{SERVICE_PORT}"
 API_MAX_BYTES = 64 * 1024
 #: SUDARSHAN M14.4: the one op that carries a picture, in the page's JSON and in the seal.
 PHOTO_MAX_BYTES = 800 * 1024
+#: The content policy a picture is sent with: nothing loads and nothing runs. The one allowance is
+#: the style a browser itself writes when the picture is opened alone in a tab.
+PICTURE_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
 DOWNLOAD_MAX_BYTES = 8 * 1024 * 1024 + 64 * 1024
 CONNECT_TIMEOUT_S = 1.0
 #: The health check only words a failure; it must not double the wait.
@@ -566,7 +569,7 @@ def _picture(data):
     response = Response(raw, status=200, content_type="image/jpeg")
     response.headers["Content-Disposition"] = 'inline; filename="SUDARSHAN_trade.jpg"'
     response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
+    response.headers["Content-Security-Policy"] = PICTURE_CSP
     response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
     response.headers["Cache-Control"] = "private, no-store"
     return response
