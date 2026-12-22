@@ -75,6 +75,11 @@ SIGNALS_PUSH_INFO = b"sudarshan/signals/push/v1"
 #: Seals the TRINETRA view's changes for the alerts' signals desk (sudarshan-signals to
 #: sudarshan-alerts): their own purpose, so the alerts API opens no other op under it.
 ALERTS_SIGNALS_INFO = b"sudarshan/alerts/signals/v1"
+#: Seals OpenAlgo's bridge to the owner's phone notifications (sudarshan-push, 127.0.0.1:5589;
+#: D13): the page's switches, phones and test. Not the family's push, which has no key of ours.
+PUSH_API_INFO = b"sudarshan/push/api/v1"
+#: Seals the messages the alerts and OpenAlgo put in that service's inbox: it opens nothing else.
+PUSH_INBOX_INFO = b"sudarshan/push/inbox/v1"
 #: Every purpose: a key derived for one never opens another's seal (a test holds them apart).
 PURPOSES = (
     VAULT_INFO,
@@ -100,6 +105,8 @@ PURPOSES = (
     SIGNALS_JOURNAL_INFO,
     SIGNALS_PUSH_INFO,
     ALERTS_SIGNALS_INFO,
+    PUSH_API_INFO,
+    PUSH_INBOX_INFO,
 )
 _FINGERPRINT_LABEL = b"sudarshan/vault/key-fingerprint/v1"
 
