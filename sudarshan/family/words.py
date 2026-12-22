@@ -98,6 +98,13 @@ WORDS: dict[str, str] = {
         "This phone is not signed in to the family view. Sign in, or open the invite link the "
         "account owner sent you."
     ),
+    # ---- the parts switched on for one member (v0.26.0) ----
+    "one_member": "This is switched on for one member at a time. Choose the member first.",
+    "own_full": f"Your list holds up to {_LIM['own_symbols']} symbols. Take one off first.",
+    "own_unknown": "That symbol could not be found. Search again and pick it from the results.",
+    "search_short": f"Type at least {_LIM['search_min']} letters of the name or the symbol.",
+    "search_down": "Symbols cannot be searched just now. Try again in a minute.",
+    "search_busy": "That was many searches in a minute. Wait a little, then search again.",
 }
 
 #: The one sentence for a refused share of a part of the books (review H1 of v0.12.0): the family

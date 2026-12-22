@@ -330,6 +330,7 @@ webhook       /sudarshan/tv/<token>           sudarshan_automation_bp.alert     
 internal      /sudarshan/alerts/internal/push          sudarshan_alerts.internal_push                  # sudarshan-alerts pushes events: sealed, 404 through nginx
 internal      /sudarshan/autologin/internal/preflight  sudarshan_autologin.internal_preflight          # the auto-login worker asks before a login: sealed, 404 through nginx
 internal      /sudarshan/autologin/internal/report     sudarshan_autologin.internal_report             # the auto-login worker hands over the token: sealed, 404 through nginx
+internal      /sudarshan/family/internal/symbols       sudarshan_family.internal_symbols               # a member's own list finds a share or an index, where the owner switched it on: sealed, 404 through nginx (M8.15)
 internal      /sudarshan/family/internal/watchlists    sudarshan_family.internal_watchlists            # sudarshan-family reads the lists the owner shares: sealed, 404 through nginx (P6 B1)
 internal      /sudarshan/screener/internal/push        sudarshan_screener_internal.internal_push       # sudarshan-screener pushes results: sealed, 404 through nginx
 internal      /sudarshan/screener/internal/watchlist   sudarshan_screener_internal.internal_watchlist  # sudarshan-screener reads and fills a watchlist: sealed, 404 through nginx

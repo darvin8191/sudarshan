@@ -1,0 +1,116 @@
+"""OpenAlgo's side of the family view's parts, under test (v0.26.0): the bridge with a note and a
+contract list of the test's own, and the sealed request the family service makes for a part.
+
+Nothing here reaches a service or a vendor: a part that asks a SUDARSHAN service on this server is
+given a stand-in by its own test. Names, keys and figures are synthetic.
+"""
+
+from __future__ import annotations
+
+import os
+import time
+import weakref
+from collections.abc import Iterator
+from contextlib import contextmanager
+from types import SimpleNamespace
+from typing import Any
+
+import httpx
+from family_bridge_app import FakeFamily, internal_seal, make_app
+
+import blueprints.sudarshan_family as bridge
+from sudarshan.autologin.handoff import NonceBook
+from sudarshan.family import contract
+from sudarshan.vault import Vault
+from sudarshan.watchlists import master
+from utils.lazy import LazyInit
+from utils.thread_safe_cache import LockedTTLCache
+
+MEMBER, OTHER = 2, 3
+
+
+class Snapshot:
+    """OpenAlgo's contract list as the readers of it see it: its rows by exchange, by symbol and
+    exchange, and by instrument key."""
+
+    def __init__(self, rows: list[Any]):
+        self.by_exchange: dict[str, list[Any]] = {}
+        for r in rows:
+            self.by_exchange.setdefault(r.exchange, []).append(r)
+        self.by_symbol_exchange = {(r.symbol, r.exchange): r for r in rows}
+        self.by_token = {r.token: r for r in rows}
+
+
+def listed(symbol: str, exchange: str, name: str, token: str, **more: Any) -> SimpleNamespace:
+    """A row of the contract list, with the columns OpenAlgo's cache gives a reader."""
+    base = {"symbol": symbol, "brsymbol": f"BR{symbol}", "exchange": exchange,
+            "brexchange": exchange, "name": name, "token": token, "expiry": "", "strike": None,
+            "lotsize": 1, "instrumenttype": "EQ", "tick_size": 0.05, "underlying": None}  # fmt: skip
+    return SimpleNamespace(**{**base, **more})
+
+
+@contextmanager
+def opened(monkeypatch: Any, tmp_path: Any, rows: list[Any] | None = None,
+           limits: bool = False) -> Iterator[SimpleNamespace]:  # fmt: skip
+    """The bridge over a stand-in family service, a vault of this test's own and ``rows`` as the
+    contract list (None: none loaded yet, as before the day's login)."""
+    http = httpx.Client(trust_env=False)
+    vault = LazyInit(lambda: Vault(tmp_path / "vault.db", pepper=os.environ["API_KEY_PEPPER"]),
+                     "test-family-part-vault")  # fmt: skip
+    snapshot = Snapshot(rows) if rows is not None else None
+    readers = master.Master(lambda: snapshot)
+    monkeypatch.setattr(bridge, "get_httpx_client", lambda: http)
+    monkeypatch.setattr(bridge, "_warned", LockedTTLCache(maxsize=16, ttl=600))
+    monkeypatch.setattr(bridge, "_family_uid", os.getuid)
+    monkeypatch.setattr(bridge, "_vault_lazy", vault)
+    monkeypatch.setattr(bridge, "_nonces", NonceBook(1024))
+    monkeypatch.setattr(master, "shared", lambda: readers)
+    with FakeFamily() as family:
+        monkeypatch.setenv("SUDARSHAN_FAMILY_API_URL", family.url)
+        try:
+            yield SimpleNamespace(client=make_app(rate_limits=limits).test_client(),
+                                  family=family, master=readers, http=http)  # fmt: skip
+        finally:
+            http.close()
+    weakref.ref(readers)  # the generation goes with this test's master
+
+
+def give(kind: str, ref: str, level: str = "view", member: int = MEMBER, until: int | None = None,
+         key: str | None = None) -> None:  # fmt: skip
+    """Note a switch as the bridge notes one the service confirmed."""
+
+    def note(shares: dict) -> bool:
+        shares[key or f"s{len(shares) + 1}"] = {"kind": kind, "ref": ref, "level": level,
+                                                "member": member, "until": until}  # fmt: skip
+        return True
+
+    bridge._note_change(note)
+
+
+def path_of(op: str) -> str:
+    return contract.INTERNAL_PREFIX + op
+
+
+def ask(client: Any, op: str, headers: dict | None = None, blob: bytes | None = None,
+        **fields: Any) -> Any:  # fmt: skip
+    """The part ``op`` as the family service asks for it, for member 2 unless a field says so."""
+    body = blob if blob is not None else internal_seal(op=op, **{"member_id": MEMBER, **fields})
+    return client.post(path_of(op), data=body,
+                       headers={"Content-Type": "application/octet-stream", **(headers or {})})  # fmt: skip
+
+
+def data_of(response: Any) -> Any:
+    assert response.status_code == 200, response.get_json()
+    assert response.headers["Cache-Control"] == "no-store"
+    return response.get_json()["data"]
+
+
+def refused(response: Any, status: int, code: str) -> dict:
+    body = response.get_json()
+    assert (response.status_code, body["code"]) == (status, code), body
+    assert set(body) == {"status", "code", "message"} and body["message"].endswith(".")
+    return body
+
+
+def now_ms() -> int:
+    return int(time.time() * 1000)

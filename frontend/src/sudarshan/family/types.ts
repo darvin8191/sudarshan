@@ -30,6 +30,10 @@ export const LIMITS = {
   internal_bytes: 4096,
   internal_lists: 50,
   ws_symbols: 150,
+  own_symbols: 10,
+  search_min: 2,
+  search_max: 40,
+  search_hits: 20,
 } as const
 
 export const ERROR_STATUS = {
@@ -77,7 +81,7 @@ export type Screen =
   | 'trades'
   | 'watchlist'
   | 'portfolio'
-export type ShareKind = 'watchlist' | 'book'
+export type ShareKind = 'watchlist' | 'book' | 'own_list'
 export type ShareLevel = 'view' | 'restricted'
 export type Channel = 'push' | 'telegram'
 export type NudgeKind = 'orders' | 'holdings'
@@ -140,6 +144,10 @@ export interface Limits {
   internal_bytes: number
   internal_lists: number
   ws_symbols: number
+  own_symbols: number
+  search_min: number
+  search_max: number
+  search_hits: number
 }
 
 export interface Privacy {
@@ -191,6 +199,10 @@ export interface Device {
   notifications: string | null
 }
 
+export interface Shows {
+  own_list: boolean
+}
+
 export interface Me {
   member: Member
   privacy: Privacy
@@ -198,6 +210,7 @@ export interface Me {
   limited: boolean
   device: Device
   expires_at: number
+  shows: Shows
 }
 
 export interface Quote {
@@ -285,6 +298,15 @@ export interface SharedListView {
   name: string
   rows: ListRow[]
   refreshed_at: number | null
+}
+
+export interface OwnList {
+  rows: ListRow[]
+  most: number
+}
+
+export interface SymbolHits {
+  hits: ListRow[]
 }
 
 export interface Quiet {
@@ -395,6 +417,11 @@ export interface InternalList {
 export interface InternalWatchlists {
   lists: InternalList[]
   gone: number[]
+}
+
+export interface InternalSymbols {
+  loaded: boolean
+  hits: InternalRow[]
 }
 
 export interface MemberCard {
@@ -512,6 +539,10 @@ export const VIEWER_OPS: readonly ViewerOpSpec[] = [
   { name: 'portfolio_tab', method: 'GET', route: '/portfolio/tabs/<id>', auth: 'session' },
   { name: 'watchlists', method: 'GET', route: '/watchlists', auth: 'session' },
   { name: 'watchlist', method: 'GET', route: '/watchlists/<id>', auth: 'session' },
+  { name: 'own_list', method: 'GET', route: '/own_list', auth: 'session' },
+  { name: 'own_add', method: 'POST', route: '/own_list', auth: 'session' },
+  { name: 'own_remove', method: 'POST', route: '/own_list/remove', auth: 'session' },
+  { name: 'symbols', method: 'GET', route: '/symbols', auth: 'session' },
   { name: 'settings', method: 'GET', route: '/settings', auth: 'session' },
   { name: 'settings_set', method: 'PUT', route: '/settings', auth: 'session' },
   { name: 'push_key', method: 'GET', route: '/push/key', auth: 'session' },
@@ -545,6 +576,10 @@ export type ViewerOpName =
   | 'portfolio_tab'
   | 'watchlists'
   | 'watchlist'
+  | 'own_list'
+  | 'own_add'
+  | 'own_remove'
+  | 'symbols'
   | 'settings'
   | 'settings_set'
   | 'push_key'
@@ -629,6 +664,22 @@ export type WatchlistsReq = Record<string, never>
 
 export interface WatchlistReq {
   id: number
+}
+
+export type OwnListReq = Record<string, never>
+
+export interface OwnAddReq {
+  symbol: string
+  exchange: string
+}
+
+export interface OwnRemoveReq {
+  symbol: string
+  exchange: string
+}
+
+export interface SymbolsReq {
+  q: string
 }
 
 export type SettingsReq = Record<string, never>
@@ -773,6 +824,10 @@ export interface ViewerOps {
   portfolio_tab: { req: PortfolioTabReq; res: PortfolioTab }
   watchlists: { req: WatchlistsReq; res: SharedList[] }
   watchlist: { req: WatchlistReq; res: SharedListView }
+  own_list: { req: OwnListReq; res: OwnList }
+  own_add: { req: OwnAddReq; res: OwnList }
+  own_remove: { req: OwnRemoveReq; res: OwnList }
+  symbols: { req: SymbolsReq; res: SymbolHits }
   settings: { req: SettingsReq; res: Settings }
   settings_set: { req: SettingsSetReq; res: Done }
   push_key: { req: PushKeyReq; res: PushKey }

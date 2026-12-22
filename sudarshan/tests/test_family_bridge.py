@@ -162,6 +162,9 @@ def test_every_admin_op_has_one_route_named_as_it_and_the_internal_route_is_one_
         for op in OPS
     }  # fmt: skip
     expected.add(("sudarshan_family.internal_watchlists", bp_module.INTERNAL_PATH, ("POST",)))
+    # v0.26.0: and one for each part the owner switches on for a member (test_family_parts.py)
+    expected |= {(f"sudarshan_family.internal_{op.name}", contract.INTERNAL_PREFIX + op.name,
+                  ("POST",)) for op in contract.INTERNAL_PARTS}  # fmt: skip
     assert rules == expected
     assert bp_module.READS == {"state", "member_list", "device_list", "audit_list", "share_list"}
     assert bp_module.READS <= set(contract.ADMIN_OP_NAMES)

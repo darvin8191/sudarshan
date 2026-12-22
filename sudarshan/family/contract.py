@@ -33,6 +33,12 @@ and one call out, the family service's only route into OpenAlgo (lane FB serves 
                           (OpenAlgo reuses a deleted list's id, so a share is tied to the id and the
                           ``created_at`` together), and every other id as gone (F7, review M3)
 
+    POST /sudarshan/family/internal/<part>       the same door, key and principal for each of
+                          ``INTERNAL_PARTS``: what the owner switched on for one member
+                          (``MEMBER_KINDS``). OpenAlgo answers a part only while its own note says
+                          the owner switched it on for that member, at the level it says, and
+                          with the fields of the part's record alone
+
 The sealed doors and /health refuse a request that carries any header in ``FORWARDED_HEADERS`` with
 404: nginx sets them, and nothing it forwards may reach those doors. OpenAlgo's internal route
 refuses the same list (review L7).
@@ -90,6 +96,9 @@ ADMIN_PRINCIPAL = "owner"
 NUDGE_PRINCIPAL = "sudarshan-alerts"
 #: The family service's one route into OpenAlgo (the shared watchlists), and who it says it is.
 INTERNAL_PATH = "/sudarshan/family/internal/watchlists"
+#: Its other calls into OpenAlgo, one route a part (``INTERNAL_PARTS``): the same address, key
+#: and principal, so the family process gains no credential and no address with them.
+INTERNAL_PREFIX = "/sudarshan/family/internal/"
 INTERNAL_PRINCIPAL = SERVICE
 #: The WebSocket close code of a session that ended (signed out, expired, removed).
 WS_CLOSE_SIGNED_OUT = 4401
@@ -114,6 +123,11 @@ LIMITS = {
     "internal_bytes": 4 * 1024,
     "internal_lists": 50,
     "ws_symbols": 150,
+    # A member's own small list (M8.15): the most it holds, and what one search answers.
+    "own_symbols": 10,
+    "search_min": 2,
+    "search_max": 40,
+    "search_hits": 20,
 }
 #: Wrong sign-ins in a row on one count (``lockout.py``; review M2): the failure that first locks,
 #: that lock's length, and the longest any lock lasts (each lock after it is twice the last).
@@ -138,7 +152,13 @@ BOOK_PARTS = ("positions", "holdings", "orders", "trades", "funds")
 READ_STATES = ("ok", "budget", "unreachable", "portfolio_off", "not_shared", "closed")
 FEED_STATES = ("realtime", "reconnecting", "closed")
 SCREENS = ("dashboard", "positions", "holdings", "orders", "trades", "watchlist", "portfolio")
-SHARE_KINDS = ("watchlist", "book")
+#: What the owner can switch on for one member beyond the books, each off until he does: kind ->
+#: (the refs it takes, the levels it takes). One share row a switch, for that member alone: never
+#: a role's and never every member's (``switches.py``).
+MEMBER_KINDS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
+    "own_list": (("own",), ("view",)),
+}
+SHARE_KINDS = ("watchlist", "book", *MEMBER_KINDS)
 SHARE_LEVELS = ("view", "restricted")
 CHANNELS = ("push", "telegram")
 NUDGE_KINDS = ("orders", "holdings")
@@ -234,6 +254,12 @@ WORD_KEYS = (
     "push_failing",  # F10 (feat/family-t2): a phone's device line after three failures in a row
     "book_share",  # v0.12.0 review H1: why a share of a part of the books is refused
     "not_signed_in",  # v0.24.0 switch-on rehearsal F1: a phone that sent no sign-in at all
+    "one_member",  # v0.26.0: a member's switch is one member's, never a role's or everyone's
+    "own_full",
+    "own_unknown",
+    "search_short",
+    "search_down",
+    "search_busy",
 )
 
 PRIMITIVES = ("string", "int", "number", "bool", "json")
@@ -271,8 +297,11 @@ RECORDS = {
     "Member": "id:int, handle:string, display_name:string, role:Role, language:Language",
     "Device": "id:string, label:string, created_at:int, last_seen_at:int, place:string|null, "
     "current:bool, notifications:string|null",
+    # What the owner switched on for this member (``MEMBER_KINDS``): a page the phone's menu
+    # leaves out while it is off.
+    "Shows": "own_list:bool",
     "Me": "member:Member, privacy:Privacy, hidden:Category[], limited:bool, device:Device, "
-    "expires_at:int",
+    "expires_at:int, shows:Shows",
     # ---- the books and what is shared (viewer; F5 to F7) ----
     "Quote": "symbol:string, exchange:string, name:string, ltp:number|null, change:number|null, "
     "change_percent:number|null, close:number|null, at:int|null",
@@ -286,6 +315,9 @@ RECORDS = {
     "SharedList": "id:int, name:string, count:int",
     "ListRow": "symbol:string, exchange:string, name:string",
     "SharedListView": "id:int, name:string, rows:ListRow[], refreshed_at:int|null",
+    # The member's own list (M8.15): names here, prices over the socket; ``most`` it may hold.
+    "OwnList": "rows:ListRow[], most:int",
+    "SymbolHits": "hits:ListRow[]",
     # ---- notifications, Telegram and settings (viewer; F8, F10) ----
     "Quiet": "from:string, to:string, digest:bool, alerts:bool",
     "Notify": "digest_push:bool, digest_telegram:bool",
@@ -308,6 +340,10 @@ RECORDS = {
     "name:string|null, tick_size:number|null, lot_size:int|null",
     "InternalList": "id:int, name:string, created_at:string|null, rows:InternalRow[]",
     "InternalWatchlists": "lists:InternalList[], gone:int[]",
+    # ---- its other calls into OpenAlgo (``INTERNAL_PARTS``) ----
+    # ``loaded``: today's contract list is there; without it nothing can be found, which is not
+    # the same as nothing found.
+    "InternalSymbols": "loaded:bool, hits:InternalRow[]",
     # ---- the owner's admin ops (sealed) ----
     "MemberCard": "id:int, handle:string|null, display_name:string, role:Role, "
     "status:MemberStatus, privacy:Privacy, language:Language, devices:int, "
@@ -381,6 +417,13 @@ VIEWER_OPS = (
              "PortfolioTab"),
     ViewerOp("watchlists", "GET", "/watchlists", "session", "", "SharedList[]"),
     ViewerOp("watchlist", "GET", "/watchlists/<id>", "session", "id:int", "SharedListView"),
+    # the member's own small list, where the owner switched it on (M8.15)
+    ViewerOp("own_list", "GET", "/own_list", "session", "", "OwnList"),
+    ViewerOp("own_add", "POST", "/own_list", "session", "symbol:string, exchange:string",
+             "OwnList"),
+    ViewerOp("own_remove", "POST", "/own_list/remove", "session",
+             "symbol:string, exchange:string", "OwnList"),
+    ViewerOp("symbols", "GET", "/symbols", "session", "q:string", "SymbolHits"),
     # settings, notifications and Telegram (F8, F10)
     ViewerOp("settings", "GET", "/settings", "session", "", "Settings"),
     ViewerOp("settings_set", "PUT", "/settings", "session",
@@ -424,6 +467,11 @@ NUDGE_OPS = (SealedOp("nudge", "kind:NudgeKind, sandbox:bool, at:int", "NudgeTak
 INTERNAL_OPS = (
     SealedOp("watchlists", "list_ids:int[], member_id:int, role:Role", "InternalWatchlists"),
 )
+#: The parts, one route each under ``INTERNAL_PREFIX``. Every one names the member it is for.
+INTERNAL_PARTS = (
+    SealedOp("symbols", "member_id:int, role:Role, q?:string, pairs?:WsSymbol[]",
+             "InternalSymbols"),
+)  # fmt: skip
 
 VIEWER_OP_NAMES = tuple(op.name for op in VIEWER_OPS)
 ADMIN_OP_NAMES = tuple(op.name for op in ADMIN_OPS)
