@@ -6,6 +6,7 @@ import { directionOf, formatPercent, formatPrice } from '@/sudarshan/dashboard/f
 import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
 import { istDay } from '@/sudarshan/dashboard/live'
 import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
+import { QuickOrderLink } from '@/sudarshan/scalp/QuickOrderLink' // SUDARSHAN M5.22
 import type { Listing } from './api'
 import { clockTime } from './TimedRefresh'
 import type { LiveChain } from './useChainModel'
@@ -229,6 +230,8 @@ export function Header({
                 · far strikes as of {clockTime(wingsAt)}
               </span>
             )}
+            {/* SUDARSHAN M5.22: the quick-order screen, once it is turned on. */}
+            <QuickOrderLink underlying={listing.underlying} expiry={expiry} />
           </p>
         </>
       )}

@@ -212,6 +212,8 @@ export function askWarnings(
       said.push(
         `The buy of ${orderWords(earlier.order)} at ${istTime(earlier.pressedAt)} was never confirmed. If Orders shows it, this buys a second time.`
       )
+    if (each === 'closed')
+      said.push('The market is closed: this exit may be refused until it opens.')
     if (each === 'old')
       said.push(
         price.kind === 'old' && price.at !== null

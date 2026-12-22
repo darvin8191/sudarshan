@@ -911,6 +911,12 @@ def react_options_chain(exchange, underlying):
     return serve_react_app()
 
 
+# SUDARSHAN M5.22: the phone's quick-order screen for index options (no API of its own).
+@react_bp.route("/quick-order", strict_slashes=False)
+def react_quick_order():
+    return serve_react_app()
+
+
 # SUDARSHAN M8.2: the phone-first watchlist (its API is /watchlist/api/*, blueprints/watchlist.py)
 @react_bp.route("/watchlist", strict_slashes=False)
 def react_watchlist():

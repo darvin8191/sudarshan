@@ -153,6 +153,63 @@ describe('a finger that presses nothing', () => {
   })
 })
 
+describe('two thumbs', () => {
+  it('each send what their own button held, and the screen stands until both have gone', () => {
+    const view = render(show(25_900))
+    fireEvent.pointerDown(ce(), { pointerId: 1 })
+    view.rerender(show(25_950))
+    wait(100)
+    fireEvent.pointerDown(pe(), { pointerId: 2 })
+    fireEvent.pointerUp(ce(), { pointerId: 1 })
+    fireEvent.click(ce())
+    wait(RELEASE_MS + 200)
+    expect(pe()).toHaveTextContent('pe 25900') // the other thumb is still down
+    fireEvent.pointerUp(pe(), { pointerId: 2 })
+    fireEvent.click(pe())
+    wait(RELEASE_MS)
+    expect(pe()).toHaveTextContent('pe 25950')
+    expect(tapped).toMatchObject([
+      { button: 'ce', strike: 25_900, at: T0 },
+      { button: 'pe', strike: 25_900, at: T0 + 100 },
+    ])
+  })
+
+  it('one of them scrolling takes nothing from the other', () => {
+    const view = render(show(25_900))
+    fireEvent.pointerDown(ce(), { pointerId: 1 })
+    fireEvent.pointerDown(document.body, { pointerId: 2 })
+    fireEvent.pointerCancel(document.body, { pointerId: 2 })
+    view.rerender(show(25_950))
+    wait(200)
+    fireEvent.pointerUp(ce(), { pointerId: 1 })
+    fireEvent.click(ce())
+    expect(tapped.map((each) => each.strike)).toEqual([25_900])
+  })
+})
+
+describe('what the trader changes himself', () => {
+  function Own({ value, own }: { value: number; own: string }) {
+    const press = usePressLock()
+    return (
+      <div data-testid="own" onPointerDownCapture={press.onPointerDownCapture}>
+        {useFrozen(value, press.down, own)}
+      </div>
+    )
+  }
+
+  it('is drawn at once, though a finger is still down', () => {
+    const view = render(<Own value={1} own="ce" />)
+    const shown = screen.getByTestId('own')
+    fireEvent.pointerDown(shown)
+    view.rerender(<Own value={2} own="ce" />)
+    expect(shown).toHaveTextContent('1')
+    view.rerender(<Own value={3} own="pe" />)
+    expect(shown).toHaveTextContent('3')
+    view.rerender(<Own value={4} own="pe" />)
+    expect(shown).toHaveTextContent('3')
+  })
+})
+
 describe('when a button last changed by itself', () => {
   const press = () => {
     fireEvent.pointerDown(ce())

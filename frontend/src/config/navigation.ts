@@ -30,6 +30,7 @@ import {
   MessageCircle,
   MessageSquare,
   NotebookPen,
+  Pointer,
   ScanSearch,
   Search,
   ServerCog,
@@ -115,6 +116,9 @@ export const profileMenuItems: NavItem[] = [
   // SUDARSHAN M11.1: the option chain on the phone. Under Trade it follows Chart; it sits after
   // Market alerts here because Market alerts is pinned right after Chart.
   { href: '/options', label: 'Options', icon: Layers3, group: 'Trade' },
+  // SUDARSHAN M5.22: buying index options with one hand. Shown whether it is on or not: off, the
+  // page says what it is and how to turn it on.
+  { href: '/quick-order', label: 'Quick order', icon: Pointer, group: 'Trade' },
   // Agent Config is NOT here. It lives under /admin with the other
   // configuration surfaces. The chat header carries its own settings control,
   // so a configured /agent still has a route back to its settings without this

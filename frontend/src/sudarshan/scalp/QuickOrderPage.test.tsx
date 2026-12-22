@@ -1,0 +1,724 @@
+/**
+ * The quick-order screen on the market-data harness: the reads answered by the test, real
+ * subscriptions, ticks pushed by hand, and a clock that moves only when the test moves it.
+ */
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('@/lib/MarketDataManager', () => import('@/test/marketDataHarness'))
+vi.mock('@/sudarshan/options/api', async (original) => ({
+  ...(await original<typeof import('@/sudarshan/options/api')>()),
+  readListing: vi.fn(),
+  readChain: vi.fn(),
+  readFallback: vi.fn(async () => null),
+}))
+const calendar = vi.hoisted(() => {
+  const state = { open: true, known: true }
+  return {
+    state,
+    get value() {
+      return {
+        isLoading: false,
+        error: state.known ? null : 'not read',
+        isMarketOpen: () => state.open,
+        isAnyMarketOpen: () => state.open,
+      }
+    },
+  }
+})
+vi.mock('@/hooks/useMarketStatus', () => ({ useMarketStatus: () => calendar.value }))
+vi.mock('@/api/trading', () => ({
+  SEND_TIMEOUT_MS: 45_000,
+  tradingApi: {
+    getPositions: vi.fn(),
+    getOrders: vi.fn(),
+    placeOrder: vi.fn(),
+    closePosition: vi.fn(),
+  },
+}))
+vi.mock('@/api/scalping', () => ({ scalpingApi: { closeLeg: vi.fn() } }))
+vi.mock('@/api/client', () => ({
+  webClient: { get: vi.fn() },
+  apiClient: {
+    post: vi.fn(async () => ({
+      data: { status: 'success', data: { lotsize: 65, tick_size: 0.05, freeze_qty: 1800 } },
+    })),
+  },
+}))
+vi.mock('@/components/auth/AuthSync', () => ({ syncSession: vi.fn(async () => {}) }))
+
+import { scalpingApi } from '@/api/scalping'
+import { tradingApi } from '@/api/trading'
+import { useAuthStore } from '@/stores/authStore'
+import { useThemeStore } from '@/stores/themeStore'
+import { resetSentForTests } from '@/sudarshan/books/sent'
+import { readChain, readListing } from '@/sudarshan/options/api'
+import { chainOf, EXPIRY, LISTING, NOW, STOPS_AT, symbolOf } from '@/sudarshan/options/fixtures'
+import { noteKillSwitch, resetKillSwitchForTests } from '@/sudarshan/risk/killSwitch'
+import { frames, manualClock } from '@/test/frames'
+import { feed } from '@/test/marketDataHarness'
+import type { Position } from '@/types/trading'
+import { ANSWER_MS, QUIET_MS, resetBuysForTests } from './buys'
+import { resetHalvesForTests } from './halves'
+import { RELEASE_MS } from './press'
+import QuickOrderPage from './QuickOrderPage'
+import { JUST_MOVED_MS } from './rules'
+import { changeSettings, setAsksFirst, settingsNow } from './setting'
+
+const listing = vi.mocked(readListing)
+const chain = vi.mocked(readChain)
+const place = vi.mocked(tradingApi.placeOrder)
+const close = vi.mocked(tradingApi.closePosition)
+const half = vi.mocked(scalpingApi.closeLeg)
+const positions = vi.mocked(tradingApi.getPositions)
+const orders = vi.mocked(tradingApi.getOrders)
+
+function Where() {
+  const location = useLocation()
+  return <output data-testid="where">{location.pathname + location.search}</output>
+}
+
+const tick = (ms = 0) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms)
+  })
+async function settle() {
+  for (let turn = 0; turn < 6; turn += 1) await tick(1)
+  act(() => frames.flush())
+  await tick(1)
+}
+
+async function open(path = '/quick-order') {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const view = render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/before', path]} initialIndex={1}>
+        <Routes>
+          <Route path="/quick-order" element={<QuickOrderPage />} />
+          <Route path="*" element={<p>another page</p>} />
+        </Routes>
+        <Where />
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  await settle()
+  return view
+}
+
+/** The index at `spot`, and a tick of every strike near it, so each price is of this moment. */
+async function ticks(spot = 25_912.35) {
+  act(() => {
+    feed.push('NIFTY', 'NSE_INDEX', { ltp: spot, prev_close: 25_800 } as never)
+    for (let strike = 25_700; strike <= 26_150; strike += 50)
+      for (const side of ['CE', 'PE'] as const) {
+        const ltp = side === 'CE' ? 102 : 98
+        const line = {
+          ltp,
+          bid_price: ltp - 0.05,
+          ask_price: ltp + 0.05,
+          bid: ltp - 0.05,
+          ask: ltp + 0.05,
+        }
+        feed.push(symbolOf(strike, side), 'NFO', line as never)
+      }
+    frames.flush()
+  })
+  await tick()
+}
+
+const buy = (side: 'ce' | 'pe') => document.querySelector(`[data-buy="${side}"]`) as HTMLElement
+const cell = (name: string) => document.querySelector(`[data-cell="${name}"]`) as HTMLElement
+/** A finger down, up, and the tap the browser makes of it. */
+function press(target: HTMLElement) {
+  fireEvent.pointerDown(target)
+  fireEvent.pointerUp(target)
+  fireEvent.click(target)
+}
+const dialog = () => screen.getByRole('dialog')
+const news = () => screen.queryByTestId('quick-news')
+const strikeSent = (call = 0) => (place.mock.calls[call][0] as { symbol: string }).symbol
+const held = (over: Partial<Position> = {}): Position => ({
+  symbol: symbolOf(25_900, 'CE'),
+  exchange: 'NFO',
+  product: 'MIS',
+  quantity: 130,
+  average_price: 100,
+  ltp: 102,
+  pnl: 260,
+  pnlpercent: 2,
+  ...over,
+})
+const holding = (...rows: Position[]) =>
+  positions.mockResolvedValue({ status: 'success', data: rows } as never)
+const orderRow = (over: object = {}) => ({
+  symbol: symbolOf(25_900, 'CE'),
+  exchange: 'NFO',
+  action: 'BUY',
+  quantity: 65,
+  price: 102.55,
+  trigger_price: 0,
+  pricetype: 'LIMIT',
+  product: 'MIS',
+  orderid: 'A2',
+  order_status: 'complete',
+  average_price: 102.3,
+  timestamp: '2026-11-16 10:42:07',
+  ...over,
+})
+const ordersAre = (...rows: object[]) =>
+  orders.mockResolvedValue({ status: 'success', data: { orders: rows } } as never)
+/** One press sends, for the test's day and the mode it is in. */
+const noQuestions = () => setAsksFirst(useThemeStore.getState().appMode, false)
+
+let serverAnalyzes: boolean
+vi.setConfig({ testTimeout: 30_000 })
+
+beforeEach(() => {
+  manualClock()
+  vi.setSystemTime(NOW)
+  localStorage.clear()
+  sessionStorage.clear()
+  feed.reset()
+  frames.install()
+  calendar.state.open = true
+  calendar.state.known = true
+  serverAnalyzes = false
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      const data =
+        url === '/auth/analyzer-mode'
+          ? { analyze_mode: serverAnalyzes }
+          : {
+              day: '2026-11-16',
+              trading_day: true,
+              note: null,
+              occasion: null,
+              exchanges: {
+                NSE: { open: Date.UTC(2026, 10, 16, 3, 45), close: Date.UTC(2026, 10, 16, 10, 0) },
+                NFO: { open: Date.UTC(2026, 10, 16, 3, 45), close: Date.UTC(2026, 10, 16, 10, 0) },
+              },
+              expiries: null,
+              stock_expiries: null,
+              next_open: Date.UTC(2026, 10, 17, 3, 45),
+            }
+      return new Response(JSON.stringify({ status: 'success', data }), { status: 200 })
+    })
+  )
+  resetBuysForTests()
+  resetSentForTests()
+  resetHalvesForTests()
+  resetKillSwitchForTests()
+  useThemeStore.getState().setAppMode('live')
+  useAuthStore.setState({ apiKey: 'test-key', sessionChecked: true, brokerSessionExpired: false })
+  changeSettings({ reach: 'on', onePress: {}, kind: 'LIMIT', step: 0.5, sides: 1, index: 'NIFTY' })
+  listing.mockReset().mockResolvedValue({ state: 'ok', words: null, listing: LISTING })
+  chain.mockReset().mockResolvedValue({ state: 'ok', words: null, chain: chainOf() })
+  for (const each of [place, close, half]) each.mockReset()
+  place.mockResolvedValue({ status: 'success', orderid: 'A2' } as never)
+  positions.mockReset()
+  orders.mockReset()
+  holding()
+  ordersAre()
+})
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+
+describe('as it ships', () => {
+  it('is off: it says so, reads nothing and offers no Buy', async () => {
+    changeSettings({ reach: 'off' })
+    await open()
+    expect(screen.getByText('Quick order is off')).toBeInTheDocument()
+    expect(buy('ce')).toBeNull()
+    expect(listing).not.toHaveBeenCalled()
+    expect(positions).not.toHaveBeenCalled()
+    expect(feed.live()).toEqual([])
+  })
+
+  it('is turned on for Analyze mode only: in Live its Buy is off and says why', async () => {
+    changeSettings({ reach: 'off' })
+    await open()
+    fireEvent.click(screen.getByRole('button', { name: 'Turn on for Analyze mode' }))
+    await settle()
+    await ticks()
+    expect(settingsNow().reach).toBe('analyze')
+    expect(screen.getByTestId('quick-block')).toHaveTextContent('Analyze mode only')
+    press(buy('ce'))
+    await settle()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(place).not.toHaveBeenCalled()
+  })
+})
+
+describe('what the screen shows', () => {
+  it('the index, the nearest expiry, the ATM and a strike either side, each with its figures', async () => {
+    await open()
+    await ticks()
+    expect(screen.getByTestId('quick-level')).toHaveTextContent('25,912.35')
+    expect(screen.getByRole('button', { name: /Expiry 17 Nov/ })).toBeInTheDocument()
+    expect(
+      [...document.querySelectorAll('[data-strike][class*="grid"]')].map((each) =>
+        each.getAttribute('data-strike')
+      )
+    ).toEqual(['25850', '25900', '25950'])
+    expect(cell('ce:25900')).toHaveTextContent('102.00')
+    expect(cell('ce:25900')).toHaveTextContent('spread0.10')
+    expect(buy('ce')).toHaveTextContent('Buy 25,900 CE')
+    expect(buy('ce')).toHaveTextContent('limit 102.55 · ATM')
+    expect(buy('pe')).toHaveTextContent('Buy 25,900 PElimit 98.55 · ATM')
+    expect(screen.getByTestId('quick-mode')).toHaveTextContent('Live')
+    expect(screen.getByText('up to ₹32.50 over the ask')).toBeInTheDocument()
+  })
+
+  it('two strikes either side when that is chosen', async () => {
+    changeSettings({ sides: 2 })
+    await open()
+    await ticks()
+    expect(cell('ce:25800')).not.toBeNull()
+    expect(cell('pe:26000')).not.toBeNull()
+  })
+
+  it('keeps its place in the address, and another index starts at one lot on its own ATM', async () => {
+    await open()
+    await ticks()
+    expect(screen.getByTestId('where')).toHaveTextContent(`/quick-order?u=NIFTY&expiry=${EXPIRY}`)
+    fireEvent.click(screen.getByRole('button', { name: 'One lot more' }))
+    expect(screen.getByTestId('quick-lots')).toHaveTextContent('2 lots130')
+    press(cell('ce:25950'))
+    await tick(RELEASE_MS)
+    listing.mockResolvedValue({
+      state: 'ok',
+      words: null,
+      listing: { ...LISTING, underlying: 'BANKNIFTY' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'BANKNIFTY' }))
+    await settle()
+    expect(screen.getByTestId('quick-lots')).toHaveTextContent('1 lot65')
+    expect(buy('ce')).toHaveTextContent('· ATM')
+    expect(screen.getByTestId('where')).toHaveTextContent('u=BANKNIFTY')
+    expect(settingsNow().index).toBe('BANKNIFTY')
+  })
+
+  it('opens the expiry the address names, and offers a farther one no market order', async () => {
+    changeSettings({ kind: 'MARKET' })
+    await open('/quick-order?u=NIFTY&expiry=2026-12-29')
+    expect(screen.getByRole('button', { name: /Expiry 29 Dec/ })).toBeInTheDocument()
+    expect(buy('ce')).toHaveTextContent(/limit/)
+    cleanup()
+    await open()
+    expect(buy('ce')).toHaveTextContent('at market')
+  })
+})
+
+describe('the strike under a finger', () => {
+  it('is what a tap buys, whatever the index did before the finger came up', async () => {
+    noQuestions()
+    await open()
+    await ticks()
+    await tick(1_000)
+    fireEvent.pointerDown(buy('ce'))
+    await ticks(25_962) // the ATM is 25,950 now
+    expect(buy('ce')).toHaveTextContent('Buy 25,900 CE')
+    fireEvent.pointerUp(buy('ce'))
+    fireEvent.click(buy('ce'))
+    await tick(RELEASE_MS)
+    expect(buy('ce')).toHaveTextContent('Buy 25,950 CE')
+    await settle()
+    expect(place).toHaveBeenCalledTimes(1)
+    expect(strikeSent()).toBe(symbolOf(25_900, 'CE'))
+  })
+
+  it('is named in the question, and is what the question sends however far the index goes', async () => {
+    await open()
+    await ticks()
+    await tick(1_000)
+    fireEvent.pointerDown(buy('ce'))
+    await ticks(25_962)
+    fireEvent.pointerUp(buy('ce'))
+    fireEvent.click(buy('ce'))
+    await settle()
+    await ticks(26_020)
+    expect(dialog()).toHaveTextContent('Buy NIFTY 25,900 CE · 17 Nov?')
+    expect(place).not.toHaveBeenCalled()
+    press(within(dialog()).getByRole('button', { name: 'Buy 25,900 CE' }))
+    await settle()
+    expect(strikeSent()).toBe(symbolOf(25_900, 'CE'))
+  })
+
+  it('that changed just before the finger landed is asked about, with the switch off too', async () => {
+    noQuestions()
+    await open()
+    await ticks()
+    await tick(1_000)
+    await ticks(25_962)
+    await tick(JUST_MOVED_MS - 50)
+    press(buy('ce'))
+    await settle()
+    expect(place).not.toHaveBeenCalled()
+    expect(dialog()).toHaveTextContent('changed just before your press: this is 25,950 CE')
+  })
+
+  it('is the trader’s own pick until he follows the ATM again', async () => {
+    await open()
+    await ticks()
+    press(cell('pe:25850'))
+    await tick(RELEASE_MS)
+    await ticks(26_020)
+    expect(buy('pe')).toHaveTextContent('Buy 25,850 PE')
+    expect(buy('pe')).not.toHaveTextContent('ATM')
+    expect(buy('ce')).toHaveTextContent('Buy 26,000 CE')
+    press(screen.getByRole('button', { name: 'Follow the ATM' }))
+    await tick(RELEASE_MS)
+    expect(buy('pe')).toHaveTextContent('Buy 26,000 PE')
+  })
+
+  it('counts the lots on the screen, pressed as fast as they come', async () => {
+    noQuestions()
+    await open()
+    await ticks()
+    await tick(1_000)
+    press(screen.getByRole('button', { name: 'One lot more' }))
+    press(screen.getByRole('button', { name: 'One lot more' }))
+    press(buy('ce'))
+    await settle()
+    expect(place.mock.calls[0][0]).toMatchObject({ quantity: 195 })
+  })
+})
+
+describe('one press, one order', () => {
+  it('asks first as it ships: nothing goes until the question is answered, and then once', async () => {
+    await open()
+    await ticks()
+    await tick(1_000)
+    press(buy('ce'))
+    await settle()
+    expect(dialog()).toHaveTextContent('65 (1 lot)')
+    expect(dialog()).toHaveTextContent('real order at Upstox')
+    expect(place).not.toHaveBeenCalled()
+    const yes = within(dialog()).getByRole('button', { name: 'Buy 25,900 CE' })
+    press(yes)
+    press(yes)
+    await settle()
+    expect(place).toHaveBeenCalledTimes(1)
+    expect(place.mock.calls[0][0]).toMatchObject({
+      strategy: 'Quick order',
+      action: 'BUY',
+      quantity: 65,
+      pricetype: 'LIMIT',
+      price: 102.55,
+      product: 'MIS',
+    })
+  })
+
+  it('without the question, a double tap and the other button send nothing more', async () => {
+    noQuestions()
+    await open()
+    await ticks()
+    await tick(1_000)
+    press(buy('ce'))
+    press(buy('ce'))
+    press(buy('pe'))
+    await settle()
+    press(buy('ce')) // answered already, and still inside the second
+    await tick(QUIET_MS)
+    expect(place).toHaveBeenCalledTimes(1)
+    await settle()
+    press(buy('pe'))
+    await settle()
+    expect(place).toHaveBeenCalledTimes(2)
+  })
+
+  it('no answer: both buttons are held, the order book is read, and nothing goes by itself', async () => {
+    noQuestions()
+    place.mockReturnValue(new Promise(() => {}) as never)
+    await open()
+    await ticks()
+    await tick(1_000)
+    press(buy('ce'))
+    await settle()
+    expect(news()).toHaveTextContent('Sending the buy')
+    const reads = orders.mock.calls.length
+    await tick(ANSWER_MS)
+    await settle()
+    expect(news()).toHaveTextContent('Not sure if it was placed')
+    expect(news()).toHaveTextContent('Buy stays off')
+    expect(orders.mock.calls.length).toBeGreaterThan(reads)
+    for (const side of ['ce', 'pe'] as const) {
+      expect(buy(side)).toHaveAttribute('aria-disabled', 'true')
+      press(buy(side))
+    }
+    await tick(20_000)
+    expect(place).toHaveBeenCalledTimes(1)
+    // The order book lists it: that is the word that was missing.
+    ordersAre(orderRow())
+    press(screen.getByRole('button', { name: 'Check Orders now' }))
+    await settle()
+    expect(news()).toHaveTextContent('Bought at 102.30')
+    expect(buy('ce')).not.toHaveAttribute('aria-disabled')
+  })
+
+  it('never confirmed: the next press asks and says so, with the switch off too', async () => {
+    noQuestions()
+    place.mockReturnValueOnce(new Promise(() => {}) as never)
+    await open()
+    await ticks()
+    await tick(1_000)
+    press(buy('ce'))
+    await tick(151_000)
+    await ticks()
+    expect(news()).toHaveTextContent('was never confirmed')
+    await tick(1_000)
+    press(buy('ce'))
+    await settle()
+    expect(dialog()).toHaveTextContent('If Orders shows it, this buys a second time.')
+    expect(place).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('prices that are not of this moment', () => {
+  it('say so and ask, with the switch off too, when the feed has gone', async () => {
+    noQuestions()
+    await open()
+    await ticks()
+    act(() =>
+      feed.setState({ isConnected: false, isAuthenticated: false, connectionState: 'disconnected' })
+    )
+    await tick(12_000)
+    expect(screen.getByTestId('quick-old')).toHaveTextContent('not now. A buy asks first.')
+    expect(cell('ce:25900')).toHaveAttribute('data-price', 'old')
+    press(buy('ce'))
+    await settle()
+    expect(place).not.toHaveBeenCalled()
+    expect(dialog()).toHaveTextContent('This price is from 10:42:')
+  })
+
+  it('go bad under an open question, which then says so', async () => {
+    await open()
+    await ticks()
+    await tick(1_000)
+    press(buy('ce'))
+    await settle()
+    expect(dialog()).not.toHaveTextContent('This price is from')
+    act(() =>
+      feed.setState({ isConnected: false, isAuthenticated: false, connectionState: 'disconnected' })
+    )
+    await tick(2_000)
+    expect(dialog()).toHaveTextContent('This price is from')
+  })
+
+  it('buy nothing in a shut market, and say when it opens', async () => {
+    noQuestions()
+    calendar.state.open = false
+    vi.setSystemTime(Date.UTC(2026, 10, 16, 10, 30))
+    await open()
+    expect(screen.getByTestId('quick-block')).toHaveTextContent(
+      'The market is closed, and opens Tue 09:15.'
+    )
+    press(buy('ce'))
+    await settle()
+    expect(place).not.toHaveBeenCalled()
+  })
+
+  it('stop with the contract: no silent step to the next expiry, but a way to it', async () => {
+    noQuestions()
+    vi.setSystemTime(STOPS_AT - 2_000)
+    chain.mockImplementation(async () => ({
+      state: 'ok',
+      words: null,
+      chain: chainOf({ asOf: Date.now() }),
+    }))
+    await open()
+    await ticks()
+    expect(screen.queryByTestId('quick-block')).toBeNull()
+    await tick(3_000)
+    expect(screen.getByTestId('quick-block')).toHaveTextContent('stopped trading at 15:40')
+    press(buy('ce'))
+    await settle()
+    expect(place).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Pick the next expiry' }))
+    await settle()
+    const days = within(dialog()).getAllByRole('button', { name: /Nov|Dec/ })
+    expect(days.map((each) => each.textContent)).toEqual([
+      '24 Nov7 days left',
+      '29 Dec42 days left',
+    ])
+    fireEvent.click(days[0])
+    await settle()
+    await ticks()
+    expect(screen.getByRole('button', { name: /Expiry 24 Nov/ })).toBeInTheDocument()
+    expect(screen.queryByTestId('quick-block')).toBeNull()
+  })
+})
+
+describe('the modes and the guard', () => {
+  it('says the sandbox in Analyze mode, on the screen and in the question', async () => {
+    serverAnalyzes = true
+    useThemeStore.getState().setAppMode('analyzer')
+    await open()
+    await ticks()
+    await tick(1_000)
+    expect(screen.getByTestId('quick-mode')).toHaveTextContent('Analyze')
+    press(buy('pe'))
+    await settle()
+    expect(dialog()).toHaveTextContent('nothing goes to Upstox')
+    press(within(dialog()).getByRole('button', { name: 'Buy 25,900 PE in the sandbox' }))
+    await settle()
+    expect(place).toHaveBeenCalledTimes(1)
+  })
+
+  it('a question asked in one mode is gone when the app goes to the other', async () => {
+    await open()
+    await ticks()
+    await tick(1_000)
+    press(buy('ce'))
+    await settle()
+    expect(dialog()).toBeInTheDocument()
+    act(() => useThemeStore.getState().setAppMode('analyzer'))
+    await settle()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(place).not.toHaveBeenCalled()
+  })
+
+  it('one press in Live is not one press in the sandbox, nor tomorrow', async () => {
+    noQuestions()
+    await open()
+    expect(screen.getByText('One press sends')).toBeInTheDocument()
+    act(() => useThemeStore.getState().setAppMode('analyzer'))
+    await settle()
+    expect(screen.getByText('Asks before each order')).toBeInTheDocument()
+  })
+
+  it('the kill switch stops Buy with the cause and the next step, and leaves the exits', async () => {
+    holding(held())
+    noteKillSwitch({ known: true, on: true } as never, 'on')
+    noQuestions()
+    await open()
+    await ticks()
+    expect(screen.getByTestId('quick-block')).toHaveTextContent('The kill switch is on')
+    press(buy('ce'))
+    await settle()
+    expect(place).not.toHaveBeenCalled()
+    close.mockResolvedValue({ status: 'success', orderid: 'B1' } as never)
+    press(document.querySelector('[data-exit="all"]') as HTMLElement)
+    await settle()
+    expect(close).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Open Risk' }))
+    await settle()
+    expect(screen.getByTestId('where')).toHaveTextContent('/risk')
+  })
+
+  it('a guard’s refusal is said in its own words, and Buy may be pressed again', async () => {
+    noQuestions()
+    place.mockResolvedValue({ status: 'error', message: 'This buy is too large.' } as never)
+    await open()
+    await ticks()
+    await tick(1_000)
+    press(buy('ce'))
+    await settle()
+    expect(news()).toHaveTextContent('Not placedThis buy is too large.')
+    await tick(QUIET_MS)
+    expect(buy('ce')).not.toHaveAttribute('aria-disabled')
+  })
+})
+
+describe('what is held', () => {
+  const row = (symbol = symbolOf(25_900, 'CE')) =>
+    document.querySelector(`[data-held="NFO:${symbol}:MIS"]`) as HTMLElement
+  const button = (what: 'all' | 'half', symbol?: string) =>
+    row(symbol).querySelector(`[data-exit="${what}"]`) as HTMLElement
+
+  it('is each option with its quantity, average and P&L; shares are on the Positions page', async () => {
+    holding(
+      held(),
+      held({ symbol: symbolOf(25_900, 'PE'), quantity: 0, pnl: -100 }),
+      held({ symbol: 'INFY', exchange: 'NSE', product: 'CNC', quantity: 10 })
+    )
+    await open()
+    await ticks()
+    expect(row()).toHaveTextContent('NIFTY 25,900 CE · 17 Nov')
+    expect(row()).toHaveTextContent('+130LONG')
+    expect(row()).toHaveTextContent('avg 100.00')
+    expect(row(symbolOf(25_900, 'PE'))).toBeNull() // closed before the screen was opened
+    expect(screen.getByText('P&L today').parentElement).toHaveTextContent('+₹160.00')
+    expect(screen.getByRole('link', { name: /1 other position is/ })).toHaveAttribute(
+      'href',
+      '/positions'
+    )
+  })
+
+  it('Exit asks, sends once, and its row keeps its place when it has closed', async () => {
+    holding(held(), held({ symbol: symbolOf(25_950, 'CE'), quantity: 65 }))
+    close.mockResolvedValue({ status: 'success', orderid: 'B1' } as never)
+    await open()
+    await ticks()
+    press(button('all'))
+    await settle()
+    expect(dialog()).toHaveTextContent('Exit NIFTY 25,900 CE · 17 Nov: sell 130 at market?')
+    expect(close).not.toHaveBeenCalled()
+    holding(held({ quantity: 0, pnl: 300 }), held({ symbol: symbolOf(25_950, 'CE'), quantity: 65 }))
+    const yes = within(dialog()).getByRole('button', { name: 'Exit' })
+    press(yes)
+    press(yes)
+    await settle()
+    expect(close).toHaveBeenCalledTimes(1)
+    const listed = [...document.querySelectorAll('[data-held]')]
+    expect(listed[0]).toBe(row())
+    expect(row()).toHaveTextContent('Closed')
+    expect(button('all')).toBeNull()
+  })
+
+  it('Exit half sells half in whole lots, and the rest can go the moment half is left', async () => {
+    noQuestions()
+    holding(held())
+    half.mockResolvedValue({ status: 'success', orderid: 'B1' })
+    await open()
+    await ticks()
+    expect(button('half')).toHaveTextContent('Exit half (65)')
+    press(button('half'))
+    await tick()
+    press(button('all'))
+    expect(half).toHaveBeenCalledTimes(1)
+    expect(half.mock.calls[0][0]).toMatchObject({ action: 'SELL', quantity: 65 })
+    expect(close).not.toHaveBeenCalled()
+    holding(held({ quantity: 65 }))
+    await tick(45_000) // the next read of the positions
+    await settle()
+    await ticks()
+    expect(row()).toHaveTextContent('+65LONG')
+    expect(button('all')).not.toHaveAttribute('aria-disabled')
+    expect(button('half')).toHaveAttribute('aria-disabled', 'true')
+    press(button('half'))
+    expect(row()).toHaveTextContent('One lot cannot be halved.')
+  })
+
+  it('Exit all asks though the switch is off, and leaves shares alone', async () => {
+    noQuestions()
+    holding(
+      held(),
+      held({ symbol: symbolOf(25_900, 'PE'), quantity: 65 }),
+      held({ symbol: 'INFY', exchange: 'NSE', product: 'CNC', quantity: 10 })
+    )
+    close.mockResolvedValue({ status: 'success', orderid: 'B1' } as never)
+    await open()
+    await ticks()
+    press(document.querySelector('[data-exit="everything"]') as HTMLElement)
+    await settle()
+    expect(close).not.toHaveBeenCalled()
+    expect(dialog()).toHaveTextContent('Exit all 2 options you hold?')
+    expect(dialog()).toHaveTextContent('Sell 130 NIFTY 25,900 CE · 17 Nov (MIS)')
+    expect(dialog()).toHaveTextContent('Your 1 other open position stays as it is.')
+    press(within(dialog()).getByRole('button', { name: 'Exit all' }))
+    await settle()
+    expect(close.mock.calls.map((call) => call[0])).toEqual([
+      symbolOf(25_900, 'CE'),
+      symbolOf(25_900, 'PE'),
+    ])
+  })
+})

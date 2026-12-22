@@ -95,6 +95,7 @@ const Playground = lazy(() => import('@/pages/Playground'))
 const Trading = lazy(() => import('@/pages/Trading'))
 const PhoneChart = lazy(() => import('@/sudarshan/chart/ChartPage')) // SUDARSHAN M4.15
 const OptionsPage = lazy(() => import('@/sudarshan/options/OptionsPage')) // SUDARSHAN M11.1
+const QuickOrderPage = lazy(() => import('@/sudarshan/scalp/QuickOrderPage')) // SUDARSHAN M5.22
 const Historify = lazy(() => import('@/pages/Historify'))
 const HistorifyCharts = lazy(() => import('@/pages/HistorifyCharts'))
 
@@ -246,6 +247,8 @@ function App() {
                 {/* SUDARSHAN M11.1: the option chain on the phone; a bare /options opens the last one. */}
                 <Route path="/options" element={<OptionsPage />} />
                 <Route path="/options/:exchange/:underlying" element={<OptionsPage />} />
+                {/* SUDARSHAN M5.22: buying index options on the phone; it ships off. */}
+                <Route path="/quick-order" element={<QuickOrderPage />} />
                 {/* SUDARSHAN M9: the screener */}
                 <Route path="/screener" element={<Screener />} />
                 <Route path="/positions" element={<Positions />} />

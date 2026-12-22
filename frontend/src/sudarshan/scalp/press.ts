@@ -11,7 +11,8 @@
  *   has no finger: it takes what is drawn now.
  *
  * A finger the browser took for scrolling, or that lifted elsewhere, presses nothing. One whose
- * end was never told (a tab put away mid-press) lets go by itself.
+ * end was never told (a tab put away mid-press) lets go by itself. Two thumbs are two fingers: the
+ * screen stands until both have gone, and each button keeps what its own finger landed on.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
@@ -32,73 +33,106 @@ export interface PressLock {
   /** A finger is on the screen, or has just left it. */
   down: boolean
   /** For the screen's root element, so a finger anywhere on it, or on a sheet it opened, counts. */
-  onPointerDownCapture: () => void
+  onPointerDownCapture: (event: { pointerId?: number }) => void
   /** For a button's `onPointerDown`: what it holds as the finger lands. */
   land: (button: string, value: unknown) => void
   /** For the same button's `onClick`: what it held then, or `now` when no finger landed on it. */
   take: <T>(button: string, now: T) => Pressed<T>
 }
 
+/** What a button held when a finger landed on it, which finger, and when that one lifted. */
+interface Landed {
+  value: unknown
+  at: number
+  finger: number
+  liftedAt: number | null
+}
+
 export function usePressLock(): PressLock {
   const [down, setDown] = useState(false)
-  const landed = useRef<{ button: string; value: unknown; at: number } | null>(null)
-  /** When the finger lifted; null while it is down, or was never told to have gone. */
-  const liftedAt = useRef<number | null>(null)
+  const landed = useRef(new Map<string, Landed>())
+  /** The fingers down now, by the browser's own number: two thumbs press two buttons. */
+  const fingers = useRef(new Set<number>())
+  const finger = useRef(0)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const releaseIn = useCallback((ms: number) => {
     if (timer.current !== null) clearTimeout(timer.current)
     timer.current = setTimeout(() => {
       timer.current = null
-      if (liftedAt.current === null) landed.current = null
+      if (fingers.current.size > 0) {
+        // Never told that it had gone: whatever it landed on is not what a later tap means.
+        fingers.current.clear()
+        landed.current.clear()
+      }
       setDown(false)
     }, ms)
   }, [])
 
   useEffect(() => {
-    const lifted = () => {
-      if (timer.current === null) return
-      liftedAt.current = Date.now()
+    const numberOf = (event: Event): number => (event as PointerEvent).pointerId ?? 0
+    const lift = (id: number) => {
+      if (!fingers.current.delete(id)) return
+      for (const each of landed.current.values()) if (each.finger === id) each.liftedAt = Date.now()
+      if (fingers.current.size === 0) releaseIn(RELEASE_MS)
+    }
+    const lifted = (event: Event) => lift(numberOf(event))
+    /** The browser took the touch for a scroll: no tap will come of it. */
+    const taken = (event: Event) => {
+      const id = numberOf(event)
+      for (const [button, each] of landed.current)
+        if (each.finger === id) landed.current.delete(button)
+      lift(id)
+    }
+    /** The page was put away: no finger on it means anything any more. */
+    const away = () => {
+      landed.current.clear()
+      if (fingers.current.size === 0) return
+      fingers.current.clear()
       releaseIn(RELEASE_MS)
     }
-    /** The browser took the touch (a scroll), or the page went away: no tap will come of it. */
-    const gone = () => {
-      landed.current = null
-      lifted()
-    }
     const hidden = () => {
-      if (document.visibilityState === 'hidden') gone()
+      if (document.visibilityState === 'hidden') away()
     }
     window.addEventListener('pointerup', lifted)
-    window.addEventListener('pointercancel', gone)
-    window.addEventListener('blur', gone)
+    window.addEventListener('pointercancel', taken)
+    window.addEventListener('blur', away)
     document.addEventListener('visibilitychange', hidden)
     return () => {
       window.removeEventListener('pointerup', lifted)
-      window.removeEventListener('pointercancel', gone)
-      window.removeEventListener('blur', gone)
+      window.removeEventListener('pointercancel', taken)
+      window.removeEventListener('blur', away)
       document.removeEventListener('visibilitychange', hidden)
       if (timer.current !== null) clearTimeout(timer.current)
       timer.current = null
     }
   }, [releaseIn])
 
-  const onPointerDownCapture = useCallback(() => {
-    landed.current = null
-    liftedAt.current = null
-    setDown(true)
-    releaseIn(STUCK_MS)
-  }, [releaseIn])
+  const onPointerDownCapture = useCallback(
+    (event: { pointerId?: number }) => {
+      if (fingers.current.size === 0) landed.current.clear()
+      finger.current = event.pointerId ?? 0
+      fingers.current.add(finger.current)
+      setDown(true)
+      releaseIn(STUCK_MS)
+    },
+    [releaseIn]
+  )
 
   const land = useCallback((button: string, value: unknown) => {
-    landed.current = { button, value, at: Date.now() }
+    landed.current.set(button, {
+      value,
+      at: Date.now(),
+      finger: finger.current,
+      liftedAt: null,
+    })
   }, [])
 
   const take = useCallback(<T>(button: string, now: T): Pressed<T> => {
-    const held = landed.current
-    landed.current = null
-    const late = liftedAt.current !== null && Date.now() - liftedAt.current > LATE_TAP_MS
-    return held !== null && held.button === button && !late
+    const held = landed.current.get(button)
+    landed.current.delete(button)
+    const late = held?.liftedAt != null && Date.now() - held.liftedAt > LATE_TAP_MS
+    return held !== undefined && !late
       ? { value: held.value as T, at: held.at }
       : { value: now, at: Date.now() }
   }, [])
@@ -106,12 +140,16 @@ export function usePressLock(): PressLock {
   return { down, onPointerDownCapture, land, take }
 }
 
-/** `value` as it moves, or as it was last drawn while `frozen`. */
-export function useFrozen<T>(value: T, frozen: boolean): T {
-  const drawn = useRef(value)
-  const shown = frozen ? drawn.current : value
+/**
+ * `value` as it moves, or as it was last drawn while `frozen`. `own` names what the trader chose
+ * himself: when that changes the new value is drawn at once, finger or not, because it is the
+ * market that must not change a button, not the trader.
+ */
+export function useFrozen<T>(value: T, frozen: boolean, own = ''): T {
+  const drawn = useRef({ value, own })
+  const shown = frozen && drawn.current.own === own ? drawn.current.value : value
   useLayoutEffect(() => {
-    drawn.current = shown
+    drawn.current = { value: shown, own }
   })
   return shown
 }

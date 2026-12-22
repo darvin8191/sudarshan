@@ -172,8 +172,8 @@ export function mayBuy(state: PriceState): boolean {
 /** What a finger lands on is asked about first when it changed by itself less than this long before. */
 export const JUST_MOVED_MS = 400
 
-/** Why a press asks before it sends, whatever the switch says. */
-export type AskWhy = 'switch' | 'earlier' | 'old' | 'hours' | 'moved'
+/** Why a press asks before it sends, whatever the switch says. `closed` is an exit's: a buy is not offered then. */
+export type AskWhy = 'switch' | 'earlier' | 'closed' | 'old' | 'hours' | 'moved'
 
 /**
  * Every reason this press asks first, the most telling first; none when it may send at once.
@@ -198,6 +198,7 @@ export function askReasons({
 }): AskWhy[] {
   const why: AskWhy[] = []
   if (earlier) why.push('earlier')
+  if (price?.kind === 'closed') why.push('closed')
   if (price?.kind === 'old') why.push('old')
   if (price?.kind === 'hours') why.push('hours')
   if (changedAt !== null && pressedAt - changedAt >= 0 && pressedAt - changedAt < JUST_MOVED_MS)
