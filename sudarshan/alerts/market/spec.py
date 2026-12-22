@@ -18,7 +18,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sudarshan.alerts.market import figures, sessions, volume
+from sudarshan.alerts.market import evening, figures, sessions, volume
 from sudarshan.alerts.market.grain import INDEX_TICK, PAISA, Grain, edge_down, edge_up, to_decimal
 from sudarshan.alerts.market.kindbase import (  # noqa: F401  read from here too
     AT_CLOSE,
@@ -148,10 +148,7 @@ def check(fields: Mapping[str, Any], now: int, *, iv_unit: str | None = None) ->
     segment = sessions.segment_of(key) if isinstance(key, str) else ""
     exchange = fields.get("exchange")
     if segment not in sessions.SEGMENTS or EXCHANGES.get(exchange) != segment:
-        raise SpecError(
-            "instrument",
-            "Market alerts work on NSE, BSE, NFO and BFO instruments and their indices for now.",
-        )
+        raise SpecError("instrument", evening.refusal(exchange))
     symbol = fields.get("symbol")
     if not isinstance(symbol, str) or not 0 < len(symbol.strip()) <= 60:
         raise SpecError("instrument", "Pick the instrument again from the search.")

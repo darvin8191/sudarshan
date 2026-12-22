@@ -115,7 +115,7 @@ def test_a_row_is_read_from_the_routes_answer():
 
 def test_groups_does_no_io_and_reads_no_clock():
     """The pure core's rule: no imports of a store, a clock, the network, logging or files
-    (sessions is the table of segments and their hours, pure as well)."""
+    (sessions and evening are the tables of segments and their hours, pure as well)."""
     tree = ast.parse(inspect.getsource(groups))
     imported = {
         n.module if isinstance(n, ast.ImportFrom) else a.name
@@ -123,6 +123,7 @@ def test_groups_does_no_io_and_reads_no_clock():
         for a in (n.names if isinstance(n, ast.Import) else [n])
     }  # fmt: skip
     assert imported <= {"__future__", "collections.abc", "typing", "sudarshan.alerts.messages",
-                        "sudarshan.alerts.market.sessions"}  # fmt: skip
+                        "sudarshan.alerts.market.sessions",
+                        "sudarshan.alerts.market.evening"}  # fmt: skip
     names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
     assert not names & {"open", "print", "time", "datetime", "logging"}

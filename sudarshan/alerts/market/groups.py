@@ -20,7 +20,8 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from typing import Any, NamedTuple
 
-from sudarshan.alerts.market.sessions import FO_SEGMENTS, INDEX_SEGMENTS, segment_of
+from sudarshan.alerts.market.evening import CURRENCY, MCX
+from sudarshan.alerts.market.sessions import FO_SEGMENTS, INDEX_SEGMENTS, SEGMENTS, segment_of
 from sudarshan.alerts.messages import quantity
 
 #: The kinds that make sense across many symbols: each symbol is held to its own day. A price level
@@ -45,6 +46,9 @@ LEFT_OUT_FIXED = "ATM and strike rows change contract during the day and are lef
 LEFT_OUT_OTHER = "Rows without a contract to follow are left out: {n}."
 LEFT_OUT_INDEX = "Indices have no traded volume and are left out: {n}."
 LEFT_OUT_NO_OI = "Only futures and options have open interest; the other rows are left out: {n}."
+LEFT_OUT_EVENING = (
+    "MCX and currency contracts trade after the price feed closes and are left out: {n}."
+)
 NOTHING = "This list has no symbols that alerts can follow yet. Add some, then set the alert."
 ONLY_INDICES = (
     "This list holds only indices, which have no traded volume. Pick another alert or another list."
@@ -57,7 +61,7 @@ SWITCHED_OFF = "The watchlist feature is switched off, so this alert keeps its l
 LIST_DELETED = "The list {name} was deleted, so this alert stopped."
 OK, OFF, GONE = "ok", "off", "gone"
 #: Why a row the list holds cannot carry the group's alert (``why_left``).
-INDEX, NO_OI, OTHER = "index", "no_oi", "other"
+INDEX, NO_OI, EVENING, OTHER = "index", "no_oi", "evening", "other"
 
 
 class Row(NamedTuple):
@@ -112,9 +116,12 @@ def kind_refusal(kind: Any) -> str | None:
 
 
 def why_left(kind: str, instrument_key: str) -> str:
-    """Why a row cannot carry an alert of ``kind``: an index has no volume, a share no open
-    interest; anything else is a contract that has ended, or a row alerts do not cover."""
+    """Why a row cannot carry an alert of ``kind``: a segment alerts do not follow yet
+    (evening.py), an index without volume, a share without open interest; anything else is a
+    contract that has ended, or a row that cannot be read."""
     segment = segment_of(instrument_key)
+    if segment not in SEGMENTS:
+        return EVENING if segment == MCX or segment in CURRENCY else OTHER
     if kind in ("volume", "vwap") and segment in INDEX_SEGMENTS:
         return INDEX
     if kind == "oi" and segment not in FO_SEGMENTS:
@@ -147,6 +154,7 @@ def left_out_words(
         (LEFT_OUT_FIXED, sum(route)),
         (LEFT_OUT_INDEX, sum(1 for each in why if each == INDEX)),
         (LEFT_OUT_NO_OI, sum(1 for each in why if each == NO_OI)),
+        (LEFT_OUT_EVENING, sum(1 for each in why if each == EVENING)),
         (LEFT_OUT_OTHER, len(route) - sum(route) + sum(1 for each in why if each == OTHER)),
     )
     return tuple(words.format(n=quantity(n)) for words, n in counts if n)
