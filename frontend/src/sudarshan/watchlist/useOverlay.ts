@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import type { AlertPrefill } from '@/sudarshan/alerts/AlertForm'
+import { useOldTicket } from '@/sudarshan/ticket/useOldTicket'
 import type { FollowForm } from './followRows'
 import type { OrderRequest } from './SymbolSheet'
 
@@ -268,6 +269,8 @@ export function useOverlay(v2 = false): {
     restoredTicket.current = false
     close()
   }, [close])
+  // SUDARSHAN (v0.26.0, F3): nor a ticket a laptop's Forward or Back lands on, decided at an old tap.
+  const old = useOldTicket(overlay?.kind === 'order', close)
 
-  return { overlay, open, swap, close }
+  return { overlay: old ? null : overlay, open, swap, close }
 }

@@ -359,6 +359,16 @@ function PhoneBack() {
   )
 }
 
+/** A laptop browser's Forward (v0.26.0, F3); the installed phone app has none. */
+function BrowserForward() {
+  const navigate = useNavigate()
+  return (
+    <button type="button" className="h-12" onClick={() => navigate(1)}>
+      Browser forward
+    </button>
+  )
+}
+
 function renderAt(path: InitialEntry, before: InitialEntry[] = []) {
   return render(
     <QueryClientProvider client={createQueryClient()}>
@@ -370,6 +380,7 @@ function renderAt(path: InitialEntry, before: InitialEntry[] = []) {
         </Routes>
         <Where />
         <PhoneBack />
+        <BrowserForward />
       </MemoryRouter>
     </QueryClientProvider>
   )
@@ -2193,6 +2204,30 @@ describe('the lines of the charted instrument (C5)', () => {
       status: 'success',
       data: fakes.positions as never,
     }))
+  })
+
+  // v0.26.0 (F3): the entry holds the product and the words of its own tap, however old.
+  it('does not bring a closed ticket back with Forward: a new tap decides on what is held now', async () => {
+    fakes.positions = []
+    await opened('/chart/NSE/SBIN', ['/dashboard'])
+    const sell = await screen.findByRole('button', { name: 'SELL' })
+    await waitFor(() => expect(sell).toBeEnabled())
+    await userEvent.click(sell)
+    expect(screen.getByRole('dialog', { name: 'Order ticket' })).toHaveTextContent('SELL SBIN')
+    fireEvent.click(screen.getByText('Phone back'))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    fireEvent.click(screen.getByText('Browser forward'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    fireEvent.click(screen.getByText('Browser forward'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    // Still on the chart, one Back from where it was opened, and Sell opens a ticket as before.
+    expect(screen.getByRole('status', { name: 'Location' })).toHaveTextContent('/chart/NSE/SBIN')
+    await userEvent.click(screen.getByRole('button', { name: 'SELL' }))
+    expect(screen.getByRole('dialog', { name: 'Order ticket' })).toHaveTextContent('SELL SBIN')
+    fireEvent.click(screen.getByText('Phone back'))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    fireEvent.click(screen.getByText('Phone back'))
+    expect(screen.getByRole('status', { name: 'Location' })).toHaveTextContent('/dashboard')
   })
 
   it('opens an instrument not held exactly as before, with no word of holdings', async () => {

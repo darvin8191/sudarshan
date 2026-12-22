@@ -66,6 +66,7 @@ import {
 } from '@/sudarshan/ticket/held'
 import { ticketProduct } from '@/sudarshan/ticket/productPref'
 import { useHeldTickets, useRereadAfterPlace } from '@/sudarshan/ticket/useHeldTickets'
+import { useOldTicket } from '@/sudarshan/ticket/useOldTicket' // SUDARSHAN (v0.26.0, F3)
 import { holdTouchMoves } from '@/sudarshan/touchHold'
 import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
 import { useOpenGuard } from '@/sudarshan/watchlist/openGuard'
@@ -841,6 +842,8 @@ const ChartScreen = memo(function ChartScreen({
     restoredForm.current = false
     closeSheet()
   }, [closeSheet])
+  // SUDARSHAN (v0.26.0, F3): nor a ticket a laptop's Forward or Back lands on, decided at an old tap.
+  const oldTicket = useOldTicket(sheet?.sheet === 'ticket' || sheet?.sheet === 'leg', closeSheet)
 
   // The search's entry is gone: the instrument picked takes the chart's own.
   const sheetKind = sheet?.sheet ?? null
@@ -1235,7 +1238,7 @@ const ChartScreen = memo(function ChartScreen({
 
       {/* Mounted while open only: closed, it would still draw with every change
           to the app's market data context. */}
-      {info && side !== null && (
+      {info && side !== null && !oldTicket && (
         <PlaceOrderDialog
           open
           onOpenChange={(open) => !open && closeSheet()}
@@ -1256,7 +1259,7 @@ const ChartScreen = memo(function ChartScreen({
         />
       )}
       {/* SUDARSHAN M4.15 N15.2: the ticket of a strike sheet's leg, mounted while open only. */}
-      {sheet?.sheet === 'leg' && (
+      {sheet?.sheet === 'leg' && !oldTicket && (
         <PlaceOrderDialog
           open
           onOpenChange={(open) => !open && closeSheet()}
