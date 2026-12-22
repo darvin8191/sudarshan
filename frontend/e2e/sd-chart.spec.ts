@@ -2935,6 +2935,54 @@ test.describe('an index chart opened after its session (v0.25.0, v0.26.0)', () =
 })
 
 /**
+ * v0.26.0: seven targets of 48 dp are wider than a 320 px phone, and than 360 px with Larger text:
+ * More ran off the edge (left open since v0.21.0). The pinned timeframes scroll sideways inside
+ * their own strip where they do not fit, the one in use in view, and More stays whole.
+ */
+for (const size of [
+  { name: '360 x 800', width: 360, height: 800, larger: false, fits: true },
+  { name: '360 x 800 with Larger text', width: 360, height: 800, larger: true, fits: false },
+  { name: '320 x 640', width: 320, height: 640, larger: false, fits: false },
+  { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true, fits: false },
+])
+  test(`the timeframe row at ${size.name}: More whole, every pinned one reached, the one in use in view (v0.26.0)`, async ({ page }, info) => {
+    await page.setViewportSize({ width: size.width, height: size.height })
+    if (size.larger) await keep(page, LARGER)
+    await keep(page, { 'sudarshan-chart-interval': 'D' }) // the last of the six
+    await serve(page, { now: ist(10, 0, 30) })
+    await open(page)
+    const row = page.getByRole('group', { name: 'Timeframe' })
+    const strip = row.getByTestId('timeframe-strip')
+    const inside = async (target: Locator, tag: string) => {
+      const [box, view] = await Promise.all([target.boundingBox(), strip.boundingBox()])
+      if (!box || !view) throw new Error(`${tag} is not drawn`)
+      expect(box.x, `${tag} starts inside the strip`).toBeGreaterThanOrEqual(view.x - 0.5)
+      expect(box.x + box.width, `${tag} ends inside the strip`).toBeLessThanOrEqual(view.x + view.width + 0.5)
+      expect(Math.min(box.width, box.height), `${tag} is 48 dp`).toBeGreaterThanOrEqual(47.5)
+    }
+    await expect(row.getByRole('button', { name: '1D', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await inside(row.getByRole('button', { name: '1D', exact: true }), 'the daily chip, in use')
+    const more = row.getByRole('button', { name: 'More timeframes' })
+    const box = (await more.boundingBox()) as DOMRect
+    expect(box.x + box.width, 'More ends inside the screen').toBeLessThanOrEqual(size.width)
+    expect(Math.min(box.width, box.height), 'More is 48 dp').toBeGreaterThanOrEqual(47.5)
+    const scrolls = await strip.evaluate((el) => el.scrollWidth > el.clientWidth + 1)
+    expect(scrolls, 'the strip scrolls only where its chips do not fit').toBe(!size.fits)
+    await page.screenshot({ path: info.outputPath('timeframe-row.png') })
+    // Every pinned timeframe is a swipe and a tap away; the one picked is then whole.
+    for (const chip of (await strip.getByRole('button').all()).slice(0, 5).reverse()) {
+      await chip.scrollIntoViewIfNeeded()
+      await chip.tap()
+      await expect(chip).toHaveAttribute('aria-pressed', 'true')
+      await page.clock.runFor(100)
+      await inside(chip, ((await chip.textContent()) ?? '').trim())
+    }
+    await checkScreen(page)
+    await tapCentre(page, more, 'More')
+    await expect(page.getByRole('dialog', { name: 'Timeframe' })).toBeVisible()
+  })
+
+/**
  * N15.1: the chart's settings in one sheet. The rows under the chart (keep the screen on, move
  * orders by dragging, the options under an index chart, the full terminal) took 96 to 110 px of
  * it; they are in the sheet the tools row's last button opens, at every size, and under the
