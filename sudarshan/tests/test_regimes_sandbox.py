@@ -4,7 +4,9 @@
 Until 6 Dec 2026 every contract stops at 15:40. From 7 Dec an expiring index contract stops at
 15:30 and a stock contract trades to 15:45. The MIS square-off time is the owner's setting and is
 not read here. Real expiry days: NIFTY on Tuesdays (1 and 8 Dec), SENSEX on Thursdays (3 and
-10 Dec), the stock monthly on the last Tuesday (24 Nov, 29 Dec).
+10 Dec), the stock monthly on the last Tuesday (29 Dec; Monday 23 Nov, as 24 Nov is a holiday).
+The market calendar answers too (services/contract_session.py), so each test has it as an install
+has it after startup.
 """
 
 from __future__ import annotations
@@ -23,7 +25,11 @@ VECTORS = json.loads(Path(__file__).with_name("regimes_vectors.json").read_text(
 
 @pytest.fixture
 def pm(monkeypatch):
+    import database.market_calendar_db as calendar
     import sandbox.position_manager as module
+
+    calendar.ensure_market_calendar_tables_exists()
+    calendar.clear_market_calendar_cache()
 
     settings = {"expiry_settlement_timing": "expiry_day_close"}
     monkeypatch.setattr(module, "get_config", lambda key, default=None: settings.get(key, default))

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import time
+from pathlib import Path
 from datetime import datetime
 from types import SimpleNamespace
 
@@ -423,7 +424,7 @@ def test_an_on_value_turns_the_check_on(monkeypatch, value):
 
 def test_the_sample_settings_ship_it_off():
     """SUDARSHAN M0.2: .env files are copied from here, and update.sh is not this app's way up."""
-    text = (ROOT / ".sample.env").read_text(encoding="utf-8")
+    text = (Path(__file__).resolve().parents[1] / ".sample.env").read_text(encoding="utf-8")
     assert "\nOPENALGO_UPDATE_CHECK = 'False'\n" in text
 
 

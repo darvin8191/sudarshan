@@ -788,6 +788,7 @@ def test_a_calendar_that_cannot_be_read_never_ends_an_order_early(sandbox, monke
     import database.market_calendar_db as calendar
     from sudarshan.books.sandbox_day import due_orders
 
+    calendar.clear_market_calendar_cache()  # a window read a moment ago would still answer
     monkeypatch.setattr(calendar, "Holiday", None)  # every lookup raises inside and answers None
     rows = [("1", USER, "SBIN", "NSE", at("2026-12-14 10:00").replace(tzinfo=None))]
     assert due_orders(rows, at("2026-12-14 15:31"), at("2026-12-14 03:00")) == {}

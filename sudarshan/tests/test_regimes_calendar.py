@@ -65,9 +65,9 @@ def window(mcd, day: date, exchange: str) -> tuple[str, str] | None:
 
 
 def listed(mcd, day: date, exchange: str) -> tuple[str, str]:
-    """The day's timing as get_market_timings_for_date lists it, against its own midnight."""
+    """The day's timing as get_market_timings_for_date lists it, against India's midnight."""
     (found,) = [t for t in mcd.get_market_timings_for_date(day) if t["exchange"] == exchange]
-    midnight = int(datetime.combine(day, datetime.min.time()).timestamp() * 1000)
+    midnight = int(mcd.IST.localize(datetime.combine(day, datetime.min.time())).timestamp() * 1000)
     return tuple(
         f"{(found[k] - midnight) // 3_600_000:02d}:{(found[k] - midnight) % 3_600_000 // 60_000:02d}"
         for k in ("start_time", "end_time")

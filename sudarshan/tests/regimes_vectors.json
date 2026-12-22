@@ -18,7 +18,7 @@
   "expiries": [
     {"symbol": "NIFTY01DEC2625900CE", "exchange": "NFO", "expiry": "2026-12-01", "index": true, "stop": "15:40"},
     {"symbol": "SENSEX03DEC2682000PE", "exchange": "BFO", "expiry": "2026-12-03", "index": true, "stop": "15:40"},
-    {"symbol": "RELIANCE24NOV261400CE", "exchange": "NFO", "expiry": "2026-11-24", "index": false, "stop": "15:40"},
+    {"symbol": "RELIANCE23NOV261400CE", "exchange": "NFO", "expiry": "2026-11-23", "index": false, "stop": "15:40"},
     {"symbol": "NIFTY08DEC2625900CE", "exchange": "NFO", "expiry": "2026-12-08", "index": true, "stop": "15:30"},
     {"symbol": "BANKNIFTY29DEC26FUT", "exchange": "NFO", "expiry": "2026-12-29", "index": true, "stop": "15:30"},
     {"symbol": "SENSEX10DEC2682000PE", "exchange": "BFO", "expiry": "2026-12-10", "index": true, "stop": "15:30"},

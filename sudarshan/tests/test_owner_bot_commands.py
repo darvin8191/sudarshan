@@ -297,6 +297,5 @@ def test_the_owner_bot_wires_both_commands_with_marked_lines_and_the_family_bot_
     source = Path(__file__).resolve().parents[2].joinpath("services/telegram_bot_service.py")
     text = source.read_text()
     assert "# SUDARSHAN M16.1: /server and /trinetra, read-only, in the owner's own chat" in text
-    assert 'CommandHandler("server", self.cmd_server)' in text
-    assert 'CommandHandler("trinetra", self.cmd_trinetra)' in text
+    assert '"server": self.cmd_server,' in text and '"trinetra": self.cmd_trinetra,' in text
     assert "server" not in family_bot.COMMANDS and "trinetra" not in family_bot.COMMANDS
