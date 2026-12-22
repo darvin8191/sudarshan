@@ -28,7 +28,7 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 import pytest
 
-from sudarshan.assistant import policy, ring
+from sudarshan.assistant import drafts, policy, ring
 from sudarshan.assistant.tests.ring_fakes import FakeRing
 from sudarshan.assistant.tests.test_assistant_journal import book as book  # noqa: F401  (a fixture)
 from sudarshan.family.tests.test_g5_routes import probe_environment
@@ -45,12 +45,21 @@ ASKED = {
     "journal_trade": {"trade": 1}, "journal_day": {"day": "2026-11-09"},
     "portfolio_returns": {"tab": "Gold"}, "portfolio_tab": {"tab": "Gold"},
     "screener_results": {"screen": "Breakouts"}, "alert_get": {"alert": "#482"},
+    "screener_draft": {"screen": json.dumps(drafts.EXAMPLE)},
 }  # fmt: skip
 ORDER_TOOLS = (
     "place_order", "place_smart_order", "place_basket_order", "place_split_order",
     "place_options_order", "place_options_multi_order", "modify_order", "cancel_order",
     "cancel_all_orders", "close_all_positions", "analyzer_toggle", "send_telegram_alert",
 )  # fmt: skip
+
+
+def no_order_in(holds: dict) -> None:
+    """Every table that could hold an order is there and empty, and the only calls OpenAlgo logged
+    are the reads that asked whether it is in Analyze mode."""
+    orders, called = holds["orders"], holds["called"]
+    assert "sandbox_orders" in orders and not any(orders.values()), orders
+    assert set(called) <= {"analyzer_status"}, called
 
 
 def free_port() -> int:
@@ -325,7 +334,8 @@ def test_every_tool_of_ours_answers_over_the_connector_with_nothing_secret(insta
         started = time.monotonic()
         text = instance.text(access, name, **ASKED.get(name, {}))
         said = json.loads(text)
-        assert said["read_at"].endswith(" IST") and said.get("available", True), (name, text)
+        assert said.get("read_at", "").endswith(" IST"), (name, text)
+        assert said.get("available", True), (name, text)
         assert time.monotonic() - started < 10, name
         for secret in instance.secrets:
             assert secret not in text, (name, secret, text)
@@ -356,7 +366,7 @@ def test_no_order_tool_runs_even_with_a_pass_that_may_trade(instance, access):
         for arguments in ({}, order):
             answer = instance.call(trader, name, **arguments)
             assert answer["error"]["code"] == -32601, (name, answer)
-    assert sum(instance.holds()["orders"].values()) == 0
+    no_order_in(instance.holds())
 
 
 def test_a_pass_opens_only_what_it_was_given_for(instance):
@@ -405,12 +415,15 @@ def test_a_slow_service_never_stops_the_worker(instance, access, services):
     assert time.monotonic() - started < 6.5, took  # 2.5 s each, together
 
 
-def test_a_hundred_questions_leave_nothing_open(instance, access):
+def test_a_hundred_questions_leave_nothing_open(instance):
+    """Three passes, because one pass may ask 60 questions a minute."""
+    passes = [instance.forged(SCOPES) for _ in range(3)]
     for _ in range(10):
-        instance.text(access, "alert_list")
+        instance.text(passes[0], "alert_list")
     before = instance.holds()["fds"]
     for n in range(100):
-        instance.text(access, ("alert_list", "journal_day", "risk_state", "server_health")[n % 4])
+        name = ("alert_list", "journal_day", "risk_state", "server_health")[n % 4]
+        instance.text(passes[1 + n % 2], name)
     assert instance.holds()["fds"] <= before + 4
 
 
@@ -454,7 +467,6 @@ def test_nothing_left_the_machine_and_no_order_was_ever_made(instance, trap):
     stand-in was never spoken to, and every table that could hold an order is empty."""
     assert instance.ledger.read_text(encoding="utf-8") == ""
     assert trap.caught == []
-    orders = instance.holds()["orders"]
-    assert orders and sum(orders.values()) == 0, orders
+    no_order_in(instance.holds())
     log = (instance.here / "log" / "mcp.jsonl").read_text(encoding="utf-8")
     assert '"tool": "journal_trades"' in log and "SBIN" not in log  # what was asked is a hash

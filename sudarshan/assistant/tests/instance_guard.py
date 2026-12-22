@@ -17,6 +17,7 @@ ZeroMQ connects inside its own C library and is not covered: ``ZMQ_PORT`` is set
 from __future__ import annotations
 
 import errno
+import importlib
 import json
 import os
 import socket
@@ -24,6 +25,8 @@ import subprocess
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
+
+from utils import runtime  # it imports the standard library only, and knows if eventlet is on
 
 PORTS_ENV = "THROWAWAY_PORTS"  # the ports the instance may reach, separated by commas
 LEDGER_ENV = "THROWAWAY_LEDGER"
@@ -108,24 +111,19 @@ def drop_proxies() -> list[tuple[str, int]]:
 def _classes() -> list[type]:
     """Every socket class of this process: under eventlet the green one and the original too."""
     kinds = [socket.socket]
-    if "eventlet" in sys.modules:
-        from eventlet import patcher
-        from eventlet.greenio import base
-
-        kinds += [base.GreenSocket, patcher.original("socket").socket]
+    if runtime.is_monkey_patched("socket"):
+        green = importlib.import_module("eventlet.greenio.base")
+        kinds += [green.GreenSocket, runtime.original("socket").socket]
     return list(dict.fromkeys(kinds))
 
 
 def _modules() -> list:
     """Every module a name is looked up through: eventlet's green socket holds its own copies of
     the functions and asks a resolver of its own."""
-    if "eventlet" in sys.modules:
-        from eventlet import patcher
-        from eventlet.green import socket as green
-        from eventlet.support import greendns
-
-        return [socket, patcher.original("socket"), green, greendns]
-    return [socket]
+    if not runtime.is_monkey_patched("socket"):
+        return [socket]
+    green = map(importlib.import_module, ("eventlet.green.socket", "eventlet.support.greendns"))
+    return [socket, runtime.original("socket"), *green]
 
 
 def prove(guard: _Guard, proxies: list[tuple[str, int]]) -> None:
@@ -191,8 +189,6 @@ def start() -> None:
 
 if __name__ == "__main__":  # python -m ... [eventlet]: the proof alone, before any instance
     if "eventlet" in sys.argv:
-        import eventlet
-
-        eventlet.monkey_patch()
+        importlib.import_module("eventlet").monkey_patch()  # as gunicorn's worker does
     start()
     print("proven")

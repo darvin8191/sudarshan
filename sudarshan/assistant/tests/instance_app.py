@@ -55,19 +55,23 @@ def _build():
 
     @app.route("/__test__/holds")
     def test_holds():
-        """The instance as it stands: files it holds open, and every order it has kept."""
+        """The instance as it stands: files it holds open, every order it has kept, and what
+        OpenAlgo's log of API calls names (it is called ``order_logs`` and keeps some reads too)."""
         from sqlalchemy import create_engine, inspect, text
 
-        orders = {}
+        orders, called = {}, []
         for name in ("DATABASE_URL", "SANDBOX_DATABASE_URL", "LOGS_DATABASE_URL"):
             engine = create_engine(os.environ[name])
             with engine.connect() as link:
                 for table in inspect(engine).get_table_names():
-                    if "order" in table or "trade" in table or "analyzer_logs" in table:
+                    if table == "order_logs":
+                        rows = link.execute(text("SELECT DISTINCT api_type FROM order_logs"))
+                        called = sorted(rows.scalars())
+                    elif "order" in table or "trade" in table or "analyzer_logs" in table:
                         count = link.execute(text(f'SELECT COUNT(*) FROM "{table}"')).scalar()  # noqa: S608
                         orders[table] = count
             engine.dispose()
-        return jsonify(orders=orders, fds=len(os.listdir("/proc/self/fd")))
+        return jsonify(orders=orders, called=called, fds=len(os.listdir("/proc/self/fd")))
 
     @app.route("/__test__/token")
     def test_token():
