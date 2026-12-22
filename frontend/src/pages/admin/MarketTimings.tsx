@@ -79,9 +79,7 @@ const ABOUT: { heading: string; code?: string; usual?: string; lines: string[] }
     heading: 'F&O Markets (NFO, BFO)',
     code: 'NFO',
     usual: '09:15 to the F&O close',
-    lines: [
-      'Index futures and options stop at 15:30 on their expiry day',
-    ],
+    lines: ['Index futures and options stop at 15:30 on their expiry day'],
   },
   {
     heading: 'Currency Markets (CDS, BCD)',

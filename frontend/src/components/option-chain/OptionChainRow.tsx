@@ -3,6 +3,8 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { TableBody, TableCell, TableRow } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
+import type { TickDirection } from '@/sudarshan/books/prices'
+import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
 import type { BarDataSource, BarStyle, ColumnKey, OptionStrike } from '@/types/option-chain'
 import { COLUMN_DEFINITIONS } from '@/types/option-chain'
 import {
@@ -27,6 +29,70 @@ interface OptionChainRowProps {
   barStyle: BarStyle
   optionExchange: string
   onPlaceOrder: (params: PlaceOrderParams) => void
+  /** SUDARSHAN: which way each leg's last tick moved, and whether the chain's ticks are stale. */
+  ceTick?: TickDirection | null
+  peTick?: TickDirection | null
+  stale?: boolean
+  /**
+   * SUDARSHAN (v0.25.0 phone review L5): on a screen with no hover, the row's tap opens the
+   * strike's sheet (`WideStrikeSheet`), and neither the B and S pair nor the detail row is drawn.
+   */
+  onTap?: (strike: number) => void
+}
+
+type SpreadLook = { className: string; word: string } | null
+
+/**
+ * SUDARSHAN T3a (M1.18): how wide a quoted spread is, in a colour and a word; nothing for a leg
+ * with no bid or no ask.
+ */
+function spreadLook(
+  leg: { bid: number; ask: number } | null | undefined,
+  spread: number
+): SpreadLook {
+  if (!leg || !(leg.bid > 0 && leg.ask > 0)) return null
+  if (spread <= 1) return { className: 'text-profit', word: 'tight' }
+  if (spread <= 2) return { className: 'text-warning', word: 'fair' }
+  return { className: 'text-loss', word: 'wide' }
+}
+
+/** SUDARSHAN: a spread, its width told by the word as well as the colour. */
+function SpreadText({ text, look }: { text: string; look: SpreadLook }) {
+  return (
+    <span className={cn(NUM, look?.className)} title={look ? `Spread ${look.word}` : undefined}>
+      {text}
+      {look && <span className="sr-only"> {look.word}</span>}
+    </span>
+  )
+}
+
+/**
+ * SUDARSHAN: a leg's LTP with its last tick's direction in the up and down tokens and a triangle,
+ * as a broker app shows it, instead of a background flash (minimal motion); greyed, triangle
+ * kept, when the ticks are stale.
+ */
+function LegPrice({
+  text,
+  tick,
+  stale,
+}: {
+  text: string
+  tick: TickDirection | null
+  stale: boolean
+}) {
+  return (
+    <span
+      className={cn(
+        NUM,
+        'inline-flex items-center gap-0.5 font-semibold',
+        stale ? 'text-muted-foreground' : tick && TREND_TEXT[tick]
+      )}
+      data-tick={tick ?? undefined}
+    >
+      {tick && <TrendArrow direction={tick} className="size-2" />}
+      {text}
+    </span>
+  )
 }
 
 const NUM = 'font-mono tabular-nums text-xs leading-4 max-md:text-sm max-md:leading-5'
@@ -46,7 +112,6 @@ const ORDER_PAIR =
 // Memoized row component to prevent unnecessary re-renders
 export const OptionChainRow = React.memo(function OptionChainRow({
   strike,
-  previousStrike,
   maxBarValue,
   visibleCeColumns,
   visiblePeColumns,
@@ -56,6 +121,10 @@ export const OptionChainRow = React.memo(function OptionChainRow({
   barStyle,
   optionExchange,
   onPlaceOrder,
+  ceTick = null,
+  peTick = null,
+  stale = false,
+  onTap,
 }: OptionChainRowProps) {
   const ce = strike.ce
   const pe = strike.pe
@@ -67,26 +136,8 @@ export const OptionChainRow = React.memo(function OptionChainRow({
   const isCeOTM = label.startsWith('OTM')
   const isPeOTM = label.startsWith('ITM')
 
-  // Flash animation for LTP changes
-  const ceLtpChanged = previousStrike?.ce?.ltp !== undefined && previousStrike.ce.ltp !== ce?.ltp
-  const peLtpChanged = previousStrike?.pe?.ltp !== undefined && previousStrike.pe.ltp !== pe?.ltp
-
-  const ceFlashClass = ceLtpChanged
-    ? ce && previousStrike?.ce && ce.ltp > previousStrike.ce.ltp
-      ? 'bg-profit-soft'
-      : 'bg-loss-soft'
-    : ''
-  const peFlashClass = peLtpChanged
-    ? pe && previousStrike?.pe && pe.ltp > previousStrike.pe.ltp
-      ? 'bg-profit-soft'
-      : 'bg-loss-soft'
-    : ''
-
-  const ceSpread = legSpread(ce)
-  const peSpread = legSpread(pe)
-
-  const ceSpreadClass = ceSpread <= 1 ? 'text-profit' : ceSpread <= 2 ? 'text-warning' : 'text-loss'
-  const peSpreadClass = peSpread <= 1 ? 'text-profit' : peSpread <= 2 ? 'text-warning' : 'text-loss'
+  const ceSpreadLook = spreadLook(ce, legSpread(ce))
+  const peSpreadLook = spreadLook(pe, legSpread(pe))
 
   // Bar values based on data source
   const ceBarValue = barDataSource === 'oi' ? ce?.oi : ce?.volume
@@ -116,17 +167,13 @@ export const OptionChainRow = React.memo(function OptionChainRow({
       case 'ce_bid':
         return <span className={cn(NUM, 'text-buy')}>{chainValueText(ce, 'bid')}</span>
       case 'ce_ltp':
-        return (
-          <span className={cn(NUM, 'rounded-xs font-semibold', ceFlashClass)}>
-            {chainValueText(ce, 'ltp')}
-          </span>
-        )
+        return <LegPrice text={chainValueText(ce, 'ltp')} tick={ceTick} stale={stale} />
       case 'ce_ask':
         return <span className={cn(NUM, 'text-sell')}>{chainValueText(ce, 'ask')}</span>
       case 'ce_ask_qty':
         return <span className={QTY}>{chainValueText(ce, 'ask_qty')}</span>
       case 'ce_spread':
-        return <span className={cn(NUM, ceSpreadClass)}>{chainValueText(ce, 'spread')}</span>
+        return <SpreadText text={chainValueText(ce, 'spread')} look={ceSpreadLook} />
       case 'ce_iv':
         return (
           <span className={cn(NUM, 'font-semibold', greekMutedClass(ce?.implied_volatility))}>
@@ -165,17 +212,13 @@ export const OptionChainRow = React.memo(function OptionChainRow({
       case 'pe_bid':
         return <span className={cn(NUM, 'text-buy')}>{chainValueText(pe, 'bid')}</span>
       case 'pe_ltp':
-        return (
-          <span className={cn(NUM, 'rounded-xs font-semibold', peFlashClass)}>
-            {chainValueText(pe, 'ltp')}
-          </span>
-        )
+        return <LegPrice text={chainValueText(pe, 'ltp')} tick={peTick} stale={stale} />
       case 'pe_ask':
         return <span className={cn(NUM, 'text-sell')}>{chainValueText(pe, 'ask')}</span>
       case 'pe_ask_qty':
         return <span className={QTY}>{chainValueText(pe, 'ask_qty')}</span>
       case 'pe_spread':
-        return <span className={cn(NUM, peSpreadClass)}>{chainValueText(pe, 'spread')}</span>
+        return <SpreadText text={chainValueText(pe, 'spread')} look={peSpreadLook} />
       case 'pe_iv':
         return (
           <span className={cn(NUM, 'font-semibold', greekMutedClass(pe?.implied_volatility))}>
@@ -243,6 +286,7 @@ export const OptionChainRow = React.memo(function OptionChainRow({
         className="relative group-focus-within/strike:bg-raised"
         data-strike={strike.strike}
         data-label={label}
+        onClick={onTap ? () => onTap(strike.strike) : undefined}
       >
         {/* CE cells */}
         {visibleCeColumns.length > 0 && (
@@ -262,12 +306,13 @@ export const OptionChainRow = React.memo(function OptionChainRow({
               style={{ width: `${ceBarPercent}%` }}
             />
             {/* CE Buy/Sell buttons - appear on hover (positioned near strike) */}
-            {ce && (
+            {ce && !onTap && (
               <div className={cn(ORDER_PAIR, 'right-1')}>
                 <Button
                   type="button"
                   variant="buy"
                   size="xs"
+                  aria-label={`Buy ${ce.symbol}`}
                   onClick={(e) => {
                     e.stopPropagation()
                     ceOrder('BUY')
@@ -280,6 +325,7 @@ export const OptionChainRow = React.memo(function OptionChainRow({
                   type="button"
                   variant="sell"
                   size="xs"
+                  aria-label={`Sell ${ce.symbol}`}
                   onClick={(e) => {
                     e.stopPropagation()
                     ceOrder('SELL')
@@ -316,7 +362,12 @@ export const OptionChainRow = React.memo(function OptionChainRow({
         >
           <button
             type="button"
-            className="block w-full px-2 py-1.5 outline-ring focus-visible:outline-2 focus-visible:-outline-offset-2 max-md:py-3"
+            // SUDARSHAN: with no hover it is the row's tap, named and at least 48 dp tall.
+            aria-label={onTap ? `Buy or sell at the ${strike.strike} strike` : undefined}
+            className={cn(
+              'block w-full px-2 py-1.5 outline-ring focus-visible:outline-2 focus-visible:-outline-offset-2 max-md:py-3',
+              onTap && 'min-h-12'
+            )}
           >
             {strike.strike}
           </button>
@@ -340,12 +391,13 @@ export const OptionChainRow = React.memo(function OptionChainRow({
               style={{ width: `${peBarPercent}%` }}
             />
             {/* PE Buy/Sell buttons - appear on hover (positioned near strike) */}
-            {pe && (
+            {pe && !onTap && (
               <div className={cn(ORDER_PAIR, 'left-1')}>
                 <Button
                   type="button"
                   variant="buy"
                   size="xs"
+                  aria-label={`Buy ${pe.symbol}`}
                   onClick={(e) => {
                     e.stopPropagation()
                     peOrder('BUY')
@@ -358,6 +410,7 @@ export const OptionChainRow = React.memo(function OptionChainRow({
                   type="button"
                   variant="sell"
                   size="xs"
+                  aria-label={`Sell ${pe.symbol}`}
                   onClick={(e) => {
                     e.stopPropagation()
                     peOrder('SELL')
@@ -387,90 +440,92 @@ export const OptionChainRow = React.memo(function OptionChainRow({
       </TableRow>
 
       {/* Phone only: the strike's every visible column, and its B and S at 44 */}
-      <TableRow className="bg-raised hidden hover:bg-raised max-md:group-focus-within/strike:table-row">
-        {visibleCeColumns.length > 0 && (
+      {!onTap && (
+        <TableRow className="bg-raised hidden hover:bg-raised max-md:group-focus-within/strike:table-row">
+          {visibleCeColumns.length > 0 && (
+            <TableCell className="p-0 align-top first:pl-0 last:pr-0">
+              <div className="flex flex-col gap-1 px-2 pt-3 pb-3 text-right">
+                {detailFields.map((field) => (
+                  <div key={field} className="h-5">
+                    {visibleCeColumns.includes(`ce_${field}` as ColumnKey)
+                      ? getCeColumnValue(`ce_${field}` as ColumnKey)
+                      : null}
+                  </div>
+                ))}
+              </div>
+              {ce && (
+                <div className="border-line flex justify-center gap-2 border-t px-2 py-3 [--tw-border-style:var(--rule-style)]">
+                  <Button
+                    type="button"
+                    variant="buy"
+                    size="touch"
+                    className="w-14"
+                    onClick={() => ceOrder('BUY')}
+                  >
+                    B
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="sell"
+                    size="touch"
+                    className="w-14"
+                    onClick={() => ceOrder('SELL')}
+                  >
+                    S
+                  </Button>
+                </div>
+              )}
+            </TableCell>
+          )}
           <TableCell className="p-0 align-top first:pl-0 last:pr-0">
-            <div className="flex flex-col gap-1 px-2 pt-3 pb-3 text-right">
+            <div className="flex flex-col gap-1 pt-3 pb-3">
               {detailFields.map((field) => (
-                <div key={field} className="h-5">
-                  {visibleCeColumns.includes(`ce_${field}` as ColumnKey)
-                    ? getCeColumnValue(`ce_${field}` as ColumnKey)
-                    : null}
+                <div
+                  key={field}
+                  className="text-text-3 h-5 text-center text-xs leading-5 tracking-[0.06em] uppercase"
+                >
+                  {COLUMN_DEFINITIONS.find((c) => columnField(c.key) === field)?.label}
                 </div>
               ))}
             </div>
-            {ce && (
-              <div className="border-line flex justify-center gap-2 border-t px-2 py-3 [--tw-border-style:var(--rule-style)]">
-                <Button
-                  type="button"
-                  variant="buy"
-                  size="touch"
-                  className="w-14"
-                  onClick={() => ceOrder('BUY')}
-                >
-                  B
-                </Button>
-                <Button
-                  type="button"
-                  variant="sell"
-                  size="touch"
-                  className="w-14"
-                  onClick={() => ceOrder('SELL')}
-                >
-                  S
-                </Button>
-              </div>
-            )}
           </TableCell>
-        )}
-        <TableCell className="p-0 align-top first:pl-0 last:pr-0">
-          <div className="flex flex-col gap-1 pt-3 pb-3">
-            {detailFields.map((field) => (
-              <div
-                key={field}
-                className="text-text-3 h-5 text-center text-xs leading-5 tracking-[0.06em] uppercase"
-              >
-                {COLUMN_DEFINITIONS.find((c) => columnField(c.key) === field)?.label}
+          {visiblePeColumns.length > 0 && (
+            <TableCell className="p-0 align-top first:pl-0 last:pr-0">
+              <div className="flex flex-col gap-1 px-2 pt-3 pb-3 text-left">
+                {detailFields.map((field) => (
+                  <div key={field} className="h-5">
+                    {visiblePeColumns.includes(`pe_${field}` as ColumnKey)
+                      ? getPeColumnValue(`pe_${field}` as ColumnKey)
+                      : null}
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-        </TableCell>
-        {visiblePeColumns.length > 0 && (
-          <TableCell className="p-0 align-top first:pl-0 last:pr-0">
-            <div className="flex flex-col gap-1 px-2 pt-3 pb-3 text-left">
-              {detailFields.map((field) => (
-                <div key={field} className="h-5">
-                  {visiblePeColumns.includes(`pe_${field}` as ColumnKey)
-                    ? getPeColumnValue(`pe_${field}` as ColumnKey)
-                    : null}
+              {pe && (
+                <div className="border-line flex justify-center gap-2 border-t px-2 py-3 [--tw-border-style:var(--rule-style)]">
+                  <Button
+                    type="button"
+                    variant="buy"
+                    size="touch"
+                    className="w-14"
+                    onClick={() => peOrder('BUY')}
+                  >
+                    B
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="sell"
+                    size="touch"
+                    className="w-14"
+                    onClick={() => peOrder('SELL')}
+                  >
+                    S
+                  </Button>
                 </div>
-              ))}
-            </div>
-            {pe && (
-              <div className="border-line flex justify-center gap-2 border-t px-2 py-3 [--tw-border-style:var(--rule-style)]">
-                <Button
-                  type="button"
-                  variant="buy"
-                  size="touch"
-                  className="w-14"
-                  onClick={() => peOrder('BUY')}
-                >
-                  B
-                </Button>
-                <Button
-                  type="button"
-                  variant="sell"
-                  size="touch"
-                  className="w-14"
-                  onClick={() => peOrder('SELL')}
-                >
-                  S
-                </Button>
-              </div>
-            )}
-          </TableCell>
-        )}
-      </TableRow>
+              )}
+            </TableCell>
+          )}
+        </TableRow>
+      )}
     </TableBody>
   )
 })

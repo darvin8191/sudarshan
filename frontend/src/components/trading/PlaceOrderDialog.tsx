@@ -544,12 +544,7 @@ export function PlaceOrderDialog({
   }
   const changeTrigger = (next: number) => {
     setFormTriggerPrice(next)
-    if (
-      fromPosition?.limitFollowsTrigger &&
-      formPriceType === 'SL' &&
-      !priceTouched &&
-      next > 0
-    ) {
+    if (fromPosition?.limitFollowsTrigger && formPriceType === 'SL' && !priceTouched && next > 0) {
       setFormPrice(stopLimitFor(next, formAction, tickSize))
     }
   }

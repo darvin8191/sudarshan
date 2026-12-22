@@ -748,61 +748,55 @@ export default function OrderBook() {
             </TabsTrigger>
           </TabsList>
         ) : (
-        {/*
-         * The band and the tab strip. From 768 the description, the Orders
-         * tools and Cancel All share the first line and the tabs the second;
-         * on a phone Cancel All stays beside the description and the tools
-         * sit at the right of the tabs. The DOM follows that order at each
-         * width.
-         */}
-        <div className="bg-surface grid grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1fr)_auto_auto]">
-          <div
-            aria-hidden="true"
-            className={cn('col-span-full row-start-1 border-b border-line', RULE)}
-          />
-          <div
-            aria-hidden="true"
-            className={cn('col-span-full row-start-2 border-b border-line', RULE)}
-          />
-          <div className="col-start-1 row-start-1 flex min-h-14 min-w-0 items-center pl-3 xl:pl-4">
-            <p className="text-text-2 truncate text-sm leading-5">View and manage your orders</p>
-            {/* SUDARSHAN: where the LTP of the working orders stands. */}
-            {tab === 'orders' && working.length > 0 && (
-              <span className="ml-4 flex shrink-0 items-center gap-1.5">
-                <span className="text-text-2 text-xs font-semibold">LTP</span>
-                <LiveLine line={ltpLine} now={ltpNow} />
-              </span>
-            )}
-          </div>
-
-          {tab === 'orders' && !phone && orderTools}
-
-          {tab === 'orders' && (
-            <div className="col-start-2 row-start-1 flex items-center pr-3 pl-3 md:col-start-3 md:pl-4 xl:pr-4">
-              {/* SUDARSHAN TD4: it asks first, saying what it cancels, and sends once. */}
-              <Button
-                variant="danger-outline"
-                className={cn('max-md:h-11 max-md:px-4', TABLET_TOOL)}
-                disabled={openOrders.length === 0}
-                aria-haspopup="dialog"
-                onClick={cancels.askAll}
-              >
-                <X />
-                Cancel All
-              </Button>
+          // The band and the tab strip: the description, the Orders tools and Cancel All share
+          // the first line and the tabs take the second.
+          <div className="bg-surface grid grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1fr)_auto_auto]">
+            <div
+              aria-hidden="true"
+              className={cn('col-span-full row-start-1 border-b border-line', RULE)}
+            />
+            <div
+              aria-hidden="true"
+              className={cn('col-span-full row-start-2 border-b border-line', RULE)}
+            />
+            <div className="col-start-1 row-start-1 flex min-h-14 min-w-0 items-center pl-3 xl:pl-4">
+              <p className="text-text-2 truncate text-sm leading-5">View and manage your orders</p>
+              {/* SUDARSHAN: where the LTP of the working orders stands. */}
+              {tab === 'orders' && working.length > 0 && (
+                <span className="ml-4 flex shrink-0 items-center gap-1.5">
+                  <span className="text-text-2 text-xs font-semibold">LTP</span>
+                  <LiveLine line={ltpLine} now={ltpNow} />
+                </span>
+              )}
             </div>
-          )}
 
-          <TabsList className="col-start-1 row-start-2 h-13 border-transparent md:col-span-full md:h-10 xl:pl-1">
-            <TabsTrigger value="orders" className="flex-none">
-              Orders
-            </TabsTrigger>
-            <TabsTrigger value="gtt" className="flex-none">
-              GTT
-            </TabsTrigger>
-          </TabsList>
+            {tab === 'orders' && orderTools}
 
-        </div>
+            {tab === 'orders' && (
+              <div className="col-start-2 row-start-1 flex items-center pr-3 pl-3 md:col-start-3 md:pl-4 xl:pr-4">
+                {/* SUDARSHAN TD4: it asks first, saying what it cancels, and sends once. */}
+                <Button
+                  variant="danger-outline"
+                  className={cn('max-md:h-11 max-md:px-4', TABLET_TOOL)}
+                  disabled={openOrders.length === 0}
+                  aria-haspopup="dialog"
+                  onClick={cancels.askAll}
+                >
+                  <X />
+                  Cancel All
+                </Button>
+              </div>
+            )}
+
+            <TabsList className="col-start-1 row-start-2 h-13 border-transparent md:col-span-full md:h-10 xl:pl-1">
+              <TabsTrigger value="orders" className="flex-none">
+                Orders
+              </TabsTrigger>
+              <TabsTrigger value="gtt" className="flex-none">
+                GTT
+              </TabsTrigger>
+            </TabsList>
+          </div>
         )}
 
         {/* SUDARSHAN M6.9: on a phone the Orders tab holds a card per order. The wide
@@ -835,298 +829,306 @@ export default function OrderBook() {
           </TabsContent>
         )}
         {!phone && (
-        <TabsContent value="orders" className={TABLE_SCROLLBAR}>
-          {/* SUDARSHAN M5.20 (N10.3) */}
-          <OrdersCoverCard
-            orders={orders}
-            loading={isLoading}
-            byInstrument={ordersCover}
-            onCancel={handleCancelOrder}
-          />
-          {/* Active Filters Bar */}
-          {hasActiveFilters && <ActiveFiltersRow values={statusFilter} onClear={clearFilters} />}
+          <TabsContent value="orders" className={TABLE_SCROLLBAR}>
+            {/* SUDARSHAN M5.20 (N10.3) */}
+            <OrdersCoverCard
+              orders={orders}
+              loading={isLoading}
+              byInstrument={ordersCover}
+              onCancel={handleCancelOrder}
+            />
+            {/* Active Filters Bar */}
+            {hasActiveFilters && <ActiveFiltersRow values={statusFilter} onClear={clearFilters} />}
 
-          {/* The day's counts from the server, whatever the filter. */}
-          <SummaryStrip
-            columns="grid-cols-5"
-            items={[
-              { label: 'Buy Orders', value: stats?.total_buy_orders ?? MISSING },
-              { label: 'Sell Orders', value: stats?.total_sell_orders ?? MISSING },
-              { label: 'Completed', value: stats?.total_completed_orders ?? MISSING },
-              { label: 'Open', value: stats?.total_open_orders ?? MISSING },
-              { label: 'Rejected', value: stats?.total_rejected_orders ?? MISSING },
-            ]}
-          />
+            {/* The day's counts from the server, whatever the filter. */}
+            <SummaryStrip
+              columns="grid-cols-5"
+              items={[
+                { label: 'Buy Orders', value: stats?.total_buy_orders ?? MISSING },
+                { label: 'Sell Orders', value: stats?.total_sell_orders ?? MISSING },
+                { label: 'Completed', value: stats?.total_completed_orders ?? MISSING },
+                { label: 'Open', value: stats?.total_open_orders ?? MISSING },
+                { label: 'Rejected', value: stats?.total_rejected_orders ?? MISSING },
+              ]}
+            />
 
-          {/* Orders Table */}
-          <Table className="max-md:block md:max-xl:text-xs">
-            <TableHeader className="max-md:block">
-              <TableRow className={cn(SORT_BAR_ROW, 'md:max-xl:[&>th]:px-1.5')}>
-                <SortHead
-                  label="Symbol"
-                  {...sortProps('symbol')}
-                  className={cn('2xl:w-32', PIN_SYMBOL, PINNED_HEAD)}
-                />
-                <TableHead className={cn('w-[72px]', SORT_BAR_HIDE)}>Exchange</TableHead>
-                <SortHead label="Action" {...sortProps('action')} className="w-16" />
-                <TableHead className={cn('w-16 text-right', SORT_BAR_HIDE)}>Qty</TableHead>
-                <SortHead
-                  label="Price"
-                  align="right"
-                  {...sortProps('price')}
-                  className="w-[104px]"
-                />
-                <TableHead className={cn('w-24 text-right', SORT_BAR_HIDE)}>Trigger</TableHead>
-                {/* SUDARSHAN: the live price beside a working order. */}
-                <TableHead className={cn('w-24 text-right', SORT_BAR_HIDE)}>LTP</TableHead>
-                <TableHead className={cn('w-[72px]', SORT_BAR_HIDE)}>Type</TableHead>
-                {!isCrypto && <TableHead className={cn('w-16', SORT_BAR_HIDE)}>Product</TableHead>}
-                <TableHead className={cn('w-[124px]', SORT_BAR_HIDE)}>Order ID</TableHead>
-                <SortHead label="Status" {...sortProps('order_status')} className="w-[124px]" />
-                <SortHead
-                  label="Time"
-                  {...sortProps('timestamp')}
-                  className={cn('w-[100px]', CLEAR_FADE)}
-                />
-                <TableHead
-                  className={cn(
-                    'w-16 text-center',
-                    PIN_CANCEL,
-                    PINNED_HEAD,
-                    FADE_HEAD,
-                    SORT_BAR_HIDE
+            {/* Orders Table */}
+            <Table className="max-md:block md:max-xl:text-xs">
+              <TableHeader className="max-md:block">
+                <TableRow className={cn(SORT_BAR_ROW, 'md:max-xl:[&>th]:px-1.5')}>
+                  <SortHead
+                    label="Symbol"
+                    {...sortProps('symbol')}
+                    className={cn('2xl:w-32', PIN_SYMBOL, PINNED_HEAD)}
+                  />
+                  <TableHead className={cn('w-[72px]', SORT_BAR_HIDE)}>Exchange</TableHead>
+                  <SortHead label="Action" {...sortProps('action')} className="w-16" />
+                  <TableHead className={cn('w-16 text-right', SORT_BAR_HIDE)}>Qty</TableHead>
+                  <SortHead
+                    label="Price"
+                    align="right"
+                    {...sortProps('price')}
+                    className="w-[104px]"
+                  />
+                  <TableHead className={cn('w-24 text-right', SORT_BAR_HIDE)}>Trigger</TableHead>
+                  {/* SUDARSHAN: the live price beside a working order. */}
+                  <TableHead className={cn('w-24 text-right', SORT_BAR_HIDE)}>LTP</TableHead>
+                  <TableHead className={cn('w-[72px]', SORT_BAR_HIDE)}>Type</TableHead>
+                  {!isCrypto && (
+                    <TableHead className={cn('w-16', SORT_BAR_HIDE)}>Product</TableHead>
                   )}
-                >
-                  Cancel
-                </TableHead>
-                <TableHead
-                  className={cn(
-                    'w-[72px] min-w-[72px] text-center',
-                    PIN_MODIFY,
-                    PINNED_HEAD,
-                    SORT_BAR_HIDE
-                  )}
-                >
-                  Modify
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody className="max-md:block">
-              {isLoading ? (
-                <SkeletonRows
-                  rows={8}
-                  rowClassName={SKELETON_REFLOW_ROW}
-                  blockClassName="h-3"
-                  widths={[
-                    'w-28',
-                    'w-9',
-                    'w-9',
-                    'w-8',
-                    'w-16',
-                    'w-14',
-                    'w-14',
-                    'w-12',
-                    ...(isCrypto ? [] : ['w-9']),
-                    'w-24',
-                    'w-16',
-                    'w-16',
-                    'w-5',
-                    'w-5',
-                  ]}
-                />
-              ) : error ? (
-                <StateRow colSpan={columnCount}>
-                  <BookError message={error} />
-                </StateRow>
-              ) : sortedAndFilteredOrders.length === 0 ? (
-                <StateRow colSpan={columnCount}>
-                  {hasActiveFilters ? (
-                    <EmptyState
-                      icon={Funnel}
-                      title="No orders match your filters"
-                      description="Try adjusting or clearing your filters to see results."
-                      action={
-                        <Button variant="ghost" size="sm" onClick={clearFilters}>
-                          Clear Filters
-                        </Button>
-                      }
-                    />
-                  ) : (
-                    <EmptyState
-                      icon={ClipboardList}
-                      title="No orders today"
-                      description="Orders you place will display here."
-                    />
-                  )}
-                </StateRow>
-              ) : (
-                keyedRows(sortedAndFilteredOrders, (o) => o.orderid).map(({ key, row: order }) => {
-                  // A status this page has no style for keeps its own words and
-                  // an empty ring; it is never shown as "open" when it is not.
-                  const normalised = normaliseOrderStatus(order.order_status)
-                  const tone = ORDER_STATUS_TONE[normalised]
-                  // SUDARSHAN v0.25.0 (phone review 2, M3): a stop waiting for its trigger says so in
-                  // words, and is working: Cancel and Modify as the cards offer them.
-                  const statusLabel =
-                    normalised === 'trigger pending'
-                      ? 'waiting for trigger'
-                      : tone
-                        ? normalised
-                        : String(order.order_status ?? '')
-                  const canCancel = orderState(order.order_status).working
-                  // SUDARSHAN v0.25.0 (phone review 2, L3): why it ended, in the row.
-                  const reason = endedReason(order)
-                  // SUDARSHAN: working orders only; a final one has no price to watch.
-                  const live = isFinalStatus(order.order_status)
-                    ? undefined
-                    : priceOf.get(`${order.exchange}:${order.symbol}`)
+                  <TableHead className={cn('w-[124px]', SORT_BAR_HIDE)}>Order ID</TableHead>
+                  <SortHead label="Status" {...sortProps('order_status')} className="w-[124px]" />
+                  <SortHead
+                    label="Time"
+                    {...sortProps('timestamp')}
+                    className={cn('w-[100px]', CLEAR_FADE)}
+                  />
+                  <TableHead
+                    className={cn(
+                      'w-16 text-center',
+                      PIN_CANCEL,
+                      PINNED_HEAD,
+                      FADE_HEAD,
+                      SORT_BAR_HIDE
+                    )}
+                  >
+                    Cancel
+                  </TableHead>
+                  <TableHead
+                    className={cn(
+                      'w-[72px] min-w-[72px] text-center',
+                      PIN_MODIFY,
+                      PINNED_HEAD,
+                      SORT_BAR_HIDE
+                    )}
+                  >
+                    Modify
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody className="max-md:block">
+                {isLoading ? (
+                  <SkeletonRows
+                    rows={8}
+                    rowClassName={SKELETON_REFLOW_ROW}
+                    blockClassName="h-3"
+                    widths={[
+                      'w-28',
+                      'w-9',
+                      'w-9',
+                      'w-8',
+                      'w-16',
+                      'w-14',
+                      'w-14',
+                      'w-12',
+                      ...(isCrypto ? [] : ['w-9']),
+                      'w-24',
+                      'w-16',
+                      'w-16',
+                      'w-5',
+                      'w-5',
+                    ]}
+                  />
+                ) : error ? (
+                  <StateRow colSpan={columnCount}>
+                    <BookError message={error} />
+                  </StateRow>
+                ) : sortedAndFilteredOrders.length === 0 ? (
+                  <StateRow colSpan={columnCount}>
+                    {hasActiveFilters ? (
+                      <EmptyState
+                        icon={Funnel}
+                        title="No orders match your filters"
+                        description="Try adjusting or clearing your filters to see results."
+                        action={
+                          <Button variant="ghost" size="sm" onClick={clearFilters}>
+                            Clear Filters
+                          </Button>
+                        }
+                      />
+                    ) : (
+                      <EmptyState
+                        icon={ClipboardList}
+                        title="No orders today"
+                        description="Orders you place will display here."
+                      />
+                    )}
+                  </StateRow>
+                ) : (
+                  keyedRows(sortedAndFilteredOrders, (o) => o.orderid).map(
+                    ({ key, row: order }) => {
+                      // A status this page has no style for keeps its own words and
+                      // an empty ring; it is never shown as "open" when it is not.
+                      const normalised = normaliseOrderStatus(order.order_status)
+                      const tone = ORDER_STATUS_TONE[normalised]
+                      // SUDARSHAN v0.25.0 (phone review 2, M3): a stop waiting for its trigger says so in
+                      // words, and is working: Cancel and Modify as the cards offer them.
+                      const statusLabel =
+                        normalised === 'trigger pending'
+                          ? 'waiting for trigger'
+                          : tone
+                            ? normalised
+                            : String(order.order_status ?? '')
+                      const canCancel = orderState(order.order_status).working
+                      // SUDARSHAN v0.25.0 (phone review 2, L3): why it ended, in the row.
+                      const reason = endedReason(order)
+                      // SUDARSHAN: working orders only; a final one has no price to watch.
+                      const live = isFinalStatus(order.order_status)
+                        ? undefined
+                        : priceOf.get(`${order.exchange}:${order.symbol}`)
 
-                  return (
-                    <TableRow key={key} className={cn('group/row', ROW)}>
-                      <TableCell
-                        className={cn('font-medium', PIN_SYMBOL, PINNED_CELL, 'max-md:order-[1]')}
-                      >
-                        <BookSymbolLink
-                          symbol={order.symbol}
-                          exchange={order.exchange}
-                          className="font-mono"
-                        />
-                      </TableCell>
-                      <TableCell className="max-md:order-[5]">
-                        <Badge variant="secondary" className="font-mono">
-                          {order.exchange}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="max-md:order-[2]">
-                        <Badge variant={sideVariant(order.action)} className="font-mono">
-                          {order.action}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-right font-mono tabular-nums max-md:order-[8]">
-                        <PhoneLabel>Qty</PhoneLabel>
-                        {order.quantity}
-                      </TableCell>
-                      <TableCell className="text-right font-mono tabular-nums max-md:order-[3] max-md:ml-auto max-md:font-medium">
-                        {/* SUDARSHAN v0.25.0: "Market" and the average, never a guess. */}
-                        <OrderPrice order={order} format={priceOrMissing} />
-                      </TableCell>
-                      <TableCell className="text-right font-mono tabular-nums max-md:order-[9] max-md:ml-auto max-md:text-xs">
-                        <PhoneLabel>Trigger</PhoneLabel>
-                        {priceOrMissing(order.trigger_price)}
-                      </TableCell>
-                      <TableCell className="text-right font-mono">
-                        {live ? (
-                          <TickPrice
-                            value={live.ltp}
-                            direction={live._tick}
-                            stale={ltpStale(live)}
-                            format={formatCurrency}
-                          />
-                        ) : (
-                          <span className="text-text-3">{MISSING}</span>
-                        )}
-                      </TableCell>
-                      <TableCell className="max-md:order-[6]">
-                        <Badge variant="secondary" className="font-mono">
-                          {order.pricetype}
-                        </Badge>
-                      </TableCell>
-                      {!isCrypto && (
-                        <TableCell className="max-md:order-[7]">
-                          <Badge variant="secondary" className="font-mono">
-                            {order.product}
-                          </Badge>
-                        </TableCell>
-                      )}
-                      <TableCell className="text-text-2 font-mono text-xs max-md:order-[13] max-md:ml-auto">
-                        {order.orderid}
-                      </TableCell>
-                      {/* SUDARSHAN v0.25.0 (phone review 2, L4): the lines under the status wrap in a
+                      return (
+                        <TableRow key={key} className={cn('group/row', ROW)}>
+                          <TableCell
+                            className={cn(
+                              'font-medium',
+                              PIN_SYMBOL,
+                              PINNED_CELL,
+                              'max-md:order-[1]'
+                            )}
+                          >
+                            <BookSymbolLink
+                              symbol={order.symbol}
+                              exchange={order.exchange}
+                              className="font-mono"
+                            />
+                          </TableCell>
+                          <TableCell className="max-md:order-[5]">
+                            <Badge variant="secondary" className="font-mono">
+                              {order.exchange}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="max-md:order-[2]">
+                            <Badge variant={sideVariant(order.action)} className="font-mono">
+                              {order.action}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="text-right font-mono tabular-nums max-md:order-[8]">
+                            <PhoneLabel>Qty</PhoneLabel>
+                            {order.quantity}
+                          </TableCell>
+                          <TableCell className="text-right font-mono tabular-nums max-md:order-[3] max-md:ml-auto max-md:font-medium">
+                            {/* SUDARSHAN v0.25.0: "Market" and the average, never a guess. */}
+                            <OrderPrice order={order} format={priceOrMissing} />
+                          </TableCell>
+                          <TableCell className="text-right font-mono tabular-nums max-md:order-[9] max-md:ml-auto max-md:text-xs">
+                            <PhoneLabel>Trigger</PhoneLabel>
+                            {priceOrMissing(order.trigger_price)}
+                          </TableCell>
+                          <TableCell className="text-right font-mono">
+                            {live ? (
+                              <TickPrice
+                                value={live.ltp}
+                                direction={live._tick}
+                                stale={ltpStale(live)}
+                                format={formatCurrency}
+                              />
+                            ) : (
+                              <span className="text-text-3">{MISSING}</span>
+                            )}
+                          </TableCell>
+                          <TableCell className="max-md:order-[6]">
+                            <Badge variant="secondary" className="font-mono">
+                              {order.pricetype}
+                            </Badge>
+                          </TableCell>
+                          {!isCrypto && (
+                            <TableCell className="max-md:order-[7]">
+                              <Badge variant="secondary" className="font-mono">
+                                {order.product}
+                              </Badge>
+                            </TableCell>
+                          )}
+                          <TableCell className="text-text-2 font-mono text-xs max-md:order-[13] max-md:ml-auto">
+                            {order.orderid}
+                          </TableCell>
+                          {/* SUDARSHAN v0.25.0 (phone review 2, L4): the lines under the status wrap in a
                           column of their own width; "Not confirmed: ..." on one line pushed Cancel
                           and Modify out of the table's box at 1366. */}
-                      <TableCell className="whitespace-normal max-md:order-[11]">
-                        <div className="flex max-w-[12rem] flex-col items-start gap-1">
-                          <Badge variant={tone ?? 'status-unknown'}>{statusLabel}</Badge>
-                          {reason && (
-                            <span
-                              data-testid="order-reason"
-                              className="text-xs leading-snug [overflow-wrap:anywhere] text-text-2"
-                            >
-                              <span className="font-semibold">
-                                {appMode === 'analyzer' ? 'Sandbox' : 'Broker'} says:
-                              </span>{' '}
-                              {reason}
-                            </span>
-                          )}
-                          {/* SUDARSHAN L4 (v0.17.0 review): a cancel on its way, as the cards say it. */}
-                          {cancels.mark(order.orderid)}
-                        </div>
-                      </TableCell>
-                      <TableCell
-                        className={cn(
-                          'text-text-2 font-mono text-xs max-md:order-[12]',
-                          CLEAR_FADE
-                        )}
-                      >
-                        {formatTime(order.timestamp)}
-                      </TableCell>
-                      <TableCell
-                        className={cn(
-                          'text-center',
-                          PIN_CANCEL,
-                          PINNED_CELL,
-                          FADE_CELL,
-                          'py-1 max-md:order-[14] max-md:mt-1.5 max-md:ml-[calc(100%_-_200px_-_var(--spacing)_*_2)] max-md:empty:hidden'
-                        )}
-                      >
-                        {canCancel && (
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
+                          <TableCell className="whitespace-normal max-md:order-[11]">
+                            <div className="flex max-w-[12rem] flex-col items-start gap-1">
+                              <Badge variant={tone ?? 'status-unknown'}>{statusLabel}</Badge>
+                              {reason && (
+                                <span
+                                  data-testid="order-reason"
+                                  className="text-xs leading-snug [overflow-wrap:anywhere] text-text-2"
+                                >
+                                  <span className="font-semibold">
+                                    {appMode === 'analyzer' ? 'Sandbox' : 'Broker'} says:
+                                  </span>{' '}
+                                  {reason}
+                                </span>
+                              )}
+                              {/* SUDARSHAN L4 (v0.17.0 review): a cancel on its way, as the cards say it. */}
+                              {cancels.mark(order.orderid)}
+                            </div>
+                          </TableCell>
+                          <TableCell
                             className={cn(
-                              'text-loss hover:bg-loss-soft/56 hover:text-loss active:bg-loss-soft active:text-loss max-md:border-loss',
-                              PHONE_ACTION
+                              'text-text-2 font-mono text-xs max-md:order-[12]',
+                              CLEAR_FADE
                             )}
-                            onClick={() => cancels.ask(order)}
-                            aria-haspopup="dialog"
-                            aria-label={`Cancel order ${order.orderid}`}
                           >
-                            <X />
-                            <span className="md:hidden">Cancel</span>
-                          </Button>
-                        )}
-                      </TableCell>
-                      <TableCell
-                        className={cn(
-                          'text-center',
-                          PIN_MODIFY,
-                          PINNED_CELL,
-                          'py-1 max-md:order-[15] max-md:mt-1.5 max-md:empty:hidden'
-                        )}
-                      >
-                        {canCancel && (
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            className={cn('text-foreground max-md:border-edge', PHONE_ACTION)}
-                            onClick={() => openModifyDialog(order)}
-                            // SUDARSHAN L4: greyed while its cancel is on its way, as on the cards.
-                            disabled={cancels.held(order.orderid)}
-                            aria-label={`Modify order for ${order.symbol}`}
+                            {formatTime(order.timestamp)}
+                          </TableCell>
+                          <TableCell
+                            className={cn(
+                              'text-center',
+                              PIN_CANCEL,
+                              PINNED_CELL,
+                              FADE_CELL,
+                              'py-1 max-md:order-[14] max-md:mt-1.5 max-md:ml-[calc(100%_-_200px_-_var(--spacing)_*_2)] max-md:empty:hidden'
+                            )}
                           >
-                            <Pencil />
-                            <span className="md:hidden">Modify</span>
-                          </Button>
-                        )}
-                      </TableCell>
-                    </TableRow>
+                            {canCancel && (
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                className={cn(
+                                  'text-loss hover:bg-loss-soft/56 hover:text-loss active:bg-loss-soft active:text-loss max-md:border-loss',
+                                  PHONE_ACTION
+                                )}
+                                onClick={() => cancels.ask(order)}
+                                aria-haspopup="dialog"
+                                aria-label={`Cancel order ${order.orderid}`}
+                              >
+                                <X />
+                                <span className="md:hidden">Cancel</span>
+                              </Button>
+                            )}
+                          </TableCell>
+                          <TableCell
+                            className={cn(
+                              'text-center',
+                              PIN_MODIFY,
+                              PINNED_CELL,
+                              'py-1 max-md:order-[15] max-md:mt-1.5 max-md:empty:hidden'
+                            )}
+                          >
+                            {canCancel && (
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                className={cn('text-foreground max-md:border-edge', PHONE_ACTION)}
+                                onClick={() => openModifyDialog(order)}
+                                // SUDARSHAN L4: greyed while its cancel is on its way, as on the cards.
+                                disabled={cancels.held(order.orderid)}
+                                aria-label={`Modify order for ${order.symbol}`}
+                              >
+                                <Pencil />
+                                <span className="md:hidden">Modify</span>
+                              </Button>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      )
+                    }
                   )
-                })
-              )}
-            </TableBody>
-          </Table>
-        </TabsContent>
-
+                )}
+              </TableBody>
+            </Table>
+          </TabsContent>
         )}
 
         <TabsContent value="gtt">
