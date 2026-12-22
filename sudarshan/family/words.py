@@ -112,6 +112,10 @@ WORDS: dict[str, str] = {
     "chart_busy": "That was many charts in a minute. Wait a little, then open it again.",
     "chain_down": "The option chain cannot be read just now. Try again in a minute.",
     "chain_expiry": "That expiry is not trading any more. Pick another one.",
+    "scan_full": (
+        f"One member can be given {_LIM['member_scans']} scans. Switch another one off first."
+    ),
+    "scans_down": "The scans cannot be read just now. Try again in a minute.",
 }
 
 GU: dict[str, str] = {
@@ -135,6 +139,7 @@ GU: dict[str, str] = {
     "chart_busy": "એક મિનિટમાં ઘણા ચાર્ટ ખોલ્યા. થોડી વાર રહીને ફરી ખોલો.",
     "chain_down": "ઓપ્શન ચેઇન અત્યારે વાંચી શકાતી નથી. એક મિનિટ પછી ફરી પ્રયાસ કરો.",
     "chain_expiry": "આ એક્સપાયરીનું ટ્રેડિંગ પૂરું થઈ ગયું છે. બીજી પસંદ કરો.",
+    "scans_down": "સ્કેન અત્યારે વાંચી શકાતા નથી. એક મિનિટ પછી ફરી પ્રયાસ કરો.",
 }
 
 #: The one sentence for a refused share of a part of the books (review H1 of v0.12.0): the family

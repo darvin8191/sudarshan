@@ -622,10 +622,11 @@ def _granted(member_id: int, role: str) -> publish.Grant:
     kinds: dict[str, dict[str, str]] = {}
     for entry in _note().values():
         kind, ref, level = entry.get("kind"), entry.get("ref"), entry.get("level")
-        refs, levels = contract.MEMBER_KINDS.get(kind, ((), ()))
+        levels = contract.MEMBER_KINDS.get(kind, ((), ()))[1]
         until = entry.get("until")
         live = until is None or (type(until) is int and until > now)
-        if entry.get("member") == member_id and live and ref in refs and level in levels:
+        given = level in levels and contract.switch_ref_ok(kind, ref)
+        if entry.get("member") == member_id and live and given:
             kinds.setdefault(kind, {})[ref] = level
     return publish.Grant(member_id, role, kinds)
 

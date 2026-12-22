@@ -41,6 +41,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "family" / "tests")
 from family_shapes import assert_shape, names_in  # noqa: E402
 
 from sudarshan.family import contract, publish  # noqa: E402
+from sudarshan.family.publish import ring  # noqa: E402
 from sudarshan.tests.fdwatch import FdWatch  # noqa: E402
 from sudarshan.vault import FAMILY_ADMIN_INFO, FAMILY_NUDGE_INFO, PORTFOLIO_API_INFO  # noqa: E402
 
@@ -73,9 +74,10 @@ ROWS += [option(day, strike, side) for day in (OVER, SOON, LATER)
          for strike in (24_000, 24_050, 24_100) for side in ("CE", "PE")
          if (strike, side) != (24_100, "PE")]  # fmt: skip
 #: A request each part takes, by the contract.
-SAMPLE = {"symbols": {"q": "INF"}, "chain": {"index": "NIFTY"}}
+SAMPLE = {"symbols": {"q": "INF"}, "chain": {"index": "NIFTY"}, "scans": {}, "scan": {"id": 7}}
 #: The switch that opens each part.
-OPENS = {"symbols": ("own_list", "own"), "chain": ("chain", "NIFTY")}
+OPENS = {"symbols": ("own_list", "own"), "chain": ("chain", "NIFTY"), "scans": ("scan", "7"),
+         "scan": ("scan", "7")}  # fmt: skip
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -88,7 +90,14 @@ def _users():
 
 @pytest.fixture
 def world(monkeypatch, tmp_path):
+    """The bridge, with every service a part asks answering nothing (``test_family_ring.py`` has
+    what each part makes of an answer)."""
+
+    def silent(name, op, args=None):
+        raise ring.Down(name)
+
     with opened(monkeypatch, tmp_path, ROWS) as made:
+        monkeypatch.setattr(ring, "ask", silent)
         yield made
 
 
@@ -379,7 +388,13 @@ def test_a_chain_without_a_contract_list_is_not_loaded(monkeypatch, tmp_path):
 MAY_IMPORT = {
     "sudarshan.watchlists": {"master", "search", "dynamic", "sessions"},
     "sudarshan.options": {"mapping"},  # the ladder of an expiry: pure, no token and no read
-}
+    # ring.py: the sealed read of a service on this server, and where each one is
+    "sudarshan.alerts": {"loopback"},
+    "sudarshan.autologin.config": {"is_loopback_url"},
+    "sudarshan.autologin.handoff": {"seal"},
+    "sudarshan.vault": {"SCREENER_API_INFO", "JOURNAL_API_INFO", "PORTFOLIO_API_INFO",
+                        "SIGNALS_API_INFO", "fernet_for", "pepper_from"},
+}  # fmt: skip
 
 
 def test_a_part_imports_nothing_that_can_order_or_read_the_books():

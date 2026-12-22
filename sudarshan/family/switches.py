@@ -24,7 +24,7 @@ import logging
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from .contract import MEMBER_KINDS
+from .contract import LIMITS, MEMBER_KINDS, switch_ref_ok
 from .errors import FamilyError, Invalid, StoreError
 
 log = logging.getLogger("sudarshan.family")
@@ -37,20 +37,26 @@ Rows = dict[str, dict[str, tuple[str, int | None]]]
 
 def check(kind: str, ref: Any, level: Any, member_id: Any, role: Any) -> None:
     """Refuse a switch the contract does not allow, naming the field at fault."""
-    refs, levels = MEMBER_KINDS[kind]
-    if ref not in refs:
+    if not switch_ref_ok(kind, ref):
         raise Invalid(field="ref")
-    if level not in levels:
+    if level not in MEMBER_KINDS[kind][1]:
         raise Invalid(field="level")
     if member_id is None or role is not None:
         raise Invalid("one_member", field="member_id")
+
+
+def room(tx: Any, kind: str, ref: str, member_id: int) -> None:
+    """Refuse one scan more than a member may be given: each is asked of the screener by name."""
+    if kind == "scan" and tx.row("share", kind=kind, ref=ref, member_id=member_id) is None:
+        if tx.count("share", kind=kind, member_id=member_id) >= LIMITS["member_scans"]:
+            raise FamilyError("limit", "scan_full")
 
 
 def rows_of(tx: Any, member_id: int) -> Rows:
     """The member's switches as stored, with when each ends."""
     out: Rows = {}
     for row in tx.rows("share", "id", member_id=member_id):
-        if row["kind"] in MEMBER_KINDS and row["ref"] in MEMBER_KINDS[row["kind"]][0]:
+        if row["kind"] in MEMBER_KINDS and switch_ref_ok(row["kind"], row["ref"]):
             out.setdefault(row["kind"], {})[row["ref"]] = (row["level"], row["expires_at"])
     return out
 
@@ -71,6 +77,7 @@ def shows_of(found: Mapping[str, Mapping[str, str]]) -> dict[str, Any]:
         "own_list": "own_list" in found,
         "chart": "chart" in found,
         "chain": [ref for ref in MEMBER_KINDS["chain"][0] if ref in found.get("chain", {})],
+        "scans": "scan" in found,
     }
 
 

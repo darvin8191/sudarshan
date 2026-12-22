@@ -317,9 +317,9 @@ class FakeOpenAlgo:
     ``part_calls`` holds what each asked."""
 
     #: part -> the kind of switch that opens it (``sudarshan/family/publish``)
-    KIND_OF = {"symbols": "own_list", "chain": "chain"}
+    KIND_OF = {"symbols": "own_list", "chain": "chain", "scans": "scan", "scan": "scan"}
     #: part -> the field of the request that names the switch's ref, where a kind has several
-    REF_IN = {"chain": "index"}
+    REF_IN = {"chain": "index", "scan": "id"}
 
     def __init__(self, fernet: Fernet):
         self.fernet = fernet
@@ -380,6 +380,7 @@ class FakeOpenAlgo:
         if self.down:
             return 500, {"status": "error", "code": "failed", "message": "Not now."}
         kind, ref = self.KIND_OF[op], asked.get(self.REF_IN.get(op, ""))
+        ref = str(ref) if type(ref) is int else ref
         mine = [1 for member, k, r in self.switched
                 if (member, k) == (asked["member_id"], kind) and ref in (None, r)]  # fmt: skip
         if not mine and not self.trusting:

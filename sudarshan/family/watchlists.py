@@ -111,6 +111,7 @@ def share_set(tx: Any, args: dict[str, Any], now: int) -> dict[str, Any]:
         raise Invalid("book_share", field="kind")
     if kind in MEMBER_KINDS:
         switches.check(kind, ref, level, args.get("member_id"), args.get("role"))
+        switches.room(tx, kind, ref, args.get("member_id"))
     elif list_ref(ref) is None:
         raise Invalid(field="ref")
     if level not in SHARE_LEVELS:

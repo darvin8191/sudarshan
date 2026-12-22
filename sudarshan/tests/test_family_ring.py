@@ -1,0 +1,209 @@
+"""v0.26.0: how the family's publisher asks a SUDARSHAN service on this server (``publish/ring.py``),
+and the parts made of what a service answers. The reads it may ask are named one by one; nothing
+that writes, sends or orders is among them, and the family process holds none of these keys.
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+import pytest
+from family_bridge_app import reset_users
+from family_part_kit import MEMBER, ask, data_of, give, opened, refused, ring_service
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "family" / "tests"))
+
+from family_shapes import assert_shape, names_in  # noqa: E402
+
+from sudarshan.alerts import loopback  # noqa: E402
+from sudarshan.family import contract  # noqa: E402
+from sudarshan.family.publish import ring  # noqa: E402
+
+AT = 1_763_265_600_000
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _users():
+    reset_users()
+
+
+@pytest.fixture
+def world(monkeypatch, tmp_path):
+    with opened(monkeypatch, tmp_path, []) as made:
+        yield made
+
+
+# ---- the reader -------------------------------------------------------------------------------------
+def test_only_named_reads_can_be_asked_and_none_of_them_writes():
+    writes = re.compile(r"create|update|delete|set|put|add|remove|save|clear|send|order|place|run$|"
+                        r"apply|import|undo|pause|resume|mark|test|export")  # fmt: skip
+    for name, ops in ring.READS.items():
+        assert name in ring.SERVICES and ops
+        for op in ops:
+            assert not writes.search(op), (name, op)
+    for name, op in (("screener", "screen_delete"), ("screener", "run"), ("risk", "state"),
+                     ("journal", "note_set"), ("portfolio", "goal_update")):  # fmt: skip
+        with pytest.raises(ValueError):
+            ring.ask(name, op)
+
+
+def test_a_read_is_sealed_for_its_service_as_the_owners_own_page_asks(world, monkeypatch):
+    with ring_service(monkeypatch, "screener") as screener:
+        screener.answers["runs"] = {"runs": []}
+        assert ring.ask("screener", "runs", {"id": 7, "limit": 1}) == {"runs": []}
+        assert screener.calls == [("runs", {"id": 7, "limit": 1})] and screener.refused == []
+
+
+@pytest.mark.parametrize("answer", [b"", b"not json", b"[]", (500, {"status": "error"}),
+                                    (200, {"status": "success", "data": []}),
+                                    (200, {"status": "error", "error": {"code": "refused"}})])  # fmt: skip
+def test_an_answer_that_is_not_one_is_down(world, monkeypatch, answer):
+    with ring_service(monkeypatch, "screener") as screener:
+        screener.answers["state"] = answer
+        with pytest.raises(ring.Down):
+            ring.ask("screener", "state")
+
+
+def test_switched_off_nobody_there_or_another_program_on_the_port(world, monkeypatch):
+    with ring_service(monkeypatch, "screener") as screener:
+        screener.off = "The screener is switched off on the server."
+        with pytest.raises(ring.Off):
+            ring.ask("screener", "state")
+        sent = len(screener.calls)
+        monkeypatch.setattr(loopback, "holder", lambda url, *a, **k: loopback.OTHER)
+        with pytest.raises(ring.Down):
+            ring.ask("screener", "state")
+        assert len(screener.calls) == sent  # nothing went to a port somebody else holds
+    monkeypatch.undo()
+    monkeypatch.setenv("SUDARSHAN_SCREENER_API_URL", "http://127.0.0.1:1")
+    with pytest.raises(ring.Down):
+        ring.ask("screener", "state")
+
+
+def test_the_address_is_always_this_server(monkeypatch):
+    for name, service in ring.SERVICES.items():
+        monkeypatch.setenv(f"SUDARSHAN_{service.setting}_API_URL", "http://example.invalid:80")
+        assert ring.url_of(name) == f"http://127.0.0.1:{service.port}"
+        monkeypatch.setenv(f"SUDARSHAN_{service.setting}_HTTP_PORT", "6001")
+        assert ring.url_of(name) == "http://127.0.0.1:6001"
+
+
+def test_the_addresses_and_keys_are_the_bridges_own(monkeypatch):
+    """The publisher asks each service where its own bridge does, under the same purpose."""
+    import blueprints.sudarshan_journal as journal
+    import blueprints.sudarshan_portfolio as portfolio
+    import blueprints.sudarshan_screener as screener
+    import blueprints.sudarshan_signals as signals
+
+    for name, own in (("journal", journal), ("portfolio", portfolio), ("screener", screener),
+                      ("signals", signals)):  # fmt: skip
+        setting = ring.SERVICES[name].setting
+        for port in (None, "6102"):
+            if port:
+                monkeypatch.setenv(f"SUDARSHAN_{setting}_HTTP_PORT", port)
+            assert ring.url_of(name) == own._service_url(), name
+        sealed = ring.SERVICES[name].seal.get().encrypt(b"x")
+        assert own._fernet().decrypt(sealed) == b"x", name
+
+
+# ---- the shared scans (M9.27) ---------------------------------------------------------------------------
+def screen(ident: int, **over) -> dict:
+    """A saved scan as the screener's ``state`` answers it, the owner's method and all."""
+    return {"id": ident, "version": 3, "name": f"Scan {ident}", "status": "active",
+            "where": "F&O stocks · 15-min", "spec": {"where": {"all": ["the owner's method"]}},
+            "matches": 2, "target_name": "My list", "alerts": "on", "last_run_id": 9, **over}  # fmt: skip
+
+
+def run(ident: int = 9, status: str = "done") -> dict:
+    return {"id": ident, "screen_id": 7, "at": AT, "candle": "10:15 to 10:30", "matches": 2,
+            "entered": 1, "exited": 0, "missing": 0, "not_checked": 3, "status": status,
+            "marks": ["would have raised an alert"], "alerts": "Telegram"}  # fmt: skip
+
+
+def found(n: int, **over) -> dict:
+    return {"member_id": 1, "key": f"NSE_EQ|HIT{n}", "symbol": f"HIT{n}", "exchange": "NSE",
+            "rank": n, "values": "RSI 71.2", "chip": {"text": "added"}, "ltp": 10_050 + n,
+            "change_pct": 1.25, "forming": False, **over}  # fmt: skip
+
+
+@pytest.fixture
+def screener(world, monkeypatch):
+    with ring_service(monkeypatch, "screener") as fake:
+        fake.answers["state"] = {"enabled": True, "screens": [screen(7), screen(8), screen(9)]}
+        fake.answers["runs"] = lambda args: {"runs": [run(12, "failed"), run(11)]}
+        fake.answers["results"] = lambda args: {
+            "screen_id": args["id"], "run": run(), "rows": [found(1), found(2, ltp=None, change_pct=None)],
+            "not_checked": {"count": 3, "reasons": ["Not checked: warming up"], "groups": [
+                {"reason": "Not checked: warming up", "count": 3,
+                 "symbols": ["ACC", "BEL", "CIPLA", "DLF", "EIL", "FACT"], "keys": ["NSE_EQ|1"]}]},
+            "ex_dates": None}  # fmt: skip
+        yield fake
+
+
+HIDDEN = {"spec", "target_name", "alerts", "marks", "values", "chip", "member_id", "version", "keys",
+          "forming", "last_run_id"}  # fmt: skip
+
+
+def test_the_scans_listed_are_the_ones_the_note_gives_with_their_last_finished_check(
+    world, screener
+):
+    give("scan", "7")
+    give("scan", "9")
+    give("scan", "8", member=MEMBER + 1)
+    answer = data_of(ask(world.client, "scans"))
+    assert_shape(answer, "InternalScans")
+    assert [s["id"] for s in answer["scans"]] == [7, 9]
+    assert answer["scans"][0]["run"]["at"] == AT  # the failed one before it is not an answer
+    assert not names_in(answer) & HIDDEN and "method" not in str(answer)
+    assert {args.get("id") for op, args in screener.calls if op == "runs"} == {7, 9}
+
+
+def test_one_scan_is_its_rows_in_rupees_and_what_was_not_checked(world, screener):
+    give("scan", "7")
+    answer = data_of(ask(world.client, "scan", id=7))
+    assert_shape(answer, "InternalScan")
+    assert answer["scan"]["name"] == "Scan 7" and answer["scan"]["run"]["not_checked"] == 3
+    assert answer["rows"] == [
+        {"rank": 1, "symbol": "HIT1", "exchange": "NSE", "instrument_key": "NSE_EQ|HIT1",
+         "ltp": 100.51, "change_percent": 1.25},
+        {"rank": 2, "symbol": "HIT2", "exchange": "NSE", "instrument_key": "NSE_EQ|HIT2",
+         "ltp": None, "change_percent": None}]  # fmt: skip
+    group = answer["not_checked"]["groups"][0]
+    assert group == {"reason": "Not checked: warming up", "count": 3,
+                     "symbols": ["ACC", "BEL", "CIPLA", "DLF", "EIL"]}  # fmt: skip
+    assert not names_in(answer) & HIDDEN
+
+
+def test_a_scan_the_note_does_not_give_is_refused_before_the_screener_is_asked(world, screener):
+    give("scan", "7")
+    refused(ask(world.client, "scan", id=8), 403, "not_shared")
+    assert screener.calls == []
+
+
+def test_a_scan_the_owner_deleted_is_gone_and_its_results_are_not_asked_for(world, screener):
+    give("scan", "70")
+    answer = data_of(ask(world.client, "scan", id=70))
+    assert (answer["state"], answer["scan"], answer["rows"]) == ("ok", None, [])
+    assert [op for op, _ in screener.calls] == ["state"]
+
+
+def test_the_screener_off_or_silent_is_said_as_a_state(world, screener):
+    give("scan", "7")
+    screener.off = "Off."
+    for op, fields in (("scans", {}), ("scan", {"id": 7})):
+        answer = data_of(ask(world.client, op, **fields))
+        assert answer["state"] == "off"
+    screener.off, screener.answers["state"] = None, b"not json"
+    assert data_of(ask(world.client, "scans")) == {"state": "down", "scans": []}
+    assert data_of(ask(world.client, "scan", id=7))["state"] == "down"
+
+
+def test_a_long_result_is_cut_to_what_a_phone_takes(world, screener):
+    give("scan", "7")
+    screener.answers["results"] = lambda args: {"run": run(), "rows": [found(n) for n in range(300)],
+                                                "not_checked": {"count": 0}}  # fmt: skip
+    answer = data_of(ask(world.client, "scan", id=7))
+    assert len(answer["rows"]) == contract.LIMITS["scan_rows"]
+    assert answer["not_checked"] == {"count": 0, "groups": []}

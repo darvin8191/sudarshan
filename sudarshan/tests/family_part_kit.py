@@ -7,11 +7,14 @@ given a stand-in by its own test. Names, keys and figures are synthetic.
 
 from __future__ import annotations
 
+import json
 import os
+import threading
 import time
 import weakref
 from collections.abc import Iterator
 from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 from typing import Any
 
@@ -19,8 +22,9 @@ import httpx
 from family_bridge_app import FakeFamily, internal_seal, make_app
 
 import blueprints.sudarshan_family as bridge
-from sudarshan.autologin.handoff import NonceBook
+from sudarshan.autologin.handoff import HandoffRejected, NonceBook, open_sealed
 from sudarshan.family import contract
+from sudarshan.family.publish import ring
 from sudarshan.vault import Vault
 from sudarshan.watchlists import master
 from utils.lazy import LazyInit
@@ -65,6 +69,7 @@ def opened(monkeypatch: Any, tmp_path: Any, rows: list[Any] | None = None,
     monkeypatch.setattr(bridge, "_vault_lazy", vault)
     monkeypatch.setattr(bridge, "_nonces", NonceBook(1024))
     monkeypatch.setattr(master, "shared", lambda: readers)
+    monkeypatch.setattr(ring, "get_httpx_client", lambda: http)
     with FakeFamily() as family:
         monkeypatch.setenv("SUDARSHAN_FAMILY_API_URL", family.url)
         try:
@@ -114,3 +119,77 @@ def refused(response: Any, status: int, code: str) -> dict:
 
 def now_ms() -> int:
     return int(time.time() * 1000)
+
+
+class FakeRing:
+    """A SUDARSHAN service on this server as the publisher meets it: ``POST /v1/<op>`` opened with
+    the service's own key, once, for the principal ``owner``. ``answers[op]`` gives the data (a
+    value, or a callable of the args), or whole bytes to send as they are; ``calls`` holds what was
+    asked. On 127.0.0.1 at a free port, as the service's own setting names it."""
+
+    def __init__(self, name: str):
+        self.name = name
+        self.answers: dict[str, Any] = {}
+        self.calls: list[tuple[str, dict]] = []
+        self.refused: list[str] = []
+        self.off: str | None = None
+        self._nonces = NonceBook(1024)
+        fake = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args: Any) -> None:
+                pass
+
+            def do_POST(self) -> None:
+                body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                status, answer = fake._answer(self.path, body)
+                data = answer if isinstance(answer, bytes) else json.dumps(answer).encode()
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(data)
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.daemon_threads = True
+        self.thread = threading.Thread(target=self.server.serve_forever,
+                                       kwargs={"poll_interval": 0.05}, daemon=True)  # fmt: skip
+
+    def _answer(self, path: str, body: bytes) -> tuple[int, Any]:
+        op = path.removeprefix("/v1/")
+        try:
+            message = open_sealed(ring.SERVICES[self.name].seal.get(), body, op=op,
+                                  seen=self._nonces, max_bytes=65536)  # fmt: skip
+        except HandoffRejected as exc:
+            self.refused.append(str(exc))
+            return 403, {"status": "error", "error": {"code": "forbidden", "message": "No."}}
+        assert message["principal"] == "owner"
+        self.calls.append((op, message["args"]))
+        if self.off is not None:
+            return 200, {"status": "success", "data": {"enabled": False, "message": self.off}}
+        answer = self.answers.get(op)
+        answer = answer(message["args"]) if callable(answer) else answer
+        if isinstance(answer, bytes) or (isinstance(answer, tuple) and len(answer) == 2):
+            return answer if isinstance(answer, tuple) else (200, answer)
+        return 200, {"status": "success", "data": answer}
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def __enter__(self) -> FakeRing:
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(5)
+
+
+@contextmanager
+def ring_service(monkeypatch: Any, name: str) -> Iterator[FakeRing]:
+    """A fake of the service ``name``, at the address its own setting now gives."""
+    with FakeRing(name) as fake:
+        monkeypatch.setenv(f"SUDARSHAN_{ring.SERVICES[name].setting}_API_URL", fake.url)
+        yield fake

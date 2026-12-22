@@ -34,6 +34,8 @@ export const LIMITS = {
   search_min: 2,
   search_max: 40,
   search_hits: 20,
+  member_scans: 10,
+  scan_rows: 100,
 } as const
 
 export const ERROR_STATUS = {
@@ -84,13 +86,15 @@ export type Screen =
   | 'portfolio'
   | 'chart'
   | 'chain'
+  | 'scans'
 export type ChartSpan = 'day' | 'months'
 export type ChartSource = 'history' | 'here' | 'none'
 export type ChartNote = 'history_off' | 'history_down'
 export type ChainIndex = 'NIFTY' | 'BANKNIFTY' | 'FINNIFTY' | 'MIDCPNIFTY' | 'SENSEX'
 export type ChainBase = 'close' | 'seen'
 export type ChainNote = 'not_loaded' | 'none_listed' | 'no_spot'
-export type ShareKind = 'watchlist' | 'book' | 'own_list' | 'chart' | 'chain'
+export type RingState = 'ok' | 'off' | 'down'
+export type ShareKind = 'watchlist' | 'book' | 'own_list' | 'chart' | 'chain' | 'scan'
 export type ShareLevel = 'view' | 'restricted'
 export type Channel = 'push' | 'telegram'
 export type NudgeKind = 'orders' | 'holdings'
@@ -157,6 +161,8 @@ export interface Limits {
   search_min: number
   search_max: number
   search_hits: number
+  member_scans: number
+  scan_rows: number
 }
 
 export interface Privacy {
@@ -212,6 +218,7 @@ export interface Shows {
   own_list: boolean
   chart: boolean
   chain: ChainIndex[]
+  scans: boolean
 }
 
 export interface Me {
@@ -377,6 +384,54 @@ export interface ChainView {
   at: number
 }
 
+export interface ScanRun {
+  at: number
+  candle: string
+  matches: number
+  entered: number
+  exited: number
+  not_checked: number
+}
+
+export interface Scan {
+  id: number
+  name: string
+  where: string
+  active: boolean
+  run: ScanRun | null
+}
+
+export interface ScanList {
+  state: RingState
+  scans: Scan[]
+}
+
+export interface ScanRow {
+  rank: number
+  symbol: string
+  exchange: string
+  ltp: number | null
+  change_percent: number | null
+}
+
+export interface NotCheckedGroup {
+  reason: string
+  count: number
+  symbols: string[]
+}
+
+export interface NotChecked {
+  count: number
+  groups: NotCheckedGroup[]
+}
+
+export interface ScanView {
+  state: RingState
+  scan: Scan | null
+  rows: ScanRow[]
+  not_checked: NotChecked | null
+}
+
 export interface Quiet {
   from: string
   to: string
@@ -514,6 +569,27 @@ export interface InternalChain {
   strikes: InternalStrike[]
 }
 
+export interface InternalScans {
+  state: RingState
+  scans: Scan[]
+}
+
+export interface InternalScanRow {
+  rank: number
+  symbol: string
+  exchange: string
+  instrument_key: string | null
+  ltp: number | null
+  change_percent: number | null
+}
+
+export interface InternalScan {
+  state: RingState
+  scan: Scan | null
+  rows: InternalScanRow[]
+  not_checked: NotChecked | null
+}
+
 export interface MemberCard {
   id: number
   handle: string | null
@@ -635,6 +711,8 @@ export const VIEWER_OPS: readonly ViewerOpSpec[] = [
   { name: 'symbols', method: 'GET', route: '/symbols', auth: 'session' },
   { name: 'chart', method: 'GET', route: '/chart', auth: 'session' },
   { name: 'chain', method: 'GET', route: '/chain', auth: 'session' },
+  { name: 'scans', method: 'GET', route: '/scans', auth: 'session' },
+  { name: 'scan', method: 'GET', route: '/scans/<id>', auth: 'session' },
   { name: 'settings', method: 'GET', route: '/settings', auth: 'session' },
   { name: 'settings_set', method: 'PUT', route: '/settings', auth: 'session' },
   { name: 'push_key', method: 'GET', route: '/push/key', auth: 'session' },
@@ -674,6 +752,8 @@ export type ViewerOpName =
   | 'symbols'
   | 'chart'
   | 'chain'
+  | 'scans'
+  | 'scan'
   | 'settings'
   | 'settings_set'
   | 'push_key'
@@ -785,6 +865,12 @@ export interface ChartReq {
 export interface ChainReq {
   index: ChainIndex
   expiry?: string
+}
+
+export type ScansReq = Record<string, never>
+
+export interface ScanReq {
+  id: number
 }
 
 export type SettingsReq = Record<string, never>
@@ -935,6 +1021,8 @@ export interface ViewerOps {
   symbols: { req: SymbolsReq; res: SymbolHits }
   chart: { req: ChartReq; res: ChartView }
   chain: { req: ChainReq; res: ChainView }
+  scans: { req: ScansReq; res: ScanList }
+  scan: { req: ScanReq; res: ScanView }
   settings: { req: SettingsReq; res: Settings }
   settings_set: { req: SettingsSetReq; res: Done }
   push_key: { req: PushKeyReq; res: PushKey }

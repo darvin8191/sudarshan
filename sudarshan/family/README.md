@@ -186,10 +186,17 @@ never everyone), and takes the part off their phone within seconds when you turn
 |---|---|---|
 | A list of their own | up to 10 shares or indices they choose, on their Watchlist screen: names and prices | futures, options, quantities, alerts; anything of yours |
 | Price charts | a line or candles of today, or of the last six months, for a symbol they already see: an index, a row of the books, of a shared list, of their own list | your orders, positions, levels, drawings or indicators; any other symbol ("Not shared with you", whether it exists or not) |
+| Scans (one switch a saved scan, up to 10) | the scan's name, where it looks, what its last check found and when, the price then and now, what was not checked and why | its conditions, the figures they worked out, its target list, its alerts; edit or run |
 | Option chains (one switch an index: NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, SENSEX) | the 15 strikes nearest the index for each expiry still trading: price and its change, open interest and its change, the put-call ratio of those strikes | Buy, Sell, a basket, greeks; any other index or stock; your positions |
 
 How it is kept safe, the same for every part:
 
+- **A scan is a list made at a time.** The phone says when on every one ("Made today at 10:30"),
+  shows each symbol's price then beside its price now, and keeps "Not checked" with its reason:
+  a scan that could not judge a stock says so, it never counts as a miss. OpenAlgo asks the
+  screener for it as your own Screener page does (`publish/ring.py`, reads only, each named one
+  by one) and cuts the answer down; the family process has no key to the screener. With the
+  screener switched off the phone says that in words.
 - **The option chain never uses your daily token.** Your own chain page reads Upstox on your
   sign-in; the family's names come from today's contract list (OpenAlgo's part `chain`) and its
   figures from the price feed, on the read-only Analytics Token (`chain.py`). A chain on a phone
@@ -239,7 +246,7 @@ How it is kept safe, the same for every part:
 | `accounts.py`, `sessions.py`, `invites.py`, `lockout.py`, `members.py` | passwords, codes, sign-ins, sessions, invites, lockout, the owner's members | F3 |
 | `service.py`, `listener.py`, `ws.py`, `admin_api.py`, `health.py`, `config.py`, `__main__.py` | the process, its one listener and its doors | F2 |
 | `viewer_api.py` | the viewer API: cookies, CSRF, sign-in, the member's own account | F4 |
-| `switches.py`, `parts.py`, `ownlist.py`, `chart.py`, `chain.py` | what the owner switched on for one member: the switches, where each part is seated, the member's own small list, the view-only chart, the read-only option chain | v0.26.0 |
+| `switches.py`, `parts.py`, `ownlist.py`, `chart.py`, `chain.py`, `scans.py` | what the owner switched on for one member: the switches, where each part is seated, the member's own small list, the view-only chart, the read-only option chain, the shared scans | v0.26.0 |
 | `publish/` | OpenAlgo's half of the parts: run by the bridge in OpenAlgo's process, never imported by this service | v0.26.0 |
 | `notices.py`, `backup.py` | the owner's notices, the store's copy for the nightly backup | F11 |
 | `derive.py`, `check.py` | the one-time set-up's pieces (the deploy runs them) | O2' |

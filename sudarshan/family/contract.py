@@ -128,6 +128,9 @@ LIMITS = {
     "search_min": 2,
     "search_max": 40,
     "search_hits": 20,
+    # The saved scans one member is given, and the rows of one that reach their phone.
+    "member_scans": 10,
+    "scan_rows": 100,
 }
 #: Wrong sign-ins in a row on one count (``lockout.py``; review M2): the failure that first locks,
 #: that lock's length, and the longest any lock lasts (each lock after it is twice the last).
@@ -152,7 +155,7 @@ BOOK_PARTS = ("positions", "holdings", "orders", "trades", "funds")
 READ_STATES = ("ok", "budget", "unreachable", "portfolio_off", "not_shared", "closed")
 FEED_STATES = ("realtime", "reconnecting", "closed")
 SCREENS = ("dashboard", "positions", "holdings", "orders", "trades", "watchlist", "portfolio",
-           "chart", "chain")  # fmt: skip
+           "chart", "chain", "scans")  # fmt: skip
 #: What the owner can switch on for one member beyond the books, each off until he does: kind ->
 #: (the refs it takes, the levels it takes). One share row a switch, for that member alone: never
 #: a role's and never every member's (``switches.py``).
@@ -161,7 +164,15 @@ MEMBER_KINDS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "chart": (("prices",), ("view",)),
     # one switch an index: only the chains of the indices the owner shares are ever answered
     "chain": (("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX"), ("view",)),
+    # one switch a saved scan of the owner's: its ref is the scan's id (``ID_KINDS``)
+    "scan": ((), ("view",)),
 }
+#: The kinds whose refs are the ids of something the owner keeps (digits, as OpenAlgo writes them),
+#: not a fixed list.
+ID_KINDS = frozenset({"scan"})
+#: Whether the service behind a part answered: it is on, switched off on the server, or it gave no
+#: answer just now. The phone says each in words; none of them is an error of the member's.
+RING_STATES = ("ok", "off", "down")
 CHAIN_INDICES = MEMBER_KINDS["chain"][0]
 #: What a leg's change in open interest is counted from (M11.12): yesterday's close, or the first
 #: open interest this service saw today while no history says it.
@@ -279,6 +290,8 @@ WORD_KEYS = (
     "chart_busy",
     "chain_down",
     "chain_expiry",
+    "scan_full",
+    "scans_down",
 )
 
 PRIMITIVES = ("string", "int", "number", "bool", "json")
@@ -298,6 +311,7 @@ ENUMS = {
     "ChainIndex": CHAIN_INDICES,
     "ChainBase": CHAIN_BASES,
     "ChainNote": CHAIN_NOTES,
+    "RingState": RING_STATES,
     "ShareKind": SHARE_KINDS,
     "ShareLevel": SHARE_LEVELS,
     "Channel": CHANNELS,
@@ -324,7 +338,7 @@ RECORDS = {
     "current:bool, notifications:string|null",
     # What the owner switched on for this member (``MEMBER_KINDS``): a page the phone's menu
     # leaves out while it is off.
-    "Shows": "own_list:bool, chart:bool, chain:ChainIndex[]",
+    "Shows": "own_list:bool, chart:bool, chain:ChainIndex[], scans:bool",
     "Me": "member:Member, privacy:Privacy, hidden:Category[], limited:bool, device:Device, "
     "expires_at:int, shows:Shows",
     # ---- the books and what is shared (viewer; F5 to F7) ----
@@ -359,6 +373,17 @@ RECORDS = {
     "ChainView": "index:ChainIndex, name:string, exchange:string|null, spot:ListRow|null, "
     "spot_price:number|null, lot_size:int|null, expiries:ChainExpiry[], expiry:string|null, "
     "rows:ChainRow[], listed:int, base:ChainBase, since:int|null, note:ChainNote|null, at:int",
+    # The saved scans the owner shares (M9.27): what each found at its last check, and when that
+    # was. Never its conditions. What a check could not judge is kept as the owner sees it, "Not
+    # checked" with the reason: it is not a miss.
+    "ScanRun": "at:int, candle:string, matches:int, entered:int, exited:int, not_checked:int",
+    "Scan": "id:int, name:string, where:string, active:bool, run:ScanRun|null",
+    "ScanList": "state:RingState, scans:Scan[]",
+    "ScanRow": "rank:int, symbol:string, exchange:string, ltp:number|null, "
+    "change_percent:number|null",
+    "NotCheckedGroup": "reason:string, count:int, symbols:string[]",
+    "NotChecked": "count:int, groups:NotCheckedGroup[]",
+    "ScanView": "state:RingState, scan:Scan|null, rows:ScanRow[], not_checked:NotChecked|null",
     # ---- notifications, Telegram and settings (viewer; F8, F10) ----
     "Quiet": "from:string, to:string, digest:bool, alerts:bool",
     "Notify": "digest_push:bool, digest_telegram:bool",
@@ -392,6 +417,12 @@ RECORDS = {
     "InternalStrike": "strike:number, call:InternalLeg|null, put:InternalLeg|null",
     "InternalChain": "loaded:bool, exchange:string|null, spot:InternalRow|null, "
     "lot_size:int|null, expiries:ChainExpiry[], expiry:string|null, strikes:InternalStrike[]",
+    # What a saved scan found (M9.27), asked of the screener as the owner's page asks.
+    "InternalScans": "state:RingState, scans:Scan[]",
+    "InternalScanRow": "rank:int, symbol:string, exchange:string, instrument_key:string|null, "
+    "ltp:number|null, change_percent:number|null",
+    "InternalScan": "state:RingState, scan:Scan|null, rows:InternalScanRow[], "
+    "not_checked:NotChecked|null",
     # ---- the owner's admin ops (sealed) ----
     "MemberCard": "id:int, handle:string|null, display_name:string, role:Role, "
     "status:MemberStatus, privacy:Privacy, language:Language, devices:int, "
@@ -477,6 +508,9 @@ VIEWER_OPS = (
              "symbol:string, exchange:string, span:ChartSpan", "ChartView"),
     # the read-only option chain of an index the owner shares (M11.12)
     ViewerOp("chain", "GET", "/chain", "session", "index:ChainIndex, expiry?:string", "ChainView"),
+    # the saved scans the owner shares, and what one found (M9.27)
+    ViewerOp("scans", "GET", "/scans", "session", "", "ScanList"),
+    ViewerOp("scan", "GET", "/scans/<id>", "session", "id:int", "ScanView"),
     # settings, notifications and Telegram (F8, F10)
     ViewerOp("settings", "GET", "/settings", "session", "", "Settings"),
     ViewerOp("settings_set", "PUT", "/settings", "session",
@@ -526,6 +560,8 @@ INTERNAL_PARTS = (
              "InternalSymbols"),
     SealedOp("chain", "member_id:int, role:Role, index:ChainIndex, expiry?:string",
              "InternalChain"),
+    SealedOp("scans", "member_id:int, role:Role", "InternalScans"),
+    SealedOp("scan", "member_id:int, role:Role, id:int", "InternalScan"),
 )  # fmt: skip
 
 VIEWER_OP_NAMES = tuple(op.name for op in VIEWER_OPS)
@@ -535,6 +571,15 @@ ADMIN_OP_NAMES = tuple(op.name for op in ADMIN_OPS)
 VIEWER_WRITES = tuple(
     (op.method, VIEWER_PREFIX + op.route) for op in VIEWER_OPS if op.method != "GET"
 )
+
+
+def switch_ref_ok(kind: str, ref: object) -> bool:
+    """Whether ``ref`` is one a switch of ``kind`` takes: from its list, or an id as OpenAlgo
+    writes one (digits, no sign, no leading zero). Both halves ask this one rule."""
+    if kind in ID_KINDS:
+        return isinstance(ref, str) and ref.isascii() and ref.isdigit() and len(ref) <= 10 \
+            and ref[0] != "0"  # fmt: skip
+    return ref in MEMBER_KINDS.get(kind, ((), ()))[0]
 
 
 def parse_fields(spec: str) -> tuple[Field, ...]:
