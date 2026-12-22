@@ -890,7 +890,7 @@ def test_a_refused_release_after_the_lower_mode_was_taken_leaves_both_owned(
     assert set(pool.subscription_map) == {(symbol, exchange, 1), (symbol, exchange, 3)}
     assert pool.subscription_depths[(symbol, exchange, 3)] == 20
     assert sorted(adapter.subscriptions) == [f"{symbol}_{exchange}_1", f"{symbol}_{exchange}_3"]
-    assert adapter.upstox.held == {key: "full"}
+    assert adapter.upstox.held == {key: "full_d30"}  # more than 5 levels asked: 30 served
 
 
 def test_a_refused_release_of_a_lower_mode_leaves_it_owned(make_adapter, monkeypatch) -> None:

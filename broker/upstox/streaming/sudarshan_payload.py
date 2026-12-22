@@ -34,8 +34,10 @@ import time
 from typing import Any
 
 GREEK_NAMES = ("delta", "gamma", "theta", "vega", "rho")
-#: Levels a side of the published book has, padded with empty ones.
+#: Levels a side of the published book has, padded with empty ones: 5, and 30 for a key
+#: Upstox streams in `full_d30`. So the length of a side says how many Upstox is sending.
 BOOK_LEVELS = 5
+DEEP_BOOK_LEVELS = 30
 
 
 def tick_timestamp(value: Any) -> int:
@@ -110,9 +112,16 @@ def day_candle(ff: dict[str, Any]) -> dict[str, Any]:
     return {}
 
 
-def book_levels(ff: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
-    """The frame's book: five levels a side, best first, padded with empty ones. All of them are
-    empty for a frame that carries no book, and for one whose book is empty."""
+def frame_levels(feed_data: dict[str, Any]) -> int:
+    """Levels a side Upstox sends in this frame: every frame names the mode its key is in."""
+    return DEEP_BOOK_LEVELS if feed_data.get("requestMode") == "full_d30" else BOOK_LEVELS
+
+
+def book_levels(
+    ff: dict[str, Any], count_a_side: int = BOOK_LEVELS
+) -> dict[str, list[dict[str, Any]]]:
+    """The frame's book: `count_a_side` levels, best first, padded with empty ones. All of them
+    are empty for a frame that carries no book, and for one whose book is empty."""
     sides: dict[str, list[dict[str, Any]]] = {"buy": [], "sell": []}
     for level in (ff.get("marketLevel") or {}).get("bidAskQuote") or []:
         for side, price_name, quantity_name in (("buy", "bidP", "bidQ"), ("sell", "askP", "askQ")):
@@ -124,8 +133,8 @@ def book_levels(ff: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
     sides["buy"].sort(key=lambda level: level["price"], reverse=True)
     sides["sell"].sort(key=lambda level: level["price"])
     for levels in sides.values():
-        levels.extend({"price": 0.0, "quantity": 0, "orders": 0} for _ in range(BOOK_LEVELS))
-        del levels[BOOK_LEVELS:]
+        levels.extend({"price": 0.0, "quantity": 0, "orders": 0} for _ in range(count_a_side))
+        del levels[count_a_side:]
     return sides
 
 
@@ -148,8 +157,12 @@ class DayCarry:
         self._books: dict[str, dict[str, list[dict[str, Any]]]] = {}
         self._figures: dict[str, dict[str, Any]] = {}
 
-    def day(self, key: str, ff: dict[str, Any]) -> dict[str, Any]:
-        """Remember what this frame says; return the day, the book and the figures as now known."""
+    def day(self, key: str, ff: dict[str, Any], levels: int = BOOK_LEVELS) -> dict[str, Any]:
+        """Remember what this frame says; return the day, the book and the figures as now known.
+
+        `levels` is what the frame's mode sends a side. A book kept from a deeper mode is cut to
+        it: once a key is back on five levels, the ones below them move no more.
+        """
         candle = day_candle(ff)
         if candle:
             self._candles[key] = candle
@@ -161,7 +174,8 @@ class DayCarry:
         if volume is None:
             volume = count(candle.get("vol"))
         if "marketLevel" in ff:  # an empty one too: nobody is quoting now
-            self._books[key] = book_levels(ff)
+            self._books[key] = book_levels(ff, levels)
+        book = self._books.get(key)
         sent = figures(ff)
         if sent:
             self._figures[key] = {**self._figures.get(key, {}), **sent}
@@ -170,7 +184,7 @@ class DayCarry:
             "high": candle.get("high"),
             "low": candle.get("low"),
             "volume": volume,
-            "book": self._books.get(key),
+            "book": book and {side: held[:levels] for side, held in book.items()},
             "figures": self._figures.get(key, {}),
         }
 
