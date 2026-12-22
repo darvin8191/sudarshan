@@ -1,8 +1,8 @@
 """The assistant's locks: remote MCP never starts with settings that would allow orders (M17.9).
 
-OpenAlgo ships remote MCP switched off, but with defaults that are wrong for this install: every
-order tool is registered and the ``write:orders`` scope is offered, so one tap on a consent page
-would hand a hosted AI client the right to trade. ``app.py`` asks ``boot_allows`` before it
+OpenAlgo ships remote MCP switched off and, since 2.0.4.x, with the ``write:orders`` scope off and a
+new client waiting for approval; but every order tool is still registered unless the server is
+read-only, and one switch on its admin page offers the scope. ``app.py`` asks ``boot_allows`` before it
 registers the MCP blueprints. With remote MCP switched on, they are registered only when
 
 - ``OPENALGO_MCP_READ_ONLY`` is on, so no tool that places, changes or cancels an order (or sends
@@ -14,7 +14,7 @@ third lock is the tool allow-list (``policy.py``, a later release). Under all of
 call still meets the risk gate and the kill switch.
 
 Each setting is read exactly as upstream reads it (``mcp/mcpserver.py:_env_flag`` and
-``blueprints/mcp_oauth.py:_supported_scopes``); a test holds the two readings together. This
+``utils/mcp_oauth_policy.py:_setting``); a test holds the two readings together. This
 module does no I/O of its own: the environment is handed in.
 """
 
@@ -47,13 +47,14 @@ def read_only(environ: Mapping[str, str]) -> bool:
 
 
 def write_scope_offered(environ: Mapping[str, str]) -> bool:
-    """Whether ``write:orders`` would be offered (upstream's reading: on unless set otherwise)."""
-    return environ.get(WRITE_SCOPE, "True").lower() == "true"
+    """Whether ``write:orders`` would be offered (upstream's reading: only on an explicit True)."""
+    return environ.get(WRITE_SCOPE, "").strip().lower() == "true"
 
 
 def approval_required(environ: Mapping[str, str]) -> bool:
-    """Whether a client that registers itself waits for the owner's approval."""
-    return environ.get(REQUIRE_APPROVAL, "False").lower() == "true"
+    """Whether a client that registers itself waits for the owner's approval (upstream's reading:
+    unless an explicit False says otherwise)."""
+    return environ.get(REQUIRE_APPROVAL, "").strip().lower() != "false"
 
 
 def locked(environ: Mapping[str, str]) -> bool:

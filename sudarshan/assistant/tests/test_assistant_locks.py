@@ -37,8 +37,9 @@ LOCKED = {"OPENALGO_MCP_READ_ONLY": "1", "MCP_OAUTH_WRITE_SCOPE_ENABLED": "False
 @pytest.mark.parametrize(
     ("settings", "is_locked"),
     [
-        ({}, False),  # upstream's defaults: tools not read-only, write scope offered
-        ({"OPENALGO_MCP_READ_ONLY": "1"}, False),  # the write scope is on unless set off
+        ({}, False),  # upstream's defaults: tools not read-only, write scope off
+        ({"OPENALGO_MCP_READ_ONLY": "1"}, True),  # the write scope is off unless set on
+        ({"OPENALGO_MCP_READ_ONLY": "1", "MCP_OAUTH_WRITE_SCOPE_ENABLED": " true "}, False),
         ({"MCP_OAUTH_WRITE_SCOPE_ENABLED": "False"}, False),
         (LOCKED, True),
         ({"OPENALGO_MCP_READ_ONLY": " On ", "MCP_OAUTH_WRITE_SCOPE_ENABLED": "false"}, True),
@@ -83,7 +84,7 @@ def test_the_state_says_which_of_the_three_it_is():
         assert "arm" not in words.lower().split() and "paper" not in words.lower()
 
 
-def test_each_setting_is_read_as_upstream_reads_it():
+def test_each_setting_is_read_as_upstream_reads_it(monkeypatch):
     """A rebase that changes how upstream reads a setting must change locks.py with it."""
     server = (REPO / "mcp" / "mcpserver.py").read_text(encoding="utf-8")
     assert (
@@ -93,9 +94,20 @@ def test_each_setting_is_read_as_upstream_reads_it():
     assert 'def _env_flag(name: str, default: str = "0") -> bool:' in server
     assert 'READ_ONLY = _env_flag("OPENALGO_MCP_READ_ONLY")' in server
     assert "active = toolset in ACTIVE_TOOLSETS and not (READ_ONLY and is_write)" in server
-    oauth = (REPO / "blueprints" / "mcp_oauth.py").read_text(encoding="utf-8")
-    assert 'if os.getenv("MCP_OAUTH_WRITE_SCOPE_ENABLED", "True").lower() == "true":' in oauth
-    assert 'return os.getenv("MCP_OAUTH_REQUIRE_APPROVAL", "False").lower() == "true"' in oauth
+    from utils import mcp_oauth_policy
+
+    policy = (REPO / "utils" / "mcp_oauth_policy.py").read_text(encoding="utf-8")
+    assert 'value = (os.getenv(key) or "").strip().lower()' in policy
+    keys = (mcp_oauth_policy.WRITE_SCOPE_KEY, mcp_oauth_policy.REQUIRE_APPROVAL_KEY)
+    assert keys == (locks.WRITE_SCOPE, locks.REQUIRE_APPROVAL)
+    for value in (None, "", "True", " true ", "FALSE", "False", "0", "1", "on"):
+        for key in keys:
+            monkeypatch.delenv(key, raising=False)
+            if value is not None:
+                monkeypatch.setenv(key, value)
+        settings = {} if value is None else dict.fromkeys(keys, value)
+        assert locks.write_scope_offered(settings) is mcp_oauth_policy.order_placement_allowed()
+        assert locks.approval_required(settings) is mcp_oauth_policy.approval_required()
     app = (REPO / "app.py").read_text(encoding="utf-8")
     guard = app.index("sudarshan_assistant_locks.boot_allows(os.environ, logger)")
     assert guard < app.index("from blueprints.mcp_http import mcp_http_bp")
