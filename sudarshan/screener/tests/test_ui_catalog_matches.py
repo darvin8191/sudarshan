@@ -59,7 +59,7 @@ def _said(name: str) -> str:
 
 def test_the_greeks_say_the_same_on_the_phone():
     """M9.10: the meaning and the sign convention are the catalogue's, word for word."""
-    names = ("DELTA", "GAMMA", "THETA", "VEGA", "UPSTOX", "AT_MONEY", "NEAR")
+    names = ("DELTA", "GAMMA", "THETA", "VEGA", "UPSTOX", "AT_MONEY", "NEAR", "UNUSUAL")
     said = {name: _said(name) for name in names}
     chunks = _chunks("OPTIONS: OptionInfo[]")
     for key, spec in cat.OPT.items():
@@ -85,6 +85,16 @@ def test_events_and_the_kinds_of_corporate_action_match():
         assert f"kinds: {'true' if spec.kinds else 'false'}" in chunks[key], key
     kinds = re.search(r"EVENT_KINDS: [^=]*= \[(.*?)\n\]", TS, re.S).group(1)
     assert re.findall(r"id: '([^']+)'", kinds) == list(cat.EVENT_KINDS)
+
+
+def test_the_open_interest_figures_of_the_moment_say_the_same_on_the_phone():
+    """M9.9: the readings with no window, their labels and what each means are the catalogue's."""
+    now = {what: spec for what, spec in cat.OI.items() if not spec.windowed}
+    assert _ids("OI_NOW: OiNowInfo[]") == list(now)
+    for what, chunk in _chunks("OI_NOW: OiNowInfo[]").items():
+        assert re.search(r"label: '(.*?)',\n", chunk).group(1) == now[what].words, what
+        about = re.search(r"about:\s+([\"'])(.*?)\1,\n", chunk, re.S).group(2)
+        assert about == now[what].about, what
 
 
 def test_the_breadth_says_the_same_on_the_phone():

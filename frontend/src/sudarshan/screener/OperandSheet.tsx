@@ -10,6 +10,7 @@ import {
   INDICATOR_BY_ID,
   NEAR_EACH,
   OI_MINUTES,
+  OI_NOW_BY_ID,
   OPTION_BY_ID,
   type ParamInfo,
 } from './catalog'
@@ -254,7 +255,12 @@ function Editor({
 
       {'opt' in draft && <Option draft={draft} onChange={onChange} />}
       {'event' in draft && <EventSettings draft={draft} onChange={onChange} />}
-      {'oi' in draft && <OpenInterest draft={draft} onChange={onChange} />}
+      {'oi' in draft && 'window' in draft && <OpenInterest draft={draft} onChange={onChange} />}
+      {'oi' in draft && !('window' in draft) && (
+        <p className="text-sm font-medium text-[color:var(--text-secondary)]">
+          {OI_NOW_BY_ID.get(draft.oi)?.about}
+        </p>
+      )}
       {'breadth' in draft && (
         <p className="text-sm font-medium text-[color:var(--text-secondary)]">
           {BREADTH_BY_ID.get(draft.breadth)?.about}

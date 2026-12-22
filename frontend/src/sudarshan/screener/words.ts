@@ -10,6 +10,7 @@ import {
   GROUP_TITLES,
   INDICATOR_BY_ID,
   type IndicatorInfo,
+  OI_NOW_BY_ID,
   OPERATOR_BY_ID,
   OPTION_BY_ID,
 } from './catalog'
@@ -108,6 +109,8 @@ export function operandChips(operand: Operand | undefined): Chips {
     }
   }
   if ('oi' in operand) {
+    if (!('window' in operand))
+      return { tf: null, text: OI_NOW_BY_ID.get(operand.oi)?.label ?? operand.oi, at: null }
     return {
       tf: operand.window.kind === 'candles' ? tfWords(operand.tf) : null,
       text: `${OI_WORDS[operand.oi]} (${windowWords(operand.window)})`,

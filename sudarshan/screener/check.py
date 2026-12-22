@@ -52,7 +52,18 @@ from sudarshan.autologin.schedule import (
 )
 
 from . import alerting as al
-from . import breadth, candles, chains, events, moments, scheduler, spec, words
+from . import (
+    breadth,
+    candles,
+    chains,
+    events,
+    moments,
+    rollover,
+    scheduler,
+    spec,
+    unusual,
+    words,
+)
 from . import membership as mem
 from . import ops as _ops  # noqa: F401  (first: screen_ops and dashboard_ops import each other)
 from .bars import Bars
@@ -60,7 +71,17 @@ from .engine import Context, Subject, timeframes
 from .runs import Judged, Member, evaluate
 from .screen_ops import sched_screen
 from .store import OWNER, open_read_only
-from .types import DAY, HIT, MINUTE_TFS, NOT_CHECKED, Plan, RunKey, Series
+from .types import (
+    DAY,
+    HIT,
+    MINUTE_TFS,
+    NO_OPTIONS,
+    NOT_CHECKED,
+    Plan,
+    RunKey,
+    Series,
+    Why,
+)
 from .universe import Listing
 
 CLEAN, DIFFERENT, CANNOT = 0, 1, 2
@@ -102,6 +123,10 @@ class ReplaySource:
     iv_before: Mapping[str, float] = field(default_factory=dict)
     #: The F&O breadth last worked out, with the moment it was asked for.
     counted: tuple[int, breadth.Breadth] | None = None
+    #: Each option window's unusual activity last worked out, with the moment it was asked for.
+    busy: tuple[int, dict[str, Mapping[str, Any]]] | None = None
+    #: Each underlying's two futures a rollover line reads; None until one asks.
+    months_of: rollover.Months | None = None
 
     def members(self, universe: Mapping[str, Any]) -> Sequence[Member]:
         return self.members_by_universe.get(_uni_key(universe), [])
@@ -145,6 +170,10 @@ class ReplaySource:
             closed = chains.closes_of(self.market.sessions)["fo_close"]
             at = self.market.feed.heard_at or boundary
             row = chains.row_greeks(member.symbol, frame, at, closed)
+        if "rollover" in plan.uses:
+            row = {**(row or {}), "rollover": self._rollover(member, boundary)}
+        if "unusual" in plan.uses:
+            row = {**(row or {}), "unusual": self._unusual(member, boundary)}
         return Subject(
             member.symbol,
             series,
@@ -160,6 +189,28 @@ class ReplaySource:
 
     def _moments(self, key: str, window: tuple, boundary: int):
         return moments.pair(self.bars, key, window, boundary, self.market)
+
+    def _unusual(self, member: Member, boundary: int):
+        """As the live source's, on the window screener.db says was followed."""
+        under = chains.underlying_of(member.symbol, member.segment)
+        if self.busy is None or self.busy[0] != boundary:
+            self.busy = (boundary, {})
+        found = self.busy[1]
+        if under not in found:
+            rows = self.windows().get(under, ())
+            found[under] = unusual.of_window(rows, boundary, self.bars, self.market)
+        return found[under].get(member.key, Why(NO_OPTIONS, (under,)))
+
+    def _rollover(self, member: Member, boundary: int):
+        """As the live source's, on the futures screener.db says were followed for the line."""
+        if self.months_of is None:
+            self.months_of = rollover.followed(self.members_by_universe, chains.underlying_of)
+        return rollover.answer(
+            self.months_of.get(chains.underlying_of(member.symbol, member.segment), ()),
+            boundary, bars=self.bars, market=self.market, frames=self.last,
+            prev_oi=self.prev_oi,
+            days=self.trading_days if self.trading_days[:1] == (self.market.today,) else (),
+        )  # fmt: skip
 
     def context(self, boundary: int, session: int) -> Context:
         """As the live source's: the index's candles from the recording's bars, the chains from
@@ -618,8 +669,7 @@ def main(argv: Sequence[str] | None = None, say: Callable[[str], None] = _say) -
             wanted = chains.with_needs(
                 (row["spec"]["universe"], spec.compile_plan(row["spec"])) for row in screens
             )
-            lines = ("bench", "options", chains.MONTHLY, "fno_stocks", "fno_futures")
-            names = [chains.uni_key(s) for s in wanted if s["kind"] in lines]
+            names = [chains.uni_key(s) for s in wanted if s["kind"] in chains.LINE_KINDS]
             found, listings = _lines_universes_from_db(engine, names)
             universes = {**found, **universes}
         missing = [

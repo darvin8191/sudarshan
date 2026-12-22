@@ -60,6 +60,14 @@ describe('the operand sheet offers what the service can read', () => {
     expect(searchItems('qqqq')).toEqual([])
   })
 
+  it('starts a rollover with nothing to measure it from (M9.9)', () => {
+    expect(itemsOf('oi').map((item) => item.key)).toContain('oi:rollover')
+    const picked = starting({ kind: 'oi', what: 'rollover' }, 15)
+    expect(picked).toEqual({ oi: 'rollover' })
+    expect(tabOfPick(pickOf(picked))).toBe('oi')
+    expect(readsCandles(pickOf(picked))).toBe(false)
+  })
+
   it('offers the breadth of the F&O stocks as one figure, with no timeframe of its own (M9.9)', () => {
     expect(itemsOf('market').map((item) => item.key)).toEqual([
       'breadth:above_vwap',
@@ -71,7 +79,7 @@ describe('the operand sheet offers what the service can read', () => {
     expect(picked).toEqual({ breadth: 'above_vwap' })
     expect(pickOf(picked)).toEqual({ kind: 'breadth', id: 'above_vwap' })
     expect(tabOfPick({ kind: 'breadth', id: 'above_vwap' })).toBe('market')
-    expect(readsCandles(picked)).toBe(false)
+    expect(readsCandles(pickOf(picked))).toBe(false)
   })
 
   it('starts an operand from an item on the screen own candles, parameters at their defaults', () => {

@@ -451,6 +451,15 @@ class Bars:
         start = min(state.sealed)
         return state.sealed[start], state.cums[start]
 
+    def value(self, key: str, since: int, until: int) -> int:
+        """What the key traded in the sealed minutes that began in [``since``, ``until``), in paise:
+        each minute's volume at its own close."""
+        state = self._keys.get(key)
+        if state is None:
+            return 0
+        held = (state.sealed.get(start) for start in range(since, until, MINUTE_MS))
+        return sum(bar.c * bar.v for bar in held if bar is not None)
+
     def cums(self, key: str) -> Mapping[int, int]:
         """Bar start -> the running total accounted for through it: the exchange's volume of the
         day at the bar's latest trade, the pre-open included."""

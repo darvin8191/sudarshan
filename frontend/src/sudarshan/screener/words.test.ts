@@ -103,6 +103,18 @@ describe('a clause in the owner words', () => {
     expect(text({ ...near, strikes: 2, window: { kind: 'open' } })).toContain('2 strikes each side')
   })
 
+  it('writes the rollover as the one figure it is (M9.9)', () => {
+    const line: Clause = {
+      id: 'c1',
+      on: true,
+      left: { oi: 'rollover' },
+      op: 'gte',
+      right: { num: '40' },
+    }
+    expect(operandChips(line.left)).toEqual({ tf: null, text: 'Rollover', at: null })
+    expect(clauseSentence(line)).toBe('Rollover is at or above 40')
+  })
+
   it('writes a share of the F&O stocks as the percent it is (M9.9)', () => {
     expect(operandChips({ breadth: 'above_vwap' })).toEqual({
       tf: null,

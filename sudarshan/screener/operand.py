@@ -270,10 +270,15 @@ def _related(spec: cat.IndSpec, name: str, values: dict, tf: TF, path: str) -> N
 
 def _oi(raw: dict, scope: Scope, path: str):
     what = raw["oi"]
-    if what.__class__ is not str or what not in cat.OI_WHATS:
-        raise SpecError(path, "Pick the open interest build-up or its change.")
-    if scope.universe not in cat.OI_UNIVERSES:
-        raise SpecError(path, _no_oi())
+    spec = cat.OI.get(what) if what.__class__ is str else None
+    if spec is None:
+        raise SpecError(path, "Pick the open interest build-up, its change or the rollover.")
+    if scope.universe not in (spec.universes or cat.OI_UNIVERSES):
+        raise SpecError(path, spec.refusal or _no_oi())
+    if not spec.windowed:  # one figure at the check: its source fills it in for the row
+        scope.uses.add(what)
+        zero = Fraction(0)
+        return {"oi": what}, Oi(what, ("now",), scope.tf, zero, zero, spec.unit)
     window = raw.get("window") or {"kind": "day"}
     kind = window.get("kind") if window.__class__ is dict else None
     if kind == "day":
@@ -331,13 +336,15 @@ def _opt(raw: dict, scope: Scope, path: str):
     spec = cat.OPT.get(what) if what.__class__ is str else None
     if spec is None:
         raise SpecError(
-            path, "Pick PCR, max pain, implied volatility, the straddle, a rank or a Greek."
+            path,
+            "Pick PCR, max pain, implied volatility, the straddle, a rank, a Greek or unusual "
+            "activity.",
         )
     stored: dict = {"opt": what}
     if spec.row:  # the strike's own figure: the row is the option
         if scope.universe not in cat.STRIKE_UNIVERSES:
             raise SpecError(path, _own_strike(what))
-        scope.uses.add("greeks")
+        scope.uses.add("greeks" if what in cat.GREEKS else what)
         return stored, Opt(what, "self", None, spec.unit)
     underlying, side = "NIFTY", ""
     if spec.underlying:
@@ -370,6 +377,11 @@ def _opt(raw: dict, scope: Scope, path: str):
 
 
 def _own_strike(what: str) -> str:
+    if what not in cat.GREEKS:
+        return (
+            f"{cat.OPT[what].words} is an option strike's own figure. Look at NIFTY or BANKNIFTY "
+            "option strikes."
+        )
     return (
         f"{cat.OPT[what].words} is an option strike's own figure. Look at NIFTY or BANKNIFTY "
         f"option strikes, or pick the ATM {cat.OPT[what].words.lower()}."
@@ -507,8 +519,8 @@ def account(item: Operand, extra: int, scope: Scope, path: str, state: str | Non
         _account_field(item, extra, scope, path)
     elif kind == "ind":
         _account_ind(item, extra, scope, path, state)
-    elif kind == "oi" and item.window[0] in cat.TODAY_WINDOWS:
-        # read from the day's minutes (moments), so only the run's own candle is asked for
+    elif kind == "oi" and (item.window[0] == "now" or item.window[0] in cat.TODAY_WINDOWS):
+        # one figure, or read from the day's minutes (moments): only the run's own candle is asked
         scope.require(scope.tf, 1, "Reading the run's candle", _SMALLER, path)
     elif kind == "oi":
         count = 1 if item.window[0] == "day" else item.window[1] + 1
@@ -661,6 +673,12 @@ def _unary(op: str, left: Operand, cid: str) -> None:
         raise SpecError(
             f"{cid}.op",
             "The share of the F&O stocks is one figure at each check, not a line on candles. Use "
+            "'Is above', 'Is below' or 'Is between'.",
+        )
+    if left.kind == "oi" and left.window[0] == "now" and op in ("rising", "falling"):
+        raise SpecError(
+            f"{cid}.op",
+            f"{cat.OI[left.what].words} is one figure at each check, not a line on candles. Use "
             "'Is above', 'Is below' or 'Is between'.",
         )
     if left.kind == "oi" and left.window[0] in cat.TODAY_WINDOWS and op in ("rising", "falling"):

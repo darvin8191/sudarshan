@@ -38,6 +38,8 @@ CODES = {
     T.NOT_FROM_OPEN,
     T.NEAR_STRIKES,
     T.BREADTH_SHORT,
+    T.ROLLOVER,
+    T.EXPIRY_DAY,
 }
 FLOORS = {
     "reasons": 49,

@@ -18,7 +18,10 @@ option window's placing:
   on the nearest expiry's window. A screen whose only option lines are ranks follows these six
   keys and its index, not the window;
 - ``{"kind": "fno_stocks"}`` and ``{"kind": "fno_futures"}``: the shares, or the nearest futures, of
-  every F&O stock, which a breadth line counts (M9.9). A screen on that universe adds nothing.
+  every F&O stock, which a breadth line counts (M9.9). A screen on that universe adds nothing;
+- ``{"kind": "roll", "id": <the screen's own universe>}``: this month's and next month's future of
+  every row, which a rollover line compares (rollover.py). They are followed the whole month and
+  counted when the screen is saved, so the limit still holds in the week they are read.
 
 The figures are built from each key's latest frame: a frame older than ``STALE_MS`` at the run is
 left out, so a strike that stopped ticking never stands in for a current one; nothing left is
@@ -43,12 +46,16 @@ from sudarshan.regimes import underlying_of as derivative_underlying
 
 from . import catalog as cat
 from . import options
+from .rollover import ROLL
 from .types import MINUTE_TFS, NO_DATA, Math, Plan, Series, Why
 
 BENCH = "bench"
 OPTIONS = "options"
 #: The monthly expiry's ATM strike and one each side, which IV rank and percentile lines read.
 MONTHLY = "monthly"
+#: Every kind of universe ``needs`` can ask for: what the replay check reads back beside the
+#: screens' own.
+LINE_KINDS = frozenset({BENCH, OPTIONS, MONTHLY, "fno_stocks", "fno_futures", ROLL})
 #: The option figures ranked against the stored days (the monthly expiry's ATM IV at 15:25).
 RANKED = frozenset({"iv_rank", "iv_pct"})
 #: Relative strength's index setting -> the index's symbol among the master's NSE_INDEX rows.
@@ -90,7 +97,7 @@ def bench_spec(symbol: str) -> dict[str, str]:
 def needs(plan: Plan, universe: Mapping[str, Any]) -> list[dict[str, str]]:
     """The universe specs a plan's lines need followed besides its own universe, in a fixed
     order (indices first: an option window is placed on its index's price)."""
-    if not plan.uses & {"index", "options", "vix", "breadth"}:
+    if not plan.uses & {"index", "options", "vix", "breadth", "rollover"}:
         return []
     indices: set[str] = set()
     chains: set[str] = set()
@@ -117,6 +124,7 @@ def needs(plan: Plan, universe: Mapping[str, Any]) -> list[dict[str, str]]:
         + [{"kind": OPTIONS, "underlying": u} for u in sorted(chains)]
         + [{"kind": MONTHLY, "underlying": u} for u in sorted(months)]
         + [{"kind": kind} for kind in sorted(market)]
+        + ([{"kind": ROLL, "id": uni_key(universe)}] if "rollover" in plan.uses else [])
     )
 
 

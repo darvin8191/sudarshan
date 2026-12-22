@@ -138,7 +138,9 @@ class Subject:
     (YYYYMMDD) and ``ex_dates`` the share's corporate actions, ``(kind, ex_day)``, as SUDARSHAN read
     them, None when it does not read them (M9.13). ``row`` holds the figures of the instrument
     itself that are on no candle, by name, each a value or its ``Why``: an option strike's Greeks
-    (chains.row_greeks), for the plans that read them. ``moments`` answers what the instrument
+    (chains.row_greeks), its pace of trading (unusual.of_window), its underlying's rollover
+    (rollover.answer), for the plans that read them.
+    ``moments`` answers what the instrument
     stood at the two ends of a stretch of today, ``("open",)`` or ``("minutes", n)``, up to the
     boundary (moments.pair).
     """
@@ -613,6 +615,10 @@ class Reading:
         )
 
     def _oi(self, oi: Oi, back: int) -> Value:
+        if oi.window[0] == "now":  # one figure at the check, which its source filled in
+            if back:
+                return Why(NO_DATA, ("earlier option values",))
+            return (self.subject.row or {}).get(oi.what, Why(NO_DATA, ("oi",)))
         if oi.window[0] in cat.TODAY_WINDOWS:
             return self._oi_today(oi, back)
         found = self.locate(oi.tf, 0, back)
@@ -651,7 +657,8 @@ class Reading:
         if back:
             return Why(NO_DATA, ("earlier option values",))
         if cat.OPT[opt.what].row:  # the option strike's own figure, which its source filled in
-            return (self.subject.row or {}).get(opt.what, Why(NO_DATA, ("greeks",)))
+            missing = Why(NO_DATA, ("greeks" if opt.what in cat.GREEKS else "volume",))
+            return (self.subject.row or {}).get(opt.what, missing)
         view = self.ctx.options if self.ctx.options is not None else options.View()
         return view(opt, self.subject.underlying)
 

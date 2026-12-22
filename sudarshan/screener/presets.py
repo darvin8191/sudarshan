@@ -4,8 +4,9 @@ A preset is a screen written the way the phone sends it. ``use`` checks it with 
 hands back the fields of a new screen that starts Paused, so the owner reads it before anything runs.
 ``library`` lists the cards the Library tab shows. Pure: nothing here opens a file or reads a clock.
 
-Six presets can be judged in this release: ORB breakout, VWAP reclaim and four from the dashboards
-study (the opening-range follow-through up and down, opened at the low, opened at the high). Eight
+Seven presets can be judged in this release: ORB breakout, VWAP reclaim, Unusual option activity
+and four from the dashboards study (the opening-range follow-through up and down, opened at the low,
+opened at the high). Eight
 more are written out and listed with what they wait for (``waits``): history before today or a
 daily store of open interest and implied volatility, both waiting for the feed's REST governor
 (release review MEDIUM-6). "Delivery spike" is listed too, with the reason it cannot be used yet,
@@ -91,6 +92,7 @@ _ALSO_VALUE = {"columns": ["ltp", "change_pct", "value"]}
 _BUILDUP = {"oi": "buildup", "window": {"kind": "day"}}
 _OI_CHANGE = {"oi": "oi_change_pct", "window": {"kind": "day"}}
 _IV_PCT = {"opt": "iv_pct", "underlying": "self"}
+_UNUSUAL = {"opt": "unusual"}
 _AVERAGE_VOLUME = {"ind": "sma", "p": {"length": 20, "source": "volume"}}
 _CLOSE, _VOLUME, _VWAP = {"field": "close"}, {"field": "volume"}, {"field": "vwap"}
 
@@ -385,6 +387,26 @@ PRESETS: tuple[Preset, ...] = (
                     _compare(_VOLUME, "gt", _AVERAGE_VOLUME),
                 ]
             },
+        },
+    ),
+    Preset(
+        key="unusual_options",
+        name="Unusual option activity",
+        about=(
+            "NIFTY option strikes near the money that traded at least 3 times their usual pace in "
+            "the last 15 minutes, against an average 15 minutes of the hour before. A strike "
+            "counts only when at least 1 crore rupees of premium changed hands in those 15 "
+            "minutes, the day's volume is above its open interest, and it is at least twice as "
+            "fast as the strikes on each side of it, so a rush in the whole chain does not show. "
+            "Nothing shows before 10:30, nor on the expiry day. Fastest first."
+        ),
+        spec={
+            "name": "Unusual option activity",
+            "universe": {"kind": "options", "underlying": "NIFTY"},
+            "run": {"on": "close", "tf": 5},
+            "where": {"all": [_compare(_UNUSUAL, "gte", _number("3"))]},
+            "rank": {"by": _UNUSUAL, "order": "desc"},
+            "alerts": _ALSO_VALUE,
         },
     ),
     Preset(

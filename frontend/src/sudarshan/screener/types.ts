@@ -39,6 +39,8 @@ export type Operand =
       window: { kind: 'day' } | TodayWindow | { kind: 'candles'; n: number }
       tf?: TimeFrame
     }
+  // SUDARSHAN M9.9: one figure at the check, with nothing to measure it from.
+  | { oi: OiNowFigure }
   | {
       opt: string
       underlying?: string
@@ -61,6 +63,7 @@ export type BreadthFigure = 'above_vwap' | 'above_close' | 'long_buildup' | 'sho
 /** The call or the put of a figure that is one side's (M9.10). */
 export type OptionSide = 'CE' | 'PE'
 export type OiFigure = 'buildup' | 'oi_change_pct' | 'oi_change'
+export type OiNowFigure = 'rollover'
 /** A stretch of today an open interest change is measured over (M9.9). */
 export type TodayWindow = { kind: 'open' } | { kind: 'minutes'; n: 15 | 30 | 60 }
 

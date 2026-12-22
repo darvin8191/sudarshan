@@ -130,6 +130,10 @@ NOT_FROM_OPEN = "not_from_open"
 NEAR_STRIKES = "near_strikes"  # (): not every strike around the money is followed
 #: (have, total): too few of the F&O stocks have a current price to say how the market stands
 BREADTH_SHORT = "breadth_short"
+EXPIRY_DAY = "expiry_day"  # (): a strike on its expiry day, when its pace says nothing
+#: The rollover cannot be read: ("far", sessions to the monthly expiry), or ("months", 0), an
+#: instrument with no future of this month and the next.
+ROLLOVER = "rollover"
 #: (what,): the dates an event operand counts to are not known here: "ex_dates" (a share whose
 #: corporate actions SUDARSHAN does not read), "expiry" (no contract), "calendar" (no exchange days)
 NO_EVENTS = "no_events"
@@ -254,8 +258,9 @@ class Ind:
 
 @dataclass(frozen=True, slots=True)
 class Oi:
-    what: str  # "buildup" | "oi_change_pct" | "oi_change"
-    #: ("day",) since yesterday's close, ("open",) since the open, ("minutes", n) or ("candles", n)
+    what: str  # a name of catalog.OI: "buildup", "oi_change_pct", "oi_change", "rollover"
+    #: ("day",) since yesterday's close, ("open",) since the open, ("minutes", n) or ("candles",
+    #: n); ("now",) for one figure at the check, which nothing measures from an earlier moment.
     window: tuple
     tf: TF
     #: Smallest |price move| and |OI move| (percent) that count as a state at all.
@@ -267,7 +272,7 @@ class Oi:
 
 @dataclass(frozen=True, slots=True)
 class Opt:
-    what: str  # pcr | max_pain | atm_iv | iv_change | straddle | iv_rank | iv_pct | vix_rank | ...
+    what: str  # a name of catalog.OPT: pcr | max_pain | atm_iv | straddle | iv_rank | delta | ...
     underlying: str  # "NIFTY" | "BANKNIFTY" | "self"
     tf: TF | None  # only iv_change reads it
     unit: str
@@ -360,7 +365,8 @@ class Plan:
     #: Candles each timeframe must hold for the plan to be fully ready.
     need: Mapping[TF, int]
     #: What outside data the plan reads: "options", "index", "oi", "vix", "events", "greeks" (the
-    #: row's own), "breadth".
+    #: row's own), "breadth", "rollover" (the row's underlying's two nearest futures),
+    #: "unusual" (an option strike's pace of trading).
     uses: frozenset
 
 

@@ -10,6 +10,7 @@ import type {
   GroupKind,
   Node,
   Offset,
+  OiNowFigure,
   Operand,
   TimeFrame,
 } from './types'
@@ -429,6 +430,9 @@ const VEGA =
   "How far the option's price moves, in rupees a share, when implied volatility moves by one point. It is above 0 for calls and puts alike."
 const NEAR =
   "How far the open interest of the calls, or of the puts, moved over a stretch of today, on the strike nearest the index and as many strikes each side as you pick, added up. Since the open is against each strike's first minute of the day, by 09:20 at the latest."
+// M9.11: the whole definition of unusual activity (unusual.py), said where it is picked.
+const UNUSUAL =
+  "How many times its usual pace the strike traded in the last 15 minutes: their volume against an average 15 minutes of the hour before them, so 3 means three times as fast. It reads 0, nothing unusual, unless three things hold: at least 1 crore rupees of premium changed hands in those 15 minutes, the day's volume is above the strike's open interest, and the pace is at least twice that of the strikes on each side of it, so a rush in the whole chain does not count. Not checked before 10:30, nor on the day the strike expires."
 const UPSTOX = ' Worked out by Upstox; not read when it is over 2 minutes old.'
 const AT_MONEY = ' Read on the strike nearest the index, at the nearest expiry.'
 /** The option strike's own figure, and the ATM call's or put's. */
@@ -455,11 +459,28 @@ export const OPTIONS: OptionInfo[] = [
   { id: 'atm_vega', label: 'ATM vega', ...AT_ATM, about: VEGA + AT_MONEY + UPSTOX },
   { id: 'atm_oi_change', label: 'ATM OI change', ...AT_ATM, near: true, about: NEAR },
   { id: 'atm_oi_change_pct', label: 'ATM OI change %', ...AT_ATM, near: true, about: NEAR },
+  { id: 'unusual', label: 'Unusual activity', ...OWN, about: UNUSUAL },
 ]
 
 /** The minutes an open interest change can look back over, and the strikes each side of the ATM. */
 export const OI_MINUTES = [15, 30, 60] as const
 export const NEAR_EACH = 3
+
+/** SUDARSHAN M9.9: the open interest readings that are one figure at the check (catalog.py OI). */
+export interface OiNowInfo {
+  id: OiNowFigure
+  label: string
+  about: string
+}
+
+export const OI_NOW: OiNowInfo[] = [
+  {
+    id: 'rollover',
+    label: 'Rollover',
+    about:
+      "How much of an underlying's open interest is already in next month's future: next month's, out of this month's and next month's together, so 40 means 40 of every 100. Counted in the last 5 sessions before the monthly expiry and on that day. The screener follows next month's future for it, which counts toward its limit of instruments.",
+  },
+]
 
 /** SUDARSHAN M9.13 (GA8.3): days to an event of the instrument's (catalog.py EVENTS). */
 export interface EventInfo {
@@ -561,6 +582,7 @@ export const INDICATOR_BY_ID = new Map(INDICATORS.map((indicator) => [indicator.
 export const OPERATOR_BY_ID = new Map(OPERATORS.map((operator) => [operator.id, operator]))
 export const OPTION_BY_ID = new Map(OPTIONS.map((option) => [option.id, option]))
 export const EVENT_BY_ID = new Map(EVENTS.map((event) => [event.id as string, event]))
+export const OI_NOW_BY_ID = new Map(OI_NOW.map((each) => [each.id as string, each]))
 export const BREADTH_BY_ID = new Map(BREADTH.map((each) => [each.id as string, each]))
 
 export const GROUP_TITLES: Record<GroupKind, string> = {

@@ -155,9 +155,8 @@ What the data carries (the shapes of `types.ts`):
 - `membership`: `rows` (each a `MemberRow`: the membership fields with `chip`);
   `membership_update`: the row.
 - `presets`: `presets` (the Library cards: `key`, `name`, `about`, `usable`, `where`, `spec`,
-  `reason`; two are usable in this release, ORB breakout and VWAP reclaim; six say what they
-  wait for, history before today or a daily store, and Delivery spike that it needs the daily
-  delivery file); `universes`: `universes` (each `kind`, `label`, `note`, plus `id`,
+  `reason`; a card that cannot be used yet says what it waits for: history before today, a daily
+  store, or for Delivery spike the daily delivery file); `universes`: `universes` (each `kind`, `label`, `note`, plus `id`,
   `underlying` or `list_id`; the owner's own watchlists are not listed, the page has them);
   `today`: `screens` (`id`, `name`, `entered`, `exited`, `matches`),
   `recent` (`symbol`, `exchange`, `kind`, `at`, `screen`: the day's real entries and exits, from
@@ -537,6 +536,35 @@ The Screener page shows the same count as one small line, "F&O breadth at 10:15:
 ...", for the halves an Active screen already follows: the line itself never claims an instrument.
 A dashboard card reads it the same way: `useBreadth` (`BreadthLine.tsx`) for the `breadth` op, and
 `useScreenerPush` for its push; there is no timer in either.
+
+**Rollover (M9.9, `rollover.py`).** `{"oi": "rollover"}`: next month's open interest out of this
+month's and next month's together, in percent, for a row's underlying (a future's, an index's, or
+the share itself), at the run's candle close. It is counted in the last 5 sessions before the
+nearest monthly future expires and on that day; before that it is "Not checked: rollover is counted
+in the last 5 sessions before the monthly expiry, 12 sessions away". The line makes the screener
+follow both futures of every row (`{"kind": "roll", "id": "fno_futures"}` in `chains.needs`), the
+whole month, and the key limit counts them when the screen is saved: at the usual limit of 320 a
+screen of every F&O future does not fit ("With this screen the screener would follow 418 instruments
+tick by tick, 98 over its limit of 320. 209 of them are futures for its Rollover line. ..."), one of
+the NIFTY 50 list does. A future that has not traded yet today is read from the feed's frame of today.
+
+**Unusual activity (M9.11, `unusual.py`).** `{"opt": "unusual"}`, on option strikes: how many times
+its usual pace a strike traded in the last 15 minutes, their volume against an average 15 minutes of
+the hour before them. It reads 0, nothing unusual, unless all three hold:
+
+- at least 1 crore rupees of premium changed hands in those 15 minutes;
+- the day's volume is above the strike's open interest;
+- the pace is at least twice that of the strikes on each side of it (the middle one of the 3 below
+  it and of the 3 above it, call with call and put with put), so what speeds the whole chain up
+  (the open, news, the last half hour, the afternoon before an expiry, an index on the move) does
+  not count; the outermost strike of the window, with one side only, is held against the fastest
+  on it.
+
+It is "Not checked" until a strike has 75 minutes of the day behind it (10:30 at the earliest), on
+the day the strike expires, when prices did not arrive in the last 15 minutes, and with fewer than 3
+known strikes beside it. The definition is on the phone where the figure is picked and on the
+ready-made screen "Unusual option activity" (NIFTY, at least 3 times). `test_screener_unusual.py`
+runs it over whole synthetic days, each with something that is not unusual, and asks for no match.
 
 ## After entry: how a screen's entries moved (M9.20)
 

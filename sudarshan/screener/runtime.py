@@ -63,7 +63,9 @@ from . import (
     forward_job,
     moments,
     record,
+    rollover,
     universe,
+    unusual,
 )
 from . import catalog as cat
 from .bars import UNFOLLOWED, Bar, Bars, Followed, Sealed
@@ -75,6 +77,7 @@ from .types import (
     DAY,
     MINUTE_TFS,
     NEEDS_HISTORY,
+    NO_OPTIONS,
     OVER_LIMIT,
     WEEK,
     Plan,
@@ -217,6 +220,8 @@ def universe_of(
             if ltp
             else []
         )
+    elif kind == rollover.ROLL:  # two futures of each row a rollover line reads (chains.needs)
+        members = universe.roll_futures((extra or {}).get("members") or (), futures, today)
     elif kind == "watchlist":
         items = (extra or {}).get("items") or []
         members, missing = universe.watchlist_members(items, {"NSE": cash}, today, fno=fno)
@@ -293,6 +298,10 @@ class LiveSource:
         self.counts = {"frames": 0, "trades": 0, "sealed": 0, "late": 0}
         #: Each followed underlying's ATM IV at the day's minute closes (chains.IvMarks).
         self.iv_marks = chains.IvMarks()
+        #: Each option window's unusual activity last worked out, with what it was asked for.
+        self._busy: tuple[tuple[int, int], dict[str, Mapping[str, Any]]] | None = None
+        #: Each underlying's two futures a rollover line reads, among the keys followed.
+        self._months_of: rollover.Months = {}
         #: The F&O breadth last worked out, with what it was asked for.
         self._breadth: tuple[tuple[int, int], breadth.Breadth] | None = None
         #: The stored days an option rank reads, by underlying, and India VIX's (oldest first),
@@ -342,6 +351,10 @@ class LiveSource:
         if "greeks" in plan.uses:  # an option strike's own Greeks (M9.10)
             closed = chains.closes_of(self.market.sessions)["fo_close"]
             row = chains.row_greeks(member.symbol, frame, self.clock(), closed)
+        if "rollover" in plan.uses:
+            row = {**(row or {}), "rollover": self._rollover(member, boundary)}
+        if "unusual" in plan.uses:
+            row = {**(row or {}), "unusual": self._unusual(member, boundary)}
         return Subject(
             member.symbol,
             series,
@@ -361,6 +374,30 @@ class LiveSource:
     def _moments(self, key: str, window: tuple, boundary: int):
         """What ``key`` stood at the two ends of a stretch of today, up to ``boundary``."""
         return moments.pair(self.bars, key, window, boundary, self.market)
+
+    def _rollover(self, member: Member, boundary: int):
+        """How much of the row's underlying's open interest is in next month's future (M9.9)."""
+        session = session_of(boundary)
+        return rollover.answer(
+            self._months_of.get(chains.underlying_of(member.symbol, member.segment), ()),
+            boundary, bars=self.bars, market=self.market, frames=self._last,
+            prev_oi=self.prev_oi if session == self.market.today else {},
+            days=self._ahead if self._ahead[:1] == (session,) else (),
+            over=self._over, limit=self.settings.max_keys,
+        )  # fmt: skip
+
+    def _unusual(self, member: Member, boundary: int):
+        """How many times its usual pace an option strike traded just now (M9.11): its whole window
+        is worked out once a run, since each strike is held against the ones beside it."""
+        under = chains.underlying_of(member.symbol, member.segment)
+        asked = (boundary, self.clock() // 60_000)
+        if self._busy is None or self._busy[0] != asked:
+            self._busy = (asked, {})
+        found = self._busy[1]
+        if under not in found:
+            rows = self.windows().get(under, ())
+            found[under] = unusual.of_window(rows, boundary, self.bars, self.market)
+        return found[under].get(member.key, Why(NO_OPTIONS, (under,)))
 
     def context(self, boundary: int, session: int) -> Context:
         days = self._ahead if self._ahead[:1] == (session,) else ()
@@ -963,6 +1000,9 @@ class LiveSource:
             wanted.setdefault(_uni_key(kind_spec), kind_spec)
         self._outside, self._record_open = frozenset(outside_names), bool(outside)
         again = (set(rebuild) | self.stale_windows(now)) & set(self._universes) if reuse else set()
+        again |= {  # a list read again moves the futures its rollover line reads
+            n for n, s in wanted.items() if s["kind"] == rollover.ROLL and s["id"] in again
+        } & set(self._universes)
         found = {
             n: self._universes[n]
             for n in wanted
@@ -992,6 +1032,11 @@ class LiveSource:
                         if items is None:
                             continue  # the list could not be read: not loaded, never empty
                         extra["items"] = items
+                    elif kind_spec["kind"] == rollover.ROLL:  # its screen's rows, built before it
+                        of = kind_spec["id"]
+                        if of not in found and of not in built:
+                            continue
+                        extra["members"] = built[of] if of in built else found[of]
                     try:
                         members, rows, missing = universe_of(
                             kind_spec, self.master, self._today, extra=extra
@@ -1037,6 +1082,7 @@ class LiveSource:
             self._reanchor_after = now + REANCHOR_RETRY_MS
         found |= built
         self._universes, self._listings = found, listings
+        self._months_of = rollover.followed(found, chains.underlying_of)
         self._waiting = waiting
         self._anchors = {n: a for n, a in self._anchors.items() if n in found}
         self._months = {n: m for n, m in self._months.items() if n in found}
@@ -1282,12 +1328,14 @@ class LiveSource:
         for kind_spec in [*specs, *more]:
             wanted.setdefault(_uni_key(kind_spec), kind_spec)
         keys: set[str] = set()
+        counted: dict[str, Sequence[Member]] = {}  # a rollover line's futures are its rows'
         for name, kind_spec in wanted.items():
             kind = kind_spec["kind"]
             if kind in ("options", chains.MONTHLY):
                 index_key = self._index_key(kind_spec["underlying"])
                 keys.add(index_key or f"index:{kind_spec['underlying']}")
             if name in self._universes:
+                counted[name] = self._universes[name]
                 keys.update(m.key for m in self._universes[name])
                 continue
             extra: dict[str, Any] = {}
@@ -1309,6 +1357,8 @@ class LiveSource:
                 if items is None:
                     return None
                 extra["items"] = items
+            if kind == rollover.ROLL:
+                extra["members"] = counted.get(kind_spec["id"], ())
             try:
                 if hasattr(self.master, "download") and (
                     (download := self.master.download()) is not None
@@ -1325,6 +1375,7 @@ class LiveSource:
                 continue
             except (universe.MasterUnavailable, FileNotFoundError):
                 return None
+            counted[name] = members
             keys.update(m.key for m in members)
         return len(keys)
 

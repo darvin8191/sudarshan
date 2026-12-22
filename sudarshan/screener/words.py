@@ -31,6 +31,7 @@ from . import alerting as al
 from . import membership as mem
 from . import types as T
 from .breadth import Breadth, Count
+from .catalog import ROLL_SESSIONS
 
 CENT = Decimal("0.01")
 #: How many distinct reasons a "Not checked" line spells out before it counts the rest.
@@ -101,6 +102,7 @@ _NOUNS = {
     "spot": "spot price",
     "iv": "implied volatility",
     "greeks": "Greeks from Upstox",
+    "volume": "volume",
     "option price": "option price",
     "India VIX": "India VIX value",
     "opening range": "opening range",
@@ -179,6 +181,16 @@ def _reason(why: T.Why) -> str:
             return (
                 f"only {quantity(have)} of the {quantity(total)} F&O stocks have a price from the "
                 "last 5 minutes"
+            )
+        if code == T.EXPIRY_DAY:
+            return "it expires today, when a strike trades many times its usual volume all day"
+        if code == T.ROLLOVER:
+            what, away = detail
+            if what == "months":
+                return "it has no future of this month and the next to compare"
+            return (
+                f"rollover is counted in the last {ROLL_SESSIONS} sessions before the monthly "
+                f"expiry, {_count(away, 'session', 'sessions')} away"
             )
         if code == T.OVER_LIMIT:
             (limit,) = detail
@@ -699,12 +711,17 @@ def paused_add_words(used: int, limit: int) -> str:
     )
 
 
-def over_keys_words(total: int, limit: int) -> str:
-    """A screen refused at save for the key limit (GA7.3): which limit, and how far over."""
+def over_keys_words(total: int, limit: int, rolls: int = 0) -> str:
+    """A screen refused at save for the key limit (GA7.3): which limit, and how far over; ``rolls``
+    are the futures only its Rollover line adds, said because its list does not show them."""
+    extra = ""
+    if rolls:
+        noun = "is a future" if rolls == 1 else "are futures"
+        extra = f"{quantity(rolls)} of them {noun} for its Rollover line. "
     return (
         f"With this screen the screener would follow {quantity(total)} instruments tick by tick, "
-        f"{quantity(total - limit)} over its limit of {quantity(limit)}. Pause another screen, "
-        "or choose a smaller list for this one."
+        f"{quantity(total - limit)} over its limit of {quantity(limit)}. {extra}Pause another "
+        "screen, or choose a smaller list for this one."
     )
 
 

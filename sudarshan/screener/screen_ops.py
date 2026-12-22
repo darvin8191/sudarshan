@@ -37,7 +37,7 @@ from sudarshan.portfolio.imports.csvutil import BOM, guard
 
 from . import alerting as al
 from . import catalog as cat
-from . import chains, events, presets, scheduler, spec, words
+from . import chains, events, presets, rollover, scheduler, spec, words
 from . import membership as mem
 from . import runs as runs_module
 from .contract import EVENT_STATE, MEMBERSHIP_ACTIONS, SCREEN_ACTIONS, WORDS
@@ -266,6 +266,9 @@ def _label(operand: Mapping[str, Any]) -> str:
     if "ind" in operand:
         return str(operand["ind"]).upper()
     if "oi" in operand:
+        found = cat.OI.get(operand["oi"])
+        if found is not None and not found.windowed:
+            return found.words
         return "OI" if operand["oi"] == "buildup" else "OI change"
     if "opt" in operand:
         found = operand["opt"]
@@ -309,9 +312,9 @@ def values_text(
     for clause in clauses:
         value = found.get(clause["id"])
         if isinstance(value, dict) and value.get("l") is not None:
-            label = _label(clause["left"])
-            tail = "%" if "breadth" in clause["left"] else ""  # a share, never read as a count
-            parts.append(f"{label} {value['l']}{tail}".strip())
+            left = clause["left"]
+            share = "breadth" in left or left.get("oi") == "rollover"  # never read as a count
+            parts.append(f"{_label(left)} {value['l']}{'%' if share else ''}".strip())
         if len(parts) == VALUE_COLUMNS:
             break
     return " · ".join(parts)
@@ -614,7 +617,18 @@ async def over_keys(
 async def _within_keys(ctx, stored: Mapping[str, Any], screen_id: int | None) -> None:
     over = await over_keys(ctx, stored, screen_id)
     if over is not None:
-        raise ApiError.of("refused", words.over_keys_words(*over), "universe")
+        rolls = await _rolls(ctx, stored)
+        raise ApiError.of("refused", words.over_keys_words(*over, rolls), "universe")
+
+
+async def _rolls(ctx, stored: Mapping[str, Any]) -> int:
+    """How many futures a screen's Rollover line adds to its own list (0: it has no such line)."""
+    extra = [s for s in _needs_of(stored) if s["kind"] == rollover.ROLL]
+    if not extra:
+        return 0
+    count = ctx.parts["source"].keys_with
+    both, alone = await count([stored["universe"], *extra]), await count([stored["universe"]])
+    return max(0, both - alone) if both is not None and alone is not None else 0
 
 
 @op("create")

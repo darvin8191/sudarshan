@@ -281,8 +281,43 @@ STATES = {"buildup": BUILDUP_STATES, "pattern": PATTERNS}
 #: Candles a pattern needs to exist (the current one and what it is compared with).
 PATTERN_NEEDS = dict.fromkeys(PATTERNS, 2) | {"doji": 1, "hammer": 1, "shooting_star": 1, "nr7": 7}
 
+
 # ---- open interest and options -----------------------------------------------------------------
-OI_WHATS = {"buildup": STATE, "oi_change_pct": PCT, "oi_change": QTY}
+@dataclass(frozen=True, slots=True)
+class OiSpec:
+    """A reading of an instrument's own open interest."""
+
+    unit: str
+    words: str
+    #: The universes whose rows have it (None: ``OI_UNIVERSES``), and what a screen on another says.
+    universes: frozenset | None = None
+    refusal: str = ""
+    #: False: one figure at the check, which no window measures.
+    windowed: bool = True
+    #: What the figure means and what it reads, said where it is picked.
+    about: str = ""
+
+
+#: Rollover is counted this many sessions before the monthly expiry, and on that day (rollover.py).
+ROLL_SESSIONS = 5
+OI: dict[str, OiSpec] = {
+    "buildup": OiSpec(STATE, "OI build-up"),
+    "oi_change_pct": OiSpec(PCT, "OI change %"),
+    "oi_change": OiSpec(QTY, "OI change"),
+    "rollover": OiSpec(
+        PCT, "Rollover",
+        frozenset({"fno_stocks", "fno_futures", "index_futures", "indices", "index_list",
+                   "watchlist"}),
+        "Rollover compares an underlying's two nearest monthly futures. Look at F&O stocks, F&O "
+        "futures, index futures, indices or a NIFTY list.",
+        False,
+        "How much of an underlying's open interest is already in next month's future: next month's, "
+        "out of this month's and next month's together, so 40 means 40 of every 100. Counted in the "
+        "last 5 sessions before the monthly expiry and on that day. The screener follows next "
+        "month's future for it, which counts toward its limit of instruments.",
+    ),
+}  # fmt: skip
+OI_WHATS = {what: spec.unit for what, spec in OI.items()}
 #: What a change in open interest is measured from: yesterday's close, the open, some minutes ago,
 #: or some of the screen's candles ago.
 OI_WINDOWS = ("day", "open", "minutes", "candles")
@@ -338,6 +373,15 @@ _NEAR = (
     "strike nearest the index and as many strikes each side as you pick, added up. Since the open "
     "is against each strike's first minute of the day, by 09:20 at the latest."
 )
+#: The whole definition (unusual.py), so nobody has to guess what "unusual" is.
+_UNUSUAL = (
+    "How many times its usual pace the strike traded in the last 15 minutes: their volume against "
+    "an average 15 minutes of the hour before them, so 3 means three times as fast. It reads 0, "
+    "nothing unusual, unless three things hold: at least 1 crore rupees of premium changed hands "
+    "in those 15 minutes, the day's volume is above the strike's open interest, and the pace is at "
+    "least twice that of the strikes on each side of it, so a rush in the whole chain does not "
+    "count. Not checked before 10:30, nor on the day the strike expires."
+)
 _UPSTOX = " Worked out by Upstox; not read when it is over 2 minutes old."
 _AT_MONEY = " Read on the strike nearest the index, at the nearest expiry."
 
@@ -361,6 +405,7 @@ OPT: dict[str, OptSpec] = {
     "atm_vega": OptSpec(PAISE, "ATM vega", side=True, about=_VEGA + _AT_MONEY + _UPSTOX),
     "atm_oi_change": OptSpec(QTY, "ATM OI change", side=True, near=True, about=_NEAR),
     "atm_oi_change_pct": OptSpec(PCT, "ATM OI change %", side=True, near=True, about=_NEAR),
+    "unusual": OptSpec(NUM, "Unusual activity", underlying=False, row=True, about=_UNUSUAL),
 }
 #: The Greeks, in the order the phone lists them; "atm_<name>" is the ATM strike's.
 GREEKS = ("delta", "gamma", "theta", "vega")

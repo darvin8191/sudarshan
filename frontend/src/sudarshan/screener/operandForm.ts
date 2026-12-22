@@ -13,12 +13,13 @@ import {
   INDICATOR_BY_ID,
   INDICATORS,
   type IndicatorInfo,
+  OI_NOW,
   OPTION_BY_ID,
   OPTIONS,
   type ParamInfo,
   TIMEFRAMES,
 } from './catalog'
-import type { BreadthFigure, Offset, OiFigure, Operand, TimeFrame } from './types'
+import type { BreadthFigure, Offset, OiFigure, OiNowFigure, Operand, TimeFrame } from './types'
 
 export type OperandTab = 'price' | 'indicators' | 'volume' | 'oi' | 'events' | 'market' | 'number'
 
@@ -35,7 +36,7 @@ export const OPERAND_TABS: Array<{ id: OperandTab; label: string }> = [
 export type Pick =
   | { kind: 'field'; id: string }
   | { kind: 'ind'; id: string }
-  | { kind: 'oi'; what: OiFigure }
+  | { kind: 'oi'; what: OiFigure | OiNowFigure }
   | { kind: 'opt'; id: string }
   | { kind: 'event'; id: 'ex_days' | 'expiry_days' }
   | { kind: 'breadth'; id: BreadthFigure }
@@ -94,6 +95,14 @@ export const ITEMS: Item[] = [
     tab: 'oi',
     pick: { kind: 'oi', what: 'oi_change' },
   },
+  ...OI_NOW.map(
+    (o): Item => ({
+      key: `oi:${o.id}`,
+      label: o.label,
+      tab: 'oi',
+      pick: { kind: 'oi', what: o.id },
+    })
+  ),
   ...OPTIONS.map(
     (o): Item => ({
       key: `opt:${o.id}`,
@@ -166,6 +175,10 @@ export function defaultsOf(info: IndicatorInfo): Record<string, number | string>
   return Object.fromEntries(info.params.map((param) => [param.name, param.default]))
 }
 
+/** Whether an open interest reading is measured from an earlier moment (not one figure). */
+const measured = (what: OiFigure | OiNowFigure): what is OiFigure =>
+  !OI_NOW.some((each) => each.id === what)
+
 /** An operand started from an item, on the timeframe the screen's own candles are. */
 export function starting(pick: Pick, tf: TimeFrame): Operand {
   switch (pick.kind) {
@@ -180,7 +193,9 @@ export function starting(pick: Pick, tf: TimeFrame): Operand {
       return { ind: pick.id, p: info ? defaultsOf(info) : {}, tf: chosen }
     }
     case 'oi':
-      return { oi: pick.what, window: { kind: 'day' } }
+      return measured(pick.what)
+        ? { oi: pick.what, window: { kind: 'day' } }
+        : { oi: pick.what as OiNowFigure }
     case 'opt': {
       const info = OPTION_BY_ID.get(pick.id)
       return {
