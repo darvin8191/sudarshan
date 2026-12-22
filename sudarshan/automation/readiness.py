@@ -68,8 +68,9 @@ def _lot(strategy: m.Strategy, desk: Desk) -> tuple[str | None, int | None]:
     try:
         price = None
         if strategy.kind == m.OPTION:
-            listed = desk.option_expiries(strategy.underlying)
-            strikes = desk.strikes(strategy.underlying, listed[0]) if listed else []
+            what, where = strategy.underlying, strategy.exchange
+            listed = desk.option_expiries(what, where)
+            strikes = desk.strikes(what, listed[0], where) if listed else []
             if not strikes:
                 return None, None
             price = strikes[len(strikes) // 2]

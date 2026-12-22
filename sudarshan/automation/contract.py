@@ -17,7 +17,9 @@ from typing import Any
 
 from sudarshan.watchlists.tvimport import INDEX_ALIASES
 
+from . import chart as charts
 from . import model as m
+from . import words
 
 VERSION = 1
 PUBLIC_PREFIX = "/sudarshan/tv"
@@ -233,12 +235,7 @@ HELD_EDITABLE = frozenset({"name", "max_age_s", "max_alerts_day"})
 EDITABLE = frozenset(key.rstrip("?") for key in FORM)
 
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}")
-_CHART = re.compile(r"([A-Z]{2,12}):([A-Z0-9&_!.-]{1,40})")
-_FOLLOW = re.compile(r"(.+?)([12])!")
-_OPTION = re.compile(r"([A-Z0-9&_-]+?)(\d{6})([CP])(\d+(?:\.\d+)?)")
 _OFFSET = re.compile(r"ATM|(?:ITM|OTM)(?:10|[1-9])")
-_CASH = ("NSE", "BSE")
-_FO = {"NSE": "NFO", "BSE": "BFO", "NFO": "NFO", "BFO": "BFO"}
 _COMMODITY = ("MCX", "NCDEX", "NCO")
 
 
@@ -250,29 +247,21 @@ class Refused(ValueError):
         self.field = field
 
 
-def chart_parts(chart: str | None) -> tuple[str, str] | None:
-    """``NSE:NIFTY1!`` as (exchange, ticker), or ``None`` when it is not such a name."""
-    found = _CHART.fullmatch((chart or "").strip().upper())
-    return (found.group(1), found.group(2)) if found else None
-
-
 def contract_key(kind: str, exchange: str, underlying: str, chart: str | None) -> str:
     """What a strategy trades, as far as two strategies must not share it: every future of an
-    underlying is one key (they meet at a roll), and so is every option of one."""
+    underlying is one key (they meet at a roll), and so is every option of one. A name goes in as
+    ``charts.spelled`` writes it, so ``M&M`` in the form and ``M_M`` on a chart are one."""
     if kind == m.FUTURE:
-        return f"{exchange}:{underlying}:FUT"
+        return charts.spelled(f"{exchange}:{underlying}:FUT")
     if kind == m.OPTION:
-        return f"{exchange}:{underlying}:OPT"
-    parts = chart_parts(chart)
-    if parts is None:
-        return f"{exchange}:{underlying}"
-    ex, ticker = parts
-    follow = _FOLLOW.fullmatch(ticker)
-    if follow:
-        return f"{_FO.get(ex, ex)}:{INDEX_ALIASES.get(follow.group(1), follow.group(1))}:FUT"
-    if _OPTION.fullmatch(ticker):
-        return f"{_FO.get(ex, ex)}:{ticker}"
-    return f"{ex}:{ticker}"
+        return charts.spelled(f"{exchange}:{underlying}:OPT")
+    named = charts.read(chart)
+    if named is None:
+        return charts.spelled(f"{exchange}:{underlying}")
+    if named.is_future:
+        return charts.spelled(f"{named.fo}:{named.name}:FUT")
+    where = named.fo if named.form == charts.OPTION else named.exchange
+    return charts.spelled(f"{where}:{named.ticker}")
 
 
 def _whole(value: Any, low: int, high: int, what: str, field: str) -> int:
@@ -302,7 +291,7 @@ def clean(form: dict[str, Any]) -> dict[str, Any]:
     if kind not in m.KINDS:
         raise Refused("Choose what the strategy trades.", "kind")
     chart = (form.get("chart") or "").strip().upper() or None
-    parts = chart_parts(chart)
+    parts = charts.parts(chart)
     if chart and parts is None:
         raise Refused(
             "Write the chart as TradingView shows it, exchange first: NSE:NIFTY1! or NSE:RELIANCE.",
@@ -355,28 +344,32 @@ def clean(form: dict[str, Any]) -> dict[str, Any]:
                 "NSE:RELIANCE.",
                 "chart",
             )
-        ex, ticker = parts
-        follow, option = _FOLLOW.fullmatch(ticker), _OPTION.fullmatch(ticker)
-        if ex not in _CASH:
+        named = charts.read(chart)
+        if named is None:
             raise Refused("The chart must be an NSE or BSE chart.", "chart")
-        derivative = bool(follow or option)
-        if follow:
-            exchange, underlying = _FO[ex], INDEX_ALIASES.get(follow.group(1), follow.group(1))
-            expiry_rule = "month" if follow.group(2) == "1" else "next_month"
-        elif option:
-            exchange, underlying = _FO[ex], option.group(1)
-            if direction != m.LONG:
+        derivative = named.form != charts.SHARE
+        if derivative and not named.names:
+            raise Refused(words.unread_chart(chart), "chart")
+        if derivative:
+            exchange, underlying, expiry_rule = named.fo, named.name, named.rule
+            if named.form == charts.OPTION and direction != m.LONG:
                 raise Refused(
                     "A strategy on an option's own chart can only buy that option: choose long only.",
                     "direction",
                 )
         else:
-            if ticker in INDEX_ALIASES:
+            if "!" in named.ticker:
+                raise Refused(
+                    "The chart of a future that moves on by itself ends in 1! (this month's) or 2! "
+                    "(next month's), such as NSE:NIFTY1!.",
+                    "chart",
+                )
+            if named.ticker in INDEX_ALIASES:
                 raise Refused(
                     "An index cannot be traded itself. Choose its future as what the strategy trades.",
                     "kind",
                 )
-            exchange, underlying = ex, ticker
+            exchange, underlying = named.exchange, named.ticker
     size_mode = form.get("size_mode") or m.FIXED
     if size_mode not in m.SIZE_MODES:
         raise Refused("Choose a fixed size, or a size scaled from the chart's.", "size_mode")

@@ -193,10 +193,11 @@ describe('the Automation sheets', () => {
     })
     expect(screen.getByLabelText('Shares')).toBeInTheDocument()
     expect(within(screen.getByLabelText('Product')).getByText('Delivery (CNC)')).toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('TradingView chart'), {
-      target: { value: 'NSE:NIFTY1!' },
-    })
-    expect(screen.getByLabelText('Lots')).toBeInTheDocument()
+    for (const value of ['NSE:NIFTY1!', 'NSE:RELIANCEZ2026', 'BSE:BSX1!']) {
+      fireEvent.change(screen.getByLabelText('TradingView chart'), { target: { value } })
+      expect(screen.getByLabelText('Lots')).toBeInTheDocument()
+      expect(within(screen.getByLabelText('Product')).getByText('Carry (NRML)')).toBeInTheDocument()
+    }
   })
 
   it('lets only the name and limits of a strategy holding a position change, and sends what changed', async () => {

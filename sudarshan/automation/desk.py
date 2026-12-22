@@ -141,14 +141,31 @@ class Desk:
     def known(self, exchange: str, symbol: str) -> bool:
         return self._master().known(exchange, symbol)
 
-    def future_expiries(self, underlying: str) -> list[str]:
-        return self._master().expiries(underlying, kind="futures")
+    def _book(self):
+        """The master's futures and options by underlying and exchange, or ``None`` while it is not
+        loaded. One exchange at a time: a stock has futures and options on NSE and on BSE with
+        different expiry days, and in the two lists read as one the last day of a month is the
+        other exchange's, on which no contract of ours expires."""
+        from sudarshan.watchlists.resolver import Book
 
-    def option_expiries(self, underlying: str) -> list[str]:
-        return self._master().expiries(underlying, kind="options")
+        index = self._master().index()
+        return None if index is None else Book(index)
 
-    def strikes(self, underlying: str, expiry: str) -> list[float]:
-        return self._master().strikes(underlying, expiry)
+    def future_expiries(self, underlying: str, exchange: str) -> list[str]:
+        """The ISO expiry dates of an underlying's futures on NFO or BFO, soonest first."""
+        book = self._book()
+        return sorted(book.futures(underlying, exchange)) if book else []
+
+    def option_expiries(self, underlying: str, exchange: str) -> list[str]:
+        """The ISO expiry dates of an underlying's options on NFO or BFO, soonest first."""
+        book = self._book()
+        return sorted(book.options(underlying, exchange)) if book else []
+
+    def strikes(self, underlying: str, expiry: str, exchange: str) -> list[float]:
+        """The strikes listed for an underlying's options of one expiry on NFO or BFO."""
+        book = self._book()
+        rows = book.options(underlying, exchange).get(expiry, []) if book else []
+        return sorted({row.strike for row in rows if row.strike is not None})
 
     def underlying_price(self, underlying: str, exchange: str) -> float | None:
         """The underlying's last price, for an option strategy's strike: the index's own for an

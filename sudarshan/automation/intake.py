@@ -383,7 +383,7 @@ def resolve(strategy: m.Strategy, desk: Desk, now_ms: int, indices, entering: bo
     price is asked for."""
     if strategy.kind == m.OPTION:
         underlying, exchange = strategy.underlying, strategy.exchange
-        expiries = desk.option_expiries(underlying)
+        expiries = desk.option_expiries(underlying, exchange)
         return symbols.resolve(
             strategy,
             now_ms,
@@ -393,16 +393,18 @@ def resolve(strategy: m.Strategy, desk: Desk, now_ms: int, indices, entering: bo
             closes=desk.closes(list(expiries), exchange) if expiries else {},
             entering=entering,
             target=target,
-            strikes_of=lambda iso: desk.strikes(underlying, iso),
+            strikes_of=lambda iso: desk.strikes(underlying, iso, exchange),
             price=price or (desk.underlying_price(underlying, exchange) if expiries else None),
         )
-    underlying = symbols.futures_underlying(strategy)
-    expiries = desk.future_expiries(underlying) if underlying else []
     exchange = strategy.exchange or "NFO"
+    underlying, expiries = symbols.listed_future(
+        strategy, lambda name: desk.future_expiries(name, exchange)
+    )
     return symbols.resolve(
         strategy,
         now_ms,
         known=desk.known,
+        underlying=underlying,
         expiries=expiries,
         indices=indices,
         closes=desk.closes(list(expiries), exchange) if expiries else {},

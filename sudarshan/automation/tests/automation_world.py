@@ -61,6 +61,7 @@ class FakeDesk:
             "NIFTY": ["2026-11-24", "2026-12-29", "2027-01-25"],
             "BANKNIFTY": ["2026-11-24", "2026-12-29"],
         }
+        self.bse_futures: dict[str, list[str]] = {}
         # NIFTY's weekly option expiries (Tuesdays; 24 Nov and 29 Dec are the monthly ones), every
         # strike from 24800 to 25200 in steps of 50, a call and a put each.
         self.options = {
@@ -116,13 +117,15 @@ class FakeDesk:
     def known(self, exchange: str, symbol: str) -> bool:
         return (exchange, symbol) in self.listed
 
-    def future_expiries(self, underlying: str) -> list[str]:
-        return list(self.futures.get(underlying, []))
+    def future_expiries(self, underlying: str, exchange: str) -> list[str]:
+        listed = {"NFO": self.futures, "BFO": self.bse_futures}[exchange]
+        return list(listed.get(underlying, []))
 
-    def option_expiries(self, underlying: str) -> list[str]:
-        return sorted(self.options.get(underlying, {}))
+    def option_expiries(self, underlying: str, exchange: str) -> list[str]:
+        return sorted(self.options.get(underlying, {})) if exchange == "NFO" else []
 
-    def strikes(self, underlying: str, expiry: str) -> list[float]:
+    def strikes(self, underlying: str, expiry: str, exchange: str) -> list[float]:
+        assert exchange == "NFO"
         return list(self.options.get(underlying, {}).get(expiry, []))
 
     def underlying_price(self, underlying: str, exchange: str) -> float | None:

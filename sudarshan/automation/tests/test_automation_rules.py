@@ -267,7 +267,10 @@ SHUT = [
 ]
 REASONS = {
     "bad_message": [*payload.REASONS],
-    "not_mapped": ["unknown", "no_chart", "not_listed", "no_expiry", "master", "commodity", "index", "unchecked"],
+    "not_mapped": [
+        "unknown", "no_chart", "not_listed", "no_expiry", "master", "commodity", "index", "unread",
+        "expired", "not_yet", "last_day", "no_option_expiry", "no_price", "no_strike",
+    ],
     "not_sized": ["freeze", "lot"],
     "mode_refused": ["app_in_analyze", "guard_not_on", "semi_auto", "sandbox_only"],
 }  # fmt: skip

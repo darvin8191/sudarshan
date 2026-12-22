@@ -1046,6 +1046,37 @@ positions and fills, and the risk guard all apply as they do to an order you pla
   after Positions has stayed unreadable for 16 hours, counted from the first read that failed,
   is the alert closed as not confirmed: then check Positions yourself.
 
+**Which chart names a strategy can trade** (M12.10, C6). "Its chart" trades the contract the chart
+shows, found in today's contract list by the name TradingView gives the chart:
+
+| the chart | example | what it trades | a real alert has confirmed the name |
+|---|---|---|---|
+| a share | `NSE:RELIANCE`, `BSE:RELIANCE`, `NSE:M_M`, `NSE:BAJAJ_AUTO` | the share (`_` stands for `&` or `-`) | not yet |
+| NIFTY's or BANKNIFTY's future | `NSE:NIFTY1!`, `NSE:BANKNIFTY2!` | this month's (`1!`) or next month's (`2!`) | not yet |
+| another NSE index's future | `NSE:FINNIFTY1!`, `NSE:MIDCPNIFTY1!`, `NSE:NIFTYNXT501!` | the same | not yet |
+| a stock's future | `NSE:RELIANCE1!`, `NSE:M_M1!` | the same | not yet |
+| one month's future | `NSE:NIFTYZ2026`, `NSE:RELIANCEZ2026` | that month's, and nothing after it stops | not yet |
+| a BSE index's future | `BSE:BSX1!` (SENSEX), `BSE:BKX1!` (BANKEX), `BSE:SX501!` (SENSEX 50), `BSE:BSXZ2026` | the index's future on BSE F&O | not yet |
+| an NSE option | `NSE:NIFTY261124C25000`, `NSE:BAJAJ_AUTO261124C9000` | that option, bought only | not yet |
+
+The month letters are the exchanges' own: F January, G February, H March, J April, K May, M June,
+N July, Q August, U September, V October, X November, Z December. The names are TradingView's, from
+its help pages and its symbol pages. When the first real alert from a chart arrives, the strategy's
+log shows whether the name was read; until then, send one from each new chart in the Sandbox first.
+
+- TradingView calls SENSEX's future `BSE:BSX1!`, not `SENSEX1!`. Either may be typed in the form:
+  the alert is matched to it.
+- A dated chart never moves on. Past its contract's stop, or before the list has it, its alert sends
+  nothing and the sentence names the `1!` chart to use. A carry strategy opens nothing in a dated
+  contract on its last day (a stock's future still held at its end is settled in shares).
+- **Not read, and refused when you save the strategy, with what to choose instead:** a BSE stock's
+  future (BSE's charts name the share by a code, `BSE:RELI1!`), and a BSE option (no page found says
+  how TradingView names one). Choose "A future" or "An option", name the underlying and BFO; the
+  alert may still come from any chart.
+- A stock has futures and options on NSE and on BSE with different expiry days. Each strategy reads
+  the expiry days of its own exchange. (Up to v0.25 the two were read as one list, and a stock's
+  future on NSE could be refused as "not in today's contract list".)
+
 **Before a strategy goes Live** (C6) the page shows one step in front of the button, "Before Live",
 from Stop or Start, Where its orders go. It is there in every stage, so you can read it now:
 

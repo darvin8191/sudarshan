@@ -142,6 +142,36 @@ def test_a_file_of_v0_25_gains_this_releases_columns_and_keeps_its_rows(tmp_path
     assert "Up to date. Nothing to do." in _run(path, "--status").stdout
 
 
+def test_a_share_named_two_ways_gets_one_key_and_a_taken_key_is_left(tmp_path):
+    """M12.10: ``NFO:M&M:FUT`` (named in the form) and ``NFO:M_M:FUT`` (from the chart) were two
+    keys, so two strategies could own one contract."""
+    path = tmp_path / "sudarshan_automation.db"
+    _populated(path)
+    rows = [
+        (2, "NFO:M&M:FUT", "active"), (3, "NSE:BAJAJ-AUTO", "stopped"),
+        (4, "NFO:NAM-INDIA:FUT", "active"), (5, "NFO:NAM_INDIA:FUT", "active"),
+    ]  # fmt: skip
+    with closing(sqlite3.connect(path)) as db, db:
+        for row_id, key, state in rows:
+            db.execute(
+                "INSERT INTO auto_strategy (id, name, token_sha256, state, mode, contract_key,"
+                " product) VALUES (?, ?, ?, ?, 'sandbox', ?, 'MIS')",
+                (row_id, f"S{row_id}", f"h{row_id}", state, key),
+            )
+    told = _run(path, "--status").stdout
+    assert "3 in the old spelling" in told and "Migration needed." in told
+    done = _run(path)
+    assert done.returncode == 0 and "Brought 2 contract key(s) to one spelling" in done.stdout
+    with closing(sqlite3.connect(path)) as db, db:
+        got = db.execute("SELECT id, contract_key, state FROM auto_strategy ORDER BY id").fetchall()
+    assert got == [
+        (1, "NFO:NIFTY:FUT", "active"), (2, "NFO:M_M:FUT", "active"),
+        (3, "NSE:BAJAJ_AUTO", "stopped"),
+        (4, "NFO:NAM-INDIA:FUT", "active"),  # strategy 5 owns that key: nothing is stopped for it
+        (5, "NFO:NAM_INDIA:FUT", "active"),
+    ]  # fmt: skip
+
+
 def test_a_partial_file_from_an_interrupted_run_is_completed(tmp_path):
     path = tmp_path / "sudarshan_automation.db"
     _populated(path)

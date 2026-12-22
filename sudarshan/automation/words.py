@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 
+from . import chart as charts
 from . import hours, rules
 from . import model as m
 
@@ -17,6 +18,10 @@ _MONTHS = {
     "JAN": "Jan", "FEB": "Feb", "MAR": "Mar", "APR": "Apr", "MAY": "May", "JUN": "Jun",
     "JUL": "Jul", "AUG": "Aug", "SEP": "Sep", "OCT": "Oct", "NOV": "Nov", "DEC": "Dec",
 }  # fmt: skip
+_MONTH_NAMES = (
+    "January", "February", "March", "April", "May", "June", "July", "August", "September",
+    "October", "November", "December",
+)  # fmt: skip
 _CONTRACT = re.compile(r"([A-Z0-9&-]+?)(\d{2})([A-Z]{3})(\d{2})(?:FUT|(\d+(?:\.\d+)?)(CE|PE))")
 _INDIA_S = 19_800  # +5:30
 _SIDE = {1: "long", -1: "short", 0: "flat"}
@@ -93,8 +98,11 @@ def trades(strategy: m.Strategy) -> str:
         what = (
             contract_name(strategy.underlying) if strategy.kind == m.SAME else strategy.underlying
         )
-        if strategy.kind == m.SAME and strategy.chart:
-            what = strategy.chart.split(":", 1)[1]
+        named = charts.read(strategy.chart) if strategy.kind == m.SAME else None
+        if named is not None and named.month:
+            what = f"{strategy.underlying} future, {_month_year(named.month)}"
+        elif named is not None:
+            what = named.ticker
     return f"{what} · {product_name(strategy.product)} · {size}"
 
 
@@ -328,7 +336,44 @@ def delayed_chart(name: str) -> str:
     )
 
 
+def _unread(chart: str) -> tuple[str, str]:
+    """Why a chart's name is not read, and what to choose in its place."""
+    named = charts.read(chart)
+    if named is not None and named.form == charts.OPTION:
+        return (
+            f"SUDARSHAN cannot read the chart name of a BSE option yet ({chart}).",
+            "Choose An option as what the strategy trades, and name its index, such as SENSEX, and "
+            "BFO: a long alert then buys a call and a short one a put.",
+        )
+    return (
+        f"SUDARSHAN cannot tell whose future {chart} is, because BSE's charts name a share by a "
+        "code.",
+        "Choose A future as what the strategy trades, and name the share, such as RELIANCE, and "
+        "BFO.",
+    )
+
+
+def unread_chart(chart: str) -> str:
+    """The refusal to save a strategy on a chart whose name is not read."""
+    return " ".join(_unread(chart))
+
+
+def _month_year(month: str) -> str:
+    """``2026-12`` as ``December 2026``."""
+    return f"{_MONTH_NAMES[int(month[5:]) - 1]} {month[:4]}"
+
+
+def _months_future(chart: str) -> tuple[str, str]:
+    """A dated chart's contract as a trader says it, and the chart that moves on by itself:
+    ``NSE:NIFTYZ2026`` is ``the December 2026 future of NIFTY`` and ``NSE:NIFTY1!``."""
+    named = charts.read(chart)
+    if named is None or named.month is None:
+        return f"the future {chart}", "that ends in 1!"
+    return f"the {_month_year(named.month)} future of {named.name}", named.follows
+
+
 def not_mapped(name: str, reason: str, what: str = "") -> str:
+    future, follows = _months_future(what)
     said = {
         "unknown": (
             f"TradingView sent {what}, which SUDARSHAN cannot match to a contract. Nothing was "
@@ -341,7 +386,10 @@ def not_mapped(name: str, reason: str, what: str = "") -> str:
         "not_listed": (
             f"{contract_name(what)} is not in today's contract list yet. Nothing was sent."
         ),
-        "no_expiry": (f"no open {what} future is in today's contract list. Nothing was sent."),
+        "no_expiry": (
+            f"no open {what} future is in today's contract list. Nothing was sent. Check the name "
+            f"in the strategy, and that {what} still has futures."
+        ),
         "no_option_expiry": (
             f"no open {what} option expiry is in today's contract list. Nothing was sent."
         ),
@@ -362,9 +410,19 @@ def not_mapped(name: str, reason: str, what: str = "") -> str:
             f"{what} is an index and cannot be traded itself. Nothing was sent. Open the strategy "
             "and choose its future as what it trades."
         ),
-        "unchecked": (
-            f"TradingView sent {what}, a future whose name SUDARSHAN has not checked yet. Nothing "
-            "was sent. Open the strategy and name the underlying whose future it trades."
+        "unread": " Nothing was sent. Open the strategy. ".join(_unread(what)),
+        "expired": (
+            f"{future} has stopped trading. Nothing was sent. Put the alert on the chart {follows}, "
+            "which moves to the next month by itself, and write that chart in the strategy."
+        ),
+        "not_yet": (
+            f"{future} is not in today's contract list yet. Nothing was sent. Until it is, put the "
+            f"alert on the chart {follows} and write that chart in the strategy."
+        ),
+        "last_day": (
+            f"{future} stops trading today, and a carry position is not opened in it on its last "
+            f"day. Nothing was sent. Put the alert on the chart {follows} and write that chart in "
+            "the strategy: from the expiry day on it trades the next month's future."
         ),
     }
     return f"{name}: {said.get(reason, said['unknown'])}"

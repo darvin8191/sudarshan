@@ -67,9 +67,13 @@ function draftOf(strategy: Strategy): Draft {
   }
 }
 
-/** A chart of a future (NIFTY1!) or of one option is sized in lots; a share in shares. */
+/** The end of a chart's name that says it is a future's (NIFTY1!, NIFTYZ2026) or one option's
+ * (NIFTY261124C25000), as the server reads it (chart.py; both read symbol_vectors.json). */
+const DERIVATIVE = /.(?:[12]!|[FGHJKMNQUVXZ]20\d{2}|\d{6}[CP]\d+(?:\.\d+)?)$/
+
+/** A future or an option is sized in lots; a share in shares. */
 export const inLots = (draft: Pick<Draft, 'kind' | 'chart'>): boolean =>
-  draft.kind !== 'same' || /[12]!$|\d{6}[CP]\d/.test(draft.chart.trim().toUpperCase())
+  draft.kind !== 'same' || DERIVATIVE.test(draft.chart.trim().toUpperCase())
 
 /** A whole number as typed, or null: the server's sentence then says what the field takes. */
 const whole = (text: string): number | null => (/^\d+$/.test(text.trim()) ? Number(text) : null)
@@ -344,7 +348,7 @@ export function StrategySheet({
           )}
           <Field
             label={draft.kind === 'same' ? 'TradingView chart' : 'TradingView chart (optional)'}
-            hint="As TradingView shows it, exchange first: NSE:NIFTY1! or NSE:RELIANCE. An alert from another chart is not sent."
+            hint="As TradingView shows it, exchange first: NSE:RELIANCE, NSE:NIFTY1!, or BSE:BSX1! for the SENSEX future. An alert from another chart is not sent."
           >
             {(id) => (
               <Input
