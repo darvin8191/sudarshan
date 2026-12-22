@@ -845,11 +845,14 @@ fam_once() {   # $1 = the file that keeps the note logged last, $2 = this run's 
 # all. Made once with system tools on every server, at every run, and never written again: a token that
 # is there stays as it is. What is made is not logged; a failure is logged once while it holds. The
 # family account cannot read this folder and gets a copy of its own token (fam_provision).
-# The first time, all six appear at once (review L1): the feed reads the folder again within a second
+# sudarshan-app is OpenAlgo itself, reading prices for its own pages. It stays last: the feed closes the
+# reads that say what the owner follows once that token is there, so every other reader has its own by then.
+# The first time, all of them appear at once (review L1): the feed reads the folder again within a second
 # and refuses every client without a file once any file is there, so the folder is filled beside it
 # (${FEED_DIR}.new, as a dot file) and renamed into place whole. A single token missing later is made
 # on its own, through a file beside it and a hard link.
-FEED_CLIENTS=(sudarshan-alerts sudarshan-screener sudarshan-portfolio sudarshan-journal sudarshan-family sudarshan-protect)
+FEED_CLIENTS=(sudarshan-alerts sudarshan-screener sudarshan-portfolio sudarshan-journal sudarshan-family sudarshan-protect
+              sudarshan-signals sudarshan-app)
 feed_token() {   # $1 = a new file (or the empty one mktemp made): a new token in it, root:sudarshan 640.
                  # 0 = written
     local tok

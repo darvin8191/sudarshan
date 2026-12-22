@@ -63,6 +63,8 @@ CLIENTS = (
     "sudarshan-journal",
     "sudarshan-family",
     "sudarshan-protect",
+    "sudarshan-signals",
+    "sudarshan-app",
 )
 TOKEN = re.compile(r"[A-Za-z0-9_-]{43}\n")
 
@@ -230,7 +232,7 @@ def test_before_the_set_up_a_run_is_what_it_was_but_for_the_feed_tokens(
     tmp_path, kind, monkeypatch
 ):
     """The owner has not run the family set-up: the run's words, its files, what it ran and what it
-    told are those of the tool without the O2' steps, but for the feed's six client tokens."""
+    told are those of the tool without the O2' steps, but for the feed's client tokens."""
     box = scenario(kind, tmp_path / "now")
     done = box.run()
     old = scenario(kind, tmp_path / "before")
@@ -245,7 +247,7 @@ def test_before_the_set_up_a_run_is_what_it_was_but_for_the_feed_tokens(
     for name in CLIENTS:
         content, mode = tokens[f"etc/feed-clients/{name}"]
         assert TOKEN.fullmatch(content.decode()) and mode == 0o640
-    assert len({tokens[f"etc/feed-clients/{c}"][0] for c in CLIENTS}) == 6  # six different ones
+    assert len({tokens[f"etc/feed-clients/{c}"][0] for c in CLIENTS}) == 8  # each its own
     chowns = [line for line in now_view.pop("web/chown") if "feed-clients" not in line]
     assert chowns == old_view.pop("web/chown")
     assert {k: v for k, v in now_view.items() if k not in tokens} == old_view
@@ -295,9 +297,9 @@ exec MV "$@"
 
 
 @whole_tool
-def test_the_six_tokens_appear_at_once(tmp_path):
+def test_the_tokens_appear_at_once(tmp_path):
     """L1: the feed reads the folder again within a second and, once any token is there, refuses a
-    client whose file is not yet: the first six are made in a folder beside it, renamed whole."""
+    client whose file is not yet: the first ones are made in a folder beside it, renamed whole."""
     box = quiet_box(tmp_path)
     folder = feed_dir(box)
     watch = MV_WATCH.replace("FEEDDIR", str(folder)).replace("MV", shutil.which("mv") or "mv")
@@ -305,7 +307,7 @@ def test_the_six_tokens_appear_at_once(tmp_path):
     done = box.run()
     assert (done.returncode, done.stdout) == (0, "")
     moves = [line.split() for line in (box.web / "mv_feed").read_text().splitlines()]
-    assert moves == [["absent", *sorted(CLIENTS)]]  # one move: no folder before, all six in it
+    assert moves == [["absent", *sorted(CLIENTS)]]  # one move: no folder before, all of them in it
     assert sorted(p.name for p in folder.iterdir()) == sorted(CLIENTS)
     assert all(TOKEN.fullmatch((folder / name).read_text()) for name in CLIENTS)
     assert not (box.etc / ".feed-clients.new").exists()
@@ -356,7 +358,7 @@ def test_a_tokens_folder_others_could_write_is_left_alone_and_said_once(tmp_path
     assert says in done.stdout and list(folder.iterdir()) == []
     assert box.run().stdout == ""  # said once while it holds
     folder.chmod(0o750)
-    assert box.run().stdout == "" and len(list(folder.iterdir())) == 6
+    assert box.run().stdout == "" and len(list(folder.iterdir())) == len(CLIENTS)
 
 
 @whole_tool
@@ -838,3 +840,4 @@ def test_the_names_derive_prints_are_the_names_the_tool_takes():
     assert listed == [name for name, _info in derive.PURPOSES]
     clients = re.search(r"^FEED_CLIENTS=\(([^)]*)\)", text, re.M).group(1).split()
     assert clients == list(CLIENTS)
+    assert clients[-1] == "sudarshan-app"  # last: the feed closes the reads once it is there

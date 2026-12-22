@@ -963,10 +963,13 @@ these pieces does anything:
 **The price feed's client tokens (every server, from this release).** The deploy tool makes one
 token per ring client of the price feed, once, in `/etc/sudarshan/feed-clients/` (folder root,
 group `sudarshan`, mode 750; each file mode 640): `sudarshan-alerts`, `sudarshan-screener`,
-`sudarshan-portfolio`, `sudarshan-journal`, `sudarshan-family` and `sudarshan-protect`. Each holds
+`sudarshan-portfolio`, `sudarshan-journal`, `sudarshan-family`, `sudarshan-protect`, and from
+v0.26.0 `sudarshan-signals` and `sudarshan-app` (OpenAlgo's own pages). Each holds
 32 random bytes as 43 characters on one line. They are what a ring client shows the feed when it
 changes the instruments the feed follows for it, so one client can no longer drop or replace
-another's (the feed starts asking for them with its own change). A token that is there is never
+another's (the feed starts asking for them with its own change), and from v0.26.0 when it reads a
+price or the list of what the feed follows, which no other account on the server can then read
+over HTTP (`sudarshan/feed/README.md`, "Client tokens"). A token that is there is never
 written again; one that is deleted is made again, new, at the next run. The feed reads them all;
 the family account reads only its own copy in `/etc/sudarshan-family/feed-token`. They are the
 only new files a server without the family set-up gets, and making them is not logged.

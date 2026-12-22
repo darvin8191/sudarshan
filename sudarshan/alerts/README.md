@@ -638,7 +638,7 @@ on any option does), then read the IV the feed holds for each option it follows,
 hours or after the close the same evening:
 
 ```bash
-curl -s http://127.0.0.1:5580/snapshot/all | python3 -c 'import json, sys; [print(k, t["iv"]) for k, t in json.load(sys.stdin)["ticks"].items() if k.startswith(("NSE_FO|", "BSE_FO|")) and (t or {}).get("iv")]'
+sudo sed 's/^/Authorization: Bearer /' /etc/sudarshan/feed-clients/sudarshan-app | curl -s -H @- http://127.0.0.1:5580/snapshot/all | python3 -c 'import json, sys; [print(k, t["iv"]) for k, t in json.load(sys.stdin)["ticks"].items() if k.startswith(("NSE_FO|", "BSE_FO|")) and (t or {}).get("iv")]'
 ```
 
 Each line is an option's key and its raw IV. A figure under 1 (such as `0.1852`) is `fraction`; one

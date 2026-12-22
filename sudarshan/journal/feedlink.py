@@ -150,7 +150,7 @@ class FeedLink:
         try:
             answer = await self.client.get(
                 f"{self.http_url}/snapshot", params={"keys": ",".join(wanted)},
-                follow_redirects=False,
+                headers=auth_headers(CLIENT), follow_redirects=False,
             )  # fmt: skip
             ticks = answer.json().get("ticks") if answer.status_code == 200 else None
         except (httpx.HTTPError, ValueError, AttributeError):

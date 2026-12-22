@@ -368,7 +368,8 @@ class FeedLink:
             batch = rest[start : start + SNAPSHOT_BATCH]
             try:
                 answer = await self.http.get(f"{self.url}/snapshot", timeout=TIMEOUT,
-                                             params={"keys": ",".join(batch)})  # fmt: skip
+                                             params={"keys": ",".join(batch)},
+                                             headers=auth_headers(TOKEN_FILE, self.etc_dir))  # fmt: skip
                 ticks = answer.json().get("ticks") if answer.status_code == 200 else None
             except (httpx.HTTPError, ValueError, AttributeError):
                 break
