@@ -169,8 +169,9 @@ class Notices:
     """One notice a minute per strategy and reason; what came meanwhile is counted and said with
     the next. No timer: a count is said when the next notice of its kind is due."""
 
-    def __init__(self, send=None, clock=time.monotonic):
+    def __init__(self, send=None, clock=time.monotonic, phone=None):
         self._send = send or _queue
+        self._phone = phone  # D13: the same notice for the owner's phone, after Telegram's
         self._clock = clock
         self._lock = real_threading.Lock()  # in-memory bookkeeping only
         #: (strategy id, reason) -> (when the last one was said, how many were held back since).
@@ -194,6 +195,9 @@ class Notices:
         except Exception:
             logger.exception("Automation: a notice could not be queued")
             return False
+        finally:
+            if self._phone is not None:  # D13: never waits, never raises
+                self._phone(strategy_id, reason, sentence)
         return True
 
 
@@ -218,5 +222,15 @@ def _queue(text: str) -> None:
     )
 
 
+def _to_phone(strategy_id: int, reason: str, sentence: str) -> None:
+    """D13: the notice for the owner's phone (sudarshan/push/owner/tell.py). The strategy's name is
+    in the sentence, never in the title a locked phone shows."""
+    from sudarshan.push.owner.tell import tell
+
+    title = "An alert was not sent" if reason in m.VERDICTS else "Automation notice"
+    about = f"{strategy_id}:{reason}"
+    tell("automation", title, sentence, key=f"{about}:{time.time_ns()}", tag=about)
+
+
 #: The process's one desk of notices.
-NOTICES = Notices()
+NOTICES = Notices(phone=_to_phone)

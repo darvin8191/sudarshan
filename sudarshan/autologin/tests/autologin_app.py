@@ -178,6 +178,7 @@ def stub_outside_world(
     import database.telegram_db as telegram_db
     import services.order_update_service as order_updates
     import services.telegram_alert_service as telegram_alerts
+    import sudarshan.push.owner.tell as phone
     import websocket_proxy.broker_factory as broker_factory
 
     calls: list = []
@@ -229,6 +230,8 @@ def stub_outside_world(
         "submit",
         lambda fn, *args: calls.append(("telegram", args, {"fn": getattr(fn, "__name__", "")})),
     )
+    # D13: what the owner's phone is offered beside it (sudarshan/push/owner/tell.py).
+    monkeypatch.setattr(phone, "tell", lambda *args, **more: calls.append(("phone", args, more)))
     return calls
 
 

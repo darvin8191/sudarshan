@@ -194,6 +194,10 @@ def test_upstox_refusal_keeps_the_old_row_pauses_and_tells_the_owner(world, capl
     (telegram,) = [c for c in world.calls if c[0] == "telegram"]
     assert "Upstox did not accept the saved TOTP key or PIN." in telegram[1][1]
     assert telegram[1][1].endswith("Please log in by hand before 09:15.")
+    (phone,) = [c for c in world.calls if c[0] == "phone"]  # D13: his phone too, after Telegram
+    assert world.calls.index(phone) > world.calls.index(telegram)
+    assert phone[1][:2] == ("server", "Upstox login failed") and phone[2]["url"] == "/autologin"
+    assert phone[1][2].startswith("Upstox did not accept the saved TOTP key or PIN.")
     assert not [c for c in world.calls if c[0] == "publish_invalidation"]
     _no_secret_in(caplog.text)  # the error body echoed the PIN; it never reached a log
 
