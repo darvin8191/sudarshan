@@ -49,6 +49,21 @@ _s.close()
 
 ticks = []
 
+# SUDARSHAN M0.1: what the retry loop does, noted as it happens, so a check can go by that and
+# not by a wall clock that also counts the disk and a busy machine.
+naps = []       # each wait between two attempts: when it began, how long it asked for
+released = []   # when the holder's commit had returned
+
+class _NotedTime:
+    monotonic = staticmethod(time.monotonic)
+
+    @staticmethod
+    def sleep(seconds):
+        naps.append((time.monotonic(), seconds))
+        time.sleep(seconds)
+
+database.time = _NotedTime
+
 def _beat():
     while True:
         ticks.append(1)
@@ -66,6 +81,7 @@ def hold_then_commit(seconds):
     c.execute("INSERT INTO t (v) VALUES ('holder')")
     eventlet.sleep(seconds)
     c.commit()
+    released.append(time.monotonic())
     c.close()
 
 def write_while_locked(hold_s):
@@ -127,13 +143,20 @@ def test_a_write_blocked_by_a_yielding_holder_succeeds_and_keeps_the_hub_alive()
         outcome, took, ticks_during = write_while_locked(HOLD)
 
         assert outcome == "ok", f"blocked write failed: {outcome}"
-        assert took < HOLD + 0.5, (
+        # SUDARSHAN M0.1: promptly means that the attempt after the commit has the lock and
+        # that no wait between two attempts is long. The wall clock (under HOLD + 0.5s) also
+        # counted two commits and a checkpoint on the disk, and a busy machine: 1.44s once in CI
+        # with nothing wrong.
+        late = [n for n in naps if n[0] > released[0]]
+        longest = max((asked for _, asked in naps), default=None)
+        assert naps and not late and longest <= 0.1, (
             f"took {took:.2f}s for a lock held {HOLD}s; it is not picking the "
-            f"lock up promptly after the holder commits"
+            f"lock up promptly after the holder commits: {len(naps)} waits, "
+            f"{len(late)} of them after the commit, the longest {longest}s"
         )
-        assert ticks_during > 5, (
-            f"only {ticks_during} hub ticks while waiting: the worker was "
-            f"frozen, which is the defect this guards"
+        assert ticks_during >= len(naps), (
+            f"only {ticks_during} hub ticks in {len(naps)} waits: the worker "
+            f"was frozen, which is the defect this guards"
         )
         print("OK")
         """
