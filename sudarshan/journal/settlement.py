@@ -272,7 +272,9 @@ async def settle_waiting(service: Any, now: int) -> str | None:
 
     done = await _thread(lambda: store.write(OWNER, write))
     left = sum(1 for need, have in needs.items() if not have and need not in found)
-    line = f"expiry: {plural(len(found), 'settlement value')} found, {plural(done, 'trade')} finished"
+    line = (
+        f"expiry: {plural(len(found), 'settlement value')} found, {plural(done, 'trade')} finished"
+    )
     return line + (f", {left} still to be typed by the owner" if left else "")
 
 

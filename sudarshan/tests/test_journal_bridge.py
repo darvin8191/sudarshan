@@ -797,9 +797,11 @@ def test_the_picture_limit_is_the_contracts_and_no_other_op_has_it():
 
     assert bp_module.PHOTO_MAX_BYTES == kinds.PHOTO_SEAL_BYTES
     assert bp_module.API_MAX_BYTES == kinds.SEAL_LIMITS["api"]
-    assert {s.name for s in OPS if bp_module._most(s) != bp_module.API_MAX_BYTES} == {
-        "photo_add"
-    } == set(kinds.OP_SEAL_LIMITS)
+    assert (
+        {s.name for s in OPS if bp_module._most(s) != bp_module.API_MAX_BYTES}
+        == {"photo_add"}
+        == set(kinds.OP_SEAL_LIMITS)
+    )
 
 
 def test_the_largest_picture_reaches_the_service_and_one_past_the_limit_does_not(bridge, journal):

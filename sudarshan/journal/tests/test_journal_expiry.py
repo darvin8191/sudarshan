@@ -271,7 +271,9 @@ def test_the_owners_value_finishes_every_trade_of_that_underlying_and_day(rig):
     # cleared, the trades wait again
     call(rig, "trip_update", id=bought["id"], version=2, settle_level_u=None)
     assert [t["net_paise"] for t in trips(rig)] == [None, None]
-    assert len(call(rig, "trips", status="expired")) == 2 and call(rig, "trips", status="closed") == []
+    assert (
+        len(call(rig, "trips", status="expired")) == 2 and call(rig, "trips", status="closed") == []
+    )
 
 
 def test_the_owners_value_comes_first_and_a_later_look_leaves_it(rig):

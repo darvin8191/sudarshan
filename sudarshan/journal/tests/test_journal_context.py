@@ -58,7 +58,9 @@ def rig(tmp_path, files):  # noqa: F811
         (ist_ms(DAY, "11:00:00"), ist_ms(DAY, "12:00:00"), RANGE, None),
     )
     object.__setattr__(made.svc.settings, "signals", True)
-    made.svc.parts["signals"] = SignalsReader(fake.start(), fernet_for(PEPPER, SIGNALS_JOURNAL_INFO))
+    made.svc.parts["signals"] = SignalsReader(
+        fake.start(), fernet_for(PEPPER, SIGNALS_JOURNAL_INFO)
+    )
     made.signals = fake
     yield made
     fake.stop()

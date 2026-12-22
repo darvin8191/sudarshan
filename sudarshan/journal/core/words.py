@@ -143,7 +143,9 @@ def at_expiry_line(at_expiry: Mapping[str, Any] | None, in_unrealised: bool = Fa
     count = int((at_expiry or {}).get("contracts") or 0)
     if not count:
         return None
-    line = f"Held to expiry: {plural(count, 'contract')}, net {rupees(at_expiry['net_paise'], True)}"
+    line = (
+        f"Held to expiry: {plural(count, 'contract')}, net {rupees(at_expiry['net_paise'], True)}"
+    )
     estimated = int(at_expiry.get("estimated") or 0)
     if estimated:
         which = "" if estimated == count else f" for {estimated} of them"

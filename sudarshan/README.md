@@ -65,7 +65,7 @@ nonce that could still be replayed.
 | OpenAlgo to the portfolio API | `sudarshan/portfolio/api/v1` | 64 KiB (an import 2 MiB: a 1.2 MB file seals to 1.5 to 1.9 MiB, see `portfolio/core/kinds.py`) |
 | OpenAlgo to the screener API | `sudarshan/screener/api/v1` | 64 KiB |
 | the screener to OpenAlgo | `sudarshan/screener/internal/v1` | 16 KiB |
-| OpenAlgo to the journal API | `sudarshan/journal/api/v1` | 64 KiB (a report's file comes back in the answer, at most 8 MiB) |
+| OpenAlgo to the journal API | `sudarshan/journal/api/v1` | 64 KiB; 800 KiB for the one op that carries a picture (a report's file comes back in the answer, at most 8 MiB) |
 | the alerts' report desk to the journal (`report_get`, `report_file`, `delivery` only) | `sudarshan/journal/delivery/v1` | 16 KiB |
 | the alerts' "orders changed" nudge to the journal | `sudarshan/journal/nudge/v1` | 4 KiB |
 | the family service to the journal (P6, counts only) | `sudarshan/journal/family/v1` | 4 KiB |
@@ -91,7 +91,7 @@ the base file subscribes.
 | `sudarshan-portfolio` | 200 (ltpc) | - | 200 |
 | `sudarshan-screener` | 320 (full, option_greeks) | 700 | 700 |
 | `sudarshan-family` (P6) | - | 100 | 100 |
-| `sudarshan-journal` | 50 (ltpc, its open trades) | - | 50 |
+| `sudarshan-journal` | 50 (ltpc, its open trades, and on an expiry day what its contracts settle on) | - | 50 |
 | `sudarshan-protect` (P7, later) | - | 50 | 50 |
 | any other client (one slot) | - | - | 50 |
 | the ring in all | 782 at worst | 1,412 | 1,450 |
@@ -1615,7 +1615,7 @@ setting changes it, the setting is named. "For ever" means nothing in the code r
 | `screener.db`, runs | each run and its matches; the values behind a run; messages sent | runs 100 days (never under 90); values 7 days; sent messages 2 days | `SUDARSHAN_SCREENER_KEEP_DAYS` |
 | `screener.db`, closing record | each session's NIFTY and BANKNIFTY IV, straddle, near-money PCR and max pain (five minutes before the cash close), India VIX's close, and the open interest of the contracts followed (five minutes after the F&O close) | IV 600 days; open interest the newest 120 recorded sessions | `sudarshan/screener/store.py` |
 | `portfolio.db` | entries, closing records, Upstox's reports as read, job rows | for ever (no rule removes job rows) | - |
-| `journal.db` | fills, trades, notes, every report and its file (the Tax pack and the records pack among them) | for ever; the job log 400 days | `sudarshan/journal/jobs/catchup.py` |
+| `journal.db` | fills, trades, notes, pictures on trades (100 MB in all at most), settlement values, every report and its file (the Tax pack and the records pack among them) | for ever; the job log 400 days | `sudarshan/journal/jobs/catchup.py` |
 | `family.db` | members, the audit | for ever; ended sign-ins 90 days; sent messages 7 days; instrument names 30 days | `sudarshan/family/` |
 | `signals.db` | TRINETRA's timeline, alerts and marks | for ever; the documents as received 30 days; daily counters 40 days | `sudarshan/signals/store.py` |
 | notice files (`events.jsonl`) | what each producer told | the newest 200 lines each | `sudarshan/ops/events.py` |

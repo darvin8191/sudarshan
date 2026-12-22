@@ -123,9 +123,7 @@ def shorter(text: str) -> str:
 
 
 # ---- in Latin letters ---------------------------------------------------------------------------
-_VOWELS = dict(
-    zip("अआइईउऊऋऌएऐऑओऔऍऎऒ", "a a i i u u ru lu e ai o o au e e o".split(), strict=True)
-)
+_VOWELS = dict(zip("अआइईउऊऋऌएऐऑओऔऍऎऒ", "a a i i u u ru lu e ai o o au e e o".split(), strict=True))
 _SIGNS = dict(zip("ािीुूृेैॉोौॅॆॊ", "a i i u u ru e ai o o au e e o".split(), strict=True))
 _LETTERS = dict(zip(
     "कखगघङचछजझञटठडढणतथदधनपफबभमयरलवशषसहळ",

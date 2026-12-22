@@ -188,8 +188,13 @@ def trades_table(trips: Sequence[Mapping[str, Any]]) -> D.Table:
             (
                 words.day_label(int(t["close_day"])),
                 str(t["symbol"])
-                + ("" if t.get("expired_day") is None else "**" if t.get("settle_estimated")
-                   else "*"),
+                + (
+                    ""
+                    if t.get("expired_day") is None
+                    else "**"
+                    if t.get("settle_estimated")
+                    else "*"
+                ),
                 D.Chip("LONG" if t["side"] == "long" else "SHORT"),
                 str(t["qty_max"]),
                 D.Ink(NOT_ESTIMATED) if unpriced(t) else D.Money(-int(t.get("charges_paise") or 0)),

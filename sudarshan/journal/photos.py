@@ -101,9 +101,14 @@ def redrawn(raw: bytes) -> Picture:
                 raise Invalid(WORDS["side"], "image_b64")
             found.load()  # the whole of it: a file cut short is refused, never half a picture
             upright = ImageOps.exif_transpose(found)
+        # Always onto a new picture: a converted one keeps what the file said of itself, and
+        # Pillow writes that (a JPEG's comment, for one) into the file it makes.
+        plain = Image.new("RGB", upright.size, (255, 255, 255))
+        if upright.has_transparency_data:
             clear = upright.convert("RGBA")
-        plain = Image.new("RGB", clear.size, (255, 255, 255))
-        plain.paste(clear, mask=clear.getchannel("A"))
+            plain.paste(clear, mask=clear.getchannel("A"))
+        else:
+            plain.paste(upright if upright.mode == "RGB" else upright.convert("RGB"))
     except Invalid:
         raise
     except Exception as exc:  # Pillow raises a different class for every way a file is broken

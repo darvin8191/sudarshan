@@ -228,8 +228,7 @@ def exercise(trip: Mapping[str, Any], contract: Contract, left: int, worth: int,
         return None
     return {
         "mode": trip.get("mode") or "live",
-        "order_id": f"{_EXERCISE}{day}:{trip['exchange']}:{trip['symbol']}:"
-        f"{trip['product_class']}",
+        "order_id": f"{_EXERCISE}{day}:{trip['exchange']}:{trip['symbol']}:{trip['product_class']}",
         "day": day,
         "action": "SELL" if trip["side"] == "long" else "BUY",
         "qty": left,

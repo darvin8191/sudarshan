@@ -120,6 +120,7 @@ def ink(key: str, text: str, layout, language: str | None = None) -> list[bytes]
 
 def moved_by(letter: list[bytes], pair: list[bytes]) -> int:
     """How far to the right the letter stands in the pair from where it stands alone."""
+
     def fits(dx: int) -> int:
         return sum(1 for a, b in zip(letter, pair, strict=True)
                    for x in range(110 - dx) if a[x] and b[x + dx])  # fmt: skip
@@ -190,7 +191,10 @@ def test_the_script_fonts_are_the_packages_own_unpacked(tmp_path):
     for script, name in unpack_script_fonts.SCRIPTS.items():
         made = unpack_script_fonts.unpack(modules, script, tmp_path)
         with TTFont(made) as new, TTFont(fonts.FONT_DIR / made.name) as kept:
-            assert new.getGlyphOrder() == kept.getGlyphOrder() and new.getBestCmap() == kept.getBestCmap()
+            assert (
+                new.getGlyphOrder() == kept.getGlyphOrder()
+                and new.getBestCmap() == kept.getBestCmap()
+            )
             assert [t for t in new.keys() if t != "head"] == [t for t in kept.keys() if t != "head"]
             for table in ("GSUB", "GPOS", "glyf"):
                 assert new.getTableData(table) == kept.getTableData(table), (name, table)

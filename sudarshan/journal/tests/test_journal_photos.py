@@ -15,6 +15,7 @@ import zlib
 import pytest
 from journal_fakes import sealed, trade_row
 from PIL import Image
+from test_journal_api import post, with_api
 from test_journal_capture import DAY, OPT, Rig, ist_ms
 from test_journal_capture import files as files  # noqa: F401  (a fixture)
 from test_journal_reports import call
@@ -62,7 +63,9 @@ def test_a_real_picture_is_drawn_again_as_a_jpeg(fmt):
     assert made.data[:3] == b"\xff\xd8\xff" and (made.width, made.height) == (320, 200)
     with Image.open(io.BytesIO(made.data)) as kept:
         assert kept.format == "JPEG" and kept.size == (320, 200)
-        assert all(abs(a - b) <= 3 for a, b in zip(kept.getpixel((9, 9)), (10, 120, 60), strict=True))
+        assert all(
+            abs(a - b) <= 3 for a, b in zip(kept.getpixel((9, 9)), (10, 120, 60), strict=True)
+        )
 
 
 @pytest.mark.parametrize("raw", [
@@ -113,8 +116,11 @@ def test_a_see_through_picture_lies_on_white():
 
 def test_a_small_file_that_unfolds_into_a_huge_picture_is_refused_from_its_header(monkeypatch):
     """A PNG of a few bytes that says it is 30,000 x 30,000: nothing of it is unfolded."""
+
     def chunk(name, data):
-        return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+        return (
+            struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+        )
 
     header = struct.pack(">IIBBBBB", 30_000, 30_000, 8, 2, 0, 0, 0)
     bomb = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(b"\0" * 9))
@@ -248,6 +254,28 @@ def test_only_the_picture_op_takes_a_large_request():
         "image_b64": b64(b"\xff" * kinds.LIMITS["photo_bytes"]),
     })  # fmt: skip
     assert len(largest) <= kinds.PHOTO_SEAL_BYTES
+
+
+def test_the_largest_picture_goes_through_the_real_listener_and_no_other_op_that_large():
+    """Over the socket: the owner's seal with a picture of the full size reaches its op whole; the
+    same bytes for another op, or a picture past the limit, are refused from the head alone; the
+    family's key opens none of the three."""
+    whole = b64(b"\xff" * kinds.LIMITS["photo_bytes"])
+
+    async def scenario(base, calls):
+        good = sealed("photo_add", id=7, kind="photo", image_b64=whole)
+        assert (await post(base, "photo_add", good)).status_code == 200
+        assert calls[0][0] == "photo_add" and calls[0][1]["image_b64"] == whole
+        other = await post(base, "trip_update", sealed("trip_update", id=7, notes=whole))
+        assert (other.status_code, other.json()["code"]) == (413, "size")
+        past = await post(base, "photo_add", b"x" * (kinds.PHOTO_SEAL_BYTES + 1))
+        assert (past.status_code, past.json()["code"]) == (413, "size")
+        for op in ("photo_add", "photo_get", "photo_remove"):
+            asked = await post(base, op, sealed(op, "family", id=1))
+            assert (asked.status_code, asked.json()["code"]) == (403, "forbidden"), op
+        assert len(calls) == 1
+
+    with_api(scenario)
 
 
 # ---- the file --------------------------------------------------------------------------------------
