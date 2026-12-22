@@ -27,6 +27,8 @@ import {
   useSentTold,
 } from '@/sudarshan/books/sent'
 import { istTime } from '@/sudarshan/books/time'
+import { ServerWatch } from '@/sudarshan/bracket/ServerWatch' // SUDARSHAN M5.20
+import { WatchLine } from '@/sudarshan/bracket/WatchLine' // SUDARSHAN M5.20
 import { SymbolChartLink } from '@/sudarshan/chart/SymbolChartLink'
 import { directionOf, formatRupees } from '@/sudarshan/dashboard/format'
 import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
@@ -891,6 +893,8 @@ const PositionCard = memo(function PositionCard({
         {coverText && coverState && <CoverLine text={coverText} state={coverState} />}
         {/* SUDARSHAN B7 (M5.21): an open stock contract in its expiry week. */}
         {quantity !== 0 && <SettlementLine symbol={symbol} exchange={exchange} />}
+        {/* SUDARSHAN M5.20: what the server keeps for it, or that it is not watching. */}
+        {quantity !== 0 && <WatchLine symbol={symbol} exchange={exchange} product={product} />}
       </button>
     </li>
   )
@@ -1072,6 +1076,8 @@ function PositionSheet({
               exitHeld={held !== null}
               modifyHere
             />
+            {/* SUDARSHAN M5.20: the stop, target and trail the server keeps; nothing while off. */}
+            <ServerWatch {...{ position, ltp: row.ltp, apiKey, sandbox, cover }} />
             {contract.isPending && apiKey !== null && (
               <p className="text-xs font-medium text-muted-foreground">Reading the lot size.</p>
             )}

@@ -11,6 +11,7 @@
  */
 import { useMemo, useSyncExternalStore } from 'react'
 import { coverFromBooks, PositionActions } from '@/sudarshan/books/cards/PositionActions'
+import { ServerWatch } from '@/sudarshan/bracket/ServerWatch' // SUDARSHAN M5.20
 import type { Position } from '@/types/trading'
 import type { PriceStore } from './prices'
 import type { ChartBooks } from './useChartLines'
@@ -38,15 +39,20 @@ export function LinePositionActions({
     [positions, orders, bookAt, failed, refresh]
   )
   const last = tick?.ltp
+  const ltp = typeof last === 'number' && last > 0 ? last : null
   return (
-    <PositionActions
-      position={position}
-      ltp={typeof last === 'number' && last > 0 ? last : null}
-      apiKey={apiKey}
-      sandbox={sandbox}
-      cover={cover}
-      exitHeld={exitHeld}
-      modifyHere
-    />
+    <>
+      <PositionActions
+        position={position}
+        ltp={ltp}
+        apiKey={apiKey}
+        sandbox={sandbox}
+        cover={cover}
+        exitHeld={exitHeld}
+        modifyHere
+      />
+      {/* SUDARSHAN M5.20: the stop, target and trail the server keeps; nothing while off. */}
+      <ServerWatch {...{ position, ltp, apiKey, sandbox, cover }} />
+    </>
   )
 }
