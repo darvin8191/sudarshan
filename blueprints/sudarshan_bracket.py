@@ -31,6 +31,7 @@ positions the owner put under watch. This blueprint keeps no state but a nonce b
 
 import os
 import re
+import time
 from functools import wraps
 
 import httpx
@@ -296,8 +297,6 @@ def _facts(book: str, position: dict):
         return None, _refused("live_off" if book == contract.LIVE else "off")
     facts = (answer.get("positions") or [None])[0] if outcome == "ok" else None
     if facts is None:
-        import time
-
         known = sender.instrument(position["exchange"], position["symbol"], int(time.time() * 1000))
         return None, _refused("unsized" if known else "contract")
     held = facts.get("held") or 0
