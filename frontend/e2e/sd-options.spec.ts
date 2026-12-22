@@ -1031,9 +1031,19 @@ for (const viewport of [
       await expect(page.locator('[data-feed="live"]').first()).toBeVisible()
       await expect(page.locator('[data-board-row]')).toHaveCount(BOARD.length)
       // Monday measures from Friday's close: the session is named, never called yesterday.
-      await expect(page.locator('[data-buildup-record="ok"]')).toHaveText(
-        "OI change is since the last session's record (Fri 13 Nov, 15:50). Upstox sends OI in steps, not with every trade."
-      )
+      await expect(page.locator('[data-buildup-record="ok"]')).toHaveText('OI change since Fri 13 Nov, 15:50')
+      // v0.26.0: the rest is behind the info button, so the list starts high on the screen.
+      const meaning = page.getByRole('button', { name: 'What the states mean' })
+      if (viewport.width < viewport.height) {
+        const first = (await page.locator('[data-board-row]').first().boundingBox()) as DOMRect
+        expect(first.y, 'the first row is in the upper third of the screen').toBeLessThan(viewport.height / 3)
+      }
+      await meaning.tap()
+      const help = page.getByRole('list', { name: 'What the states mean' })
+      await expect(help).toContainText('Upstox sends OI in steps, not with every trade.')
+      await expect(help).toContainText('never while a finger is on it')
+      await meaning.tap()
+      await expect(help).toHaveCount(0)
       for (const state of ['long_buildup', 'short_buildup', 'short_covering', 'long_unwinding']) {
         const tag = page.locator(`[data-board-row] [data-buildup="${state}"]`).first()
         await expect(tag).toBeVisible()
