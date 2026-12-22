@@ -2,6 +2,8 @@ import json
 import re
 from pathlib import Path
 
+import pytest  # SUDARSHAN M0.2
+
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = [ROOT / "scripts" / "check.sh", ROOT / ".claude" / "hooks" / "on-stop.sh"]
 
@@ -41,7 +43,10 @@ def test_every_hook_is_one_command_line():
     # up on the Windows PATH, where C:\Windows\System32\bash.exe (the WSL
     # launcher) comes before Git Bash, so the hook never runs. A command line
     # runs in Git Bash, as Claude Code requires on Windows.
-    settings = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    path = ROOT / ".claude" / "settings.json"
+    if not path.exists():  # SUDARSHAN M0.2: the owner has not taken upstream's hooks and deny rules
+        pytest.skip("this repository carries no .claude/settings.json")
+    settings = json.loads(path.read_text(encoding="utf-8"))
     hooks = [
         hook
         for groups in settings.get("hooks", {}).values()
