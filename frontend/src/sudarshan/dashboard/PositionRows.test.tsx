@@ -1,6 +1,7 @@
 /**
- * The P&L card's position rows (M3.3, D4; decision 4: five rows, no actions): the order, the cap
- * of five, a row no tick has moved yet, Buy and Sell said in words, and a family member's mask.
+ * The P&L card's position rows (M3.3, D4; decision 4: five rows): the order, the cap of five, a
+ * row no tick has moved yet, Buy and Sell said in words, and a family member's mask. The owner's
+ * rows, which open each position's own sheet (v0.26.0), are in pages/Dashboard.position.test.tsx.
  */
 import { describe, expect, it } from 'vitest'
 import { render, screen, within } from '@/test/test-utils'
@@ -23,7 +24,8 @@ describe('the position rows', () => {
       'href',
       '/positions'
     )
-    expect(screen.queryByRole('button')).toBeNull() // Exit, Add and Exit all stay on Positions
+    // Without the owner's sheet (a family member's card) no row acts on its position.
+    expect(screen.queryByRole('button')).toBeNull()
     expect(within(list).getAllByRole('link')).toHaveLength(5) // each contract to its chart
     expect(within(list).getAllByRole('link')[0]).toHaveAttribute('title', 'Open the chart for A')
   })

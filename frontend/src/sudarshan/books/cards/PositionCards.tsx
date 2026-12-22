@@ -3,6 +3,7 @@ import { CandlestickChart, LogOut, OctagonX, Plus, RefreshCw, TriangleAlert } fr
 import { memo, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { PlaceOrderDialog } from '@/components/trading/PlaceOrderDialog'
+import { chartHref } from '@/lib/trading/chartLink'
 import { cn } from '@/lib/utils'
 import { AccessNotice } from '@/sudarshan/AccessNotice'
 import { usePriceAccess, useReadWhenReady } from '@/sudarshan/access'
@@ -27,7 +28,8 @@ import {
   useSentTold,
 } from '@/sudarshan/books/sent'
 import { istTime } from '@/sudarshan/books/time'
-import { SymbolChartLink } from '@/sudarshan/chart/SymbolChartLink'
+import { chartPath } from '@/sudarshan/chart/prefs'
+import { usePhoneLayout } from '@/sudarshan/chart/usePhoneLayout'
 import { directionOf, formatRupees } from '@/sudarshan/dashboard/format'
 import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
 import type { FeedLine, MarketOpen } from '@/sudarshan/dashboard/live'
@@ -97,7 +99,7 @@ import {
 import { ReadOnlyPositions, type ReadOnlyPositionsProps } from './ReadOnlyPositions'
 // SUDARSHAN M6.9 (N14.4): what an exit and Exit all leave behind, in their questions.
 import { type ExitAllWords, exitAllWords, exitStays } from './stays'
-import { useBookOverlay } from './useBookOverlay'
+import { type BookOverlay, useBookOverlay } from './useBookOverlay'
 import { bookRow, type PricedRow, useFramePrices } from './useFramePrices'
 import { useHeld, useLatest } from './useLatest'
 
@@ -141,7 +143,11 @@ export interface PositionCardsProps {
 }
 
 /** A position's place in the address: one per instrument and product. */
-export function positionId(position: Pick<Position, 'exchange' | 'symbol' | 'product'>): string {
+export function positionId(position: {
+  exchange: string
+  symbol: string
+  product: string
+}): string {
   return `${position.exchange}:${position.symbol}:${position.product}`
 }
 
@@ -341,7 +347,7 @@ function useContract(apiKey: string | null, symbol: string, exchange: string) {
   })
 }
 
-function feedRowOf(row: PricedRow<Position>): FeedRow {
+export function feedRowOf(row: PricedRow<Position>): FeedRow {
   return {
     exchange: row.item.exchange,
     ltp: row.ltp ?? undefined,
@@ -428,19 +434,6 @@ const PositionBoard = memo(function PositionBoard({
   const figuresStale = (line.kind === 'delayed' || line.kind === 'connecting') && line.stale
   const target =
     overlay?.row != null ? (rows.find((row) => positionId(row.item) === overlay.row) ?? null) : null
-  const targetOpen = target !== null && quantityOf(target.item) !== 0
-
-  // Something open over a position the book no longer has (a mode switch, a
-  // stale link), or an exit for one already closed, is closed once the book is known.
-  const orphan =
-    overlay !== null &&
-    !loading &&
-    (overlay.act === 'exitall' || overlay.act === 'killswitch'
-      ? false
-      : target === null || ((overlay.act === 'exit' || overlay.act === 'add') && !targetOpen))
-  useEffect(() => {
-    if (orphan) close()
-  }, [orphan, close])
 
   let content: ReactNode
   if (access.state !== 'ready') {
@@ -553,22 +546,12 @@ const PositionBoard = memo(function PositionBoard({
     if (askingAll && !sandbox) void onRefresh()
   }, [askingAll, sandbox, onRefresh])
 
-  const exiting = overlay?.act === 'exit' && targetOpen ? target : null
-  const exitShown = useHeld(exiting)
-  const exitName = exitShown ? describe(exitShown.item.symbol, exitShown.item.exchange).title : ''
-  const exitEarlier = exitWarning(
-    exitShown ? exitMark(marks, sandbox, positionId(exitShown.item)) : undefined
-  )
   // Exit all after an exit whose time ran out unseen says so, with the latest.
   const allEarlier = exitWarning(
     exits
       .filter((mark) => mark.expired && held.some((row) => positionId(row.item) === mark.id))
       .sort((a, b) => b.sentAt - a.sentAt)[0]
   )
-  // N14.4: what each question leaves behind, from the books as read (nothing while unread).
-  const exitStaysText = exitShown
-    ? exitStays(coverFor(cover, exitShown.item), exitShown.item)
-    : null
   // Review L3: Exit all that would close nothing, worked out only while its question is open.
   const nothingToClose =
     askingAll &&
@@ -600,10 +583,123 @@ const PositionBoard = memo(function PositionBoard({
       />
       {content}
 
+      <PositionSheets
+        overlay={overlay}
+        swap={swap}
+        close={close}
+        target={target}
+        loading={loading}
+        stale={target !== null && stale(feedRowOf(target))}
+        line={line}
+        now={now}
+        apiKey={apiKey}
+        cover={cover}
+        onExit={onExit}
+      />
+
+      <Confirm
+        open={askingAll}
+        title="Exit all positions?"
+        description={
+          <ExitAllQuestion
+            earlier={allEarlier}
+            held={held.map((row) => row.item)}
+            cover={allCover}
+            orders={asked.orders}
+            sandbox={sandbox}
+          />
+        }
+        // Review L3: in Live, with every position kept open by an order working to close it, Exit
+        // all would close nothing; it is not offered, and the other answer only closes the question.
+        cancelLabel={nothingToClose ? 'Close' : undefined}
+        confirmDisabled={nothingToClose}
+        confirmLabel="Exit all"
+        onConfirm={() => {
+          const first = marksOf(sentMarksNow(), 'exit', sandbox).find(isHeld)
+          if (first) return void showToast.warning(heldWhy(first), 'positions')
+          void sendHeld(
+            'exit',
+            sandbox,
+            held.map((row) => exitTarget(row.item)),
+            () => onExitAll()
+          )
+        }}
+        onClose={close}
+      />
+    </div>
+  )
+})
+
+/**
+ * One position's sheet and the steps taken from it: Exit's question, which makes the caller's own
+ * close-position call, and Add's ticket. One set for every screen that lists positions (the cards
+ * here and, from v0.26.0, the dashboard's rows, M3.3), over the caller's `useBookOverlay`, so Back
+ * closes what is open before it leaves the page.
+ *
+ * Something open over a position the book no longer has (a mode switch, a stale link), or an exit
+ * for one already closed, is closed once the book is known.
+ */
+export function PositionSheets({
+  overlay,
+  swap,
+  close,
+  target,
+  loading,
+  stale,
+  line,
+  now,
+  apiKey,
+  cover,
+  onExit,
+}: {
+  /** What the page has open; the whole book's own questions (Exit all, the kill switch) are its. */
+  overlay: BookOverlay | null
+  swap: (next: BookOverlay) => void
+  close: () => void
+  /** The position the overlay names, priced as the page shows it; null when the book has none. */
+  target: PricedRow<BookPosition> | null
+  /** The book is not known yet: nothing is closed for a position it does not show. */
+  loading: boolean
+  /** The target's price should be moving and is not. */
+  stale: boolean
+  line: FeedLine
+  now: number
+  apiKey: string | null
+  /** M5.20: the working orders behind the position, for Stop, Target and Exit part. */
+  cover: PositionCover
+  /** The page's close-position call. */
+  onExit: (position: Position) => unknown
+}) {
+  const sandbox = useSandbox()
+  const marks = useSentMarks()
+  const targetOpen = target !== null && quantityOf(target.item) !== 0
+  const orphan =
+    overlay !== null &&
+    !loading &&
+    (overlay.act === 'exitall' || overlay.act === 'killswitch'
+      ? false
+      : target === null || ((overlay.act === 'exit' || overlay.act === 'add') && !targetOpen))
+  useEffect(() => {
+    if (orphan) close()
+  }, [orphan, close])
+
+  const exiting = overlay?.act === 'exit' && targetOpen ? target : null
+  const exitShown = useHeld(exiting)
+  const exitName = exitShown ? describe(exitShown.item.symbol, exitShown.item.exchange).title : ''
+  const exitEarlier = exitWarning(
+    exitShown ? exitMark(marks, sandbox, positionId(exitShown.item)) : undefined
+  )
+  // N14.4: what the exit leaves behind, from the books as read (nothing while unread).
+  const exitStaysText = exitShown
+    ? exitStays(coverFor(cover, exitShown.item), exitShown.item)
+    : null
+
+  return (
+    <>
       {overlay?.act === 'sheet' && target && (
         <PositionSheet
           row={target}
-          stale={stale(feedRowOf(target))}
+          stale={stale}
           line={line}
           now={now}
           apiKey={apiKey}
@@ -645,42 +741,12 @@ const PositionBoard = memo(function PositionBoard({
         onClose={close}
       />
 
-      <Confirm
-        open={askingAll}
-        title="Exit all positions?"
-        description={
-          <ExitAllQuestion
-            earlier={allEarlier}
-            held={held.map((row) => row.item)}
-            cover={allCover}
-            orders={asked.orders}
-            sandbox={sandbox}
-          />
-        }
-        // Review L3: in Live, with every position kept open by an order working to close it, Exit
-        // all would close nothing; it is not offered, and the other answer only closes the question.
-        cancelLabel={nothingToClose ? 'Close' : undefined}
-        confirmDisabled={nothingToClose}
-        confirmLabel="Exit all"
-        onConfirm={() => {
-          const first = marksOf(sentMarksNow(), 'exit', sandbox).find(isHeld)
-          if (first) return void showToast.warning(heldWhy(first), 'positions')
-          void sendHeld(
-            'exit',
-            sandbox,
-            held.map((row) => exitTarget(row.item)),
-            () => onExitAll()
-          )
-        }}
-        onClose={close}
-      />
-
       {overlay?.act === 'add' && targetOpen && target && (
         <AddTicket position={target.item} apiKey={apiKey} onClose={close} />
       )}
-    </div>
+    </>
   )
-})
+}
 
 /**
  * The total card's actions in a row at its top right. They leave the label beside them 2rem at
@@ -987,6 +1053,7 @@ function PositionSheet({
   const named = describe(symbol, exchange)
   const quantity = quantityOf(position)
   const side = sideOf(quantity)
+  const phone = usePhoneLayout()
   const contract = useContract(side ? apiKey : null, symbol, exchange)
   // Booked and open apart only when they add up to the P&L at the top (see splitAddsUp).
   const split = splitAddsUp(position)
@@ -1106,10 +1173,15 @@ function PositionSheet({
           </p>
         )}
 
-        <SymbolChartLink symbol={symbol} exchange={exchange} className={cn(OUTLINED, 'w-full')}>
+        {/* v0.26.0: over the dashboard on a wide screen the chart is the terminal's, as its rows' was. */}
+        <Link
+          to={phone ? chartPath(symbol, exchange) : chartHref(symbol, exchange)}
+          aria-label={`Open the chart for ${symbol} on ${exchange}`}
+          className={cn(OUTLINED, 'w-full')}
+        >
           <CandlestickChart aria-hidden="true" className="size-5" />
           Chart
-        </SymbolChartLink>
+        </Link>
 
         <Details
           rows={[
@@ -1278,9 +1350,41 @@ function exitSentence(position: Position, sandbox: boolean): string {
 }
 
 /**
+ * A page's books told to the exit hold (M6.9): every positions book it reads, so an exit's hold
+ * ends when the position is seen closed, and the order book for an exit waiting on its own order
+ * (exitOrders.ts). The Positions page's side, the chart's, and the dashboard's (v0.26.0).
+ */
+export function useExitBook({
+  positions,
+  bookAt,
+  loading,
+  apiKey,
+}: {
+  positions: Position[]
+  /** When the shown book was asked for. */
+  bookAt: number | null
+  loading: boolean
+  apiKey: string | null
+}): void {
+  const sandbox = useSandbox()
+  // Each book read tells the exits sent in the book it was read from (a mode
+  // switch alone changes nothing until the other book has been read).
+  const bookMode = useRef({ at: bookAt, sandbox })
+  useEffect(() => {
+    if (bookMode.current.at !== bookAt) bookMode.current = { at: bookAt, sandbox }
+    if (loading || bookAt === null) return
+    noteExitBook(
+      bookMode.current.sandbox,
+      positions.map((position) => ({ id: positionId(position), quantity: quantityOf(position) })),
+      bookAt
+    )
+  }, [positions, bookAt, loading, sandbox])
+  useExitOrderReads(sandbox, apiKey)
+}
+
+/**
  * The Positions page's side of the exit hold (M6.9), on a phone and on a wide
- * screen alike: every book the page reads is told to the hold, an exit waiting
- * on its own order has the order book read for it (exitOrders.ts), and the
+ * screen alike: every book the page reads is told to the hold (`useExitBook`), and the
  * wide table's Close and Close All are held as the phone's Exit is (a phone
  * turned on its side shows the table). A tap on a held one sends nothing and
  * says why; Close offered again after an earlier exit's time ran out asks
@@ -1331,19 +1435,7 @@ export function usePositionExits({
   // The position Close asks about first, by its place: the book can change under the dialog.
   const [asking, setAsking] = useState<string | null>(null)
 
-  // Each book read tells the exits sent in the book it was read from (a mode
-  // switch alone changes nothing until the other book has been read).
-  const bookMode = useRef({ at: bookAt, sandbox })
-  useEffect(() => {
-    if (bookMode.current.at !== bookAt) bookMode.current = { at: bookAt, sandbox }
-    if (loading || bookAt === null) return
-    noteExitBook(
-      bookMode.current.sandbox,
-      positions.map((position) => ({ id: positionId(position), quantity: quantityOf(position) })),
-      bookAt
-    )
-  }, [positions, bookAt, loading, sandbox])
-  useExitOrderReads(sandbox, apiKey)
+  useExitBook({ positions, bookAt, loading, apiKey })
 
   const refuse = (mark: SentMark) => showToast.warning(heldWhy(mark), 'positions')
   const send = (position: Position) =>
