@@ -1,7 +1,8 @@
 /**
  * The GTT tab under a host that can refuse: the trading dock passes its
  * replay lock, and neither a cancel nor a modify may reach the broker while
- * it says no. The order book page passes nothing and is unchanged.
+ * it says no. The order book page passes nothing and is unchanged. Also the
+ * empty book, whose line must stay on screen at a phone's width.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -183,5 +184,21 @@ describe('GttTab toasts in a trader words', () => {
     for (const [text] of vi.mocked(showToast.error).mock.calls) {
       expect(text).not.toMatch(/triggerprice|UDAPI/)
     }
+  })
+})
+
+describe('GttTab with an empty book', () => {
+  beforeEach(() => {
+    getGttOrderbook.mockReset()
+    getGttOrderbook.mockResolvedValue({ status: 'success', data: [] } as never)
+  })
+
+  it('says the book is empty outside the table, which scrolls sideways on a phone', async () => {
+    render(<GttTab />)
+    const empty = await screen.findByText('No GTT orders')
+    // Inside the twelve-column table the line is centred across its full
+    // width and starts past the right edge of a 390 screen.
+    expect(empty.closest('table')).toBeNull()
+    expect(empty.closest('.overflow-x-auto')).toBeNull()
   })
 })

@@ -143,6 +143,14 @@ def _delta_book(request, qty):
     return {"success": True, "result": rows}
 
 
+def _coindcx_book(request, qty):
+    if "/exchange/v1/users/balances" in str(request.url):
+        return []
+    if qty is None:
+        return []
+    return [{"id": "pos-1", "pair": "B-BTC_USDT", "active_pos": qty}]
+
+
 class _Limiter:
     def acquire(self, *args, **kwargs):
         return None
@@ -231,6 +239,20 @@ SPECS = {
         },
         error={"status": "ERROR", "message": "Session expired"},
         patches={"rate_limited_request": _plain_request},
+    ),
+    "coindcx": Spec(
+        path="/exchange/v1/",
+        fail_path="/exchange/v1/derivatives/futures/positions",
+        symbol="BTCUSDFUT",
+        br_symbol="B-BTC_USDT",
+        exchange="CRYPTO",
+        book=_coindcx_book,
+        error={"message": "Invalid credentials", "status": "error", "code": 401},
+        patches={
+            "resolve_instrument": lambda symbol, exchange: SimpleNamespace(
+                instrumenttype="PERPFUT", brsymbol="B-BTC_USDT"
+            )
+        },
     ),
     "deltaexchange": Spec(
         path="/v2/",
@@ -646,7 +668,7 @@ SPECS = {
 SPECS["dhan_sandbox"] = SPECS["dhan"]
 
 # Plugins whose book builder needs the request (several calls to one path).
-REQUEST_AWARE = {"groww", "indmoney", "deltaexchange"}
+REQUEST_AWARE = {"coindcx", "groww", "indmoney", "deltaexchange"}
 
 
 def test_every_broker_plugin_is_covered():
@@ -1090,7 +1112,8 @@ def test_indmoney_derivative_order_refuses_on_a_failed_derivative_query(harness)
 
 def test_indmoney_book_with_a_failed_derivative_query_is_cached(harness):
     """An account without F&O reads its book once per second, as before, instead of
-    paying for all four queries on every equity smart order."""
+    paying for all six queries (equity, derivative and commodity) on every
+    equity smart order."""
     h = harness("indmoney", "held")
     h.serve(_indmoney_derivative_queries_fail)
 
@@ -1099,7 +1122,7 @@ def test_indmoney_book_with_a_failed_derivative_query_is_cached(harness):
         assert data["status"] == "success"
 
     assert h.orders == []
-    assert len(h.position_reads()) == 4, "one read of the four queries, then the cached book"
+    assert len(h.position_reads()) == 6, "one read of the six queries, then the cached book"
 
     # A derivative order in the same second is still refused from that book.
     h.spec = replace(SPECS["indmoney"], exchange="NFO")

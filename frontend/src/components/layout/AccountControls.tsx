@@ -22,6 +22,65 @@ import { logoutWords } from '@/sudarshan/signout' // SUDARSHAN: review L6
 import { showToast } from '@/utils/toast'
 
 /**
+ * The Live and Analyze switch with its toasts. The header and the phone menu
+ * both run this one copy, so switching mode means the same thing wherever the
+ * trader does it. SUDARSHAN is light only, so there is no light or dark toggle.
+ */
+function useModeControls() {
+  const { appMode, toggleAppMode, isTogglingMode } = useThemeStore()
+
+  const handleModeToggle = async () => {
+    const result = await toggleAppMode()
+    if (result.success) {
+      const newMode = useThemeStore.getState().appMode
+      showToast.success(`Switched to ${newMode === 'live' ? 'Live' : 'Analyze'} mode`)
+
+      // Show warning toast when enabling analyzer mode (like old UI)
+      if (newMode === 'analyzer') {
+        setTimeout(() => {
+          showToast.warning('Analyzer (Sandbox) mode is for testing purposes only', undefined, {
+            duration: 10000,
+          })
+        }, 2000)
+      }
+    } else {
+      showToast.error(result.message || 'Failed to toggle mode')
+    }
+  }
+
+  return {
+    appMode,
+    isTogglingMode,
+    handleModeToggle,
+    modeSwitchLabel: `Switch to ${appMode === 'live' ? 'Analyze' : 'Live'} mode`,
+  }
+}
+
+// The mode word on the pages that draw their own band (the playground, Historify, the Flow
+// editor), which import this one class and add only their own size, so every plate in the app
+// reads the same. SUDARSHAN: the LIVE chip's colours, and Analyze's through the .analyzer class
+// (modeChip.ts holds the header's own chips).
+export const MODE_PLATE =
+  'inline-flex shrink-0 items-center rounded-md border border-[color:var(--live-border)] bg-[color:var(--live-tint)] text-xs leading-4 font-semibold whitespace-nowrap text-[color:var(--live-ink)] [.analyzer_&]:border-[color:var(--sandbox-border)] [.analyzer_&]:bg-[color:var(--sandbox-tint)] [.analyzer_&]:text-[color:var(--sandbox-ink)]'
+
+function ModeGlyph({
+  toggling,
+  live,
+  className,
+}: {
+  toggling: boolean
+  live: boolean
+  className: string
+}) {
+  if (toggling) {
+    return (
+      <div className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+    )
+  }
+  return live ? <Zap className={className} /> : <BarChart3 className={className} />
+}
+
+/**
  * The account end of the app's header: the broker, which mode the platform is
  * in, the switch between Live and Analyze, and the profile menu. There is no
  * light or dark switch: SUDARSHAN is light only.
@@ -39,7 +98,7 @@ import { showToast } from '@/utils/toast'
 export function AccountControls({ variant = 'navbar' }: { variant?: 'navbar' | 'toolbar' }) {
   const navigate = useNavigate()
   const [showLogoutDialog, setShowLogoutDialog] = useState(false)
-  const { appMode, toggleAppMode, isTogglingMode } = useThemeStore()
+  const { appMode, isTogglingMode, handleModeToggle, modeSwitchLabel } = useModeControls()
   const { user, logout } = useAuthStore()
   const toolbar = variant === 'toolbar'
 
@@ -58,25 +117,6 @@ export function AccountControls({ variant = 'navbar' }: { variant?: 'navbar' | '
     } catch {
       logout()
       navigate('/login')
-    }
-  }
-
-  const handleModeToggle = async () => {
-    const result = await toggleAppMode()
-    if (result.success) {
-      const newMode = useThemeStore.getState().appMode
-      showToast.success(`Switched to ${newMode === 'live' ? 'Live' : 'Analyze'} mode`)
-
-      // Show warning toast when enabling analyzer mode (like old UI)
-      if (newMode === 'analyzer') {
-        setTimeout(() => {
-          showToast.warning('Analyzer (Sandbox) mode is for testing purposes only', undefined, {
-            duration: 10000,
-          })
-        }, 2000)
-      }
-    } else {
-      showToast.error(result.message || 'Failed to toggle mode')
     }
   }
 
@@ -145,16 +185,10 @@ export function AccountControls({ variant = 'navbar' }: { variant?: 'navbar' | '
         className={iconButton}
         onClick={handleModeToggle}
         disabled={isTogglingMode}
-        title={`Switch to ${appMode === 'live' ? 'Analyze' : 'Live'} mode`}
-        aria-label={`Switch to ${appMode === 'live' ? 'Analyze' : 'Live'} mode`}
+        title={modeSwitchLabel}
+        aria-label={modeSwitchLabel}
       >
-        {isTogglingMode ? (
-          <div className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
-        ) : appMode === 'live' ? (
-          <Zap className={glyph} />
-        ) : (
-          <BarChart3 className={glyph} />
-        )}
+        <ModeGlyph toggling={isTogglingMode} live={appMode === 'live'} className={glyph} />
       </Button>
 
       {/* Profile Dropdown */}
@@ -229,5 +263,30 @@ export function AccountControls({ variant = 'navbar' }: { variant?: 'navbar' | '
         onConfirm={handleLogout}
       />
     </>
+  )
+}
+
+/**
+ * The mode switch as a row of upstream's phone menu (NavMenuSheet), with the broker beside it.
+ * SUDARSHAN's app bar keeps the switch itself at every width and its own menu sheet has no such
+ * row, so nothing draws this today; it runs the same handlers as `AccountControls`.
+ */
+export function AccountModeActions({ className }: { className?: string }) {
+  const user = useAuthStore((state) => state.user)
+  const { appMode, isTogglingMode, handleModeToggle, modeSwitchLabel } = useModeControls()
+
+  return (
+    <div className={cn('flex items-center gap-2 pr-3', className)}>
+      <button
+        type="button"
+        className="flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-lg px-3 text-left text-sm touch-manipulation hover:bg-muted active:bg-muted disabled:pointer-events-none disabled:opacity-50"
+        onClick={handleModeToggle}
+        disabled={isTogglingMode}
+      >
+        <ModeGlyph toggling={isTogglingMode} live={appMode === 'live'} className="size-5" />
+        {modeSwitchLabel}
+      </button>
+      {user?.broker && <Badge variant="outline">{user.broker}</Badge>}
+    </div>
   )
 }

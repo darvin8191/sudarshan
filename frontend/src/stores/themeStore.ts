@@ -6,23 +6,39 @@ import { persist } from 'zustand/middleware'
  * branch on it, but it is always 'light': a persisted 'dark' is read back as
  * light, setMode('dark') and toggleMode() do nothing, and nothing in this store
  * puts the `.dark` class on <html>. The accent is fixed the same way: `color`
- * stays 'zinc', upstream's no-override value, and the brand is set in CSS.
+ * stays 'magenta', upstream's no-override value, and the brand is set in CSS.
+ * The navigation is SUDARSHAN's own app bar and bottom bar, so `nav` is always
+ * 'top' and the side rail is never drawn (components/layout/AppChrome.tsx).
  */
 export type ThemeMode = 'light' | 'dark'
 export type AppMode = 'live' | 'analyzer'
-export type ThemeColor =
-  | 'zinc'
-  | 'slate'
-  | 'stone'
-  | 'gray'
-  | 'neutral'
-  | 'red'
-  | 'rose'
-  | 'orange'
-  | 'green'
-  | 'blue'
-  | 'yellow'
-  | 'violet'
+/** The Live accent. Green, blue and orange are not offered: they mean profit, buy and sell. */
+export type ThemeColor = 'magenta' | 'violet' | 'ink'
+/** Where the app's navigation sits: the side rail, or the classic top bar. */
+export type NavStyle = 'rail' | 'top'
+
+const NEUTRAL_ACCENTS = new Set(['zinc', 'slate', 'gray', 'neutral', 'stone', 'ink'])
+
+/**
+ * An accent saved from the earlier eight swatches, mapped to the three offered
+ * now: violet stays Violet, the greys become Ink, and every other value,
+ * including an unreadable one, becomes the default Magenta.
+ */
+export function migrateAccent(saved: unknown): ThemeColor {
+  if (saved === 'violet') return 'violet'
+  if (typeof saved === 'string' && NEUTRAL_ACCENTS.has(saved)) return 'ink'
+  return 'magenta'
+}
+
+/** Brings a theme saved by an earlier version to this one, keeping every other field. */
+export function migrateThemeState(persisted: unknown, _version: number): unknown {
+  const saved = (persisted ?? {}) as Record<string, unknown>
+  return {
+    ...saved,
+    color: migrateAccent(saved.color),
+    nav: saved.nav === 'top' ? 'top' : 'rail',
+  }
+}
 
 // Event emitter for mode changes
 type ModeChangeCallback = (newMode: AppMode) => void
@@ -39,7 +55,7 @@ const notifyModeChange = (newMode: AppMode) => {
   modeChangeListeners.forEach((cb) => cb(newMode))
 }
 
-/** The mode classes on <html>: `analyzer` or none. Never `dark`. */
+/** SUDARSHAN: the mode classes on <html>: `analyzer` or none. Never `dark`. */
 const applyModeClasses = (appMode: AppMode) => {
   if (typeof document === 'undefined') return
   const root = document.documentElement
@@ -51,10 +67,18 @@ interface ThemeStore {
   mode: ThemeMode
   color: ThemeColor
   appMode: AppMode
+  nav: NavStyle
+  /**
+   * The side rail folded (false) or open (true), as the trader last left it.
+   * Null until they press its toggle, so the rail follows the screen width.
+   */
+  railExpanded: boolean | null
   isTogglingMode: boolean
 
   setMode: (mode: ThemeMode) => void
   setColor: (color: ThemeColor) => void
+  setNav: (nav: NavStyle) => void
+  setRailExpanded: (expanded: boolean) => void
   setAppMode: (appMode: AppMode) => void
   toggleMode: () => void
   toggleAppMode: () => Promise<{ success: boolean; message?: string }>
@@ -65,24 +89,35 @@ export const useThemeStore = create<ThemeStore>()(
   persist(
     (set, get) => ({
       mode: 'light',
-      color: 'zinc',
+      color: 'magenta',
       appMode: 'live',
+      nav: 'top', // SUDARSHAN: its own app bar, never the side rail
+      railExpanded: null,
       isTogglingMode: false,
 
       setMode: (mode) => {
-        // Light only: 'dark' is refused.
+        // SUDARSHAN: light only, 'dark' is refused.
         if (mode !== 'light') return
         set({ mode })
       },
 
       setColor: () => {
-        // One accent, the brand (src/sudarshan/theme.css). Kept so upstream callers compile.
+        // SUDARSHAN: one accent, the brand (src/sudarshan/theme.css). Kept so upstream callers compile.
       },
+
+      setNav: () => {
+        // SUDARSHAN: one navigation, its own app bar. Kept so upstream callers compile.
+      },
+
+      // Kept here rather than in the frame, because the frame is drawn anew on
+      // every reload and by each page that draws its own (the agent, Historify
+      // charts), so a fold kept in the frame would be lost each time.
+      setRailExpanded: (railExpanded) => set({ railExpanded }),
 
       setAppMode: (appMode) => {
         const previousMode = get().appMode
         set({ appMode })
-        // Analyze mode is the light page with a violet accent and a banner, all
+        // SUDARSHAN: Analyze mode is the light page with a violet accent and a banner, all
         // hung off the `analyzer` class (src/sudarshan/theme.css).
         applyModeClasses(appMode)
         // Notify listeners if mode changed
@@ -92,7 +127,7 @@ export const useThemeStore = create<ThemeStore>()(
       },
 
       toggleMode: () => {
-        // Light only: there is nothing to toggle to. Kept so upstream callers compile.
+        // SUDARSHAN: light only, nothing to toggle to. Kept so upstream callers compile.
       },
 
       // Toggle app mode via backend API
@@ -105,6 +140,14 @@ export const useThemeStore = create<ThemeStore>()(
           const csrfResponse = await fetch('/auth/csrf-token', {
             credentials: 'include',
           })
+          // Without a token the switch would be refused for a reason the
+          // trader cannot see, so stop here with one they can act on.
+          if (!csrfResponse.ok) {
+            return {
+              success: false,
+              message: 'Could not switch mode. Refresh the page and try again.',
+            }
+          }
           const csrfData = await csrfResponse.json()
 
           const response = await fetch('/auth/analyzer-toggle', {
@@ -159,18 +202,23 @@ export const useThemeStore = create<ThemeStore>()(
     }),
     {
       name: 'openalgo-theme',
+      version: 1,
+      migrate: migrateThemeState,
       partialize: (state) => ({
         mode: state.mode,
         color: state.color,
         appMode: state.appMode, // Persist appMode for visual continuity across logout
+        nav: state.nav,
+        railExpanded: state.railExpanded,
       }),
-      // A 'dark' or an accent saved by an earlier build is read back as light
-      // with the brand accent.
+      // SUDARSHAN: a 'dark', an accent or a side rail saved by an earlier build is read back as
+      // light with the brand accent and the app bar.
       merge: (persisted, current) => ({
         ...current,
         ...(persisted as Partial<ThemeStore> | undefined),
         mode: 'light',
-        color: 'zinc',
+        color: 'magenta',
+        nav: 'top',
       }),
       onRehydrateStorage: () => (state) => {
         // Apply theme on rehydration

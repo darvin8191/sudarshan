@@ -22,18 +22,19 @@
    -----------------------------------------------------------------------------
    White cards and a white app bar on a cool grey page, ink text, and the two
    colours of the icon: Mor (peacock) for everything a trader acts on and gold
-   for decoration and "new". Written in oklch() like upstream's live shadcn
-   tokens: complete colours, used as var(--x) and through Tailwind's @theme
-   mapping. The four upstream trading tokens (--profit --loss --buy --sell) are
-   HSL channel triplets in upstream and stay triplets here, for
-   hsl(var(--profit)). Each value is the spec hex exactly (given after it);
+   for decoration and "new". Written in oklch() like upstream's tokens: complete
+   colours, used as var(--x) and through Tailwind's @theme mapping. Since
+   OpenAlgo 2.0.4.4 that is true of --profit, --loss, --buy and --sell as well
+   (they were HSL channel triplets), so hsl(var(--profit)) is no colour any more
+   anywhere. Each value is the spec hex exactly (given after it);
    text tokens state their contrast on the #F4F6F8 page, which is lower than on
    a white card, and all clear 4.5:1. theme.test.ts holds every one of them to
    it, and checks the chip and tint pairs as well.
 
    Every property upstream's dark `.analyzer` block sets is restated here, so
    that block never leaks into a page: at equal specificity this file is later
-   and wins. Analyze mode's own accent comes after, in its own block.
+   and wins (theme.test.ts reads both files and fails on one that is missing).
+   Analyze mode's own accent comes after, in its own block.
    ----------------------------------------------------------------------------- */
 :root {
   /* Type (M1.10; faces in fonts.css). Barlow for every piece of UI and body
@@ -46,6 +47,8 @@
     'Khand', 'Barlow', 'Noto Sans Devanagari', 'Noto Sans Gujarati', ui-sans-serif, system-ui,
     sans-serif;
   --font-wordmark: 'Tiro Devanagari Sanskrit', 'Noto Serif Devanagari', serif;
+  /* Code, keys and logs only: figures are Barlow's tabular set (see "Code" below). */
+  --font-code: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
   /* Surfaces and lines */
   --bg-canvas: oklch(0.972 0.003 247.9); /* #F4F6F8 page, under the white cards */
@@ -74,9 +77,8 @@
   --up-tint: oklch(0.957 0.02 162.9); /* #E6F5ED up chips; up on it 4.81:1 */
   --down: oklch(0.534 0.19 24.9); /* #C3282E 5.29:1 loss, down, REJECTED */
   --down-tint: oklch(0.954 0.019 13.4); /* #FCEBEC down chips; down on it 4.98:1 */
-  /* BUY and SELL as complete colours, for fills and text: hsl(var(--buy)) is
-     banned in this app (tokens.test.ts), and --buy and --sell below stay the
-     HSL triplets upstream writes. theme.test.ts keeps each pair the same. */
+  /* BUY and SELL, for fills and text. --buy and --sell below are the same two
+     colours under upstream's names (triplets until OpenAlgo 2.0.4.4). */
   --buy-solid: oklch(0.5206 0.1695 257.86); /* #1C65C8 5.18:1 BUY, LONG; white on it 5.61:1 */
   --sell-solid: oklch(0.56 0.2 31.9); /* #D02F14 4.73:1 SELL, SHORT; white on it 5.12:1 */
   --profit-strong: oklch(0.455 0.1107 155); /* #05683A 6.36:1 large P&L figures */
@@ -153,15 +155,55 @@
   --sidebar-border: var(--border-subtle);
   --sidebar-ring: var(--focus-ring);
 
-  /* Upstream trading tokens, HSL channel triplets as upstream defines them. */
-  --profit: 152.6 90.6% 25.1%; /* #067A45 = --up */
-  --profit-foreground: 0 0% 100%;
-  --loss: 357.7 66% 46.1%; /* #C3282E = --down */
-  --loss-foreground: 0 0% 100%;
-  --buy: 214.5 75.4% 44.7%; /* #1C65C8 5.18:1 BUY, LONG; white on it 5.61:1 */
-  --buy-foreground: 0 0% 100%;
-  --sell: 8.6 82.5% 44.7%; /* #D02F14 4.73:1 SELL, SHORT; white on it 5.12:1 */
-  --sell-foreground: 0 0% 100%;
+  /* Upstream's trading tokens, complete colours since OpenAlgo 2.0.4.4. Named from the D
+     tokens above, so the colour-blind mode's --up and --down move them too. */
+  --profit: var(--up);
+  --profit-foreground: var(--on-fill);
+  --loss: var(--down);
+  --loss-foreground: var(--on-fill);
+  --buy: var(--buy-solid);
+  --buy-foreground: var(--on-fill);
+  --sell: var(--sell-solid);
+  --sell-foreground: var(--on-fill);
+
+  /* The roles upstream's v3 pages are drawn with (its DESIGN.md), in the D look. SUDARSHAN's
+     own screens use the D names above; these are for the pages upstream writes. */
+  --canvas: var(--bg-canvas); /* toolbar bands and side panels' ground */
+  --surface: var(--surface-card);
+  --raised: var(--surface-2); /* inputs, table heads, neutral tags, a hovered row */
+  --pressed: var(--surface-3); /* the selected row, a pressed control */
+  --overlay: var(--surface-card); /* menus, dialogs, sheets */
+  --line: var(--border-subtle);
+  --line-strong: oklch(0.837 0.016 257.2); /* #C3CAD4 a stronger divider, decorative */
+  --edge: var(--border-strong); /* the edge of a control, seen outdoors */
+  --grid: oklch(0.935 0.005 236.5); /* #E7EAEC row rules on white, the chart's grid on the page */
+  --text-2: var(--text-secondary);
+  --text-3: var(--text-tertiary);
+  /* Upstream's one primary action and its solid badges are ink; here they are the brand, as
+     every primary action is, and the violet in Analyze mode. */
+  --ink: var(--primary);
+  --on-ink: var(--primary-foreground);
+  --on-brand: oklch(1 0 0);
+  --brand-soft: var(--brand-tint);
+  --on-fill: oklch(1 0 0);
+  --warning: var(--warning-text);
+  --profit-soft: var(--up-tint);
+  --loss-soft: var(--down-tint);
+  --buy-soft: oklch(0.952 0.017 256.28); /* #E8F0FB BUY tags; --buy-solid on it 4.88:1 */
+  --sell-soft: oklch(0.958 0.018 34.3); /* #FDEDE9 SELL tags; --sell-solid on it 4.51:1 */
+  --warning-soft: var(--gold-tint);
+  /* Series with no trading meaning: the indicator lines above, which read on white. The five
+     named ones stay the chart engine's own comparison colours (index.css), so a legend and its
+     line cannot drift apart. */
+  --series-1: var(--chart-1);
+  --series-2: var(--chart-2);
+  --series-3: var(--chart-3);
+  --series-4: var(--chart-4);
+  --series-5: var(--chart-5);
+  --rule-style: solid; /* upstream dashes Analyze mode's hairlines; the banner says it here */
+  --scrim: rgb(15 26 36 / 0.5);
+  --overlay-shadow: 0 16px 40px rgb(16 24 40 / 0.16);
+  --radius: 0.625rem; /* the D radii: 10 px, cards 14, sheets 18 (index.css, @theme) */
 }
 
 /* Figures (M1.10). Barlow's tabular set swaps the ten digits and nothing else,
@@ -257,14 +299,20 @@ html {
   letter-spacing: 0;
 }
 
-/* One accent (M1.12). Upstream's picker themes ([data-theme="green"] and the
-   rest, specificity 0-2-0) collapse to the brand here at 0-3-0, so a choice
+/* One accent (M1.12). Upstream's picker themes ([data-theme="violet"] and
+   "ink", specificity 0-2-0) collapse to the brand here at 0-3-0, so a choice
    saved by an earlier build cannot recolour the app. */
 :root[data-theme]:not(.analyzer) {
+  --brand: oklch(0.437 0.079 226.4);
+  --on-brand: oklch(1 0 0);
+  --brand-soft: var(--brand-tint);
   --primary: var(--brand);
   --primary-foreground: oklch(1 0 0);
   --primary-tint: var(--brand-tint);
   --ring: var(--focus-ring);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-ring: var(--focus-ring);
 }
 
 /* Colour-blind mode (M1.13): up and down move from green and red to blue and
@@ -275,8 +323,7 @@ html[data-cvd='1'] {
   --down: var(--down-cvd);
   /* Orange on the red tint read 4.43:1 (a REJECTED chip); on its own tint 4.59:1. */
   --down-tint: var(--down-cvd-tint);
-  --profit: 214.5 75.4% 44.7%; /* #1C65C8 = --up-cvd */
-  --loss: 30.3 100% 33.7%; /* #AC5700 = --down-cvd */
+  /* --profit, --loss and their soft grounds are these, so they follow. */
 }
 
 /* -----------------------------------------------------------------------------
@@ -293,11 +340,56 @@ html[data-cvd='1'] {
   --primary-foreground: oklch(1 0 0); /* white on violet 6.65:1 */
   --primary-tint: var(--sandbox-tint);
   /* Upstream steps the terminal band and rail for a dark ground; back to the
-     light steps. Its stronger violet for the selected rail tool is kept. */
+     light steps. Its stronger fill and edge for the selected rail tool are kept,
+     in the violet. */
   --oa-band: color-mix(in oklab, var(--background) 97.5%, var(--foreground));
   --oa-rail-faint: color-mix(in oklab, var(--muted-foreground) 50%, var(--background));
   --oa-rail-elev: color-mix(in oklab, var(--foreground) 6%, transparent);
   --oa-rail-elev-2: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --oa-rail-on-bg: color-mix(in oklab, var(--primary) 20%, transparent);
+  --oa-rail-on-bd: color-mix(in oklab, var(--primary) 45%, transparent);
+  --oa-rail-acc: var(--primary);
+}
+
+/* -----------------------------------------------------------------------------
+   OpenAlgo's pages (OpenAlgo 2.0.4.4)
+   -----------------------------------------------------------------------------
+   Since its v3 look an upstream page is edge to edge panels on hairlines, its
+   root marked `data-page-flush`. In the D look that page is one white card on
+   the grey page; on a phone it takes the whole width, since it keeps its own
+   insets. The variables tell it how much of the screen the frame takes
+   (components/layout/Layout.tsx puts the header's measured height in
+   --sd-header-h): 3.5rem of title, and the room under the page.
+   ----------------------------------------------------------------------------- */
+.sd-frame {
+  --tape-h: calc(var(--sd-header-h, 4rem) - 3rem);
+  --frame-h: calc(var(--sd-header-h, 4rem) + 9.5rem + env(safe-area-inset-bottom));
+}
+@media (min-width: 48rem) {
+  .sd-frame {
+    --frame-h: calc(var(--sd-header-h, 4rem) + 5.75rem);
+  }
+}
+.sd-page > [data-page-flush] {
+  border-block: 1px solid var(--line);
+  background: var(--surface);
+}
+@media (min-width: 48rem) {
+  .sd-page > [data-page-flush] {
+    /* `clip`, not `hidden`: the corners cut what fills them, and a bar inside still sticks. */
+    overflow: clip;
+    border: 1px solid var(--line);
+    border-radius: calc(var(--radius) + 4px);
+    box-shadow: var(--shadow-card);
+  }
+}
+
+/* Code (M1.10): `font-mono` is Barlow here, for upstream sets every figure and symbol in it. What
+   is really code, a key or a log keeps the mono face. Outside any layer, so it wins over the
+   utility on the same element. */
+:is(pre, code, kbd, samp, textarea.font-mono),
+:is(pre, code) .font-mono {
+  font-family: var(--font-code);
 }
 
 @layer components {
