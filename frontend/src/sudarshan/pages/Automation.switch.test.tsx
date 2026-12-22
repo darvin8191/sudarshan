@@ -1,7 +1,8 @@
 /**
  * The Automation page's Log and its switch (M12.1, P3): the default Stop keeps the exit alert
  * (owner decision D6), Stop everything asks again, every button sends once, the phrase is asked
- * only where the server needs it, and Live says why it is not offered.
+ * only where the server needs it, and Live has its own step in front of it
+ * (Automation.live.test.tsx).
  */
 import { fireEvent, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -12,6 +13,7 @@ const api = vi.hoisted(() => ({
   setState: vi.fn(),
   setMode: vi.fn(),
   alerts: vi.fn(),
+  record: vi.fn(),
 }))
 vi.mock('@/sudarshan/automation/api', async (original) => ({
   ...(await original<typeof import('@/sudarshan/automation/api')>()),
@@ -19,6 +21,10 @@ vi.mock('@/sudarshan/automation/api', async (original) => ({
 }))
 vi.mock('@/sudarshan/journal/api', () => ({
   journalCall: vi.fn(async () => ({ enabled: false, data: null, message: 'off' })),
+}))
+vi.mock('@/sudarshan/automation/fence', async (original) => ({
+  ...(await original<typeof import('@/sudarshan/automation/fence')>()),
+  fenceState: vi.fn(async () => 'up' as const),
 }))
 const socket = vi.hoisted(() => ({ handlers: new Map<string, (event?: unknown) => void>() }))
 vi.mock('@/components/socket/SocketProvider', () => ({
@@ -31,7 +37,7 @@ vi.mock('@/components/socket/SocketProvider', () => ({
   }),
 }))
 
-import { alertLine, listOf, strategy } from '@/sudarshan/automation/fixtures'
+import { alertLine, listOf, recordOf, strategy } from '@/sudarshan/automation/fixtures'
 import { waitText } from '@/sudarshan/automation/LogSheet'
 import { settle as answered, pass, renderBook, where } from '@/test/bookPages'
 import { fakeClock, frames } from '@/test/frames'
@@ -146,38 +152,44 @@ describe('the switch of a strategy', () => {
     expect(api.list).toHaveBeenCalledTimes(2) // read again: another screen may have changed it
   })
 
-  it('does not offer Live while the server does not allow it, and says why', async () => {
+  it('says where its orders go, and opens the step before Live from there (C6)', async () => {
     api.list.mockResolvedValue(listOf([strategy()]))
+    api.record.mockResolvedValue(recordOf())
     renderBook('/automation', <Automation />)
     await settle()
     await tap('Stop')
-    expect(screen.getByTestId('auto-live-blocked')).toHaveTextContent(
-      'Automation is in Sandbox only. Live comes in a later release. ORB stays in the Sandbox.'
-    )
-    expect(screen.getByRole('button', { name: 'Set to Live' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Set to Live' })).toBeNull() // not from here
     expect(screen.queryByLabelText('Confirm phrase')).toBeNull()
+    expect(
+      screen.getByText('To the Sandbox. See how it did there, and what is missing before Live.')
+    ).toBeInTheDocument()
+    await tap('Its record, before Live')
+    expect(where()).toBe('/automation?sheet=live&id=1')
+    expect(screen.getByRole('dialog', { name: 'Before Live' })).toBeInTheDocument()
+    expect(api.setMode).not.toHaveBeenCalled()
   })
 
-  it('asks the phrase for Live where it is allowed, and shows the refusal of a wrong one', async () => {
+  it('names the button Set to Live once the server allows Live', async () => {
     api.list.mockResolvedValue(
       listOf([strategy()], { stage: 'on', live_allowed: true, live_blocked_why: null })
     )
-    api.setMode.mockResolvedValue({
-      ok: false,
-      message: 'That is not your confirm phrase. Nothing was changed.',
-    })
+    api.record.mockResolvedValue(recordOf({ live_allowed: true, live_blocked_why: null }))
     renderBook('/automation', <Automation />)
     await settle()
     await tap('Stop')
-    expect(screen.getByRole('button', { name: 'Set to Live' })).toBeDisabled()
-    fireEvent.change(screen.getByLabelText('Confirm phrase'), { target: { value: 'nope' } })
     await tap('Set to Live')
-    expect(api.setMode).toHaveBeenCalledWith(1, 3, 'live', 'nope')
-    expect(screen.getByRole('alert')).toHaveTextContent('That is not your confirm phrase.')
-    expect(screen.getByLabelText('Confirm phrase')).toHaveValue('')
-    expect(within(screen.getByTestId('auto-card-1')).getByTestId('auto-mode')).toHaveTextContent(
-      'Sandbox'
-    )
+    expect(where()).toBe('/automation?sheet=live&id=1')
+    expect(api.setMode).not.toHaveBeenCalled() // the step stands in front of it
+  })
+
+  it('sets a Live strategy back to the Sandbox in one tap, with no phrase', async () => {
+    api.list.mockResolvedValue(listOf([strategy({ mode: 'live', state: 'stopped' })]))
+    api.setMode.mockResolvedValue(done({ mode: 'sandbox', state: 'stopped' }))
+    renderBook('/automation', <Automation />)
+    await settle()
+    await tap('Start')
+    await tap('Set to Sandbox')
+    expect(api.setMode).toHaveBeenCalledWith(1, 3, 'sandbox')
   })
 })
 

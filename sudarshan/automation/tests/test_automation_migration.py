@@ -118,22 +118,27 @@ def test_a_populated_file_forced_back_is_completed_and_keeps_its_rows(tmp_path):
     assert "Up to date. Nothing to do." in _run(path, "--status").stdout
 
 
-def test_a_file_of_v0_25_gains_the_closed_market_columns_and_keeps_its_state(tmp_path):
+def test_a_file_of_v0_25_gains_this_releases_columns_and_keeps_its_rows(tmp_path):
     """Schema 1 to 2 (C6): three columns of ``auto_state``, null for a strategy that has had no
-    alert while the market was closed."""
+    alert while the market was closed, and ``auto_strategy.set_ms``, null for one made before."""
     path = tmp_path / "sudarshan_automation.db"
     _populated(path)
-    added = ("unsent_target", "unsent_ms", "told_closed_ms")
+    added = [
+        ("auto_state", "unsent_target"), ("auto_state", "unsent_ms"),
+        ("auto_state", "told_closed_ms"), ("auto_strategy", "set_ms"),
+    ]  # fmt: skip
     with closing(sqlite3.connect(path)) as db, db:
-        for column in added:
-            db.execute(f"ALTER TABLE auto_state DROP COLUMN {column}")
+        for table, column in added:
+            db.execute(f"ALTER TABLE {table} DROP COLUMN {column}")
     told = _run(path, "--status").stdout.replace(" ", "")
-    assert all(f"auto_state.{column}MISSING" in told for column in added)
+    assert all(f"{table}.{column}MISSING" in told for table, column in added)
     done = _run(path)
     assert done.returncode == 0, done.stdout + done.stderr
     with closing(sqlite3.connect(path)) as db, db:
         row = "SELECT last_target, alerts_today, unsent_target, unsent_ms, told_closed_ms FROM auto_state"
         assert db.execute(row).fetchall() == [(1, 7, None, None, None)]
+        kept = db.execute("SELECT name, state, set_ms FROM auto_strategy").fetchall()
+        assert kept == [("ORB", "active", None)]
     assert "Up to date. Nothing to do." in _run(path, "--status").stdout
 
 

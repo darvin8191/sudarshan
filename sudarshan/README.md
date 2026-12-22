@@ -1046,6 +1046,25 @@ positions and fills, and the risk guard all apply as they do to an order you pla
   after Positions has stayed unreadable for 16 hours, counted from the first read that failed,
   is the alert closed as not confirmed: then check Positions yourself.
 
+**Before a strategy goes Live** (C6) the page shows one step in front of the button, "Before Live",
+from Stop or Start, Where its orders go. It is there in every stage, so you can read it now:
+
+- how it did in the Sandbox: orders sent and on how many market days, how many were exits, the
+  alerts that had nothing to do and the ones that sent nothing, and the result the journal has
+  under its name (its closed trades, after estimated charges). It counts from the day it was made
+  or from the day you last changed what it trades (its contract, product, size or side; a new
+  name or limit does not start it again);
+- what is still missing for a sound decision: fewer than 3 market days with an order, no exit
+  alert seen, alerts that sent nothing and why, an order that was not confirmed, the risk guard's
+  stage, and whether the alert links are fenced. That last one your own phone checks, as a
+  stranger's would: it asks for an alert link that does not exist and looks whether nginx or the
+  app answers;
+- what its orders will be: the lots and the quantity, the product, and the double order of a turn
+  from long to short.
+
+It informs and holds nothing back. Only what the server refuses is refused: the stage, the risk
+guard, a held position, a contract another strategy trades, and a wrong phrase.
+
 `SUDARSHAN_AUTOMATION` in OpenAlgo's `.env` (set by the release, above):
 
 | value | what it does |

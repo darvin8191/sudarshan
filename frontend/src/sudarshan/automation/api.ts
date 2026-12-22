@@ -11,6 +11,7 @@ import {
   type Mode,
   type OneAnswer,
   type OthersAnswer,
+  type RecordAnswer,
   type Strategy,
   type StrategyForm,
   type StrategyState,
@@ -79,6 +80,8 @@ export const OTHERS_KEY = ['sudarshan-automation', 'others'] as const
 export const oneKey = (id: number) => ['sudarshan-automation', 'one', id] as const
 export const alertsKey = (id: number) => ['sudarshan-automation', 'alerts', id] as const
 export const dayKey = (id: number) => ['sudarshan-automation', 'day', id] as const
+export const recordKey = (id: number) => ['sudarshan-automation', 'record', id] as const
+export const FENCE_KEY = ['sudarshan-automation', 'fence'] as const
 
 export const automationApi = {
   list: () => read<ListAnswer>(AUTOMATION_ROUTES.list),
@@ -98,6 +101,8 @@ export const automationApi = {
   /** One page of a strategy's alert lines, newest first; `before` is the last line's id. */
   alerts: (strategy: number, before?: number) =>
     read<AlertsAnswer>(AUTOMATION_ROUTES.alerts, { strategy, ...(before && { before }) }),
+  /** How a strategy did in the Sandbox and what is missing before Live (C6). */
+  record: (id: number) => read<RecordAnswer>(AUTOMATION_ROUTES.record, { id }),
   /** What one alert's text would do now. Nothing is sent. */
   check: (id: number, message: string) =>
     ask<CheckAnswer>(AUTOMATION_ROUTES.check, { id, message }),

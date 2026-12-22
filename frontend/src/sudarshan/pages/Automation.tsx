@@ -20,7 +20,15 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { useSocketContext } from '@/components/socket/SocketProvider'
 import { Button } from '@/components/ui/button'
-import { alertsKey, automationApi, dayKey, LIST_KEY, OTHERS_KEY } from '@/sudarshan/automation/api'
+import {
+  alertsKey,
+  automationApi,
+  dayKey,
+  LIST_KEY,
+  OTHERS_KEY,
+  recordKey,
+} from '@/sudarshan/automation/api'
+import { LiveSheet } from '@/sudarshan/automation/LiveSheet'
 import { LogSheet } from '@/sudarshan/automation/LogSheet'
 import { SetupSheet } from '@/sudarshan/automation/SetupSheet'
 import { StrategyCard } from '@/sudarshan/automation/StrategyCard'
@@ -120,6 +128,7 @@ export default function Automation() {
       void queryClient.invalidateQueries({ queryKey: LIST_KEY })
       void queryClient.invalidateQueries({ queryKey: dayKey(event.strategy_id) })
       void queryClient.invalidateQueries({ queryKey: alertsKey(event.strategy_id) })
+      void queryClient.invalidateQueries({ queryKey: recordKey(event.strategy_id) })
     }
     const onConnect = () =>
       void queryClient.invalidateQueries({ queryKey: ['sudarshan-automation'] })
@@ -269,6 +278,12 @@ export default function Automation() {
         onClose={closeSheet}
         strategy={sheet?.kind === 'switch' ? chosen : null}
         list={data}
+        onLive={() => chosen && openSheet('live', chosen.id)}
+      />
+      <LiveSheet
+        open={sheet?.kind === 'live' && chosen !== null && chosen.mode === 'sandbox'}
+        onClose={closeSheet}
+        strategy={sheet?.kind === 'live' ? chosen : null}
       />
       <SetupSheet
         open={sheet?.kind === 'setup' && chosen !== null}
