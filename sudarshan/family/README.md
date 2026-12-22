@@ -188,6 +188,7 @@ never everyone), and takes the part off their phone within seconds when you turn
 | Price charts | a line or candles of today, or of the last six months, for a symbol they already see: an index, a row of the books, of a shared list, of their own list | your orders, positions, levels, drawings or indicators; any other symbol ("Not shared with you", whether it exists or not) |
 | Scans (one switch a saved scan, up to 10) | the scan's name, where it looks, what its last check found and when, the price then and now, what was not checked and why | its conditions, the figures they worked out, its target list, its alerts; edit or run |
 | Option chains (one switch an index: NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, SENSEX) | the 15 strikes nearest the index for each expiry still trading: price and its change, open interest and its change, the put-call ratio of those strikes | Buy, Sell, a basket, greeks; any other index or stock; your positions |
+| Journal and day report | how many trades you closed today, this week, this month or since 1 April, how many won, lost or came out even, the share that won, and the same for one day; with a second switch, "With the money", your net and charges and each day's net | a symbol, a price, a quantity, a note, a tag, a playbook, a strategy, an open trade, the text of your own day report |
 
 How it is kept safe, the same for every part:
 
@@ -197,6 +198,12 @@ How it is kept safe, the same for every part:
   screener for it as your own Screener page does (`publish/ring.py`, reads only, each named one
   by one) and cuts the answer down; the family process has no key to the screener. With the
   screener switched off the phone says that in words.
+- **The journal starts without money.** Its switch gives counts only; "With the money" under it is a
+  second tap, and works only while that member's profit and loss is shown. The member's own switches
+  come on top (`journal.py`): with their profit and loss hidden there is no money and no won, lost
+  or share, and with their orders hidden no number of trades. Each is said in words and never drawn
+  as 0. OpenAlgo asks the journal (op `analytics`, live trades only) and leaves the money out of the
+  answer unless its own note says it may go; this service checks its own row and drops it again.
 - **The option chain never uses your daily token.** Your own chain page reads Upstox on your
   sign-in; the family's names come from today's contract list (OpenAlgo's part `chain`) and its
   figures from the price feed, on the read-only Analytics Token (`chain.py`). A chain on a phone
@@ -246,7 +253,7 @@ How it is kept safe, the same for every part:
 | `accounts.py`, `sessions.py`, `invites.py`, `lockout.py`, `members.py` | passwords, codes, sign-ins, sessions, invites, lockout, the owner's members | F3 |
 | `service.py`, `listener.py`, `ws.py`, `admin_api.py`, `health.py`, `config.py`, `__main__.py` | the process, its one listener and its doors | F2 |
 | `viewer_api.py` | the viewer API: cookies, CSRF, sign-in, the member's own account | F4 |
-| `switches.py`, `parts.py`, `ownlist.py`, `chart.py`, `chain.py`, `scans.py` | what the owner switched on for one member: the switches, where each part is seated, the member's own small list, the view-only chart, the read-only option chain, the shared scans | v0.26.0 |
+| `switches.py`, `parts.py`, `ownlist.py`, `chart.py`, `chain.py`, `scans.py`, `journal.py` | what the owner switched on for one member: the switches, where each part is seated, the member's own small list, the view-only chart, the read-only option chain, the shared scans, the journal and a day's report | v0.26.0 |
 | `publish/` | OpenAlgo's half of the parts: run by the bridge in OpenAlgo's process, never imported by this service | v0.26.0 |
 | `notices.py`, `backup.py` | the owner's notices, the store's copy for the nightly backup | F11 |
 | `derive.py`, `check.py` | the one-time set-up's pieces (the deploy runs them) | O2' |

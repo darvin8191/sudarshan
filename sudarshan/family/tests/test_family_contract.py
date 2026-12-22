@@ -120,12 +120,17 @@ def test_the_parts_use_the_same_door_and_each_names_the_member_it_is_for():
 
 
 def test_a_members_switch_names_its_refs_and_levels():
-    """Each part the owner can switch on is a kind of share with a fixed set of refs and levels,
-    and none is a list or a part of the books (those have rules of their own)."""
+    """Each part the owner can switch on is a kind of share with a fixed set of refs (or the ids of
+    something the owner keeps) and of levels, and none is a list or a part of the books (those have
+    rules of their own)."""
     assert c.SHARE_KINDS == ("watchlist", "book", *c.MEMBER_KINDS)
+    assert set(c.MEMBER_KINDS) > c.ID_KINDS
     for kind, (refs, levels) in c.MEMBER_KINDS.items():
         assert kind not in ("watchlist", "book")
-        assert refs and all(isinstance(r, str) and 0 < len(r) <= 40 for r in refs)
+        assert bool(refs) is (kind not in c.ID_KINDS), kind
+        assert all(isinstance(r, str) and 0 < len(r) <= 40 for r in refs)
+        assert all(c.switch_ref_ok(kind, ref) for ref in refs)
+        assert not c.switch_ref_ok(kind, "everything") and not c.switch_ref_ok(kind, "")
         assert len(set(refs)) == len(refs)
         assert levels and set(levels) <= set(c.SHARE_LEVELS)
 

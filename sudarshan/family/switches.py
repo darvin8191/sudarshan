@@ -78,6 +78,9 @@ def shows_of(found: Mapping[str, Mapping[str, str]]) -> dict[str, Any]:
         "chart": "chart" in found,
         "chain": [ref for ref in MEMBER_KINDS["chain"][0] if ref in found.get("chain", {})],
         "scans": "scan" in found,
+        "journal": {"restricted": "counts", "view": "money"}.get(
+            found.get("journal", {}).get("trades", ""), "none"
+        ),
     }
 
 

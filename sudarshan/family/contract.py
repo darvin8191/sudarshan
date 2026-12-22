@@ -155,7 +155,7 @@ BOOK_PARTS = ("positions", "holdings", "orders", "trades", "funds")
 READ_STATES = ("ok", "budget", "unreachable", "portfolio_off", "not_shared", "closed")
 FEED_STATES = ("realtime", "reconnecting", "closed")
 SCREENS = ("dashboard", "positions", "holdings", "orders", "trades", "watchlist", "portfolio",
-           "chart", "chain", "scans")  # fmt: skip
+           "chart", "chain", "scans", "journal")  # fmt: skip
 #: What the owner can switch on for one member beyond the books, each off until he does: kind ->
 #: (the refs it takes, the levels it takes). One share row a switch, for that member alone: never
 #: a role's and never every member's (``switches.py``).
@@ -166,6 +166,8 @@ MEMBER_KINDS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "chain": (("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX"), ("view",)),
     # one switch a saved scan of the owner's: its ref is the scan's id (``ID_KINDS``)
     "scan": ((), ("view",)),
+    # restricted: how many trades, won and lost; view: with the money too
+    "journal": (("trades",), ("restricted", "view")),
 }
 #: The kinds whose refs are the ids of something the owner keeps (digits, as OpenAlgo writes them),
 #: not a fixed list.
@@ -173,6 +175,9 @@ ID_KINDS = frozenset({"scan"})
 #: Whether the service behind a part answered: it is on, switched off on the server, or it gave no
 #: answer just now. The phone says each in words; none of them is an error of the member's.
 RING_STATES = ("ok", "off", "down")
+JOURNAL_PERIODS = ("today", "week", "month", "fy")
+#: What the journal's switch gives a member: nothing, the counts, or the counts and the money.
+JOURNAL_SHOWN = ("none", "counts", "money")
 CHAIN_INDICES = MEMBER_KINDS["chain"][0]
 #: What a leg's change in open interest is counted from (M11.12): yesterday's close, or the first
 #: open interest this service saw today while no history says it.
@@ -292,6 +297,7 @@ WORD_KEYS = (
     "chain_expiry",
     "scan_full",
     "scans_down",
+    "journal_down",
 )
 
 PRIMITIVES = ("string", "int", "number", "bool", "json")
@@ -312,6 +318,8 @@ ENUMS = {
     "ChainBase": CHAIN_BASES,
     "ChainNote": CHAIN_NOTES,
     "RingState": RING_STATES,
+    "JournalPeriod": JOURNAL_PERIODS,
+    "JournalShown": JOURNAL_SHOWN,
     "ShareKind": SHARE_KINDS,
     "ShareLevel": SHARE_LEVELS,
     "Channel": CHANNELS,
@@ -338,7 +346,7 @@ RECORDS = {
     "current:bool, notifications:string|null",
     # What the owner switched on for this member (``MEMBER_KINDS``): a page the phone's menu
     # leaves out while it is off.
-    "Shows": "own_list:bool, chart:bool, chain:ChainIndex[], scans:bool",
+    "Shows": "own_list:bool, chart:bool, chain:ChainIndex[], scans:bool, journal:JournalShown",
     "Me": "member:Member, privacy:Privacy, hidden:Category[], limited:bool, device:Device, "
     "expires_at:int, shows:Shows",
     # ---- the books and what is shared (viewer; F5 to F7) ----
@@ -384,6 +392,19 @@ RECORDS = {
     "NotCheckedGroup": "reason:string, count:int, symbols:string[]",
     "NotChecked": "count:int, groups:NotCheckedGroup[]",
     "ScanView": "state:RingState, scan:Scan|null, rows:ScanRow[], not_checked:NotChecked|null",
+    # The journal (M14.9) and one day's report (M16.14): the trades closed in a period or on a
+    # day, counted. ``money`` and a day's ``net_paise`` are null unless the owner switched the
+    # money on for this member and their P&L is shown; won and lost are null while their P&L is
+    # hidden, the number of trades while their orders are (``hidden`` says which).
+    "JournalTotals": "trades:int|null, won:int|null, lost:int|null, flat:int|null, "
+    "won_percent:number|null",
+    # ``charges_missing``: the trades no charges are counted for (an exchange the estimate lacks)
+    "JournalMoney": "net_paise:int, gross_paise:int, charges_paise:int, charges_estimated:bool, "
+    "charges_missing:int",
+    "JournalDay": "day:int, trades:int|null, won:int|null, net_paise:int|null",
+    "JournalView": "state:RingState, period:JournalPeriod|null, day:int|null, "
+    "totals:JournalTotals|null, money:JournalMoney|null, days:JournalDay[], hidden:Category[], "
+    "at:int",
     # ---- notifications, Telegram and settings (viewer; F8, F10) ----
     "Quiet": "from:string, to:string, digest:bool, alerts:bool",
     "Notify": "digest_push:bool, digest_telegram:bool",
@@ -423,6 +444,9 @@ RECORDS = {
     "ltp:number|null, change_percent:number|null",
     "InternalScan": "state:RingState, scan:Scan|null, rows:InternalScanRow[], "
     "not_checked:NotChecked|null",
+    # The closed trades of a period or a day, counted (M14.9): the money only at the level view.
+    "InternalJournal": "state:RingState, totals:JournalTotals|null, money:JournalMoney|null, "
+    "days:JournalDay[]",
     # ---- the owner's admin ops (sealed) ----
     "MemberCard": "id:int, handle:string|null, display_name:string, role:Role, "
     "status:MemberStatus, privacy:Privacy, language:Language, devices:int, "
@@ -511,6 +535,9 @@ VIEWER_OPS = (
     # the saved scans the owner shares, and what one found (M9.27)
     ViewerOp("scans", "GET", "/scans", "session", "", "ScanList"),
     ViewerOp("scan", "GET", "/scans/<id>", "session", "id:int", "ScanView"),
+    # the journal of a period, or one day's report (M14.9, M16.14)
+    ViewerOp("journal", "GET", "/journal", "session", "period?:JournalPeriod, day?:int",
+             "JournalView"),
     # settings, notifications and Telegram (F8, F10)
     ViewerOp("settings", "GET", "/settings", "session", "", "Settings"),
     ViewerOp("settings_set", "PUT", "/settings", "session",
@@ -562,6 +589,8 @@ INTERNAL_PARTS = (
              "InternalChain"),
     SealedOp("scans", "member_id:int, role:Role", "InternalScans"),
     SealedOp("scan", "member_id:int, role:Role, id:int", "InternalScan"),
+    SealedOp("journal", "member_id:int, role:Role, period?:JournalPeriod, day?:int",
+             "InternalJournal"),
 )  # fmt: skip
 
 VIEWER_OP_NAMES = tuple(op.name for op in VIEWER_OPS)

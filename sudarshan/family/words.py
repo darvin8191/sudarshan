@@ -116,6 +116,7 @@ WORDS: dict[str, str] = {
         f"One member can be given {_LIM['member_scans']} scans. Switch another one off first."
     ),
     "scans_down": "The scans cannot be read just now. Try again in a minute.",
+    "journal_down": "The journal cannot be read just now. Try again in a minute.",
 }
 
 GU: dict[str, str] = {
@@ -140,6 +141,7 @@ GU: dict[str, str] = {
     "chain_down": "ઓપ્શન ચેઇન અત્યારે વાંચી શકાતી નથી. એક મિનિટ પછી ફરી પ્રયાસ કરો.",
     "chain_expiry": "આ એક્સપાયરીનું ટ્રેડિંગ પૂરું થઈ ગયું છે. બીજી પસંદ કરો.",
     "scans_down": "સ્કેન અત્યારે વાંચી શકાતા નથી. એક મિનિટ પછી ફરી પ્રયાસ કરો.",
+    "journal_down": "જર્નલ અત્યારે વાંચી શકાતું નથી. એક મિનિટ પછી ફરી પ્રયાસ કરો.",
 }
 
 #: The one sentence for a refused share of a part of the books (review H1 of v0.12.0): the family

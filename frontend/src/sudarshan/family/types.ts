@@ -87,6 +87,7 @@ export type Screen =
   | 'chart'
   | 'chain'
   | 'scans'
+  | 'journal'
 export type ChartSpan = 'day' | 'months'
 export type ChartSource = 'history' | 'here' | 'none'
 export type ChartNote = 'history_off' | 'history_down'
@@ -94,7 +95,9 @@ export type ChainIndex = 'NIFTY' | 'BANKNIFTY' | 'FINNIFTY' | 'MIDCPNIFTY' | 'SE
 export type ChainBase = 'close' | 'seen'
 export type ChainNote = 'not_loaded' | 'none_listed' | 'no_spot'
 export type RingState = 'ok' | 'off' | 'down'
-export type ShareKind = 'watchlist' | 'book' | 'own_list' | 'chart' | 'chain' | 'scan'
+export type JournalPeriod = 'today' | 'week' | 'month' | 'fy'
+export type JournalShown = 'none' | 'counts' | 'money'
+export type ShareKind = 'watchlist' | 'book' | 'own_list' | 'chart' | 'chain' | 'scan' | 'journal'
 export type ShareLevel = 'view' | 'restricted'
 export type Channel = 'push' | 'telegram'
 export type NudgeKind = 'orders' | 'holdings'
@@ -219,6 +222,7 @@ export interface Shows {
   chart: boolean
   chain: ChainIndex[]
   scans: boolean
+  journal: JournalShown
 }
 
 export interface Me {
@@ -432,6 +436,40 @@ export interface ScanView {
   not_checked: NotChecked | null
 }
 
+export interface JournalTotals {
+  trades: number | null
+  won: number | null
+  lost: number | null
+  flat: number | null
+  won_percent: number | null
+}
+
+export interface JournalMoney {
+  net_paise: number
+  gross_paise: number
+  charges_paise: number
+  charges_estimated: boolean
+  charges_missing: number
+}
+
+export interface JournalDay {
+  day: number
+  trades: number | null
+  won: number | null
+  net_paise: number | null
+}
+
+export interface JournalView {
+  state: RingState
+  period: JournalPeriod | null
+  day: number | null
+  totals: JournalTotals | null
+  money: JournalMoney | null
+  days: JournalDay[]
+  hidden: Category[]
+  at: number
+}
+
 export interface Quiet {
   from: string
   to: string
@@ -590,6 +628,13 @@ export interface InternalScan {
   not_checked: NotChecked | null
 }
 
+export interface InternalJournal {
+  state: RingState
+  totals: JournalTotals | null
+  money: JournalMoney | null
+  days: JournalDay[]
+}
+
 export interface MemberCard {
   id: number
   handle: string | null
@@ -713,6 +758,7 @@ export const VIEWER_OPS: readonly ViewerOpSpec[] = [
   { name: 'chain', method: 'GET', route: '/chain', auth: 'session' },
   { name: 'scans', method: 'GET', route: '/scans', auth: 'session' },
   { name: 'scan', method: 'GET', route: '/scans/<id>', auth: 'session' },
+  { name: 'journal', method: 'GET', route: '/journal', auth: 'session' },
   { name: 'settings', method: 'GET', route: '/settings', auth: 'session' },
   { name: 'settings_set', method: 'PUT', route: '/settings', auth: 'session' },
   { name: 'push_key', method: 'GET', route: '/push/key', auth: 'session' },
@@ -754,6 +800,7 @@ export type ViewerOpName =
   | 'chain'
   | 'scans'
   | 'scan'
+  | 'journal'
   | 'settings'
   | 'settings_set'
   | 'push_key'
@@ -871,6 +918,11 @@ export type ScansReq = Record<string, never>
 
 export interface ScanReq {
   id: number
+}
+
+export interface JournalReq {
+  period?: JournalPeriod
+  day?: number
 }
 
 export type SettingsReq = Record<string, never>
@@ -1023,6 +1075,7 @@ export interface ViewerOps {
   chain: { req: ChainReq; res: ChainView }
   scans: { req: ScansReq; res: ScanList }
   scan: { req: ScanReq; res: ScanView }
+  journal: { req: JournalReq; res: JournalView }
   settings: { req: SettingsReq; res: Settings }
   settings_set: { req: SettingsSetReq; res: Done }
   push_key: { req: PushKeyReq; res: PushKey }

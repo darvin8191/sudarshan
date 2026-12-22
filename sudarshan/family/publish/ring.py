@@ -63,6 +63,7 @@ SERVICES = {
 #: Every op a part may ask, by service. Reads only, each named here: a new one is a decision.
 READS: dict[str, frozenset[str]] = {
     "screener": frozenset({"state", "results", "runs"}),
+    "journal": frozenset({"analytics"}),
 }
 
 

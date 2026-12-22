@@ -207,3 +207,87 @@ def test_a_long_result_is_cut_to_what_a_phone_takes(world, screener):
     answer = data_of(ask(world.client, "scan", id=7))
     assert len(answer["rows"]) == contract.LIMITS["scan_rows"]
     assert answer["not_checked"] == {"count": 0, "groups": []}
+
+
+# ---- the journal and one day's report (M14.9, M16.14) -------------------------------------------------
+def trip(net: int, day: int, charges: int = 1_000, **over) -> dict:
+    """A closed trade as the journal counts one, with what only its owner may read."""
+    return {"symbol": "OWNERS-SYMBOL", "net_paise": net, "gross_paise": net + charges,
+            "charges_paise": charges, "charges_actual_paise": None, "charges_modelled": True,
+            "close_day": day, "strategy": "Owner's method", "note": "why I took it",
+            "qty": 4_321, **over}  # fmt: skip
+
+
+@pytest.fixture
+def journal(world, monkeypatch):
+    """The journal, answering ``analytics`` with its own counting of these trades."""
+    from sudarshan.journal.core import metrics
+
+    trades = [trip(50_000, 20261116), trip(-20_000, 20261116), trip(10_000, 20261117),
+              trip(0, 20261117), trip(5_000, 20261118, charges=0, charges_modelled=False)]  # fmt: skip
+
+    def analytics(args):
+        rows = [t for t in trades
+                if args.get("from", 0) <= t["close_day"] <= args.get("to", 99_999_999)]  # fmt: skip
+        return {"metrics": metrics.compute(rows), "calendar": metrics.calendar(rows),
+                "by_strategy": metrics.blocks(rows, "strategy"), "equity": {"points": [1, 2]},
+                "beta": None}  # fmt: skip
+
+    with ring_service(monkeypatch, "journal") as fake:
+        fake.answers["analytics"] = analytics
+        yield fake
+
+
+OWNERS_OWN = ("OWNERS-SYMBOL", "method", "4321", "why I", "largest", "by_strategy", "equity")
+
+
+def test_the_journal_is_counts_and_no_money_at_the_level_the_owner_starts_with(world, journal):
+    give("journal", "trades", level="restricted")
+    answer = data_of(ask(world.client, "journal", period="month"))
+    assert_shape(answer, "InternalJournal")
+    assert answer["totals"] == {"trades": 5, "won": 3, "lost": 1, "flat": 1, "won_percent": 75.0}
+    assert answer["money"] is None
+    assert answer["days"] == [
+        {"day": 20261116, "trades": 2, "won": 1, "net_paise": None},
+        {"day": 20261117, "trades": 2, "won": 1, "net_paise": None},
+        {"day": 20261118, "trades": 1, "won": 1, "net_paise": None}]  # fmt: skip
+    assert journal.calls == [("analytics", {"mode": "live", "period": "month"})]
+    said = str(answer)
+    assert not [word for word in (*OWNERS_OWN, "50000", "45000", "3000") if word in said]
+
+
+def test_the_money_comes_only_with_the_level_that_says_so(world, journal):
+    give("journal", "trades", level="view")
+    answer = data_of(ask(world.client, "journal", period="fy"))
+    assert_shape(answer, "InternalJournal")
+    assert answer["money"] == {"net_paise": 45_000, "gross_paise": 49_000, "charges_paise": 4_000,
+                               "charges_estimated": True, "charges_missing": 1}  # fmt: skip
+    assert [d["net_paise"] for d in answer["days"]] == [30_000, 10_000, 5_000]
+    assert not [word for word in OWNERS_OWN if word in str(answer)]
+
+
+def test_one_days_report_is_that_day_alone(world, journal):
+    give("journal", "trades", level="view")
+    answer = data_of(ask(world.client, "journal", day=20261116))
+    assert (answer["totals"]["trades"], answer["money"]["net_paise"]) == (2, 30_000)
+    assert [d["day"] for d in answer["days"]] == [20261116]
+    assert journal.calls == [("analytics", {"mode": "live", "from": 20261116, "to": 20261116})]
+    none = data_of(ask(world.client, "journal", day=20261115))
+    assert none["totals"] == {"trades": 0, "won": 0, "lost": 0, "flat": 0, "won_percent": None}
+
+
+@pytest.mark.parametrize("bad", [{}, {"period": "month", "day": 20261116}, {"day": 20261340},
+                                 {"day": 1}, {"period": "all"}, {"day": "20261116"}])  # fmt: skip
+def test_the_journal_takes_a_period_or_a_day_and_nothing_else(world, journal, bad):
+    give("journal", "trades")
+    refused(ask(world.client, "journal", **bad), 400, "unreadable")
+    assert journal.calls == []
+
+
+def test_the_journal_off_or_silent_is_a_state_and_never_zero_trades(world, journal):
+    give("journal", "trades")
+    journal.off = "Off."
+    answer = data_of(ask(world.client, "journal", period="today"))
+    assert answer == {"state": "off", "totals": None, "money": None, "days": []}
+    journal.off, journal.answers["analytics"] = None, b"not json"
+    assert data_of(ask(world.client, "journal", period="today"))["state"] == "down"

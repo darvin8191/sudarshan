@@ -74,10 +74,11 @@ ROWS += [option(day, strike, side) for day in (OVER, SOON, LATER)
          for strike in (24_000, 24_050, 24_100) for side in ("CE", "PE")
          if (strike, side) != (24_100, "PE")]  # fmt: skip
 #: A request each part takes, by the contract.
-SAMPLE = {"symbols": {"q": "INF"}, "chain": {"index": "NIFTY"}, "scans": {}, "scan": {"id": 7}}
+SAMPLE = {"symbols": {"q": "INF"}, "chain": {"index": "NIFTY"}, "scans": {}, "scan": {"id": 7},
+          "journal": {"period": "week"}}  # fmt: skip
 #: The switch that opens each part.
 OPENS = {"symbols": ("own_list", "own"), "chain": ("chain", "NIFTY"), "scans": ("scan", "7"),
-         "scan": ("scan", "7")}  # fmt: skip
+         "scan": ("scan", "7"), "journal": ("journal", "trades")}  # fmt: skip
 
 
 @pytest.fixture(scope="module", autouse=True)
