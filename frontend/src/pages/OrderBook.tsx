@@ -8,19 +8,12 @@ import {
   X,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-<<<<<<< ours
 import { tradingApi } from '@/api/trading'
-||||||| base
-import { type QuotesData, tradingApi } from '@/api/trading'
-import { ChartSymbolLink } from '@/components/trading/ChartSymbolLink'
-=======
-import { type QuotesData, tradingApi } from '@/api/trading'
 import {
   ActiveFiltersRow,
   BookError,
   FilterChip,
   FilterDot,
-  MarketData,
   PhoneLabel,
   SortHead,
   StateRow,
@@ -44,11 +37,9 @@ import {
   sideVariant,
   TABLET_TOOL,
 } from '@/components/books-b/bookStyles'
-import { ChartSymbolLink } from '@/components/trading/ChartSymbolLink'
->>>>>>> theirs
 import GttTab from '@/components/trading/GttTab'
 import { Badge } from '@/components/ui/badge'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { Button } from '@/components/ui/button'
 import { SkeletonRows } from '@/components/ui/data-parts'
 import {
   Dialog,
@@ -62,6 +53,7 @@ import {
 import { EmptyState } from '@/components/ui/empty-state'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Spinner } from '@/components/ui/page-loader'
 import {
   Table,
   TableBody,
@@ -71,19 +63,9 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-<<<<<<< ours
 import { type PriceableItem, useLivePrice } from '@/hooks/useLivePrice'
 import { useLiveQuote } from '@/hooks/useLiveQuote'
-||||||| base
-import { type OrderEventType, useOrderEventRefresh } from '@/hooks/useOrderEventRefresh'
-// Note: AlertDialog still used for Cancel All Orders
-=======
-import { useMediaQuery } from '@/hooks/useMediaQuery'
-import { type OrderEventType, useOrderEventRefresh } from '@/hooks/useOrderEventRefresh'
-// Note: AlertDialog still used for Cancel All Orders
->>>>>>> theirs
 import { useSupportedExchanges } from '@/hooks/useSupportedExchanges'
-import { PHONE_QUERY } from '@/lib/breakpoints'
 import { keyedRows } from '@/lib/rowKeys'
 import { cn, makeFormatCurrency, sanitizeCSV } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
@@ -198,7 +180,6 @@ function formatTime(timestamp: string): string {
   })
 }
 
-<<<<<<< ours
 /**
  * SUDARSHAN v0.25.0: the Price column. A market order (an SL-M too, once triggered) has no price
  * of its own: it says "Market", never the price the sandbox kept for its margin, which read as
@@ -218,52 +199,6 @@ function OrderPrice({ order, format }: { order: BookOrder; format: (value: numbe
   )
 }
 
-const statusConfig: Record<string, { icon: typeof CheckCircle2; color: string; label: string }> = {
-  complete: { icon: CheckCircle2, color: 'text-[color:var(--up)]', label: 'complete' },
-  rejected: { icon: XCircle, color: 'text-[color:var(--down)]', label: 'rejected' },
-  cancelled: { icon: XCircle, color: 'text-[color:var(--neutral)]', label: 'cancelled' },
-  open: { icon: Clock, color: 'text-[color:var(--warning-text)]', label: 'open' },
-  // SUDARSHAN v0.25.0 (phone review 2, M3): a stop waiting for its trigger is working, and says
-  // so in words; it read "open" (the fallback) with no Cancel and no Modify.
-  'trigger pending': {
-    icon: Clock,
-    color: 'text-[color:var(--warning-text)]',
-    label: 'waiting for trigger',
-  },
-}
-
-/**
- * SUDARSHAN v0.25.0 (phone review 2, M3): the status filter a row answers to, as the cards' chips
- * file it (`cards/format.ts`): a stop waiting for its trigger is one of the Open orders.
- */
-function filterStatus(status: string): string {
-  return orderState(status).filter === 'open' ? 'open' : status
-}
-
-/**
- * SUDARSHAN v0.25.0 (phone review 2, L3): why a cancelled or refused order ended, as its sheet on
- * the phone says it (the broker's or the sandbox's words, without an error code), or ''. The
- * sandbox ends a day order at its session's close and says so; it showed only on the phone.
- */
-function endedReason(order: Order): string {
-  const filter = orderState(order.order_status).filter
-  if (filter !== 'cancelled' && filter !== 'rejected') return ''
-  return rejectionWords((order as BookOrder).rejection_reason)
-}
-
-// SUDARSHAN (M1.18): the theme's colours instead of Tailwind's fixed palette,
-// so BUY and SELL read at 5:1 or better and the stats fit three to a row on a
-// phone. White on green-500, as before, was 2.3:1.
-const SIDE_BADGE: Record<string, string> = {
-  BUY: 'border-transparent bg-[color:var(--buy-solid)] text-white',
-  SELL: 'border-transparent bg-[color:var(--sell-solid)] text-white',
-||||||| base
-const statusConfig: Record<string, { icon: typeof CheckCircle2; color: string; label: string }> = {
-  complete: { icon: CheckCircle2, color: 'text-green-500', label: 'complete' },
-  rejected: { icon: XCircle, color: 'text-red-500', label: 'rejected' },
-  cancelled: { icon: XCircle, color: 'text-gray-500', label: 'cancelled' },
-  open: { icon: Clock, color: 'text-blue-500', label: 'open' },
-=======
 /** One spelling per status: some brokers write "trigger_pending". */
 function normaliseOrderStatus(status: unknown): string {
   return String(status ?? '')
@@ -271,21 +206,6 @@ function normaliseOrderStatus(status: unknown): string {
     .toLowerCase()
     .replace(/_/g, ' ')
 }
-
-/**
- * Orders still working at the exchange, which can be modified or cancelled.
- * An SL or SL-M order waits in "trigger pending" until its trigger price is
- * touched; it is as much a working order as an "open" one.
- */
-function isWorkingOrder(status: unknown): boolean {
-  const s = normaliseOrderStatus(status)
-  return s === 'open' || s === 'trigger pending'
->>>>>>> theirs
-}
-const STAT_CARD = 'gap-0 py-3 sm:py-6'
-const STAT_HEADER = 'gap-1 px-3 pb-0 sm:px-6 sm:pb-2'
-const STAT_LABEL = 'text-xs sm:text-sm'
-const STAT_VALUE = 'sd-display text-[1.75rem] leading-none font-semibold'
 
 /*
  * Below 768 a row reads in lines: symbol and side, then price; the tags, the
@@ -341,12 +261,28 @@ const TABLE_SCROLLBAR = cn(
   'md:max-xl:[&>[data-slot=table-container]::-webkit-scrollbar]:h-2!'
 )
 
+/**
+ * SUDARSHAN v0.25.0 (phone review 2, M3): the status filter a row answers to, as the cards' chips
+ * file it (`cards/format.ts`): a stop waiting for its trigger is one of the Open orders.
+ */
+function filterStatus(status: string): string {
+  return orderState(status).filter === 'open' ? 'open' : status
+}
+
+/**
+ * SUDARSHAN v0.25.0 (phone review 2, L3): why a cancelled or refused order ended, as its sheet on
+ * the phone says it (the broker's or the sandbox's words, without an error code), or ''. The
+ * sandbox ends a day order at its session's close and says so; it showed only on the phone.
+ */
+function endedReason(order: Order): string {
+  const filter = orderState(order.order_status).filter
+  if (filter !== 'cancelled' && filter !== 'rejected') return ''
+  return rejectionWords((order as BookOrder).rejection_reason)
+}
+
 export default function OrderBook() {
   const { apiKey, user } = useAuthStore()
   const { isCrypto } = useSupportedExchanges()
-  // The phone width the band lays out for: it mounts the Orders tools in one
-  // place per width, so keyboard and screen-reader order follow what is drawn.
-  const phone = useMediaQuery(PHONE_QUERY)
   const formatCurrency = useMemo(() => makeFormatCurrency(user?.broker), [user?.broker])
   const [orders, setOrders] = useState<Order[]>([])
   const [stats, setStats] = useState<OrderStats | null>(null)
@@ -399,13 +335,7 @@ export default function OrderBook() {
     const filtered =
       statusFilter.length === 0
         ? orders
-<<<<<<< ours
         : orders.filter((order) => statusFilter.includes(filterStatus(order.order_status)))
-||||||| base
-        : orders.filter((order) => statusFilter.includes(order.order_status))
-=======
-        : orders.filter((order) => statusFilter.includes(normaliseOrderStatus(order.order_status)))
->>>>>>> theirs
 
     // 2. Sort Logic
     return [...filtered].sort((a, b) => {
@@ -721,37 +651,9 @@ export default function OrderBook() {
     }
   }
 
-<<<<<<< ours
   // SUDARSHAN v0.25.0 (phone review 2, M3): every working order, a stop waiting for its trigger
   // included, as the cards count them: Cancel All was off with only such a stop working.
   const openOrders = orders.filter((o) => orderState(o.order_status).working)
-
-  const FilterChip = ({ status, label }: { status: string; label: string }) => (
-    <Button
-      variant={statusFilter.includes(status) ? 'default' : 'outline'}
-      size="sm"
-      className="rounded-full"
-      onClick={() => toggleStatusFilter(status)}
-    >
-      {label}
-    </Button>
-||||||| base
-  const openOrders = orders.filter((o) => o.order_status === 'open')
-
-  const FilterChip = ({ status, label }: { status: string; label: string }) => (
-    <Button
-      variant={statusFilter.includes(status) ? 'default' : 'outline'}
-      size="sm"
-      className={cn(
-        'rounded-full',
-        statusFilter.includes(status) && 'bg-pink-500 hover:bg-pink-600'
-      )}
-      onClick={() => toggleStatusFilter(status)}
-    >
-      {label}
-    </Button>
-=======
-  const openOrders = orders.filter((o) => isWorkingOrder(o.order_status))
 
   const statusChip = (status: string, label: string) => (
     <FilterChip
@@ -759,29 +661,149 @@ export default function OrderBook() {
       active={statusFilter.includes(status)}
       onToggle={() => toggleStatusFilter(status)}
     />
->>>>>>> theirs
   )
 
-<<<<<<< ours
-  return (
-    <div className="space-y-6">
-      {/* Page Header */}
-      <div>
-        <h1 className="text-3xl font-bold tracking-tight">Order Book</h1>
-        {/* SUDARSHAN N14.3: a phone's first screen keeps this line for the orders. */}
-        {!phone && <p className="text-muted-foreground">View and manage your orders</p>}
-      </div>
+  // A price of 0 is one the order does not carry: a MARKET order's price, or
+  // no trigger, so it reads as --.
+  const priceOrMissing = (value: number) => (Number(value) ? formatCurrency(value) : MISSING)
+  const hasRows = !isLoading && !error && sortedAndFilteredOrders.length > 0
+  const columnCount = isCrypto ? 13 : 14 // SUDARSHAN: with the LTP column
+  const sortProps = (key: SortKey) => ({
+    active: sortConfig.key === key,
+    direction: sortConfig.direction,
+    onSort: hasRows ? () => requestSort(key) : undefined,
+  })
 
-      <Tabs defaultValue="orders" className="space-y-6">
-        {/* SUDARSHAN M6.9: 48dp tabs on a phone; the list grows to hold them. */}
-        <TabsList className={phone ? 'h-auto' : 'h-10'}>
-          <TabsTrigger value="orders" className={cn('min-w-[110px] text-sm', phone && 'h-12')}>
-            Orders
-          </TabsTrigger>
-          <TabsTrigger value="gtt" className={cn('min-w-[110px] text-sm', phone && 'h-12')}>
-            GTT
-          </TabsTrigger>
-        </TabsList>
+  // The Orders tab's tools: before Cancel All on the band's first line.
+  const orderTools = (
+    <div className="col-start-2 row-start-2 flex items-center gap-1 pr-1.5 md:row-start-1 md:gap-2 md:pr-0 md:pl-4">
+      {/* Settings Button */}
+      <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
+        <DialogTrigger asChild>
+          <Button variant="secondary" className={cn('relative', PHONE_TOOL, TABLET_TOOL)}>
+            <SlidersHorizontal />
+            <span className="max-md:sr-only">Filters</span>
+            {hasActiveFilters && <FilterDot />}
+          </Button>
+        </DialogTrigger>
+        <DialogContent className="sm:max-w-[448px]">
+          <DialogHeader>
+            <DialogTitle>Order Filters</DialogTitle>
+            <DialogDescription>Filter orders by status</DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-2">
+            {/* Order Status */}
+            <Label className={FILTER_GROUP_LABEL}>Order Status</Label>
+            <div className="flex flex-wrap gap-2">
+              {statusChip('complete', 'Complete')}
+              {statusChip('open', 'Open')}
+              {statusChip('rejected', 'Rejected')}
+              {statusChip('cancelled', 'Cancelled')}
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button variant="ghost" className="max-md:h-11" onClick={clearFilters}>
+              Clear All
+            </Button>
+            <Button className="max-md:h-11" onClick={() => setSettingsOpen(false)}>
+              Done
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Button
+        variant="outline"
+        className={cn(PHONE_TOOL, TABLET_TOOL)}
+        onClick={() => fetchOrders(true)}
+        disabled={isRefreshing}
+      >
+        <RefreshCw className={cn(isRefreshing && 'animate-spin')} />
+        <span className="max-md:sr-only">Refresh</span>
+      </Button>
+      <Button variant="outline" className={cn(PHONE_TOOL, TABLET_TOOL)} onClick={exportToCSV}>
+        <Download />
+        <span className="max-md:sr-only">Export</span>
+      </Button>
+    </div>
+  )
+
+  return (
+    // The wide book is one white card under the page's title; a phone's cards stand on the page.
+    <div data-page-flush={phone ? undefined : true} className="flex min-w-0 flex-col">
+      {/* The frame carries the title; the h1 stays for assistive technology. */}
+      <h1 className="sr-only">Order Book</h1>
+
+      <Tabs value={tab} onValueChange={setTab} className={phone ? 'gap-4' : 'gap-0'}>
+        {phone ? (
+          // SUDARSHAN M6.9: 48dp tabs on a phone; the list grows to hold them.
+          <TabsList className="h-auto">
+            <TabsTrigger value="orders" className="h-12 min-w-[110px] text-sm">
+              Orders
+            </TabsTrigger>
+            <TabsTrigger value="gtt" className="h-12 min-w-[110px] text-sm">
+              GTT
+            </TabsTrigger>
+          </TabsList>
+        ) : (
+        {/*
+         * The band and the tab strip. From 768 the description, the Orders
+         * tools and Cancel All share the first line and the tabs the second;
+         * on a phone Cancel All stays beside the description and the tools
+         * sit at the right of the tabs. The DOM follows that order at each
+         * width.
+         */}
+        <div className="bg-surface grid grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1fr)_auto_auto]">
+          <div
+            aria-hidden="true"
+            className={cn('col-span-full row-start-1 border-b border-line', RULE)}
+          />
+          <div
+            aria-hidden="true"
+            className={cn('col-span-full row-start-2 border-b border-line', RULE)}
+          />
+          <div className="col-start-1 row-start-1 flex min-h-14 min-w-0 items-center pl-3 xl:pl-4">
+            <p className="text-text-2 truncate text-sm leading-5">View and manage your orders</p>
+            {/* SUDARSHAN: where the LTP of the working orders stands. */}
+            {tab === 'orders' && working.length > 0 && (
+              <span className="ml-4 flex shrink-0 items-center gap-1.5">
+                <span className="text-text-2 text-xs font-semibold">LTP</span>
+                <LiveLine line={ltpLine} now={ltpNow} />
+              </span>
+            )}
+          </div>
+
+          {tab === 'orders' && !phone && orderTools}
+
+          {tab === 'orders' && (
+            <div className="col-start-2 row-start-1 flex items-center pr-3 pl-3 md:col-start-3 md:pl-4 xl:pr-4">
+              {/* SUDARSHAN TD4: it asks first, saying what it cancels, and sends once. */}
+              <Button
+                variant="danger-outline"
+                className={cn('max-md:h-11 max-md:px-4', TABLET_TOOL)}
+                disabled={openOrders.length === 0}
+                aria-haspopup="dialog"
+                onClick={cancels.askAll}
+              >
+                <X />
+                Cancel All
+              </Button>
+            </div>
+          )}
+
+          <TabsList className="col-start-1 row-start-2 h-13 border-transparent md:col-span-full md:h-10 xl:pl-1">
+            <TabsTrigger value="orders" className="flex-none">
+              Orders
+            </TabsTrigger>
+            <TabsTrigger value="gtt" className="flex-none">
+              GTT
+            </TabsTrigger>
+          </TabsList>
+
+        </div>
+        )}
 
         {/* SUDARSHAN M6.9: on a phone the Orders tab holds a card per order. The wide
             toolbar, stats and table below then take a tab value that never opens, so
@@ -812,434 +834,15 @@ export default function OrderBook() {
             />
           </TabsContent>
         )}
-        <TabsContent value={phone ? 'orders-wide' : 'orders'} className="space-y-6">
-          {/* SUDARSHAN M5.20 (N10.3) */}
-          {!phone && (
-            <OrdersCoverCard
-              orders={orders}
-              loading={isLoading}
-              byInstrument={ordersCover}
-              onCancel={handleCancelOrder}
-            />
-          )}
-          {/* Orders tab toolbar */}
-          <div className="flex items-center justify-start sm:justify-end gap-2 flex-wrap">
-            {/* SUDARSHAN: where the LTP of the working orders stands. */}
-            {working.length > 0 && (
-              <span className="flex min-h-9 items-center gap-1.5 sm:mr-auto">
-                <span className="text-xs font-semibold text-muted-foreground">LTP</span>
-                <LiveLine line={ltpLine} now={ltpNow} />
-              </span>
-            )}
-            {/* Settings Button */}
-            <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
-              <DialogTrigger asChild>
-                <Button
-                  variant={hasActiveFilters ? 'default' : 'outline'}
-                  size="sm"
-                  className="relative"
-                >
-                  <Settings2 className="h-4 w-4 mr-2" />
-                  Filters
-                  {hasActiveFilters && (
-                    <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-[color:var(--gold)] rounded-full" />
-                  )}
-                </Button>
-              </DialogTrigger>
-              <DialogContent className="max-w-md">
-                <DialogHeader>
-                  <DialogTitle>Order Filters</DialogTitle>
-                  <DialogDescription>Filter orders by status</DialogDescription>
-                </DialogHeader>
-
-                <div className="space-y-6 py-4">
-                  {/* Order Status */}
-                  <div className="space-y-3">
-                    <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                      Order Status
-                    </Label>
-                    <div className="flex flex-wrap gap-2">
-                      <FilterChip status="complete" label="Complete" />
-                      <FilterChip status="open" label="Open" />
-                      <FilterChip status="rejected" label="Rejected" />
-                      <FilterChip status="cancelled" label="Cancelled" />
-                    </div>
-                  </div>
-                </div>
-||||||| base
-  return (
-    <div className="space-y-6">
-      {/* Page Header */}
-      <div>
-        <h1 className="text-3xl font-bold tracking-tight">Order Book</h1>
-        <p className="text-muted-foreground">View and manage your orders</p>
-      </div>
-
-      <Tabs defaultValue="orders" className="space-y-6">
-        <TabsList className="h-10">
-          <TabsTrigger value="orders" className="min-w-[110px] text-sm">
-            Orders
-          </TabsTrigger>
-          <TabsTrigger value="gtt" className="min-w-[110px] text-sm">
-            GTT
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="orders" className="space-y-6">
-          {/* Orders tab toolbar */}
-          <div className="flex items-center justify-end gap-2 flex-wrap">
-            {/* Settings Button */}
-            <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
-              <DialogTrigger asChild>
-                <Button
-                  variant={hasActiveFilters ? 'default' : 'outline'}
-                  size="sm"
-                  className="relative"
-                >
-                  <Settings2 className="h-4 w-4 mr-2" />
-                  Filters
-                  {hasActiveFilters && (
-                    <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-red-500 rounded-full" />
-                  )}
-                </Button>
-              </DialogTrigger>
-              <DialogContent className="max-w-md">
-                <DialogHeader>
-                  <DialogTitle>Order Filters</DialogTitle>
-                  <DialogDescription>Filter orders by status</DialogDescription>
-                </DialogHeader>
-
-                <div className="space-y-6 py-4">
-                  {/* Order Status */}
-                  <div className="space-y-3">
-                    <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                      Order Status
-                    </Label>
-                    <div className="flex flex-wrap gap-2">
-                      <FilterChip status="complete" label="Complete" />
-                      <FilterChip status="open" label="Open" />
-                      <FilterChip status="rejected" label="Rejected" />
-                      <FilterChip status="cancelled" label="Cancelled" />
-                    </div>
-                  </div>
-                </div>
-=======
-  // A price of 0 is one the order does not carry: a MARKET order's price, or
-  // no trigger, so it reads as --.
-  const priceOrMissing = (value: number) => (Number(value) ? formatCurrency(value) : MISSING)
-  const hasRows = !isLoading && !error && sortedAndFilteredOrders.length > 0
-  const columnCount = isCrypto ? 12 : 13
-  const sortProps = (key: SortKey) => ({
-    active: sortConfig.key === key,
-    direction: sortConfig.direction,
-    onSort: hasRows ? () => requestSort(key) : undefined,
-  })
->>>>>>> theirs
-
-  /*
-   * The Orders tab's tools. From 768 they sit before Cancel All on the band's
-   * first line; on a phone they follow the tabs on the second. They mount in
-   * one place only, so keyboard and screen-reader order follow the screen.
-   */
-  const orderTools = (
-    <div className="col-start-2 row-start-2 flex items-center gap-1 pr-1.5 md:row-start-1 md:gap-2 md:pr-0 md:pl-4">
-      {/* Settings Button */}
-      <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
-        <DialogTrigger asChild>
-          <Button variant="secondary" className={cn('relative', PHONE_TOOL, TABLET_TOOL)}>
-            <SlidersHorizontal />
-            <span className="max-md:sr-only">Filters</span>
-            {hasActiveFilters && <FilterDot />}
-          </Button>
-        </DialogTrigger>
-        <DialogContent className="sm:max-w-[448px]">
-          <DialogHeader>
-            <DialogTitle>Order Filters</DialogTitle>
-            <DialogDescription>Filter orders by status</DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-2">
-            {/* Order Status */}
-            <Label className={FILTER_GROUP_LABEL}>Order Status</Label>
-            <div className="flex flex-wrap gap-2">
-              {statusChip('complete', 'Complete')}
-              {statusChip('open', 'Open')}
-              {statusChip('trigger pending', 'Trigger Pending')}
-              {statusChip('rejected', 'Rejected')}
-              {statusChip('cancelled', 'Cancelled')}
-            </div>
-          </div>
-
-          <DialogFooter>
-            <Button variant="ghost" className="max-md:h-11" onClick={clearFilters}>
-              Clear All
-            </Button>
-            <Button className="max-md:h-11" onClick={() => setSettingsOpen(false)}>
-              Done
-            </Button>
-<<<<<<< ours
-            <Button
-              variant="destructive"
-              size="sm"
-              disabled={openOrders.length === 0}
-              aria-haspopup="dialog"
-              onClick={cancels.askAll}
-            >
-              <X className="h-4 w-4 mr-2" />
-              Cancel All
-            </Button>
-||||||| base
-            <AlertDialog>
-              <AlertDialogTrigger asChild>
-                <Button variant="destructive" size="sm" disabled={openOrders.length === 0}>
-                  <X className="h-4 w-4 mr-2" />
-                  Cancel All
-                </Button>
-              </AlertDialogTrigger>
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>Cancel All Orders?</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    This will cancel all {openOrders.length} open orders. This action cannot be
-                    undone.
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>Keep Orders</AlertDialogCancel>
-                  <AlertDialogAction onClick={handleCancelAllOrders}>Cancel All</AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
-=======
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Button
-        variant="outline"
-        className={cn(PHONE_TOOL, TABLET_TOOL)}
-        onClick={() => fetchOrders(true)}
-        disabled={isRefreshing}
-      >
-        <RefreshCw className={cn(isRefreshing && 'animate-spin')} />
-        <span className="max-md:sr-only">Refresh</span>
-      </Button>
-      <Button variant="outline" className={cn(PHONE_TOOL, TABLET_TOOL)} onClick={exportToCSV}>
-        <Download />
-        <span className="max-md:sr-only">Export</span>
-      </Button>
-    </div>
-  )
-
-  return (
-    <div data-page-flush className="flex min-w-0 flex-col">
-      {/* The top bar carries the title; the h1 stays for assistive technology. */}
-      <h1 className="sr-only">Order Book</h1>
-
-      <Tabs value={tab} onValueChange={setTab} className="gap-0">
-        {/*
-         * The band and the tab strip. From 768 the description, the Orders
-         * tools and Cancel All share the first line and the tabs the second;
-         * on a phone Cancel All stays beside the description and the tools
-         * sit at the right of the tabs. The DOM follows that order at each
-         * width.
-         */}
-        <div className="bg-surface grid grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1fr)_auto_auto]">
-          <div
-            aria-hidden="true"
-            className={cn('col-span-full row-start-1 border-b border-line', RULE)}
-          />
-          <div
-            aria-hidden="true"
-            className={cn('col-span-full row-start-2 border-b border-line', RULE)}
-          />
-          <div className="col-start-1 row-start-1 flex min-h-14 min-w-0 items-center pl-3 xl:pl-4">
-            <p className="text-text-2 truncate text-sm leading-5">View and manage your orders</p>
->>>>>>> theirs
-          </div>
-
-<<<<<<< ours
-          {/* Active Filters Bar */}
-          {hasActiveFilters && (
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="text-sm text-muted-foreground">Active Filters:</span>
-              {statusFilter.map((status) => (
-                <Badge
-                  key={status}
-                  variant="secondary"
-                  className="border-transparent bg-[color:var(--primary-tint)] text-primary"
-                >
-                  {status}
-                </Badge>
-              ))}
-              <Button
-                variant="outline"
-                size="sm"
-                className="text-destructive border-destructive/50 hover:bg-destructive/10"
-                onClick={clearFilters}
-              >
-                Clear All
-              </Button>
-||||||| base
-          {/* Active Filters Bar */}
-          {hasActiveFilters && (
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="text-sm text-muted-foreground">Active Filters:</span>
-              {statusFilter.map((status) => (
-                <Badge
-                  key={status}
-                  variant="secondary"
-                  className="bg-pink-500/10 text-pink-600 border-pink-500/30"
-                >
-                  {status}
-                </Badge>
-              ))}
-              <Button
-                variant="outline"
-                size="sm"
-                className="text-red-500 border-red-500/50 hover:bg-red-500/10"
-                onClick={clearFilters}
-              >
-                Clear All
-              </Button>
-=======
-          {tab === 'orders' && !phone && orderTools}
-
-          {tab === 'orders' && (
-            <div className="col-start-2 row-start-1 flex items-center pr-3 pl-3 md:col-start-3 md:pl-4 xl:pr-4">
-              <AlertDialog>
-                <AlertDialogTrigger asChild>
-                  <Button
-                    variant="danger-outline"
-                    className={cn('max-md:h-11 max-md:px-4', TABLET_TOOL)}
-                    disabled={openOrders.length === 0}
-                  >
-                    <X />
-                    Cancel All
-                  </Button>
-                </AlertDialogTrigger>
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>Cancel All Orders?</AlertDialogTitle>
-                    <AlertDialogDescription>
-                      This will cancel all {openOrders.length} open orders. This action cannot be
-                      undone.
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel className="max-md:h-11">Keep Orders</AlertDialogCancel>
-                    {/* The final confirm is the one solid danger. */}
-                    <AlertDialogAction
-                      className={cn(buttonVariants({ variant: 'destructive' }), 'max-md:h-11')}
-                      onClick={handleCancelAllOrders}
-                    >
-                      Cancel All
-                    </AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
->>>>>>> theirs
-            </div>
-          )}
-
-<<<<<<< ours
-          {/* Stats Cards */}
-          <div className="grid grid-cols-3 gap-2 sm:gap-4 md:grid-cols-5">
-            <Card className={STAT_CARD}>
-              <CardHeader className={STAT_HEADER}>
-                <CardDescription className={STAT_LABEL}>Buy Orders</CardDescription>
-                <CardTitle className={cn(STAT_VALUE, 'text-[color:var(--buy-solid)]')}>
-                  {stats?.total_buy_orders ?? 0}
-                </CardTitle>
-              </CardHeader>
-            </Card>
-            <Card className={STAT_CARD}>
-              <CardHeader className={STAT_HEADER}>
-                <CardDescription className={STAT_LABEL}>Sell Orders</CardDescription>
-                <CardTitle className={cn(STAT_VALUE, 'text-[color:var(--sell-solid)]')}>
-                  {stats?.total_sell_orders ?? 0}
-                </CardTitle>
-              </CardHeader>
-            </Card>
-            <Card className={STAT_CARD}>
-              <CardHeader className={STAT_HEADER}>
-                <CardDescription className={STAT_LABEL}>Completed</CardDescription>
-                <CardTitle className={STAT_VALUE}>{stats?.total_completed_orders ?? 0}</CardTitle>
-              </CardHeader>
-            </Card>
-            <Card className={STAT_CARD}>
-              <CardHeader className={STAT_HEADER}>
-                <CardDescription className={STAT_LABEL}>Open</CardDescription>
-                <CardTitle className={cn(STAT_VALUE, 'text-[color:var(--warning-text)]')}>
-                  {stats?.total_open_orders ?? 0}
-                </CardTitle>
-              </CardHeader>
-            </Card>
-            <Card className={STAT_CARD}>
-              <CardHeader className={STAT_HEADER}>
-                <CardDescription className={STAT_LABEL}>Rejected</CardDescription>
-                <CardTitle className={cn(STAT_VALUE, 'text-[color:var(--down)]')}>
-                  {stats?.total_rejected_orders ?? 0}
-                </CardTitle>
-              </CardHeader>
-            </Card>
-          </div>
-||||||| base
-          {/* Stats Cards */}
-          <div className="grid gap-4 md:grid-cols-5">
-            <Card>
-              <CardHeader className="pb-2">
-                <CardDescription>Buy Orders</CardDescription>
-                <CardTitle className="text-2xl text-green-600">
-                  {stats?.total_buy_orders ?? 0}
-                </CardTitle>
-              </CardHeader>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2">
-                <CardDescription>Sell Orders</CardDescription>
-                <CardTitle className="text-2xl text-red-600">
-                  {stats?.total_sell_orders ?? 0}
-                </CardTitle>
-              </CardHeader>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2">
-                <CardDescription>Completed</CardDescription>
-                <CardTitle className="text-2xl">{stats?.total_completed_orders ?? 0}</CardTitle>
-              </CardHeader>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2">
-                <CardDescription>Open</CardDescription>
-                <CardTitle className="text-2xl text-blue-600">
-                  {stats?.total_open_orders ?? 0}
-                </CardTitle>
-              </CardHeader>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2">
-                <CardDescription>Rejected</CardDescription>
-                <CardTitle className="text-2xl text-red-600">
-                  {stats?.total_rejected_orders ?? 0}
-                </CardTitle>
-              </CardHeader>
-            </Card>
-          </div>
-=======
-          <TabsList className="col-start-1 row-start-2 h-13 border-transparent md:col-span-full md:h-10 xl:pl-1">
-            <TabsTrigger value="orders" className="flex-none">
-              Orders
-            </TabsTrigger>
-            <TabsTrigger value="gtt" className="flex-none">
-              GTT
-            </TabsTrigger>
-          </TabsList>
-
-          {tab === 'orders' && phone && orderTools}
-        </div>
-
+        {!phone && (
         <TabsContent value="orders" className={TABLE_SCROLLBAR}>
+          {/* SUDARSHAN M5.20 (N10.3) */}
+          <OrdersCoverCard
+            orders={orders}
+            loading={isLoading}
+            byInstrument={ordersCover}
+            onCancel={handleCancelOrder}
+          />
           {/* Active Filters Bar */}
           {hasActiveFilters && <ActiveFiltersRow values={statusFilter} onClear={clearFilters} />}
 
@@ -1254,16 +857,8 @@ export default function OrderBook() {
               { label: 'Rejected', value: stats?.total_rejected_orders ?? MISSING },
             ]}
           />
->>>>>>> theirs
 
           {/* Orders Table */}
-<<<<<<< ours
-          <Card>
-            <CardContent className="relative px-3 py-0 sm:px-6">
-||||||| base
-          <Card>
-            <CardContent className="py-0">
-=======
           <Table className="max-md:block md:max-xl:text-xs">
             <TableHeader className="max-md:block">
               <TableRow className={cn(SORT_BAR_ROW, 'md:max-xl:[&>th]:px-1.5')}>
@@ -1282,6 +877,8 @@ export default function OrderBook() {
                   className="w-[104px]"
                 />
                 <TableHead className={cn('w-24 text-right', SORT_BAR_HIDE)}>Trigger</TableHead>
+                {/* SUDARSHAN: the live price beside a working order. */}
+                <TableHead className={cn('w-24 text-right', SORT_BAR_HIDE)}>LTP</TableHead>
                 <TableHead className={cn('w-[72px]', SORT_BAR_HIDE)}>Type</TableHead>
                 {!isCrypto && <TableHead className={cn('w-16', SORT_BAR_HIDE)}>Product</TableHead>}
                 <TableHead className={cn('w-[124px]', SORT_BAR_HIDE)}>Order ID</TableHead>
@@ -1315,7 +912,6 @@ export default function OrderBook() {
               </TableRow>
             </TableHeader>
             <TableBody className="max-md:block">
->>>>>>> theirs
               {isLoading ? (
                 <SkeletonRows
                   rows={8}
@@ -1327,6 +923,7 @@ export default function OrderBook() {
                     'w-9',
                     'w-8',
                     'w-16',
+                    'w-14',
                     'w-14',
                     'w-12',
                     ...(isCrypto ? [] : ['w-9']),
@@ -1363,283 +960,33 @@ export default function OrderBook() {
                   )}
                 </StateRow>
               ) : (
-<<<<<<< ours
-                <div className="overflow-x-auto">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead
-                          className="w-[120px] cursor-pointer hover:bg-muted/50 transition-colors"
-                          onClick={() => requestSort('symbol')}
-                        >
-                          <div className="flex items-center gap-1">
-                            Symbol
-                            {sortConfig.key === 'symbol' &&
-                              (sortConfig.direction === 'asc' ? (
-                                <ArrowUp className="h-3 w-3" />
-                              ) : (
-                                <ArrowDown className="h-3 w-3" />
-                              ))}
-                          </div>
-                        </TableHead>
-                        <TableHead className="w-[80px]">Exchange</TableHead>
-                        <TableHead
-                          className="w-[70px] cursor-pointer hover:bg-muted/50 transition-colors"
-                          onClick={() => requestSort('action')}
-                        >
-                          <div className="flex items-center gap-1">
-                            Action
-                            {sortConfig.key === 'action' &&
-                              (sortConfig.direction === 'asc' ? (
-                                <ArrowUp className="h-3 w-3" />
-                              ) : (
-                                <ArrowDown className="h-3 w-3" />
-                              ))}
-                          </div>
-                        </TableHead>
-                        <TableHead className="w-[70px] text-right">Qty</TableHead>
-                        <TableHead
-                          className="w-[100px] text-right cursor-pointer hover:bg-muted/50 transition-colors"
-                          onClick={() => requestSort('price')}
-                        >
-                          <div className="flex items-center justify-end gap-1">
-                            Price
-                            {sortConfig.key === 'price' &&
-                              (sortConfig.direction === 'asc' ? (
-                                <ArrowUp className="h-3 w-3" />
-                              ) : (
-                                <ArrowDown className="h-3 w-3" />
-                              ))}
-                          </div>
-                        </TableHead>
-                        <TableHead className="w-[100px] text-right">Trigger</TableHead>
-                        {/* SUDARSHAN: the live price beside a working order. */}
-                        <TableHead className="w-[100px] text-right">LTP</TableHead>
-                        <TableHead className="w-[80px]">Type</TableHead>
-                        {!isCrypto && <TableHead className="w-[70px]">Product</TableHead>}
-                        <TableHead className="w-[140px]">Order ID</TableHead>
-                        <TableHead
-                          className="w-[100px] cursor-pointer hover:bg-muted/50 transition-colors"
-                          onClick={() => requestSort('order_status')}
-                        >
-                          <div className="flex items-center gap-1">
-                            Status
-                            {sortConfig.key === 'order_status' &&
-                              (sortConfig.direction === 'asc' ? (
-                                <ArrowUp className="h-3 w-3" />
-                              ) : (
-                                <ArrowDown className="h-3 w-3" />
-                              ))}
-                          </div>
-                        </TableHead>
-                        <TableHead
-                          className="w-[100px] cursor-pointer hover:bg-muted/50 transition-colors"
-                          onClick={() => requestSort('timestamp')}
-                        >
-                          <div className="flex items-center gap-1">
-                            Time
-                            {sortConfig.key === 'timestamp' &&
-                              (sortConfig.direction === 'asc' ? (
-                                <ArrowUp className="h-3 w-3" />
-                              ) : (
-                                <ArrowDown className="h-3 w-3" />
-                              ))}
-                          </div>
-                        </TableHead>
-                        <TableHead className="w-[60px]">Cancel</TableHead>
-                        <TableHead className="w-[60px]">Modify</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {sortedAndFilteredOrders.map((order, index) => {
-                        const status = statusConfig[order.order_status] || statusConfig.open
-                        const StatusIcon = status.icon
-                        // SUDARSHAN v0.25.0 (phone review 2, M3): the cards' working test (open,
-                        // or a stop waiting for its trigger); Cancel and Modify are unchanged.
-                        const canCancel = orderState(order.order_status).working
-                        // SUDARSHAN v0.25.0 (phone review 2, L3): why it ended, in the row.
-                        const reason = endedReason(order)
-
-                        return (
-                          <TableRow key={`${order.orderid}-${index}`}>
-                            <TableCell className="font-medium">
-                              <BookSymbolLink symbol={order.symbol} exchange={order.exchange} />
-                            </TableCell>
-                            <TableCell>
-                              <Badge variant="outline">{order.exchange}</Badge>
-                            </TableCell>
-                            <TableCell>
-                              <Badge className={SIDE_BADGE[order.action]}>{order.action}</Badge>
-                            </TableCell>
-                            <TableCell className="text-right font-mono">{order.quantity}</TableCell>
-                            <TableCell className="text-right font-mono">
-                              {/* SUDARSHAN v0.25.0: "Market" and the average, never a guess. */}
-                              <OrderPrice order={order} format={formatCurrency} />
-                            </TableCell>
-                            <TableCell className="text-right font-mono">
-                              {formatCurrency(order.trigger_price)}
-                            </TableCell>
-                            <TableCell className="text-right font-mono">
-                              {/* SUDARSHAN: working orders only; a final one has no price to watch. */}
-                              {(() => {
-                                const live = isFinalStatus(order.order_status)
-                                  ? undefined
-                                  : priceOf.get(`${order.exchange}:${order.symbol}`)
-                                return live ? (
-                                  <TickPrice
-                                    value={live.ltp}
-                                    direction={live._tick}
-                                    stale={ltpStale(live)}
-                                    format={formatCurrency}
-                                  />
-                                ) : (
-                                  <span className="text-muted-foreground">-</span>
-                                )
-                              })()}
-                            </TableCell>
-                            <TableCell>
-                              <Badge variant="secondary">{order.pricetype}</Badge>
-                            </TableCell>
-                            {!isCrypto && (
-                              <TableCell>
-                                <Badge variant="outline">{order.product}</Badge>
-                              </TableCell>
-||||||| base
-                <div className="overflow-x-auto">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead
-                          className="w-[120px] cursor-pointer hover:bg-muted/50 transition-colors"
-                          onClick={() => requestSort('symbol')}
-                        >
-                          <div className="flex items-center gap-1">
-                            Symbol
-                            {sortConfig.key === 'symbol' &&
-                              (sortConfig.direction === 'asc' ? (
-                                <ArrowUp className="h-3 w-3" />
-                              ) : (
-                                <ArrowDown className="h-3 w-3" />
-                              ))}
-                          </div>
-                        </TableHead>
-                        <TableHead className="w-[80px]">Exchange</TableHead>
-                        <TableHead
-                          className="w-[70px] cursor-pointer hover:bg-muted/50 transition-colors"
-                          onClick={() => requestSort('action')}
-                        >
-                          <div className="flex items-center gap-1">
-                            Action
-                            {sortConfig.key === 'action' &&
-                              (sortConfig.direction === 'asc' ? (
-                                <ArrowUp className="h-3 w-3" />
-                              ) : (
-                                <ArrowDown className="h-3 w-3" />
-                              ))}
-                          </div>
-                        </TableHead>
-                        <TableHead className="w-[70px] text-right">Qty</TableHead>
-                        <TableHead
-                          className="w-[100px] text-right cursor-pointer hover:bg-muted/50 transition-colors"
-                          onClick={() => requestSort('price')}
-                        >
-                          <div className="flex items-center justify-end gap-1">
-                            Price
-                            {sortConfig.key === 'price' &&
-                              (sortConfig.direction === 'asc' ? (
-                                <ArrowUp className="h-3 w-3" />
-                              ) : (
-                                <ArrowDown className="h-3 w-3" />
-                              ))}
-                          </div>
-                        </TableHead>
-                        <TableHead className="w-[100px] text-right">Trigger</TableHead>
-                        <TableHead className="w-[80px]">Type</TableHead>
-                        {!isCrypto && <TableHead className="w-[70px]">Product</TableHead>}
-                        <TableHead className="w-[140px]">Order ID</TableHead>
-                        <TableHead
-                          className="w-[100px] cursor-pointer hover:bg-muted/50 transition-colors"
-                          onClick={() => requestSort('order_status')}
-                        >
-                          <div className="flex items-center gap-1">
-                            Status
-                            {sortConfig.key === 'order_status' &&
-                              (sortConfig.direction === 'asc' ? (
-                                <ArrowUp className="h-3 w-3" />
-                              ) : (
-                                <ArrowDown className="h-3 w-3" />
-                              ))}
-                          </div>
-                        </TableHead>
-                        <TableHead
-                          className="w-[100px] cursor-pointer hover:bg-muted/50 transition-colors"
-                          onClick={() => requestSort('timestamp')}
-                        >
-                          <div className="flex items-center gap-1">
-                            Time
-                            {sortConfig.key === 'timestamp' &&
-                              (sortConfig.direction === 'asc' ? (
-                                <ArrowUp className="h-3 w-3" />
-                              ) : (
-                                <ArrowDown className="h-3 w-3" />
-                              ))}
-                          </div>
-                        </TableHead>
-                        <TableHead className="w-[60px]">Cancel</TableHead>
-                        <TableHead className="w-[60px]">Modify</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {sortedAndFilteredOrders.map((order, index) => {
-                        const status = statusConfig[order.order_status] || statusConfig.open
-                        const StatusIcon = status.icon
-                        const canCancel = order.order_status === 'open'
-
-                        return (
-                          <TableRow key={`${order.orderid}-${index}`}>
-                            <TableCell className="font-medium">
-                              <ChartSymbolLink symbol={order.symbol} exchange={order.exchange} />
-                            </TableCell>
-                            <TableCell>
-                              <Badge variant="outline">{order.exchange}</Badge>
-                            </TableCell>
-                            <TableCell>
-                              <Badge
-                                variant={order.action === 'BUY' ? 'default' : 'destructive'}
-                                className={order.action === 'BUY' ? 'bg-green-500' : ''}
-                              >
-                                {order.action}
-                              </Badge>
-                            </TableCell>
-                            <TableCell className="text-right font-mono">{order.quantity}</TableCell>
-                            <TableCell className="text-right font-mono">
-                              {formatCurrency(order.price)}
-                            </TableCell>
-                            <TableCell className="text-right font-mono">
-                              {formatCurrency(order.trigger_price)}
-                            </TableCell>
-                            <TableCell>
-                              <Badge variant="secondary">{order.pricetype}</Badge>
-                            </TableCell>
-                            {!isCrypto && (
-                              <TableCell>
-                                <Badge variant="outline">{order.product}</Badge>
-                              </TableCell>
-=======
                 keyedRows(sortedAndFilteredOrders, (o) => o.orderid).map(({ key, row: order }) => {
                   // A status this page has no style for keeps its own words and
                   // an empty ring; it is never shown as "open" when it is not.
                   const normalised = normaliseOrderStatus(order.order_status)
                   const tone = ORDER_STATUS_TONE[normalised]
-                  const statusLabel = tone ? normalised : String(order.order_status ?? '')
-                  const canCancel = isWorkingOrder(order.order_status)
+                  // SUDARSHAN v0.25.0 (phone review 2, M3): a stop waiting for its trigger says so in
+                  // words, and is working: Cancel and Modify as the cards offer them.
+                  const statusLabel =
+                    normalised === 'trigger pending'
+                      ? 'waiting for trigger'
+                      : tone
+                        ? normalised
+                        : String(order.order_status ?? '')
+                  const canCancel = orderState(order.order_status).working
+                  // SUDARSHAN v0.25.0 (phone review 2, L3): why it ended, in the row.
+                  const reason = endedReason(order)
+                  // SUDARSHAN: working orders only; a final one has no price to watch.
+                  const live = isFinalStatus(order.order_status)
+                    ? undefined
+                    : priceOf.get(`${order.exchange}:${order.symbol}`)
 
                   return (
                     <TableRow key={key} className={cn('group/row', ROW)}>
                       <TableCell
                         className={cn('font-medium', PIN_SYMBOL, PINNED_CELL, 'max-md:order-[1]')}
                       >
-                        <ChartSymbolLink
+                        <BookSymbolLink
                           symbol={order.symbol}
                           exchange={order.exchange}
                           className="font-mono"
@@ -1660,11 +1007,24 @@ export default function OrderBook() {
                         {order.quantity}
                       </TableCell>
                       <TableCell className="text-right font-mono tabular-nums max-md:order-[3] max-md:ml-auto max-md:font-medium">
-                        {priceOrMissing(order.price)}
+                        {/* SUDARSHAN v0.25.0: "Market" and the average, never a guess. */}
+                        <OrderPrice order={order} format={priceOrMissing} />
                       </TableCell>
                       <TableCell className="text-right font-mono tabular-nums max-md:order-[9] max-md:ml-auto max-md:text-xs">
                         <PhoneLabel>Trigger</PhoneLabel>
                         {priceOrMissing(order.trigger_price)}
+                      </TableCell>
+                      <TableCell className="text-right font-mono">
+                        {live ? (
+                          <TickPrice
+                            value={live.ltp}
+                            direction={live._tick}
+                            stale={ltpStale(live)}
+                            format={formatCurrency}
+                          />
+                        ) : (
+                          <span className="text-text-3">{MISSING}</span>
+                        )}
                       </TableCell>
                       <TableCell className="max-md:order-[6]">
                         <Badge variant="secondary" className="font-mono">
@@ -1681,8 +1041,26 @@ export default function OrderBook() {
                       <TableCell className="text-text-2 font-mono text-xs max-md:order-[13] max-md:ml-auto">
                         {order.orderid}
                       </TableCell>
-                      <TableCell className="max-md:order-[11]">
-                        <Badge variant={tone ?? 'status-unknown'}>{statusLabel}</Badge>
+                      {/* SUDARSHAN v0.25.0 (phone review 2, L4): the lines under the status wrap in a
+                          column of their own width; "Not confirmed: ..." on one line pushed Cancel
+                          and Modify out of the table's box at 1366. */}
+                      <TableCell className="whitespace-normal max-md:order-[11]">
+                        <div className="flex max-w-[12rem] flex-col items-start gap-1">
+                          <Badge variant={tone ?? 'status-unknown'}>{statusLabel}</Badge>
+                          {reason && (
+                            <span
+                              data-testid="order-reason"
+                              className="text-xs leading-snug [overflow-wrap:anywhere] text-text-2"
+                            >
+                              <span className="font-semibold">
+                                {appMode === 'analyzer' ? 'Sandbox' : 'Broker'} says:
+                              </span>{' '}
+                              {reason}
+                            </span>
+                          )}
+                          {/* SUDARSHAN L4 (v0.17.0 review): a cancel on its way, as the cards say it. */}
+                          {cancels.mark(order.orderid)}
+                        </div>
                       </TableCell>
                       <TableCell
                         className={cn(
@@ -1708,118 +1086,9 @@ export default function OrderBook() {
                             className={cn(
                               'text-loss hover:bg-loss-soft/56 hover:text-loss active:bg-loss-soft active:text-loss max-md:border-loss',
                               PHONE_ACTION
->>>>>>> theirs
                             )}
-<<<<<<< ours
-                            <TableCell className="font-mono text-xs">{order.orderid}</TableCell>
-                            {/* SUDARSHAN v0.25.0 (phone review 2, L4): the lines under the status
-                                wrap in a column of their own width; "Not confirmed: ..." on one
-                                line pushed Cancel and Modify out of the table's box at 1366. */}
-                            <TableCell className="whitespace-normal">
-                              {/* SUDARSHAN L4 (v0.17.0 review): a cancel on its way, as the cards say it. */}
-                              <div className="flex max-w-[12rem] flex-col items-start gap-1">
-                                {/* The icon beside the first line when a narrow column wraps the words. */}
-                                <div className={cn('flex items-start gap-1', status.color)}>
-                                  <StatusIcon className="mt-0.5 h-4 w-4 shrink-0" />
-                                  <span className="text-sm">{status.label}</span>
-                                </div>
-                                {reason && (
-                                  <span
-                                    data-testid="order-reason"
-                                    className="text-xs leading-snug [overflow-wrap:anywhere] text-[color:var(--text-secondary)]"
-                                  >
-                                    <span className="font-semibold">
-                                      {appMode === 'analyzer' ? 'Sandbox' : 'Broker'} says:
-                                    </span>{' '}
-                                    {reason}
-                                  </span>
-                                )}
-                                {cancels.mark(order.orderid)}
-                              </div>
-                            </TableCell>
-                            <TableCell className="text-sm text-muted-foreground">
-                              {formatTime(order.timestamp)}
-                            </TableCell>
-                            <TableCell>
-                              {canCancel && (
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
-                                  onClick={() => cancels.ask(order)}
-                                  aria-haspopup="dialog"
-                                  aria-label={`Cancel order ${order.orderid}`}
-                                >
-                                  <X className="h-4 w-4" />
-                                </Button>
-                              )}
-                            </TableCell>
-                            <TableCell>
-                              {canCancel && (
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-8 w-8 text-primary hover:text-primary/80"
-                                  onClick={() => openModifyDialog(order)}
-                                  // SUDARSHAN L4: greyed while its cancel is on its way, as on the cards.
-                                  disabled={cancels.held(order.orderid)}
-                                  aria-label={`Modify order for ${order.symbol}`}
-                                >
-                                  <Pencil className="h-4 w-4" />
-                                </Button>
-                              )}
-                            </TableCell>
-                          </TableRow>
-                        )
-                      })}
-                    </TableBody>
-                  </Table>
-                </div>
-||||||| base
-                            <TableCell className="font-mono text-xs">{order.orderid}</TableCell>
-                            <TableCell>
-                              <div className={cn('flex items-center gap-1', status.color)}>
-                                <StatusIcon className="h-4 w-4" />
-                                <span className="text-sm">{status.label}</span>
-                              </div>
-                            </TableCell>
-                            <TableCell className="text-sm text-muted-foreground">
-                              {formatTime(order.timestamp)}
-                            </TableCell>
-                            <TableCell>
-                              {canCancel && (
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
-                                  onClick={() => handleCancelOrder(order.orderid)}
-                                  aria-label={`Cancel order ${order.orderid}`}
-                                >
-                                  <X className="h-4 w-4" />
-                                </Button>
-                              )}
-                            </TableCell>
-                            <TableCell>
-                              {canCancel && (
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-8 w-8 text-blue-500 hover:text-blue-600"
-                                  onClick={() => openModifyDialog(order)}
-                                  aria-label={`Modify order for ${order.symbol}`}
-                                >
-                                  <Pencil className="h-4 w-4" />
-                                </Button>
-                              )}
-                            </TableCell>
-                          </TableRow>
-                        )
-                      })}
-                    </TableBody>
-                  </Table>
-                </div>
-=======
-                            onClick={() => handleCancelOrder(order.orderid)}
+                            onClick={() => cancels.ask(order)}
+                            aria-haspopup="dialog"
                             aria-label={`Cancel order ${order.orderid}`}
                           >
                             <X />
@@ -1841,6 +1110,8 @@ export default function OrderBook() {
                             size="icon-sm"
                             className={cn('text-foreground max-md:border-edge', PHONE_ACTION)}
                             onClick={() => openModifyDialog(order)}
+                            // SUDARSHAN L4: greyed while its cancel is on its way, as on the cards.
+                            disabled={cancels.held(order.orderid)}
                             aria-label={`Modify order for ${order.symbol}`}
                           >
                             <Pencil />
@@ -1851,40 +1122,18 @@ export default function OrderBook() {
                     </TableRow>
                   )
                 })
->>>>>>> theirs
               )}
-<<<<<<< ours
-              {/* SUDARSHAN: on a phone the table scrolls sideways; the fade says so. */}
-              {!isLoading && !error && sortedAndFilteredOrders.length > 0 && (
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-y-0 right-3 w-10 bg-gradient-to-l from-card to-transparent sm:right-6 md:hidden"
-                />
-              )}
-            </CardContent>
-          </Card>
-||||||| base
-            </CardContent>
-          </Card>
-=======
             </TableBody>
           </Table>
->>>>>>> theirs
         </TabsContent>
 
-<<<<<<< ours
-        <TabsContent value="gtt" className="space-y-6">
-          {/* SUDARSHAN B1 (M5.6, M6.1): on a phone a card per GTT, with the tab's own handlers. */}
-          <GttTab cards={phone} />
-||||||| base
-        <TabsContent value="gtt" className="space-y-6">
-          <GttTab />
-=======
+        )}
+
         <TabsContent value="gtt">
-          <div className="p-3 xl:p-4">
-            <GttTab />
+          <div className={phone ? undefined : 'p-3 xl:p-4'}>
+            {/* SUDARSHAN B1 (M5.6, M6.1): on a phone a card per GTT, with the tab's own handlers. */}
+            <GttTab cards={phone} />
           </div>
->>>>>>> theirs
         </TabsContent>
       </Tabs>
       {cancels.dialog}
@@ -1910,29 +1159,12 @@ export default function OrderBook() {
       )}
 
       {/* Modify Order Dialog */}
-<<<<<<< ours
       <Dialog open={modifyDialogOpen && !phone} onOpenChange={setModifyDialogOpen}>
-        <DialogContent className="sm:max-w-[550px]">
-||||||| base
-      <Dialog open={modifyDialogOpen} onOpenChange={setModifyDialogOpen}>
-        <DialogContent className="sm:max-w-[550px]">
-=======
-      <Dialog open={modifyDialogOpen} onOpenChange={setModifyDialogOpen}>
         <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-[560px]">
->>>>>>> theirs
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <span>Modify Order</span>
-<<<<<<< ours
-              <Badge className={SIDE_BADGE[modifyingOrder?.action ?? '']}>
-||||||| base
-              <Badge
-                variant={modifyingOrder?.action === 'BUY' ? 'default' : 'destructive'}
-                className={modifyingOrder?.action === 'BUY' ? 'bg-green-500' : ''}
-              >
-=======
               <Badge variant={sideVariant(modifyingOrder?.action)} className="font-mono">
->>>>>>> theirs
                 {modifyingOrder?.action}
               </Badge>
             </DialogTitle>
@@ -1983,13 +1215,13 @@ export default function OrderBook() {
           </div>
 
           {/* Market Quotes Section */}
-<<<<<<< ours
-          <div className="rounded-lg border bg-muted/50 p-4">
-            <div className="flex items-center justify-between mb-3">
-              <span className="text-sm font-medium">Market Data</span>
-              {/* SUDARSHAN: live while the dialog is open, with its status. */}
+          {/* SUDARSHAN: live while the dialog is open, with its status; a figure the quote does not
+              carry yet reads "-", never 0. */}
+          <div className="rounded-md border border-line p-4">
+            <div className="mb-3 flex items-center justify-between">
+              <span className="text-sm font-semibold">Market Data</span>
               {isLoadingQuotes ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <Spinner />
               ) : (
                 quotes &&
                 modifyingOrder && (
@@ -2003,104 +1235,42 @@ export default function OrderBook() {
               )}
             </div>
             {quotes ? (
-              <div className="grid grid-cols-4 gap-4 text-sm">
-                <div>
-                  <div className="text-muted-foreground text-xs">LTP</div>
-                  <div className="font-mono font-semibold">{quoteFigure(quotes.ltp)}</div>
-                </div>
-                <div>
-                  <div className="text-muted-foreground text-xs">Bid</div>
-                  <div className="font-mono text-[color:var(--up)]">
-                    {quoteFigure(quotes.bidPrice)}
+              <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-4 sm:gap-y-3">
+                {[
+                  ['LTP', quoteFigure(quotes.ltp)],
+                  ['Bid', quoteFigure(quotes.bidPrice)],
+                  ['Ask', quoteFigure(quotes.askPrice)],
+                  ['Prev Close', quoteFigure(quotes.close)],
+                  ['Open', quoteFigure(quotes.open)],
+                  ['High', quoteFigure(quotes.high)],
+                  ['Low', quoteFigure(quotes.low)],
+                  [
+                    'Volume',
+                    quotes.volume === undefined ? '-' : quotes.volume.toLocaleString('en-IN'),
+                  ],
+                ].map(([label, value]) => (
+                  <div
+                    key={label}
+                    className="flex items-baseline justify-between gap-2 sm:flex-col sm:justify-start sm:gap-0.5"
+                  >
+                    <dt className="text-text-2 text-xs">{label}</dt>
+                    <dd
+                      className={cn(
+                        'font-mono tabular-nums',
+                        label === 'LTP' ? 'font-semibold' : 'font-medium'
+                      )}
+                    >
+                      {value}
+                    </dd>
                   </div>
-                </div>
-                <div>
-                  <div className="text-muted-foreground text-xs">Ask</div>
-                  <div className="font-mono text-[color:var(--down)]">
-                    {quoteFigure(quotes.askPrice)}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-muted-foreground text-xs">Prev Close</div>
-                  <div className="font-mono">{quoteFigure(quotes.close)}</div>
-                </div>
-                <div>
-                  <div className="text-muted-foreground text-xs">Open</div>
-                  <div className="font-mono">{quoteFigure(quotes.open)}</div>
-                </div>
-                <div>
-                  <div className="text-muted-foreground text-xs">High</div>
-                  <div className="font-mono text-[color:var(--up)]">{quoteFigure(quotes.high)}</div>
-                </div>
-                <div>
-                  <div className="text-muted-foreground text-xs">Low</div>
-                  <div className="font-mono text-[color:var(--down)]">
-                    {quoteFigure(quotes.low)}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-muted-foreground text-xs">Volume</div>
-                  <div className="font-mono">
-                    {quotes.volume === undefined ? '-' : quotes.volume.toLocaleString('en-IN')}
-                  </div>
-                </div>
-              </div>
+                ))}
+              </dl>
             ) : (
-              <div className="text-sm text-muted-foreground">
+              <div className="text-text-2 text-sm">
                 {isLoadingQuotes ? 'Loading quotes...' : 'Quotes not available'}
               </div>
             )}
           </div>
-||||||| base
-          <div className="rounded-lg border bg-muted/50 p-4">
-            <div className="flex items-center justify-between mb-3">
-              <span className="text-sm font-medium">Market Data</span>
-              {isLoadingQuotes && <Loader2 className="h-4 w-4 animate-spin" />}
-            </div>
-            {quotes ? (
-              <div className="grid grid-cols-4 gap-4 text-sm">
-                <div>
-                  <div className="text-muted-foreground text-xs">LTP</div>
-                  <div className="font-mono font-semibold">{formatCurrency(quotes.ltp)}</div>
-                </div>
-                <div>
-                  <div className="text-muted-foreground text-xs">Bid</div>
-                  <div className="font-mono text-green-600">{formatCurrency(quotes.bid)}</div>
-                </div>
-                <div>
-                  <div className="text-muted-foreground text-xs">Ask</div>
-                  <div className="font-mono text-red-600">{formatCurrency(quotes.ask)}</div>
-                </div>
-                <div>
-                  <div className="text-muted-foreground text-xs">Prev Close</div>
-                  <div className="font-mono">{formatCurrency(quotes.prev_close)}</div>
-                </div>
-                <div>
-                  <div className="text-muted-foreground text-xs">Open</div>
-                  <div className="font-mono">{formatCurrency(quotes.open)}</div>
-                </div>
-                <div>
-                  <div className="text-muted-foreground text-xs">High</div>
-                  <div className="font-mono text-green-600">{formatCurrency(quotes.high)}</div>
-                </div>
-                <div>
-                  <div className="text-muted-foreground text-xs">Low</div>
-                  <div className="font-mono text-red-600">{formatCurrency(quotes.low)}</div>
-                </div>
-                <div>
-                  <div className="text-muted-foreground text-xs">Volume</div>
-                  <div className="font-mono">{quotes.volume.toLocaleString('en-IN')}</div>
-                </div>
-              </div>
-            ) : (
-              <div className="text-sm text-muted-foreground">
-                {isLoadingQuotes ? 'Loading quotes...' : 'Quotes not available'}
-              </div>
-            )}
-          </div>
-=======
-          <MarketData quotes={quotes} isLoading={isLoadingQuotes} formatCurrency={formatCurrency} />
->>>>>>> theirs
 
           {/* Editable Fields - Based on Order Type */}
           <div className="grid gap-3">
@@ -2170,9 +1340,7 @@ export default function OrderBook() {
           </div>
           {/* SUDARSHAN v0.25.0: a change of this order held: said here, and the button waits. */}
           {wideChangeHeld && (
-            <output className="block text-sm font-semibold text-[color:var(--warning-text)]">
-              {wideChangeHeld}
-            </output>
+            <output className="block text-sm font-semibold text-warning">{wideChangeHeld}</output>
           )}
           <DialogFooter>
             <Button
@@ -2182,17 +1350,13 @@ export default function OrderBook() {
             >
               Cancel
             </Button>
-<<<<<<< ours
-            <Button onClick={handleWideModify} disabled={wideChangeHeld !== null}>
+            <Button
+              className="max-md:h-11"
+              onClick={handleWideModify}
+              disabled={wideChangeHeld !== null}
+            >
               Modify Order
             </Button>
-||||||| base
-            <Button onClick={handleModifyOrder}>Modify Order</Button>
-=======
-            <Button className="max-md:h-11" onClick={handleModifyOrder}>
-              Modify Order
-            </Button>
->>>>>>> theirs
           </DialogFooter>
         </DialogContent>
       </Dialog>

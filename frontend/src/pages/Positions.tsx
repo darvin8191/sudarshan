@@ -627,28 +627,28 @@ export default function Positions() {
 
   const emptyState =
     positions.length === 0 ? (
-    // SUDARSHAN v0.25.0: an empty book says so, as the phone's cards do; the filter words
-    // below only when a filter hid a position (owner, 14 Dec: they showed with none set).
-    // Phone review L6: words true with the market shut and for a position carried over.
-    <EmptyState
-      icon={ChartCandlestick}
-      title="No open positions"
-      description="Your open positions show here."
-    />
-  ) : (
-    <EmptyState
-      icon={ChartCandlestick}
-      title="No positions match your filters"
-      description="Try adjusting or clearing your filters to see results."
-      action={
-        hasActiveFilters ? (
-          <Button variant="ghost" size="sm" className="max-md:h-11" onClick={clearFilters}>
-            Clear Filters
-          </Button>
-        ) : undefined
-      }
-    />
-  )
+      // SUDARSHAN v0.25.0: an empty book says so, as the phone's cards do; the filter words
+      // below only when a filter hid a position (owner, 14 Dec: they showed with none set).
+      // Phone review L6: words true with the market shut and for a position carried over.
+      <EmptyState
+        icon={ChartCandlestick}
+        title="No open positions"
+        description="Your open positions show here."
+      />
+    ) : (
+      <EmptyState
+        icon={ChartCandlestick}
+        title="No positions match your filters"
+        description="Try adjusting or clearing your filters to see results."
+        action={
+          hasActiveFilters ? (
+            <Button variant="ghost" size="sm" className="max-md:h-11" onClick={clearFilters}>
+              Clear Filters
+            </Button>
+          ) : undefined
+        }
+      />
+    )
 
   const renderTable = () => {
     if (!isLoading && error) return <BookError message={error} />
