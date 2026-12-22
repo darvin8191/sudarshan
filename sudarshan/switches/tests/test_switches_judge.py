@@ -134,7 +134,10 @@ NAMES = {
 def test_a_name_or_a_way_that_is_not_on_the_list_is_refused(name):
     asked = read_request(note(**NAMES[name]))
     assert asked.why == helper.UNKNOWN, name
-    assert (asked.switch, asked.to) == ("", "")  # what it said goes nowhere, not into the answer either
+    assert (asked.switch, asked.to) == (
+        "",
+        "",
+    )  # what it said goes nowhere, not into the answer either
     assert verdict(asked=asked) == helper.UNKNOWN
 
 

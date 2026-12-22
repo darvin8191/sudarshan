@@ -47,7 +47,7 @@ class Server:
         (self.app / ".env").write_text("API_KEY_PEPPER = 'a-secret'\nSUDARSHAN_PORTFOLIO='on'\n")
         (self.app / ".env").chmod(0o600)
         (self.etc / "alerts.env").write_text("SUDARSHAN_MARKET_ALERTS='off'\n")
-        (self.etc / "deploy.env").write_text("REPO=x\nSERVICE=\"openalgo\"\nSVC_USER=y\n")
+        (self.etc / "deploy.env").write_text('REPO=x\nSERVICE="openalgo"\nSVC_USER=y\n')
         (self.etc / "upstox_analytics_token").write_text("not-a-token\n")
         (self.etc / "signals.env").write_text("SUDARSHAN_SIGNALS_PUBLISHER_UID=1\n")
         (tmp_path / "family_etc" / "provisioned").write_text("the family check passed\n")
@@ -63,6 +63,7 @@ class Server:
         self.deaf: set[str] = set()  # services that come up and do not take the switch
         self.dead: set[str] = set()  # services that never come up again
         self.ends: set[str] = set()  # services that end by themselves when there is nothing to do
+        self.gives_up: set[str] = set()  # services systemd does not start again (exit status 2)
         self.at_restart = lambda unit: None
         for unit in helper.UNITS:
             self._start(unit)
@@ -79,11 +80,15 @@ class Server:
         found: dict[str, str] = {}
         for name in READS[unit]:
             path = self.host.file_path(name) if hasattr(self, "host") else None
-            path = path or {"app": self.app / ".env", "family": self.root / "family_etc/family.env"}.get(
-                name, self.etc / f"{name}.env"
-            )
+            path = path or {
+                "app": self.app / ".env",
+                "family": self.root / "family_etc/family.env",
+            }.get(name, self.etc / f"{name}.env")
             if path.exists():
-                found |= {k: v or "" for k, v in dotenv_values(stream=io.StringIO(path.read_text())).items()}
+                found |= {
+                    k: v or ""
+                    for k, v in dotenv_values(stream=io.StringIO(path.read_text())).items()
+                }
         return found
 
     def _start(self, unit: str) -> None:
@@ -105,7 +110,7 @@ class Server:
         assert words[:3] == ("show", "--property=ActiveState", "--value"), words
         if unit in self.ends and self.env[unit].get("SUDARSHAN_MARKET_ALERTS") != "on":
             return "inactive"
-        return "active" if self.up[unit] else "activating"
+        return "active" if self.up[unit] else "failed" if unit in self.gives_up else "activating"
 
     def _ask(self, url: str) -> tuple[int, bytes] | None:
         (unit,) = [u for u, known in helper.UNITS.items() if f":{known.port}/" in url]

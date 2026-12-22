@@ -39,7 +39,10 @@ def test_every_switch_goes_on_and_off_and_restarts_only_its_own_services(server,
     start = "off" if switch != "portfolio" else "on"
     for to in ("on", "off") if start == "off" else ("off", "on"):
         server.log.clear()
-        assert outcome(server.ask_for(switch, to, ident=("1" if to == "on" else "2") * 32)) == ("done", "")
+        assert outcome(server.ask_for(switch, to, ident=("1" if to == "on" else "2") * 32)) == (
+            "done",
+            "",
+        )
         assert server.log == list(entry.units)
         for name in entry.files:
             assert f"{entry.key}='{to}'\n" in server.text(name)
@@ -114,8 +117,11 @@ def test_the_list_the_installed_copy_knows_is_left_for_the_app(server):
 def test_openalgos_own_unit_is_the_one_the_deploy_tool_restarts(server):
     asked = []
     control = server.host.control
-    server.host.control = lambda *words: asked.append(words) or control("restart", "openalgo.service") \
-        if words[0] == "restart" else control(*words[:-1], "openalgo.service")
+    server.host.control = lambda *words: (
+        asked.append(words) or control("restart", "openalgo.service")
+        if words[0] == "restart"
+        else control(*words[:-1], "openalgo.service")
+    )
     (server.etc / "deploy.env").write_text("SERVICE='app-of-mine'\nREPO=x\n")
     assert outcome(server.ask_for("watchlists", "on")) == ("done", "")
     assert asked[0] == ("restart", "app-of-mine.service")
@@ -148,6 +154,20 @@ def test_a_service_that_does_not_come_up_gets_its_old_setting_back(tmp_path, swi
         "switch_put_back", switch, "on", "down",
     )  # fmt: skip
     assert not (server.state / "undo.json").exists()
+
+
+def test_a_service_that_has_failed_for_good_is_not_waited_for(server):
+    """A setting it cannot use ends a service with status 2, and systemd leaves it: the owner is
+    without it only until the old line is back, not for the minute a slow start may take."""
+    server.broken.add("screener")
+    server.gives_up.add("screener")
+    began = server.now
+    assert outcome(server.ask_for("screener", "on")) == ("put_back", "down")
+    assert server.now - began < 10
+    server.gives_up.clear()
+    began = server.now
+    assert outcome(server.ask_for("screener", "on", ident="cd" * 16)) == ("put_back", "down")
+    assert helper.UNITS["screener"].wait_s <= server.now - began < 90
 
 
 def test_a_service_that_comes_up_and_does_not_take_the_setting_gets_the_old_one_back(server):
@@ -212,7 +232,9 @@ def test_a_refusal_changes_nothing_restarts_nothing_and_is_answered(server):
     old = {"ident": "ef" * 16, "at": server.now - 91}
     assert outcome(server.ask_for("market_alerts", "off", **old)) == ("refused", "stale")
     assert server.log == [] and server.text("alerts") != before
-    assert [event["kind"] for event in server.told()] == ["switch_done"]  # a refusal is not a change
+    assert [event["kind"] for event in server.told()] == [
+        "switch_done"
+    ]  # a refusal is not a change
 
 
 def test_market_hours_are_roots_to_judge(tmp_path):
@@ -472,7 +494,9 @@ def test_what_is_kept_stays_small(server):
     assert len(server.answers()) == helper.KEEP_RESULTS
     ids, _changes = server.host.ledger()
     assert len(ids) == 40 and helper.KEEP_SEEN == 200
-    server.host.keep("ledger.json", {"seen": [f"{n:032x}" for n in range(500)], "changes": []}, 0o600)
+    server.host.keep(
+        "ledger.json", {"seen": [f"{n:032x}" for n in range(500)], "changes": []}, 0o600
+    )
     server.ask_for("screener", "off", ident="f" * 32)
     assert len(server.host.ledger()[0]) == helper.KEEP_SEEN
 

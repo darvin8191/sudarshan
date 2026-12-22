@@ -688,8 +688,8 @@ class Host:
                 self.sleep(self.settle_s)
                 if self.fine(unit, to):
                     return True
-            if self.monotonic() >= until:
-                return False
+            if self.doing(unit) == "failed" or self.monotonic() >= until:
+                return False  # systemd has given it up, or its time is over
             self.sleep(self.poll_s)
 
     def says(self, switch: str, to: str) -> bool:

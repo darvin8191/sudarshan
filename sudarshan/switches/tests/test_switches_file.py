@@ -48,7 +48,9 @@ def test_only_the_one_line_changes(before, after):
     back, ours = put_lines(new, KEY, taken)  # the way back
     assert read_setting(back, KEY) == read_setting(before, KEY)
     assert ours == [setting_line(before, KEY, "on")]
-    others = [line for line in before.splitlines() if line and line not in b"".join(taken).splitlines()]
+    others = [
+        line for line in before.splitlines() if line and line not in b"".join(taken).splitlines()
+    ]
     for text in (new, back):
         assert [line for line in text.splitlines() if line in others] == others
 
@@ -82,7 +84,9 @@ def test_a_value_is_read_as_the_services_read_it(said, means):
 
 
 def test_a_missing_setting_is_off_and_the_last_line_counts():
-    assert read_setting(b"", KEY) == read_setting(b"A=1\n#SUDARSHAN_MARKET_ALERTS=on\n", KEY) == "off"
+    assert (
+        read_setting(b"", KEY) == read_setting(b"A=1\n#SUDARSHAN_MARKET_ALERTS=on\n", KEY) == "off"
+    )
     twice = b"SUDARSHAN_MARKET_ALERTS=on\nSUDARSHAN_MARKET_ALERTS=off\n"
     assert read_setting(twice, KEY) == "off"
     assert dotenv_values(stream=io.StringIO(twice.decode()))[KEY] == "off"
