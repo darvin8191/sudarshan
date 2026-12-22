@@ -406,14 +406,14 @@ class Engine:
                 self.tell(self._told(w).own_order(claim.leg, claim.level, claim.price, said))
             self._save(w)
             return
-        self._try_later(w, claim, out, said)
+        self._try_later(w, claim, out, said, str(answer.get("resting") or ""))
         self._save(w)
 
-    def _try_later(self, w: Watched, claim: Claim, out: str, said: str) -> None:
+    def _try_later(self, w: Watched, claim: Claim, out: str, said: str, resting: str = "") -> None:
         """Nothing was closed: no new try before the ladder's next step, and he is told."""
         w.try_at = self.mono() + RETRY_S[min(w.tries, len(RETRY_S) - 1)]
         w.tries += 1
-        self._tell_refused(w, claim, out, said)
+        self._tell_refused(w, claim, out, said, resting)
 
     def _once(self, w: Watched, what: str, gap_s: float) -> bool:
         """Whether ``what`` may be told about this position now (not told within ``gap_s``)."""
@@ -436,8 +436,9 @@ class Engine:
         w.record.version += 1
         w.epoch += 1
 
-    def _tell_refused(self, w: Watched, claim: Claim, out: str, said: str) -> None:
-        """L8, W4, W5: the first refusal is told at once, then by the ladder while it lasts."""
+    def _tell_refused(self, w: Watched, claim: Claim, out: str, said: str, resting: str) -> None:
+        """L8, W4, W5: the first refusal is told at once, then by the ladder while it lasts.
+        ``resting`` names the owner's own order that may be why (L6)."""
         now, told = self.mono(), self._told(w)
         if w.refused_at is not None and now - (w.refused_told or 0.0) > 1800.0:
             w.refused_at = None  # long over: a new run
@@ -447,8 +448,9 @@ class Engine:
             text = told.cannot_send(claim.leg, claim.level, claim.price, code)
             said = words.status(code)[0]
         else:
-            w.record.note = f"The exit was refused at {words.clock(self.clock())}: {said}"
-            text = told.refused(claim.leg, claim.level, claim.price, said)
+            why = words.why_refused(said, resting)
+            w.record.note = f"The exit was refused at {words.clock(self.clock())}: {why}"
+            text = told.refused(claim.leg, claim.level, claim.price, why)
         if w.refused_at is None:
             w.refused_at = w.refused_told = now
             w.told.pop("sent", None)  # when one goes after this, that is told
@@ -457,7 +459,7 @@ class Engine:
         elif now - w.refused_told >= remind_after(w.refused_told - w.refused_at):
             w.refused_told = now
             minutes = int((now - w.refused_at) // 60)
-            self.tell(told.still_refused(claim.leg, minutes, said))
+            self.tell(told.still_refused(claim.leg, minutes, words.why_refused(said, resting)))
 
     # ---- ending ------------------------------------------------------------------------------
     def _end(self, w: Watched, code: str, *, quiet: bool = False, **facts: Any) -> None:

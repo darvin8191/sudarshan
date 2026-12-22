@@ -29,8 +29,10 @@ sheet says so when both are set, and a refusal says to cancel the resting order 
 
 ## The switch
 
-`SUDARSHAN_BRACKET` in OpenAlgo's `.env`, set by the release (`ops/deploy/openalgo-env.conf`),
-read by OpenAlgo on every request and by the service at start:
+`SUDARSHAN_BRACKET` in OpenAlgo's `.env`, set by the release (`ops/deploy/openalgo-env.conf`).
+OpenAlgo and the service each take it from there when they start, so a change needs a restart of
+both; the service also hears OpenAlgo's with every answer, so a stage lowered there stops it acting
+at once:
 
 - `off` (the default, and any value it does not know);
 - `sandbox`: only a sandbox position can be watched, set while the app is in Analyze mode;
@@ -66,10 +68,23 @@ read by OpenAlgo on every request and by the service at start:
   have reached the broker keeps it until the books settle it. OpenAlgo has its own claim behind it
   (`exit_guard`), shared with Exit, Exit all, the scalping terminal, the strategy module and
   TradingView, so two exits of one position never go together whoever sends them.
-- **The rules** are `services/risk/position.py`, called and never copied. `core/rules.py` only
+- **The rules** are `services/risk/position.py`, called and never copied. `rules.py` only
   translates: points or percent to a distance in ticks, the record to `PositionRisk`, the decision
-  back to the record. The phone draws the same levels from `core`'s vectors
-  (`tests/vectors/levels.json`, read by pytest and by vitest).
+  back to the record. The phone judges nothing; what its form previews (a gap in points, where the
+  trail starts) is held to the same worked cases (`tests/vectors/levels.json`, read by pytest and
+  by vitest).
+
+| File | What it is |
+|---|---|
+| `rules.py` | the one module that asks `services/risk` |
+| `engine.py` | which price reaches a level, the claim, the retries, when it must say it is not watching; no I/O and no clock of its own |
+| `record.py`, `store.py`, `migrations.py`, `migrate.py` | one watched position, its file, its versions |
+| `gateway.py`, `feed.py`, `orders.py`, `telling.py`, `api.py` | its lines to OpenAlgo, to the price feed, to the order stream, to Telegram, and its own sealed door |
+| `service.py`, `config.py`, `__main__.py` | the process |
+| `sender.py` | in OpenAlgo: what the books say, and the one exit |
+| `words.py`, `contract.py`, `flag.py` | what a trader reads; the names both halves share; the switch |
+| `blueprints/sudarshan_bracket.py` | OpenAlgo's two doors: the owner's routes, and the service's questions |
+| `frontend/src/sudarshan/bracket/` | the panel on the position's sheet, its form, the line on its card |
 
 ## Defaults the owner can change
 
@@ -167,14 +182,14 @@ to do instead: set a stop order at Upstox, or exit from the Upstox app.
 | M1 | The app goes to Analyze while a Live position is watched | The exit still goes to Upstox (`force_live`) |
 | M2 | The app goes Live while a sandbox position is watched | The exit still goes to the sandbox |
 | M3 | The kill switch is on, or the day is locked | An exit always goes; if the kill switch closed the position it is P4 |
-| M4 | The setting is lowered while positions are watched | They are kept and not acted on; the sheet and Telegram say the server is not watching them |
+| M4 | The setting is lowered while positions are watched | At once nothing is acted on, and the sheet and Telegram say so. At the service's next start they are let go, told once in one message: levels set on another day never come back by themselves when the setting does |
 | M5 | A sandbox position | Judged on the same ticks; closed in the sandbox under its own claim |
 
 ### Races and restarts
 
 | id | Situation | What the server does |
 |---|---|---|
-| R1 | Ticks, a change and a removal arrive together | One claim, one request; a change or a removal while an exit is out is refused in words |
+| R1 | Ticks, a change and a removal arrive together | One claim, one request. A change is refused in words while an exit is out; a removal only until the exit's request is answered (after that the order is in Orders whatever happens here) |
 | R2 | The app's Exit and the server's exit arrive together | One order (`exit_guard`), whichever came first |
 | R3 | The same request delivered twice | The second is refused (one use) |
 | R4 | A restart while watching | Read back from the file; the books are read before the first tick is judged |
@@ -183,13 +198,35 @@ to do instead: set a stop order at Upstox, or exit from the Upstox app.
 | R7 | The file cannot be written when a level is reached | The exit still goes, held by the claim in memory; he is told the server could not record it |
 | R8 | The file was written by a newer release, or will not open | The service stays up, watches nothing and says so |
 
+## Switching it on, and what the owner checks
+
+1. Set `SUDARSHAN_BRACKET=sandbox` in OpenAlgo's `.env`; restart OpenAlgo and
+   `sudarshan-bracket`.
+2. In Analyze mode, during market hours, with one lot of an option in the sandbox:
+   - set a stop a little under the price: the sheet says "The server is watching."; when the price
+     gets there Telegram says "Sandbox: Server watch: stop reached" and then "closed", and the
+     sandbox position is flat with one order, never two;
+   - the same with a target, and with a trail (gap 5 points, from a profit of 0): the stop on the
+     sheet follows the price up and never comes back down;
+   - buy one more lot by hand: the sheet says it covers both; sell all with Exit: it says the
+     position was closed elsewhere and sends nothing;
+   - stop `sudarshan-feed` for a minute: the sheet says at once that the server is not watching,
+     Telegram after 20 seconds, and again when it is watching;
+   - restart `sudarshan-bracket` while it watches: the levels are still there;
+   - switch the app to Live while the sandbox watch is open, and back: nothing goes to Upstox.
+3. Only after that, `on`, first with one lot, and with a stop order resting at Upstox beside it.
+
 ## What is not covered
 
 - **A stop at Upstox is not cancelled before the server's exit goes.** If the owner's own stop was
   jumped over by a gap and rests unfilled, the server does not send a second sell beside it: it
   tells him to cancel or change it. The cancel of an order left behind belongs to
   `sudarshan/books`; the server's exit is a plain order, so that rule sees it like any other exit.
+- **The sandbox closes with Analyze mode's own Exit**, which takes its price from Upstox's quote:
+  the fill can differ from the price that reached the level.
 - A peak made while the service was down is not known to the trail.
+- **The wide Positions table (a computer) does not show it**: the sheet on the phone, its card and
+  the chart's line sheet do.
 - A price is Upstox's last traded price. A single odd trade in a thin option can reach a stop, as it
   can at the exchange.
 - Holdings, currency and commodity contracts are not watched.

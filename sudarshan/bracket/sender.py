@@ -417,6 +417,10 @@ def _book_and_own(token: str, ask: dict, price: float | None, seen: dict) -> Any
                             order.order_id in waiting, price)
         ]  # fmt: skip
         seen["own"] = bool(own) and not market
+        seen["resting"] = left_words([
+            (o.kind, o.side, o.quantity, o.trigger if o.kind in STOP_KINDS else o.price)
+            for o in closing if o.kind != "MARKET" and o not in own
+        ])  # fmt: skip
         seen["held"] = by_product.get(letter, 0)
         seen["elsewhere"] = _elsewhere(upstox, exchange, by_product, letter, ask["side"])
         return Book(
@@ -499,7 +503,8 @@ def _exit_live(ask: dict, quantity: int, price: float | None) -> dict[str, Any]:
     if surface_exits.refused(answer):
         if status in (401, 403) and not owner.fresh():
             return _answer(c.LOGIN, logged_in=False)
-        return _answer(c.REFUSED, message=said)
+        # The owner's own order resting beside it is a common cause: he is told which one.
+        return _answer(c.REFUSED, message=said, resting=seen.get("resting") or "")
     return _answer(c.UNCONFIRMED)
 
 

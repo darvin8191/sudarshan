@@ -208,18 +208,18 @@ class Told:
     def _due(self, leg: str, level: float, price: float) -> str:
         return f"Price {money(price)}, {level_name(leg)} {money(level)}."
 
-    def refused(self, leg: str, level: float, price: float, said: str) -> str:
+    def refused(self, leg: str, level: float, price: float, why: str) -> str:
         return (
             f"{self._head('exit NOT sent')}\n{self._due(leg, level, price)} The exit was refused: "
-            f"{_sentence(said)} The position is still open. The server tries again while the price "
+            f"{why} The position is still open. The server tries again while the price "
             f"is past the {level_name(leg)}. {BY_HAND}"
         )
 
-    def still_refused(self, leg: str, minutes: int, said: str) -> str:
+    def still_refused(self, leg: str, minutes: int, why: str) -> str:
         for_ = "under a minute" if minutes < 1 else f"{minutes} min"
         return (
             f"{self._head(f'exit still NOT sent, {for_} now')}\nThe {level_name(leg)} is reached "
-            f"and the position is still open. Last answer: {_sentence(said)} {BY_HAND}"
+            f"and the position is still open. Last answer: {why} {BY_HAND}"
         )
 
     def cannot_send(self, leg: str, level: float, price: float, code: str) -> str:
@@ -330,6 +330,16 @@ def covers_now(qty: int) -> str:
 
 #: Upstox's own code in front of its words ("UDAPI100060: ..."): the log's, never a trader's.
 _CODE = re.compile(r"\b[A-Z]{3,}[0-9]+\s*:\s*")
+
+
+def why_refused(said: str, resting: str = "") -> str:
+    """Upstox's reason, and the owner's own order that rests beside the exit and may be it."""
+    if not resting:
+        return _sentence(said)
+    return (
+        f"{_sentence(said)} {clean(resting, 300)} Upstox may refuse a second exit beside it: "
+        "cancel it in Orders, and the server's exit can go."
+    )
 
 
 def _sentence(said: str) -> str:

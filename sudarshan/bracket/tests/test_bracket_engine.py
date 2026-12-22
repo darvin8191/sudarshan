@@ -379,6 +379,20 @@ def test_l8_a_refusal_lets_the_claim_go_and_tries_again_slower_each_time(world):
     run(case())
 
 
+def test_l6_a_refusal_beside_his_own_resting_order_says_to_cancel_that_one(world):
+    async def case():
+        w = world()
+        await w.watch(stop=88)
+        w.books.outcomes = [{"outcome": c.REFUSED, "message": "UDAPI100: Insufficient funds",
+                             "resting": "Your SELL stop for 65 is still working."}]  # fmt: skip
+        await w.tick(87.0)
+        for said in (w.told[0], w.one["note"]):
+            assert "Insufficient funds. Your SELL stop for 65 is still working." in said
+            assert "cancel it in Orders" in said and "UDAPI" not in said
+
+    run(case())
+
+
 def test_l8_a_refused_exit_is_not_tried_while_the_price_is_back(world):
     async def case():
         w = world()

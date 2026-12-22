@@ -111,6 +111,15 @@ def test_l6_an_own_stop_far_from_the_price_does_not_hold_the_exit_back(account):
     assert len(broker.orders) == 1
 
 
+def test_l6_a_refusal_names_the_owners_own_order_that_rests_beside_the_exit(account):
+    broker = account()
+    broker.rests("SELL", 65, "SL", trigger=70.0, price=69.0)
+    broker.refuses = "Insufficient funds"
+    answer = ask_exit(price=87.0)
+    assert answer["outcome"] == c.REFUSED and "Insufficient funds" in answer["message"]
+    assert answer["resting"].startswith("Your SELL stop for 65 (trigger")
+
+
 @pytest.mark.parametrize(
     "resting",
     [
