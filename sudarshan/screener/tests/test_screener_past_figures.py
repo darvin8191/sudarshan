@@ -22,7 +22,16 @@ from sudarshan.screener.history import basis, book, figures
 from sudarshan.screener.history.book import Book, Clock, Today
 from sudarshan.screener.history.days import Day
 from sudarshan.screener.history.rows import EMPTY, OK, Read
-from sudarshan.screener.types import DAY, NO_DATA, PAST_DAYS, WARMING, Candle, Series, Why
+from sudarshan.screener.types import (
+    DAY,
+    NO_DATA,
+    OLD_SHARES,
+    PAST_DAYS,
+    WARMING,
+    Candle,
+    Series,
+    Why,
+)
 
 VECTORS = json.loads((Path(__file__).parent / "vectors" / "past_figures.json").read_text("utf-8"))
 KEY = "NSE_EQ|INE000A01010"
@@ -113,7 +122,7 @@ def test_weeks_are_the_ones_the_candle_builder_makes(seed):
             days.insert(0, [day_key(day), rng.randint(low, high), high, low,
                             rng.randint(low, high), rng.randint(0, 999)])  # fmt: skip
         day -= timedelta(days=1)
-    flags = [rng.choice((0, 0, 0, book.OLD_SHARES)) for _ in days]
+    flags = [rng.choice((0, 0, 0, OLD_SHARES)) for _ in days]
     held = [candle(d, f) for d, f in zip(days, flags, strict=True)]
     found = figures.weeks(Series.of(DAY, held), mondays(days), held[-1].end, 0)
     expected = candles.weekly(held)[1:]
@@ -196,7 +205,7 @@ def test_a_share_that_has_not_traded_today_has_its_past_days_only():
          (book.MOVED,)),
         (lambda: a_book(usable_from=20261222, why=basis.SPLIT), KEY, today(), (book.APART, 20261222)),
         (lambda: a_book(flat(weekdays(20261130, 300)), complete_to=20261221), KEY, today(),
-         (book.APART, 20261130)),
+         (book.LONG_AGO, 20261130)),
     ],
     ids=["future", "unread", "none", "failed-first", "behind", "bonus", "split-open", "listed",
          "listed-cp", "listed-open", "all-before-a-split", "weeks-ago"],
@@ -207,8 +216,9 @@ def test_what_keeps_past_days_from_being_used(made, key, now, detail):
 
 def test_over_the_limit():
     made = a_book()
-    made.over(["NSE_EQ|OTHER"])
-    assert made.join("NSE_EQ|OTHER", TODAY, today()) == Why(PAST_DAYS, (book.LIMIT,))
+    made.over(["NSE_EQ|OTHER"], 300)
+    assert made.left_out == 1
+    assert made.join("NSE_EQ|OTHER", TODAY, today()) == Why(PAST_DAYS, (book.LIMIT, 300))
 
 
 @pytest.mark.parametrize(
@@ -248,7 +258,7 @@ def test_only_the_days_since_a_split_and_whose_volumes():
     made = a_book(usable_from=sessions[-20], why=basis.JUMP, old_shares_to=sessions[-10])
     found = made.join(KEY, TODAY, today())
     assert len(found.days) == 21 and int(found.days.session[0]) == sessions[-20]
-    flagged = (found.days.flags & book.OLD_SHARES).astype(bool)
+    flagged = (found.days.flags & OLD_SHARES).astype(bool)
     assert found.days.session[flagged].tolist() == sessions[-20:-9]
     assert found.year == Why(NO_DATA, (figures.LAST_YEAR,))
     # the read changes alone: tonight's answer moved nothing but the note
@@ -276,8 +286,8 @@ def test_every_past_day_starts_at_the_same_minute_in_a_share_and_the_index(tmp_p
 
 
 def test_a_slice_of_instruments_stays_far_under_what_the_loop_allows():
-    """25 instruments with 620 days each, joined with today's candle: the runs' slice. The best of
-    five, on a machine that does other work."""
+    """25 instruments with 620 days each, joined with today's candle: the runs' slice, in the
+    thread's own time (another program on the machine does not count), the best of five."""
     made = Book()
     made.on = True
     sessions = weekdays(20261221, book.KEEP_SESSIONS)
@@ -286,8 +296,8 @@ def test_a_slice_of_instruments_stays_far_under_what_the_loop_allows():
         made.put(Read(key, key, OK, complete_to=20261221), flat(sessions))
     took = []
     for _ in range(5):
-        began = time.perf_counter()
+        began = time.thread_time()
         for key in keys:
             assert len(made.join(key, TODAY, today(cp=10_000, opened=10_010)).days) == 621
-        took.append(time.perf_counter() - began)
-    assert min(took) < 0.025, took
+        took.append(time.thread_time() - began)
+    assert min(took) < 0.015, took

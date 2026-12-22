@@ -4,6 +4,7 @@ day and week candles with the days before today in front. Pure over what it is g
 from __future__ import annotations
 
 from collections.abc import Sequence
+from functools import lru_cache
 from typing import Any
 
 from sudarshan.alerts.market.sessions import epoch_ms, key_day, segment_of
@@ -18,11 +19,16 @@ def reads_past(plan: Plan) -> bool:
     return plan.need.get(DAY, 0) > 1 or WEEK in plan.need
 
 
-def week_end(session: int, ahead: Sequence[int], closes: int) -> int:
+#: Sessions looked at for the end of a week: seven days and one of the next week.
+AHEAD = 8
+
+
+@lru_cache(maxsize=8)
+def week_end(session: int, ahead: tuple[int, ...], closes: int) -> int:
     """When the last session of ``session``'s week ends (epoch ms). ``ahead``: the sessions from
-    ``session`` on; ``closes``: when today's own ends."""
+    ``session`` on; ``closes``: when today's own ends. The same for every instrument of a run."""
     this_week, last = monday(session), session
-    for later in ahead[:8]:
+    for later in ahead:
         if monday(later) != this_week:
             break
         last = max(last, later)
@@ -44,7 +50,7 @@ def join(
     known = len(day) and not int(day.flags[-1]) & NO_EXCHANGE_DAY
     now = Today(
         market.today, market.previous, boundary,
-        week_end(market.today, ahead, grid.end if grid is not None else boundary),
+        week_end(market.today, tuple(ahead[:AHEAD]), grid.end if grid is not None else boundary),
         cp, int(day.o[-1]) if known else None, events or (),
     )  # fmt: skip
     return book.join(key, day, now)
