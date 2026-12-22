@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
+import type { TickDirection } from '@/sudarshan/books/prices'
+import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
 import { MICRO } from './scalpLook'
 
 const pctInRange = (v: number, low: number, high: number) =>
@@ -74,12 +76,16 @@ function LastPrice({
   changePercent,
   decimals,
   single,
+  direction,
+  stale,
 }: {
   ltp?: number
   change?: number
   changePercent?: number
   decimals: number
   single: boolean
+  direction: TickDirection | null
+  stale: boolean
 }) {
   const isUp = (changePercent ?? change ?? 0) >= 0
   return (
@@ -89,13 +95,18 @@ function LastPrice({
         !single && 'max-md:flex-col max-md:items-end max-md:gap-0.5 max-md:self-center'
       )}
     >
+      {/* SUDARSHAN: the last tick's direction, greyed when its ticks are stale. */}
       <span
         className={cn(
-          'font-mono font-medium tracking-tight whitespace-nowrap tabular-nums',
+          'inline-flex items-center gap-1.5 font-mono font-medium tracking-tight whitespace-nowrap tabular-nums',
           single ? 'text-3xl leading-9' : 'text-lg leading-7 md:text-2xl md:leading-8',
-          'xl:text-[1.875rem] xl:leading-9'
+          'xl:text-[1.875rem] xl:leading-9',
+          stale ? 'text-muted-foreground' : direction && TREND_TEXT[direction]
         )}
+        data-tick={direction ?? undefined}
+        data-stale={stale || undefined}
       >
+        {ltp != null && direction && <TrendArrow direction={direction} className="size-3" />}
         {ltp != null ? ltp.toFixed(decimals) : '--'}
       </span>
       {(change != null || changePercent != null) && (
@@ -132,6 +143,9 @@ interface LegQuoteProps {
   action?: ReactNode
   /** One instrument across the terminal (equity or futures) rather than a leg of a pair. */
   single?: boolean
+  /** SUDARSHAN: which way the price last ticked, and whether its ticks have gone stale. */
+  direction?: TickDirection | null
+  stale?: boolean
   className?: string
 }
 
@@ -153,6 +167,8 @@ export function LegQuote({
   contract,
   action,
   single = false,
+  direction = null,
+  stale = false,
   className,
 }: LegQuoteProps) {
   return (
@@ -188,6 +204,8 @@ export function LegQuote({
         changePercent={changePercent}
         decimals={decimals}
         single={single}
+        direction={direction}
+        stale={stale}
       />
     </section>
   )

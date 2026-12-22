@@ -12,6 +12,8 @@ interface Props {
    * bare symbol, for a book upstream left without a link (holdings).
    */
   wide?: 'terminal' | 'text'
+  /** Upstream's look for its link on a wide screen (its books write a symbol in their own face). */
+  className?: string
 }
 
 /**
@@ -21,11 +23,11 @@ interface Props {
  * and a full touch target high. On a wider screen it is what upstream shows
  * there, unchanged.
  */
-export function BookSymbolLink({ symbol, exchange, wide = 'terminal' }: Props) {
+export function BookSymbolLink({ symbol, exchange, wide = 'terminal', className }: Props) {
   const phone = usePhoneLayout()
   if (!phone) {
     if (wide === 'text') return symbol
-    return <ChartSymbolLink symbol={symbol} exchange={exchange} />
+    return <ChartSymbolLink symbol={symbol} exchange={exchange} className={className} />
   }
   return (
     <SymbolChartLink

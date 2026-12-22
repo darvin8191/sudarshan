@@ -109,21 +109,13 @@ vi.mock('openalgo-charts', () => ({
   VERSION: '2.7.5',
 }))
 vi.mock('@/hooks/useChartWorkspaceCatalog', () => ({
-<<<<<<< ours
   useChartWorkspaceCatalog: () => ({
-    catalog: null,
-    loading: false,
-    pending: false,
-    error: null,
+    ...fake.catalog,
+    // SUDARSHAN M4.18: which copy of the layouts was kept.
     notice: fake.catalogNotice,
     dismissNotice: fake.dismissNotice,
     keptOnServer: false,
   }),
-||||||| base
-  useChartWorkspaceCatalog: () => ({ catalog: null, loading: false, pending: false, error: null }),
-=======
-  useChartWorkspaceCatalog: () => fake.catalog,
->>>>>>> theirs
 }))
 vi.mock('@/hooks/useWorkspaceAutosave', () => ({
   useWorkspaceAutosave: (options: typeof fake.autosave) => {
@@ -242,10 +234,7 @@ beforeEach(() => {
   localStorage.clear()
   fake.snapshot = { phase: 'idle', scope: 'focused', ownerId: null, state: null }
   fake.missingPane = ''
-<<<<<<< ours
   fake.catalogNotice = null
-||||||| base
-=======
   fake.panes = {}
   fake.uncapturable = new Set()
   fake.paneProps = {}
@@ -253,7 +242,6 @@ beforeEach(() => {
   fake.prepared = {}
   fake.menu = null
   fake.catalog = { catalog: null, loading: false, pending: false, error: null }
->>>>>>> theirs
   fake.stop.mockImplementation(() => {
     fake.snapshot = { ...fake.snapshot, phase: 'idle', ownerId: null }
     fake.callbacks?.onChange(fake.snapshot)

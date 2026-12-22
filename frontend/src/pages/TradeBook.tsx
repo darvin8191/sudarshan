@@ -1,10 +1,6 @@
 import { Download, Funnel, Inbox, RefreshCw, SlidersHorizontal } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { tradingApi } from '@/api/trading'
-<<<<<<< ours
-||||||| base
-import { ChartSymbolLink } from '@/components/trading/ChartSymbolLink'
-=======
 import {
   ActiveFiltersRow,
   BookError,
@@ -30,8 +26,6 @@ import {
   sideVariant,
   TABLET_TOOL,
 } from '@/components/books-b/bookStyles'
-import { ChartSymbolLink } from '@/components/trading/ChartSymbolLink'
->>>>>>> theirs
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { SkeletonRows } from '@/components/ui/data-parts'
@@ -63,13 +57,6 @@ import { onModeChange } from '@/stores/themeStore'
 import { TradeCards } from '@/sudarshan/books/cards/TradeCards'
 // SUDARSHAN: the book re-read (src/sudarshan/books/useBookSync.ts).
 import { useMarketCalendar } from '@/sudarshan/books/market'
-import {
-  BUY_INK,
-  DANGER_OUTLINE,
-  FILTER_DOT,
-  SELL_INK,
-  SIDE_BADGE,
-} from '@/sudarshan/books/tableColours' // SUDARSHAN B8 (M6.6)
 import { useBookSync, useLatestRead } from '@/sudarshan/books/useBookSync'
 // SUDARSHAN M4.15: on a phone, a symbol opens the phone chart (src/sudarshan/chart).
 import { BookSymbolLink } from '@/sudarshan/chart/BookSymbolLink'
@@ -323,49 +310,6 @@ export default function TradeBook() {
     sellTrades: sortedAndFilteredTrades.filter((t) => t.action === 'SELL').length,
   }
 
-<<<<<<< ours
-  const FilterChip = ({
-    type,
-    value,
-    label,
-  }: {
-    type: keyof FilterState
-    value: string
-    label: string
-  }) => (
-    <Button
-      variant={filters[type].includes(value) ? 'default' : 'outline'}
-      size="sm"
-      className={cn(
-        'rounded-full',
-        filters[type].includes(value) && 'bg-primary text-primary-foreground hover:bg-primary/90'
-      )}
-      onClick={() => toggleFilter(type, value)}
-    >
-      {label}
-    </Button>
-||||||| base
-  const FilterChip = ({
-    type,
-    value,
-    label,
-  }: {
-    type: keyof FilterState
-    value: string
-    label: string
-  }) => (
-    <Button
-      variant={filters[type].includes(value) ? 'default' : 'outline'}
-      size="sm"
-      className={cn(
-        'rounded-full',
-        filters[type].includes(value) && 'bg-pink-500 hover:bg-pink-600'
-      )}
-      onClick={() => toggleFilter(type, value)}
-    >
-      {label}
-    </Button>
-=======
   const filterChip = (type: keyof FilterState, value: string, label: string) => (
     <FilterChip
       label={label}
@@ -373,10 +317,8 @@ export default function TradeBook() {
       onToggle={() => toggleFilter(type, value)}
       mono={type !== 'action'}
     />
->>>>>>> theirs
   )
 
-<<<<<<< ours
   // SUDARSHAN M6.9: on a phone, a card per trade instead of the wide table.
   if (phone) {
     return (
@@ -390,8 +332,6 @@ export default function TradeBook() {
     )
   }
 
-||||||| base
-=======
   const hasRows = !isLoading && !error && sortedAndFilteredTrades.length > 0
   const columnCount = isCrypto ? 8 : 9
   const sortProps = (key: SortKey) => ({
@@ -402,7 +342,6 @@ export default function TradeBook() {
   // The counts follow the rows on show; while none have been read they are unknown.
   const count = (value: number) => (isLoading || error ? MISSING : value)
 
->>>>>>> theirs
   return (
     <div data-page-flush className="flex min-w-0 flex-col">
       {/* Header */}
@@ -426,25 +365,9 @@ export default function TradeBook() {
                 className={cn('relative', PHONE_TOOL, TABLET_TOOL)}
                 aria-label="Open trade filters"
               >
-<<<<<<< ours
-                <Settings2 className="h-4 w-4 mr-2" />
-                Filters
-                {hasActiveFilters && (
-                  <span
-                    className={cn('absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full', FILTER_DOT)}
-                  />
-                )}
-||||||| base
-                <Settings2 className="h-4 w-4 mr-2" />
-                Filters
-                {hasActiveFilters && (
-                  <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-red-500 rounded-full" />
-                )}
-=======
                 <SlidersHorizontal />
                 <span className="max-md:sr-only">Filters</span>
                 {hasActiveFilters && <FilterDot />}
->>>>>>> theirs
               </Button>
             </DialogTrigger>
             <DialogContent className="sm:max-w-[448px]">
@@ -529,155 +452,14 @@ export default function TradeBook() {
 
       {/* Active Filters Bar */}
       {hasActiveFilters && (
-<<<<<<< ours
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="text-sm text-muted-foreground">Active Filters:</span>
-          {filters.action.map((v) => (
-            <Badge
-              key={v}
-              variant="secondary"
-              className="bg-[color:var(--brand-tint)] text-[color:var(--brand)] border-transparent"
-            >
-              {v}
-            </Badge>
-          ))}
-          {filters.exchange.map((v) => (
-            <Badge
-              key={v}
-              variant="secondary"
-              className="bg-[color:var(--brand-tint)] text-[color:var(--brand)] border-transparent"
-            >
-              {v}
-            </Badge>
-          ))}
-          {!isCrypto &&
-            filters.product.map((v) => (
-              <Badge
-                key={v}
-                variant="secondary"
-                className="bg-[color:var(--brand-tint)] text-[color:var(--brand)] border-transparent"
-              >
-                {v}
-              </Badge>
-            ))}
-          <Button
-            variant="outline"
-            size="sm"
-            className={DANGER_OUTLINE}
-            onClick={clearFilters}
-            aria-label="Clear active filters"
-          >
-            Clear All
-          </Button>
-        </div>
-||||||| base
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="text-sm text-muted-foreground">Active Filters:</span>
-          {filters.action.map((v) => (
-            <Badge
-              key={v}
-              variant="secondary"
-              className="bg-pink-500/10 text-pink-600 border-pink-500/30"
-            >
-              {v}
-            </Badge>
-          ))}
-          {filters.exchange.map((v) => (
-            <Badge
-              key={v}
-              variant="secondary"
-              className="bg-pink-500/10 text-pink-600 border-pink-500/30"
-            >
-              {v}
-            </Badge>
-          ))}
-          {!isCrypto &&
-            filters.product.map((v) => (
-              <Badge
-                key={v}
-                variant="secondary"
-                className="bg-pink-500/10 text-pink-600 border-pink-500/30"
-              >
-                {v}
-              </Badge>
-            ))}
-          <Button
-            variant="outline"
-            size="sm"
-            className="text-red-500 border-red-500/50 hover:bg-red-500/10"
-            onClick={clearFilters}
-            aria-label="Clear active filters"
-          >
-            Clear All
-          </Button>
-        </div>
-=======
         <ActiveFiltersRow
           mono
           values={[...filters.action, ...filters.exchange, ...(isCrypto ? [] : filters.product)]}
           onClear={clearFilters}
           clearLabel="Clear active filters"
         />
->>>>>>> theirs
       )}
 
-<<<<<<< ours
-      {/* Stats Cards */}
-      <div className="grid gap-4 md:grid-cols-3">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Total Trades</CardDescription>
-            <CardTitle className="text-2xl">{stats.total}</CardTitle>
-          </CardHeader>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Buy Trades</CardDescription>
-            <CardTitle className={cn('text-2xl flex items-center gap-2', BUY_INK)}>
-              <TrendingUp className="h-5 w-5" />
-              {stats.buyTrades}
-            </CardTitle>
-          </CardHeader>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Sell Trades</CardDescription>
-            <CardTitle className={cn('text-2xl flex items-center gap-2', SELL_INK)}>
-              <TrendingDown className="h-5 w-5" />
-              {stats.sellTrades}
-            </CardTitle>
-          </CardHeader>
-        </Card>
-      </div>
-||||||| base
-      {/* Stats Cards */}
-      <div className="grid gap-4 md:grid-cols-3">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Total Trades</CardDescription>
-            <CardTitle className="text-2xl">{stats.total}</CardTitle>
-          </CardHeader>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Buy Trades</CardDescription>
-            <CardTitle className="text-2xl text-green-600 flex items-center gap-2">
-              <TrendingUp className="h-5 w-5" />
-              {stats.buyTrades}
-            </CardTitle>
-          </CardHeader>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Sell Trades</CardDescription>
-            <CardTitle className="text-2xl text-red-600 flex items-center gap-2">
-              <TrendingDown className="h-5 w-5" />
-              {stats.sellTrades}
-            </CardTitle>
-          </CardHeader>
-        </Card>
-      </div>
-=======
       {/* The counts follow the filters. */}
       <SummaryStrip
         columns="grid-cols-3"
@@ -687,7 +469,6 @@ export default function TradeBook() {
           { label: 'Sell Trades', value: count(stats.sellTrades) },
         ]}
       />
->>>>>>> theirs
 
       {/* Trades Table */}
       <Table className="max-md:block">
@@ -748,207 +529,13 @@ export default function TradeBook() {
               )}
             </StateRow>
           ) : (
-<<<<<<< ours
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead
-                      onClick={() => requestSort('symbol')}
-                      className="cursor-pointer hover:bg-muted/50 transition-colors"
-                    >
-                      <div className="flex items-center gap-1">
-                        Symbol
-                        {sortConfig.key === 'symbol' &&
-                          (sortConfig.direction === 'asc' ? (
-                            <ArrowUp className="h-3 w-3" />
-                          ) : (
-                            <ArrowDown className="h-3 w-3" />
-                          ))}
-                      </div>
-                    </TableHead>
-                    <TableHead>Exchange</TableHead>
-                    {!isCrypto && <TableHead>Product</TableHead>}
-                    <TableHead
-                      onClick={() => requestSort('action')}
-                      className="cursor-pointer hover:bg-muted/50 transition-colors"
-                    >
-                      <div className="flex items-center gap-1">
-                        Action
-                        {sortConfig.key === 'action' &&
-                          (sortConfig.direction === 'asc' ? (
-                            <ArrowUp className="h-3 w-3" />
-                          ) : (
-                            <ArrowDown className="h-3 w-3" />
-                          ))}
-                      </div>
-                    </TableHead>
-                    <TableHead className="text-right">Qty</TableHead>
-                    <TableHead className="text-right">Price</TableHead>
-                    <TableHead className="text-right">Trade Value</TableHead>
-                    <TableHead>Order ID</TableHead>
-                    <TableHead
-                      onClick={() => requestSort('timestamp')}
-                      className="cursor-pointer hover:bg-muted/50 transition-colors"
-                    >
-                      <div className="flex items-center gap-1">
-                        Time
-                        {sortConfig.key === 'timestamp' &&
-                          (sortConfig.direction === 'asc' ? (
-                            <ArrowUp className="h-3 w-3" />
-                          ) : (
-                            <ArrowDown className="h-3 w-3" />
-                          ))}
-                      </div>
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {sortedAndFilteredTrades.map((trade, index) => (
-                    <TableRow key={`${trade.orderid}-${index}`}>
-                      <TableCell className="font-medium">
-                        <BookSymbolLink symbol={trade.symbol} exchange={trade.exchange} />
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant="outline">{trade.exchange}</Badge>
-                      </TableCell>
-                      {!isCrypto && (
-                        <TableCell>
-                          <Badge variant="secondary">{trade.product}</Badge>
-                        </TableCell>
-                      )}
-                      <TableCell>
-                        <Badge className={cn('gap-1', SIDE_BADGE[trade.action] ?? SIDE_BADGE.SELL)}>
-                          {trade.action === 'BUY' ? (
-                            <TrendingUp className="h-3 w-3" />
-                          ) : (
-                            <TrendingDown className="h-3 w-3" />
-                          )}
-                          {trade.action}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-right font-mono">{trade.quantity}</TableCell>
-                      <TableCell className="text-right font-mono">
-                        {formatCurrency(trade.average_price)}
-                      </TableCell>
-                      <TableCell className="text-right font-mono">
-                        {formatCurrency(trade.trade_value)}
-                      </TableCell>
-                      <TableCell className="font-mono text-xs">{trade.orderid}</TableCell>
-                      <TableCell className="text-sm text-muted-foreground">
-                        {formatTime(trade.timestamp)}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-||||||| base
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead
-                      onClick={() => requestSort('symbol')}
-                      className="cursor-pointer hover:bg-muted/50 transition-colors"
-                    >
-                      <div className="flex items-center gap-1">
-                        Symbol
-                        {sortConfig.key === 'symbol' &&
-                          (sortConfig.direction === 'asc' ? (
-                            <ArrowUp className="h-3 w-3" />
-                          ) : (
-                            <ArrowDown className="h-3 w-3" />
-                          ))}
-                      </div>
-                    </TableHead>
-                    <TableHead>Exchange</TableHead>
-                    {!isCrypto && <TableHead>Product</TableHead>}
-                    <TableHead
-                      onClick={() => requestSort('action')}
-                      className="cursor-pointer hover:bg-muted/50 transition-colors"
-                    >
-                      <div className="flex items-center gap-1">
-                        Action
-                        {sortConfig.key === 'action' &&
-                          (sortConfig.direction === 'asc' ? (
-                            <ArrowUp className="h-3 w-3" />
-                          ) : (
-                            <ArrowDown className="h-3 w-3" />
-                          ))}
-                      </div>
-                    </TableHead>
-                    <TableHead className="text-right">Qty</TableHead>
-                    <TableHead className="text-right">Price</TableHead>
-                    <TableHead className="text-right">Trade Value</TableHead>
-                    <TableHead>Order ID</TableHead>
-                    <TableHead
-                      onClick={() => requestSort('timestamp')}
-                      className="cursor-pointer hover:bg-muted/50 transition-colors"
-                    >
-                      <div className="flex items-center gap-1">
-                        Time
-                        {sortConfig.key === 'timestamp' &&
-                          (sortConfig.direction === 'asc' ? (
-                            <ArrowUp className="h-3 w-3" />
-                          ) : (
-                            <ArrowDown className="h-3 w-3" />
-                          ))}
-                      </div>
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {sortedAndFilteredTrades.map((trade, index) => (
-                    <TableRow key={`${trade.orderid}-${index}`}>
-                      <TableCell className="font-medium">
-                        <ChartSymbolLink symbol={trade.symbol} exchange={trade.exchange} />
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant="outline">{trade.exchange}</Badge>
-                      </TableCell>
-                      {!isCrypto && (
-                        <TableCell>
-                          <Badge variant="secondary">{trade.product}</Badge>
-                        </TableCell>
-                      )}
-                      <TableCell>
-                        <Badge
-                          variant={trade.action === 'BUY' ? 'default' : 'destructive'}
-                          className={cn('gap-1', trade.action === 'BUY' ? 'bg-green-500' : '')}
-                        >
-                          {trade.action === 'BUY' ? (
-                            <TrendingUp className="h-3 w-3" />
-                          ) : (
-                            <TrendingDown className="h-3 w-3" />
-                          )}
-                          {trade.action}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-right font-mono">{trade.quantity}</TableCell>
-                      <TableCell className="text-right font-mono">
-                        {formatCurrency(trade.average_price)}
-                      </TableCell>
-                      <TableCell className="text-right font-mono">
-                        {formatCurrency(trade.trade_value)}
-                      </TableCell>
-                      <TableCell className="font-mono text-xs">{trade.orderid}</TableCell>
-                      <TableCell className="text-sm text-muted-foreground">
-                        {formatTime(trade.timestamp)}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-=======
             keyedRows(sortedAndFilteredTrades, (t) => `${t.orderid}-${t.timestamp}`).map(
               ({ key, row: trade }) => (
                 <TableRow key={key} className={cn('group/row', ROW)}>
                   <TableCell
                     className={cn('font-medium', PIN_SYMBOL, PINNED_CELL, 'max-md:order-[1]')}
                   >
-                    <ChartSymbolLink
+                    <BookSymbolLink
                       symbol={trade.symbol}
                       exchange={trade.exchange}
                       className="font-mono"
@@ -991,7 +578,6 @@ export default function TradeBook() {
                 </TableRow>
               )
             )
->>>>>>> theirs
           )}
         </TableBody>
       </Table>

@@ -62,20 +62,24 @@ function SessionSkeleton() {
   )
 }
 
-const ABOUT = [
+// SUDARSHAN: a group with a `code` says that exchange's normal market from the calendar (hoursOn),
+// so an owner's change of its hours, or the exchange's own, shows here too; `usual` until it loads.
+const ABOUT: { heading: string; code?: string; usual?: string; lines: string[] }[] = [
   {
     heading: 'Equity Markets (NSE, BSE)',
+    code: 'NSE',
+    usual: '09:15 - 15:30',
     lines: [
       'Pre-open session: 09:00 - 09:15',
-      'Normal market: 09:15 - 15:30',
       'Closing auction for stocks with derivatives: 15:30 - 15:45',
       'Post-close session: 15:50 - 16:00',
     ],
   },
   {
     heading: 'F&O Markets (NFO, BFO)',
+    code: 'NFO',
+    usual: '09:15 to the F&O close',
     lines: [
-      'Normal market: 09:15 - 15:45',
       'Index futures and options stop at 15:30 on their expiry day',
     ],
   },
@@ -283,11 +287,16 @@ export default function MarketTimingsPage() {
                           <span className="font-mono font-medium">{timing.end_time}</span>
                         )}
                         {editingExchange !== timing.exchange &&
-                          (timing.changes ?? []).map((change) => (
-                            <span key={change.from} className="block text-xs text-muted-foreground">
-                              {changeText(change)}
-                            </span>
-                          ))}
+                          (timing.changes ?? [])
+                            .filter((change) => change.from > today) // past ones are the row's own
+                            .map((change) => (
+                              <span
+                                key={change.from}
+                                className="block text-xs text-muted-foreground"
+                              >
+                                {changeText(change)}
+                              </span>
+                            ))}
                       </TableCell>
                       <TableCell>
                         {editingExchange === timing.exchange ? (
@@ -398,37 +407,6 @@ export default function MarketTimingsPage() {
         </div>
       </div>
 
-<<<<<<< ours
-      {/* Info Section */}
-      <Card>
-        <CardHeader>
-          <CardTitle>About Market Timings</CardTitle>
-        </CardHeader>
-        <CardContent className="prose prose-sm dark:prose-invert max-w-none">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm text-muted-foreground">
-            <div>
-              <h4 className="font-semibold text-foreground mb-2">Equity Markets (NSE, BSE)</h4>
-              <ul className="list-disc list-inside space-y-1">
-                <li>Pre-open session: 09:00 - 09:15</li>
-                <li>
-                  Normal market: {hoursOn('NSE', today, todayTimings, timings) ?? '09:15 - 15:30'}
-                </li>
-                <li>Post-close session to 16:00, at the closing price</li>
-||||||| base
-      {/* Info Section */}
-      <Card>
-        <CardHeader>
-          <CardTitle>About Market Timings</CardTitle>
-        </CardHeader>
-        <CardContent className="prose prose-sm dark:prose-invert max-w-none">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm text-muted-foreground">
-            <div>
-              <h4 className="font-semibold text-foreground mb-2">Equity Markets (NSE, BSE)</h4>
-              <ul className="list-disc list-inside space-y-1">
-                <li>Pre-open session: 09:00 - 09:15</li>
-                <li>Normal market: 09:15 - 15:30</li>
-                <li>Post-close session: 15:40 - 16:00</li>
-=======
       <AdminPanel title="About Market Timings" className={cn('border-b border-line', RULE)}>
         <div className="grid grid-cols-1 gap-x-6 gap-y-4 px-(--card-pad) py-3 md:grid-cols-2 xl:grid-cols-4">
           {ABOUT.map((group) => (
@@ -437,72 +415,20 @@ export default function MarketTimingsPage() {
                 {group.heading}
               </h3>
               <ul className="text-text-2 space-y-1 text-sm leading-5">
+                {group.code && (
+                  <li>
+                    Normal market:{' '}
+                    {hoursOn(group.code, today, todayTimings, timings) ?? group.usual}
+                  </li>
+                )}
                 {group.lines.map((line) => (
                   <li key={line}>{line}</li>
                 ))}
->>>>>>> theirs
               </ul>
             </div>
-<<<<<<< ours
-            <div>
-              <h4 className="font-semibold text-foreground mb-2">F&O Markets (NFO, BFO)</h4>
-              <ul className="list-disc list-inside space-y-1">
-                <li>
-                  Normal market:{' '}
-                  {hoursOn('NFO', today, todayTimings, timings) ?? '09:15 to the F&O close'}
-                </li>
-                <li>Trades on after the cash market closes</li>
-              </ul>
-            </div>
-            <div>
-              <h4 className="font-semibold text-foreground mb-2">Currency Markets (CDS, BCD)</h4>
-              <ul className="list-disc list-inside space-y-1">
-                <li>Normal market: 09:00 - 17:00</li>
-                <li>Extended hours compared to equity</li>
-              </ul>
-            </div>
-            <div>
-              <h4 className="font-semibold text-foreground mb-2">Commodity Market (MCX)</h4>
-              <ul className="list-disc list-inside space-y-1">
-                <li>Normal market: 09:00 - 23:55</li>
-                <li>Extended trading into late evening</li>
-              </ul>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
-||||||| base
-            <div>
-              <h4 className="font-semibold text-foreground mb-2">F&O Markets (NFO, BFO)</h4>
-              <ul className="list-disc list-inside space-y-1">
-                <li>Normal market: 09:15 - 15:30</li>
-                <li>Same timings as equity markets</li>
-              </ul>
-            </div>
-            <div>
-              <h4 className="font-semibold text-foreground mb-2">Currency Markets (CDS, BCD)</h4>
-              <ul className="list-disc list-inside space-y-1">
-                <li>Normal market: 09:00 - 17:00</li>
-                <li>Extended hours compared to equity</li>
-              </ul>
-            </div>
-            <div>
-              <h4 className="font-semibold text-foreground mb-2">Commodity Market (MCX)</h4>
-              <ul className="list-disc list-inside space-y-1">
-                <li>Normal market: 09:00 - 23:55</li>
-                <li>Extended trading into late evening</li>
-              </ul>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
-=======
           ))}
         </div>
       </AdminPanel>
     </AdminPage>
->>>>>>> theirs
   )
 }

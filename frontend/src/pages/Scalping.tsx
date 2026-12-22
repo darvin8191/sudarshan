@@ -14,8 +14,6 @@ import {
 } from '@/components/scalping/ScalpFields'
 import {
   FeedBanner,
-  FeedPill,
-  type FeedTone,
   Field,
   KeysHint,
 } from '@/components/scalping/ScalpParts'
@@ -32,42 +30,26 @@ import {
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { useMarketData } from '@/hooks/useMarketData'
-<<<<<<< ours
-||||||| base
-import { useOrderEventRefresh } from '@/hooks/useOrderEventRefresh'
-=======
 import { useMediaQuery } from '@/hooks/useMediaQuery'
-import { useOrderEventRefresh } from '@/hooks/useOrderEventRefresh'
->>>>>>> theirs
 import { findLegSL, type SLState, useTrailingSL } from '@/hooks/useTrailingSL'
-<<<<<<< ours
-import { type ExpiryStop, pickExpiry, rollNotice, rollRefetchMs } from '@/lib/scalpingExpiry'
-||||||| base
-=======
 import { PHONE_QUERY, XL_UP_QUERY } from '@/lib/breakpoints'
->>>>>>> theirs
+import { type ExpiryStop, pickExpiry, rollNotice, rollRefetchMs } from '@/lib/scalpingExpiry'
 import { priceDecimals } from '@/lib/scalpingPrice'
 import { buildPositionRows } from '@/lib/scalpingRows'
 import { mergeTick, type TickView } from '@/lib/scalpingTick'
-<<<<<<< ours
 import { watchIstDay } from '@/lib/trading/dayWatch'
-||||||| base
-=======
 import { cn } from '@/lib/utils'
->>>>>>> theirs
 import { useAuthStore } from '@/stores/authStore'
 import { useThemeStore } from '@/stores/themeStore'
 // SUDARSHAN: broker order updates, re-syncs, the status line and tick direction (src/sudarshan/books).
-import { TickPrice } from '@/sudarshan/books/LiveFigures'
 import { useMarketCalendar } from '@/sudarshan/books/market'
-import { type TickDirection, TickDirections } from '@/sudarshan/books/prices'
+import { TickDirections } from '@/sudarshan/books/prices'
 import { useBookSync } from '@/sudarshan/books/useBookSync'
 import { AWAY_MS } from '@/sudarshan/books/useReturn'
 import { useSpacedRead } from '@/sudarshan/books/useSpacedRead'
 import { useNow } from '@/sudarshan/dashboard/hooks'
 import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
 import { anyOpen, feedLine, isStale, latest } from '@/sudarshan/dashboard/live'
-import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
 import type {
   OptionChainRow,
   OptionType,
@@ -139,13 +121,6 @@ const MQ_GAP_MS = 5_000
 // for several legs arriving together) into at most one refetch per window, so we don't
 // hammer the broker's order/trade/position endpoints.
 const REFRESH_THROTTLE_MS = 400
-
-// The feed badge's variants, as the pill's dot tones.
-const FEED_TONE: Record<'default' | 'secondary' | 'destructive', FeedTone> = {
-  default: 'status-done',
-  secondary: 'status-working',
-  destructive: 'status-failed',
-}
 
 // Order buttons are 48 on a phone's dock, 44 on a tablet and 36 on a desktop.
 // While One-Click is off they sit on soft grounds; on, they are full fills.
@@ -235,224 +210,6 @@ function buildLeg(
   }
 }
 
-<<<<<<< ours
-interface TickerProps {
-  title: string
-  symbol?: string
-  ltp?: number
-  change?: number
-  changePercent?: number
-  open?: number
-  high?: number
-  low?: number
-  decimals?: number
-}
-
-const pctInRange = (v: number, low: number, high: number) =>
-  high > low ? Math.min(100, Math.max(0, ((v - low) / (high - low)) * 100)) : 50
-
-// Horizontal Low→High range bar with markers for Open (○) and current LTP (▼).
-function RangeBar({
-  ltp,
-  open,
-  high,
-  low,
-  decimals = 2,
-}: {
-  ltp?: number
-  open?: number
-  high?: number
-  low?: number
-  decimals?: number
-}) {
-  if (ltp == null || high == null || low == null || high <= low) {
-    return <div className="my-3 h-px w-full bg-border" />
-  }
-  const ltpPct = pctInRange(ltp, low, high)
-  const openPct = open != null ? pctInRange(open, low, high) : null
-  return (
-    <div className="my-1">
-      <div className="flex justify-between font-mono text-[11px] text-muted-foreground">
-        <span>L: {low.toFixed(decimals)}</span>
-        <span>{high.toFixed(decimals)} :H</span>
-      </div>
-      <div className="relative my-2 h-1 rounded bg-muted">
-        {openPct != null && (
-          <span
-            className="-translate-x-1/2 -translate-y-1/2 absolute top-1/2 h-2.5 w-2.5 rounded-full border-2 border-muted-foreground bg-background"
-            style={{ left: `${openPct}%` }}
-            title={`Open ${open?.toFixed(decimals)}`}
-          />
-        )}
-        <span
-          className="-translate-x-1/2 -top-1 absolute text-[10px] text-foreground"
-          style={{ left: `${ltpPct}%` }}
-          title={`LTP ${ltp.toFixed(decimals)}`}
-        >
-          ▲
-        </span>
-      </div>
-    </div>
-  )
-}
-
-function Ticker({
-  title,
-  symbol,
-  ltp,
-  change,
-  changePercent,
-  open,
-  high,
-  low,
-  decimals = 2,
-  direction = null,
-  stale = false,
-}: TickerProps & { direction?: TickDirection | null; stale?: boolean }) {
-  const isUp = (changePercent ?? change ?? 0) >= 0
-  return (
-    <Card>
-      <CardHeader className="pb-2">
-        <CardTitle className="text-sm text-muted-foreground">{title}</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <div className="font-mono text-xs text-muted-foreground">{symbol ?? '—'}</div>
-        <RangeBar ltp={ltp} open={open} high={high} low={low} decimals={decimals} />
-        <div className="flex items-baseline gap-2">
-          {/* SUDARSHAN: the last tick's direction, greyed when its ticks are stale. */}
-          <span
-            className={`inline-flex items-center gap-1.5 font-mono text-2xl font-semibold tabular-nums ${
-              stale ? 'text-muted-foreground' : direction ? TREND_TEXT[direction] : ''
-            }`}
-            data-tick={direction ?? undefined}
-            data-stale={stale || undefined}
-          >
-            {ltp != null && direction && <TrendArrow direction={direction} className="size-3" />}
-            {ltp != null ? ltp.toFixed(decimals) : '—'}
-          </span>
-          {(change != null || changePercent != null) && (
-            <span className={`font-mono text-sm ${isUp ? 'text-green-600' : 'text-red-600'}`}>
-              {isUp ? '+' : ''}
-              {change != null ? change.toFixed(decimals) : ''}
-              {changePercent != null ? ` (${changePercent.toFixed(2)}%)` : ''}
-            </span>
-          )}
-        </div>
-        {open != null && (
-          <div className="mt-1 font-mono text-[11px] text-muted-foreground">
-            O {open.toFixed(decimals)}
-          </div>
-        )}
-      </CardContent>
-    </Card>
-  )
-}
-
-||||||| base
-interface TickerProps {
-  title: string
-  symbol?: string
-  ltp?: number
-  change?: number
-  changePercent?: number
-  open?: number
-  high?: number
-  low?: number
-  decimals?: number
-}
-
-const pctInRange = (v: number, low: number, high: number) =>
-  high > low ? Math.min(100, Math.max(0, ((v - low) / (high - low)) * 100)) : 50
-
-// Horizontal Low→High range bar with markers for Open (○) and current LTP (▼).
-function RangeBar({
-  ltp,
-  open,
-  high,
-  low,
-  decimals = 2,
-}: {
-  ltp?: number
-  open?: number
-  high?: number
-  low?: number
-  decimals?: number
-}) {
-  if (ltp == null || high == null || low == null || high <= low) {
-    return <div className="my-3 h-px w-full bg-border" />
-  }
-  const ltpPct = pctInRange(ltp, low, high)
-  const openPct = open != null ? pctInRange(open, low, high) : null
-  return (
-    <div className="my-1">
-      <div className="flex justify-between font-mono text-[11px] text-muted-foreground">
-        <span>L: {low.toFixed(decimals)}</span>
-        <span>{high.toFixed(decimals)} :H</span>
-      </div>
-      <div className="relative my-2 h-1 rounded bg-muted">
-        {openPct != null && (
-          <span
-            className="-translate-x-1/2 -translate-y-1/2 absolute top-1/2 h-2.5 w-2.5 rounded-full border-2 border-muted-foreground bg-background"
-            style={{ left: `${openPct}%` }}
-            title={`Open ${open?.toFixed(decimals)}`}
-          />
-        )}
-        <span
-          className="-translate-x-1/2 -top-1 absolute text-[10px] text-foreground"
-          style={{ left: `${ltpPct}%` }}
-          title={`LTP ${ltp.toFixed(decimals)}`}
-        >
-          ▲
-        </span>
-      </div>
-    </div>
-  )
-}
-
-function Ticker({
-  title,
-  symbol,
-  ltp,
-  change,
-  changePercent,
-  open,
-  high,
-  low,
-  decimals = 2,
-}: TickerProps) {
-  const isUp = (changePercent ?? change ?? 0) >= 0
-  return (
-    <Card>
-      <CardHeader className="pb-2">
-        <CardTitle className="text-sm text-muted-foreground">{title}</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <div className="font-mono text-xs text-muted-foreground">{symbol ?? '—'}</div>
-        <RangeBar ltp={ltp} open={open} high={high} low={low} decimals={decimals} />
-        <div className="flex items-baseline gap-2">
-          <span className="font-mono text-2xl font-semibold tabular-nums">
-            {ltp != null ? ltp.toFixed(decimals) : '—'}
-          </span>
-          {(change != null || changePercent != null) && (
-            <span className={`font-mono text-sm ${isUp ? 'text-green-600' : 'text-red-600'}`}>
-              {isUp ? '+' : ''}
-              {change != null ? change.toFixed(decimals) : ''}
-              {changePercent != null ? ` (${changePercent.toFixed(2)}%)` : ''}
-            </span>
-          )}
-        </div>
-        {open != null && (
-          <div className="mt-1 font-mono text-[11px] text-muted-foreground">
-            O {open.toFixed(decimals)}
-          </div>
-        )}
-      </CardContent>
-    </Card>
-  )
-}
-
-=======
->>>>>>> theirs
 export default function Scalping() {
   const apiKey = useAuthStore((s) => s.apiKey)
   const appMode = useThemeStore((s) => s.appMode) // 'live' | 'analyzer'
@@ -585,8 +342,7 @@ export default function Scalping() {
     // SUDARSHAN (review M3): asked again when today's expiry stops (15:30 for an index's).
     refetchInterval: (query) => rollRefetchMs(query.state.data?.rolls_at),
   })
-<<<<<<< ours
-  const expiries = expiryResp?.data ?? []
+  const expiries = useMemo(() => expiryResp?.data ?? [], [expiryResp])
   const rollsAt = expiryResp?.rolls_at
   // SUDARSHAN (review N3): a page left open past midnight in India asks for the day's list again
   // (`rolls_at` is the day it was fetched's); once at the date change, never on a timer of its own.
@@ -609,22 +365,6 @@ export default function Scalping() {
     }
     if (typeof rollsAt === 'number') lastStop.current = { expiry: expiries[0], at: rollsAt }
   }, [expiries, underlying, expiry, optionsMode, rollsAt])
-||||||| base
-  const expiries = expiryResp?.data ?? []
-  useEffect(() => {
-    if (optionsMode && underlying && !expiry && expiries.length > 0) {
-      setExpiry(expiries[0]) // nearest expiry
-    }
-  }, [expiries, underlying, expiry, optionsMode])
-=======
-  const expiries = useMemo(() => expiryResp?.data ?? [], [expiryResp])
-  // Default to the nearest expiry once the list arrives. Chosen while
-  // rendering, so the panel never shows an empty expiry for a frame; it settles
-  // at once, because the expiry is then set.
-  if (optionsMode && underlying && !expiry && expiries[0]) {
-    setExpiry(expiries[0]) // nearest expiry
-  }
->>>>>>> theirs
 
   // Option chain (depends on underlying + expiry).
   const { data: chainResp } = useQuery({
@@ -884,7 +624,6 @@ export default function Scalping() {
   const requestMq = useSpacedRead(fetchMq, MQ_GAP_MS, { awayMs: AWAY_MS })
   // biome-ignore lint/correctness/useExhaustiveDependencies: symbolsKey tracks symbols content
   useEffect(() => {
-<<<<<<< ours
     requestMq()
   }, [requestMq, symbolsKey])
   const epochSeen = useRef<number | null>(null)
@@ -895,56 +634,6 @@ export default function Scalping() {
     epochSeen.current = connectionEpoch
     if (!first && changed) requestMq()
   }, [isAuthenticated, connectionEpoch, requestMq])
-||||||| base
-    if (!apiKey || symbols.length === 0) return
-    let cancelled = false
-    const fetchMq = () => {
-      if (document.hidden) return // visibility-aware (don't poll a hidden tab)
-      tradingApi
-        .getMultiQuotes(apiKey, symbols)
-        .then((resp) => {
-          if (cancelled || resp.status !== 'success' || !resp.results) return
-          const next = new Map<string, QuotesData>()
-          for (const r of resp.results) {
-            if (r.data) next.set(`${r.exchange}:${r.symbol}`, r.data)
-          }
-          setMqMap(next)
-        })
-        .catch(() => {})
-    }
-    fetchMq()
-    const id = window.setInterval(fetchMq, 30_000)
-    return () => {
-      cancelled = true
-      window.clearInterval(id)
-    }
-  }, [apiKey, symbolsKey])
-=======
-    if (!apiKey || symbols.length === 0) return
-    let cancelled = false
-    const fetchMq = () => {
-      if (document.hidden) return // visibility-aware (don't poll a hidden tab)
-      tradingApi
-        .getMultiQuotes(apiKey, symbols)
-        .then((resp) => {
-          if (cancelled || resp.status !== 'success' || !resp.results) return
-          const next = new Map<string, QuotesData>()
-          for (const r of resp.results) {
-            if (r.data) next.set(`${r.exchange}:${r.symbol}`, r.data)
-          }
-          setMqMap(next)
-        })
-        .catch(() => {})
-    }
-    fetchMq()
-    const id = window.setInterval(fetchMq, 30_000)
-    return () => {
-      cancelled = true
-      window.clearInterval(id)
-    }
-    // react-doctor-disable-next-line react-doctor/exhaustive-deps -- keyed on symbolsKey, the content of symbols: the array is rebuilt whenever a book reply arrives, and the symbols this run captured always match its key
-  }, [apiKey, symbolsKey])
->>>>>>> theirs
 
   // Merged tick (live WS, MultiQuotes after-hours), field-by-field to avoid flicker.
   // Logic lives in lib/scalpingTick.mergeTick (pure + unit-tested).
@@ -1377,61 +1066,6 @@ export default function Scalping() {
   // SUDARSHAN: the feed's state is the status line below ("Real-time" only
   // while ticks arrive), not a badge that said "Live" for the feed.
 
-<<<<<<< ours
-  return (
-    <div className="space-y-4 p-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">Scalping Terminal</h1>
-        <div className="flex items-center gap-3">
-          {lastLatencyMs != null && (
-            <span className="font-mono text-xs text-muted-foreground">order {lastLatencyMs}ms</span>
-          )}
-          {/* SUDARSHAN: on or off, as a trader says it. */}
-          <Badge variant={armed ? 'destructive' : 'secondary'}>
-            One-Click {armed ? 'on' : 'off'}
-          </Badge>
-          <LiveLine line={line} now={now} />
-        </div>
-      </div>
-
-      {/* Feed-status banner — a stale/lost feed mid-position is dangerous. The
-          shared WebSocket manager auto-resubscribes active legs on reconnect. */}
-      {!isAuthenticated && (
-        <div className="rounded-md border border-red-500/50 bg-red-500/10 px-4 py-2 text-sm text-red-700 dark:text-red-400">
-          {/* SUDARSHAN: "Real-time", never "Live", for the feed. */}
-          {isFallbackMode
-            ? 'Real-time feed lost — using slower REST polling. Prices may lag; trade with caution.'
-            : isConnected
-              ? 'Reconnecting to the market-data feed… active legs will resubscribe automatically.'
-              : 'Market-data feed disconnected — prices are stale. Reconnecting…'}
-        </div>
-||||||| base
-  return (
-    <div className="space-y-4 p-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">Scalping Terminal</h1>
-        <div className="flex items-center gap-3">
-          {lastLatencyMs != null && (
-            <span className="font-mono text-xs text-muted-foreground">order {lastLatencyMs}ms</span>
-          )}
-          <Badge variant={armed ? 'destructive' : 'secondary'}>
-            One-Click {armed ? 'ARMED' : 'off'}
-          </Badge>
-          <Badge variant={wsBadge.variant}>{wsBadge.label}</Badge>
-        </div>
-      </div>
-
-      {/* Feed-status banner — a stale/lost feed mid-position is dangerous. The
-          shared WebSocket manager auto-resubscribes active legs on reconnect. */}
-      {!isAuthenticated && (
-        <div className="rounded-md border border-red-500/50 bg-red-500/10 px-4 py-2 text-sm text-red-700 dark:text-red-400">
-          {isFallbackMode
-            ? 'Live feed lost — using slower REST polling. Prices may lag; trade with caution.'
-            : isConnected
-              ? 'Reconnecting to the live market-data feed… active legs will resubscribe automatically.'
-              : 'Market-data feed disconnected — prices are stale. Reconnecting…'}
-        </div>
-=======
   // Where the terminal lays itself out: list rows and a pinned order dock on a
   // phone, the SL buttons on each quote's title line from 1280 up.
   const phone = useMediaQuery(PHONE_QUERY)
@@ -1456,7 +1090,6 @@ export default function Scalping() {
         'flex shrink-0 items-center gap-2 rounded-md border text-sm whitespace-nowrap max-md:text-base',
         CONTROL_H,
         armed ? 'border-loss bg-loss-soft px-2 text-loss' : 'border-transparent'
->>>>>>> theirs
       )}
     >
       <label className="flex min-h-11 items-center gap-2 md:min-h-0">
@@ -1467,11 +1100,12 @@ export default function Scalping() {
         />
         <span>One-Click</span>
       </label>
-      <span>{armed ? 'ARMED' : 'off'}</span>
+      {/* SUDARSHAN: on or off, as a trader says it. */}
+      <span>{armed ? 'on' : 'off'}</span>
     </div>
   )
 
-  const feedPill = <FeedPill label={wsBadge.label} tone={FEED_TONE[wsBadge.variant]} />
+  const feedPill = <LiveLine line={line} now={now} />
 
   const exchangeField = (
     <Field label="Exchange" inlineFrom="md" className="shrink-0">
@@ -1605,106 +1239,6 @@ export default function Scalping() {
     </Field>
   )
 
-<<<<<<< ours
-          {/* Futures: expiry dropdown → framed FUT symbol */}
-          {!isEquityExch && segment === 'FUTURES' && (
-            <div className="space-y-1">
-              <label className="text-sm text-muted-foreground">Expiry</label>
-              <Select
-                value={instrument?.symbol ?? ''}
-                disabled={!underlying || futContracts.length === 0}
-                onValueChange={(sym) => {
-                  const c = futContracts.find((x) => x.symbol === sym)
-                  if (c) {
-                    setInstrument({
-                      symbol: c.symbol,
-                      exchange,
-                      lotsize: c.lotsize,
-                      name: underlying,
-                    })
-                  }
-                }}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select expiry" />
-                </SelectTrigger>
-                <SelectContent>
-                  {futContracts.map((c) => (
-                    <SelectItem key={c.symbol} value={c.symbol}>
-                      {c.expiry}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Live tickers */}
-      {isSingle ? (
-        <div className="grid grid-cols-1 gap-4">
-          <Ticker
-            title={segment === 'EQUITY' ? 'Equity' : 'Futures'}
-            symbol={singleLeg?.symbol}
-            ltp={singleTick?.ltp}
-            change={singleTick?.change}
-            changePercent={singleTick?.change_percent}
-            open={singleTick?.open}
-            high={singleTick?.high}
-            low={singleTick?.low}
-            decimals={priceDecimals(singleLeg?.exchange)}
-            {...liveState(singleLeg?.symbol, singleLeg?.exchange)}
-||||||| base
-          {/* Futures: expiry dropdown → framed FUT symbol */}
-          {!isEquityExch && segment === 'FUTURES' && (
-            <div className="space-y-1">
-              <label className="text-sm text-muted-foreground">Expiry</label>
-              <Select
-                value={instrument?.symbol ?? ''}
-                disabled={!underlying || futContracts.length === 0}
-                onValueChange={(sym) => {
-                  const c = futContracts.find((x) => x.symbol === sym)
-                  if (c) {
-                    setInstrument({
-                      symbol: c.symbol,
-                      exchange,
-                      lotsize: c.lotsize,
-                      name: underlying,
-                    })
-                  }
-                }}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select expiry" />
-                </SelectTrigger>
-                <SelectContent>
-                  {futContracts.map((c) => (
-                    <SelectItem key={c.symbol} value={c.symbol}>
-                      {c.expiry}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Live tickers */}
-      {isSingle ? (
-        <div className="grid grid-cols-1 gap-4">
-          <Ticker
-            title={segment === 'EQUITY' ? 'Equity' : 'Futures'}
-            symbol={singleLeg?.symbol}
-            ltp={singleTick?.ltp}
-            change={singleTick?.change}
-            changePercent={singleTick?.change_percent}
-            open={singleTick?.open}
-            high={singleTick?.high}
-            low={singleTick?.low}
-            decimals={priceDecimals(singleLeg?.exchange)}
-=======
   const callStrikeField = (
     <StrikeSelect
       label="Call Strike"
@@ -1811,6 +1345,7 @@ export default function Scalping() {
       high={ceTick?.high}
       low={ceTick?.low}
       decimals={priceDecimals(ceLeg?.exchange ?? foExchange)}
+      {...liveState(ceLeg?.symbol, ceLeg?.exchange)}
       contract={callStrikeField}
       action={slPlace === 'title' ? callSL : undefined}
       className={cn('max-md:border-b md:border-r', RULE)}
@@ -1831,6 +1366,7 @@ export default function Scalping() {
       high={underlyingTick?.high}
       low={underlyingTick?.low}
       decimals={priceDecimals(underlyingExch)}
+      {...liveState(underlyingSym, underlyingExch)}
       contract={
         <div className={contractRow}>
           {underlyingField}
@@ -1852,6 +1388,7 @@ export default function Scalping() {
       high={peTick?.high}
       low={peTick?.low}
       decimals={priceDecimals(peLeg?.exchange ?? foExchange)}
+      {...liveState(peLeg?.symbol, peLeg?.exchange)}
       contract={putStrikeField}
       action={slPlace === 'title' ? putSL : undefined}
     />
@@ -1869,6 +1406,7 @@ export default function Scalping() {
         high={singleTick?.high}
         low={singleTick?.low}
         decimals={priceDecimals(singleLeg?.exchange)}
+        {...liveState(singleLeg?.symbol, singleLeg?.exchange)}
         contract={
           <div className={contractRow}>
             {isEquityExch && symbolField}
@@ -1914,7 +1452,6 @@ export default function Scalping() {
               CONTROL_H,
               'min-w-0 text-right font-mono max-md:flex-1 md:w-20 xl:text-xs'
             )}
->>>>>>> theirs
           />
           <Button
             variant="outline"
@@ -1926,80 +1463,6 @@ export default function Scalping() {
           </Button>
         </div>
       ) : (
-<<<<<<< ours
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <Ticker
-            title="Call (CE)"
-            symbol={ceLeg?.symbol}
-            ltp={ceTick?.ltp}
-            change={ceTick?.change}
-            changePercent={ceTick?.change_percent}
-            open={ceTick?.open}
-            high={ceTick?.high}
-            low={ceTick?.low}
-            decimals={priceDecimals(ceLeg?.exchange ?? foExchange)}
-            {...liveState(ceLeg?.symbol, ceLeg?.exchange)}
-          />
-          <Ticker
-            title={underlying || 'Underlying'}
-            symbol={underlying}
-            ltp={underlyingTick?.ltp}
-            change={underlyingTick?.change}
-            changePercent={underlyingTick?.change_percent}
-            open={underlyingTick?.open}
-            high={underlyingTick?.high}
-            low={underlyingTick?.low}
-            decimals={priceDecimals(underlyingExch)}
-            {...liveState(underlyingSym, underlyingExch)}
-          />
-          <Ticker
-            title="Put (PE)"
-            symbol={peLeg?.symbol}
-            ltp={peTick?.ltp}
-            change={peTick?.change}
-            changePercent={peTick?.change_percent}
-            open={peTick?.open}
-            high={peTick?.high}
-            low={peTick?.low}
-            decimals={priceDecimals(peLeg?.exchange ?? foExchange)}
-            {...liveState(peLeg?.symbol, peLeg?.exchange)}
-          />
-||||||| base
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <Ticker
-            title="Call (CE)"
-            symbol={ceLeg?.symbol}
-            ltp={ceTick?.ltp}
-            change={ceTick?.change}
-            changePercent={ceTick?.change_percent}
-            open={ceTick?.open}
-            high={ceTick?.high}
-            low={ceTick?.low}
-            decimals={priceDecimals(ceLeg?.exchange ?? foExchange)}
-          />
-          <Ticker
-            title={underlying || 'Underlying'}
-            symbol={underlying}
-            ltp={underlyingTick?.ltp}
-            change={underlyingTick?.change}
-            changePercent={underlyingTick?.change_percent}
-            open={underlyingTick?.open}
-            high={underlyingTick?.high}
-            low={underlyingTick?.low}
-            decimals={priceDecimals(underlyingExch)}
-          />
-          <Ticker
-            title="Put (PE)"
-            symbol={peLeg?.symbol}
-            ltp={peTick?.ltp}
-            change={peTick?.change}
-            changePercent={peTick?.change_percent}
-            open={peTick?.open}
-            high={peTick?.high}
-            low={peTick?.low}
-            decimals={priceDecimals(peLeg?.exchange ?? foExchange)}
-          />
-=======
         <div className="flex items-center gap-1">
           <Button
             variant="outline"
@@ -2020,7 +1483,6 @@ export default function Scalping() {
           >
             +
           </Button>
->>>>>>> theirs
         </div>
       )}
     </Field>
@@ -2177,10 +1639,11 @@ export default function Scalping() {
   // opens under the order deck, so nothing above it moves.
   const feedBanner = !isAuthenticated && (
     <FeedBanner>
+      {/* SUDARSHAN: "Real-time", never "Live", for the feed. */}
       {isFallbackMode
-        ? 'Live feed lost — using slower REST polling. Prices may lag; trade with caution.'
+        ? 'Real-time feed lost — using slower REST polling. Prices may lag; trade with caution.'
         : isConnected
-          ? 'Reconnecting to the live market-data feed… active legs will resubscribe automatically.'
+          ? 'Reconnecting to the market-data feed… active legs will resubscribe automatically.'
           : 'Market-data feed disconnected — prices are stale. Reconnecting…'}
     </FeedBanner>
   )
@@ -2313,312 +1776,6 @@ export default function Scalping() {
         <div className={cn('border-b bg-surface px-4 py-3', RULE)}>{feedBanner}</div>
       )}
 
-<<<<<<< ours
-          <span className="text-xs text-muted-foreground">
-            {isSingle
-              ? 'Keys: ↑/→ Buy · ↓/← Sell · F6 close · F7 cancel'
-              : 'Keys: ↑ Buy Call · ↓ Sell Call · → Buy Put · ← Sell Put · F6 close · F7 cancel'}
-          </span>
-        </CardContent>
-      </Card>
-
-      {/* Books */}
-      <Tabs defaultValue="positions">
-        <TabsList>
-          <TabsTrigger value="positions">Positions</TabsTrigger>
-          <TabsTrigger value="orders">Order Book</TabsTrigger>
-          <TabsTrigger value="trades">Trade Book</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="positions">
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Symbol</TableHead>
-                  <TableHead>Product</TableHead>
-                  <TableHead>Side</TableHead>
-                  <TableHead className="text-right">Net Qty</TableHead>
-                  <TableHead className="text-right">LTP</TableHead>
-                  <TableHead className="text-right">SL</TableHead>
-                  <TableHead className="text-right">TP</TableHead>
-                  <TableHead className="text-right">TSL</TableHead>
-                  <TableHead>Risk</TableHead>
-                  <TableHead className="text-right">R. P&amp;L</TableHead>
-                  <TableHead className="text-right">UR. P&amp;L</TableHead>
-                  <TableHead className="text-right">P&amp;L</TableHead>
-                  <TableHead>Action</TableHead>
-                  <TableHead className="text-right">Avg Price</TableHead>
-                  <TableHead className="text-right">Buy Qty</TableHead>
-                  <TableHead className="text-right">Buy Price</TableHead>
-                  <TableHead className="text-right">Sell Price</TableHead>
-                  <TableHead className="text-right">Sell Qty</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {positionRows.map((r) => {
-                  const open = r.netQty !== 0
-                  const dec = priceDecimals(r.exchange)
-                  return (
-                    <TableRow key={`${r.exchange}:${r.symbol}:${r.product}`}>
-                      <TableCell className="font-mono text-sm">{r.symbol}</TableCell>
-                      <TableCell>{r.product}</TableCell>
-                      <TableCell
-                        className={
-                          r.side === 'BUY'
-                            ? 'text-green-600'
-                            : r.side === 'SELL'
-                              ? 'text-red-600'
-                              : 'text-muted-foreground'
-                        }
-                      >
-                        {r.side}
-                      </TableCell>
-                      <TableCell className="text-right font-mono tabular-nums">
-                        {r.netQty}
-                      </TableCell>
-                      <TableCell className="text-right font-mono tabular-nums">
-                        {/* SUDARSHAN: the last tick's direction, greyed when stale. */}
-                        {r.ltp ? (
-                          <TickPrice
-                            value={r.ltp}
-                            format={(v) => v.toFixed(dec)}
-                            {...(open
-                              ? liveState(r.symbol, r.exchange)
-                              : { direction: null, stale: false })}
-                          />
-                        ) : (
-                          '—'
-                        )}
-                      </TableCell>
-                      <TableCell className="text-right font-mono tabular-nums">
-                        {r.sl != null ? r.sl.toFixed(dec) : '-'}
-                      </TableCell>
-                      <TableCell className="text-right font-mono tabular-nums">
-                        {r.target != null ? r.target.toFixed(dec) : '-'}
-                      </TableCell>
-                      <TableCell className="text-right font-mono tabular-nums">
-                        {r.trailingStep != null ? `±${r.trailingStep}` : '-'}
-                      </TableCell>
-                      <TableCell>
-                        {open ? (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() =>
-                              setSlDialogTarget({
-                                symbol: r.symbol,
-                                exchange: r.exchange,
-                                product: r.product,
-                                optionType: r.symbol.endsWith('PE') ? 'PE' : 'CE',
-                              })
-                            }
-                          >
-                            {r.sl != null || r.target != null ? 'Edit' : 'Set'}
-                          </Button>
-                        ) : (
-                          '-'
-                        )}
-                      </TableCell>
-                      <TableCell
-                        className={`text-right font-mono tabular-nums ${r.realizedPnl >= 0 ? 'text-green-600' : 'text-red-600'}`}
-                      >
-                        {r.realizedPnl.toFixed(2)}
-                      </TableCell>
-                      <TableCell
-                        className={`text-right font-mono tabular-nums ${r.unrealizedPnl >= 0 ? 'text-green-600' : 'text-red-600'}`}
-                      >
-                        {r.unrealizedPnl.toFixed(2)}
-                      </TableCell>
-                      <TableCell
-                        className={`text-right font-mono tabular-nums font-semibold ${r.totalPnl >= 0 ? 'text-green-600' : 'text-red-600'}`}
-                      >
-                        {r.totalPnl.toFixed(2)}
-                      </TableCell>
-                      <TableCell>
-                        {open ? (
-                          <Button variant="outline" size="sm" onClick={() => doCloseRow(r)}>
-                            Close
-                          </Button>
-                        ) : (
-                          '-'
-                        )}
-                      </TableCell>
-                      <TableCell className="text-right font-mono tabular-nums">
-                        {r.avgPrice ? r.avgPrice.toFixed(dec) : '—'}
-                      </TableCell>
-                      <TableCell className="text-right font-mono tabular-nums">
-                        {r.buyQty}
-                      </TableCell>
-                      <TableCell className="text-right font-mono tabular-nums">
-                        {r.buyAvg ? r.buyAvg.toFixed(dec) : '—'}
-                      </TableCell>
-                      <TableCell className="text-right font-mono tabular-nums">
-                        {r.sellAvg ? r.sellAvg.toFixed(dec) : '—'}
-                      </TableCell>
-                      <TableCell className="text-right font-mono tabular-nums">
-                        {r.sellQty}
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
-                {positionRows.length === 0 && (
-                  <TableRow>
-                    <TableCell colSpan={18} className="text-center text-muted-foreground">
-                      No positions or trades today
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-||||||| base
-          <span className="text-xs text-muted-foreground">
-            {isSingle
-              ? 'Keys: ↑/→ Buy · ↓/← Sell · F6 close · F7 cancel'
-              : 'Keys: ↑ Buy Call · ↓ Sell Call · → Buy Put · ← Sell Put · F6 close · F7 cancel'}
-          </span>
-        </CardContent>
-      </Card>
-
-      {/* Books */}
-      <Tabs defaultValue="positions">
-        <TabsList>
-          <TabsTrigger value="positions">Positions</TabsTrigger>
-          <TabsTrigger value="orders">Order Book</TabsTrigger>
-          <TabsTrigger value="trades">Trade Book</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="positions">
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Symbol</TableHead>
-                  <TableHead>Product</TableHead>
-                  <TableHead>Side</TableHead>
-                  <TableHead className="text-right">Net Qty</TableHead>
-                  <TableHead className="text-right">LTP</TableHead>
-                  <TableHead className="text-right">SL</TableHead>
-                  <TableHead className="text-right">TP</TableHead>
-                  <TableHead className="text-right">TSL</TableHead>
-                  <TableHead>Risk</TableHead>
-                  <TableHead className="text-right">R. P&amp;L</TableHead>
-                  <TableHead className="text-right">UR. P&amp;L</TableHead>
-                  <TableHead className="text-right">P&amp;L</TableHead>
-                  <TableHead>Action</TableHead>
-                  <TableHead className="text-right">Avg Price</TableHead>
-                  <TableHead className="text-right">Buy Qty</TableHead>
-                  <TableHead className="text-right">Buy Price</TableHead>
-                  <TableHead className="text-right">Sell Price</TableHead>
-                  <TableHead className="text-right">Sell Qty</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {positionRows.map((r) => {
-                  const open = r.netQty !== 0
-                  const dec = priceDecimals(r.exchange)
-                  return (
-                    <TableRow key={`${r.exchange}:${r.symbol}:${r.product}`}>
-                      <TableCell className="font-mono text-sm">{r.symbol}</TableCell>
-                      <TableCell>{r.product}</TableCell>
-                      <TableCell
-                        className={
-                          r.side === 'BUY'
-                            ? 'text-green-600'
-                            : r.side === 'SELL'
-                              ? 'text-red-600'
-                              : 'text-muted-foreground'
-                        }
-                      >
-                        {r.side}
-                      </TableCell>
-                      <TableCell className="text-right font-mono tabular-nums">
-                        {r.netQty}
-                      </TableCell>
-                      <TableCell className="text-right font-mono tabular-nums">
-                        {r.ltp ? r.ltp.toFixed(dec) : '—'}
-                      </TableCell>
-                      <TableCell className="text-right font-mono tabular-nums">
-                        {r.sl != null ? r.sl.toFixed(dec) : '-'}
-                      </TableCell>
-                      <TableCell className="text-right font-mono tabular-nums">
-                        {r.target != null ? r.target.toFixed(dec) : '-'}
-                      </TableCell>
-                      <TableCell className="text-right font-mono tabular-nums">
-                        {r.trailingStep != null ? `±${r.trailingStep}` : '-'}
-                      </TableCell>
-                      <TableCell>
-                        {open ? (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() =>
-                              setSlDialogTarget({
-                                symbol: r.symbol,
-                                exchange: r.exchange,
-                                product: r.product,
-                                optionType: r.symbol.endsWith('PE') ? 'PE' : 'CE',
-                              })
-                            }
-                          >
-                            {r.sl != null || r.target != null ? 'Edit' : 'Set'}
-                          </Button>
-                        ) : (
-                          '-'
-                        )}
-                      </TableCell>
-                      <TableCell
-                        className={`text-right font-mono tabular-nums ${r.realizedPnl >= 0 ? 'text-green-600' : 'text-red-600'}`}
-                      >
-                        {r.realizedPnl.toFixed(2)}
-                      </TableCell>
-                      <TableCell
-                        className={`text-right font-mono tabular-nums ${r.unrealizedPnl >= 0 ? 'text-green-600' : 'text-red-600'}`}
-                      >
-                        {r.unrealizedPnl.toFixed(2)}
-                      </TableCell>
-                      <TableCell
-                        className={`text-right font-mono tabular-nums font-semibold ${r.totalPnl >= 0 ? 'text-green-600' : 'text-red-600'}`}
-                      >
-                        {r.totalPnl.toFixed(2)}
-                      </TableCell>
-                      <TableCell>
-                        {open ? (
-                          <Button variant="outline" size="sm" onClick={() => doCloseRow(r)}>
-                            Close
-                          </Button>
-                        ) : (
-                          '-'
-                        )}
-                      </TableCell>
-                      <TableCell className="text-right font-mono tabular-nums">
-                        {r.avgPrice ? r.avgPrice.toFixed(dec) : '—'}
-                      </TableCell>
-                      <TableCell className="text-right font-mono tabular-nums">
-                        {r.buyQty}
-                      </TableCell>
-                      <TableCell className="text-right font-mono tabular-nums">
-                        {r.buyAvg ? r.buyAvg.toFixed(dec) : '—'}
-                      </TableCell>
-                      <TableCell className="text-right font-mono tabular-nums">
-                        {r.sellAvg ? r.sellAvg.toFixed(dec) : '—'}
-                      </TableCell>
-                      <TableCell className="text-right font-mono tabular-nums">
-                        {r.sellQty}
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
-                {positionRows.length === 0 && (
-                  <TableRow>
-                    <TableCell colSpan={18} className="text-center text-muted-foreground">
-                      No positions or trades today
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-=======
       {/* Live charts (candles + volume + OHLC legend), shared timeframe. Charts
           are off by default and only mount when toggled on: off means no chart
           feed subscriptions. */}
@@ -2659,6 +1816,7 @@ export default function Scalping() {
       <ScalpBooks
         phone={phone}
         positionRows={positionRows}
+        live={liveState}
         orders={scopedOrders}
         trades={scopedTrades}
         totals={totals}
@@ -2695,7 +1853,6 @@ export default function Scalping() {
             {putButtons}
             {closeAllButton}
             {cancelAllButton}
->>>>>>> theirs
           </div>
         </div>
       )}

@@ -17,14 +17,23 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { MISSING } from '@/lib/classes'
 import { priceDecimals } from '@/lib/scalpingPrice'
 import { cn } from '@/lib/utils'
+import { TickPrice } from '@/sudarshan/books/LiveFigures'
+import type { TickDirection } from '@/sudarshan/books/prices'
 import type { ScalpingPositionRow } from '@/types/scalping'
 import type { Order, Trade } from '@/types/trading'
 import { RULE } from './scalpLook'
+
+type LiveState = (
+  symbol?: string,
+  exchange?: string
+) => { direction: TickDirection | null; stale: boolean }
 
 interface ScalpBooksProps {
   /** List rows instead of tables, below 768. */
   phone: boolean
   positionRows: ScalpingPositionRow[]
+  /** SUDARSHAN: which way a symbol last ticked, and whether its ticks have gone stale. */
+  live: LiveState
   orders: Order[]
   trades: Trade[]
   /** Net Qty and MTM, beside the tabs from 768 up (the phone carries them on its order dock). */
@@ -97,14 +106,27 @@ const LIST_ROW = cn('flex flex-col gap-1.5 border-b px-3 py-2.5', RULE)
 const PHONE_TAB =
   'max-md:rounded-sm max-md:border max-md:border-transparent max-md:after:hidden max-md:data-[state=active]:border-line max-md:data-[state=active]:bg-surface'
 
+/** SUDARSHAN: a row's last price with its last tick's direction, greyed when stale. */
+function RowPrice({ row, live }: { row: ScalpingPositionRow; live: LiveState }) {
+  if (!row.ltp) return <>{MISSING}</>
+  return (
+    <TickPrice
+      value={row.ltp}
+      format={(value) => value.toFixed(priceDecimals(row.exchange))}
+      {...(row.netQty !== 0 ? live(row.symbol, row.exchange) : { direction: null, stale: false })}
+    />
+  )
+}
+
 interface PositionsProps {
+  live: LiveState
   rows: ScalpingPositionRow[]
   onRisk: (row: ScalpingPositionRow) => void
   onClose: (row: ScalpingPositionRow) => void
 }
 
 /** The positions book as a table, its symbol column pinned. */
-function PositionsTable({ rows, onRisk, onClose }: PositionsProps) {
+function PositionsTable({ rows, live, onRisk, onClose }: PositionsProps) {
   return (
     <Table className="text-xs">
       <TableHeader>
@@ -152,7 +174,7 @@ function PositionsTable({ rows, onRisk, onClose }: PositionsProps) {
                 {r.netQty}
               </TableCell>
               <TableCell className={cn(NUM, 'py-1', !r.ltp && 'text-text-3')}>
-                {r.ltp ? r.ltp.toFixed(dec) : MISSING}
+                <RowPrice row={r} live={live} />
               </TableCell>
               <TableCell className={cn(NUM, 'py-1', r.sl == null && 'text-text-3')}>
                 {r.sl != null ? r.sl.toFixed(dec) : MISSING}
@@ -217,7 +239,7 @@ function PositionsTable({ rows, onRisk, onClose }: PositionsProps) {
 }
 
 /** The positions book as list rows, below 768. */
-function PositionsList({ rows, onRisk, onClose }: PositionsProps) {
+function PositionsList({ rows, live, onRisk, onClose }: PositionsProps) {
   return rows.length === 0 ? (
     <Empty>No positions or trades today</Empty>
   ) : (
@@ -255,7 +277,9 @@ function PositionsList({ rows, onRisk, onClose }: PositionsProps) {
                 </Fig>
                 <Fig label="Avg Price">{r.avgPrice ? r.avgPrice.toFixed(dec) : MISSING}</Fig>
               </span>
-              <Fig label="LTP">{r.ltp ? r.ltp.toFixed(dec) : MISSING}</Fig>
+              <Fig label="LTP">
+                <RowPrice row={r} live={live} />
+              </Fig>
             </div>
             <div className="flex items-center justify-between gap-3">
               <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
@@ -440,6 +464,7 @@ function TradesList({ trades }: { trades: Trade[] }) {
 export function ScalpBooks({
   phone,
   positionRows,
+  live,
   orders,
   trades,
   totals,
@@ -470,9 +495,9 @@ export function ScalpBooks({
 
       <TabsContent value="positions">
         {phone ? (
-          <PositionsList rows={positionRows} onRisk={onRisk} onClose={onClose} />
+          <PositionsList rows={positionRows} live={live} onRisk={onRisk} onClose={onClose} />
         ) : (
-          <PositionsTable rows={positionRows} onRisk={onRisk} onClose={onClose} />
+          <PositionsTable rows={positionRows} live={live} onRisk={onRisk} onClose={onClose} />
         )}
       </TabsContent>
       <TabsContent value="orders">

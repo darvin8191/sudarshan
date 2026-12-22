@@ -12,8 +12,6 @@ import {
   Lock,
   Mail,
   Palette,
-  PanelLeft,
-  PanelTop,
   RefreshCw,
   RotateCcw,
   Send,
@@ -28,11 +26,6 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { Link } from 'react-router'
 import { type BrokerList, brokerConfigApi } from '@/api/broker-config'
 import { webClient } from '@/api/client'
-import {
-  AccentMiniature,
-  ChartMiniature,
-  NavStyleMiniature,
-} from '@/components/account/ThemeMiniatures'
 import TwoFactorEnforcement from '@/components/auth/TwoFactorEnforcement'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
@@ -76,7 +69,7 @@ const SECTIONS = [
   { value: 'broker', label: 'Broker', icon: Key },
   { value: 'alerts', label: 'Alerts', icon: Bell },
   { value: 'permissions', label: 'System', icon: FolderCheck },
-  { value: 'theme', label: 'Theme', icon: Palette },
+  { value: 'theme', label: 'Display', icon: Palette }, // SUDARSHAN: DisplaySettings
   { value: 'smtp', label: 'SMTP', icon: Mail },
   { value: 'totp', label: 'TOTP', icon: Shield },
 ] as const
@@ -1523,7 +1516,7 @@ export default function ProfilePage() {
             <Alert className={LEAD}>
               <AlertTitle className={LEAD_TITLE}>File Permissions Monitor</AlertTitle>
               <AlertDescription className="text-text-2">
-                Check file and directory permissions for OpenAlgo components. Incorrect permissions
+                Check file and directory permissions for SUDARSHAN components. Incorrect permissions
                 may cause the application to malfunction.
               </AlertDescription>
             </Alert>
@@ -2082,7 +2075,7 @@ export default function ProfilePage() {
                 <code className="rounded-sm bg-raised px-1 font-mono">.env</code> file.
               </p>
               <p>
-                To apply these changes, please restart the OpenAlgo application using your usual
+                To apply these changes, please restart the SUDARSHAN application using your usual
                 method (terminal, service manager, or container orchestrator).
               </p>
             </AlertDialogDescription>

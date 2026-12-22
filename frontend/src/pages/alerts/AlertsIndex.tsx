@@ -36,9 +36,10 @@ const PHONE_ROW = 'max-md:grid max-md:grid-cols-[repeat(var(--channels),minmax(0
 function Band() {
   return (
     <div className={BAND}>
-      <h1 className="sr-only">Alerts</h1>
+      {/* SUDARSHAN (v0.19.0 phone review L2): Order alerts, apart from the market alerts. */}
+      <h1 className="sr-only">Order alerts</h1>
       <p>
-        Choose where OpenAlgo tells you about your orders and your bots, and which events each
+        Choose where SUDARSHAN tells you about your orders and your bots, and which events each
         channel hears about. An order that fails on its own is never sent as an alert; a basket,
         split or options alert lists any of its orders that were rejected.
       </p>
@@ -144,31 +145,8 @@ export default function AlertsIndex() {
   const { categories, channels } = list.data
 
   return (
-<<<<<<< ours
-    <div className="container mx-auto max-w-5xl space-y-6 px-4 py-8">
-      <div>
-        {/* SUDARSHAN (v0.19.0 phone review L2): Order alerts, apart from the market alerts. */}
-        <h1 className="text-2xl font-bold">Order alerts</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Choose where SUDARSHAN tells you about your orders, and which orders each channel hears
-          about. An order that fails on its own is never sent as an alert; a basket, split or
-          options alert lists any of its orders that were rejected.
-        </p>
-      </div>
-||||||| base
-    <div className="container mx-auto max-w-5xl space-y-6 px-4 py-8">
-      <div>
-        <h1 className="text-2xl font-bold">Alerts</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Choose where OpenAlgo tells you about your orders, and which orders each channel hears
-          about. An order that fails on its own is never sent as an alert; a basket, split or
-          options alert lists any of its orders that were rejected.
-        </p>
-      </div>
-=======
     <div data-page-flush className={PAGE}>
       <Band />
->>>>>>> theirs
 
       <div className="grid flex-1 content-start xl:grid-cols-[400px_minmax(0,1fr)] xl:content-stretch">
         <div
@@ -188,110 +166,6 @@ export default function AlertsIndex() {
           ))}
         </div>
 
-<<<<<<< ours
-      <Card>
-        <CardHeader>
-          <CardTitle>Which orders each channel hears about</CardTitle>
-          <CardDescription>
-            A channel that is switched off receives nothing, whatever is ticked here. Its groups can
-            still be chosen, ready for when it is switched on.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b">
-                <th className="py-2 pr-4 text-left font-medium">Orders</th>
-                {channels.map((channel) => (
-                  <th key={channel.name} className="px-3 py-2 text-center font-medium">
-                    {channel.label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {categories.map((category) => (
-                <tr key={category.id} className="border-b last:border-0">
-                  <td className="py-3 pr-4">
-                    <div className="font-medium">{category.label}</div>
-                    <div className="text-xs text-muted-foreground">{category.description}</div>
-                  </td>
-                  {channels.map((channel) => {
-                    const ticked = channel.categories.includes(category.id)
-                    // One key per channel: its saves are serialised.
-                    const key = `route:${channel.name}`
-                    return (
-                      <td key={channel.name} className="px-1 py-1 text-center">
-                        {/* SUDARSHAN (L2): the whole 48 dp cell ticks the box. */}
-                        <label className="mx-auto flex size-12 cursor-pointer items-center justify-center">
-                          <Checkbox
-                            aria-label={`${category.label} on ${channel.label}`}
-                            checked={ticked}
-                            disabled={pending.has(key)}
-                            onCheckedChange={(next) =>
-                              change(
-                                channel,
-                                {
-                                  categories: next
-                                    ? [...channel.categories, category.id]
-                                    : channel.categories.filter((id) => id !== category.id),
-                                },
-                                key
-                              )
-                            }
-                          />
-                        </label>
-||||||| base
-      <Card>
-        <CardHeader>
-          <CardTitle>Which orders each channel hears about</CardTitle>
-          <CardDescription>
-            A channel that is switched off receives nothing, whatever is ticked here. Its groups can
-            still be chosen, ready for when it is switched on.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b">
-                <th className="py-2 pr-4 text-left font-medium">Orders</th>
-                {channels.map((channel) => (
-                  <th key={channel.name} className="px-3 py-2 text-center font-medium">
-                    {channel.label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {categories.map((category) => (
-                <tr key={category.id} className="border-b last:border-0">
-                  <td className="py-3 pr-4">
-                    <div className="font-medium">{category.label}</div>
-                    <div className="text-xs text-muted-foreground">{category.description}</div>
-                  </td>
-                  {channels.map((channel) => {
-                    const ticked = channel.categories.includes(category.id)
-                    // One key per channel: its saves are serialised.
-                    const key = `route:${channel.name}`
-                    return (
-                      <td key={channel.name} className="px-3 py-3 text-center">
-                        <Checkbox
-                          aria-label={`${category.label} on ${channel.label}`}
-                          checked={ticked}
-                          disabled={pending.has(key)}
-                          onCheckedChange={(next) =>
-                            change(
-                              channel,
-                              {
-                                categories: next
-                                  ? [...channel.categories, category.id]
-                                  : channel.categories.filter((id) => id !== category.id),
-                              },
-                              key
-                            )
-                          }
-                        />
-=======
         <Card className="min-w-0 border-0">
           <CardHeader>
             <CardTitle>Which events each channel hears about</CardTitle>
@@ -342,7 +216,6 @@ export default function AlertsIndex() {
                           {category.label}
                         </div>
                         <div className="text-xs leading-4 text-text-2">{category.description}</div>
->>>>>>> theirs
                       </td>
                       {channels.map((channel) => {
                         const ticked = channel.categories.includes(category.id)
@@ -402,97 +275,6 @@ function ChannelCard({ channel, pending, onToggle, onTest }: ChannelCardProps) {
     : `Open ${channel.label} settings`
 
   return (
-<<<<<<< ours
-    <Card>
-      <CardHeader className="pb-3">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <CardTitle className="text-lg">{channel.label}</CardTitle>
-            <div className="mt-1">
-              <StatusBadge channel={channel} />
-            </div>
-          </div>
-          {/* SUDARSHAN (L2): a 48 dp target around the switch. */}
-          <label className="flex size-12 shrink-0 cursor-pointer items-center justify-center">
-            <Switch
-              aria-label={`Send alerts to ${channel.label}`}
-              checked={channel.enabled}
-              disabled={pending.has(`toggle:${channel.name}`) || (!channel.enabled && !canSwitchOn)}
-              onCheckedChange={onToggle}
-            />
-          </label>
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <p className="text-sm text-muted-foreground">{status.detail}</p>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            className="min-h-12"
-            disabled={!channel.enabled || !status.ready || pending.has(`test:${channel.name}`)}
-            onClick={onTest}
-          >
-            {pending.has(`test:${channel.name}`) ? (
-              <Loader2 className="mr-1 h-4 w-4 animate-spin" />
-            ) : (
-              <Send className="mr-1 h-4 w-4" />
-            )}
-            Send test
-          </Button>
-          <Button size="sm" variant="ghost" className="min-h-12" asChild>
-            <Link to={channel.setup_path}>
-              {setupLabel}
-              <ArrowRight className="ml-1 h-4 w-4" />
-            </Link>
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
-||||||| base
-    <Card>
-      <CardHeader className="pb-3">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <CardTitle className="text-lg">{channel.label}</CardTitle>
-            <div className="mt-1">
-              <StatusBadge channel={channel} />
-            </div>
-          </div>
-          <Switch
-            aria-label={`Send alerts to ${channel.label}`}
-            checked={channel.enabled}
-            disabled={pending.has(`toggle:${channel.name}`) || (!channel.enabled && !canSwitchOn)}
-            onCheckedChange={onToggle}
-          />
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <p className="text-sm text-muted-foreground">{status.detail}</p>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={!channel.enabled || !status.ready || pending.has(`test:${channel.name}`)}
-            onClick={onTest}
-          >
-            {pending.has(`test:${channel.name}`) ? (
-              <Loader2 className="mr-1 h-4 w-4 animate-spin" />
-            ) : (
-              <Send className="mr-1 h-4 w-4" />
-            )}
-            Send test
-          </Button>
-          <Button size="sm" variant="ghost" asChild>
-            <Link to={channel.setup_path}>
-              {setupLabel}
-              <ArrowRight className="ml-1 h-4 w-4" />
-            </Link>
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
-=======
     <div className={cn('border-b border-line p-3 md:odd:border-r xl:p-4 xl:odd:border-r-0', RULE)}>
       <div className="flex min-h-7 items-center gap-2 max-md:min-h-11">
         <div className="text-base leading-6 font-semibold text-foreground">{channel.label}</div>
@@ -526,47 +308,12 @@ function ChannelCard({ channel, pending, onToggle, onTest }: ChannelCardProps) {
         </Button>
       </div>
     </div>
->>>>>>> theirs
   )
 }
 
 /** Ready in profit, waiting on the trader in warning, off in neutral. */
 function StatusBadge({ channel }: { channel: AlertChannel }) {
   if (!channel.enabled) return <Badge variant="secondary">Off</Badge>
-<<<<<<< ours
-  if (channel.status.ready) {
-    return (
-      // SUDARSHAN (L2): the D tokens' chip pairs, 6.12:1 here and 5.37:1 below.
-      <Badge className="border-[color:var(--live-border)] bg-[color:var(--live-tint)] text-[color:var(--live-ink)]">
-        <CheckCircle2 className="mr-1 h-3 w-3" />
-        Ready
-      </Badge>
-    )
-  }
-  return (
-    <Badge
-      variant="outline"
-      className="border-[color:var(--gold)] bg-[color:var(--gold-tint)] text-[color:var(--gold-ink)]"
-    >
-      {channel.status.configured ? 'Not ready' : 'Needs setup'}
-    </Badge>
-  )
-||||||| base
-  if (channel.status.ready) {
-    return (
-      <Badge className="bg-green-600 text-white">
-        <CheckCircle2 className="mr-1 h-3 w-3" />
-        Ready
-      </Badge>
-    )
-  }
-  return (
-    <Badge variant="outline" className="border-amber-500 text-amber-600">
-      {channel.status.configured ? 'Not ready' : 'Needs setup'}
-    </Badge>
-  )
-=======
   if (channel.status.ready) return <Badge variant="profit">Ready</Badge>
   return <Badge variant="warning">{channel.status.configured ? 'Not ready' : 'Needs setup'}</Badge>
->>>>>>> theirs
 }
