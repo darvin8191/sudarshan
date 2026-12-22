@@ -73,7 +73,7 @@ def _write(strategy_id: int, change, store: AutomationStore) -> m.Strategy:
         raise Refused(words.CHANGED_ELSEWHERE, 409) from moved
 
 
-def _live_gate(desk: Desk) -> str | None:
+def live_gate(desk: Desk) -> str | None:
     """Why a strategy cannot be Live now, or ``None``."""
     if flag.stage() != flag.ON:
         return words.LIVE_WAITS_FOR_STAGE
@@ -164,7 +164,7 @@ def switch(
         if before is None:
             raise Missing(strategy_id)
         if state == m.ACTIVE and before.mode == m.LIVE:
-            blocked = _live_gate(desk)
+            blocked = live_gate(desk)
             if blocked:
                 raise Refused(blocked)
             if not desk.phrase_ok(phrase, f"start {before.name} Live", surface):
@@ -218,7 +218,7 @@ def set_mode(
                 )
             )
         if mode == m.LIVE:
-            blocked = _live_gate(desk)
+            blocked = live_gate(desk)
             if blocked:
                 raise Refused(blocked)
             if not desk.phrase_ok(phrase, f"set {before.name} to Live", surface):
@@ -284,8 +284,11 @@ def update(
             )
         if not moved:
             return before
+        values = {k: columns[k] for k in moved}
+        if moved - contract.HELD_EDITABLE:
+            values["set_ms"] = int(desk.now() * 1000)  # its record starts again (readiness.py)
         try:
-            return store.update(strategy_id, version, {k: columns[k] for k in moved})
+            return store.update(strategy_id, version, values)
         except Taken as taken:
             raise _taken(before.name, taken) from taken
         except contract.Refused as refused:
@@ -338,7 +341,6 @@ def view(
         held_note=held_note,
         alerts_today=state.alerts_today,
         last_alert=alert_line(last, strategy.name, now_ms) if last else None,
-        sandbox_run=store.sandbox_run(strategy.id),
         quiet_days=quiet,
         held_book=None,
         unsent_note=unsent_note(strategy, state, now_ms),
@@ -379,7 +381,7 @@ def listing(*, desk: Desk | None = None, store: AutomationStore | None = None) -
     now_ms = int(desk.now() * 1000)
     _prune_once_a_day(store, now_ms)
     stage = flag.stage()
-    blocked = _live_gate(desk)
+    blocked = live_gate(desk)
     notes = []
     if now_ms - local_sender_seen_ms() < 86_400_000 and local_sender_seen_ms():
         notes.append(words.SENDER_HIDDEN)

@@ -17,6 +17,7 @@ every write, like the risk layer's routes), all under ``/sudarshan/automation/ap
     GET  /alerts    ?strategy=&before=: the log, newest first, 200 a page
     POST /check     {"id", "message"}: what one alert's text would do; nothing is sent
     GET  /others    the other automation on this server, read only
+    GET  /record    ?id=: how a strategy did in the Sandbox and what is missing before Live
 
 No answer but ``/create`` and ``/token`` ever carries a link's token, and none carries the API
 key. ``WRITE_ROUTES`` lists every route that changes anything, for the family layer's test that
@@ -335,3 +336,17 @@ def api_check():
 def api_others():
     _control_, _store, desk = _control()
     return jsonify({"status": "success", "others": desk.others()})
+
+
+@sudarshan_automation_bp.route(f"{API}/record", methods=["GET"])
+@check_session_validity
+@_owner_only
+@limiter.limit(_READS)
+def api_record():
+    from sudarshan.automation import readiness
+
+    _control_, store_, desk = _control()
+    found = readiness.read(request.args.get("id", type=int) or 0, desk=desk, store=store_)
+    if found is None:
+        return _refusal(words.NOT_FOUND, 404)
+    return jsonify(found)

@@ -376,7 +376,11 @@ def _closes(desk: Desk, symbol: str | None, exchange: str | None) -> dict[str, i
     return desk.closes([found[1]], exchange or "NFO") if found else {}
 
 
-def _resolve(strategy: m.Strategy, desk: Desk, now_ms: int, indices, entering: bool, target=1):
+def resolve(strategy: m.Strategy, desk: Desk, now_ms: int, indices, entering: bool, target=1,
+            price: float | None = None):  # fmt: skip
+    """The contract the strategy trades now, from the desk's readers. ``price`` stands in for an
+    option's underlying price where the strike does not matter (readiness.py); without it the
+    price is asked for."""
     if strategy.kind == m.OPTION:
         underlying, exchange = strategy.underlying, strategy.exchange
         expiries = desk.option_expiries(underlying)
@@ -390,7 +394,7 @@ def _resolve(strategy: m.Strategy, desk: Desk, now_ms: int, indices, entering: b
             entering=entering,
             target=target,
             strikes_of=lambda iso: desk.strikes(underlying, iso),
-            price=desk.underlying_price(underlying, exchange) if expiries else None,
+            price=price or (desk.underlying_price(underlying, exchange) if expiries else None),
         )
     underlying = symbols.futures_underlying(strategy)
     expiries = desk.future_expiries(underlying) if underlying else []
@@ -431,7 +435,7 @@ def _steps(strategy, state, target: int, desk: Desk, now_ms: int, indices, size=
         if isinstance(quantity, Plan):
             return replace(quantity, target=target)
         return (_step(strategy, *held, target, quantity, None),)
-    found = _resolve(strategy, desk, now_ms, indices, entering=True, target=target)
+    found = resolve(strategy, desk, now_ms, indices, entering=True, target=target)
     if isinstance(found, symbols.Unmapped):
         if found.reason == "too_close":
             said = words.too_close(name, found.what, (found.stop_ms or 0) // 1000)

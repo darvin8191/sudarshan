@@ -46,6 +46,7 @@ ROUTES = (
     ("GET", "/alerts", "strategy, before", "AlertsAnswer", "read"),
     ("POST", "/check", "CheckRequest", "CheckAnswer", "read"),
     ("GET", "/others", "", "OthersAnswer", "read"),
+    ("GET", "/record", "id", "RecordAnswer", "read"),
 )
 
 #: name -> TypeScript type. ``?`` after a name marks a field that may be left out.
@@ -108,7 +109,6 @@ STRATEGY = {
     "held_note": "string | null",
     "alerts_today": "number",
     "last_alert": "AlertLine | null",
-    "sandbox_run": "SandboxRun",
     # what the owner has to do himself after an alert that came while the market was closed: said
     # while the position it was about is still held, and null otherwise
     "unsent_note": "string | null",
@@ -150,7 +150,22 @@ ALERT = {
     "tv_delay_ms": "number | null",
     "answer_ms": "number | null",
 }
-SANDBOX_RUN = {"alerts": "number", "sessions": "number", "sent": "number", "refused": "number"}
+#: How a strategy did in the Sandbox (readiness.py), for the step before Live. Counted from
+#: ``since_ms``: the day it was made, or when what it trades was last changed (``since`` says
+#: which), and never further back than the log keeps.
+RECORD = {
+    "since_ms": "number",
+    "since": "'made' | 'changed' | 'log'",
+    "alerts": "number",  # handled while it was not stopped, each once
+    "days": "number",  # days in India on which it sent an order
+    "sent": "number",
+    "exits": "number",  # of the orders sent
+    "nothing": "number",  # the position was already where the alert said
+    "not_confirmed": "number",
+    "refused": "number",
+}
+#: One thing a sound decision looks at. ``ok`` false: still missing, or in the way.
+LIVE_CHECK = {"key": "string", "ok": "boolean", "sentence": "string"}
 EVENT_FIELDS = {
     "kind": "'alert' | 'strategy'",
     "strategy_id": "number",
@@ -188,6 +203,14 @@ ANSWERS = {
         "order": "Record<string, string> | null",
     },
     "OthersAnswer": {"status": "'success'", "others": "OtherAutomation[]"},
+    "RecordAnswer": {
+        "status": "'success'",
+        "record": "SandboxRecord",
+        "checks": "LiveCheck[]",
+        "orders": "string[]",  # what it will trade in Live, a sentence each
+        "live_allowed": "boolean",
+        "live_blocked_why": "string | null",
+    },
     "Refusal": {"status": "'error'", "message": "string", "field?": "string"},
 }
 REQUESTS = {

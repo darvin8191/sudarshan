@@ -1,7 +1,8 @@
 """The automation database's tables, in ``db/sudarshan_automation.db`` (M12.1), schema 2.
 
 Schema 2 (v0.26.0) adds what the market's hours need to ``auto_state``: ``unsent_target``,
-``unsent_ms`` and ``told_closed_ms``, all null until an alert comes while its exchange is closed.
+``unsent_ms`` and ``told_closed_ms``, all null until an alert comes while its exchange is closed; and
+to ``auto_strategy`` ``set_ms``, when what the strategy trades was last changed.
 
 A file of its own, so no upstream table changes and a rebase never meets it, and in ``db/`` so the
 deploy's backup loop copies it with OpenAlgo's databases. ``SUDARSHAN_AUTOMATION_DB`` points
@@ -89,6 +90,7 @@ class StrategyRow(Base):
     contract_key = Column(String(64), nullable=False, server_default="")
     created_ms = Column(BigInteger, nullable=False, server_default="0")
     updated_ms = Column(BigInteger, nullable=False, server_default="0")
+    set_ms = Column(BigInteger)
     version = Column(Integer, nullable=False, server_default="1")
 
     __table_args__ = (

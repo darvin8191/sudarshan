@@ -25,7 +25,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
@@ -143,6 +143,7 @@ class AutomationStore:
             mode=m.SANDBOX,
             created_ms=at,
             updated_ms=at,
+            set_ms=at,
             version=1,
         )
         with self._session() as session:
@@ -432,32 +433,31 @@ class AutomationStore:
                 return None
             return {column.name: getattr(row, column.name) for column in AlertRow.__table__.columns}
 
-    def sandbox_run(self, strategy_id: int) -> dict[str, int]:
-        """How a strategy did in the sandbox, for the Go Live sheet: alerts handled, the days they
-        came on, how many sent an order and how many were refused. Counted in the database: the
-        page reads this for every strategy on every list read."""
+    def record(self, strategy_id: int, since_ms: int) -> dict[str, Any]:
+        """How a strategy did in the sandbox from ``since_ms`` on, for the step before Live
+        (readiness.py): its handled alerts by verdict, how many of the orders sent were exits, and
+        the days in India on which it sent one. Counted in the database. A second delivery is no
+        alert of its own, and one that came while the strategy was stopped is no rehearsal: both are
+        left out. A message that could not be read carries no mode and is counted."""
         india = 19_800_000  # India's time, +5:30, in ms
-        mine = (AlertRow.strategy_id == strategy_id, AlertRow.mode == m.SANDBOX)
-        handled = AlertRow.verdict.notin_(("repeat", "bad_message"))
+        mine = (AlertRow.strategy_id == strategy_id, AlertRow.received_ms >= since_ms)
+        counted = or_(AlertRow.mode == m.SANDBOX, AlertRow.verdict == "bad_message")
+        sent = (AlertRow.mode == m.SANDBOX, AlertRow.verdict == "sent")
         with self._session() as session:
-            counts = dict(
-                session.execute(
-                    select(AlertRow.verdict, func.count())
-                    .where(*mine, handled)
-                    .group_by(AlertRow.verdict)
-                ).all()
+            verdicts = session.execute(
+                select(AlertRow.verdict, func.count())
+                .where(*mine, counted, AlertRow.verdict.notin_(("repeat", "stopped")))
+                .group_by(AlertRow.verdict)
+            ).all()
+            exits = session.scalar(
+                select(func.count()).select_from(AlertRow).where(*mine, *sent, AlertRow.target == 0)
             )
             day = (AlertRow.received_ms + india) // 86_400_000  # whole days in India
-            sessions = session.scalar(
-                select(func.count(func.distinct(day))).where(
-                    *mine, handled, AlertRow.received_ms.is_not(None)
-                )
-            )
+            days = session.scalar(select(func.count(func.distinct(day))).where(*mine, *sent))
         return {
-            "alerts": sum(counts.values()),
-            "sessions": int(sessions or 0),
-            "sent": sum(n for verdict, n in counts.items() if verdict in ("sent", "no_action")),
-            "refused": sum(n for verdict, n in counts.items() if verdict not in m.MOVED),
+            "verdicts": {verdict: int(count) for verdict, count in verdicts},
+            "exits": int(exits or 0),
+            "days": int(days or 0),
         }
 
     def prune(self, now_ms: int, keep_days: int = KEEP_DAYS, keep_rows: int = KEEP_ROWS) -> int:

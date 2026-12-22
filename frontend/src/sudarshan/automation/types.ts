@@ -74,7 +74,6 @@ export interface Strategy {
   held_note: string | null
   alerts_today: number
   last_alert: AlertLine | null
-  sandbox_run: SandboxRun
   unsent_note: string | null
   quiet_days: number
   held_book: HeldBook | null
@@ -98,11 +97,22 @@ export interface AlertLine {
   answer_ms: number | null
 }
 
-export interface SandboxRun {
+export interface SandboxRecord {
+  since_ms: number
+  since: 'made' | 'changed' | 'log'
   alerts: number
-  sessions: number
+  days: number
   sent: number
+  exits: number
+  nothing: number
+  not_confirmed: number
   refused: number
+}
+
+export interface LiveCheck {
+  key: string
+  ok: boolean
+  sentence: string
 }
 
 export interface HeldBook {
@@ -212,6 +222,15 @@ export interface OthersAnswer {
   others: OtherAutomation[]
 }
 
+export interface RecordAnswer {
+  status: 'success'
+  record: SandboxRecord
+  checks: LiveCheck[]
+  orders: string[]
+  live_allowed: boolean
+  live_blocked_why: string | null
+}
+
 export interface Refusal {
   status: 'error'
   message: string
@@ -229,4 +248,5 @@ export const AUTOMATION_ROUTES = {
   alerts: { method: 'GET', path: '/sudarshan/automation/api/alerts' }, // AlertsAnswer
   check: { method: 'POST', path: '/sudarshan/automation/api/check' }, // CheckAnswer
   others: { method: 'GET', path: '/sudarshan/automation/api/others' }, // OthersAnswer
+  record: { method: 'GET', path: '/sudarshan/automation/api/record' }, // RecordAnswer
 } as const

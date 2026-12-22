@@ -80,6 +80,9 @@ class Strategy:
     token_tail: str = ""
     created_ms: int = 0
     updated_ms: int = 0
+    #: When what it trades was last changed (its contract, product, size or side): what it did before
+    #: says nothing about what it would send now. Null for one made before v0.26.0 and not changed.
+    set_ms: int | None = None
     version: int = 1
 
 

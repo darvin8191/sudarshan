@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 
-from . import hours
+from . import hours, rules
 from . import model as m
 
 _MONTHS = {
@@ -595,6 +595,132 @@ def day_closed(symbol: str, yesterday: bool) -> str:
         f"Holds nothing: {contract_name(symbol)} was intraday and was closed at {when}. If it "
         "is still open, close it in Positions."
     )
+
+
+# ---- the step before Live (readiness.py) ---------------------------------------------------------
+
+#: Why alerts sent nothing, for "2 came late": after a count.
+_REFUSED = {
+    "late": "came late",
+    "market_closed": "came while the market was closed",
+    "out_of_order": "came after a newer one",
+    "not_mapped": "named no contract that could be traded",
+    "not_sized": "gave no size that could be traded",
+    "mode_refused": "met a mode of the app that automation does not use",
+    "capped": "came after the day's most alerts",
+    "order_refused": "had their order refused",
+    "bad_message": "could not be read",
+}
+
+
+def _count(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+def ready_days(days: int, option: bool = False) -> str:
+    said = f"It sent orders on {_count(days, 'market day', 'market days')}"
+    if days >= rules.SOUND_DAYS:
+        return f"{said}."
+    more = f"Let it run there for {rules.SOUND_DAYS} or more"
+    more += ", an expiry day among them." if option else "."
+    if days == 0:
+        return f"It has sent no order in the Sandbox yet. {more}"
+    return f"{said} so far. {more}"
+
+
+def ready_exits(exits: int) -> str:
+    if exits:
+        return f"Its exit alert works: {_count(exits, 'exit', 'exits')} sent."
+    return (
+        "No exit alert of it has closed a position yet. See one work first: an exit that does not "
+        "come leaves a real position open."
+    )
+
+
+def ready_refused(refusals: dict[str, int]) -> str:
+    """``refusals``: how many alerts sent nothing, by the reason's key."""
+    if not refusals:
+        return "No alert was refused."
+    total = sum(refusals.values())
+    parts = [f"{count} {_REFUSED[key]}" for key, count in refusals.items()]
+    return f"{_count(total, 'alert', 'alerts')} sent nothing: {', '.join(parts)}. Read each in the Log."
+
+
+def ready_not_confirmed(count: int) -> str:
+    which, became = ("order was", "it") if count == 1 else ("orders were", "them")
+    return f"{count} {which} not confirmed. See in the Log what became of {became}."
+
+
+def ready_guard(guarded: bool) -> str:
+    if guarded:
+        return "The risk guard covers Live orders: your limits and the kill switch apply to it."
+    return (
+        "The risk guard does not cover Live orders yet, so no daily loss limit would stop this "
+        "strategy. Live waits for it."
+    )
+
+
+READY_KILL_SWITCH = (
+    "The kill switch is on. While it is, only exits go. Turn it off on the Risk page first."
+)
+READY_ANALYZE = (
+    "The app is in Analyze mode. While it is, a Live strategy's entries are not sent; its exits go "
+    "to Upstox."
+)
+READY_SEMI_AUTO = (
+    "Order mode is Semi-Auto, which automation does not use: every alert of it would be refused. "
+    "Set order mode to Auto."
+)
+
+
+def live_orders(strategy: m.Strategy, symbol: str | None, lot: int | None) -> list[str]:
+    """What a strategy's orders are in Live: the size, the contract, the product. ``symbol`` and
+    ``lot`` are the contract an entry takes today and its lot size, when they are known."""
+    product = {"MIS": "Intraday (MIS)", "NRML": "Carry (NRML)", "CNC": "Delivery (CNC)"}.get(
+        strategy.product, strategy.product
+    )
+    how = f"{product}, at the market price"
+    if strategy.kind == m.OPTION:
+        size = _count(strategy.lots or 0, "lot", "lots")
+        units = f" ({strategy.lots * lot})" if lot and strategy.lots else ""
+        return [
+            f"Each entry buys {size}{units} of a {strategy.underlying} option, {how}: a call for a "
+            "long alert, a put for a short one. It never sells an option to open."
+        ]
+    what = contract_name(symbol) if symbol else trades(strategy).split(" · ")[0]
+    in_lots = strategy.exchange in ("NFO", "BFO")
+    if strategy.size_mode == m.SCALED:
+        most = strategy.max_lots or 0
+        cap = _count(most, "lot", "lots") if in_lots else _count(most, "share", "shares")
+        units = f" ({most * lot})" if in_lots and lot else ""
+        return [
+            f"Each order is the chart's size times {strategy.multiplier:g}, at most {cap}{units} of "
+            f"{what}, {how}."
+        ]
+    if in_lots:
+        quantity = strategy.lots * lot if lot and strategy.lots else None
+        units = f" ({quantity})" if quantity else ""
+        said = [
+            f"Each entry is {_count(strategy.lots or 0, 'lot', 'lots')}{units} of {what}, {how}."
+        ]
+    else:
+        quantity = strategy.quantity
+        said = [f"Each entry is {_count(quantity or 0, 'share', 'shares')} of {what}, {how}."]
+    if strategy.direction == m.BOTH and quantity:
+        said.append(
+            f"An alert that turns it the other way sends {2 * quantity} in one order: {quantity} "
+            f"to close and {quantity} to open."
+        )
+    return said
+
+
+def live_next(name: str, state: str) -> str:
+    """What setting it to Live changes at once."""
+    if state == m.STOPPED:
+        return f"{name} is Stopped: nothing goes to Upstox until you start it, with your phrase."
+    if state == m.EXITS_ONLY:
+        return f"{name} is Stopped for new entries: nothing is bought or sold until you start it."
+    return f"{name} is Active: its next alert in market hours goes to Upstox, with real money."
 
 
 def _service(said: str) -> str:

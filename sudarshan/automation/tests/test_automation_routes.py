@@ -45,6 +45,7 @@ ROUTES = [
     ("get", f"{API}/alerts", None),
     ("post", f"{API}/check", {"id": 1, "message": "{}"}),
     ("get", f"{API}/others", None),
+    ("get", f"{API}/record?id=1", None),
 ]
 CHANGES = [route for route in ROUTES if route[0] != "get"]
 
@@ -157,7 +158,6 @@ def test_create_gives_the_link_once_and_no_other_answer_ever_does(client, store)
         token[-4:],
     )
     assert strategy["trades"] == "NIFTY future, this month · Intraday · 1 lot"
-    assert strategy["sandbox_run"] == {"alerts": 0, "sessions": 0, "sent": 0, "refused": 0}
     assert set(made["messages"]) == set(contract.ALERT_MESSAGES)
     later = [
         owner(client, "get", f"{API}/list"),
@@ -168,6 +168,7 @@ def test_create_gives_the_link_once_and_no_other_answer_ever_does(client, store)
         owner(client, "post", f"{API}/state", {"id": 1, "version": 2, "state": "active"}),
         owner(client, "get", f"{API}/alerts"),
         owner(client, "post", f"{API}/check", {"id": 1, "message": "{}"}),
+        owner(client, "get", f"{API}/record?id=1"),
     ]
     for answer in later:
         assert answer.status_code == 200, answer.get_json()

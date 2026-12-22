@@ -244,8 +244,17 @@ SAMPLES = {
     "mode": "live", "other": "Second", "side_": "long", "epoch_s": 1794804302, "seconds": 130,
     "product": "MIS", "strategy": m.Strategy(id=1, name="ORB", underlying="NIFTY"), "option": False,
     "days": 2, "yesterday": True, "at_ms": 1794804302000, "now_ms": 1794890702000, "points": 1,
-    "intraday": False, "scaled": False, "session": None,
+    "intraday": False, "scaled": False, "session": None, "exits": 2, "count": 1, "guarded": True,
+    "lot": 5, "refusals": {"late": 2, "market_closed": 1},
 }  # fmt: skip
+#: Each kind of strategy the step before Live words (words.live_orders).
+LIVE_KINDS = [
+    m.Strategy(id=1, name="ORB", underlying="NIFTY", lots=2),
+    m.Strategy(id=1, name="ORB", underlying="NIFTY", kind="option", strike_offset="ATM", lots=1),
+    m.Strategy(id=1, name="ORB", underlying="NIFTY", size_mode="scaled", multiplier=65, max_lots=3),
+    m.Strategy(id=1, name="ORB", underlying="SBIN", kind="same", chart="NSE:SBIN", exchange="NSE",
+               product="CNC", direction="long", lots=None, quantity=1),
+]  # fmt: skip
 #: Each way an exchange is closed: over for the day, not begun, a holiday, a weekend, and with no
 #: session in sight.
 DAY = 1794973500000  # Wed 18 Nov 2026, 09:15 in India
@@ -288,11 +297,24 @@ def _sentences():
         if "points" in params:
             variants = [{**v, "points": p} for v in variants for p in (1, -1)]
             variants += [{**v, "symbol": None, "side_": None, "points": 0} for v in variants]
-        for flag_ in ("intraday", "scaled"):
+        if "days" in params:
+            variants = [{**v, "days": n} for v in variants for n in (0, 1, 3)]
+        if "exits" in params:
+            variants = [{**v, "exits": n} for v in variants for n in (0, 1, 4)]
+        if "count" in params:
+            variants = [{**v, "count": n} for v in variants for n in (1, 2)]
+        if "refusals" in params:
+            variants += [{"refusals": {}}, *({"refusals": {key: 1}} for key in words._REFUSED)]
+        if "lot" in params:
+            variants = [{**v, "strategy": s} for v in variants for s in LIVE_KINDS]
+            variants += [{**v, "symbol": None, "lot": None} for v in variants]
+        for flag_ in ("intraday", "scaled", "guarded", "option"):
             if flag_ in params:
                 variants = [{**v, flag_: on} for v in variants for on in (True, False)]
         for kwargs in variants:
-            yield name, kwargs, fn(**kwargs)
+            said = fn(**kwargs)
+            for text in said if isinstance(said, list) else [said]:
+                yield name, kwargs, text
     for key, value in vars(words).items():
         if key.isupper() and not key.startswith("_"):
             for text in value.values() if isinstance(value, dict) else [value]:

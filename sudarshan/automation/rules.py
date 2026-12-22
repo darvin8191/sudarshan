@@ -38,6 +38,8 @@ FUTURE_SLACK_S = 5
 #: From this many trading days without an alert, an Active strategy's card says so: a halted or
 #: expired TradingView alert looks exactly like a quiet strategy.
 QUIET_DAYS = 3
+#: Days with an order in the Sandbox before Live is a sound decision (the owner's own plan).
+SOUND_DAYS = 3
 CHAIN_WAIT_S = 1.5
 CHAIN_STEP_S = 0.1
 #: The state's values once no refused alert stands against what the strategy holds.
