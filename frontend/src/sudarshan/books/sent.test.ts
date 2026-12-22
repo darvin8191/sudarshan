@@ -20,6 +20,7 @@ import {
   noteExitOrders,
   noteGttBook,
   noteModifyBook,
+  noteModifyPushed,
   notePlacedOrders,
   outcomeOf,
   placeId,
@@ -860,6 +861,99 @@ describe('a change sent for a working order (kind modify)', () => {
     wait(NO_ANSWER_HOLD_MS - 1)
     expect(fresh.isHeld(fresh.modifyMark(fresh.sentMarksNow(), false, 'S1'))).toBe(true)
     fresh.noteModifyBook(false, [{ ...STOP, price: 87.05 }])
+    expect(fresh.modifyMark(fresh.sentMarksNow(), false, 'S1')).toBeUndefined()
+    fresh.resetSentForTests()
+  })
+})
+
+// v0.26.0 (F4 of the v0.25.0 review): the holds are one tab's own, so a change sent from the phone
+// left the laptop's Modify open on the old figures. The server's push that a change went reaches
+// every tab: it holds the order there too, with no read asked for.
+describe('a change made in another tab or on another device', () => {
+  const STOP = {
+    orderid: 'S1',
+    order_status: 'trigger pending',
+    quantity: 65,
+    price: 87.1,
+    trigger_price: 88,
+  }
+  const FIGURES = { quantity: 65, price: 87.1, trigger_price: 88 }
+  const mark = (sandbox = false) => modifyMark(sentMarksNow(), sandbox, 'S1')
+
+  it('holds the order here until this tab’s book shows the change', () => {
+    noteModifyBook(false, [STOP])
+    noteModifyPushed(false, 'S1')
+    expect(isHeld(mark())).toBe(true)
+    expect(mark()).toMatchObject({ state: 'sent', elsewhere: true, figures: FIGURES })
+    // The broker's book can trail its own change by a second or two.
+    noteModifyBook(false, [STOP])
+    expect(isHeld(mark())).toBe(true)
+    noteModifyBook(false, [{ ...STOP, trigger_price: 90 }])
+    expect(mark()).toBeUndefined()
+  })
+
+  it('lets go by its clock when no book ever shows it, and when the order ends', () => {
+    noteModifyBook(false, [STOP])
+    noteModifyPushed(false, 'S1')
+    wait(SENT_HOLD_MS - 1)
+    expect(isHeld(mark())).toBe(true)
+    wait(1)
+    expect(isHeld(mark())).toBe(false)
+    noteModifyPushed(false, 'S1')
+    expect(isHeld(mark())).toBe(true)
+    notePushedFrame({ mode: 'live', orderid: 'S1', order_status: 'complete' })
+    expect(mark()).toBeUndefined()
+  })
+
+  it('holds nothing when the new figures are already on the screen', () => {
+    noteModifyBook(false, [STOP])
+    // The broker's own order update came first and changed the row.
+    noteModifyBook(false, [{ ...STOP, trigger_price: 90 }])
+    noteModifyPushed(false, 'S1')
+    expect(mark()).toBeUndefined()
+    // Another change of the same order, a while later, is news again.
+    wait(6_000)
+    noteModifyPushed(false, 'S1')
+    expect(isHeld(mark())).toBe(true)
+  })
+
+  it('leaves this tab’s own change to its own answer, and settles one whose answer was lost', () => {
+    noteModifyBook(false, [STOP])
+    const batch = beginSends('modify', false, [{ id: 'S1', figures: FIGURES }])
+    noteModifyPushed(false, 'S1')
+    expect(mark()?.state).toBe('sending')
+    settleSends(batch, 'unanswered')
+    expect(mark()).toMatchObject({ state: 'unconfirmed', noAnswer: true })
+    noteModifyPushed(false, 'S1')
+    expect(mark()).toMatchObject({ state: 'sent', noAnswer: false })
+    expect(mark()?.elsewhere).toBeUndefined()
+    // Known to have gone: 15 s from the news, not 150 s from the tap.
+    wait(SENT_HOLD_MS)
+    expect(isHeld(mark())).toBe(false)
+  })
+
+  it('knows the two books apart, and holds no order that no book here showed working', () => {
+    noteModifyBook(false, [STOP])
+    noteModifyPushed(true, 'S1')
+    expect(mark(true)).toBeUndefined()
+    noteModifyPushed(false, 'S2')
+    noteModifyPushed(false, undefined)
+    noteModifyBook(true, [{ ...STOP, order_status: 'complete' }])
+    noteModifyPushed(true, 'S1')
+    expect(sentMarksNow().size).toBe(0)
+  })
+
+  it('is kept across a reload, still said to be from elsewhere', async () => {
+    noteModifyBook(false, [STOP])
+    noteModifyPushed(false, 'S1')
+    vi.resetModules()
+    const fresh = await import('./sent')
+    expect(fresh.modifyMark(fresh.sentMarksNow(), false, 'S1')).toMatchObject({
+      state: 'sent',
+      elsewhere: true,
+      figures: FIGURES,
+    })
+    fresh.noteModifyBook(false, [{ ...STOP, quantity: 130 }])
     expect(fresh.modifyMark(fresh.sentMarksNow(), false, 'S1')).toBeUndefined()
     fresh.resetSentForTests()
   })

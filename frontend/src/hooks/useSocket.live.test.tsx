@@ -49,7 +49,9 @@ vi.mock('@/sudarshan/books/orderAlerts', () => ({
 vi.mock('@/sudarshan/alerts/marketAlerts', () => ({ installMarketAlerts: () => {} }))
 
 import { useAuthStore } from '@/stores/authStore'
+import { modifyHeldNow } from '@/sudarshan/books/modifyHold'
 import { closePositionSend } from '@/sudarshan/books/orderSends'
+import { noteModifyBook, resetSentForTests } from '@/sudarshan/books/sent'
 import type { Position } from '@/types/trading'
 import { useSocket } from './useSocket'
 
@@ -76,6 +78,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-14T11:43:00+05:30') })
   world.handlers.clear()
   world.shown.clear()
+  resetSentForTests()
   vi.clearAllMocks()
   world.api.closePosition.mockResolvedValue({
     status: 'success',
@@ -148,5 +151,49 @@ describe('a placed order in Live', () => {
   it('that names nothing says where to look, still with no id', () => {
     fire('order_event', { symbol: '', action: '', orderid: ID, mode: 'live' })
     expect(seen()).toEqual(['success: Order placed. See it in Orders.'])
+  })
+})
+
+// F4 of the v0.25.0 review: the push reaches every tab, so a change sent from the phone holds the
+// laptop's Modify as well, until its own book shows it. No toast: nobody here sent it.
+describe('an order changed in another tab or on another device', () => {
+  const STOP = {
+    orderid: 'S1',
+    order_status: 'trigger pending',
+    quantity: 65,
+    price: 87.1,
+    trigger_price: 88,
+  }
+  const words = (sandbox: boolean) => modifyHeldNow(sandbox, 'S1')
+
+  it('holds the order’s Modify here from the server’s push, in Live and in the sandbox', () => {
+    noteModifyBook(false, [STOP])
+    noteModifyBook(true, [STOP])
+    fire('modify_order_event', { status: 'success', orderid: 'S1', mode: 'live' })
+    expect(words(false)).toContain('Just changed from another tab, device or strategy')
+    expect(words(true)).toBeNull()
+    expect(seen()).toEqual([])
+    noteModifyBook(false, [{ ...STOP, trigger_price: 90 }])
+    expect(words(false)).toBeNull()
+
+    fire('analyzer_update', {
+      request: { api_type: 'modifyorder', orderid: 'S1', symbol: CALL, exchange: 'NFO' },
+      response: { status: 'success', orderid: 'S1', mode: 'analyze' },
+    })
+    expect(words(true)).toContain('Just changed from another tab, device or strategy')
+    expect(words(false)).toBeNull()
+  })
+
+  it('holds nothing for a change the sandbox refused, or any other order news', () => {
+    noteModifyBook(true, [STOP])
+    fire('analyzer_update', {
+      request: { api_type: 'modifyorder', orderid: 'S1', symbol: CALL, exchange: 'NFO' },
+      response: { status: 'error', message: 'Order already complete', mode: 'analyze' },
+    })
+    fire('analyzer_update', {
+      request: { api_type: 'orderstatus', orderid: 'S1' },
+      response: { status: 'success', mode: 'analyze' },
+    })
+    expect(words(true)).toBeNull()
   })
 })

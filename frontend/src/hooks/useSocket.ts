@@ -30,6 +30,7 @@ import {
 } from '@/sudarshan/books/sandboxToast'
 // SUDARSHAN M6.9: Exit all's result shows once, whoever speaks first.
 import { EXIT_ALL_TOAST } from '@/sudarshan/books/sendOutcome'
+import { noteModifyPushed } from '@/sudarshan/books/sent' // SUDARSHAN v0.26.0 (F4)
 import { acquireSharedSocket, releaseSharedSocket } from '@/sudarshan/books/sharedSocket'
 
 // Audio throttling configuration
@@ -275,8 +276,10 @@ export function useSocket() {
     })
 
     // Modify order notification - only play sound, UI handles toast
-    socket.on('modify_order_event', (_data: ModifyOrderEventData) => {
+    socket.on('modify_order_event', (data: ModifyOrderEventData) => {
       playAlertSound('orders')
+      // SUDARSHAN v0.26.0 (F4): a change sent from another tab or device holds the order here too.
+      noteModifyPushed(false, data?.orderid)
     })
 
     // Close position notification
@@ -361,6 +364,9 @@ export function useSocket() {
     socket.on('analyzer_update', (data: AnalyzerUpdateData) => {
       // SUDARSHAN: a sandbox cancel sent from this app, so its echo is not announced.
       noteAppCancelEvent('analyzer_update', data)
+      // SUDARSHAN v0.26.0 (F4): the same for a change made in the sandbox.
+      if (data.request?.api_type === 'modifyorder' && data.response?.status === 'success')
+        noteModifyPushed(true, data.request.orderid)
       const passiveApiTypes = [
         'orderstatus',
         'openposition',

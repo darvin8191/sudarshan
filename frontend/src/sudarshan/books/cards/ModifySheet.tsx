@@ -1,5 +1,5 @@
 import { AlertTriangle, Minus, Plus } from 'lucide-react'
-import { type ComponentProps, useRef, useState } from 'react'
+import { type ComponentProps, useEffect, useRef, useState } from 'react'
 import { Input } from '@/components/ui/input'
 import { useLiveQuote } from '@/hooks/useLiveQuote'
 import { cn } from '@/lib/utils'
@@ -25,9 +25,9 @@ import { formatPrice } from '@/sudarshan/dashboard/format'
 import { keypadDone } from '@/sudarshan/ticket/keypadDone'
 import { OutcomeLine, outcomeText } from '@/sudarshan/ticket/OutcomeLine'
 import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
-import { describe, isDerivative, priceDecimals } from '@/sudarshan/watchlist/rows'
+import { isDerivative, priceDecimals } from '@/sudarshan/watchlist/rows'
 import type { Order, Position } from '@/types/trading'
-import { units } from './format'
+import { describe, units } from './format'
 import { typeText, useContract } from './OrderSheet'
 import { ACTION, ActionWords, OUTLINED, SideChip, useSandbox } from './parts'
 
@@ -298,7 +298,8 @@ function ModifyBody({
   const type = String(order.pricetype ?? '').toUpperCase()
   const withPrice = type === 'LIMIT' || type === 'SL'
   const withTrigger = type === 'SL' || type === 'SL-M'
-  const start = figuresOf(opened)
+  // What a change is told from: the order as the book has it now.
+  const start = figuresOf(order)
   // The boxes as typed; each edit also goes to the page's form, as the figure it reads as.
   const [quantity, setQuantityText] = useState(String(form.quantity))
   const [price, setPriceText] = useState(String(form.price))
@@ -315,6 +316,25 @@ function ModifyBody({
     setTriggerText(text)
     onForm({ trigger_price: positive(text) ?? 0 })
   }
+  // v0.26.0 (F4 of the v0.25.0 review): changed in another tab or on another device while this is
+  // open. A box not typed in takes the order's new figure, one typed in keeps what was typed, and
+  // a line says what the order is now, so a change here never puts an old figure back unseen.
+  const filled = useRef(figuresOf(opened))
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only the book's own figures fill a box again, never an edit
+  useEffect(() => {
+    const was = filled.current
+    filled.current = start
+    if (start.quantity !== was.quantity && positive(quantity) === was.quantity)
+      setQuantity(String(start.quantity))
+    if (withPrice && start.price !== was.price && positive(price) === was.price)
+      setPrice(String(start.price))
+    if (
+      withTrigger &&
+      start.trigger_price !== was.trigger_price &&
+      positive(trigger) === was.trigger_price
+    )
+      setTrigger(String(start.trigger_price))
+  }, [start.quantity, start.price, start.trigger_price])
   const [busy, setBusy] = useState(false)
   const once = useRef(false)
   const sandbox = useSandbox()
@@ -362,6 +382,14 @@ function ModifyBody({
     (withTrigger && t !== start.trigger_price)
   const ended = isFinalStatus(order.order_status)
   const valid = !quantityProblem && !priceProblem && !triggerProblem && !crossed
+  // F4: said once the book shows it, and not for this sheet's own change, still being answered.
+  const atOpening = figuresOf(opened)
+  const moved =
+    !busy &&
+    !ended &&
+    (start.quantity !== atOpening.quantity ||
+      start.price !== atOpening.price ||
+      start.trigger_price !== atOpening.trigger_price)
 
   const ltp = typeof quote.ltp === 'number' && quote.ltp > 0 ? quote.ltp : undefined
   // A stop the last price has already reached would trigger the moment it is taken.
@@ -490,7 +518,9 @@ function ModifyBody({
   // under the foot as the sheet opened. Not while a change or a cancel is on its way: the foot
   // says that, and a change of the figures would not free the button.
   const waiting =
-    valid && !changed && !cancelSent && !unconfirmed ? waitWords(withTrigger, withPrice) : null
+    valid && !changed && !busy && !cancelSent && !unconfirmed
+      ? waitWords(withTrigger, withPrice)
+      : null
   const lots = lot === null ? 'one lot' : lot > 1 ? `1 lot (${units(lot)})` : '1'
   const ticks = tick === null ? 'one tick' : money(tick)
 
@@ -529,6 +559,21 @@ function ModifyBody({
           />
         )}
       </p>
+
+      {moved && (
+        <p
+          data-testid="modify-moved"
+          className="flex items-start gap-1.5 text-[0.8125rem] font-semibold text-[color:var(--warning-text)]"
+        >
+          <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <span>
+            This order changed while this was open. It is now {units(start.quantity)}
+            {withPrice && ` at ${money(start.price)}`}
+            {withTrigger && `, trigger ${money(start.trigger_price)}`}. Check the boxes before you
+            send.
+          </span>
+        </p>
+      )}
 
       {type === 'MARKET' || ended ? (
         <p
