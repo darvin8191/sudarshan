@@ -39,6 +39,14 @@ EXAMPLE = {
 }  # fmt: skip
 
 
+#: The market's breadth, once the catalog has it (v0.26.0).
+BREADTH = getattr(cat, "BREADTH", {})
+_WINDOWS = {
+    "day": "since yesterday's close", "open": "since the open",
+    "minutes": "the last n minutes: 15, 30 or 60", "candles": "the last n candles, takes tf",
+}  # fmt: skip
+
+
 def _setting(param: cat.Param) -> str:
     """``length 14 (2 to 200)``, ``source close (close, open, ...)``."""
     default = param.default if param.kind != "dec" else plain(param.default)
@@ -57,6 +65,19 @@ def _indicator(item: cat.IndSpec) -> str:
     if item.tfs:
         text += "; day candles only" if item.tfs == (DAY,) else "; minute candles only"
     return text
+
+
+def _figure(item: cat.OptSpec) -> str:
+    """An option figure with what is particular to it: ``ATM delta (side CE or PE)``. The Greeks,
+    the sides and the strikes near the money came in v0.26.0; a catalog without them says nothing."""
+    particular = [
+        "option strikes only: the row's own" if getattr(item, "row", False) else "",
+        "side CE or PE" if getattr(item, "side", False) else "",
+        "strikes 0 to 3 each side, window open or minutes" if getattr(item, "near", False) else "",
+        "takes tf" if item.timed else "",
+    ]
+    text = ", ".join(part for part in particular if part)
+    return f"{item.words} ({text})" if text else item.words
 
 
 def _operator(item: cat.OpSpec) -> str:
@@ -83,17 +104,26 @@ def screener_language() -> dict[str, Any]:
         f"{cat.MAX_DEPTH} levels and {cat.MAX_CLAUSES} conditions at most",
         "a condition": '{"left": operand, "op": operator, "right": operand, "args": {...}}',
         "an operand": 'one of {"num": "60"}, {"field": ...}, {"ind": ..., "p": {...}, "out": ...}, '
-        '{"oi": "buildup" or "oi_change_pct", "window": {"kind": "day"}}, {"opt": ..., '
-        '"underlying": "NIFTY"}, {"event": ...}, {"math": "add", "sub", "mul" or "div", "args": '
-        "[operand, operand]}",
+        '{"oi": ..., "window": {"kind": ..., "n": ...}}, {"opt": ..., "underlying": "NIFTY", '
+        '"BANKNIFTY" or "self"}, {"event": ...}, '
+        + ('{"breadth": ...}, ' if BREADTH else "")
+        + '{"math": "add", "sub", "mul" or "div", "args": [operand, operand]}',
         "candles": f'any field or indicator takes "tf": 1, 3, 5, 15, 30, 60, "{DAY}" or "{WEEK}" '
         '(left out: the run\'s own) and "at": {"ago": 1} for the candle before',
         "fields": {name: item.words for name, item in cat.FIELDS.items()},
         "indicators": {name: _indicator(item) for name, item in cat.IND.items()},
         "operators": {name: _operator(item) for name, item in cat.OPS.items()},
         "states for 'is'": {name: ", ".join(names) for name, names in cat.STATES.items()},
-        "options": {name: item.words for name, item in cat.OPT.items()},
-        "events": {name: item.words for name, item in cat.EVENTS.items()},
+        "open interest": {
+            "oi": ", ".join(cat.OI_WHATS),
+            "window kind": {name: _WINDOWS.get(name, name) for name in cat.OI_WINDOWS},
+        },
+        "options": {name: _figure(item) for name, item in cat.OPT.items()},
+        "breadth": {name: item.words for name, item in BREADTH.items()} or None,
+        "events": {
+            name: f"{item.words} (in {', '.join(sorted(item.universes))})"
+            for name, item in cat.EVENTS.items()
+        },
         "example": EXAMPLE,
     }
     return reading(

@@ -115,8 +115,44 @@ def test_the_language_names_everything_the_checker_takes_and_its_example_is_a_sc
     assert set(cat.UNIVERSES) < set(figures["universe"])
     assert figures["indicators"]["rsi"] == "RSI: p length 14 (2 to 200)"
     assert figures["operators"]["between"] == "Is between (args low, high)"
+    assert set(figures["open interest"]["window kind"]) == set(cat.OI_WINDOWS)
+    assert not {n for n, words in figures["open interest"]["window kind"].items() if n == words}
+    assert set(figures["options"]) == set(cat.OPT)
+    assert set(figures.get("breadth", {})) == set(getattr(cat, "BREADTH", {}))
     drafted = said(drafts.screener_draft, screen=json.dumps(figures["example"]))
     assert drafted["figures"]["json"]["name"] == "Volume breakout"
+
+
+def _one_figure_operands():
+    """Every operand that is one figure at a check, each with all it can name, and where."""
+    from sudarshan.screener import catalog as cat
+
+    for name in cat.OI_WHATS:
+        for kind in cat.OI_WINDOWS:
+            yield "fno_futures", {"oi": name, "window": {"kind": kind, "n": 15}}
+    for name, item in cat.OPT.items():
+        where = "options" if getattr(item, "row", False) else "fno_stocks"
+        yield where, {"opt": name, "underlying": "NIFTY", "side": "PE", "strikes": 2,
+                      "window": {"kind": "open"}}  # fmt: skip
+    for name, item in cat.EVENTS.items():
+        yield min(item.universes), {"event": name}
+    for name in getattr(cat, "BREADTH", {}):
+        yield "fno_stocks", {"breadth": name}
+
+
+@pytest.mark.parametrize(("where", "left"), _one_figure_operands())
+def test_every_figure_the_language_names_can_be_drafted_and_is_said_in_words(where, left):
+    """A figure the screener gains is drafted and read out too, or this fails."""
+    condition = {"left": left, "op": "gt", "right": {"num": "0"}}
+    if left.get("oi") == "buildup":
+        condition = {"left": left, "op": "is", "args": {"name": "long_buildup"}}
+    universe = {"kind": where} | ({"underlying": "NIFTY"} if where == "options" else {})
+    got = said(drafts.screener_draft, screen=json.dumps(
+        {"name": "One", "universe": universe, "run": {"on": "close", "tf": 15},
+         "where": {"all": [condition]}}))  # fmt: skip
+    words = got.get("figures", {}).get("conditions", got)
+    name = next(iter(left.values()))
+    assert isinstance(words, str) and "{" not in words and "_" not in words, (name, words)
 
 
 def test_a_draft_is_the_compilers_own_form_in_words_and_nothing_is_asked_or_saved(monkeypatch):
