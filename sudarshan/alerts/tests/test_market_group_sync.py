@@ -10,7 +10,7 @@ import httpx
 import pytest
 from alerts_fakes import FakeOpenAlgo, ist, wait_until
 from cryptography.fernet import Fernet
-from groups_fakes import StubMembers, key, row
+from groups_fakes import StubMembers, future, key, row
 from market_fakes import FakeFeed, ms
 from test_market_desk import closed, opened, refused, run
 from test_market_runtime import Clock, create, record
@@ -172,6 +172,34 @@ def test_growth_past_the_limits_is_covered_in_list_order_with_the_words(alerts, 
                 "Covers 5 of 8: alerts can follow at most 200 instruments and 5 Active alerts."
             )
             assert members_of(settings, group["id"]) == ["S1", "S2", "S3", "S4", "S5"]
+            await closed(rt, task)
+
+    run(scenario)
+
+
+def test_rows_a_kind_cannot_follow_take_no_room_of_those_it_can(alerts, quick):
+    """An open interest alert on a list of ten shares, then two futures, with room for five: both
+    futures are followed. Planned on every row, the shares ahead of them took all the room."""
+
+    async def scenario():
+        clock = Clock(ist(2026, 10, 21, 10, 0))
+        async with FakeFeed(clock) as feed, FakeOpenAlgo() as notify:
+            settings = alerts(notify)
+            group = make_group(settings, clock, [], kind="oi", frequency="per_candle",
+                               candle_min=0, cooldown_s=0,
+                               params={"what": "change", "direction": "up", "percent": "10"})  # fmt: skip
+            stub = StubMembers({REF: [row(n) for n in range(1, 11)] + [future(21), future(22)]})
+            office, rt, task = await ready(
+                settings, feed, clock, stub, SUDARSHAN_MARKET_ALERTS_MAX_ACTIVE="5"
+            )
+            brief = await office.sync(group["id"])
+            assert (brief["covered"], brief["status_reason"]) == (2, "")
+            assert brief["left_out"] == [
+                "Only futures and options have open interest; the other rows are left out: 10."]  # fmt: skip
+            assert members_of(settings, group["id"]) == ["S2124NOV26FUT", "S2224NOV26FUT"]
+            # asked again with nothing changed: nothing is made, left or pushed a second time
+            assert await office.sync(group["id"]) == brief | {
+                "synced_at": record(settings, "group", group["id"])["synced_at"]}  # fmt: skip
             await closed(rt, task)
 
     run(scenario)

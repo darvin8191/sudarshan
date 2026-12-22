@@ -77,7 +77,7 @@ from sudarshan.alerts.market.history import Daily, Unreadable
 from sudarshan.alerts.market.history import read as read_history
 from sudarshan.alerts.market.history import rows as history_rows
 from sudarshan.alerts.market.kinds import MODULES
-from sudarshan.alerts.market.lane import Line, MarketLane
+from sudarshan.alerts.market.lane import Group, Line, MarketLane
 from sudarshan.alerts.market.members import MembersSource, OpenAlgoMembers
 from sudarshan.alerts.market.push import (
     ALERT_EVENT,
@@ -89,7 +89,13 @@ from sudarshan.alerts.market.push import (
     Pusher,
     shown,
 )
-from sudarshan.alerts.market.store import DB_FILENAME, MarketStore, NotFound, StoreError
+from sudarshan.alerts.market.store import (
+    DB_FILENAME,
+    FIRST_THEN_DIGEST,
+    MarketStore,
+    NotFound,
+    StoreError,
+)
 from sudarshan.alerts.market.warmup import INTERVALS, Warmup
 from sudarshan.alerts.outbox import OpenAlgoTelegram, Pacer, Throttle
 from sudarshan.alerts.owner import Owner, OwnerError
@@ -114,6 +120,8 @@ RECORD_RETRY_S = (0.5, 1.0, 2.0)
 #: A delivery still pending this long after its event when the service starts is not sent.
 LATE_MS = 5 * 60_000
 STOP_FLUSH_S = 5.0
+#: A minute of a list alert's window (its ``digest_min``), in seconds; the tests shorten it.
+DIGEST_MINUTE_S = 60.0
 PUSH_FLUSH_S = 1.0
 #: How often the history's job looks for an instrument to read (it reads from 09:05).
 DAILY_CHECK_S = 20.0
@@ -737,10 +745,29 @@ class MarketRuntime:
             return
         self.stats["fires"] += 1
         log.info("market alert %d fired: %s", alert.id, line)
-        if channels.get("telegram"):
-            self.lane.add([Line(event_id, line, _at(fire.at))])
         if self.push is not None and channels.get("app"):
             self.push(event_id, alert, fire, options)
+        if channels.get("telegram"):
+            group = await self._digest_of(alert)
+            self.lane.add([Line(event_id, line, _at(fire.at), group)])
+
+    async def _digest_of(self, alert: spec.Alert | None) -> Group | None:
+        """The list alert a fire belongs to when its lines go as "the first at once, those that
+        follow in one message" (lane.py), read as it is now: its name, its check, its window.
+        None for one symbol's alert, for "each alert at once", and when it cannot be read: the
+        line then goes at once, never not at all."""
+        if alert is None or alert.group_id is None:
+            return None
+        try:
+            group = await self._db(self.store.group, OWNER, alert.group_id)
+        except StoreError as exc:
+            log.warning("list alert group %d could not be read (%s); its line goes by itself",
+                        alert.group_id, exc.cause)  # fmt: skip
+            return None
+        if group is None or group["delivery"] != FIRST_THEN_DIGEST:
+            return None
+        title = words.group_title(group["name"], group["kind"], group["params"])
+        return Group(group["id"], title, group["digest_min"] * DIGEST_MINUTE_S)
 
     async def _recover(self, record, options, fire) -> tuple[int, dict[str, bool]] | None:
         """After a failed write: (event id, the channels still to tell) of the claim's record if
@@ -1216,7 +1243,8 @@ class MarketRuntime:
                              "not_sent", RESTARTED, now)  # fmt: skip
                 late.append(event["id"])
             else:
-                self.lane.add([Line(event["id"], event["line"], _at(event["fired_at"]))])
+                group = await self._digest_of(self._alerts.get(event["alert_id"]))
+                self.lane.add([Line(event["id"], event["line"], _at(event["fired_at"]), group)])
         self._push_settled(late, "telegram")  # the open apps' History shows it too (review L3)
         gone = []
         for event in await self._db(self.store.pending, OWNER, "app"):

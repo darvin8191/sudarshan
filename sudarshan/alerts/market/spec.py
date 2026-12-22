@@ -101,6 +101,8 @@ class Alert:
     #: When the definition was last set or changed (the row's ``updated_at``): a time alert set
     #: after today's time is first due the next day (timed.py).
     since: int | None = None
+    #: The list alert it belongs to (groups.py), or None: how its lines go to Telegram (lane.py).
+    group_id: int | None = None
 
     @property
     def at_close(self) -> bool:
@@ -134,6 +136,7 @@ class Alert:
             cond=KINDS[row["kind"]].compile(row["params"], grain, segment),
             expires_at=sessions.expiry_close(segment, expiry, index=index) if expiry else None,
             since=row.get("updated_at"),
+            group_id=row.get("group_id"),
         )
 
 

@@ -50,6 +50,7 @@ from sudarshan.alerts.market.members import Unavailable
 from sudarshan.alerts.market.sessions import AUCTION, next_session
 from sudarshan.alerts.market.store import (
     GROUP_DELIVERY,
+    MEMBER_PARAMS,
     MOVES,
     GroupLimit,
     GroupRefused,
@@ -57,6 +58,7 @@ from sudarshan.alerts.market.store import (
     Refused,
     StoreError,
     VersionConflict,
+    own_params,
 )
 from sudarshan.alerts.messages import clean, quantity
 from sudarshan.autologin.schedule import IST
@@ -78,12 +80,18 @@ ACTIONS = ("edit", "pause", "resume", "restart")
 #: What the page sends of a list alert (the key, name and delivery are the group's own).
 GROUP_DRAFT = ("ref", "name", "kind", "params", "frequency", "candle", "candle_min", "cooldown_s",
                "ends", "note", "delivery", "digest_min")  # fmt: skip
-#: A group's condition is validated once on a stand-in instrument (each member is checked on its own).
+#: A group's condition is validated once on a stand-in instrument (each member is checked on its own):
+#: a share, or for open interest a contract, which is all that has any.
 STAND_IN = {
     "instrument_key": "NSE_EQ|LIST",
     "symbol": "LIST",
     "exchange": "NSE",
     "tick_size": "0.05",
+}
+STAND_IN_CONTRACT = STAND_IN | {
+    "instrument_key": "NSE_FO|LIST",
+    "symbol": "LISTFUT",
+    "exchange": "NFO",
 }
 GROUP_NAME_MAX = 40
 #: What the service takes from a draft; the bridge adds the key, tick size and expiry.
@@ -120,7 +128,6 @@ WORDS = {
     "lists": "The watchlist could not be read just now, so nothing was made. Try again in a minute.",
     "lists_off": "The watchlist feature is switched off, so an alert cannot be set on a list.",
     "list_gone": "That list is no longer there. Open the lists again, then set the alert.",
-    "no_symbols": "This list has no symbols that alerts can follow yet. Add some, then set the alert.",
     "name": "Give the alert a name.",
     "delivery": "Pick how the list alert goes to Telegram: the first at once and the rest in one "
     "message, or each at once.",
@@ -275,10 +282,13 @@ class OwnerDesk:
         for row in alerts:
             if row["status"] == "active":
                 held.setdefault(row["instrument_key"], set()).add(row["id"])
-        plan = groups.plan(answer.state, answer.rows, [groups.Member(m["id"], m["instrument_key"])
+        have = {m["instrument_key"] for m in members}
+        made, why = _made(group, [row for row in answer.rows if row.instrument_key not in have], now)
+        rows = [r for r in answer.rows if r.instrument_key in have or r.instrument_key in made]
+        plan = groups.plan(answer.state, rows, [groups.Member(m["id"], m["instrument_key"])
                            for m in members], held, name=group["name"],
                            active=group["status"] == "active", max_instruments=config.max_instruments,
-                           max_active=config.max_active, left_out=answer.left_out,
+                           max_active=config.max_active, left_out=answer.left_out, why=why,
                            list_key=(group["list_key"], answer.list_key))  # fmt: skip
         if plan.action == "stop":
             await self._write(rt.store.stop_group, OWNER, group_id, plan.note, now)
@@ -292,19 +302,12 @@ class OwnerDesk:
             return brief
         if plan.action == "freeze" and group["status_reason"] == plan.note:
             return None  # already said
-        built, skipped = [], 0
-        for row in plan.add:
-            try:
-                built.append(_member(group, row, now))
-            except spec.SpecError:
-                skipped += 1  # a row the alerts cannot follow (an expired contract): left out
+        built = [made[row.instrument_key] for row in plan.add]
         if group["status"] == "active" and built:
             await self._claim_all([_probe(m, 0, "active") for m in built], deadline)
-        left = list(plan.left_out) + ([groups.LEFT_OUT_OTHER.format(n=quantity(skipped))]
-                                      if skipped else [])  # fmt: skip
-        frozen = plan.action == "freeze"
+        left, frozen = list(plan.left_out), plan.action == "freeze"
         if (not frozen and not built and not plan.remove
-                and plan.covered - skipped == group["covered"] and left == group["left_out"]
+                and plan.covered == group["covered"] and left == group["left_out"]
                 and (group["status"] != "active" or plan.note == group["status_reason"])):  # fmt: skip
             # Review L1: the lists version moved for another list, a screener apply or a restart,
             # and this group's list holds what it held. Only the version it is in step with is
@@ -321,7 +324,7 @@ class OwnerDesk:
             kept = group["synced_version"] if frozen else answer.version
             done = rt.store.sync_group(
                 OWNER, group_id, now, add=built, remove=list(plan.remove), left_out=left if not frozen
-                else group["left_out"], covered=plan.covered - skipped, synced_version=kept,
+                else group["left_out"], covered=plan.covered, synced_version=kept,
                 fit=fit, note=plan.note)  # fmt: skip
             return done, rt.store.group_members(OWNER, group_id)
 
@@ -366,23 +369,17 @@ class OwnerDesk:
         now = rt.now_ms()
         fields = _group_fields(draft, now)
         answer = await self._list_of(ref)
-        rows, _ = groups.diff([], answer.rows)
-        built, skipped = [], 0
-        for row in rows:
-            try:
-                built.append(_member(fields, row, now))
-            except spec.SpecError:
-                skipped += 1  # a row the alerts cannot follow (an expired contract): left out
+        made, why = _made(fields, answer.rows, now)
+        built = list(made.values())
         if not built:
-            raise ApiError(400, "invalid", WORDS["no_symbols"], "ref")
+            raise ApiError(400, "invalid", groups.nothing_words(why), "ref")
         keys = [m["instrument_key"] for m in built]
         held = rt.book.alerts()  # the same numbers the transaction reads, said before any claim
         early = groups.check(keys, {a.key for a in held}, len(held), config.max_instruments,
                              config.max_active)  # fmt: skip
         if not early.ok:
             raise ApiError(409, "limit", early.words)
-        left = list(groups.left_out_words(answer.left_out)) + (
-            [groups.LEFT_OUT_OTHER.format(n=quantity(skipped))] if skipped else [])  # fmt: skip
+        left = list(groups.left_out_words(answer.left_out, why))
         record = fields | {"ref": ref, "covered": len(built), "left_out": left,
                            "synced_version": answer.version, "synced_at": now,
                            "list_key": answer.list_key}  # fmt: skip
@@ -432,7 +429,9 @@ class OwnerDesk:
             try:
                 if changed:  # Stopped members go again: their keys at the feed first
                     stopped = await self._write(rt.store.group_members, OWNER, gid)
-                    waking = [_probe(m | fields, m["id"], "active")
+                    waking = [_probe(m | fields | {"params": own_params(fields["params"],
+                                                                        m["params"])},
+                                     m["id"], "active")
                               for m in stopped if m["status"] == "stopped"]  # fmt: skip
                     if waking:
                         await self._claim_all(waking, deadline)
@@ -551,7 +550,9 @@ class OwnerDesk:
 
     def _group_view(self, group: Mapping[str, Any], members: int, now: int) -> dict[str, Any]:
         """One group for the page's card: its fields, its words and how many alerts it holds."""
-        shape = spec.Alert.of(dict(group, **STAND_IN, expiry=None, status=group["status"]))
+        shape = spec.Alert.of(
+            dict(group, **_stand_in(group["kind"]), expiry=None, status=group["status"])
+        )
         return {
             **{name: group[name] for name in (
                 "id", "version", "ref", "name", "kind", "params", "frequency", "candle_min",
@@ -1176,6 +1177,26 @@ def _member(group: Mapping[str, Any], row, now: int) -> dict[str, Any]:
     return made | {"ends_at": group["ends_at"]}
 
 
+def _made(group: Mapping[str, Any], rows, now: int) -> tuple[dict[str, dict], list[str]]:
+    """The alert the group makes of each row, by instrument key, and why each row it can make none
+    of was left (groups.why_left). A row listed twice counts once."""
+    made: dict[str, dict] = {}
+    why: dict[str, str] = {}
+    for row in rows:
+        key = row.instrument_key
+        if key in made or key in why:
+            continue
+        try:
+            made[key] = _member(group, row, now)
+        except spec.SpecError:
+            why[key] = groups.why_left(group["kind"], key)
+    return made, list(why.values())
+
+
+def _stand_in(kind: str) -> dict[str, str]:
+    return STAND_IN_CONTRACT if kind == "oi" else STAND_IN
+
+
 def _shape(fields: Mapping[str, Any]) -> dict[str, Any]:
     """What a group's condition is made of, on one stand-in instrument, for spec.changes_condition."""
     return {"instrument_key": STAND_IN["instrument_key"], "kind": fields["kind"],
@@ -1200,8 +1221,8 @@ def _group_fields(
         raise ApiError(400, "invalid", WORDS["same_kind"], "kind")
     if kind == "time":
         raise ApiError(400, "invalid", WORDS["time_list"], "kind")
-    if kind not in groups.KINDS:
-        raise ApiError(400, "invalid", groups.PRICE_LEVEL, "kind")
+    if (refusal := groups.kind_refusal(kind)) is not None:
+        raise ApiError(400, "invalid", refusal, "kind")
     name = clean(str(draft.get("name", base["name"] if base else "") or ""), GROUP_NAME_MAX)
     if not name:
         raise ApiError(400, "invalid", WORDS["name"], "name")
@@ -1211,7 +1232,8 @@ def _group_fields(
             or not 1 <= digest <= 60:  # fmt: skip
         raise ApiError(400, "invalid", WORDS["delivery"], "delivery")
     shared = {k: v for k, v in draft.items() if k not in ("ref", "name", "delivery", "digest_min")}
-    checked = _checked({**shared, **STAND_IN, "kind": kind}, now)
+    checked = _checked({**shared, **_stand_in(kind), "kind": kind}, now)
+    checked["params"] = {k: v for k, v in checked["params"].items() if k not in MEMBER_PARAMS}
     if base is not None and "ends" not in draft:
         checked["ends_at"] = base["ends_at"]
     return {**{k: checked[k] for k in ("kind", "params", "frequency", "candle_min", "cooldown_s",

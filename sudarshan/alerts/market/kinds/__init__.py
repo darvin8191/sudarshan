@@ -2,9 +2,9 @@
 
 To add a kind: write its module here with the names ``kindbase.KindModule`` lists, and put it in
 ``MODULES``. spec.py then checks and stores it, conditions.py asks it for its edges, words.py for
-its words, and the runtime reads the earlier candles it ``needs``. On the phone its fields are one
-component and one line in ``frontend/src/sudarshan/alerts/kinds.tsx``. Its vectors go in
-``tests/vectors/<name>.json``.
+its words, and the runtime reads the earlier candles it ``needs``. On the phone it is a part with
+one line in ``frontend/src/sudarshan/alerts/kinds.ts`` and its fields with one in KindFields.tsx. Its
+vectors go in ``tests/vectors/<name>.json``. README.md, "Adding a kind of alert".
 
 A module here imports kindbase, grain, sessions, clock, past and wording, never spec, conditions,
 engine, book or words: those read this registry.
