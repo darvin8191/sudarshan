@@ -73,6 +73,7 @@ SENT_AGAIN_S = 60.0
 SAVE_EVERY_S = 1.5
 #: What is shown of the ones that ended.
 ENDED_SHOWN_MS = 24 * 3_600_000
+ENDED_SHOWN = 20
 
 #: Status codes that mean the server is not doing its job; told on Telegram.
 CANNOT = frozenset({"off", "claim", "feed_down", "feed_silent", "openalgo", "login", "books"})
@@ -469,7 +470,7 @@ class Engine:
         r.ended_ms = self.clock()
         r.version += 1
         self.open.pop(r.key, None)
-        self.ended.append(r)
+        self.ended = self._lately([*self.ended, r])
         self._save(w)
         self._index()
         log.info("watch %d ended (%s)", r.id, code)
@@ -830,9 +831,13 @@ class Engine:
             "last_price_ms": w.price_ms,
         }
 
-    def state(self) -> dict[str, Any]:
+    def _lately(self, ended: list[Record]) -> list[Record]:
+        """Of the records that ended, those still shown: a day's, and at most ENDED_SHOWN."""
         edge = self.clock() - ENDED_SHOWN_MS
-        self.ended = [r for r in self.ended if (r.ended_ms or 0) >= edge][-20:]
+        return [r for r in ended if (r.ended_ms or 0) >= edge][-ENDED_SHOWN:]
+
+    def state(self) -> dict[str, Any]:
+        self.ended = self._lately(self.ended)
         return {
             "stage": self.stage,
             "watches": [self.shown(w) for w in self.open.values()],
