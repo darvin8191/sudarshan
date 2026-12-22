@@ -60,6 +60,7 @@ export const ERROR_STATUS = {
 } as const
 
 export const CATEGORIES = ['pnl', 'qty', 'funds', 'orders'] as const
+export const CHAIN_INDICES = ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX'] as const
 export const PRIVACY_DEFAULTS = {
   viewer: { pnl: true, qty: true, funds: false, orders: true },
   child: { pnl: false, qty: false, funds: false, orders: false },

@@ -211,6 +211,11 @@ export const familyApi = {
   ownRemove: (body: Args<'own_remove'>): Res<'own_remove'> => familyCall('own_remove', body),
   symbols: (q: string, signal?: AbortSignal): Res<'symbols'> =>
     familyCall('symbols', { q }, signal),
+  // the parts the owner switches on for one member (v0.26.0), view only
+  chart: (args: Args<'chart'>, signal?: AbortSignal): Res<'chart'> =>
+    familyCall('chart', args, signal),
+  chain: (args: Args<'chain'>, signal?: AbortSignal): Res<'chain'> =>
+    familyCall('chain', args, signal),
   // settings, push and Telegram
   settings: (): Res<'settings'> => familyCall('settings'),
   settingsSet: (body: Args<'settings_set'>): Res<'settings_set'> =>

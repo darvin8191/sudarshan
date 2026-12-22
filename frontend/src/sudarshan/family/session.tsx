@@ -27,7 +27,7 @@ export function useFamilyMeOptional(): Me | null {
 }
 
 /** Nothing beyond the books and the lists: what a member has until the owner switches a part on. */
-const NOTHING: Shows = { own_list: false, chart: false }
+const NOTHING: Shows = { own_list: false, chart: false, chain: [] }
 
 /**
  * v0.26.0: which parts the owner switched on for the member. A page outside the shell, and an

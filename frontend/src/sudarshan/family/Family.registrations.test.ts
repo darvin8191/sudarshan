@@ -30,6 +30,7 @@ describe('the family routes in App.tsx', () => {
     ['FamilyWatchlist', "import('@/sudarshan/family/pages/FamilyWatchlist')"],
     ['FamilyPortfolio', "import('@/sudarshan/family/pages/FamilyPortfolio')"],
     ['FamilyChart', "import('@/sudarshan/family/pages/FamilyChart')"],
+    ['FamilyChain', "import('@/sudarshan/family/pages/FamilyChain')"],
     ['FamilySettings', "import('@/sudarshan/family/pages/FamilySettings')"],
     ['FamilyLogin', "import('@/sudarshan/family/pages/FamilyLogin')"],
     ['FamilyJoin', "import('@/sudarshan/family/pages/FamilyJoin')"],
@@ -49,6 +50,7 @@ describe('the family routes in App.tsx', () => {
       ['watchlist', 'FamilyWatchlist'],
       ['portfolio', 'FamilyPortfolio'],
       ['chart', 'FamilyChart'],
+      ['chain', 'FamilyChain'],
       ['settings', 'FamilySettings'],
     ]) {
       expect(FAMILY_BLOCK).toContain(`<Route path="${path}" element={<${page} />} />`)
@@ -113,6 +115,7 @@ describe('the viewer menu (family/navigation.ts)', () => {
       ['Trades', '/family/trades'],
       ['Portfolio', '/family/portfolio'],
       ['Chart', '/family/chart'],
+      ['Option chain', '/family/chain'],
       ['Settings', '/family/settings'],
     ])
   })
@@ -123,7 +126,8 @@ describe('the viewer menu (family/navigation.ts)', () => {
     const none = familyMenu(meOf()).more.map((item) => item.href)
     for (const { href, part } of parts) {
       expect(none).not.toContain(href)
-      const on = meOf('viewer', { shows: { ...meOf().shows, [part as string]: true } })
+      const given = Array.isArray(meOf().shows[part as 'chain']) ? ['NIFTY'] : true
+      const on = meOf('viewer', { shows: { ...meOf().shows, [part as string]: given } })
       expect(familyMenu(on).more.map((item) => item.href)).toContain(href)
     }
     // an answer from a service older than this page has no `shows`: none of them is listed

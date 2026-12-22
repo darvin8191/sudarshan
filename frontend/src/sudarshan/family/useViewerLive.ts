@@ -28,6 +28,8 @@ export interface ViewerLive {
   stale: (instrument: Instrument | null) => boolean
   /** Instruments past the socket's cap: shown at the book's price, never "Real-time". */
   capped: ReadonlySet<string>
+  /** Open interest by instrument, where its ticks carry it (an option chain's legs only). */
+  oi: ReadonlyMap<string, number>
 }
 
 export function useViewerLive({
@@ -83,6 +85,15 @@ export function useViewerLive({
     return all
   }, [lines, wanted, sent.prices])
 
+  const oi = useMemo(() => {
+    const found = new Map<string, number>()
+    for (const [key, line] of lines) {
+      const value = (line.data as { oi?: unknown }).oi
+      if (typeof value === 'number' && value > 0) found.set(key, value)
+    }
+    return found
+  }, [lines])
+
   const feedRows: FeedRow[] = useMemo(
     () =>
       wanted.map((instrument) => {
@@ -129,5 +140,6 @@ export function useViewerLive({
     now: book.now,
     stale,
     capped,
+    oi,
   }
 }

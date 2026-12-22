@@ -30,7 +30,7 @@ export function meOf(kind: 'viewer' | 'child' = 'viewer', over: Partial<Me> = {}
       notifications: null,
     },
     expires_at: 9_999_999_999_999,
-    shows: { own_list: false, chart: false },
+    shows: { own_list: false, chart: false, chain: [] },
     ...over,
   }
 }

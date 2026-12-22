@@ -48,7 +48,7 @@ const meOf = (language: Lang, shows: Record<string, unknown>, over: Record<strin
     notifications: null,
   },
   expires_at: 9_999_999_999_999,
-  shows: { own_list: false, ...shows },
+  shows: { own_list: false, chart: false, chain: [], ...shows },
   ...over,
 })
 
@@ -59,7 +59,7 @@ async function serve(
   page: Page,
   me: ReturnType<typeof meOf>,
   answers: Record<string, Answer>,
-  prices: Record<string, { ltp: number; close: number }> = {},
+  prices: Record<string, { ltp: number; close: number; oi?: number }> = {},
   capped: string[] = []
 ) {
   await page.route(
@@ -213,6 +213,118 @@ for (const lang of LANGS) {
         'POST /family/api/own_list',
         'POST /family/api/own_list/remove',
       ])
+    })
+
+    test('the view-only chart: a line, candles, a finger on it, and what is not shown (M4.17)', async ({
+      page,
+    }, info) => {
+      const step = 60
+      const first = Math.floor(Date.now() / 1000 / step) * step - 150 * step
+      const wave = (n: number) => 24_500 + Math.round(Math.sin(n / 9) * 60) + n / 4
+      const at = Array.from({ length: 150 }, (_, n) => n)
+      await serve(
+        page,
+        meOf(lang, { chart: true }),
+        {
+          '/family/api/chart': (url) => {
+            const months = url.searchParams.get('span') === 'months'
+            const none = { t: [], o: [], h: [], l: [], c: [] }
+            return ok({
+              symbol: 'NIFTY',
+              exchange: 'NSE_INDEX',
+              name: 'NIFTY 50',
+              span: months ? 'months' : 'day',
+              minutes: months ? 1440 : 1,
+              candles: months
+                ? none
+                : {
+                    t: at.map((n) => first + n * step),
+                    o: at.map(wave),
+                    h: at.map((n) => wave(n) + 9),
+                    l: at.map((n) => wave(n) - 9),
+                    c: at.map((n) => wave(n) + (n % 3) - 1),
+                  },
+              source: months ? 'none' : 'here',
+              since: months ? null : first * 1000,
+              note: 'history_off',
+              at: Date.now(),
+            })
+          },
+        },
+        { NIFTY: { ltp: 24_541.35, close: 24_480 } }
+      )
+      await page.goto('/family/chart')
+      const chart = page.getByTestId('phone-chart')
+      await expect(chart).toBeVisible()
+      await expect(page.getByTestId('chart-reading')).toContainText('24,541.35')
+      await expect(page.getByTestId('chart-note')).toBeVisible()
+      if (lang === 'gu') await expect(page.getByTestId('chart-note')).toHaveText(GUJARATI)
+      await fits(page, info, `chart-line-${lang}`)
+      await page.getByRole('button', { name: lang === 'en' ? 'Candles' : 'કેન્ડલ' }).click()
+      await expect(chart.locator('[data-mark="up"], [data-mark="down"]').first()).toBeAttached()
+      // a finger near the left edge reads one of the first candles
+      const box = (await chart.boundingBox()) as { x: number; y: number }
+      const last = await page.getByTestId('chart-reading').textContent()
+      await page.touchscreen.tap(box.x + 20, box.y + 90)
+      await expect(page.getByTestId('chart-reading')).not.toHaveText(last ?? '')
+      await fits(page, info, `chart-candles-${lang}`)
+      await page.getByRole('button', { name: lang === 'en' ? '6 months' : '6 મહિના' }).click()
+      await expect(chart).toHaveCount(0)
+      await fits(page, info, `chart-no-history-${lang}`)
+      expect(caught.writes).toEqual([])
+    })
+
+    test('the read-only option chain fits the phone and ticks (M11.12)', async ({ page }, info) => {
+      const leg = (strike: number, side: 'CE' | 'PE') => ({
+        symbol: `BANKNIFTY29DEC26${strike}${side}`,
+        ltp: 1_234.55,
+        close: 1_100,
+        oi: 1_234_500,
+        before: 1_100_000,
+      })
+      const strikes = Array.from({ length: 15 }, (_, n) => 57_000 + (n - 7) * 100)
+      await serve(
+        page,
+        meOf(lang, { chain: ['NIFTY', 'BANKNIFTY', 'SENSEX'] }),
+        {
+          '/family/api/chain': () =>
+            ok({
+              index: 'BANKNIFTY',
+              name: 'NIFTY BANK',
+              exchange: 'NFO',
+              spot: { symbol: 'BANKNIFTY', exchange: 'NSE_INDEX', name: 'NIFTY BANK' },
+              spot_price: 57_020,
+              lot_size: 30,
+              expiries: ['2026-12-29', '2027-01-26', '2027-02-23'].map((date) => ({ date, stops_at: 1 })),
+              expiry: '2026-12-29',
+              rows: strikes.map((strike) => ({ strike, call: leg(strike, 'CE'), put: leg(strike, 'PE') })),
+              listed: 120,
+              base: 'seen',
+              since: Date.now() - 3_600_000,
+              note: null,
+              at: Date.now(),
+            }),
+        },
+        {
+          BANKNIFTY: { ltp: 57_010.2, close: 56_900 },
+          BANKNIFTY29DEC2657000CE: { ltp: 1_310.25, close: 1_100, oi: 1_310_000 },
+        }
+      )
+      await page.goto('/family/chain')
+      const row = page.locator('[data-strike="57000"]')
+      await expect(row).toContainText('1,310.25')
+      await expect(row).toHaveAttribute('data-nearest', 'true')
+      await expect(page.getByTestId('chain-pcr')).toContainText('PCR 0.')
+      await fits(page, info, `chain-${lang}`)
+      const heights = await page
+        .locator('tbody tr')
+        .evaluateAll((rows) => rows.map((each) => each.getBoundingClientRect().height))
+      expect(Math.min(...heights), 'a row is as tall as a finger').toBeGreaterThanOrEqual(47.5)
+      const cut = await page
+        .locator('td, th')
+        .evaluateAll((cells) => cells.filter((cell) => cell.scrollWidth > cell.clientWidth + 1).length)
+      expect(cut, 'no figure is cut in its cell').toBe(0)
+      expect(caught.writes).toEqual([])
     })
   })
 }

@@ -21,6 +21,7 @@ const WORDS = {
   menuTrades: ['Trades', 'ટ્રેડ'],
   menuPortfolio: ['Portfolio', 'પોર્ટફોલિયો'],
   menuChart: ['Chart', 'ચાર્ટ'],
+  menuChain: ['Option chain', 'ઓપ્શન ચેઇન'],
   menuSettings: ['Settings', 'સેટિંગ્સ'],
   menuMore: ['More', 'વધુ'],
   noAnswer: [
@@ -108,6 +109,43 @@ const WORDS = {
   chartTable: ['The same prices as a table', 'આ જ ભાવ કોષ્ટકમાં'],
   chartTime: ['From', 'ક્યારથી'],
   chartPrice: ['Last price', 'છેલ્લો ભાવ'],
+  // the read-only option chain
+  notShared: ['Not shared with you.', 'તમારી સાથે શેર કરેલું નથી.'],
+  chainIndices: ['Index', 'ઇન્ડેક્સ'],
+  chainExpiries: ['Expiry', 'એક્સપાયરી'],
+  chainCaption: [
+    'Calls on the left, puts on the right, the strikes nearest {name}.',
+    'ડાબે કોલ, જમણે પુટ, {name} ની સૌથી નજીકની સ્ટ્રાઇક.',
+  ],
+  chainCalls: ['Calls', 'કોલ'],
+  chainPuts: ['Puts', 'પુટ'],
+  chainStrike: ['Strike', 'સ્ટ્રાઇક'],
+  chainPrice: ['Price', 'ભાવ'],
+  chainOi: ['OI', 'OI'],
+  chainPcr: ['PCR {ratio}, of these {count} strikes', 'PCR {ratio}, આ {count} સ્ટ્રાઇકનો'],
+  chainPcrNone: ['PCR not known yet', 'PCR હજી જાણી શકાયો નથી'],
+  chainLot: ['Lot of {size}', 'લોટ {size}'],
+  chainSinceClose: [
+    "The small figure under OI is its change since yesterday's close.",
+    'OI ની નીચેનો નાનો આંકડો ગઈકાલના બંધ પછીનો ફેરફાર છે.',
+  ],
+  chainSince: [
+    "The small figure under OI is its change since {time}, when the family view began following it. Yesterday's figures are switched off on the server.",
+    'OI ની નીચેનો નાનો આંકડો {time} પછીનો ફેરફાર છે, જ્યારથી ફેમિલી વ્યૂ તેને જોઈ રહ્યું છે. ગઈકાલના આંકડા સર્વર પર બંધ રાખેલા છે.',
+  ],
+  chainNearest: ['nearest to the index', 'ઇન્ડેક્સની સૌથી નજીક'],
+  chainNotLoaded: [
+    "Today's contracts are not on the server yet. They come after the account owner's morning login.",
+    'આજના કોન્ટ્રાક્ટ હજી સર્વર પર નથી. એકાઉન્ટ માલિકના સવારના લોગિન પછી આવે છે.',
+  ],
+  chainNoneListed: [
+    'No option of this index is trading right now.',
+    'આ ઇન્ડેક્સનો કોઈ ઓપ્શન અત્યારે ટ્રેડ થતો નથી.',
+  ],
+  chainNoSpot: [
+    'Waiting for the price of the index. The strikes appear when it comes.',
+    'ઇન્ડેક્સના ભાવની રાહ જોઈએ છીએ. તે આવે એટલે સ્ટ્રાઇક દેખાશે.',
+  ],
 } as const satisfies Record<string, readonly [string, string]>
 
 export type WordKey = keyof typeof WORDS

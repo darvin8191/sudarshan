@@ -6,6 +6,7 @@ import {
   Briefcase,
   ChartLine,
   ClipboardList,
+  Layers,
   LayoutDashboard,
   type LucideIcon,
   Receipt,
@@ -60,12 +61,19 @@ export const familyMoreItems: FamilyNavItem[] = [
   { href: '/family/trades', label: 'Trades', word: 'menuTrades', icon: Receipt, needs: 'orders' },
   { href: '/family/portfolio', label: 'Portfolio', word: 'menuPortfolio', icon: Briefcase },
   { href: '/family/chart', label: 'Chart', word: 'menuChart', icon: ChartLine, part: 'chart' },
+  { href: '/family/chain', label: 'Option chain', word: 'menuChain', icon: Layers, part: 'chain' },
   { href: '/family/settings', label: 'Settings', word: 'menuSettings', icon: Settings },
 ]
 
+/** Whether a part is switched on for the member: a yes, or a list with something on it. */
+function given(me: Me | null, part: keyof Shows): boolean {
+  const on = showsOf(me)[part]
+  return Array.isArray(on) ? on.length > 0 : on === true
+}
+
 /** Whether the member has the page: not one their mask hides, nor a part not switched on. */
 function allowed(item: FamilyNavItem, me: Me | null): boolean {
-  if (item.part && !showsOf(me)[item.part]) return false
+  if (item.part && !given(me, item.part)) return false
   if (!item.needs) return true
   if (!me) return false
   return !me.hidden.includes(item.needs) && me.privacy[item.needs]
