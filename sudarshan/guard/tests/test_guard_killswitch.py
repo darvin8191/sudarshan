@@ -132,20 +132,21 @@ def test_the_report_names_the_orders_it_cancelled_in_the_sandbox_too(account, mo
     assert step["detail"]["cancelled"] == 1
 
 
-def test_in_the_sandbox_stage_it_leaves_mcp_the_agent_and_upstox_alone(
+def test_in_the_sandbox_stage_it_leaves_the_agent_and_upstox_alone_and_ends_ai_access(
     account, risk_store, monkeypatch
 ):
     # Release review A, L2: the sandbox stage's words say Upstox was not touched, so nothing
-    # that trades Live may be, not even remote MCP access or the agent.
+    # that trades Live may be, not even the agent. The AI assistant only reads (M17.9, S1), and
+    # its access ends at every stage (v0.26.0): the switch's word on it has no exception.
     monkeypatch.setenv(flag.ENV, "sandbox")
     answer = _on(exit_all=True)
     assert answer.status == 200 and answer.state.on and not answer.state.running
     assert "sandbox_cancel_all" in account.calls and "sandbox_exit_all" in account.calls
     touched_live = [c for c in account.calls if not c.startswith(("sandbox_", "telegram"))]
-    assert touched_live == []
+    assert touched_live == ["mcp"]
     saved = risk_store.state()
     steps = [step["step"] for step in saved.report["steps"]]
-    assert "mcp" not in steps and "agent" not in steps
+    assert "mcp" in steps and "agent" not in steps
     assert not saved.agent_engaged_by_us
 
 

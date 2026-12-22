@@ -18,6 +18,7 @@ from sudarshan.alerts import loopback
 from sudarshan.assistant import ring, screener, screenwords, scrub, server, trinetra
 from sudarshan.assistant.tests.ring_fakes import Running
 from sudarshan.screener import spec
+from sudarshan.screener.types import DAY
 from sudarshan.vault import SCREENER_API_INFO, fernet_for
 
 REPO = Path(__file__).resolve().parents[3]
@@ -63,7 +64,7 @@ VOLUME = {"left": {"field": "volume"}, "op": "gt",
          "Close on 15-min candles, 1 candle ago is within 2% of 52-week high"),
         ({"left": {"field": "gap_pct"}, "op": "between", "args": {"low": "1", "high": "3"}},
          "Opening gap % is between 1 and 3"),
-        ({"left": {"ind": "ema", "p": {"length": 50}, "tf": "day"}, "op": "rising", "args": {"n": 3}},
+        ({"left": {"ind": "ema", "p": {"length": 50}, "tf": DAY}, "op": "rising", "args": {"n": 3}},
          "EMA 50 on day candles is rising for 3 candles"),
         ({"left": {"ind": "pattern"}, "op": "is", "args": {"name": "bullish_engulfing"}},
          "Candle pattern on 15-min candles is bullish engulfing"),

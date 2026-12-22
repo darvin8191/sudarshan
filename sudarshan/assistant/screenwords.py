@@ -56,28 +56,58 @@ def operand(value: Mapping[str, Any] | None) -> str:
         line = f" ({str(out).replace('_', ' ')})" if out not in (None, spec.default_out) else ""
         return f"{spec.label} {settings}".strip() + line + _candles(value)
     if "oi" in value:
-        what = "OI build-up" if value["oi"] == "buildup" else "OI change %"
-        window = value.get("window") or {}
-        if window.get("kind") == "candles":
-            return f"{what} over {window.get('n')} candles{_candles(value)}"
-        return f"{what} over the day"
+        what = "OI build-up" if value["oi"] == "buildup" else _plain(value["oi"], "OI change")
+        return f"{what} {_window(value)}"
     if "opt" in value:
-        spec = cat.OPT.get(value["opt"])
-        under = value.get("underlying")
-        of = (
-            "" if under is None else " of its own underlying" if under == "self" else f" of {under}"
-        )
-        return (spec.words if spec else str(value["opt"])) + of + _candles(value)
+        return _option(value)
     if "event" in value:
         spec = cat.EVENTS.get(value["event"])
         kind = value.get("kind")
-        return (spec.words if spec else "days") + (
+        return (spec.words if spec else _plain(value["event"])) + (
             f" ({kind})" if kind not in (None, "any") else ""
         )
     if "math" in value:
         first, second = (*(value.get("args") or ()), None, None)[:2]
         return f"({operand(first)} {_MATH.get(value['math'], '')} {operand(second)})"
-    return ""
+    # a kind a later screener adds: its own words when its catalog has a table for it
+    kind, name = next(iter(value.items()), ("", ""))
+    spec = getattr(cat, str(kind).upper(), {})
+    words = getattr(spec.get(name), "words", None) if isinstance(spec, Mapping) else None
+    return words or _plain(name)
+
+
+def _plain(name: object, words: str = "") -> str:
+    """A catalog name with no table of words: ``oi_change_pct`` as ``OI change %``."""
+    text = str(name or "")
+    if words:
+        return f"{words} %" if text.endswith("_pct") else words
+    return text.replace("_pct", " %").replace("_", " ")
+
+
+def _window(value: Mapping[str, Any]) -> str:
+    """What an open interest change is measured over."""
+    window = value.get("window") or {}
+    kind, n = window.get("kind"), window.get("n")
+    if kind == "candles":
+        return f"over {n} candles{_candles(value)}"
+    return {"open": "since the open", "minutes": f"over the last {n} minutes"}.get(
+        str(kind), "over the day"
+    )
+
+
+def _option(value: Mapping[str, Any]) -> str:
+    """``PCR of NIFTY``, ``ATM delta of BANKNIFTY, the put``."""
+    spec, under = cat.OPT.get(value["opt"]), value.get("underlying")
+    text = spec.words if spec else _plain(value["opt"])
+    if under is not None:
+        text += " of its own underlying" if under == "self" else f" of {under}"
+    if value.get("side"):
+        text += ", the call" if value["side"] == "CE" else ", the put"
+    if value.get("strikes"):
+        text += f" and {value['strikes']} strikes each side"
+    if value.get("window"):
+        text += f", {_window(value)}"
+    return text + _candles(value)
 
 
 def clause(value: Mapping[str, Any]) -> str:

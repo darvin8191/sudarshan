@@ -19,8 +19,8 @@ said as "not yet", never guessed.
 
 Disconnect is ``sudarshan.assistant.cutoff.end_all_access``: every access token issued up to
 now is refused at its next call, and every refresh token is revoked. It is how the owner ends
-AI access while the risk guard's kill switch is at stage ``sandbox``, where it leaves the
-assistant alone. Nothing brings the tokens back: the owner connects and approves again.
+AI access alone, with trading left as it is (the kill switch ends it too, at every stage).
+Nothing brings the tokens back: the owner connects and approves again.
 ``WRITE_ROUTES`` lists the route that changes something, for the family layer's test.
 """
 

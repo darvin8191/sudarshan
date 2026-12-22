@@ -25,6 +25,7 @@ def sign_ins(tmp_path, monkeypatch, risk_store):
     engine = create_db_engine(f"sqlite:///{tmp_path}/oauth.db")
     session = scoped_session(sessionmaker(bind=engine))
     monkeypatch.setattr(oauth_db, "db_session", session)
+    monkeypatch.setattr(oauth_db.Base, "query", session.query_property())  # OpenAlgo's own reads
     oauth_db.Base.metadata.create_all(engine)
 
     def add(name, *, client=None, family="f1", days_ago=0, expires_in=14, **over):

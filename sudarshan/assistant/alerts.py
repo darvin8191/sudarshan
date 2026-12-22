@@ -1,4 +1,4 @@
-"""The market alerts, for the assistant (M17.3, M17.4; A3, AL4): what is set, what fired, and one
+"""The market alerts, for the assistant (M17.3; A3, AL4): what is set, what fired, and one
 alert in full, so that it can be explained.
 
 Every sentence is the alert service's own, as the Alerts page and Telegram say it. An alert that

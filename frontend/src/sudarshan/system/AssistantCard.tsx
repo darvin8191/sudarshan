@@ -39,7 +39,9 @@ export function connectionWords(assistant: AssistantState): string {
     return `Signed in from before: ${apps}. It opens nothing while the assistant is off.`
   }
   const last = assistant.last_read
-  const read = last ? `Last read ${whenOf(last.at_ms / 1000)}: ${last.what}.` : 'It has read nothing yet.'
+  const read = last
+    ? `Last read ${whenOf(last.at_ms / 1000)}: ${last.what}.`
+    : 'It has read nothing yet.'
   return `Connected: ${apps}. ${read}`
 }
 
@@ -113,7 +115,10 @@ export function AssistantCard({ assistant }: { assistant: AssistantState }) {
         <LevelMark level={assistant.running ? 'fine' : assistant.switched_on ? 'warning' : 'off'} />
       </div>
       {connection && (
-        <p className="flex items-start gap-2 text-[0.9375rem] leading-snug" data-testid="connection">
+        <p
+          className="flex items-start gap-2 text-[0.9375rem] leading-snug"
+          data-testid="connection"
+        >
           <Link2 aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
           <span className="min-w-0 break-words">{connection}</span>
         </p>

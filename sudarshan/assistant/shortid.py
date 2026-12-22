@@ -1,4 +1,4 @@
-"""The short id at the end of an alert's Telegram line (M17.4, AL4): ``... (index) · #482``.
+"""The short id at the end of an alert's Telegram line (M17.3, AL4): ``... (index) · #482``.
 
 The owner sends the line, or only ``#482``, to his AI app and asks why it came; ``alert_get``
 looks it up. It is the number the alert already has in History, so nothing new is kept.

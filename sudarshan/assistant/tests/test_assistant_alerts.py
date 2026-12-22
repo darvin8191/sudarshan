@@ -1,4 +1,4 @@
-"""The alerts' tools and the short id (M17.3, M17.4; A3, AL4): "explain this alert" from the
+"""The alerts' tools and the short id (M17.3; A3, AL4): "explain this alert" from the
 Telegram line itself. The end-to-end case is the real runtime, desk and lane with a fake feed and
 a fake /notify on 127.0.0.1; the rest answers as the desk does."""
 
