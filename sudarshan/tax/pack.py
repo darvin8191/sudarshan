@@ -107,6 +107,11 @@ def build_pack(given: PackInputs) -> dict:
     derivative_charges = sum(
         (given.charges.get(s) or {}).get("total_paise") or 0 for s in DERIVATIVE_SEGMENTS
     )
+    # What the owner entered himself carries its own charges, all of them an expense here.
+    typed = [t for t in trades if t.source == "ledger" and t.segment in DERIVATIVE_SEGMENTS]
+    derivative_charges += sum(
+        (t.charges_ex_stt_paise or 0) + (t.stt_paise or 0) for t in typed if fy_of(t.day) == fy
+    )
     income = business.income(
         realised, fy, given.settings.turnover_method, derivative_charges, total[0]
     )
@@ -117,7 +122,8 @@ def build_pack(given: PackInputs) -> dict:
     unknown = [row for row in paired.unknown_settlement if fy_of(row[2][2]) == fy]
     outside = [t for t in in_year if t.side == "SELL" and head_of(t) == NOT_COMPUTED]
 
-    segments = {t.segment for t in in_year} & {"EQ", *DERIVATIVE_SEGMENTS}
+    segments = {t.segment for t in in_year if t.segment == "EQ" or t.source != "ledger"}
+    segments &= {"EQ", *DERIVATIVE_SEGMENTS}
     notes += [
         words.CHARGES_UNKNOWN.format(segment=s) for s in sorted(segments - set(given.charges))
     ]
@@ -126,10 +132,11 @@ def build_pack(given: PackInputs) -> dict:
         (len(schedule["unknown_cost"]), words.unknown_cost),
         (len(schedule["needs_fmv"]), words.needs_fmv),
         (worthless, words.assumed_zero),
-        (len(unknown), words.unknown_settlement),
     ):
         if count:
             notes.append(say(count))
+    if unknown:
+        notes.append(words.unknown_settlement(len(unknown), any(r[2][4] != "FUT" for r in unknown)))
     if len({pool["rate_bp"] for pool in schedule["by_bucket"] if pool["term"] == "long"}) > 1:
         notes.append(words.exempt_order(schedule["exemption"]["order"]))
     if any(g.buyback for g in gains):
@@ -177,7 +184,10 @@ def build_pack(given: PackInputs) -> dict:
             "lapsed": set_off["lapsed"],
             "own_figures": set_off["own_figures"],
             "differs": [] if given.upstox_pnl is None
-            else business.differs(paired.realised, given.upstox_pnl, fy),
+            else business.differs(
+                [r for r in paired.realised if r.instrument not in {t.instrument for t in typed}],
+                given.upstox_pnl, fy,
+            ),
             "unknown_settlement": unknown,
             "open": paired.open,
             "assumed_zero_count": worthless,

@@ -176,9 +176,11 @@ def assumed_zero(count: int) -> str:
     )
 
 
-def unknown_settlement(count: int) -> str:
+def unknown_settlement(count: int, options: bool = False) -> str:
+    """``options``: some of them are options that wait for the settlement the owner confirms."""
+    what = ("contract was", "contracts were") if options else ("future was", "futures were")
     return (
-        count_of(count, "future was", "futures were")
+        count_of(count, *what)
         + " open past expiry with no settlement price. It is listed and in no total."
     )
 
