@@ -52,6 +52,7 @@ from . import __version__, loopback, messages
 from .config import ConfigError, Settings, setup_logging, switched_off
 from .health import health_document  # M18.1: the health document (served by the market API)
 from .leftover import HELD, LeftoverDesk  # M5.20: a closing order left working, told once
+from .leftover_cancel import LeftoverCanceller, canceller_for  # N10.4: cancelled, if switched on
 from .market.config import MarketSettings, feed_url_of, http_port_of, market_on  # M10.1
 from .notices import LanePace, NoticeDesk  # M18.x: the server's own notices (deploy, backup)
 from .nudge import NudgeSender, is_sandbox, nudge_kind, receivers_for
@@ -149,6 +150,7 @@ class AlertService:
         self.reports_off: str | None = None  # M15.7: why no report desk runs (health.py)
         self.signals: SignalsDesk | None = None  # M13.10 (AL2): TRINETRA's changes on Telegram
         self.leftovers: LeftoverDesk | None = None  # M5.20: orders left with no position behind
+        self.cancels: LeftoverCanceller | None = None  # N10.4: OpenAlgo asked to cancel them
         self.client: httpx.AsyncClient | None = None
         self._stop = asyncio.Event()
         self._state, self._detail = "starting", ""
@@ -194,6 +196,11 @@ class AlertService:
             # fill is queued before it starts, and its notice goes after any order alert.
             self.leftovers = LeftoverDesk(self.store, self._read_held, self._queue, self.clock)
             leftovers = asyncio.create_task(self.leftovers.run(), name="order alerts: leftovers")
+            # N10.4: while its setting is on, OpenAlgo is asked to cancel what the desk names,
+            # on a task of its own (leftover_cancel.py); off, the default, asks nothing.
+            self.cancels = self.leftovers.cancel = canceller_for(self.settings, client, self._queue,
+                                                                 self.clock)  # fmt: skip
+            cancels = asyncio.create_task(self.cancels.run(), name="order alerts: leftover cancel")
             # M18.x: tells what the deploy tool and the backup job recorded (notices.py). It does
             # not depend on the alert window or the order stream.
             self.notices = NoticeDesk(
@@ -244,7 +251,11 @@ class AlertService:
                 # lanes' flushes wait for that one within the grace, the desk is stopped after
                 # them, and what the lanes hold is counted only then: a line queued late is said.
                 self.leftovers.close()
-                looking = self.leftovers.busy
+                self.cancels.close()  # N10.4: what waits is told as with the setting off
+
+                def looking() -> bool:
+                    return self.leftovers.busy() or self.cancels.busy()
+
                 await asyncio.gather(  # M18.x: notices get the same grace
                     self.outbox.flush(STOP_FLUSH_S, looking),
                     self.positions.flush(STOP_FLUSH_S, looking),  # N17.1: after the order alerts
@@ -252,7 +263,8 @@ class AlertService:
                     self.signals.close(STOP_FLUSH_S),  # M13.10: what waits goes after a restart
                     *([self.reports.close(STOP_FLUSH_S)] if self.reports else []),  # M15.7
                 )
-                await cancel_and_wait(leftovers)  # cancel-safe: no await from claim to queue
+                # cancel-safe: no await from a claim to the queue in either
+                await cancel_and_wait(leftovers, cancels)
                 if nudger is not None:
                     await self.nudges.close()
                 left, lines_left = self.outbox.left(), self.positions.left()
@@ -626,6 +638,7 @@ class AlertService:
             return
         self._queue(alerts)
         self._note_fill(message, alerts)
+        self._note_sandbox(message)
         self._nudge(message)
 
     def _note_fill(self, message: dict, alerts: list[Alert], *, heard: bool = True) -> None:
@@ -637,6 +650,16 @@ class AlertService:
             self.leftovers.note(message, alerts, heard=heard)
         except Exception:  # the notice is an extra; it must never cost an alert
             self._throttle.exception("leftover", "a fill could not be noted for a check")
+
+    def _note_sandbox(self, message: dict) -> None:
+        """N10.4: a sandbox fill, which the desk never looks at, may have left an order the
+        setting cancels. Only a note in memory; it must never cost an alert."""
+        if self.cancels is None:
+            return
+        try:
+            self.cancels.sandbox_fill(message)
+        except Exception:
+            self._throttle.exception("sandbox-leftover", "a sandbox fill could not be noted")
 
     def _learn(self, message: dict, fills_read: bool = True) -> None:
         """N17.1: what the order book showed filled after a pause, so a fill told later can say

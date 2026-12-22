@@ -78,6 +78,11 @@ class Case:
             held[each.product] += sign * each.filled
         return held
 
+    @property
+    def converted(self) -> bool:
+        """A quantity moved between products by a conversion, which no order shows."""
+        return bool(self.carried) and sum(self.carried.values()) == 0
+
     def moment(self) -> float:
         if self.now is not None:
             return OPEN + self.now * MIN
@@ -302,6 +307,17 @@ CASES = (
         "nobody can say who placed the order left: it is told, not cancelled",
         (entry, order("S", S, STOP, 65, 6, by=rule.UNKNOWN), order("T", S, LIMIT, 65, 7, 60)),
         left={"S": rule.NOT_KNOWN},
+    ),
+    Case(
+        "the server's watch sold at his target: the stop resting at Upstox is cancelled",
+        (entry, order("S", S, STOP, 65, 6), order("W", S, MARKET, 65, 60, 60, by=rule.WATCH)),
+        cancel=("S",),
+    ),
+    Case(
+        "a strategy's order closed it at market: his stop is told, not cancelled",
+        (entry, order("S", S, STOP, 65, 6), order("A", S, MARKET, 65, 60, 60, by=rule.OTHER)),
+        state=rule.NOT_A_PAIR,
+        left={"S": rule.CLOSED_BY_OTHER},
     ),
     # -- the rest ---------------------------------------------------------------------------------
     Case(

@@ -12,9 +12,10 @@ anything is in doubt the order is left alone, with why; the owner is told of it 
 An order is cancelled only when every one of these holds:
 
 - nothing is held of the instrument in any product, as the books read now say;
-- the order that closed it is a stop or a target (SL, SL-M or LIMIT), has ended, was placed by
-  the owner himself (from the app's own screens or in Upstox's app), and its fill took the
-  position to zero, no longer than ``FRESH_S`` ago;
+- the order that closed it is a stop or a target (SL, SL-M or LIMIT) the owner placed himself,
+  from the app's own screens or in Upstox's app, or the exit of the server's watch on that
+  position (``sudarshan/bracket``: his stop or target, sent at market); it has ended, and its
+  fill took the position to zero, no longer than ``FRESH_S`` ago;
 - the order left is on the same side and in the same product, waits at the exchange (open, or
   for its trigger), was placed by the owner himself, and is no leg of a GTT or a cover order,
   which Upstox ends itself;
@@ -47,9 +48,9 @@ WORKING, COMPLETE, CANCELLED, REJECTED, CHANGING = (
     "rejected",
     "changing",
 )
-#: Who placed an order: a screen of this app, Upstox's own app, a strategy, an alert or a script
-#: (``OTHER``), or nobody can say.
-APP, UPSTOX_APP, OTHER, UNKNOWN = "app", "upstox_app", "other", "unknown"
+#: Who placed an order: a screen of this app, Upstox's own app, the server's watch on a position
+#: (its exit), a strategy, an alert or a script (``OTHER``), or nobody can say.
+APP, UPSTOX_APP, WATCH, OTHER, UNKNOWN = "app", "upstox_app", "watch", "other", "unknown"
 HIS_OWN = (APP, UPSTOX_APP)
 CASH_EXCHANGES = frozenset({"NSE", "BSE"})
 
@@ -211,12 +212,12 @@ def _whole_reason(exchange: str, closing: Order, last_at: float, now: float) -> 
     """Why nothing of the instrument is cancelled, or "" when each order may be judged."""
     if exchange.upper() in CASH_EXCHANGES and closing.product == "CNC":
         return DELIVERY
-    if closing.kind == MARKET:
-        return BY_HAND
     if closing.state not in (COMPLETE, CANCELLED):
         return MOVING  # the rest of it still works, so it may still fill
-    if closing.source not in HIS_OWN:
+    if closing.source not in (*HIS_OWN, WATCH):
         return CLOSED_BY_OTHER
+    if closing.kind == MARKET and closing.source != WATCH:
+        return BY_HAND
     if now - last_at > FRESH_S:
         return STALE
     return ""
