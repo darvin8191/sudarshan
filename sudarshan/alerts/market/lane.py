@@ -48,6 +48,7 @@ from sudarshan.alerts.outbox import (
     Pacer,
     Throttle,
 )
+from sudarshan.assistant.shortid import tagged
 
 log = logging.getLogger("sudarshan.alerts.market")
 
@@ -368,7 +369,8 @@ class MarketLane:
         if rest:  # kept in the history, counted in the message
             self._result(_ids(rest), NOT_SENT, UNLISTED)
         group = listed[0].group
-        text = words.digest(group.title, [line.text for line in listed],
+        # SUDARSHAN AL4: each line's short id, while the assistant is switched on
+        text = words.digest(group.title, [tagged(line.text, line.event_id) for line in listed],
                             min(line.at for line in listed), max(line.at for line in listed),
                             len(rest) + window.more)  # fmt: skip
         window.buffer, window.more = [], 0
@@ -397,7 +399,8 @@ def _compose(batch: list[Line], dropped: int) -> str:
         return batch[0].text
     first = min(line.at for line in batch)
     last = max(line.at for line in batch)
-    return words.message([line.text for line in batch], first, last, dropped)
+    # SUDARSHAN AL4: each line's short id, while the assistant is switched on
+    return words.message([tagged(line.text, line.event_id) for line in batch], first, last, dropped)
 
 
 async def _sleep_until(when: float) -> None:

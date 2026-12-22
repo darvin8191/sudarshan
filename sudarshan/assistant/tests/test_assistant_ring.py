@@ -3,6 +3,8 @@ under every answer (M17.9). Against a sealed fake on 127.0.0.1."""
 
 from __future__ import annotations
 
+import ast
+import inspect
 import re
 
 import httpx
@@ -32,8 +34,10 @@ def services(monkeypatch):
 def contracts() -> dict[str, set[str]]:
     """Per service, the ops its own page's bridge calls a read: a GET, of a class that writes
     nothing ("upstox" is a read that may ask Upstox)."""
-    from blueprints import sudarshan_family, sudarshan_journal
+    from blueprints import sudarshan_alerts, sudarshan_family, sudarshan_journal
     from sudarshan.portfolio.core import kinds as portfolio
+    from sudarshan.screener import contract as screener
+    from sudarshan.signals import contract as signals
 
     def reads(ops):
         return {op.name for op in ops if op.method == "GET" and op.cls in ("read", "upstox")}
@@ -42,7 +46,25 @@ def contracts() -> dict[str, set[str]]:
         "journal": reads(sudarshan_journal.OPS),
         "portfolio": reads(portfolio.OPS),
         "family": set(sudarshan_family.READS),
+        "screener": reads(screener.OPS),
+        "signals": reads(signals.OPS),
+        "alerts": _asked_by_get(inspect.getsource(sudarshan_alerts)),
     }
+
+
+def _asked_by_get(source: str) -> set[str]:
+    """The ops a bridge without a table asks for in the views it serves to a plain GET."""
+    asked = set()
+    for view in ast.parse(source).body:
+        if not isinstance(view, ast.FunctionDef):
+            continue
+        said = " ".join(ast.unparse(made) for made in view.decorator_list)
+        if ".route(" not in said or "'POST'" in said or "'GET'" not in said:
+            continue
+        for call in ast.walk(view):
+            if isinstance(call, ast.Call) and getattr(call.func, "id", "") == "_call":
+                asked.add(call.args[0].value)
+    return asked
 
 
 def test_every_op_it_may_ask_is_a_read_in_the_services_own_contract():

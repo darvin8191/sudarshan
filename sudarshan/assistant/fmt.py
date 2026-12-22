@@ -142,6 +142,12 @@ def day_key(value: date) -> int:
     return value.year * 10_000 + value.month * 100 + value.day
 
 
+def day_at(ms: object) -> int | None:
+    """The day a moment falls on in India, as YYYYMMDD."""
+    at = _moment(ms)
+    return None if at is None else day_key(at.date())
+
+
 def held(seconds: object) -> str | None:
     """How long a trade was held: ``45 s``, ``23 min``, ``2 h 10 min``, ``3 days``."""
     if not isinstance(seconds, int) or isinstance(seconds, bool) or seconds < 0:

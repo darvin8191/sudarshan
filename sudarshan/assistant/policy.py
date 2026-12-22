@@ -46,6 +46,10 @@ AREAS = {
     "portfolio": "Your portfolio: each tab's holdings, value, gain, returns and risk. Names of "
     "family members are taken out.",
     "risk": "The risk layer: the kill switch, today's lock, your limits and what it has done.",
+    "alerts": "Your market alerts: what is set, what fired, and your notes on them.",
+    "screener": "Your screens: their conditions, what they match and what came in or went out.",
+    "trinetra": "TRINETRA's readings, as it publishes them to SUDARSHAN.",
+    "server": "The server's health: which checks are fine and which need you.",
 }
 
 
@@ -93,6 +97,10 @@ TOOLS: tuple[Tool, ...] = (
     *_ours("portfolio", "portfolio_summary", "portfolio_tab", "portfolio_returns",
            "portfolio_risk"),
     *_ours("risk", "risk_state"),
+    *_ours("alerts", "alert_list", "alert_history", "alert_get"),
+    *_ours("screener", "screener_list", "screener_results"),
+    *_ours("trinetra", "trinetra_readings", "trinetra_changes"),
+    *_ours("server", "server_health"),
 )  # fmt: skip
 
 _BY_NAME = {tool.name: tool for tool in TOOLS}

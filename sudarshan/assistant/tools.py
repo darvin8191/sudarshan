@@ -22,7 +22,8 @@ import functools
 import inspect
 import json
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from datetime import date, datetime
 from typing import Any, NamedTuple
 
 from utils.logging import get_logger
@@ -51,6 +52,11 @@ _MADE: dict[str, _Made] = {}
 
 def now_ms() -> int:
     return int(time.time() * 1000)
+
+
+def today() -> date:
+    """Today in India."""
+    return datetime.fromtimestamp(now_ms() / 1000, fmt.IST).date()
 
 
 def _answered(fn: Callable[..., dict]) -> Callable[..., str]:
@@ -88,7 +94,8 @@ def tool(title: str) -> Callable[[Callable[..., dict]], Callable[..., str]]:
 
 def made() -> dict[str, _Made]:
     """Every tool of SUDARSHAN's, by name."""
-    from . import journal, portfolio, risk  # noqa: F401 -- importing them marks their tools
+    # importing an area's module is what marks its tools
+    from . import alerts, journal, portfolio, risk, screener, server, trinetra  # noqa: F401
 
     return dict(_MADE)
 
@@ -171,6 +178,20 @@ def one_of(value: object, allowed: dict[str, Any], what: str) -> Any:
     if word in allowed:
         return allowed[word]
     raise NotNow(f"{what} is one of: {', '.join(allowed)}.")
+
+
+def pick(name: object, among: Iterable[Any], names: Callable[[Any], Iterable[str | None]]) -> Any:
+    """The one thing of ``among`` the AI app named, by its name or a part of it; None when none
+    or several fit."""
+    word = " ".join(str(name or "").split()).casefold()
+    if not word:
+        return None
+    called = [(one, [" ".join(n.split()).casefold() for n in names(one) if n]) for one in among]
+    for fits in (lambda said: word in said, lambda said: any(word in n for n in said)):
+        hits = [one for one, said in called if fits(said)]
+        if len(hits) == 1:
+            return hits[0]
+    return None
 
 
 def number(value: object, what: str, *, low: int = 1, high: int = 2**53 - 1) -> int:

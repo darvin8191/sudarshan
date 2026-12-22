@@ -9,14 +9,14 @@ never mixed: each answer names which one it is.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from datetime import date, datetime
+from datetime import date
 from typing import Any
 
 from sudarshan.alerts.messages import instrument
 
 from . import days, fmt, ring
 from .answer import NotNow, reading
-from .tools import now_ms, number, one_of, tool
+from .tools import now_ms, number, one_of, today, tool
 
 MODES = {"live": "live", "sandbox": "sandbox", "analyze": "sandbox", "analyzer": "sandbox"}
 MODE_WORDS = {"live": "Live", "sandbox": "Sandbox"}
@@ -40,10 +40,6 @@ NO_RESULT = {
     "orphan": "Its opening was not seen.",
 }
 RATIO_WORDS = {"no_trades": "no trades yet", "no_losing_trades": "no losing trades"}
-
-
-def today() -> date:
-    return datetime.now(fmt.IST).date()
 
 
 def _paise(row: Mapping[str, Any], name: str, **how: Any) -> str | None:

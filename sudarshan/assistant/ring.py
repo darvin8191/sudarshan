@@ -74,6 +74,18 @@ SERVICES = {
         {"state": READ_S, "summary": SLOW_S, "tab_get": READ_S, "performance": READ_S,
          "risk": READ_S, "upstox_book": SLOW_S, "upstox_performance": SLOW_S},
     ),
+    "alerts": Service(
+        "The alert service", 5582, "ALERTS", vault.ALERTS_API_INFO,
+        {"state": READ_S, "events": READ_S}, flat=True,
+    ),
+    "screener": Service(
+        "The screener", 5584, "SCREENER", vault.SCREENER_API_INFO,
+        {"state": READ_S, "today": READ_S, "results": READ_S, "runs": READ_S, "run": READ_S},
+    ),
+    "signals": Service(
+        "SUDARSHAN's TRINETRA reader", 5588, "SIGNALS", vault.SIGNALS_API_INFO,
+        {"state": READ_S, "timeline": READ_S},
+    ),
     # Asked for one thing only: the family members' names, so that they are never told.
     "family": Service(
         "The family view", 5585, "FAMILY", vault.FAMILY_ADMIN_INFO, {"member_list": READ_S},
@@ -107,7 +119,9 @@ _warned = LockedTTLCache(maxsize=32, ttl=600)
 
 
 def _words(template: str, service: Service) -> str:
-    return template.format(said=service.said, lower=service.said[0].lower() + service.said[1:])
+    said = service.said
+    lower = "the " + said[4:] if said.startswith("The ") else said
+    return template.format(said=said, lower=lower)
 
 
 def _warn_once(kind: str, message: str) -> None:

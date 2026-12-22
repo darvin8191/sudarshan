@@ -18,7 +18,7 @@ from sudarshan.portfolio.core.valuation import Row, row_figures
 
 from . import fmt, ring
 from .answer import NotNow, reading
-from .tools import now_ms, tool
+from .tools import now_ms, pick, tool
 
 SHOWN = 25
 NOT_ADDED = "The tabs are not added together: one holding can be in two of them."
@@ -212,25 +212,20 @@ def _totals(live: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _find(name: object) -> dict[str, Any]:
-    """The tab the AI app named, by its name or a part of it."""
+    """The tab the AI app named, by its name or a part of it; the Upstox tab when it named none.
+    An archived tab is found only when no other fits."""
     tabs = (ring.ask("portfolio", "state") or {}).get("tabs") or []
-    word = " ".join(str(name or "").split()).casefold()
     live = [t for t in tabs if not t.get("archived")]
-    if not word:
+    if not str(name or "").strip():
         system = [t for t in live if t.get("system")]
         if system:
             return system[0]
     for among in (live, tabs):
-        for match in (lambda t: word in _names(t), lambda t: any(word in n for n in _names(t))):
-            hits = [t for t in among if match(t)]
-            if len(hits) == 1:
-                return hits[0]
+        found = pick(name, among, lambda t: (t.get("name"), t.get("name_alt")))
+        if found is not None:
+            return found
     listed = ", ".join(t["name"] for t in live[:30])
     raise NotNow(f"There is no one tab called that. The tabs are: {listed}.")
-
-
-def _names(tab: Mapping[str, Any]) -> list[str]:
-    return [" ".join(n.split()).casefold() for n in (tab.get("name"), tab.get("name_alt")) if n]
 
 
 def _row(row: Mapping[str, Any], whole: int) -> dict[str, Any]:
