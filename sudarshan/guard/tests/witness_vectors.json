@@ -428,6 +428,20 @@
    "sent": 65
   },
   {
+   "id": "B15",
+   "name": "one order listed twice counts once, by its larger fill: half of a double exit is refused",
+   "rows": [],
+   "orders": [
+    {"order_id": "261027000000001", "exchange": "NFO", "instrument_token": "NSE_FO|49213", "tradingsymbol": "NIFTY27OCT2625900CE", "product": "I", "transaction_type": "BUY", "order_type": "MARKET", "quantity": 65, "filled_quantity": 30, "pending_quantity": 35, "status": "open", "order_timestamp": "2026-10-27 10:41:30", "exchange_timestamp": "2026-10-27 10:41:30"},
+    {"order_id": "261027000000001", "exchange": "NFO", "instrument_token": "NSE_FO|49213", "tradingsymbol": "NIFTY27OCT2625900CE", "product": "I", "transaction_type": "BUY", "order_type": "MARKET", "quantity": 65, "filled_quantity": 65, "pending_quantity": 0, "status": "complete", "order_timestamp": "2026-10-27 10:41:30", "exchange_timestamp": "2026-10-27 10:41:30"}],
+   "trades": [],
+   "asks_trades": false,
+   "order": {"symbol": "NIFTY27OCT2625900CE", "exchange": "NFO", "action": "SELL", "quantity": 130, "product": "MIS"},
+   "position": 65,
+   "doubt": "",
+   "sent": 65
+  },
+  {
    "id": "C1",
    "name": "NRML held and MIS bought a moment ago, or converted: refused, not known; 65 can go as NRML",
    "rows": [

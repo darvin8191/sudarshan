@@ -49,6 +49,8 @@ SHOWS_WITHIN_S = 150.0
 
 ORDERS_UNREAD, NOT_SIZED, CONVERTED = "orders_unread", "not_sized", "converted"
 DOUBTS = (ORDERS_UNREAD, NOT_SIZED, CONVERTED)
+#: The products an order can be sent in (rules.UPSTOX_PRODUCTS); Upstox has others (MTF, CO).
+_NAMED = frozenset(rules.UPSTOX_PRODUCTS.values())
 
 _IST = timezone(timedelta(hours=5, minutes=30), "IST")
 #: Upstox's forms of a time: "2026-10-26 09:16:03", and "26-Oct-2026 09:16:03" in its docs.
@@ -107,7 +109,7 @@ def first_look(
     shown = rules.upstox_position(rows, token, product)
     if orders is None:
         return Reading(shown, ORDERS_UNREAD)
-    held = fills.held_by_product(rows, orders, token)
+    held = fills.held_by_product(rows, _orders_once(_of(orders, token)), token)
     if held is None:
         return Reading(shown, NOT_SIZED)
     listed = {_word(row.get("product")) for row in _of(rows, token)}
@@ -116,7 +118,8 @@ def first_look(
         return Reading(left)
     if not _closes(side, left):
         return Reading(0)
-    return Reading(0, CONVERTED, {p: abs(q) for p, q in held.items() if p in listed and _closes(side, q)})  # fmt: skip
+    others = {p: abs(q) for p, q in held.items() if p in listed & _NAMED and _closes(side, q)}
+    return Reading(0, CONVERTED, others)
 
 
 def second_look(
@@ -139,6 +142,23 @@ def second_look(
         return reading
     left = _surely_left(rows, told, mine, token, product, reading.position, now)
     return Reading(left, NOT_SIZED)
+
+
+def _orders_once(orders: list[dict]) -> list[dict]:
+    """Each order once, by its id, as the row that shows the larger fill: Upstox documents one row
+    an order, and one listed twice would count its fill twice."""
+    kept: dict[object, dict] = {}
+    for at, order in enumerate(orders):
+        key = _text(order, "order_id") or at
+        before = kept.get(key)
+        if before is None or _known(order) > _known(before):
+            kept[key] = order
+    return list(kept.values())
+
+
+def _known(order: dict) -> int:
+    filled = fills._filled(order)
+    return -1 if filled is None else filled
 
 
 # -- the trade list as fills --------------------------------------------------------------------
@@ -224,7 +244,7 @@ def _surely_left(
         return 0
     closing = [
         order
-        for order in _of(orders, token)
+        for order in _orders_once(_of(orders, token))
         if _word(order.get("product")) == product
         and _closes(rules.side_of(order.get("transaction_type")), shown)
     ]

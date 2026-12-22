@@ -50,6 +50,8 @@ APP = textwrap.dedent(
             return list(BOOK["rows"])
         def live_rows(self, auth):
             return list(BOOK["rows"])
+        def live_order_rows(self, auth):
+            return []
         def instrument_token(self, symbol, exchange):
             return "NSE_FO|" + symbol
         def lot_size(self, symbol, exchange):

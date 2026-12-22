@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 import json
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -44,7 +45,8 @@ def _read(case: dict) -> tuple[witness.Reading, bool]:
 @pytest.mark.parametrize("case", CASES, ids=[case["id"] for case in CASES])
 def test_the_golden_cases(case):
     reading, asked = _read(case)
-    held = rules.held_in(case["order"]["exchange"], case["order"]["product"], reading.position)
+    order = case["order"]
+    held = rules.held_in("live", order["exchange"], order["product"], reading.position)
     assert (held, reading.doubt) == (case["position"], case["doubt"]), case["name"]
     assert asked is case["asks_trades"], case["name"]
 
@@ -122,6 +124,16 @@ def test_a_trade_on_an_order_the_list_does_not_carry_is_never_added():
                "product": "I", "transaction_type": "BUY", "filled_quantity": 65}]  # fmt: skip
     trades = [{"order_id": "X-1", "instrument_token": "T", "quantity": 65}]
     assert witness.with_trades(orders, trades, "T") == orders
+
+
+def test_the_readme_s_table_names_every_case_once():
+    text = (HERE.parent / "README.md").read_text(encoding="utf-8")
+    named = []
+    for line in text.splitlines():
+        first = line.split("|")[1].strip() if line.startswith("| ") else ""
+        named += re.findall(r"\b[ABCE]\d+\b", first)
+    # C2 is the row's other half: what the listed product holds can go
+    assert sorted([*named, "C2"]) == sorted(case["id"] for case in CASES)
 
 
 def test_the_module_is_pure():

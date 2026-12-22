@@ -11,7 +11,7 @@ import re
 
 import pytest
 
-from sudarshan.guard import band, flag, rules, size, words
+from sudarshan.guard import band, flag, rules, size, witness, words
 
 POSITION = ("NFO", "NIFTY27OCT2625900CE", "MIS")
 SINCE = "10:42"
@@ -54,11 +54,33 @@ def every_sentence() -> list[str]:
             words.order_not_found(pipe, SINCE),
             words.order_not_found(pipe, None, locked=(-4125.5, 4000.0)),
         ]
+    out += doubt_sentences()
     out += kill_switch_sentences()
     out += daily_sentences()
     out += band_sentences()
     out += size_sentences()
     out += burst_sentences()
+    return out
+
+
+def doubt_sentences() -> list[str]:
+    """An order Upstox's lists leave in doubt (witness.py), under each thing that refuses it."""
+    out = []
+    refusing = [{"since": SINCE}, {"since": ""}, {"since": None}, {"since": "", "paused": "live"},
+                {"since": "", "locked": (-4125.5, 4000.0)}]  # fmt: skip
+    for why in refusing:
+        since, more = why["since"], {k: v for k, v in why.items() if k != "since"}
+        for doubt in witness.DOUBTS:
+            for elsewhere in ({}, {"NRML": 65}, {"NRML": 65, "CNC": 30}):
+                for change in (False, True):
+                    out.append(
+                        words.not_known_exit(
+                            POSITION, since, doubt, change=change, side=rules.SELL,
+                            elsewhere=elsewhere, **more,
+                        )
+                    )  # fmt: skip
+        cut = {"locked": more.get("locked"), "unread": more.get("paused"), "since": since}
+        out.append(words.reversal_cut(POSITION, rules.SELL, 65, 65, sure=False, **cut))
     return out
 
 

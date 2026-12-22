@@ -44,6 +44,8 @@ class Book:
         self.orders: dict[str, readers.Working] = {}
         self.statuses: dict[str, str] = {}  # order id -> status, as the order book shows it
         self.order_rows: list[dict] = []  # Upstox's raw order book, which corrects the rows
+        # Its trades for the day, the second witness (witness.py); None: they cannot be read.
+        self.trade_rows: list[dict] | None = None
         self.gtts: dict[str, readers.Gtt] = {}
         self.calls: list[str] = []
         self.fail: set[str] = set()
@@ -79,6 +81,12 @@ class Book:
     def live_order_rows(self, auth):
         self._read("order_rows")
         return list(self.order_rows)
+
+    def live_trade_rows(self, auth):
+        self._read("trade_rows")
+        if self.trade_rows is None:
+            raise readers.Unreadable("trade_rows")
+        return list(self.trade_rows)
 
     def live_order_statuses(self, auth):
         self._read("statuses")

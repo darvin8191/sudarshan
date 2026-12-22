@@ -5,7 +5,8 @@ into a flat position (``order_api.get_open_position`` answers "0" on an exceptio
 
 - positions: ``_get_cached_positions``, the 1 s cache the smart orders share, whose read raises
   ``PositionReadError`` when Upstox's answer is not a success (utils/position_read.py);
-- working orders: ``get_order_book``; GTTs: ``gtt_api.get_gtt_book``.
+- working orders: ``get_order_book``; GTTs: ``gtt_api.get_gtt_book``;
+- the day's trades: ``get_trade_book``, only when the first two leave a doubt (witness.py).
 
 Any failure raises ``Unreadable``. The broker module is imported when it is first read, because it
 imports the gate.
@@ -132,6 +133,22 @@ def live_order_rows(auth: str) -> list:
     if not isinstance(book, dict) or book.get("status") != "success":
         raise Unreadable("the orders answer is not a success")
     return [row for row in book.get("data") or [] if isinstance(row, dict)]
+
+
+def live_trade_rows(auth: str) -> list:
+    """Upstox's raw trades for the day, one per execution, read once and cut off after
+    ``READ_LIMIT_S``: the second witness of what is held (witness.py)."""
+    try:
+        with _limited():
+            book = _upstox().get_trade_book(auth)
+    except Exception as exc:  # a refused read (gthread) or a failed one
+        raise Unreadable(f"trades: {type(exc).__name__}") from exc
+    if not isinstance(book, dict) or book.get("status") != "success":
+        raise Unreadable("the trades answer is not a success")
+    data = book.get("data")
+    if data is not None and not isinstance(data, list):
+        raise Unreadable("the trades answer carries no list")
+    return [row for row in data or [] if isinstance(row, dict)]
 
 
 def live_working_order(auth: str, order_id: object) -> Working | None:
