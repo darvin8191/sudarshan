@@ -1021,6 +1021,20 @@ positions and fills, and the risk guard all apply as they do to an order you pla
   the close, so the first alert of a later day says so and picks today's contract. Until that
   alert the Automation page and `/auto` say the position was closed at the session's end; they
   never show it as held.
+- **Nothing is sent while the exchange is closed** (C6), a holiday, a weekend or the hours outside
+  its session: NSE and BSE cash to 15:30, NSE and BSE F&O to 15:45 (15:40 before 7 Dec 2026), and a
+  special session such as Muhurat in its own window. The hours are OpenAlgo's market calendar, so
+  a time you change there counts here too. At 09:15:00 the exchange is open, at the closing
+  second it is not, whatever the alert's own time says.
+  - An alert that would open, add or turn is refused, with its sentence in the log. The first of
+    each closed time is told on Telegram, the rest are only in the log, and none counts towards
+    the day's most alerts.
+  - **An exit alert is not sent either, and it is never sent later by itself.** It is told on
+    Telegram each time the chart and the position part, and the strategy's card says what is
+    still held and that you have to close it, until an alert is applied or the position is gone.
+    An intraday position is squared off before the close, so there the sentence says to check
+    Positions.
+  - If the calendar cannot be read, an entry is refused with that reason and an exit goes.
 - **Sandbox or Live is the strategy's own**, never the app's mode or its order mode. Stopped or
   Active is one switch per strategy; `/auto` on Telegram shows and moves it.
 - **An alert's own time is never trusted more than 5 s ahead of the server's clock.** New link,
@@ -1069,10 +1083,11 @@ The alert log keeps 90 days, and at most 20,000 lines per strategy. Older lines 
 you open the Automation page.
 
 What it does not do: sell options, limit orders, rolling a held position to the next contract,
-replaying a missed alert, checking market hours, or noticing an order that the exchange rejects
-after Upstox accepted it ("sent" means the order was placed, not that it filled: the order alert
-tells you the rest). While a strategy holds a position, your own trades in the same contract and
-product are part of that position: its next alert will "correct" a manual trade there.
+replaying a missed alert, sending an alert of a closed market when it opens, or noticing an order
+that the exchange rejects after Upstox accepted it ("sent" means the order was placed, not that it
+filled: the order alert tells you the rest). While a strategy holds a position, your own trades in
+the same contract and product are part of that position: its next alert will "correct" a manual
+trade there.
 
 ## Protect: one sell order on a holding (M5.6)
 

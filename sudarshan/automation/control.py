@@ -89,6 +89,7 @@ _DAY_ENDED = {
     "held_side": None,
     "held_since_ms": None,
     "last_target": 0,
+    **rules.NOTHING_UNSENT,
 }
 
 
@@ -107,6 +108,18 @@ def held_today(strategy: m.Strategy, state: m.State, now_ms: int) -> tuple[m.Sta
     yesterday = symbols.india_date((state.held_since_ms or 0) + 86_400_000) == today
     note = words.day_closed(state.held_symbol, yesterday)
     return replace(state, **_DAY_ENDED), note
+
+
+def unsent_note(strategy: m.Strategy, state: m.State, now_ms: int) -> str | None:
+    """What the owner still has to do for an alert that came while the market was closed: said
+    while the position it did not close, or turn, is still held. ``None`` when there is none."""
+    points = rules.held_points(strategy, state)
+    if points == 0 or state.unsent_target is None or state.unsent_target == points:
+        return None
+    return words.unsent(
+        strategy.name, state.unsent_target, state.unsent_ms or now_ms, now_ms,
+        state.held_symbol or "", state.held_side or m.LONG, intraday=strategy.product == "MIS",
+    )  # fmt: skip
 
 
 def _state_today(strategy: m.Strategy, state: m.State, desk: Desk, store) -> m.State:
@@ -328,11 +341,13 @@ def view(
         sandbox_run=store.sandbox_run(strategy.id),
         quiet_days=quiet,
         held_book=None,
+        unsent_note=unsent_note(strategy, state, now_ms),
     )
     if book is not None and state.held_symbol and state.held_exchange:
-        out["held_book"] = book(
-            strategy.mode, state.held_exchange, state.held_symbol, strategy.product
-        )
+        row = book(strategy.mode, state.held_exchange, state.held_symbol, strategy.product)
+        out["held_book"] = row
+        if row is not None and row["quantity"] == 0:
+            out["unsent_note"] = None  # closed since, by hand: nothing is left to do
     return out
 
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 
+from . import hours
 from . import model as m
 
 _MONTHS = {
@@ -95,6 +96,141 @@ def trades(strategy: m.Strategy) -> str:
         if strategy.kind == m.SAME and strategy.chart:
             what = strategy.chart.split(":", 1)[1]
     return f"{what} · {product_name(strategy.product)} · {size}"
+
+
+# ---- the market's hours (hours.py) ---------------------------------------------------------------
+
+#: Each exchange as the dashboard's market hours name it.
+EXCHANGES = {
+    "NSE": "NSE cash",
+    "BSE": "BSE cash",
+    "NFO": "NSE F&O",
+    "BFO": "BSE F&O",
+    "MCX": "MCX",
+}
+
+
+def moment(at_ms: int, now_ms: int) -> str:
+    """A moment as a trader says it: ``09:15`` today, ``09:15 on Thu 24 Dec`` on another day."""
+    at = hours.india(at_ms)
+    if at.date() == hours.india(now_ms).date():
+        return f"{at:%H:%M}"
+    return f"{at:%H:%M} on {at:%a} {at.day} {at:%b}"
+
+
+def shut(session: hours.Session) -> str:
+    """Why the exchange is closed and when it opens: ``NSE F&O closed at 15:45 and opens at 09:15
+    on Thu 24 Dec``."""
+    who = EXCHANGES.get(session.exchange, session.exchange)
+    then = ""
+    if session.next_open_ms is not None:
+        then = f"opens at {moment(session.next_open_ms, session.at_ms)}"
+    if session.ended:
+        why = f"closed at {moment(session.closes_ms, session.at_ms)}"
+    elif session.opens_ms is not None:  # before today's open
+        return f"{who} {then}"
+    else:
+        day = _plain(session.holiday) or f"{hours.india(session.at_ms):%A}"
+        why = f"is closed today ({day})"
+    return f"{who} {why} and {then}" if then else f"{who} {why}"
+
+
+def market_closed(name: str, target: int, session: hours.Session, fired_s: int,
+                  symbol: str | None = None, side_: str | None = None, points: int = 0,
+                  intraday: bool = False, scaled: bool = False) -> str:  # fmt: skip
+    """An alert that came while its exchange was closed. Nothing was sent, and nothing is sent
+    later: what the owner has to do himself is said.
+
+    ``symbol`` and ``side_`` are what the strategy holds (none: nothing); ``points`` is the way that
+    position points on the chart (+1 long, -1 short; an option strategy's put is short)."""
+    came = f"{'an' if target == 0 else 'a'} {_what(target)} alert"
+    if session.ended and session.opens_ms <= fired_s * 1000 < session.closes_ms:
+        # Fired inside the session and here after it: the two times say how close it was.
+        came += (
+            f" fired at {clock(fired_s)} came at {clock(session.at_ms // 1000)}, after the close,"
+        )
+    else:
+        came += " came while the market was closed"
+    first, when = f"{name}: {came} and was not sent.", f"{shut(session)}."
+    then = "then" if session.next_open_ms is not None else "when it opens"
+    if symbol is None:
+        return f"{first} {when} Enter by hand {then} if you still want it."
+    held = contract_name(symbol)
+    if points == (target > 0) - (target < 0):
+        more = (
+            f" The chart's size may have changed: check it in Positions {then}." if scaled else ""
+        )  # with a fixed size the position is already what the chart says
+        return f"{first} {when} {name} already holds {side_} {held}.{more}"
+    if intraday and session.ended:
+        return (
+            f"{first} {when} {held} was intraday, and intraday positions are closed before the "
+            "session ends. Check Positions: if it is still open, close it there."
+        )
+    if target == 0:
+        return (
+            f"{first} {name} still holds {side_} {held}. {when} Close it yourself in Positions "
+            f"{then}: SUDARSHAN does not send this exit later."
+        )
+    return (
+        f"{first} The chart says {side(target)} and {name} still holds {side_} {held}. {when} Set "
+        f"the position by hand {then}: SUDARSHAN does not send this alert later."
+    )
+
+
+def later_ones() -> str:
+    """Said on Telegram with the first entry refused while the market is closed."""
+    return "Other entry alerts until it opens are only in the Log."
+
+
+def hours_unread(
+    name: str, target: int, symbol: str | None = None, side_: str | None = None
+) -> str:
+    """The market's hours could not be read: an order that opens, adds or reverses is not sent on
+    a guess. An exit is: a closed market refuses it, and that is said."""
+    said = (
+        f"{name}: the market's hours could not be read, so its {_what(target)} alert was not sent."
+    )
+    if symbol is None:
+        return f"{said} Enter by hand if the market is open and you still want it."
+    return (
+        f"{said} {name} still holds {side_} {contract_name(symbol)}. Set the position by hand if "
+        "the market is open."
+    )
+
+
+def not_now(session: hours.Session) -> str:
+    """The Check sheet's line while the exchange is closed. What the pasted alert would do is
+    said as in market hours."""
+    return f"{shut(session)}. An alert that comes before that is not sent."
+
+
+def unsent(name: str, target: int, at_ms: int, now_ms: int, symbol: str, side_: str,
+           intraday: bool = False) -> str:  # fmt: skip
+    """The card's line while a position stands that the chart no longer has."""
+    what = f"{'An' if target == 0 else 'A'} {_what(target)} alert"
+    first = f"{what} came at {moment(at_ms, now_ms)} while the market was closed and was not sent."
+    held = contract_name(symbol)
+    if intraday:
+        return (
+            f"{first} {held} was intraday, and intraday positions are closed before the session "
+            "ends. If it is still open, close it in Positions."
+        )
+    do = "Close it yourself in Positions" if target == 0 else "Set it by hand in Positions"
+    return f"{first} {name} still holds {side_} {held}. {do}."
+
+
+def unsent_short(target: int) -> str:
+    """The same, in ``/auto``'s one line for a strategy."""
+    article = "an" if target == 0 else "a"
+    return (
+        f"{article} {_what(target)} alert came while the market was closed and was not sent: "
+        "check Positions"
+    )
+
+
+def _plain(text: str) -> str:
+    """The calendar's own name for a day, as one short line."""
+    return " ".join(re.sub(r"[^\w ,.'()/&-]|_", " ", str(text or "")).split())[:60]
 
 
 # ---- one alert's verdict ------------------------------------------------------------------------

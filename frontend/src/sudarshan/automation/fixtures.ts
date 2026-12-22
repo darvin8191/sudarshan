@@ -60,6 +60,7 @@ export function strategy(over: Partial<Strategy> = {}): Strategy {
     alerts_today: 0,
     last_alert: null,
     sandbox_run: { alerts: 0, sessions: 0, sent: 0, refused: 0 },
+    unsent_note: null,
     quiet_days: 0,
     held_book: null,
     ...over,

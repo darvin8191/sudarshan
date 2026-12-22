@@ -118,6 +118,25 @@ def test_a_populated_file_forced_back_is_completed_and_keeps_its_rows(tmp_path):
     assert "Up to date. Nothing to do." in _run(path, "--status").stdout
 
 
+def test_a_file_of_v0_25_gains_the_closed_market_columns_and_keeps_its_state(tmp_path):
+    """Schema 1 to 2 (C6): three columns of ``auto_state``, null for a strategy that has had no
+    alert while the market was closed."""
+    path = tmp_path / "sudarshan_automation.db"
+    _populated(path)
+    added = ("unsent_target", "unsent_ms", "told_closed_ms")
+    with closing(sqlite3.connect(path)) as db, db:
+        for column in added:
+            db.execute(f"ALTER TABLE auto_state DROP COLUMN {column}")
+    told = _run(path, "--status").stdout.replace(" ", "")
+    assert all(f"auto_state.{column}MISSING" in told for column in added)
+    done = _run(path)
+    assert done.returncode == 0, done.stdout + done.stderr
+    with closing(sqlite3.connect(path)) as db, db:
+        row = "SELECT last_target, alerts_today, unsent_target, unsent_ms, told_closed_ms FROM auto_state"
+        assert db.execute(row).fetchall() == [(1, 7, None, None, None)]
+    assert "Up to date. Nothing to do." in _run(path, "--status").stdout
+
+
 def test_a_partial_file_from_an_interrupted_run_is_completed(tmp_path):
     path = tmp_path / "sudarshan_automation.db"
     _populated(path)

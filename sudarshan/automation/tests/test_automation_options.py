@@ -253,7 +253,10 @@ def test_s12_an_expiry_day_from_the_morning_to_the_day_after(store, desk):
         "OPT: NIFTY 17 Nov 25000 CE stops trading at 15:40. Too close for a new position. "
         "Nothing was sent."
     )
-    desk.clock = at("2026-11-17 15:41:00")  # after the stop: next week's contract
+    desk.clock = at("2026-11-17 15:41:00")  # after the stop F&O is closed too (until 6 Dec 2026)
+    got = send(store, desk, token, "long")
+    assert got.verdict == "market_closed" and len(desk.placed) == 4
+    desk.clock = at("2026-11-18 09:15:00")  # the day after: next week's contract
     got = send(store, desk, token, "long")
     assert got.verdict == "sent" and orders(desk)[-1] == ("NIFTY24NOV2625000CE", "BUY", "65")
     assert "expires today" not in got.sentence
@@ -381,11 +384,19 @@ def test_m3_a_flat_alert_the_next_day_says_so_and_sends_nothing(store, desk):
 
 
 def test_m3_the_same_day_keeps_the_note_whatever_the_hour(store, desk):
-    """Until the date changes the note stays: a flat alert at 15:29 still exits the held one."""
+    """Until the date changes the note stays: a flat alert in the session's last seconds still
+    exits the held one, and one after the close finds the note and says what became of it."""
     desk.clock = at(WED)
     strategy, token = make(store)
     send(store, desk, token, "long")
-    desk.clock = at("2026-11-18 23:59:58")
+    desk.clock = at("2026-11-18 23:59:56")
+    late = send(store, desk, token, "flat")
+    assert late.verdict == "market_closed" and len(desk.placed) == 1
+    assert (
+        "was intraday, and intraday positions are closed before the session ends" in late.sentence
+    )
+    assert store.state(strategy.id).held_symbol == YESTERDAY  # the date has not changed
+    desk.clock = at("2026-11-18 15:39:58")
     assert send(store, desk, token, "flat").verdict == "sent"
     assert orders(desk) == [(YESTERDAY, "BUY", "65"), (YESTERDAY, "SELL", "0")]
 

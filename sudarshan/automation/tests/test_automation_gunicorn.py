@@ -523,12 +523,17 @@ def test_five_hundred_alerts_leave_no_descriptor_behind(worker, tmp_path):
 
 #: The moments the wall clock used to turn these tests red on, and what a "long" alert of the
 #: file's own strategy (NIFTY future, month rule, intraday, no entry in a contract's last 15
-#: minutes) does at each. The list holds 24 Nov 2026, 29 Dec 2026 and 25 Jan 2027.
+#: minutes) does at each. The list holds 24 Nov 2026, 29 Dec 2026 and 25 Jan 2027. C6 adds the
+#: session's own edges: an alert outside it is refused.
 BOUNDARIES = [
     ("2026-11-16 10:15:02", "sent", "NIFTY24NOV26FUT"),  # NOW, the base every other test uses
     ("2026-11-24 15:14:00", "sent", "NIFTY24NOV26FUT"),  # expiry day, before the last 15 minutes
     ("2026-11-24 15:30:00", "not_mapped", None),  # too close to the November stop
-    ("2026-11-24 15:41:00", "sent", "NIFTY29DEC26FUT"),  # after it: the December contract
+    ("2026-11-24 15:41:00", "market_closed", None),  # F&O closed at 15:40 until 6 Dec 2026
+    ("2026-11-25 09:14:50", "market_closed", None),  # before the next day's open
+    ("2026-11-25 09:15:00", "sent", "NIFTY29DEC26FUT"),  # at it: the December contract
+    ("2026-12-07 15:44:00", "sent", "NIFTY29DEC26FUT"),  # F&O to 15:45 from 7 Dec 2026
+    ("2026-12-07 15:45:00", "market_closed", None),
     ("2026-12-29 15:20:00", "not_mapped", None),  # too close to the December stop
     ("2027-01-25 15:14:00", "sent", "NIFTY25JAN27FUT"),
     ("2027-01-25 15:20:00", "not_mapped", None),  # too close to the last contract's stop

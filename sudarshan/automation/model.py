@@ -40,6 +40,7 @@ VERDICTS = (
     "not_confirmed",
     "bad_message",
     "claimed",
+    "market_closed",
 )
 #: The verdicts after which an order went or may have gone: only these move the state on.
 MOVED = frozenset({"sent", "no_action", "not_confirmed"})
@@ -97,6 +98,12 @@ class State:
     day: str | None = None  # YYYY-MM-DD in India, the day alerts_today counts
     alerts_today: int = 0
     told_stopped_day: str | None = None
+    #: The newest alert not sent because its exchange was closed: where it pointed (+1, 0, -1) and
+    #: when it came. Both null once an alert is applied, or the position it was about is gone.
+    unsent_target: int | None = None
+    unsent_ms: int | None = None
+    #: The next open named in the last notice about a closed market: one notice for one closed time.
+    told_closed_ms: int | None = None
     version: int = 1
 
     def alerts_on(self, day: str) -> int:

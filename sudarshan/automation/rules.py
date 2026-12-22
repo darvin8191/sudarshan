@@ -19,8 +19,9 @@ The rules, in order:
 5. late          older than the strategy's window, or dated more than 5 s ahead of this server: a
                  target that opens, adds or reverses is refused; a flat target goes on.
 6. chain         the alert says where the strategy was before it, and that differs from what was
-                 last applied: a fresh alert waits for its sibling; if none comes it is applied
-                 and the gap is said.
+                 last applied (and from the last alert refused because the market was closed, which
+                 the owner was told of): a fresh alert waits for its sibling; if none comes it is
+                 applied and the gap is said.
 
 Before any of them the direction filter reads a target the strategy does not trade as flat (a
 long-only strategy reads short as flat), so an exit is never refused as an entry.
@@ -39,6 +40,8 @@ FUTURE_SLACK_S = 5
 QUIET_DAYS = 3
 CHAIN_WAIT_S = 1.5
 CHAIN_STEP_S = 0.1
+#: The state's values once no refused alert stands against what the strategy holds.
+NOTHING_UNSENT: dict[str, object] = {"unsent_target": None, "unsent_ms": None}
 
 
 @dataclass(frozen=True)
@@ -97,7 +100,7 @@ def decide(
     if late and target != 0:
         return Decision("late", target, late_s=age)
     before = alert.before_target
-    gap = before is not None and before != state.last_target
+    gap = before is not None and before not in (state.last_target, state.unsent_target)
     if gap and not late and not waited:
         return Decision(None, target, wait=True)
     # A sibling fired in the same second was applied just before this one: TradingView does not
@@ -110,6 +113,27 @@ def decide(
         gap=said_gap,
         capped_now=capped and strategy.state == m.ACTIVE,
     )
+
+
+def held_points(strategy: m.Strategy, state: m.State) -> int:
+    """The way what the strategy holds points on its chart: +1, -1, or 0 for nothing held. An
+    option strategy only buys, so its put is held long and points short."""
+    if not state.held_symbol:
+        return 0
+    if strategy.kind == m.OPTION:
+        return -1 if state.held_symbol.endswith("PE") else 1
+    return -1 if state.held_side == m.SHORT else 1
+
+
+def moments(alert: m.Alert, now_ms: int) -> tuple[int, ...]:
+    """The moments an alert's exchange may be open at: the server's clock, and the alert's own
+    second when that is up to ``FUTURE_SLACK_S`` ahead of it. TradingView's clock may run a little
+    ahead: an alert of the day's first tick, fired at 09:15:00, is not before the open because
+    this server still says 09:14:59."""
+    fired_ms = alert.fired_s * 1000
+    if now_ms < fired_ms <= now_ms + FUTURE_SLACK_S * 1000:
+        return now_ms, fired_ms
+    return (now_ms,)
 
 
 #: Why an order goes nowhere although the alert itself was in order.
@@ -230,7 +254,11 @@ def state_after(
     """
     if verdict not in m.MOVED:
         return {}
-    values: dict[str, object] = {"last_target": target, "last_fired_s": mark_of(alert, now_ms)}
+    values: dict[str, object] = {
+        "last_target": target,
+        "last_fired_s": mark_of(alert, now_ms),
+        **NOTHING_UNSENT,
+    }
     if target == 0:
         if verdict != NOT_CONFIRMED:
             values.update(held_exchange=None, held_symbol=None, held_side=None, held_since_ms=None)
@@ -289,6 +317,7 @@ def state_settled(
             "held_symbol": books.named[1],
             "held_side": side,
             "held_since_ms": state.held_since_ms if same else now_ms,
+            **NOTHING_UNSENT,
         }
     if books.held and held_qty != 0:
         return {
@@ -306,6 +335,7 @@ def state_settled(
         "held_symbol": None,
         "held_side": None,
         "held_since_ms": None,
+        **NOTHING_UNSENT,
     }
 
 

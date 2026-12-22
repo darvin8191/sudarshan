@@ -18,6 +18,8 @@ from typing import Any
 
 from utils.logging import get_logger
 
+from . import hours
+
 logger = get_logger(__name__)
 
 SENDERS_ENV = "SUDARSHAN_AUTOMATION_SENDERS"
@@ -185,6 +187,30 @@ class Desk:
         from sudarshan.watchlists import sessions
 
         return sessions.closes(dates, exchange)
+
+    def session(self, exchange: str, at_ms: int) -> hours.Session:
+        """Whether an exchange trades at a moment, by OpenAlgo's market calendar: the hours the
+        sandbox, the risk guard and the charts read, holidays and special sessions included. A
+        calendar that cannot be read is said so (``is_open`` None), never taken as closed."""
+        from database import market_calendar_db as calendar
+
+        def window_on(day):
+            found = calendar.get_effective_session_window(day, exchange)
+            return (int(found["start_ms"]), int(found["end_ms"])) if found else None
+
+        def holiday_on(day):
+            for row in calendar.get_holidays_by_year(day.year):
+                if row["date"] == day.isoformat() and row["holiday_type"] == "TRADING_HOLIDAY":
+                    return str(row.get("description") or "a holiday")
+            return None
+
+        try:
+            return hours.session_at(exchange, at_ms, window_on, holiday_on)
+        except Exception:
+            logger.exception("Automation: the market calendar could not be read")
+            return hours.Session(exchange, None, at_ms)
+        finally:
+            calendar.db_session.remove()
 
     def freeze_qty(self, underlying: str, exchange: str) -> int:
         from database.qty_freeze_db import get_freeze_qty

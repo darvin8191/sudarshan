@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from sudarshan.automation import flag, payload, rules, words
+from sudarshan.automation import flag, hours, payload, rules, words
 from sudarshan.automation import model as m
 
 HERE = Path(__file__).parent
@@ -193,6 +193,7 @@ def test_the_state_after_an_order():
     assert entry == {
         "last_target": 1, "last_fired_s": 500, "held_exchange": "NFO",
         "held_symbol": "NIFTY24NOV26FUT", "held_side": "long", "held_since_ms": AT,
+        "unsent_target": None, "unsent_ms": None,
     }  # fmt: skip
     maybe = rules.state_after("not_confirmed", False, -1, ALERT, "NFO", "X", AT)
     assert maybe["held_side"] == "short"  # an entry that may have gone is held
@@ -204,7 +205,7 @@ def test_the_state_after_an_order():
     assert rules.state_after("no_action", True, 0, ALERT, "NFO", "X", AT)["held_symbol"] is None
     # an exit that is not confirmed keeps the held contract
     assert rules.state_after("not_confirmed", False, 0, ALERT, "NFO", "X", AT) == {
-        "last_target": 0, "last_fired_s": 500,
+        "last_target": 0, "last_fired_s": 500, "unsent_target": None, "unsent_ms": None,
     }  # fmt: skip
 
 
@@ -242,8 +243,19 @@ SAMPLES = {
     "wanted": "NIFTY29DEC26FUT", "confirmed": False, "state": "active", "surface": "the app",
     "mode": "live", "other": "Second", "side_": "long", "epoch_s": 1794804302, "seconds": 130,
     "product": "MIS", "strategy": m.Strategy(id=1, name="ORB", underlying="NIFTY"), "option": False,
-    "days": 2, "yesterday": True,
+    "days": 2, "yesterday": True, "at_ms": 1794804302000, "now_ms": 1794890702000, "points": 1,
+    "intraday": False, "scaled": False, "session": None,
 }  # fmt: skip
+#: Each way an exchange is closed: over for the day, not begun, a holiday, a weekend, and with no
+#: session in sight.
+DAY = 1794973500000  # Wed 18 Nov 2026, 09:15 in India
+SHUT = [
+    hours.Session("NFO", False, DAY + 24_000_000, DAY, DAY + 23_100_000, DAY + 86_400_000),
+    hours.Session("BFO", False, DAY - 60_000, DAY, DAY + 23_100_000, DAY),
+    hours.Session("NSE", False, DAY, next_open_ms=DAY + 86_400_000, holiday="Diwali {x} <Laxmi>"),
+    hours.Session("MCX", False, DAY + 3 * 86_400_000, next_open_ms=DAY + 5 * 86_400_000),
+    hours.Session("BSE", False, DAY + 3 * 86_400_000),
+]
 REASONS = {
     "bad_message": [*payload.REASONS],
     "not_mapped": ["unknown", "no_chart", "not_listed", "no_expiry", "master", "commodity", "index", "unchecked"],
@@ -271,6 +283,14 @@ def _sentences():
             variants = [{**v, "late_s": s} for v in variants for s in (130, -12, 4000)]
         if "mode" in params:
             variants = [{**v, "mode": s} for v in variants for s in m.MODES]
+        if "session" in params:
+            variants = [{**v, "session": s} for v in variants for s in SHUT]
+        if "points" in params:
+            variants = [{**v, "points": p} for v in variants for p in (1, -1)]
+            variants += [{**v, "symbol": None, "side_": None, "points": 0} for v in variants]
+        for flag_ in ("intraday", "scaled"):
+            if flag_ in params:
+                variants = [{**v, flag_: on} for v in variants for on in (True, False)]
         for kwargs in variants:
             yield name, kwargs, fn(**kwargs)
     for key, value in vars(words).items():

@@ -13,8 +13,11 @@ from __future__ import annotations
 import json
 import threading
 import time
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 from typing import Any
+
+from sudarshan import regimes
+from sudarshan.automation import hours
 
 IST = timezone(timedelta(hours=5, minutes=30))
 TV = "52.89.214.238"
@@ -73,6 +76,9 @@ class FakeDesk:
         self.freeze = {"NIFTY": 1800, "BANKNIFTY": 600}
         self.loaded = True
         self.holidays: set[str] = set()
+        #: a day's own hours by (ISO date, exchange): ("14:20", "15:40"), or None for closed
+        self.special: dict[tuple[str, str], tuple[str, str] | None] = {}
+        self.calendar_unread = False
         self.analyze_app = False
         self.guard = "sandbox"
         self.key: str | None = API_KEY
@@ -134,6 +140,29 @@ class FakeDesk:
 
     def closes(self, dates, exchange) -> dict[str, int]:
         return {}
+
+    def session(self, exchange: str, at_ms: int) -> hours.Session:
+        """OpenAlgo's calendar, stood in for: the regime's hours on every weekday that is not one
+        of the test's holidays, and the hours a test gives a day of its own."""
+
+        def window_on(day: date):
+            own = self.special.get((day.isoformat(), exchange), ())
+            if own is None or (own == () and not self.trading_day(day)):
+                return None
+            if own:
+                spans = [int(text[:2]) * 60 + int(text[3:]) for text in own]
+            else:
+                regime = regimes.regime_on(day)
+                spans = regime.fo if exchange in ("NFO", "BFO") else regime.cash
+            midnight = int(datetime(day.year, day.month, day.day, tzinfo=IST).timestamp())
+            return tuple((midnight + minute * 60) * 1000 for minute in spans)
+
+        def holiday_on(day: date):
+            return "Test holiday" if day.isoformat() in self.holidays else None
+
+        if self.calendar_unread:
+            return hours.Session(exchange, None, at_ms)
+        return hours.session_at(exchange, at_ms, window_on, holiday_on)
 
     def freeze_qty(self, underlying: str, exchange: str) -> int:
         return self.freeze.get(underlying, 0)

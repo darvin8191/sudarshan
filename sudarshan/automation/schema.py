@@ -1,4 +1,7 @@
-"""The automation database's tables, in ``db/sudarshan_automation.db`` (M12.1), schema 1.
+"""The automation database's tables, in ``db/sudarshan_automation.db`` (M12.1), schema 2.
+
+Schema 2 (v0.26.0) adds what the market's hours need to ``auto_state``: ``unsent_target``,
+``unsent_ms`` and ``told_closed_ms``, all null until an alert comes while its exchange is closed.
 
 A file of its own, so no upstream table changes and a rebase never meets it, and in ``db/`` so the
 deploy's backup loop copies it with OpenAlgo's databases. ``SUDARSHAN_AUTOMATION_DB`` points
@@ -42,7 +45,7 @@ from sqlalchemy.schema import CreateColumn, CreateIndex, CreateTable
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DB_FILENAME = "sudarshan_automation.db"
 PATH_ENV = "SUDARSHAN_AUTOMATION_DB"
-SCHEMA = 1
+SCHEMA = 2
 
 Base = declarative_base()
 
@@ -114,6 +117,9 @@ class StateRow(Base):
     day = Column(String(10))
     alerts_today = Column(Integer, nullable=False, server_default="0")
     told_stopped_day = Column(String(10))
+    unsent_target = Column(Integer)
+    unsent_ms = Column(BigInteger)
+    told_closed_ms = Column(BigInteger)
     version = Column(Integer, nullable=False, server_default="1")
 
 

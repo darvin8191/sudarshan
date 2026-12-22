@@ -109,6 +109,9 @@ STRATEGY = {
     "alerts_today": "number",
     "last_alert": "AlertLine | null",
     "sandbox_run": "SandboxRun",
+    # what the owner has to do himself after an alert that came while the market was closed: said
+    # while the position it was about is still held, and null otherwise
+    "unsent_note": "string | null",
     # trading days gone with no alert, for an Active strategy; 0 when it is not known
     "quiet_days": "number",
     # the held contract's row in the book of the strategy's own mode (the sandbox's for a
