@@ -770,6 +770,9 @@ holds no Telegram or OpenAlgo secret and cannot be made to send anything:
 - recording is best effort, in its own subshell with its own error handling: a missing `jq`, a full
   disk or an unwritable folder costs the notice, never an install or a rollback; the file keeps its
   newest 200 lines; `--check` records nothing;
+- a line that was written stays: each one is synced to the disk before the writer goes on, and the
+  writers that share a file (the backup and the monthly restore test) take turns by a lock on it,
+  so shortening the file never loses a line another one is adding;
 - a release that fails at every timer run is recorded once per release and cause; a release that
   waits is recorded once; the facts of one run share a run id and are told in one message;
 - the owner's phone stays quiet while the market trades: from 09:15 to the F&O close (15:40;
