@@ -37,6 +37,7 @@ const SERVICES: Record<string, string> = {
   family: 'Family view',
   journal: 'Journal',
   signals: 'TRINETRA reader',
+  push: 'Phone notifications', // D13
 }
 
 /** A service with a switch of its own says which way it is (the watch's `view` fact). */
@@ -46,6 +47,8 @@ const VIEW: Record<string, string> = {
   not_set_up:
     'Answering. The TRINETRA view is switched on but not set up yet: the TRINETRA page says what is missing.',
 }
+/** D13: the same for the owner's phone notifications. */
+const PUSH_OFF = 'Phone notifications are switched off.'
 
 const UNREAD = 'Could not be read at the last look.'
 const whole = (value: string | undefined): string => (value && /^\d{1,7}$/.test(value) ? value : '')
@@ -130,6 +133,14 @@ export function lineOf(check: WatchCheck, drill: DrillResult | null = null): Lin
     const label = SERVICES[name.slice(8)]
     if (!label) return null
     const minutes = whole(facts.minutes)
+    const push = name === 'service_push' // D13
+    if (push && facts.view === 'off' && (level === 'fine' || level === 'off')) {
+      return {
+        group: 'services',
+        label,
+        detail: level === 'fine' ? `Answering. ${PUSH_OFF}` : PUSH_OFF,
+      }
+    }
     const detail = unread
       ? UNREAD
       : level === 'off'

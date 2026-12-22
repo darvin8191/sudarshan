@@ -467,6 +467,11 @@ _SERVICES = {
     "journal": ("journal", "The Journal and Reports pages are not updating."),
     # Told only while the view is switched on (the watch's rule): the page is the owner's own.
     "signals": ("TRINETRA reader", "The TRINETRA page shows no new readings."),
+    # D13: told only while phone notifications are switched on (the same rule).
+    "push": (
+        "phone notifications service",
+        "Nothing from the app shows on your phone; Telegram is not affected.",
+    ),
 }
 #: Where the owner looks (M20.8): the System page shows every check the watch makes.
 LOOK = "open the System page and have the server looked at"

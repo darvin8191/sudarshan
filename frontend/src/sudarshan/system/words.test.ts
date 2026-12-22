@@ -202,6 +202,23 @@ describe('the System page words', () => {
     expect(line('fine', { view: '<b>' })?.detail).toBe('Answering.')
   })
 
+  it('says which way phone notifications are switched, and never calls off a fault', () => {
+    const line = (level: CheckLevel, facts: Record<string, string> = {}) =>
+      lineOf(check('service_push', level, facts))
+    expect(line('fine', { view: 'off' })).toEqual({
+      group: 'services',
+      label: 'Phone notifications',
+      detail: 'Answering. Phone notifications are switched off.',
+    })
+    expect(line('fine', { view: 'on' })?.detail).toBe('Answering.')
+    expect(line('off', { view: 'off' })?.detail).toBe('Phone notifications are switched off.')
+    expect(line('off')?.detail).toBe('Not set up on this server.')
+    expect(line('failing', { service: 'push', minutes: '4', view: 'off' })?.detail).toBe(
+      'Not answering for 4 minutes. The server restarts it by itself.'
+    )
+    expect(line('unread', { view: 'off' })?.detail).toBe('Could not be read at the last look.')
+  })
+
   it('says a time in India, with the day when it is not today', () => {
     const now = Date.UTC(2026, 10, 16, 5, 30) // 11:00 in India
     expect(whenOf(Date.UTC(2026, 10, 16, 5, 12) / 1000, now)).toBe('10:42')
