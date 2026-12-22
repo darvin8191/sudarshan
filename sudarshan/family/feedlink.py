@@ -4,7 +4,7 @@
                                                keys (frame 0 compared whole: ZMQ matches by prefix)
                     HTTP    127.0.0.1:5580  <- PUT/DELETE /claims/sudarshan-family with the family's
                                                own token (/etc/sudarshan-family/feed-token), GET
-                                               /health, GET /snapshot (both open)
+                                               /health (open), GET /snapshot (the same token)
 
 No Upstox socket of its own: the feed holds the one socket for the ring, and this service claims
 only what viewer screens follow, in ``ltpc``:
