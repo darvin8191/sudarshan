@@ -94,6 +94,10 @@ AT_ONCE = FAILURES | FAMILY_AT_ONCE | {"watch_failing", "watch_new"}
 #: market hours, and its return are told at once (a market reading the owner may be acting on); a
 #: newer format waits for the close.
 AT_ONCE = AT_ONCE | {"signals_quiet", "signals_stale", "signals_back"}
+#: A change made from the Features page (src switches, D25) is told at once at any hour: it may not
+#: have been the owner who made it.
+SWITCH_KINDS = ("switch_done", "switch_put_back", "switch_failed", "switch_odd")
+AT_ONCE = AT_ONCE | frozenset(SWITCH_KINDS)
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 UNIT = re.compile(r"sudarshan-[a-z0-9-]+\.(?:service|timer)")
 #: The order the facts of one run are told in.
@@ -124,6 +128,7 @@ KIND_ORDER = (
     "signals_stale",
     "signals_back",
     "signals_format",
+    *SWITCH_KINDS,
 )
 
 #: Why an install was undone, in the owner's words (the cause only; ``rolled_back`` adds the rest).
@@ -849,6 +854,14 @@ def _signals(event: Event, now: datetime) -> list[str]:
     }.get(event.kind, [])
 
 
+def _switches(event: Event, now: datetime) -> list[str]:
+    """A change from the Features page, in the page's own words (sudarshan/switches/words.py, D25)."""
+    from sudarshan.switches import words as switch_words
+
+    said = (event.fact("switch"), event.fact("to"), event.fact("why"))
+    return switch_words.notice(event.kind, *said, _when(event.at, now))
+
+
 def _at_once(event: Event) -> bool:
     """Whether a notice goes out in market hours too."""
     if event.kind == "watch_fine":
@@ -878,6 +891,7 @@ _FAMILY_WORDS = {
     "signals_stale": _signals,
     "signals_back": _signals,
     "signals_format": _signals,
+    **dict.fromkeys(SWITCH_KINDS, _switches),
 }
 
 

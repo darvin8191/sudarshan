@@ -53,13 +53,15 @@ OFF, ON = "off", "on"
 class Switch:
     """One feature the page may turn on and off. Every one of them ships off in the code."""
 
-    key: str  # the setting's name
-    files: tuple[str, ...]  # the settings files it is written in (FILES)
-    units: tuple[
-        str, ...
-    ]  # the services that read it at their start, restarted in this order (UNITS)
-    proof: tuple[str, str] | None = None  # a service, and the field of its /health that says it
-    needs: tuple[str, ...] = ()  # what must be there before it is turned on (Host.missing)
+    #: The setting's name, and the settings files it is written in (FILES).
+    key: str
+    files: tuple[str, ...]
+    #: The services that read it at their start, restarted in this order (UNITS).
+    units: tuple[str, ...]
+    #: A service, and the field of its /health that says the state.
+    proof: tuple[str, str] | None = None
+    #: What must be there before it is turned on (Host.missing).
+    needs: tuple[str, ...] = ()
 
 
 #: Only what reads or tells. Never anything that can send, change or cancel an order, that changes a

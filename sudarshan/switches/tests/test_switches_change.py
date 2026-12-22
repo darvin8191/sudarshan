@@ -21,11 +21,6 @@ from sudarshan.switches.root import helper
 KEYS = {name: entry.key for name, entry in helper.SWITCHES.items()}
 
 
-@pytest.fixture
-def server(tmp_path):
-    return Server(tmp_path)
-
-
 def outcome(answer: dict) -> tuple[str, str]:
     return answer["outcome"], answer["why"]
 
