@@ -26,6 +26,10 @@ the session and no pause is marked; the auction print is judged as recorded. Nor
 portfolio's ex-dates (M9.13): days to an ex-date are "Not checked" in a replay, and a difference
 on a run of a screen that counts them is listed as explained. Days to an expiry come from the
 contract's own symbol and the calendar, as in the service, and are judged.
+
+With ``--from-db`` the days before the recorded one are read from the same file while past days
+are switched on (M9.1 D4, history/replay.py), so a day or week condition is judged as the service
+judged it.
 """
 
 from __future__ import annotations
@@ -57,10 +61,12 @@ from . import membership as mem
 from . import ops as _ops  # noqa: F401  (first: screen_ops and dashboard_ops import each other)
 from .bars import Bars
 from .engine import Context, Subject, timeframes
+from .history import live as past_live  # M9.1 D4: the days before the replayed one
+from .history.replay import book_from
 from .runs import Judged, Member, evaluate
 from .screen_ops import sched_screen
 from .store import OWNER, open_read_only
-from .types import DAY, HIT, MINUTE_TFS, NOT_CHECKED, Plan, RunKey, Series
+from .types import DAY, HIT, MINUTE_TFS, NOT_CHECKED, WEEK, Plan, RunKey, Series, Why
 from .universe import Listing
 
 CLEAN, DIFFERENT, CANNOT = 0, 1, 2
@@ -100,6 +106,8 @@ class ReplaySource:
     iv_history: Mapping[str, Sequence[float]] = field(default_factory=dict)
     vix_history: Sequence[float] = ()
     iv_before: Mapping[str, float] = field(default_factory=dict)
+    #: The days before the replayed one (``--from-db``); None: past days were switched off.
+    past: Any = None
 
     def members(self, universe: Mapping[str, Any]) -> Sequence[Member]:
         return self.members_by_universe.get(_uni_key(universe), [])
@@ -127,7 +135,14 @@ class ReplaySource:
         if windows:
             chains.mark_minute(self.iv_marks, now, windows, self.index_keys(), self.last)
 
-    def subject(self, member: Member, plan: Plan, boundary: int) -> Subject | None:
+    def _join(self, key: str, boundary: int, cp: int | None):
+        """M9.1 D4: the day and week candles with the days before in front, or why not."""
+        day = candles.read(self.bars, key, DAY, self.market, boundary)
+        return past_live.join(
+            self.past, key, day, self.market, self.trading_days, boundary, cp, None
+        )
+
+    def subject(self, member: Member, plan: Plan, boundary: int) -> Subject | Why | None:
         frame = self.last.get(member.key)
         if frame is None and not self.bars.bars(member.key):
             return None
@@ -138,10 +153,18 @@ class ReplaySource:
             else:
                 series[tf] = Series.of(tf, [])
         own = self.market.sessions.get(member.segment)
+        cp, year = paise(frame.get("cp")) if frame else None, None
+        if self.past is not None and past_live.reads_past(plan):  # M9.1 D4
+            joined = self._join(member.key, boundary, cp)
+            if isinstance(joined, Why):
+                return joined
+            series |= {DAY: joined.days, WEEK: joined.weeks}
+            year = None if isinstance(joined.year, Why) else joined.year
         return Subject(
             member.symbol,
             series,
-            cp=paise(frame.get("cp")) if frame else None,
+            cp=cp,
+            year=year,
             auction_end=own.end if (member.cas and own is not None) else None,
             printed=self.bars.printed(member.key, self.market.today) if member.cas else False,
             expiry=events.contract_expiry(member.symbol, member.segment),
@@ -166,6 +189,11 @@ class ReplaySource:
             )  # fmt: skip
 
         def read(key: str, tf) -> Series | None:
+            if self.past is not None and tf in (DAY, WEEK):  # M9.1 D4
+                joined = self._join(key, boundary, None)
+                if isinstance(joined, Why):
+                    return None
+                return joined.days if tf == DAY else joined.weeks
             if tf in MINUTE_TFS or tf == DAY:
                 return candles.read(self.bars, key, tf, self.market, boundary)
             return None
@@ -618,6 +646,9 @@ def main(argv: Sequence[str] | None = None, say: Callable[[str], None] = _say) -
         start = epoch_ms(day, 0)
         carried = _members_from_db(engine, screens, start) if engine is not None else {}
         stored = _record_from_db(engine, day, calendar) if engine is not None else {}
+        if engine is not None:  # M9.1 D4
+            keys = {m.key for members in universes.values() for m in members}
+            stored["past"] = book_from(engine, keys, day_key(day))
         lines = asyncio.run(
             replay_day(
                 itertools.chain([first], ticks),
