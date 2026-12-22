@@ -98,6 +98,8 @@ import { mergeAlertRuntime } from './alertRuntime'
 import { csvOptions, type DataExportOptions } from './chartDataExport'
 import { chartMotionOptions } from './chartMotion'
 import { CHART_READY, type ChartStateView, chartLoadFailed, chartNoData } from './chartState'
+// SUDARSHAN M4.1 (v0.26.0): the last session's closing value, as the phone chart takes it.
+import { ClosingValue, combinationSession, isIndexVenue, withoutIndexCount } from './closingValue'
 import {
   type ComparisonScale,
   comparisonScaleOf,
@@ -1239,6 +1241,8 @@ export class TradingTerminal {
   private stopsAt: { symbol: string; exchange: string; at: number } | null = null
   /** Stops the watch for the date in India to change (review N3). */
   private dayWatch: (() => void) | null = null
+  /** SUDARSHAN M4.1 (v0.26.0): the closing value the last session's last candle ends at. */
+  private readonly closingValue = new ClosingValue()
   /**
    * SUDARSHAN M4.1: opens a bar at each boundary while the session is open,
    * when no tick has, by the server's clock rather than the machine's.
@@ -6621,7 +6625,7 @@ export class TradingTerminal {
             symbol: this.sym.symbol,
             ltp: q.ltp,
             timeSec: this.frames.clock.nowSec(),
-            dayVolume: q.volume,
+            dayVolume: this.sym.quoteOnly ? undefined : q.volume, // SUDARSHAN: an index has none
             oi: this.sym.hasOpenInterest ? q.oi : undefined,
             polled: true,
           })
@@ -6663,12 +6667,18 @@ export class TradingTerminal {
     polled?: boolean
     /** SUDARSHAN M4.1: the exchange's time of the last trade, when the frame carried one. */
     tradeTime?: number
+    /** SUDARSHAN M4.1 (v0.26.0): the previous close its frame carried, and that frame's trade time. */
+    prevClose?: number
+    prevCloseTime?: number
   }) {
     if (!this.sym || (e.symbol && e.symbol !== this.sym.symbol)) return
     this.lastLtp = e.ltp
     this.cb.onLtp(e.ltp)
     // SUDARSHAN M4.1: the feed marker hears every price; a quote is never real-time.
     this.liveStatus.noteTick(e.timeSec, !e.polled, e.tradeTime)
+    // SUDARSHAN M4.1 (v0.26.0): from the next pre-open, its previous close is the closing value.
+    if (this.closingValue.note(e.ltp, e.timeSec || this.frames.clock.nowSec(), e))
+      this.closeLastCandle()
     // Recolour with the price: the line belongs to the forming candle, so it
     // follows that candle's direction rather than sitting amber forever.
     if (this.position && this.posLine) this.posLine.setLeftLabel(this.posLabel())
@@ -6699,11 +6709,12 @@ export class TradingTerminal {
    * chart: a tick's, or one the clock opened at a boundary. Returns false when
    * replay owns the display, so the bar went to the store only.
    */
-  private applyLiveBar(u: LiveBarUpdate): boolean {
+  private applyLiveBar(u: LiveBarUpdate, asHistory = false): boolean {
     this.liveBucket = u.bar.time
     // SUDARSHAN M4.1: a flat bar nobody traded gives its place to this one,
     // so a quiet market keeps one flat bar at the tail, not a trail of them.
     let corrected = u.replaces !== undefined && removeLiveBar(this.rawBars, u.replaces)
+    if (asHistory) corrected = true // SUDARSHAN (v0.26.0): drawn as history, see closeLastCandle
     // A late trade from the interval before the forming bar changed that bar
     // too, or gave an interval that had none a bar of its own: it goes in its
     // place, and the series is redrawn rather than updated at its tail.
@@ -6747,6 +6758,53 @@ export class TradingTerminal {
   /** SUDARSHAN M4.1: a bar the clock opened at a boundary, with no tick to draw it. */
   private onClockBar(u: LiveBarUpdate): void {
     if (this.applyLiveBar(u)) this.refreshLegend()
+  }
+
+  /**
+   * SUDARSHAN M4.1 (v0.26.0): the last session's last candle at its closing value, on a pane
+   * opened after that value came (`closingValue.ts`, shared with the phone chart). Drawn as
+   * history: the value is not a price arriving now, so no alert fires on it.
+   */
+  private closeLastCandle(): void {
+    const u = this.closingValue.close(this.builder, this.rawBars)
+    if (u && this.applyLiveBar(u, true)) this.refreshLegend()
+  }
+
+  /**
+   * SUDARSHAN M4.1 (v0.26.0): one quote (one a leg for a combination) for a pane opened in a
+   * closed market whose stream has sent no price: what it gives is the closing value. Nothing is
+   * asked in market hours, for an instrument with no closing value, or once a price has come.
+   */
+  private async askClosingValue(ticket: number): Promise<void> {
+    const sym = this.sym
+    const wanted = () =>
+      !this.destroyed &&
+      ticket === this.loadTicket &&
+      this.closingValue.wanted(this.frames.clock.nowSec())
+    if (!sym || !wanted()) return
+    const ask = async (symbol: string, exchange: string) => {
+      const j = await this.api<{ data?: { ltp?: number } }>('quotes', { symbol, exchange })
+      return typeof j.data?.ltp === 'number' && j.data.ltp > 0 ? j.data.ltp : null
+    }
+    try {
+      const expr = sym.synthetic ? this.expr : null
+      if (expr) {
+        for (const leg of expr.symbols) {
+          const r = resolveLeg(leg, this.exprLegExchange)
+          const ltp = await ask(r.symbol, r.exchange)
+          if (!wanted()) return
+          if (ltp !== null) this.legLtp.set(leg, ltp)
+        }
+        this.onCombinedTick(expr, this.frames.clock.nowSec(), true)
+      } else {
+        const ltp = await ask(sym.symbol, sym.exchange)
+        if (ltp === null || !wanted()) return
+        this.onTick({ ltp, timeSec: this.frames.clock.nowSec(), polled: true })
+      }
+      this.closeLastCandle()
+    } catch {
+      // The stream's own frame closes the candle when it comes.
+    }
   }
 
   /**
@@ -6816,6 +6874,8 @@ export class TradingTerminal {
     // entries for one time. Seeding hands it the last bar so ticks fold into it.
     if (builder && last) builder.seed(last, this.frames.clock.nowSec())
     this.builder = builder
+    // SUDARSHAN (v0.26.0): another timeframe keeps the closing value; another instrument does not.
+    this.closingValue.begin(`${this.sym?.exchange ?? ''}:${this.sym?.symbol ?? ''}`)
     this.liveStatus.setCalendar(null)
     this.liveStatus.reset(exchange)
     this.syncCountdown()
@@ -6842,7 +6902,13 @@ export class TradingTerminal {
     again: boolean
   ): void {
     const sym = this.sym
-    const facts = sym && !sym.synthetic ? instrumentSessionFor(sym.symbol, exchange) : null
+    const facts = !sym
+      ? null
+      : sym.synthetic // SUDARSHAN (v0.26.0): the closing windows its legs share
+        ? combinationSession(
+            (this.expr?.symbols ?? []).map((leg) => resolveLeg(leg, this.exprLegExchange))
+          )
+        : instrumentSessionFor(sym.symbol, exchange)
     void sessionCalendarFor(exchange, this.apiKey)
       .then((calendar) => {
         if (this.destroyed || ticket !== this.loadTicket || !calendar) return facts
@@ -6856,8 +6922,12 @@ export class TradingTerminal {
       })
       .then((found) => {
         if (this.destroyed || ticket !== this.loadTicket || !found) return
-        // A closing print after the cash close goes to the day's last candle.
-        if (builder && this.builder === builder) builder.setClosing(found.closing)
+        // A closing print after the cash close goes to the day's last candle, and (v0.26.0) the
+        // last session's to that session's; the marker names an index's, as on the phone chart.
+        const live = this.builder === builder ? builder : null
+        this.closingValue.setFacts(found, isIndexVenue(exchange), live, this.liveStatus)
+        this.closeLastCandle()
+        void this.askClosingValue(ticket)
         if (found.stopsAt === null || !sym) {
           if (this.stopsAt !== null) {
             this.stopsAt = null
@@ -6918,10 +6988,15 @@ export class TradingTerminal {
       // SUDARSHAN M4.1: the day's volume, open interest and trade time off the same frame.
       const extra = this.frames.get(e.symbol, e.exchange)
       this.onTick({
-        ...e,
-        dayVolume: e.volume ?? extra?.dayVolume,
+        // SUDARSHAN (v0.26.0): no count for an index, whatever a Quote frame of it carries.
+        ...withoutIndexCount(this.sym?.quoteOnly === true, {
+          ...e,
+          dayVolume: e.volume ?? extra?.dayVolume,
+        }),
         oi: extra?.oi,
         tradeTime: extra?.tradeTime,
+        prevClose: extra?.prevClose, // SUDARSHAN (v0.26.0)
+        prevCloseTime: extra?.prevCloseTime,
       })
     })
     this.offDepth = this.ws.onDepth((symbol: string, exchange: string, depth: MarketDepth) => {
@@ -7040,7 +7115,30 @@ export class TradingTerminal {
     const value = evaluateExpression(expr, legs)[0]?.close
     // A divisor at zero folds to a gap, and a gap is not a price.
     if (value === undefined || !Number.isFinite(value)) return
-    this.onTick({ ltp: value, timeSec, polled })
+    this.onTick({ ltp: value, timeSec, polled, ...(polled ? null : this.foldPrevious(expr)) })
+  }
+
+  /**
+   * SUDARSHAN M4.1 (v0.26.0): indices' previous closes folded as their prices are, once every leg
+   * has sent one, with the oldest of their times: the combination's own previous close.
+   */
+  private foldPrevious(
+    expr: SymbolExpression
+  ): { prevClose: number; prevCloseTime: number } | null {
+    const legs: Record<string, Bar[]> = {}
+    let at = Number.POSITIVE_INFINITY
+    for (const leg of expr.symbols) {
+      const r = resolveLeg(leg, this.exprLegExchange)
+      const extra = isIndexVenue(r.exchange) ? this.frames.get(r.symbol, r.exchange) : undefined
+      const p = extra?.prevClose
+      if (p === undefined || extra?.prevCloseTime === undefined) return null
+      at = Math.min(at, extra.prevCloseTime)
+      legs[leg] = [{ time: 0, open: p, high: p, low: p, close: p }]
+    }
+    const value = evaluateExpression(expr, legs)[0]?.close
+    return value !== undefined && Number.isFinite(value)
+      ? { prevClose: value, prevCloseTime: at }
+      : null
   }
 
   /** Repair a known stream gap immediately through the shared data owner. */
