@@ -11,8 +11,10 @@ from pathlib import Path
 import pytest
 
 from sudarshan.alerts.market.sessions import day_key
-from sudarshan.screener.history import basis, days
+from sudarshan.screener.history import basis, days, settle
 from sudarshan.screener.history.days import Day
+from sudarshan.screener.history.rows import Read
+from sudarshan.screener.history.slots import Slot
 
 VECTORS = json.loads((Path(__file__).parent / "vectors" / "past_days.json").read_text("utf-8"))
 
@@ -60,7 +62,9 @@ def test_an_answer_longer_than_anything_asked_for_is_refused_before_it_is_read()
 
 @cases("whole")
 def test_the_days_before_a_split_or_a_hole_are_not_used(case):
-    found = basis.whole_from(made(case["days"]), index=case.get("index", False))
+    found = basis.whole_from(
+        made(case["days"]), index=case.get("index", False), sessions=case.get("sessions", ())
+    )
     assert found == (case["from"], case["because"])
 
 
@@ -84,6 +88,51 @@ def test_an_adjusted_answer_says_whose_shares_the_volumes_count(case):
 def test_a_part_of_the_history_is_told_from_the_whole(case):
     new = () if case["first"] is None else (Day(case["first"], 1, 1, 1, 1, 1),)
     assert days.shorter(new, case["held"]) is case["shorter"]
+
+
+# ---- what an answer means for the instrument's read --------------------------------------------
+NOW = 1_800_000_000_000
+
+
+def the_read(given: dict) -> Read:
+    values = dict(given)
+    if "seen" in values:
+        values["seen_session"], values["seen_close"] = values.pop("seen")
+    return Read("NSE_EQ|A", "A", **{"state": "ok", **values})
+
+
+def flat(rows) -> tuple[Day, ...]:
+    """Days whose four prices are the close: [session, close] or [session, close, volume]."""
+    return tuple(Day(r[0], *(r[1],) * 4, r[2] if len(r) > 2 else 10) for r in rows)
+
+
+def check(found: Read, then: dict) -> None:
+    expected = the_read({k: v for k, v in then.items() if k not in ("days", "wait_min")})
+    names = ("state", "why", "trouble", "complete_to", "usable_from", "old_shares_to",
+             "seen_session", "seen_close", "tries")  # fmt: skip
+    assert {n: getattr(found, n) for n in names} == {n: getattr(expected, n) for n in names}
+    wait = then.get("wait_min")
+    assert found.next_at == (0 if wait is None else NOW + wait * 60_000)
+    assert found.updated_at == NOW
+
+
+@cases("settled")
+def test_an_answer_settles_the_read_and_the_days_held(case):
+    held, got = flat(case["held"]), flat(case["got"])
+    kind, target = case["slot"]
+    found = settle.answered(
+        the_read(case.get("read", {})), held, got, slot=Slot(kind, target, 0), now=NOW,
+        asked_from=case.get("asked_from", 20240101), steady=case.get("steady", True),
+        index=False, sessions=case.get("sessions", ()),
+    )  # fmt: skip
+    check(found.read, case["then"])
+    assert found.days == (got if case["then"]["days"] else None)
+    assert found.read.read_at == (NOW if case["then"]["days"] or not (held or got) else None)
+
+
+@cases("failed")
+def test_a_try_that_failed_is_counted_and_waits_longer(case):
+    check(settle.failed(the_read(case["read"]), case["kind"], NOW), case["then"])
 
 
 # ---- properties ------------------------------------------------------------------------------

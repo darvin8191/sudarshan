@@ -32,8 +32,10 @@ class Read:
     key: str
     symbol: str
     state: str
-    #: Why its earlier days are not used (basis.HOLE, JUMP, SPLIT), or why the last try failed.
+    #: Why its earlier days are not used (basis.HOLE, JUMP, SPLIT); None: they are.
     why: str | None = None
+    #: Why the last try gave nothing new (settle.CUT, LATE, a governor kind); None: it did.
+    trouble: str | None = None
     #: The last session the days held are complete up to (0: none).
     complete_to: int = 0
     #: The first session that may be used; None: every one held.
@@ -102,6 +104,14 @@ def forget(tx, keys: Iterable[str]) -> int:
     return gone
 
 
+def entry_keys(tx, since: int) -> list[tuple[str, str]]:
+    """(key, symbol) of every instrument a screen's entry was made on from the session ``since``
+    on: its next sessions are measured, whatever the screen looks at today (M9.20)."""
+    t = tx._t("entry")
+    found = select(t.c.key, t.c.symbol).where(t.c.session >= since).distinct().order_by(t.c.key)
+    return [(row[0], row[1]) for row in tx.conn.execute(found)]
+
+
 def counts(tx) -> dict[str, int]:
     """How much is held (/health)."""
     days, reads_ = tx._t("day_candle"), tx._t("day_read")
@@ -112,6 +122,6 @@ def counts(tx) -> dict[str, int]:
 
 
 __all__ = [
-    "EMPTY", "FAILED", "OK", "REFUSED", "STATES", "WAITING", "Read", "counts", "days_of", "forget",
-    "put", "reads", "replace",
+    "EMPTY", "FAILED", "OK", "REFUSED", "STATES", "WAITING", "Read", "counts", "days_of",
+    "entry_keys", "forget", "put", "reads", "replace",
 ]  # fmt: skip

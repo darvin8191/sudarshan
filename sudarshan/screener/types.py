@@ -120,6 +120,8 @@ OTHER_DAY = "other_day"  # (name,): only today's candles can be read for this va
 NO_FEED = "no_feed"  # (): no price from the feed yet
 #: (need, tf, most): more candles of ``tf`` than today alone can give, before the history download
 NEEDS_HISTORY = "needs_history"
+#: (what, ...): why the days before today are not used (history/book.py, M9.1 D4)
+PAST_DAYS = "past_days"
 OVER_LIMIT = "over_limit"  # (limit,): past the instruments the screener may follow tick by tick
 #: (what,): the dates an event operand counts to are not known here: "ex_dates" (a share whose
 #: corporate actions SUDARSHAN does not read), "expiry" (no contract), "calendar" (no exchange days)

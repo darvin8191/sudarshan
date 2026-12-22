@@ -7,9 +7,10 @@ unknown otherwise ("Not checked"), never compared all the same. The checks, each
 evidence:
 
 1. ``whole_from``: inside one answer, a jump of more than JUMP between one session's close and the
-   next one's open, or a hole of more than HOLE_DAYS: the days before it are not used. It finds a
-   split Upstox's history was not adjusted for, whenever it was. (An index does not split and
-   India VIX does jump: indices are asked for holes only.)
+   next one's open, or a hole (more than HOLE_DAYS, or HOLE_SESSIONS of the index's own sessions
+   for a share that trades in every one): the days before it are not used. It finds a split
+   Upstox's history was not adjusted for, whenever it was. (An index does not split and India VIX
+   does jump: indices are asked for holes only.)
 2. ``moved_today``: during the day, the exchange's own previous close (the feed's ``cp``, which
    carries the adjustment from the ex-date's first frame) against the last stored close, and the
    day's open against it by the rule of 1. When they differ the stored days are not used that day.
@@ -26,6 +27,7 @@ what separates a last trade from the official close. A dividend moves neither si
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from collections.abc import Sequence
 from typing import NamedTuple
 
@@ -38,6 +40,9 @@ from .days import Day
 JUMP_DOWN, JUMP_UP = 72, 140
 #: No run of holidays is this long: a longer hole is a suspension, or a lost part of the answer.
 HOLE_DAYS = 14
+#: A share that trades every session missing this many of them in a row has lost a part of its
+#: history. (One or two may be a special session Upstox gives for the index alone.)
+HOLE_SESSIONS = 3
 #: Two closes within this many percent of each other are the same close.
 TOLERANCE = 2
 #: How many of the latest sessions both answers hold are compared for their volumes.
@@ -54,12 +59,21 @@ def jumped(close: int, opened: int) -> bool:
     return not close * JUMP_DOWN <= opened * 100 <= close * JUMP_UP
 
 
-def whole_from(days: Sequence[Day], *, index: bool) -> tuple[int | None, str | None]:
+def _missing(sessions: Sequence[int], after: int, before: int) -> int:
+    """How many of ``sessions`` lie between two of them."""
+    return bisect_left(sessions, before) - bisect_left(sessions, after + 1)
+
+
+def whole_from(
+    days: Sequence[Day], *, index: bool, sessions: Sequence[int] = ()
+) -> tuple[int | None, str | None]:
     """(the first session on the last one's footing, why the ones before it are not used); None,
-    None when every day is."""
+    None when every day is. ``sessions``: the index's, for a share that trades in every one."""
     for at in range(len(days) - 1, 0, -1):
         before, day = days[at - 1], days[at]
         if (key_day(day.session) - key_day(before.session)).days > HOLE_DAYS:
+            return day.session, HOLE
+        if sessions and _missing(sessions, before.session, day.session) >= HOLE_SESSIONS:
             return day.session, HOLE
         if not index and jumped(before.c, day.o):
             return day.session, JUMP
@@ -99,7 +113,9 @@ def rebased(old: Sequence[Day], new: Sequence[Day], old_shares_to: int | None = 
     fresh = {day.session: day for day in new}
     both = [(day, fresh[day.session]) for day in old if day.session in fresh]
     moved = [(a, b) for a, b in both if not same_close(a.c, b.c)]
-    if moved:
+    # an adjustment moves every day before the ex-date; a day or two put right is not one
+    before = [a for a, _ in both if moved and a.session <= moved[-1][0].session]
+    if moved and len(moved) * 2 > len(before):
         return Rebased(True, old_shares_to if _followed(moved) else moved[-1][0].session)
     if old_shares_to is None:
         return Rebased(False, None)

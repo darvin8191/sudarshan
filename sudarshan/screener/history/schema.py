@@ -4,7 +4,8 @@
   instrument's rows whole (rows.replace), so days on two price footings are never mixed. At most
   ``book.KEEP_SESSIONS`` rows an instrument.
 - ``day_read``: how each instrument's read stands: its state, the last session it is complete up
-  to, how many tries failed and when it may be asked again. A restart goes on from here.
+  to, why earlier days are not used (``why``), why the last try gave nothing (``trouble``), how
+  many failed in a row and when it may be asked again. A restart goes on from here.
 - ``chain_day``: one row an underlying, session and expiry: the whole chain after the close,
   packed, with the figures worked out from it. At most ``chain.KEEP_SESSIONS`` sessions.
 - ``entry.bench``: NIFTY 50's level when a screen's entry was made (paise), what the index's move
@@ -35,6 +36,7 @@ V8 = (
         symbol TEXT NOT NULL,
         state TEXT NOT NULL,
         why TEXT,
+        trouble TEXT,
         complete_to INTEGER NOT NULL DEFAULT 0,
         usable_from INTEGER,
         old_shares_to INTEGER,
