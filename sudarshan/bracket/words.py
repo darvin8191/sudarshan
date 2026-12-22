@@ -329,7 +329,7 @@ def covers_now(qty: int) -> str:
 
 
 #: Upstox's own code in front of its words ("UDAPI100060: ..."): the log's, never a trader's.
-_CODE = re.compile(r"\b[A-Z]{3,}[0-9]{3,}\s*:\s*")
+_CODE = re.compile(r"\b[A-Z]{3,}[0-9]+\s*:\s*")
 
 
 def _sentence(said: str) -> str:

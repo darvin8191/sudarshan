@@ -312,6 +312,8 @@ class Engine:
             return
         if not flag.covers(self.stage, r.book) or not self._feed_ok():
             return
+        if w.flat_at is not None:
+            return  # the last read showed nothing held: the next one, seconds away, settles it
         s = w.session
         # T1, T2: only inside the instrument's own hours, only on a price traded in them (the
         # feed repeats yesterday's last price until the first trade), and only once the books were
@@ -391,7 +393,6 @@ class Engine:
         if out == c.FLAT:
             # One read that shows nothing held; a second, a moment later, settles it (P4).
             w.flat_at = self.mono()
-            w.try_at = self.mono() + FLAT_AGAIN_S
             self._look_soon(w, FLAT_AGAIN_S)
             self._save(w)
             return
@@ -697,11 +698,17 @@ class Engine:
 
     @staticmethod
     def _near_hours(w: Watched, now_ms: int) -> bool:
+        """Inside its hours, or within ten minutes of its next open."""
         s = w.session
+        if s is None:
+            return False
+        if s.next_start_ms is not None and now_ms >= s.next_start_ms - BEFORE_OPEN_MS:
+            return True
         return (
-            s is not None and s.start_ms is not None and s.end_ms is not None
+            s.start_ms is not None
+            and s.end_ms is not None
             and s.start_ms - BEFORE_OPEN_MS <= now_ms < s.end_ms
-        )  # fmt: skip
+        )
 
     def _by_the_clock(self, w: Watched, now_ms: int, now: float) -> None:
         r, s = w.record, w.session
@@ -744,7 +751,8 @@ class Engine:
             return "openalgo"
         if r.book == c.LIVE and not self.logged_in:
             return "login"
-        if s is None or (s.on(now_ms) and w.compared != s.day):
+        renewed = s is not None and (s.next_start_ms is None or now_ms < s.next_start_ms)
+        if not renewed or (s.on(now_ms) and w.compared != s.day):
             return "books" if w.look_fails >= 2 else "checking"
         if not s.on(now_ms):
             return "closed"
