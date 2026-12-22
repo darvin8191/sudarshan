@@ -13,7 +13,11 @@
 # test_bot_web.py, and upstream's Telegram bot and charts, websocket service, websocket, Flow
 # custom legs, Historify custom timeframes, OpenScript runner, rate limits mock, mStock and
 # Tradesmart files. Left out for the fork's test harness: test_auth_cache_race.py (it errors at
-# teardown under test/conftest.py's autouse fixtures).
+# teardown under test/conftest.py's autouse fixtures). Left out since OpenAlgo 2.0.4:
+# test_eval_cache.py, test_eval_messaging.py and test_eval_security.py, which hold upstream's tree to
+# its own lists of routes, caches and Telegram senders and do not know SUDARSHAN's (every route is
+# held to sudarshan/family/tests/route_classes.py instead), and test_chart_sync_mcp_unchanged.py,
+# which compares files with upstream's own main branch.
 #
 # The order is the one the review proved (1,096 passed in one session), the parity test added
 # last: keep it, since two of these files are sensitive to what ran before them.

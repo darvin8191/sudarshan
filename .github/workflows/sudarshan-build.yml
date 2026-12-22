@@ -19,6 +19,11 @@ concurrency:
   group: sudarshan-build-${{ github.ref }}
   cancel-in-progress: false
 
+# A frontend package (@openuidev/lang-core, from OpenAlgo 2.0.4) sends install telemetry from its
+# postinstall script unless this is set, as upstream's own workflows set it.
+env:
+  OPENUI_TELEMETRY_DISABLED: "1"
+
 jobs:
   build:
     runs-on: ubuntu-24.04-arm
