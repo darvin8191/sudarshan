@@ -28,11 +28,12 @@ import { createQueryClient } from '@/app/providers'
 import { PortfolioError } from '../api'
 import type { OwnerSettings, RiskReport, TabInfo } from '../types'
 import {
+  FUND_COUNTS,
   fallWords,
   monthsText,
+  RISK_ALL,
   RISK_NO_TAB,
   RISK_OFF,
-  RISK_OWN_TABS,
   RiskView,
   statText,
 } from './RiskView'
@@ -221,6 +222,7 @@ describe('the view', () => {
     const fund = within(screen.getByRole('region', { name: 'Emergency fund' }))
     expect(fund.getByText('4.5 months')).toBeTruthy()
     expect(fund.getByText(/your target is 6 months/)).toBeTruthy()
+    expect(fund.getByText(FUND_COUNTS)).toBeTruthy()
   })
 
   it('asks for every tab together first, then for the tab chosen', async () => {
@@ -282,7 +284,7 @@ describe('risk settings', () => {
   })
 })
 
-// v0.14.0 review M4, L1, L2: what the view leaves out, said on the view.
+// v0.14.0 review M4, L1, L2, and v0.26.0: what the view covers and leaves out, said on the view.
 describe('what risk covers', () => {
   const view = (tabs: TabInfo[]) =>
     render(
@@ -292,24 +294,67 @@ describe('what risk covers', () => {
     )
   const UPSTOX_TAB = { id: 1, name: 'Upstox', version: 1, system: true, kind: 'upstox' } as TabInfo
 
-  it('says it is the owner’s own tabs only, and never offers the Upstox tab', async () => {
-    api.risk.mockResolvedValue({ enabled: true, data: REPORT })
+  const SAID = [
+    'Your Upstox shares are those of its closing record of 22 Dec 2026; what you buy or sell after it shows from the next record.',
+    'In the fall and the swings your Upstox shares count from 16 Nov 2026, the first day with a complete closing record.',
+    'TCS is in your own tabs and at Upstox: it is counted once, with the larger of the two quantities.',
+  ]
+  const UPSTOX = { from_day: 20261116, as_of_day: 20261222, words: SAID }
+
+  it('puts the Upstox account in, says since when it counts and what is counted once', async () => {
+    api.risk.mockResolvedValue({ enabled: true, data: { ...REPORT, upstox: UPSTOX } })
     view([UPSTOX_TAB, ...TABS])
-    expect(await screen.findByText(RISK_OWN_TABS)).toBeInTheDocument()
-    expect(RISK_OWN_TABS).toBe(
-      'Risk is worked out on your own tabs; the Upstox portfolio is not included yet.'
-    )
-    const picker = await screen.findByRole('combobox', { name: 'Tab' })
-    expect(within(picker).queryByRole('option', { name: 'Upstox' })).toBeNull()
-    expect(within(picker).getByRole('option', { name: 'Long term' })).toBeInTheDocument()
+    const said = within(await screen.findByRole('note', { name: 'Your Upstox shares' }))
+    for (const line of SAID) expect(said.getByText(line)).toBeInTheDocument()
+    const picker = screen.getByRole('combobox', { name: 'Tab' })
+    expect(
+      within(picker)
+        .getAllByRole('option')
+        .map((o) => o.textContent)
+    ).toEqual([RISK_ALL, 'Upstox', 'Long term', 'Gold'])
+    // Before v0.26.0 the Upstox tab was not offered, and the view said it was left out.
+    await userEvent.selectOptions(picker, 'Upstox')
+    await waitFor(() => expect(api.risk.mock.lastCall?.[0]).toEqual({ tab: 1 }))
+    expect(document.body.textContent).not.toMatch(/not included yet/)
   })
 
-  it('with no tab of his own says how to start one, asks the service nothing and shows no countdown', async () => {
-    api.risk.mockResolvedValue({ enabled: true, data: REPORT })
+  it('one tab of his own says nothing of Upstox: it is no part of that report', async () => {
+    api.risk.mockResolvedValue({ enabled: true, data: { ...REPORT, upstox: null } })
+    view([UPSTOX_TAB, ...TABS])
+    await screen.findByRole('region', { name: 'Largest fall' })
+    expect(screen.queryByRole('note')).toBeNull()
+  })
+
+  it('never offers an archived tab', async () => {
+    view([UPSTOX_TAB, ...TABS, { id: 9, name: 'Old', version: 1, archived: true } as TabInfo])
+    const picker = await screen.findByRole('combobox', { name: 'Tab' })
+    expect(within(picker).queryByRole('option', { name: 'Old' })).toBeNull()
+  })
+
+  it('with no tab of his own the Upstox account has its figures all the same', async () => {
+    api.risk.mockResolvedValue({ enabled: true, data: { ...REPORT, upstox: UPSTOX } })
+    view([UPSTOX_TAB])
+    expect(await screen.findByRole('region', { name: 'Largest fall' })).toBeInTheDocument()
+    expect(screen.queryByText(RISK_NO_TAB)).toBeNull()
+  })
+
+  it('with no tab of his own and no closing record yet says both, and shows no countdown', async () => {
+    const none =
+      'Your Upstox shares are not in these figures yet: there is no closing record of them. SUDARSHAN takes one after the close of each trading day on which Upstox answers.'
+    api.risk.mockResolvedValue({
+      enabled: true,
+      data: { ...REPORT, upstox: { from_day: null, as_of_day: null, words: [none] } },
+    })
     view([UPSTOX_TAB])
     expect(await screen.findByText(RISK_NO_TAB)).toBeInTheDocument()
-    expect(screen.getByText(RISK_OWN_TABS)).toBeInTheDocument()
+    expect(screen.getByText(none)).toBeInTheDocument()
     expect(screen.queryByText(/more to go/)).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Largest fall' })).toBeNull()
+  })
+
+  it('with no tab at all asks the service nothing', () => {
+    view([])
+    expect(screen.getByText(RISK_NO_TAB)).toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: 'Tab' })).toBeNull()
     expect(api.risk).not.toHaveBeenCalled()
   })
@@ -319,12 +364,11 @@ describe('what risk covers', () => {
       '3 holdings here have typed values; days without a new value count as no change, so the swings read steadier.'
     api.risk.mockResolvedValue({
       enabled: true,
-      data: { ...REPORT, words: [RISK_OWN_TABS, typed] },
+      data: { ...REPORT, words: [typed] },
     })
     view(TABS)
     const swings = await screen.findByRole('region', { name: 'Swings and ratios' })
     expect(within(swings).getByText(typed)).toBeInTheDocument()
-    expect(within(swings).queryByText(RISK_OWN_TABS)).toBeNull() // said once, under the title
   })
 
   it('keeps months below the target below it, and rounds every other figure as ever', () => {
