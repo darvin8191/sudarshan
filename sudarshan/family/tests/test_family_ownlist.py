@@ -442,6 +442,22 @@ def test_the_childs_switch_is_as_the_owner_set_it(tmp_path):
     run(go())
 
 
+def test_a_gujarati_member_is_refused_in_gujarati(tmp_path):
+    async def go():
+        async with PartsWorld(tmp_path) as world:
+            mid, cookie, _ = await on(world, share(1))
+            card = next(m for m in (await world.admin("member_list"))[1]["data"] if m["id"] == mid)
+            status, _ = await world.admin("member_update", id=mid, version=card["version"],
+                                          language="gu")  # fmt: skip
+            assert status == 200
+            _, answer = await world.get("/symbols?q=O", cookie)
+            assert answer["message"] == words.GU["search_short"]
+            _, answer = await world.post("/own_list", cookie, symbol="NOSUCH", exchange="NSE")
+            assert answer["message"] == words.GU["own_unknown"]
+
+    run(go())
+
+
 def test_the_sentences_name_the_next_step():
     for key in ("own_full", "own_unknown", "search_short", "search_down", "search_busy"):
         text = contract.WORD_KEYS and words.WORDS[key]

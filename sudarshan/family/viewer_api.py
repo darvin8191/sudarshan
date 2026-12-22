@@ -195,7 +195,12 @@ class ViewerApi:
         handler = getattr(self, f"_{op.name}", None)
         if handler is None:
             raise FamilyError("not_ready")
-        return await handler(request, args, session)
+        try:
+            return await handler(request, args, session)
+        except FamilyError as exc:
+            if session is not None:  # v0.26.0: in the member's own language where there is one
+                exc.spoken(session.member.get("language"))
+            raise
 
     async def authorize(self, request: Request) -> sessions.Session:
         """The WebSocket's handshake: this host's page, a session that signs its member in."""

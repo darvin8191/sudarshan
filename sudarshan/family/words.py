@@ -5,6 +5,10 @@ names what happened and what to do, never a status code, an exception or a proto
 sentence answers a wrong sign-in name, a wrong password and a wrong code alike, on purpose: an
 answer that told them apart would say which part an attacker already has right. A member is never
 named in a sentence.
+
+``GU`` (v0.26.0): the same sentences in Gujarati, for a signed-in member whose language it is, on
+the screens that speak both (``frontend/src/sudarshan/family/lang.ts``). A key without one is
+answered in English, as the older screens and the owner's page always are.
 """
 
 from __future__ import annotations
@@ -107,6 +111,26 @@ WORDS: dict[str, str] = {
     "search_busy": "That was many searches in a minute. Wait a little, then search again.",
 }
 
+GU: dict[str, str] = {
+    "invalid": "આ સ્વીકારી શકાયું નહીં. જે લખ્યું છે તે તપાસીને ફરી પ્રયાસ કરો.",
+    "signed_out": "આ ફોન પર તમે સાઇન આઉટ થયા છો.",
+    "csrf": "આ પેજ જૂનું થઈ ગયું છે. તેને ફરી લોડ કરીને પ્રયાસ કરો.",
+    "not_shared": "તમારી સાથે શેર કરેલું નથી.",
+    "not_found": "આ હવે અહીં નથી; કદાચ બીજી સ્ક્રીન પરથી દૂર થયું હશે.",
+    "conflict": "આ બીજી સ્ક્રીન પર બદલાયું છે. ફરી લોડ કરીને પ્રયાસ કરો.",
+    "limit": "ફેમિલી વ્યૂમાં આટલું સમાઈ શકતું નથી.",
+    "failed": "સર્વર પર કંઈક ખોટું થયું. એક મિનિટ પછી ફરી પ્રયાસ કરો.",
+    "not_ready": "ફેમિલી વ્યૂનો આ ભાગ હજી તૈયાર નથી.",
+    "off": "સર્વર પર ફેમિલી વ્યૂ બંધ છે.",
+    "busy": "ફેમિલી વ્યૂ અત્યારે વ્યસ્ત છે. એક મિનિટ પછી ફરી પ્રયાસ કરો.",
+    "viewer_unavailable": "ફેમિલી વ્યૂ અત્યારે ઉપલબ્ધ નથી. એકાઉન્ટ માલિકને પૂછો.",
+    "own_full": (f"તમારી યાદીમાં {_LIM['own_symbols']} સુધી સિમ્બોલ રહી શકે છે. પહેલાં એક કાઢી નાખો."),
+    "own_unknown": "આ સિમ્બોલ મળ્યો નહીં. ફરી શોધો અને પરિણામમાંથી પસંદ કરો.",
+    "search_short": f"નામ કે સિમ્બોલના ઓછામાં ઓછા {_LIM['search_min']} અક્ષર લખો.",
+    "search_down": "અત્યારે સિમ્બોલ શોધી શકાતા નથી. એક મિનિટ પછી ફરી પ્રયાસ કરો.",
+    "search_busy": "એક મિનિટમાં ઘણી વાર શોધ્યું. થોડી વાર રહીને ફરી શોધો.",
+}
+
 #: The one sentence for a refused share of a part of the books (review H1 of v0.12.0): the family
 #: service's ``share_set`` and OpenAlgo's owner bridge both answer it, and the Family page shows it.
 BOOK_SHARE_REFUSED = WORDS["book_share"]
@@ -115,4 +139,12 @@ BOOK_SHARE_REFUSED = WORDS["book_share"]
 def say(key: str, **facts: str) -> str:
     """The sentence ``key``, with ``facts`` put in (``locked`` takes ``time``, as 19:05)."""
     text = WORDS[key]
+    return text.format(**facts) if facts else text
+
+
+def in_language(key: str, language: str | None, **facts: str) -> str:
+    """``say`` in the member's language where there is one (``GU``), else in English."""
+    text = GU.get(key) if language == "gu" else None
+    if text is None:
+        return say(key, **facts)
     return text.format(**facts) if facts else text
