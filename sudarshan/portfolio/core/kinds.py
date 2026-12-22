@@ -308,6 +308,7 @@ SWITCHED_OPS = {
         "settings_get",
         "settings_set",
         "ex_dates",
+        "splits",  # M10.2
     ),
     "goals": ("goals_list", "goal_create", "goal_update", "export_pdf"),
 }
@@ -637,15 +638,21 @@ JOURNAL_OPS = (
 #: "days to ex-date" line. Public facts (``ca_event``) and no account figure; it waits for the
 #: insights switch, as the read that fills it does.
 SCREENER_OPS = ("ex_dates",)
+#: The only op under the market alerts' purpose (principal ``sudarshan-alerts``; M10.2): the splits
+#: and bonuses the same nightly read keeps, public facts as well (``ops/split_ops.py``).
+ALERTS_OPS = ("splits",)
 FAMILY_PRINCIPAL_PREFIX = "viewer:"
 JOURNAL_PRINCIPAL = "sudarshan-journal"
 SCREENER_PRINCIPAL = "sudarshan-screener"
+ALERTS_PRINCIPAL = "sudarshan-alerts"  # M10.2
 #: A tab share's level: ``view`` shows what the member's privacy allows; ``restricted`` shows no
 #: figures at all (symbols, names and directions only).
 SHARE_LEVELS = ("view", "restricted")
 #: The four categories of a member's privacy (family design 3.1; Y24).
 PRIVACY_CATEGORIES = ("pnl", "qty", "funds", "orders")
-SERVICE_OP_NAMES = tuple(dict.fromkeys((*OP_NAMES, *FAMILY_OPS, *JOURNAL_OPS, *SCREENER_OPS)))
+SERVICE_OP_NAMES = tuple(
+    dict.fromkeys((*OP_NAMES, *FAMILY_OPS, *JOURNAL_OPS, *SCREENER_OPS, *ALERTS_OPS))
+)
 
 # ---- what types.ts repeats -----------------------------------------------------------------
 #: The numbers, lists, labels, strings and sentences the phone's types.ts carries a copy of, by

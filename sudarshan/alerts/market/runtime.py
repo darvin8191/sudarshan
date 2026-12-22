@@ -89,6 +89,10 @@ from sudarshan.alerts.market.push import (
     Pusher,
     shown,
 )
+from sudarshan.alerts.market.splits import ADJUSTED, SplitsLink, Stopped, adjusted_line
+from sudarshan.alerts.market.splits import CODE as SPLIT_CODE
+from sudarshan.alerts.market.splits import line as split_line
+from sudarshan.alerts.market.splits import since as split_since
 from sudarshan.alerts.market.store import (
     DB_FILENAME,
     FIRST_THEN_DIGEST,
@@ -97,6 +101,8 @@ from sudarshan.alerts.market.store import (
     StoreError,
 )
 from sudarshan.alerts.market.warmup import INTERVALS, Warmup
+from sudarshan.alerts.market.wording import lower
+from sudarshan.alerts.messages import instrument
 from sudarshan.alerts.outbox import OpenAlgoTelegram, Pacer, Throttle
 from sudarshan.alerts.owner import Owner, OwnerError
 from sudarshan.autologin.schedule import IST, TradingCalendar
@@ -154,12 +160,17 @@ class MarketRuntime:
         clock: Callable[[], datetime] | None = None,
         push_fernet: Fernet | None = None,
         members_fernet: Fernet | None = None,
+        splits_fernet: Fernet | None = None,
     ):
         self.settings, self.config = alerts, market
         #: Where list alerts read their lists' members (members.py): the sealed route when a key
         #: is given, a stub in tests, None while it is not wired (list alerts then wait).
         self.members: MembersSource | None = None
         self.members_fernet = members_fernet
+        #: The portfolio's splits and bonuses (splits.py), read once the runtime has its client;
+        #: None without a key: no price alert is stopped at one.
+        self.splits: SplitsLink | None = None
+        self.splits_fernet = splits_fernet
         #: The one list-alert sync running (desk.py), cancelled with the jobs at a stop.
         self.group_task: asyncio.Task | None = None
         #: The key that seals pushes to OpenAlgo's owner room (M10.7); None: no app channel.
@@ -316,6 +327,8 @@ class MarketRuntime:
             if self.members is None and self.members_fernet is not None:
                 self.members = OpenAlgoMembers(self.settings.openalgo_url, client,
                                                self.members_fernet)  # fmt: skip
+            if self.splits_fernet is not None:
+                self.splits = SplitsLink(self.config.portfolio_url, client, self.splits_fernet)
             telegram = OpenAlgoTelegram(
                 self.settings.openalgo_url, client, self._owner, self._reload_owner
             )
@@ -692,6 +705,10 @@ class MarketRuntime:
                 self._rebuild()
                 if self.on_change is not None:  # the open apps' cards (M10.7)
                     self.on_change(alert.id, words.status_reason(out.reason))
+                if out.reason.code == ADJUSTED:  # stopped without having fired: the owner is told
+                    name = instrument(alert.symbol, self._today)
+                    condition = lower(words.condition(alert))
+                    self._tell_line(adjusted_line(name, condition, *out.reason.at), now)
             elif alert.cond.mode == spec.TIME and (
                 out.fire is not None or (out.note is not None and out.note.code in timed.NOTES)
             ):
@@ -1080,6 +1097,7 @@ class MarketRuntime:
         instrument once a session, one call a second; at once for an alert set later."""
         while True:
             self._daily_wake.clear()
+            await self._follow_splits()
             today = self._today
             if today is not None and self._sessions:
                 moment, session = self.clock().astimezone(IST), sessions.day_key(today)
@@ -1094,6 +1112,32 @@ class MarketRuntime:
                     await self._warm_up()
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._daily_wake.wait(), DAILY_CHECK_S)
+
+    async def _follow_splits(self) -> None:
+        """Price alerts set before a split or a bonus stop on its ex-date (splits.py): the reason on
+        their cards, and one line on Telegram a share."""
+        link = self.splits
+        if link is None:
+            return
+        try:
+            await link.refresh(self._now())
+        except Exception:  # what is held stays; never the job's end
+            log.exception("the splits and bonuses could not be read")
+        if self._today is None or not link.splits:
+            return
+        now, today = self._now(), sessions.day_key(self._today)
+        stopped: dict[Stopped, list[str]] = {}
+        for alert in list(self._alerts.values()):
+            split = split_since(alert, link.splits, today)
+            if split is None:
+                continue
+            told = Stopped(instrument(alert.symbol, self._today), split)
+            out = self.book.stop(alert.id, engine.Reason(SPLIT_CODE, told))
+            if out is not None:
+                self._handle([out], now)
+                stopped.setdefault(told, []).append(lower(words.condition(alert)))
+        for told, conditions in stopped.items():
+            self._tell_line(split_line(told, conditions), now)
 
     async def _warm_up(self) -> None:
         """The candles before now that are due (warmup.py); the cards of the alerts that waited

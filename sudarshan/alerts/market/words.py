@@ -31,7 +31,17 @@ import types
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
-from sudarshan.alerts.market import book, clock, conditions, engine, figures, spec, timed, volume
+from sudarshan.alerts.market import (
+    book,
+    clock,
+    conditions,
+    engine,
+    figures,
+    spec,
+    splits,
+    timed,
+    volume,
+)
 from sudarshan.alerts.market.grain import edge_up, rupees, to_decimal
 from sudarshan.alerts.market.kinds import MODULES
 from sudarshan.alerts.market.sessions import INDEX_SEGMENTS
@@ -409,6 +419,10 @@ def status_reason(reason: engine.Reason) -> str:
         return f"Ended at {_hm(reason.at)} on {_day(reason.at)}"
     if reason.code == "expired":
         return f"Contract expired on {_day(reason.at)}"
+    if reason.code == splits.CODE:
+        return splits.reason(reason.at)
+    if reason.code == splits.ADJUSTED:
+        return splits.adjusted_reason(*reason.at)
     if reason.code == "fire_limit":
         return f"Fired {engine.FIRE_LIMIT} times today; paused so Telegram is not flooded"
     raise ValueError(f"not a stop reason: {reason.code!r}")

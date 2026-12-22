@@ -596,6 +596,7 @@ sudarshan-feed (one Upstox socket) -> ZMQ 127.0.0.1:5581 (ticks, __health__)
 | `SUDARSHAN_ALERTS_API_URL` | `http://127.0.0.1:` + the port above | OpenAlgo's `.env`: where the bridge calls the service; read only when it is plain http on this server. Leave it out unless the port above was changed in the service's file and OpenAlgo's `.env` cannot carry the same `SUDARSHAN_ALERTS_HTTP_PORT` |
 | `SUDARSHAN_ALERTS_FEED_URL` | `http://127.0.0.1:5580` | the feed's HTTP API, loopback only |
 | `SUDARSHAN_ALERTS_FEED_ZMQ` | `tcp://127.0.0.1:5581` | the feed's ZMQ, loopback only |
+| `SUDARSHAN_ALERTS_PORTFOLIO_URL` | `http://127.0.0.1:5583` | the portfolio's API, loopback only: splits and bonuses, so a price alert set before one stops (below) |
 | `SUDARSHAN_MARKET_ALERTS_MAX_INSTRUMENTS` | `200` | instruments followed at once (the feed's quota is 300) |
 | `SUDARSHAN_MARKET_ALERTS_MAX_ACTIVE` | `500` | Active alerts at once |
 | `SUDARSHAN_MARKET_ALERTS_KEEP_DAYS` | `100` | days of history kept (never under 90). An alert that fired is also kept until the end of the April after its financial year, so the year's records pack lists the whole year (about 13 months at most) |
@@ -765,6 +766,30 @@ before a holiday after it, and a Muhurat evening too, which is a day candle on a
   then, the message says from when it was checked, or names the pause.
 - A stock more than 5% away from its last close in the history (a split, a bonus) is not checked
   that day, and its card says so.
+
+### A price alert after a split or a bonus (M10.2)
+
+A price level set before a split or a bonus is another price's: after a 1:2 split a share that closed
+at ₹2,900 opens near ₹1,450, and "crosses below 2,800" would fire on nothing. So a price alert on an
+NSE or BSE share (`market/splits.py`) stops itself, Active or Paused, and its card says why: "RELIANCE
+was split 1:2 on 5 Jan; this alert was set before it. Set its level again, or restart it to keep this
+one". The owner gets one line on Telegram a share. There are two checks:
+
+- **In the morning, from the portfolio.** It reads Upstox's corporate actions each night for the
+  shares the owner holds, has traded, keeps in a tab or on a watchlist. This service asks it on
+  127.0.0.1:5583, sealed under a purpose of its own that opens nothing else
+  (`PORTFOLIO_ALERTS_API_INFO`, the op `splits`), at start and each day from 08:05, and again every 10
+  minutes while it cannot be had. An alert last set, changed or resumed before the ex-date stops on
+  that morning, before the open. This needs `SUDARSHAN_PORTFOLIO_INSIGHTS=on`, which is what makes the
+  portfolio read them; without it only the second check works. No new call leaves this server.
+- **At the first trade, from the feed.** When today's previous close is more than 9% from the last
+  price the alert saw in the last half hour of the session before, the exchange has adjusted it. The
+  alert stops before it is judged, and its words give both prices: "It last saw ₹2,900.00 and today's
+  previous close is ₹1,450.00, as after a split or a bonus. ...".
+
+A % move counts from the adjusted close by itself, and an indicator or a break of the previous day's
+high is not judged on a day its history does not match. A future's or an option's own contract is
+adjusted by the exchange and is not covered: look at its alerts on the ex-date.
 
 ### MCX and currency (refused for now)
 

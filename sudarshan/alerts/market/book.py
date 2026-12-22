@@ -64,7 +64,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any, NamedTuple
 
-from sudarshan.alerts.market import conditions, figures, timed
+from sudarshan.alerts.market import conditions, figures, splits, timed
 from sudarshan.alerts.market import volume as spikes
 from sudarshan.alerts.market.clock import (
     AUCTION_PRINT,
@@ -95,7 +95,7 @@ from sudarshan.alerts.market.grain import paise
 from sudarshan.alerts.market.kindbase import Waiting
 from sudarshan.alerts.market.kinds import MODULES
 from sudarshan.alerts.market.past import Past
-from sudarshan.alerts.market.sessions import AUCTION, INDEX_SEGMENTS, day_key
+from sudarshan.alerts.market.sessions import AUCTION, AUCTION_SEGMENTS, INDEX_SEGMENTS, day_key
 from sudarshan.alerts.market.spec import BREAK, CROSS, PER_CANDLE, REACH, TIME, Alert
 from sudarshan.autologin.schedule import IST
 
@@ -206,6 +206,15 @@ class Book:
         self._changed.pop(alert_id, None)
         self._stopped.discard(alert_id)
         return self._states.pop(alert_id, None)
+
+    def stop(self, alert_id: int, reason: Reason) -> Outcome | None:
+        """Stop an Active or Paused alert for something no tick tells (a split: splits.py): it is
+        judged no more from here. None for one the Book does not hold."""
+        state = self._states.get(alert_id)
+        if state is None:
+            return None
+        self._retire(alert_id, "stopped")
+        return Outcome(alert_id, state, status="stopped", reason=reason)
 
     def state(self, alert_id: int) -> State | None:
         return self._states.get(alert_id)
@@ -380,6 +389,9 @@ class Book:
                     continue
             judged = True
             old = start_state = states[alert.id]
+            if old.session != today and (moved := _adjusted(alert, old, frame, market)):
+                outcomes.append(self.stop(alert.id, moved))
+                continue
             up, down = cond.up, cond.down
             if got is not None:
                 up, down = got.up, got.down
@@ -682,6 +694,19 @@ class Book:
             self._printed.pop(key, None)
             self._volumes.pop(key, None)
             self._minutes.pop(key, None)
+
+
+def _adjusted(alert: Alert, old: State, frame: Mapping, market: Market) -> Reason | None:
+    """Why a price alert on a share stops at the first trade of a session, before it is judged: the
+    exchange has adjusted the previous close, as for a split or a bonus (splits.py)."""
+    if alert.kind != "price" or alert.cond.source != "ltp":
+        return None
+    if alert.segment not in AUCTION_SEGMENTS or old.session != market.previous:
+        return None
+    end, close = conditions.previous_end(alert.segment, market.previous), paise(frame.get("cp"))
+    if not splits.adjusted(old.ref, old.seen_at, end, close):
+        return None
+    return Reason(splits.ADJUSTED, (old.ref, close))
 
 
 def needs(alert: Alert) -> tuple[int, int] | None:

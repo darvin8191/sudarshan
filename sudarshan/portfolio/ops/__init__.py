@@ -66,6 +66,7 @@ from . import (
     mf_ops,  # noqa: E402,F401  (M7.24: mf_search)
     risk_ops,  # noqa: E402,F401  (P7 lane R: M7.32; registers with R4)
     share_ops,  # noqa: E402,F401  (M7.37: shares, member privacy, shares_for_viewer)
+    split_ops,  # noqa: E402,F401  (M10.2: the market alerts' splits and bonuses)
     tab_ops,  # noqa: E402,F401  (state, summary, tabs, performance, layout, views)
     tax_ops,  # noqa: E402,F401  (P7 lane P: M7.6, M7.7, M7.27; registers with P3, P4)
     upstox_ops,  # noqa: E402,F401  (M7.1-M7.4: upstox_book, upstox_history)
