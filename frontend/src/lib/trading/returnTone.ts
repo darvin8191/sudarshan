@@ -27,12 +27,15 @@ export function returnTone(last: number, reference: number): ReturnTone {
  * lightness, so neither direction shouts over the other, and both clear 6:1
  * against the background. On white they are a step darker, because the
  * last-price tag prints white text on them and has to stay readable (4.6:1
- * and 4.9:1). The analyzer shares the dark pair: the mode is told by its
- * chrome, and an up candle must mean the same thing in both.
+ * and 4.9:1).
+ *
+ * SUDARSHAN: the light pair is the D look's --up and --down (#067A45 and
+ * #C3282E, white text on them 5.4:1 and 5.7:1). Analyze mode is a light page
+ * here and takes the light pair, so an up candle means the same thing in both.
  */
 export const RETURN_COLORS = {
   dark: { up: '#14b887', down: '#f0525f' },
-  light: { up: '#00855d', down: '#d42f34' },
+  light: { up: '#067a45', down: '#c3282e' },
 } as const
 
 export interface ReturnColors {
@@ -40,7 +43,7 @@ export interface ReturnColors {
   down: string
 }
 
-/** The pair for the page as drawn: `dark` in dark mode and in the analyzer. */
+/** The pair for the page as drawn: `dark` in dark mode only (hooks/useIsDarkTheme). */
 export function returnColors(dark: boolean): ReturnColors {
   return dark ? RETURN_COLORS.dark : RETURN_COLORS.light
 }

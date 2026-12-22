@@ -13,15 +13,11 @@
 
 import { render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-<<<<<<< ours
 import { CHART_BRANDING } from '@/sudarshan/brand'
-||||||| base
-=======
 import { CardSnapshotContext, CardSnapshots } from '@/lib/agent/cardImage'
 import { fade, RETURN_COLORS } from '@/lib/trading/returnTone'
 import { useThemeStore } from '@/stores/themeStore'
 import * as harness from '@/test/candleChartHarness'
->>>>>>> theirs
 import { CandleViz } from './CandleViz'
 
 vi.mock('openalgo-charts', () => import('@/test/candleChartHarness'))

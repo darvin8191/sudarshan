@@ -222,89 +222,6 @@ export function SymbolHeader({
             </SelectContent>
           </Select>
         </div>
-<<<<<<< ours
-
-        <div className="ml-auto flex items-center gap-3">
-          {/* Live indicator: on a phone too (SUDARSHAN: a screen that is not live says so) */}
-          <div className="flex items-center gap-1.5">
-            <span className="relative flex h-2 w-2">
-              <span
-                className={cn(
-                  'absolute inline-flex h-full w-full rounded-full opacity-75',
-                  isLive ? 'bg-emerald-400' : 'bg-muted-foreground/40' // SUDARSHAN T4: still
-                )}
-              />
-              <span
-                className={cn(
-                  'relative inline-flex h-2 w-2 rounded-full',
-                  isLive ? 'bg-emerald-500' : 'bg-muted-foreground/60'
-                )}
-              />
-            </span>
-            <span
-              aria-live="polite"
-              className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground"
-            >
-              {statusLabel}
-            </span>
-            {delayed && figuresAt && (
-              <span className="text-[10px] font-medium text-muted-foreground">
-                {`· updated ${ago(now - figuresAt.getTime())}`}
-              </span>
-            )}
-          </div>
-
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={onRefresh}
-            disabled={isRefreshing}
-            className="h-8 gap-1.5 text-xs"
-          >
-            <RefreshCw className={cn('h-3.5 w-3.5', isRefreshing && 'animate-spin')} />
-            Refresh
-          </Button>
-        </div>
-||||||| base
-
-        <div className="ml-auto flex items-center gap-3">
-          {/* Live indicator */}
-          <div className="hidden items-center gap-1.5 sm:flex">
-            <span className="relative flex h-2 w-2">
-              <span
-                className={cn(
-                  'absolute inline-flex h-full w-full rounded-full opacity-75',
-                  isLive ? 'animate-ping bg-emerald-400' : 'bg-muted-foreground/40'
-                )}
-              />
-              <span
-                className={cn(
-                  'relative inline-flex h-2 w-2 rounded-full',
-                  isLive ? 'bg-emerald-500' : 'bg-muted-foreground/60'
-                )}
-              />
-            </span>
-            <span
-              aria-live="polite"
-              className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground"
-            >
-              {statusLabel}
-            </span>
-          </div>
-
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={onRefresh}
-            disabled={isRefreshing}
-            className="h-8 gap-1.5 text-xs"
-          >
-            <RefreshCw className={cn('h-3.5 w-3.5', isRefreshing && 'animate-spin')} />
-            Refresh
-          </Button>
-        </div>
-=======
->>>>>>> theirs
       </div>
 
       {/* Facts that drive the payoff, then the feed status and Refresh. */}
@@ -344,6 +261,12 @@ export function SymbolHeader({
             <span aria-live="polite" className="text-xs text-text-2">
               {statusLabel}
             </span>
+            {/* SUDARSHAN: a screen that is not real-time says how old its figures are. */}
+            {delayed && figuresAt && (
+              <span className="text-xs text-text-2">
+                {`· updated ${ago(now - figuresAt.getTime())}`}
+              </span>
+            )}
           </div>
 
           <Button

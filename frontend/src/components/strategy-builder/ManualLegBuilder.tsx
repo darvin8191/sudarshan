@@ -322,30 +322,11 @@ export function ManualLegBuilder({
       <div className="flex h-10 shrink-0 items-center justify-between gap-3 px-4">
         <h3 className="text-sm leading-5 font-semibold text-foreground">Add a Position</h3>
         {resolvedContract && (
-<<<<<<< ours
-          <div className="hidden items-center gap-2 text-[11px] sm:flex">
-            <span className="flex items-center gap-1.5 text-muted-foreground">
-              {/* SUDARSHAN M1.21 (T4): a still mark, never a pulsing one. */}
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              LTP
-              <span className="font-bold tabular-nums text-foreground">
-                ₹{resolvedContract.marketPrice.toFixed(2)}
-              </span>
-||||||| base
-          <div className="hidden items-center gap-2 text-[11px] sm:flex">
-            <span className="flex items-center gap-1.5 text-muted-foreground">
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
-              LTP
-              <span className="font-bold tabular-nums text-foreground">
-                ₹{resolvedContract.marketPrice.toFixed(2)}
-              </span>
-=======
           <span className="flex items-center gap-1.5 text-xs text-text-2">
             <span aria-hidden="true" className="size-1.5 rounded-full bg-profit" />
             LTP
             <span className="font-mono text-foreground tabular-nums">
               ₹{resolvedContract.marketPrice.toFixed(2)}
->>>>>>> theirs
             </span>
           </span>
         )}

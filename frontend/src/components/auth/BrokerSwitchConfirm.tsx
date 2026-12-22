@@ -78,21 +78,11 @@ export function BrokerSwitchConfirm({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-<<<<<<< ours
           {/* SUDARSHAN: both answers are 48 dp touch targets (rules file). */}
           <AlertDialogCancel className="min-h-12" onClick={onCancel}>
             Cancel
           </AlertDialogCancel>
           <AlertDialogAction className="min-h-12" onClick={onConfirm}>
-||||||| base
-          <AlertDialogCancel onClick={onCancel}>Cancel</AlertDialogCancel>
-          <AlertDialogAction onClick={onConfirm}>
-=======
-          <AlertDialogCancel className="max-md:h-11" onClick={onCancel}>
-            Cancel
-          </AlertDialogCancel>
-          <AlertDialogAction className="max-md:h-11" onClick={onConfirm}>
->>>>>>> theirs
             {newKeys ? 'End session and save' : `Log in to ${to}`}
           </AlertDialogAction>
         </AlertDialogFooter>

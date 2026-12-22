@@ -1,14 +1,8 @@
 /**
  * Bridges the app's shadcn CSS theme tokens into an openalgo-charts `ChartTheme`
  * so the canvas chrome (background, grid, axes, crosshair) matches whatever
-<<<<<<< ours
  * theme the app is in. In SUDARSHAN that is two looks from one source: live
  * light, and Analyze mode, the same light page with the violet accent.
-||||||| base
- * theme the app is in: live light, live dark, or the analyzer violet palette.
-=======
- * theme the app is in: live light, live dark, or the analyzer petrol palette.
->>>>>>> theirs
  *
  * Tokens are oklch, which the canvas color parser doesn't read; we resolve each
  * to a plain rgb() string by painting it onto a 1×1 canvas and reading the pixel
@@ -125,58 +119,21 @@ export function isLightTheme(mode: ThemeMode, _appMode: AppMode): boolean {
   return mode !== 'dark'
 }
 
-<<<<<<< ours
-/**
- * The candle pair for each ground.
- *
- * Tuned rather than taken from the engine's defaults, which are one pair for
- * every host. On a near-black or navy ground both colours sit at the same
- * lightness, so neither direction shouts over the other, and both clear 6:1
- * against the background. On a light ground they are a step darker, because
- * the last-price tag prints white text on them and has to stay readable. The
- * light pair is the app's own `--up` and `--down` tokens (#067A45 and #C3282E,
- * white text on them 5.4:1 and 5.7:1), read live so colour-blind mode's blue
- * and orange reach the candles too; the values here are the fallback when no
- * stylesheet defines the tokens.
- */
-export const CANDLE_PAIRS = {
-  dark: { up: '#14b887', down: '#f0525f' },
-  light: { up: '#067a45', down: '#c3282e' },
-} as const
+/** The candle pair for each ground, the one every up and down price colour is. */
+export const CANDLE_PAIRS = RETURN_COLORS
 
-/** The light pair from the tokens, so a theme change in CSS reaches the chart. */
+/**
+ * SUDARSHAN: the light pair is the app's own `--up` and `--down` tokens (#067A45 and #C3282E, white
+ * text on them 5.4:1 and 5.7:1), read live, so a theme change in CSS and colour-blind mode's blue
+ * and orange reach the candles too; CANDLE_PAIRS.light is the fallback when no stylesheet defines
+ * the tokens.
+ */
 function lightCandlePair(): { up: string; down: string } {
   return {
     up: tokenOr('--up', CANDLE_PAIRS.light.up),
     down: tokenOr('--down', CANDLE_PAIRS.light.down),
   }
 }
-
-/** How far the grid sits from the background towards the text colour. */
-const GRID_STEP = { dark: 0.06, light: 0.055 }
-||||||| base
-/**
- * The candle pair for each ground.
- *
- * Tuned rather than taken from the engine's defaults, which are one pair for
- * every host. On a near-black or navy ground both colours sit at the same
- * lightness, so neither direction shouts over the other, and both clear 6:1
- * against the background. On white they are a step darker, because the
- * last-price tag prints white text on them and has to stay readable (4.6:1
- * and 4.9:1). The analyzer shares the dark pair: the mode is told by its
- * violet chrome, and an up candle must mean the same thing in both.
- */
-export const CANDLE_PAIRS = {
-  dark: { up: '#14b887', down: '#f0525f' },
-  light: { up: '#00855d', down: '#d42f34' },
-} as const
-
-/** How far the grid sits from the background towards the text colour. */
-const GRID_STEP = { dark: 0.06, light: 0.055 }
-=======
-/** The candle pair for each ground, the one every up and down price colour is. */
-export const CANDLE_PAIRS = RETURN_COLORS
->>>>>>> theirs
 
 /** WCAG contrast ratio of two colours this module can read, or 0 when it cannot. */
 export function contrastRatio(a: string, b: string): number {
@@ -209,17 +166,8 @@ export function withAlpha(color: string, alpha: number): string {
  *
  * Every surface comes from the app's own tokens, so the chart sits inside the
  * chrome of whichever mode is on rather than beside it. The accent is the
-<<<<<<< ours
- * app's primary: the brand peacock in Live and the violet in Analyze. It is the
- * line chart's colour and its gradient, the crosshair's
-||||||| base
- * app's primary: the operator's neutral or colour in Live and the violet in
+ * app's primary (SUDARSHAN): the brand peacock in Live and the violet in
  * Analyze. It is the line chart's colour and its gradient, the crosshair's
-=======
- * theme's brand: the trader's accent in Live and the cyan in Analyze, never the
- * primary button colour, which is ink. It is the line chart's colour and its
- * gradient, the crosshair's
->>>>>>> theirs
  * value pills, a new drawing's default colour, and, through the bottom bar's
  * tokens, that bar's active buttons, so one switch of mode recolours all of
  * them together.
@@ -230,7 +178,7 @@ export function buildChartTheme(mode: ThemeMode, appMode: AppMode): ChartTheme {
   const pair = light ? lightCandlePair() : CANDLE_PAIRS.dark
   const background = token('--background')
   const foreground = token('--foreground')
-  const accent = token('--brand')
+  const accent = token('--primary') // SUDARSHAN: --brand stays peacock in Analyze mode
   // Printed on the last-price tag and on the crosshair's pills alike: the text
   // every filled tone carries, white in Live light and the ground elsewhere.
   const tagText = token('--on-fill')

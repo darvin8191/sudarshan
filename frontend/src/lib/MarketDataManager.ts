@@ -162,7 +162,6 @@ interface SubscriptionEntry {
   refCount: number
 }
 
-<<<<<<< ours
 // SUDARSHAN P6 D2: a manager that reaches its feed some other way than the owner's proxy (the
 // family viewer socket). It never asks for the owner's API key or configuration and never falls
 // back to the owner's REST quotes. getInstance() and every owner path are unchanged.
@@ -186,23 +185,6 @@ export interface ManagerTransport {
 // later (1013).
 const SERVER_CLOSES_TO_RECONNECT: ReadonlySet<number> = new Set([1001, 1012, 1013])
 
-// Fetch CSRF token for authenticated requests
-async function fetchCSRFToken(): Promise<string> {
-  const response = await fetch('/auth/csrf-token', { credentials: 'include' })
-  const data = await response.json()
-  return data.csrf_token
-}
-
-||||||| base
-// Fetch CSRF token for authenticated requests
-async function fetchCSRFToken(): Promise<string> {
-  const response = await fetch('/auth/csrf-token', { credentials: 'include' })
-  const data = await response.json()
-  return data.csrf_token
-}
-
-=======
->>>>>>> theirs
 // REST API response types
 interface QuotesApiData {
   ltp?: number

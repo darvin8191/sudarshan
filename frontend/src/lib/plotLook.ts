@@ -21,9 +21,12 @@ import { isLightTheme, resolveCssColor, token, withAlpha } from '@/lib/trading/c
 import { formatIndian } from '@/lib/trading/format'
 import type { AppMode, ThemeMode } from '@/stores/themeStore'
 
-/** The app's two faces, as index.css names them in --font-sans and --font-mono. */
-export const PLOT_SANS = "'Mona Sans', ui-sans-serif, system-ui, sans-serif"
-export const PLOT_MONO = "'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace"
+/**
+ * The app's face for words and for figures, as index.css names them in --font-sans and
+ * --font-mono. SUDARSHAN: Barlow for both (M1.10), whose tabular digits line figures up.
+ */
+export const PLOT_SANS = "'Barlow', 'Noto Sans Devanagari', ui-sans-serif, system-ui, sans-serif"
+export const PLOT_MONO = PLOT_SANS
 
 export interface PlotLook {
   /** The text colour: titles, the ATM and spot marks, an emphasised bar. */
@@ -73,7 +76,7 @@ export function plotLook(mode: ThemeMode, appMode: AppMode): PlotLook {
     loss: token('--loss'),
     info: token('--info'),
     warning: token('--warning'),
-    accent: token('--brand'),
+    accent: token('--primary'), // SUDARSHAN: --brand stays peacock in Analyze mode
     overlay: token('--overlay'),
     quiet: mix('--text-3', light ? 55 : 70),
     band: mix('--foreground', light ? 6 : 8),

@@ -121,16 +121,10 @@ export class BrokerConfigError extends Error {
   }
 }
 
-<<<<<<< ours
 // SUDARSHAN (v0.19.0 phone review L1): the product's own name, and what to do.
 const UNREACHABLE = 'Could not reach SUDARSHAN. Check your connection, then try again.'
-||||||| base
-const UNREACHABLE = 'Could not reach OpenAlgo. Try again.'
-=======
-const UNREACHABLE = 'Could not reach OpenAlgo. Try again.'
 const UNREADABLE =
-  'OpenAlgo sent an answer this page could not read. Reload the page and try again.'
->>>>>>> theirs
+  'SUDARSHAN sent an answer this page could not read. Reload the page and try again.'
 
 export async function csrfToken(): Promise<string> {
   const res = await fetch('/auth/csrf-token', { credentials: 'include' }).catch(() => null)

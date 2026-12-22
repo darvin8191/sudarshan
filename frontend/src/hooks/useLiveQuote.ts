@@ -313,16 +313,10 @@ export function useLiveQuote(
     setQuotedFor({ symbol, exchange })
     setRestQuotes(null)
     setRestDepth(null)
-<<<<<<< ours
     // SUDARSHAN: and the snapshot time. A read still out for the old symbol was
     // overtaken by the new symbol's first read, so its answer is dropped.
     setRestAt(null)
-  }, [symbol, exchange])
-||||||| base
-  }, [symbol, exchange])
-=======
   }
->>>>>>> theirs
 
   // Convert REST depth format to normalized format
   const restDepthNormalized: NormalizedDepth | undefined = useMemo(() => {

@@ -51,7 +51,8 @@ describe('Analyze mode on the chart', () => {
 
     expect(analyze.upColor).toBe(live.upColor)
     expect(analyze.downColor).toBe(live.downColor)
-    expect(analyze.lastPriceText).toBe('#ffffff')
+    // White, the text on every filled tone (theme.css, --on-fill).
+    expect(analyze.lastPriceText).toBe('var(--on-fill)')
     expect(analyze.upColor).not.toBe(CANDLE_PAIRS.dark.up)
   })
 })

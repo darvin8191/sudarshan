@@ -945,17 +945,10 @@ export function ConfigPanel() {
                       handleDataChange('positionSize', Number.isNaN(val) ? 0 : val)
                     }}
                   />
-<<<<<<< ours
-                  <p className="text-[10px] text-muted-foreground">
+                  {/* SUDARSHAN M6.9: a position size of 0 is an exit, not "use quantity". */}
+                  <p className="text-xs text-text-2">
                     Position to hold after the order: 65 long, -65 short. 0 closes the position, and
                     sends nothing when it is flat.
-||||||| base
-                  <p className="text-[10px] text-muted-foreground">
-                    Target position (positive=long, negative=short, 0=use quantity)
-=======
-                  <p className="text-xs text-text-2">
-                    Target position (positive=long, negative=short, 0=use quantity)
->>>>>>> theirs
                   </p>
                 </div>
                 <ProductField

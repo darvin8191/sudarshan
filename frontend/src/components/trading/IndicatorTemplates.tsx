@@ -137,28 +137,14 @@ export function IndicatorTemplates({
         // primitive puts its own.
         showCloseButton={false}
       >
-<<<<<<< ours
-        <DialogHeader>
-          <DialogTitle>Indicator templates</DialogTitle>
-          <DialogDescription>
+        <DialogHeader className="py-4 pr-9 pl-5">
+          <DialogTitle className="leading-6">Indicator templates</DialogTitle>
+          <DialogDescription className="leading-5">
             Save studies and their styles, then apply them to the selected chart.{' '}
             {/* SUDARSHAN M4.18 (review M3): where the templates are actually kept. */}
             {keptOnServer
               ? 'Templates are kept for your account on the server, so your other devices have them too.'
               : 'Templates are saved for your account in this browser.'}
-||||||| base
-        <DialogHeader>
-          <DialogTitle>Indicator templates</DialogTitle>
-          <DialogDescription>
-            Save studies and their styles, then apply them to the selected chart. Templates are
-            saved for your account in this browser.
-=======
-        <DialogHeader className="py-4 pr-9 pl-5">
-          <DialogTitle className="leading-6">Indicator templates</DialogTitle>
-          <DialogDescription className="leading-5">
-            Save studies and their styles, then apply them to the selected chart. Templates are
-            saved for your account in this browser.
->>>>>>> theirs
           </DialogDescription>
         </DialogHeader>
         {(failure || error || message || loading) && (

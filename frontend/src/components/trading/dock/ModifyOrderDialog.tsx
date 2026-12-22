@@ -157,18 +157,13 @@ export function ModifyOrderDialog({ order, onOpenChange, onSubmit }: Props) {
               />
             </div>
           )}
-<<<<<<< ours
+          {/* SUDARSHAN M6.9: why Modify waits. */}
           {held && (
-            <p data-testid="dock-modify-held" className="text-[12px] text-muted-foreground">
+            <p data-testid="dock-modify-held" className="text-xs text-text-2">
               {held}
             </p>
           )}
-          <DialogFooter>
-||||||| base
-          <DialogFooter>
-=======
           <DialogFooter className="pt-1">
->>>>>>> theirs
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Keep as is
             </Button>

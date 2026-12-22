@@ -22,8 +22,7 @@ import { useLivePrice } from '@/hooks/useLivePrice'
 import type { SearchRow } from '@/lib/trading/terminal'
 import { makeFormatCurrency } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
-<<<<<<< ours
-import { useThemeStore } from '@/stores/themeStore'
+import { type AppMode, useThemeStore } from '@/stores/themeStore'
 // SUDARSHAN M6.9 (v0.25.0): one change of a working order at a time, as on every other screen.
 import { modifyHeldNow, sendModifyHeld } from '@/sudarshan/books/modifyHold'
 import type { ModifyOutcome } from '@/sudarshan/books/orderSends'
@@ -36,11 +35,6 @@ import {
 } from '@/sudarshan/books/sendOutcome'
 import { noteModifyBook } from '@/sudarshan/books/sent'
 import { type HeldBook, heldMarks } from '@/sudarshan/ticket/held'
-||||||| base
-import { useThemeStore } from '@/stores/themeStore'
-=======
-import { type AppMode, useThemeStore } from '@/stores/themeStore'
->>>>>>> theirs
 import { showToast } from '@/utils/toast'
 import {
   type DockOrder,

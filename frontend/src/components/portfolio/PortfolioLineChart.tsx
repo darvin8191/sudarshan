@@ -13,12 +13,8 @@ import { buildChartTheme, resolveCssColor, withAlpha } from '@/lib/trading/chart
 import { formatDate, formatIndian } from '@/lib/trading/format'
 import { cn } from '@/lib/utils'
 import { useThemeStore } from '@/stores/themeStore'
-<<<<<<< ours
 import { CHART_BRANDING } from '@/sudarshan/brand'
-||||||| base
-=======
 import { MISSING } from './reportFormat'
->>>>>>> theirs
 
 export interface SeriesSpec {
   name: string

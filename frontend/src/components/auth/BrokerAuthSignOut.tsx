@@ -64,17 +64,11 @@ export function BrokerAuthSignOut({ className }: { className?: string }) {
         type="button"
         onClick={() => setShowConfirm(true)}
         disabled={isSigningOut}
-<<<<<<< ours
-        // SUDARSHAN (v0.19.0 phone review L1): a 48 dp touch target (rules file).
-        className="text-muted-foreground hover:text-foreground hover:underline inline-flex min-h-12 min-w-12 items-center gap-1 disabled:opacity-60"
-||||||| base
-        className="text-muted-foreground hover:text-foreground hover:underline inline-flex items-center gap-1 disabled:opacity-60"
-=======
         className={cn(
-          'inline-flex items-center gap-1.5 rounded-sm text-sm leading-5 text-text-2 transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50',
+          // SUDARSHAN (v0.19.0 phone review L1): a 48 dp touch target (rules file).
+          'inline-flex min-h-12 min-w-12 items-center gap-1.5 rounded-sm text-sm leading-5 text-text-2 transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50',
           className
         )}
->>>>>>> theirs
       >
         <LogOut aria-hidden="true" className="size-3.5 shrink-0" />
         {isSigningOut ? 'Signing out...' : 'Sign out'}

@@ -1,15 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { SymbolData } from '@/lib/MarketDataManager'
 import { chainGreeks, forwardFromParity, priceForGreeks, yearsToExpiry } from '@/lib/optionGreeks'
-<<<<<<< ours
 // SUDARSHAN: tick-borne counts and tick direction (src/sudarshan/books/prices.ts).
 import { type TickDirection, TickDirections, tickCount } from '@/sudarshan/books/prices'
-import type { OptionChainResponse, OptionStrike } from '@/types/option-chain'
-||||||| base
-import type { OptionChainResponse, OptionStrike } from '@/types/option-chain'
-=======
 import type { ForwardSource, OptionChainResponse, OptionStrike } from '@/types/option-chain'
->>>>>>> theirs
 import { useMarketData } from './useMarketData'
 import { useOptionChainPolling } from './useOptionChainPolling'
 

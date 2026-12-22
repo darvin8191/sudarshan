@@ -130,19 +130,9 @@ export function PythonEditor({
   height = '100%',
   label,
 }: PythonEditorProps) {
-<<<<<<< ours
   const { mode } = useThemeStore()
   // Dark only on a dark theme; Analyze mode is the light page here (SUDARSHAN)
   const isDark = mode === 'dark'
-||||||| base
-  const { mode, appMode } = useThemeStore()
-  // Dark mode when: explicit dark theme OR analyzer mode (always dark purple theme)
-  const isDark = mode === 'dark' || appMode === 'analyzer'
-=======
-  const { mode, appMode } = useThemeStore()
-  // Dark mode when: explicit dark theme OR analyzer mode (always a dark look)
-  const isDark = mode === 'dark' || appMode === 'analyzer'
->>>>>>> theirs
 
   const extensions = useMemo(() => {
     const named = label ? [EditorView.contentAttributes.of({ 'aria-label': label })] : []
