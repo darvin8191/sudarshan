@@ -321,12 +321,14 @@ export function baseShown({
     openedToday,
   })
   const base = sessionBases.of(key, session)
-  if (base) return { close: base.close, session, ask: base.from === 'shut' }
+  if (base) return { close: base.close, session, ask: base.from === 'shut' && open === false }
   const quote = snapshot?.quote
+  // While the exchange trades a frame or the quote read brings one within moments: the candles are
+  // asked only once a quote read just now has come without it, never at 09:15 for a whole list.
+  const without = open === true && snapshot !== undefined && now - snapshot.at <= FRESH_MS
   return {
     close: usableClose(quote?.prev_close, quote?.ltp ?? null),
     session,
-    // While the exchange trades the quote read brings one a moment later: nothing is asked before it.
-    ask: session !== null && (open === false || (open === true && quote !== undefined)),
+    ask: session !== null && (open === false || without),
   }
 }

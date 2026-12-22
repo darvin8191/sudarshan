@@ -104,12 +104,14 @@ afterEach(() => {
 describe("a row's change after the close", () => {
   it("stays when the feed's previous close moves on to the session's own, and reads nothing", async () => {
     vi.setSystemTime(ist(17, 15, 28))
+    quotes.prev = 800 // a quote carries it while the market is open
     const { result } = mount(itemsOf(1))
     await pass(0)
     await push('S0', 824, 800, ist(17, 15, 27, 59))
     expect(result.current.rows[0].view).toMatchObject({ ltp: 824, prevClose: 800, change: 24 })
     expect(result.current.whose).toBeNull() // the market is open: the change is the day's
     market.open = false
+    quotes.prev = 0
     await goTo(ist(17, 15, 46))
     await push('S0', 824, 824, ist(17, 15, 44, 49))
     const [row] = result.current.rows
@@ -162,8 +164,11 @@ describe("a row's change after the close", () => {
     expect(entryFromSnapshot(row, row.snap, 'close').changePercent).toBeCloseTo(3)
     await pass(5_000)
     unmount()
+    // The list opened again: a line starts empty, as the real manager's does, until its first frame.
     const again = mount(items)
     await pass(0)
+    await push('S0', 824, 824, ist(17, 15, 29, 58))
+    await pass(1000)
     expect(again.result.current.rows[0].view.changePercent).toBeCloseTo(3)
     expect(loadDailyBars).toHaveBeenCalledTimes(1)
   })
@@ -193,7 +198,8 @@ describe("a row's change after the close", () => {
       feed.push('S0', 'NSE', { ltp: 55, prev_close: 55, last_trade_time: ist(16, 15, 19) })
       feed.push('S1', 'NSE', { ltp: 824, prev_close: 824, last_trade_time: ist(17, 15, 29) })
     })
-    await pass(1000)
+    await pass(0) // both frames are drawn, and the first read goes out
+    await pass(1000) // the second a quarter of a second later
     expect(result.current.rows.map((row) => row.base?.session)).toEqual([
       '2026-12-17',
       '2026-12-17',

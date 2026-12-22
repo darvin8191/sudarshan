@@ -248,6 +248,51 @@ describe('the store', () => {
   })
 })
 
+describe('when the daily candles are asked for', () => {
+  const at = ist(17, 9, 15, 1)
+  const row = { symbol: 'SBIN', exchange: 'NSE', now: at }
+  const early = line('SBIN', 'NSE', {
+    at: ist(17, 8, 50),
+    traded_at: ist(16, 15, 29),
+    level: 824,
+    prev_close: 800,
+    open: true,
+  })
+
+  it('never as the market opens on a list read before it: its own read is on the way', () => {
+    const old = quoteOf(824, 800, ist(17, 8, 50))
+    expect(baseShown({ ...row, line: early, snapshot: old, open: true }).ask).toBe(false)
+    expect(baseShown({ ...row, line: early, snapshot: undefined, open: true }).ask).toBe(false)
+  })
+
+  it('once a quote read in the session has come without a previous close', () => {
+    const none = quoteOf(824, 0, at - 500)
+    expect(baseShown({ ...row, line: undefined, snapshot: none, open: true })).toEqual({
+      close: null,
+      session: '2026-12-17',
+      ask: true,
+    })
+    const whole = quoteOf(824, 800, at - 400)
+    expect(baseShown({ ...row, line: undefined, snapshot: whole, open: true })).toEqual({
+      close: 800,
+      session: '2026-12-17',
+      ask: false,
+    })
+  })
+
+  it('not while the hours are not known, nor for a quote alone whose day is not known', () => {
+    expect(baseShown({ ...row, line: early, snapshot: undefined, open: null })).toEqual({
+      close: 800,
+      session: '2026-12-16',
+      ask: false,
+    })
+    sessionBases.reset()
+    const alone = quoteOf(824, 0, at)
+    expect(baseShown({ ...row, line: undefined, snapshot: alone, open: null }).ask).toBe(false)
+    expect(baseShown({ ...row, line: undefined, snapshot: alone, open: false }).ask).toBe(false)
+  })
+})
+
 describe('when the price in a line traded', () => {
   const each = {
     at: ist(17, 11, 0),
