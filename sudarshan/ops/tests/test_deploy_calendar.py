@@ -1201,8 +1201,9 @@ class Box:
         compares /etc/sudarshan before and after a run starts with them there)."""
         folder = self.etc / "feed-clients"
         folder.mkdir(mode=0o750, exist_ok=True)
-        for name in ("alerts", "screener", "portfolio", "journal", "family", "protect"):
-            (folder / f"sudarshan-{name}").write_text("t" * 43 + "\n")
+        listed = re.search(r"^FEED_CLIENTS=\(([^)]*)\)", DEPLOY_TOOL.read_text(), re.M)
+        for name in listed.group(1).split():
+            (folder / name).write_text("t" * 43 + "\n")
 
     def run(
         self, *args: str, timeout: float = 120, prefix: tuple[str, ...] = ()

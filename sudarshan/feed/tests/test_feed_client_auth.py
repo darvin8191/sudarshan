@@ -221,11 +221,14 @@ def test_reads_stay_open_until_openalgos_own_key_exists(tmp_path, caplog):
     folder, now = tmp_path / "keys", [1000.0]
     write_tokens(folder)  # the six of the tool before
     tokens = ClientTokens(folder, clock=clock_of(now))
+
+    def warned():  # another test may have left the logger at INFO, which says each new list of keys
+        return [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
+
     with caplog.at_level(logging.WARNING):
         for _ in range(3):
             assert tokens.reads(None) and tokens.reads(None, lists=True)
-    assert len(caplog.records) == 1
-    assert "no client key file for sudarshan-app" in caplog.records[0].getMessage()
+    assert len(warned()) == 1 and "no client key file for sudarshan-app" in warned()[0]
     assert not tokens.allows("sudarshan-alerts", None)  # writes are closed all along
     made = write_tokens(folder, ("sudarshan-signals", "sudarshan-app"))
     now[0] += 1.0
@@ -235,7 +238,7 @@ def test_reads_stay_open_until_openalgos_own_key_exists(tmp_path, caplog):
     now[0] += 1.0
     with caplog.at_level(logging.WARNING):
         assert tokens.reads(None)
-    assert len(caplog.records) == 2
+    assert len(warned()) == 2
 
 
 def test_every_reader_gets_its_price_from_a_closed_feed(tmp_path, monkeypatch):
