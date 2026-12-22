@@ -432,6 +432,9 @@ PURE_STDLIB = frozenset(
 )
 #: What imports/ may use besides: text in memory (csv, io) and a hash (hashlib); no file, no clock.
 IMPORTS_STDLIB = PURE_STDLIB | {"csv", "hashlib", "io"}
+#: The Excel reader (v0.26.0) unpacks a zip it was handed as bytes, so it may also use the zip, its
+#: checksum's error, the XML parser and a path inside the zip: all of it in memory, still no file.
+WORKBOOK_STDLIB = IMPORTS_STDLIB | {"posixpath", "xml", "zipfile", "zlib"}
 #: Pure modules the core may import besides itself: the statistics shared with the journal
 #: (standard library only; its own test holds it to that).
 PURE_OURS = ("sudarshan.portfolio.core", "sudarshan.common.stats")
@@ -491,7 +494,13 @@ def test_a_core_module_does_no_io(path):
 
 @pytest.mark.parametrize("path", sorted(IMPORTS.glob("*.py")), ids=lambda path: path.name)
 def test_an_import_module_does_no_io(path):
-    assert impurities(path.read_text(encoding="utf-8"), IMPORTS_STDLIB) == []
+    source = path.read_text(encoding="utf-8")
+    if path.name == "xlsx.py":
+        # Its one ``.open()`` is of a part of the zip in memory, never of a file.
+        assert impurities(source, WORKBOOK_STDLIB) == ["calls .open()"]
+        assert source.count("self.zip.open(info)") == source.count("ZipFile(io.BytesIO(raw))") == 1
+        return
+    assert impurities(source, IMPORTS_STDLIB) == []
 
 
 def test_the_import_modules_are_all_held_to_it():
