@@ -148,6 +148,14 @@ TIMED_KEPT = 500
 #: now, only if Upstox's order book can be read to correct it (``Gate._corrected``), and no longer
 #: than this after it was read.
 KEPT_BOOK_WITHIN_S = SEND_HELD_AT_MOST_S
+#: A script that keeps sending while new risk is refused would cost two reads or three an order,
+#: and Upstox allows 2,000 in half an hour, those every exit is judged and sized by included. So
+#: once this many orders that close nothing came within ``MANY_WITHIN_S``, the lists read for one
+#: answer the others for ``LISTS_SHARED_S``, when they show no position the order could close
+#: (``Gate._refused_by_the_last_lists``).
+MANY_REFUSED = 20
+MANY_WITHIN_S = 60.0
+LISTS_SHARED_S = 5.0
 #: The day's loss figure, when the positions cannot be read now, comes from a kept book no older
 #: than this: the order book's fills correct a row's quantities, not its money (realised,
 #: unrealised, the day's values), so the figure has only its age (release review v0.4.1, L3).
@@ -444,6 +452,10 @@ class Gate:
         self._state_retry_at = 0.0
         self._loading = None  # the first state read in flight: an Event set when it ends
         self._rows: tuple[str, float, list] | None = None  # (owner, when, rows): Live only
+        # (owner, when the read began, positions rows, order rows): read together for one order
+        self._lists: tuple[str, float, list, list] | None = None
+        # monotonic: the last Live orders that closed nothing while new risk was refused
+        self._closing_nothing: deque[float] = deque(maxlen=MANY_REFUSED)
         self._store = store
         self._read = read or readers
         self._notes: dict[str, _Note] = {}  # audit rows by key, with counts not yet written
@@ -1001,14 +1013,22 @@ class Gate:
     def _live_position(self, order: Order, instrument: str, product: str, fallback: bool) -> _Facts:
         """The position ``product`` of ``instrument``, as Upstox's lists show it together
         (witness.py). A positions list kept from before judges nothing it leaves in doubt."""
+        if fallback:
+            facts = self._refused_by_the_last_lists(order, instrument, product)
+            if facts is not None:
+                return facts
         rows, stale = self._positions(order.owner, fallback)
-        seen = self._seen(order.owner, rows, instrument, product, order.side)
+        seen = self._seen(order.owner, rows, instrument, product, order.side, keep=not stale)
         if stale and seen.doubt:
             raise readers.Unreadable(
                 f"a kept positions list the orders cannot correct ({seen.doubt})"
             )
+        held = rules.held_in(order.pipe, order.exchange, order.product, seen.position)
+        if fallback and not rules.may_close(order.side, held):
+            with self._lock:
+                self._closing_nothing.append(time.monotonic())
         return _Facts(
-            position=rules.held_in(order.pipe, order.exchange, order.product, seen.position),
+            position=held,
             stale=stale,
             doubt=seen.doubt,
             elsewhere={
@@ -1017,15 +1037,53 @@ class Gate:
             },
         )
 
+    def _refused_by_the_last_lists(
+        self, order: Order, instrument: str, product: str
+    ) -> _Facts | None:
+        """While new risk is refused, and many orders have been (``MANY_REFUSED``): the position,
+        when the lists read for another order in the last ``LISTS_SHARED_S`` already show that this
+        one closes none (flat, or the same side). None: its own lists are read, as for every order
+        that may be an exit, that they leave in doubt, or that the owner sends from the app's
+        screens. So nothing is ever let go on shared lists; a script's exit of a position opened
+        since they were read is refused for these seconds at most."""
+        now = time.monotonic()
+        with self._lock:
+            kept, last = self._lists, self._closing_nothing
+            many = len(last) == MANY_REFUSED and now - last[0] <= MANY_WITHIN_S
+        if not many or order.side is None or _from_app():
+            return None
+        if kept is None or kept[0] != order.owner or now - kept[1] > LISTS_SHARED_S:
+            return None
+        seen = witness.first_look(kept[2], kept[3], instrument, product, order.side)
+        if seen.doubt:
+            return None
+        held = rules.held_in(order.pipe, order.exchange, order.product, seen.position)
+        if rules.may_close(order.side, held):
+            return None
+        with self._lock:
+            self._closing_nothing.append(now)
+        return _Facts(position=held)
+
     def _seen(
-        self, owner: str, rows: list, instrument: str, product: str, side: int | None
+        self,
+        owner: str,
+        rows: list,
+        instrument: str,
+        product: str,
+        side: int | None,
+        keep: bool = False,
     ) -> witness.Reading:
         """One position from the positions rows and the order list read after them: the rows the
         caller handed for the exits it is sending (``order_book_read``), else a read of the
-        gate's own. The trade list is read only when those leave a doubt it can settle."""
+        gate's own. The trade list is read only when those leave a doubt it can settle.
+        ``keep``: ``rows`` were read just now, so both lists may answer the next orders too."""
         orders = handed_order_rows(owner)
         if orders is None:
+            began = time.monotonic()
             orders = self._list_or_none("live_order_rows", owner)
+            if keep and orders is not None:
+                with self._lock:
+                    self._lists = (owner, began, rows, orders)
         seen = witness.first_look(rows, orders, instrument, product, side)
         if seen.doubt in ("", witness.CONVERTED):
             return seen

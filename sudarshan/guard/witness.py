@@ -85,11 +85,6 @@ def _of(rows: Iterable[dict], token: str) -> list[dict]:
     return [r for r in rows if isinstance(r, dict) and _text(r, "instrument_token") == token]
 
 
-def _closes(side: int | None, quantity: int) -> bool:
-    """Whether an order on ``side`` takes ``quantity`` (signed) down."""
-    return bool(side and quantity) and (side > 0) != (quantity > 0)
-
-
 def first_look(
     rows: list, orders: list | None, token: str, product: str, side: int | None = None
 ) -> Reading:
@@ -109,16 +104,18 @@ def first_look(
     shown = rules.upstox_position(rows, token, product)
     if orders is None:
         return Reading(shown, ORDERS_UNREAD)
-    held = fills.held_by_product(rows, _orders_once(_of(orders, token)), token)
+    held = fills.held_by_product(rows, _of(orders, token), token)
     if held is None:
         return Reading(shown, NOT_SIZED)
     listed = {_word(row.get("product")) for row in _of(rows, token)}
     left = held.get(product, 0)
     if product in listed or not listed:
         return Reading(left)
-    if not _closes(side, left):
+    if not rules.may_close(side, left):
         return Reading(0)
-    others = {p: abs(q) for p, q in held.items() if p in listed & _NAMED and _closes(side, q)}
+    others = {
+        p: abs(q) for p, q in held.items() if p in listed & _NAMED and rules.may_close(side, q)
+    }
     return Reading(0, CONVERTED, others)
 
 
@@ -142,23 +139,6 @@ def second_look(
         return reading
     left = _surely_left(rows, told, mine, token, product, reading.position, now)
     return Reading(left, NOT_SIZED)
-
-
-def _orders_once(orders: list[dict]) -> list[dict]:
-    """Each order once, by its id, as the row that shows the larger fill: Upstox documents one row
-    an order, and one listed twice would count its fill twice."""
-    kept: dict[object, dict] = {}
-    for at, order in enumerate(orders):
-        key = _text(order, "order_id") or at
-        before = kept.get(key)
-        if before is None or _known(order) > _known(before):
-            kept[key] = order
-    return list(kept.values())
-
-
-def _known(order: dict) -> int:
-    filled = fills._filled(order)
-    return -1 if filled is None else filled
 
 
 # -- the trade list as fills --------------------------------------------------------------------
@@ -244,9 +224,9 @@ def _surely_left(
         return 0
     closing = [
         order
-        for order in _orders_once(_of(orders, token))
+        for order in fills.each_once(_of(orders, token))
         if _word(order.get("product")) == product
-        and _closes(rules.side_of(order.get("transaction_type")), shown)
+        and rules.may_close(rules.side_of(order.get("transaction_type")), shown)
     ]
     closed = sum(_most_filled(order, abs(shown)) for order in closing)
     figure = "day_sell_quantity" if shown > 0 else "day_buy_quantity"
@@ -261,7 +241,7 @@ def _surely_left(
             each
             for each in as_orders(trades)
             if _word(each["product"]) == product
-            and _closes(rules.side_of(each["transaction_type"]), shown)
+            and rules.may_close(rules.side_of(each["transaction_type"]), shown)
         ]
     lately = 0
     for each in timed:

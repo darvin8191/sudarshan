@@ -85,6 +85,24 @@ def _product(row: dict) -> str:
     return str(row.get("product") or "").strip().upper()
 
 
+def each_once(orders: Iterable[Any]) -> list[Any]:
+    """SUDARSHAN M5.13 (v0.26.0): each order once, by its id, as the row that shows the larger
+    fill. Upstox documents one row an order; one listed twice would count its fill twice, and an
+    exit sized on that sells twice what is held."""
+    kept: dict[object, Any] = {}
+    for at, order in enumerate(orders):
+        orderid = str(order.get("order_id") or "").strip() if isinstance(order, dict) else ""
+        before = kept.get(orderid or at)
+        if before is None or _shown(order) > _shown(before):
+            kept[orderid or at] = order
+    return list(kept.values())
+
+
+def _shown(order: Any) -> int:
+    filled = _filled(order) if isinstance(order, dict) else None
+    return -1 if filled is None else filled
+
+
 def held_by_product(
     positions: Iterable[dict], orders: Iterable[dict] | None, token: str
 ) -> dict[str, int] | None:
@@ -129,7 +147,7 @@ def held_by_product(
         rows[product] = row
     bought: dict[str, int] = {}
     sold: dict[str, int] = {}
-    for order in orders:
+    for order in each_once(orders):
         if not isinstance(order, dict) or str(order.get("instrument_token") or "").strip() != token:
             continue
         filled = _filled(order)
@@ -239,7 +257,7 @@ def unlisted_nets(
     nets: dict[tuple[str, str], int] = {}
     unknown: set[tuple[str, str]] = set()  # a fill of it cannot be told
     names: dict[tuple[str, str], tuple[str, str]] = {}
-    for order in orders:
+    for order in each_once(orders):
         if not isinstance(order, dict):
             continue
         token = str(order.get("instrument_token") or "").strip()

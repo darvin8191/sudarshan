@@ -10,6 +10,7 @@ import httpx
 
 from broker.upstox.api.rate_limiter import (
     MAX_RETRIES,
+    READ_LIMIT,  # SUDARSHAN M5.13
     SEND_DEADLINE,  # SUDARSHAN M6.9
     SendWithdrawn,  # SUDARSHAN M5.13
     apply_rate_limit,
@@ -90,7 +91,7 @@ def _rate_limit_category(endpoint, base_url):
 
 # SUDARSHAN M6.9: a limit of its own for the reads made while it is set (Exit all's order book,
 # sudarshan/books/exit_guard.EXIT_ALL_ORDERS_READ_S): cut off there and never retried.
-_READ_LIMIT = contextvars.ContextVar("upstox_read_limit", default=None)
+_READ_LIMIT = READ_LIMIT  # the pacer keeps to it too (rate_limiter.py)
 
 
 def read_timeout() -> dict:
@@ -1575,10 +1576,11 @@ def cancel_order(orderid, auth, keep_words=False):
 
     SUDARSHAN v0.25.0: ``keep_words`` (only Cancel all passes it, with its switch on) keeps
     Upstox's own words for a refusal under ``upstox_words``; the request and the rest of the
-    answer are the same. v0.26.0: inside ``cancels_within`` it waits its share of their time, and
-    sends nothing once that is over.
+    answer are the same.
     """
-    limit = cancel_limit()  # SUDARSHAN M6.9: None, as before, outside a run of them
+    # SUDARSHAN M6.9 (v0.26.0): inside ``cancels_within`` it waits its share of their time, and
+    # sends nothing once that is over. Anywhere else (None) it waits as it did.
+    limit = cancel_limit()
     if limit == 0:
         return dict(CANCEL_NOT_REACHED), 429
     logger.debug(f"Attempting to cancel order ID: {orderid}")

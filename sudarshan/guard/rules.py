@@ -127,6 +127,11 @@ def is_delivery(pipe: str, exchange: object, product: object) -> bool:
     return kept_as in ("CNC", "D") and str(exchange or "").strip().upper() in EQUITY_CASH
 
 
+def may_close(side: int | None, position: int) -> bool:
+    """Whether an order on ``side`` is on the closing side of ``position``."""
+    return bool(side and position) and (side > 0) != (position > 0)
+
+
 def held_in(pipe: str, exchange: object, product: object, position: int) -> int:
     """What a net quantity holds. A net sale for delivery is a sale from holdings, not a short: an
     order that buys the shares back opens a position, and closes none (the rule Exit all follows,

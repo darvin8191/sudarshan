@@ -76,7 +76,8 @@ the day's fills correct it, and judges nothing that stays in doubt.
 
 ### What is assumed about Upstox
 
-Each is read the way that cannot open a position. The owner's Live checks settle them.
+Each but the third is read the way that cannot open a position. The owner's Live checks settle
+them.
 
 1. **A conversion (Intraday to Delivery, say) leaves no order behind it, and its new row may show
    late.** So a product with fills today that the positions list only in another product is never
@@ -84,7 +85,44 @@ Each is read the way that cannot open a position. The owner's Live checks settle
 2. **The trade list shows a fill as soon as the order list does.** It is trusted for what it shows;
    a fill it is behind on reads as no fill, except on a complete order (B5).
 3. **A row that cannot be checked is right.** With the order list and the trade list both unread, a
-   listed position's exit still goes (A6). It could open one only if the position was closed in the
-   last minute, by something SUDARSHAN did not send.
+   listed position's exit still goes (A6), as it always did: with those lists down it is the only
+   way out inside SUDARSHAN. It opens a position if the listed one was closed in the last minute by
+   something SUDARSHAN did not send.
 4. **The trade list's time can be five and a half hours ahead** (reported on Upstox's forum in
    November 2024). A time still to come is read as one of those.
+
+## What can still go wrong
+
+The gate read as an attacker would read it (v0.26.0). Each is known, none is hidden from the owner:
+a refusal says what to do, and what goes is what Upstox's lists allow.
+
+An exit that can still be refused, or that SUDARSHAN cannot send:
+
+1. A position that may have been converted, until Upstox lists it (C1); the refusal names the
+   product that can be closed now.
+2. A carried position Upstox's list leaves out altogether, with no trade today to show it.
+3. Positions unread, and none read in the last 150 seconds. The same when Upstox's allowance of
+   reads (500 a minute, 2,000 in half an hour) is used up; that is now said at once, where an exit
+   waited up to half an hour for its turn. A script that keeps sending while orders are refused no
+   longer uses it up: past 20 such orders in a minute they are refused on lists shared for 5 seconds.
+4. An exit sent before the order list shows the entry's fill, a moment after it; and a script's
+   exit in the 5 seconds of point 3. The next try goes. The owner's own tap never waits for that.
+5. An exit in a basket beside an entry: the basket goes whole or not at all, and the refusal names
+   the exits to send on their own. A two-leg GTT is a new position at Upstox, so it is no exit.
+6. The app's own Exit and Exit all with the order list unread: they cannot be sized, and refuse
+   before the gate. An opposite order for the listed quantity goes (A4 to A6).
+7. A position in a product the app cannot name (margin trading, a cover order), and anything while
+   the check itself is broken: from the Upstox app.
+
+An order that can still open a position while new risk is refused:
+
+1. A6 above: a listed position closed in the last minute outside SUDARSHAN, with both other lists
+   unread.
+2. Two exits that rest together (a stop and a target; a stop left standing after a market exit), or
+   GTTs beside them: each was an exit when it was sent, and Upstox fires them without asking. When
+   both fill, the second opens the other side.
+3. An exit from the Upstox app and one from SUDARSHAN in the same second or two, before either list
+   shows the first. The same during an Exit all, which judges its sends on the order list it read
+   when it began (30 seconds at most).
+4. Shares for delivery: a CNC sale is not judged, because Upstox itself refuses one beyond the
+   shares held.
