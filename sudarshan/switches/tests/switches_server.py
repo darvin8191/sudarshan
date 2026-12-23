@@ -12,6 +12,7 @@ from pathlib import Path
 
 from dotenv import dotenv_values
 
+from sudarshan.switches import state
 from sudarshan.switches.root import helper
 
 #: Monday 28 Dec 2026, 20:00 in India: no market.
@@ -72,6 +73,29 @@ class Server:
             units=tmp_path / "units", deploy_lock=self.lock, account=ME, family_account=ME,
             clock=lambda: self.now, sleep=self._wait, monotonic=lambda: self.now,
             ask=self._ask, control=self._control,
+        )  # fmt: skip
+
+    # -- the app's side ------------------------------------------------------------------------
+
+    def install(self) -> None:
+        """The owner's one-time install, and a release with every service."""
+        (self.root / "units" / "multi-user.target.wants" / state.WATCHER).symlink_to(
+            f"../{state.WATCHER}"
+        )
+        self.host.run()  # the service's first start says which switches the program knows
+        self.release()
+
+    def release(self) -> None:
+        folder = self.app / "sudarshan" / "ops" / "systemd"
+        folder.mkdir(parents=True)
+        for unit in helper.UNITS:
+            (folder / f"sudarshan-{unit}.service").write_text("[Service]\n")
+
+    def seen(self) -> state.Seen:
+        """The server as one request of the app sees it."""
+        return state.Seen(
+            app=self.app, etc=self.etc, family_etc=self.root / "nobody-may-look", state=self.state,
+            units=self.root / "units", family_account=ME, clock=lambda: self.now,
         )  # fmt: skip
 
     # -- the services --------------------------------------------------------------------------

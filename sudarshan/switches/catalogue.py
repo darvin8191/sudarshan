@@ -141,26 +141,32 @@ SERVICES: dict[str, Service] = {
 # ---- what is changed on the server ---------------------------------------------------------------
 
 ORDERS = "It decides which orders are sent, changed or cancelled."
-OFF_WORD, SANDBOX_WORD, ON_WORD = "Off", "Sandbox only", "On"
-STAGES = {"off": OFF_WORD, "sandbox": SANDBOX_WORD, "on": ON_WORD}
+#: How the page says the stage a setting is at.
+OFF, SANDBOX, ON = "Off", "Sandbox only", "On"
 
 
 @dataclass(frozen=True)
 class Fixed:
+    """A setting the page shows and never changes."""
+
     title: str
     key: str  # the setting's name; the page never shows it
     why: str = ORDERS
-    file: str = "app"  # the settings file it lives in
     part: str = ""  # a file of the release that has the feature; "" = every release has it
-    default: str = "off"
+    on: str = "on"  # how the setting says on
+    sandbox: bool = True  # it has the stage between off and on
 
 
 FIXED: dict[str, Fixed] = {
     "risk_guard": Fixed("Risk guard", "SUDARSHAN_RISK_GUARD", "It is the guard on your orders."),
     "automation": Fixed("TradingView automation", "SUDARSHAN_AUTOMATION"),
     "protect": Fixed("Protect on a holding", "SUDARSHAN_GTT_PROTECT"),
-    "cancel_all": Fixed("Cancel all takes every working order", "SUDARSHAN_CANCEL_ALL_EVERY_OPEN"),
-    "reversal": Fixed("Reversal from the day's fills", "SUDARSHAN_REVERSAL_FROM_FILLS"),
+    "cancel_all": Fixed(
+        "Cancel all takes every working order", "SUDARSHAN_CANCEL_ALL_EVERY_OPEN", sandbox=False
+    ),
+    "reversal": Fixed(
+        "Reversal from the day's fills", "SUDARSHAN_REVERSAL_FROM_FILLS", sandbox=False
+    ),
     "legs": Fixed(
         "Option legs placed together",
         "SUDARSHAN_LEGS_TOGETHER",
@@ -179,12 +185,17 @@ FIXED: dict[str, Fixed] = {
         "SUDARSHAN_BRACKET",
         part="sudarshan/bracket/flag.py",
     ),
-    "assistant": Fixed("AI assistant", "MCP_HTTP_ENABLED", "It lets an AI app read your account."),
+    "assistant": Fixed(
+        "AI assistant",
+        "MCP_HTTP_ENABLED",
+        "It lets an AI app read your account.",
+        on="true",
+        sandbox=False,
+    ),
     "order_alerts": Fixed(
         "Order alerts on Telegram",
         "SUDARSHAN_ORDER_ALERTS",
         "They tell you of every fill, and of every change made on this page.",
-        file="alerts",
-        default="on",
+        sandbox=False,
     ),
 }

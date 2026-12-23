@@ -30,6 +30,8 @@ NEEDS = {
     "wins over this page. Have it taken out there.",
 }
 NOTHING = "Nothing was changed."
+#: Of the app's own: the owner has not installed root's part, or it is older than this release.
+NOT_READY, OLDER = "not_ready", "older"
 
 
 def title(switch: str) -> str:
@@ -68,6 +70,9 @@ def why_not(code: str, switch: str = "", to: str = "", until: str = USUAL_CLOSE)
     if code in (helper.MARKET, helper.MARKET_RESTART):
         return market(to, switch, until)
     return {
+        NOT_READY: "This server cannot change settings from the phone yet.",
+        OLDER: "The server's own part of this page does not know this feature yet. The next release "
+        "brings it.",
         helper.SAME: f"{title(switch)} is already {way(to)}.",
         helper.STALE: "The server took too long to pick this up. Try again.",
         helper.REPEATED: "The server has answered this request already.",
@@ -84,9 +89,26 @@ def why_not(code: str, switch: str = "", to: str = "", until: str = USUAL_CLOSE)
     )
 
 
+def _who(switch: str) -> str:
+    return services(helper.SWITCHES[switch].units if switch in helper.SWITCHES else ())
+
+
+def step(name: str, switch: str) -> str:
+    """What the server does now, while a change runs."""
+    return {
+        "waiting": "The server is about to start.",
+        "saving": "Saving the setting.",
+        "restarting": f"Restarting {_who(switch)}.",
+        "checking": f"Waiting until {_who(switch)} answers.",
+        "putting_back": "It did not work. Putting the old setting back.",
+        "not_taken": f"The server did not pick this up. {NOTHING} Try again; if it says this again, "
+        "have the server looked at.",
+    }.get(name, "The server is working on it.")
+
+
 def _trouble(code: str, switch: str, to: str) -> str:
     """What went wrong with a change that was put back."""
-    who = services(helper.SWITCHES[switch].units if switch in helper.SWITCHES else ())
+    who = _who(switch)
     return {
         "down": f"With it {way(to)}, {who} did not come up.",
         "unsaid": f"{who[0].upper()}{who[1:]} came up and did not turn it {way(to)}.",

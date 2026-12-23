@@ -25,11 +25,9 @@ argument and touch nothing; ``Host`` does the reading, the writing and the askin
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import http.client
 import json
 import os
-import pwd
 import re
 import secrets
 import stat
@@ -43,6 +41,12 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+
+try:
+    import fcntl
+    import pwd
+except ImportError:  # the app reads the list on any system; this program runs on the server alone
+    fcntl = pwd = None
 
 # ---- the list ----------------------------------------------------------------------------------
 
@@ -269,24 +273,27 @@ def day_file(text: str) -> dict[date, tuple[int, int] | None]:
     return days
 
 
-def in_market_hours(now: float, holidays: str, extra: str) -> bool:
-    """Whether the market is open at ``now``: 09:00 to 15:45 on a trading day. A day listed in the
-    extra-days file trades in its own window; on a weekday that trades anyway, in that as well."""
-    at = datetime.fromtimestamp(now, IST)
-    day, minute = at.date(), at.hour * 60 + at.minute
+def market_spans(day: date, holidays: str, extra: str) -> list[tuple[int, int]]:
+    """When the market is open on ``day``, in minutes of it: 09:00 to 15:45 on a trading day. A day
+    listed in the extra-days file trades in its own window; on a weekday that trades anyway, in that
+    as well."""
     listed = day_file(extra)
     usual = day.weekday() < 5 and day not in day_file(holidays)
     own = listed.get(day)
     spans = [SESSION] if usual or (day in listed and own is None) else []
-    if own is not None:
-        spans.append(own)
-    return any(start <= minute < end for start, end in spans)
+    return spans if own is None else [*spans, own]
+
+
+def in_market_hours(now: float, holidays: str, extra: str) -> bool:
+    at = datetime.fromtimestamp(now, IST)
+    minute = at.hour * 60 + at.minute
+    return any(start <= minute < end for start, end in market_spans(at.date(), holidays, extra))
 
 
 # ---- the text of a settings file ------------------------------------------------------------------
 
 MAX_SETTINGS = 256 * 1024
-_TRUE, _FALSE = {"1", "on", "true", "yes"}, {"0", "off", "false", "no"}
+TRUE, FALSE = {"1", "on", "true", "yes"}, {"0", "off", "false", "no"}
 _BIND = re.compile(rb"^[ \t]*(?:export[ \t]+)?(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1[ \t]*=[ \t]*(.*)$")
 
 
@@ -330,7 +337,7 @@ def read_setting(data: bytes, key: str) -> str | None:
     else:
         raw = re.split(rb"[ \t]#", raw, maxsplit=1)[0]
     said = raw.decode("latin-1").strip().lower()
-    return ON if said in _TRUE else OFF if said in _FALSE or not said else None
+    return ON if said in TRUE else OFF if said in FALSE or not said else None
 
 
 def put_lines(data: bytes, key: str, new: Sequence[bytes]) -> tuple[bytes, list[bytes]]:
@@ -612,29 +619,36 @@ class Host:
                 ):
                     out.append(OVERRIDE)
                     break
-        there = {
-            "token": lambda: (self.etc / "upstox_analytics_token").stat().st_size > 0,
-            "letterbox": lambda: (self.etc / "signals.env").is_file(),
-            "family_set_up": lambda: (self.family_etc / "provisioned").is_file(),
-            "portfolio": lambda: self.current("portfolio") == ON,
-        }
         for need in entry.needs:
             try:
-                if there[need]():
-                    continue
+                if not self.has(need):
+                    out.append(need)
             except (OSError, Unusable):
-                pass
-            out.append(need)
+                out.append(need)
         return out
 
-    def market_open(self) -> bool:
+    def has(self, need: str) -> bool:
+        """Whether what a switch needs first is there (``Switch.needs``)."""
+        if need == "token":
+            return (self.etc / "upstox_analytics_token").stat().st_size > 0
+        if need == "letterbox":
+            return (self.etc / "signals.env").is_file()
+        if need == "family_set_up":
+            return (self.family_etc / "provisioned").is_file()
+        return self.current(need) == ON  # another switch, on
+
+    def day_files(self) -> tuple[str, str]:
+        """The exchange's holidays and its extra days, as every service here reads them."""
         texts = []
         for name in ("nse_holidays.txt", "nse_extra_trading_days.txt"):
             try:
                 texts.append((self.etc / name).read_bytes().decode("utf-8", errors="replace"))
             except OSError:
                 texts.append("")  # no file: only weekends are closed, as for every other reader
-        return in_market_hours(self.clock(), *texts)
+        return texts[0], texts[1]
+
+    def market_open(self) -> bool:
+        return in_market_hours(self.clock(), *self.day_files())
 
     # -- the services --------------------------------------------------------------------------
 
