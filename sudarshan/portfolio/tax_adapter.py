@@ -24,6 +24,9 @@ rule (heads, lots, gains, business income, set-off) is the core's; a rule change
   both reach one account. A lot whose quantity is in later units (a transfer in after a split, an
   Upstox pair sold after one) is put back into the units of its purchase day for its account's
   own splits, so the core does not apply one twice.
+* **A share under two ISINs is one where the owner joined them** (v0.26.0, ``joins.py``): on the
+  Upstox account a trade, a purchase, a pair, a delivery day or a tender under the old ISIN from
+  before its split counts under the new one, and so does the 31 Jan 2018 price entered for it.
 * **An ETF counts only by the owner's tag** (v0.26.0): one he tagged "Equity ETF (taxed like
   shares)" (``etfs.counted``) goes to the core as ``EQUITY_ETF``, from Upstox's history, its P&L
   pairs and the tabs alike; any other ETF keeps its class, which the core never computes.
@@ -40,7 +43,7 @@ from sudarshan.tax.model import Action, Carry, OpeningLot, Settings, Trade, buil
 from sudarshan.tax.pack import PackInputs
 from sudarshan.tax.units import day_text, fy_first, fy_label, fy_last, fy_of, value_paise
 
-from . import corpactions, etfs, fo
+from . import corpactions, etfs, fo, joins
 from .migrations import tax_mode_of
 
 REPORT_SEGMENTS = ("EQ", "FO", "COM", "CD", "MF")
@@ -88,15 +91,17 @@ def instrument_of(asset: Mapping[str, Any], aliases: list[str]) -> str:
     return asset.get("isin") or (aliases[0] if aliases else None) or str(asset["name"])
 
 
-def upstox_trades(records, taxpayer: int, account: int, classes, tenders=frozenset()):
+def upstox_trades(records, taxpayer: int, account: int, classes, tenders=frozenset(),
+                  joined: joins.Joined = joins.NONE):  # fmt: skip
     """The history rows of complete years as trades, a sale whose trade id the owner marked as a
-    buyback tender (``tenders``) saying so; the rows the core cannot key, as their count."""
+    buyback tender (``tenders``) saying so; the rows the core cannot key, as their count. A share
+    the owner joined under a new ISIN (``joined``) counts under that one."""
     out, unkeyed = [], 0
     for seq, row in enumerate(_sorted_ids(r for record in records for r in record["rows"])):
         if row["segment"] in DERIVATIVES:
             instrument = contract_of(row)
         else:
-            instrument = row.get("isin")
+            instrument = joined.on(row.get("isin"), row["trade_date"])
         if instrument is None:
             unkeyed += 1
             continue
@@ -358,10 +363,11 @@ def inputs(tx, taxpayer: int, fy: int, as_of_day: int, as_of_ms: int) -> PackInp
     tagged = etfs.counted(tx, assets, aliases)
     classes.update(dict.fromkeys(tagged, EQUITY_ETF))
     trades, opening, missing, sources = [], [], [], []
-    own = tx.tax_inputs(taxpayer)
+    own, joined = tx.tax_inputs(taxpayer), joins.NONE
     run = _complete_run(records, fy) if upstox and upstox["tax_mode"] == "reports" else []
     pairs, upstox_actions = [], []
     if upstox and upstox["tax_mode"] == "reports":
+        joined = joins.read(tx)
         upstox_actions = [
             replace(build(Action, row), account=upstox["id"])
             for row in corpactions.accepted_actions(tx)
@@ -390,6 +396,7 @@ def inputs(tx, taxpayer: int, fy: int, as_of_day: int, as_of_ms: int) -> PackInp
             upstox["id"],
             classes,
             frozenset(tenders),
+            joined,
         )
         trades += found
         if fy - 1 not in run and fy - 1 > fy_of(as_of_day) - REPORT_YEARS:
@@ -409,12 +416,21 @@ def inputs(tx, taxpayer: int, fy: int, as_of_day: int, as_of_ms: int) -> PackInp
             for s in PNL_SEGMENTS
             for row in ((records.get(("pnl", y, s)) or {}).get("payload") or {}).get("rows") or []
         ]
+        if joined:
+            pairs = [{**row, "isin": joined.on(row.get("isin"), row.get("buy_date") or 0)}
+                     for row in pairs]  # fmt: skip
+
+    def share(row, day: str) -> str:
+        """The ISIN one of the owner's inputs counts under: a joined share's on Upstox."""
+        mine = upstox is not None and row["account_id"] == upstox["id"]
+        return joined.on(row["isin"], row[day]) if mine else row["isin"]
+
     counted = {i for i, a in accounts.items() if tax_mode_of(a) != "none"}
     opening += [
         OpeningLot(
             taxpayer,
             r["account_id"],
-            r["isin"],
+            share(r, "acquired_day"),
             r["acquired_day"],
             r["qty_u"],
             r["cost_paise"],
@@ -424,7 +440,8 @@ def inputs(tx, taxpayer: int, fy: int, as_of_day: int, as_of_ms: int) -> PackInp
         if r["account_id"] in counted
     ]
     if upstox and run:
-        owned = {r["isin"] for r in own["tax_opening_lot"] if r["account_id"] == upstox["id"]}
+        owned = {joined.name(r["isin"]) for r in own["tax_opening_lot"]
+                 if r["account_id"] == upstox["id"]}  # fmt: skip
         before = fy_first(run[0])
         opening += pair_lots(pairs, before, taxpayer, upstox["id"], owned, upstox_actions, tagged)
     entries = [e for e in tx.rows("activity") if e["trade_date"] <= fy_last(fy)]
@@ -436,7 +453,8 @@ def inputs(tx, taxpayer: int, fy: int, as_of_day: int, as_of_ms: int) -> PackInp
         sources.append(
             {"kind": "ledger", "fy": fy, "segment": None, "state": "ok", "read_at": None}
         )
-    trades += _marks([m for m in own["tax_trade_mark"] if m["account_id"] in counted], taxpayer)
+    marks = [m for m in own["tax_trade_mark"] if m["account_id"] in counted]
+    trades += _marks([{**m, "isin": share(m, "day")} for m in marks], taxpayer)
     prices, closing = settlements_of(pairs, trades)
     # The F&O of the owner's own tabs (v0.26.0), with the settlements he confirmed: business
     # income, never a capital gain. An account counts by its ledger here as for its shares.
@@ -456,14 +474,14 @@ def inputs(tx, taxpayer: int, fy: int, as_of_day: int, as_of_ms: int) -> PackInp
         trades=tuple(trades + closing),
         opening=tuple(opening),
         actions=tuple(upstox_actions + actions),
-        fmv={r["isin"]: r["fmv_u"] for r in tx.rows("tax_fmv")},
+        fmv=_fmv(tx, joined),
         carries=tuple(
             Carry(taxpayer, r["loss_fy"], r["bucket"], r["paise"], r["source"])
             for r in own["tax_carry"]
         ),
         settings=settings_of(tx.setting_get(f"tax:{taxpayer}")),
         all_delivery=frozenset(
-            (taxpayer, r["account_id"], r["isin"], r["day"]) for r in own["tax_day_override"]
+            (taxpayer, r["account_id"], share(r, "day"), r["day"]) for r in own["tax_day_override"]
         ),
         settlements=prices,
         charges=charges,
@@ -472,6 +490,15 @@ def inputs(tx, taxpayer: int, fy: int, as_of_day: int, as_of_ms: int) -> PackInp
         missing=tuple(missing),
         upstox_pnl=_upstox_pnl(records, fy, trades),
     )
+
+
+def _fmv(tx, joined: joins.Joined) -> dict[str, int]:
+    """The 31 Jan 2018 prices the owner entered; one entered for a share's old ISIN is the new
+    one's as well, unless he entered that too."""
+    prices = {r["isin"]: r["fmv_u"] for r in tx.rows("tax_fmv")}
+    for isin in list(prices):
+        prices.setdefault(joined.name(isin), prices[isin])
+    return prices
 
 
 def _source(kind: str, fy: int, segment: str, record) -> dict[str, Any]:

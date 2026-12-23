@@ -208,6 +208,7 @@ two types, and a test holds this table, that map and `kinds.py` to each other.
 | `report_csv` | GET | `/reports/export.csv` | read | `kind:str, fy:int, segment:str` | `ReportCsvArgs` | `ExportFile` | P7 `tax`, download: Upstox's rows as read |
 | `ca_list` | GET | `/corporate-actions` | read | `scope:str, from:day, to:day, isin:str` | `CaListArgs` | `CaList` | P7 `insights` |
 | `ca_decide` | POST | `/corporate-actions/<id>` | write | | `CaDecideArgs` | `CaDecisionRow` | P7 `insights`: nothing changes a lot without it |
+| `ca_join` | POST | `/corporate-actions/<id>/join` | write | | `CaJoinArgs` | `CaJoinRow` | P7 `insights`: a share whose ISIN changed in a split joins its old purchases at Upstox, or is kept apart |
 | `dividends` | GET | `/dividends` | read | `fy:int, member:int` | `DividendsArgs` | `DividendsReport` | P7 `insights` |
 | `dividend_set` | POST | `/dividends/<id>` | write | | `DividendSetArgs` | `DividendLine` | P7 `insights` |
 | `calendar` | GET | `/calendar` | read | `from:day, to:day` | `CalendarArgs` | `CalendarReport` | P7 `insights` |
@@ -453,7 +454,7 @@ edits `kinds.py`, `ops/__init__.py` or `timers.py`.
 | switch (`.env`) | name | covers |
 |---|---|---|
 | `SUDARSHAN_TAX` | `tax` | `tax_get`, `tax_inputs`, `tax_input_set`, `tax_input_delete`, `tax_csv`, `report_csv`, `tax_pack` |
-| `SUDARSHAN_PORTFOLIO_INSIGHTS` | `insights` | `ca_list`, `ca_decide`, `dividends`, `dividend_set`, `calendar`, `risk`, `settings_get`, `settings_set`; the job `corporate_actions` |
+| `SUDARSHAN_PORTFOLIO_INSIGHTS` | `insights` | `ca_list`, `ca_decide`, `ca_join`, `dividends`, `dividend_set`, `calendar`, `risk`, `settings_get`, `settings_set`; the job `corporate_actions` |
 | `SUDARSHAN_PORTFOLIO_GOALS` | `goals` | `goals_list`, `goal_create`, `goal_update`, `export_pdf` |
 
 Each is off in code and set by the release that ships its part (`ops/deploy/openalgo-env.conf`).

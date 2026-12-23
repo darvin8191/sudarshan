@@ -29,6 +29,9 @@ share's sales "to check".
   like, and the row says so.
 * **Only what the paper computes.** An ETF the owner has not tagged as an equity one, a bond or a
   fund has no lots here and is passed over.
+* **One share under two ISINs is compared as one** once the owner joined them (``joins.py``).
+  Before that, the row of the old one says that the two look like one share and where to join
+  them.
 """
 
 from __future__ import annotations
@@ -41,7 +44,7 @@ from sudarshan.tax import lots as tax_lots
 from sudarshan.tax.classify import is_equity_share
 from sudarshan.tax.units import fy_first, fy_label
 
-from . import corpactions, etfs, tax_adapter
+from . import corpactions, etfs, joins, tax_adapter
 from .core import corpactions as core
 from .core.days import add_days, day_of_instant, days_between, financial_year
 from .core.kinds import REPORT_YEARS
@@ -101,7 +104,7 @@ class TaxLots:
         #: The first year of share trades the lots are replayed from, and the earlier years
         #: Upstox keeps that are not read in full (a purchase in them is missing until they are).
         self.first_year, self.unread = financial_year(today), []
-        self._etfs = etfs.counted(tx)
+        self._etfs, self.joined = etfs.counted(tx), joins.read(tx)
         self._trades: dict[str, list] = {}
         self._opening: dict[str, list] = {}
         self._actions: dict[str, list] = {}
@@ -142,6 +145,13 @@ class TaxLots:
         found = {t.instrument for t in self.given.trades if isinstance(t.instrument, str)}
         return found | {lot.instrument for lot in self.given.opening}
 
+    def moves(self, isin: str) -> list[tuple[int, int]]:
+        """The Upstox account's trades of a share as ``(day, units: a sale negative)``."""
+        return [
+            (t.day, t.qty_u if t.side == "BUY" else -t.qty_u)
+            for t in self._trades.get(self.joined.name(isin), ())
+        ]
+
     def traded_on(self, day: int) -> set[str]:
         """The shares the Upstox account traded on ``day``."""
         if self.given is None:
@@ -153,7 +163,7 @@ class TaxLots:
         """The quantity the lots hold of ``isin`` at the close of ``up_to``: its trades and
         purchases up to that day and the actions the owner applied with an ex-date up to it
         (``actions`` in their place, to try another reading). None when the lots cannot say."""
-        given, mine = self.given, self.account
+        given, mine, isin = self.given, self.account, self.joined.name(isin)
         if given is None:
             return None
         if actions is None:
@@ -184,47 +194,51 @@ class TaxLots:
         return self.qty(isin, up_to, others)
 
 
-def _record(tx: Tx, day: int) -> dict[str, int]:
+def _record(tx: Tx, day: int, joined: joins.Joined) -> dict[str, int]:
     held: dict[str, int] = {}
-    for line in tx.rows("upstox_eod_holding", "instrument_key", day=day):
-        isin = corpactions.isin_of_key(line["instrument_key"])
-        if isin is not None:
-            held[isin] = held.get(isin, 0) + line["qty"] + (line["t1_qty"] or 0)
+    for isin, units in corpactions.record_of(tx, day).items():
+        now = joined.on(isin, day)
+        held[now] = held.get(now, 0) + units
     return held
 
 
-def _actions(tx: Tx, up_to: int) -> tuple[dict, dict, dict, set[str], set[str]]:
+def _actions(
+    tx: Tx, up_to: int, joined: joins.Joined
+) -> tuple[dict, dict, dict, set[str], set[str]]:
     """The Upstox account's bonuses and splits up to a day, one per event however Upstox worded
     it (``core.groups``): per share, the one the owner applied last (its action as the tax core
     gets it, the decision and the event decided: the likelier mistake when one was applied twice),
     the last one still waiting, the last one he left out of the lots (dated as Upstox lists it
     now, with the event the decision was made on), the shares with one in the
     ``core.EVE_REACH_DAYS`` up to the day, and the shares where the last one applied may have
-    been counted twice (``_twice``)."""
+    been counted twice (``_twice``). A share is named by the ISIN it goes by now (``joined``)."""
     decided = corpactions.decisions(tx)
     applied: dict[str, tuple[dict, dict, dict]] = {}
     every: dict[str, list[tuple[dict, dict]]] = {}
     pending: dict[str, dict] = {}
     left: dict[str, tuple[int, dict, int]] = {}
     recent: set[str] = set()
-    for group in core.groups(tx.ca_events(to_day=up_to, gone=True)):
+    for group in core.groups(tx.ca_events(to_day=up_to, gone=True), joins.same(tx)):
         if any(0 <= days_between(e["ex_day"], up_to) < core.EVE_REACH_DAYS for e in group):
-            recent.add(group[0]["isin"])
+            recent |= {joined.name(e["isin"]) for e in group}
         row = corpactions.standing(group, decided, corpactions.UPSTOX_SCOPE)
         live = [event for event in group if event["gone_at"] is None]
         if row is not None and row["state"] == "applied":
             event = next(e for e in group if e["id"] == row["event_id"])
+            isin = joined.name(event["isin"])
             dated = live[-1] if live else event  # dated as accepted_actions dates it
             action = core.action_row(dated, row["ratio_num"], row["ratio_den"], True)
-            every.setdefault(event["isin"], []).append((action, row))
-            if event["isin"] not in applied or applied[event["isin"]][1]["id"] < row["id"]:
-                applied[event["isin"]] = (action, row, event)
+            action["instrument"] = isin
+            every.setdefault(isin, []).append((action, row))
+            if isin not in applied or applied[isin][1]["id"] < row["id"]:
+                applied[isin] = (action, row, event)
         elif row is not None:
             event = next(e for e in group if e["id"] == row["event_id"])
-            if event["isin"] not in left or left[event["isin"]][0] < row["id"]:
-                left[event["isin"]] = (row["id"], live[-1] if live else event, event["id"])
+            isin = joined.name(event["isin"])
+            if isin not in left or left[isin][0] < row["id"]:
+                left[isin] = (row["id"], live[-1] if live else event, event["id"])
         elif live:
-            pending[live[-1]["isin"]] = live[-1]
+            pending[joined.name(live[-1]["isin"])] = live[-1]
     twice = {isin for isin, (action, row, _) in applied.items()
              if _twice(action, row, every[isin])}  # fmt: skip
     return applied, pending, {isin: (e, made) for isin, (_, e, made) in left.items()}, recent, twice
@@ -300,10 +314,15 @@ def _purchase(lots: TaxLots) -> str:
 
 
 def _row(isin: str, name: str | None, held: int, lots: int, purchase: str, applied, pending,
-         left, fix: dict | None, late: bool, insights: bool) -> dict[str, Any]:  # fmt: skip
+         left, fix: dict | None, late: bool, insights: bool,
+         offer: dict | None = None) -> dict[str, Any]:  # fmt: skip
     label, have, said = name or isin, quantity(held), quantity(lots)
     review = None  # the decision whose reading the owner is sent to look at again
-    if applied is not None:
+    if offer is not None:
+        words = (f"{label}: the lots say {said} under an ISIN that Upstox no longer holds. The "
+                 f"share has a new one since the split of {day_words(offer['ex_day'])}: join the "
+                 "two under To confirm in the Calendar.")  # fmt: skip
+    elif applied is not None:
         action = applied[0]
         what = f"the {action['kind'].lower()} of {day_words(action['ex_day'])}"
         words = f"{label}: after {what} the lots say {said} and Upstox holds {have}."
@@ -352,15 +371,16 @@ def _row(isin: str, name: str | None, held: int, lots: int, purchase: str, appli
 
 
 def check(tx: Tx, today: int, now: int, lots: TaxLots | None = None, *, insights: bool,
-          taxpayer: int | None = None, given: Any = None,
-          names: dict[str, str] | None = None) -> dict[str, Any]:  # fmt: skip
+          taxpayer: int | None = None, given: Any = None, names: dict[str, str] | None = None,
+          offered: list[dict] | None = None) -> dict[str, Any]:  # fmt: skip
     """``LotCheck`` (types.ts): the shares whose tax lots and Upstox holdings differ. ``given``
     and ``names`` are the running year's inputs and the share names the paper already read, if
-    it did. A fault inside it is logged and answered as ``waiting`` with ``UNCHECKED``: never
-    the whole page down."""
+    it did, and ``offered`` the pairs of ISINs a split explains (``joins.offers``), if the
+    caller found them. A fault inside it is logged and answered as ``waiting`` with
+    ``UNCHECKED``: never the whole page down."""
     try:
         return _check(tx, today, now, lots, insights=insights, taxpayer=taxpayer, given=given,
-                      names=names)  # fmt: skip
+                      names=names, offered=offered)  # fmt: skip
     except Exception:
         log.exception("the tax lots could not be checked against the Upstox holdings")
         return {"state": "waiting", "account_id": None, "day": None, "words": UNCHECKED,
@@ -368,7 +388,8 @@ def check(tx: Tx, today: int, now: int, lots: TaxLots | None = None, *, insights
 
 
 def _check(tx: Tx, today: int, now: int, lots: TaxLots | None, *, insights: bool,
-           taxpayer: int | None, given: Any, names: dict | None) -> dict[str, Any]:  # fmt: skip
+           taxpayer: int | None, given: Any, names: dict | None,
+           offered: list[dict] | None) -> dict[str, Any]:  # fmt: skip
     """``LotCheck`` (types.ts): the shares whose tax lots and Upstox holdings differ.
 
     ``state`` is ``ok`` (compared; ``rows`` may be empty), ``waiting`` (it cannot compare yet,
@@ -395,8 +416,8 @@ def _check(tx: Tx, today: int, now: int, lots: TaxLots | None, *, insights: bool
     if not days:
         return {**out, "state": "waiting", "words": WAITING_RECORD}
     day = days[-1]
-    held = _record(tx, day)
-    applied, pending, left, recent, twice = _actions(tx, day)
+    held = _record(tx, day, lots.joined)
+    applied, pending, left, recent, twice = _actions(tx, day, lots.joined)
     names = corpactions.share_names(tx) if names is None else names
     purchase = _purchase(lots)
     skip = recent | lots.traded_on(day)
@@ -416,8 +437,11 @@ def _check(tx: Tx, today: int, now: int, lots: TaxLots | None, *, insights: bool
         # ``ca_decide`` answers "not ready": the row says what it found and offers no tap
         # (v0.14.0 verification L5).
         waits = pending.get(isin) if insights else None
-        row = _row(isin, names.get(isin), have, in_lots, purchase, done, waits,
-                   left.get(isin), fix, late, insights)  # fmt: skip
+        if offered is None and insights and not have:
+            offered = joins.offers(tx, today, lots)  # read once, and only where one may explain it
+        offer = next((o for o in offered or () if o["old_isin"] == isin), None)
+        row = _row(isin, names.get(isin), have, in_lots, purchase, done, waits, left.get(isin),
+                   fix, late, insights, offer if insights and not have else None)  # fmt: skip
         rows.append({**row, "fix": fix if insights else None})
     words = None
     if rows:

@@ -37,7 +37,7 @@ from sudarshan.tax.pack import build_pack
 from sudarshan.tax.units import day_text, fy_label, rupees
 from sudarshan.tax.words import ETF_NOUNS, equity_etfs, etf_not_equity
 
-from .. import corpactions, dividends, etfs, lotcheck, reports, tax_adapter
+from .. import corpactions, dividends, etfs, joins, lotcheck, reports, tax_adapter
 from ..config import switch_on
 from ..core.days import day_of_instant, financial_year, is_day
 from ..core.kinds import (
@@ -337,10 +337,14 @@ def _paper(store, member: int | None, fy: int, today: int, now: int, reading: bo
     def run(tx):
         years, names = _gather(tx, member, fy, today, now), _share_names(tx)
         check = _lot_check(tx, years, names, today, now, insights)
-        return years, names, etfs.states(tx, names), check
+        return years, names, etfs.states(tx, names), check, joins.read(tx)
 
-    years, names, kinds, check = store.read(OWNER, run)
+    years, names, kinds, check, joined = store.read(OWNER, run)
     pack = _checked(_named(_chain(years, reading), names, kinds), check, file)
+    if check["account_id"] is not None:  # only the paper of the Upstox account's member
+        sales = [row for key in SALE_LISTS for row in pack["capital_gains"][key]
+                 if row["account"] == check["account_id"]]  # fmt: skip
+        pack["notes"] += joins.paper_notes(joined, sales, names)
     return _with_dividends(store, pack, today, insights)
 
 

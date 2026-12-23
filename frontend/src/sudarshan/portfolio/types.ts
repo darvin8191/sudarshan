@@ -588,6 +588,7 @@ export const OPS: readonly OpSpec[] = [
     ],
   },
   { name: 'ca_decide', method: 'POST', route: '/corporate-actions/<id>', cls: 'write' },
+  { name: 'ca_join', method: 'POST', route: '/corporate-actions/<id>/join', cls: 'write' },
   {
     name: 'dividends',
     method: 'GET',
@@ -2468,6 +2469,53 @@ export interface CaList {
   reads: CaRead[]
   read_status: CaReadStatus
   lot_check: LotCheck
+  /** Shares whose ISIN changed in a split: waiting for the owner first, then what he said. */
+  joins: CaJoin[]
+}
+
+/** `joined`: one share, so its purchases under the old ISIN count for the new one. `left`: two. */
+export type CaJoinState = 'joined' | 'left'
+
+/**
+ * A share whose ISIN changed in a split (v0.26.0): offered only where the split and the account's
+ * own records explain it, and joined only by the owner's word (`ca_join`).
+ */
+export interface CaJoin {
+  /** The split that explains it: the id `ca_join` is sent to. */
+  event_id: number
+  old_isin: string
+  new_isin: string
+  name: string | null
+  /** The split's ex-date; null when Upstox's row of it is no longer there. */
+  ex_day: Day | null
+  state: 'offered' | CaJoinState
+  /** What an answer is changed from; null while it is offered. */
+  version: number | null
+  /** Offered only: the reading of the split that the account's records prove. */
+  ratio_num: number | null
+  ratio_den: number | null
+  /** Offered only: held under the old ISIN the day before, and what that became. */
+  old_qty_u: QtyU | null
+  new_qty_u: QtyU | null
+  words: string
+}
+
+export interface CaJoinArgs extends Targets {
+  old_isin: string
+  new_isin: string
+  state: CaJoinState
+  version?: number
+  request_id?: string
+}
+
+/** The owner's answer as it was saved. */
+export interface CaJoinRow {
+  id: number
+  event_id: number
+  old_isin: string
+  new_isin: string
+  state: CaJoinState
+  version: number
 }
 
 /** One share whose tax lots and Upstox holdings differ (design p7 4.3). */
@@ -3022,6 +3070,7 @@ export interface PortfolioOps {
   report_csv: { args: ReportCsvArgs; data: ExportFile }
   ca_list: { args: CaListArgs; data: CaList }
   ca_decide: { args: CaDecideArgs; data: CaDecisionRow }
+  ca_join: { args: CaJoinArgs; data: CaJoinRow }
   dividends: { args: DividendsArgs; data: DividendsReport }
   dividend_set: { args: DividendSetArgs; data: DividendLine }
   calendar: { args: CalendarArgs; data: CalendarReport }

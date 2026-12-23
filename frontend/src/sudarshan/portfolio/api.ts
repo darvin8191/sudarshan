@@ -8,6 +8,7 @@ import { webClient } from '@/api/client'
 import {
   API_PREFIX,
   type CaDecideArgs,
+  type CaJoinArgs,
   type CaListArgs,
   type CalendarArgs,
   type DividendSetArgs,
@@ -262,6 +263,7 @@ export const getReportCsv = (args: ReportCsvArgs) => portfolioCall('report_csv',
 export const listCorporateActions = (args: CaListArgs = {}, signal?: AbortSignal) =>
   portfolioCall('ca_list', args, signal)
 export const decideCorporateAction = (args: CaDecideArgs) => portfolioCall('ca_decide', args)
+export const joinShare = (args: CaJoinArgs) => portfolioCall('ca_join', args)
 export const getDividends = (args: DividendsArgs = {}, signal?: AbortSignal) =>
   portfolioCall('dividends', args, signal)
 export const setDividend = (args: DividendSetArgs) => portfolioCall('dividend_set', args)

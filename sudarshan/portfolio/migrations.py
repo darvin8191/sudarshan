@@ -674,6 +674,35 @@ def _v7(conn: Connection) -> None:
         conn.exec_driver_sql(sql)
 
 
+#: V8 (v0.26.0, M7.36): what the owner said of a share whose ISIN changed in a split
+#: (``joins.py``): the same share, so that its purchases at Upstox under the old ISIN count for the
+#: new one, or not. ``event_id`` is the split that explains it, ``aliased`` whether his answer put
+#: the old ISIN on the asset (taken off again with it). Additive: one new table.
+V8 = (
+    """CREATE TABLE IF NOT EXISTS isin_join (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        principal TEXT NOT NULL,
+        old_isin TEXT NOT NULL,
+        new_isin TEXT NOT NULL,
+        event_id INTEGER NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('joined', 'left')),
+        aliased INTEGER NOT NULL DEFAULT 0,
+        request_id TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        version INTEGER NOT NULL DEFAULT 1
+    )""",
+    "CREATE UNIQUE INDEX IF NOT EXISTS isin_join_one ON isin_join (principal, old_isin)",
+    """CREATE UNIQUE INDEX IF NOT EXISTS isin_join_request
+        ON isin_join (principal, request_id) WHERE request_id IS NOT NULL""",
+)
+
+
+def _v8(conn: Connection) -> None:
+    for sql in V8:
+        conn.exec_driver_sql(sql)
+
+
 Step = tuple[int, Callable[[Connection], None]]
 STEPS: tuple[Step, ...] = (
     (1, _v1),
@@ -683,6 +712,7 @@ STEPS: tuple[Step, ...] = (
     (5, _v5),
     (6, _v6),
     (7, _v7),
+    (8, _v8),
 )
 LATEST = STEPS[-1][0]
 

@@ -17,7 +17,7 @@ from typing import Any
 
 from sudarshan.tax.classify import is_etf_unit
 
-from . import corpactions, etfs
+from . import corpactions, etfs, joins
 from .core import history, performance, upstoxbook
 from .core.allocation import BookLine, allocate_book_all
 from .core.days import day_of_instant
@@ -159,8 +159,11 @@ def _records(
     return held, values, read
 
 
-def _names(tx: Tx, rows: Iterable[Mapping[str, Any]]) -> dict[str, tuple[str | None, str]]:
-    """``{isin: (symbol, name)}`` from the owner's assets, else from Upstox's trade rows."""
+def _names(
+    tx: Tx, rows: Iterable[Mapping[str, Any]], joined: Iterable[tuple[str, str, int]] = ()
+) -> dict[str, tuple[str | None, str]]:
+    """``{isin: (symbol, name)}`` from the owner's assets, else from Upstox's trade rows; a
+    joined share's new ISIN is named by its old one until a record names it."""
     found: dict[str, tuple[str | None, str]] = {}
     for row in rows:
         if row.get("isin"):
@@ -168,6 +171,9 @@ def _names(tx: Tx, rows: Iterable[Mapping[str, Any]]) -> dict[str, tuple[str | N
     for asset in tx.rows("asset", kind="listed"):
         if asset.get("isin"):
             found[asset["isin"]] = (asset.get("symbol"), asset["name"])
+    for old, new, _ in joined:
+        if old in found:
+            found.setdefault(new, found[old])
     return found
 
 
@@ -185,7 +191,9 @@ def performance_report(
         newest = shown[0] if shown else {}
         return _waiting(newest.get("note") or WORDS["waiting"])
     rows = [row for report in run for row in report["rows"]]
+    joined = joins.read(tx)  # a share under two ISINs is one once the owner joined them
     trades = [upstoxbook.Trade.of(row) for row in rows]
+    trades = [t._replace(isin=joined.on(t.isin, t.day)) for t in trades] if joined else trades
     first_day = fy_span(run[-1]["fy"])[0]
     read_day = day_of_instant(run[0]["read_at"])
     held, values, read = _records(tx)
@@ -199,7 +207,10 @@ def performance_report(
         for a in corpactions.accepted_actions(tx)
         if a["accepted"] and a["ex_day"] >= first_day
     ]
-    lines = [upstoxbook.Held(isin, units, price) for isin, (units, price) in held[day].items()]
+    lines = [
+        upstoxbook.Held(joined.on(isin, day), units, price)
+        for isin, (units, price) in held[day].items()
+    ]
     got = upstoxbook.counted(trades, lines, actions, day)
     out = performance.summary(got.flows, got.value_paise, day)
     shut = sorted(holidays)
@@ -216,7 +227,7 @@ def performance_report(
         )
         for name in BENCHMARKS
     ]
-    names = _names(tx, rows)
+    names = _names(tx, rows, joined)
     words = [WORDS["scope"].format(day=day_words(first_day))]
     if len(run) < len(shown):
         missing = shown[len(run)]

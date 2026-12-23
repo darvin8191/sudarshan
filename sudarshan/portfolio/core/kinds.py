@@ -312,6 +312,7 @@ SWITCHED_OPS = {
     "insights": (
         "ca_list",
         "ca_decide",
+        "ca_join",
         "dividends",
         "dividend_set",
         "calendar",
@@ -589,6 +590,7 @@ OPS = (
         query=(("scope", "str"), ("from", "day"), ("to", "day"), ("isin", "str")),
     ),
     OpSpec("ca_decide", "POST", "/corporate-actions/<id>", "write"),
+    OpSpec("ca_join", "POST", "/corporate-actions/<id>/join", "write"),
     OpSpec("dividends", "GET", "/dividends", "read", query=(("fy", "int"), ("member", "int"))),
     OpSpec("dividend_set", "POST", "/dividends/<id>", "write"),
     OpSpec("calendar", "GET", "/calendar", "read", query=(("from", "day"), ("to", "day"))),

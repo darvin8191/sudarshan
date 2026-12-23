@@ -97,6 +97,9 @@ STRUCTURAL = frozenset(
         # the watchlists were read with how many shares they hold: no figure of the owner's
         # (GA8.1; the calendar itself is hidden by ``qty``)
         "holding", "watchlist", "watchlists", "share_count",
+        # a share whose ISIN changed in a split (v0.26.0): the two ISINs; its quantities, ratio
+        # and words are hidden, and the whole list is the owner's only
+        "joins", "old_isin", "new_isin",
     }
 )  # fmt: skip
 

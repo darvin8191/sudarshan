@@ -76,7 +76,7 @@ VERSIONED = frozenset(
         "member", "account", "tab", "asset", "tab_layout", "saved_view", "tab_share",
         "member_privacy", "tax_opening_lot", "tax_fmv", "tax_carry", "tax_day_override",
         "tax_trade_mark", "tax_etf", "ca_decision", "dividend_line", "goal", "fo_contract",
-        "fo_entry",
+        "fo_entry", "isin_join",
     }
 )  # fmt: skip
 #: A taxpayer's own tax inputs, one table each (step 5); the 31 Jan 2018 prices are everyone's.
