@@ -337,12 +337,15 @@ def test_the_open_is_measured_in_minutes_and_the_close_waits_for_the_next_days()
     }  # fmt: skip
     closing = {**entry, "tf": "market_close", "candle_end": grid.end, "ran_at": grid.end + 5000}
     assert {v["why"] for v in forward.exits(closing, minutes, grid).values()} == {"next_day"}
-    told = {on: returns_ops._tf({"run": {"on": on}}) for on in ONCE_A_DAY}
-    assert told == {"market_open": "1", "market_close": "after_close", "after_close": "after_close"}
+    assert [returns_ops._tf({"run": {"on": on}}) for on in ONCE_A_DAY] == list(ONCE_A_DAY)
     assert returns_ops._tf({"run": {"on": "close", "tf": 120}}) == "120"
-    day = report("after_close", {key: {"why": "next_day"} for key in forward.HORIZONS})
-    assert day["words"]["sample"].startswith("This screen checks once a day, on the finished day.")
-    assert [h["minutes"] for h in report("1", {})["horizons"]] == [1, 3, 5, 10, None]
+    waits = {key: {"why": "next_day"} for key in forward.HORIZONS}
+    for on, when in (("market_close", "at market close"), ("after_close", "after the close")):
+        day = report(on, waits)
+        assert day["words"]["sample"].startswith(f"This screen checks once a day, {when}.")
+        assert day["tf"] == "after_close", "the page shows the sentence alone"
+    opened = report("market_open", {})
+    assert opened["tf"] == "1" and [h["minutes"] for h in opened["horizons"]] == [1, 3, 5, 10, None]
 
 
 def test_a_move_is_rounded_as_it_always_was():

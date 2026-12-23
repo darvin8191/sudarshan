@@ -32,7 +32,7 @@ from .migrations import ENTRIES_SINCE
 from .ops import ApiError, op
 from .screen_ops import _int, _store
 from .store import OWNER, NotFound, StoreError, Tx, _session_of
-from .types import AFTER_CLOSE, MARKET_CLOSE, MARKET_OPEN
+from .types import ONCE_A_DAY
 
 #: The time the answer may take, on an injectable clock (``ctx.monotonic``).
 BUDGET_S = 1.0
@@ -66,13 +66,9 @@ def period_from(calendar: Any, today: date, days: int, keep_days: int) -> int:
 
 
 def _tf(spec: Mapping[str, Any]) -> str:
-    """The timeframe the page is told: a market open's checks are on a 1-minute candle, and a
-    market close's entries wait for the next days as an after-close screen's do."""
+    """The label a screen's runs carry now (``RunKey.tf``): its minutes, or its run once a day."""
     run = spec.get("run") or {}
-    on = run.get("on")
-    if on in (MARKET_CLOSE, AFTER_CLOSE):
-        return AFTER_CLOSE
-    return "1" if on == MARKET_OPEN else str(run.get("tf", 15))
+    return run["on"] if run.get("on") in ONCE_A_DAY else str(run.get("tf", 15))
 
 
 def _days(args: Mapping[str, Any]) -> int:

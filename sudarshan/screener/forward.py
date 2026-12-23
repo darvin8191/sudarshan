@@ -62,7 +62,7 @@ from sudarshan.regimes import index_derivative
 from .bars import Bar
 from .candles import aggregate
 from .events import contract_expiry
-from .types import MARKET_OPEN, UNVERIFIED
+from .types import MARKET_CLOSE, MARKET_OPEN, UNVERIFIED
 
 #: What changes what a screen matches: where it looks, when it checks and its conditions. Its
 #: name, rank, list and alerts do not.
@@ -271,8 +271,12 @@ WORDS = {
         "its check, before charges and slippage. Past moves do not say what comes next."
     ),
     "day_screen": (
-        "This screen checks once a day, on the finished day. Its entries need the next days' "
-        "prices, which come in a later release."
+        "This screen checks once a day, after the close. Its entries need the next days' prices, "
+        "which come in a later release."
+    ),
+    "close_screen": (
+        "This screen checks once a day, at market close. Its entries need the next days' prices, "
+        "which come in a later release."
     ),
     "rough": "Few entries: a rough guide only.",
 }
@@ -408,7 +412,7 @@ def report(
         for key in HORIZONS
     ]
     if minutes is None:
-        sample = WORDS["day_screen"]
+        sample = WORDS["close_screen" if tf == MARKET_CLOSE else "day_screen"]
     elif not counted:
         sample = (
             f"No entries yet since its conditions changed. Earlier: {earlier} more."
@@ -435,7 +439,7 @@ def report(
         "screen_id": screen_id,
         "days": days,
         "all": show_all,
-        "tf": tf,
+        "tf": "after_close" if minutes is None else str(minutes),
         "from_session": days_of[0] if days_of else None,
         "to_session": days_of[-1] if days_of else None,
         "sessions": len(days_of),
