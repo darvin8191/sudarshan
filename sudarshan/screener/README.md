@@ -154,9 +154,9 @@ What the data carries (the shapes of `types.ts`):
 - `membership`: `rows` (each a `MemberRow`: the membership fields with `chip`);
   `membership_update`: the row.
 - `presets`: `presets` (the Library cards: `key`, `name`, `about`, `usable`, `where`, `spec`,
-  `reason`; two are usable in this release, ORB breakout and VWAP reclaim; six say what they
-  wait for, history before today or a daily store, and Delivery spike that it needs the daily
-  delivery file); `universes`: `universes` (each `kind`, `label`, `note`, plus `id`,
+  `reason`; six are always usable, the others say what they wait for: the day's closing record,
+  the past days (`history/README.md`), the minute candles of earlier days, the NIFTY 500 list, or
+  the daily delivery file); `universes`: `universes` (each `kind`, `label`, `note`, plus `id`,
   `underlying` or `list_id`; the owner's own watchlists are not listed, the page has them);
   `today`: `screens` (`id`, `name`, `entered`, `exited`, `matches`),
   `recent` (`symbol`, `exchange`, `kind`, `at`, `screen`: the day's real entries and exits, from
@@ -315,7 +315,7 @@ session's, on the phone.
 
 ## Storage
 
-`screener.db` (schema 7, `migrations.py`; step 2 adds each bar's running volume `cum` and last
+`screener.db` (schema 8, `migrations.py`; step 2 adds each bar's running volume `cum` and last
 trade time `last_trade`, step 3 a pause's `key`, step 4 the dashboard and its widgets, step 5 a
 run's `alerted` and `alert_seen_at`: whether it raised an alert and when the owner looked at it;
 runs recorded before are filled in from their own alert line and taken as looked at; step 6 the
@@ -327,8 +327,9 @@ as long as the runs; nothing is backfilled, and `meta.entries_since` says when t
 keeping them; step 7 the day's closing record, M9.25: `iv_daily` made again so that a figure not
 measured is empty with its reason (`missed`), with the monthly `expiry` its ATM IV is of, the
 nearest expiry's `near_iv` and `near_expiry` and `measured_at`, and `oi_daily` gains `at`, the time
-of the frame its open interest came in, and an index on its session): screens and their state,
-runs with their changes and values (kept 100
+of the frame its open interest came in, and an index on its session; step 8 the days before today
+(`history/README.md`): `day_candle`, `day_read`, `chain_day` and `entry.bench`): screens and their
+state, runs with their changes and values (kept 100
 and 7 days; an instrument a run could not judge has no row of its own: the run keeps them
 grouped by reason in one value row, `*not_checked`, and a not-checked instrument is never an
 "out" or a miss), membership per screen, list and instrument (`first_seen`, `last_seen`, `exited_at`,
@@ -518,9 +519,14 @@ work out a rate.", 10 to 29 "Few entries: a rough guide only.". With `screen_id`
 `tf`, `from_session`, `to_session`, `sessions`, `entries`, `counting_since` (when the file began
 keeping entries), `rule_since`, `earlier`, `rows` (the newest 50: `entry_id`, `session`, `at`,
 `symbol`, `exchange`, `price` in paise, `moves` and `pending`) and `words` (`title`, `sample`,
-`caution`, `line`). The moves are price moves (a rise is +), before charges and slippage; the
-caution says it is not a backtest. It reads the store and the calendar files only, within 1 s,
-else "This took too long to work out. Try again in a minute."
+`caution`, `line`). While past days are switched on (`history/README.md`) the horizons after 1, 2, 3
+and 5 sessions follow (`s1`, `s2`, `s3`, `s5`, with `sessions`; `missed` by `no_price`, `split` and
+`no_days`), alone for a screen that checks after the close, and `words.sessions` says what they are.
+Any horizon whose entries have NIFTY 50's level at both ends carries `index`: `n`, `average` (null
+under 10) and `ahead` (how many did better); a row carries `index` by horizon. The moves are price
+moves (a rise is +), before charges and slippage; the caution says it is not a backtest. It reads
+the store, the past days in memory and the calendar files only, within 1 s, else "This took too
+long to work out. Try again in a minute."
 
 On the phone a screen's tabs are Results, History, After entry and Edit (`?screen=<id>&tab=returns`;
 four fit one row at 360 px and wrap on a narrower phone or with Larger text). The After entry tab
@@ -530,14 +536,16 @@ period chips (10, 30 or 100 sessions), "Show earlier entries too" when there are
 one card a horizon (stacked upright, two columns from 40rem) with each figure signed and in
 `--up` or `--down`, and the newest 50 entries. It is read when the tab opens and again 2 s after
 the screen's own `sudarshan_screener_run` push or a reconnect (`useReturns.ts`), never on a timer.
-A screen that checks after the close shows only its sentence.
+A screen that checks after the close shows only its sentence while past days are off. While they are
+on, "In the sessions after" holds the session horizons, each with NIFTY 50 over the same time, and
+an entry's line goes on with Day 1, 2, 3 and 5.
 
 ## Not built yet
 
-- History before today and the daily stores (open interest, implied volatility, India VIX): they
-  wait for the feed's REST governor (SV3, SV4). Until then a plan that needs more candles than one
-  session holds reads "Not checked: needs 151 candles of 15 minutes; a day gives 25, ...", the
-  eight presets that need them are not usable, and "Warming up · history loading" never shows.
-- Multi-day forward returns (M9.20 after G7): an entry's moves over the next days, and those of
-  a screen that checks after the close, wait for the feed's REST governor; same-day moves are
-  above.
+- Minute candles of earlier days (SV3): a plan that needs more of them than one session holds reads
+  "Not checked: needs 151 candles of 15 minutes; a day gives 25, and the minute candles of earlier
+  days are not kept yet", past days on or off. The 15-min EMA cross and the Supertrend turn (its
+  hourly line) wait for them, and "Warming up · history loading" never shows.
+- The NIFTY 100, 200 and 500 lists: Volume spike looks at NIFTY 500 and waits for its file. The same
+  rule works on F&O stocks in a screen of the owner's own.
+- A screen for the day's option chains (`history/README.md`): they are kept and not shown.
