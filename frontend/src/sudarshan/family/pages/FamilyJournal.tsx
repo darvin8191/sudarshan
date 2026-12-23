@@ -12,7 +12,7 @@ import { Link, useSearchParams } from 'react-router'
 import { EmptyCard, LoadingCards, Money, ProblemCard } from '@/sudarshan/books/cards/parts'
 import { formatNumber, formatRupees } from '@/sudarshan/dashboard/format'
 import { familyApi } from '../api'
-import { Chips, NoteLine } from '../bits'
+import { Chips, clockOf, dateOf, NoteLine, todayKey } from '../bits'
 import { type Say, useSay, type WordKey } from '../lang'
 import { useFamilyMeOptional, useShows } from '../session'
 import type {
@@ -37,30 +37,16 @@ const PERIODS: ReadonlyArray<{ value: JournalPeriod; word: WordKey }> = [
 const CARD = 'rounded-[1.125rem] border bg-card px-4 py-4 shadow-[var(--shadow-card)]'
 const SMALL = 'text-[0.8125rem] font-medium text-[color:var(--text-secondary)]'
 
-/** A close day (20261116) as a date, at midday so that no clock moves it to another. */
-const dateOf = (day: number) =>
-  Date.UTC(Math.floor(day / 10_000), (Math.floor(day / 100) % 100) - 1, day % 100, 12)
-
 function dayWords(day: number, language: Language | undefined, long = false): string {
-  const at = dateOf(day)
-  const thisYear = Number(
-    new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric' }).format()
-  )
+  const thisYear = Math.floor(todayKey() / 10_000)
   return new Intl.DateTimeFormat(`${language === 'gu' ? 'gu' : 'en'}-IN-u-nu-latn`, {
     timeZone: 'UTC',
     weekday: long ? 'long' : 'short',
     day: 'numeric',
     month: long ? 'long' : 'short',
     ...(long || Math.floor(day / 10_000) !== thisYear ? { year: 'numeric' } : {}),
-  }).format(at)
+  }).format(dateOf(day))
 }
-
-const CLOCK = new Intl.DateTimeFormat('en-IN', {
-  timeZone: 'Asia/Kolkata',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-})
 
 /** Won, lost and flat: a bar by share, and each with its word and count (never colour alone). */
 function Results({ totals, say }: { totals: JournalTotals; say: Say }) {
@@ -264,7 +250,7 @@ function Answer({
         </section>
       )}
       <p className="px-1 text-xs font-medium text-[color:var(--text-tertiary)]">
-        {say('journalRead', { time: CLOCK.format(view.at) })}
+        {say('countedAt', { time: clockOf(view.at) })}
       </p>
     </>
   )

@@ -220,6 +220,8 @@ export const familyApi = {
   scan: (id: number, signal?: AbortSignal): Res<'scan'> => familyCall('scan', { id }, signal),
   journal: (args: Args<'journal'>, signal?: AbortSignal): Res<'journal'> =>
     familyCall('journal', args, signal),
+  goals: (signal?: AbortSignal): Res<'goals'> => familyCall('goals', undefined, signal),
+  regime: (signal?: AbortSignal): Res<'regime'> => familyCall('regime', undefined, signal),
   // settings, push and Telegram
   settings: (): Res<'settings'> => familyCall('settings'),
   settingsSet: (body: Args<'settings_set'>): Res<'settings_set'> =>

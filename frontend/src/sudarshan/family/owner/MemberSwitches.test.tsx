@@ -1,7 +1,7 @@
 // SUDARSHAN v0.26.0: the owner's switches for one member. Each is off until it is tapped, is made
 // for that member alone (never a role, never everyone), and is taken away at its own version.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -13,13 +13,21 @@ vi.mock('../ownerApi', async () => ({
 
 const screener = vi.hoisted(() => ({ state: vi.fn() }))
 vi.mock('@/sudarshan/screener/api', () => ({ screenerApi: screener }))
+const goals = vi.hoisted(() => ({ listGoals: vi.fn() }))
+vi.mock('@/sudarshan/portfolio/api', async () => ({
+  ...(await vi.importActual<typeof import('@/sudarshan/portfolio/api')>(
+    '@/sudarshan/portfolio/api'
+  )),
+  listGoals: goals.listGoals,
+}))
 
+import { PortfolioError } from '@/sudarshan/portfolio/api'
 import { OwnerError } from '../ownerApi'
 import type { Share } from '../types'
 import { cardOf, shareOf } from './fixtures'
 import { MemberSwitches } from './MemberSwitches'
 import { MEMBER_PARTS, PARTS_NOTE } from './memberParts'
-import { SCANS_NONE, SCANS_UNREAD } from './ScanSwitches'
+import { GOALS_NONE, GOALS_OFF, GOALS_UNREAD, SCANS_NONE, SCANS_UNREAD } from './OwnedSwitches'
 
 function mount(shares: Share[] | Error = [], card = cardOf()) {
   let rows = shares instanceof Error ? [] : [...shares]
@@ -44,6 +52,7 @@ function mount(shares: Share[] | Error = [], card = cardOf()) {
   )
 }
 
+const listed = (goals: unknown[]) => ({ enabled: true, data: { as_of: 1, goals } })
 const part = (kind: string) =>
   MEMBER_PARTS.find((each) => each.kind === kind) as (typeof MEMBER_PARTS)[number]
 const ready = async () => waitFor(() => expect(screen.getAllByRole('switch')[0]).toBeEnabled())
@@ -51,6 +60,7 @@ const ready = async () => waitFor(() => expect(screen.getAllByRole('switch')[0])
 beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset()
   screener.state.mockReset().mockResolvedValue({ enabled: true, screens: [] })
+  goals.listGoals.mockReset().mockResolvedValue(listed([]))
 })
 
 describe('the parts a member can be given', () => {
@@ -139,6 +149,58 @@ describe('the parts a member can be given', () => {
     mount(new OwnerError('unavailable', 'The family service is not answering.'))
     expect(await screen.findByText(/could not be read just now/)).toBeTruthy()
     expect(screen.queryAllByRole('switch')).toHaveLength(0)
+  })
+})
+
+describe('the goals', () => {
+  const goal = (id: number, name: string, archived = false) => ({ id, name, archived })
+  const said = (name: string) => screen.getByRole('switch', { name })
+
+  it('are one switch each, without their amounts until a second one is on', async () => {
+    goals.listGoals.mockResolvedValue(
+      listed([goal(3, 'A house'), goal(4, 'Studies'), goal(5, 'An old one', true)])
+    )
+    mount([shareOf({ id: 6, kind: 'goal', ref: '4', member_id: 1, level: 'restricted' })])
+    await screen.findByRole('switch', { name: 'A house' })
+    await ready()
+    expect(screen.queryByRole('switch', { name: 'An old one' })).toBeNull()
+    expect(said('Studies')).toHaveAttribute('aria-checked', 'true')
+    await userEvent.click(said('Studies: with the amounts'))
+    expect(api.shareSet.mock.calls[0][0]).toMatchObject({
+      kind: 'goal',
+      ref: '4',
+      level: 'view',
+      member_id: 1,
+    })
+    await waitFor(() => expect(said('A house')).toBeEnabled())
+    await userEvent.click(said('A house'))
+    expect(api.shareSet.mock.calls[1][0]).toMatchObject({
+      kind: 'goal',
+      ref: '3',
+      level: 'restricted',
+    })
+  })
+
+  it('says when there is none and when they were not read, and one archived can be switched off', async () => {
+    mount()
+    expect(await screen.findByText(GOALS_NONE)).toBeTruthy()
+    cleanup()
+    goals.listGoals.mockResolvedValue(listed([goal(5, 'An old one', true)]))
+    mount([shareOf({ id: 8, kind: 'goal', ref: '5', member_id: 1 })])
+    const gone = await screen.findByRole('switch', { name: 'A goal that is no longer there' })
+    await ready()
+    await userEvent.click(gone)
+    expect(api.shareRemove).toHaveBeenCalledWith({ id: 8, version: 1 })
+    cleanup()
+    goals.listGoals.mockRejectedValue(new Error('no answer'))
+    mount()
+    expect(await screen.findByText(GOALS_UNREAD)).toBeTruthy()
+    cleanup()
+    goals.listGoals.mockRejectedValue(
+      new PortfolioError({ code: 'not_ready', message: 'Not ready.', entryId: null })
+    )
+    mount()
+    expect(await screen.findByText(GOALS_OFF)).toBeTruthy()
   })
 })
 

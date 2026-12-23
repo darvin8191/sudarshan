@@ -24,6 +24,10 @@ vi.mock('../ownerApi', async () => ({
 }))
 const screener = vi.hoisted(() => ({ state: vi.fn() }))
 vi.mock('@/sudarshan/screener/api', () => ({ screenerApi: screener }))
+vi.mock('@/sudarshan/portfolio/api', () => ({
+  PortfolioError: class extends Error {},
+  listGoals: vi.fn(async () => ({ enabled: true, data: { as_of: 1, goals: [] } })),
+}))
 const floors = vi.hoisted(() => ({ list: vi.fn(), floor: vi.fn(), set: vi.fn(), remove: vi.fn() }))
 vi.mock('./portfolioShares', async () => ({
   ...(await vi.importActual<typeof import('./portfolioShares')>('./portfolioShares')),

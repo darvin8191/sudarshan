@@ -48,7 +48,16 @@ const meOf = (language: Lang, shows: Record<string, unknown>, over: Record<strin
     notifications: null,
   },
   expires_at: 9_999_999_999_999,
-  shows: { own_list: false, chart: false, chain: [], scans: false, journal: 'none', ...shows },
+  shows: {
+    own_list: false,
+    chart: false,
+    chain: [],
+    scans: false,
+    journal: 'none',
+    goals: false,
+    regime: false,
+    ...shows,
+  },
   ...over,
 })
 
@@ -353,6 +362,111 @@ for (const lang of LANGS) {
       await expect(page.locator('[data-day]')).toHaveCount(0)
       await expect(page.getByTestId('journal-trades')).toHaveText('1,284')
       await fits(page, info, `journal-day-${lang}`)
+      expect(caught.writes).toEqual([])
+    })
+
+    test('the goals, with their amounts and with their figures hidden (M7.34)', async ({ page }, info) => {
+      const goal = {
+        id: 3,
+        name: 'A house of our own near the school, with a garden',
+        name_alt: 'શાળાની નજીક પોતાનું ઘર',
+        target_day: 20_411_231,
+        months_left: 180,
+        percent: 42.2,
+        on_track: false,
+        value_paise: 98_76_54_321_00,
+        target_paise: 1_00_00_00_000_00,
+        monthly_paise: 12_34_567_00,
+        problem: false,
+        partial: true,
+      }
+      const off = { percent: null, on_track: null, value_paise: null, target_paise: null, monthly_paise: null }
+      let hidden = false
+      await serve(page, meOf(lang, { goals: true }), {
+        '/family/api/goals': () =>
+          ok({
+            state: 'ok',
+            goals: [goal, { ...goal, id: 4, problem: true, ...off }].map((each) => ({
+              ...each,
+              ...(hidden ? off : {}),
+            })),
+            hidden: hidden ? ['pnl'] : [],
+            at: Date.now(),
+          }),
+      })
+      await page.goto('/family/goals')
+      await expect(page.getByTestId('goal-amounts')).toContainText('₹98,76,54,321')
+      if (lang === 'gu') await expect(page.getByTestId('goal-amounts')).toHaveText(GUJARATI)
+      await fits(page, info, `goals-${lang}`)
+      hidden = true
+      await page.reload()
+      await expect(page.getByTestId('goals-hidden')).toBeVisible()
+      await fits(page, info, `goals-hidden-${lang}`)
+      expect(caught.writes).toEqual([])
+    })
+
+    test("TRINETRA's reading and the funds on the Dashboard (M13.7, M3.1)", async ({ page }, info) => {
+      const quote = (symbol: string, name: string, ltp: number) => ({
+        symbol,
+        exchange: 'NSE_INDEX',
+        name,
+        ltp,
+        close: ltp,
+        ts: Date.now(),
+        stale: false,
+      })
+      const book = (part: string, rows: unknown[]) =>
+        ok({ part, read_at: Date.now(), state: 'ok', words: null, hidden: [], rows })
+      const line = (key: string, paise: number) => ({ key, label: key, paise })
+      await serve(
+        page,
+        meOf(lang, { regime: true }, {
+          privacy: { pnl: true, qty: true, funds: true, orders: true },
+          hidden: [],
+        }),
+        {
+          '/family/api/market': () =>
+            ok({
+              feed: 'realtime',
+              since: Date.now(),
+              indices: [quote('NIFTY', 'NIFTY 50', 24_512.35), quote('BANKNIFTY', 'NIFTY BANK', 57_010.2)],
+            }),
+          '/family/api/books/positions': () => book('positions', []),
+          '/family/api/books/funds': () =>
+            book('funds', [
+              {
+                available_paise: 1_23_45_678_90,
+                groups: [
+                  { key: 'cash_available_to_trade', label: 'Cash', total_paise: 98_76_543_21, lines: [line('margin_used.total', 45_67_890_12)] },
+                  { key: 'pledge_available_to_trade', label: 'Pledge', total_paise: 24_69_135_69, lines: [] },
+                ],
+              },
+            ]),
+          '/family/api/regime': () =>
+            ok({
+              state: 'ok',
+              fresh: 'stale',
+              read_at: Date.now() - 3_600_000,
+              rows: ['NIFTY', 'BANKNIFTY'].map((instrument) => ({
+                instrument,
+                label: 'Range with a downward lean, volatile',
+                bias: 'bear',
+                quality: 'degraded',
+                since: Date.now() - 86_400_000,
+                as_of: Date.now() - 3_600_000,
+              })),
+            }),
+        },
+        { NIFTY: { ltp: 24_512.35, close: 24_480 }, BANKNIFTY: { ltp: 57_010.2, close: 56_900 } }
+      )
+      await page.goto('/family/')
+      await expect(page.locator('[data-regime="BANKNIFTY"]')).toBeVisible()
+      await expect(page.getByTestId('funds-free')).toHaveText('₹1,23,45,678.90')
+      if (lang === 'gu') {
+        await expect(page.getByTestId('regime')).toHaveText(GUJARATI)
+        await expect(page.getByTestId('funds')).toHaveText(GUJARATI)
+      }
+      await fits(page, info, `dashboard-parts-${lang}`)
       expect(caught.writes).toEqual([])
     })
 

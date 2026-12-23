@@ -53,6 +53,12 @@ export const MEMBER_PARTS: readonly MemberPart[] = [
         'Their profit and loss is hidden above, so they see no money, and not what won or lost.',
     },
   },
+  {
+    kind: 'regime',
+    ref: 'market',
+    name: "TRINETRA's market reading",
+    line: 'One card on their Dashboard: how it reads NIFTY and BANKNIFTY, and when. Never a score, a level or a reason. Nothing shows while the TRINETRA view is switched off.',
+  },
   ...CHAIN_INDICES.map((index) => ({
     kind: 'chain' as const,
     ref: index,

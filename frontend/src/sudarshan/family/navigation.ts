@@ -13,6 +13,7 @@ import {
   NotebookPen,
   Receipt,
   Settings,
+  Target,
   TrendingUp,
   Wallet,
 } from 'lucide-react'
@@ -72,6 +73,7 @@ export const familyMoreItems: FamilyNavItem[] = [
     icon: NotebookPen,
     part: 'journal',
   },
+  { href: '/family/goals', label: 'Goals', word: 'menuGoals', icon: Target, part: 'goals' },
   { href: '/family/settings', label: 'Settings', word: 'menuSettings', icon: Settings },
 ]
 

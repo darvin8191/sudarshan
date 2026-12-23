@@ -24,6 +24,7 @@ const WORDS = {
   menuChain: ['Option chain', 'ઓપ્શન ચેઇન'],
   menuScans: ['Scans', 'સ્કેન'],
   menuJournal: ['Journal', 'જર્નલ'],
+  menuGoals: ['Goals', 'લક્ષ્ય'],
   menuSettings: ['Settings', 'સેટિંગ્સ'],
   menuMore: ['More', 'વધુ'],
   noAnswer: [
@@ -231,7 +232,76 @@ const WORDS = {
     'The journal is not answering just now. Try again in a minute.',
     'જર્નલ અત્યારે જવાબ આપતું નથી. એક મિનિટ પછી ફરી પ્રયાસ કરો.',
   ],
-  journalRead: ['Counted at {time}', '{time} વાગ્યે ગણેલું'],
+  countedAt: ['Counted at {time}', '{time} વાગ્યે ગણેલું'],
+  // the goals the owner shares
+  goalsLine: ['Goals the account owner shares with you.', 'એકાઉન્ટ માલિકે તમારી સાથે શેર કરેલાં લક્ષ્ય.'],
+  goalsNone: [
+    'No goal is shared with you yet. Ask the account owner.',
+    'હજી કોઈ લક્ષ્ય તમારી સાથે શેર કરેલું નથી. એકાઉન્ટ માલિકને પૂછો.',
+  ],
+  goalsOff: [
+    'Goals are switched off on the server, so there is nothing to show.',
+    'સર્વર પર લક્ષ્ય બંધ છે, તેથી બતાવવા માટે કંઈ નથી.',
+  ],
+  goalsDown: [
+    'The portfolio is not answering just now. Try again in a minute.',
+    'પોર્ટફોલિયો અત્યારે જવાબ આપતો નથી. એક મિનિટ પછી ફરી પ્રયાસ કરો.',
+  ],
+  goalsNoPnl: [
+    'Profit and loss is hidden from you, so how far each goal has come is not shown.',
+    'નફો-નુકસાન તમારાથી છુપાવેલું છે, તેથી દરેક લક્ષ્ય કેટલે પહોંચ્યું તે બતાવ્યું નથી.',
+  ],
+  goalOf: ['{value} of {target}', '{target} માંથી {value}'],
+  goalBy: ['By {month}', '{month} સુધીમાં'],
+  goalMonths: ['{count} months left', '{count} મહિના બાકી'],
+  goalOneMonth: ['1 month left', '1 મહિનો બાકી'],
+  goalLastMonth: ['less than a month left', 'એક મહિનાથી ઓછો સમય બાકી'],
+  goalPast: ['Its date, {month}, has passed', 'તેની તારીખ, {month}, વીતી ગઈ છે'],
+  goalOnTrack: ['On track to reach it by then', 'ત્યાં સુધીમાં પહોંચી જાય તેવી ગતિ છે'],
+  goalNeedsMore: [
+    'Needs something added every month to reach it by then',
+    'ત્યાં સુધીમાં પહોંચવા દર મહિને કંઈક ઉમેરવું પડશે',
+  ],
+  goalAdd: ['About {amount} to add every month', 'દર મહિને લગભગ {amount} ઉમેરવા પડે'],
+  goalProblem: [
+    "This goal's figures could not be worked out just now.",
+    'આ લક્ષ્યના આંકડા અત્યારે ગણી શકાયા નથી.',
+  ],
+  goalPartial: [
+    'Part of what this goal counted is no longer there, so it may read low.',
+    'આ લક્ષ્યમાં ગણાતો અમુક ભાગ હવે નથી, તેથી તે ઓછું દેખાઈ શકે.',
+  ],
+  // TRINETRA's reading of the market
+  regimeTitle: ['Market reading', 'બજારનું રીડિંગ'],
+  regimeBull: ['Bullish', 'તેજી તરફી'],
+  regimeBear: ['Bearish', 'મંદી તરફી'],
+  regimeNeutral: ['Neutral', 'તટસ્થ'],
+  regimeSince: ['since {time}', '{time} થી'],
+  regimeNoData: ['No data for this one', 'આના માટે ડેટા નથી'],
+  regimeDegraded: ['Read from incomplete data', 'અધૂરા ડેટા પરથી'],
+  regimeReadAt: ['Read by TRINETRA at {time}.', 'TRINETRA એ {time} વાગ્યે વાંચેલું.'],
+  regimeNotAdvice: ['It is not advice to trade.', 'આ ટ્રેડ કરવાની સલાહ નથી.'],
+  regimeStale: [
+    'TRINETRA has not published since {time}. This is its last reading, not the market now.',
+    'TRINETRA એ {time} પછી કંઈ મોકલ્યું નથી. આ તેનું છેલ્લું રીડિંગ છે, અત્યારનું બજાર નહીં.',
+  ],
+  regimeStopped: [
+    'TRINETRA was stopped at {time}. This is its last reading, not the market now.',
+    'TRINETRA {time} વાગ્યે બંધ કરાયું છે. આ તેનું છેલ્લું રીડિંગ છે, અત્યારનું બજાર નહીં.',
+  ],
+  // the account's funds, for a member they are shown to
+  fundsTitle: ['Funds', 'ફંડ'],
+  fundsFree: ['Available to trade', 'ટ્રેડ માટે ઉપલબ્ધ'],
+  fundsCash: ['Cash', 'રોકડ'],
+  fundsPledge: ['Against pledged holdings', 'ગીરવે મૂકેલા હોલ્ડિંગ્સ સામે'],
+  fundsUsed: ['Margin in use', 'વપરાતું માર્જિન'],
+  fundsRead: ['Read at {time}', '{time} વાગ્યે વાંચેલું'],
+  fundsReading: ['Reading the account', 'એકાઉન્ટ વાંચી રહ્યા છીએ'],
+  fundsUnread: ['The funds could not be read just now.', 'ફંડ અત્યારે વાંચી શકાયું નથી.'],
+  fundsNoPnl: [
+    'Profit and loss is hidden from you, and the balance moves with it, so it is hidden too.',
+    'નફો-નુકસાન તમારાથી છુપાવેલું છે અને બેલેન્સ તેની સાથે બદલાય છે, તેથી તે પણ છુપાવેલું છે.',
+  ],
   chainNoSpot: [
     'Waiting for the price of the index. The strikes appear when it comes.',
     'ઇન્ડેક્સના ભાવની રાહ જોઈએ છીએ. તે આવે એટલે સ્ટ્રાઇક દેખાશે.',

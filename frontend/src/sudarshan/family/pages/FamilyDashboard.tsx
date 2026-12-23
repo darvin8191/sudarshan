@@ -19,10 +19,12 @@ import { formatPrice } from '@/sudarshan/dashboard/format'
 import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
 import { FamilyError, familyApi, NO_ANSWER } from '../api'
 import { instrumentOf, isOpen, type MaskedPosition, positionFigures, totalOf } from '../books'
+import { FundsCard } from '../FundsCard'
 import { useFamilyFeed } from '../familyManager'
 import { familyMarketOpen } from '../feedLine'
 import { useSay } from '../lang'
 import { chartPath } from '../navigation'
+import { RegimeLine } from '../RegimeLine'
 import { useShows } from '../session'
 import type { Quote } from '../types'
 import { useFamilyBoard } from '../useBoard'
@@ -168,6 +170,8 @@ export default function FamilyDashboard() {
         )}
       </section>
 
+      <RegimeLine />
+
       <section
         aria-labelledby="sd-family-glance"
         className="flex flex-col gap-2 rounded-[1.125rem] border bg-card px-4 py-3.5 shadow-[var(--shadow-card)]"
@@ -233,6 +237,8 @@ export default function FamilyDashboard() {
           onEveryOrder
         />
       </section>
+
+      <FundsCard />
     </div>
   )
 }

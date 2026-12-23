@@ -3,8 +3,6 @@
 // away at its own version, and works the moment it is tapped: there is no Save. OpenAlgo notes it
 // as it passes, and the member's phone shows the part only while both agree.
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check } from 'lucide-react'
-import { cn } from '@/lib/utils'
 import { ownerApi } from '../ownerApi'
 import type { MemberCard, Share, ShareKind } from '../types'
 import { SHARES_KEY } from './keys'
@@ -16,74 +14,10 @@ import {
   PARTS_TITLE,
   PARTS_UNREAD,
 } from './memberParts'
-import { SaidLine, SwitchRow, useOnce } from './parts'
-import { ScanSwitches } from './ScanSwitches'
+import { GoalSwitches, ScanSwitches } from './OwnedSwitches'
+import { PartChip, PartRow, type SwitchProps } from './PartRow'
+import { SaidLine, useOnce } from './parts'
 import { rowFor } from './shareRules'
-
-interface SwitchProps {
-  part: MemberPart
-  on: boolean
-  disabled: boolean
-  onFlip: (on: boolean) => void
-  /** The second switch (`MemberPart.more`): whether it is on, and what its tap does. */
-  more: { on: boolean; hides: boolean; onFlip: (on: boolean) => void }
-}
-
-function PartRow({ part, on, disabled, onFlip, more }: SwitchProps) {
-  const id = `part-${part.kind}-${part.ref}`
-  return (
-    <>
-      <SwitchRow
-        id={id}
-        name={part.name}
-        line={part.line}
-        checked={on}
-        disabled={disabled}
-        onCheckedChange={onFlip}
-      />
-      {part.more && on && (
-        <div className="border-l-2 border-[color:var(--divider)] pl-3">
-          <SwitchRow
-            id={`${id}-more`}
-            name={part.more.name}
-            label={`${part.name}: ${part.more.name.toLowerCase()}`}
-            line={more.hides ? part.more.hidden : part.more.line}
-            checked={more.on}
-            disabled={disabled}
-            onCheckedChange={more.onFlip}
-          />
-        </div>
-      )}
-    </>
-  )
-}
-
-/** One of several of a kind: a switch drawn as a small button, on told by a tick and a fill. */
-function PartChip({ part, on, disabled, onFlip }: SwitchProps) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      aria-label={part.name}
-      disabled={disabled}
-      onClick={() => onFlip(!on)}
-      className="group flex min-h-12 items-center outline-none disabled:opacity-50"
-    >
-      <span
-        className={cn(
-          'flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-sm group-focus-visible:ring-2 group-focus-visible:ring-ring',
-          on
-            ? 'border-primary bg-[color:var(--primary-tint)] font-bold text-primary'
-            : 'border-input bg-card font-semibold text-[color:var(--text-secondary)]'
-        )}
-      >
-        {on && <Check aria-hidden="true" className="size-4" />}
-        {part.short ?? part.name}
-      </span>
-    </button>
-  )
-}
 
 export function MemberSwitches({ card }: { card: MemberCard }) {
   const client = useQueryClient()
@@ -185,12 +119,8 @@ export function MemberSwitches({ card }: { card: MemberCard }) {
               </fieldset>
             )
           })}
-          <ScanSwitches
-            shares={shares.data ?? []}
-            memberId={card.id}
-            disabled={once.pending || shares.isPending}
-            onFlip={flip}
-          />
+          <GoalSwitches shares={shares.data ?? []} memberId={card.id} switchOf={switchOf} />
+          <ScanSwitches shares={shares.data ?? []} memberId={card.id} switchOf={switchOf} />
         </>
       )}
     </section>

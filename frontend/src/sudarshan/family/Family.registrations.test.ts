@@ -33,6 +33,7 @@ describe('the family routes in App.tsx', () => {
     ['FamilyChain', "import('@/sudarshan/family/pages/FamilyChain')"],
     ['FamilyScans', "import('@/sudarshan/family/pages/FamilyScans')"],
     ['FamilyJournal', "import('@/sudarshan/family/pages/FamilyJournal')"],
+    ['FamilyGoals', "import('@/sudarshan/family/pages/FamilyGoals')"],
     ['FamilySettings', "import('@/sudarshan/family/pages/FamilySettings')"],
     ['FamilyLogin', "import('@/sudarshan/family/pages/FamilyLogin')"],
     ['FamilyJoin', "import('@/sudarshan/family/pages/FamilyJoin')"],
@@ -55,6 +56,7 @@ describe('the family routes in App.tsx', () => {
       ['chain', 'FamilyChain'],
       ['scans', 'FamilyScans'],
       ['journal', 'FamilyJournal'],
+      ['goals', 'FamilyGoals'],
       ['settings', 'FamilySettings'],
     ]) {
       expect(FAMILY_BLOCK).toContain(`<Route path="${path}" element={<${page} />} />`)
@@ -122,6 +124,7 @@ describe('the viewer menu (family/navigation.ts)', () => {
       ['Option chain', '/family/chain'],
       ['Scans', '/family/scans'],
       ['Journal', '/family/journal'],
+      ['Goals', '/family/goals'],
       ['Settings', '/family/settings'],
     ])
   })

@@ -1,7 +1,31 @@
 // SUDARSHAN v0.26.0: small pieces the family's newer screens share: a row of chips to choose one of,
-// and a line that says what a screen does not show and why.
+// a line that says what a screen does not show and why, and the times and days as India writes them.
 import { Info } from 'lucide-react'
 import { cn } from '@/lib/utils'
+
+const IST = { timeZone: 'Asia/Kolkata' } as const
+const CLOCK = new Intl.DateTimeFormat('en-IN', {
+  ...IST,
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+})
+const DAY_KEY = new Intl.DateTimeFormat('en-CA', IST)
+const SHORT_DAY = new Intl.DateTimeFormat('en-IN', { ...IST, day: 'numeric', month: 'numeric' })
+
+/** "10:42"; with `day`, "16/12 10:42" for a moment of another day. */
+export function clockOf(at: number, day = false): string {
+  const other = day && DAY_KEY.format(at) !== DAY_KEY.format(Date.now())
+  return other ? `${SHORT_DAY.format(at)} ${CLOCK.format(at)}` : CLOCK.format(at)
+}
+
+/** Today in India as the service writes a day: 20261216. */
+export const todayKey = (): number => Number(DAY_KEY.format(Date.now()).replaceAll('-', ''))
+
+/** A day the service named (20261216) as a moment, at midday UTC so that no clock moves its date:
+ *  format it with `timeZone: 'UTC'`. */
+export const dateOf = (day: number): number =>
+  Date.UTC(Math.floor(day / 10_000), (Math.floor(day / 100) % 100) - 1, day % 100, 12)
 
 /** One of several, in a row that scrolls sideways by itself. Each chip is a 48 dp target. */
 export function Chips<T extends string>({
