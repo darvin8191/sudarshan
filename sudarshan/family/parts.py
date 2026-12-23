@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import chain, chart, journal, ownlist, scans
+from . import chain, chart, goals, journal, ownlist, regime, scans
 from .switches import Switches
 
 
@@ -67,15 +67,25 @@ def install(plane: Any, service: Any) -> None:
     plane.reports["scans"] = shared.health
     plane.scans = shared
 
-    book = journal.Journal(client=plane.internal, switches=switches, clock=service.clock)
-    viewer._journal = book.route
-    plane.reports["journal"] = book.health
+    # Read when a screen asks and followed by no socket: nothing of these is a price.
+    reads = {
+        "journal": journal.Journal,
+        "goals": goals.Goals,
+        "regime": regime.Regimes,
+    }
+    asked = []
+    for name, part in reads.items():
+        made = part(client=plane.internal, switches=switches, clock=service.clock)
+        setattr(viewer, f"_{name}", made.route)
+        plane.reports[name] = made.health
+        asked.append(made)
 
     def changed(member_id: int) -> None:
         own.forget(member_id)
         chains.forget(member_id)
         shared.forget(member_id)
-        book.forget(member_id)
+        for part in asked:
+            part.forget(member_id)
         dialect.settle_member(member_id)
 
     switches.on_change.append(changed)

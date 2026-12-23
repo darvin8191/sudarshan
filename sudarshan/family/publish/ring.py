@@ -9,7 +9,8 @@ cut out of the answer.
 Only the reads in ``READS`` can be asked: no op that writes, sends or orders is there, and an op
 that is not there raises before anything is sent. Who listens on the port is looked up first
 (``sudarshan.alerts.loopback``), as every bridge does. A read waits 3 s, is never repeated, and
-ends in one of three ways: its data, ``Off`` (switched off on the server) or ``Down``.
+ends in one of three ways: its data, ``Off`` (the service, or that feature of it, is switched off on
+the server) or ``Down``.
 """
 
 from __future__ import annotations
@@ -64,6 +65,8 @@ SERVICES = {
 READS: dict[str, frozenset[str]] = {
     "screener": frozenset({"state", "results", "runs"}),
     "journal": frozenset({"analytics"}),
+    "portfolio": frozenset({"goals_list"}),
+    "signals": frozenset({"state"}),
 }
 
 
@@ -106,7 +109,10 @@ def ask(name: str, op: str, args: Mapping[str, Any] | None = None) -> dict[str, 
         body = json.loads(raw)
     except (httpx.HTTPError, ValueError) as exc:
         raise Down(name) from exc
-    data = body.get("data") if isinstance(body, dict) and body.get("status") == "success" else None
+    body = body if isinstance(body, dict) else {}
+    if isinstance(body.get("error"), dict) and body["error"].get("code") == "not_ready":
+        raise Off(name)  # one feature of the service, switched off (the portfolio's goals)
+    data = body.get("data") if body.get("status") == "success" else None
     if not isinstance(data, dict):
         raise Down(name)
     if data.get("enabled") is False:

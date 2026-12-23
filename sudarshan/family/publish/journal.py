@@ -14,9 +14,9 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from datetime import date
 from typing import Any
 
+from ..fields import count, day, rows, whole
 from . import Grant, Unreadable, ring
 
 KIND, REF, MONEY = "journal", "trades", "view"
@@ -25,59 +25,49 @@ DAYS = 400
 RATE = re.compile(r"[0-9]{1,3}(?:\.[0-9]{1,4})?")
 
 
-def _count(value: Any) -> int:
-    return value if type(value) is int and value >= 0 else 0
-
-
-def _paise(value: Any) -> int:
-    return value if type(value) is int else 0
-
-
 def _rate(value: Any) -> float | None:
     """The journal's share won, a number as text (66.67); None while nothing is decided."""
     return float(value) if isinstance(value, str) and RATE.fullmatch(value) else None
 
 
-def _is_day(value: int) -> bool:
-    try:
-        date(value // 10_000, value // 100 % 100, value % 100)
-    except ValueError:
-        return False
-    return 20_200_101 <= value <= 20_991_231
-
-
-def _day(raw: Any, money: bool) -> dict[str, Any] | None:
-    key = raw.get("key") if isinstance(raw, dict) else None
-    if not isinstance(key, str) or not key.isdigit() or not _is_day(int(key)):
+def _day(raw: Mapping[str, Any], money: bool) -> dict[str, Any] | None:
+    key = raw.get("key")
+    closed = day(int(key)) if isinstance(key, str) and re.fullmatch(r"[0-9]{8}", key) else None
+    if closed is None:
         return None
-    return {"day": int(key), "trades": _count(raw.get("trips")), "won": _count(raw.get("wins")),
-            "net_paise": _paise(raw.get("net_paise")) if money else None}  # fmt: skip
+    return {"day": closed, "trades": count(raw.get("trips")), "won": count(raw.get("wins")),
+            "net_paise": whole(raw.get("net_paise")) if money else None}  # fmt: skip
+
+
+def _money(raw: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The money of the same trades; nothing at all where one of its figures is missing."""
+    paise = {name: whole(raw.get(name)) for name in ("net_paise", "gross_paise", "charges_paise")}
+    if None in paise.values():
+        return None
+    return {**paise, "charges_estimated": raw.get("charges_estimated") is not False,
+            "charges_missing": count(raw.get("charges_not_estimated"))}  # fmt: skip
 
 
 def answer(fields: Mapping[str, Any], grant: Grant) -> dict[str, Any]:
     money = grant.need(KIND, REF) == MONEY
-    period, day = fields.get("period"), fields.get("day")
-    if (period is None) == (day is None) or (day is not None and not _is_day(day)):
+    period, asked = fields.get("period"), fields.get("day")
+    if (period is None) == (asked is None) or (asked is not None and day(asked) is None):
         raise Unreadable("one of period and day")
-    args = {"mode": "live", **({"period": period} if day is None else {"from": day, "to": day})}
+    span = {"period": period} if asked is None else {"from": asked, "to": asked}
     try:
-        found = ring.ask("journal", "analytics", args)
+        found = ring.ask("journal", "analytics", {"mode": "live", **span})
     except ring.Off:
         return {"state": "off", "totals": None, "money": None, "days": []}
     except ring.Down:
         return {"state": "down", "totals": None, "money": None, "days": []}
     raw = found.get("metrics") if isinstance(found.get("metrics"), dict) else {}
     calendar = found.get("calendar") if isinstance(found.get("calendar"), dict) else {}
-    days = calendar.get("days") if isinstance(calendar.get("days"), list) else []
+    days = (_day(row, money) for row in rows(calendar.get("days"))[-DAYS:])
     return {
         "state": "ok",
-        "totals": {"trades": _count(raw.get("trips")), "won": _count(raw.get("wins")),
-                   "lost": _count(raw.get("losses")), "flat": _count(raw.get("flats")),
+        "totals": {"trades": count(raw.get("trips")), "won": count(raw.get("wins")),
+                   "lost": count(raw.get("losses")), "flat": count(raw.get("flats")),
                    "won_percent": _rate(raw.get("win_rate"))},
-        "money": {"net_paise": _paise(raw.get("net_paise")),
-                  "gross_paise": _paise(raw.get("gross_paise")),
-                  "charges_paise": _paise(raw.get("charges_paise")),
-                  "charges_estimated": raw.get("charges_estimated") is not False,
-                  "charges_missing": _count(raw.get("charges_not_estimated"))} if money else None,
-        "days": [d for d in (_day(row, money) for row in days[-DAYS:]) if d is not None],
+        "money": _money(raw) if money else None,
+        "days": [d for d in days if d is not None],
     }  # fmt: skip

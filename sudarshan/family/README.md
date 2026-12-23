@@ -189,6 +189,13 @@ never everyone), and takes the part off their phone within seconds when you turn
 | Scans (one switch a saved scan, up to 10) | the scan's name, where it looks, what its last check found and when, the price then and now, what was not checked and why | its conditions, the figures they worked out, its target list, its alerts; edit or run |
 | Option chains (one switch an index: NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, SENSEX) | the 15 strikes nearest the index for each expiry still trading: price and its change, open interest and its change, the put-call ratio of those strikes | Buy, Sell, a basket, greeks; any other index or stock; your positions |
 | Journal and day report | how many trades you closed today, this week, this month or since 1 April, how many won, lost or came out even, the share that won, and the same for one day; with a second switch, "With the money", your net and charges and each day's net | a symbol, a price, a quantity, a note, a tag, a playbook, a strategy, an open trade, the text of your own day report |
+| Goals (one switch a goal, up to 10) | the goal's name, how far it has come, by when and the months left, whether it is on track; with a second switch, "With the amounts", what it holds now, its target and what to add every month | which tabs it counts, the assumed return, an archived goal, a goal you add later |
+| TRINETRA's market reading | one card on their Dashboard: TRINETRA's own short words for NIFTY and BANKNIFTY, which way it leans, since when, and when it was read | its score, confidence, levels, inputs, reasons, alerts and its other readings; anything at all while the TRINETRA view is switched off |
+
+**Funds** is not in this list: it is the Funds switch on the member's card, off for everyone by
+default. For a member who is shown funds the Dashboard now has a Funds card: what is free to trade,
+the cash and the pledge behind it, and the margin in use. Its amounts are hidden while their profit
+and loss is, because the balance moves with it.
 
 How it is kept safe, the same for every part:
 
@@ -204,6 +211,14 @@ How it is kept safe, the same for every part:
   or share, and with their orders hidden no number of trades. Each is said in words and never drawn
   as 0. OpenAlgo asks the journal (op `analytics`, live trades only) and leaves the money out of the
   answer unless its own note says it may go; this service checks its own row and drops it again.
+- **A goal moves with the portfolio, so it is hidden with the profit and loss.** A member whose
+  profit and loss is hidden sees a shared goal's name, date and months left, and in words that the
+  rest is not shown (`goals.py`). How far a goal is leaves the portfolio to one decimal place: more
+  would tell a day's move. A goal you add later is shared with nobody by itself.
+- **TRINETRA's reading says when it was read and that it is not advice.** Once TRINETRA has stopped
+  publishing the card says so and loses its colour; with nothing to say there is no card
+  (`regime.py`). SUDARSHAN reads it from its own TRINETRA view (`publish/regime.py`), never from
+  TRINETRA.
 - **The option chain never uses your daily token.** Your own chain page reads Upstox on your
   sign-in; the family's names come from today's contract list (OpenAlgo's part `chain`) and its
   figures from the price feed, on the read-only Analytics Token (`chain.py`). A chain on a phone
@@ -253,7 +268,7 @@ How it is kept safe, the same for every part:
 | `accounts.py`, `sessions.py`, `invites.py`, `lockout.py`, `members.py` | passwords, codes, sign-ins, sessions, invites, lockout, the owner's members | F3 |
 | `service.py`, `listener.py`, `ws.py`, `admin_api.py`, `health.py`, `config.py`, `__main__.py` | the process, its one listener and its doors | F2 |
 | `viewer_api.py` | the viewer API: cookies, CSRF, sign-in, the member's own account | F4 |
-| `switches.py`, `parts.py`, `ownlist.py`, `chart.py`, `chain.py`, `scans.py`, `journal.py` | what the owner switched on for one member: the switches, where each part is seated, the member's own small list, the view-only chart, the read-only option chain, the shared scans, the journal and a day's report | v0.26.0 |
+| `switches.py`, `parts.py`, `ownlist.py`, `chart.py`, `chain.py`, `scans.py`, `journal.py`, `goals.py`, `regime.py`, `partread.py`, `fields.py` | what the owner switched on for one member: the switches, where each part is seated, the member's own small list, the view-only chart, the read-only option chain, the shared scans, the journal and a day's report, the shared goals, TRINETRA's reading; and what they share: a part's answer kept a few seconds, one field read by its type | v0.26.0 |
 | `publish/` | OpenAlgo's half of the parts: run by the bridge in OpenAlgo's process, never imported by this service | v0.26.0 |
 | `notices.py`, `backup.py` | the owner's notices, the store's copy for the nightly backup | F11 |
 | `derive.py`, `check.py` | the one-time set-up's pieces (the deploy runs them) | O2' |

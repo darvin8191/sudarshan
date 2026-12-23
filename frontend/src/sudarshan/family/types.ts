@@ -36,6 +36,7 @@ export const LIMITS = {
   search_hits: 20,
   member_scans: 10,
   scan_rows: 100,
+  member_goals: 10,
 } as const
 
 export const ERROR_STATUS = {
@@ -88,6 +89,7 @@ export type Screen =
   | 'chain'
   | 'scans'
   | 'journal'
+  | 'goals'
 export type ChartSpan = 'day' | 'months'
 export type ChartSource = 'history' | 'here' | 'none'
 export type ChartNote = 'history_off' | 'history_down'
@@ -97,7 +99,19 @@ export type ChainNote = 'not_loaded' | 'none_listed' | 'no_spot'
 export type RingState = 'ok' | 'off' | 'down'
 export type JournalPeriod = 'today' | 'week' | 'month' | 'fy'
 export type JournalShown = 'none' | 'counts' | 'money'
-export type ShareKind = 'watchlist' | 'book' | 'own_list' | 'chart' | 'chain' | 'scan' | 'journal'
+export type RegimeBias = 'bull' | 'bear' | 'neutral'
+export type RegimeQuality = 'ok' | 'degraded' | 'no_data'
+export type RegimeFresh = 'fresh' | 'stale' | 'stopped' | 'never'
+export type ShareKind =
+  | 'watchlist'
+  | 'book'
+  | 'own_list'
+  | 'chart'
+  | 'chain'
+  | 'scan'
+  | 'journal'
+  | 'goal'
+  | 'regime'
 export type ShareLevel = 'view' | 'restricted'
 export type Channel = 'push' | 'telegram'
 export type NudgeKind = 'orders' | 'holdings'
@@ -166,6 +180,7 @@ export interface Limits {
   search_hits: number
   member_scans: number
   scan_rows: number
+  member_goals: number
 }
 
 export interface Privacy {
@@ -223,6 +238,8 @@ export interface Shows {
   chain: ChainIndex[]
   scans: boolean
   journal: JournalShown
+  goals: boolean
+  regime: boolean
 }
 
 export interface Me {
@@ -470,6 +487,44 @@ export interface JournalView {
   at: number
 }
 
+export interface Goal {
+  id: number
+  name: string
+  name_alt: string | null
+  target_day: number | null
+  months_left: number | null
+  percent: number | null
+  on_track: boolean | null
+  value_paise: number | null
+  target_paise: number | null
+  monthly_paise: number | null
+  problem: boolean
+  partial: boolean
+}
+
+export interface GoalList {
+  state: RingState
+  goals: Goal[]
+  hidden: Category[]
+  at: number
+}
+
+export interface RegimeRow {
+  instrument: string
+  label: string
+  bias: RegimeBias
+  quality: RegimeQuality
+  since: number | null
+  as_of: number | null
+}
+
+export interface Regime {
+  state: RingState
+  fresh: RegimeFresh
+  read_at: number | null
+  rows: RegimeRow[]
+}
+
 export interface Quiet {
   from: string
   to: string
@@ -635,6 +690,18 @@ export interface InternalJournal {
   days: JournalDay[]
 }
 
+export interface InternalGoals {
+  state: RingState
+  goals: Goal[]
+}
+
+export interface InternalRegime {
+  state: RingState
+  fresh: RegimeFresh
+  read_at: number | null
+  rows: RegimeRow[]
+}
+
 export interface MemberCard {
   id: number
   handle: string | null
@@ -759,6 +826,8 @@ export const VIEWER_OPS: readonly ViewerOpSpec[] = [
   { name: 'scans', method: 'GET', route: '/scans', auth: 'session' },
   { name: 'scan', method: 'GET', route: '/scans/<id>', auth: 'session' },
   { name: 'journal', method: 'GET', route: '/journal', auth: 'session' },
+  { name: 'goals', method: 'GET', route: '/goals', auth: 'session' },
+  { name: 'regime', method: 'GET', route: '/regime', auth: 'session' },
   { name: 'settings', method: 'GET', route: '/settings', auth: 'session' },
   { name: 'settings_set', method: 'PUT', route: '/settings', auth: 'session' },
   { name: 'push_key', method: 'GET', route: '/push/key', auth: 'session' },
@@ -801,6 +870,8 @@ export type ViewerOpName =
   | 'scans'
   | 'scan'
   | 'journal'
+  | 'goals'
+  | 'regime'
   | 'settings'
   | 'settings_set'
   | 'push_key'
@@ -924,6 +995,10 @@ export interface JournalReq {
   period?: JournalPeriod
   day?: number
 }
+
+export type GoalsReq = Record<string, never>
+
+export type RegimeReq = Record<string, never>
 
 export type SettingsReq = Record<string, never>
 
@@ -1076,6 +1151,8 @@ export interface ViewerOps {
   scans: { req: ScansReq; res: ScanList }
   scan: { req: ScanReq; res: ScanView }
   journal: { req: JournalReq; res: JournalView }
+  goals: { req: GoalsReq; res: GoalList }
+  regime: { req: RegimeReq; res: Regime }
   settings: { req: SettingsReq; res: Settings }
   settings_set: { req: SettingsSetReq; res: Done }
   push_key: { req: PushKeyReq; res: PushKey }

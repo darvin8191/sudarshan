@@ -33,6 +33,8 @@ const NOTHING: Shows = {
   chain: [],
   scans: false,
   journal: 'none',
+  goals: false,
+  regime: false,
 }
 
 /**

@@ -45,11 +45,16 @@ def check(kind: str, ref: Any, level: Any, member_id: Any, role: Any) -> None:
         raise Invalid("one_member", field="member_id")
 
 
+#: The kinds with a switch for each thing the owner keeps: the most one member is given, and why not.
+MOST = {"scan": ("member_scans", "scan_full"), "goal": ("member_goals", "goal_full")}
+
+
 def room(tx: Any, kind: str, ref: str, member_id: int) -> None:
-    """Refuse one scan more than a member may be given: each is asked of the screener by name."""
-    if kind == "scan" and tx.row("share", kind=kind, ref=ref, member_id=member_id) is None:
-        if tx.count("share", kind=kind, member_id=member_id) >= LIMITS["member_scans"]:
-            raise FamilyError("limit", "scan_full")
+    """Refuse one scan or one goal more than a member may be given."""
+    if kind in MOST and tx.row("share", kind=kind, ref=ref, member_id=member_id) is None:
+        most, words = MOST[kind]
+        if tx.count("share", kind=kind, member_id=member_id) >= LIMITS[most]:
+            raise FamilyError("limit", words)
 
 
 def rows_of(tx: Any, member_id: int) -> Rows:
@@ -81,6 +86,8 @@ def shows_of(found: Mapping[str, Mapping[str, str]]) -> dict[str, Any]:
         "journal": {"restricted": "counts", "view": "money"}.get(
             found.get("journal", {}).get("trades", ""), "none"
         ),
+        "goals": "goal" in found,
+        "regime": "regime" in found,
     }
 
 

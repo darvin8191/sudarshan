@@ -12,55 +12,32 @@ Three things decide what is on the phone, and the strictest wins:
 * the member's Orders switch: hidden, the number of trades goes too.
 
 A figure that is hidden is null and its category is in ``hidden``: the phone says "Hidden" and
-never shows a zero. Read when a screen asks and kept ``KEEP_MS`` in memory only (Y44): no figure of
+never shows a zero. Read when a screen asks and kept in memory only (``partread.py``): no figure of
 the owner's is written to family.db.
 """
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable, Mapping
-from datetime import date
 from typing import Any
 
-from . import privacy
-from .contract import JOURNAL_PERIODS, RING_STATES
-from .errors import FamilyError, Invalid
+from . import fields, privacy
+from .contract import JOURNAL_PERIODS
+from .errors import Invalid
 from .internal_client import InternalClient
 from .listener import Response
-from .portfolio_client import Refusal
+from .partread import PartReader, state_of
 from .switches import Switches
 
 KIND, REF, MONEY = "journal", "trades", "view"
-KEEP_MS = 20_000
 COUNTS = ("won", "lost", "flat")
-
-
-def _count(value: Any) -> int | None:
-    return value if type(value) is int and value >= 0 else None
-
-
-def _paise(value: Any) -> int | None:
-    return value if type(value) is int else None
-
-
-def _percent(value: Any) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
-        return None
-    return float(value) if 0 <= value <= 100 else None
 
 
 def day_of(value: Any) -> int | None:
     """A day as the phone names it (20261216), or None for anything else."""
     if isinstance(value, str) and value.isascii() and value.isdigit() and len(value) == 8:
         value = int(value)
-    if type(value) is not int:
-        return None
-    try:
-        date(value // 10_000, value // 100 % 100, value % 100)
-    except ValueError:
-        return None
-    return value
+    return fields.day(value)
 
 
 def shown(data: Mapping[str, Any], *, money: bool, hidden: tuple[str, ...]) -> dict[str, Any]:
@@ -71,23 +48,24 @@ def shown(data: Mapping[str, Any], *, money: bool, hidden: tuple[str, ...]) -> d
     raw, cash = data.get("totals"), data.get("money")
     totals = None
     if isinstance(raw, dict):
-        totals = {"trades": _count(raw.get("trades")) if orders else None,
-                  **{name: _count(raw.get(name)) if pnl else None for name in COUNTS},
-                  "won_percent": _percent(raw.get("won_percent")) if pnl else None}  # fmt: skip
+        share = fields.number(raw.get("won_percent"))
+        totals = {"trades": fields.counted(raw.get("trades")) if orders else None,
+                  **{name: fields.counted(raw.get(name)) if pnl else None for name in COUNTS},
+                  "won_percent": share if pnl and share is not None and 0 <= share <= 100
+                  else None}  # fmt: skip
     figures = None
     if money and isinstance(cash, dict):
-        paise = {name: _paise(cash.get(name))
+        paise = {name: fields.whole(cash.get(name))
                  for name in ("net_paise", "gross_paise", "charges_paise")}  # fmt: skip
         if None not in paise.values():
             figures = {**paise, "charges_estimated": cash.get("charges_estimated") is not False,
-                       "charges_missing": _count(cash.get("charges_missing")) or 0}  # fmt: skip
+                       "charges_missing": fields.count(cash.get("charges_missing"))}  # fmt: skip
     days = []
-    for row in data.get("days") or () if orders or pnl else ():
-        day = day_of(row.get("day")) if isinstance(row, dict) else None
-        if day is not None:
-            days.append({"day": day, "trades": _count(row.get("trades")) if orders else None,
-                         "won": _count(row.get("won")) if pnl else None,
-                         "net_paise": _paise(row.get("net_paise")) if money else None})  # fmt: skip
+    for row in fields.rows(data.get("days")) if orders or pnl else ():
+        if (day := day_of(row.get("day"))) is not None:
+            days.append({"day": day, "trades": fields.counted(row.get("trades")) if orders else None,
+                         "won": fields.counted(row.get("won")) if pnl else None,
+                         "net_paise": fields.whole(row.get("net_paise")) if money else None})  # fmt: skip
     return {"totals": totals, "money": figures, "days": days}
 
 
@@ -95,26 +73,8 @@ class Journal:
     """The members' journal: one route, used from the service's one event loop."""
 
     def __init__(self, *, client: InternalClient, switches: Switches, clock: Callable[[], int]):
-        self.client, self.switches, self.clock = client, switches, clock
-        self.counts = {"reads": 0}
-        self._kept: dict[tuple[int, str | int], tuple[int, dict[str, Any]]] = {}
-
-    async def _read(self, member: Mapping[str, Any], what: dict[str, Any]) -> tuple[int, dict]:
-        which, now = (int(member["id"]), next(iter(what.values()))), self.clock()
-        kept = self._kept.get(which)
-        if kept is not None and 0 <= now - kept[0] < KEEP_MS:
-            return kept
-        try:
-            data = await self.client.part(KIND, member, **what)
-        except Refusal as exc:
-            if exc.state == "not_shared":
-                raise FamilyError("not_shared") from None
-            raise FamilyError("busy", "journal_down") from None
-        self.counts["reads"] += 1
-        self._kept[which] = (now, data)
-        for old in [k for k, (at, _) in self._kept.items() if now - at >= KEEP_MS]:
-            del self._kept[old]
-        return self._kept[which]
+        self.reader = PartReader(client, words="journal_down", clock=clock)
+        self.switches = switches
 
     async def route(self, request: Any, args: dict[str, Any], session: Any) -> Response:
         member = session.member
@@ -126,18 +86,17 @@ class Journal:
             period = "month"
         if (day is None) == (period is None) or (period or "month") not in JOURNAL_PERIODS:
             raise Invalid(field="period")
-        at, data = await self._read(member, {"period": period} if day is None else {"day": day})
+        asked = {"period": period} if day is None else {"day": day}
+        at, data = await self.reader.read(member, KIND, **asked)
         hidden = privacy.hidden_categories(member.get("privacy"))
-        state = data.get("state") if data.get("state") in RING_STATES else "down"
-        return Response.ok({"state": state, "period": period, "day": day,
+        return Response.ok({"state": state_of(data), "period": period, "day": day,
                             **shown(data, money=level == MONEY, hidden=hidden),
                             "hidden": [c for c in ("pnl", "orders") if c in hidden],
                             "at": at})  # fmt: skip
 
     def forget(self, member_id: int) -> None:
         """The member's switches changed: nothing read before it is shown again."""
-        for which in [w for w in self._kept if w[0] == member_id]:
-            del self._kept[which]
+        self.reader.forget(member_id)
 
     def health(self) -> dict[str, int]:
-        return dict(self.counts)
+        return {"reads": self.reader.reads}

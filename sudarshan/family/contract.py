@@ -131,6 +131,8 @@ LIMITS = {
     # The saved scans one member is given, and the rows of one that reach their phone.
     "member_scans": 10,
     "scan_rows": 100,
+    # The goals one member is given (M7.34).
+    "member_goals": 10,
 }
 #: Wrong sign-ins in a row on one count (``lockout.py``; review M2): the failure that first locks,
 #: that lock's length, and the longest any lock lasts (each lock after it is twice the last).
@@ -155,7 +157,7 @@ BOOK_PARTS = ("positions", "holdings", "orders", "trades", "funds")
 READ_STATES = ("ok", "budget", "unreachable", "portfolio_off", "not_shared", "closed")
 FEED_STATES = ("realtime", "reconnecting", "closed")
 SCREENS = ("dashboard", "positions", "holdings", "orders", "trades", "watchlist", "portfolio",
-           "chart", "chain", "scans", "journal")  # fmt: skip
+           "chart", "chain", "scans", "journal", "goals")  # fmt: skip
 #: What the owner can switch on for one member beyond the books, each off until he does: kind ->
 #: (the refs it takes, the levels it takes). One share row a switch, for that member alone: never
 #: a role's and never every member's (``switches.py``).
@@ -168,16 +170,25 @@ MEMBER_KINDS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "scan": ((), ("view",)),
     # restricted: how many trades, won and lost; view: with the money too
     "journal": (("trades",), ("restricted", "view")),
+    # one switch a goal of the owner's; restricted: how far it is and its date; view: its amounts
+    "goal": ((), ("restricted", "view")),
+    # one line of what TRINETRA reads in the market, while its view is on (M13.7)
+    "regime": (("market",), ("view",)),
 }
 #: The kinds whose refs are the ids of something the owner keeps (digits, as OpenAlgo writes them),
 #: not a fixed list.
-ID_KINDS = frozenset({"scan"})
+ID_KINDS = frozenset({"scan", "goal"})
 #: Whether the service behind a part answered: it is on, switched off on the server, or it gave no
 #: answer just now. The phone says each in words; none of them is an error of the member's.
 RING_STATES = ("ok", "off", "down")
 JOURNAL_PERIODS = ("today", "week", "month", "fy")
 #: What the journal's switch gives a member: nothing, the counts, or the counts and the money.
 JOURNAL_SHOWN = ("none", "counts", "money")
+#: TRINETRA's reading as its own service words it (``sudarshan/signals/contract.py``; a test holds
+#: the three lists to its): which way it leans, how whole its data was, and how old it is.
+REGIME_BIASES = ("bull", "bear", "neutral")
+REGIME_QUALITIES = ("ok", "degraded", "no_data")
+REGIME_FRESH = ("fresh", "stale", "stopped", "never")
 CHAIN_INDICES = MEMBER_KINDS["chain"][0]
 #: What a leg's change in open interest is counted from (M11.12): yesterday's close, or the first
 #: open interest this service saw today while no history says it.
@@ -298,6 +309,9 @@ WORD_KEYS = (
     "scan_full",
     "scans_down",
     "journal_down",
+    "goal_full",
+    "goals_down",
+    "regime_down",
 )
 
 PRIMITIVES = ("string", "int", "number", "bool", "json")
@@ -320,6 +334,9 @@ ENUMS = {
     "RingState": RING_STATES,
     "JournalPeriod": JOURNAL_PERIODS,
     "JournalShown": JOURNAL_SHOWN,
+    "RegimeBias": REGIME_BIASES,
+    "RegimeQuality": REGIME_QUALITIES,
+    "RegimeFresh": REGIME_FRESH,
     "ShareKind": SHARE_KINDS,
     "ShareLevel": SHARE_LEVELS,
     "Channel": CHANNELS,
@@ -346,7 +363,8 @@ RECORDS = {
     "current:bool, notifications:string|null",
     # What the owner switched on for this member (``MEMBER_KINDS``): a page the phone's menu
     # leaves out while it is off.
-    "Shows": "own_list:bool, chart:bool, chain:ChainIndex[], scans:bool, journal:JournalShown",
+    "Shows": "own_list:bool, chart:bool, chain:ChainIndex[], scans:bool, journal:JournalShown, "
+    "goals:bool, regime:bool",
     "Me": "member:Member, privacy:Privacy, hidden:Category[], limited:bool, device:Device, "
     "expires_at:int, shows:Shows",
     # ---- the books and what is shared (viewer; F5 to F7) ----
@@ -405,6 +423,19 @@ RECORDS = {
     "JournalView": "state:RingState, period:JournalPeriod|null, day:int|null, "
     "totals:JournalTotals|null, money:JournalMoney|null, days:JournalDay[], hidden:Category[], "
     "at:int",
+    # The goals the owner shares, one switch each (M7.34). The amounts are null unless he switched
+    # them on for this member; everything that moves with the portfolio (``percent``, ``on_track``,
+    # the amounts) is null while their P&L is hidden. ``problem``: the portfolio could not work the
+    # goal out; ``partial``: something it counted is no longer there, so it may read low.
+    "Goal": "id:int, name:string, name_alt:string|null, target_day:int|null, months_left:int|null, "
+    "percent:number|null, on_track:bool|null, value_paise:int|null, target_paise:int|null, "
+    "monthly_paise:int|null, problem:bool, partial:bool",
+    "GoalList": "state:RingState, goals:Goal[], hidden:Category[], at:int",
+    # What TRINETRA reads in the market now (M13.7), one row an index: its own short words and which
+    # way it leans. ``since``: from when it reads so; ``read_at``: when it last published.
+    "RegimeRow": "instrument:string, label:string, bias:RegimeBias, quality:RegimeQuality, "
+    "since:int|null, as_of:int|null",
+    "Regime": "state:RingState, fresh:RegimeFresh, read_at:int|null, rows:RegimeRow[]",
     # ---- notifications, Telegram and settings (viewer; F8, F10) ----
     "Quiet": "from:string, to:string, digest:bool, alerts:bool",
     "Notify": "digest_push:bool, digest_telegram:bool",
@@ -447,6 +478,9 @@ RECORDS = {
     # The closed trades of a period or a day, counted (M14.9): the money only at the level view.
     "InternalJournal": "state:RingState, totals:JournalTotals|null, money:JournalMoney|null, "
     "days:JournalDay[]",
+    # The goals switched on for the member (M7.34), the amounts only of those at the level view.
+    "InternalGoals": "state:RingState, goals:Goal[]",
+    "InternalRegime": "state:RingState, fresh:RegimeFresh, read_at:int|null, rows:RegimeRow[]",
     # ---- the owner's admin ops (sealed) ----
     "MemberCard": "id:int, handle:string|null, display_name:string, role:Role, "
     "status:MemberStatus, privacy:Privacy, language:Language, devices:int, "
@@ -538,6 +572,9 @@ VIEWER_OPS = (
     # the journal of a period, or one day's report (M14.9, M16.14)
     ViewerOp("journal", "GET", "/journal", "session", "period?:JournalPeriod, day?:int",
              "JournalView"),
+    # the goals the owner shares, and TRINETRA's reading of the market (M7.34, M13.7)
+    ViewerOp("goals", "GET", "/goals", "session", "", "GoalList"),
+    ViewerOp("regime", "GET", "/regime", "session", "", "Regime"),
     # settings, notifications and Telegram (F8, F10)
     ViewerOp("settings", "GET", "/settings", "session", "", "Settings"),
     ViewerOp("settings_set", "PUT", "/settings", "session",
@@ -591,6 +628,8 @@ INTERNAL_PARTS = (
     SealedOp("scan", "member_id:int, role:Role, id:int", "InternalScan"),
     SealedOp("journal", "member_id:int, role:Role, period?:JournalPeriod, day?:int",
              "InternalJournal"),
+    SealedOp("goals", "member_id:int, role:Role", "InternalGoals"),
+    SealedOp("regime", "member_id:int, role:Role", "InternalRegime"),
 )  # fmt: skip
 
 VIEWER_OP_NAMES = tuple(op.name for op in VIEWER_OPS)

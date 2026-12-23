@@ -291,3 +291,108 @@ def test_the_journal_off_or_silent_is_a_state_and_never_zero_trades(world, journ
     assert answer == {"state": "off", "totals": None, "money": None, "days": []}
     journal.off, journal.answers["analytics"] = None, b"not json"
     assert data_of(ask(world.client, "journal", period="today"))["state"] == "down"
+
+
+# ---- the goals (M7.34) ------------------------------------------------------------------------------------
+def goal(ident: int, **over) -> dict:
+    """A goal as the portfolio's ``goals_list`` answers it, with what only its owner may read."""
+    return {"id": ident, "member_id": 1, "name": f"Goal {ident}", "name_alt": None,
+            "target_paise": 10_000_000, "target_day": 20301231, "rate_bp": 1_050,
+            "tab_ids": [4, 5], "fixed_paise": None, "archived": False, "version": 2,
+            "value_now_paise": 4_217_391, "progress_pct": "42.1739", "months_left": 48,
+            "required_monthly_paise": 77_700, "on_track": False, "gone_tab_ids": [],
+            "problem": None, **over}  # fmt: skip
+
+
+@pytest.fixture
+def portfolio(world, monkeypatch):
+    with ring_service(monkeypatch, "portfolio") as fake:
+        fake.answers["goals_list"] = {"as_of": AT, "goals": [
+            goal(3), goal(4), goal(5, archived=True),
+            goal(6, problem="Its figures could not be worked out.", progress_pct="0.0000",
+                 value_now_paise=0, required_monthly_paise=0, months_left=0)]}  # fmt: skip
+        yield fake
+
+
+def test_the_goals_are_the_ones_the_note_gives_each_at_its_own_level(world, portfolio):
+    give("goal", "3", level="restricted")
+    give("goal", "4", level="view")
+    give("goal", "5", level="view")  # archived since
+    give("goal", "6", level="view", member=MEMBER + 1)
+    answer = data_of(ask(world.client, "goals"))
+    assert_shape(answer, "InternalGoals")
+    first, second = answer["goals"]
+    assert (first["id"], first["percent"], first["months_left"]) == (3, 42.2, 48)
+    amounts = ("value_paise", "target_paise", "monthly_paise")
+    assert [first[a] for a in amounts] == [None, None, None]
+    assert [second[a] for a in amounts] == [4_217_391, 10_000_000, 77_700]
+    assert not names_in(answer) & {"tab_ids", "rate_bp", "member_id", "fixed_paise", "archived",
+                                   "version", "value_now_paise"}  # fmt: skip
+
+
+def test_a_goal_that_could_not_be_worked_out_says_so_and_has_no_figure(world, portfolio):
+    give("goal", "6", level="view")
+    (found,) = data_of(ask(world.client, "goals"))["goals"]
+    assert found["problem"] is True and found["partial"] is False
+    assert {found[k] for k in ("percent", "months_left", "on_track", "value_paise")} == {None}
+
+
+def test_the_portfolios_goals_switched_off_are_off_and_not_a_fault(world, portfolio):
+    """The portfolio answers a feature that is switched off with ``not_ready``, not with an answer
+    that says it is off."""
+    give("goal", "3")
+    portfolio.answers["goals_list"] = (501, {"status": "error", "error": {
+        "code": "not_ready", "message": "Not ready."}})  # fmt: skip
+    assert data_of(ask(world.client, "goals")) == {"state": "off", "goals": []}
+    portfolio.answers["goals_list"] = (400, {"status": "error", "error": {
+        "code": "bad_request", "message": "No."}})  # fmt: skip
+    assert data_of(ask(world.client, "goals")) == {"state": "down", "goals": []}
+
+
+# ---- TRINETRA's reading of the market (M13.7) --------------------------------------------------------------
+def reading(module: str, instrument: str, **over) -> dict:
+    return {"module": module, "instrument": instrument, "state": "TREND_UP", "label": "Trending up",
+            "bias": "bull", "score": 71.5, "confidence": 0.82, "since_ms": AT - 60_000,
+            "as_of_ms": AT, "valid_until_ms": None, "horizon": "intraday", "quality": "ok",
+            "levels": {"trigger": 25_000.5, "invalid": 24_800, "target": 26_000},
+            "inputs": [{"name": "OWNERS-INPUT", "value": "1"}], "why": {"en": "OWNERS-REASON"},
+            "lapsed": False, "sessions": 2, "published_ms": AT, "doc_seq": 9, **over}  # fmt: skip
+
+
+@pytest.fixture
+def trinetra(world, monkeypatch):
+    with ring_service(monkeypatch, "signals") as fake:
+        fake.answers["state"] = {
+            "now_ms": AT, "lang": "hi", "notes": [], "alerts": [{"title": "OWNERS-ALERT"}],
+            "freshness": {"status": "fresh", "words": "TRINETRA", "published_ms": AT,
+                          "fresh_until_ms": AT + 1, "colour": True, "clock_ok": True},
+            "readings": [reading("gap_bias", "NIFTY", label="Gap up"),
+                         reading("regime", "BANKNIFTY", bias="bear", label="Range"),
+                         reading("regime", "NIFTY"), reading("swing_eod", "NIFTY")]}  # fmt: skip
+        yield fake
+
+
+def test_the_market_reading_is_the_regime_alone_and_never_a_reason(world, trinetra):
+    refused(ask(world.client, "regime"), 403, "not_shared")
+    assert trinetra.calls == []
+    give("regime", "market")
+    answer = data_of(ask(world.client, "regime"))
+    assert_shape(answer, "InternalRegime")
+    assert [(r["instrument"], r["label"], r["bias"]) for r in answer["rows"]] == [
+        ("NIFTY", "Trending up", "bull"), ("BANKNIFTY", "Range", "bear")]  # fmt: skip
+    assert (answer["fresh"], answer["read_at"]) == ("fresh", AT)
+    said = str(answer)
+    assert not [w for w in ("OWNERS", "71.5", "0.82", "25000", "24800", "26000") if w in said]
+    assert trinetra.calls == [("state", {})]
+
+
+def test_a_reading_that_lapsed_or_was_never_there_is_no_line(world, trinetra):
+    give("regime", "market")
+    state = trinetra.answers["state"]
+    state["readings"] = [reading("regime", "NIFTY", lapsed=True), reading("regime", "FINNIFTY")]
+    assert data_of(ask(world.client, "regime"))["rows"] == []
+    state["readings"], state["freshness"] = [reading("regime", "NIFTY")], {"status": "never"}
+    answer = data_of(ask(world.client, "regime"))
+    assert (answer["fresh"], answer["rows"]) == ("never", [])
+    trinetra.off = "The TRINETRA view is switched off."
+    assert data_of(ask(world.client, "regime"))["state"] == "off"
