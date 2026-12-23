@@ -117,7 +117,7 @@ def live(monkeypatch, store, session):
     broker = upstox_world.Broker({FUT: 0}, 60.0)
     upstox_world.install(monkeypatch, broker)
     # The order mode is never asked by the intake's own call (H1): an answer here would be a bug.
-    monkeypatch.setattr(router, "should_route_to_pending", _never_asked)
+    monkeypatch.setattr(router, "order_mode_for_api_key", _never_asked)
     desk = LiveDesk()
     strategy, token = store.create(contract.clean(FORM))
     strategy = store.set_mode(strategy.id, strategy.version, m.LIVE)

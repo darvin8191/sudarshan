@@ -134,8 +134,14 @@ describe('Option chain colours (T3a)', () => {
     expect(screen.getByText('PE')).toBeInTheDocument()
     expect(screen.getByText(/Put\/Call Ratio · more put OI/)).toBeInTheDocument()
     // A spread of one rupee is tight; four and a half is wide.
-    expect(screen.getByTitle('Spread tight')).toHaveTextContent('1.00 tight')
-    expect(screen.getByTitle('Spread wide')).toHaveTextContent('4.50 wide')
+    // Each is written in its column and in the strike's detail row.
+    for (const [width, text] of [
+      ['tight', '1.00'],
+      ['wide', '4.50'],
+    ] as const) {
+      const spreads = screen.getAllByTitle(`Spread ${width}`)
+      for (const spread of spreads) expect(spread).toHaveTextContent(`${text} ${width}`)
+    }
     // The quick buttons say which leg they buy or sell.
     expect(screen.getByRole('button', { name: `Buy ${CE}` })).toHaveTextContent('B')
     expect(screen.getByRole('button', { name: `Sell ${PE}` })).toHaveTextContent('S')

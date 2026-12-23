@@ -8,7 +8,6 @@
  */
 import type { MarketData } from '@/lib/MarketDataManager'
 import {
-  forwardFromParity,
   type Greeks,
   legGreeks,
   priceForGreeks,
@@ -58,7 +57,9 @@ export function pairGreeks(args: {
   const cePrice = legPrice(args.ce)
   const pePrice = legPrice(args.pe)
   if (!(cePrice > 0) || !(pePrice > 0)) return null
-  const forward = forwardFromParity(args.strike, cePrice, pePrice, args.strike)
+  // Put-call parity on this pair alone: the sheet has no strikes around it to check it against, as
+  // the chain's `forwardFromParity` does.
+  const forward = args.strike + cePrice - pePrice
   const t = yearsToExpiry(expiryTs(args.expiry))
   const rate = args.ratePct ?? CHAIN_RATE_PCT
   return {

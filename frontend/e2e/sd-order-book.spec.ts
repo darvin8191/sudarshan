@@ -330,13 +330,10 @@ for (const screen of [
       expect(box.y, 'the message starts on screen').toBeGreaterThanOrEqual(0)
       expect(box.y + box.height, 'and ends on screen').toBeLessThanOrEqual(screen.height + 0.5)
       expect(box.x + box.width, 'inside the screen').toBeLessThanOrEqual(screen.width + 0.5)
-      if (screen.phone) {
-        // On a phone it rises from the foot: at the top it lay over the whole button (287 px of
-        // 640 at 320 x 640 with Larger text).
-        expect(overlaps(box, all), 'the message is not over the Cancel all button').toBe(false)
-      } else {
-        // On the laptop it keeps the toaster's own corner, where its lower edge may touch the
-        // button's top edge (7 px at 1366 x 768): the button's words and middle stay clear.
+      // It rises from the foot: at the top it lay over the whole button (on a phone, 287 px of 640
+      // at 320 x 640 with Larger text; on the laptop since OpenAlgo 2.0.4 put the page's tools there).
+      expect(overlaps(box, all), 'the message is not over the Cancel all button').toBe(false)
+      if (!screen.phone) {
         const clear = await button.evaluate((node) => {
           const edge = node.getBoundingClientRect()
           const x = edge.left + edge.width / 2

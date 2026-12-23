@@ -36,9 +36,11 @@ def test_the_locks_and_debug_are_read_from_openalgos_settings():
     shipped = {"OPENALGO_MCP_READ_ONLY": "1", "MCP_OAUTH_WRITE_SCOPE_ENABLED": "False",
                "MCP_OAUTH_REQUIRE_APPROVAL": "True"}  # fmt: skip
     assert posture.mcp(shipped) == {"switched_on": False, "locked": True, "approval": True}
+    # Not in .env at all: OpenAlgo's own defaults, which since 2.0.4.x ask for approval.
     assert posture.mcp({"MCP_HTTP_ENABLED": "True"}) == {
-        "switched_on": True, "locked": False, "approval": False,
+        "switched_on": True, "locked": False, "approval": True,
     }  # fmt: skip
+    assert not posture.mcp({"MCP_OAUTH_REQUIRE_APPROVAL": "False"})["approval"]
     assert posture.debug({"FLASK_DEBUG": "True"}) and not posture.debug({})
 
 

@@ -218,13 +218,17 @@ class Desk:
         owner = self.owner()
         return get_api_key_for_tradingview(owner) if owner else None
 
-    def semi_auto(self, api_key: str) -> bool:
-        """Whether the app holds orders in the Action Center for a tap. An order queued there is
-        later sent wherever the app's mode then points, so a Sandbox strategy's order could reach
-        Upstox: the intake does not use it."""
-        from services.order_router_service import should_route_to_pending
+    def semi_auto(self, api_key: str) -> bool | None:
+        """Whether the app holds orders in the Action Center for a tap, or None when that could
+        not be read. An order queued there is later sent wherever the app's mode then points, so
+        a Sandbox strategy's order could reach Upstox: the intake does not use it."""
+        from database.order_mode import OrderMode
+        from services.order_router_service import order_mode_for_api_key
 
-        return bool(should_route_to_pending(api_key, "smartorder"))
+        mode = order_mode_for_api_key(api_key)
+        if mode is OrderMode.AUTO:
+            return False
+        return True if mode is OrderMode.SEMI_AUTO else None
 
     def sender_banned(self) -> bool:
         """Whether an address alerts come from is on the app's ban list (put there by hand, or

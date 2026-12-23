@@ -702,7 +702,7 @@ def test_the_samples_broker_list_is_one_the_deploy_replaces():
     assert all("upstox" in old.split(",") and old.count(",") >= 30 for old in words[2:])
 
 
-@pytest.mark.parametrize("index", range(4))
+@pytest.mark.parametrize("index", range(5))
 def test_an_upstream_default_list_becomes_upstox(tmp_path, index):
     """Each list .sample.env shipped since before the fork's base, written as .sample.env writes
     it, is replaced in place; every other line stays."""

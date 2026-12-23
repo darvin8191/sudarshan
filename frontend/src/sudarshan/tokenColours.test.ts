@@ -3,13 +3,13 @@ import { join, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 /**
- * `--profit` and `--loss` are upstream's HSL channel triplets, not colours. Written as a colour
- * (`text-[color:var(--loss)]`) the browser drops the declaration silently and the text shows in
- * ink, so a loss reads like any other line. SUDARSHAN screens colour up and down from `--up` and
- * `--down`, which also follow the colour-blind mode.
+ * SUDARSHAN screens colour up and down from `--up` and `--down`, the D look's own names, never from
+ * upstream's `--profit` and `--loss`. Until OpenAlgo 2.0.4.4 those were HSL channel triplets, and
+ * one written as a colour was dropped by the browser without a word, so a loss showed in ink. They
+ * are complete colours now, but whose they are has not changed: upstream may write them otherwise.
  */
 const ROOT = join(process.cwd(), 'src/sudarshan')
-const TRIPLET = /color:\s*var\(--(?:profit|loss)\)/g
+const UPSTREAM_NAME = /color:\s*var\(--(?:profit|loss)\)/g
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -19,14 +19,14 @@ function sources(dir: string): string[] {
   })
 }
 
-describe('SUDARSHAN screens write no channel triplet as a colour', () => {
+describe('SUDARSHAN screens colour up and down from their own tokens', () => {
   it('finds the screens', () => {
     expect(sources(ROOT).length).toBeGreaterThan(50)
   })
 
   it('uses --up and --down, never var(--profit) or var(--loss), as a colour', () => {
     const found = sources(ROOT).flatMap((path) =>
-      (readFileSync(path, 'utf8').match(TRIPLET) ?? []).map(
+      (readFileSync(path, 'utf8').match(UPSTREAM_NAME) ?? []).map(
         (hit) => `${relative(ROOT, path)}: ${hit}`
       )
     )

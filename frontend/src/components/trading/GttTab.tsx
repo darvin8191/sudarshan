@@ -1,5 +1,16 @@
-import { Download, Loader2, Pencil, RefreshCw, X } from 'lucide-react'
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+// The engine's glyph set has no pencil; this one stays until the engine draws one.
+import { Pencil } from 'lucide-react'
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useId,
+  useInsertionEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { tradingApi } from '@/api/trading'
 import {
   AlertDialog,
@@ -13,8 +24,7 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
+import { Button, buttonVariants } from '@/components/ui/button'
 import {
   Dialog,
   DialogContent,
@@ -25,14 +35,8 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+import { Spinner } from '@/components/ui/page-loader'
+import { ChromeIcon } from '@/lib/trading/glyphs'
 import { cn, makeFormatCurrency, sanitizeCSV } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
 import { onModeChange, useThemeStore } from '@/stores/themeStore'
@@ -48,10 +52,10 @@ import {
   withoutCode,
 } from '@/sudarshan/books/sendOutcome'
 import type { SendOutcome } from '@/sudarshan/books/sent'
-import { GTT_STATUS, GTT_STATUS_OTHER, SIDE_BADGE } from '@/sudarshan/books/tableColours' // SUDARSHAN B8 (M6.6)
 import { useOpenGuard } from '@/sudarshan/watchlist/openGuard'
 import type { GttOrder } from '@/types/trading'
 import { showToast } from '@/utils/toast'
+import { SideTag, TABLE, TD, TH, TH_NUM } from './dock/cells'
 
 // SUDARSHAN B1 (M5.6, M6.1): the phone's GTT cards, loaded only where they are shown.
 const GttCards = lazy(() =>
@@ -74,16 +78,42 @@ interface ModifyForm {
   target: number
 }
 
-// SUDARSHAN B8 (M6.6): a tint and the same hue's ink, with the status word.
-const gttStatusColor = GTT_STATUS
+/**
+ * A trigger's status as a status pill: the dot carries the tone and the word
+ * stays the broker's. Active is a working state, so its dot is text-2 like a
+ * working order's; a status not listed here gets the empty ring.
+ */
+const GTT_STATUS_VARIANT: Record<
+  string,
+  'status-working' | 'status-done' | 'status-failed' | 'status-warning' | 'status-off'
+> = {
+  active: 'status-working',
+  triggered: 'status-done',
+  cancelled: 'status-off',
+  expired: 'status-off',
+  rejected: 'status-failed',
+  disabled: 'status-warning',
+  deleted: 'status-off',
+}
+
+/** A GTT row is not a chart link, so its cells take the books' metrics without the pointer. */
+const GTD = cn(TD, 'py-1.5')
+/** Text buttons above the book: 44 on a phone, 36 on a touch tablet. */
+const TOOL_TOUCH =
+  'max-md:h-11 max-md:px-3 max-md:text-sm md:pointer-coarse:h-9 md:pointer-coarse:px-3'
+/** Icon buttons in a row, by the same rule. */
+const ICON_TOUCH = 'max-md:size-11 md:pointer-coarse:size-9'
+/** A field label in a dense form: the micro label. */
+const FIELD_LABEL = 'text-xs font-medium uppercase tracking-[0.06em] text-text-3 font-stretch-[90%]'
+const FIELD_INPUT = 'h-8 text-right font-mono tabular-nums'
 
 function formatPrices(prices: number[], formatCurrency: (n: number) => string): string {
-  if (!prices || prices.length === 0) return '-'
+  if (!prices || prices.length === 0) return '--'
   return prices.map((p) => formatCurrency(p)).join(' / ')
 }
 
 function formatDateTime(iso?: string): string {
-  if (!iso) return '-'
+  if (!iso) return '--'
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return iso
   return d.toLocaleString('en-IN', {
@@ -109,9 +139,15 @@ interface GttTabProps {
    * tab's own, and the modify dialog is the same.
    */
   cards?: boolean
+  /**
+   * Told how many triggers the tab is showing once a read lands, or null
+   * when the book could not be read. The trading dock puts it on the tab's
+   * badge; it changes nothing the tab fetches.
+   */
+  onRows?: (count: number | null) => void
 }
 
-export default function GttTab({ refuse, cards = false }: GttTabProps = {}) {
+export default function GttTab({ refuse, cards = false, onRows }: GttTabProps = {}) {
   const { apiKey, user } = useAuthStore()
   // SUDARSHAN v0.25.0: its toasts say where the GTT is, as the sandbox's own GTT toasts do.
   const sandbox = useThemeStore((state) => state.appMode) === 'analyzer'
@@ -129,6 +165,14 @@ export default function GttTab({ refuse, cards = false }: GttTabProps = {}) {
   const [modifyForm, setModifyForm] = useState<ModifyForm | null>(null)
   const [isSavingModify, setIsSavingModify] = useState(false)
 
+  // Read through a ref so the dock's callback is not a dependency of the
+  // fetch: a new callback must never start a new read. Updated after each
+  // commit rather than during render, which React may throw away.
+  const onRowsRef = useRef(onRows)
+  useInsertionEffect(() => {
+    onRowsRef.current = onRows
+  })
+
   const fetchGtts = useCallback(
     async (showRefresh = false) => {
       if (!apiKey) {
@@ -141,12 +185,15 @@ export default function GttTab({ refuse, cards = false }: GttTabProps = {}) {
         // its status badge instead of vanishing from the tab.
         const response = await tradingApi.getGttOrderbook(apiKey, 'all')
         if (response.status === 'success') {
-          setGtts((response.data as GttOrder[]) ?? [])
+          const rows = (response.data as GttOrder[]) ?? []
+          setGtts(rows)
           setError(null)
+          onRowsRef.current?.(rows.length)
         } else {
           // 501 (broker lacks native GTT, or analyze mode) — treat as empty, show hint
           setGtts([])
           setError(response.message || 'GTT orders are not available')
+          onRowsRef.current?.(null)
         }
       } catch (e) {
         const axiosError = e as { response?: { data?: { message?: string }; status?: number } }
@@ -158,6 +205,7 @@ export default function GttTab({ refuse, cards = false }: GttTabProps = {}) {
             : 'Failed to fetch GTT orders')
         setGtts([])
         setError(msg)
+        onRowsRef.current?.(null)
       } finally {
         setIsLoading(false)
         setIsRefreshing(false)
@@ -174,6 +222,8 @@ export default function GttTab({ refuse, cards = false }: GttTabProps = {}) {
     const unsubscribe = onModeChange(() => fetchGtts())
     return () => unsubscribe()
   }, [fetchGtts])
+
+  const fieldId = useId()
 
   // SUDARSHAN B1 (M5.6): returns what became of the cancel, so the phone holds its
   // Cancel (src/sudarshan/books/sent.ts). One that may have reached the broker is
@@ -229,7 +279,7 @@ export default function GttTab({ refuse, cards = false }: GttTabProps = {}) {
       pricetype: 'LIMIT',
       product: 'CNC',
     }
-    // OCO leg ordering matches Kite's ascending trigger_values: [stoploss_leg, target_leg].
+    // OCO legs come in ascending trigger order: [stoploss_leg, target_leg].
     const targetLeg = gtt.legs[1] ?? firstLeg
 
     setModifyForm({
@@ -239,7 +289,7 @@ export default function GttTab({ refuse, cards = false }: GttTabProps = {}) {
       pricetype: String(firstLeg.pricetype || 'LIMIT'),
       quantity: Number(firstLeg.quantity) || 0,
       price: Number(firstLeg.price) || 0,
-      // OCO leg ordering matches Kite's ascending trigger_values: [stoploss_leg, target_leg].
+      // OCO legs come in ascending trigger order: [stoploss_leg, target_leg].
       // SINGLE: only one of triggerprice_sl/triggerprice_tg is used (heuristic: index 0).
       triggerprice_sl: isOco
         ? Number(gtt.trigger_prices[0] ?? 0)
@@ -384,193 +434,234 @@ export default function GttTab({ refuse, cards = false }: GttTabProps = {}) {
   const modifyGuard = useOpenGuard(modifyOpen)
 
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col">
       {/* Action row */}
       {!cards && (
-        <div className="flex items-center justify-end gap-2 flex-wrap">
+        <div className="flex flex-wrap items-center gap-2 px-2 py-1">
           <Button
-            variant="outline"
-            size="sm"
+            variant="secondary"
+            size="xs"
+            className={TOOL_TOUCH}
             onClick={() => fetchGtts(true)}
             disabled={isRefreshing}
           >
-            <RefreshCw className={cn('h-4 w-4 mr-2', isRefreshing && 'animate-spin')} />
+            <ChromeIcon
+              id="refresh"
+              className={cn(isRefreshing && 'animate-spin motion-reduce:animate-none')}
+            />
             Refresh
           </Button>
-          <Button variant="outline" size="sm" onClick={exportToCSV} disabled={gtts.length === 0}>
-            <Download className="h-4 w-4 mr-2" />
+          <Button
+            variant="secondary"
+            size="xs"
+            className={TOOL_TOUCH}
+            onClick={exportToCSV}
+            disabled={gtts.length === 0}
+          >
+            <ChromeIcon id="download" />
             Export
           </Button>
         </div>
       )}
 
-      {/* SUDARSHAN B1: on a phone the GTT cards stand in for the table, and the card around
-          it draws no box (`contents`), so they sit on the page as every phone book's do. */}
-      <Card className={cn(cards && 'contents')}>
-        <CardContent className={cn('p-0', cards && 'contents')}>
-          {cards ? (
-            <Suspense fallback={null}>
-              <GttCards
-                gtts={gtts}
-                loading={isLoading}
-                refreshing={isRefreshing}
-                error={error}
-                onRefresh={fetchGtts}
-                onModify={openModify}
-                onCancel={handleCancel}
-                modifyOpen={modifyOpen}
-                onModifyOpenChange={setModifyOpen}
-              />
-            </Suspense>
-          ) : isLoading ? (
-            <div className="flex items-center justify-center py-12">
-              <Loader2 className="h-8 w-8 animate-spin" />
-            </div>
-          ) : error && gtts.length === 0 ? (
-            <div className="text-center py-12 text-muted-foreground">{error}</div>
-          ) : gtts.length === 0 ? (
-            <div className="text-center py-12 text-muted-foreground">No GTT orders</div>
-          ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-[120px]">Trigger ID</TableHead>
-                    <TableHead className="w-[80px]">Type</TableHead>
-                    <TableHead className="w-[130px]">Symbol</TableHead>
-                    <TableHead className="w-[80px]">Exchange</TableHead>
-                    <TableHead className="w-[140px] text-right">Trigger Prices</TableHead>
-                    <TableHead className="w-[100px] text-right">Last Price</TableHead>
-                    <TableHead>Legs</TableHead>
-                    <TableHead className="w-[100px]">Status</TableHead>
-                    <TableHead className="w-[120px]">Created</TableHead>
-                    <TableHead className="w-[120px]">Expires</TableHead>
-                    <TableHead className="w-[70px]">Modify</TableHead>
-                    <TableHead className="w-[70px]">Cancel</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {gtts.map((g) => {
-                    const statusClass =
-                      gttStatusColor[(g.status || '').toLowerCase()] || GTT_STATUS_OTHER
-                    return (
-                      <TableRow key={g.trigger_id}>
-                        <TableCell className="font-mono text-xs">{g.trigger_id}</TableCell>
-                        <TableCell>
-                          <Badge variant="secondary">
-                            {g.trigger_type === 'two-leg' ? 'OCO' : 'Single'}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="font-medium">{g.symbol}</TableCell>
-                        <TableCell>
-                          <Badge variant="outline">{g.exchange}</Badge>
-                        </TableCell>
-                        <TableCell className="text-right font-mono">
-                          {formatPrices(g.trigger_prices, formatCurrency)}
-                        </TableCell>
-                        <TableCell className="text-right font-mono">
-                          {formatCurrency(g.last_price)}
-                        </TableCell>
-                        <TableCell className="text-sm">
-                          <div className="flex flex-col gap-1">
-                            {g.legs.map((leg, i) => (
-                              <div
-                                key={`${g.trigger_id}-leg-${i}`}
-                                className="flex items-center gap-2"
-                              >
-                                <Badge
-                                  className={cn(
-                                    'h-5 px-1.5 text-[10px]',
-                                    SIDE_BADGE[leg.action.toUpperCase()] ?? SIDE_BADGE.SELL
-                                  )}
-                                >
-                                  {leg.action.toUpperCase()}
-                                </Badge>
-                                <span className="font-mono">
-                                  {leg.quantity} @ {formatCurrency(leg.price)}
-                                </span>
-                                <span className="text-xs text-muted-foreground">
-                                  {leg.pricetype} · {leg.product}
-                                </span>
-                                {leg.triggered_order_id && (
-                                  <span className="font-mono text-xs text-muted-foreground">
-                                    order {leg.triggered_order_id}
-                                  </span>
-                                )}
-                              </div>
-                            ))}
+      {/* SUDARSHAN B1: on a phone the GTT cards stand in for the table. */}
+      {cards ? (
+        <Suspense fallback={null}>
+          <GttCards
+            gtts={gtts}
+            loading={isLoading}
+            refreshing={isRefreshing}
+            error={error}
+            onRefresh={fetchGtts}
+            onModify={openModify}
+            onCancel={handleCancel}
+            modifyOpen={modifyOpen}
+            onModifyOpenChange={setModifyOpen}
+          />
+        </Suspense>
+      ) : isLoading ? (
+        <div className="flex items-center justify-center py-8">
+          <Spinner size={24} className="text-text-3" />
+        </div>
+      ) : error && gtts.length === 0 ? (
+        <div className="px-6 py-8 text-center">
+          <p className="mx-auto max-w-[440px] text-sm font-medium text-foreground">{error}</p>
+        </div>
+      ) : gtts.length === 0 ? (
+        // Outside the table, which is wider than a phone and scrolls sideways:
+        // a line centred across its twelve columns would sit off screen.
+        <div className="px-6 py-8 text-center">
+          <p className="text-sm font-medium text-foreground">No GTT orders</p>
+        </div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className={TABLE}>
+            <thead>
+              <tr>
+                <th scope="col" className={TH}>
+                  Trigger ID
+                </th>
+                <th scope="col" className={TH}>
+                  Type
+                </th>
+                <th scope="col" className={TH}>
+                  Symbol
+                </th>
+                <th scope="col" className={TH}>
+                  Exchange
+                </th>
+                <th scope="col" className={TH_NUM}>
+                  Trigger Prices
+                </th>
+                <th scope="col" className={TH_NUM}>
+                  Last Price
+                </th>
+                <th scope="col" className={TH}>
+                  Legs
+                </th>
+                <th scope="col" className={TH}>
+                  Status
+                </th>
+                <th scope="col" className={TH}>
+                  Created
+                </th>
+                <th scope="col" className={TH}>
+                  Expires
+                </th>
+                <th scope="col" className={TH}>
+                  Modify
+                </th>
+                <th scope="col" className={TH}>
+                  Cancel
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {gtts.map((g) => {
+                const statusVariant =
+                  GTT_STATUS_VARIANT[(g.status || '').toLowerCase()] ?? 'status-unknown'
+                return (
+                  <tr
+                    key={g.trigger_id}
+                    className="group transition-colors duration-120 ease-out hover:bg-raised motion-reduce:transition-none"
+                  >
+                    <td className={cn(GTD, 'font-mono text-text-2')}>{g.trigger_id}</td>
+                    <td className={GTD}>
+                      <Badge variant="secondary">
+                        {g.trigger_type === 'two-leg' ? 'OCO' : 'Single'}
+                      </Badge>
+                    </td>
+                    <td className={cn(GTD, 'font-mono font-medium text-foreground')}>{g.symbol}</td>
+                    <td className={GTD}>
+                      <Badge variant="secondary" className="font-mono">
+                        {g.exchange}
+                      </Badge>
+                    </td>
+                    <td className={cn(GTD, 'text-right font-mono tabular-nums whitespace-normal')}>
+                      {formatPrices(g.trigger_prices, formatCurrency)}
+                    </td>
+                    <td className={cn(GTD, 'text-right font-mono tabular-nums')}>
+                      {formatCurrency(g.last_price)}
+                    </td>
+                    <td className={GTD}>
+                      <div className="flex flex-col gap-1.5">
+                        {g.legs.map((leg, i) => (
+                          <div key={`${g.trigger_id}-leg-${i}`} className="flex flex-col">
+                            <div className="flex items-center gap-2">
+                              <SideTag action={leg.action.toUpperCase()} />
+                              <span className="font-mono">
+                                {leg.quantity} @ {formatCurrency(leg.price)}
+                              </span>
+                            </div>
+                            <span className="text-xs text-text-3">
+                              {leg.pricetype} · {leg.product}
+                            </span>
+                            {leg.triggered_order_id && (
+                              <span className="font-mono text-xs text-text-3">
+                                order {leg.triggered_order_id}
+                              </span>
+                            )}
                           </div>
-                        </TableCell>
-                        <TableCell>
-                          <Badge className={cn('capitalize', statusClass)}>
-                            {g.status}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-xs text-muted-foreground">
-                          {formatDateTime(g.created_at)}
-                        </TableCell>
-                        <TableCell className="text-xs text-muted-foreground">
-                          {formatDateTime(g.expires_at)}
-                        </TableCell>
-                        <TableCell>
-                          {isCancellable(g.status) && (
+                        ))}
+                      </div>
+                    </td>
+                    <td className={GTD}>
+                      <Badge variant={statusVariant} className="capitalize">
+                        {g.status}
+                      </Badge>
+                    </td>
+                    <td className={cn(GTD, 'font-mono text-text-2 whitespace-normal')}>
+                      {formatDateTime(g.created_at)}
+                    </td>
+                    <td className={cn(GTD, 'font-mono text-text-2 whitespace-normal')}>
+                      {formatDateTime(g.expires_at)}
+                    </td>
+                    <td className={GTD}>
+                      {isCancellable(g.status) && (
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          className={ICON_TOUCH}
+                          onClick={() => openModify(g)}
+                          aria-label={`Modify GTT ${g.trigger_id}`}
+                        >
+                          <Pencil />
+                        </Button>
+                      )}
+                    </td>
+                    <td className={GTD}>
+                      {isCancellable(g.status) && (
+                        <AlertDialog>
+                          <AlertDialogTrigger asChild>
                             <Button
                               variant="ghost"
-                              size="icon"
-                              className="h-8 w-8 text-[color:var(--brand)] hover:text-[color:var(--brand-hover)]"
-                              onClick={() => openModify(g)}
-                              aria-label={`Modify GTT ${g.trigger_id}`}
+                              size="icon-xs"
+                              className={cn(
+                                'text-loss hover:bg-loss-soft/56 hover:text-loss active:bg-loss-soft active:text-loss',
+                                ICON_TOUCH
+                              )}
+                              disabled={cancellingId === g.trigger_id}
+                              aria-label={`Cancel GTT ${g.trigger_id}`}
                             >
-                              <Pencil className="h-4 w-4" />
+                              {cancellingId === g.trigger_id ? (
+                                <Spinner />
+                              ) : (
+                                <ChromeIcon id="close" />
+                              )}
                             </Button>
-                          )}
-                        </TableCell>
-                        <TableCell>
-                          {isCancellable(g.status) && (
-                            <AlertDialog>
-                              <AlertDialogTrigger asChild>
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
-                                  disabled={cancellingId === g.trigger_id}
-                                  aria-label={`Cancel GTT ${g.trigger_id}`}
-                                >
-                                  {cancellingId === g.trigger_id ? (
-                                    <Loader2 className="h-4 w-4 animate-spin" />
-                                  ) : (
-                                    <X className="h-4 w-4" />
-                                  )}
-                                </Button>
-                              </AlertDialogTrigger>
-                              <AlertDialogContent>
-                                <AlertDialogHeader>
-                                  <AlertDialogTitle>Cancel GTT?</AlertDialogTitle>
-                                  <AlertDialogDescription>
-                                    GTT <span className="font-mono">{g.trigger_id}</span> on{' '}
-                                    <span className="font-medium">{g.symbol}</span> will be removed.
-                                    This cannot be undone.
-                                  </AlertDialogDescription>
-                                </AlertDialogHeader>
-                                <AlertDialogFooter>
-                                  <AlertDialogCancel>Keep</AlertDialogCancel>
-                                  <AlertDialogAction onClick={() => handleCancel(g.trigger_id)}>
-                                    Cancel GTT
-                                  </AlertDialogAction>
-                                </AlertDialogFooter>
-                              </AlertDialogContent>
-                            </AlertDialog>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    )
-                  })}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+                          </AlertDialogTrigger>
+                          <AlertDialogContent>
+                            <AlertDialogHeader>
+                              <AlertDialogTitle>Cancel GTT?</AlertDialogTitle>
+                              <AlertDialogDescription>
+                                GTT{' '}
+                                <span className="font-mono text-foreground">{g.trigger_id}</span> on{' '}
+                                <span className="font-mono font-medium text-foreground">
+                                  {g.symbol}
+                                </span>{' '}
+                                will be removed. This cannot be undone.
+                              </AlertDialogDescription>
+                            </AlertDialogHeader>
+                            <AlertDialogFooter>
+                              <AlertDialogCancel>Keep</AlertDialogCancel>
+                              <AlertDialogAction
+                                className={buttonVariants({ variant: 'destructive' })}
+                                onClick={() => handleCancel(g.trigger_id)}
+                              >
+                                Cancel GTT
+                              </AlertDialogAction>
+                            </AlertDialogFooter>
+                          </AlertDialogContent>
+                        </AlertDialog>
+                      )}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       {/* Modify GTT Dialog */}
       <Dialog open={modifyOpen} onOpenChange={setModifyOpen}>
@@ -593,40 +684,42 @@ export default function GttTab({ refuse, cards = false }: GttTabProps = {}) {
 
           {modifyingGtt && (
             <>
-              {/* Symbol + trigger ID */}
+              {/* Symbol + trigger ID, in the first of two bordered panels: the
+                  instrument, then the order the trigger places. */}
               {/* SUDARSHAN B1: long names wrap, so at 360px the dialog keeps Save in view. */}
-              <div className="rounded-lg border p-4 flex items-center justify-between gap-3">
+              <div className="flex items-start justify-between gap-3 rounded-lg border border-line p-4">
                 <div className="min-w-0">
-                  <div className="text-lg font-semibold break-all">{modifyingGtt.symbol}</div>
-                  <div className="text-sm text-muted-foreground">{modifyingGtt.exchange}</div>
+                  <div className="font-mono text-base font-medium break-all">
+                    {modifyingGtt.symbol}
+                  </div>
+                  <div className="font-mono text-sm text-text-2">{modifyingGtt.exchange}</div>
                 </div>
                 <div className="min-w-0 text-right">
-                  <div className="text-xs text-muted-foreground">Trigger ID</div>
+                  <div className="text-xs text-text-3">Trigger ID</div>
                   <div className="font-mono text-sm break-all">{modifyingGtt.trigger_id}</div>
                 </div>
               </div>
 
               {/* Flat order params */}
               {modifyForm && (
-                <div className="rounded-lg border p-4 space-y-3">
+                <div className="space-y-3 rounded-lg border border-line p-4">
                   <div className="flex items-center gap-2">
-                    <Badge
-                      variant={modifyForm.action === 'BUY' ? 'default' : 'destructive'}
-                      className={SIDE_BADGE[modifyForm.action] ?? ''}
-                    >
-                      {modifyForm.action}
-                    </Badge>
-                    <span className="text-sm text-muted-foreground">
+                    <SideTag action={modifyForm.action} />
+                    <span className="font-mono text-sm text-text-2">
                       {modifyForm.pricetype} · {modifyForm.product}
                     </span>
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <Label className="text-xs">Quantity</Label>
+                    <div className="grid gap-1.5">
+                      <Label htmlFor={`${fieldId}-qty`} className={FIELD_LABEL}>
+                        Quantity
+                      </Label>
                       <Input
+                        id={`${fieldId}-qty`}
                         type="number"
                         step="1"
+                        className={FIELD_INPUT}
                         value={modifyForm.quantity}
                         onChange={(e) =>
                           setModifyForm({
@@ -640,11 +733,15 @@ export default function GttTab({ refuse, cards = false }: GttTabProps = {}) {
 
                   {modifyForm.trigger_type === 'SINGLE' ? (
                     <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <Label className="text-xs">Trigger Price</Label>
+                      <div className="grid gap-1.5">
+                        <Label htmlFor={`${fieldId}-trigger`} className={FIELD_LABEL}>
+                          Trigger Price
+                        </Label>
                         <Input
+                          id={`${fieldId}-trigger`}
                           type="number"
                           step="0.05"
+                          className={FIELD_INPUT}
                           value={modifyForm.triggerprice_sl}
                           onChange={(e) =>
                             setModifyForm({
@@ -654,11 +751,15 @@ export default function GttTab({ refuse, cards = false }: GttTabProps = {}) {
                           }
                         />
                       </div>
-                      <div>
-                        <Label className="text-xs">Limit Price</Label>
+                      <div className="grid gap-1.5">
+                        <Label htmlFor={`${fieldId}-limit`} className={FIELD_LABEL}>
+                          Limit Price
+                        </Label>
                         <Input
+                          id={`${fieldId}-limit`}
                           type="number"
                           step="0.05"
+                          className={FIELD_INPUT}
                           value={modifyForm.price}
                           onChange={(e) =>
                             setModifyForm({
@@ -671,11 +772,15 @@ export default function GttTab({ refuse, cards = false }: GttTabProps = {}) {
                     </div>
                   ) : (
                     <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <Label className="text-xs">Stoploss Trigger</Label>
+                      <div className="grid gap-1.5">
+                        <Label htmlFor={`${fieldId}-sl-trigger`} className={FIELD_LABEL}>
+                          Stoploss Trigger
+                        </Label>
                         <Input
+                          id={`${fieldId}-sl-trigger`}
                           type="number"
                           step="0.05"
+                          className={FIELD_INPUT}
                           value={modifyForm.triggerprice_sl}
                           onChange={(e) =>
                             setModifyForm({
@@ -685,11 +790,15 @@ export default function GttTab({ refuse, cards = false }: GttTabProps = {}) {
                           }
                         />
                       </div>
-                      <div>
-                        <Label className="text-xs">Stoploss Limit</Label>
+                      <div className="grid gap-1.5">
+                        <Label htmlFor={`${fieldId}-sl-limit`} className={FIELD_LABEL}>
+                          Stoploss Limit
+                        </Label>
                         <Input
+                          id={`${fieldId}-sl-limit`}
                           type="number"
                           step="0.05"
+                          className={FIELD_INPUT}
                           value={modifyForm.stoploss}
                           onChange={(e) =>
                             setModifyForm({
@@ -699,11 +808,15 @@ export default function GttTab({ refuse, cards = false }: GttTabProps = {}) {
                           }
                         />
                       </div>
-                      <div>
-                        <Label className="text-xs">Target Trigger</Label>
+                      <div className="grid gap-1.5">
+                        <Label htmlFor={`${fieldId}-tg-trigger`} className={FIELD_LABEL}>
+                          Target Trigger
+                        </Label>
                         <Input
+                          id={`${fieldId}-tg-trigger`}
                           type="number"
                           step="0.05"
+                          className={FIELD_INPUT}
                           value={modifyForm.triggerprice_tg}
                           onChange={(e) =>
                             setModifyForm({
@@ -713,11 +826,15 @@ export default function GttTab({ refuse, cards = false }: GttTabProps = {}) {
                           }
                         />
                       </div>
-                      <div>
-                        <Label className="text-xs">Target Limit</Label>
+                      <div className="grid gap-1.5">
+                        <Label htmlFor={`${fieldId}-tg-limit`} className={FIELD_LABEL}>
+                          Target Limit
+                        </Label>
                         <Input
+                          id={`${fieldId}-tg-limit`}
                           type="number"
                           step="0.05"
+                          className={FIELD_INPUT}
                           value={modifyForm.target}
                           onChange={(e) =>
                             setModifyForm({
@@ -734,7 +851,7 @@ export default function GttTab({ refuse, cards = false }: GttTabProps = {}) {
             </>
           )}
 
-          <DialogFooter>
+          <DialogFooter className="pt-1">
             <Button
               variant="outline"
               onClick={() => setModifyOpen(false)}
@@ -743,7 +860,7 @@ export default function GttTab({ refuse, cards = false }: GttTabProps = {}) {
               Cancel
             </Button>
             <Button onClick={saveModify} disabled={isSavingModify}>
-              {isSavingModify && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+              {isSavingModify && <Spinner />}
               Save
             </Button>
           </DialogFooter>

@@ -112,6 +112,7 @@ def lingering_proxy(monkeypatch):
         proxy.clients = {}
         proxy.subscriptions = {}
         proxy.user_mapping = {}
+        proxy.auth_kind = {}
         proxy.user_broker_mapping = {}
         proxy.broker_adapters = {}
         proxy.subscription_index = defaultdict(set)

@@ -265,7 +265,17 @@ def test_only_pilot_brokers_ship_gtt_modules():
     # accident should fail here rather than silently start routing GTTs.
     # Rupeezy joined with its Vortex GTT API (single + OCO).
     # Pocketful joined with its event GTT API (single only; OCO is refused).
-    assert brokers == {"angel", "dhan", "fyers", "pocketful", "rupeezy", "upstox", "zerodha"}
+    # SUDARSHAN M0.2: INDmoney joined in c4d0642e3 (#2529), which left this set as it was.
+    assert brokers == {
+        "angel",
+        "dhan",
+        "fyers",
+        "indmoney",
+        "pocketful",
+        "rupeezy",
+        "upstox",
+        "zerodha",
+    }
 
 
 def test_queue_order_remains_successful_when_notification_fails(monkeypatch):

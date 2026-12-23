@@ -251,8 +251,9 @@ def plan(
         return _refuse("mode_refused", words.delayed_chart(name), target, **common)
     if not api_key:
         return _refuse("order_refused", words.order_refused(name, _NO_KEY), target, **common)
-    if desk.semi_auto(api_key):
-        said = words.mode_refused(name, rules.SEMI_AUTO, target)
+    held = desk.semi_auto(api_key)
+    if held or held is None:  # None: not read, and no order path sends what may need a tap
+        said = words.mode_refused(name, rules.SEMI_AUTO if held else rules.MODE_UNREAD, target)
         return _refuse("mode_refused", said, target, **common)
     # the contract and the size
     steps = _steps(strategy, state, target, desk, now_ms, indices, alert.size)

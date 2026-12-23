@@ -1136,7 +1136,9 @@ def test_cancel_all_whose_order_book_could_not_be_read_says_nothing_was_cancelle
         lambda channel: settings.ChannelSettings(enabled=True, categories=frozenset()),
     )
     monkeypatch.setattr(
-        alert_module.telegram_alert_service, "send_order_alert", lambda *args: told.append(args)
+        alert_module.telegram_alert_service,
+        "send_order_alert",
+        lambda *args, username=None: told.append(args),
     )
     code, body = _cancel_all(client, monkeypatch, [CANCELLED], book_status="error")
     assert code == 424

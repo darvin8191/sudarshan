@@ -263,9 +263,9 @@ def test_with_nothing_working_it_says_so_and_changes_nothing(service):
 
 
 def test_cancel_all_takes_the_order_managers_own_statuses():
-    """One list: the statuses Cancel all takes are the ones the order manager cancels from."""
-    import services.sandbox_service as sandbox_service
+    """Cancel all reads the order book, and the book says "open" for each status the order
+    manager cancels from, a stop waiting for its trigger included (upstream 2.0.4.0)."""
     from sandbox import order_manager
 
-    assert sandbox_service._PENDING_STATUSES is order_manager._PENDING_STATUSES
     assert set(order_manager._PENDING_STATUSES) == {"open", "trigger pending"}
+    assert {order_manager.api_order_status(s) for s in order_manager._PENDING_STATUSES} == {"open"}

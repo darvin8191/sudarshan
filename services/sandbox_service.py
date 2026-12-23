@@ -16,7 +16,7 @@ from sandbox.holdings_manager import HoldingsManager
 
 # Import sandbox managers
 # SUDARSHAN v0.25.0: and the statuses it cancels from, so Cancel all keeps no list of its own.
-from sandbox.order_manager import _PENDING_STATUSES, OrderManager
+from sandbox.order_manager import OrderManager
 from sandbox.position_locks import position_busy_response, position_lock
 from sandbox.position_manager import PositionManager
 from sudarshan.books import sandbox_words  # SUDARSHAN v0.25.0
@@ -623,10 +623,14 @@ def sandbox_cancel_all_orders(
             return False, orderbook_response, status_code
 
         orders = orderbook_response.get("data", {}).get("orders", [])
-        # SUDARSHAN v0.25.0: every order the order manager can still cancel, by its own statuses.
-        # This list said "trigger_pending", which no sandbox order carries: a stop waiting for its
-        # trigger ("trigger pending") stayed working after Cancel all.
-        open_orders = [order for order in orders if order.get("order_status") in _PENDING_STATUSES]
+        # Every working order, including an SL or SL-M order waiting for its
+        # trigger. The order book reports that one as "open"; "trigger
+        # pending" (with a space) is how the sandbox holds it, listed in case
+        # the book ever reports it. The underscore spelling once listed here
+        # matched no sandbox order, so Cancel All left stop-loss orders working.
+        open_orders = [
+            order for order in orders if order.get("order_status") in ("open", "trigger pending")
+        ]
 
         if not open_orders:
             return (

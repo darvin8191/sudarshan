@@ -335,12 +335,21 @@ function phoneNow(): boolean {
 }
 
 /**
+ * v0.26.0: whether the wide Order Book is on the page. OpenAlgo 2.0.4 draws its tools, Cancel All
+ * among them, in the corner the toaster uses.
+ */
+function wideBookShown(): boolean {
+  return document.querySelector('[data-cancel-all]') !== null
+}
+
+/**
  * v0.25.0 (phone review 2, M1): the options of Cancel all's toast, the same from each sender (the
  * Orders page, the sandbox's `analyzer_update`, the /trading dock), because the last to speak sets
- * them for the one toast. A warning or a refusal stays `CANCEL_ALL_READ_MS`, and on a phone it
- * rises from the screen's foot: at the top it lay over the Cancel all button it talks about (at
- * 320 x 640 with Larger text, 287 px of a 640 px screen). A success or "none working" is as
- * before. `id` false: a toast of its own (the page's when no answer came at all).
+ * them for the one toast. A warning or a refusal stays `CANCEL_ALL_READ_MS`, and on a phone or
+ * over the wide Order Book it rises from the screen's foot: at the top it lay over the Cancel all
+ * button it talks about (at 320 x 640 with Larger text, 287 px of a 640 px screen; at 1366 x 768,
+ * the whole button). A success or "none working" is as before. `id` false: a toast of its own (the
+ * page's when no answer came at all).
  */
 export function cancelAllToastOptions(
   style: CancelAllToast['style'],
@@ -351,7 +360,7 @@ export function cancelAllToastOptions(
     : {}
   if (style !== 'warning' && style !== 'error') return options
   options.duration = CANCEL_ALL_READ_MS
-  if (phoneNow()) options.position = 'bottom-center'
+  if (phoneNow() || wideBookShown()) options.position = 'bottom-center'
   return options
 }
 

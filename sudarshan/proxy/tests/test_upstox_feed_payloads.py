@@ -578,6 +578,7 @@ def _proxy_with_clients(subscribers: dict[int, tuple[str, str, int]]) -> WebSock
     proxy.running = True
     proxy.clients = {client_id: _ClientSocket() for client_id in subscribers}
     proxy.user_mapping = dict.fromkeys(subscribers, "owner")
+    proxy.auth_kind = dict.fromkeys(subscribers, "api_key")
     proxy.user_broker_mapping = {"owner": "upstox"}
     proxy.broker_adapters = {}
     proxy.subscriptions = {client_id: set() for client_id in subscribers}

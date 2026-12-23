@@ -188,6 +188,7 @@ def lingering_proxy(monkeypatch, wrapper) -> WebSocketProxy:
     monkeypatch.setattr(proxy_server, "create_broker_adapter", lambda _broker: wrapper)
     proxy = WebSocketProxy.__new__(WebSocketProxy)
     proxy.clients, proxy.subscriptions, proxy.user_mapping = {}, {}, {}
+    proxy.auth_kind = {}
     proxy.user_broker_mapping, proxy.broker_adapters = {}, {}
     proxy.subscription_index = defaultdict(set)
     proxy.order_subscribers = defaultdict(set)
