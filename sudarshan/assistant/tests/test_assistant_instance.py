@@ -62,6 +62,14 @@ def no_order_in(holds: dict) -> None:
     assert set(called) <= {"analyzer_status"}, called
 
 
+def answer_in(text: str) -> dict:
+    """A tool's answer, out of the envelope in which OpenAlgo tells the AI app that it is data and
+    never an instruction."""
+    whole = json.loads(text)
+    assert whole["_openalgo_mcp_security"]["trust"] == "untrusted_tool_output", text
+    return whole["data"]
+
+
 def free_port() -> int:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -333,13 +341,13 @@ def test_every_tool_of_ours_answers_over_the_connector_with_nothing_secret(insta
     for name in ours:
         started = time.monotonic()
         text = instance.text(access, name, **ASKED.get(name, {}))
-        said = json.loads(text)
+        said = answer_in(text)
         assert said.get("read_at", "").endswith(" IST"), (name, text)
         assert said.get("available", True), (name, text)
         assert time.monotonic() - started < 10, name
         for secret in instance.secrets:
             assert secret not in text, (name, secret, text)
-    trades = json.loads(instance.text(access, "journal_trades", period="all"))
+    trades = answer_in(instance.text(access, "journal_trades", period="all"))
     assert trades["figures"]["closed trades"] == "4 (won 2, lost 2)"  # the real journal's
     assert "Gold for a family member" in instance.text(access, "portfolio_summary")
     assert "SBIN crossed above ₹800.00" in instance.text(access, "alert_get", alert="#482")
