@@ -177,6 +177,7 @@ public_shell  /strategybuilder                       react.react_strategybuilder
 public_shell  /strategybuilder/portfolio             react.react_strategybuilder_portfolio
 public_shell  /strikeprofile                         react.react_strikeprofile
 public_shell  /system                              react.react_system
+public_shell  /system/switches                     react.react_system_switches
 public_shell  /telegram                              react.react_telegram_index
 public_shell  /telegram/analytics                    react.react_telegram_analytics
 public_shell  /telegram/config                       react.react_telegram_config
@@ -915,6 +916,8 @@ protected     /sudarshan/signals/api/settings                                   
 protected     /sudarshan/signals/api/settings                                           sudarshan_signals.settings_set
 protected     /sudarshan/signals/api/state                                              sudarshan_signals.state
 protected     /sudarshan/signals/api/timeline                                           sudarshan_signals.timeline
+protected     /sudarshan/switches/api/change                                            sudarshan_switches.change
+protected     /sudarshan/switches/api/state                                             sudarshan_switches.read_state
 protected     /sudarshan/system/api/assistant/disconnect                                sudarshan_system.disconnect
 protected     /sudarshan/system/api/status                                              sudarshan_system.status
 protected     /sudarshan/watchlists/api/copy                                            sudarshan_watchlists.copy

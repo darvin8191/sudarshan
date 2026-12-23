@@ -186,8 +186,9 @@ sudo rm -rf /var/lib/sudarshan-switches && sudo systemctl daemon-reload
 | `root/helper.py` | the only code here that runs as root: the list, the judge, the change | this repository; installed as `/usr/local/sbin/sudarshan-switches` |
 | `root/sudarshan-switches.path`, `.service` | the watcher and the program's unit. They are not in `sudarshan/ops/systemd`: the deploy tool installs nothing from there that runs as root | the owner, once |
 | `catalogue.py`, `words.py` | what each switch does, needs and restarts, and every sentence, for the page and Telegram | this repository |
-| `state.py`, `ask.py` | the app's side: what the files say now, and the note | this repository |
-| `check.py` | the report of step 4 | this repository |
+| `state.py`, `ask.py` | the app's side: what the files say now, and the note. The page asks the judge root asks, with the same code, so it does not offer what root would refuse | this repository |
+| `steps.py`, `check.py` | the steps above for the page, and the report of step 4 | this repository |
+| `blueprints/sudarshan_switches.py` | the page's two routes, and the password | this repository |
 | `<app>/db/sudarshan-switches/request.json` | the note, for as long as it waits | the app |
 | `/var/lib/sudarshan-switches/state.json` | which switches the installed program knows | root |
 | `.../now.json` | the change that runs now, and its step | root |
@@ -201,10 +202,11 @@ a secret.
 
 ## Tests
 
-`tests/test_switches_judge.py` (the judge as a pure function, with a suite of hostile notes),
+In `tests/`: `test_switches_judge.py` (the judge as a pure function, with a suite of hostile notes),
 `test_switches_file.py` (the settings file's text), `test_switches_hours.py` (held to the calendar the
 other services read), `test_switches_change.py` (a change, the way back, a cut-off one, two at once),
-`test_switches_list.py` (what may be on the list), `test_switches_unit.py` (the units, with
-`systemd-analyze` where it is installed), `test_switches_bridge.py` (the routes),
-`test_switches_check.py`, and `sudarshan/ops/tests/test_deploy_switches.py` (the deploy tool keeps the
-program at the release, and never installs it by itself).
+`test_switches_state.py` (what the page shows, and that root answers the same), `test_switches_words.py`
+(every sentence), `test_switches_list.py` (what may be on the list), `test_switches_unit.py` (the units,
+with `systemd-analyze` where it is installed) and `test_switches_check.py`. The routes are in
+`sudarshan/tests/test_switches_bridge.py`, and in `sudarshan/ops/tests/test_deploy_switches.py` the deploy
+tool keeps the program at the release and never installs it by itself.
