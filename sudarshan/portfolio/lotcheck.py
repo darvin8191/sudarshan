@@ -145,6 +145,10 @@ class TaxLots:
         found = {t.instrument for t in self.given.trades if isinstance(t.instrument, str)}
         return found | {lot.instrument for lot in self.given.opening}
 
+    def mine(self) -> set[str]:
+        """The shares the Upstox account traded, or has a purchase entered for."""
+        return {isin for isin in {*self._trades, *self._opening} if isinstance(isin, str)}
+
     def moves(self, isin: str) -> list[tuple[int, int]]:
         """The Upstox account's trades of a share as ``(day, units: a sale negative)``."""
         return [

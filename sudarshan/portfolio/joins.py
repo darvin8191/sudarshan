@@ -8,8 +8,9 @@ purchase. Here the two become one share, by the owner's word:
 * **Offered, never assumed.** ``offers`` names a pair only where a split Upstox lists explains it
   and the records agree: the same company and kind of security (the first ``SAME`` characters of
   an ISIN), the old one last traded before the ex-date and no longer held, the new one neither
-  held nor traded before it, and the units credited under the new one those that a reading of the
-  split makes of what was held under the old one the day before. Anything less is not offered.
+  held, traded nor entered before it, and the units credited under the new one those that a reading
+  of the split (and of a bonus given with it) makes of what was held under the old one the day
+  before. Anything less is not offered.
 * **Confirmed by the owner.** ``decide`` keeps his answer (``isin_join``): "joined", or "left" for
   two shares that are not the same. It can be changed. Joining confirms the split for the Upstox
   account as well when he has not decided it yet, in the reading the units prove.
@@ -46,6 +47,9 @@ STATES = ("joined", "left")
 #: The country, the company and the kind of security; the two digits after them count a company's
 #: issues of one kind, and a split takes the next one.
 SAME = 9
+#: The new units reach the account within days of the split, so this many closing records from its
+#: ex-date on (and the last one there is) say what was credited.
+RECORDS = 15
 SAY = {
     "ask": "The request was incomplete. Reload the page.",
     "gone": (
@@ -183,47 +187,55 @@ class _Records:
             self._held[day] = corpactions.record_of(self.tx, day)
         return self._held[day]
 
+    def since(self, ex_day: int) -> list[int]:
+        """The records that say what a split credited, oldest first (``RECORDS``)."""
+        after = [day for day in self.days if day >= ex_day]
+        return after if len(after) <= RECORDS else [*after[:RECORDS], after[-1]]
 
-def _credited(records: _Records, moves: list[tuple[int, int]], new: str, ex_day: int) -> list[int]:
+
+def _credited(records: _Records, moves: list[tuple[int, int]], new: str, ex_day: int):
     """The units that reached the account under ``new`` other than by its trades, as each closing
-    record from the ex-date on shows them, without the days that show none."""
-    out = []
-    for day in records.days:
-        if day < ex_day:
-            continue
+    record from the ex-date on shows them: ``(day, units)``, without the days that show none."""
+    for day in records.since(ex_day):
         net = sum(units for at, units in moves if ex_day <= at <= day)
-        units = records.held(day).get(new, 0) - net
-        if units > 0 and units not in out:
-            out.append(units)
-    return out
+        if (units := records.held(day).get(new, 0) - net) > 0:
+            yield day, units
 
 
 def _pair(records: _Records, lots: Any, event: dict[str, Any]) -> tuple[str, str, int] | None:
     """The one old and the one new ISIN an ex-date may lie between, with the units held under the
     old one the day before; None when the records name none, or more than one."""
-    ex_day, company = event["ex_day"], event["isin"][:SAME]
-    after = [day for day in records.days if day >= ex_day]
+    ex_day, company, after = event["ex_day"], event["isin"][:SAME], records.since(event["ex_day"])
     if not after or not is_equity_share(event["isin"]):
         return None  # no closing record since the split: nothing can say what became of it
-    eve_day = core.eve_record(records.days, ex_day, records.today)
+    now, seen = records.held(after[-1]), lots.mine()
+    if not any(isin[:SAME] == company for isin in {*seen, *now}):
+        return None  # a share of a watchlist, say: never one of this account
+    eve_day, eve_of = core.eve_record(records.days, ex_day, records.today), add_days(ex_day, -1)
     eve = {} if eve_day is None else records.held(eve_day)
-    now, seen = records.held(after[-1]), set(lots.isins()) | set(eve)
-    for day in after:
-        seen |= set(records.held(day))
+    seen = seen.union(eve, *(records.held(day) for day in after))
     old, new = [], []
     for isin in sorted(seen):
         if isin[:SAME] != company or not is_equity_share(isin):
             continue
-        traded = [day for day, _ in lots.moves(isin)]
-        if eve_day is None:
-            before = lots.qty(isin, add_days(ex_day, -1)) or 0
-        else:
-            before = eve.get(isin, 0)
+        traded, in_lots = [day for day, _ in lots.moves(isin)], lots.qty(isin, eve_of) or 0
+        before = in_lots if eve_day is None else eve.get(isin, 0)
         if before > 0 and not now.get(isin) and all(day < ex_day for day in traded):
             old.append((isin, before))
-        elif before == 0 and all(day >= ex_day for day in traded):
+        elif before == in_lots == 0 and all(day >= ex_day for day in traded):
             new.append(isin)
     return (old[0][0], new[0], old[0][1]) if len(old) == len(new) == 1 else None
+
+
+def _became(before: int, way: tuple[int, int], bonuses: list[tuple[int, list]], day: int):
+    """Every quantity ``before`` could be at the close of ``day``: the split read as ``way``, then
+    each bonus since its ex-date in each of its readings, credited by then or not yet; whole
+    shares, or with the part of a share the company pays in cash."""
+    found = {core.effect("split", before, *way)["after_qty_u"]}
+    for ex_day, ways in bonuses:
+        if ex_day <= day and ways:
+            found |= {core.effect("bonus", u, *w)["after_qty_u"] for u in found for w in ways}
+    return found | {units // QTY_SCALE * QTY_SCALE for units in found}
 
 
 def offers(tx: Tx, today: int, lots: Any) -> list[dict[str, Any]]:
@@ -236,23 +248,33 @@ def offers(tx: Tx, today: int, lots: Any) -> list[dict[str, Any]]:
         return []
     records, decided = _Records(tx, today), corpactions.decisions(tx)
     out: dict[tuple[str, str], dict[str, Any]] = {}
+    #: The events Upstox lists now, each with what the owner decided on it and its readings: the
+    #: one he applied, else both ways. One he left out of his lots is no event here.
+    events = []
     for group in core.groups(tx.ca_events(to_day=today, gone=True), same(tx)):
         live = [event for event in group if event["gone_at"] is None]
-        if not live or live[-1]["kind"] != "split":
+        made = corpactions.standing(group, decided, corpactions.UPSTOX_SCOPE)
+        if live and (made is None or made["state"] == "applied"):
+            event = live[-1]
+            ways = core.readings(event["kind"], event["ratio_num"], event["ratio_den"])
+            ways = [(made["ratio_num"], made["ratio_den"])] if made else ways
+            events.append((event, made, ways))
+    for event, made, ways in events:
+        if event["kind"] != "split":
             continue
-        event, made = live[-1], corpactions.standing(group, decided, corpactions.UPSTOX_SCOPE)
-        if made is not None and made["state"] != "applied":
-            continue  # he left this split out of his lots
         found = _pair(records, lots, event)
         if found is None:
             continue
         old, new, before = found
-        credited = _credited(records, lots.moves(new), new, event["ex_day"])
-        ways = core.readings(event["kind"], event["ratio_num"], event["ratio_den"])
-        for num, den in [(made["ratio_num"], made["ratio_den"])] if made else ways:
-            after = core.effect("split", before, num, den)["after_qty_u"]
-            whole = after // QTY_SCALE * QTY_SCALE  # part of a share is paid in cash
-            units = next((u for u in credited if u in (after, whole)), None)
+        credited = list(_credited(records, lots.moves(new), new, event["ex_day"]))
+        # Listed under both ISINs, a bonus is given once: one for each of its ex-dates.
+        bonuses = {e["ex_day"]: (e["ex_day"], w) for e, _, w in events
+                   if e["kind"] == "bonus" and e["isin"] in (old, new)
+                   and e["ex_day"] >= event["ex_day"]}  # fmt: skip
+        given = [bonuses[day] for day in sorted(bonuses)]
+        for num, den in ways:
+            units = next((u for day, u in credited
+                          if u in _became(before, (num, den), given, day)), None)  # fmt: skip
             if units and (made is not None or (old, new) not in out):
                 # Listed under both ISINs it is still one pair: the wording he decided, if any.
                 out[(old, new)] = {
@@ -343,8 +365,11 @@ def decide(tx: Tx, event_id: int, args: Mapping[str, Any], today: int, now: int,
         raise Invalid(SAY["ask"])
     request_id = args.get("request_id") if isinstance(args.get("request_id"), str) else None
     if request_id and (again := tx.by_request(TABLE, request_id)) is not None:
-        return again
+        if again["state"] == state:
+            return again
     have = next(iter(tx.rows(TABLE, old_isin=old)), None)
+    if have is not None and (have["new_isin"], have["state"]) == (new, state):
+        return have  # said already: nothing is written
     offer = next(
         (o for o in offers(tx, today, lots) if (o["old_isin"], o["new_isin"]) == (old, new)), None
     )
@@ -356,8 +381,6 @@ def decide(tx: Tx, event_id: int, args: Mapping[str, Any], today: int, now: int,
         if have is not None and have["aliased"]:
             _drop_alias(tx, old)
     else:
-        if have is not None and have["state"] == "joined":
-            return have
         if offer is None or offer["event_id"] != event_id:
             raise Refused(SAY["gone"], reason="no_offer")
         values["event_id"] = event_id

@@ -274,6 +274,64 @@ async def test_the_part_of_a_share_a_split_leaves_over_is_paid_in_cash(n):
 
 
 @scenario
+async def test_a_bonus_given_with_the_split_is_reckoned_in(n):
+    """100, every 1 become 2, then 4 new for 1 held: 1,000. The bonus still waits for his tap."""
+    traded(n, BUY, (SOLD, "SELL", 400, 250, NEW))
+    record(n, EVE, **{OLD: 100})
+    record(n, EX)
+    record(n, 20261007, **{NEW: 1000})
+    record(n, LAST, **{NEW: 600})
+    split = split_of(n, (1, 2))
+    assert (await listed(n))["joins"] == []  # the split alone does not make 1,000 of 100
+    for isin in (OLD, NEW):  # Upstox lists it under both
+        event(n, "bonus", ex_day=EX, ratio=(4, 1), isin=isin)
+    (offer,) = (await listed(n))["joins"]
+    assert (offer["event_id"], offer["ratio_num"], offer["ratio_den"]) == (split, 2, 1)
+    assert (offer["old_qty_u"], offer["new_qty_u"]) == (100 * U, 1000 * U)
+    await join(n, split)
+    (waits,) = (await listed(n))["to_confirm"]
+    assert waits["kind"] == "bonus"
+    done = await n.rig.call("ca_decide", id=waits["id"], scope="upstox", state="applied",
+                            ratio_num=4, ratio_den=1, request_id="d-1")  # fmt: skip
+    assert done["status"] == "success"
+    pack = await paper(n)
+    assert pack["lot_check"]["rows"] == []  # 600 left in the lots and in the holdings
+    # The first 400 sold are of the 200 bought (cost 1,00,000) and 200 of the bonus (cost nil).
+    assert [(r["qty_u"], r["cost_paise"]) for r in pack["capital_gains"]["schedule"]] == [
+        (200 * U, 100_000_00), (200 * U, 0),
+    ]  # fmt: skip
+
+
+@scenario
+async def test_a_purchase_he_entered_under_the_new_isin_is_not_counted_twice(n):
+    """The way round it before this release: the old purchase typed in under the new ISIN."""
+    usual(n)
+
+    def put(tx):
+        upstox = next(a for a in tx.rows("account") if a["kind"] == "upstox")["id"]
+        tx.insert("tax_opening_lot", {
+            "member_id": 1, "account_id": upstox, "isin": NEW, "acquired_day": BOUGHT,
+            "qty_u": 500 * U, "cost_paise": 100_000_00, "source": "owner"}, NOW)  # fmt: skip
+
+    n.svc.store.write(OWNER, put)
+    assert (await listed(n))["joins"] == []
+
+
+@scenario
+async def test_what_a_tab_holds_of_the_company_is_not_the_accounts(n):
+    """Another ISIN of the company in a tab of his own neither makes an offer nor stops one."""
+    split = usual(n)
+    share = n.rig.book.asset_create(OWNER, "s-9", "listed", now=NOW, exchange="NSE",
+                                    symbol="PROBE", isin=NEXT, name="Probe")  # fmt: skip
+    n.rig.book.activity_create(
+        OWNER, n.rig.tab["id"], n.rig.version(),
+        {"kind": "BUY", "trade_date": BOUGHT, "account_id": n.rig.account["id"],
+         "asset_id": share["id"], "qty_u": 10 * U, "price_u": 1000 * 10_000}, "e-9", now=NOW,
+    )  # fmt: skip
+    assert [o["event_id"] for o in (await listed(n))["joins"]] == [split]
+
+
+@scenario
 async def test_a_split_from_before_the_first_closing_record_rests_on_the_trades(n):
     """No record reaches the day before: the lots of the trade history say what was held."""
     traded(n, (20260410, "BUY", 100, 1000, OLD), (20260720, "SELL", 200, 250, NEW))
@@ -310,7 +368,11 @@ async def test_one_answer_however_often_it_is_sent(n):
     first = await join(n, split, request_id="j-1")
     assert await join(n, split, request_id="j-1") == first
     assert await join(n, split) == first  # already joined: nothing is written
-    assert len(n.read(lambda tx: tx.rows("isin_join"))) == 1
+    # The answer to the first tap was lost and he says the other thing: never taken for the first.
+    other = await join(n, split, state="left", request_id="j-1")
+    assert other["code"] == "version_conflict"
+    (row,) = n.read(lambda tx: tx.rows("isin_join"))
+    assert (row["state"], row["version"]) == ("joined", 1)
 
 
 @scenario

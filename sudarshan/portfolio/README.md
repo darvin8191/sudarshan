@@ -532,6 +532,31 @@ Each sale in `capital_gains` (`schedule`, `needs_fmv`, `unknown_cost`, `exempt_b
 `name` beside its `isin`: the holding's own name (under each ISIN it has had), else the scrip name
 of Upstox's trade history, else null. The tax core knows a share by its ISIN only.
 
+**A share whose ISIN changed in a split** (v0.26.0; `joins.py`, schema step 8 `isin_join`). A split
+gives a company's shares a new ISIN: Upstox keeps the purchases under the old one and lists the
+sales under the new, so the old lots stay open and a sale of the new share has no purchase. `ca_list`
+offers the two as one share (`joins`, state `offered`) only where a split Upstox lists explains it
+and the account's records agree: the first nine characters of the ISIN the same (country, company,
+kind of security), the old one last traded before the ex-date and held no more, the new one neither
+held nor traded before it, and the units credited since equal to what one reading of the split makes
+of the units held the day before (the closing record's, else the lots of the trade history; the
+part of a share a company pays in cash left out). Two new ISINs at once, a share still held under
+the old one, trades not read in full or a split the owner left out of his lots: no offer. `ca_join`
+is his answer, `joined` or `left`, kept with a version and changed or taken back from it. Joining
+confirms the split for the Upstox account too, in the reading the units prove, unless he had
+confirmed it. The pair counts only while that split stands applied, since old purchases beside new
+sales with no split between them would give every sale a wrong cost.
+
+Joined, everything of the Upstox account from before the split counts under the new ISIN: trades,
+purchases entered, Upstox's pairs, days of delivery, tenders and the 31 Jan 2018 price in the paper;
+the lot check; the return of the account's shares. A bonus or a split Upstox lists under both ISINs
+is one event (`core.corpactions.groups`), and a dividend is expected once, under the ISIN held that
+day. The paper lists every sale under the new ISIN and says so where one was before the split, since
+Upstox's own report has it under the old. An own tab needs no answer: its entries hang on the
+asset, which follows the exchange's list to the new ISIN each morning (`resolver.reresolve`). Where
+the owner has an asset for the share, joining puts the old ISIN on it as an alias, and taking the
+answer back takes off only an alias that joining put there.
+
 **Equity ETFs** (v0.26.0; `etfs.py`, schema step 6 `tax_etf`). Nothing in an ISIN tells an equity ETF
 from a gold or liquid one, so an ETF's sale is listed and not computed until the owner tags that
 ISIN "Equity ETF (taxed like shares)" (`tax_input_set` kind `equity_etf`, row `isin`). The tag is a
