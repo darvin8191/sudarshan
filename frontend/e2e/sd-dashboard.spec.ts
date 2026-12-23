@@ -283,7 +283,9 @@ async function serve(page: Page, state: State) {
   }
   const ticks = () => {
     for (const [symbol, quote] of Object.entries(INDICES)) {
-      tick(symbol, 'NSE_INDEX', quote.ltp, quote.prev_close)
+      // In the evening the feed's one frame: the closing value, its previous close moved on to it.
+      if (state.noPrevClose) tick(symbol, 'NSE_INDEX', quote.ltp, quote.ltp, ist(day, '15:44'))
+      else tick(symbol, 'NSE_INDEX', quote.ltp, quote.prev_close)
     }
     tick(POSITION, 'NFO', 145)
   }
@@ -657,8 +659,6 @@ test.describe(`the dashboard at ${WIDTH} x 800`, () => {
         noPrevClose: true,
       })
       await expect(page.getByTestId('status-row')).toHaveAttribute('data-ready', 'true')
-      for (const [symbol, quote] of Object.entries(INDICES))
-        served.tick(symbol, 'NSE_INDEX', quote.ltp, quote.ltp, ist('2026-11-16', '15:44'))
       const tiles = page.getByTestId('index-strip').getByRole('listitem')
       await expect(tiles.nth(0)).toContainText('+0.42%')
       await expect(tiles.nth(1)).toContainText('−0.10%')
@@ -673,7 +673,10 @@ test.describe(`the dashboard at ${WIDTH} x 800`, () => {
       expect(checks.sideways, 'no sideways scroll').toBe(false)
       expect(checks.colourOnly, 'figures told by colour alone').toEqual([])
       expect(await axeFindings(page)).toEqual([])
-      expect(served.asked.get('/api/v1/history'), 'one read an index').toBe(3)
+      const reads = () => served.asked.get('/api/v1/history')
+      expect(reads(), 'one read an index').toBe(3)
+      await page.waitForTimeout(1000) // four a second: another would have gone out by now
+      expect(reads(), 'and no other').toBe(3)
       await page.screenshot({ path: info.outputPath(`evening-${width}.png`) })
     })
 

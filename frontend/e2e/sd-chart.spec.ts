@@ -2921,7 +2921,11 @@ test.describe('an index chart opened after its session (v0.25.0, v0.26.0)', () =
         await page.clock.runFor(500)
         strip.index(scene.first.ltp, scene.first.at, scene.first.prev)
         await page.clock.runFor(500)
+        // The facts' read has a time limit on the page's own clock: they have landed before it moves on.
+        const landed = page.waitForResponse((response) => response.url().includes('/sudarshan/session/instrument'))
         release()
+        await (await landed).finished()
+        await page.clock.runFor(1500)
         // Past the few seconds a pre-open value counts as fresh.
         await page.clock.runFor(15_000)
         await expect(price(page)).toContainText(scene.header)

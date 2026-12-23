@@ -1042,7 +1042,7 @@ for (const screen of [
     test("every row keeps the day's change, and the line names the day", async ({ page }, info) => {
       if (screen.large) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
       const feed = await serve(page, { cols: ['prev'], evening: true })
-      await expect.poll(() => feed.subscribed.size).toBe(ROWS.length)
+      await expect.poll(() => feed.subscribed.size, 'every row followed').toBe(ROWS.length)
       for (const row of ROWS)
         feed.send(row.symbol, row.exchange, { ltp: row.ltp, prev_close: row.ltp, last_trade_time: ist('15:29') })
       const row = (name: RegExp) => page.getByRole('button', { name })
@@ -1060,9 +1060,10 @@ for (const screen of [
       expect(checks.sideways, 'sideways scroll').toBe(false)
       expect(checks.rows.filter((each) => each.cut.length > 0 || each.nameCut)).toEqual([])
       if (!screen.large) await expect(row(/^INFY/).locator('[data-figure="prev"]')).toContainText('1,540.10')
-      expect([...caught.history].sort(), 'one daily read a row').toEqual(
-        ROWS.map((each) => `${each.symbol}:D:2026-11-22`).sort()
-      )
+      const once = ROWS.map((each) => `${each.symbol}:D:2026-11-22`).sort()
+      await expect.poll(() => [...caught.history].sort(), 'one daily read a row').toEqual(once)
+      await page.waitForTimeout(1000) // four a second: another would have gone out by now
+      expect([...caught.history].sort(), 'and no other').toEqual(once)
       await page.screenshot({ path: info.outputPath(`evening-list-${screen.width}.png`) })
     })
   })
