@@ -268,7 +268,21 @@ export const NOT_FOR = {
   quoteAtClose:
     "'At candle close' judges the last trade price. For the bid or ask, pick another frequency.",
   exchange: 'Market alerts work on NSE, BSE, NFO and BFO instruments and their indices for now.',
+  mcx: 'MCX trades to 23:30, and to 23:55 from November to March, but the price feed closes at 15:55: an alert would go quiet while its market still moves. So none is set on MCX yet. Until then, an alert set on the chart in Trading works while that chart is open.',
+  currency:
+    'Currency contracts trade to 17:00, but the price feed closes at 15:55, and their prices move in steps finer than a paisa, which alerts do not count in. So none is set on them yet. Until then, an alert set on the chart in Trading works while that chart is open.',
 } as const
+
+/**
+ * Why no market alert is set on an exchange, in the service's own sentences (evening.py, held to
+ * it by tests/vectors/not_covered.json); null where they are set.
+ */
+export function whyNotOn(exchange: string): string | null {
+  if (isCovered(exchange)) return null
+  const venue = exchange.toUpperCase()
+  if (venue === 'MCX') return NOT_FOR.mcx
+  return venue === 'CDS' || venue === 'BCD' ? NOT_FOR.currency : NOT_FOR.exchange
+}
 
 /** The form's own sentences for text that is not a plain number (`plainNumber`). */
 export const NOT_PLAIN = {
