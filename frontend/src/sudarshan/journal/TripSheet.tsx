@@ -1069,9 +1069,7 @@ export function TripSheet({
           <Section title="Result">
             <dl className="flex flex-col gap-1.5">
               <Row label="Quantity">{countText(closed ? trip.qty_max : openQty(trip))}</Row>
-              <Row label="Entry average">
-                {opening ? 'Not known' : priceText(trip.entry_avg_u)}
-              </Row>
+              <Row label="Entry average">{opening ? 'Not known' : priceText(trip.entry_avg_u)}</Row>
               <Row label="Exit average">
                 {expired && aside
                   ? 'Ended at expiry'

@@ -37,7 +37,9 @@ describe('the regime at entry', () => {
 
 describe('the split by it', () => {
   it('says how many trades it leaves out, and what a small group is worth', () => {
-    expect(regimeNotes({ rows: [row('Mark-up', 21), row('Sideways', 3)], without: 6, few: 20 })).toEqual([
+    expect(
+      regimeNotes({ rows: [row('Mark-up', 21), row('Sideways', 3)], without: 6, few: 20 })
+    ).toEqual([
       '6 of 30 trades have no reading: TRINETRA was not publishing at their entry, or the trade is on another market.',
       'A group of under 20 trades can come out either way by chance.',
     ])

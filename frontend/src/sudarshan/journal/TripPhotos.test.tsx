@@ -90,7 +90,11 @@ describe('the pictures on a trade', () => {
     expect(reads).toBe(1)
     expect(
       screen.getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)
-    ).toEqual(['Chart of Tue 22 Dec 2026, 14:05:09', 'Picture of Tue 22 Dec 2026, 14:05:09', 'Add a picture'])
+    ).toEqual([
+      'Chart of Tue 22 Dec 2026, 14:05:09',
+      'Picture of Tue 22 Dec 2026, 14:05:09',
+      'Add a picture',
+    ])
   })
 
   it('opens one large with its date, and shows it from the owner’s own address', async () => {

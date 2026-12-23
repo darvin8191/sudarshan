@@ -391,7 +391,9 @@ describe('what happened', () => {
     expect(day.max).toBe('2026-11-13') // never after the journal's first fill of it
     fireEvent.change(price, { target: { value: '98.40' } })
     expect(
-      screen.getByText('An opening needs both its price and its day. Fill both boxes, or clear both.')
+      screen.getByText(
+        'An opening needs both its price and its day. Fill both boxes, or clear both.'
+      )
     ).toBeTruthy()
     fireEvent.change(day, { target: { value: '2026-04-10' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
