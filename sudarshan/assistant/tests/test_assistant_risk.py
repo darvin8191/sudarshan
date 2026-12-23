@@ -22,6 +22,12 @@ def asked(risk_store, monkeypatch):
     return lambda: json.loads(risk.risk_state())
 
 
+def limits(**values) -> dict:
+    """The same limits for Sandbox and, where Live has its own (v0.26.0), for Live."""
+    own = {f"live_{name}": v for name, v in values.items()}
+    return values | {name: v for name, v in own.items() if name in risk_db.SETTING_FIELDS}
+
+
 def test_a_new_layer_has_every_limit_not_set(asked):
     said = asked()
     assert said["figures"] == {
@@ -39,9 +45,10 @@ def test_a_new_layer_has_every_limit_not_set(asked):
 
 def test_the_limits_todays_lock_and_the_kill_switch_in_words(asked, risk_store, monkeypatch):
     risk_store.save_settings(
-        "owner", daily_loss_limit=25_000, band_on=True, band_opt_pct=20, band_opt_min_rs=5,
-        band_fut_pct=2, band_cash_pct=5, size_on=True, max_lots_fo=20, max_qty_cash=1_000,
-        burst_on=True, burst_n=10, burst_window_s=5, confirm_phrase="OPEN SESAME",
+        "owner", burst_on=True, burst_n=10, burst_window_s=5, confirm_phrase="OPEN SESAME",
+        **limits(daily_loss_limit=25_000, band_on=True, band_opt_pct=20, band_opt_min_rs=5,
+                 band_fut_pct=2, band_cash_pct=5, size_on=True, max_lots_fo=20,
+                 max_qty_cash=1_000),
     )  # fmt: skip
     risk_store.lock_day("live", daily.day_of(datetime.now(UTC)).isoformat(), -25_140.5, 25_000)
     risk_store.save_state(on=True, since=datetime.now(UTC), surface="telegram", actor="the-login")
@@ -61,6 +68,21 @@ def test_the_limits_todays_lock_and_the_kill_switch_in_words(asked, risk_store, 
     assert figures["kill switch"].endswith("turned on from Telegram")
     whole = json.dumps(said)
     assert "OPEN SESAME" not in whole and "the-login" not in whole
+
+
+def test_lives_own_limits_are_never_mixed_with_the_sandboxes(asked, monkeypatch):
+    class TwoSets(risk_db.RiskSettings):
+        def for_pipe(self, pipe):
+            return risk_db.RiskSettings(daily_loss_limit=5_000) if pipe == "live" else self
+
+    mine = TwoSets(daily_loss_limit=25_000, size_on=True, max_lots_fo=20, max_qty_cash=1_000)
+    monkeypatch.setattr(risk_db.STORE, "settings", lambda: mine)
+    figures = asked()["figures"]
+    assert figures["daily loss limit"] == "Live: ₹5,000.00. Sandbox: ₹25,000.00"
+    assert figures["largest order"] == (
+        "Live: not set. Sandbox: 20 lots in F&O, 1,000 shares in cash"
+    )
+    assert figures["price band around the market"] == "not set"
 
 
 def test_what_the_layer_did_newest_first_with_how_often(asked, risk_store):
