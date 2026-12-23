@@ -172,6 +172,11 @@ nothing and answers every request as switched off until it is on, and once on it
 until the letterbox's set-up has been run ("The TRINETRA view" below). The line has no old
 value, so an owner who turns it on keeps it on through later deploys.
 
+`SUDARSHAN_BRACKET  off` (M5.20) ships the server watch switched off: `sudarshan-bracket` follows no
+price and opens no record, no screen shows it, and OpenAlgo's routes for it answer that it is
+switched off ("The server watch" below). Its order code closes positions, so the owner turns it on
+himself, `sandbox` first. The line has no old value: what he sets stays through later deploys.
+
 `VALID_BROKERS  upstox` (M18.2) makes Select Broker list Upstox alone: SUDARSHAN logs in to no
 other broker, and nothing it runs loads another broker's plugin. Its old values are the full lists
 OpenAlgo's `.sample.env` shipped from 8 Oct 2026, so an `.env` made from any of them gets `upstox`,
@@ -770,6 +775,7 @@ deploy tool installs both with the release). Nothing needs setting up for it.
 |---|---|---|
 | each SUDARSHAN service: price feed, alerts, portfolio, screener, family view, journal | one has not answered for two looks in a row (about 4 minutes) | at once |
 | the TRINETRA reader (`sudarshan-signals`), which runs whether its view is switched on or off | while the view is on: it has not answered for two looks in a row. While the view is off it is fine as long as it answers, and its silence is not told | at once, while the view is on |
+| the server watch (`sudarshan-bracket`), which runs whether it is switched on or off | while it is switched on: it has not answered for two looks in a row, so no position is being watched | at once, while it is on |
 | the Upstox read-only token (the Analytics Token), as the portfolio service found it when it last read your holdings or positions with it (the Upstox tab, the family view and the closing record after each trading day read them). Only those reads decide it. The watch asks Upstox nothing and never sees the token | Upstox did not accept the token at that read | at once |
 | the Upstox login | from 08:58 on a trading day there is no login for today; later in the day, order updates have stopped arriving for 4 minutes | at once |
 | the price feed's connection to Upstox | not connected for 4 minutes while the market is open | at once |
@@ -1104,6 +1110,29 @@ Code: `frontend/src/sudarshan/books/protect/`, `sudarshan/books/protect_check.py
 Code: `sudarshan/automation/` (rules and sentences are pure: `rules.py`, `payload.py`,
 `symbols.py`, `words.py`), `blueprints/sudarshan_automation.py`. Tests:
 `sudarshan/automation/tests/`.
+
+## The server watch: a stop, a target and a trail kept by the server (M5.20)
+
+On an open position's sheet the owner can ask the server to watch it: a stop, a target, a stop that
+trails behind the best price, or any mix. `sudarshan-bracket` judges the prices the feed already
+takes and, when a level is reached, asks OpenAlgo to close the whole position at market, through the
+same guarded exit as the app's own Exit. It never opens a position and never sells more than is held.
+
+**A stop order resting at Upstox is safer.** The server's stop works only while the server, its
+internet, the price feed and the Upstox login work. When one of them does not, the sheet says so at
+once and Telegram after 20 seconds, with what to do instead.
+
+`SUDARSHAN_BRACKET` in OpenAlgo's `.env` (set by the release, above; a change needs a restart of
+OpenAlgo and of `sudarshan-bracket`):
+
+| value | what it does |
+|---|---|
+| `off` (as it ships) | nothing: no screen, no price followed, no record |
+| `sandbox` | only positions of Analyze mode's sandbox, closed in the sandbox |
+| `on` | Live positions too, after the owner's Analyze checks |
+
+The table of cases, the checks to make in Analyze mode and what is not covered:
+`sudarshan/bracket/README.md`.
 
 ## The fence around the alert links (M12.2)
 
@@ -1620,6 +1649,7 @@ setting changes it, the setting is named. "For ever" means nothing in the code r
 | `portfolio.db` | entries, closing records, Upstox's reports as read, job rows | for ever (no rule removes job rows) | - |
 | `journal.db` | fills, trades, notes, every report and its file (the Tax pack and the records pack among them) | for ever; the job log 400 days | `sudarshan/journal/jobs/catchup.py` |
 | `family.db` | members, the audit | for ever; ended sign-ins 90 days; sent messages 7 days; instrument names 30 days | `sudarshan/family/` |
+| `bracket.db` | positions the server watches, and what happened to each | while it is watched, then 14 days | `sudarshan/bracket/store.py` |
 | `signals.db` | TRINETRA's timeline, alerts and marks | for ever; the documents as received 30 days; daily counters 40 days | `sudarshan/signals/store.py` |
 | notice files (`events.jsonl`) | what each producer told | the newest 200 lines each | `sudarshan/ops/events.py` |
 | server diary | every notice, one file a year | 8 years | `sudarshan/ops/watch/diary.py` |

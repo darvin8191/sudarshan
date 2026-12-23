@@ -6,11 +6,14 @@ import type { Watch, WatchedPosition, WatchState } from './types'
 export const WATCHES_KEY = ['sudarshan', 'bracket', 'state'] as const
 /** While a sheet is open: the server's own state, on this server; Upstox is asked nothing. */
 export const READ_EVERY_MS = 3_000
+/** An answer this much older than the next one was due says nothing about now. */
+const OLD_AFTER_MS = 12_000
 
 /**
  * What the server watches, read while something shows it, and not at all while the setting is
- * off. `problem` is why it could not be read: what was read before must then not be said to be
- * so now.
+ * off. Two things keep an earlier answer from being said to be so now: `problem`, why it could
+ * not be read (a phone without a connection included), and `old`, the last answer is from before
+ * the phone was locked or the page was away, and the next one is on its way.
  */
 export function useWatches(wanted: boolean, everyMs: number = READ_EVERY_MS) {
   const on = useWatchStage() !== 'off' && wanted
@@ -22,12 +25,15 @@ export function useWatches(wanted: boolean, everyMs: number = READ_EVERY_MS) {
     refetchOnWindowFocus: true,
     staleTime: 0,
     retry: false,
+    networkMode: 'always', // offline it must fail and say so, not wait in silence
   })
+  // Read here so that a new request redraws the page: that is when an old answer is noticed.
+  const asking = query.isFetching
+  const old = asking && Date.now() - query.dataUpdatedAt > everyMs + OLD_AFTER_MS
   return {
     state: on ? (query.data ?? null) : null,
     problem: on && query.isError ? query.error.message : null,
-    reading: on && query.isPending,
-    refresh: () => void query.refetch(),
+    old: on && query.data !== undefined && old,
   }
 }
 

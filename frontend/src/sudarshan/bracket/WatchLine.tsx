@@ -11,8 +11,9 @@ const LIST_EVERY_MS = 10_000
 const WAITING = new Set(['closed', 'first_price', 'checking', 'exiting', 'unconfirmed'])
 
 /** "Server watch: stop ₹90.00 · target ₹140.00", or that the server is not watching. */
-function wordsOf(watch: Watch, unread: boolean): { text: string; fault: boolean } {
+function wordsOf(watch: Watch, unread: boolean, old: boolean): { text: string; fault: boolean } {
   const code = watch.status?.code ?? ''
+  if (old && !unread) return { text: 'Server watch: asking the server again.', fault: false }
   if (unread || (!watch.status?.ok && !WAITING.has(code))) {
     return { text: 'Server watch: NOT watching. Open for what to do.', fault: true }
   }
@@ -34,10 +35,10 @@ function wordsOf(watch: Watch, unread: boolean): { text: string; fault: boolean 
 }
 
 function Line(position: WatchedPosition & { sandbox: boolean }) {
-  const { state, problem } = useWatches(true, LIST_EVERY_MS)
+  const { state, problem, old } = useWatches(true, LIST_EVERY_MS)
   const { open } = watchOf(state, position, position.sandbox)
   if (!open) return null
-  const { text, fault } = wordsOf(open, problem !== null)
+  const { text, fault } = wordsOf(open, problem !== null, old)
   const Icon = fault ? TriangleAlert : Eye
   return (
     <span

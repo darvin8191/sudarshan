@@ -13,6 +13,7 @@ import type { Order, Position } from '@/types/trading'
 import { ServerWatch } from './ServerWatch'
 import { noteWatchStage } from './stage'
 import type { Watch, WatchState } from './types'
+import { WATCHES_KEY } from './useWatches'
 import { WatchLine } from './WatchLine'
 
 const request = vi.hoisted(() => vi.fn())
@@ -91,9 +92,10 @@ function coverWith(orders: Order[]): PositionCover {
   }
 }
 
-function show(more: { sandbox?: boolean; position?: Position; orders?: Order[] } = {}) {
-  const client = new QueryClient()
-  const { sandbox = false, position = POSITION, orders = [] } = more
+function show(
+  more: { sandbox?: boolean; position?: Position; orders?: Order[]; client?: QueryClient } = {}
+) {
+  const { sandbox = false, position = POSITION, orders = [], client = new QueryClient() } = more
   return render(
     <QueryClientProvider client={client}>
       <ServerWatch
@@ -302,6 +304,27 @@ describe('while it is watched', () => {
     expect(document.body.textContent).not.toContain('The server is watching.')
     expect(screen.getByText(/NOT watching/)).toBeTruthy()
   }, 10_000)
+
+  it('does not repeat an answer from before the phone was locked as if it were now', async () => {
+    const data = server({ watches: [WATCH] })
+    const client = new QueryClient()
+    client.setQueryData(WATCHES_KEY, data, { updatedAt: Date.now() - 3_600_000 })
+    let answer: () => void = () => {}
+    const read = request.getMockImplementation()
+    request.mockImplementation(async (call: { method: string }) => {
+      await new Promise<void>((resolve) => {
+        answer = resolve
+      })
+      return read?.(call)
+    })
+    show({ client })
+    expect((await screen.findByRole('status')).textContent).toBe('Asking the server again.')
+    expect(screen.getByText('Server watch: asking the server again.')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('The server is watching.')
+    await waitFor(() => expect(request).toHaveBeenCalled())
+    answer()
+    expect(await screen.findByText('The server is watching.')).toBeTruthy()
+  })
 
   it('removes it after a question, on the version shown', async () => {
     server({ watches: [WATCH] })

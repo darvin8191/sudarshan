@@ -145,14 +145,19 @@ function Beside({ position, sandbox, cover }: Pick<Props, 'position' | 'sandbox'
   )
 }
 
+/** Before the first answer after the page was away: nothing is claimed about now. */
+const ASKING = { code: 'checking', ok: false, text: 'Asking the server again.', do: '' }
+
 function Open({
   watch,
   problem,
+  old,
   onChange,
   ...beside
 }: {
   watch: Watch
   problem: string | null
+  old: boolean
   onChange: () => void
 } & Pick<Props, 'position' | 'sandbox' | 'cover'>) {
   const client = useQueryClient()
@@ -179,7 +184,7 @@ function Open({
       {problem !== null ? (
         <StatusLine status={{ code: 'unread', ok: false, text: problem, do: '' }} />
       ) : (
-        watch.status && <StatusLine status={watch.status} />
+        watch.status && <StatusLine status={old ? ASKING : watch.status} />
       )}
       {problem === null && watch.note && (
         <p className="text-[0.84375rem] font-medium text-[color:var(--warning-text)]">
@@ -244,7 +249,7 @@ function Open({
 }
 
 function Panel({ position, ltp, apiKey, sandbox, cover }: Props) {
-  const { state, problem } = useWatches(true)
+  const { state, problem, old } = useWatches(true)
   const [sheet, setSheet] = useState<null | 'new' | Watch>(null)
   const { open, ended } = watchOf(state, position, sandbox)
   return (
@@ -257,6 +262,7 @@ function Panel({ position, ltp, apiKey, sandbox, cover }: Props) {
         <Open
           watch={open}
           problem={problem}
+          old={old}
           onChange={() => setSheet(open)}
           position={position}
           sandbox={sandbox}
@@ -275,7 +281,7 @@ function Panel({ position, ltp, apiKey, sandbox, cover }: Props) {
           <button
             type="button"
             aria-haspopup="dialog"
-            disabled={state === null || problem !== null}
+            disabled={state === null || problem !== null || old}
             onClick={() => setSheet('new')}
             className={cn(OUTLINED, 'w-full')}
           >
