@@ -33,10 +33,11 @@ from sudarshan.screener import chains, universe
 from sudarshan.screener.store import OWNER, StoreError
 
 from . import book as past_book
+from . import chain as day_chain
 from . import days as past_days
 from . import governor as gov
 from . import rows, settle
-from .slots import Slot, slot_at
+from .slots import EVENING, Slot, slot_at
 
 log = logging.getLogger("sudarshan.screener.history")
 
@@ -124,6 +125,8 @@ class Reader:
         #: Called when the switch turned: the screens say so at once.
         self.changed = changed
         self.book = past_book.Book()
+        #: The day's option chains, kept in the evening before the daily candles are asked for.
+        self.chains = day_chain.Chains(store, governor, master, clock)
         self.wanted: list[Want] = []
         self.slot: Slot | None = None
         self.requests = 0
@@ -190,12 +193,25 @@ class Reader:
             await self._look_again(now)
         if slot is None or now < self._quiet_until:
             return IDLE_S
+        if slot.kind == EVENING and await self._chain(slot, now):
+            return PACE_S
         want = self._next(slot, now)
         if want is None:
             self._say_done(slot)
             return IDLE_S
         await self._ask(want, slot, now)
         return PACE_S
+
+    async def _chain(self, slot: Slot, now: int) -> bool:
+        """One of today's option chains, before anything else; whether one was asked for."""
+        await self.chains.begin(slot.target)
+        try:
+            asked = await self.chains.step(now)
+        except gov.NoAnswer as exc:
+            self._rest(exc)
+            return True
+        self.requests += asked
+        return asked
 
     async def _look_again(self, now: int) -> None:
         """Who is wanted now, and who is not kept any longer."""
@@ -312,10 +328,7 @@ class Reader:
     async def _no_answer(self, read: rows.Read, exc: gov.NoAnswer) -> None:
         now = self.clock()
         if exc.whole:
-            self._quiet_until = now + min(max(exc.retry_ms, self.pause_ms(exc.kind)), QUIET_MAX_MS)
-            if exc.kind == gov.OFF:
-                self._switch_at = 0  # asked again at once: it was switched off meanwhile
-            self._say(exc)
+            self._rest(exc)
             return
         self._misses += 1
         if self._misses >= MISSES_MAX:
@@ -325,6 +338,14 @@ class Reader:
                 "in %d minutes", MISSES_MAX, exc, REST_MS // 60_000,
             )  # fmt: skip
         await self._keep(settle.failed(read, exc.kind, now), None)
+
+    def _rest(self, exc: gov.NoAnswer) -> None:
+        """The way there is closed: nobody is asked for a while."""
+        rest = min(max(exc.retry_ms, self.pause_ms(exc.kind)), QUIET_MAX_MS)
+        self._quiet_until = self.clock() + rest
+        if exc.kind == gov.OFF:
+            self._switch_at = 0  # asked again at once: it was switched off meanwhile
+        self._say(exc)
 
     @staticmethod
     def pause_ms(kind: str) -> int:
@@ -389,6 +410,7 @@ class Reader:
             "left_out": self.book.left_out,
             "in_trouble": trouble[:NAMED],
             "requests": self.requests,
+            "option_chains": self.chains.status(),
         }
 
 

@@ -14,6 +14,11 @@ which are switched off". The parts, each on its own:
     reader.py     the job: what is missing, one request at a time, resumed where it stopped
     book.py       the stored days in memory, joined with today's candle for a run
     figures.py    weekly candles and the levels of earlier days, weeks and months (pure)
+    settle.py     what one answer means for one instrument (pure)
+    live.py       what a run's source asks of the book (pure)
+    after.py      how an entry moved over the next sessions, and NIFTY 50 beside it (pure)
+    chain.py      the day's option chain, kept once after the close
+    replay.py     the past days for the replay check
 
 This file imports nothing: migrations.py reads ``schema`` before the store can open.
 """

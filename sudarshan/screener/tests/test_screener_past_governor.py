@@ -136,10 +136,7 @@ def test_the_one_spelling_and_who_asks(tmp_path, monkeypatch):
             try:
                 payload = await asker.days(NIFTY, date(2026, 12, 1), date(2026, 12, 22))
                 assert payload["data"]["candles"][0][0] == "2026-12-22T00:00:00+05:30"
-                assert await asker.chain(NIFTY, date(2026, 12, 24)) == {
-                    "status": "success",
-                    "data": [],
-                }
+                assert len((await asker.chain(NIFTY, date(2026, 12, 24)))["data"]) == 40
                 assert await asker.switched_on() is True
                 feed.on = False
                 assert await asker.switched_on() is False

@@ -97,6 +97,7 @@ def test_an_evening_reads_everybody_once_and_the_next_one_goes_on_from_there(sto
                 "switch": "on", "up_to": 20261222, "wanted": 6, "ready": 6, "waiting": 0,
                 "failed": 0, "none": 0, "to_read": 0, "left_out": 0, "in_trouble": [],
                 "requests": 6,
+                "option_chains": {"sessions": 0, "last": None, "to_keep": 0, "failed": 0},
             }  # fmt: skip
             # the next day: nothing in the morning (nothing is missing), all again in the evening
             feed.published = 20261223

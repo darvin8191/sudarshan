@@ -38,7 +38,9 @@ def calendar_at(folder: Path, holidays=HOLIDAYS, extra: str = "") -> TradingCale
 class FakeMaster:
     """OpenAlgo's master contract, as much of it as the universes read."""
 
-    def __init__(self, stocks: int = 3, indices=(NIFTY, BANKNIFTY, VIX)):
+    def __init__(self, stocks: int = 3, indices=(NIFTY, BANKNIFTY, VIX), expiries=None):
+        #: Option expiries by underlying (none: no chain is asked for).
+        self.expiries: dict[str, tuple[date, ...]] = expiries or {}
         names = {NIFTY: "NIFTY", BANKNIFTY: "BANKNIFTY", VIX: "INDIAVIX"}
         self.status: tuple[str, str | None] | None = ("success", "1")
         self.index_rows = [Listing(names[key], "NSE_INDEX", key, "INDEX") for key in indices]
@@ -53,7 +55,15 @@ class FakeMaster:
     def rows(self, exchange: str, kinds=None):
         if exchange == "NSE_INDEX":
             return self.index_rows
-        assert exchange == "NFO" and kinds == ["FUT"]
+        assert exchange == "NFO"
+        if kinds == ["CE", "PE"]:
+            return [
+                Listing(f"{name}{day:%d%b%y}".upper() + f"{strike}{kind}", "NFO",
+                        f"NSE_FO|{name}{day}{strike}{kind}", kind, expiry=day, strike=strike * 100)
+                for name, days in self.expiries.items() for day in days
+                for strike in (25_900, 26_000) for kind in kinds
+            ]  # fmt: skip
+        assert kinds == ["FUT"]
         return [
             Listing(f"{name}29DEC26FUT", "NFO", f"NSE_FO|{n}", "FUT", expiry=date(2026, 12, 29))
             for n, name in enumerate(self.stocks)
@@ -222,11 +232,37 @@ class FakeFeed:
         return self.answer(key, date.fromisoformat(first), date.fromisoformat(last))
 
     def chain(self, key: str, expiry: date) -> Reply:
-        return upstox_says(200, {"status": "success", "data": []})
+        return upstox_says(200, {"status": "success", "data": chain_rows(expiry, 40)})
 
     def keys(self) -> list[str]:
         """The instruments asked for, in order."""
         return [key for key, *_ in self.asked]
+
+
+def chain_rows(expiry: date, strikes: int, spot: float = 26_012.35) -> list[dict]:
+    """An option chain as Upstox writes one: open interest thickest at the money."""
+    out = []
+    for n in range(strikes):
+        strike = 26_000.0 + (n - strikes // 2) * 50
+        far = abs(n - strikes // 2)
+
+        def side(kind: str, factor: int, strike=strike, far=far) -> dict:
+            return {
+                "instrument_key": f"NSE_FO|{kind}{strike:.0f}",
+                "market_data": {"ltp": round(400.05 / (1 + far), 2), "volume": 1000 * (40 - far % 40),
+                                "oi": 750 * factor * (60 - far % 60), "close_price": 1.0,
+                                "bid_price": 1.0, "bid_qty": 75, "ask_price": 1.05, "ask_qty": 75,
+                                "prev_oi": 0},
+                "option_greeks": {"vega": 1.2, "theta": -3.4, "gamma": 0.0008, "delta": 0.5,
+                                  "iv": 11.42, "pop": 50.0},
+            }  # fmt: skip
+
+        out.append({
+            "expiry": expiry.isoformat(), "pcr": 1.0, "strike_price": strike,
+            "underlying_key": NIFTY, "underlying_spot_price": spot,
+            "call_options": side("CE", 2), "put_options": side("PE", 3),
+        })  # fmt: skip
+    return out
 
 
 def sessions(calendar: TradingCalendar, first: int, last: int) -> list[int]:
