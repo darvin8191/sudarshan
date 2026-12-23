@@ -7,6 +7,7 @@ import { Layout } from '@/components/layout/Layout'
 import { PageLoader } from '@/components/ui/page-loader'
 import { usePageTitle } from '@/hooks/usePageTitle'
 import { useBrokerStore } from '@/stores/brokerStore'
+import { AppPhone } from '@/sudarshan/push/AppPhone' // SUDARSHAN M10.6 (D13)
 
 // Lazy load all pages for code splitting
 // Public pages
@@ -58,6 +59,7 @@ const System = lazy(() => import('@/sudarshan/pages/System')) // SUDARSHAN M20.8
 const Journal = lazy(() => import('@/sudarshan/pages/Journal')) // SUDARSHAN M14
 const Reports = lazy(() => import('@/sudarshan/pages/Reports')) // SUDARSHAN M15.10
 const Trinetra = lazy(() => import('@/sudarshan/pages/Trinetra')) // SUDARSHAN M13.7
+const PhoneNotifications = lazy(() => import('@/sudarshan/push/PhoneNotifications')) // SUDARSHAN M10.6
 
 // SUDARSHAN P6 D2 (M2.7): the family view, a separate shell of view-only screens, and the owner's
 // Family page. The family screens are the viewer's, so they never mount the owner's providers.
@@ -203,6 +205,7 @@ function App() {
     <Providers>
       <BrowserRouter>
         <PageTitleUpdater />
+        <AppPhone /> {/* SUDARSHAN M10.6 (D13): a tapped notification, this phone's address */}
         <AuthSync>
           <Suspense fallback={<PageLoader />}>
             <Routes>
@@ -379,6 +382,8 @@ function App() {
                 <Route path="/automation" element={<Automation />} />
                 {/* SUDARSHAN M20.8: the server's state, and Disconnect the assistant */}
                 <Route path="/system" element={<System />} />
+                {/* SUDARSHAN M10.6 (D13): notifications on the owner's own phone */}
+                <Route path="/phone-notifications" element={<PhoneNotifications />} />
                 {/* SUDARSHAN M14: the trade journal */}
                 <Route path="/journal" element={<Journal />} />
                 {/* SUDARSHAN M15.10: the reports archive and settings */}
