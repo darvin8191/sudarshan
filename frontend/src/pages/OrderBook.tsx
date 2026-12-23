@@ -503,7 +503,7 @@ export default function OrderBook() {
     // "Cancel sent" (`cancelAllSettled`); one it does not name keeps its state, and the toast says
     // how many working orders it left (Upstox's own Cancel all leaves an after-market order).
     // SUDARSHAN v0.25.0 (phone review 2, M1): a warning or a refusal stays long enough to read, and
-    // on a phone rises from the foot, clear of the Cancel all button (`cancelAllToastOptions`).
+    // here rises from the foot, clear of the Cancel all button (`cancelAllToastOptions`).
     const once = cancelAllToastOptions
     try {
       const response = await tradingApi.cancelAllOrders()
@@ -774,12 +774,14 @@ export default function OrderBook() {
 
             {tab === 'orders' && (
               <div className="col-start-2 row-start-1 flex items-center pr-3 pl-3 md:col-start-3 md:pl-4 xl:pr-4">
-                {/* SUDARSHAN TD4: it asks first, saying what it cancels, and sends once. */}
+                {/* SUDARSHAN TD4: it asks first, saying what it cancels, and sends once. Its
+                    result's message keeps clear of it (`data-cancel-all`, books/sandboxToast.ts). */}
                 <Button
                   variant="danger-outline"
                   className={cn('max-md:h-11 max-md:px-4', TABLET_TOOL)}
                   disabled={openOrders.length === 0}
                   aria-haspopup="dialog"
+                  data-cancel-all
                   onClick={cancels.askAll}
                 >
                   <X />

@@ -54,6 +54,7 @@ vi.mock('@/utils/toast', () => ({
   showToast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
 }))
 
+import { resetSentForTests } from '@/sudarshan/books/sent'
 import OrderBook from './OrderBook'
 
 function order(fields: Partial<Order>): Order {
@@ -129,6 +130,8 @@ function rowOf(symbol: string) {
 describe('OrderBook stop-loss orders', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    // SUDARSHAN TD4: a cancel one test sent is still held, and Cancel All would leave it out.
+    resetSentForTests()
     mocks.getQuotes.mockResolvedValue({ status: 'error' })
     mocks.getDepth.mockResolvedValue({ status: 'error' })
   })
