@@ -73,6 +73,17 @@ def test_one_the_positions_do_not_show_holds_exits_for_a_minute_and_no_longer(cl
     assert exits.busy("live") == {} and exits._converting == {}
 
 
+def test_a_note_nobody_asks_about_again_goes_at_the_next_conversion(clock):
+    exits = ExitsInFlight()
+    for n in range(50):
+        with exits.converting("live", ("NFO", f"C{n}", "MIS")) as busy:
+            assert busy is None
+            exits.conversion_unseen("live", ("NFO", f"C{n}", "MIS"))
+    clock.now += CONVERSION_SHOWS_WITHIN_S
+    with exits.converting("live", CE):
+        assert list(exits._converting) == [("live", *CE)]
+
+
 def test_forty_at_once_claim_one_conversion():
     exits, ready, won = ExitsInFlight(), threading.Barrier(40), []
     leave = threading.Event()

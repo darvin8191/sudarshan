@@ -630,6 +630,12 @@ class ExitsInFlight:
         now = time.monotonic()
         since = moving = None
         with self._lock:
+            # Notes whose minute is over go here, so none outlives its use.
+            self._converting = {
+                each: found
+                for each, found in self._converting.items()
+                if found[1] is None or now < found[1]
+            }
             busy = EXIT_ALL_BEING_PLACED if book in self._every else None
             if busy is None:
                 since = self._since(book, position, now)
