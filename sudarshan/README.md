@@ -1102,6 +1102,19 @@ Code: `sudarshan/automation/` (rules and sentences are pure: `rules.py`, `payloa
 `symbols.py`, `words.py`), `blueprints/sudarshan_automation.py`. Tests:
 `sudarshan/automation/tests/`.
 
+## Three order features, off until you turn each on (M5.20, M11.7, M6.9)
+
+| what it adds | setting in OpenAlgo's `.env` |
+|---|---|
+| when your stop or your target closes a position, the other order is cancelled by itself and Telegram says so | `SUDARSHAN_LEFTOVER_CANCEL` |
+| all the legs picked on the option chain are placed from one confirmation, bought legs first | `SUDARSHAN_LEGS_TOGETHER` |
+| a position is converted from Intraday to NRML, or shares to Delivery | `SUDARSHAN_CONVERT_POSITION` |
+
+Each takes `off` (as shipped), `sandbox` (only in Analyze mode) or `on` (Live too). Turn one on at
+`sandbox` first and go through its checks. Keep `SUDARSHAN_CONVERT_POSITION` at `off` or `sandbox`
+until its request has been compared with Upstox's documentation. What each does in every case, what
+it never does, its defaults and its checks: [`sudarshan/books/LEGS.md`](books/LEGS.md).
+
 ## The fence around the alert links (M12.2)
 
 OpenAlgo has three addresses that take an alert without a login: the strategy module's
