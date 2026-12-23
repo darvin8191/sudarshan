@@ -831,7 +831,7 @@ def delete_unread(name: str) -> str:
 
 
 def delete_working(name: str, symbol: str) -> str:
-    """Its last order has not filled: a fill after the delete would be a position nobody closes."""
+    """An order of today has not filled: a fill after the delete is a position nobody closes."""
     return (
         f"{name} was not deleted: its order for {contract_name(symbol)} is still open and could "
         f"fill, and with {name} gone no alert would close that position. Cancel it in Orders first."
@@ -840,9 +840,9 @@ def delete_working(name: str, symbol: str) -> str:
 
 def delete_unsure(name: str, symbol: str) -> str:
     return (
-        f"{name} was not deleted: whether its last order for {contract_name(symbol)} can still fill "
-        "could not be read. Check Orders and Positions, then try again. From tomorrow it can be "
-        "deleted: an order ends with its day."
+        f"{name} was not deleted: whether its order for {contract_name(symbol)} today can still "
+        "fill could not be read. Check Orders and Positions, then try again. From tomorrow it can "
+        "be deleted: an order ends with its day."
     )
 
 

@@ -300,33 +300,52 @@ def update(
     return _write(strategy_id, change, store)
 
 
+def _may_still_fill(name: str, sent: list[dict[str, Any]], desk: Desk) -> str | None:
+    """Why the orders a strategy sent today hold it back, or ``None`` when every one has ended. Each
+    is looked up in the book it went to: the strategy's mode may have changed since."""
+    api_key = desk.api_key()
+    for mode in m.MODES:
+        contracts = {entry["order_id"]: entry["symbol"] for entry in sent if entry["mode"] == mode}
+        if not contracts:
+            continue
+        known = api_key and None not in contracts  # None: its answer was not confirmed
+        working = desk.orders_working(list(contracts), api_key, mode != m.LIVE) if known else None
+        if working is None:
+            return words.delete_unsure(name, contracts.get(None) or list(contracts.values())[-1])
+        if working:
+            return words.delete_working(name, contracts[working[0]])
+    return None
+
+
 def _in_the_way(
     strategy: m.Strategy, state: m.State, desk: Desk, store: AutomationStore
 ) -> str | None:
     """Why a strategy cannot be deleted now, or ``None``: the position its note names is open, or an
-    order it sent today may still open one. The book decides, not the note: a position closed by
-    hand stays on the note until the next alert."""
-    name, symbol = strategy.name, state.held_symbol
-    if not symbol:
-        return None
-    api_key, analyze = desk.api_key(), strategy.mode != m.LIVE
-    quantity = (
-        desk.held_quantity(state.held_exchange, symbol, strategy.product, api_key, analyze)
-        if api_key
-        else None
-    )
-    if quantity is None:
-        return words.delete_unread(name)
-    if quantity:
-        return words.delete_holds(name, symbol, state.held_side or "", strategy.mode)
-    entry, today = store.last_entry(strategy.id), symbols.india_date(int(desk.now() * 1000))
-    if entry is None or symbols.india_date(entry["received_ms"]) < today:
-        return None  # an order ends with its day, so nothing of an earlier one can still fill
-    order_id = entry["order_id"]
-    working = desk.order_working(order_id, api_key, analyze) if order_id else None
-    if working is None:
-        return words.delete_unsure(name, symbol)
-    return words.delete_working(name, symbol) if working else None
+    order it sent today may still open one, whatever the note says (an exit alert that found nothing
+    to close clears the note while the entry still rests). The book decides, not the note: a position
+    closed by hand stays on the note until the next alert."""
+    name = strategy.name
+    if state.held_symbol:
+        api_key, quantity = desk.api_key(), None
+        if api_key:
+            quantity = desk.held_quantity(
+                state.held_exchange, state.held_symbol, strategy.product, api_key,
+                strategy.mode != m.LIVE,
+            )  # fmt: skip
+        if quantity is None:
+            return words.delete_unread(name)
+        if quantity:
+            side = state.held_side or ""
+            return words.delete_holds(name, state.held_symbol, side, strategy.mode)
+    now_ms = int(desk.now() * 1000)
+    today = symbols.india_date(now_ms)
+    # An order ends with its day, so nothing of an earlier one can still fill.
+    sent = [
+        entry
+        for entry in store.entries_since(strategy.id, now_ms - 86_400_000)
+        if symbols.india_date(entry["received_ms"]) == today
+    ]
+    return _may_still_fill(name, sent, desk)
 
 
 def delete(
@@ -340,9 +359,9 @@ def delete(
     """Take a strategy away for good, and return what the owner reads. Holding its lock.
 
     An alert being handled finishes first, and is then seen here; one that waited for the lock finds
-    a link nobody holds. Refused while the strategy holds a position, or while what an earlier order
-    of its did is not known: with the strategy gone, no alert would ever close that position. Its
-    alert log is kept.
+    a link nobody holds. Refused while the strategy holds a position, while an order it sent today
+    can still fill, and while either is not known: with the strategy gone, no alert would ever close
+    that position. Its alert log is kept.
     """
     desk, store = desk or Desk(), store or shared()
 

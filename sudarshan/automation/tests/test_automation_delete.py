@@ -211,11 +211,56 @@ def test_an_order_that_can_still_fill_holds_it_back(store, desk):
         "with ORB gone no alert would close that position. Cancel it in Orders first."
     )
     desk.working[order_id] = None  # the order book does not say
-    assert (
-        "whether its last order for NIFTY 24 Nov FUT can still fill could not be read"
-        in refused(store, desk)
+    assert refused(store, desk) == (
+        "ORB was not deleted: whether its order for NIFTY 24 Nov FUT today can still fill could not "
+        "be read. Check Orders and Positions, then try again. From tomorrow it can be deleted: an "
+        "order ends with its day."
     )
     desk.clock = at("2026-11-17 09:20:00")  # an order ends with its day
+    reads = len(desk.order_reads)
+    delete(store, desk)
+    assert store.strategies() == [] and len(desk.order_reads) == reads  # nothing of today to ask
+
+
+def test_an_unfilled_entry_holds_it_back_though_its_note_says_flat(store, desk):
+    """The entry rests; the exit alert finds nothing to close, and the note says the strategy holds
+    nothing. The entry can still fill, and it is not the newest order the strategy sent."""
+    _, token = make(store)
+    fire(store, desk, token)
+    desk.positions[BOOK] = 0
+    assert fire(store, desk, token, "flat").verdict == "no_action"
+    fire(store, desk, token)
+    fire(store, desk, token, "flat")
+    assert store.state(1).held_symbol is None
+    first, _, second, _ = [line["order_id"] for line in reversed(store.alerts(1))]
+    assert first and second and first != second
+    desk.working[first] = True
+    assert "its order for NIFTY 24 Nov FUT is still open and could fill" in refused(store, desk)
+    assert desk.order_reads == [(True, [first, second])]  # one read for both; no exit among them
+    desk.working[first] = False
+    delete(store, desk)
+    assert store.strategies() == []
+
+
+def test_each_order_of_the_day_is_looked_up_in_the_book_it_went_to(store, desk):
+    """Rehearsed in the Sandbox this morning, Live since: the mode of today does not say where this
+    morning's order is."""
+    _, token = make(store)
+    fire(store, desk, token)
+    fire(store, desk, token, "flat")
+    store.set_mode(1, store.strategy(1).version, m.LIVE)
+    with store._session() as session:
+        session.add(AlertRow(
+            strategy_id=1, received_ms=int(desk.clock * 1000), claim="live", verdict="sent",
+            sentence="", exchange="NFO", symbol="NIFTY29DEC26FUT", target=1, mode="live",
+            order_id="U1",
+        ))  # fmt: skip
+        session.commit()
+    sandbox_id = store.alerts(1)[-1]["order_id"]
+    desk.working["U1"] = True
+    assert "its order for NIFTY 29 Dec FUT is still open and could fill" in refused(store, desk)
+    assert desk.order_reads == [(True, [sandbox_id]), (False, ["U1"])]
+    desk.working["U1"] = False
     delete(store, desk)
     assert store.strategies() == []
 
@@ -238,7 +283,7 @@ def test_an_entry_that_was_not_confirmed_holds_it_back_for_the_day(store, desk):
     desk.script = [(False, {"status": "error", "message": "This order is not confirmed."}, 500)]
     assert fire(store, desk, token).verdict == "not_confirmed"
     assert store.state(1).held_symbol == NOV  # it may have gone, and no order id says which it is
-    assert "can still fill could not be read" in refused(store, desk)
+    assert "today can still fill could not be read" in refused(store, desk)
     desk.clock = at("2026-11-17 09:20:00")
     delete(store, desk)
 
@@ -305,7 +350,9 @@ def test_an_order_whose_answer_was_lost_with_the_book_unread_holds_it_back(store
     desk.books_unreadable = True
     assert "could not be read just now" in refused(store, desk)
     desk.books_unreadable = False
-    assert desk.positions == {}  # it never went
+    assert desk.positions == {}  # flat, but an order with no answer has no number to ask for
+    assert "today can still fill could not be read" in refused(store, desk)
+    desk.clock = at("2026-11-17 09:20:00")
     delete(store, desk)
     assert store.strategies() == []
 
@@ -375,8 +422,8 @@ def test_the_sandboxs_order_book_says_whether_an_order_can_fill(status, working)
             quantity=65, price_type="MARKET", product="NRML", order_status=status, pending_quantity=0,
         ))  # fmt: skip
         sandbox_db.db_session.commit()
-        assert Desk().order_working("D1", API_KEY, True) is working
-        assert Desk().order_working("D2", API_KEY, True) is None  # not in the book
+        assert Desk().orders_working(["D1"], API_KEY, True) == (["D1"] if working else [])
+        assert Desk().orders_working(["D1", "D2"], API_KEY, True) is None  # one not in the book
     finally:
         sandbox_db.SandboxOrders.query.filter_by(user_id="owner-delete").delete()
         sandbox_db.db_session.commit()
@@ -393,11 +440,12 @@ def test_upstoxs_order_book_says_whether_an_order_can_fill(monkeypatch):
     session = ["token", "upstox"]
     monkeypatch.setattr(made, "broker_session", lambda api_key: tuple(session))
     monkeypatch.setattr(upstox, "_read_order_rows", lambda token, limit: rows)
-    got = [made.order_working(f"U{n}", API_KEY, False) for n in (1, 2, 3, 4)]
-    assert got == [True, False, True, None]
+    asked = lambda *ids: made.orders_working(list(ids), API_KEY, False)  # noqa: E731
+    assert asked("U1", "U2", "U3") == ["U1", "U3"] and asked("U2") == []
+    assert asked("U2", "U4") is None  # one the book does not list
     monkeypatch.setattr(upstox, "_read_order_rows", lambda token, limit: None)
-    assert made.order_working("U1", API_KEY, False) is None
+    assert asked("U2") is None
     session[:] = [None, None]
-    assert made.order_working("U1", API_KEY, False) is None
+    assert asked("U2") is None
     monkeypatch.setattr(made, "broker_session", lambda api_key: 1 / 0)
-    assert made.order_working("U1", API_KEY, False) is None
+    assert asked("U2") is None

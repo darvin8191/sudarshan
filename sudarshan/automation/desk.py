@@ -447,29 +447,31 @@ class Desk:
             logger.exception("Automation: the position could not be read")
             return None
 
-    def order_working(self, order_id: str, api_key: str, analyze: bool) -> bool | None:
-        """Whether an order of today can still fill, in the book it went to: ``False`` once it is
+    def orders_working(self, order_ids: list[str], api_key: str, analyze: bool) -> list[str] | None:
+        """Which of these orders of today can still fill, in the book they went to: those not yet
         complete, rejected or cancelled. ``None`` when the book could not be read or does not list
-        it. Only reads; asked when a strategy whose position reads as closed is deleted."""
+        one of them. Only reads, once for all of them; asked when a strategy is deleted."""
         from sudarshan.books import exit_guard
 
         try:
             if analyze:
                 from database.sandbox_db import SandboxOrders
 
-                row = SandboxOrders.query.filter_by(orderid=order_id).first()
-                status = None if row is None else row.order_status
+                rows = SandboxOrders.query.filter(SandboxOrders.orderid.in_(order_ids)).all()
+                statuses = {row.orderid: row.order_status for row in rows}
             else:
                 token, broker = self.broker_session(api_key)
                 if token is None or broker != "upstox":
                     return None
                 import broker.upstox.api.order_api as upstox
 
-                rows = upstox._read_order_rows(token, exit_guard.EXIT_ORDERS_READ_S)
-                status = (upstox._order_statuses(rows) or {}).get(order_id)
-            return None if not status else status not in exit_guard.FINAL_STATUSES
+                book = upstox._read_order_rows(token, exit_guard.EXIT_ORDERS_READ_S)
+                statuses = upstox._order_statuses(book) or {}
+            if not all(statuses.get(each) for each in order_ids):
+                return None
+            return [each for each in order_ids if statuses[each] not in exit_guard.FINAL_STATUSES]
         except Exception:
-            logger.exception("Automation: an order's status could not be read")
+            logger.exception("Automation: the status of an order could not be read")
             return None
 
     def held_book(

@@ -93,6 +93,7 @@ class FakeDesk:
         self.held_book_reads: list[tuple] = []  # every read of a card's book row (GA10.4)
         self.books_unreadable = False
         self.working: dict[str, bool | None] = {}  # an order that can still fill; ended otherwise
+        self.order_reads: list[tuple[bool, list[str]]] = []  # every read of the order book
         self.placed: list[dict[str, Any]] = []
         self.script: list[Any] = []  # answers to give next, before the book is asked
         self.delay = 0.0
@@ -241,9 +242,13 @@ class FakeDesk:
             return None
         return self.positions.get((analyze, exchange, symbol, product), 0)
 
-    def order_working(self, order_id, api_key, analyze) -> bool | None:
+    def orders_working(self, order_ids, api_key, analyze) -> list[str] | None:
         assert api_key == self.key
-        return None if self.books_unreadable else self.working.get(order_id, False)
+        self.order_reads.append((analyze, list(order_ids)))
+        found = {each: self.working.get(each, False) for each in order_ids if each}
+        if self.books_unreadable or None in found.values() or len(found) != len(order_ids):
+            return None
+        return [each for each, working in found.items() if working]
 
     def held_book(self, mode, exchange, symbol, product) -> dict[str, Any] | None:
         """The card's book row (GA10.4): what ``positions`` holds, at an average of 25,000."""

@@ -300,21 +300,22 @@ class AutomationStore:
             },
         )
 
-    def last_entry(self, strategy_id: int) -> dict[str, Any] | None:
-        """The strategy's newest alert whose order opened, added or turned, or may have: when it
-        came and its order's id, ``None`` when the answer was not confirmed."""
+    def entries_since(self, strategy_id: int, since_ms: int) -> list[dict[str, Any]]:
+        """The strategy's alerts from ``since_ms`` on whose order opened, added or turned, or may
+        have, oldest first: when each came, its contract, the mode it was sent in, and its order's
+        id (``None`` when the answer was not confirmed)."""
         with self._session() as session:
-            row = session.execute(
-                select(AlertRow.received_ms, AlertRow.order_id)
+            rows = session.execute(
+                select(AlertRow.received_ms, AlertRow.symbol, AlertRow.mode, AlertRow.order_id)
                 .where(
                     AlertRow.strategy_id == strategy_id,
+                    AlertRow.received_ms >= since_ms,
                     AlertRow.target != 0,
                     AlertRow.verdict.in_(("sent", "not_confirmed")),
                 )
-                .order_by(AlertRow.id.desc())
-                .limit(1)
-            ).first()
-            return None if row is None else {"received_ms": row[0], "order_id": row[1]}
+                .order_by(AlertRow.id)
+            ).mappings()
+            return [dict(row) for row in rows]
 
     def deleted(self, limit: int = DELETED_SHOWN) -> list[dict[str, Any]]:
         """Deleted strategies that still have lines in the log, newest first."""
