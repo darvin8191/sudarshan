@@ -196,6 +196,8 @@ export function endWords(told: SetTold, legs: readonly PayoffLeg[], sandbox: boo
       return `Stopped: Orders did not show ${name} in time, so nothing after it was sent. Check Orders before placing any leg again.`
     case 'too_slow':
       return `Stopped: ${where} took too long, so ${name} and the legs after it were not sent.`
+    case 'exiting':
+      return `Stopped: an exit of one of these contracts was sent meanwhile, so ${name} and the legs after it were not sent.`
     case 'limits':
       return 'Your risk limits refused these legs. Nothing was sent.'
     default:

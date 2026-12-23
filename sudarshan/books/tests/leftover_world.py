@@ -201,7 +201,7 @@ class Upstox:
         return [what for how, what in self.sent if how == "CANCEL"]
 
 
-def live(monkeypatch, case: Case) -> Upstox:
+def live(monkeypatch, case: Case, mode: str | None = "auto") -> Upstox:
     """Upstox with ``case``'s books behind the real Upstox module, OpenAlgo's own log naming who
     placed what, the setting on, the app in Live."""
     import broker.upstox.api.gtt_api as gtt_api
@@ -220,7 +220,7 @@ def live(monkeypatch, case: Case) -> Upstox:
     monkeypatch.setattr(order_api, "apply_rate_limit", lambda category: None)
     monkeypatch.setattr("broker.upstox.api.rate_limiter.apply_rate_limit", lambda category: None)
     assert gtt_api._GTT_BASE.endswith("/v3/order/gtt")
-    owner(monkeypatch, analyze=False)
+    owner(monkeypatch, analyze=False, mode=mode)
     monkeypatch.setattr(leftover_cancel, "CLAIMS", leftover_cancel.Claims())
     monkeypatch.setattr(leftover_cancel, "_now", case.moment)
     apilog_db.init_db()
@@ -237,7 +237,18 @@ def live(monkeypatch, case: Case) -> Upstox:
     return world
 
 
-def owner(monkeypatch, *, analyze: bool, mode: str = "auto") -> None:
+def order_mode(monkeypatch, mode: str | None) -> None:
+    """What OpenAlgo's own reader says of the account's order mode ("auto", "semi_auto" or
+    "unknown"). None: the real reader stays, over the account's own row."""
+    if mode is None:
+        return
+    from database.order_mode import OrderMode
+    from services import order_router_service
+
+    monkeypatch.setattr(order_router_service, "order_mode_for_api_key", lambda k: OrderMode(mode))
+
+
+def owner(monkeypatch, *, analyze: bool, mode: str | None = "auto") -> None:
     """The one account, its API key and its Upstox login, and which mode the app is in."""
     from services import cancel_order_service
     from sudarshan.books import leftover_cancel
@@ -246,7 +257,7 @@ def owner(monkeypatch, *, analyze: bool, mode: str = "auto") -> None:
     monkeypatch.setattr(leftover_cancel, "_in_analyze_mode", lambda: analyze)
     monkeypatch.setattr(cancel_order_service, "get_analyze_mode", lambda: analyze)
     monkeypatch.setattr("database.auth_db.get_auth_token_broker", lambda key: (TOKEN, "upstox"))
-    monkeypatch.setattr("database.auth_db.get_order_mode", lambda user: mode)
+    order_mode(monkeypatch, mode)
 
 
 def _real_order_book():

@@ -91,7 +91,7 @@ positions lag the last fill) and, where the sandbox can hold it, against the san
 | A position he closes at market himself (Exit, or in Upstox's app) | the stop left is told, not cancelled: the Exit question already says it stays |
 | How long after the fill an order may be cancelled | 3 minutes (`leftover_rule.FRESH_S`) |
 | Two stops (or two targets) that add up to more than was held | neither is cancelled; both are told |
-| Semi-Auto mode | nothing is cancelled by itself |
+| Semi-Auto mode, or a mode that could not be read | nothing is cancelled by itself; asked again right before the cancel (`approval.py`) |
 | Telegram for a sandbox cancel | yes, beginning "Sandbox:"; a sandbox order that is left is shown on the phone's card only |
 
 ### What it does not do
@@ -142,7 +142,8 @@ one tap -> POST /sudarshan/books/api/legs (options/legsRun.ts, blueprints/sudars
 ### Where a set stops
 
 Two bought and two sold legs. Nothing after the leg it stops at is sent, and nothing before it is
-undone. Every row is a test by this name (`tests/test_books_legs.py`; `test_books_leftover_docs.py`
+undone. A set also stops when an exit of one of its contracts, or an Exit all, is sent from another
+screen while it runs: what was bought to hedge a sold leg may be gone. Every row is a test by this name (`tests/test_books_legs.py`; `test_books_leftover_docs.py`
 holds this table to it).
 
 | Case | Orders sent | What the screen says |
@@ -172,7 +173,7 @@ holds this table to it).
 | How long one leg's own result is waited for | 3 seconds (`legs.SETTLE_S`) |
 | When no further leg is sent, however it goes | 45 seconds after the first (`legs.SENDS_FOR_S`) |
 | The same legs again within two minutes | asked about first: the next confirmation says when they were placed |
-| Semi-Auto mode | refused: the legs could not follow one another |
+| Semi-Auto mode, or a mode that could not be read | refused whole: a leg held for approval cannot be followed by the next. Asked again before each leg, so a switch in the middle sends no further one |
 | The margin is more than is available | said, never held back |
 
 ### What it does not do
@@ -200,7 +201,9 @@ holds this table to it).
 5. Pick a leg you hold in NRML with one you do not hold: the confirmation says the held one goes in
    NRML.
 6. In Settings, Risk, turn the kill switch on and place a set: it is refused whole. Turn it off.
-7. Set the setting back to `off`: the button is gone and **Trade the legs** is as before.
+7. Switch OpenAlgo to Semi-Auto mode and place a set: it is refused whole and the Action Center
+   stays empty. Switch back to Auto.
+8. Set the setting back to `off`: the button is gone and **Trade the legs** is as before.
 
 ## 3. A position converted from Intraday
 
@@ -275,7 +278,7 @@ and `day_sell_quantity` of both rows), because `fills.py` works out what is held
 |---|---|
 | A stop or a target resting in MIS | stays, and is named before and after; nothing is cancelled or placed for it |
 | The kill switch is on | refused: a converted position stays open overnight |
-| Semi-Auto mode | converts: it is the owner's own tap, as his Exit is |
+| Semi-Auto mode | converts: it is the owner's own tap on the screen, as his Exit is, and no order |
 | The same contract held the other way in NRML | refused |
 | MCX, currency, NRML to MIS, Delivery to MIS | not offered |
 | How long exits wait for a conversion the positions do not show | 60 seconds (`exit_guard.CONVERSION_SHOWS_WITHIN_S`) |

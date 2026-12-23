@@ -867,6 +867,16 @@ class ExitsInFlight:
                 if not recent:
                     del self._placed[book]
 
+    def exit_begun(self, book: str, position: Position, since: float) -> bool:
+        """Whether an exit of ``position``, or an Exit all, is being placed in ``book`` now, or one
+        of ``position`` was placed at ``since`` (epoch seconds) or later. For a set of legs that
+        sells against what it has just bought (``sudarshan/books/legs.py``)."""
+        with self._lock:
+            if book in self._every or (book, *position) in self._positions:
+                return True
+            hold = self._placed.get(book, {}).get(position)
+            return hold is not None and hold.at >= since
+
     def placed_lately(self, book: str) -> set[Position]:
         """The positions with a note or a hold of an exit in ``book``."""
         with self._lock:

@@ -141,6 +141,9 @@ def test_semi_auto_mode_and_no_login_cancel_nothing(monkeypatch):
     upstox = world.live(monkeypatch, PAIR)
     world.owner(monkeypatch, analyze=False, mode="semi_auto")
     assert ask()["state"] == "semi_auto"
+    world.owner(monkeypatch, analyze=False, mode="unknown")
+    answer = ask()
+    assert answer["state"] == "mode_unread" and answer["again"] is True
     monkeypatch.setattr("database.auth_db.get_auth_token_broker", lambda key: (None, None))
     assert ask()["state"] == "no_login"
     assert upstox.sent == []

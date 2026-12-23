@@ -204,6 +204,38 @@ def test_a_set_that_takes_too_long_sends_no_more_legs(monkeypatch):
     assert answer["stopped_at"] == 1
 
 
+@pytest.mark.parametrize("how", ["an exit of the bought leg", "an Exit all", "one still going"])
+def test_an_exit_sent_meanwhile_stops_the_set_before_the_sold_leg(monkeypatch, how):
+    """From another screen, while the bought leg's order is on its way: the bought leg reads filled
+    in the order book, and what it bought may be gone. The sold one is never sent alone."""
+    upstox = world.live(monkeypatch)
+    going = []
+
+    def exits(sent):
+        if how == "an exit of the bought leg":
+            exit_guard.exit_placed("live", "NFO", LONG_CE, "NRML", ("X1",))
+        else:
+            claim = (exit_guard.EXITS.every("live") if how == "an Exit all"
+                     else exit_guard.EXITS.one("live", ("NFO", LONG_CE, "NRML")))  # fmt: skip
+            going.append(claim)
+            claim.__enter__()
+
+    upstox.on_post = exits
+    answer, _status = legs.place(USER, asked(SPREAD))
+    for claim in going:
+        claim.__exit__(None, None, None)
+    assert upstox.sent == [("BUY", LONG_CE)]
+    assert (answer["stopped"], answer["stopped_at"]) == ("exiting", 1)
+    assert states(answer) == {LONG_CE: "filled", SHORT_CE: "not_sent"}
+
+
+def test_an_exit_placed_before_the_set_does_not_stop_it(monkeypatch):
+    upstox = world.live(monkeypatch)
+    exit_guard.exit_placed("live", "NFO", LONG_CE, "NRML", ("X1",))
+    monkeypatch.setattr(legs, "_now", lambda: legs.time.time() + 1)
+    assert legs.place(USER, asked(SPREAD))[0]["stopped"] == "" and len(upstox.posts) == 2
+
+
 def test_the_waits_are_bounded(monkeypatch):
     upstox = world.live(monkeypatch)
     upstox.fate = {LONG_CE: world.RESTS, LONG_PE: world.RESTS}
@@ -407,6 +439,9 @@ def test_semi_auto_mode_and_no_login_send_nothing(monkeypatch):
     world.owner(monkeypatch, analyze=False, mode="semi_auto")
     answer, status = legs.place(USER, asked(SPREAD))
     assert status == 409 and "Semi-Auto" in answer["message"]
+    world.owner(monkeypatch, analyze=False, mode="unknown")
+    answer, status = legs.place(USER, asked(SPREAD))
+    assert (status, answer["message"]) == (409, legs.MODE_UNREAD_SAID)
     world.owner(monkeypatch, analyze=False, token=None)
     answer, status = legs.place(USER, asked(SPREAD))
     assert status == 403 and "Log in to Upstox" in answer["message"]

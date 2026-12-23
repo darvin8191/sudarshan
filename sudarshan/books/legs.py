@@ -5,7 +5,8 @@ two to four contracts, each with its side, quantity, product and price rule. Thi
 
 1. refuses the whole set in words, with nothing sent, when the setting (``SUDARSHAN_LEGS_TOGETHER``)
    does not cover the book, the app is not in the mode the screen showed, Upstox is not logged in,
-   Semi-Auto mode is on, a leg is not whole lots of a contract in today's list, an exit of a leg's
+   Semi-Auto mode is on or could not be read (``approval``, asked again before each leg), a leg is
+   not whole lots of a contract in today's list, an exit of a leg's
    position is on its way, another set is still being placed, the same legs were placed a moment
    ago, or the risk layer refuses any leg (``sudarshan.guard.batch.basket``, as for a basket);
 2. claims the request under the lock that checks it: one request places one set, once, however often
@@ -15,7 +16,7 @@ two to four contracts, each with its side, quantity, product and price rule. Thi
    is no second way to place an order. Bought legs go first, and the first sold leg waits until the
    order book shows every bought one filled, so an option is never sold without what hedges it;
 4. stops at the first leg that is refused, not confirmed, not to be read, or bought and not filled
-   in time. Nothing after it is sent and nothing before it is undone: the screen says what filled
+   in time, and when an exit of one of its contracts, or an Exit all, begins meanwhile. Nothing after it is sent and nothing before it is undone: the screen says what filled
    and offers the app's own Exit for it.
 
 The pipe is decided once, for the whole set. Live passes ``force_live``, so switching the app to
@@ -37,7 +38,7 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any
 
-from sudarshan.books import exit_guard, leftover_books, order_flags, surface_exits
+from sudarshan.books import approval, exit_guard, leftover_books, order_flags, surface_exits
 from sudarshan.books import fills as filled_book
 from sudarshan.guard import batch as risk_batch
 from utils import real_threading
@@ -71,6 +72,7 @@ NOT_SENT = "not_sent"  # the set stopped before it
 NOT_FILLED = "not_filled"  # a bought leg still waits, so no sold leg went
 NOT_READ = "not_read"  # the order book did not show the leg just sent
 TOO_SLOW = "too_slow"
+EXITING = "exiting"  # an exit of one of its contracts, or an Exit all, began since the set did
 LIMITS = "limits"  # the risk layer refused the set before anything was sent
 
 #: How long a leg's own result is waited for, and how long the bought legs may take to fill before
@@ -97,6 +99,17 @@ SEMI_AUTO_SAID = (
     "Semi-Auto mode is on, so every order waits for your approval in the Action Center and the "
     f"legs cannot go one after another. {_NOTHING} Use Trade the legs, or switch to Auto."
 )
+MODE_UNREAD_SAID = (
+    f"OpenAlgo could not read whether your orders wait for your approval. {_NOTHING} Try again in a "
+    "moment."
+)
+#: The same, for a leg whose turn came after the mode was switched.
+NOT_AT_ONCE_SAID = {
+    approval.SEMI_AUTO: "Semi-Auto mode is on now, so this leg waits for your approval. It was "
+    "not sent.",
+    approval.UNREAD: "OpenAlgo could not read whether your orders wait for your approval, so this "
+    "leg was not sent.",
+}
 NOT_READ_SAID = f"These legs could not be read. {_NOTHING} Open the payoff again and check them."
 STILL_PLACING_SAID = (
     "Another set of legs is still being placed. Nothing more was sent. Wait for it, then check "
@@ -296,6 +309,14 @@ def _seen(status: str, filled: int, wanted: int, average: float, said: str) -> S
     return Seen(PART if filled else WORKING, filled, average, False)
 
 
+def _not_at_once(api_key: str) -> surface_exits.Answer | None:
+    """A refusal when the mode, read right before the send, no longer lets an order go at once."""
+    why = approval.why_not_at_once(api_key)
+    if why is None:
+        return None
+    return False, {"status": "error", "message": NOT_AT_ONCE_SAID[why]}, 403
+
+
 class _Live:
     """Upstox, through the app's own Live order call."""
 
@@ -306,7 +327,9 @@ class _Live:
         from services.place_order_service import place_order_with_auth
 
         original = {**order, "apikey": self.api_key}
-        return place_order_with_auth(order, self.token, self.broker, original, force_live=True)
+        return _not_at_once(self.api_key) or place_order_with_auth(
+            order, self.token, self.broker, original, force_live=True
+        )
 
     def look(self, wanted: dict[str, int]) -> dict[str, Seen]:
         """The orders in ``wanted`` (id: quantity) as Upstox's order book, read now, shows them."""
@@ -345,7 +368,8 @@ class _Sandbox:
     def send(self, order: dict) -> surface_exits.Answer:
         from services.place_order_service import place_order_with_auth
 
-        return place_order_with_auth(order, "", "", {**order, "apikey": self.api_key})
+        original = {**order, "apikey": self.api_key}
+        return _not_at_once(self.api_key) or place_order_with_auth(order, "", "", original)
 
     def look(self, wanted: dict[str, int]) -> dict[str, Seen]:
         from database.sandbox_db import SandboxOrders as Orders
@@ -405,13 +429,14 @@ def _pipe_for(user: str, book: str) -> _Live | _Sandbox:
             f"The app is in {now} now and this screen was opened in {shown}. {_NOTHING} Open the "
             "payoff again and check the legs.",
         )
-    from database.auth_db import get_api_key_for_tradingview, get_auth_token_broker, get_order_mode
+    from database.auth_db import get_api_key_for_tradingview, get_auth_token_broker
 
     api_key = get_api_key_for_tradingview(user)
     if not api_key:
         raise Refused(403, NO_LOGIN_SAID)
-    if get_order_mode(user) == "semi_auto":
-        raise Refused(409, SEMI_AUTO_SAID)
+    waits = approval.why_not_at_once(api_key)
+    if waits is not None:
+        raise Refused(409, SEMI_AUTO_SAID if waits == approval.SEMI_AUTO else MODE_UNREAD_SAID)
     if book == order_flags.SANDBOX_BOOK:
         return _Sandbox(api_key)
     token, broker = get_auth_token_broker(api_key)
@@ -570,6 +595,8 @@ def _place_all(run: Run, pipe: _Live | _Sandbox) -> tuple[str, int | None]:
                 return NOT_FILLED, waits
         if _clock() - began > SENDS_FOR_S:
             return TOO_SLOW, index
+        if _exit_begun(run):
+            return EXITING, index
         if not _send(leg, pipe):
             return leg.state, index
         _watch(run, pipe, lambda leg=leg: leg.over, SETTLE_S)
@@ -578,6 +605,17 @@ def _place_all(run: Run, pipe: _Live | _Sandbox) -> tuple[str, int | None]:
         if leg.state == SENT:
             return NOT_READ, index
     return "", None
+
+
+def _exit_begun(run: Run) -> bool:
+    """Whether he, or a stop of his, is getting out of one of these contracts meanwhile: what was
+    bought to hedge a sold leg may be gone, though its order reads filled."""
+    return any(
+        exit_guard.EXITS.exit_begun(
+            run.book, exit_guard.position_of(leg.exchange, leg.symbol, leg.product), run.at
+        )
+        for leg in run.legs
+    )
 
 
 def _ended(run: Run) -> int | None:

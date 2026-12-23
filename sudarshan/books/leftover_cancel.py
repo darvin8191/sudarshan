@@ -5,7 +5,8 @@
 work". Nothing it says is taken on trust. This module
 
 1. checks the setting (``SUDARSHAN_LEFTOVER_CANCEL``) for the book asked about, that the app is in
-   that book's mode, that Upstox is logged in, and that Semi-Auto mode is off;
+   that book's mode, that Upstox is logged in, and that Semi-Auto mode was read and is off
+   (``approval``, asked again right before a Live cancel);
 2. reads the contract's books itself, fresh (``leftover_books``), and asks the rule
    (``leftover_rule``) which orders may be cancelled;
 3. claims each such order under a lock that also checks it was never claimed: one order is
@@ -30,7 +31,7 @@ import time
 from dataclasses import replace
 from typing import Any
 
-from sudarshan.books import exit_guard, leftover_books, order_flags
+from sudarshan.books import approval, exit_guard, leftover_books, order_flags
 from sudarshan.books import leftover_rule as rule
 from utils import real_threading
 from utils.logging import get_logger
@@ -45,9 +46,10 @@ STRATEGY = "Leftover order"
 OFF = "off"  # the setting does not cover this book
 OTHER_MODE = "other_mode"  # the app is in the other book's mode
 NO_LOGIN = "no_login"
-SEMI_AUTO = "semi_auto"
+SEMI_AUTO = approval.SEMI_AUTO
+MODE_UNREAD = approval.UNREAD  # whether his orders wait for his approval could not be read
 BUSY = "busy"  # an exit of the position is being placed
-AGAIN = frozenset({rule.UNCHECKED, BUSY})
+AGAIN = frozenset({rule.UNCHECKED, BUSY, MODE_UNREAD})
 
 #: What became of one order.
 CANCELLED = "cancelled"
@@ -144,13 +146,14 @@ def handle(book: str, exchange: str, symbol: str, named: list[str] | None = None
         return _answer(NO_LOGIN)
     if book == order_flags.SANDBOX_BOOK:
         return _handle(book, exchange, symbol, named, _Sandbox(api_key))
-    from database.auth_db import get_auth_token_broker, get_order_mode
+    from database.auth_db import get_auth_token_broker
 
     token, broker = get_auth_token_broker(api_key)
     if not token or str(broker or "").lower() != "upstox":
         return _answer(NO_LOGIN)
-    if get_order_mode(user) == "semi_auto":
-        return _answer(SEMI_AUTO)
+    waits = approval.why_not_at_once(api_key)
+    if waits is not None:
+        return _answer(waits)
     return _handle(book, exchange, symbol, named, _Live(api_key, token, broker))
 
 
@@ -169,6 +172,8 @@ class _Live:
     def cancel(self, order_id: str) -> tuple[bool, int]:
         from services.cancel_order_service import cancel_order_with_auth
 
+        if approval.why_not_at_once(self.api_key) is not None:  # switched since it was asked
+            return False, 403
         original = {"orderid": order_id, "apikey": self.api_key, "strategy": STRATEGY}
         ok, _response, status = cancel_order_with_auth(
             order_id, self.token, self.broker, original, force_live=True

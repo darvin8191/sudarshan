@@ -11,7 +11,15 @@ import json
 from types import SimpleNamespace
 
 import httpx
-from leftover_world import API_KEY, REAL_ORDER_BOOK, TOKEN, USER, Response, no_outside
+from leftover_world import (
+    API_KEY,
+    REAL_ORDER_BOOK,
+    TOKEN,
+    USER,
+    Response,
+    no_outside,
+    order_mode,
+)
 
 import restx_api  # noqa: F401 - first, as app.py does: services.place_order_service imports it back
 
@@ -124,7 +132,9 @@ class Upstox:
         return [(each["transaction_type"], each["symbol"]) for each in self.posts]
 
 
-def owner(monkeypatch, *, analyze: bool, mode: str = "auto", token: str | None = TOKEN) -> None:
+def owner(
+    monkeypatch, *, analyze: bool, mode: str | None = "auto", token: str | None = TOKEN
+) -> None:
     """The account, its API key, its Upstox login and which mode the app is in."""
     from services import place_order_service
 
@@ -132,7 +142,7 @@ def owner(monkeypatch, *, analyze: bool, mode: str = "auto", token: str | None =
     monkeypatch.setattr(place_order_service, "get_analyze_mode", lambda: analyze)
     monkeypatch.setattr("database.auth_db.get_api_key_for_tradingview", lambda user: API_KEY)
     monkeypatch.setattr("database.auth_db.get_auth_token_broker", lambda key: (token, "upstox"))
-    monkeypatch.setattr("database.auth_db.get_order_mode", lambda user: mode)
+    order_mode(monkeypatch, mode)
 
 
 def _common(monkeypatch) -> Clock:
@@ -152,8 +162,9 @@ def _common(monkeypatch) -> Clock:
     return clock
 
 
-def live(monkeypatch) -> Upstox:
-    """Upstox behind the real Upstox module, the setting on, the app in Live."""
+def live(monkeypatch, mode: str | None = "auto") -> Upstox:
+    """Upstox behind the real Upstox module, the setting on, the app in Live. ``mode``: as
+    ``leftover_world.order_mode``."""
     import broker.upstox.api.order_api as order_api
     from sudarshan.books import order_flags
 
@@ -164,7 +175,7 @@ def live(monkeypatch) -> Upstox:
     monkeypatch.setattr(order_api, "get_httpx_client", lambda: world)
     monkeypatch.setattr(order_api, "get_token", lambda symbol, exchange: TOKENS.get(symbol))
     monkeypatch.setattr(order_api, "apply_rate_limit", lambda category: None)
-    owner(monkeypatch, analyze=False)
+    owner(monkeypatch, analyze=False, mode=mode)
     return world
 
 

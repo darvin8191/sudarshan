@@ -89,6 +89,7 @@ WHY_NOT_ASKED = {
     "unchecked": "Upstox's books could not be read in time",
     "busy": "an exit of this position was still being placed",
     "semi_auto": "OpenAlgo is in Semi-Auto mode",
+    "mode_unread": "OpenAlgo could not read whether your orders wait for your approval",
     "no_login": "OpenAlgo has no working Upstox login",
 }
 CLOSED_BY = {"stop": "Stop filled", "target": "Target filled", "watch": "The server closed it"}

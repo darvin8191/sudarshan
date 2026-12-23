@@ -217,7 +217,7 @@ def test_every_reason_the_rule_gives_has_words():
     assert not states & set(ask_first.WHY_NOT_ASKED)
     assert set(ask_first.WHY_NOT_ASKED) == {
         leftover_rule.UNCHECKED, leftover_cancel.BUSY, leftover_cancel.SEMI_AUTO,
-        leftover_cancel.NO_LOGIN,
+        leftover_cancel.NO_LOGIN, leftover_cancel.MODE_UNREAD,
     }  # fmt: skip
 
 

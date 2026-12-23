@@ -200,6 +200,13 @@ describe('the answer', () => {
       'Stopped: Upstox took too long, so Sell 2 x 26,000 CE and the legs after it were not sent.',
     ],
     [
+      'exiting',
+      1,
+      'filled',
+      'not_sent',
+      'Stopped: an exit of one of these contracts was sent meanwhile, so Sell 2 x 26,000 CE and the legs after it were not sent.',
+    ],
+    [
       'limits',
       null,
       'not_sent',
