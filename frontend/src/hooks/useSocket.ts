@@ -17,6 +17,7 @@ import {
   orderToastId,
 } from '@/sudarshan/books/liveToast'
 import { installOrderAlerts, noteAppCancelEvent } from '@/sudarshan/books/orderAlerts'
+import { noteOrderChange } from '@/sudarshan/books/orderFold' // SUDARSHAN v0.26.0 (F4)
 // SUDARSHAN TD6: a GTT set or changed in the sandbox says so, never "Order Placed".
 import { gttToast } from '@/sudarshan/books/protect/protect'
 // SUDARSHAN v0.25.0: a sandbox order's toast in a trader's words, the contract in words.
@@ -30,7 +31,6 @@ import {
 } from '@/sudarshan/books/sandboxToast'
 // SUDARSHAN M6.9: Exit all's result shows once, whoever speaks first.
 import { EXIT_ALL_TOAST } from '@/sudarshan/books/sendOutcome'
-import { noteModifyPushed } from '@/sudarshan/books/sent' // SUDARSHAN v0.26.0 (F4)
 import { acquireSharedSocket, releaseSharedSocket } from '@/sudarshan/books/sharedSocket'
 
 // Audio throttling configuration
@@ -279,7 +279,7 @@ export function useSocket() {
     socket.on('modify_order_event', (data: ModifyOrderEventData) => {
       playAlertSound('orders')
       // SUDARSHAN v0.26.0 (F4): a change sent from another tab or device holds the order here too.
-      noteModifyPushed(false, data?.orderid)
+      noteOrderChange(false, data?.orderid)
     })
 
     // Close position notification
@@ -366,7 +366,7 @@ export function useSocket() {
       noteAppCancelEvent('analyzer_update', data)
       // SUDARSHAN v0.26.0 (F4): the same for a change made in the sandbox.
       if (data.request?.api_type === 'modifyorder' && data.response?.status === 'success')
-        noteModifyPushed(true, data.request.orderid)
+        noteOrderChange(true, data.request.orderid)
       const passiveApiTypes = [
         'orderstatus',
         'openposition',

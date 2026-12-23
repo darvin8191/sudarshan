@@ -6,6 +6,7 @@ import {
   closingOrder,
   frameFitsMode,
   isFinalStatus,
+  onOrderChange,
   onOrderMemory,
   orderStatusOf,
 } from './orderFold'
@@ -749,9 +750,8 @@ export function noteModifyBook(
  *   the change is on the screen. Nor for an order no book of this tab has shown working: the
  *   screen that opens next reads it afresh.
  */
-export function noteModifyPushed(sandbox: boolean, orderid: unknown, now = Date.now()): void {
-  const id = String(orderid ?? '').trim()
-  if (!id) return
+export function noteModifyPushed(sandbox: boolean, id: string): void {
+  const now = Date.now()
   const key = keyOf('modify', sandbox, id)
   const own = marks.get(key)
   if (isHeld(own)) {
@@ -895,6 +895,7 @@ export function exitOrderStatuses(mark: SentMark): string[] {
 }
 
 onOrderMemory(onOrders)
+onOrderChange(noteModifyPushed)
 marks = load(Date.now())
 // A tab restored after a while: what is past its time is settled now, not at the next order news.
 expireDue()

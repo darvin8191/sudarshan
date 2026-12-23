@@ -510,10 +510,10 @@ describe('PlaceOrderDialog on a phone', () => {
     const units = (quantity: number) =>
       orderLine({ ...nifty, quantity, price: 0, trigger: 0 } as Parameters<typeof orderLine>[0])
         .rest
-    expect(units(150_000)).toMatch(/^1,50,000 NIFTY28MAR2420800CE/)
+    expect(units(150_000)).toMatch(/^1,50,000 NIFTY 20,800 CE · 28 Mar 2024/)
     setNumberGrouping('international')
     try {
-      expect(units(150_000)).toMatch(/^150,000 NIFTY28MAR2420800CE/)
+      expect(units(150_000)).toMatch(/^150,000 NIFTY 20,800 CE · 28 Mar 2024/)
       render(<PlaceOrderDialog {...nifty} quantity={150_000} />)
       expect(screen.getByText('Total qty: 150,000')).toBeInTheDocument()
       render(

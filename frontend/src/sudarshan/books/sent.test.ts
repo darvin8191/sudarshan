@@ -5,7 +5,12 @@
  * sentCancels.test.tsx in cards/.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { noteOrderBook, notePushedFrame, resetOrderMemoryForTests } from './orderFold'
+import {
+  noteOrderBook,
+  noteOrderChange,
+  notePushedFrame,
+  resetOrderMemoryForTests,
+} from './orderFold'
 import {
   beginSends,
   cancelMark,
@@ -937,7 +942,9 @@ describe('a change made in another tab or on another device', () => {
     noteModifyPushed(true, 'S1')
     expect(mark(true)).toBeUndefined()
     noteModifyPushed(false, 'S2')
-    noteModifyPushed(false, undefined)
+    // As the socket hook hands one on: nothing for a push that names no order.
+    noteOrderChange(false, undefined)
+    noteOrderChange(false, ' ')
     noteModifyBook(true, [{ ...STOP, order_status: 'complete' }])
     noteModifyPushed(true, 'S1')
     expect(sentMarksNow().size).toBe(0)

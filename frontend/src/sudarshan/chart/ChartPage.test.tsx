@@ -573,27 +573,29 @@ describe('the phone chart page at 390 px', () => {
     expect(change.querySelector('[data-direction="down"]')).not.toBeNull()
   })
 
-  it.each<[string, FeedLine, RegExp]>([
-    ['Real-time', { kind: 'live' }, /^Real-time$/],
+  // Each line is made as its test runs: made as the file loads, a slow machine had it 12 s old by
+  // then, and "updated 3s ago" had two digits (v0.26.0).
+  it.each<[string, () => FeedLine, RegExp]>([
+    ['Real-time', () => ({ kind: 'live' }), /^Real-time$/],
     [
       'Delayed',
-      { kind: 'polling', at: Date.now() - 3000, stale: false },
+      () => ({ kind: 'polling', at: Date.now() - 3000, stale: false }),
       /^Delayed · updated \ds ago$/,
     ],
     [
       'Stale',
-      { kind: 'delayed', at: Date.now() - 40_000, stale: true },
+      () => ({ kind: 'delayed', at: Date.now() - 40_000, stale: true }),
       /^Stale · updated \d+s ago$/,
     ],
     [
       'Reconnecting',
-      { kind: 'connecting', at: Date.now() - 5000, stale: false, again: true },
+      () => ({ kind: 'connecting', at: Date.now() - 5000, stale: false, again: true }),
       /^Reconnecting · updated \ds ago$/,
     ],
-    ['Market closed', { kind: 'closed' }, /^Market closed$/],
+    ['Market closed', () => ({ kind: 'closed' }), /^Market closed$/],
   ])('says %s with a word and a mark, never colour alone', async (_name, line, words) => {
     await opened()
-    emit((cb) => cb.onStatus(status(line)))
+    emit((cb) => cb.onStatus(status(line())))
     const chip = document.querySelector('[data-feed]')
     expect(chip?.textContent).toMatch(words)
     expect(chip?.querySelector('svg, [aria-hidden="true"]')).not.toBeNull()

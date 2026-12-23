@@ -288,6 +288,28 @@ function told(frame: OrderUpdateFrame | null): void {
   for (const listener of [...memoryListeners]) listener(frame)
 }
 
+/** Called when the server says an order was changed: in the sandbox's book or the broker's. */
+type OrderChangeListener = (sandbox: boolean, orderid: string) => void
+const changeListeners = new Set<OrderChangeListener>()
+
+/** Hear of every change of an order the server pushes (v0.26.0, F4). Returns the way to stop. */
+export function onOrderChange(listener: OrderChangeListener): () => void {
+  changeListeners.add(listener)
+  return () => {
+    changeListeners.delete(listener)
+  }
+}
+
+/**
+ * The server's push that an order was changed (`modify_order_event`, the sandbox's
+ * `analyzer_update`), from the shell's socket (hooks/useSocket.ts). The holds listen
+ * (`books/sent.ts`): the socket hook must not import them, since this module imports it.
+ */
+export function noteOrderChange(sandbox: boolean, orderid: unknown): void {
+  const id = text(orderid)
+  if (id) for (const listener of [...changeListeners]) listener(sandbox, id)
+}
+
 function noteOrderOf(orderid: string, frame: OrderUpdateFrame): void {
   const before = appOrders.get(orderid)
   const word = (value: unknown, had: string | undefined) => text(value).toUpperCase() || had || ''

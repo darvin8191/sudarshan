@@ -223,6 +223,11 @@ export function useOverlay(v2 = false): {
     here.current = { params, overlay, pushed, pathname: location.pathname, key: location.key }
   })
   const closedFor = useRef<string | null>(null)
+  // SUDARSHAN (v0.26.0, F3): an entry left, then landed on again by a laptop's Forward, can be left
+  // again: "once for one entry" is once for each time it is in front.
+  useEffect(() => {
+    if (closedFor.current !== location.key) closedFor.current = null
+  }, [location.key])
 
   const go = useCallback(
     (next: OverlayRequest | null, replace: boolean, state: EntryState | null) => {
