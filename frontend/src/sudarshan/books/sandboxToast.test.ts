@@ -568,6 +568,25 @@ describe('Cancel all’s toast options (phone review 2, M1)', () => {
     expect(cancelAllToastOptions('info')).toEqual({ id: CANCEL_ALL_TOAST })
   })
 
+  it('over the wide Order Book, from the foot too: its Cancel All lies in the toaster’s corner', () => {
+    fakeScreen('wide')
+    const button = document.createElement('button')
+    button.setAttribute('data-cancel-all', 'true')
+    document.body.append(button)
+    try {
+      expect(cancelAllToastOptions('warning')).toEqual({
+        id: CANCEL_ALL_TOAST,
+        duration: 12_000,
+        position: 'bottom-center',
+      })
+      expect(cancelAllToastOptions('success')).toEqual({ id: CANCEL_ALL_TOAST })
+    } finally {
+      button.remove()
+    }
+    // Any other wide page, and the /trading dock: the toaster's own corner.
+    expect(cancelAllToastOptions('warning')).toEqual({ id: CANCEL_ALL_TOAST, duration: 12_000 })
+  })
+
   it('on a phone, from the screen’s foot, clear of the Cancel all button at its top', () => {
     fakeScreen('phone')
     expect(cancelAllToastOptions('warning')).toEqual({
