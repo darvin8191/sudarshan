@@ -20,13 +20,12 @@ export const PAGE_WORDS = {
 } as const
 
 export class WatchProblem extends Error {
-  constructor(
-    message: string,
-    /** The box the sentence is about: stop, target, gap or start. */
-    readonly field: string | null = null
-  ) {
+  /** The box the sentence is about: stop, target, gap or start. */
+  readonly field: string | null
+  constructor(message: string, field: string | null = null) {
     super(message)
     this.name = 'WatchProblem'
+    this.field = field
   }
 }
 

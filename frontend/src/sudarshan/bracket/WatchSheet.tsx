@@ -190,7 +190,7 @@ export function WatchSheet({
       open
       onOpenChange={(next) => !next && onClose()}
       title={editing ? 'Change the server watch' : TITLE}
-      description={`${named.title} · ${named.detail} · Last ₹${price(ltp, exchange)}`}
+      description={`${named.title} · ${named.detail} · ${ltp === null ? 'No price yet' : `Last ₹${price(ltp, exchange)}`}`}
       wrap
     >
       <form
