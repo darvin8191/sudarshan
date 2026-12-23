@@ -55,6 +55,7 @@ export type AlertKind =
   | 'greek'
   | 'volume'
   | 'indicator'
+  | 'prev_day'
 export type Frequency = 'once' | 'per_candle' | 'at_close' | 'every_time'
 export type CandleMin = 1 | 5 | 15 | 30 | 60 | 0
 export type PriceOp = 'crosses_above' | 'crosses_below' | 'crosses' | 'at_or_above' | 'at_or_below'
@@ -117,9 +118,16 @@ export interface IndicatorParams {
   /** The RSI's level. */
   level?: string
 }
+/** A break of the previous day's high or low, or a crossing of its close (M10.2 type 2b). */
+export interface PrevDayParams {
+  what: 'high' | 'low' | 'close'
+  /** The close only. */
+  direction?: 'above' | 'below' | 'either'
+}
 export type Params =
   | VolumeParams
   | IndicatorParams
+  | PrevDayParams
   | PriceParams
   | MoveParams
   | BreakParams
@@ -354,7 +362,10 @@ export interface MarketAlertDeliveryPush {
 export interface MarketAlertsStatePush {
   engine: StatusLine
   alerts: Array<
-    Pick<AlertRow, 'id' | 'version' | 'status' | 'status_reason' | 'check' | 'fired_today'>
+    Pick<AlertRow, 'id' | 'version' | 'status' | 'status_reason' | 'check' | 'fired_today'> & {
+      /** `words.checks_at`, for a kind whose level is read each morning (the previous day's). */
+      checks_at?: string | null
+    }
   >
   removed: number[]
   /** Changed list alerts (M8.14). */

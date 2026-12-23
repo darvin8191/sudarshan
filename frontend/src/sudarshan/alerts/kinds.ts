@@ -9,6 +9,7 @@
  */
 import type { AlertKind, Candle, Frequency, Params, PriceOp } from '@/api/marketAlerts'
 import { INDICATOR } from './indicator'
+import { PREV_DAY } from './prevDay'
 
 /** One kind, `F` being what the form holds for it (typed text as typed). */
 export interface KindPart<F> {
@@ -47,6 +48,7 @@ const held = <F>(part: KindPart<F>) => part as unknown as KindPart<unknown>
 
 const PARTS = {
   indicator: held(INDICATOR),
+  prev_day: held(PREV_DAY),
 } satisfies Partial<Record<AlertKind, KindPart<unknown>>>
 
 export type OwnKind = keyof typeof PARTS
