@@ -60,6 +60,7 @@ function Note({
   wait,
   children,
   actions,
+  aside,
   onDismiss,
   testId,
 }: {
@@ -69,6 +70,8 @@ function Note({
   wait?: string
   children: ReactNode
   actions?: ReactNode
+  /** The one next step, beside the words: a line of its own would cost the screen 48 px. */
+  aside?: ReactNode
   onDismiss?: () => void
   testId: string
 }) {
@@ -88,6 +91,7 @@ function Note({
         {wait && <span className="text-[0.8125rem] leading-snug font-medium">{wait}</span>}
         {actions && <span className="flex flex-wrap gap-x-4">{actions}</span>}
       </div>
+      {aside && <span className="-my-1 shrink-0 self-center">{aside}</span>}
       {onDismiss && (
         <button
           type="button"
@@ -198,14 +202,14 @@ export function BuyBar({
           <Note
             tone="warn"
             testId="quick-block"
-            actions={
+            aside={
               block.next && (
                 <button type="button" onClick={() => onNext(block)} className={LINK}>
                   {block.next.to === 'risk'
                     ? 'Open Risk'
                     : block.next.to === 'settings'
-                      ? 'Open its settings'
-                      : 'Pick the next expiry'}
+                      ? 'Settings'
+                      : 'Next expiry'}
                 </button>
               )
             }
@@ -247,55 +251,60 @@ export function BuyBar({
           </button>
         )}
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <fieldset className="flex items-center gap-0.5">
-          <legend className="sr-only">Lots</legend>
+      {/* Nothing to set while nothing can be bought: its room goes to what is held. */}
+      {block === null && hold !== 'unsure' && (
+        <div className="flex flex-wrap items-center gap-2">
+          <fieldset className="flex items-center gap-0.5">
+            <legend className="sr-only">Lots</legend>
+            <button
+              type="button"
+              aria-label="One lot fewer"
+              disabled={lots <= 1}
+              onClick={() => onLots(lots - 1)}
+              className={STEP}
+            >
+              <Minus aria-hidden="true" className="size-5" />
+            </button>
+            <output
+              data-testid="quick-lots"
+              className="flex min-w-13 flex-col items-center text-center leading-tight tabular-nums"
+            >
+              <span className="text-[0.9375rem] font-bold whitespace-nowrap">
+                {lotsWords(lots)}
+              </span>
+              <span className="text-xs font-medium text-[color:var(--text-secondary)]">
+                {lot === null
+                  ? 'size not read'
+                  : `${formatAmount(lots * lot, 0)}${lots >= cap && cap > 0 ? ' (most)' : ''}`}
+              </span>
+            </output>
+            <button
+              type="button"
+              aria-label="One lot more"
+              disabled={lots >= cap}
+              onClick={() => onLots(lots + 1)}
+              className={STEP}
+            >
+              <Plus aria-hidden="true" className="size-5" />
+            </button>
+          </fieldset>
           <button
             type="button"
-            aria-label="One lot fewer"
-            disabled={lots <= 1}
-            onClick={() => onLots(lots - 1)}
-            className={STEP}
+            onClick={onKind}
+            aria-haspopup="dialog"
+            className="flex min-h-12 min-w-32 flex-1 items-center justify-between gap-1 rounded-[0.75rem] border border-input bg-card px-2.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <Minus aria-hidden="true" className="size-5" />
-          </button>
-          <output
-            data-testid="quick-lots"
-            className="flex min-w-13 flex-col items-center text-center leading-tight tabular-nums"
-          >
-            <span className="text-[0.9375rem] font-bold whitespace-nowrap">{lotsWords(lots)}</span>
-            <span className="text-xs font-medium text-[color:var(--text-secondary)]">
-              {lot === null
-                ? 'size not read'
-                : `${formatAmount(lots * lot, 0)}${lots >= cap && cap > 0 ? ' (most)' : ''}`}
+            <span className="flex min-w-0 flex-col leading-tight">
+              <span className="text-[0.84375rem] font-bold">{kindWords(kind, step)}</span>
+              <span className="text-xs font-medium text-[color:var(--text-secondary)]">
+                {kind === 'MARKET' ? 'whatever is offered' : slippageWords(slippage)}
+              </span>
             </span>
-          </output>
-          <button
-            type="button"
-            aria-label="One lot more"
-            disabled={lots >= cap}
-            onClick={() => onLots(lots + 1)}
-            className={STEP}
-          >
-            <Plus aria-hidden="true" className="size-5" />
+            <ChevronDown aria-hidden="true" className="size-4 shrink-0" />
+            <span className="sr-only">Change the kind of order</span>
           </button>
-        </fieldset>
-        <button
-          type="button"
-          onClick={onKind}
-          aria-haspopup="dialog"
-          className="flex min-h-12 min-w-32 flex-1 items-center justify-between gap-1 rounded-[0.75rem] border border-input bg-card px-2.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <span className="flex min-w-0 flex-col leading-tight">
-            <span className="text-[0.84375rem] font-bold">{kindWords(kind, step)}</span>
-            <span className="text-xs font-medium text-[color:var(--text-secondary)]">
-              {kind === 'MARKET' ? 'whatever is offered' : slippageWords(slippage)}
-            </span>
-          </span>
-          <ChevronDown aria-hidden="true" className="size-4 shrink-0" />
-          <span className="sr-only">Change the kind of order</span>
-        </button>
-      </div>
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-2">
         {(['ce', 'pe'] as const).map((side) => (
           <BuyButton

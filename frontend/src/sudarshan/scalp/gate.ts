@@ -56,7 +56,7 @@ export function screenBlock({
       }
     if (killSwitchOn(risk))
       return {
-        why: 'The kill switch is on, so new orders are refused. Exits still go. It is resumed on the Risk page.',
+        why: 'The kill switch is on, so new orders are refused. Exits still go. Resume it on the Risk page to buy again.',
         next: { to: 'risk' },
       }
     if (dayLocked(risk, sandbox))

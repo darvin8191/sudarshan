@@ -443,7 +443,7 @@ function Screen({ settings }: { settings: QuickSettings }) {
       asks,
       earlier,
       price: rowPrice(each),
-      changedAt: order.length > 1 ? moved.at() : null,
+      changedAt: moved.at(),
       pressedAt,
     })
     if (why.length === 0) return exitNow(position, what, ofLot)

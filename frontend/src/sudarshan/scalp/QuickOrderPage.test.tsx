@@ -545,7 +545,7 @@ describe('prices that are not of this moment', () => {
     press(buy('ce'))
     await settle()
     expect(place).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'Pick the next expiry' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Next expiry' }))
     await settle()
     const days = within(dialog()).getAllByRole('button', { name: /Nov|Dec/ })
     expect(days.map((each) => each.textContent)).toEqual([
@@ -707,15 +707,17 @@ describe('what is held', () => {
     expect(listed[0]).toBe(row())
     expect(row()).toHaveTextContent('Closed')
     expect(button('all')).toBeNull()
-    await tick(LINGER_MS + 1_000)
+    for (let waited = 0; row() !== null && waited < LINGER_MS + 2_000; waited += 100)
+      await tick(100)
     expect(row()).toBeNull()
-    // The one below has moved up: a press that lands just then asks, with the switch off too.
-    noQuestions()
+    // The one below has just moved up: a press that lands now asks, with the switch off too.
+    act(() => noQuestions())
     await ticks()
     press(button('all', symbolOf(25_950, 'CE')))
     await settle()
     expect(close).toHaveBeenCalledTimes(1)
     expect(dialog()).toHaveTextContent('Exit NIFTY 25,950 CE · 17 Nov: sell 65 at market?')
+    expect(dialog()).toHaveTextContent('changed just before your press')
   })
 
   it('Exit half sells half in whole lots, and the rest can go the moment half is left', async () => {

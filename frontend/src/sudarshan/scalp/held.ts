@@ -44,7 +44,7 @@ export function listRows(
   now: number
 ): Listed[] {
   const byId = new Map(rows.map((row) => [positionId(row), row]))
-  const kept = before.flatMap(({ id, closedAt }) => {
+  const kept = before.flatMap(({ id, closedAt }): Listed[] => {
     const row = byId.get(id)
     if (!row) return []
     if (isOpenRow(row)) return [{ id, closedAt: null }]
