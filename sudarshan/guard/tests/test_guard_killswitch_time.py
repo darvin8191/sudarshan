@@ -18,7 +18,9 @@ import pytest
 from test_guard_killswitch_book import OWNER, _steps, upstox  # noqa: F401 - the fixture
 from test_guard_killswitch_upstox import CE, world_module
 
+import services.gtt_orderbook_service as gtt_book_service
 from broker.upstox.api import gtt_api, order_api
+from broker.upstox.mapping import gtt_data
 from sudarshan.guard import killswitch, words
 
 
@@ -178,6 +180,8 @@ class GttUpstox:
 def gtts(monkeypatch):
     def build(count, hangs=()):
         fake = GttUpstox(count, {f"GTT-C26{n:04d}" for n in hangs})
+        monkeypatch.setattr(gtt_book_service, "get_analyze_mode", lambda: False)
+        monkeypatch.setattr(gtt_data, "get_oa_symbol", lambda brsymbol, exchange: CE)
         monkeypatch.setattr(gtt_api, "get_httpx_client", lambda: fake)
         monkeypatch.setattr(gtt_api, "apply_rate_limit", lambda kind: None)
         monkeypatch.setattr(order_api, "CANCEL_LIMIT_S", 0.5)

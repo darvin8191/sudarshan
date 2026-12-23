@@ -7,6 +7,7 @@ import os
 import re
 import sqlite3
 import threading
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -192,7 +193,7 @@ def _fill(risk_store, monkeypatch, rows) -> None:
 
 
 def _kept(risk_store) -> list[str]:
-    with sqlite3.connect(risk_store.path) as db:
+    with closing(sqlite3.connect(risk_store.path)) as db:
         return [row[0] for row in db.execute("SELECT summary FROM risk_audit ORDER BY id")]
 
 
@@ -251,7 +252,7 @@ def test_the_clean_up_goes_a_few_at_a_time_and_lets_others_write_between(risk_st
 
     def between(seconds):
         left.append(len(_kept(risk_store)))
-        with sqlite3.connect(risk_store.path, timeout=0) as db:  # no wait: nothing is held
+        with closing(sqlite3.connect(risk_store.path, timeout=0)) as db, db:  # nothing is held
             db.execute("UPDATE risk_state SET ks_actor = 'another writer' WHERE id = 1")
         wrote.append(seconds)
 

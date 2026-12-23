@@ -9,6 +9,7 @@ no Live order. What a loosening is, what may be saved and what History says are 
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime
 
 import pytest
@@ -70,7 +71,7 @@ def test_live_is_held_to_its_own_once_it_is_set():
 def test_a_live_switch_on_beside_a_missing_number_is_held_to_the_shipped_one(risk_store):
     """settings_rules never saves that; a file edited by hand must not let every order go."""
     risk_store.settings()
-    with sqlite3.connect(risk_store.path) as db:
+    with closing(sqlite3.connect(risk_store.path)) as db, db:
         db.execute("UPDATE risk_settings SET live_size_on = 1, live_band_on = 1 WHERE id = 1")
     live = risk_store.settings(fresh=True).for_pipe("live")
     assert (live.size_on, live.max_lots_fo, live.max_qty_cash) == (True, 2, 1000)
