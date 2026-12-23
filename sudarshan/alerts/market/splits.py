@@ -246,7 +246,7 @@ class SplitsLink:
         if state == "ok":
             log.info("splits and bonuses read from the portfolio: %d shares", len(self.splits))
         elif quiet:
-            log.info("no splits or bonuses from the portfolio: %s; a price alert set before one "
-                     "is not stopped", state)  # fmt: skip
+            log.info("no splits or bonuses from the portfolio: %s; a price alert stops at one "
+                     "only when the previous close shows it", state)  # fmt: skip
         else:
             log.warning("splits and bonuses could not be read from the portfolio: %s", state)

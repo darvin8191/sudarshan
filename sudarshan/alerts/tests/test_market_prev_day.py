@@ -237,6 +237,17 @@ def test_an_alert_set_before_the_open_is_never_seeded_so_a_restart_still_tells_t
         "(seen after a pause in market alerts, 09:15 to 12:00)")  # fmt: skip
 
 
+def test_one_never_judged_before_is_not_taken_as_already_broken_at_a_start_after_the_open():
+    """Set last evening, the service started at noon with a snapshot above the high: the snapshot
+    does not seed a side, so the next trade is told."""
+    one = alert(HIGH, "prev_day", set_at=at(18, 0, day=BEFORE))
+    day = day_of(one)
+    frame = {"key": KEY, "ltp": 101, "ltt": at(11, 59), "ts_recv": at(11, 59), "cp": 95}
+    assert day.book.seed(1, frame, day.market(at(12, 0))) is False
+    trade(day, 101.5, at(12, 0, 5))
+    assert len(day.fires) == 1
+
+
 def clock_state(day: Day, one: spec.Alert):
     """What market.db kept of it from the session before."""
     from sudarshan.alerts.market.engine import State

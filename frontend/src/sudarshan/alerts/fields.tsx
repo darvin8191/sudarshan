@@ -44,6 +44,8 @@ export const SELECT =
  */
 const ONE_ROW = cn(
   '@max-[20rem]:flex-nowrap @max-[20rem]:overflow-x-auto',
+  // Room after the last one, so it can stand clear of that fade.
+  '@max-[20rem]:pr-7',
   // Its right edge fades, so the choices past it read as there to scroll to.
   '@max-[20rem]:[mask-image:linear-gradient(to_left,transparent,black_1.5rem)]'
 )
