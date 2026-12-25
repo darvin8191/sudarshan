@@ -48,6 +48,10 @@ def store_device_settings(**values):
     unknown = set(values) - set(settings.FIELDS)
     assert not unknown, unknown
     stored = settings.current(fresh=True).values()
+    # SUDARSHAN M2.3: a device that may trade ships off. These tests are of devices that may,
+    # unless one says otherwise, so the first save allows it.
+    if db.read_settings_row() is None:
+        stored["write_enabled"] = True
     return settings.store({**stored, **values}, by="test")
 
 

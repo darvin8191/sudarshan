@@ -36,7 +36,7 @@ FOUR_KEYS = (
 )
 DEFAULTS = {
     "enabled": False,
-    "write_enabled": True,
+    "write_enabled": False,  # SUDARSHAN M2.3: OpenAlgo ships it on
     "trusted_proxies": "local",
     "client_ip_header": "X-Real-IP",
 }
@@ -88,14 +88,23 @@ def _events(tmp_path, name=None):
 # --- off until the admin turns it on ---------------------------------------------
 
 
-def test_a_fresh_database_has_it_off_with_trading_allowed():
+def test_a_fresh_database_has_it_off_and_no_device_may_trade():
     stored = device_settings.current()
     assert stored.values() == DEFAULTS
     assert stored == device_settings.DEFAULTS
     assert db.read_settings_row() is None
     assert device_auth.device_auth_ready() == (False, "turned_off")
-    assert device_auth.device_write_enabled() is True
+    assert device_auth.device_write_enabled() is False
     assert dict(db.SETTINGS_DEFAULTS) == DEFAULTS
+
+
+def test_turning_device_sign_in_on_allows_no_device_to_trade(prepared, announced):
+    """SUDARSHAN M2.3: two switches, so that a phone that may trade is a choice of its own."""
+    before, after = device_settings.change({"enabled": True}, by="admin")
+    assert (before.enabled, before.write_enabled) == (False, False)
+    assert (after.enabled, after.write_enabled) == (True, False)
+    _before, after = device_settings.change({"write_enabled": True}, by="admin")
+    assert (after.enabled, after.write_enabled) == (True, True)
 
 
 def test_no_table_yet_is_the_defaults(monkeypatch, tmp_path):
@@ -135,12 +144,12 @@ def test_the_four_old_env_keys_are_ignored(monkeypatch, value):
         monkeypatch.setenv(key, value)
     assert device_settings.current().values() == DEFAULTS
     assert device_auth.device_auth_enabled() is False
-    assert device_auth.device_write_enabled() is True
+    assert device_auth.device_write_enabled() is False
     assert client_ip._header_name() == "X-Real-IP"
     assert client_ip._trust() == (True, False, ())
-    store_device_settings(enabled=True, write_enabled=False)
+    store_device_settings(enabled=True, write_enabled=True)
     assert device_auth.device_auth_enabled() is True
-    assert device_auth.device_write_enabled() is False
+    assert device_auth.device_write_enabled() is True
 
 
 def test_no_code_reads_the_four_old_keys():
@@ -297,17 +306,18 @@ def test_turning_it_off_tells_the_live_feed_and_signs_nobody_out(tmp_path, prepa
 def test_every_change_is_audited_and_an_unchanged_save_writes_nothing(
     tmp_path, prepared, announced
 ):
+    # SUDARSHAN M2.3: it starts off, so the change here turns it on.
     device_settings.change(
-        {"write_enabled": False, "trusted_proxies": "local,docker_gateway"}, by="admin"
+        {"write_enabled": True, "trusted_proxies": "local,docker_gateway"}, by="admin"
     )
     before, after = device_settings.change(
-        {"write_enabled": False, "trusted_proxies": "local, docker_gateway"}, by="admin"
+        {"write_enabled": True, "trusted_proxies": "local, docker_gateway"}, by="admin"
     )
 
     assert before == after
     [entry] = _events(tmp_path, "settings.changed")
     assert entry["changes"] == {
-        "write_enabled": [True, False],
+        "write_enabled": [False, True],
         "trusted_proxies": ["local", "local,docker_gateway"],
     }
     assert prepared == []
