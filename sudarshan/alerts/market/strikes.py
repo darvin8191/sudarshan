@@ -91,9 +91,10 @@ def read(
     heard = [_heard(frames.get(leg.key)) for leg in legs]
     if first := sum(at is None or at <= since for at in heard):
         return Waiting(FIRST, (first, of))
-    if late := sum(not chains.fresh(frames[leg.key], now) for leg in legs):
+    moment = max(now, *heard)  # a frame can come after this second's work began: it is no old one
+    if late := sum(not chains.fresh(frames[leg.key], moment) for leg in legs):
         return Waiting(LATE, (late, of))
-    made = chains.chain_of(window.symbol, legs, frames, spot, now)
+    made = chains.chain_of(window.symbol, legs, frames, spot, moment)
     strikes = made.strikes if made.__class__ is options.Chain else ()
     used = tuple(s.strike for s in strikes if s.ce_oi is not None and s.pe_oi is not None)
     empty = Waiting(EMPTY, (window.strikes - len(used), window.strikes))

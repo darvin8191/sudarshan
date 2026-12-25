@@ -27,12 +27,15 @@
  * the form opening with its kind in sight, each choice's fields, Save sending its params and its
  * candle, and the same checks.
  *
- * M8.14 (an alert on a list): its six kinds with their fields at both sizes, the rows it says are
+ * M8.14 (an alert on a list): its eight kinds with their fields at both sizes, the rows it says are
  * left out, Save sending the group, and the service's own answer after it.
  */
 import { expect, type Locator, type Page, test } from '@playwright/test'
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'the phone specs run on Chromium only')
+
+// The app's first draw takes ten seconds and more on a busy machine, and the list form has eight kinds.
+test.describe.configure({ timeout: 120_000 })
 
 const NOW = Date.parse('2026-11-23T10:00:00+05:30')
 const WS_PATH = '/__sd_market'
@@ -372,7 +375,8 @@ async function formChecks(page: Page) {
 
 /** What just opened, past the half second in which a sheet takes no tap (`openGuard.ts`). */
 async function settled(page: Page, opened: Locator) {
-  await expect(opened).toBeVisible()
+  // The first draw after a page load takes longer than 5 s on a machine that other tests share.
+  await expect(opened).toBeVisible({ timeout: 30_000 })
   await page.clock.runFor(600)
   await expect(page.locator('[data-settling]')).toHaveCount(0)
 }
@@ -912,7 +916,16 @@ for (const screen of [
       await settled(page, form.getByRole('heading', { name: 'Alert on a list' }))
       await expect(form.getByText('Every symbol of Swing (24)')).toBeVisible()
       const kinds = form.getByRole('group', { name: 'Alert when' })
-      const names = ['% move', 'Day high/low', 'VWAP', 'Volume', 'Open interest', 'Previous day']
+      const names = [
+        '% move',
+        'Day high/low',
+        'VWAP',
+        'Volume',
+        'Open interest',
+        'IV',
+        'Delta',
+        'Previous day',
+      ]
       await expect(kinds.getByRole('button')).toHaveText(names)
       for (const name of [...names.slice(1), 'Open interest']) {
         const kind = kinds.getByRole('button', { name })

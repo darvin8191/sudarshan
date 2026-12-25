@@ -121,7 +121,7 @@ class ChainWatch:
 
         frame = frames.get(self._keys[symbol]) or {}
         spot, made, heard = paise(frame.get("ltp")), frame.get("ltt"), frame.get("ts_recv")
-        if spot is None or made is None or made < opens or not 0 <= now - (heard or 0) <= FRESH_MS:
+        if spot is None or made is None or made < opens or now - (heard or 0) > FRESH_MS:
             return NO_INDEX
         window = self._windows.get(symbol)
         if window is None or strikes.outgrown(window, spot):
@@ -177,6 +177,9 @@ class ChainWatch:
         try:
             rows = await asyncio.to_thread(read)
         except MasterUnavailable:
+            rows = ()
+        except Exception:  # one index's read, tried again as the others are, never once a second
+            log.exception("%s's options could not be read", symbol)
             rows = ()
         finally:
             self._reading.discard(symbol)

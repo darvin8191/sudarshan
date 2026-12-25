@@ -1024,6 +1024,11 @@ Each new kind is one small module on each side, so two can be built without touc
    with one line in `kinds.ts`, and its fields in a component with one line in `KindFields.tsx`. The
    type check fails until all are there.
 
+A kind that only some instruments have says so itself: `Kind.refuses(symbol, segment)` answers why
+an alert cannot be set there, in the owner's words, and None where it can (`pcr`, `max_pain` and
+`vix_rank` do). The service refuses it on every way in; on the phone the part's `off` gives the same
+words, and `rare: true` keeps the kind out of the row of choices for every other instrument.
+
 A release that does not know a kind skips its rows and leaves them as they are, so a rollback is
 safe.
 

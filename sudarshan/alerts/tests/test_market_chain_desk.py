@@ -313,6 +313,8 @@ def test_a_contract_list_that_cannot_be_read_is_said_and_read_again(
             reads.append((underlying, exchange))
             if len(reads) == 1:
                 raise days.MasterUnavailable("downloading")
+            if len(reads) == 2:
+                raise ValueError("a row that cannot be read")
             return days.option_rows(path, underlying, exchange)
 
         monkeypatch.setattr("sudarshan.alerts.market.runtime.option_rows", rows)
@@ -324,7 +326,7 @@ def test_a_contract_list_that_cannot_be_read_is_said_and_read_again(
             await index_at(feed, 26_000)
             await wait_until(lambda: "contract list" in line(office, rt))
             await followed(feed, options(25_500, 26_500))
-            assert set(reads) == {("NIFTY", "NFO")}
+            assert reads == [("NIFTY", "NFO")] * 3  # each failure waited out, never once a second
             await closed(rt, task)
 
     run(scenario)

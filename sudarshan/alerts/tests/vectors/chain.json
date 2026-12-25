@@ -26,6 +26,7 @@
     { "name": "an option not heard yet", "oi": { "26000": [300, 600], "26100": [300, 100] }, "absent": 1, "code": "chain_first", "detail": [1, 4] },
     { "name": "one that has sent nothing for two minutes: no sum without it", "oi": { "26000": [300, 600], "26100": [300, 100] }, "ages": [0, 1, 120.001, 5], "code": "chain_late", "detail": [1, 4] },
     { "name": "two minutes to the millisecond still counts", "oi": { "26000": [300, 600], "26100": [300, 100] }, "ages": [0, 1, 120, 5], "pcr_exact": 1166666, "pain": 26000, "left": 0 },
+    { "name": "one that came after this second's work began", "oi": { "26000": [300, 600], "26100": [300, 100] }, "ages": [0, 1, -0.02, 5], "pcr_exact": 1166666, "pain": 26000, "left": 0 },
     { "name": "since the feed paused each must have sent again", "oi": { "26000": [300, 600], "26100": [300, 100] }, "ages": [0, 1, 40, 5], "paused_ago": 30, "code": "chain_first", "detail": [1, 4] }
   ],
   "pcr": [

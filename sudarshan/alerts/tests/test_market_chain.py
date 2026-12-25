@@ -4,6 +4,7 @@ alert through a day (tests/vectors/chain.json). The service's side is test_marke
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import date, datetime, timedelta
 from fractions import Fraction
@@ -14,6 +15,7 @@ import pytest
 from sudarshan.alerts.market import chain, sessions, spec, strikes
 from sudarshan.alerts.market.book import Book
 from sudarshan.alerts.market.chain import Reading, Seen
+from sudarshan.alerts.market.chains import ChainWatch
 from sudarshan.alerts.market.clock import Feed, Market, Pause
 from sudarshan.alerts.market.kindbase import Waiting
 from sudarshan.alerts.market.store import MarketStore
@@ -64,7 +66,12 @@ def test_a_typed_level_is_stored_with_two_decimals_or_refused(typed, stored):
 @pytest.mark.parametrize(("symbol", "exchange", "offered"), VECTORS["offered"])
 def test_only_an_index_whose_chain_the_app_offers(symbol, exchange, offered):
     segment = spec.EXCHANGES[exchange]
-    on = {"symbol": symbol, "exchange": exchange, "instrument_key": f"{segment}|1", "tick_size": 0.05}
+    on = {
+        "symbol": symbol,
+        "exchange": exchange,
+        "instrument_key": f"{segment}|1",
+        "tick_size": 0.05,
+    }
     for kind in ("pcr", "max_pain"):
         if offered:
             assert spec.check(fields(kind, **on), 1)["kind"] == kind
@@ -138,6 +145,22 @@ def test_the_figures_of_one_moment(case):
     assert (got.of - len(got.used), got.of) == (case["left"], len(listed))
     assert (got.at, got.expiry, got.low, got.high) == (
         now, 20261229, listed[0] * 100, listed[-1] * 100)  # fmt: skip
+
+
+def test_ticks_that_come_while_the_second_is_worked_on_are_no_old_ones():
+    """The clock job reads the time, then lets the frames waiting be judged: the newest frames are a
+    few milliseconds ahead of that time, the index's and the options' alike."""
+    watch = ChainWatch(lambda symbol: rows(25_000, 27_000, 50), asyncio.run)
+    watch.put(alert_of("pcr"))
+    now, ahead = moment("10:00:00"), moment("10:00:00") + 20
+    found = sessions.sessions_of(DAY, trading_day=True)
+    frames = {KEY: {"ltp": 26_000.0, "ltt": now, "ts_recv": ahead}}
+    watch.step(now, found, frames, 0)  # reads the contract list
+    watch.step(now, found, frames, 0)
+    assert watch.table["NIFTY"] == Waiting(chain.FIRST, (42, 42)) and len(watch.legs) == 42
+    frames |= {key: {"ts_recv": ahead, "oi": 1000, "ltp": 5.0} for key in watch.legs}
+    watch.step(now, found, frames, 0)
+    assert watch.table["NIFTY"].pcr == chain.SCALE
 
 
 # ---- an alert through a day ------------------------------------------------------------------------

@@ -303,7 +303,10 @@ def test_a_share_is_judged_at_the_closing_auctions_price_too():
     out = desk.book.on_tick({"key": "NSE_EQ|INE001", "ltp": 801.5, "ltt": at, "ltq": 9,
                              "ts_recv": at, "vtt": 5000}, at, desk.market(at))  # fmt: skip
     detail = words.describe(desk.alert, out.outcomes[0].fire, DAY)[1]
-    assert detail == "a profit of ₹150.00, your level is ₹100.00 · long 100 (MIS), closing auction price ₹801.50"
+    assert (
+        detail
+        == "a profit of ₹150.00, your level is ₹100.00 · long 100 (MIS), closing auction price ₹801.50"
+    )
 
 
 # ---- the card's words ------------------------------------------------------------------------------
