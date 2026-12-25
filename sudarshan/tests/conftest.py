@@ -12,6 +12,8 @@ import tempfile
 
 import dotenv
 
+from sudarshan.tests.fresh_pacer import upstox_unspent  # noqa: F401 (every test's own)
+
 _TMP = tempfile.mkdtemp(prefix="sudarshan-shared-tests-")
 _TEMP_ROOT = tempfile.gettempdir()
 
