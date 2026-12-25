@@ -235,6 +235,18 @@ describe('IV and delta', () => {
     expect(kind(sheet, 'Open interest')).toBeEnabled()
   })
 
+  it('keeps saying why IV is off once another kind is picked', async () => {
+    const user = userEvent.setup()
+    const { sheet } = renderForm(
+      { prefill: CALL },
+      { iv: { ready: false, reason: IV_WAITS, unit: null } }
+    )
+
+    await user.click(kind(sheet, 'Open interest'))
+    expect(kind(sheet, 'IV')).toBeDisabled()
+    expect(within(sheet).getByText(IV_WAITS)).toBeInTheDocument()
+  })
+
   it('greys the IV kind before any instrument is picked too', () => {
     const { sheet } = renderForm({}, { iv: { ready: false, reason: IV_WAITS, unit: null } })
 

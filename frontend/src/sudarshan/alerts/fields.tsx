@@ -53,6 +53,13 @@ const ONE_ROW = cn(
 const ONE_ROW_CHOICE = '@max-[26rem]:shrink-0 @max-[26rem]:grow-0'
 /** The width of that fade, in px: a choice under it does not count as in sight. */
 const FADE = 24
+/** More reasons than this take half a small screen (an index has four). */
+const FEW_REASONS = 2
+
+/** Why these choices are off, each reason once. */
+function whyOff(options: Array<{ off?: string }>): string[] {
+  return [...new Set(options.flatMap(({ off }) => off ?? []))]
+}
 
 /** A row of choices: one pressed; one that cannot be had is off, and says why under the row. */
 export function Choices<T extends string | number>({
@@ -71,11 +78,14 @@ export function Choices<T extends string | number>({
   error?: ReactNode
   /** In one row that scrolls sideways on a narrow form (`ONE_ROW`). */
   oneRow?: boolean
-  /** The choice is made: why the others are off is not said any more, only why this one is. */
+  /** The choice is made: more than a few reasons give its fields their room, but its own stays. */
   picked?: boolean
 }) {
-  const asked = picked ? options.filter((option) => option.value === value) : options
-  const reasons = [...new Set(asked.map((option) => option.off).filter(Boolean))]
+  const all = whyOff(options)
+  const reasons =
+    picked && all.length > FEW_REASONS
+      ? whyOff(options.filter((each) => each.value === value))
+      : all
   // In one row, the pressed choice is brought into sight: an edit of a kind far along the row
   // opened with nothing pressed on the screen.
   const row = useRef<HTMLDivElement>(null)
