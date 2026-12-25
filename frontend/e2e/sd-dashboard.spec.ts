@@ -967,6 +967,7 @@ for (const screen of [
         'Stop',
         'Target',
         'Exit part',
+        'Alert on profit or loss',
         `Open the chart for ${POSITION} on NFO`,
       ])
       await expect(sheet(page).getByRole('link', { name: /^Open the chart/ })).toHaveAttribute(

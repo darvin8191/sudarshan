@@ -247,7 +247,8 @@ def test_the_loop_has_its_turn_between_the_runs_due_at_one_close(opened, monkeyp
     """Every screen due at one candle close was judged and recorded in one stretch of the
     service's loop: with ten screens the readiness run measured stalls of 0.3 to 0.9 s at each
     5-minute close, during which no frame was taken and no op answered. The loop now has its turn
-    after each run, so the longest stall is one run's, not the sum."""
+    after each run, so the longest stall is a run's or two, not the sum. Told by the order of
+    things and not by a clock: a machine that pauses in one run says nothing about the loop."""
     import time
 
     from sudarshan.screener import runs as runs_module
@@ -258,40 +259,32 @@ def test_the_loop_has_its_turn_between_the_runs_due_at_one_close(opened, monkeyp
     source = FakeSource({"NSE_EQ|A": 12000, "NSE_EQ|B": 9000})
     made = runner.Runner(opened, source, lambda: ms(DAY, "10:15:05"), Calendar())
     real = runs_module.record
+    order: list[str] = []
 
     def slow(*args, **kwargs):
-        time.sleep(0.05)  # a run with many members to record
+        order.append("run")
+        time.sleep(0.02)  # a run with many members to record: what else waits is due after it
         return real(*args, **kwargs)
 
     monkeypatch.setattr(runs_module, "record", slow)
 
     async def main():
-        gaps: list[float] = []
-        last = [time.perf_counter()]
-
         async def tick():
             while True:
                 await asyncio.sleep(0.005)
-                now = time.perf_counter()
-                gaps.append(now - last[0])
-                last[0] = now
+                order.append("turn")
 
         ticker = asyncio.create_task(tick())
         try:
             await asyncio.sleep(0.02)
-            gaps.clear()
-            began = last[0] = time.perf_counter()
-            count = await made.tick()
-            gaps.append(time.perf_counter() - last[0])
-            return count, gaps, time.perf_counter() - began
+            order.clear()
+            return await made.tick()
         finally:
             await cancel_and_wait(ticker)
 
-    count, gaps, whole = asyncio.run(main())
+    count = asyncio.run(main())
     assert count == 12, "each screen: the candle closed when it was made, and the 10:15 one"
-    # the old stretch was the whole tick (twelve runs); now no stall is longer than a few runs,
-    # whatever the box's load
-    assert max(gaps) < whole / 3, (
-        f"the loop stood still for {max(gaps) * 1000:.0f} ms of the {whole * 1000:.0f} ms "
-        "twelve runs took"
-    )
+    assert order.count("run") == 12
+    stretches = [len(part.split()) for part in " ".join(order).split("turn")]
+    # the old stretch was all twelve; what is due gets its turn one or two runs later
+    assert max(stretches) <= 3, f"runs on end without a turn of the loop: {stretches}"

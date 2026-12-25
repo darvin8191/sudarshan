@@ -426,6 +426,7 @@ for (const screen of [
           quantity: 65,
           price: 87.1,
           trigger_price: 88.05,
+          expected_mode: 'live', // the mode on the screen that sent it (D22)
         },
       ])
       // Back on the position's own sheet.
