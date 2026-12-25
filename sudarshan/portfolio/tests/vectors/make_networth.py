@@ -273,7 +273,12 @@ VALUES = [
      "quotes": {"9": {"kind": "manual", "prices": []}}, "expect": [[d, 50_000_000] for d in D]},
 ]  # fmt: skip
 
+
+def build() -> dict:
+    """The file name and contents of every vector file this generator writes."""
+    return {"networth.json": {"figures": FIGURES, "cash": CASH, "lines": LINES, "values": VALUES,
+                              "held": HELD}}  # fmt: skip
+
+
 if __name__ == "__main__":
-    write_all({"networth.json": {"figures": FIGURES, "cash": CASH, "lines": LINES, "values": VALUES,
-                                 "held": HELD}},
-              Path(__file__).parent)  # fmt: skip
+    write_all(build(), Path(__file__).parent)

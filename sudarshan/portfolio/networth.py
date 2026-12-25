@@ -36,7 +36,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping
 from typing import Any, NamedTuple
 
 from . import serialize, sharing, upstox_risk
-from .core import history, networth, words
+from .core import freshness, history, networth, words
 from .core.days import add_days, day_of_instant, is_weekday
 from .core.filters import Filters
 from .core.kinds import HOLDING_KINDS, UPSTOX_HISTORY_DAYS
@@ -114,6 +114,7 @@ def _holding_row(row: Mapping[str, Any], asset: Mapping[str, Any] | None, ident:
     """One Upstox holding as ``NetWorthRow`` (types.ts): the value and the Today of the Holdings
     view, whose previous close is Upstox's own."""
     qty = held_qty_u(row)
+    fresh = freshness.Freshness(freshness.FRESH, None)
     ref = {"id": ident, "kind": "listed", "name": row["name"], "exchange": row["exchange"],
            "symbol": row["symbol"], "isin": row.get("isin"), "tags": [],
            "asset_class": (asset or {}).get("asset_class") or "other",
@@ -123,7 +124,7 @@ def _holding_row(row: Mapping[str, Any], asset: Mapping[str, Any] | None, ident:
         "known_class": asset is not None,
         "price": {"price_u": row["last_price_u"], "prev_close_u": row["close_price_u"],
                   "day": today, "at": read_at, "source": "quote", "basis": "last", "late": False},
-        "fresh": {"state": "fresh", "words": None},
+        "fresh": fresh.as_dict(),
         "today_mode": "ok",
         "cas": row.get("cas", False), "auction_from": row.get("auction_from"),
         "auction_until": row.get("auction_until"), "auction_close": row.get("auction_close"),
