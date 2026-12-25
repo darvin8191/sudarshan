@@ -464,5 +464,37 @@
  "/historify/api/schedules": {
   "status": "success",
   "data": []
+ },
+ "/chartink/api/strategies": {
+  "strategies": []
+ },
+ "/api/config/host": {
+  "host_server": "https://trader.example",
+  "is_localhost": false
+ },
+ "/pnltracker/api/pnl": {
+  "status": "success",
+  "data": {
+   "current_mtm": 0,
+   "max_mtm": 0,
+   "max_mtm_time": "",
+   "min_mtm": 0,
+   "min_mtm_time": "",
+   "max_drawdown": 0,
+   "pnl_series": [],
+   "drawdown_series": []
+  }
+ },
+ "/api/v1/portfolio/benchmarks": {
+  "status": "success",
+  "data": []
+ },
+ "/search/api/underlyings": {
+  "status": "success",
+  "underlyings": []
+ },
+ "/search/api/expiries": {
+  "status": "success",
+  "expiries": []
  }
 }

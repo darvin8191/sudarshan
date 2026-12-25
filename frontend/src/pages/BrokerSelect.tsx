@@ -29,6 +29,7 @@ import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
 import { useBrokerStore } from '@/stores/brokerStore'
 import { BrandLockup } from '@/sudarshan/BrandLockup' // SUDARSHAN rule 2
+import { BrokersNotRead } from '@/sudarshan/BrokersNotRead'
 
 /** Page controls: 44 on touch widths, 36 on tablets, 32 from 1280. */
 // SUDARSHAN (v0.19.0 phone review L1): 48 dp on a phone, as every control here is (rules file).
@@ -294,16 +295,13 @@ export default function BrokerSelect() {
           </div>
         </div>
 
-        {(pageError || list.error) && (
+        {pageError && (
           <Alert variant="destructive">
-            <AlertDescription>
-              {pageError ??
-                (list.error instanceof Error
-                  ? list.error.message
-                  : 'Could not load your brokers. Try again.')}
-            </AlertDescription>
+            <AlertDescription>{pageError}</AlertDescription>
           </Alert>
         )}
+        {/* SUDARSHAN M1.11: with Try again; a failed read left no way to log in from here. */}
+        {list.error && <BrokersNotRead error={list.error} onRetry={list.refetch} />}
 
         <div className="relative w-full md:max-w-sm">
           <Search

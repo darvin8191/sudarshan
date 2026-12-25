@@ -534,6 +534,7 @@ export default function RemoteMcp() {
               </p>
             </div>
             <Switch
+              aria-label="Remote MCP enabled"
               checked={pendingSettings.http_enabled}
               onCheckedChange={(v) => setPendingSettings({ ...pendingSettings, http_enabled: v })}
               className="mt-0.5"
@@ -553,6 +554,7 @@ export default function RemoteMcp() {
               </p>
             </div>
             <Switch
+              aria-label="Auto-approve hosted clients"
               checked={!pendingSettings.require_approval}
               onCheckedChange={(v) =>
                 setPendingSettings({ ...pendingSettings, require_approval: !v })
@@ -573,6 +575,7 @@ export default function RemoteMcp() {
               </p>
             </div>
             <Switch
+              aria-label="Allow order placement"
               checked={pendingSettings.write_scope_enabled}
               onCheckedChange={(v) =>
                 setPendingSettings({ ...pendingSettings, write_scope_enabled: v })
@@ -632,7 +635,12 @@ export default function RemoteMcp() {
     )
 
   return (
-    <AdminPage title="Remote MCP" aria-busy={loading || undefined} inert={loading || undefined}>
+    <AdminPage
+      title="Remote MCP"
+      data-thumb-areas
+      aria-busy={loading || undefined}
+      inert={loading || undefined}
+    >
       <AdminBand
         back={<BackToAdmin />}
         actions={

@@ -827,11 +827,25 @@ html[data-cvd='1'] {
   /* The Agent's settings and automations: their small buttons (Try again and Retry among them) are
      28 px high, their search box 32, their tabs 36. */
   [data-agent-page] [data-slot='button'][data-size='sm'],
+  [data-agent-page] [data-slot='button']:not([data-size]),
   [data-agent-page] [data-slot='input'] {
     min-height: 3rem;
   }
   [data-agent-page] [data-slot='tabs-list'] {
     height: 3.0625rem;
+  }
+  /* Pages whose switches and boxes stood 16 px high with no area around them. */
+  [data-thumb-areas] :is([role='switch'], [role='checkbox']) {
+    position: relative;
+  }
+  [data-thumb-areas] :is([role='switch'], [role='checkbox'])::after {
+    content: '';
+    position: absolute;
+    inset: -1.0625rem;
+  }
+  /* A switch is wider, and often stands at the page's right edge: no area past it. */
+  [data-thumb-areas] [role='switch']::after {
+    inset-inline: -0.6875rem;
   }
   /* The hidden areas count from inside the control's 1 px edge. */
   .max-md\:after\:-inset-3\.5::after {

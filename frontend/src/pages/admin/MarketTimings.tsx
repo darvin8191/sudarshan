@@ -386,7 +386,7 @@ export default function MarketTimingsPage() {
                   setCheckDate(e.target.value)
                   setCheckTimings(null)
                 }}
-                className="h-11 flex-1 font-mono md:h-8"
+                className="h-11 flex-1 font-mono max-sm:flex-none md:h-8"
               />
               <Button
                 variant="secondary"

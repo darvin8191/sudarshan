@@ -101,7 +101,7 @@ for (const screen of [
       if (screen.larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
     })
 
-    for (const { path, says, press } of [
+    for (const { path, says, press, below } of [
       {
         path: '/strategy',
         says: 'Your strategies could not be read just now. This page reads them again by itself every half minute.',
@@ -135,7 +135,16 @@ for (const screen of [
       { path: '/python', says: /^Your Python strategies could not be read/, press: 'Try again' },
       { path: '/admin/remote-mcp', says: /^Whether Remote MCP is on could not be read/, press: 'Try again' },
       { path: '/logs/security', says: /^Who is banned and what was tried could not be read/, press: 'Try again' },
-    ] as { path: string; says: string | RegExp; press?: string }[]) {
+      // Below the note that this address (127.0.0.1) cannot be reached from outside.
+      { path: '/chartink', says: /^Your Chartink strategies could not be read/, press: 'Try again', below: true },
+      { path: '/telegram/config', says: /^The bot's settings could not be read/, press: 'Try again' },
+      { path: '/profile', says: /^Your account's details and mail settings could not be read/, press: 'Try again' },
+      { path: '/pnl-tracker', says: /^The day's P&L could not be read/, press: 'Try again' },
+      { path: '/strategybuilder', says: /^Expiry dates could not be read/, press: 'Try again' },
+      // Where the owner logs in by hand when the morning's auto-login has failed.
+      { path: '/broker', says: /^Your brokers could not be read/, press: 'Try again' },
+      { path: '/broker/config', says: /^Your brokers could not be read/, press: 'Try again' },
+    ] as { path: string; says: string | RegExp; press?: string; below?: boolean }[]) {
       test(`OpenAlgo's ${path} says so in a trader's words`, async ({ page }, info) => {
         await serve(page)
         await page.goto(path)
@@ -156,7 +165,7 @@ for (const screen of [
             const { left, width, bottom } = button.getBoundingClientRect()
             return button.contains(document.elementFromPoint(left + width / 2, bottom - 4))
           })
-          if (press === 'Try again') expect(seen, 'Try again is in sight').toBe(true)
+          if (press === 'Try again' && !below) expect(seen, 'Try again is in sight').toBe(true)
         }
         expect(await sideways(page), 'sideways scroll').toBeLessThanOrEqual(0)
         await page.screenshot({ path: info.outputPath('page.png') })

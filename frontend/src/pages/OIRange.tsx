@@ -592,7 +592,7 @@ export default function OIRange() {
       </ToolControlBand>
 
       {/* Strike range controls */}
-      <div className="border-line bg-surface grid grid-cols-2 items-end gap-x-3 gap-y-3 border-b px-3 py-2 [--tw-border-style:var(--rule-style)] md:flex md:flex-wrap md:items-center md:gap-x-6 md:gap-y-2 xl:px-4">
+      <div className="border-line bg-surface grid grid-cols-2 items-end gap-x-3 gap-y-3 border-b px-3 py-2 max-[22rem]:grid-cols-1 [--tw-border-style:var(--rule-style)] md:flex md:flex-wrap md:items-center md:gap-x-6 md:gap-y-2 xl:px-4">
         {/* Min strike */}
         <div className="flex min-w-0 flex-col gap-1 md:flex-row md:items-center md:gap-2">
           <span className={RANGE_LABEL}>Min Strike</span>
@@ -668,7 +668,7 @@ export default function OIRange() {
         </div>
 
         {/* Strikes above/below ATM quick selectors */}
-        <div className="col-span-2 flex min-w-0 flex-col gap-1 md:flex-row md:items-center md:gap-2">
+        <div className="col-span-2 flex min-w-0 flex-col gap-1 max-[22rem]:col-span-1 md:flex-row md:items-center md:gap-2">
           <span className={RANGE_LABEL}>Strikes above & below ATM</span>
           <div className="flex flex-wrap items-center gap-1.5">
             {AROUND_OPTIONS.map((n) => (

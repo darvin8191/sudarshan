@@ -925,7 +925,7 @@ export default function SecurityDashboard() {
     )
 
   return (
-    <div data-page-flush className="flex min-w-0 flex-col">
+    <div data-page-flush data-thumb-areas className="flex min-w-0 flex-col">
       <PageBand
         heading="Security Dashboard"
         description="Monitor and manage IP bans, suspicious activity, and security settings"
@@ -935,7 +935,7 @@ export default function SecurityDashboard() {
       {/* Until the first answer the page shows its frame with nothing it can act on. */}
       <fieldset disabled={isLoading} aria-busy={isLoading} className="m-0 min-w-0 border-0 p-0">
         <Tabs defaultValue="threats" className="gap-0">
-          <TabsList className="h-10 w-full px-0.5 max-md:h-11 xl:px-1">
+          <TabsList className="h-10 w-full px-0.5 max-md:h-11 max-[22rem]:*:px-1.5 xl:px-1">
             <TabsTrigger value="threats" className="flex-none">
               Threats
             </TabsTrigger>

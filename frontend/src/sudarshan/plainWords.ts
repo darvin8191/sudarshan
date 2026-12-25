@@ -113,7 +113,7 @@ const SAID: ReadonlyMap<string, string> = new Map([
 ])
 
 /** "Failed to fetch GEX data" and its kin: what the tools say of a read that did not come. */
-const UNREAD = /^Failed to (?:fetch|load|get) ([\w&' -]{2,40})\.?$/
+const UNREAD = /^Failed to (?:fetch|load|get) ([\w&' -]{2,40})\.?(?: Please try again\.)?$/
 const NOT_WORKED_OUT = /^Failed to calculate ([\w&' -]{2,40})\.?$/
 /** The option chain's own status line. */
 const STATUS_LINE = /^HTTP error! status: (\d{3})$/

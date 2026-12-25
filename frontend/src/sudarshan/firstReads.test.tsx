@@ -176,6 +176,19 @@ const PAGES: [string, Page, RegExp, RegExp][] = [
     /could not be found\. Please generate a new one/,
   ],
   [
+    'Chartink',
+    () => import('@/pages/chartink/ChartinkIndex'),
+    /^Your Chartink strategies could not be read/,
+    /No Chartink Strategies/,
+  ],
+  // Its form stood on OpenAlgo's own defaults, and Save would have kept them.
+  [
+    'Bot Configuration',
+    () => import('@/pages/telegram/TelegramConfig'),
+    /^The bot's settings could not be read/,
+    /Broadcast Messages/,
+  ],
+  [
     'Historify',
     () => import('@/pages/Historify'),
     /^The download list could not be read/,

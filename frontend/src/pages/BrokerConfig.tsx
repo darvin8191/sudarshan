@@ -50,6 +50,7 @@ import { draftName, type KeyDrafts, partsProblem, typedKey } from '@/lib/brokerK
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
 import { useBrokerStore } from '@/stores/brokerStore'
+import { BrokersNotRead } from '@/sudarshan/BrokersNotRead'
 import { inOurName } from '@/sudarshan/brand'
 import { useOpenGuard } from '@/sudarshan/watchlist/openGuard'
 
@@ -403,16 +404,10 @@ export default function BrokerConfig() {
                 </p>
               </div>
 
+              {/* SUDARSHAN M1.11: with Try again. */}
               {list.error &&
                 !(list.error instanceof BrokerConfigError && list.error.status === 401) && (
-                  <Alert variant="destructive">
-                    <CircleAlert />
-                    <AlertDescription>
-                      {list.error instanceof Error
-                        ? list.error.message
-                        : 'Could not load your brokers. Try again.'}
-                    </AlertDescription>
-                  </Alert>
+                  <BrokersNotRead error={list.error} onRetry={list.refetch} />
                 )}
             </div>
           }

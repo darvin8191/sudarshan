@@ -343,7 +343,7 @@ export default function ApiKey() {
                   <Button
                     variant="ghost"
                     className={cn(
-                      'h-10 rounded-sm md:h-8',
+                      'h-12 rounded-sm md:h-8',
                       orderMode === 'auto' &&
                         'border-line bg-surface text-foreground hover:bg-surface'
                     )}
@@ -356,7 +356,7 @@ export default function ApiKey() {
                   <Button
                     variant="ghost"
                     className={cn(
-                      'h-10 rounded-sm md:h-8',
+                      'h-12 rounded-sm md:h-8',
                       orderMode === 'semi_auto' &&
                         'border-line bg-surface text-foreground hover:bg-surface'
                     )}

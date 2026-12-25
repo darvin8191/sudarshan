@@ -288,6 +288,12 @@ describe('a failed request, through the real clients', () => {
   })
 })
 
+it('words a failed read the same when upstream added "Please try again" to it', () => {
+  expect(plainWords('Failed to load PnL data. Please try again.')).toBe(
+    'PnL data could not be read just now. Try again in a moment.'
+  )
+})
+
 describe('a sentence and what to do next', () => {
   it('has one full stop between the two, whether the sentence brought its own or not', () => {
     expect(andNext('Could not read the skills')).toBe('Could not read the skills. Try again.')

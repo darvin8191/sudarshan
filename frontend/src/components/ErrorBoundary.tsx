@@ -76,22 +76,35 @@ export class ErrorBoundary extends Component<Props, State> {
     return (
       <div className="min-h-screen flex items-center justify-center p-6 bg-background">
         <div className="max-w-md w-full text-center space-y-4">
-          <h1 className="text-xl font-semibold">Something went wrong</h1>
-          <p className="text-sm text-muted-foreground break-words">{this.state.message}</p>
-          <p className="text-xs text-muted-foreground">
-            The error has been logged. You can reload the page or visit{' '}
-            <a className="underline" href="/admin/diagnostics">
-              Diagnostics
-            </a>{' '}
-            to view recent errors.
+          {/* SUDARSHAN M1.11: the program's own words for the fault are in the log (below), not on
+              the page: "Cannot read properties of undefined" tells a trader nothing. */}
+          <h1 className="text-xl font-semibold">This page could not be shown</h1>
+          <p className="text-sm text-muted-foreground">
+            Reload it. If you had just sent an order, look at Orders before you send it again. If
+            this comes back, the cause is kept under Diagnostics.
           </p>
-          <button
-            type="button"
-            onClick={this.handleReload}
-            className="inline-flex items-center justify-center rounded-md text-sm font-medium h-9 px-4 bg-primary text-primary-foreground hover:bg-primary/90"
-          >
-            Reload
-          </button>
+          <div className="flex flex-wrap justify-center gap-3">
+            <button
+              type="button"
+              onClick={this.handleReload}
+              className="inline-flex items-center justify-center rounded-md text-sm font-medium h-12 px-6 bg-primary text-primary-foreground hover:bg-primary/90"
+            >
+              Reload
+            </button>
+            {[
+              ['/orderbook', 'Orders'],
+              ['/dashboard', 'Dashboard'],
+              ['/admin/diagnostics', 'Diagnostics'],
+            ].map(([href, name]) => (
+              <a
+                key={href}
+                className="inline-flex h-12 items-center rounded-md px-3 text-sm underline"
+                href={href}
+              >
+                {name}
+              </a>
+            ))}
+          </div>
         </div>
       </div>
     )

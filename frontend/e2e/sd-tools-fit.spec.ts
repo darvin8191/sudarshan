@@ -1,12 +1,15 @@
 /**
- * Sector Rotation and Strike Profile on the phone, with figures (M11.5, M1.11), in a real browser:
- * at 360 x 800, and at 320 x 640 with Larger text, the page does not scroll sideways, every
- * control is a 48 dp target that stands on the screen from edge to edge, and a sector's day count
- * stays on one line. Every value is synthetic, and nothing reaches a server.
+ * OpenAlgo's pages on the phone (M11.5, M1.11), in a real browser, at 360 x 800 and at 320 x 640
+ * with Larger text. Sector Rotation and Strike Profile with figures: the page does not scroll
+ * sideways, every control is a 48 dp target that stands on the screen from edge to edge, and a
+ * sector's day count stays on one line. Seven more with nothing in them: no sideways scroll, a
+ * switch or a box has a name and 48 dp around it, and what they cut can be read. Every value is
+ * synthetic, and nothing reaches a server.
  *
  *   npx playwright test -c playwright.sd.config.ts e2e/sd-tools-fit.spec.ts
  */
 import { expect, type Page, test } from '@playwright/test'
+import EMPTY from '../src/test/emptyAnswers.json' with { type: 'json' }
 import { notHere, watchUnrouted } from './sd-routes'
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'the phone specs run on Chromium only')
@@ -211,5 +214,79 @@ for (const screen of [
           for (const day of await days.all())
             expect((await day.boundingBox())?.height, 'on one line').toBeLessThan(screen.larger ? 27 : 24)
         }
+      })
+  })
+
+/** OpenAlgo with nothing in it: the answer of the longest address a request begins with. */
+async function serveEmpty(page: Page) {
+  await page.route(
+    (url) => !/\.\w+$/.test(url.pathname) && !url.pathname.startsWith('/@'),
+    (route) => {
+      const request = route.request()
+      if (request.resourceType() === 'document') return route.fallback()
+      const { pathname } = new URL(request.url())
+      if (pathname.startsWith('/socket.io')) return route.abort()
+      const [, answer] =
+        Object.entries({ ...EMPTY, ...FRAME })
+          .filter(([each]) => pathname === each || pathname.startsWith(each))
+          .sort(([a], [b]) => b.length - a.length)[0] ?? []
+      return route.fulfill(answer === undefined ? notHere() : json(answer))
+    }
+  )
+}
+
+for (const screen of [
+  { name: '360 x 800', width: 360, height: 800, larger: false },
+  { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true },
+])
+  test.describe(`a page with nothing in it, ${screen.name}`, () => {
+    test.use({
+      viewport: { width: screen.width, height: screen.height },
+      deviceScaleFactor: 2,
+      hasTouch: true,
+      isMobile: true,
+    })
+    for (const [path, ready, whole] of [
+      ['/logs/security', 'No banned IPs', '[role=tab]'],
+      ['/logs/traffic', 'No traffic logs found', 'span:text-is("Total Requests")'],
+      ['/admin/diagnostics', 'No errors recorded', 'button:has-text("Download")'],
+      ['/admin/remote-mcp', 'Remote MCP enabled', ''],
+      ['/historify', 'No symbols in the download list', ''],
+      ['/portfolio-backtester', 'Portfolio Holdings', 'input[value="NIFTYBEES"]'],
+      ['/oirange', 'Min Strike', 'input[type=number]'],
+    ])
+      test(`${path} fits`, async ({ page }, info) => {
+        if (screen.larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+        await serveEmpty(page)
+        await page.goto(path)
+        await expect(page.getByText(ready, { exact: false }).first()).toBeAttached({ timeout: 20_000 })
+        await info.attach('page', { body: await page.screenshot(), contentType: 'image/png' })
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
+          'sideways scroll'
+        ).toBeLessThanOrEqual(0)
+        const boxes = await page.locator('[role=switch]:visible, [role=checkbox]:visible').evaluateAll((all) =>
+          all.map((el) => {
+            const box = el.getBoundingClientRect()
+            const area = getComputedStyle(el, '::after')
+            const grown = area.content === 'none' ? 0 : -Number.parseFloat(area.top) - Number.parseFloat(area.bottom)
+            const named = el.getAttribute('aria-label') || (el as HTMLButtonElement).labels?.[0]?.textContent
+            return { name: named || 'no name', high: Math.round(box.height + grown) }
+          })
+        )
+        expect(boxes.filter(({ name, high }) => name === 'no name' || high < 48)).toEqual([])
+        // Nothing of these is cut: a tab, a label, a button on the edge, a name of nine letters.
+        if (whole)
+          expect(
+            await page.locator(whole).evaluateAll((all) =>
+              all
+                .filter((el) => {
+                  const { left, right, width } = el.getBoundingClientRect()
+                  const narrow = el instanceof HTMLInputElement && width < 60
+                  return el.scrollWidth > el.clientWidth + 1 || left < 0 || right > innerWidth + 1 || narrow
+                })
+                .map((el) => el.textContent || (el as HTMLInputElement).value || el.tagName)
+            )
+          ).toEqual([])
       })
   })

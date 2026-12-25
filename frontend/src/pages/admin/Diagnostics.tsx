@@ -58,6 +58,9 @@ function levelVariant(level: string | undefined) {
   return level === 'CRITICAL' || level === 'ERROR' ? 'loss' : 'secondary'
 }
 
+/** SUDARSHAN M1.11: three buttons in a row on a phone of 320 px, where the last one was cut. */
+const NARROW_BUTTON = 'max-[22rem]:px-1.5 max-[22rem]:[&_svg]:hidden'
+
 // The label and its value stay sibling spans: the tests read a value as the label's next sibling.
 function KV({ label, value }: { label: string; value: React.ReactNode }) {
   return (
@@ -325,10 +328,14 @@ export default function Diagnostics() {
               <RefreshCw className={cn(isLoading && 'animate-spin motion-reduce:animate-none')} />
               <span className="max-md:sr-only">Refresh</span>
             </Button>
-            <Button variant="outline" className={BAND_BUTTON} onClick={() => downloadReport('txt')}>
+            <Button
+              variant="outline"
+              className={cn(BAND_BUTTON, NARROW_BUTTON)}
+              onClick={() => downloadReport('txt')}
+            >
               <FileText /> Download .txt
             </Button>
-            <Button className={BAND_BUTTON} onClick={() => downloadReport('md')}>
+            <Button className={cn(BAND_BUTTON, NARROW_BUTTON)} onClick={() => downloadReport('md')}>
               <Download /> Download .md
             </Button>
           </>

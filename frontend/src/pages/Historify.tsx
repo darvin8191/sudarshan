@@ -1665,7 +1665,11 @@ export default function Historify() {
               Only download new data after last timestamp
             </p>
           </div>
-          <Switch checked={incrementalDownload} onCheckedChange={setIncrementalDownload} />
+          <Switch
+            aria-label="Incremental Download"
+            checked={incrementalDownload}
+            onCheckedChange={setIncrementalDownload}
+          />
         </div>
       </div>
     </section>
@@ -1831,6 +1835,7 @@ export default function Historify() {
           <TableRow className="hover:bg-transparent">
             <TableHead className="w-10">
               <Checkbox
+                aria-label="Select every symbol of the list"
                 checked={watchlistSelectedSymbols.size === watchlist.length && watchlist.length > 0}
                 onCheckedChange={(checked) => {
                   if (checked) {
@@ -1881,6 +1886,7 @@ export default function Historify() {
               >
                 <TableCell className="max-md:py-2">
                   <Checkbox
+                    aria-label={`Select ${item.symbol}`}
                     checked={watchlistSelectedSymbols.has(`${item.symbol}:${item.exchange}`)}
                     onCheckedChange={() => {
                       setWatchlistSelectedSymbols((prev) => {
@@ -1945,7 +1951,7 @@ export default function Historify() {
 
   // Render
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-surface">
+    <div data-thumb-areas className="flex min-h-0 flex-1 flex-col bg-surface">
       {/* The page draws no app frame, so it draws the Analyzer tape itself. */}
       <DraftTape />
       {/* Header: the page's own title and account controls, then its band */}
@@ -2309,6 +2315,7 @@ export default function Historify() {
                     <TableRow className="hover:bg-transparent">
                       <TableHead className="w-10">
                         <Checkbox
+                          aria-label="Select every symbol of the list"
                           checked={
                             catalogSelectedSymbols.size === filteredGroupedCatalog.length &&
                             filteredGroupedCatalog.length > 0
@@ -2395,6 +2402,7 @@ export default function Historify() {
                           >
                             <TableCell>
                               <Checkbox
+                                aria-label={`Select ${item.symbol}`}
                                 checked={catalogSelectedSymbols.has(
                                   `${item.symbol}:${item.exchange}`
                                 )}

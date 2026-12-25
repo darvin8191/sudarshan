@@ -554,7 +554,7 @@ export default function IVChart() {
         <Tabs value={activeTab} onValueChange={handleTabChange} className="min-w-0">
           <TabsList className="w-full overflow-x-auto border-b-0 px-1 max-md:h-11 md:w-fit">
             {METRICS.map((m) => (
-              <TabsTrigger key={m} value={m} className="flex-none max-md:flex-1">
+              <TabsTrigger key={m} value={m} className="flex-none max-md:min-w-12 max-md:flex-1">
                 {METRIC_CONFIG[m].label}
               </TabsTrigger>
             ))}
