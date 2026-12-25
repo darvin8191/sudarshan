@@ -705,7 +705,10 @@ export default function Historify() {
   // API Functions
   // SUDARSHAN M1.11: the lists whose read failed, so that none of them is drawn as "nothing yet".
   const noteRead = (list: string, read: boolean) =>
-    setUnreadLists((was) => (read ? was.filter((each) => each !== list) : [...was, list]))
+    setUnreadLists((was) => {
+      if (read === !was.includes(list)) return was
+      return read ? was.filter((each) => each !== list) : [...was, list]
+    })
 
   const loadWatchlist = async () => {
     try {
