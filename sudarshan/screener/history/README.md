@@ -34,6 +34,10 @@ as `sudarshan-screener`, priority `bulk`, with the screener's own key; never to 
 - **Who**: NIFTY 50, NIFTY BANK, FINNIFTY, MIDCPNIFTY and India VIX, every F&O stock, the shares of
   the active screens' other universes, and those a screen's entry was made on in the last sessions;
   at most 300. No futures and no options. One nobody asks for any more keeps its days 130 days.
+  The list comes from OpenAlgo's master contract. While that is being downloaded, after a
+  download that did not end in `success`, and while it lists none of the indices (the table
+  emptied and not filled again), the list held stays as it is and nobody's days are removed; it
+  is looked at again ten minutes later.
 - **NIFTY 50 first.** While Upstox has not published the session for it, nobody else is asked: it is
   asked again after 2 hours in the evening, 20 minutes in the morning.
 - **One at a time**, 0.6 s apart: about 100 a minute of the 150 (and 300 of the 600 in half an
@@ -48,7 +52,7 @@ What an answer means is `settle.py`; the states are in `day_read` and counted in
 |---|---|
 | ready | complete up to the session asked for |
 | waiting | Upstox had not published that session for it: after 2 hours, or 20 minutes in the morning. A share without derivatives that lacks it in the morning did not trade that day |
-| failed | no answer, one cut off, or a part of the history: after 5, 15, then 60 minutes. A part never takes the place of the whole; the same part a fourth time, half a day later, is all there is |
+| failed | no answer, one cut off, or a part of the history: after 5, 15, then 60 minutes. A part never takes the place of the whole; the same part a fourth time, half a day later, is all there is. An answer of 620 sessions is whole wherever it begins: after two weeks without a read (the governor off, the server down) the newest 620 begin later than the 620 held, and are taken at once |
 | none | Upstox does not know it, or has no candle of it: after half a day |
 
 Four instruments in a row without an answer rest the whole pass for 10 minutes. So does each answer

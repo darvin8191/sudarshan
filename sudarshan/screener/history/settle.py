@@ -3,7 +3,9 @@ the ones held. Pure: the reader asks, this decides, the store keeps both in one 
 
 - An answer that is less than what is held (it begins later, ends earlier, or is empty) is a part:
   the days held stay, and the instrument is asked again. The same part again half a day later
-  (CUT_TRIES) is taken as all the history there is.
+  (CUT_TRIES) is taken as all the history there is. An answer of as many days as are ever kept
+  (KEEP_SESSIONS) is whole wherever it begins: after two weeks without a read the newest 620
+  sessions begin later than the 620 held, and nothing is missing from them.
 - An answer without the session asked for: a share that trades every session, or an index, waits
   for Upstox to publish it (LATE). Another share, once Upstox had the night to publish, did not
   trade that day, and its history is complete.
@@ -18,7 +20,7 @@ from collections.abc import Sequence
 from typing import NamedTuple
 
 from . import basis
-from .days import Day, shorter
+from .days import KEEP_SESSIONS, Day, shorter
 from .governor import REFUSED as UNKNOWN_THERE
 from .rows import EMPTY, FAILED, OK, REFUSED, WAITING, Read
 from .slots import EVENING, MORNING, Slot
@@ -121,6 +123,8 @@ def answered(
 def _is_part(got: Sequence[Day], held: Sequence[Day], asked_from: int) -> bool:
     if got[-1].session < held[-1].session:
         return True
+    if len(got) >= KEEP_SESSIONS:
+        return False  # all that is ever kept: it begins later only because time has passed
     return shorter(got, max(held[0].session, asked_from))
 
 

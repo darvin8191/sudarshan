@@ -130,6 +130,44 @@ def test_an_answer_settles_the_read_and_the_days_held(case):
     assert found.read.read_at == (NOW if case["then"]["days"] or not (held or got) else None)
 
 
+def weekdays_to(last: date, count: int) -> tuple[Day, ...]:
+    out, day = [], last
+    while len(out) < count:
+        if day.weekday() < 5:
+            out.append(Day(day_key(day), 10_000, 10_100, 9_900, 10_000, 500))
+        day -= timedelta(days=1)
+    return tuple(reversed(out))
+
+
+@pytest.mark.parametrize("pause_days", [11, 21, 60])
+def test_after_a_pause_the_newest_days_kept_are_whole_although_they_begin_later(pause_days):
+    """v0.26.0 review 1: both sides are cut to the sessions kept, so after more than ten days
+    without a read the answer begins later than what is held. It was refused as a part three
+    times, and taken half a day later."""
+    last, keep = date(2026, 12, 1), days.KEEP_SESSIONS
+    held = weekdays_to(last, keep)
+    got = weekdays_to(last + timedelta(days=pause_days), keep)
+    assert days.shorter(got, held[0].session), "the case: it begins well after the days held"
+    found = settle.answered(
+        Read("NSE_INDEX|Nifty 50", "NIFTY", "ok", complete_to=held[-1].session), held, got,
+        slot=Slot("evening", got[-1].session, 0), now=NOW, steady=True, index=True, sessions=(),
+        asked_from=day_key(last + timedelta(days=pause_days - 930)),
+    )  # fmt: skip
+    assert found.days == got and found.read.state == "ok" and found.read.trouble is None
+    assert found.read.complete_to == got[-1].session and found.read.next_at == 0
+
+
+def test_an_answer_short_of_the_days_kept_that_begins_later_is_still_a_part():
+    held = weekdays_to(date(2026, 12, 1), days.KEEP_SESSIONS)
+    got = weekdays_to(date(2026, 12, 22), days.KEEP_SESSIONS - 1)
+    found = settle.answered(
+        Read("NSE_EQ|A", "A", "ok", complete_to=held[-1].session), held, got,
+        slot=Slot("evening", got[-1].session, 0), now=NOW, steady=True, index=False, sessions=(),
+        asked_from=20240101,
+    )  # fmt: skip
+    assert found.days is None and found.read.trouble == settle.CUT
+
+
 @cases("failed")
 def test_a_try_that_failed_is_counted_and_waits_longer(case):
     check(settle.failed(the_read(case["read"]), case["kind"], NOW), case["then"])

@@ -81,11 +81,15 @@ def wanted_of(
     master: Any, day, members: Iterable[Any], entries: Iterable[tuple[str, str]]
 ) -> list[Want]:
     """Who past days are kept for, the most needed first (LIMIT cuts the end), from the master
-    contract; ``universe.MasterUnavailable`` while it is being downloaded."""
+    contract; ``universe.MasterUnavailable`` while it is being downloaded, after a download that
+    failed, and while it lists no index (the table emptied and not filled again): the list held
+    stays, and with it the days kept."""
     download = master.download()
-    if download is not None and download[0] == "downloading":
-        raise universe.MasterUnavailable
+    if download is not None and download[0] != "success":
+        raise universe.MasterUnavailable  # being downloaded, or the download failed
     listed = {row.symbol: row for row in master.rows("NSE_INDEX")}
+    if not any(name in listed for name in INDICES):
+        raise universe.MasterUnavailable  # an emptied table lists nobody: nobody is forgotten for it
     found = {
         listed[name].key: Want(listed[name].key, name, True, True)
         for name in INDICES

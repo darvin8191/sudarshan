@@ -37,12 +37,9 @@ from sudarshan.autologin.schedule import IST
 from sudarshan.screener.types import DAY, OLD_SHARES, PAST_DAYS, Series, Why
 
 from . import basis, figures
-from .days import Day
+from .days import KEEP_SESSIONS, Day
 from .rows import EMPTY, REFUSED, Read
 
-#: Sessions kept an instrument: an EMA of 200 days is ready after 600 candles, and two and a half
-#: years hold the 52 weeks before any of the last 100 days' runs.
-KEEP_SESSIONS = 620
 #: A past day's candle runs from 09:15 to 15:30 IST (minutes of the day).
 OPEN_MIN, CLOSE_MIN = 9 * 60 + 15, 15 * 60 + 30
 #: Segments past days are kept for.
