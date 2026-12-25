@@ -42,7 +42,8 @@ export interface Parts {
   total: number
 }
 
-const tenth = (value: number) => Math.round(value * 10) / 10
+/** To one place, a half away from zero on both sides, as the figures are written (`formatPoints`). */
+const tenth = (value: number) => (Math.sign(value) * Math.round(Math.abs(value) * 10)) / 10
 
 export function indexParts(
   weights: readonly Weight[],

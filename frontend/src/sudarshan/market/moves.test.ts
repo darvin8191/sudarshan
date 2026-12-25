@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { formatPoints } from '@/sudarshan/dashboard/format'
 import { breadthOf, indexParts, type Parts, type ShareChange } from './moves'
 
 const share = (symbol: string, percent: number | null): ShareChange => ({ symbol, percent })
@@ -52,6 +53,19 @@ describe('the parts of an index in its move', () => {
       expect(parts.up.length).toBeLessThanOrEqual(5)
       expect(parts.down.length).toBeLessThanOrEqual(5)
       expect(parts.up.length + parts.down.length + parts.others.count).toBe(50)
+    }
+  })
+
+  it('rounds an exact half as the headline writes it, up and down alike', () => {
+    for (const [level, total, written] of [
+      [99.75, -0.3, '\u22120.3'],
+      [100.25, 0.3, '+0.3'],
+      [87.25, -12.8, '\u221212.8'],
+    ] as const) {
+      const parts = indexParts([], [share('A', 1)], { level, base: 100 })
+      expect(parts.total).toBe(total)
+      expect(formatPoints(level - 100, 1)).toBe(written)
+      expect(formatPoints(parts.others.points, 1)).toBe(written)
     }
   })
 

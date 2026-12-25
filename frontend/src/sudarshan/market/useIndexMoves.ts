@@ -50,6 +50,17 @@ export interface IndexNow {
 
 const NONE: Array<{ symbol: string; exchange: string }> = []
 
+/**
+ * Whether two prices are of one session. Out of hours one may name its day and the other only say
+ * "the one before today" (`before:`, no trade of its own seen yet): that is the same last session,
+ * unless the named one is today's, as in the pre-open.
+ */
+export function sameSession(a: string | null, b: string | null, today: string): boolean {
+  if (a === null || b === null || a === b) return a !== null && a === b
+  const named = [a, b].filter((session) => !session.startsWith('before:'))
+  return named.length === 1 && named[0] < today
+}
+
 export function useIndexMoves(
   apiKey: string | null,
   index: IndexShares | null,
@@ -119,7 +130,7 @@ export function useIndexMoves(
   const session = own?.base.session ?? null
   const shares = others.map(({ symbol, base, level }): ShareChange => {
     const { close } = base
-    const known = level !== null && close !== null && base.session === session
+    const known = level !== null && close !== null && sameSession(base.session, session, today)
     return { symbol, percent: known ? ((level - close) / close) * 100 : null }
   })
   const line = feedLine({

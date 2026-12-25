@@ -596,6 +596,19 @@ test.describe(`the dashboard at ${WIDTH} x 800`, () => {
     })
   }
 
+  // SUDARSHAN D24: the small card that opens Market today; it asks once and follows no price.
+  test('the Market today card says what FIIs and DIIs did, with the day, and is one link', async ({ page }, info) => {
+    const { asked } = await serve(page, STATES[0])
+    const card = page.getByRole('link', { name: /Market today/ })
+    await expect(card).toContainText('\u2212\u20b92,534 Cr')
+    await expect(card).toContainText('+\u20b93,331 Cr')
+    await expect(card).toContainText('Cash, Mon 16 Nov')
+    await expect(card).toHaveAttribute('href', '/market')
+    expect(asked.get('/sudarshan/market/api/flows')).toBe(1)
+    await card.scrollIntoViewIfNeeded()
+    await page.screenshot({ path: info.outputPath(`market-card-${WIDTH}.png`) })
+  })
+
   test('in Analyze mode the dashboard asks the journal for no day line', async ({ page }) => {
     const { asked } = await serve(page, { ...STATES[0], analyze: true })
     await expect(page.getByTestId('status-row')).toHaveAttribute('data-ready', 'true')

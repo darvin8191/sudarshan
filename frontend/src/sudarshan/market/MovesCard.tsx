@@ -196,7 +196,8 @@ export function MovesCard({
                   )}
                 >
                   <TrendArrow direction={direction} className="size-2.5" />
-                  {formatPoints(move.level - move.base, 1)} ({formatPercent(change)})
+                  {formatPoints(parts?.total ?? move.level - move.base, 1)} ({formatPercent(change)}
+                  )
                 </span>
               )}
             </p>
