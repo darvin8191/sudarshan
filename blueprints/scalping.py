@@ -21,7 +21,7 @@ from datetime import datetime, timedelta
 import pytz
 from flask import Blueprint, jsonify, request, session
 
-from database.auth_db import get_api_key_for_tradingview
+from database.auth_db import get_api_key_for_tradingview, get_auth_token
 from database.settings_db import get_analyze_mode
 from services.expiry_service import get_expiry_dates
 from services.history_service import get_history
@@ -1008,11 +1008,18 @@ def close_all():
 @scalping_bp.route("/scalping/api/cancel_all", methods=["POST"])
 @check_session_validity
 @track_latency("CANCEL_ALL")
+@expected_mode.from_request  # SUDARSHAN D22
 def cancel_all():
     """Cancel all open orders (F7)."""
     auth_token, broker, api_key, err, code = _resolve_session_auth()
     if err:
         return jsonify(err), code
+
+    # SUDARSHAN v0.28.0: the terminal's own Cancel all, which names its mode, goes at once in
+    # Semi-Auto too, as the Orders page's does: with the broker login of the owner who pressed it.
+    # By API key alone it is refused there, and the orders he wants gone go on working.
+    if expected_mode.named():
+        auth_token, broker = get_auth_token(session["user"]), session.get("broker")
 
     from services.cancel_all_order_service import cancel_all_orders
 

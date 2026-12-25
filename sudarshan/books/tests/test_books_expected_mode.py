@@ -225,7 +225,8 @@ def exit_route(monkeypatch):
         state["live"].append(position["symbol"])
         return {"status": "success", "orderid": "L1"}, 200, 65
 
-    def place_smart_order(order_data, api_key, analyze):
+    def place_smart_order(order_data, api_key, auth_token, broker, analyze):
+        assert (auth_token, broker) == ("token", "upstox") and analyze is True
         state["sandbox"].append(order_data["symbol"])
         return True, {"status": "success", "orderid": "S1"}, 200
 
@@ -237,8 +238,10 @@ def exit_route(monkeypatch):
     monkeypatch.setattr(orders, "get_api_key_for_tradingview", key_of)
     monkeypatch.setattr(orders, "dynamic_import", lambda *args: {"place_smartorder_api": None})
     monkeypatch.setattr(orders, "exit_live", exit_live)
-    # The route imports it again where it uses it.
-    monkeypatch.setattr("services.place_smart_order_service.place_smart_order", place_smart_order)
+    # Where sudarshan/books/single_exit.py asks for them.
+    smart = "services.place_smart_order_service."
+    monkeypatch.setattr(smart + "get_auth_token_broker", lambda key: ("token", "upstox"))
+    monkeypatch.setattr(smart + "place_smart_order", place_smart_order)
     app = Flask(__name__)
     app.secret_key = "test"
     app.register_blueprint(orders.orders_bp)

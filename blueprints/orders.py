@@ -16,7 +16,7 @@ from services.tradebook_service import get_tradebook
 
 # SUDARSHAN M6.9: the app's Exit of one position, claimed in the book it goes to.
 from sudarshan.books import exit_guard, expected_mode
-from sudarshan.books.single_exit import EXIT_NOT_CONFIRMED, exit_live, exit_order
+from sudarshan.books.single_exit import EXIT_NOT_CONFIRMED, exit_live, exit_order, exit_sandbox
 from sudarshan.books.telegram_words import APP_EXIT_STRATEGY
 from utils import runtime
 from utils.latency_monitor import track_latency
@@ -667,18 +667,13 @@ def close_position():
                 "position_size": "0",  # Setting to 0 to close the position
             }
 
-            # Use placesmartorder service for analyze mode
-            from services.place_smart_order_service import place_smart_order
-
             # SUDARSHAN M6.9: one exit at a time for the position in the sandbox's book.
             with exit_guard.one_exit("sandbox", exchange, symbol, product) as busy:
                 if busy:
                     logger.warning("Exit refused while one is still being placed (sandbox)")
                     return jsonify({"status": "error", "message": busy}), 409
-                # Pass api_key as a separate parameter for analyze mode
-                success, response_data, status_code = place_smart_order(
-                    order_data=order_data, api_key=api_key, analyze=True
-                )
+                # SUDARSHAN v0.28.0: at once in Semi-Auto too, as the same tap goes in Live.
+                success, response_data, status_code = exit_sandbox(order_data, api_key)
             return jsonify(response_data), status_code
 
         # Live mode - continue with existing logic

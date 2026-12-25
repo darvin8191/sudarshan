@@ -1,4 +1,4 @@
-"""The app's Exit of one live position, for the phone and for Flow's close node (M6.9).
+"""The app's Exit of one position, for the phone and for Flow's close node (M6.9).
 
 blueprints/orders.py's /close_position sends it for the phone, and services/close_position_service.py
 for a Flow "Close Positions" node that names a symbol (upstream closed every open position there).
@@ -11,6 +11,11 @@ confirmed" (a 5xx carrying ``not_confirmed``) when it may have gone without nami
 refusal (a 4xx) when nothing was sent. A trader told an exit failed sends it again, and a second
 exit sized from a book that has not caught up reverses the position, so nothing that may have
 reached the broker is ever called a failure, and no answer carries an exception's words.
+
+In Analyze mode the phone's Exit is the sandbox's smart order (``exit_sandbox``). In either book it
+goes at once whatever the order mode: the owner pressed it on his own screen, and an exit that waits
+in the Action Center for a second tap is no exit (v0.28.0: in Analyze mode it did wait there in
+Semi-Auto, and the phone said "Exit sent").
 """
 
 from __future__ import annotations
@@ -105,3 +110,22 @@ def exit_live(
     if isinstance(sent_status, int) and sent_status >= 400:
         return body, sent_status, None  # the broker's own refusal code
     return body, 400, None
+
+
+def exit_sandbox(order_data: dict[str, Any], api_key: str) -> tuple[bool, dict[str, Any], int]:
+    """Send the app's Exit to the sandbox, at once in Auto and in Semi-Auto.
+
+    OpenAlgo asks for approval at the door of a request that brings an API key and no broker login
+    (``services.order_router_service``): an alert, a script. The owner's own tap comes with the
+    login, found from his key as that door finds it, so nothing is queued for it. Without one it is
+    refused as an order by key is, and kept nowhere.
+    """
+    from services import place_smart_order_service as service
+    from services.order_router_service import INVALID_API_KEY_MESSAGE
+
+    auth_token, broker = service.get_auth_token_broker(api_key)
+    if not (auth_token and broker):
+        return False, {"status": "error", "message": INVALID_API_KEY_MESSAGE}, 403
+    return service.place_smart_order(
+        order_data=order_data, api_key=api_key, auth_token=auth_token, broker=broker, analyze=True
+    )
