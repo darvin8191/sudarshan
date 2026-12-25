@@ -246,6 +246,7 @@ describe('setting it', () => {
     expect(screen.getByRole('list', { name: 'What the server will do' }).textContent).toBe(
       'Buys back all 65 at market if the price rises to ₹130.00.'
     )
+    expect(document.body.textContent).toContain('In the sandbox this server keeps both kinds')
     press(/Start watching/)
     expect(screen.getByRole('dialog', { name: 'Start the server watch?' }).textContent).toContain(
       'nothing goes to Upstox'

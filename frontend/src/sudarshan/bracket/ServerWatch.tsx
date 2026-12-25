@@ -13,7 +13,7 @@ import { covers, useWatchStage } from './stage'
 import type { Watch, WatchStatus } from './types'
 import { useWatches, WATCHES_KEY, watchOf } from './useWatches'
 import { WatchSheet } from './WatchSheet'
-import { clock, KIND, SAFER, TITLE } from './words'
+import { clock, KIND, SAFER, SAFER_IN_SANDBOX, TITLE } from './words'
 
 interface Props {
   position: Position
@@ -290,7 +290,7 @@ function Panel({ position, ltp, apiKey, sandbox, cover }: Props) {
             <ActionWords sandbox={sandbox}>Set stop, target or trail</ActionWords>
           </button>
           <Beside position={position} sandbox={sandbox} cover={cover} />
-          <p className={NOTE}>{SAFER}</p>
+          <p className={NOTE}>{sandbox ? SAFER_IN_SANDBOX : SAFER}</p>
         </>
       )}
       {sheet !== null && (

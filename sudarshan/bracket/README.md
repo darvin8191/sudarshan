@@ -151,7 +151,8 @@ fails when a row has none or a test names no row.
 ### The server cannot watch
 
 On the sheet at once, on Telegram after 20 seconds (B8), and again when it is over. Each says what
-to do instead: set a stop order at Upstox, or exit from the Upstox app.
+to do instead: set a stop order at Upstox, or exit from the Upstox app; for a sandbox position,
+Stop or Exit on the position.
 
 | id | Situation | What the server does |
 |---|---|---|
@@ -159,7 +160,7 @@ to do instead: set a stop order at Upstox, or exit from the Upstox app.
 | W2 | The feed is connected but nothing arrives (stale) | The same: a silent feed is not a quiet market |
 | W3 | No price has come for this contract yet | Says it is waiting for the first price; an option that rarely trades is not a fault |
 | W4 | OpenAlgo does not answer | Says an exit cannot be sent; a level reached meanwhile is tried again (B5) |
-| W5 | The Upstox login lapsed (Live) | Says to log in; an exit due meanwhile is not lost: it goes after the login if the price is still past the level |
+| W5 | The Upstox login lapsed (a sandbox exit needs it too: it fills at Upstox's quote) | Says to log in; an exit due meanwhile is not lost: it goes after the login if the price is still past the level |
 | W6 | The order stream dropped | Prices are still judged; the books are read once when it is back |
 | W7 | The feed refuses the claim | Says so; asked again every minute |
 | W8 | The service itself is down | The sheet says "the server is not watching" (OpenAlgo says it, not the service); the server watch tells it on Telegram |
@@ -183,7 +184,8 @@ to do instead: set a stop order at Upstox, or exit from the Upstox app.
 | M2 | The app goes Live while a sandbox position is watched | The exit still goes to the sandbox |
 | M3 | The kill switch is on, or the day is locked | An exit always goes; if the kill switch closed the position it is P4 |
 | M4 | The setting is lowered while positions are watched | At once nothing is acted on, and the sheet and Telegram say so. At the service's next start they are let go, told once in one message: levels set on another day never come back by themselves when the setting does |
-| M5 | A sandbox position | Judged on the same ticks; closed in the sandbox under its own claim |
+| M5 | A sandbox position | Judged on the same ticks; closed in the sandbox under its own claim; every message says what to do in the sandbox, never in the Upstox app |
+| M6 | The order mode is Semi-Auto | The exit goes at once, in both books: it never waits in the Action Center for a tap |
 
 ### Races and restarts
 

@@ -456,9 +456,8 @@ class Engine:
             w.refused_at = None  # long over: a new run
         if out in (c.LOGIN, c.UNREACHABLE, c.OFF):
             code = {c.LOGIN: "login", c.UNREACHABLE: "openalgo", c.OFF: "off"}[out]
-            w.record.note = words.status(code)[0]
+            w.record.note = said = words.status(code, w.record.book)[0]
             text = told.cannot_send(claim.leg, claim.level, claim.price, code)
-            said = words.status(code)[0]
         else:
             why = words.why_refused(said, resting)
             w.record.note = f"The exit was refused at {words.clock(self.clock())}: {why}"
@@ -651,7 +650,7 @@ class Engine:
             self._say(w, f"The exit filled in part: {r.quantity} are still open and watched.")
             self.tell(self._told(w).part_filled(r.quantity))
         else:
-            self._try_later(w, claim, c.REFUSED, words.NOT_FILLED)
+            self._try_later(w, claim, c.REFUSED, words.not_filled(r.book))
         self._save(w)
 
     # ---- OpenAlgo ----------------------------------------------------------------------------
@@ -777,7 +776,7 @@ class Engine:
             return "closed"
         if self.openalgo_misses >= 2:
             return "openalgo"
-        if r.book == c.LIVE and not self.logged_in:
+        if not self.logged_in:  # a sandbox exit needs it too: it fills at Upstox's quote
             return "login"
         renewed = s is not None and (s.next_start_ms is None or now_ms < s.next_start_ms)
         if not renewed or (s.on(now_ms) and w.compared != s.day):
@@ -813,7 +812,7 @@ class Engine:
             self._told_at[code] = now
             for w in group:
                 w.cannot_told = w.cannot_ever = True
-                self._say(w, words.status(code)[0])
+                self._say(w, words.status(code, w.record.book)[0])
             self.tell(self._told(group[0]).cannot_watch(
                 code, self._names(group[1:]), since=words.clock(group[0].cannot_ms)
             ))  # fmt: skip
@@ -839,7 +838,7 @@ class Engine:
             at = s.start_ms if s.start_ms is not None and now_ms < s.start_ms else s.next_start_ms
             opens = f"{words.clock(at)} on {words.day(at)}" if at else None
         since = words.clock(w.cannot_ms) if w.cannot == code else None
-        text, do = words.status(code, since=since, opens=opens)
+        text, do = words.status(code, w.record.book, since=since, opens=opens)
         return {
             **w.record.shown(),
             "status": {"code": code, "ok": code == "watching", "text": text, "do": do},

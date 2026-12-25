@@ -21,7 +21,7 @@ import { changeWatch, setWatch, type WatchProblem } from './api'
 import { resultAt } from './levels'
 import type { LevelsAsked, Side, Unit, Watch } from './types'
 import { WATCHES_KEY } from './useWatches'
-import { KIND, SAFER, type Shown, TITLE, whatItDoes } from './words'
+import { KIND, SAFER, SAFER_IN_SANDBOX, type Shown, TITLE, whatItDoes } from './words'
 
 const UNITS = [
   { id: 'points', label: 'Points' },
@@ -298,7 +298,7 @@ export function WatchSheet({
         </button>
         <ul className="flex list-disc flex-col gap-1 pl-5 text-[0.875rem] text-[color:var(--text-secondary)]">
           <li>{KIND}</li>
-          <li>{SAFER}</li>
+          <li>{sandbox ? SAFER_IN_SANDBOX : SAFER}</li>
           <li>It closes the whole position, whatever you hold then, and never opens one.</li>
         </ul>
       </form>

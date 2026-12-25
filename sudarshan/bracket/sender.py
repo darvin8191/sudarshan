@@ -10,9 +10,13 @@ other surface uses:
   surface, the hold of an earlier exit respected, the positions read first and the orders after,
   sized by the fills, never more than is held, never on the side that would add. The pipe is the
   record's own: the app's Analyze switch is not read (M1).
-* **Sandbox**: the app's own Exit in Analyze mode (a smart order to size 0 through
-  ``place_smart_order(analyze=True)``), under the same one-at-a-time claim, after the side was
-  checked. The app's mode is not read either (M2).
+* **Sandbox**: the smart order to size 0 that the app's own Exit places in Analyze mode, with the
+  pipe decided (``analyze=True``), under the same one-at-a-time claim, after the side was checked.
+  The app's mode is not read either (M2).
+
+Neither goes through the order mode's queue: in Semi-Auto an order that comes with an API key waits
+for a tap in the Action Center, and an exit that waits for a tap is no exit. Both services are
+called past it with the session in hand, as the strategy module does (M6).
 
 One thing is added to ``exit_once``'s reading of the books: the owner's **own** closing order that
 is already the exit (a stop that triggered or whose trigger the price has reached, a limit the
@@ -515,6 +519,8 @@ def _exit_sandbox(ask: dict, quantity: int, price: float | None) -> dict[str, An
     user_id = _sandbox_user(owner)
     if not user_id:
         return _answer(c.UNSIZED, message=words.REFUSALS["failed"])
+    if not owner.token:  # the sandbox fills at Upstox's quote
+        return _answer(c.LOGIN, logged_in=False)
     exchange, symbol, product = ask["exchange"], ask["symbol"], ask["product"]
     side = c.closing_side(ask["side"])
     with exit_guard.one_exit(c.SANDBOX, exchange, symbol, product) as busy:
@@ -545,16 +551,17 @@ def _exit_sandbox(ask: dict, quantity: int, price: float | None) -> dict[str, An
                 for o in own
             ])  # fmt: skip
             return _answer(c.OWN_ORDER, message=said)
-        from services.place_smart_order_service import place_smart_order
+        from services.place_smart_order_service import place_smart_order_with_auth
 
         order = {
+            "apikey": owner.api_key,
             "strategy": STRATEGY, "exchange": exchange, "symbol": symbol, "action": side,
             "product": product, "pricetype": "MARKET", "quantity": "0", "price": "0",
             "trigger_price": "0", "disclosed_quantity": "0", "position_size": "0",
         }  # fmt: skip
         try:
-            ok, response, status = place_smart_order(
-                order_data=order, api_key=owner.api_key, analyze=True
+            ok, response, status = place_smart_order_with_auth(
+                dict(order), owner.token, owner.broker, order, analyze=True
             )
         except Exception:
             logger.exception("A server watch exit in the sandbox broke; it may have gone")
@@ -565,6 +572,8 @@ def _exit_sandbox(ask: dict, quantity: int, price: float | None) -> dict[str, An
     if ok:  # the sandbox found the position already closed
         return _answer(c.FLAT, held=0)
     if isinstance(status, int) and 400 <= status < 500:
+        if not owner.fresh():
+            return _answer(c.LOGIN, logged_in=False)
         return _answer(c.REFUSED, message=str(response.get("message") or ""))
     return _answer(c.UNCONFIRMED)
 

@@ -1071,7 +1071,8 @@ def test_r8_a_file_a_newer_release_wrote_is_refused_in_words(tmp_path):
     first.close()
     with pytest.raises(SchemaTooNew) as refused:
         WatchStore(path)
-    assert "newer release" in str(refused.value) and "Upstox" in str(refused.value)
+    said = str(refused.value)
+    assert "newer release" in said and "use Stop on the position" in said
 
 
 # ---- beside the table ----------------------------------------------------------------------------

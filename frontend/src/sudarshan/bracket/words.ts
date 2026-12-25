@@ -12,6 +12,9 @@ export const KIND =
   'Kept by this server, not at Upstox. It works only while the server, its internet, the price feed and the Upstox login work.'
 export const SAFER =
   "A stop order resting at Upstox is safer. Use the position's own Stop button for the loss you must not exceed, and the server for a target or a trail."
+/** In the sandbox both kinds are kept by this server: nothing rests at Upstox. */
+export const SAFER_IN_SANDBOX =
+  'In the sandbox this server keeps both kinds. With a Live position a stop order resting at Upstox is safer.'
 
 const rupee = (value: number, exchange: string): string => `₹${price(value, exchange)}`
 

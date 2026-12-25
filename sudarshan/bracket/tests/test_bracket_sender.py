@@ -239,16 +239,18 @@ class Sandbox:
         monkeypatch.setattr(sender, "_sandbox_orders", lambda *_: self.orders)
         import services.place_smart_order_service as smart
 
-        monkeypatch.setattr(smart, "place_smart_order", self._smart)
+        monkeypatch.setattr(smart, "place_smart_order_with_auth", self._smart)
+        self.answer = (True, {"status": "success", "orderid": "S1"}, 200)
 
     def _rows(self):
         row = SimpleNamespace(product="MIS", quantity=self.held, average_price=110, ltp=100)
         return [row, *self.extra]
 
-    def _smart(self, order_data, api_key=None, analyze=None, **_kwargs):
+    def _smart(self, order_data, auth_token, broker, original_data, analyze=None):
         self.sent.append((order_data, analyze))
-        self.held = 0
-        return True, {"status": "success", "orderid": "S1"}, 200
+        if self.answer[0]:
+            self.held = 0
+        return self.answer
 
 
 SANDBOX = {"book": c.SANDBOX}
@@ -283,6 +285,48 @@ def test_m5_the_sandbox_is_held_to_the_same_rules(account, monkeypatch):
     assert ask_exit(**SANDBOX, price=87.0)["outcome"] == c.OWN_ORDER
     assert sandbox.sent == []
     assert ask_exit(**SANDBOX, price=132.0)["outcome"] == c.SENT
+
+
+def test_w5_a_sandbox_exit_without_a_login_says_so(account, monkeypatch):
+    """The sandbox fills at Upstox's quote: without a login it cannot, and the owner is told why."""
+    account(stage="sandbox")
+    sandbox = Sandbox(monkeypatch)
+    sandbox.answer = (False, {"status": "error", "message": "No quote"}, 400)
+    assert ask_exit(**SANDBOX)["outcome"] == c.REFUSED
+    account.owner.fresh = False
+    assert ask_exit(**SANDBOX)["outcome"] == c.LOGIN
+    sandbox.sent.clear()
+    account.owner.token = None
+    assert ask_exit(**SANDBOX)["outcome"] == c.LOGIN and sandbox.sent == []
+
+
+@pytest.mark.parametrize(("answer", "outcome"), [
+    ((True, {"status": "success", "message": "Positions Already Matched."}, 200), c.FLAT),
+    ((False, {"status": "error", "message": "x", "not_confirmed": True}, 500), c.UNCONFIRMED),
+    ((False, {"status": "error", "message": "Not sent."}, 424), c.REFUSED),
+    ((False, None, 500), c.UNCONFIRMED),
+])  # fmt: skip
+def test_m5_each_answer_of_the_sandbox_is_read_as_what_it_says(
+    account, monkeypatch, answer, outcome
+):
+    account(stage="sandbox")
+    Sandbox(monkeypatch).answer = answer
+    sandbox = sender.exit_position({**ASK, **SANDBOX}, 65, 65, 87.0)
+    assert sandbox["outcome"] == outcome
+
+
+@pytest.mark.parametrize("book", [c.LIVE, c.SANDBOX])
+def test_m6_semi_auto_never_holds_an_exit_for_approval(account, monkeypatch, book):
+    from services import order_router_service as router
+
+    monkeypatch.setattr(router, "order_mode_for_api_key", lambda key: router.OrderMode.SEMI_AUTO)
+    queued = []
+    monkeypatch.setattr(router, "queue_order",
+                        lambda *args: queued.append(args) or (True, {"status": "success"}, 200))  # fmt: skip
+    broker = account()
+    sandbox = Sandbox(monkeypatch)
+    assert ask_exit(book=book)["outcome"] == c.SENT and queued == []
+    assert (len(broker.orders), len(sandbox.sent)) == ((1, 0) if book == c.LIVE else (0, 1))
 
 
 def test_m5_a_sandbox_look_reads_the_sandboxs_own_row_and_no_quote(account, monkeypatch):

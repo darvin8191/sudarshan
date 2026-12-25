@@ -181,8 +181,8 @@ def test_no_sentence_carries_a_code_a_word_of_ours_or_a_banned_one():
     assert "NIFTY 29 DEC 25900 CE (MIS)" in said[-1]
 
 
-def _told() -> words.Told:
-    record = SimpleNamespace(symbol="NIFTY29DEC2625900CE", product="MIS", book="live", side="long")
+def _told(book: str = c.LIVE) -> words.Told:
+    record = SimpleNamespace(symbol="NIFTY29DEC2625900CE", product="MIS", book=book, side="long")
     return words.Told(record, date(2026, 12, 23))
 
 
@@ -192,9 +192,30 @@ def test_w4_w5_an_exit_that_cannot_go_tells_the_way_out_that_works_now(code):
     button, which cannot place an order just now."""
     said = _told().cannot_send("stop", 88, 87, code)
     assert "The position is still open." in said and "close it in the Upstox app" in said
-    assert "Stop on the position" not in said + words.status(code)[1]
+    if code != "off":
+        assert "Stop on the position" not in said + words.status(code)[1]
 
 
 def test_l9_no_answer_yet_never_asks_for_a_second_exit():
     said = _told().no_answer_yet("stop", 88, 87)
     assert "both could fill" in said and "Check your orders in the Upstox app before" in said
+
+
+def test_m5_nothing_said_of_a_sandbox_position_sends_the_owner_to_the_upstox_app():
+    """The position is not there: closing "it" in Upstox's app would sell something real."""
+    told = _told(c.SANDBOX)
+    said = [
+        *(" ".join(words.status(code, c.SANDBOX)) for code in (
+            "watching", "exiting", "unconfirmed", "closed", "first_price", "checking", "books",
+            "feed_down", "feed_silent", "claim", "openalgo", "login", "off")),
+        *(told.cannot_watch(code) for code in ("feed_down", "claim", "books", "openalgo", "login")),
+        *(told.cannot_send("stop", 88, 87, code) for code in ("login", "openalgo", "off")),
+        *(words.ended(told.r, code, held=-1, product="NRML") for code in c.END_CODES),
+        told.refused("stop", 88, 87, "No quote."), told.still_refused("stop", 3, "No quote."),
+        told.unconfirmed("stop", 88, 87), told.no_answer_yet("stop", 88, 87),
+        words.not_filled(c.SANDBOX),
+    ]  # fmt: skip
+    for each in said:
+        assert "Upstox app" not in each and "at Upstox" not in each, each
+    assert all(each.startswith("Sandbox: ") for each in said if "Server watch:" in each)
+    assert "Upstox app" in _told().refused("stop", 88, 87, "No funds.")

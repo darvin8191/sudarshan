@@ -17,25 +17,39 @@ from sudarshan.bracket import contract as c
 
 TITLE = "Server watch"
 
-#: What to do while the server cannot watch or cannot send, in one place.
-INSTEAD = (
-    "Until then set a stop order at Upstox (Stop on the position), or close the position from the "
-    "Upstox app if you need to."
+#: What to do while the server cannot watch, said where the book is not known (a refusal of the
+#: page's). Stop on the position rests at Upstox for a Live one, in the sandbox for a sandbox one.
+ON_THE_SHEET = (
+    "Until then use Stop on the position to place a stop order of your own, or close the position."
 )
-#: The same while SUDARSHAN itself cannot place an order: only Upstox's own app can.
-IN_UPSTOX = (
-    "Until then set a stop order in the Upstox app, or close the position there if you need to."
-)
-#: How a refusal that will be tried again says to close by hand: a market order is seen in the
+#: The same for one position, by where it is. SUDARSHAN's own Stop and Exit still work.
+INSTEAD = {
+    c.LIVE: "Until then set a stop order at Upstox (Stop on the position), or close the position "
+    "from the Upstox app if you need to.",
+    c.SANDBOX: "Until then use Stop or Exit on the position itself.",
+}
+#: While SUDARSHAN itself cannot place an order: only Upstox's own app can, and a sandbox position
+#: is not there.
+CANNOT_ORDER = {
+    c.LIVE: "Until then set a stop order in the Upstox app, or close the position there if you "
+    "need to.",
+    c.SANDBOX: "It is a sandbox position, so no money is at risk meanwhile.",
+}
+#: How a refusal that will be tried again says to close by hand. Live: a market order is seen in the
 #: books and nothing more is sent; a limit order left waiting is not, and both would fill
 #: (sudarshan/books/exit_guard.CLOSE_BY_HAND says the same for the other surfaces).
-BY_HAND = (
-    "If you want out now, close it in the Upstox app with a market order; the server then sends "
-    "nothing. Do not leave a limit order waiting there: both could fill."
-)
+BY_HAND = {
+    c.LIVE: "If you want out now, close it in the Upstox app with a market order; the server then "
+    "sends nothing. Do not leave a limit order waiting there: both could fill.",
+    c.SANDBOX: "If you want out now, use Exit on the position.",
+}
 
-#: An exit Upstox took and that ended with nothing filled (cancelled, or rejected afterwards).
-NOT_FILLED = "Upstox took the exit order, but it ended without a fill."
+
+def not_filled(book: str) -> str:
+    """An exit that was taken and ended with nothing filled (cancelled, or rejected later)."""
+    who = "The sandbox" if book == c.SANDBOX else "Upstox"
+    return f"{who} took the exit order, but it ended without a fill."
+
 
 #: Why what the owner typed is refused (rules.Unusable.code).
 PROBLEMS = {
@@ -61,8 +75,8 @@ REFUSALS = {
     "live_off": "For now the server watches sandbox positions only. Turn Analyze mode on to try it.",
     "no_position": "There is no open position to watch here.",
     "holdings": "These shares were sold from your holdings: there is no position to close.",
-    "unsized": "How much you hold could not be worked out from Upstox's positions and orders, so "
-    "nothing was set. Try again in a minute.",
+    "unsized": "How much you hold could not be worked out just now, so nothing was set. Try again "
+    "in a minute.",
     "no_login": "SUDARSHAN is not logged in to Upstox, so the position could not be read. Log in, "
     "then set it again.",
     "not_watchable": "The server cannot watch this one. It watches intraday and delivery shares, and "
@@ -77,7 +91,8 @@ REFUSALS = {
     "gone": "The server no longer watches this position.",
     "full": f"The server already watches {c.MAX_OPEN} positions, which is the most it can. Remove "
     "one first.",
-    "not_answering": "The server watch is not answering, so nothing is being watched. " + INSTEAD,
+    "not_answering": "The server watch is not answering, so nothing is being watched. "
+    + ON_THE_SHEET,
     "not_confirmed": "Not confirmed: open the position again to see whether it was saved.",
     "failed": "The server watch could not do that just now. Try again in a minute.",
     "bad_request": "That request could not be read. Open the position again, then repeat it.",
@@ -88,11 +103,11 @@ REFUSALS = {
     "sealed": "The server watch could not confirm that this request came from SUDARSHAN. Restart "
     "the server watch if OpenAlgo's settings were changed.",
     "held_port": "Another program on this server holds the server watch's place, so nothing was "
-    "sent to it. Nothing is being watched. " + INSTEAD,
+    "sent to it. Nothing is being watched. " + ON_THE_SHEET,
     "store_newer": "The server watch's record was written by a newer release, so nothing is being "
-    "watched. Install the latest release. " + INSTEAD,
+    "watched. Install the latest release. " + ON_THE_SHEET,
     "store_failed": "The server watch's record could not be opened, so nothing is being watched. "
-    "Check that the server has free disk space. " + INSTEAD,
+    "Check that the server has free disk space. " + ON_THE_SHEET,
 }
 
 
@@ -125,16 +140,18 @@ def level_name(leg: str) -> str:
 
 
 # ---- the sheet's status line -------------------------------------------------------------------
-def status(code: str, **facts: Any) -> tuple[str, str]:
-    """(what is so, what to do) for one watched position. ``do`` is empty when nothing is needed."""
+def status(code: str, book: str = c.LIVE, **facts: Any) -> tuple[str, str]:
+    """(what is so, what to do) for one watched position in ``book``. ``do`` is empty when nothing
+    is needed."""
     since = facts.get("since")
     opens = facts.get("opens")
+    instead, sandbox = INSTEAD[book], book == c.SANDBOX
     texts = {
         "watching": ("The server is watching.", ""),
         "exiting": ("An exit is on its way. Check Orders for its fill.", ""),
         "unconfirmed": (
-            "The exit is not confirmed: it may have reached Upstox. The server sends nothing more "
-            "until your orders show what became of it.",
+            f"The exit is not confirmed: it may have {'been placed' if sandbox else 'reached Upstox'}"
+            ". The server sends nothing more until your orders show what became of it.",
             "Check Orders.",
         ),
         "closed": (
@@ -148,38 +165,39 @@ def status(code: str, **facts: Any) -> tuple[str, str]:
             "it trades.",
             "",
         ),
-        "checking": ("The server is checking your position at Upstox before it watches.", ""),
+        "checking": ("The server is checking your position before it watches.", ""),
         "books": (
-            "The server is not watching: your position could not be read from Upstox.",
-            "It is tried again by itself. " + INSTEAD,
+            "The server is not watching: your position could not be read"
+            + ("." if sandbox else " from Upstox."),
+            "It is tried again by itself. " + CANNOT_ORDER[book],
         ),
         "feed_down": (
             "The server is not watching: the price feed is not connected"
             + (f" since {since}." if since else "."),
-            "It connects again by itself. " + INSTEAD,
+            "It connects again by itself. " + instead,
         ),
         "feed_silent": (
             "The server is not watching: no prices have arrived"
             + (f" since {since}." if since else "."),
-            "It goes on by itself when they do. " + INSTEAD,
+            "It goes on by itself when they do. " + instead,
         ),
         "claim": (
             "The server is not watching: the price feed did not take this contract.",
-            "It is asked again every minute. " + INSTEAD,
+            "It is asked again every minute. " + instead,
         ),
         "openalgo": (
             "The server sees the price but could not send an exit: SUDARSHAN's main app is not "
             "answering.",
-            "It is tried again by itself. " + IN_UPSTOX,
+            "It is tried again by itself. " + CANNOT_ORDER[book],
         ),
         "login": (
             "The server sees the price but could not send an exit: SUDARSHAN is not logged in to "
             "Upstox.",
-            "Log in to Upstox in SUDARSHAN. " + IN_UPSTOX,
+            "Log in to Upstox in SUDARSHAN. " + CANNOT_ORDER[book],
         ),
         "off": (
             "The server is not watching this position: the server watch is switched off for it.",
-            "Set a stop order at Upstox if you want one.",
+            "Use Stop on the position if you want a stop.",
         ),
     }
     return texts[code]
@@ -221,14 +239,14 @@ class Told:
         return (
             f"{self._head('exit NOT sent')}\n{self._due(leg, level, price)} The exit was refused: "
             f"{why} The position is still open. The server tries again while the price "
-            f"is past the {level_name(leg)}. {BY_HAND}"
+            f"is past the {level_name(leg)}. {BY_HAND[self.r.book]}"
         )
 
     def still_refused(self, leg: str, minutes: int, why: str) -> str:
         for_ = "under a minute" if minutes < 1 else f"{minutes} min"
         return (
             f"{self._head(f'exit still NOT sent, {for_} now')}\nThe {level_name(leg)} is reached "
-            f"and the position is still open. Last answer: {why} {BY_HAND}"
+            f"and the position is still open. Last answer: {why} {BY_HAND[self.r.book]}"
         )
 
     def cannot_send(self, leg: str, level: float, price: float, code: str) -> str:
@@ -240,23 +258,26 @@ class Told:
             "off": "The server does not send it.",
         }[code]
         return (
-            f"{self._head('exit NOT sent')}\n{self._due(leg, level, price)} {status(code)[0]} "
-            f"The position is still open. {then} {BY_HAND}"
+            f"{self._head('exit NOT sent')}\n{self._due(leg, level, price)} "
+            f"{status(code, self.r.book)[0]} The position is still open. {then} "
+            f"{BY_HAND[self.r.book]}"
         )
 
     def unconfirmed(self, leg: str, level: float, price: float) -> str:
         return (
             f"{self._head('exit NOT confirmed')}\n{self._due(leg, level, price)} The exit may have "
-            "reached Upstox, but no answer came. The server sends nothing more until your orders "
-            "show what became of it. Check Orders now."
+            f"{'been placed' if self.r.book == c.SANDBOX else 'reached Upstox'}, but no answer "
+            "came. The server sends nothing more until your orders show what became of it. Check "
+            "Orders now."
         )
 
     def no_answer_yet(self, leg: str, level: float, price: float) -> str:
         return (
             f"{self._head('no answer to the exit yet')}\n{self._due(leg, level, price)} The exit "
             "was asked for, but SUDARSHAN's main app has not answered yet. The server waits for it "
-            "and sends nothing more meanwhile. Check your orders in the Upstox app before you close "
-            "anything by hand: the exit may still go, and both could fill."
+            "and sends nothing more meanwhile. Check your orders"
+            f"{'' if self.r.book == c.SANDBOX else ' in the Upstox app'} before you close anything "
+            "by hand: the exit may still go, and both could fill."
         )
 
     def own_order(self, leg: str, level: float, price: float, said: str) -> str:
@@ -295,7 +316,7 @@ class Told:
 
     def cannot_watch(self, code: str, others: Sequence[str] = (), **facts: Any) -> str:
         """One message for every position the same cause holds up."""
-        text, do = status(code, **facts)
+        text, do = status(code, self.r.book, **facts)
         return f"{self._head('NOT watching')}{_also(others)}\n{text} {do}".rstrip()
 
     def watching_again(self, minutes: int, others: Sequence[str] = ()) -> str:
@@ -336,13 +357,13 @@ def ended(record: Any, code: str, **facts: Any) -> str:
     if code == c.DELIVERED:
         return (
             "The market has closed, and the server watches shares bought for delivery only on the "
-            "day they are bought. From tomorrow they are in Holdings: set Protect there, which "
-            "keeps a sell order at Upstox."
+            "day they are bought. From tomorrow they are in Holdings: set Protect there if you want "
+            "a sell order kept for them."
         )
     if code == c.OFF:
         return (
             "The server watch was switched off, so nothing is being watched. The position itself "
-            "was not touched: set a stop order at Upstox if you want one."
+            "was not touched: use Stop on it if you want a stop."
         )
     return "You removed it. The position itself was not touched."
 

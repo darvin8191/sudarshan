@@ -316,7 +316,7 @@ def test_w8_a_service_that_is_down_is_said_to_watch_nothing(bridge, books, monke
     got = send(bridge, method, path, body, as_owner(bridge))
     said = error_of(got)["message"]
     assert got.status_code == 503 and said == REFUSALS["not_answering"]
-    assert "nothing is being watched" in said and "set a stop order at Upstox" in said
+    assert "nothing is being watched" in said and "use Stop on the position" in said
 
 
 def test_w8_another_program_on_the_port_is_sent_nothing(bridge, watch, monkeypatch):
