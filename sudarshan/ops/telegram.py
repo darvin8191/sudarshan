@@ -50,7 +50,7 @@ LINK_AGAIN = (
 STILL_WORKING = "Still working. Send /{command} again in a moment."
 BROKE = "That could not be read just now. The System page in the app has the same."
 # SUDARSHAN M5.20: "the server check" here, because "the server watch" is what keeps the owner's
-# stops (sudarshan/bracket): "the watch has stopped" would read as his positions left alone.
+# stops (sudarshan/bracket): "the watch has stopped" would read as positions left unwatched.
 NO_REPORT = (
     "The server check has not reported yet. Once it is installed it looks every 2 minutes; the "
     "System page shows the same."

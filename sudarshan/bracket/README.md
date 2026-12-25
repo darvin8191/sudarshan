@@ -124,7 +124,7 @@ fails when a row has none or a test names no row.
 | id | Situation | What the server does |
 |---|---|---|
 | P1 | The entry fills in parts | Covers what is held as each part fills |
-| P2 | More is bought by hand | Covers all of it; stop, target and trail stay at their prices; the sheet says the average moved |
+| P2 | More is bought by hand | Covers all of it and says so; stop, target and trail stay at their prices, and the sheet works out the P&L at each from the new average |
 | P3 | Part is sold by hand | Covers the rest |
 | P4 | The position is closed elsewhere (Exit, the Upstox app, the kill switch, a square-off) | Stops watching, sends nothing, says so once |
 | P5 | The position is reversed elsewhere | Stops watching, sends nothing, says so once: the old levels mean nothing for the new side |

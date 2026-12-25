@@ -144,8 +144,9 @@ def test_w2_the_price_that_stands_at_the_real_feed_is_read_when_the_watch_is_set
             await ring.feed.price(KEY, 95)
             await until(lambda: KEY in ring.feed.service.store.ticks, 10)
             await ring.set(stop=90)
-            await until(lambda: [w.price for w in ring.service.engine.open.values()] == [95], 10)
-            assert (await ring.state())["watches"][0]["status"]["code"] == "watching"
+            engine = ring.service.engine
+            await until(lambda: [engine.code(w) for w in engine.open.values()] == ["watching"], 10)
+            assert [w.price for w in engine.open.values()] == [95], "read, not sent"
 
     run(case())
 

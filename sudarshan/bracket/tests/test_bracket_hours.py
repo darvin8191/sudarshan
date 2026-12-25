@@ -12,16 +12,17 @@ import pytest
 from sudarshan.autologin.schedule import IST
 from sudarshan.bracket import sender
 
-NIFTY, STOCK, SHARE = "NIFTY29DEC2625900CE", "RELIANCE29DEC261500PE", "SBIN"
+#: Contracts no other suite puts in the instrument list: one pytest process shares it.
+NIFTY, STOCK, SHARE = "NIFTY29DEC2631250CE", "WATCHCO29DEC261500PE", "WATCHCO"
 ROWS = [
     {"symbol": NIFTY, "brsymbol": NIFTY, "name": "NIFTY", "exchange": "NFO", "brexchange": "NSE_FO",
      "token": "NSE_FO|90001", "lotsize": 65, "instrumenttype": "CE", "tick_size": 0.05,
-     "expiry": "29-DEC-26", "strike": 25900.0},
-    {"symbol": STOCK, "brsymbol": STOCK, "name": "RELIANCE", "exchange": "NFO",
+     "expiry": "29-DEC-26", "strike": 31250.0},
+    {"symbol": STOCK, "brsymbol": STOCK, "name": "WATCHCO", "exchange": "NFO",
      "brexchange": "NSE_FO", "token": "NSE_FO|90002", "lotsize": 500, "instrumenttype": "PE",
      "tick_size": 0.05, "expiry": "29-DEC-26", "strike": 1500.0},
-    {"symbol": SHARE, "brsymbol": "SBIN-EQ", "name": "STATE BANK", "exchange": "NSE",
-     "brexchange": "NSE_EQ", "token": "NSE_EQ|INE062A01020", "lotsize": 1, "instrumenttype": "EQ",
+    {"symbol": SHARE, "brsymbol": "WATCHCO-EQ", "name": "WATCHCO", "exchange": "NSE",
+     "brexchange": "NSE_EQ", "token": "NSE_EQ|INE000W01010", "lotsize": 1, "instrumenttype": "EQ",
      "tick_size": 0.05},
     {"symbol": "OLDFEED", "brsymbol": "OLDFEED", "name": "OLDFEED", "exchange": "NSE",
      "brexchange": "NSE_EQ", "token": "12345", "lotsize": 1, "instrumenttype": "EQ",
