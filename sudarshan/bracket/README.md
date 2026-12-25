@@ -28,8 +28,10 @@ reached while your own stop or target rests at Upstox, the server **cancels your
 sends its exit once Upstox's order book shows it gone (L15 to L20). Left resting, Upstox could
 refuse the server's exit (it can count the second sell as a new short and ask margin for it), or
 take it and leave your stop behind, where it would open a short at its trigger. If your order
-cannot be cancelled, the server sends nothing beside it and says so at once. The sheet says all
-this while both are set.
+cannot be cancelled, the server sends nothing beside it and says so at once. Your order is
+cancelled only for an exit that may go now: while an earlier order of the position holds exits
+back, or an order that is not yours is already closing all of it, the server sends nothing, so it
+cancels nothing either (L21). The sheet says all this while both are set.
 
 ## The switch
 
@@ -164,6 +166,7 @@ fails when a row has none or a test names no row.
 | L18 | Two orders of yours rest (a stop and a target) | Each is cancelled, one after the other, then one exit. If one of them still rests nothing is sent, and the message says which was cancelled and which was not |
 | L19 | A GTT at Upstox | It is not in the order book until it triggers, so the server neither sees nor cancels it: cancel it yourself when the server has closed the position. Once it has triggered its order is Upstox's own leg, never cancelled here: L6 and L7 |
 | L20 | An order on the other side, one for more than is held, a strategy's, an alert's or a script's, or one whose sender cannot be told | Never cancelled: L6 and L7 |
+| L21 | The exit is known not to go now while your own order rests: an earlier exit or order of the position is not yet seen ended (L5), or an order that is not yours is already the exit for all that is held (L7) | Nothing of yours is cancelled. Each reason is asked before the first cancel and again right before it, under the position's claim, where no new hold can be noted; the answer the cancel was held back on is the one the exit is refused with. Tried again as B5, and your order is cancelled then, when the exit goes |
 
 ### The server cannot watch
 
@@ -203,7 +206,7 @@ Stop or Exit on the position.
 | M3 | The kill switch is on, or the day is locked | An exit always goes; if the kill switch closed the position it is P4 |
 | M4 | The setting is lowered while positions are watched | At once nothing is acted on, and the sheet and Telegram say so. At the service's next start they are let go, told once in one message: levels set on another day never come back by themselves when the setting does |
 | M5 | A sandbox position | Judged on the same ticks; closed in the sandbox under its own claim; every message says what to do in the sandbox, never in the Upstox app |
-| M6 | The order mode is Semi-Auto | The exit goes at once, in both books: it never waits in the Action Center for a tap |
+| M6 | The order mode is Semi-Auto | The exit goes at once, in both books: it never waits in the Action Center for a tap. A close from another screen that does wait there (the scalping terminal's, by API key) has sent nothing and holds nothing: the server's exit is not refused for it |
 
 ### Races and restarts
 
@@ -217,7 +220,7 @@ Stop or Exit on the position.
 | R6 | A restart after a refusal | Watching again |
 | R7 | The file cannot be written when a level is reached, or takes longer than a second | The exit still goes, held by the claim in memory; the owner is told the server could not record it |
 | R8 | The file was written by a newer release, or will not open | The service stays up, watches nothing and says so |
-| R10 | The cancel of an order left behind (`sudarshan/books`) and the server's exit look at the same order of yours at the same moment | One claim for both, taken and checked in one step: one cancel is sent, never two. While the other's cancel is on its way the server sends nothing beside an order that still rests, and its exit goes as soon as the book shows it gone; while the server's exit is being placed, the other waits |
+| R10 | The cancel of an order left behind (`sudarshan/books`) and the server's exit look at the same order of yours at the same moment | One claim for both, taken and checked in one step: one cancel is sent, never two. While the other's cancel is on its way the server sends nothing beside an order that still rests, and its exit goes as soon as the book shows it gone; while the server's exit is being placed, the other waits. A claim is over 150 seconds after its last cancel: then the other may send its own, so an order the server once tried to cancel (L16) is still cancelled as a leftover when your target later closes the position |
 | R11 | The file cannot be written when you remove a watch | Refused in words: it is still watched, and you can try again. Never "removed" for a watch that a restart would bring back |
 | R9 | Something nobody planned for fails: while the claim is written or a message made, in the exit request, in a read of the books, or while one position is judged | Nothing that fails before the request keeps the exit from going. The claim is never left behind: it is read as "may have gone" and the books settle it. The other positions stay watched; that one says the server is not watching it, and what to do |
 
@@ -268,9 +271,16 @@ an order that still rests means nothing is sent and you are told at once.
 - **An order that is not yours to cancel still rests after the server's exit** (L6, L20): the
   message of the exit names it. The cancel of an order left behind belongs to `sudarshan/books`;
   the server's exit is a plain order, so that rule sees it like any other exit.
-- **After your own stop was cancelled, the exit can still fail** (Upstox refuses it, or the price
-  comes back before it is tried again). The position then has neither: Telegram says so in the
-  message about the cancelled order, with what to do.
+- **After your own stop was cancelled, the exit can still fail** (Upstox refuses it, the books
+  cannot be read a second time, a market order appears on the closing side in that moment, or
+  the price comes back before it is tried again). What can be known before the cancel is asked
+  before it (L21); these cannot. The position then has neither: Telegram says so in the message
+  about the cancelled order, with what to do.
+- **The sandbox's exit takes the claim and keeps no hold** (its book shows an exit the moment it
+  is placed), so L21 there is the claim and the order that is not yours. A sandbox Exit half from
+  Quick order takes no claim: the sandbox has no one-exit-at-a-time rule on that screen, and
+  giving it one means a claim around the scalping terminal's sandbox close, which is upstream's
+  path and is left as it is.
 - A trade that came while the feed was lost is judged when the feed is back. A price the feed only
   repeats (the same trade, heard again) never is.
 - **The sandbox closes with Analyze mode's own Exit**, which takes its price from Upstox's quote:
