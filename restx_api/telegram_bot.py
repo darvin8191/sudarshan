@@ -19,7 +19,7 @@ from services.telegram_alert_service import TelegramAlertService, alert_executor
 from services.telegram_bot_service import telegram_bot_service
 
 # SUDARSHAN M15.7: the rules for a report file sent through /notify-file.
-from sudarshan.alerts import report_files
+from sudarshan.alerts import app_link, report_files
 from utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -74,6 +74,11 @@ notification_model = api.model(
         "wait_for_delivery": fields.Boolean(
             description="Wait for delivery confirmation (default: false, returns immediately)",
             default=False,
+        ),
+        # SUDARSHAN D25
+        "open": fields.String(
+            description="Add a button that opens the app on this page, one of: "
+            + ", ".join(app_link.PAGES)
         ),
     },
 )
@@ -543,10 +548,14 @@ class SendNotification(Resource):
 
             # Send notification via telegram alert service
             wait_for_delivery = data.get("wait_for_delivery", False)
+            # SUDARSHAN D25: a button that opens the app, for a word of app_link's list and on this
+            # server's own address; without one the message goes as it always did
+            markup = app_link.markup(data.get("open"))
+            button = (markup,) if markup else ()
 
             if wait_for_delivery:
                 # Synchronous: wait for delivery confirmation
-                success = telegram_alert.send_alert_sync(telegram_id, message)
+                success = telegram_alert.send_alert_sync(telegram_id, message, *button)
                 if success:
                     logger.info(f"Telegram alert sent to user {username} (ID: {telegram_id})")
                     return make_response(
@@ -565,7 +574,7 @@ class SendNotification(Resource):
                     )
             else:
                 # Async: fire-and-forget (default, fast path)
-                alert_executor.submit(telegram_alert.send_alert_sync, telegram_id, message)
+                alert_executor.submit(telegram_alert.send_alert_sync, telegram_id, message, *button)
                 logger.info(f"Telegram notification queued for user {username} (ID: {telegram_id})")
                 return make_response(
                     jsonify({"status": "success", "message": "Notification queued for delivery"}),

@@ -1,0 +1,66 @@
+# सुदर्शन / SUDARSHAN settings from the phone (D25): one request, judged and done, as root.
+# Started by sudarshan-switches.path when the app leaves a request, and once at every boot, when it
+# finishes a change a power cut left half made. It runs one program of root's own on the system's own
+# python3 (-I: no folder and no package of the app's is ever read as code), changes one line of one
+# settings file from its own list, restarts the services that list names, waits until they answer,
+# and puts the line back when they do not. What it may do and may never do: sudarshan/switches/README.md.
+# Installed once by the owner, by hand: sudarshan-deploy refuses any unit that runs as root.
+
+[Unit]
+Description=SUDARSHAN settings from the phone (one change)
+# Ordering only: at a boot the services come up first, so a change that was cut off is judged on them.
+After=openalgo.service sudarshan-feed.service sudarshan-alerts.service sudarshan-portfolio.service
+After=sudarshan-screener.service sudarshan-family.service sudarshan-journal.service
+After=sudarshan-signals.service sudarshan-push.service
+# The page asks for at most 20 changes an hour. A program that went on leaving requests is stopped here.
+StartLimitIntervalSec=600
+StartLimitBurst=60
+
+[Service]
+Type=oneshot
+# As root, and with no User= line on purpose. With one, User=root too, systemd 255 takes CAP_SETUID
+# away once it has set up the filters below, and the program could not act as the app's account.
+# The group is the one that may read the answers in the state folder.
+Group=sudarshan
+Slice=sudarshan.slice
+ExecStart=/usr/bin/python3 -I /usr/local/sbin/sudarshan-switches
+# Its own records: root's, mode 750, readable by the group.
+StateDirectory=sudarshan-switches
+StateDirectoryMode=0750
+UMask=0027
+# Two services at most, each restarted and waited for twice: 3 minutes for OpenAlgo, 1 for the others.
+TimeoutStartSec=1200
+TimeoutStopSec=15
+MemoryMax=128M
+CPUWeight=40
+TasksMax=32
+LimitCORE=0
+NoNewPrivileges=yes
+# What is left of root: to act as the app's account in the app's folder, and to hand a settings file
+# to the one group that reads it. Asking systemd to restart a service needs no capability.
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_CHOWN
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+# Everything is read-only but the settings files' folders and the app's own.
+ProtectSystem=strict
+ReadWritePaths=/etc/sudarshan -/etc/sudarshan-family /opt/sudarshan/apps/openalgo
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+SystemCallArchitectures=native
+# It asks the services on this server for their health, and nothing else.
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

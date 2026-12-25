@@ -192,6 +192,13 @@ export default function System() {
           }
         />
       ))}
+      {/* D25: which features are on, and turning them on and off */}
+      <Link
+        to="/system/switches"
+        className="inline-flex h-12 items-center self-start font-semibold text-[color:var(--brand)] underline"
+      >
+        Features on and off
+      </Link>
       <AssistantCard assistant={data.assistant} />
       <ChecksCard
         group="connections"

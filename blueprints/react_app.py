@@ -973,6 +973,12 @@ def react_system():
     return serve_react_app()
 
 
+# SUDARSHAN M20.8 D25: the Features page (its API is /sudarshan/switches/api/*)
+@react_bp.route("/system/switches", strict_slashes=False)
+def react_system_switches():
+    return serve_react_app()
+
+
 # SUDARSHAN M4.15: the phone chart. A bare /chart opens the last instrument.
 @react_bp.route("/chart", strict_slashes=False)
 def react_phone_chart():

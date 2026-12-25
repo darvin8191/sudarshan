@@ -38,6 +38,7 @@ import {
   Settings,
   ShieldAlert,
   Smartphone,
+  ToggleRight,
   TrendingUp,
   User,
   Users,
@@ -182,6 +183,8 @@ export const profileMenuItems: NavItem[] = [
   { href: '/search/token', label: 'Search', icon: Search, group: 'System' },
   { href: '/sandbox', label: 'Sandbox', icon: FlaskConical, group: 'System' },
   { href: '/leverage', label: 'Leverage', icon: Gauge, group: 'System' },
+  // SUDARSHAN M20.8 D25: features on and off from the phone (System stays right after Admin).
+  { href: '/system/switches', label: 'Features', icon: ToggleRight, group: 'System' },
   { href: '/admin', label: 'Admin', icon: Settings, group: 'System' },
   // SUDARSHAN M20.8: what the server's watch last saw, and Disconnect the assistant.
   { href: '/system', label: 'System', icon: ServerCog, group: 'System' },

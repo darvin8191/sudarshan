@@ -71,6 +71,17 @@ TELEGRAM_API_BASE = "https://api.telegram.org"
 FILE_TIMEOUT_S = 30.0
 
 
+def _post_message(url: str, payload: dict[str, Any]) -> httpx.Response:
+    """SUDARSHAN D25: one sendMessage. A button Telegram does not take never costs the message: it
+    is sent again without the button. Without a button this is the one POST it always was."""
+    resp = _http_client.post(url, json=payload)
+    refused = resp.status_code == 400 and "can't parse entities" not in resp.text
+    if refused and payload.pop("reply_markup", None):
+        logger.warning("Telegram refused a message with a button; sending it without")
+        resp = _http_client.post(url, json=payload)
+    return resp
+
+
 class TelegramAlertService:
     """Service for sending order-related alerts via Telegram"""
 
@@ -363,7 +374,12 @@ class TelegramAlertService:
             logger.exception(f"Failed to read bot config for alert gating: {e}")
             return False
 
-    def send_alert_sync(self, telegram_id: int, message: str) -> bool:
+    def send_alert_sync(
+        self,
+        telegram_id: int,
+        message: str,
+        reply_markup: dict[str, Any] | None = None,  # SUDARSHAN D25: a button that opens the app
+    ) -> bool:
         """
         Send alert via synchronous HTTP call to Telegram Bot API.
 
@@ -383,8 +399,10 @@ class TelegramAlertService:
                 "text": message,
                 "parse_mode": "Markdown",
             }
+            if reply_markup:  # SUDARSHAN D25
+                payload["reply_markup"] = reply_markup
 
-            resp = _http_client.post(url, json=payload)
+            resp = _post_message(url, payload)
 
             if resp.status_code == 200:
                 logger.info(f"Telegram notification sent to {telegram_id}")
@@ -396,7 +414,7 @@ class TelegramAlertService:
                     f"Telegram Markdown parse error, retrying as plain text: {resp.text}"
                 )
                 payload.pop("parse_mode")
-                resp = _http_client.post(url, json=payload)
+                resp = _post_message(url, payload)
                 if resp.status_code == 200:
                     logger.info(f"Telegram notification sent (plain text) to {telegram_id}")
                     return True

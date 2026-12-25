@@ -183,10 +183,11 @@ class AlertService:
             telegram = OpenAlgoTelegram(
                 self.settings.openalgo_url, client, lambda: self.owner, self._reload_owner
             )
-            self.outbox = Outbox(telegram.send, self.clock, self.pacer)
+            # D25: each lane's messages carry a button that opens the app on its page (app_link.py)
+            self.outbox = Outbox(telegram.opening("orders").send, self.clock, self.pacer)
             # N17.1 (review M2): what a fill left of its position goes in a lane of its own, so
             # it never spends the order lane's minute (outbox.POSITIONS_PER_MINUTE)
-            self.positions = PositionLane(telegram.send, self.outbox.pacer)
+            self.positions = PositionLane(telegram.opening("positions").send, self.outbox.pacer)
             log.info(
                 "sudarshan-alerts %s: window %s, cancellations %s, sandbox %s",
                 __version__, self._window_text(), self.settings.cancelled,
@@ -217,19 +218,21 @@ class AlertService:
                 market_open=self.window.calendar.in_market_hours,
                 pace=LanePace(self.outbox.pacer),
                 phone=self.phone,  # D13
+                opening=telegram.opening,  # D25
             )
             notices = asyncio.create_task(self.notices.run(), name="order alerts: server notices")
             # M13.10 (AL2): TRINETRA's changes, relayed by sudarshan-signals to the one listener
             # (market/api.py), each claimed once in alerts.db and sent in the Pacer's signals lane
             # (M10.9, M20.4: through the owner's night hours, only what TRINETRA lets wait waits)
             self.signals = SignalsDesk(
-                self.store, telegram.send, self._owner_ready, self.clock, self.outbox.pacer,
+                self.store, telegram.opening("trinetra").send, self._owner_ready, self.clock,
+                self.outbox.pacer,
                 night_hours=self.settings.night_hours,
             )  # fmt: skip
             signals = asyncio.create_task(self.signals.run(), name="order alerts: TRINETRA")
             # M15.7: delivers while the journal says it is on; None when switched off in
             # alerts.env or unsealable (off_reason says which, on /health)
-            self.reports = report_desk_for(self, telegram, client)
+            self.reports = report_desk_for(self, telegram.opening("reports"), client)
             self.reports_off = off_reason(self.settings) if self.reports is None else None
             reports = self.reports and asyncio.create_task(self.reports.run(), name="reports")
             # Y17: after each order update, one sealed nudge to each receiver switched on (the

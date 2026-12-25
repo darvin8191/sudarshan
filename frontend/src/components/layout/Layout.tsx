@@ -9,6 +9,7 @@ import { AnalyzeBanner } from '@/sudarshan/AnalyzeBanner'
 import { UpdatesBanner } from '@/sudarshan/books/UpdatesBanner' // SUDARSHAN SIO1
 import { useHeaderHeight } from '@/sudarshan/layout/headerHeight'
 import { hasOwnHeading, PageStrip } from '@/sudarshan/layout/PageStrip' // SUDARSHAN: v3 pages
+import { hasKeptPage, OpenKeptPage } from '@/sudarshan/openAfterLogin' // SUDARSHAN D25
 import { RiskBanner } from '@/sudarshan/risk/RiskBanner' // SUDARSHAN M20.7
 import { Footer } from './Footer'
 import { MobileBottomNav } from './MobileBottomNav'
@@ -43,6 +44,9 @@ export function Layout() {
   if (!user?.broker && !preBroker) {
     return <Navigate to="/broker" replace />
   }
+
+  // SUDARSHAN D25: every login ends on the dashboard; a page opened signed out opens now.
+  if (pathname === '/dashboard' && hasKeptPage()) return <OpenKeptPage />
 
   return (
     <SocketProvider>

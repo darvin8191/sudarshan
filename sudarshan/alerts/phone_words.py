@@ -121,6 +121,11 @@ NOTICE_TITLES = {
     "signals_quiet": "TRINETRA has sent nothing",
     "signals_stale": "TRINETRA's readings are old",
     "signals_back": "TRINETRA is back",
+    # D25: a change from the Features page (sudarshan/switches)
+    "switch_done": "A feature was turned on or off",
+    "switch_put_back": "A change was put back",
+    "switch_failed": "A change went wrong",
+    "switch_odd": "A setting was asked for",
 }
 #: A check with a name of its own on a locked phone, and the page that puts it right.
 CHECK_TITLES = {

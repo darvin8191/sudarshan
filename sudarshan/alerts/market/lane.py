@@ -38,6 +38,7 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 from typing import NamedTuple
 
+from sudarshan.alerts import app_link
 from sudarshan.alerts.market import words
 from sudarshan.alerts.outbox import (
     DROP,
@@ -91,6 +92,8 @@ class Line(NamedTuple):
     group: Group | None = None
     #: A composed digest stands for these events; its ``text`` is the whole message.
     ids: tuple[int, ...] = ()
+    #: D25: the page its message's button opens (app_link.PAGES).
+    page: str = "market_alerts"
 
 
 class _Window:
@@ -116,6 +119,8 @@ class MarketLane:
         clock: The service clock (aware datetimes), for the age limit.
         pacer: The process's shared send slots (outbox.Pacer).
         on_result: Told what became of each message's fires.
+        opening: D25: gives the sender whose messages open the app on a page
+            (OpenAlgoTelegram.opening), or None: no button.
     """
 
     def __init__(
@@ -124,8 +129,10 @@ class MarketLane:
         clock: Callable[[], datetime],
         pacer: Pacer,
         on_result: Result,
+        opening=None,
     ):
         self.send, self.clock, self.pacer, self.on_result = send, clock, pacer, on_result
+        self.opening = opening
         self._pending: OrderedDict[int, Line] = OrderedDict()
         self._windows: dict[int, _Window] = {}
         self._digest_keys = itertools.count(-(1 << 40), -1)  # a digest's key in ``_pending``
@@ -193,7 +200,7 @@ class MarketLane:
             for event_id in ids:
                 self._tries[event_id] = self._tries.get(event_id, 0) + 1
             try:
-                outcome, why = await self.send(_compose(batch, dropped))
+                outcome, why = await self._sender(batch)(_compose(batch, dropped))
             finally:
                 self._in_flight = 0
             if outcome == SENT:
@@ -284,6 +291,13 @@ class MarketLane:
         self._since = time.monotonic() if self._pending else None
         self._opened(batch)
         return batch, dropped
+
+    def _sender(self, batch: list[Line]):
+        """D25: the sender whose button opens what the message is about."""
+        if self.opening is None:
+            return self.send
+        page = app_link.one_page((line.page for line in batch), "market_alerts")
+        return self.opening(page).send_with_reason
 
     def _put_back(self, batch: list[Line], dropped: int) -> None:
         """Back to the front, unless it is older than MAX_AGE: then it is not sent late."""
