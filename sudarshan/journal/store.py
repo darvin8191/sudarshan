@@ -237,6 +237,10 @@ def engine(path: Path) -> Engine:
     @event.listens_for(made, "connect")
     def _no_driver_begin(dbapi_connection, record):
         dbapi_connection.isolation_level = None  # the "begin" listener below opens them instead
+        # What is deleted is written over (v0.26.0 review, rv-money 8): a picture or a note the
+        # owner removes does not stay readable in the file's free pages, nor in the copies and
+        # archives made of it from then on. A setting of the connection, so on every one.
+        dbapi_connection.execute("PRAGMA secure_delete = ON")
 
     @event.listens_for(made, "begin")
     def _begin(conn):

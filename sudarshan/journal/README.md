@@ -128,7 +128,10 @@ bytes after its end). Limits: `kinds.LIMITS` (`photos_per_trade`, `photo_side`, 
 
 They live in `journal.db`, so **the deploy's copy and every nightly archive hold them**; at the
 limit that is about half of the backups' 10 GB. A picture goes when the owner removes it and with
-its trade; a trade with a picture survives a replay as one with a note does. Adding or removing
+its trade, and what is deleted from `journal.db` is written over (`PRAGMA secure_delete` on every
+connection, v0.26.0 review), so its bytes do not stay in the file's free pages or in any copy or
+archive made after that; an archive made while the picture was there keeps it until the archives'
+own rotation drops that archive. a trade with a picture survives a replay as one with a note does. Adding or removing
 one does not move the trade's version, so a form open on another screen can still be saved. The
 same request sent twice keeps one.
 
