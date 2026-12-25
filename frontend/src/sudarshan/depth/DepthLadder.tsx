@@ -65,10 +65,7 @@ function Totals({ ladder, count, grey }: { ladder: Ladder; count: Levels; grey: 
           <span className="bg-[color:var(--sell-solid)]" style={{ flexGrow: ask }} />
         </div>
       )}
-      <p className="text-sm font-medium">
-        {leanWords(bid, ask)}{' '}
-        <span className="text-muted-foreground">In these {count} levels.</span>
-      </p>
+      <p className="text-sm font-medium">{leanWords(bid, ask, count)}</p>
     </div>
   )
 }

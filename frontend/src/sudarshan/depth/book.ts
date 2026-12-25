@@ -60,15 +60,16 @@ export function ladderOf(book: Book, levels: Levels): Ladder {
   }
 }
 
-/** Which side is larger, in words. */
-export function leanWords(bid: number, ask: number): string {
-  if (bid === 0 && ask === 0) return 'Nothing is bid or offered.'
-  if (ask === 0) return 'Only bids: nothing is offered.'
-  if (bid === 0) return 'Only offers: nothing is bid.'
+/** Which side is larger, in words, and in how many levels: this is not the whole order book. */
+export function leanWords(bid: number, ask: number, levels: Levels): string {
+  const here = `in these ${levels} levels`
+  if (bid === 0 && ask === 0) return `Nothing is bid or offered ${here}.`
+  if (ask === 0) return `Only bids ${here}: nothing is offered.`
+  if (bid === 0) return `Only offers ${here}: nothing is bid.`
   const times = Math.max(bid, ask) / Math.min(bid, ask)
-  if (times < 1.05) return 'About as much is bid as offered.'
-  const words = `${formatAmount(times, 1)} times`
+  if (times < 1.05) return `About as much is bid as offered ${here}.`
+  const more = `${formatAmount(times, times < 10 ? 1 : 0).replace(/\.0$/, '')} times`
   return bid > ask
-    ? `More is bid: ${words} what is offered.`
-    : `More is offered: ${words} what is bid.`
+    ? `More is bid ${here}: ${more} what is offered.`
+    : `More is offered ${here}: ${more} what is bid.`
 }

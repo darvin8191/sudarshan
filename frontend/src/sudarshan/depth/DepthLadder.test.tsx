@@ -53,12 +53,13 @@ describe('the book', () => {
   })
 
   it('says which side is larger in words', () => {
-    expect(leanWords(600, 350)).toBe('More is bid: 1.7 times what is offered.')
-    expect(leanWords(100, 1_234_500)).toBe('More is offered: 12,345.0 times what is bid.')
-    expect(leanWords(102, 100)).toBe('About as much is bid as offered.')
-    expect(leanWords(650, 0)).toBe('Only bids: nothing is offered.')
-    expect(leanWords(0, 650)).toBe('Only offers: nothing is bid.')
-    expect(leanWords(0, 0)).toBe('Nothing is bid or offered.')
+    expect(leanWords(600, 350, 5)).toBe('More is bid in these 5 levels: 1.7 times what is offered.')
+    expect(leanWords(100, 200, 30)).toBe('More is offered in these 30 levels: 2 times what is bid.')
+    expect(leanWords(100, 1_234_540, 30)).toContain(': 12,345 times what is bid.')
+    expect(leanWords(102, 100, 5)).toBe('About as much is bid as offered in these 5 levels.')
+    expect(leanWords(650, 0, 5)).toBe('Only bids in these 5 levels: nothing is offered.')
+    expect(leanWords(0, 650, 5)).toBe('Only offers in these 5 levels: nothing is bid.')
+    expect(leanWords(0, 0, 5)).toBe('Nothing is bid or offered in these 5 levels.')
   })
 })
 
@@ -68,7 +69,7 @@ describe('the ladder', () => {
     expect(rows()).toHaveLength(5)
     expect(rows()[0]).toHaveTextContent('100100.00100.0550')
     expect(total()).toBe(
-      'Bid 600Offered 350More is bid: 1.7 times what is offered. In these 5 levels.'
+      'Bid 600Offered 350More is bid in these 5 levels: 1.7 times what is offered.'
     )
     const [bidQuantity] = within(rows()[4]).getAllByRole('cell')
     expect(bidQuantity.getAttribute('style')).toContain('100.0%') // 140, the largest of them all
@@ -90,10 +91,10 @@ describe('the ladder', () => {
     now({ levels: 30, book: book(30) })
     expect(screen.queryByRole('status')).toBeNull()
     expect(rows()).toHaveLength(30)
-    expect(total()).toContain('In these 30 levels.')
+    expect(total()).toContain('in these 30 levels')
     now({ levels: 5, book: book(30) }) // back to five before the feed is
     expect(rows()).toHaveLength(5)
-    expect(total()).toContain('In these 5 levels.')
+    expect(total()).toContain('in these 5 levels')
   })
 
   it('says so when Upstox keeps sending five, and draws them', () => {

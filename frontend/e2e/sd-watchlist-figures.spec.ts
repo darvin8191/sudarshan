@@ -375,7 +375,9 @@ async function serve(page: Page, fixture: Fixture) {
   )
   const open = new Set<WebSocketRoute>()
   const subscribed = new Map<string, string>()
-  const send = (symbol: string, exchange: string, data: Record<string, number>) => {
+  /** D2: every subscribe and release of a book, in order: the levels asked for, 0 for a release. */
+  const books: number[] = []
+  const send = (symbol: string, exchange: string, data: Record<string, unknown>) => {
     for (const socket of open)
       socket.send(JSON.stringify({ type: 'market_data', symbol, exchange, data }))
   }
@@ -392,6 +394,8 @@ async function serve(page: Page, fixture: Fixture) {
         const message = JSON.parse(String(raw))
         if (message.action === 'authenticate')
           socket.send(JSON.stringify({ type: 'auth', status: 'success' }))
+        if (message.mode === 'Depth')
+          books.push(message.action === 'subscribe' ? (message.depth ?? 5) : 0)
         if (message.action === 'subscribe') {
           for (const each of message.symbols ?? [message])
             subscribed.set(`${each.exchange}:${each.symbol}`, String(message.mode))
@@ -406,7 +410,7 @@ async function serve(page: Page, fixture: Fixture) {
   await page.goto('/watchlist')
   await page.clock.resume()
   await expect(page.getByRole('button', { name: /^INFY/ })).toBeVisible()
-  return { send, subscribed }
+  return { send, subscribed, books }
 }
 
 /** Sideways scroll, and every figure as it is drawn: whole, inside its row, and how many show. */
@@ -1067,3 +1071,69 @@ for (const screen of [
       await page.screenshot({ path: info.outputPath(`evening-list-${screen.width}.png`) })
     })
   })
+
+/**
+ * D2 (v0.28.0): the order book in a row's sheet at 5 and 30 levels: asked for only while its button
+ * is on and the sheet is open, the total and the larger side in words above the levels, whole and
+ * without sideways scroll on the smallest phone; and five levels said in words when Upstox sends five.
+ */
+for (const { viewport, larger } of [
+  { viewport: { width: 360, height: 800 }, larger: false },
+  { viewport: { width: 320, height: 640 }, larger: false },
+  { viewport: { width: 320, height: 640 }, larger: true },
+]) {
+  const size = `${viewport.width} x ${viewport.height}${larger ? ', Larger text' : ''}`
+  test.describe(`30 levels of depth in a row's sheet at ${size} (D2)`, () => {
+    test.use({ viewport, hasTouch: true, isMobile: true })
+
+    test('shows them live, says when Upstox sends five, and lets go when it closes', async ({ page }, info) => {
+      if (larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      const { send, books } = await serve(page, { cols: [] })
+      const side = (levels: number, best: number, step: number, quantity: number) =>
+        Array.from({ length: levels }, (_, n) => ({ price: best + n * step, quantity: quantity * (n + 1), orders: 0 }))
+      const play = (levels: number, quantity = 12_480) =>
+        send('INFY', 'NSE', {
+          ltp: 1552.4,
+          prev_close: 1540.1,
+          depth: { buy: side(levels, 1552.35, -0.05, quantity), sell: side(levels, 1552.4, 0.05, 9_315) },
+        })
+      await page.getByRole('button', { name: /^INFY/ }).tap()
+      const sheet = page.getByRole('dialog', { name: /^INFY/ })
+      await expect(sheet).toBeVisible()
+      await page.waitForTimeout(700) // the sheet's fade and its half-second guard
+      expect(books).toEqual([5])
+      play(5)
+      await expect(sheet.getByRole('row')).toHaveCount(6)
+
+      const deep = sheet.getByRole('button', { name: '30 levels' })
+      await deep.scrollIntoViewIfNeeded()
+      expect((await deep.boundingBox())?.height, 'the button is 48 dp').toBeGreaterThanOrEqual(48)
+      await deep.tap()
+      expect(books).toEqual([5, 30])
+      await expect(sheet.getByText('Asking Upstox for 30 levels.')).toBeVisible()
+      await expect(sheet.getByText('Upstox is sending 5 levels.')).toBeVisible({ timeout: 8000 })
+      await expect(sheet.getByRole('row')).toHaveCount(6)
+      await page.screenshot({ path: info.outputPath(`sheet-five-${viewport.width}.png`) })
+
+      play(30)
+      await expect(sheet.getByRole('row')).toHaveCount(31)
+      await expect(sheet.getByText('Upstox is sending 5 levels.')).toHaveCount(0)
+      await expect(sheet.getByText('More is bid in these 30 levels: 1.3 times what is offered.')).toBeVisible()
+      play(30, 4_000) // the next tick moves the words with the figures
+      await expect(sheet.getByText('More is offered in these 30 levels: 2.3 times what is bid.')).toBeVisible()
+      const width = await pageWidth(page)
+      expect(width.scroll, 'sideways scroll').toBeLessThanOrEqual(width.client)
+      const cut = await sheet.locator('td, th').evaluateAll((cells) =>
+        cells.filter((cell) => cell.scrollWidth > cell.clientWidth + 1).map((cell) => cell.textContent)
+      )
+      expect(cut, 'figures wider than their column').toEqual([])
+      await deep.scrollIntoViewIfNeeded()
+      await page.screenshot({ path: info.outputPath(`sheet-thirty-${viewport.width}.png`) })
+
+      await page.keyboard.press('Escape')
+      await expect(sheet).toHaveCount(0)
+      expect(books.at(-1), 'the book is let go').toBe(0)
+      expect(books).not.toContain(undefined)
+    })
+  })
+}
