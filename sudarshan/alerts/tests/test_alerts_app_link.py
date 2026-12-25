@@ -271,6 +271,14 @@ def test_a_market_message_opens_market_alerts_and_a_screeners_the_screener():
     assert set(asked) <= set(app_link.PAGES)
 
 
+def test_the_server_watchs_messages_open_positions():
+    from sudarshan.bracket import service
+
+    settings = SimpleNamespace(openalgo_url="http://127.0.0.1:5000")
+    send = service._owner_parts(settings, "openalgo.db", None)["send"]
+    assert send.__self__.page == "positions" and send.__name__ == "send"
+
+
 def test_every_page_a_sender_names_is_in_the_list():
     """The words are strings in several files: one that is mistyped would only lose its button."""
     found = set()

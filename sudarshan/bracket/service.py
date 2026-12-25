@@ -367,7 +367,8 @@ def _owner_parts(settings: Settings, db_path: Any, client: httpx.AsyncClient) ->
             return None
 
     telegram = OpenAlgoTelegram(settings.openalgo_url, client, owner, reload)
-    return {"send": telegram.send, "read_owner": read}
+    # SUDARSHAN D25: each message has a button that opens Positions (sudarshan/alerts/app_link.py)
+    return {"send": telegram.opening("positions").send, "read_owner": read}
 
 
 def _openalgo_db(settings: Settings) -> Any:

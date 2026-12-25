@@ -109,7 +109,7 @@ restart knows its pause; the first start of a day counts from the window's openi
 
 Each message carries one button that opens SUDARSHAN on the page it is about: Orders for a fill,
 Positions, Market alerts, Screener, Reports, TRINETRA, System, Features, Family. The automation's
-notices and auto-login's have one too.
+notices, auto-login's and the server watch's have one too.
 
 - **The address is the server's own**: `HOST_SERVER` in OpenAlgo's `.env`, the address you open the
   app at. Without one a phone could open (none, not https, this machine itself or a private

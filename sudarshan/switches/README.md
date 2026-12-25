@@ -77,7 +77,7 @@ phone: Features, a card, On or Off, the account password
 - **Only its own line.** Each file is read again right before it is written, and the way back holds
   only the old line, so a setting OpenAlgo saves while a change runs is kept.
 - **Not during an install or the nightly backup's upload**: it takes the deploy tool's own lock, so
-  neither runs while the other does, and the watch stands aside as it does for an install.
+  neither runs while the other does, and the server check stands aside as it does for an install.
 
 ## Market hours
 
