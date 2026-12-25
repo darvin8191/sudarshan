@@ -951,7 +951,7 @@ Consequences, all intended:
 ### Scope map
 
 `utils/device_auth/api_scope_map.py` maps every registered `/api/v1` method and
-path (77 pairs, the inventory in [../api/README.md](../api/README.md)) to a
+path (78 pairs, the inventory in [../api/README.md](../api/README.md)) to a
 scope or to "not for devices". Anything not in the map is refused (deny by
 default). A test walks the app's `url_map` and fails when a registered pair is
 in neither list. flask-restx registers two routes of its own under the
@@ -1039,7 +1039,7 @@ Any granted scope (1): POST `/api/v1/ping`. It answers which broker is
 connected, which every scope reveals anyway (the WebSocket's auth reply names
 the broker), and an app uses it to test the connection.
 
-Not for devices (17), refused whatever the token holds:
+Not for devices (18), refused whatever the token holds:
 
 | Method | Path | Why |
 |---|---|---|
@@ -1053,13 +1053,14 @@ Not for devices (17), refused whatever the token holds:
 | GET | `/api/v1/telegram/stats` | Bot administration |
 | GET, POST | `/api/v1/telegram/preferences` | Bot administration |
 | POST | `/api/v1/telegram/notify` | Sending alerts: a phone and a TV have notifications of their own, and the approval page would have to explain a fourth capability. MCP files these under `read:account` |
+| POST | `/api/v1/telegram/notify-file` | SUDARSHAN's own: a report sent to Telegram as a file. As above |
 | POST | `/api/v1/whatsapp/notify` | As above |
 | POST | `/api/v1/slack/notify` | As above |
 | POST | `/api/v1/discord/notify` | As above |
 | GET | `/api/v1/chart` | Saved TradingView chart preferences behind the API key. Chart sync did not map it: devices read the chart setup from `/chart-sync/api/state` |
 | POST | `/api/v1/chart` | As above; `write:charts` stays reserved |
 
-17 + 17 + 25 + 1 + 17 = 77, plus restx's own two routes.
+17 + 17 + 25 + 1 + 18 = 78, plus restx's own two routes.
 
 ## Token auth outside `/api/v1`
 
