@@ -21,6 +21,7 @@ import { JournalError, WORDS } from './api'
 import { closedTrip } from './fixtures'
 import {
   EXPIRED_WORDS,
+  OPENED_BY_YOU_WORDS,
   ORPHAN_FILLS,
   ORPHAN_WORDS,
   TripSheet,
@@ -365,6 +366,230 @@ describe('what happened', () => {
     expect(screen.queryByRole('region', { name: 'How far it went' })).toBeNull()
   })
 
+  it('takes the opening price and day of a position from before the journal, and sends them once', async () => {
+    serve(
+      detail({
+        status: 'unmatched',
+        held_qty: 65,
+        entry_qty: 0,
+        entry_avg_u: 0,
+        gross_paise: null,
+        net_paise: null,
+        hold_s: null,
+        mae_paise: null,
+        mfe_paise: null,
+        fills: [detail().fills[1]],
+      })
+    )
+    show()
+    const part = await screen.findByRole('region', { name: 'Opened before the journal' })
+    const price = within(part).getByRole('textbox', {
+      name: 'Opened at, one unit in rupees (65 qty)',
+    })
+    const day = within(part).getByLabelText('Opened on') as HTMLInputElement
+    expect(price.className).toContain('min-h-12')
+    expect(day.max).toBe('2026-11-13') // never after the journal's first fill of it
+    fireEvent.change(price, { target: { value: '98.40' } })
+    expect(
+      screen.getByText(
+        'An opening needs both its price and its day. Fill both boxes, or clear both.'
+      )
+    ).toBeTruthy()
+    fireEvent.change(day, { target: { value: '2026-04-10' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(updates()).toHaveLength(1))
+    expect(updates()[0][1]).toEqual({
+      id: 7,
+      version: 3,
+      own_open_u: 984_000,
+      own_open_day: 20260410,
+    })
+  })
+
+  it('shows the result once the opening price is the owner’s, says so, and how long it was held', async () => {
+    serve(
+      detail({
+        status: 'unmatched',
+        held_qty: 65,
+        entry_qty: 0,
+        entry_avg_u: 984_000,
+        own_open_u: 984_000,
+        own_open_day: 20260410,
+        hold_s: null,
+        mae_paise: null,
+        mfe_paise: null,
+      })
+    )
+    show()
+    expect(await screen.findByText(OPENED_BY_YOU_WORDS)).toBeTruthy()
+    expect(OPENED_BY_YOU_WORDS).toContain('in charges is not in it')
+    expect(screen.queryByText(UNMATCHED_WORDS)).toBeNull()
+    expect(screen.getByText('LONG')).toBeTruthy()
+    const result = screen.getByRole('region', { name: 'Result' })
+    expect(within(result).getByText('Entry average').nextElementSibling?.textContent).toBe('98.40')
+    expect(within(result).getByText('Net').nextElementSibling?.textContent).toContain('+₹812.50')
+    expect(within(result).getByText('Held').nextElementSibling?.textContent).toBe(
+      'Since Fri 10 Apr 2026'
+    )
+    expect(screen.queryByRole('region', { name: 'How far it went' })).toBeNull()
+  })
+
+  const settled = (over: Record<string, unknown> = {}, settlement: Record<string, unknown> = {}) =>
+    detail({
+      status: 'expired',
+      symbol: 'NIFTY22DEC2625800CE',
+      exchange: 'NFO',
+      exit_qty: 0,
+      exit_avg_u: 733_400,
+      closed_ms: null,
+      close_day: 20261222,
+      expired_day: 20261222,
+      settle_u: 733_400,
+      settle_level_u: 258_733_400,
+      settle_source: 'half_hour',
+      settle_estimated: true,
+      fills: [detail().fills[0]],
+      settlement: {
+        underlying: 'NIFTY',
+        day: 20261222,
+        basis: 'half_hour',
+        left_qty: 65,
+        server_u: 258_733_400,
+        server_estimated: true,
+        owner_u: null,
+        others: 2,
+        exercise_paise: 4255,
+        delivery: false,
+        ...settlement,
+      },
+      ...over,
+    })
+
+  it('shows the result of a contract held to expiry, says it is an estimate and takes the exact value', async () => {
+    serve(settled())
+    show()
+    const note = await screen.findByTestId('aside-note')
+    expect(note.textContent).toContain('Held to its expiry on Tue 22 Dec 2026.')
+    expect(note.textContent).toContain('Each unit was worth ₹73.34, as an estimate')
+    expect(note.textContent).toContain('NIFTY averaged 25,873.34 from 15:00 to 15:30')
+    expect(screen.getByText('Held to expiry')).toBeTruthy()
+    const result = screen.getByRole('region', { name: 'Result' })
+    expect(within(result).getByText('Exit average').nextElementSibling?.textContent).toBe('73.34')
+    expect(within(result).getByText('Net').nextElementSibling?.textContent).toContain('+₹812.50')
+    expect(within(result).getByText('Quantity').nextElementSibling?.textContent).toBe('65')
+    expect(within(result).getByTestId('trip-exercise').textContent).toBe(
+      '₹42.55 of it is for the exercise at expiry, an estimate.'
+    )
+    const part = screen.getByRole('region', { name: 'Settlement' })
+    expect(part.textContent).toContain('The value of NIFTY itself, not of the contract')
+    expect(part.textContent).toContain('It also settles your 2 other NIFTY contracts of that day.')
+    const box = within(part).getByRole('textbox', { name: 'NIFTY settled at, on Tue 22 Dec 2026' })
+    expect(box.getAttribute('placeholder')).toBe('25,873.34 on record')
+    fireEvent.change(box, { target: { value: '25,873.40' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(updates()).toHaveLength(1))
+    expect(updates()[0][1]).toEqual({ id: 7, version: 3, settle_level_u: 258_734_000 })
+  })
+
+  it('says how each other value came: his own, the official close, or worthless at every value', async () => {
+    serve(
+      settled(
+        { settle_source: 'owner', settle_estimated: false, settle_level_u: 258_734_000 },
+        { owner_u: 258_734_000 }
+      )
+    )
+    const own = show()
+    expect((await screen.findByTestId('aside-note')).textContent).toContain(
+      'at the settlement value you typed, 25,873.40.'
+    )
+    own.unmount()
+    serve(settled({ settle_source: 'close', settle_estimated: false }, { basis: 'close' }))
+    const close = show()
+    expect((await screen.findByTestId('aside-note')).textContent).toContain(
+      'at NIFTY’s official close, 25,873.34.'
+    )
+    close.unmount()
+    serve(
+      settled(
+        { settle_u: 0, exit_avg_u: 0, settle_estimated: false },
+        { server_estimated: false, exercise_paise: null }
+      )
+    )
+    show()
+    expect((await screen.findByTestId('aside-note')).textContent).toContain(
+      'It was worth nothing at any value NIFTY had from 15:00 to 15:30.'
+    )
+    expect(screen.queryByTestId('trip-exercise')).toBeNull()
+  })
+
+  it('asks for the value of a contract this server has none for, and shows no figure meanwhile', async () => {
+    serve(
+      settled(
+        {
+          exit_avg_u: null,
+          gross_paise: null,
+          net_paise: null,
+          settle_u: null,
+          settle_level_u: null,
+          settle_source: null,
+          settle_estimated: false,
+          hold_s: null,
+        },
+        { server_u: null, server_estimated: false, others: 0, exercise_paise: null }
+      )
+    )
+    show()
+    const note = await screen.findByTestId('aside-note')
+    expect(note.textContent).toContain('This server has no record of it. Type it below')
+    const result = screen.getByRole('region', { name: 'Result' })
+    expect(within(result).getByText('Net').nextElementSibling?.textContent).toBe('Not worked out')
+    const part = screen.getByRole('region', { name: 'Settlement' })
+    expect(within(part).getByRole('textbox').getAttribute('placeholder')).toBe(
+      'For example 25,873.40'
+    )
+    expect(part.textContent).not.toContain('It also settles')
+  })
+
+  it('says a share contract settles by delivery, and calls a writer’s charge the assignment', async () => {
+    serve(
+      settled(
+        { side: 'short', symbol: 'SBIN29DEC26900CE' },
+        { underlying: 'SBIN', delivery: true, others: 1 }
+      )
+    )
+    show()
+    expect((await screen.findByTestId('aside-note')).textContent).toContain(
+      'A share contract settles by delivery'
+    )
+    expect(screen.getByTestId('trip-exercise').textContent).toContain('for the assignment')
+    expect(screen.getByRole('region', { name: 'Settlement' }).textContent).toContain(
+      'It also settles your 1 other SBIN contract of that day.'
+    )
+  })
+
+  it('says TRINETRA’s regime at entry while its view is on, and nothing of it otherwise (J1)', async () => {
+    serve(detail({ context: null }))
+    const off = show()
+    await screen.findByRole('region', { name: 'Result' })
+    expect(screen.queryByTestId('trip-regime')).toBeNull()
+    off.unmount()
+    serve(
+      detail({
+        context: {
+          instrument: 'NIFTY',
+          known: true,
+          label: 'Mark-up',
+          bias: 'bull',
+          confidence: '0.71',
+        },
+      })
+    )
+    show()
+    expect((await screen.findByTestId('trip-regime')).textContent).toBe(
+      'TRINETRA read NIFTY as Mark-up (bullish, confidence 0.71).'
+    )
+  })
+
   it('says a contract that ended at expiry did, and works out no result for it', async () => {
     serve(
       detail({
@@ -381,7 +606,7 @@ describe('what happened', () => {
     )
     show()
     expect(await screen.findByText(EXPIRED_WORDS)).toBeTruthy()
-    expect(screen.getByText('Ended at expiry', { selector: 'p' })).toBeTruthy()
+    expect(screen.getByText('Held to expiry')).toBeTruthy()
     const result = screen.getByRole('region', { name: 'Result' })
     expect(within(result).getByText('Exit average').nextElementSibling?.textContent).toBe(
       'Ended at expiry'

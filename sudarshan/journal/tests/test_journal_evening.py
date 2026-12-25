@@ -354,7 +354,7 @@ def test_step_eight_adds_the_correction_columns_to_a_kept_journal(tmp_path):
         )
     opened = JournalStore(path, now=1)
     try:
-        assert opened.applied == [8]
+        assert opened.applied == [n for n, _ in migrations.STEPS if n > 7]  # 8 and every later one
         close = opened.read(OWNER, lambda tx: tx.day_close_get("live", DAY))
         assert (close["corrected_at"], close["correction_note"]) == (None, None)
         assert (close["realised_paise"], close["trades_closed"]) == (81_250, 1)

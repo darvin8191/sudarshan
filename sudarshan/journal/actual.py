@@ -20,6 +20,10 @@ inside the caller's transaction.
   order's share is split among the trades that hold its fills by quantity, and the trade's net
   is then gross less the actual. Until then, and whenever an order of it loses its share, the
   trade keeps the estimate. A part Upstox left empty marks the trade's actual ``partial``.
+* **An exercise** (v0.26.0) is an order nobody placed: an option worth something at its expiry
+  is charged the exercise tax that day. It is shared as an order of its expiry day under an id
+  of its own (``finish.exercise_of``), so the day still adds up to Upstox's total, and its trade
+  has an actual only once that day has answered too.
 * **After a replay** (``after_replay``): a day whose fills changed is shared again from the rows
   already kept (a late fill is an order with no share yet), and every trade the replay wrote is
   brought to what its orders say now; the replay itself only ever writes the estimate.
@@ -36,6 +40,8 @@ from .core import charges as charges_core
 from .core import spread as spread_core
 from .core.money import u_to_paise, value_u
 from .core.pairing import CASH_EXCHANGES, product_class
+from .core.settle import expiry_day_of
+from .finish import exercise_of
 from .migrations import BASIS_DAY, BASIS_MONTH
 
 LIVE = "live"
@@ -177,6 +183,17 @@ def orders_of(tx: Any, days: Iterable[int], segment: str, plan: str) -> list[dic
                                            for f in fills)),
                 "dp_group": (day, first["exchange"], first["symbol"]) if sold else None,
             })  # fmt: skip
+        for trip in tx.trips_expired(day=day):
+            exercise = exercise_of(trip) if trip["mode"] == LIVE else None
+            if exercise is None or SEGMENT_OF.get(exercise["exchange"]) != segment:
+                continue
+            parts, _ = charges_core.estimate_order([exercise], plan)
+            out.append({
+                "key": (day, exercise["order_id"]),
+                "estimate": parts,
+                "turnover": u_to_paise(value_u(exercise["qty"], exercise["price_u"])),
+                "dp_group": None,
+            })  # fmt: skip
     return out
 
 
@@ -267,11 +284,16 @@ def apply_trips(tx: Any, trip_ids: Iterable[int], now: int) -> int:
             continue
         legs = tx.legs_of(trip_id)
         order_ids = {str(leg["order_id"]) for leg in legs}
-        shares = tx.charges_orders_of(LIVE, order_ids) if order_ids else {}
         mine: dict[tuple[str, int], int] = {}
         for leg in legs:
             key = (str(leg["order_id"]), int(leg["day"]))
             mine[key] = mine.get(key, 0) + int(leg["leg_qty"])
+        exercise = exercise_of(trip)
+        ended = None if exercise is None else (exercise["order_id"], int(exercise["day"]))
+        if ended is not None:
+            mine[ended] = int(exercise["qty"])
+        shares = tx.charges_orders_of(LIVE, {key[0] for key in mine}) if mine else {}
+        has_result = trip.get("gross_paise") is not None and trip["status"] != "orphan"
         values: dict[str, Any]
         if not mine or any(key not in shares for key in mine):
             if trip.get("charges_actual_paise") is None:
@@ -279,7 +301,7 @@ def apply_trips(tx: Any, trip_ids: Iterable[int], now: int) -> int:
             values = {"charges_actual_paise": None, "charges_actual_basis": None,
                       "charges_actual_parts": None}  # fmt: skip
             est = int(trip.get("charges_est_paise") or 0)
-            if trip["status"] == "closed" and trip.get("gross_paise") is not None:
+            if has_result:
                 values["net_paise"] = int(trip["gross_paise"]) - est
         else:
             holders: dict[tuple[str, int], dict[int, int]] = {}
@@ -287,6 +309,8 @@ def apply_trips(tx: Any, trip_ids: Iterable[int], now: int) -> int:
                 key = (str(leg["order_id"]), int(leg["day"]))
                 held = holders.setdefault(key, {})
                 held[int(leg["trip_id"])] = held.get(int(leg["trip_id"]), 0) + int(leg["qty"])
+            if ended is not None:
+                holders[ended] = {trip_id: mine[ended]}  # nobody else holds a part of it
             parts: dict[str, int] = {}
             missing: list[str] = []
             partial, bases = False, set()
@@ -305,7 +329,7 @@ def apply_trips(tx: Any, trip_ids: Iterable[int], now: int) -> int:
                 "charges_actual_basis": BASIS_MONTH if BASIS_MONTH in bases else BASIS_DAY,
                 "charges_actual_parts": {"parts": parts, "missing": missing, "partial": partial},
             }
-            if trip["status"] == "closed" and trip.get("gross_paise") is not None:
+            if has_result:
                 values["net_paise"] = int(trip["gross_paise"]) - total
             count += 1
         if any(trip.get(k) != v for k, v in values.items()):
@@ -314,7 +338,15 @@ def apply_trips(tx: Any, trip_ids: Iterable[int], now: int) -> int:
 
 
 def trips_of_orders(tx: Any, order_ids: Iterable[str]) -> set[int]:
-    return {int(leg["trip_id"]) for leg in tx.order_legs(LIVE, order_ids)}
+    """The live trades that hold a part of the orders, an exercise's own trade among them."""
+    wanted = set(order_ids)
+    found = {int(leg["trip_id"]) for leg in tx.order_legs(LIVE, wanted)}
+    for day in {expiry_day_of(order_id) for order_id in wanted} - {None}:
+        for trip in tx.trips_expired(day=day):
+            exercise = exercise_of(trip) if trip["mode"] == LIVE else None
+            if exercise is not None and exercise["order_id"] in wanted:
+                found.add(int(trip["id"]))
+    return found
 
 
 def respread(tx: Any, day: int, plan: str, now: int) -> set[str]:

@@ -112,8 +112,9 @@ def _lines(*lines: str | None) -> str:
 def left_out_line(unmatched: int, expired: int, lead: str = "Not in these figures",
                   unclosed: int = 0) -> str | None:  # fmt: skip
     """What a report's figures leave out (review B1), or None when nothing: positions the
-    journal did not see opened, contracts that ended at expiry (an expiry has no fill), and
-    trades the journal did not see closed (verification N2)."""
+    journal did not see opened, contracts that ended at expiry whose settlement value is not
+    known, and trades the journal did not see closed (verification N2). The first two count once
+    the owner types what is missing, so the line says what and where."""
     parts = []
     if unmatched:
         parts.append(f"{plural(unmatched, 'position')} opened before the journal started")
@@ -124,7 +125,34 @@ def left_out_line(unmatched: int, expired: int, lead: str = "Not in these figure
     if not parts:
         return None
     them = "it" if unmatched + expired + unclosed == 1 else "them"
-    return f"{lead}: {', '.join(parts)}. Upstox's own report has {them}."
+    missing = " or ".join(
+        word for count, word in ((unmatched, "the opening price"), (expired, "the settlement value"))
+        if count
+    )  # fmt: skip
+    own = f"Upstox's own report has {them}."
+    if missing:
+        own = f"Type {missing} on a trade's sheet and it counts; {own}"
+    return f"{lead}: {', '.join(parts)}. {own}"
+
+
+def at_expiry_line(at_expiry: Mapping[str, Any] | None, in_unrealised: bool = False) -> str | None:
+    """The contracts held to their expiry among a report's trades (``contracts``, their
+    ``net_paise``, how many of them are ``estimated``), or None when there are none.
+    ``in_unrealised``: the day report's own, whose unrealised figure Upstox took while it still
+    listed them, so nobody adds the two."""
+    count = int((at_expiry or {}).get("contracts") or 0)
+    if not count:
+        return None
+    line = (
+        f"Held to expiry: {plural(count, 'contract')}, net {rupees(at_expiry['net_paise'], True)}"
+    )
+    estimated = int(at_expiry.get("estimated") or 0)
+    if estimated:
+        which = "" if estimated == count else f" for {estimated} of them"
+        line += f", on an estimated settlement value{which}"
+    if in_unrealised:
+        line += f"; Upstox's unrealised above still holds {'it' if count == 1 else 'them'}"
+    return line
 
 
 # ---- the owner's reports ---------------------------------------------------------------------
@@ -147,11 +175,13 @@ def eod(
     left_out: Mapping[str, int] | None = None,
     positions_read: bool = True,
     corrected_at: str | None = None,
+    at_expiry: Mapping[str, Any] | None = None,
 ) -> str:
     """The day report (M15.2). ``by_strategy`` rows are ``{name, net_paise, trades}``;
     ``left_out`` the counts the trade count leaves out (``unmatched``, ``expired``, ``unclosed``);
     ``corrected_at`` (v0.25.0) the time the evening read corrected the day's figures, said in the
-    title, so a copy sent again reads as the correction it is (``eod_correction`` says what).
+    title, so a copy sent again reads as the correction it is (``eod_correction`` says what);
+    ``at_expiry`` the contracts held to their expiry among the day's trades (``at_expiry_line``).
     N17.2: beside the net before charges, the net after the charges the journal estimated for the
     day's fills, so the subtraction is not left to the reader; with no charges there is none, nor
     when Upstox's positions were not read at the close (``positions_read`` False, v0.24.0 review
@@ -190,6 +220,7 @@ def eod(
         f"{SEP}Net {rupees(net, True)} (before charges, est. {rupees(charges_est_paise)}){after}",
         trades_line,
         f"By strategy: {strategies}" if strategies and trades else None,
+        at_expiry_line(at_expiry, in_unrealised=positions_read),
         left_out_line(
             int((left_out or {}).get("unmatched") or 0),
             int((left_out or {}).get("expired") or 0),
@@ -225,6 +256,15 @@ def eod_correction(at: str, made: int = 0, fixed: int = 0) -> str:
     return (
         f"Corrected at {at}: {' and '.join(parts)} after the close check; the figures above "
         f"count {them}."
+    )
+
+
+def eod_finished(at: str) -> str:
+    """The day report's last line once a trade that ended that day was given its result later
+    (v0.26.0: a settlement value found or typed, an opening price typed)."""
+    return (
+        f"Corrected at {at}: a trade that ended that day has its result now; the figures above "
+        "count it."
     )
 
 
@@ -510,9 +550,11 @@ def period_report(
     drawdown: Mapping[str, Any] | None = None,
     footer: Sequence[str] = (),
     left_out: Mapping[str, int] | None = None,
+    at_expiry: Mapping[str, Any] | None = None,
 ) -> str:
     """The shared body of the week, month and financial-year reports. ``left_out`` the counts
-    the figures leave out (``unmatched``, ``expired``): one line when there are any."""
+    the figures leave out (``unmatched``, ``expired``): one line when there are any;
+    ``at_expiry`` the contracts held to expiry among the trades (``at_expiry_line``)."""
     head = [HEADER, f"{title}{SEP}{label}"]
     aside = left_out_line(int((left_out or {}).get("unmatched") or 0),
                           int((left_out or {}).get("expired") or 0),
@@ -566,6 +608,7 @@ def period_report(
         f"{_win_rate_words(m)}{SEP}{_pf_words(m)}" if m["trips"] else None,
         extremes,
         f"By strategy: {strategies}" if strategies else None,
+        at_expiry_line(at_expiry),
         bench,
         beta_line,
         dd,

@@ -18,17 +18,20 @@ Routes, all under /sudarshan/journal/api (design 7.3; the op names are the journ
     POST   /playbooks             playbook_create  GET    /charges/reconcile charges_reconcile
     PATCH  /playbooks/<id>        playbook_update  GET    /charges/estimate  charges_estimate
     GET    /day                   day_curve        GET    /day/levels        day_levels_get
-    PUT    /day/levels            day_levels_set
+    PUT    /day/levels            day_levels_set   POST   /trips/<id>/photos photo_add
+    GET    /photos/<id>           photo_get        DELETE /photos/<id>       photo_remove
 
 Each route is checked in this order: an OpenAlgo session (401), the owner himself (403 for any
 other session, reading included), CSRF on writes (the app's CSRFProtect), and a limiter on the
-class of the op: reads 120 a minute, writes 60, downloads 20, the reconcile 2.
+class of the op: reads 120 a minute, writes 60, downloads 20, the reconcile 2, pictures added 20
+and shown 120.
 
 How it forwards:
 - First, who listens on the port is looked up (``sudarshan.alerts.loopback``): nothing goes to a
   port another user's program holds, and nobody listening answers at once.
 - The body is one Fernet token under ``JOURNAL_API_INFO`` (60 s, once), ``{"op", "nonce",
-  "principal": "owner", "args": {...}}``, made by the handoff module's ``seal``, at most 64 KiB.
+  "principal": "owner", "args": {...}}``, made by the handoff module's ``seal``, at most 64 KiB
+  (800 KiB for the one op that carries a picture).
   It goes through the shared httpx client with an explicit timeout (3 s for a read, 6 s for a
   write or the reconcile, 20 s for a download), no redirect is followed, and a write is never
   retried. Under eventlet that is a green socket wait that yields to the hub; under gthread it
@@ -50,6 +53,10 @@ How it forwards:
   ``?format=csv`` asks for a monthly statement's trades as its CSV instead (JB9); that is the one
   value it takes (any other is refused in words and nothing is sent), and the answer must be a
   CSV, ``text/csv`` under a ``.csv`` name, or it is not sent either.
+- A picture on a trade (M14.4) is the journal's own JPEG, checked against its sha256 and its first
+  bytes, shown in place (``inline``) and with headers that leave a browser nothing else to do with
+  it: ``nosniff``, a content policy that loads nothing and runs nothing (``PICTURE_CSP``),
+  ``same-origin`` only, and ``no-store``, so no cache on the way or on the phone keeps one.
 - A download never answers 200 with anything but the file: a browser saves a 200 under the name
   it was asked for. The journal switched off is 503 with the service's sentence in the envelope
   there (review H4 of v0.11.0), as every other refusal of a download already is.
@@ -90,13 +97,22 @@ SERVICE_PORT = 5586
 SERVICE_URL = f"http://{LOCAL_HOST}:{SERVICE_PORT}"
 #: One sealed request (design 7.2), and the most the service's answer to a download may be.
 API_MAX_BYTES = 64 * 1024
+#: SUDARSHAN M14.4: the one op that carries a picture, in the page's JSON and in the seal.
+PHOTO_MAX_BYTES = 800 * 1024
+#: The content policy a picture is sent with: nothing loads and nothing runs. The one allowance is
+#: the style a browser itself writes when the picture is opened alone in a tab.
+PICTURE_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
 DOWNLOAD_MAX_BYTES = 8 * 1024 * 1024 + 64 * 1024
 CONNECT_TIMEOUT_S = 1.0
 #: The health check only words a failure; it must not double the wait.
 HEALTH_TIMEOUT_S = 1.0
 MAX_QUERY_TEXT = 200
-LIMITS_PER_MIN = {"read": 120, "write": 60, "download": 20, "reconcile": 2}
-TIMEOUTS_S = {"read": 3.0, "write": 6.0, "download": 20.0, "reconcile": 6.0}
+LIMITS_PER_MIN = {
+    "read": 120, "write": 60, "download": 20, "reconcile": 2, "upload": 20, "picture": 120,
+}  # fmt: skip
+TIMEOUTS_S = {
+    "read": 3.0, "write": 6.0, "download": 20.0, "reconcile": 6.0, "upload": 20.0, "picture": 6.0,
+}  # fmt: skip
 LIMITS = {cls: f"{count} per minute" for cls, count in LIMITS_PER_MIN.items()}
 #: One scope for a class, so the class is what is limited, not each route of it.
 SCOPES = {cls: f"sudarshan-journal-{cls}" for cls in LIMITS}
@@ -130,6 +146,10 @@ OPS = (
     OpSpec("trips", "GET", "/trips", "read", _TRIPS_QUERY),
     OpSpec("trip_get", "GET", "/trips/<id>", "read"),
     OpSpec("trip_update", "PATCH", "/trips/<id>", "write"),
+    # M14.4: pictures on a trade (owner only, as every route; the family service has no such op)
+    OpSpec("photo_add", "POST", "/trips/<id>/photos", "upload"),
+    OpSpec("photo_get", "GET", "/photos/<id>", "picture"),
+    OpSpec("photo_remove", "DELETE", "/photos/<id>", "write"),
     OpSpec("tags_list", "GET", "/tags", "read"),
     OpSpec("tag_create", "POST", "/tags", "write"),
     OpSpec("tag_update", "PATCH", "/tags/<id>", "write"),
@@ -192,6 +212,7 @@ WORDS = {
     # refuses such a file itself, with these words or a records pack's own
     "too_large_file": "This report's file is larger than the Reports page can download. It is in "
     "the server's backups; have it copied from the server.",
+    "bad_picture": "This picture could not be read. Close the trade and open it again.",
     "forbidden": "Only the account owner can use the journal.",
     "unauthorized": "Your session has ended. Log in again.",
     "rate_limited": "Too many requests. Wait a minute, then try again.",
@@ -253,7 +274,7 @@ def _off(message=None):
 def _off_for(spec: OpSpec, message=None):
     """Switched off, as this op may say it: a download is refused with the sentence, never a 200
     a browser would save as the report's file."""
-    if spec.cls == "download":
+    if spec.cls in ("download", "picture"):
         return _error("unavailable", _sentence(message) or WORDS["off"])
     return _off(message)
 
@@ -373,11 +394,16 @@ def _format(raw: str) -> str:
 QUERY_READERS = {"int": _int, "str": _text, "format": _format}
 
 
-def _json_body() -> dict:
-    """The request's JSON as a dict (none is {}), read only up to the API's 64 KiB."""
-    if (request.content_length or 0) > API_MAX_BYTES:
+def _most(spec: OpSpec) -> int:
+    """The largest request an op takes, in the page's JSON and sealed."""
+    return PHOTO_MAX_BYTES if spec.cls == "upload" else API_MAX_BYTES
+
+
+def _json_body(most: int) -> dict:
+    """The request's JSON as a dict (none is {}), read only up to the op's limit."""
+    if (request.content_length or 0) > most:
         raise RequestEntityTooLarge()
-    request.max_content_length = API_MAX_BYTES  # a body with no length is cut here too
+    request.max_content_length = most  # a body with no length is cut here too
     if not request.get_data(cache=True):
         return {}
     body = request.get_json(silent=True)
@@ -394,7 +420,7 @@ def _args(spec: OpSpec, ident: int | None) -> dict:
             if raw is not None and raw != "":
                 args[name] = QUERY_READERS[kind](raw)
     else:
-        args = _json_body()
+        args = _json_body(_most(spec))
     if ident is not None:
         args["id"] = ident  # the route's number is the target, whatever the body says
     return args
@@ -450,7 +476,8 @@ def _not_answered(spec: OpSpec, sent: bool):
     off = _health_off() if sent else None
     if off is not None:
         return _off_for(spec, off)
-    if sent and spec.cls in ("write", "reconcile"):  # it may have been done: never say it was not
+    # it may have been done: never say it was not
+    if sent and spec.cls in ("write", "reconcile", "upload"):
         return _error("not_confirmed")
     return _error("unavailable", WORDS["not_answering"])
 
@@ -461,7 +488,7 @@ def _send(spec: OpSpec, args: dict):
     if refused is not None:
         return refused
     blob = seal(_fernet(), spec.name, principal=PRINCIPAL, args=args)
-    if len(blob) > API_MAX_BYTES:
+    if len(blob) > _most(spec):
         return _error("bad_request", WORDS["too_big"])
     try:
         answer = get_httpx_client().post(
@@ -527,8 +554,29 @@ def _file(data, csv: bool = False):
     return response
 
 
+def _picture(data):
+    """A picture on a trade, shown in place: the journal's own JPEG and nothing else."""
+    raw = b""
+    if isinstance(data, dict) and data.get("file_mime") == "image/jpeg":
+        try:
+            raw = base64.b64decode(data.get("file_b64") or "", validate=True)
+        except (binascii.Error, TypeError, ValueError):
+            raw = b""
+    expected = data.get("file_sha256") if isinstance(data, dict) else None
+    if raw[:3] != b"\xff\xd8\xff" or hashlib.sha256(raw).hexdigest() != expected:
+        logger.error("The journal: a trade's picture did not match its record; it was not sent")
+        return _error("unavailable", WORDS["bad_picture"])
+    response = Response(raw, status=200, content_type="image/jpeg")
+    response.headers["Content-Disposition"] = 'inline; filename="SUDARSHAN_trade.jpg"'
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Content-Security-Policy"] = PICTURE_CSP
+    response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
 def _call(spec: OpSpec, args: dict):
-    """One op, its answer in the phone's envelope (a download: the file itself)."""
+    """One op, its answer in the phone's envelope (a download or a picture: the file itself)."""
     reply = _send(spec, args)
     if not isinstance(reply, _Reply):
         return reply
@@ -537,6 +585,11 @@ def _call(spec: OpSpec, args: dict):
         if isinstance(data, dict) and data.get("enabled") is False:
             return _off_for(spec, data.get("message"))
         return _file(data, csv=args.get("format") == "csv")
+    if spec.cls == "picture" and reply.body.get("status") == "success":
+        data = reply.body.get("data")
+        if isinstance(data, dict) and data.get("enabled") is False:
+            return _off_for(spec, data.get("message"))
+        return _picture(data)
     return _answer(reply.status, reply.body)
 
 

@@ -40,6 +40,14 @@ export function trip(over: Partial<Trip> & { id: number }): Trip {
     version: 1,
     charges_modelled: true,
     charges_actual_basis: null,
+    held_qty: 0,
+    own_open_u: null,
+    own_open_day: null,
+    expired_day: null,
+    settle_u: null,
+    settle_level_u: null,
+    settle_source: null,
+    settle_estimated: false,
     ...over,
   }
 }
@@ -169,6 +177,7 @@ export function analytics(over: Partial<Analytics> = {}): Analytics {
       not_own_expiry: metrics({ trips: 5, net_paise: 139750 }),
     },
     beta: null,
+    by_regime: null,
     ...over,
   }
 }

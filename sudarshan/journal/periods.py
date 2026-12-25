@@ -54,7 +54,7 @@ from .render import doc as D
 from .render import tables
 from .render.pdf import render_pdf
 from .render.png import render_equity_png
-from .reports import OWNER, _thread, announce_once, archive, report_switch
+from .reports import OWNER, _thread, announce_once, archive, held_to_expiry, report_switch
 from .schedule import JobFailed, schedule_for
 
 PERIOD_KINDS = ("weekly", "monthly", "fy")
@@ -194,17 +194,17 @@ def resolve_span(kind: str, period: str | None, today: int) -> Span:
 # ---- reading what the period holds -----------------------------------------------------------
 def _read(span: Span):
     def read(tx):
-        trips = [t for t in tx.trips_page("live", status="closed", from_day=span.start,
+        trips = [t for t in tx.trips_page("live", finished=True, from_day=span.start,
                                           to_day=span.end, limit=1_000_000)
                  if t["net_paise"] is not None]  # fmt: skip
         beta_from = to_day(to_date(span.end) - timedelta(days=BETA_LOOKBACK_DAYS))
-        beta_trips = [t for t in tx.trips_page("live", status="closed", from_day=beta_from,
+        beta_trips = [t for t in tx.trips_page("live", finished=True, from_day=beta_from,
                                                to_day=span.end, limit=1_000_000)
                       if t["net_paise"] is not None] if span.kind == "weekly" else []  # fmt: skip
         notes = tx.notes_of(t["id"] for t in trips)
         tags = {t["id"]: t["name"] for t in tx.rows("tag")}
         books = {b["id"]: b["name"] for b in tx.rows("playbook")}
-        first = tx.min_of("round_trip", "close_day", mode="live", status="closed")
+        first = tx.first_finished_day("live")
         aside = tx.left_out("live", span.start, span.end)
         return trips, beta_trips, notes, tags, books, first, tx.settings(), aside
 
@@ -308,21 +308,25 @@ def cp_close(plan: Any, tick: Any) -> tuple[int, int] | None:
     return (to_day(named[0]), value) if named else None
 
 
-async def _feed_index_tick(service: Any) -> Mapping[str, Any] | None:
-    """NIFTY 50's last tick in the price feed's snapshot (kept across restarts and after hours),
-    or None when the feed does not answer: one read on loopback, only when the portfolio's
-    closes lack a day the week needs."""
+async def feed_tick(service: Any, key: str) -> Mapping[str, Any] | None:
+    """An instrument's last tick in the price feed's snapshot (kept across restarts and after
+    hours), or None when the feed does not answer or has none: one read on loopback."""
     url = f"{service.settings.feed_url.rstrip('/')}/snapshot"
     try:
         async with httpx.AsyncClient(timeout=FEED_TIMEOUT_S, trust_env=False) as client:
-            answer = await client.get(url, params={"keys": NIFTY50_KEY}, follow_redirects=False,
+            answer = await client.get(url, params={"keys": key}, follow_redirects=False,
                                       headers=auth_headers(kinds.SERVICE))  # fmt: skip
         if answer.status_code != 200:
             return None
-        tick = (answer.json().get("ticks") or {}).get(NIFTY50_KEY)
+        tick = (answer.json().get("ticks") or {}).get(key)
     except (httpx.HTTPError, ValueError, AttributeError):
         return None
     return tick if isinstance(tick, Mapping) else None
+
+
+async def _feed_index_tick(service: Any) -> Mapping[str, Any] | None:
+    """NIFTY 50's, asked only when the portfolio's closes lack a day the week needs."""
+    return await feed_tick(service, NIFTY50_KEY)
 
 
 async def _index_week(service: Any, plan: Any, span: Span, net: int,
@@ -391,6 +395,7 @@ def _paragraph(text: str, kind: str, also: tuple[str, ...] = ()) -> D.Paragraph:
 def monthly_pdf(span: Span, text: str, rows: list[dict[str, Any]], now: int) -> bytes:
     m = metrics.compute(rows)
     cal = metrics.calendar(rows)
+    notes = tables.expiry_notes(rows)
     blocks = (
         tables.summary_figures(m),
         D.Heading("Summary"),
@@ -401,6 +406,7 @@ def monthly_pdf(span: Span, text: str, rows: list[dict[str, Any]], now: int) -> 
         tables.days_table(cal["days"]),
         D.Heading("Trades"),
         tables.trades_table(sorted(rows, key=lambda t: (t["close_day"], t.get("closed_ms") or 0))),
+        *((D.Paragraph(notes),) if notes else ()),
     )
     return render_pdf(D.ReportDoc("monthly", span.key, kinds.REPORT_TITLES["monthly"], span.label,
                                   built_label(now), blocks, CAPITAL_LINE))  # fmt: skip
@@ -465,6 +471,7 @@ async def build_period(service: Any, kind: str, span: Span, now: int, announce: 
     extra = _words_inputs(span, rows, days)
     extra["drawdown"] = curve["drawdown"]
     extra["left_out"] = aside
+    extra["at_expiry"] = held_to_expiry(rows)
     if kind == "weekly":
         extra["benchmark"] = await _index_week(
             service, plan, span, block["net_paise"], capital, now

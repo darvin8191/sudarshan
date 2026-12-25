@@ -17,7 +17,10 @@ import {
   OPS,
   type OpName,
   type OpSpec,
+  type Photo,
+  type Settlement,
   type Trip,
+  type TripContext,
   type TripNote,
 } from './types'
 
@@ -45,6 +48,12 @@ export interface TripDetail extends Trip {
    * the platform recorded one (the service's `latency_ms`); never a later order's.
    */
   latency_ms?: number | null
+  /** What a contract held to its expiry settles on; null for any other trade. */
+  settlement?: Settlement | null
+  /** TRINETRA's regime at the trade's entry (J1); null while its view is switched off. */
+  context?: TripContext | null
+  /** The pictures on the trade (M14.4), in the order they were added. */
+  photos?: Photo[]
 }
 
 /** What a trip's detail answers: the contract says `Trip`; the detail is a superset of it. */
@@ -105,6 +114,8 @@ const WAIT_MS: Record<Cls, number> = {
   write: 20_000,
   download: 30_000,
   reconcile: 30_000,
+  upload: 60_000,
+  picture: 30_000,
 }
 
 const SPECS = new Map<OpName, OpSpec>(OPS.map((spec) => [spec.name, spec]))
@@ -227,6 +238,12 @@ export function reportFileUrl(id: number, format?: 'csv'): string {
   if (!spec) return ''
   const path = pathOf(spec, { id })
   return format === 'csv' ? `${path}?format=csv` : path
+}
+
+/** The address a picture on a trade is shown from (the bridge's own route); the session is the key. */
+export function photoUrl(id: number): string {
+  const spec = SPECS.get('photo_get')
+  return spec ? pathOf(spec, { id }) : ''
 }
 
 /** The types a report's file comes as (cross-design Y32); the zip is the year's records pack. */
