@@ -908,11 +908,11 @@ def close_leg():
     switched = expected_mode.refusal(not live)
     if switched:
         return jsonify(switched[1]), switched[2]
-    # SUDARSHAN D22 (v0.27.0): Quick order's Exit half, which asks to go at once or not at all, is
-    # refused in words in Live while orders wait for approval (Semi-Auto), before anything is read
-    # or queued: an exit that waits for a tap is no exit (sudarshan/books/approval.py). The
-    # terminal's own closes wait there, and are sized when they are approved (books/kept.py).
-    if data.get("at_once") is True and live:
+    # SUDARSHAN D22 (v0.27.0): the app's own Exit half in Live is refused in words while orders
+    # wait for approval (Semi-Auto), before anything is read or queued: an exit that waits for a
+    # tap is no exit (sudarshan/books/approval.py). The terminal's own Close names its mode too
+    # since v0.28.0 and says that it may wait: it is sized when it is approved (books/kept.py).
+    if live and expected_mode.named() and data.get("may_wait") is not True:
         waits = approval.exit_refusal(api_key)
         if waits is not None:
             return jsonify(waits[1]), waits[2]

@@ -116,10 +116,10 @@ export const scalpingApi = {
 
   // Risk-reducing single-leg exit (trailing-SL). Bypasses the entry lot cap and
   // splits oversized exits on the server, so a >20-lot position can always flatten.
-  // SUDARSHAN D22: `at_once` refuses it in words where it would only wait for approval (Quick
-  // order's half); the terminal's own close waits, and is sized when it is approved.
+  // SUDARSHAN D22: refused in words where it would only wait for approval (Live and Semi-Auto),
+  // unless it says that it may: the terminal's own Close does, and is sized when it is approved.
   closeLeg: async (
-    req: ScalpingOrderRequest & { expected_mode?: ModeWord; at_once?: true }
+    req: ScalpingOrderRequest & { expected_mode?: ModeWord; may_wait?: true }
   ): Promise<ScalpingOrderResponse> => {
     const response = await inThisMode(() =>
       webClient.post<ScalpingOrderResponse>(

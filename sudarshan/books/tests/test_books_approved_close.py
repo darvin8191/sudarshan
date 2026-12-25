@@ -74,7 +74,7 @@ def _close(world, pipe, side="SELL", quantity=LOT, **more) -> int:
     world.switch(pipe, "semi_auto")
     # Sized, as the terminal sizes it, on what is held as it is pressed.
     _hold(world, quantity if side == "SELL" else -quantity)
-    asked = {"action": side, "quantity": quantity, "expected_mode": pipe, **more}
+    asked = {"action": side, "quantity": quantity, "expected_mode": pipe, "may_wait": True, **more}
     did = world.ask("/scalping/api/close_leg", **asked)
     assert (did["status"], did["sent"], len(did["waiting"])) == (200, [], 1)
     return json.loads(did["answer"])["pending_order_id"]
@@ -153,6 +153,40 @@ def test_two_closes_approved_at_the_same_moment_from_two_screens_send_one(world,
         "Approved, but nothing was sent. An exit for NIFTY 25900 CE is already on its way (sent "
     )
     assert _row(second) == ("approved", "no_action")
+
+
+@pytest.mark.parametrize("pipe", PIPES)
+def test_a_close_refused_a_moment_ago_is_never_an_approval_s_answer(world, pipe):
+    """The terminal and a strategy are answered from one refusal for two seconds, without a read
+    (`surface_exits.REFUSALS`). An approval ends the order, so it said "no longer held" of a
+    position still held, for good: it reads the books itself."""
+    number = _close(world, pipe)
+    _hold(world, 0)  # for a moment the books show nothing held, and Close is pressed again
+    again = world.ask("/scalping/api/close_leg", expected_mode=pipe, may_wait=True)
+    assert again["sent"] == []
+    _hold(world, LOT)
+    sent, answer = _approve(world, number, pipe)
+    assert (sent, answer["code"]) == ([(END[pipe], "SELL", LOT)], 200)
+
+
+@pytest.mark.parametrize("pipe", PIPES)
+def test_each_approval_reads_the_books_for_itself(world, pipe):
+    first, second = _close(world, pipe), _close(world, pipe)
+    _hold(world, None)
+    sent, answer = _approve(world, first, pipe)
+    assert (sent, answer["code"]) == ([], 424) and "could not be read" in answer["message"]
+    _hold(world, LOT)
+    assert _approve(world, second, pipe)[0] == [(END[pipe], "SELL", LOT)]
+
+
+def test_an_approval_that_sent_nothing_is_no_other_close_s_answer(world):
+    number = _close(world, "live")
+    _hold(world, 0)
+    assert _approve(world, number, "live")[0] == []
+    _hold(world, LOT)
+    world.switch("live", "auto")
+    did = world.ask("/scalping/api/close_leg", expected_mode="live", may_wait=True)
+    assert (did["status"], len(did["sent"])) == (200, 1)
 
 
 @pytest.mark.parametrize("pipe", PIPES)

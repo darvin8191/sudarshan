@@ -41,7 +41,9 @@ exits are: from Upstox's positions rows corrected by the order book's fills
 A refusal for one of those reasons is kept for ``SIZING_REFUSAL_KEPT_S``, so a close tried again
 on every tick costs Upstox one read of each book in that time, not one per tick. The server
 watch's refusals are kept apart (``_refusal_key``): its reader also judges the owner's own
-resting orders, so its sentence is not another surface's answer, nor theirs its own.
+resting orders, so its sentence is not another surface's answer, nor theirs its own. A close the
+owner approves in the Action Center (``fresh``) is answered from none of them and leaves none: its
+answer ends the order, so both books are read for it.
 
 The surface keeps its own claims (the strategy module's ``claim_leg_exit`` is untouched: a
 refusal here is a refused dispatch, which releases that claim as any other refusal does, and the
@@ -441,6 +443,7 @@ def exit_once(
     resize: Callable[[int], None] | None = None,
     tries_again: bool = False,
     surface: str | None = None,
+    fresh: bool = False,
 ) -> Answer:
     """Send one exit of a position that its surface sized itself, one at a time per position.
 
@@ -468,6 +471,9 @@ def exit_once(
         surface: The name of a surface whose ``read_book`` judges more than the plain reader
             (the server watch's counts the owner's own resting orders): its sizing refusals are
             kept under that name (``_refusal_key``), apart from every other surface's.
+        fresh: True for a close that is one act of the owner's and ends with its answer (an
+            approval, ``approved.close``): the books are read for it whatever a close was refused
+            for a moment ago, and its own refusal is kept for nobody.
 
     Returns:
         ``send``'s own answer (with ``sent_quantity`` when it was made smaller); or
@@ -491,7 +497,7 @@ def exit_once(
                     return worded(held_answer(said, why=EARLIER), tries_again)
         else:
             key = _refusal_key(book, position, side, surface)
-            kept = REFUSALS.get(key)
+            kept = None if fresh else REFUSALS.get(key)
             if kept is not None:
                 return worded(kept, tries_again)
             try:
@@ -511,8 +517,11 @@ def exit_once(
                     refusal = (exit_guard.exit_not_sized(position), 424, UNCONFIRMED)
                 if refusal is not None:
                     logger.warning(f"Exit for {position[1]} not sent: its size is not confirmed")
-                    # The memory keeps the shared words; each surface gets its own on the way out.
-                    return worded(REFUSALS.keep(key, held_answer(*refusal)), tries_again)
+                    not_sent = held_answer(*refusal)
+                    if not fresh:
+                        # The memory keeps the shared words; each surface gets its own on the way out.
+                        REFUSALS.keep(key, not_sent)
+                    return worded(not_sent, tries_again)
                 if send_quantity != int(quantity):
                     logger.warning(
                         f"Exit for {position[1]} made smaller: {send_quantity} is held, "

@@ -1,0 +1,262 @@
+{
+ "/api/v1/placeorder": {
+  "analyze auto": {
+   "answer": "{\"mode\":\"analyze\",\"orderid\":\"261227000001\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_place_order",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0,
+      "underlying_ltp": null
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "analyze semi_auto": {
+   "answer": "{\"message\":\"Order queued for approval in Action Center\",\"mode\":\"semi_auto\",\"pending_order_id\":1,\"status\":\"success\"}",
+   "sent": [],
+   "status": 200,
+   "waiting": [
+    [
+     "placeorder",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0,
+      "underlying_ltp": null
+     }
+    ]
+   ]
+  },
+  "live auto": {
+   "answer": "{\"orderid\":\"261227000001\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "upstox",
+     "place_order_api",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0,
+      "underlying_ltp": null
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live semi_auto": {
+   "answer": "{\"message\":\"Order queued for approval in Action Center\",\"mode\":\"semi_auto\",\"pending_order_id\":1,\"status\":\"success\"}",
+   "sent": [],
+   "status": 200,
+   "waiting": [
+    [
+     "placeorder",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0,
+      "underlying_ltp": null
+     }
+    ]
+   ]
+  }
+ },
+ "/close_position": {
+  "analyze auto": {
+   "answer": "{\"mode\":\"analyze\",\"orderid\":\"261227000001\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_place_smart_order",
+     {
+      "action": "BUY",
+      "disclosed_quantity": "0",
+      "exchange": "NFO",
+      "position_size": "0",
+      "price": "0",
+      "pricetype": "MARKET",
+      "product_type": "MIS",
+      "quantity": "0",
+      "strategy": "UI Exit Position",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": "0"
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "analyze semi_auto": {
+   "answer": "{\"message\":\"Order queued for approval in Action Center\",\"mode\":\"semi_auto\",\"pending_order_id\":1,\"status\":\"success\"}",
+   "sent": [],
+   "status": 200,
+   "waiting": [
+    [
+     "smartorder",
+     {
+      "action": "BUY",
+      "disclosed_quantity": "0",
+      "exchange": "NFO",
+      "position_size": "0",
+      "price": "0",
+      "pricetype": "MARKET",
+      "product_type": "MIS",
+      "quantity": "0",
+      "strategy": "UI Exit Position",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": "0"
+     }
+    ]
+   ]
+  },
+  "live auto": {
+   "answer": "{\"message\":\"Position close order placed successfully.\",\"orderid\":\"261227000001\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "upstox",
+     "place_smartorder_api",
+     {
+      "action": "BUY",
+      "disclosed_quantity": "0",
+      "exchange": "NFO",
+      "position_size": "0",
+      "price": "0",
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": "0",
+      "strategy": "UI Exit Position",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": "0"
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live semi_auto": {
+   "answer": "{\"message\":\"Position close order placed successfully.\",\"orderid\":\"261227000001\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "upstox",
+     "place_smartorder_api",
+     {
+      "action": "BUY",
+      "disclosed_quantity": "0",
+      "exchange": "NFO",
+      "position_size": "0",
+      "price": "0",
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": "0",
+      "strategy": "UI Exit Position",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": "0"
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  }
+ },
+ "/scalping/api/close_leg": {
+  "analyze auto": {
+   "answer": "{\"mode\":\"analyze\",\"orderid\":\"261227000001\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_place_order",
+     {
+      "action": "SELL",
+      "exchange": "NFO",
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "Scalping",
+      "symbol": "NIFTY29DEC2625900CE"
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "analyze semi_auto": {
+   "answer": "{\"message\":\"Order queued for approval in Action Center\",\"mode\":\"semi_auto\",\"pending_order_id\":1,\"status\":\"success\"}",
+   "sent": [],
+   "status": 200,
+   "waiting": [
+    [
+     "placeorder",
+     {
+      "action": "SELL",
+      "exchange": "NFO",
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "Scalping",
+      "symbol": "NIFTY29DEC2625900CE"
+     }
+    ]
+   ]
+  },
+  "live auto": {
+   "answer": "{\"orderid\":\"261227000001\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "upstox",
+     "place_order_api",
+     {
+      "action": "SELL",
+      "exchange": "NFO",
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "Scalping",
+      "symbol": "NIFTY29DEC2625900CE"
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live semi_auto": {
+   "answer": "{\"message\":\"Semi-Auto is on: this exit would only wait for your approval in the Action Center, so it was not sent. Use Exit to close the whole position now, or switch to Auto, then press again.\",\"nothing_sent\":true,\"status\":\"error\",\"waits_for_approval\":\"semi_auto\"}",
+   "sent": [],
+   "status": 403,
+   "waiting": []
+  }
+ }
+}

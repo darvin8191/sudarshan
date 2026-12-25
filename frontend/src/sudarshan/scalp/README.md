@@ -49,11 +49,11 @@ forget it, and `namedMode.test.tsx` refuses a page that builds an order request 
 route does with it, and the approval of an order that waited, is in `sudarshan/books/README.md`,
 "The mode an order was decided in".
 
-An Exit half never waits for approval in Live: this screen asks with `at_once`, and in Semi-Auto the
-server refuses it in words ("Semi-Auto is on: ..."), because an exit that waits for a tap is no
-exit. Exit, which closes the whole position, goes at once in either order mode. The scalping
-terminal's own Close asks without `at_once` and waits. A half that was kept all the same (the order
-mode was switched as it went, or in the sandbox) is said as waiting, never as sent, and holds nothing.
+An Exit half never waits for approval in Live: in Semi-Auto the server refuses it in words
+("Semi-Auto is on: ..."), because an exit that waits for a tap is no exit. Exit, which closes the
+whole position, goes at once in either order mode. The scalping terminal's own Close uses the same
+route and says that it `may_wait`. A half that was kept all the same (the order mode was switched as
+it went, or in the sandbox) is said as waiting, never as sent, and holds nothing.
 
 ## Known, and left as it is
 

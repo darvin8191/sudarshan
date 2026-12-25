@@ -9,7 +9,8 @@ into the claim every exit takes (``exit_guard``), and both books are read under 
 only that goes; nothing, or the other side, and nothing goes; the books cannot say, and nothing goes
 and the page sends the owner to Exit in Positions, which sizes itself. Never more than was asked. An
 approval is one attempt: whatever came of it, the row in the Action Center ends (``left``), and
-the claim is let go with it.
+the claim is let go with it. So the books are read for each approval, never for a close before it: a
+refusal the scalping terminal or a strategy got a moment ago is not its answer (``fresh``).
 
 **What an approval did is said.** OpenAlgo answers an approval that placed nothing with "Order
 approved but execution failed", and the reason in a field no screen shows; and one that placed two of
@@ -113,6 +114,7 @@ def close(kind: str, order: dict[str, Any], api_key: str, auth_token: str, broke
             quantity=asked,
             read_book=surface_exits.book_reader(api_key, auth_token, broker),
             resize=resize,
+            fresh=True,  # its answer ends the row: never what a close before it was told
             # Another close may still wait here, or a stop may be set: a refusal that sends him to
             # the Upstox app says to close there with a market order, so that both cannot fill.
             tries_again=True,

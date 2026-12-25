@@ -162,7 +162,9 @@ v0.27.0: 130 asked, nothing held, SELL 130 sent). Such an order is now kept as a
   the sandbox, which `exit_once` leaves alone, it is the claim the app's Exit takes there and the
   sandbox's own positions, with a market order still open counted as an exit on its way.
 - **An approval is one attempt.** Whatever came of it, the row in the Action Center ends (`left`):
-  "Nothing sent" in the Approved list, never waiting again. The claim is let go with it.
+  "Nothing sent" in the Approved list, never waiting again. The claim is let go with it. So each
+  approval reads the books for itself (`exit_once(fresh=True)`): what a close before it was refused
+  for, up to 2 s ago, is never its answer, and its own refusal is nobody else's.
 - **Approved in the other mode it waits on**, whoever asked: the stop's close, which comes with no
   request, is kept with its mode too.
 - **The stop is left as it was**: the server's watch of a scalping stop counts a close that waits as
@@ -177,13 +179,16 @@ v0.27.0: 130 asked, nothing held, SELL 130 sent). Such an order is now kept as a
   notes no hold for such an answer (`queued`), whatever surface sent it: nothing reached Upstox,
   and a hold for it refused Exit, Exit all and the server watch's stop for 150 seconds and
   longer. Quick order's Exit half in Live is refused before that, in words ("Semi-Auto is on:
-  ...", `approval.exit_refusal`, asked in `blueprints/scalping.close_leg` only for a request that
-  asks to go `at_once`, which only that half does). The scalping terminal's own closes are
-  upstream's: they are still queued, and sized when they are approved (above).
+  ...", `approval.exit_refusal`, asked in `blueprints/scalping.close_leg` for every request that
+  names its mode and does not say that it `may_wait`). The scalping terminal's own Close says so: it
+  is still queued, as upstream's, and sized when it is approved (above). A phone with v0.27.0's page
+  still open names its mode and nothing else, and is refused in those words as it was
+  (`tests/vectors/named_requests_v0270.json`, recorded on v0.27.0).
 - **A refusal is repeated only to a surface that reads the books the same way.** The 2 s memory
   (`surface_exits.REFUSALS`) is shared by the scalping terminal and the strategy module, which use
   one reader; the server watch's reader also judges the owner's own resting orders, so its
-  refusals are kept under its own name (`_refusal_key`) and nobody else is answered from them.
+  refusals are kept under its own name (`_refusal_key`) and nobody else is answered from them. An
+  approval in the Action Center is neither answered from it nor kept in it (above).
 - **A reader that is about to do something it cannot take back asks the hold first**
   (`Book.earlier`): the server watch, before it cancels the owner's own order
   (`sudarshan/bracket/README.md`, L21). `exit_once` answers with the reader's own verdict.

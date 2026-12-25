@@ -56,6 +56,23 @@ def test_a_request_that_names_no_mode_does_byte_for_byte_what_v0270_did(
     assert notes == [{"decided_in": pipe, "closes": True} if a_close else None for _ in notes]
 
 
+@pytest.mark.parametrize(("pipe", "mode"), STATES)
+@pytest.mark.parametrize("route", route_world.PAGE_OF_V0270)
+def test_a_page_of_v0270_still_open_on_a_phone_is_answered_as_v0270_answered_it(
+    monkeypatch, route, pipe, mode
+):
+    """Quick order named its mode then, and nothing else: its Exit half is refused in words where it
+    would only wait, though the scalping terminal's Close, on the same route, now names one too."""
+    did = route_world.did(monkeypatch, route, pipe, mode, expected_mode=pipe)
+    if (route, pipe, mode) in CHANGED:
+        assert did["waiting"] == [] and [each[0] for each in did["sent"]] == ["sandbox"]
+        return
+    notes = [order.pop(kept.KEY, None) for _kind, order in did["waiting"]]
+    was = json.loads(route_world.NAMED_THEN.read_text(encoding="utf-8"))
+    assert did == was[route][f"{pipe} {mode}"]
+    assert all(note["decided_in"] == pipe for note in notes)
+
+
 def test_the_recording_covers_every_order_route_and_every_state():
     recorded = json.loads(route_world.UNNAMED.read_text(encoding="utf-8"))
     assert set(recorded) == set(ROUTES) | {f"approve {route}" for route in route_world.QUEUED}

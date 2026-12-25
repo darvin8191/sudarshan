@@ -990,6 +990,7 @@ export default function Scalping() {
           action,
           quantity: Math.abs(row.netQty),
           product: row.product,
+          may_wait: true, // SUDARSHAN v0.28.0: in Semi-Auto it is kept for approval, not refused
         })
         if (waitsForApproval(res)) {
           sayWaits('close') // SUDARSHAN v0.28.0: nothing has gone out

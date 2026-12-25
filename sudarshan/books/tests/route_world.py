@@ -7,7 +7,8 @@ ends of the way, the Upstox module's calls and the sandbox's. Nothing opens a co
 
 ``ask`` answers what one request did: its status, its whole answer, what reached which end, and
 what was left waiting in the Action Center. ``vectors/unnamed_requests.json`` holds that for every
-route and state as v0.27.0 did it (``python route_world.py --write`` at that release wrote it).
+route and state as v0.27.0 did it (``python route_world.py --write`` at that release wrote it), and
+``vectors/named_requests_v0270.json`` the same for the three requests its own pages named a mode in.
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ TOKEN = "test-only-access-token"
 X = "NIFTY29DEC2625900CE"
 LOT = 65
 UNNAMED = Path(__file__).parent / "vectors" / "unnamed_requests.json"
+NAMED_THEN = UNNAMED.with_name("named_requests_v0270.json")
 
 STATES = [(pipe, mode) for pipe in ("live", "analyze") for mode in ("auto", "semi_auto")]
 
@@ -98,6 +100,9 @@ ROUTES = {**SESSION_ROUTES, **KEY_ROUTES}
 QUEUED = ("/scalping/api/order", "/api/v1/placeorder", "/api/v1/placesmartorder",
           "/api/v1/basketorder", "/api/v1/splitorder", "/api/v1/optionsorder",
           "/api/v1/optionsmultiorder", "/api/v1/placegttorder")  # fmt: skip
+#: What v0.27.0's own pages name their mode in: Quick order's Buy, Exit and Exit half. A phone can
+#: have that page open still when the server is on a later release.
+PAGE_OF_V0270 = ("/api/v1/placeorder", "/close_position", "/scalping/api/close_leg")
 
 
 class Routes:
@@ -160,9 +165,10 @@ class Routes:
 
     @classmethod
     def forget(cls) -> None:
-        """No account at all: what the next file of tests starts from."""
+        """No account and no contract at all: what the next file of tests starts from."""
         from database import auth_db
 
+        cls._contract(listed=False)
         for model in (auth_db.Auth, auth_db.ApiKeys):
             model.query.delete()
         auth_db.db_session.commit()
@@ -308,24 +314,27 @@ class Routes:
         self._contract()
 
     @staticmethod
-    def _contract() -> None:
-        """The one contract in OpenAlgo's own instrument list, which the scalping routes ask."""
+    def _contract(listed: bool = True) -> None:
+        """The one contract in OpenAlgo's own instrument list, which the scalping routes ask, and
+        in the scalping terminal's; ``listed`` False: in neither again."""
         from database import scalping_db
         from database import symbol as master
 
         master.init_db()
         scalping_db.init_db()
         master.SymToken.query.filter_by(symbol=X).delete()
-        master.db_session.add(master.SymToken(
-            symbol=X, brsymbol=X, name="NIFTY", exchange="NFO", brexchange="NSE_FO",
-            token="NSE_FO|1001", expiry="29-DEC-26", strike=25900.0, lotsize=LOT,
-            instrumenttype="CE", tick_size=0.05,
-        ))  # fmt: skip
+        if listed:
+            master.db_session.add(master.SymToken(
+                symbol=X, brsymbol=X, name="NIFTY", exchange="NFO", brexchange="NSE_FO",
+                token="NSE_FO|1001", expiry="29-DEC-26", strike=25900.0, lotsize=LOT,
+                instrumenttype="CE", tick_size=0.05,
+            ))  # fmt: skip
         master.db_session.commit()
         master.db_session.remove()
         for mode in ("live", "analyze"):
             scalping_db.clear_tracked_symbols(mode=mode)
-            scalping_db.track_symbol(X, "NFO", "MIS", mode=mode)
+            if listed:
+                scalping_db.track_symbol(X, "NFO", "MIS", mode=mode)
 
     @staticmethod
     @cache
@@ -374,14 +383,14 @@ class Routes:
         }
 
 
-def did(monkeypatch, what: str, pipe: str, mode: str) -> dict:
-    """What one route did in one state with no mode named; ``approve <route>``: what the approval
-    of the order that route left waiting did."""
+def did(monkeypatch, what: str, pipe: str, mode: str, **more) -> dict:
+    """What one route did in one state with no mode named, or with ``more`` in its body;
+    ``approve <route>``: what the approval of the order that route left waiting did."""
     world = Routes(monkeypatch)
     try:
         world.switch(pipe, mode)
         if not what.startswith("approve "):
-            return world.ask(what)
+            return world.ask(what, **more)
         number = world.post(what.removeprefix("approve ")).get_json()["pending_order_id"]
         return world.ask(f"/action-center/approve/{number}")
     finally:
@@ -407,10 +416,16 @@ def _written() -> None:
 
     with pytest.MonkeyPatch.context() as monkeypatch:
         found = record(monkeypatch)
+        named = {
+            route: {f"{pipe} {mode}": did(monkeypatch, route, pipe, mode, expected_mode=pipe)
+                    for pipe, mode in STATES}
+            for route in PAGE_OF_V0270
+        }  # fmt: skip
         Routes.forget()
     if "--write" in sys.argv:
-        UNNAMED.parent.mkdir(exist_ok=True)
-        UNNAMED.write_text(json.dumps(found, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+        for path, each in ((UNNAMED, found), (NAMED_THEN, named)):
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(json.dumps(each, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     for route, states in found.items():
         for state, one in states.items():
             went = ", ".join(f"{end}:{call}" for end, call, _asked in one["sent"]) or "nothing"

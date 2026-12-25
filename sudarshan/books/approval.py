@@ -10,9 +10,9 @@ Only a mode that was read and is Auto lets an order go. A mode that could not be
 taken for Auto: the owner may have asked to approve every order.
 
 An exit the app sends by API key meets that door too. Quick order's Exit half (through the scalping
-terminal's reducing close) asks to go at once or not at all, because an exit that waits for a tap is
-no exit: ``exit_refusal`` says so in words before anything is queued. The terminal's own closes wait
-there, and are sized on what is held when they are approved (``approved.close``).
+terminal's reducing close) goes at once or not at all, because an exit that waits for a tap is no
+exit: ``exit_refusal`` says so in words before anything is queued. The terminal's own Close says that
+it may wait (``may_wait``), and is sized on what is held when it is approved (``approved.close``).
 
 An order that was kept there all the same is never called sent: ``waits`` tells such an answer, and
 ``all_wait`` is what the scalping terminal's Close all answers its own page when every close of it

@@ -171,6 +171,8 @@ describe('in Semi-Auto the terminal says that its order waits', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /^Close/ }).at(-1) as HTMLElement)
     await pass()
     expect(api.closeLeg).toHaveBeenCalledTimes(1)
+    // It says that it may: the server refuses an exit of the app's that would only wait (api/scalping).
+    expect(api.closeLeg.mock.calls[0][0]).toMatchObject({ symbol: CALL, may_wait: true })
     expect(said()).toEqual([WAITS.closes, WAITS.close])
   })
 })
