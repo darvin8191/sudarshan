@@ -1,0 +1,69 @@
+# सुदर्शन / SUDARSHAN server watch (M5.20): keeps a stop, a target and a trailing stop for a position
+# the owner opened by hand. It judges the price feed's ticks (127.0.0.1:5580 and 5581), hears
+# OpenAlgo's order stream (127.0.0.1:8765), and when a level is reached asks OpenAlgo
+# (127.0.0.1:5000) to close the position. It holds no broker token and sends no order itself.
+# Its sealed local API answers OpenAlgo's bridge on 127.0.0.1:5587 (loopback only); GET /health
+# there says which release is installed and whether positions are being watched.
+# The service is off until SUDARSHAN_BRACKET is sandbox or on in OpenAlgo's .env
+# (ops/deploy/openalgo-env.conf ships it off); off, it follows no price and opens no record.
+# Docs: sudarshan/bracket/README.md. Installed, enabled and restarted by sudarshan-deploy.
+
+[Unit]
+Description=SUDARSHAN server watch (stop, target, trailing stop)
+After=network-online.target
+Wants=network-online.target
+# Ordering only: no Wants= on OpenAlgo or the feed, which would start them while the deploy tool
+# has them stopped. It waits for both by itself, and says so while it cannot watch.
+After=openalgo.service sudarshan-feed.service
+
+[Service]
+Type=simple
+User=sudarshan
+Group=sudarshan
+Slice=sudarshan.slice
+WorkingDirectory=/opt/sudarshan/apps/openalgo
+ExecStart=/opt/sudarshan/apps/openalgo/.venv/bin/python -m sudarshan.bracket
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+# The only place it writes: /var/lib/sudarshan-bracket (bracket.db, the watched positions, readable
+# by this account alone). openalgo.db is read without write access, for the owner's API key.
+StateDirectory=sudarshan-bracket
+StateDirectoryMode=0700
+# Restarted after a crash, sooner than the other ring services: positions are not watched
+# meanwhile. Not after exit status 2 (a setting it cannot use).
+Restart=on-failure
+RestartSec=3
+RestartPreventExitStatus=2
+# SIGTERM: an exit on its way gets a few seconds for its answer, then all is written and closed.
+TimeoutStopSec=20
+MemoryHigh=144M
+MemoryMax=192M
+CPUWeight=80
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectSystem=strict
+ProtectHome=yes
+ReadOnlyPaths=-/etc/sudarshan
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+SystemCallArchitectures=native
+# Loopback only: everything it needs is on this server.
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

@@ -360,6 +360,9 @@ internal      /sudarshan/family/internal/regime        sudarshan_family.internal
 internal      /sudarshan/family/internal/scan          sudarshan_family.internal_scan                  # what one saved scan found, where the owner shares it: sealed, 404 through nginx (M9.27)
 internal      /sudarshan/family/internal/scans         sudarshan_family.internal_scans                 # the saved scans the owner shares with a member: sealed, 404 through nginx (M9.27)
 internal      /sudarshan/family/internal/symbols       sudarshan_family.internal_symbols               # a member's own list finds a share or an index, where the owner switched it on: sealed, 404 through nginx (M8.15)
+internal      /sudarshan/bracket/internal/exit         sudarshan_bracket.internal_exit                 # sudarshan-bracket asks to close a watched position whose level was reached: sealed, 404 through nginx (M5.20)
+internal      /sudarshan/bracket/internal/look         sudarshan_bracket.internal_look                 # sudarshan-bracket reads what is held of the positions it watches: sealed, 404 through nginx (M5.20)
+internal      /sudarshan/bracket/internal/ready        sudarshan_bracket.internal_ready                # sudarshan-bracket asks whether an exit could be sent: sealed, 404 through nginx (M5.20)
 internal      /sudarshan/family/internal/watchlists    sudarshan_family.internal_watchlists            # sudarshan-family reads the lists the owner shares: sealed, 404 through nginx (P6 B1)
 internal      /sudarshan/screener/internal/push        sudarshan_screener_internal.internal_push       # sudarshan-screener pushes results: sealed, 404 through nginx
 internal      /sudarshan/screener/internal/watchlist   sudarshan_screener_internal.internal_watchlist  # sudarshan-screener reads and fills a watchlist: sealed, 404 through nginx
@@ -941,6 +944,10 @@ protected     /sudarshan/autologin/totp-secret                                  
 protected     /sudarshan/books/api/convert                                              sudarshan_books.convert_position
 protected     /sudarshan/books/api/legs                                                 sudarshan_books.place_legs
 protected     /sudarshan/books/api/legs/<request_id>                                    sudarshan_books.legs_so_far
+protected     /sudarshan/bracket/api/state                                              sudarshan_bracket.state
+protected     /sudarshan/bracket/api/watches                                            sudarshan_bracket.watch
+protected     /sudarshan/bracket/api/watches/<int:ident>                                sudarshan_bracket.change
+protected     /sudarshan/bracket/api/watches/<int:ident>                                sudarshan_bracket.remove
 protected     /sudarshan/charts/api/doc                                                 sudarshan_charts.doc_get
 protected     /sudarshan/charts/api/doc                                                 sudarshan_charts.doc_put
 protected     /sudarshan/charts/api/state                                               sudarshan_charts.state
