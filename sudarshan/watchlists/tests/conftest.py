@@ -15,6 +15,8 @@ import tempfile
 import dotenv
 import pytest
 
+from sudarshan.tests.fresh_pacer import upstox_unspent  # noqa: F401 (every test's own)
+
 _TMP = tempfile.mkdtemp(prefix="sudarshan-watchlists-tests-")
 atexit.register(shutil.rmtree, _TMP, ignore_errors=True)
 os.environ.setdefault("API_KEY_PEPPER", "f" * 64)  # fake, test only
