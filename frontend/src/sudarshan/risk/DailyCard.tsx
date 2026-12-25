@@ -1,6 +1,6 @@
 import { CalendarClock, Lock, Minus, TrendingDown, TrendingUp, TriangleAlert } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import type { DailyStatus, RiskStatus } from '@/api/risk'
+import type { DailyStatus, RiskSettings, RiskStatus } from '@/api/risk'
 import { groupedNumber } from '@/sudarshan/dashboard/format'
 import { clockOf } from './parts'
 
@@ -114,10 +114,12 @@ function Quiet({ children }: { children: string }) {
 }
 
 function DayState({
+  pipe,
   day,
   limit,
   limitRead,
 }: {
+  pipe: string
   day: DailyStatus
   limit: number | null
   limitRead: boolean
@@ -140,7 +142,7 @@ function DayState({
       </span>
     )
   }
-  if (limit === null) return <Quiet>Off</Quiet>
+  if (limit === null) return <Quiet>{pipe === 'live' ? 'Not set yet' : 'Off'}</Quiet>
   if (!day.in_session) {
     return (
       <span className="inline-flex items-center gap-1.5 text-[0.875rem] text-[color:var(--text-secondary)]">
@@ -192,7 +194,7 @@ function DaySection({
           </p>
         </div>
       )}
-      <DayState day={day} limit={limit} limitRead={limitRead} />
+      <DayState pipe={pipe} day={day} limit={limit} limitRead={limitRead} />
       {day.unchecked && (
         <p className="flex items-start gap-2 text-[0.875rem]">
           <TriangleAlert
@@ -206,6 +208,11 @@ function DaySection({
       )}
     </section>
   )
+}
+
+/** A pipe's own daily limit (v0.26.0: Live's is not the sandbox's); null while it has none. */
+export function dailyLimitOf(settings: RiskSettings | null | undefined, pipe: string) {
+  return (pipe === 'live' ? settings?.live_daily_loss_limit : settings?.daily_loss_limit) ?? null
 }
 
 /**
@@ -225,16 +232,19 @@ export function DailyCard({
   receivedAt: number
 }) {
   const limitRead = status.settings !== null && status.settings !== undefined
-  const limit = status.settings?.daily_loss_limit ?? null
+  const limits = Object.entries(PIPES).flatMap(([pipe, name]) => {
+    const limit = dailyLimitOf(status.settings, pipe)
+    return limit === null ? [] : [`${name} limit ${wholeRupees.format(limit)} a day`]
+  })
   const days = Object.entries(status.daily ?? {})
   const age = useAge(receivedAt)
   let lead: string
   if (!limitRead) {
     lead = `${LIMIT_UNREADABLE} New orders are refused for the rest of the day once the day's loss reaches the limit; exits and cancels always go.`
-  } else if (limit === null) {
+  } else if (limits.length === 0) {
     lead = `Off. When it is on, new orders are refused for the rest of the day once the day's loss reaches it; exits and cancels always go. ${DELIVERY_NOT_COUNTED} ${DAILY_SUGGESTION}`
   } else {
-    lead = `Limit ${wholeRupees.format(limit)} a day. Once the day's loss reaches it, new orders are refused until tomorrow; exits and cancels always go. ${DELIVERY_NOT_COUNTED}`
+    lead = `${limits.join('; ')}. Once the day's loss reaches it, new orders are refused until tomorrow; exits and cancels always go. ${DELIVERY_NOT_COUNTED}`
   }
   return (
     <div className="flex flex-col gap-3" data-testid="daily-card">
@@ -244,7 +254,7 @@ export function DailyCard({
           key={pipe}
           pipe={pipe}
           day={day}
-          limit={limit}
+          limit={dailyLimitOf(status.settings, pipe)}
           limitRead={limitRead}
           age={age}
         />

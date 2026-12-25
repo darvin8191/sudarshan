@@ -11,7 +11,8 @@ import re
 
 import pytest
 
-from sudarshan.guard import band, flag, rules, size, words
+from sudarshan.guard import band, flag, rules, size, witness, words
+from sudarshan.guard.schema import LIVE_FIELDS
 
 POSITION = ("NFO", "NIFTY27OCT2625900CE", "MIS")
 SINCE = "10:42"
@@ -54,11 +55,33 @@ def every_sentence() -> list[str]:
             words.order_not_found(pipe, SINCE),
             words.order_not_found(pipe, None, locked=(-4125.5, 4000.0)),
         ]
+    out += doubt_sentences()
     out += kill_switch_sentences()
     out += daily_sentences()
     out += band_sentences()
     out += size_sentences()
     out += burst_sentences()
+    return out
+
+
+def doubt_sentences() -> list[str]:
+    """An order Upstox's lists leave in doubt (witness.py), under each thing that refuses it."""
+    out = []
+    refusing = [{"since": SINCE}, {"since": ""}, {"since": None}, {"since": "", "paused": "live"},
+                {"since": "", "locked": (-4125.5, 4000.0)}]  # fmt: skip
+    for why in refusing:
+        since, more = why["since"], {k: v for k, v in why.items() if k != "since"}
+        for doubt in witness.DOUBTS:
+            for elsewhere in ({}, {"NRML": 65}, {"NRML": 65, "CNC": 30}):
+                for change in (False, True):
+                    out.append(
+                        words.not_known_exit(
+                            POSITION, since, doubt, change=change, side=rules.SELL,
+                            elsewhere=elsewhere, **more,
+                        )
+                    )  # fmt: skip
+        cut = {"locked": more.get("locked"), "unread": more.get("paused"), "since": since}
+        out.append(words.reversal_cut(POSITION, rules.SELL, 65, 65, sure=False, **cut))
     return out
 
 
@@ -119,7 +142,11 @@ def daily_sentences() -> list[str]:
             words.daily_lock_told(-4125.5, 4000.0, pipe),
             words.daily_not_checked(pipe),
         ]
-    out += [words.daily_loosened_told(4000.0, after) for after in (6000.0, None)]
+    out += [
+        words.daily_loosened_told(4000.0, after, pipe)
+        for after in (6000.0, None)
+        for pipe in ("live", "sandbox")
+    ]
     out += [words.sandbox_gtt_refused(name) for name in ("SBIN", "NIFTY 25900 CE")]
     return out
 
@@ -154,7 +181,7 @@ def kill_switch_sentences() -> list[str]:
     out += [words.kill_switch_on_at_send(since) for since in (SINCE, "")]
     out += [words.KS_EXIT_ALL_NOT_RUN, words.KS_RESUMED_LOCKED]
     out += [words.ks_orders_cancelled(n, b) for n in (0, 1, 7) for b in counts[1:]]
-    out += [words.ks_gtts_cancelled(*n) for n in ((0, 0), (1, 0), (2, 1))]
+    out += [words.ks_gtts_cancelled(*n) for n in ((0, 0), (1, 0), (2, 1), (1, 1, 1), (0, 3, 2))]
     out += [words.ks_exit_all("All Open Positions Squared Off"), words.ks_exit_all("")]
     out += [words.ks_swept_again(words.ks_orders_cancelled(1, {}))]
     out += [words.ks_sandbox_orders(n, ok) for n in (0, 1, 3) for ok in (True, False)]
@@ -173,6 +200,8 @@ def kill_switch_sentences() -> list[str]:
     out += [words.ks_preview(c, telegram=t) for c in counts for t in (False, True)]
     out += [words.setting_invalid(name) for name in (*words._SETTING_RANGES, "band_on")]
     out += [words.settings_changed(["band_on", "max_lots_fo"], looser) for looser in (False, True)]
+    out += [words.settings_changed(sorted(LIVE_FIELDS), True)]
+    out += [words.live_incomplete(name) for name in ("band_on", "size_on")]
     out += [
         words.phrase_refused(words.PHRASE_ASKED_KS_ON),
         words.phrase_refused(words.PHRASE_ASKED_KS_EXIT),

@@ -10,9 +10,9 @@ When it covers the pipe, an order passes in three steps:
 
 1. Under the lock: is anything refusing new risk now (the kill switch on, or its state unknown)?
    If not, the order is recorded as a send and goes, with no read.
-2. Outside the lock: read what tells an exit from a new order (the broker's own position book;
-   for a modify, the order as the broker has it). Database and network work never happens under
-   the lock.
+2. Outside the lock: read what tells an exit from a new order (the broker's own position book,
+   corrected by the day's fills, and its trade list when those two leave a doubt: witness.py; for a
+   modify, the order as the broker has it). Database and network work never happens under the lock.
 3. Under the lock again: the refusing state is checked afresh, the order judged by rules.py
    against the book and the exits this process already sent on that position that the book does
    not show yet (claims), and either recorded or refused. The check and the claim are one hold,
@@ -39,8 +39,10 @@ L1), so a plain exit never goes beside a first that is still working.
 If the gate itself breaks, an order passes only when nothing is refusing new risk. While the kill
 switch is on, or its state could not be read, it is refused (fail closed). Under the kill switch
 or on a locked day, a positions read that fails is answered from the book last read, corrected by
-the order book's fills (``KEPT_BOOK_WITHIN_S``, no shorter clock); with none, an order that cannot be judged is refused, with a sentence
-pointing at the Upstox app for an urgent exit. In every other state an unreadable book lets the
+the day's fills (``KEPT_BOOK_WITHIN_S``, no shorter clock); with none, an order that cannot be
+judged is refused, with a sentence pointing at the Upstox app for an urgent exit. An order on a
+position Upstox's lists leave in doubt is refused with what they did not show (README.md, the table
+of cases). In every other state an unreadable book lets the
 order go, noted, because it may be an exit.
 
 A reversing order (one that would close a position and open it the other way) under the kill
@@ -101,7 +103,7 @@ from utils.broker_backpressure import BusyResponse
 from utils.logging import get_logger
 from utils.thread_safe_cache import LockedTTLCache
 
-from . import band, daily, flag, readers, rules, size, words
+from . import band, daily, flag, readers, rules, size, witness, words
 from . import store as risk_store
 from .store import IST, KillSwitchState
 
@@ -146,6 +148,14 @@ TIMED_KEPT = 500
 #: now, only if Upstox's order book can be read to correct it (``Gate._corrected``), and no longer
 #: than this after it was read.
 KEPT_BOOK_WITHIN_S = SEND_HELD_AT_MOST_S
+#: A script that keeps sending while new risk is refused would cost two reads or three an order,
+#: and Upstox allows 2,000 in half an hour, those every exit is judged and sized by included. So
+#: once this many orders that close nothing came within ``MANY_WITHIN_S``, the lists read for one
+#: answer the others for ``LISTS_SHARED_S``, when they show no position the order could close
+#: (``Gate._refused_by_the_last_lists``).
+MANY_REFUSED = 20
+MANY_WITHIN_S = 60.0
+LISTS_SHARED_S = 5.0
 #: The day's loss figure, when the positions cannot be read now, comes from a kept book no older
 #: than this: the order book's fills correct a row's quantities, not its money (realised,
 #: unrealised, the day's values), so the figure has only its age (release review v0.4.1, L3).
@@ -256,7 +266,7 @@ class Order:
 
     @property
     def cnc_sell(self) -> bool:
-        return rules.is_cnc_sell(self.exchange, self.product, self.side)
+        return rules.is_cnc_sell(self.exchange, self.product, self.side, self.pipe)
 
     @property
     def name(self) -> tuple[str, str, str]:
@@ -425,6 +435,9 @@ class _Facts:
     unreadable: bool = False
     pass_through: bool = False  # nothing to judge: the broker answers it (a final order)
     stale: bool = False  # judged on a book kept from before: only while new risk is refused
+    doubt: str = ""  # what Upstox's lists leave open about the position (witness.py), or ""
+    # witness.CONVERTED: what the order's side can close in the products listed (the app's names)
+    elsewhere: dict[str, int] = field(default_factory=dict)
 
 
 class Gate:
@@ -439,6 +452,10 @@ class Gate:
         self._state_retry_at = 0.0
         self._loading = None  # the first state read in flight: an Event set when it ends
         self._rows: tuple[str, float, list] | None = None  # (owner, when, rows): Live only
+        # (owner, when the read began, positions rows, order rows): read together for one order
+        self._lists: tuple[str, float, list, list] | None = None
+        # monotonic: the last Live orders that closed nothing while new risk was refused
+        self._closing_nothing: deque[float] = deque(maxlen=MANY_REFUSED)
         self._store = store
         self._read = read or readers
         self._notes: dict[str, _Note] = {}  # audit rows by key, with counts not yet written
@@ -609,17 +626,18 @@ class Gate:
             rows = self._kept_rows(order.owner, KEPT_BOOK_WITHIN_S)
             if rows is None:
                 rows = self._read.live_cached_rows(order.owner)
-            # M6.9: a book of any age judges only as the order book's fills correct it (the
-            # row's own day figures say what it already shows), never by a clock.
-            rows = None if rows is None else self._corrected(order.owner, rows, strict=True)
             instrument = self._read.instrument_token(order.symbol, order.exchange)
-        except readers.Unreadable:
+            if rows is None or instrument is None:
+                return False
+            # M6.9: rows of any age judge only as the day's fills correct them (the row's own day
+            # figures say what it already shows), never by a clock.
+            product = rules.position_product(LIVE, order.product)
+            seen = self._seen(order.owner, rows, instrument, product, order.side)
+        except (readers.Unreadable, ValueError):
             return False
-        if rows is None or instrument is None:
+        if seen.doubt:
             return False
-        position = rules.upstox_position(
-            rows, instrument, rules.position_product(LIVE, order.product)
-        )
+        position = rules.held_in(order.pipe, order.exchange, order.product, seen.position)
         with self._lock:
             if self._sends.get(token) is not send:
                 return False
@@ -840,17 +858,14 @@ class Gate:
         if (refusing is not None or lock is not None or day_unread) and self._clippable(
             known, verdict
         ):
-            return self._clip(known, refusing, lock, verdict, now, day_unread)
+            return self._clip(known, refusing, lock, verdict, now, day_unread, facts.doubt)
         if refusing is not None:
-            return self._refuse(known, refusing, verdict, sent_at)
+            return self._refuse(known, refusing, verdict, sent_at, facts)
         if lock is not None:
-            return self._refuse_daily(known, lock, verdict, sent_at)
+            return self._refuse_daily(known, lock, verdict, sent_at, facts)
         if day_unread:
-            detail = {"reason": verdict.reason, "position": verdict.position}
-            return Decision(
-                True, words.daily_unreadable(known.pipe), GUARD_UNAVAILABLE, detail=detail
-            )
-        return self._held_to_settings(known, guards, verdict, reads, now, sent_at)
+            return self._refuse_unread_day(known, verdict, facts)
+        return self._held_to_settings(known, guards, verdict, reads, now, sent_at, facts)
 
     @staticmethod
     def _clippable(order: Order, verdict: rules.Verdict) -> bool:
@@ -866,6 +881,7 @@ class Gate:
         verdict: rules.Verdict,
         now: float,
         day_unread: bool = False,
+        doubt: str = "",
     ) -> Decision:
         """The coordinator's decision a: under the kill switch or the day's lock (or while the
         day's figure cannot be read) a reversal sends its exit to 0 and only the part beyond is
@@ -875,17 +891,19 @@ class Gate:
         exited = rules.Verdict(True, rules.EXIT, verdict.position, verdict.claimed, room)
         token = self._register(exit_part, exited, now)
         beyond = (order.quantity or 0) - room
+        held = {"sure": not doubt}
         if refusing is not None:
             since = None if refusing.state is None else _hhmm(refusing.state.since)
-            said = words.reversal_cut(order.name, order.side, room, beyond, since=since)
+            said = words.reversal_cut(order.name, order.side, room, beyond, since=since, **held)
             code = KILL_SWITCH_ACTIVE if refusing.state is not None else RISK_STATE_UNREADABLE
         elif lock is None and day_unread:
-            said = words.reversal_cut(order.name, order.side, room, beyond, unread=order.pipe)
+            said = words.reversal_cut(
+                order.name, order.side, room, beyond, unread=order.pipe, **held
+            )
             code = GUARD_UNAVAILABLE
         else:
-            said = words.reversal_cut(
-                order.name, order.side, room, beyond, locked=(lock.figure, lock.loss_limit)
-            )
+            locked = (lock.figure, lock.loss_limit)
+            said = words.reversal_cut(order.name, order.side, room, beyond, locked=locked, **held)
             code = DAILY_LOSS_LIMIT
         detail = {"reason": verdict.reason, "position": verdict.position, "sent": room,
                   "refused": beyond}  # fmt: skip
@@ -972,36 +990,120 @@ class Gate:
                 order = self._gtt_modify_order(order)
             if order.cnc_sell or (order.action != PLACE and order.trigger_type == "OCO"):
                 return order, _Facts()  # judged without the book
-            position, stale = self._position(order, fallback)
-            return order, _Facts(position=position, stale=stale)
+            return order, self._position(order, fallback)
         except (readers.Unreadable, ValueError) as exc:
             logger.warning(f"The risk check could not read what an order does: {exc}")
             return order, _Facts(unreadable=True)
 
-    def _position(self, order: Order, fallback: bool = False) -> tuple[int, bool]:
-        """p for the order's position, from the broker's own book, and whether that book was
-        kept from before (``_live_rows``). Every order is judged on a read of its own: a
-        position opened since an earlier read (a fill, a GTT, a trade in Upstox's app) is
-        never mistaken for flat."""
+    def _position(self, order: Order, fallback: bool = False) -> _Facts:
+        """What is held in the order's position, from the broker's own lists. Every order is
+        judged on a read of its own: a position opened since an earlier read (a fill, a GTT, a
+        trade in Upstox's app) is never mistaken for flat."""
         if order.pipe == SANDBOX:
-            position = self._read.sandbox_position(
+            held = self._read.sandbox_position(
                 order.owner, order.symbol, order.exchange, order.product
             )
-            return position, False
+            return _Facts(position=rules.held_in(order.pipe, order.exchange, order.product, held))
         instrument = self._read.instrument_token(order.symbol, order.exchange)
         if instrument is None:
-            return 0, False  # no instrument: nothing can be held in it, and nothing is sent
+            return _Facts()  # no instrument: nothing can be held in it, and nothing is sent
         product = rules.position_product(LIVE, order.product)
-        rows, stale = self._live_rows(order.owner, fallback)
-        return rules.upstox_position(rows, instrument, product), stale
+        return self._live_position(order, instrument, product, fallback)
 
-    def _live_rows(
+    def _live_position(self, order: Order, instrument: str, product: str, fallback: bool) -> _Facts:
+        """The position ``product`` of ``instrument``, as Upstox's lists show it together
+        (witness.py). A positions list kept from before judges nothing it leaves in doubt."""
+        if fallback:
+            facts = self._refused_by_the_last_lists(order, instrument, product)
+            if facts is not None:
+                return facts
+        rows, stale = self._positions(order.owner, fallback)
+        seen = self._seen(order.owner, rows, instrument, product, order.side, keep=not stale)
+        if stale and seen.doubt:
+            raise readers.Unreadable(
+                f"a kept positions list the orders cannot correct ({seen.doubt})"
+            )
+        held = rules.held_in(order.pipe, order.exchange, order.product, seen.position)
+        if fallback and not rules.may_close(order.side, held):
+            with self._lock:
+                self._closing_nothing.append(time.monotonic())
+        return _Facts(
+            position=held,
+            stale=stale,
+            doubt=seen.doubt,
+            elsewhere={
+                _openalgo_product(LIVE, letter, "", order.exchange): quantity
+                for letter, quantity in seen.elsewhere.items()
+            },
+        )
+
+    def _refused_by_the_last_lists(
+        self, order: Order, instrument: str, product: str
+    ) -> _Facts | None:
+        """While new risk is refused, and many orders have been (``MANY_REFUSED``): the position,
+        when the lists read for another order in the last ``LISTS_SHARED_S`` already show that this
+        one closes none (flat, or the same side). None: its own lists are read, as for every order
+        that may be an exit, that they leave in doubt, or that the owner sends from the app's
+        screens. So nothing is ever let go on shared lists; a script's exit of a position opened
+        since they were read is refused for these seconds at most."""
+        now = time.monotonic()
+        with self._lock:
+            kept, last = self._lists, self._closing_nothing
+            many = len(last) == MANY_REFUSED and now - last[0] <= MANY_WITHIN_S
+        if not many or order.side is None or _from_app():
+            return None
+        if kept is None or kept[0] != order.owner or now - kept[1] > LISTS_SHARED_S:
+            return None
+        seen = witness.first_look(kept[2], kept[3], instrument, product, order.side)
+        if seen.doubt:
+            return None
+        held = rules.held_in(order.pipe, order.exchange, order.product, seen.position)
+        if rules.may_close(order.side, held):
+            return None
+        with self._lock:
+            self._closing_nothing.append(now)
+        return _Facts(position=held)
+
+    def _seen(
+        self,
+        owner: str,
+        rows: list,
+        instrument: str,
+        product: str,
+        side: int | None,
+        keep: bool = False,
+    ) -> witness.Reading:
+        """One position from the positions rows and the order list read after them: the rows the
+        caller handed for the exits it is sending (``order_book_read``), else a read of the
+        gate's own. The trade list is read only when those leave a doubt it can settle.
+        ``keep``: ``rows`` were read just now, so both lists may answer the next orders too."""
+        orders = handed_order_rows(owner)
+        if orders is None:
+            began = time.monotonic()
+            orders = self._list_or_none("live_order_rows", owner)
+            if keep and orders is not None:
+                with self._lock:
+                    self._lists = (owner, began, rows, orders)
+        seen = witness.first_look(rows, orders, instrument, product, side)
+        if seen.doubt in ("", witness.CONVERTED):
+            return seen
+        trades = self._list_or_none("live_trade_rows", owner)
+        return witness.second_look(rows, orders, trades, instrument, product, side, time.time())
+
+    def _list_or_none(self, name: str, owner: str) -> list | None:
+        """One of Upstox's lists, or None when it could not be read."""
+        try:
+            return getattr(self._read, name)(owner)
+        except Exception as exc:
+            logger.warning(f"The risk check could not read a list from Upstox: {exc}")
+            return None
+
+    def _positions(
         self, owner: str, fallback: bool = False, kept_within: float = KEPT_BOOK_WITHIN_S
     ) -> tuple[list, bool]:
-        """Upstox's positions for ``owner``, kept with the time the read began. When they cannot
-        be read and ``fallback`` allows it, the book read in the last ``kept_within`` seconds
-        and corrected by the order book, with True; else Unreadable. Rows are corrected by the
-        fills the order book shows (``_corrected``), so a lagging positions book judges right."""
+        """Upstox's positions rows for ``owner`` as it shows them, kept with the time the read
+        began. When they cannot be read and ``fallback`` allows it, the rows read in the last
+        ``kept_within`` seconds, with True; else Unreadable."""
         started = time.monotonic()
         try:
             rows = self._read.live_cached_rows(owner)
@@ -1011,15 +1113,22 @@ class Gate:
             kept = self._kept_rows(owner, kept_within) if fallback else None
             if kept is None:
                 raise
-            # A book kept from before judges only as the order book's fills correct it, however
-            # old it is: the row's own day figures say what it already shows.
-            corrected = self._corrected(owner, kept, strict=True)
-            if corrected is None:
-                raise
-            return corrected, True
+            return kept, True
         with self._lock:
             self._rows = (owner, started, rows)  # as Upstox shows them: corrected on every use
-        return self._corrected(owner, rows) or rows, False
+        return rows, False
+
+    def _live_rows(
+        self, owner: str, fallback: bool = False, kept_within: float = KEPT_BOOK_WITHIN_S
+    ) -> tuple[list, bool]:
+        """Every row with its quantity corrected by the fills the order list shows, for the day's
+        figure, and whether they were kept from before (``_positions``). Kept rows count only as
+        the order list corrects every one of them; else Unreadable."""
+        rows, kept = self._positions(owner, fallback, kept_within)
+        corrected = self._corrected(owner, rows, strict=kept)
+        if kept and corrected is None:
+            raise readers.Unreadable("a kept positions list the orders cannot correct")
+        return corrected or rows, kept
 
     def _corrected(self, owner: str, rows: list, strict: bool = False) -> list | None:
         """``rows`` with each quantity corrected by what Upstox's order book says was filled
@@ -1099,15 +1208,12 @@ class Gate:
         )
         if known.cnc_sell:
             return known, _Facts(working=working.order)
-        stale = False
         if order.pipe == LIVE:
-            rows, stale = self._live_rows(order.owner, fallback)
-            position = rules.upstox_position(rows, working.instrument, working.product)
-        else:
-            position = self._read.sandbox_position(
-                order.owner, known.symbol, known.exchange, known.product
-            )
-        return known, _Facts(position=position, working=working.order, stale=stale)
+            seen = self._live_position(known, working.instrument, working.product, fallback)
+            return known, replace(seen, working=working.order)
+        held = self._read.sandbox_position(order.owner, known.symbol, known.exchange, known.product)
+        held = rules.held_in(known.pipe, known.exchange, known.product, held)
+        return known, _Facts(position=held, working=working.order)
 
     def _gtt_modify_order(self, order: Order) -> Order:
         """A GTT modify judged as the GTT will be: its side, product and kind are the broker's."""
@@ -1135,7 +1241,7 @@ class Gate:
         """The owner's settings and today's lock for the order's pipe (cached reads). Settings
         that cannot be read leave every guard but the kill switch and a written lock unchecked."""
         try:
-            settings = self._the_store().settings()
+            settings = self._the_store().settings().for_pipe(order.pipe)
         except Exception:
             logger.exception("The risk guard could not read its settings")
             settings = None
@@ -1490,26 +1596,37 @@ class Gate:
                 del self._sends[token]
 
     def _refuse(
-        self, order: Order, refusing: _Refusing, verdict: rules.Verdict, sent_at: float | None
+        self,
+        order: Order,
+        refusing: _Refusing,
+        verdict: rules.Verdict,
+        sent_at: float | None,
+        facts: _Facts,
     ) -> Decision:
         detail = {"reason": verdict.reason, "position": verdict.position, "room": verdict.room}
+        since = None if refusing.state is None else _hhmm(refusing.state.since)
+        code = RISK_STATE_UNREADABLE if refusing.state is None else KILL_SWITCH_ACTIVE
+        doubted = _not_known(order, verdict, facts, since)
+        if doubted:
+            return Decision(True, doubted, code, detail={**detail, "doubt": facts.doubt})
         if refusing.state is None:
-            return Decision(True, words.STATE_UNREADABLE, RISK_STATE_UNREADABLE, detail=detail)
+            return Decision(True, words.STATE_UNREADABLE, code, detail=detail)
         text = words.kill_switch_on(
-            _hhmm(refusing.state.since),
+            since,
             verdict,
             position=order.name,
             side=order.side,
             claim_sent_at=sent_at,
         )
-        return Decision(True, text, KILL_SWITCH_ACTIVE, detail=detail)
+        return Decision(True, text, code, detail=detail)
 
     def _refuse_daily(
         self,
         order: Order,
         lock: risk_store.DayLock,
         verdict: rules.Verdict,
-        sent_at: float | None = None,
+        sent_at: float | None,
+        facts: _Facts,
     ) -> Decision:
         detail = {
             "reason": verdict.reason,
@@ -1518,6 +1635,10 @@ class Gate:
             "figure": lock.figure,
             "limit": lock.loss_limit,
         }
+        doubted = _not_known(order, verdict, facts, locked=(lock.figure, lock.loss_limit))
+        if doubted:
+            detail["doubt"] = facts.doubt
+            return Decision(True, doubted, DAILY_LOSS_LIMIT, detail=detail)
         text = words.daily_locked(
             lock.figure,
             lock.loss_limit,
@@ -1527,6 +1648,16 @@ class Gate:
             claim_sent_at=sent_at,
         )
         return Decision(True, text, DAILY_LOSS_LIMIT, detail=detail)
+
+    @staticmethod
+    def _refuse_unread_day(order: Order, verdict: rules.Verdict, facts: _Facts) -> Decision:
+        """New orders are paused while the day's figure cannot be read for the daily limit."""
+        detail = {"reason": verdict.reason, "position": verdict.position}
+        said = words.daily_unreadable(order.pipe)
+        doubted = _not_known(order, verdict, facts, paused=order.pipe)
+        if doubted:
+            said, detail["doubt"] = doubted, facts.doubt
+        return Decision(True, said, GUARD_UNAVAILABLE, detail=detail)
 
     def _unjudged(self, order: Order, guards: _Guards, now: float) -> Decision:
         """With nothing refusing new risk, an order whose book could not be read goes, noted: it
@@ -1548,18 +1679,19 @@ class Gate:
         verdict: rules.Verdict,
         reads: _Reads,
         now: float,
-        sent_at: float | None = None,
+        sent_at: float | None,
+        facts: _Facts,
     ) -> Decision:
         """An order adding risk, with nothing refusing new risk: the owner's own limits, each
         only when he has turned it on. Call under the lock."""
         refusal, unchecked = self._over_limits(order, guards, verdict, reads, sent_at)
         if refusal is not None:
-            return refusal
+            return _in_doubt(refusal, verdict, facts)
         closes = guards.braked(order) and self._closes_unseen_entry(order, verdict)
         if guards.braked(order) and not closes:
             refusal = self._brake(order.pipe, guards.settings, now, key=_credit_key(order))
             if refusal is not None:
-                return refusal
+                return _in_doubt(refusal, verdict, facts)
         token = self._register(order, verdict, now)
         if closes:
             self._sends[token].closed = self._sends[token].quantity  # it closes; nothing closes it
@@ -1772,18 +1904,15 @@ class Gate:
             return None  # exits only: an exit always goes
         index, known, facts, verdict, sent_at = judged[0]
         if refusing is not None:
-            refusal = self._refuse(known, refusing, verdict, sent_at)
+            refusal = self._refuse(known, refusing, verdict, sent_at, facts)
             return self._noted_batch(index, known, refusal)
         if lock is None and guards.daily:
             lock, day_unread = self._day_facts(known, facts, guards)  # may lock the day now
             if lock is None and day_unread:
-                detail = {"reason": verdict.reason, "position": verdict.position}
-                refusal = Decision(
-                    True, words.daily_unreadable(known.pipe), GUARD_UNAVAILABLE, detail=detail
-                )
+                refusal = self._refuse_unread_day(known, verdict, facts)
                 return self._noted_batch(index, known, refusal)
         if lock is not None:
-            refusal = self._refuse_daily(known, lock, verdict, sent_at)
+            refusal = self._refuse_daily(known, lock, verdict, sent_at, facts)
             return self._noted_batch(index, known, refusal)
         credits: dict[tuple, int] = {}  # the orders the parts adding risk will send
         for index, known, facts, verdict, sent_at in judged:
@@ -1794,7 +1923,7 @@ class Gate:
             reads = self._limit_reads(known, facts, guards, adding=True)
             refusal, _unchecked = self._over_limits(known, guards, verdict, reads, sent_at)
             if refusal is not None:
-                return self._noted_batch(index, known, refusal)
+                return self._noted_batch(index, known, _in_doubt(refusal, verdict, facts))
         if guards.braking and credits:
             with self._lock:
                 refusal = self._brake(
@@ -2062,6 +2191,40 @@ def _from_app() -> bool:
         return False
 
 
+def _not_known(
+    order: Order,
+    verdict: rules.Verdict,
+    facts: _Facts,
+    since: str | None = "",
+    *,
+    locked: tuple[float, float] | None = None,
+    paused: str | None = None,
+) -> str:
+    """The refusal of an order nothing shows to close a position, when Upstox's lists leave that
+    in doubt (witness.py); "" when they do not."""
+    if not facts.doubt or verdict.reason != rules.OPENS:
+        return ""
+    return words.not_known_exit(
+        order.name,
+        since,
+        facts.doubt,
+        change=order.action in (MODIFY, GTT_MODIFY),
+        side=order.side,
+        locked=locked,
+        paused=paused,
+        elsewhere=facts.elsewhere,
+    )
+
+
+def _in_doubt(refusal: Decision, verdict: rules.Verdict, facts: _Facts) -> Decision:
+    """A limit's refusal, with the way to an urgent exit added when Upstox's lists leave it in
+    doubt whether the order closes a position."""
+    if not facts.doubt or verdict.reason != rules.OPENS:
+        return refusal
+    said = f"{refusal.words} {words.IF_IT_IS_AN_EXIT}"
+    return replace(refusal, words=said, detail={**refusal.detail, "doubt": facts.doubt})
+
+
 def _hhmm(at: datetime | None) -> str:
     return "" if at is None else at.astimezone(IST).strftime("%H:%M")
 
@@ -2069,7 +2232,7 @@ def _hhmm(at: datetime | None) -> str:
 def _surface() -> str:
     """Where the order came from: the route's pattern, or background work. Never the path
     itself: a webhook's token is in its path (/strategy/webhook/<token>, /flow/webhook/<token>),
-    and the audit is shown on the Risk page and kept 90 days."""
+    and the audit is shown on the Risk page and kept for up to two years."""
     try:
         from flask import has_request_context, request
 

@@ -4,12 +4,13 @@ import os
 import re
 import threading
 import time
-from contextlib import ExitStack  # SUDARSHAN M6.9
+from contextlib import ExitStack, contextmanager  # SUDARSHAN M6.9
 
 import httpx
 
 from broker.upstox.api.rate_limiter import (
     MAX_RETRIES,
+    READ_LIMIT,  # SUDARSHAN M5.13
     SEND_DEADLINE,  # SUDARSHAN M6.9
     SendWithdrawn,  # SUDARSHAN M5.13
     apply_rate_limit,
@@ -90,7 +91,7 @@ def _rate_limit_category(endpoint, base_url):
 
 # SUDARSHAN M6.9: a limit of its own for the reads made while it is set (Exit all's order book,
 # sudarshan/books/exit_guard.EXIT_ALL_ORDERS_READ_S): cut off there and never retried.
-_READ_LIMIT = contextvars.ContextVar("upstox_read_limit", default=None)
+_READ_LIMIT = READ_LIMIT  # the pacer keeps to it too (rate_limiter.py)
 
 
 def read_timeout() -> dict:
@@ -100,6 +101,70 @@ def read_timeout() -> dict:
     # Never sent a second time either: the shared client sends a broken read once more
     # (utils/httpx_client._BrokerTransport), which would take the limit twice.
     return {"timeout": limit, "extensions": {NO_READ_RETRY: True}} if limit else {}
+
+
+# SUDARSHAN M6.9 (v0.26.0): cancels sent one after another (Cancel all with its switch on, the kill
+# switch) share one time. Each could wait 120 s for Upstox, so 13 orders held one Cancel all for 26
+# minutes, and the kill switch's Exit all waited behind them. Unset everywhere else: a cancel waits
+# as it did, and its request is unchanged. ``{"until": monotonic end, "to_send": cancels left}``.
+_CANCEL_RUN = contextvars.ContextVar("upstox_cancel_run", default=None)
+#: Cancel all sends no cancel this long after its first. Its order list read and this fit inside
+#: the 45 s the phone waits for an answer.
+CANCEL_ALL_FOR_S = 30.0
+CANCEL_ALL_READ_S = 5.0
+#: One cancel waits this long at most, less when many are left to send: each gets its share of the
+#: time, so with Upstox not answering every order still has a cancel sent for it, down to
+#: ``CANCEL_AT_LEAST_S`` each. One cut off may have gone and is said as not confirmed.
+CANCEL_LIMIT_S = 5.0
+CANCEL_AT_LEAST_S = 2.0
+CANCEL_NOT_REACHED = {
+    "status": "error",
+    "message": (
+        "This cancel was not sent: there was no time left for it. Check the order and cancel it "
+        "on its own."
+    ),
+    "not_reached": True,
+}
+
+
+@contextmanager
+def cancels_within(seconds):
+    """SUDARSHAN M6.9: every cancel sent inside shares ``seconds``. Past them ``cancel_order``
+    sends nothing more and says so (``not_reached``), and one whose turn at the order pacer would
+    come later is not waited for. Inside another such block the earlier end stands."""
+    until, held = time.monotonic() + seconds, _CANCEL_RUN.get()
+    until = until if held is None else min(until, held["until"])
+    run = _CANCEL_RUN.set({"until": until, "to_send": 1})
+    due = SEND_DEADLINE.set((until, CANCEL_NOT_REACHED["message"], []))
+    try:
+        yield
+    finally:
+        SEND_DEADLINE.reset(due)
+        _CANCEL_RUN.reset(run)
+
+
+def cancels_to_send(count):
+    """SUDARSHAN M6.9: how many cancels follow, so each gets its share of the time they have."""
+    run = _CANCEL_RUN.get()
+    if run is not None:
+        run["to_send"] = count
+
+
+def cancel_time_over():
+    """SUDARSHAN M6.9: whether the time ``cancels_within`` gave is over: no more is sent."""
+    run = _CANCEL_RUN.get()
+    return run is not None and time.monotonic() >= run["until"]
+
+
+def cancel_limit():
+    """SUDARSHAN M6.9: how long the cancel about to be sent may wait for its answer: None outside
+    ``cancels_within``, 0 when its time is over."""
+    run = _CANCEL_RUN.get()
+    if run is None:
+        return None
+    left, sharing = run["until"] - time.monotonic(), max(run["to_send"], 1)
+    run["to_send"] = sharing - 1
+    return min(CANCEL_LIMIT_S, max(CANCEL_AT_LEAST_S, left / sharing)) if left > 0 else 0
 
 
 def get_api_response(
@@ -1513,6 +1578,11 @@ def cancel_order(orderid, auth, keep_words=False):
     Upstox's own words for a refusal under ``upstox_words``; the request and the rest of the
     answer are the same.
     """
+    # SUDARSHAN M6.9 (v0.26.0): inside ``cancels_within`` it waits its share of their time, and
+    # sends nothing once that is over. Anywhere else (None) it waits as it did.
+    limit = cancel_limit()
+    if limit == 0:
+        return dict(CANCEL_NOT_REACHED), 429
     logger.debug(f"Attempting to cancel order ID: {orderid}")
     try:
         response_data = get_api_response(
@@ -1520,6 +1590,7 @@ def cancel_order(orderid, auth, keep_words=False):
             auth,
             method="DELETE",
             base_url=UPSTOX_HFT_BASE_URL,
+            **({"timeout": limit} if limit else {}),  # SUDARSHAN M6.9
         )
 
         if response_data.get("status") == "success":
@@ -1542,6 +1613,8 @@ def cancel_order(orderid, auth, keep_words=False):
                 refused["upstox_words"] = _upstox_words(response_data)
             return refused, 400
 
+    except SendWithdrawn:  # SUDARSHAN M6.9: its turn at the pacer came after the time was over
+        return dict(CANCEL_NOT_REACHED), 429
     except BrokerBusyError as exc:
         return {"status": "error", "message": str(exc)}, 429
     except Exception:
@@ -1726,16 +1799,115 @@ def _cancel_refused_words(answer):
     return said or CANCEL_REFUSED_NO_REASON
 
 
+def _open_once(rows):
+    """SUDARSHAN M6.9 (v0.26.0): the orders the order list shows open, each once by its id:
+    ``[(order id, row), ...]``. An order listed twice gets one cancel, and one any row shows
+    complete, cancelled or rejected has ended, whatever another row of it says."""
+    rows = [row for row in rows if isinstance(row, dict) and row.get("order_id")]
+    ended = {
+        str(row["order_id"])
+        for row in rows
+        if normalize_order_status(row.get("status")) in _FINAL_ORDER_STATUSES
+    }
+    orders = {}
+    for row in rows:
+        if _shown_open(row) and str(row["order_id"]) not in ended:
+            orders.setdefault(str(row["order_id"]), row)
+    return list(orders.items())
+
+
+#: SUDARSHAN M6.9 (v0.26.0): how many orders Cancel all's note names; the rest are counted.
+_CANCELS_NAMED_AT_MOST = 5
+
+
+def _order_in_words(row):
+    """SUDARSHAN M6.9 (v0.26.0): "BUY 65 NIFTY 25900 CE", an order as Cancel all's note names it."""
+    exchange, symbol = str(row.get("exchange") or ""), None
+    try:
+        symbol = get_symbol(row.get("instrument_token"), exchange)
+    except Exception:  # the cancels have gone: their answer is never lost for a name
+        logger.exception("Cancel all: an order's symbol could not be looked up")
+    name = exit_guard.trader_name(
+        exit_guard.position_of(exchange, symbol or row.get("tradingsymbol"), "")
+    )
+    quantity = _count(row.get("pending_quantity")) or _count(row.get("quantity"))
+    side = str(row.get("transaction_type") or "").upper()
+    return " ".join(str(part) for part in (side, quantity, name) if part)
+
+
+def _not_reached_note(orders):
+    """SUDARSHAN M6.9 (v0.26.0): the orders Cancel all had no time to cancel, by name, and what to
+    do. It names no cause: the wait may be Upstox's or the order pacer's."""
+    names = [_order_in_words(row) for _orderid, row in orders[:_CANCELS_NAMED_AT_MOST]]
+    if len(orders) > len(names):
+        names.append(f"{len(orders) - len(names)} more")
+    one = len(orders) == 1
+    return (
+        "Cancel all ran out of time before it reached "
+        f"{_counted(len(orders), 'working order', 'working orders')}, so "
+        f"{'it is' if one else 'they are'} still open: {_listed(names)}. Cancel "
+        f"{'it' if one else 'them'} in Orders, or send Cancel all again."
+    )
+
+
+def _cancel_every_open(auth):
+    """SUDARSHAN M6.9: Cancel all with SUDARSHAN_CANCEL_ALL_EVERY_OPEN on (v0.25.0): one cancel for
+    every order the order list shows open, one after another through the paced single cancel, each
+    order id once, all within ``CANCEL_ALL_FOR_S`` (v0.26.0).
+
+    Answers as ``cancel_all_orders_api`` does. The fourth item, when there is something in it:
+    ``refusals`` (why each refused cancel was not done, in Upstox's own words), and for the orders
+    there was no time to send a cancel for, their ids (``skipped_orders``) and a sentence that
+    names them (``note``).
+    """
+    held = _READ_LIMIT.get()
+    limit = _READ_LIMIT.set(min(held, CANCEL_ALL_READ_S) if held else CANCEL_ALL_READ_S)
+    try:
+        book = get_order_book(auth)
+    finally:
+        _READ_LIMIT.reset(limit)
+    if not isinstance(book, dict) or book.get("status") != "success":
+        logger.error("Cancel all: the order book could not be read")
+        return [], [], None  # not "no open orders": nothing was cancelled
+    orders = _open_once(book.get("data") or [])
+    if not orders:
+        return [], []
+    canceled, failed, not_confirmed, refusals, left = [], [], [], [], []
+    with cancels_within(CANCEL_ALL_FOR_S):
+        cancels_to_send(len(orders))
+        for at, (orderid, _row) in enumerate(orders):
+            answer, status = cancel_order(orderid, auth, keep_words=True)
+            if status == 200:
+                canceled.append(orderid)
+            elif answer.get("not_reached"):
+                left = orders[at:]
+                break
+            else:
+                failed.append(orderid)
+                if answer.get("not_confirmed"):  # no usable answer: it may still have gone
+                    not_confirmed.append(orderid)
+                else:
+                    refusals.append({"orderid": orderid, "message": _cancel_refused_words(answer)})
+    logger.debug(f"Cancel all: {len(canceled)} of {len(orders)}; {len(left)} not reached")
+    told = {"refusals": refusals} if refusals else {}
+    if left:
+        logger.warning(f"Cancel all ran out of time with {len(left)} of {len(orders)} orders left")
+        told["skipped_orders"] = [orderid for orderid, _row in left]
+        told["note"] = _not_reached_note(left)
+    return (canceled, failed, not_confirmed, told) if told else (canceled, failed, not_confirmed)
+
+
 def cancel_all_orders_api(data, auth):
     """
     Cancels all open and trigger-pending orders.
 
     SUDARSHAN v0.25.0: with SUDARSHAN_CANCEL_ALL_EVERY_OPEN on (sudarshan/books/cancel_all_flag.py)
-    it cancels every order the order book shows as open instead, one cancel each as before, and
-    names each refusal in Upstox's own words. Either way a fourth item names the orders the book
-    shows as open that were sent no cancel, when there are any (read by
-    services/cancel_all_order_service.py).
+    it cancels every order the order book shows as open instead (``_cancel_every_open``). With it
+    off, a fourth item names the orders the book shows as open that were sent no cancel, when
+    there are any (read by services/cancel_all_order_service.py).
     """
+    if cancel_all_flag.every_open():  # SUDARSHAN v0.25.0
+        return _cancel_every_open(auth)
     logger.debug("Attempting to cancel all open orders.")
     try:
         order_book_response = get_order_book(auth)
@@ -1747,17 +1919,11 @@ def cancel_all_orders_api(data, auth):
             # orders" (services/cancel_all_order_service.py answers that nothing was cancelled).
             return [], [], None
 
-        every_open = cancel_all_flag.every_open()  # SUDARSHAN v0.25.0
-        if every_open:
-            orders_to_cancel = [
-                order for order in order_book_response.get("data", []) if _shown_open(order)
-            ]
-        else:
-            orders_to_cancel = [
-                order
-                for order in order_book_response.get("data", [])
-                if order.get("status") in ["open", "trigger pending"]
-            ]
+        orders_to_cancel = [
+            order
+            for order in order_book_response.get("data", [])
+            if order.get("status") in ["open", "trigger pending"]
+        ]
         # SUDARSHAN v0.25.0: the orders the order book shows as open that get no cancel here (an
         # after-market order, one being placed or changed), so the answer can say they still work.
         taken = {id(order) for order in orders_to_cancel}
@@ -1778,14 +1944,11 @@ def cancel_all_orders_api(data, auth):
         )
         canceled_orders, failed_cancellations = [], []
         not_confirmed = []  # SUDARSHAN M6.9
-        refusals = []  # SUDARSHAN v0.25.0: with the switch on, why each refused one was not done
 
+        cancels_to_send(len(orders_to_cancel))  # SUDARSHAN M6.9: only the kill switch bounds them
         for order in orders_to_cancel:
             orderid = order["order_id"]
-            if every_open:  # SUDARSHAN v0.25.0: the same cancel, keeping Upstox's words
-                cancel_response, status_code = cancel_order(orderid, auth, keep_words=True)
-            else:
-                cancel_response, status_code = cancel_order(orderid, auth)
+            cancel_response, status_code = cancel_order(orderid, auth)
             if status_code == 200:
                 canceled_orders.append(orderid)
             else:
@@ -1793,20 +1956,14 @@ def cancel_all_orders_api(data, auth):
                 # SUDARSHAN M6.9: a cancel with no usable answer may still have gone.
                 if isinstance(cancel_response, dict) and cancel_response.get("not_confirmed"):
                     not_confirmed.append(orderid)
-                elif every_open:  # SUDARSHAN v0.25.0
-                    refusals.append(
-                        {"orderid": str(orderid), "message": _cancel_refused_words(cancel_response)}
-                    )
 
         logger.debug(
             f"Canceled {len(canceled_orders)} orders. Failed to cancel {len(failed_cancellations)} orders."
         )
         # SUDARSHAN M6.9: which of the failed ones are not confirmed rather than refused
         # (services/cancel_all_order_service.py reads a third list when a broker gives one).
-        # SUDARSHAN v0.25.0: and a fourth item, only when there is something in it.
-        told = {"skipped_orders": skipped, "refusals": refusals}
-        if skipped or refusals:
-            told = {name: listed for name, listed in told.items() if listed}
+        if skipped:  # SUDARSHAN v0.25.0: and a fourth item, only when there is something in it
+            told = {"skipped_orders": skipped}
             return canceled_orders, failed_cancellations, not_confirmed, told
         return canceled_orders, failed_cancellations, not_confirmed
 

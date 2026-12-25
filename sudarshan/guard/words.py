@@ -10,7 +10,8 @@ from __future__ import annotations
 
 from sudarshan.books.exit_guard import clock, on_its_way, trader_name
 
-from . import rules
+from . import rules, witness
+from .schema import LIVE_FIELDS
 
 RESUME_HOW = "To trade again, resume from Settings > Risk or send /killswitch in Telegram."
 EXITS_GO = "Exits and cancels still go."
@@ -103,6 +104,57 @@ def book_unreadable(
         f"be read from {_where(pipe)}, so SUDARSHAN cannot tell whether it is an exit. Try again "
         f"in a few seconds.{_urgent(pipe)}"
     )
+
+
+def not_known_exit(
+    position: tuple[str, str, str],
+    since: str | None,
+    doubt: str,
+    *,
+    change: bool = False,
+    side: int | None = None,
+    locked: tuple[float, float] | None = None,
+    paused: str | None = None,
+    elsewhere: dict[str, int] | None = None,
+) -> str:
+    """Why an order is refused when Upstox's lists leave it in doubt whether it closes a position
+    (witness.py): what they do not show, what can be done now, and the way to an urgent exit.
+    ``paused``: the pipe whose P&L for the day could not be read, when that is what holds new
+    orders. ``elsewhere``: what the order's side can close in the products Upstox does list."""
+    name, product = trader_name(position), position[2]
+    why = (
+        f"today's P&L could not be read from {_where(paused)}, so new orders are paused"
+        if paused is not None
+        else _refusing_why(since, locked)
+    )
+    what = "change" if change else "order"
+    lead = f"This {what} was refused: {why}, and SUDARSHAN could not tell whether it is an exit."
+    if doubt == witness.CONVERTED:
+        can = [f"{_verb(side)} up to {q} as {p}" for p, q in (elsewhere or {}).items()]
+        shown = f"only as {' and '.join(elsewhere)}" if elsewhere else "only in another product"
+        now = f" To exit now, {' or '.join(can)}." if can else ""
+        return (
+            f"{lead} {name} was traded today as {product}, but Upstox's positions show it "
+            f"{shown}: it may have been converted.{now} Check Positions and try again in a "
+            "minute. For an urgent exit, use the Upstox app."
+        )
+    if doubt == witness.NOT_SIZED:
+        said = (
+            f"Upstox's positions and orders do not agree on how much {name} you hold as {product}."
+        )
+        return f"{lead} {said} Try again in a minute. For an urgent exit, use the Upstox app."
+    said = (
+        f"Upstox's positions do not show {name} as {product}, and your orders and trades could "
+        "not be read to check."
+    )
+    return f"{lead} {said} Try again in a few seconds. For an urgent exit, use the Upstox app."
+
+
+#: What a limit's refusal adds when Upstox's lists leave it in doubt whether the order is an exit.
+IF_IT_IS_AN_EXIT = (
+    "Upstox's lists do not show a position it would close. If you hold one, close it from the "
+    "Upstox app."
+)
 
 
 def check_broke(pipe: str) -> str:
@@ -398,12 +450,19 @@ def ks_orders_cancelled(count: int, before: dict) -> str:
     return said + "."
 
 
-def ks_gtts_cancelled(cancelled: int, failed: int) -> str:
+def ks_gtts_cancelled(cancelled: int, failed: int, unsure: int = 0) -> str:
+    """``failed`` were not cancelled; ``unsure`` of them have no answer from Upstox, so they may
+    have been: never called refused."""
     if not cancelled and not failed:
         return "No GTTs to cancel."
     said = f"{_many(cancelled, 'GTT', 'GTTs')} cancelled."
-    if failed:
-        said += f" {_many(failed, 'GTT', 'GTTs')} could not be cancelled; check GTTs."
+    if failed - unsure > 0:
+        said += f" {_many(failed - unsure, 'GTT', 'GTTs')} could not be cancelled; check GTTs."
+    if unsure:
+        said += (
+            f" {_many(unsure, 'GTT cancel is', 'GTT cancels are')} not confirmed: Upstox did not "
+            "answer in time, so the GTT may be cancelled or may still be waiting. Check GTTs."
+        )
     return said
 
 
@@ -564,7 +623,7 @@ PHRASE_ASKED_KS_OFF = "turn the kill switch off"
 
 
 def phrase_asked_settings(names: list[str]) -> str:
-    listed = ", ".join(_SETTING_LABELS.get(name, name) for name in names)
+    listed = ", ".join(_setting_label(name) for name in names)
     return f"change {listed}"
 
 
@@ -728,15 +787,34 @@ _SETTING_RANGES = {
 }
 
 
+def _setting_label(name: str) -> str:
+    """A setting as the history names it; Live's own say so: "the Live price band"."""
+    live = LIVE_FIELDS.get(name)
+    label = _SETTING_LABELS.get(live or name, name)
+    if live is None:
+        return label
+    return f"the Live {label.removeprefix('the ')}" if label.startswith("the ") else f"Live {label}"
+
+
 def setting_invalid(name: str) -> str:
     """Why one setting cannot be saved."""
     said = _SETTING_RANGES.get(name) or "A switch must be on or off."
     return f"{said} Nothing was saved."
 
 
+def live_incomplete(switch: str) -> str:
+    """Live's price band or order size asked to be on with a number missing."""
+    what = (
+        "all four numbers of the Live price band"
+        if switch == "band_on"
+        else ("both numbers of the Live order size")
+    )
+    return f"Fill in {what} before turning it on. Nothing was saved."
+
+
 def settings_changed(names: list[str], looser: bool) -> str:
     """The audit's line for a change of settings (the phrase itself never)."""
-    listed = ", ".join(_SETTING_LABELS.get(name, name) for name in names)
+    listed = ", ".join(_setting_label(name) for name in names)
     return f"Risk settings changed{', loosened' if looser else ''}: {listed}."
 
 
@@ -815,16 +893,16 @@ def daily_lock_told(loss: float, limit: float, pipe: str) -> str:
     )
 
 
-def daily_loosened_told(before: float, after: float | None) -> str:
-    """Telegram, when the daily limit is loosened (raised or turned off) on a day it has
-    locked."""
+def daily_loosened_told(before: float, after: float | None, pipe: str = "live") -> str:
+    """Telegram, when a daily limit is loosened (raised or turned off) on a day it has locked."""
+    which = "daily loss limit" if pipe == "live" else "sandbox's daily loss limit"
     if after is None:
         return (
-            f"The daily loss limit of {rupees(before)} was turned off after it locked today. "
+            f"The {which} of {rupees(before)} was turned off after it locked today. "
             "Today's lock stays: new orders open again tomorrow."
         )
     return (
-        f"The daily loss limit was raised from {rupees(before)} to {rupees(after)} after it "
+        f"The {which} was raised from {rupees(before)} to {rupees(after)} after it "
         "locked today. Today's lock stays: new orders open again tomorrow, under the new limit."
     )
 
@@ -1009,10 +1087,12 @@ def reversal_cut(
     since: str | None = "",
     locked: tuple[float, float] | None = None,
     unread: str | None = None,
+    sure: bool = True,
 ) -> str:
     """A reversing order under the kill switch or the day's lock, or while the day's P&L cannot
     be read (``unread``: the pipe): its exit was sent, the part beyond it refused (the
-    coordinator's decision a)."""
+    coordinator's decision a). ``sure`` False: Upstox's lists do not agree on what is held, so
+    the rest may have been held too."""
     name = trader_name(position)
     were = "was" if beyond == 1 else "were"
     if unread is not None:
@@ -1031,6 +1111,12 @@ def reversal_cut(
     else:
         on = f"on since {since}" if since else "on"
         why = f"the kill switch is {on}. {RESUME_HOW}"
+    if not sure:
+        return (
+            f"Only part of this order was sent: {_verb(side)} {sent} of {name}. The other {beyond} "
+            f"{were} refused, because Upstox's positions and orders do not agree on whether you "
+            f"hold more, and {why} For an urgent exit, use the Upstox app."
+        )
     return (
         f"Only the exit was sent: {_verb(side)} {sent} to close {name}. The other {beyond}, which "
         f"would have opened it the other way, {were} refused: {why}"
@@ -1150,4 +1236,5 @@ FIXED = (
     SETTINGS_NOT_SAVED,
     BAND_NOT_CHECKED,
     SIZE_NOT_CHECKED,
+    IF_IT_IS_AN_EXIT,
 )

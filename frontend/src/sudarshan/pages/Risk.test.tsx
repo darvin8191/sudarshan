@@ -179,6 +179,38 @@ const SETTINGS = {
   updated_by: 'owner',
 }
 
+describe('Live’s own limits (v0.26.0)', () => {
+  it('says each is not set yet under the sandbox’s, whose numbers stay as they were', async () => {
+    api.status.mockResolvedValue({
+      ...status({ known: true, on: false }, 'sandbox'),
+      settings: SETTINGS,
+    })
+    renderBook('/risk', <Risk />)
+    await settle()
+    await pass(100)
+    for (const title of ['Daily loss limit', 'Price band', 'Order size']) {
+      const card = within(screen.getByRole('region', { name: title }))
+      const live = card.getByRole('region', { name: 'Live' })
+      expect(live).toHaveTextContent('Live: not set yet')
+      expect(live).toHaveTextContent('kept for the day it checks Live orders too')
+      expect(within(live).getByRole('button', { name: 'Set for Live' })).toBeInTheDocument()
+      expect(card.getByRole('region', { name: 'Sandbox' })).toBeInTheDocument()
+    }
+    expect(screen.getByLabelText('F&O order')).toHaveValue('2')
+    expect(screen.getByLabelText('Limit for the day')).toHaveValue('4000')
+    expect(screen.getByTestId('daily-card')).toHaveTextContent('Sandbox limit ₹4,000 a day.')
+  })
+
+  it('offers no fields for either when the settings could not be read', async () => {
+    api.status.mockResolvedValue(status({ known: true, on: false }, 'sandbox'))
+    renderBook('/risk', <Risk />)
+    await settle()
+    await pass(100)
+    expect(screen.queryByRole('region', { name: 'Live' })).toBeNull()
+    expect(screen.getByText(/Your limits could not be read just now/)).toBeInTheDocument()
+  })
+})
+
 describe('a wrong confirm phrase for the daily limit', () => {
   it("is in History at once, as the kill switch's is, and the box is emptied", async () => {
     // Backlog 2b (Analyzer session): the server wrote the line, but the page read History again

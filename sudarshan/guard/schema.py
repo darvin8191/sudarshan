@@ -59,6 +59,26 @@ DEFAULTS = {
     "revoke_mcp": True,
 }
 
+#: The owner's limits for Live orders, apart from the sandbox's (M5.14, v0.26.0): the column, and
+#: the setting it stands for when an order is Live. Each is empty until he fills it in, and an
+#: empty one holds no Live order: it is never the sandbox's number, nor one SUDARSHAN picked.
+LIVE_FIELDS = {
+    f"live_{name}": name
+    for name in (
+        "daily_loss_limit",
+        "band_on",
+        "band_opt_pct",
+        "band_opt_min_rs",
+        "band_fut_pct",
+        "band_cash_pct",
+        "band_both_sides",
+        "size_on",
+        "max_lots_fo",
+        "max_qty_cash",
+    )
+}
+DEFAULTS.update(dict.fromkeys(LIVE_FIELDS))
+
 Base = declarative_base()
 
 
@@ -84,7 +104,8 @@ def _number(name: str, kind=Float) -> Column:
 
 
 class SettingsRow(Base):
-    """The owner's risk settings: one row, id 1."""
+    """The owner's risk settings: one row, id 1. The daily loss limit, the price band and the
+    order size are the sandbox's; Live has its own (``live_``). The rest is one for both."""
 
     __tablename__ = "risk_settings"
     id = Column(Integer, primary_key=True)
@@ -105,6 +126,17 @@ class SettingsRow(Base):
         String(40), nullable=False, server_default=str(DEFAULTS["confirm_phrase"])
     )
     revoke_mcp = _flag("revoke_mcp")
+    #: Live's own limits (``LIVE_FIELDS``): NULL is "not set yet".
+    live_daily_loss_limit = Column(Float)
+    live_band_on = Column(Boolean)
+    live_band_opt_pct = Column(Float)
+    live_band_opt_min_rs = Column(Float)
+    live_band_fut_pct = Column(Float)
+    live_band_cash_pct = Column(Float)
+    live_band_both_sides = Column(Boolean)
+    live_size_on = Column(Boolean)
+    live_max_lots_fo = Column(Integer)
+    live_max_qty_cash = Column(Integer)
     updated_at = Column(DateTime)
     updated_by = Column(String(80))
 

@@ -419,6 +419,8 @@ export function cancelAllToast(answer: unknown): CancelAllToast | null {
     canceled_orders?: unknown
     failed_cancellations?: unknown
     skipped_orders?: unknown
+    /** v0.26.0: why, and which: Cancel all ran out of its time before it reached them. */
+    note?: unknown
   }
   const cancelled = listed(said.canceled_orders)
   const failed = listed(said.failed_cancellations)
@@ -430,7 +432,7 @@ export function cancelAllToast(answer: unknown): CancelAllToast | null {
   const orders = `${done} order${done === 1 ? '' : 's'}`
   // v0.25.0: orders still working that it sent no cancel for are said, never "none working".
   const skipped = listed(said.skipped_orders) ?? 0
-  const left = skipped > 0 ? ` ${notIncluded(skipped)}` : ''
+  const left = skipped > 0 ? ` ${withoutCode(said.note) || notIncluded(skipped)}` : ''
   if (refused === 0) {
     if (skipped > 0) {
       const lead = done > 0 ? `${orders} cancelled.` : 'No order was cancelled.'

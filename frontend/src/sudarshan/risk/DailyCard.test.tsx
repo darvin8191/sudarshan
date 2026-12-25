@@ -34,11 +34,18 @@ function day(over: Partial<DailyStatus> = {}): DailyStatus {
   }
 }
 
-function status(limit: number | null, daily: RiskStatus['daily'], read = true): RiskStatus {
+/** Both books held to `limit`, or Live to one of its own (v0.26.0). */
+function status(
+  limit: number | null,
+  daily: RiskStatus['daily'],
+  read = true,
+  live: number | null | undefined = limit
+): RiskStatus {
+  const settings = { daily_loss_limit: limit, live_daily_loss_limit: live }
   return {
     stage: 'on',
     kill_switch: { known: true, on: false },
-    settings: read ? ({ daily_loss_limit: limit } as RiskStatus['settings']) : null,
+    settings: read ? (settings as RiskStatus['settings']) : null,
     gate: { orders: 0, p50_ms: null, p95_ms: null, max_ms: null, last_problem: null },
     upstox_kill_switch: null,
     broker: 'upstox',
@@ -66,7 +73,9 @@ describe('the daily loss card', () => {
     )
     expect(live.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
     expect(live).toHaveTextContent('Checked at every new order')
-    expect(screen.getByTestId('daily-card')).toHaveTextContent('Limit ₹4,000 a day.')
+    expect(screen.getByTestId('daily-card')).toHaveTextContent(
+      'Live limit ₹4,000 a day; Sandbox limit ₹4,000 a day. Once'
+    )
     expect(screen.getByTestId('daily-card')).toHaveTextContent(READ_NOTE)
   })
 
@@ -144,14 +153,31 @@ describe('the daily loss card', () => {
     card(status(null, { live: day() }))
     const box = screen.getByTestId('daily-card')
     expect(box).toHaveTextContent(DAILY_SUGGESTION)
-    expect(within(box).getByRole('region', { name: 'Live today' })).toHaveTextContent('Off')
+    expect(within(box).getByRole('region', { name: 'Live today' })).toHaveTextContent('Not set yet')
+  })
+
+  it('shows each book its own limit: one not set for Live is never the sandbox’s (v0.26.0)', () => {
+    card(status(4000, { live: day(), sandbox: day() }, true, null))
+    expect(screen.getByTestId('daily-card')).toHaveTextContent('Sandbox limit ₹4,000 a day. Once')
+    expect(screen.getByTestId('daily-card')).not.toHaveTextContent('Live limit')
+    expect(screen.getByRole('region', { name: 'Live today' })).toHaveTextContent('Not set yet')
+    expect(screen.getByRole('region', { name: 'Sandbox today' })).toHaveTextContent(
+      'Checked at every new order'
+    )
+  })
+
+  it('reads a server that knows no Live limit as one not set', () => {
+    card(status(4000, { live: day() }, true, undefined))
+    expect(screen.getByTestId('daily-card')).toHaveTextContent('Sandbox limit ₹4,000 a day.')
   })
 
   it('says settings that could not be read could not be read, never "Off"', () => {
     card(status(null, { live: day() }, false))
     const box = screen.getByTestId('daily-card')
     expect(box).toHaveTextContent(LIMIT_UNREADABLE)
-    expect(within(box).getByRole('region', { name: 'Live today' })).not.toHaveTextContent('Off')
+    expect(within(box).getByRole('region', { name: 'Live today' })).not.toHaveTextContent(
+      /Off|Not set yet/
+    )
     expect(box).not.toHaveTextContent(DAILY_SUGGESTION)
   })
 

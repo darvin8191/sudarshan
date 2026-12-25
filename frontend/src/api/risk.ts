@@ -100,6 +100,7 @@ export interface UpstoxSegment {
 }
 
 export interface RiskSettings {
+  /** The daily loss limit, the band and the size here are the sandbox's; Live has its own below. */
   daily_loss_limit: number | null
   band_on: boolean
   band_opt_pct: number
@@ -114,6 +115,17 @@ export interface RiskSettings {
   burst_n: number
   burst_window_s: number
   revoke_mcp: boolean
+  /** Live's own limits (v0.26.0), empty until the owner fills them in: null is "not set yet". */
+  live_daily_loss_limit?: number | null
+  live_band_on?: boolean | null
+  live_band_opt_pct?: number | null
+  live_band_opt_min_rs?: number | null
+  live_band_fut_pct?: number | null
+  live_band_cash_pct?: number | null
+  live_band_both_sides?: boolean | null
+  live_size_on?: boolean | null
+  live_max_lots_fo?: number | null
+  live_max_qty_cash?: number | null
   phrase_set: boolean
   updated_at: string | null
   updated_by: string | null

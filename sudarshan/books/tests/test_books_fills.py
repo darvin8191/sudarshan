@@ -138,3 +138,29 @@ def test_a_single_product_whose_row_shows_more_than_the_order_book_is_never_nets
         {"instrument_token": "T", "product": "I", "transaction_type": "SELL", "filled_quantity": 5},
     ]
     assert fills.held_by_product([row], orders, "T") is None
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_an_order_listed_twice_is_one_order(reverse):
+    """M5.13 (v0.26.0): the buy of a position held now, listed twice while the row does not show
+    it yet. Counted twice, it read as 130 held and an exit sold twice the 65; the row that shows
+    the larger fill counts, whichever comes first."""
+    behind = _row(quantity=0)
+    buy = {"instrument_token": "T", "product": "I", "transaction_type": "BUY", "order_id": "7",
+           "status": "complete", "exchange": "NFO", "tradingsymbol": "X"}  # fmt: skip
+    twice = [{**buy, "filled_quantity": 65}, {**buy, "filled_quantity": 0, "status": "open"}]
+    orders = twice[::-1] if reverse else twice
+    assert fills.held_by_product([behind], orders, "T") == {"I": 65}
+    assert fills.held_each([behind], orders) == [65]
+    assert fills.unlisted_nets([], orders) == [("NFO", "X", "T", "I", 65)]
+    # a second order of the same size is another order
+    other = {**buy, "filled_quantity": 65, "order_id": "8"}
+    assert fills.held_by_product([behind], [*orders, other], "T") == {"I": 130}
+
+
+def test_orders_with_no_id_are_each_their_own():
+    buy = {"instrument_token": "T", "product": "I", "transaction_type": "BUY",
+           "filled_quantity": 65}  # fmt: skip
+    assert fills.each_once([buy, dict(buy), {**buy, "order_id": ""}, None]) == [
+        buy, buy, {**buy, "order_id": ""}, None,
+    ]  # fmt: skip
