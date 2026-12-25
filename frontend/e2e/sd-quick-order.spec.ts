@@ -539,7 +539,9 @@ test.describe('the quick-order screen’s other states at 360 x 740', () => {
     await page.goto('/options/NFO/NIFTY')
     const link = page.getByRole('link', { name: 'Quick order' })
     await expect(link).toBeVisible({ timeout: 20_000 })
-    await page.evaluate(() => scrollTo(0, 0)) // the chain opens at the money, its head above it
+    // The chain scrolls itself to the money once its rows are drawn; up to its head only after that.
+    await expect(page.locator('[data-strike="25900"]').first()).toBeInViewport()
+    await page.evaluate(() => scrollTo(0, 0))
     await expect(link).toBeInViewport({ ratio: 1 })
     const box = await link.boundingBox()
     expect(box && box.height >= 47.5 && box.x >= 0 && box.x + box.width <= 360).toBe(true)
