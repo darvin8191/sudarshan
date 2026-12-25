@@ -67,6 +67,7 @@ import { volumePoint } from '@/lib/trading/volumeSettings'
 import type { AppMode } from '@/stores/themeStore'
 import { CHART_BRANDING } from '@/sudarshan/brand'
 import { groupedNumber } from '@/sudarshan/dashboard/format'
+import { hasDeepBook, type Levels } from '@/sudarshan/depth/book'
 import type { LineY, OverlayLine, OverlayMarker, Overlays } from './overlays'
 import { PhoneDrawings } from './phoneDrawings'
 import {
@@ -162,7 +163,7 @@ export interface PhoneChartCallbacks {
   onSessionClose?(at: number | null): void
   /** The studies on the chart changed: a set applied, a chart built anew (C3). */
   onStudies?(): void
-  /** The five-level book, on every depth frame of the charted instrument (C9). */
+  /** The book, on every depth frame of the charted instrument (C9): five levels, or 30 while asked for. */
   onDepth?(depth: MarketDepth): void
   /** A text note was placed and waits for its words (C7). */
   onDrawNote?(id: string): void
@@ -225,6 +226,8 @@ export class PhoneChart {
   private interval = '5m'
   private ticket = 0
   private subscribed: { mode: 'LTP' | 'Depth'; symbol: string; exchange: string } | null = null
+  /** How many levels of the book the page wants (D2): 30 only while its depth sheet asks. */
+  private depthLevels: Levels = 5
   private fallback: ReturnType<typeof setInterval> | null = null
   /** The stream is down, so quotes stand in for it while the page is shown. */
   private streamDown = false
@@ -1370,7 +1373,20 @@ export class PhoneChart {
     const mode = isQuoteOnly(exchange) ? 'LTP' : 'Depth'
     this.subscribed = { mode, symbol, exchange }
     if (mode === 'LTP') this.ws.subscribe('LTP', symbol, exchange)
-    else this.ws.subscribe('Depth', symbol, exchange, 5)
+    else this.ws.subscribe('Depth', symbol, exchange, hasDeepBook(exchange) ? this.depthLevels : 5)
+  }
+
+  /**
+   * 30 levels of the book, or five again, on the subscription the chart already holds: the last
+   * subscribe says how many, and the stream client repeats it after a reconnect.
+   */
+  setDepthLevels(levels: Levels): void {
+    if (levels === this.depthLevels) return
+    this.depthLevels = levels
+    const sub = this.subscribed
+    if (sub?.mode === 'Depth' && hasDeepBook(sub.exchange)) {
+      this.ws.subscribe('Depth', sub.symbol, sub.exchange, levels)
+    }
   }
 
   private unsubscribe(): void {

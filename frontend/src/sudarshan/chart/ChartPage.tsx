@@ -549,6 +549,9 @@ const ChartScreen = memo(function ChartScreen({
     if (owner && info) owner.setTick(info.tickSize)
   }, [owner, info])
 
+  // D2: 30 levels of the book while the depth sheet asks for them.
+  const askDepthLevels = useCallback((levels: 5 | 30) => owner?.setDepthLevels(levels), [owner])
+
   // Once per contract opened, and again each time the market opens or closes (N4.3: the session
   // the open interest belongs to moves on at the open): the open interest the header's change runs from.
   const openNow = status === null ? null : status.line.kind !== 'closed'
@@ -1384,8 +1387,10 @@ const ChartScreen = memo(function ChartScreen({
         open={sheet?.sheet === 'depth'}
         onOpenChange={(open) => !open && closeSheet()}
         prices={prices}
+        exchange={exchange}
         decimals={dp(prices.get().tick?.ltp ?? 0)}
         quiet={bookQuiet(status)}
+        onLevels={askDepthLevels}
       />
       <TripMarkSheet
         fills={sheet?.sheet === 'fills' ? trip.fillsOf(sheet.id) : null}

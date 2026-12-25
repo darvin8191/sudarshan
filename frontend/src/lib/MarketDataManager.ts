@@ -160,7 +160,13 @@ interface SubscriptionEntry {
   mode: SubscriptionMode
   callbacks: Set<DataCallback>
   refCount: number
+  /** SUDARSHAN (M8.2): how many of them asked for 30 levels of depth. */
+  deep: number
 }
+
+// SUDARSHAN (M8.2): levels a side of the ordinary book, and of the deep one a reader asks for.
+const BOOK_LEVELS = 5
+const DEEP_LEVELS = 30
 
 // SUDARSHAN P6 D2: a manager that reaches its feed some other way than the owner's proxy (the
 // family viewer socket). It never asks for the owner's API key or configuration and never falls
@@ -269,12 +275,16 @@ export class MarketDataManager {
   /**
    * Subscribe to market data for a symbol
    * Returns an unsubscribe function
+   *
+   * SUDARSHAN (M8.2): `deep` asks for 30 levels of depth for as long as this reader stays. The
+   * symbol goes back to five when the last such reader leaves.
    */
   subscribe(
     rawSymbol: string,
     rawExchange: string,
     mode: SubscriptionMode,
-    callback: DataCallback
+    callback: DataCallback,
+    deep = false // SUDARSHAN (M8.2)
   ): () => void {
     // Normalize to uppercase for consistent cache keys across WebSocket and REST
     const symbol = rawSymbol.toUpperCase()
@@ -288,6 +298,10 @@ export class MarketDataManager {
       // Existing subscription - add callback and increment ref count
       entry.callbacks.add(callback)
       entry.refCount++
+      // SUDARSHAN (M8.2): the first to ask for 30 levels moves the subscription up.
+      if (deep && ++entry.deep === 1 && this.connectionState === 'authenticated') {
+        this.sendSubscribe([{ symbol, exchange }], mode, DEEP_LEVELS)
+      }
 
       // Send cached data immediately if available
       const cached = this.dataCache.get(dataKey)
@@ -302,6 +316,7 @@ export class MarketDataManager {
         mode,
         callbacks: new Set([callback]),
         refCount: 1,
+        deep: deep ? 1 : 0, // SUDARSHAN (M8.2)
       }
       this.subscriptions.set(key, entry)
 
@@ -312,7 +327,7 @@ export class MarketDataManager {
 
       // Send subscribe message if connected and authenticated
       if (this.connectionState === 'authenticated') {
-        this.sendSubscribe([{ symbol, exchange }], mode)
+        this.sendSubscribe([{ symbol, exchange }], mode, deep ? DEEP_LEVELS : undefined)
       } else if (this.fallbackMode && this.apiKey) {
         // In fallback mode - start polling if not already running
         if (!this.fallbackPollingInterval) {
@@ -326,7 +341,7 @@ export class MarketDataManager {
 
     // Return unsubscribe function
     return () => {
-      this.unsubscribe(symbol, exchange, mode, callback)
+      this.unsubscribe(symbol, exchange, mode, callback, deep)
     }
   }
 
@@ -334,7 +349,8 @@ export class MarketDataManager {
     rawSymbol: string,
     rawExchange: string,
     mode: SubscriptionMode,
-    callback: DataCallback
+    callback: DataCallback,
+    deep: boolean // SUDARSHAN (M8.2)
   ): void {
     const symbol = rawSymbol.toUpperCase()
     const exchange = rawExchange.toUpperCase()
@@ -345,6 +361,12 @@ export class MarketDataManager {
 
     entry.callbacks.delete(callback)
     entry.refCount--
+    // SUDARSHAN (M8.2): the last reader of 30 levels left and others stay: back to five.
+    if (deep && --entry.deep === 0 && entry.refCount > 0) {
+      if (this.connectionState === 'authenticated') {
+        this.sendSubscribe([{ symbol, exchange }], mode, BOOK_LEVELS)
+      }
+    }
 
     // Only send unsubscribe when last consumer leaves
     if (entry.refCount <= 0) {
@@ -374,6 +396,27 @@ export class MarketDataManager {
         this.stopFallbackPolling()
       }
     }
+    if (deep) this.trimHeldBook(symbol, exchange)
+  }
+
+  /**
+   * SUDARSHAN (M8.2): the book as this tab asked for it. Every reader of a symbol shares one
+   * cache line, so with no reader of 30 levels left, the line and a frame already on its way
+   * hold five: levels that no longer move are never kept.
+   */
+  private bookFor(symbol: string, exchange: string, book: MarketData['depth']) {
+    if (!book || this.subscriptions.get(`${exchange}:${symbol}:Depth`)?.deep) return book
+    const { buy, sell } = book
+    if (!((buy?.length ?? 0) > BOOK_LEVELS || (sell?.length ?? 0) > BOOK_LEVELS)) return book
+    return { ...book, buy: buy?.slice(0, BOOK_LEVELS), sell: sell?.slice(0, BOOK_LEVELS) }
+  }
+
+  private trimHeldBook(symbol: string, exchange: string): void {
+    const held = this.dataCache.get(`${exchange}:${symbol}`)
+    if (!held) return
+    const depth = this.bookFor(symbol, exchange, held.data.depth)
+    if (depth === held.data.depth) return
+    this.dataCache.set(`${exchange}:${symbol}`, { ...held, data: { ...held.data, depth } })
   }
 
   /**
@@ -761,7 +804,7 @@ export class MarketDataManager {
             ask_price: marketDataPayload.ask_price ?? newData.ask_price,
             bid_size: marketDataPayload.bid_size ?? newData.bid_size,
             ask_size: marketDataPayload.ask_size ?? newData.ask_size,
-            depth: marketDataPayload.depth ?? newData.depth,
+            depth: this.bookFor(symbol, exchange, marketDataPayload.depth) ?? newData.depth, // SUDARSHAN (M8.2)
           })
 
           // SUDARSHAN (M11.3): keep every other numeric field (prev_close, oi, iv,
@@ -814,7 +857,8 @@ export class MarketDataManager {
 
   private sendSubscribe(
     symbols: Array<{ symbol: string; exchange: string }>,
-    mode: SubscriptionMode
+    mode: SubscriptionMode,
+    depth?: number // SUDARSHAN (M8.2): levels, when not the usual five
   ): void {
     if (!this.socket || this.socket.readyState !== WebSocket.OPEN) return
 
@@ -823,6 +867,7 @@ export class MarketDataManager {
         action: 'subscribe',
         symbols,
         mode: this.transport ? this.transport.mode(mode) : mode, // SUDARSHAN P6 D2
+        ...(depth && !this.transport ? { depth } : {}),
       })
     )
   }
@@ -857,6 +902,10 @@ export class MarketDataManager {
       if (symbols.length > 0) {
         this.sendSubscribe(symbols, mode)
       }
+    })
+    // SUDARSHAN (M8.2): what a sheet still open asks for at 30 levels goes up again.
+    this.subscriptions.forEach(({ symbol, exchange, mode, deep }) => {
+      if (deep > 0) this.sendSubscribe([{ symbol, exchange }], mode, DEEP_LEVELS)
     })
   }
 

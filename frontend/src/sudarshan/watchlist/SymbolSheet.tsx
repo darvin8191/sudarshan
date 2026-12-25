@@ -16,15 +16,15 @@ import { useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { oiProfileApi } from '@/api/oi-profile'
 import type { WatchlistItem } from '@/api/watchlist'
-import type { DepthLevel } from '@/lib/MarketDataManager'
 import { cn } from '@/lib/utils'
 import type { AlertPrefill } from '@/sudarshan/alerts/AlertForm'
 import { whyNotOn } from '@/sudarshan/alerts/words'
 import { UNAVAILABLE, useWhyNot, WhyNot } from '@/sudarshan/books/cards/parts'
 import { chartPath } from '@/sudarshan/chart/prefs'
-import { formatAmount, formatPrice } from '@/sudarshan/dashboard/format'
 import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
 import { ago, keyOf, STALE_MS } from '@/sudarshan/dashboard/live'
+import type { Levels } from '@/sudarshan/depth/book'
+import { DepthLadder, useThirtyLevels } from '@/sudarshan/depth/DepthLadder'
 import { type FeedState, useFrameLines, useMarketDataManager } from '@/sudarshan/live/useFrameLines'
 import { foExchange, optionsPath } from '@/sudarshan/options/words'
 import type { PinControl } from '@/sudarshan/screener/feed'
@@ -121,44 +121,9 @@ function useOptionChain(item: WatchlistItem) {
   return listed.data.underlyings.includes(chain.underlying) ? chain : null
 }
 
-/** One side of one level: quantity then price for a bid, price then quantity for an ask. */
-function Level({
-  level,
-  side,
-  stale,
-  decimals,
-}: {
-  level: DepthLevel | undefined
-  side: 'bid' | 'ask'
-  stale: boolean
-  decimals: number
-}) {
-  const shown = level !== undefined && level.price > 0
-  const tone = stale
-    ? 'text-[color:var(--stale)]'
-    : side === 'bid'
-      ? 'text-[color:var(--buy-solid)]'
-      : 'text-[color:var(--sell-solid)]'
-  const cells = [
-    <td
-      key="qty"
-      className={cn(
-        'px-2 py-2',
-        stale ? 'text-[color:var(--stale)]' : 'text-[color:var(--text-secondary)]'
-      )}
-    >
-      {shown ? formatAmount(level.quantity, 0) : '—'}
-    </td>,
-    <td key="price" className={cn('px-2 py-2 font-semibold', shown && tone)}>
-      {shown ? formatPrice(level.price, decimals) : '—'}
-    </td>,
-  ]
-  return <>{side === 'bid' ? cells : cells.reverse()}</>
-}
-
 /**
- * Five levels of the order book, tick by tick, on the instrument's own Depth
- * subscription, open only while the sheet is.
+ * The order book, tick by tick, on the instrument's own Depth subscription, open
+ * only while the sheet is: five levels, or 30 while the trader asks for them.
  *
  * The book the shared cache line already holds when the sheet opens is from an
  * earlier visit: LTP ticks keep that line moving but carry no book, and after a
@@ -187,6 +152,8 @@ function Depth({
     [item.symbol, item.exchange]
   )
   const { lines, feed } = useFrameLines({ instruments, mode: 'Depth' })
+  const [levels, setLevels] = useState<Levels>(5)
+  useThirtyLevels(item.symbol, item.exchange, levels === 30)
   const line = lines.get(keyOf(item.symbol, item.exchange))
   const depth = line?.data.depth
 
@@ -198,7 +165,6 @@ function Depth({
   const age = changed.current ? now - changed.current.at : null
   const old = age !== null && marketOpen === true && age > STALE_MS
   const stale = old && !feed.connected
-  const decimals = priceDecimals(item.exchange)
 
   return (
     <section aria-labelledby="sd-depth-title" className="flex flex-col gap-1">
@@ -219,43 +185,19 @@ function Depth({
           </span>
         )}
       </div>
-      {book ? (
-        <table
-          data-stale={stale || undefined}
-          className="w-full table-fixed border-collapse text-right text-sm"
-        >
-          <thead>
-            <tr className="text-xs font-semibold text-[color:var(--text-tertiary)]">
-              <th scope="col" className="px-2 pb-1 font-semibold">
-                Bid qty
-              </th>
-              <th scope="col" className="px-2 pb-1 font-semibold text-[color:var(--buy-solid)]">
-                Bid
-              </th>
-              <th scope="col" className="px-2 pb-1 font-semibold text-[color:var(--sell-solid)]">
-                Ask
-              </th>
-              <th scope="col" className="px-2 pb-1 font-semibold">
-                Ask qty
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[color:var(--divider)]">
-            {[0, 1, 2, 3, 4].map((index) => (
-              <tr key={index}>
-                <Level level={book.buy?.[index]} side="bid" stale={stale} decimals={decimals} />
-                <Level level={book.sell?.[index]} side="ask" stale={stale} decimals={decimals} />
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : (
-        <p className="py-1 text-sm font-medium text-muted-foreground">
-          {marketOpen === false
+      <DepthLadder
+        book={book ? { bids: book.buy ?? [], asks: book.sell ?? [] } : null}
+        exchange={item.exchange}
+        decimals={priceDecimals(item.exchange)}
+        grey={stale}
+        levels={levels}
+        onLevels={setLevels}
+        empty={
+          marketOpen === false
             ? 'Market closed. Depth shows when it opens.'
-            : 'Waiting for market depth.'}
-        </p>
-      )}
+            : 'Waiting for market depth.'
+        }
+      />
     </section>
   )
 }
@@ -327,7 +269,7 @@ export type OrderRequest = {
  * The sheet a row opens: the instrument's level and change, its own status
  * line, Buy and Sell (the app's order ticket, `PlaceOrderDialog`), the product
  * the ticket opens with, its chart, its option chain when it has one, a
- * market alert on it (M10.2), five levels of depth, and taking it out of the
+ * market alert on it (M10.2), its order book, and taking it out of the
  * list. An index has no order book and cannot be traded, so it gets the
  * chart, the option chain and the alert only.
  */

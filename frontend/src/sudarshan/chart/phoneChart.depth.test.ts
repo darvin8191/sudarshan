@@ -75,6 +75,34 @@ describe('the book and open interest', () => {
     })
     expect(heard.ticks.at(-1)).toMatchObject({ ltp: 142.3, oi: 1_206_500, polled: false })
   })
+
+  it('asks its one subscription for 30 levels and for five again, also after a reconnect (D2)', async () => {
+    const { chart } = mountChart()
+    await chart.load(CONTRACT, 'NFO', '5m')
+    await vi.advanceTimersByTimeAsync(0)
+    const depths = () =>
+      (FakeProxySocket.latest() as FakeProxySocket).subscriptions().map((s) => s.depth)
+    FakeProxySocket.latest()?.accept()
+    chart.setDepthLevels(5) // what it has: nothing to say
+    chart.setDepthLevels(30)
+    expect(depths()).toEqual([5, 30])
+    FakeProxySocket.latest()?.drop()
+    await vi.advanceTimersByTimeAsync(5_000)
+    FakeProxySocket.latest()?.accept()
+    expect(depths()).toEqual([30]) // the sheet is still open
+    chart.setDepthLevels(5)
+    expect(depths()).toEqual([30, 5])
+  })
+
+  it('never asks for 30 levels of a contract Upstox sends five of', async () => {
+    const { chart } = mountChart()
+    chart.setDepthLevels(30)
+    await chart.load('SENSEX29OCT2685000CE', 'BFO', '5m')
+    await vi.advanceTimersByTimeAsync(0)
+    const socket = FakeProxySocket.latest() as FakeProxySocket
+    socket.accept()
+    expect(socket.subscriptions().map((s) => s.depth)).toEqual([5])
+  })
 })
 
 describe('the price under a held finger (C10)', () => {

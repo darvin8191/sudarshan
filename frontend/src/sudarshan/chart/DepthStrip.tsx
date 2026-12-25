@@ -1,18 +1,21 @@
 /**
  * The book on the phone chart (M4.15, C9): a strip with the best bid and ask
- * and their quantities, moving tick by tick, and, on a tap, the five levels in
- * a sheet. Both read the chart's own depth stream, the one subscription it
- * already holds; nothing else is asked for. Bid and ask are named in words and
+ * and their quantities, moving tick by tick, and, on a tap, five levels or 30
+ * in a sheet. Both read the chart's own depth stream, the one subscription it
+ * already holds; the sheet asks that one for 30 levels while the trader wants
+ * them, and back for five when it closes. Bid and ask are named in words and
  * placed apart; their colours only repeat what the words say.
  *
  * While prices are not real-time (reconnecting, delayed, or the market shut)
  * the book is drawn grey with the reason, never as current.
  */
 import { ChevronRight } from 'lucide-react'
-import type { DepthLevel, MarketDepth } from 'openalgo-charts'
-import { useSyncExternalStore } from 'react'
+import type { DepthLevel } from 'openalgo-charts'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { cn } from '@/lib/utils'
 import { formatPrice, groupedNumber } from '@/sudarshan/dashboard/format'
+import type { Levels } from '@/sudarshan/depth/book'
+import { DepthLadder } from '@/sudarshan/depth/DepthLadder'
 import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
 import type { PriceStore } from './prices'
 
@@ -79,96 +82,77 @@ export function DepthSheet({
   open,
   onOpenChange,
   prices,
+  exchange,
   decimals,
   quiet,
+  onLevels,
 }: {
   open: boolean
   onOpenChange(open: boolean): void
   prices: PriceStore
+  exchange: string
   decimals: number
   quiet: string | null
+  /** Asks the chart's stream for 30 levels, or for five again. */
+  onLevels: (levels: Levels) => void
 }) {
   return (
     <BottomSheet
       open={open}
       onOpenChange={onOpenChange}
       title="Market depth"
-      description="Five levels a side"
+      description="The best price first"
     >
       {quiet && (
         <p className="pb-2 text-sm font-medium text-[color:var(--warning-text)]">{quiet}</p>
       )}
-      <LiveLevels prices={prices} decimals={decimals} quiet={quiet !== null} />
+      <LiveLevels
+        prices={prices}
+        exchange={exchange}
+        decimals={decimals}
+        quiet={quiet !== null}
+        onLevels={onLevels}
+      />
     </BottomSheet>
   )
 }
 
-/** The levels as each tick leaves them: mounted with the open sheet, so a closed one hears no tick. */
+/**
+ * The levels as each tick leaves them: mounted with the open sheet, so a closed one hears no tick
+ * and asks for no more than five levels.
+ */
 function LiveLevels({
   prices,
+  exchange,
   decimals,
   quiet,
+  onLevels,
 }: {
   prices: PriceStore
+  exchange: string
   decimals: number
   quiet: boolean
+  onLevels: (levels: Levels) => void
 }) {
   const { depth } = useSyncExternalStore(prices.subscribe, prices.get)
-  return depth ? (
-    <Levels depth={depth} decimals={decimals} quiet={quiet} />
-  ) : (
-    <p className="py-2 text-sm text-muted-foreground">The book shows with the next tick.</p>
+  const [levels, setLevels] = useState<Levels>(5)
+  useEffect(() => {
+    if (levels !== 30) return
+    onLevels(30)
+    return () => onLevels(5)
+  }, [levels, onLevels])
+  return (
+    <DepthLadder
+      book={depth ? { bids: depth.bids.map(level), asks: depth.asks.map(level) } : null}
+      exchange={exchange}
+      decimals={decimals}
+      grey={quiet}
+      levels={levels}
+      onLevels={setLevels}
+      empty="The book shows with the next tick."
+    />
   )
 }
 
-function Levels({
-  depth,
-  decimals,
-  quiet,
-}: {
-  depth: MarketDepth
-  decimals: number
-  quiet: boolean
-}) {
-  const cell = (level: DepthLevel | undefined, field: 'price' | 'quantity') =>
-    !real(level)
-      ? '—'
-      : field === 'price'
-        ? formatPrice(level.price, decimals)
-        : quantity.format(level.qty)
-  return (
-    <table
-      className={cn(
-        'w-full table-fixed border-collapse text-right text-sm tabular-nums',
-        quiet && 'text-muted-foreground'
-      )}
-    >
-      <thead>
-        <tr className="text-xs font-semibold text-[color:var(--text-tertiary)]">
-          <th scope="col" className="px-2 pb-1 font-semibold">
-            Bid qty
-          </th>
-          <th scope="col" className="px-2 pb-1 font-semibold text-[color:var(--buy-solid)]">
-            Bid
-          </th>
-          <th scope="col" className="px-2 pb-1 font-semibold text-[color:var(--sell-solid)]">
-            Ask
-          </th>
-          <th scope="col" className="px-2 pb-1 font-semibold">
-            Ask qty
-          </th>
-        </tr>
-      </thead>
-      <tbody className="divide-y divide-[color:var(--divider)]">
-        {[0, 1, 2, 3, 4].map((i) => (
-          <tr key={i} className="h-10">
-            <td className="px-2">{cell(depth.bids[i], 'quantity')}</td>
-            <td className="px-2 font-semibold">{cell(depth.bids[i], 'price')}</td>
-            <td className="px-2 font-semibold">{cell(depth.asks[i], 'price')}</td>
-            <td className="px-2">{cell(depth.asks[i], 'quantity')}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  )
-}
+/** The chart library's level, as the ladder reads it. */
+const level = ({ price, qty }: DepthLevel) => ({ price, quantity: qty })
