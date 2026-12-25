@@ -18,20 +18,22 @@ import {
 import { SWITCH_NAMES, WORDS } from './types'
 
 describe('which money views are offered', () => {
-  it('none while every switch is off or unnamed', () => {
-    expect(phaseViewsOn({})).toEqual([])
-    expect(phaseViewsOn({ tax: false, insights: false, goals: false })).toEqual([])
+  it('only the net worth while every switch is off or unnamed: it waits for none', () => {
+    expect(phaseViewsOn({})).toEqual(['networth'])
+    expect(phaseViewsOn({ tax: false, insights: false, goals: false })).toEqual(['networth'])
   })
 
   it('each switch brings its own views, in chip order', () => {
-    expect(phaseViewsOn({ tax: true })).toEqual(['tax'])
-    expect(phaseViewsOn({ insights: true })).toEqual(['risk', 'calendar'])
-    expect(phaseViewsOn({ goals: true })).toEqual(['goals'])
+    expect(phaseViewsOn({ tax: true })).toEqual(['networth', 'tax'])
+    expect(phaseViewsOn({ insights: true })).toEqual(['networth', 'risk', 'calendar'])
+    expect(phaseViewsOn({ goals: true })).toEqual(['networth', 'goals'])
     expect(phaseViewsOn({ tax: true, insights: true, goals: true })).toEqual([...PHASE_VIEWS])
   })
 
-  it('every view waits for a switch the contract names', () => {
-    for (const view of PHASE_VIEWS) expect(SWITCH_NAMES).toContain(PHASE_SWITCH[view])
+  it('every view of phase P7 waits for a switch the contract names', () => {
+    for (const view of PHASE_VIEWS.filter((v) => v !== 'networth')) {
+      expect(SWITCH_NAMES).toContain(PHASE_SWITCH[view])
+    }
   })
 
   it('the address opens a view only while it is offered', () => {

@@ -3,12 +3,14 @@
  * and Performance, which had unit tests only. At 360 x 800, and at 320 x 640 with Larger text:
  * no sideways scroll; Allocation's classify sheet is titled with the holding's symbol, whole
  * (M7); Performance's value line carries a figure at each end and never says Real-time (L4).
+ * M7.41: the Net worth view is whole at both sizes and its figure moves with a tick.
  * Nothing reaches a server: every answer is a fixture here, the one write (a class saved) is
  * answered here, and every value is synthetic.
  *
  *   npx playwright test -c playwright.sd.config.ts e2e/sd-portfolio.spec.ts
  */
 import { expect, type Locator, type Page, test } from '@playwright/test'
+import { REPORT as NETWORTH } from '../src/sudarshan/portfolio/networth/fixtures'
 import { holding } from '../src/sudarshan/portfolio/upstox/fixtures'
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'the phone specs run on Chromium only')
@@ -77,6 +79,7 @@ const ANSWERS: Record<string, unknown> = {
     positions: part([]),
     funds: { state: 'unavailable', read_at: null, note: 'Funds are not read in this test.', data: null },
   },
+  '/networth': NETWORTH,
   '/upstox/allocation': {
     state: 'ok',
     read_at: READ_AT,
@@ -130,6 +133,9 @@ const ANSWERS: Record<string, unknown> = {
     note: null,
   },
 }
+
+/** Set once the page follows a price: sends one message of the market-data socket. */
+const feed: { send: ((data: unknown) => void) | null } = { send: null }
 
 async function serve(page: Page) {
   await page.route(
@@ -218,11 +224,13 @@ async function serve(page: Page) {
     caught.unrouted.push(`${request.method()} ${new URL(request.url()).pathname}`)
     return route.fulfill(json({ status: 'error', message: 'Not answered in this test.' }, 404))
   })
-  // The market-data socket signs in and sends nothing: figures stay as the book read them.
+  // The market-data socket signs in and sends nothing by itself: figures stay as the book read
+  // them until a test sends a tick.
   await page.routeWebSocket(/\/proxy$/, (ws) => {
     ws.onMessage((raw) => {
       const message = JSON.parse(String(raw)) as Record<string, unknown>
       if (message.action === 'authenticate') ws.send(JSON.stringify({ type: 'auth', status: 'success' }))
+      if (message.action === 'subscribe') feed.send = (data) => ws.send(JSON.stringify(data))
     })
   })
 }
@@ -316,6 +324,54 @@ for (const screen of [
       await page.screenshot({ path: info.outputPath('performance.png'), fullPage: true })
       await noSideways(page)
       expect(caught.writes).toEqual([])
+    })
+  })
+}
+
+// ---- M7.41: the household's net worth ------------------------------------------------------------
+for (const size of [
+  { width: 360, height: 800, larger: false },
+  { width: 320, height: 640, larger: true },
+]) {
+  test.describe(`net worth at ${size.width} x ${size.height}${size.larger ? ', Larger text' : ''}`, () => {
+    test.use({ viewport: { width: size.width, height: size.height } })
+
+    test('is whole on the phone, and moves with a tick', async ({ page }) => {
+      feed.send = null
+      if (size.larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      await page.clock.install({ time: NOW })
+      await serve(page)
+      await page.goto('/portfolio')
+      await page.getByRole('tab', { name: 'Net worth' }).click()
+      await page.addStyleTag({ content: '.tsqd-parent-container { display: none !important; }' })
+      const top = page.getByRole('region', { name: 'Net worth' })
+      await expect(top).toContainText('₹21,49,500.00')
+      await noSideways(page)
+      for (const name of ['Net worth', 'By kind', 'By member', 'Over time', 'Parts', 'Not counted']) {
+        const card = page.getByRole('region', { name })
+        expect(await whole(card), `${name}: nothing cut`).toBe(0)
+      }
+      const small = await page
+        .locator('main button:visible, main select:visible, main a:visible')
+        .evaluateAll((all) =>
+          all.filter((el) => el.getBoundingClientRect().height < 47.5).map((el) => el.textContent)
+        )
+      expect(small, 'targets under 48 dp').toEqual([])
+      if (process.env.SD_SHOTS)
+        await page.screenshot({ path: `${process.env.SD_SHOTS}/networth-${size.width}.png`, fullPage: true })
+
+      // 10 shares from 3,500 to 3,600: a thousand rupees more, with no read in between.
+      await expect.poll(() => feed.send !== null).toBe(true)
+      feed.send?.({
+        type: 'market_data',
+        symbol: 'SYNTHA',
+        exchange: 'NSE',
+        mode: 1,
+        data: { ltp: 3600, timestamp: NOW + 1_000 },
+      })
+      await page.clock.runFor(1_500)
+      await expect(top).toContainText('₹21,50,500.00')
+      await expect(page.getByRole('region', { name: 'Parts' })).toContainText('Shares at prices of 10:30:')
     })
   })
 }

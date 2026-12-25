@@ -22,6 +22,7 @@ import { portfolioCall, problemOf, switchesOf } from '@/sudarshan/portfolio/api'
 import { CalendarView } from '@/sudarshan/portfolio/calendar/CalendarView'
 import { ExportSheet } from '@/sudarshan/portfolio/export/ExportSheet'
 import { GoalsView } from '@/sudarshan/portfolio/goals/GoalsView'
+import { NetWorthView } from '@/sudarshan/portfolio/networth/NetWorthView'
 import { RiskView } from '@/sudarshan/portfolio/risk/RiskView'
 import {
   CustomStub,
@@ -179,6 +180,8 @@ export default function Portfolio() {
         <CalendarView tabs={tabs} />
       ) : money === 'risk' ? (
         <RiskView tabs={tabs} />
+      ) : money === 'networth' ? (
+        <NetWorthView canChoose={moneyViews.includes('risk')} onOpenTab={selectTab} />
       ) : (
         <GoalsView tabs={tabs} archivedTabs={archived} />
       )

@@ -39,6 +39,7 @@ Absolute imports only: upstream owns a top-level `portfolio` package (the backte
 | `core/ledger_actions.py` | splits, bonus shares, transfers | PA2 |
 | `core/valuation.py`, `core/daylines.py`, `core/freshness.py` | value, Today and a tab's totals; one day's holding lines from the ledger; how old a price is | PA3 |
 | `core/performance.py`, `core/history.py` | XIRR, TWR, net money put in, daily series, benchmarks | PA4, PA5 |
+| `core/networth.py`, `networth.py` | the household's net worth and its line over time | v0.28.0 |
 | `core/allocation.py`, `core/filters.py` | allocation by class, sector, cap, account, member, tag; filters | PA6 |
 | `imports/` | generic CSV, Zerodha tradebook | PA7, PA8 |
 | `store.py`, `migrations.py`, `migrate.py`, `book.py` | portfolio.db, numbered migrations, tabs, entries | PB1, PB2 |
@@ -193,6 +194,8 @@ two types, and a test holds this table, that map and `kinds.py` to each other.
 | `upstox_allocation` | GET | `/upstox/allocation` | upstox | `max_age:int` | `UpstoxAllocationArgs` | `UpstoxAllocation` | owner only; holdings from the reader's memory |
 | `upstox_performance` | GET | `/upstox/performance` | upstox | | `NoArgs` | `UpstoxPerformance` | owner only; money from the trade history, value from the closing records |
 | `upstox_classify` | PUT | `/upstox/classes` | write | | `UpstoxClassifyArgs` | `Asset` | owner only; sets the class and sector of one holding on the listed asset it matches (by ISIN, then instrument key), made on no tab when there is none; nothing goes to Upstox |
+| `networth` | GET | `/networth` | upstox | `max_age:int` | `NetWorthArgs` | `NetWorthReport` | owner only: the household's net worth, its parts and the line over time (M7.41) |
+| `networth_close` | GET | `/networth/close` | read | | `NoArgs` | `NetWorthClose` | owner only: the family's figure at the newest full close |
 | `report_years` | GET | `/reports/years` | upstox | | `NoArgs` | `ReportYears` | |
 | `report_trades` | GET | `/reports/trades` | upstox | `fy:int, segment:str, force:bool` | `ReportArgs` | `TradesReport` | reads Upstox, cached per year |
 | `report_pnl` | GET | `/reports/pnl` | upstox | `fy:int, segment:str, force:bool` | `ReportArgs` | `PnlReport` | reads Upstox, cached per year |
@@ -522,6 +525,42 @@ turns it on: "This tab lists my Upstox shares too: count them once". It is the o
 from the version the report carried. Only for a tab named there is a share counted once, on the
 side that holds more units now, for the whole report, as before. A tab id that is gone counts for
 nothing.
+
+**The household's net worth** (M7.41, v0.28.0; `core/networth.py`, `networth.py`,
+`ops/networth_ops.py`; on the phone `portfolio/networth/`). `networth` answers the parts, the page adds
+them up for the family, one member or the owner alone, and again with every tick; both sides run
+`tests/vectors/networth.json`. It is the owner's: neither op is a family op, and it waits for no switch.
+
+| part | what it is worth | its time |
+|---|---|---|
+| Upstox shares | each holding as the Holdings view values it, `quantity` x price | the read, then ticks |
+| Cash at Upstox | "Cash available to trade", what is held as margin less the losses in it, and profit not settled yet: three lines of the Funds view | the read |
+| each own tab in use, a part for each member whose accounts it holds | the value the tab's page shows (a holding with no price at cost, and said) | ticks, the NAV's day, "as entered on" |
+| less the loans of those tabs | the newest balance typed | "Balance from" |
+
+- **Never twice.** A share at Upstox and in an own tab is added, because an own tab is another account;
+  only in a tab named in `upstox_same_tabs` (the Risk page's own choice, offered here too) is it
+  counted once, on the side that holds more, for the line's past days as well. What a pledge gives to
+  trade with is not money: the shares are counted. A loan is subtracted once: for the member whose
+  accounts its tab holds, for the owner when it holds none, and for the family only when it holds
+  several members' ("Not one member's").
+- **A part that could not be read** is left out and named over the figure ("Without Upstox shares,
+  which could not be read"), its amount reads "Not known", and today has no point on the line.
+  Figures the reader kept count, with their sentence. A tab that does not replay is one such part.
+- **Not counted, and said on the page:** an archived tab with its value, a loan on no tab, F&O kept in
+  own tabs, open positions and MTF shares at Upstox. An option held overnight is the case to know:
+  its premium has left the cash and its value is in neither.
+- **The line** has a point for each trading day (400 at most) on which every part had its closing
+  figure: the Upstox record's holdings and funds, and each asset's own close (`history`'s rules). Any
+  other trading day is a gap. A holding added today with an old purchase date and no closes begins
+  the line again from today, since what it was worth before is not known.
+- `networth_close` is the family's figure at the newest full close with its parts. It asks Upstox
+  nothing; OpenAlgo passes it on to a member the owner switched the total on for
+  (`sudarshan/family/README.md`).
+- **To confirm on the first live read:** that "held as margin" (`margin_used.total` less
+  `margin_used.loss.total`) and "profit not settled yet" are what the Upstox app calls them, on a day
+  with a position open; and whether `quantity` includes shares still arriving (T1), as for the
+  Holdings view.
 
 **The tax working paper** (`ops/tax_ops.py`, `tax_adapter.py`). `tax_get` is one taxpayer's
 year (a member; none is the owner, the first member) among the three Upstox keeps; anything older

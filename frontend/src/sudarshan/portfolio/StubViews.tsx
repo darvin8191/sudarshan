@@ -1,4 +1,4 @@
-import { CalendarDays, type LucideIcon, Receipt, ShieldCheck, Target } from 'lucide-react'
+import { CalendarDays, House, type LucideIcon, Receipt, ShieldCheck, Target } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { cn } from '@/lib/utils'
 import { type SwitchName, WORDS } from './types'
@@ -45,11 +45,17 @@ export function Segments<V extends string>({
   labels,
   value,
   onChange,
+  name = 'Parts of this tab',
+  wrap = false,
 }: {
   views: readonly V[]
   labels: Record<V, string>
   value: V
   onChange: (view: V) => void
+  /** What the row chooses, for a screen reader. */
+  name?: string
+  /** A short row goes under itself on a narrow phone, so that every choice is in sight. */
+  wrap?: boolean
 }) {
   // The row scrolls sideways on a phone: the part shown is always brought into sight.
   const shown = useRef<HTMLButtonElement | null>(null)
@@ -58,7 +64,11 @@ export function Segments<V extends string>({
     shown.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
   }, [value])
   return (
-    <div role="tablist" aria-label="Parts of this tab" className="flex gap-1.5 overflow-x-auto">
+    <div
+      role="tablist"
+      aria-label={name}
+      className={cn('flex gap-1.5', wrap ? 'flex-wrap' : 'overflow-x-auto')}
+    >
       {views.map((view) => (
         <button
           key={view}
@@ -136,12 +146,14 @@ export function CustomStub({
 // (`state.switches`); off, the chip is not drawn and the address falls back to the tabs. Each
 // view's own screen replaces its stub here when its part lands.
 
-/** The views of phase P7 that stand beside the tabs, in the order the chips show them. */
-export const PHASE_VIEWS = ['tax', 'risk', 'calendar', 'goals'] as const
+/** The views that stand beside the tabs, in the order the chips show them: the net worth
+ *  (M7.41) first, then phase P7's. */
+export const PHASE_VIEWS = ['networth', 'tax', 'risk', 'calendar', 'goals'] as const
 export type PhaseView = (typeof PHASE_VIEWS)[number]
 
-/** The switch each view waits for (the service's `SWITCHED_OPS`). */
-export const PHASE_SWITCH: Record<PhaseView, SwitchName> = {
+/** The switch each view waits for (the service's `SWITCHED_OPS`); null: on with the page. */
+export const PHASE_SWITCH: Record<PhaseView, SwitchName | null> = {
+  networth: null,
   tax: 'tax',
   risk: 'insights',
   calendar: 'insights',
@@ -149,6 +161,7 @@ export const PHASE_SWITCH: Record<PhaseView, SwitchName> = {
 }
 
 export const PHASE_LABELS: Record<PhaseView, string> = {
+  networth: 'Net worth',
   tax: 'Tax',
   risk: 'Risk',
   calendar: 'Calendar',
@@ -156,6 +169,7 @@ export const PHASE_LABELS: Record<PhaseView, string> = {
 }
 
 const PHASE_ICONS: Record<PhaseView, LucideIcon> = {
+  networth: House,
   tax: Receipt,
   risk: ShieldCheck,
   calendar: CalendarDays,
@@ -164,15 +178,20 @@ const PHASE_ICONS: Record<PhaseView, LucideIcon> = {
 
 /** What each view will show, in a sentence. */
 export const PHASE_WORDS: Record<PhaseView, string> = {
+  networth: 'What your household holds less what it owes: your Upstox account and every tab.',
   tax: 'A working paper of your capital gains, F&O income, losses carried forward and charges for a financial year, to verify with your CA.',
   risk: 'How far your portfolio fell from its high, how much it swings, and where it is concentrated.',
   calendar: 'Dividends, bonuses and splits of what you hold, and what each means for you.',
   goals: 'Your goals, how far along each one is, and what to add each month to reach it.',
 }
 
-/** The views whose switch is on, in chip order; a switch the service did not name is off. */
+/** The views that are on, in chip order: those without a switch, and those whose switch is on (a
+ *  switch the service did not name is off). */
 export function phaseViewsOn(switches: Partial<Record<SwitchName, boolean>>): PhaseView[] {
-  return PHASE_VIEWS.filter((view) => switches[PHASE_SWITCH[view]] === true)
+  return PHASE_VIEWS.filter((view) => {
+    const waits = PHASE_SWITCH[view]
+    return waits === null || switches[waits] === true
+  })
 }
 
 /** The view of phase P7 the address names, when it is on; null for anything else. */

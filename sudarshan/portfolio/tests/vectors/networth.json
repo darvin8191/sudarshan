@@ -1,0 +1,2033 @@
+{
+ "figures": [
+  {
+   "id": "H1",
+   "why": "Shares 1,50,000 + 30,000; cash 40,000.50; the demat 10,000 of one member and 15,000 of the other; 109.459 units at 45.6789 are 4,999.97 (4,999.9666...); the flat 50,00,000 less its loan of 30,00,000. Today: +2,000, -500, 0, 0, and the fund 109.459 x 0.6789: 4,999.97 less 4,925.66 (4,925.655 rounds up) is 74.31.",
+   "parts": [
+    {
+     "key": "shares",
+     "tab_id": null,
+     "name": "Upstox shares",
+     "member_id": 1,
+     "state": "ok",
+     "rows": [
+      {
+       "asset": {
+        "id": 1,
+        "kind": "listed",
+        "asset_class": "equity"
+       },
+       "known_class": true,
+       "today_mode": "ok",
+       "price": {
+        "price_u": 15000000,
+        "prev_close_u": 14800000
+       },
+       "lines": [
+        {
+         "account_id": 1,
+         "qty_u": 100000000,
+         "open_qty_u": 100000000,
+         "cost_paise": 12000000,
+         "in_today_paise": 0,
+         "out_today_paise": 0,
+         "over_year_qty_u": 0
+        }
+       ]
+      },
+      {
+       "asset": {
+        "id": -2,
+        "kind": "listed",
+        "asset_class": "other"
+       },
+       "known_class": false,
+       "today_mode": "ok",
+       "price": {
+        "price_u": 600000,
+        "prev_close_u": 610000
+       },
+       "lines": [
+        {
+         "account_id": 1,
+         "qty_u": 500000000,
+         "open_qty_u": 500000000,
+         "cost_paise": 2500000,
+         "in_today_paise": 0,
+         "out_today_paise": 0,
+         "over_year_qty_u": 0
+        }
+       ]
+      }
+     ],
+     "cash_paise": null,
+     "closed_today_paise": 0,
+     "closed_today_base_paise": 0,
+     "loans": []
+    },
+    {
+     "key": "cash",
+     "tab_id": null,
+     "name": "Cash at Upstox",
+     "member_id": 1,
+     "state": "ok",
+     "rows": [],
+     "cash_paise": 4000050,
+     "closed_today_paise": 0,
+     "closed_today_base_paise": 0,
+     "loans": []
+    },
+    {
+     "key": "tab",
+     "tab_id": 3,
+     "name": "Family demat",
+     "member_id": 1,
+     "state": "ok",
+     "rows": [
+      {
+       "asset": {
+        "id": 3,
+        "kind": "listed",
+        "asset_class": "equity"
+       },
+       "known_class": true,
+       "today_mode": "ok",
+       "price": {
+        "price_u": 2500000,
+        "prev_close_u": 2500000
+       },
+       "lines": [
+        {
+         "account_id": 2,
+         "qty_u": 40000000,
+         "open_qty_u": 40000000,
+         "cost_paise": 800000,
+         "in_today_paise": 0,
+         "out_today_paise": 0,
+         "over_year_qty_u": 0
+        }
+       ]
+      }
+     ],
+     "cash_paise": null,
+     "closed_today_paise": 0,
+     "closed_today_base_paise": 0,
+     "loans": []
+    },
+    {
+     "key": "tab",
+     "tab_id": 3,
+     "name": "Family demat",
+     "member_id": 2,
+     "state": "ok",
+     "rows": [
+      {
+       "asset": {
+        "id": 3,
+        "kind": "listed",
+        "asset_class": "equity"
+       },
+       "known_class": true,
+       "today_mode": "ok",
+       "price": {
+        "price_u": 2500000,
+        "prev_close_u": 2500000
+       },
+       "lines": [
+        {
+         "account_id": 3,
+         "qty_u": 60000000,
+         "open_qty_u": 60000000,
+         "cost_paise": 900000,
+         "in_today_paise": 0,
+         "out_today_paise": 0,
+         "over_year_qty_u": 0
+        }
+       ]
+      }
+     ],
+     "cash_paise": null,
+     "closed_today_paise": 0,
+     "closed_today_base_paise": 0,
+     "loans": []
+    },
+    {
+     "key": "tab",
+     "tab_id": 4,
+     "name": "Funds",
+     "member_id": 2,
+     "state": "ok",
+     "rows": [
+      {
+       "asset": {
+        "id": 4,
+        "kind": "mf",
+        "asset_class": "mf_equity"
+       },
+       "known_class": true,
+       "today_mode": "ok",
+       "price": {
+        "price_u": 456789,
+        "prev_close_u": 450000
+       },
+       "lines": [
+        {
+         "account_id": 4,
+         "qty_u": 109459000,
+         "open_qty_u": 109459000,
+         "cost_paise": 400000,
+         "in_today_paise": 0,
+         "out_today_paise": 0,
+         "over_year_qty_u": 0
+        }
+       ]
+      }
+     ],
+     "cash_paise": null,
+     "closed_today_paise": 0,
+     "closed_today_base_paise": 0,
+     "loans": []
+    },
+    {
+     "key": "tab",
+     "tab_id": 5,
+     "name": "Home",
+     "member_id": 1,
+     "state": "ok",
+     "rows": [
+      {
+       "asset": {
+        "id": 5,
+        "kind": "manual",
+        "asset_class": "real_estate"
+       },
+       "known_class": true,
+       "today_mode": "none",
+       "price": {
+        "price_u": 50000000000,
+        "prev_close_u": null
+       },
+       "lines": [
+        {
+         "account_id": 5,
+         "qty_u": 1000000,
+         "open_qty_u": 1000000,
+         "cost_paise": 400000000,
+         "in_today_paise": 0,
+         "out_today_paise": 0,
+         "over_year_qty_u": 0
+        }
+       ]
+      }
+     ],
+     "cash_paise": null,
+     "closed_today_paise": 0,
+     "closed_today_base_paise": 0,
+     "loans": [
+      {
+       "asset_id": 900,
+       "outstanding_paise": 300000000
+      }
+     ]
+    }
+   ],
+   "asked": [
+    {
+     "member_id": null,
+     "expect": {
+      "assets_paise": 525000047,
+      "loans_paise": 300000000,
+      "net_paise": 225000047,
+      "unpriced": 0,
+      "today": {
+       "state": "ok",
+       "paise": 157431,
+       "base_paise": 20842566,
+       "pct": "0.7553",
+       "counted": 5,
+       "unknown": 0,
+       "pending": 0
+      },
+      "sold_unknown": 0,
+      "missing": [],
+      "kinds": [
+       {
+        "key": "real_estate",
+        "paise": 500000000
+       },
+       {
+        "key": "equity",
+        "paise": 17500000
+       },
+       {
+        "key": "cash",
+        "paise": 4000050
+       },
+       {
+        "key": "",
+        "paise": 3000000
+       },
+       {
+        "key": "mf_equity",
+        "paise": 499997
+       }
+      ],
+      "members": [
+       {
+        "member_id": 1,
+        "assets_paise": 523000050,
+        "loans_paise": 300000000,
+        "net_paise": 223000050
+       },
+       {
+        "member_id": 2,
+        "assets_paise": 1999997,
+        "loans_paise": 0,
+        "net_paise": 1999997
+       }
+      ]
+     }
+    },
+    {
+     "member_id": 1,
+     "expect": {
+      "assets_paise": 523000050,
+      "loans_paise": 300000000,
+      "net_paise": 223000050,
+      "unpriced": 0,
+      "today": {
+       "state": "ok",
+       "paise": 150000,
+       "base_paise": 18850000,
+       "pct": "0.7958",
+       "counted": 3,
+       "unknown": 0,
+       "pending": 0
+      },
+      "sold_unknown": 0,
+      "missing": [],
+      "kinds": [
+       {
+        "key": "real_estate",
+        "paise": 500000000
+       },
+       {
+        "key": "equity",
+        "paise": 16000000
+       },
+       {
+        "key": "cash",
+        "paise": 4000050
+       },
+       {
+        "key": "",
+        "paise": 3000000
+       }
+      ],
+      "members": [
+       {
+        "member_id": 1,
+        "assets_paise": 523000050,
+        "loans_paise": 300000000,
+        "net_paise": 223000050
+       }
+      ]
+     }
+    },
+    {
+     "member_id": 2,
+     "expect": {
+      "assets_paise": 1999997,
+      "loans_paise": 0,
+      "net_paise": 1999997,
+      "unpriced": 0,
+      "today": {
+       "state": "ok",
+       "paise": 7431,
+       "base_paise": 1992566,
+       "pct": "0.3729",
+       "counted": 2,
+       "unknown": 0,
+       "pending": 0
+      },
+      "sold_unknown": 0,
+      "missing": [],
+      "kinds": [
+       {
+        "key": "equity",
+        "paise": 1500000
+       },
+       {
+        "key": "mf_equity",
+        "paise": 499997
+       }
+      ],
+      "members": [
+       {
+        "member_id": 2,
+        "assets_paise": 1999997,
+        "loans_paise": 0,
+        "net_paise": 1999997
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "H2",
+   "why": "The Upstox shares could not be read: they are left out and named, never 0. Assets are H1's less 1,80,000, and Today has no share of theirs.",
+   "parts": [
+    {
+     "key": "shares",
+     "tab_id": null,
+     "name": "Upstox shares",
+     "member_id": 1,
+     "state": "unavailable",
+     "rows": [],
+     "cash_paise": null,
+     "closed_today_paise": 0,
+     "closed_today_base_paise": 0,
+     "loans": []
+    },
+    {
+     "key": "cash",
+     "tab_id": null,
+     "name": "Cash at Upstox",
+     "member_id": 1,
+     "state": "ok",
+     "rows": [],
+     "cash_paise": 4000050,
+     "closed_today_paise": 0,
+     "closed_today_base_paise": 0,
+     "loans": []
+    },
+    {
+     "key": "tab",
+     "tab_id": 3,
+     "name": "Family demat",
+     "member_id": 1,
+     "state": "ok",
+     "rows": [
+      {
+       "asset": {
+        "id": 3,
+        "kind": "listed",
+        "asset_class": "equity"
+       },
+       "known_class": true,
+       "today_mode": "ok",
+       "price": {
+        "price_u": 2500000,
+        "prev_close_u": 2500000
+       },
+       "lines": [
+        {
+         "account_id": 2,
+         "qty_u": 40000000,
+         "open_qty_u": 40000000,
+         "cost_paise": 800000,
+         "in_today_paise": 0,
+         "out_today_paise": 0,
+         "over_year_qty_u": 0
+        }
+       ]
+      }
+     ],
+     "cash_paise": null,
+     "closed_today_paise": 0,
+     "closed_today_base_paise": 0,
+     "loans": []
+    },
+    {
+     "key": "tab",
+     "tab_id": 3,
+     "name": "Family demat",
+     "member_id": 2,
+     "state": "ok",
+     "rows": [
+      {
+       "asset": {
+        "id": 3,
+        "kind": "listed",
+        "asset_class": "equity"
+       },
+       "known_class": true,
+       "today_mode": "ok",
+       "price": {
+        "price_u": 2500000,
+        "prev_close_u": 2500000
+       },
+       "lines": [
+        {
+         "account_id": 3,
+         "qty_u": 60000000,
+         "open_qty_u": 60000000,
+         "cost_paise": 900000,
+         "in_today_paise": 0,
+         "out_today_paise": 0,
+         "over_year_qty_u": 0
+        }
+       ]
+      }
+     ],
+     "cash_paise": null,
+     "closed_today_paise": 0,
+     "closed_today_base_paise": 0,
+     "loans": []
+    },
+    {
+     "key": "tab",
+     "tab_id": 4,
+     "name": "Funds",
+     "member_id": 2,
+     "state": "ok",
+     "rows": [
+      {
+       "asset": {
+        "id": 4,
+        "kind": "mf",
+        "asset_class": "mf_equity"
+       },
+       "known_class": true,
+       "today_mode": "ok",
+       "price": {
+        "price_u": 456789,
+        "prev_close_u": 450000
+       },
+       "lines": [
+        {
+         "account_id": 4,
+         "qty_u": 109459000,
+         "open_qty_u": 109459000,
+         "cost_paise": 400000,
+         "in_today_paise": 0,
+         "out_today_paise": 0,
+         "over_year_qty_u": 0
+        }
+       ]
+      }
+     ],
+     "cash_paise": null,
+     "closed_today_paise": 0,
+     "closed_today_base_paise": 0,
+     "loans": []
+    },
+    {
+     "key": "tab",
+     "tab_id": 5,
+     "name": "Home",
+     "member_id": 1,
+     "state": "ok",
+     "rows": [
+      {
+       "asset": {
+        "id": 5,
+        "kind": "manual",
+        "asset_class": "real_estate"
+       },
+       "known_class": true,
+       "today_mode": "none",
+       "price": {
+        "price_u": 50000000000,
+        "prev_close_u": null
+       },
+       "lines": [
+        {
+         "account_id": 5,
+         "qty_u": 1000000,
+         "open_qty_u": 1000000,
+         "cost_paise": 400000000,
+         "in_today_paise": 0,
+         "out_today_paise": 0,
+         "over_year_qty_u": 0
+        }
+       ]
+      }
+     ],
+     "cash_paise": null,
+     "closed_today_paise": 0,
+     "closed_today_base_paise": 0,
+     "loans": [
+      {
+       "asset_id": 900,
+       "outstanding_paise": 300000000
+      }
+     ]
+    }
+   ],
+   "asked": [
+    {
+     "member_id": null,
+     "expect": {
+      "assets_paise": 507000047,
+      "loans_paise": 300000000,
+      "net_paise": 207000047,
+      "unpriced": 0,
+      "today": {
+       "state": "ok",
+       "paise": 7431,
+       "base_paise": 2992566,
+       "pct": "0.2483",
+       "counted": 3,
+       "unknown": 0,
+       "pending": 0
+      },
+      "sold_unknown": 0,
+      "missing": [
+       "Upstox shares"
+      ],
+      "kinds": [
+       {
+        "key": "real_estate",
+        "paise": 500000000
+       },
+       {
+        "key": "cash",
+        "paise": 4000050
+       },
+       {
+        "key": "equity",
+        "paise": 2500000
+       },
+       {
+        "key": "mf_equity",
+        "paise": 499997
+       }
+      ],
+      "members": [
+       {
+        "member_id": 1,
+        "assets_paise": 505000050,
+        "loans_paise": 300000000,
+        "net_paise": 205000050
+       },
+       {
+        "member_id": 2,
+        "assets_paise": 1999997,
+        "loans_paise": 0,
+        "net_paise": 1999997
+       }
+      ]
+     }
+    },
+    {
+     "member_id": 1,
+     "expect": {
+      "assets_paise": 505000050,
+      "loans_paise": 300000000,
+      "net_paise": 205000050,
+      "unpriced": 0,
+      "today": {
+       "state": "ok",
+       "paise": 0,
+       "base_paise": 1000000,
+       "pct": "0.0000",
+       "counted": 1,
+       "unknown": 0,
+       "pending": 0
+      },
+      "sold_unknown": 0,
+      "missing": [
+       "Upstox shares"
+      ],
+      "kinds": [
+       {
+        "key": "real_estate",
+        "paise": 500000000
+       },
+       {
+        "key": "cash",
+        "paise": 4000050
+       },
+       {
+        "key": "equity",
+        "paise": 1000000
+       }
+      ],
+      "members": [
+       {
+        "member_id": 1,
+        "assets_paise": 505000050,
+        "loans_paise": 300000000,
+        "net_paise": 205000050
+       }
+      ]
+     }
+    },
+    {
+     "member_id": 2,
+     "expect": {
+      "assets_paise": 1999997,
+      "loans_paise": 0,
+      "net_paise": 1999997,
+      "unpriced": 0,
+      "today": {
+       "state": "ok",
+       "paise": 7431,
+       "base_paise": 1992566,
+       "pct": "0.3729",
+       "counted": 2,
+       "unknown": 0,
+       "pending": 0
+      },
+      "sold_unknown": 0,
+      "missing": [],
+      "kinds": [
+       {
+        "key": "equity",
+        "paise": 1500000
+       },
+       {
+        "key": "mf_equity",
+        "paise": 499997
+       }
+      ],
+      "members": [
+       {
+        "member_id": 2,
+        "assets_paise": 1999997,
+        "loans_paise": 0,
+        "net_paise": 1999997
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "H3",
+   "why": "Neither the shares nor the cash could be read and there is nothing else: no asset, both named, and no Today.",
+   "parts": [
+    {
+     "key": "shares",
+     "tab_id": null,
+     "name": "Upstox shares",
+     "member_id": 1,
+     "state": "unavailable",
+     "rows": [],
+     "cash_paise": null,
+     "closed_today_paise": 0,
+     "closed_today_base_paise": 0,
+     "loans": []
+    },
+    {
+     "key": "cash",
+     "tab_id": null,
+     "name": "Cash at Upstox",
+     "member_id": 1,
+     "state": "unavailable",
+     "rows": [],
+     "cash_paise": null,
+     "closed_today_paise": 0,
+     "closed_today_base_paise": 0,
+     "loans": []
+    }
+   ],
+   "asked": [
+    {
+     "member_id": null,
+     "expect": {
+      "assets_paise": 0,
+      "loans_paise": 0,
+      "net_paise": 0,
+      "unpriced": 0,
+      "today": {
+       "state": "none",
+       "paise": null,
+       "base_paise": 0,
+       "pct": null,
+       "counted": 0,
+       "unknown": 0,
+       "pending": 0
+      },
+      "sold_unknown": 0,
+      "missing": [
+       "Upstox shares",
+       "Cash at Upstox"
+      ],
+      "kinds": [],
+      "members": [
+       {
+        "member_id": 1,
+        "assets_paise": 0,
+        "loans_paise": 0,
+        "net_paise": 0
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "H4",
+   "why": "A holding with no price is counted at what it cost (9,000) and said; one with no previous close has a value (2,000) and no Today; the third moves by 10.",
+   "parts": [
+    {
+     "key": "tab",
+     "tab_id": 2,
+     "name": "Stocks",
+     "member_id": 1,
+     "state": "ok",
+     "rows": [
+      {
+       "asset": {
+        "id": 1,
+        "kind": "listed",
+        "asset_class": "equity"
+       },
+       "known_class": true,
+       "today_mode": "ok",
+       "price": {
+        "price_u": null,
+        "prev_close_u": null
+       },
+       "lines": [
+        {
+         "account_id": 2,
+         "qty_u": 10000000,
+         "open_qty_u": 10000000,
+         "cost_paise": 900000,
+         "in_today_paise": 0,
+         "out_today_paise": 0,
+         "over_year_qty_u": 0
+        }
+       ]
+      },
+      {
+       "asset": {
+        "id": 2,
+        "kind": "listed",
+        "asset_class": "equity"
+       },
+       "known_class": true,
+       "today_mode": "ok",
+       "price": {
+        "price_u": 2000000,
+        "prev_close_u": null
+       },
+       "lines": [
+        {
+         "account_id": 2,
+         "qty_u": 10000000,
+         "open_qty_u": 10000000,
+         "cost_paise": 150000,
+         "in_today_paise": 0,
+         "out_today_paise": 0,
+         "over_year_qty_u": 0
+        }
+       ]
+      },
+      {
+       "asset": {
+        "id": 3,
+        "kind": "listed",
+        "asset_class": "equity"
+       },
+       "known_class": true,
+       "today_mode": "ok",
+       "price": {
+        "price_u": 1010000,
+        "prev_close_u": 1000000
+       },
+       "lines": [
+        {
+         "account_id": 2,
+         "qty_u": 10000000,
+         "open_qty_u": 10000000,
+         "cost_paise": 90000,
+         "in_today_paise": 0,
+         "out_today_paise": 0,
+         "over_year_qty_u": 0
+        }
+       ]
+      }
+     ],
+     "cash_paise": null,
+     "closed_today_paise": 0,
+     "closed_today_base_paise": 0,
+     "loans": []
+    }
+   ],
+   "asked": [
+    {
+     "member_id": null,
+     "expect": {
+      "assets_paise": 1201000,
+      "loans_paise": 0,
+      "net_paise": 1201000,
+      "unpriced": 1,
+      "today": {
+       "state": "ok",
+       "paise": 1000,
+       "base_paise": 100000,
+       "pct": "1.0000",
+       "counted": 1,
+       "unknown": 2,
+       "pending": 0
+      },
+      "sold_unknown": 0,
+      "missing": [],
+      "kinds": [
+       {
+        "key": "equity",
+        "paise": 1201000
+       }
+      ],
+      "members": [
+       {
+        "member_id": 1,
+        "assets_paise": 1201000,
+        "loans_paise": 0,
+        "net_paise": 1201000
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "H5",
+   "why": "A fund whose NAV of the day is not out waits; gold typed by hand has no Today: the whole has none either.",
+   "parts": [
+    {
+     "key": "tab",
+     "tab_id": 2,
+     "name": "Slow",
+     "member_id": 1,
+     "state": "ok",
+     "rows": [
+      {
+       "asset": {
+        "id": 1,
+        "kind": "mf",
+        "asset_class": "mf_debt"
+       },
+       "known_class": true,
+       "today_mode": "pending",
+       "price": {
+        "price_u": 200000,
+        "prev_close_u": null
+       },
+       "lines": [
+        {
+         "account_id": 2,
+         "qty_u": 100000000,
+         "open_qty_u": 100000000,
+         "cost_paise": 190000,
+         "in_today_paise": 0,
+         "out_today_paise": 0,
+         "over_year_qty_u": 0
+        }
+       ]
+      },
+      {
+       "asset": {
+        "id": 2,
+        "kind": "manual",
+        "asset_class": "gold"
+       },
+       "known_class": true,
+       "today_mode": "none",
+       "price": {
+        "price_u": 60000000,
+        "prev_close_u": null
+       },
+       "lines": [
+        {
+         "account_id": 2,
+         "qty_u": 10000000,
+         "open_qty_u": 10000000,
+         "cost_paise": 5000000,
+         "in_today_paise": 0,
+         "out_today_paise": 0,
+         "over_year_qty_u": 0
+        }
+       ]
+      }
+     ],
+     "cash_paise": null,
+     "closed_today_paise": 0,
+     "closed_today_base_paise": 0,
+     "loans": []
+    }
+   ],
+   "asked": [
+    {
+     "member_id": null,
+     "expect": {
+      "assets_paise": 6200000,
+      "loans_paise": 0,
+      "net_paise": 6200000,
+      "unpriced": 0,
+      "today": {
+       "state": "pending",
+       "paise": null,
+       "base_paise": 0,
+       "pct": null,
+       "counted": 0,
+       "unknown": 0,
+       "pending": 1
+      },
+      "sold_unknown": 0,
+      "missing": [],
+      "kinds": [
+       {
+        "key": "gold",
+        "paise": 6000000
+       },
+       {
+        "key": "mf_debt",
+        "paise": 200000
+       }
+      ],
+      "members": [
+       {
+        "member_id": 1,
+        "assets_paise": 6200000,
+        "loans_paise": 0,
+        "net_paise": 6200000
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "H6",
+   "why": "Sold out today: 150 of Today with nothing held; in the second tab a sale has no previous close, so its part of Today is not known and is counted as such.",
+   "parts": [
+    {
+     "key": "tab",
+     "tab_id": 2,
+     "name": "One",
+     "member_id": 1,
+     "state": "ok",
+     "rows": [],
+     "cash_paise": null,
+     "closed_today_paise": 15000,
+     "closed_today_base_paise": 100000,
+     "loans": []
+    },
+    {
+     "key": "tab",
+     "tab_id": 3,
+     "name": "Two",
+     "member_id": 1,
+     "state": "ok",
+     "rows": [],
+     "cash_paise": null,
+     "closed_today_paise": null,
+     "closed_today_base_paise": 0,
+     "loans": []
+    }
+   ],
+   "asked": [
+    {
+     "member_id": null,
+     "expect": {
+      "assets_paise": 0,
+      "loans_paise": 0,
+      "net_paise": 0,
+      "unpriced": 0,
+      "today": {
+       "state": "ok",
+       "paise": 15000,
+       "base_paise": 100000,
+       "pct": "15.0000",
+       "counted": 0,
+       "unknown": 0,
+       "pending": 0
+      },
+      "sold_unknown": 1,
+      "missing": [],
+      "kinds": [],
+      "members": [
+       {
+        "member_id": 1,
+        "assets_paise": 0,
+        "loans_paise": 0,
+        "net_paise": 0
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "H7",
+   "why": "Only the sale without a previous close: Today is not known, never 0.",
+   "parts": [
+    {
+     "key": "tab",
+     "tab_id": 3,
+     "name": "Two",
+     "member_id": 1,
+     "state": "ok",
+     "rows": [],
+     "cash_paise": null,
+     "closed_today_paise": null,
+     "closed_today_base_paise": 0,
+     "loans": []
+    }
+   ],
+   "asked": [
+    {
+     "member_id": null,
+     "expect": {
+      "assets_paise": 0,
+      "loans_paise": 0,
+      "net_paise": 0,
+      "unpriced": 0,
+      "today": {
+       "state": "unknown",
+       "paise": null,
+       "base_paise": 0,
+       "pct": null,
+       "counted": 0,
+       "unknown": 0,
+       "pending": 0
+      },
+      "sold_unknown": 1,
+      "missing": [],
+      "kinds": [],
+      "members": [
+       {
+        "member_id": 1,
+        "assets_paise": 0,
+        "loans_paise": 0,
+        "net_paise": 0
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "H8",
+   "why": "Each line is rounded on its own, as on its tab: 1 unit at 0.0050 is half a paisa and rounds up to 0.01 in each of the three lines, 0.03 and not 0.02.",
+   "parts": [
+    {
+     "key": "tab",
+     "tab_id": 2,
+     "name": "Dust",
+     "member_id": 1,
+     "state": "ok",
+     "rows": [
+      {
+       "asset": {
+        "id": 1,
+        "kind": "listed",
+        "asset_class": "equity"
+       },
+       "known_class": true,
+       "today_mode": "ok",
+       "price": {
+        "price_u": 50,
+        "prev_close_u": 50
+       },
+       "lines": [
+        {
+         "account_id": 2,
+         "qty_u": 1000000,
+         "open_qty_u": 1000000,
+         "cost_paise": 0,
+         "in_today_paise": 0,
+         "out_today_paise": 0,
+         "over_year_qty_u": 0
+        },
+        {
+         "account_id": 3,
+         "qty_u": 1000000,
+         "open_qty_u": 1000000,
+         "cost_paise": 0,
+         "in_today_paise": 0,
+         "out_today_paise": 0,
+         "over_year_qty_u": 0
+        }
+       ]
+      }
+     ],
+     "cash_paise": null,
+     "closed_today_paise": 0,
+     "closed_today_base_paise": 0,
+     "loans": []
+    },
+    {
+     "key": "tab",
+     "tab_id": 2,
+     "name": "Dust",
+     "member_id": 2,
+     "state": "ok",
+     "rows": [
+      {
+       "asset": {
+        "id": 1,
+        "kind": "listed",
+        "asset_class": "equity"
+       },
+       "known_class": true,
+       "today_mode": "ok",
+       "price": {
+        "price_u": 50,
+        "prev_close_u": 50
+       },
+       "lines": [
+        {
+         "account_id": 4,
+         "qty_u": 1000000,
+         "open_qty_u": 1000000,
+         "cost_paise": 0,
+         "in_today_paise": 0,
+         "out_today_paise": 0,
+         "over_year_qty_u": 0
+        }
+       ]
+      }
+     ],
+     "cash_paise": null,
+     "closed_today_paise": 0,
+     "closed_today_base_paise": 0,
+     "loans": []
+    }
+   ],
+   "asked": [
+    {
+     "member_id": null,
+     "expect": {
+      "assets_paise": 3,
+      "loans_paise": 0,
+      "net_paise": 3,
+      "unpriced": 0,
+      "today": {
+       "state": "ok",
+       "paise": 0,
+       "base_paise": 3,
+       "pct": "0.0000",
+       "counted": 2,
+       "unknown": 0,
+       "pending": 0
+      },
+      "sold_unknown": 0,
+      "missing": [],
+      "kinds": [
+       {
+        "key": "equity",
+        "paise": 3
+       }
+      ],
+      "members": [
+       {
+        "member_id": 1,
+        "assets_paise": 2,
+        "loans_paise": 0,
+        "net_paise": 2
+       },
+       {
+        "member_id": 2,
+        "assets_paise": 1,
+        "loans_paise": 0,
+        "net_paise": 1
+       }
+      ]
+     }
+    },
+    {
+     "member_id": 1,
+     "expect": {
+      "assets_paise": 2,
+      "loans_paise": 0,
+      "net_paise": 2,
+      "unpriced": 0,
+      "today": {
+       "state": "ok",
+       "paise": 0,
+       "base_paise": 2,
+       "pct": "0.0000",
+       "counted": 1,
+       "unknown": 0,
+       "pending": 0
+      },
+      "sold_unknown": 0,
+      "missing": [],
+      "kinds": [
+       {
+        "key": "equity",
+        "paise": 2
+       }
+      ],
+      "members": [
+       {
+        "member_id": 1,
+        "assets_paise": 2,
+        "loans_paise": 0,
+        "net_paise": 2
+       }
+      ]
+     }
+    },
+    {
+     "member_id": 2,
+     "expect": {
+      "assets_paise": 1,
+      "loans_paise": 0,
+      "net_paise": 1,
+      "unpriced": 0,
+      "today": {
+       "state": "ok",
+       "paise": 0,
+       "base_paise": 1,
+       "pct": "0.0000",
+       "counted": 1,
+       "unknown": 0,
+       "pending": 0
+      },
+      "sold_unknown": 0,
+      "missing": [],
+      "kinds": [
+       {
+        "key": "equity",
+        "paise": 1
+       }
+      ],
+      "members": [
+       {
+        "member_id": 2,
+        "assets_paise": 1,
+        "loans_paise": 0,
+        "net_paise": 1
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "H9",
+   "why": "More is owed than held, and the trading account is 1,250 short: 10,000 less 1,250 less 25,000 is -16,250. The second loan is no one member's.",
+   "parts": [
+    {
+     "key": "cash",
+     "tab_id": null,
+     "name": "Cash at Upstox",
+     "member_id": 1,
+     "state": "ok",
+     "rows": [],
+     "cash_paise": -125000,
+     "closed_today_paise": 0,
+     "closed_today_base_paise": 0,
+     "loans": []
+    },
+    {
+     "key": "tab",
+     "tab_id": 2,
+     "name": "Mixed",
+     "member_id": 1,
+     "state": "ok",
+     "rows": [
+      {
+       "asset": {
+        "id": 1,
+        "kind": "manual",
+        "asset_class": "other"
+       },
+       "known_class": true,
+       "today_mode": "none",
+       "price": {
+        "price_u": 100000000,
+        "prev_close_u": null
+       },
+       "lines": [
+        {
+         "account_id": 2,
+         "qty_u": 1000000,
+         "open_qty_u": 1000000,
+         "cost_paise": 900000,
+         "in_today_paise": 0,
+         "out_today_paise": 0,
+         "over_year_qty_u": 0
+        }
+       ]
+      }
+     ],
+     "cash_paise": null,
+     "closed_today_paise": 0,
+     "closed_today_base_paise": 0,
+     "loans": [
+      {
+       "asset_id": 900,
+       "outstanding_paise": 2000000
+      }
+     ]
+    },
+    {
+     "key": "tab",
+     "tab_id": 2,
+     "name": "Mixed",
+     "member_id": null,
+     "state": "ok",
+     "rows": [],
+     "cash_paise": null,
+     "closed_today_paise": 0,
+     "closed_today_base_paise": 0,
+     "loans": [
+      {
+       "asset_id": 900,
+       "outstanding_paise": 500000
+      }
+     ]
+    }
+   ],
+   "asked": [
+    {
+     "member_id": null,
+     "expect": {
+      "assets_paise": 875000,
+      "loans_paise": 2500000,
+      "net_paise": -1625000,
+      "unpriced": 0,
+      "today": {
+       "state": "none",
+       "paise": null,
+       "base_paise": 0,
+       "pct": null,
+       "counted": 0,
+       "unknown": 0,
+       "pending": 0
+      },
+      "sold_unknown": 0,
+      "missing": [],
+      "kinds": [
+       {
+        "key": "other",
+        "paise": 1000000
+       },
+       {
+        "key": "cash",
+        "paise": -125000
+       }
+      ],
+      "members": [
+       {
+        "member_id": 1,
+        "assets_paise": 875000,
+        "loans_paise": 2000000,
+        "net_paise": -1125000
+       },
+       {
+        "member_id": null,
+        "assets_paise": 0,
+        "loans_paise": 500000,
+        "net_paise": -500000
+       }
+      ]
+     }
+    },
+    {
+     "member_id": 1,
+     "expect": {
+      "assets_paise": 875000,
+      "loans_paise": 2000000,
+      "net_paise": -1125000,
+      "unpriced": 0,
+      "today": {
+       "state": "none",
+       "paise": null,
+       "base_paise": 0,
+       "pct": null,
+       "counted": 0,
+       "unknown": 0,
+       "pending": 0
+      },
+      "sold_unknown": 0,
+      "missing": [],
+      "kinds": [
+       {
+        "key": "other",
+        "paise": 1000000
+       },
+       {
+        "key": "cash",
+        "paise": -125000
+       }
+      ],
+      "members": [
+       {
+        "member_id": 1,
+        "assets_paise": 875000,
+        "loans_paise": 2000000,
+        "net_paise": -1125000
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "H10",
+   "why": "Nobody holds anything yet.",
+   "parts": [
+    {
+     "key": "shares",
+     "tab_id": null,
+     "name": "Upstox shares",
+     "member_id": 1,
+     "state": "ok",
+     "rows": [],
+     "cash_paise": null,
+     "closed_today_paise": 0,
+     "closed_today_base_paise": 0,
+     "loans": []
+    },
+    {
+     "key": "cash",
+     "tab_id": null,
+     "name": "Cash at Upstox",
+     "member_id": 1,
+     "state": "ok",
+     "rows": [],
+     "cash_paise": 0,
+     "closed_today_paise": 0,
+     "closed_today_base_paise": 0,
+     "loans": []
+    }
+   ],
+   "asked": [
+    {
+     "member_id": null,
+     "expect": {
+      "assets_paise": 0,
+      "loans_paise": 0,
+      "net_paise": 0,
+      "unpriced": 0,
+      "today": {
+       "state": "none",
+       "paise": null,
+       "base_paise": 0,
+       "pct": null,
+       "counted": 0,
+       "unknown": 0,
+       "pending": 0
+      },
+      "sold_unknown": 0,
+      "missing": [],
+      "kinds": [],
+      "members": [
+       {
+        "member_id": 1,
+        "assets_paise": 0,
+        "loans_paise": 0,
+        "net_paise": 0
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "cash": [
+  {
+   "id": "C1",
+   "why": "Free 60,000; margin 45,000 of which 5,000 is a loss already made, so 40,000 is held; 2,000 of profit comes tomorrow and 500 from before. The pledge's 25,000 is not money.",
+   "funds": {
+    "available_paise": 8500000,
+    "groups": [
+     {
+      "key": "cash_available_to_trade",
+      "label": "cash_available_to_trade",
+      "total_paise": 6000000,
+      "lines": [
+       {
+        "key": "cash.opening_balance",
+        "label": "cash__opening_balance",
+        "paise": 10500000
+       },
+       {
+        "key": "margin_used.total",
+        "label": "margin_used__total",
+        "paise": 4500000
+       },
+       {
+        "key": "margin_used.loss.total",
+        "label": "margin_used__loss__total",
+        "paise": 500000
+       }
+      ]
+     },
+     {
+      "key": "pledge_available_to_trade",
+      "label": "pledge_available_to_trade",
+      "total_paise": 2500000,
+      "lines": [
+       {
+        "key": "margin_from_pledge.total",
+        "label": "margin_from_pledge__total",
+        "paise": 2500000
+       }
+      ]
+     },
+     {
+      "key": "cash_unavailable_to_trade",
+      "label": "cash_unavailable_to_trade",
+      "total_paise": null,
+      "lines": [
+       {
+        "key": "unsettled_profit.todays_profit",
+        "label": "unsettled_profit__todays_profit",
+        "paise": 200000
+       },
+       {
+        "key": "unsettled_profit.previous_days",
+        "label": "unsettled_profit__previous_days",
+        "paise": 50000
+       }
+      ]
+     }
+    ]
+   },
+   "expect": {
+    "free": 6000000,
+    "held": 4000000,
+    "unsettled": 250000,
+    "paise": 10250000
+   }
+  },
+  {
+   "id": "C2",
+   "why": "Upstox does not say what is held as margin: only the free cash counts, and held is not known, not 0.",
+   "funds": {
+    "available_paise": 100,
+    "groups": [
+     {
+      "key": "cash_available_to_trade",
+      "label": "cash_available_to_trade",
+      "total_paise": 100000,
+      "lines": []
+     }
+    ]
+   },
+   "expect": {
+    "free": 100000,
+    "held": null,
+    "unsettled": 0,
+    "paise": 100000
+   }
+  },
+  {
+   "id": "C3",
+   "why": "The margin is a loss and nothing else: no money is held behind it.",
+   "funds": {
+    "available_paise": 100,
+    "groups": [
+     {
+      "key": "cash_available_to_trade",
+      "label": "cash_available_to_trade",
+      "total_paise": 900000,
+      "lines": [
+       {
+        "key": "margin_used.total",
+        "label": "margin_used__total",
+        "paise": 100000
+       },
+       {
+        "key": "margin_used.loss.total",
+        "label": "margin_used__loss__total",
+        "paise": 100000
+       }
+      ]
+     }
+    ]
+   },
+   "expect": {
+    "free": 900000,
+    "held": 0,
+    "unsettled": 0,
+    "paise": 900000
+   }
+  },
+  {
+   "id": "C4",
+   "why": "Pledged shares alone, and no figure for the free cash: not known.",
+   "funds": {
+    "available_paise": 2500000,
+    "groups": [
+     {
+      "key": "cash_available_to_trade",
+      "label": "cash_available_to_trade",
+      "total_paise": null,
+      "lines": []
+     },
+     {
+      "key": "pledge_available_to_trade",
+      "label": "pledge_available_to_trade",
+      "total_paise": 2500000,
+      "lines": []
+     }
+    ]
+   },
+   "expect": null
+  },
+  {
+   "id": "C5",
+   "why": "The funds were not read.",
+   "funds": null,
+   "expect": null
+  }
+ ],
+ "lines": [
+  {
+   "id": "L1",
+   "why": "The line starts on the first day both have a figure. The 5th was not recorded: a gap, not a drop to the tab's 20; the 9th goes on.",
+   "days": [
+    20261102,
+    20261103,
+    20261104,
+    20261105,
+    20261106,
+    20261109
+   ],
+   "layers": [
+    [
+     [
+      20261103,
+      1000
+     ],
+     [
+      20261104,
+      1100
+     ],
+     [
+      20261105,
+      null
+     ],
+     [
+      20261106,
+      1200
+     ],
+     [
+      20261109,
+      1250
+     ]
+    ],
+    [
+     [
+      20261102,
+      2000
+     ],
+     [
+      20261103,
+      2000
+     ],
+     [
+      20261104,
+      2000
+     ],
+     [
+      20261105,
+      2000
+     ],
+     [
+      20261106,
+      2000
+     ],
+     [
+      20261109,
+      2000
+     ]
+    ]
+   ],
+   "loans": [],
+   "expect": [
+    [
+     20261103,
+     3000
+    ],
+    [
+     20261104,
+     3100
+    ],
+    [
+     20261105,
+     null
+    ],
+    [
+     20261106,
+     3200
+    ],
+    [
+     20261109,
+     3250
+    ]
+   ]
+  },
+  {
+   "id": "L2",
+   "why": "A loan of 500 taken on the 4th and paid down to 300 on the 8th, a Sunday; before the 4th nothing was owed. A layer that does not name a day has no figure for it.",
+   "days": [
+    20261102,
+    20261103,
+    20261104,
+    20261105,
+    20261106,
+    20261109
+   ],
+   "layers": [
+    [
+     [
+      20261102,
+      1000
+     ],
+     [
+      20261103,
+      1000
+     ],
+     [
+      20261104,
+      1000
+     ],
+     [
+      20261105,
+      1000
+     ],
+     [
+      20261109,
+      1000
+     ]
+    ]
+   ],
+   "loans": [
+    [
+     [
+      20261104,
+      500
+     ],
+     [
+      20261108,
+      300
+     ]
+    ]
+   ],
+   "expect": [
+    [
+     20261102,
+     1000
+    ],
+    [
+     20261103,
+     1000
+    ],
+    [
+     20261104,
+     500
+    ],
+    [
+     20261105,
+     500
+    ],
+    [
+     20261106,
+     null
+    ],
+    [
+     20261109,
+     700
+    ]
+   ]
+  },
+  {
+   "id": "L3",
+   "why": "No day has every figure: no line at all.",
+   "days": [
+    20261102,
+    20261103,
+    20261104,
+    20261105,
+    20261106,
+    20261109
+   ],
+   "layers": [
+    [],
+    [
+     [
+      20261102,
+      1
+     ],
+     [
+      20261103,
+      1
+     ],
+     [
+      20261104,
+      1
+     ],
+     [
+      20261105,
+      1
+     ],
+     [
+      20261106,
+      1
+     ],
+     [
+      20261109,
+      1
+     ]
+    ]
+   ],
+   "loans": [],
+   "expect": []
+  }
+ ],
+ "values": [
+  {
+   "id": "V1",
+   "why": "10 shares bought on the 3rd at a close of 100, 4 sold on the 5th, the rest on the 9th. The 4th has no close of its own: not known. After the last sale: nothing, known.",
+   "days": [
+    20261102,
+    20261103,
+    20261104,
+    20261105,
+    20261106,
+    20261109
+   ],
+   "changes": [
+    [
+     20261103,
+     1,
+     7,
+     10000000
+    ],
+    [
+     20261105,
+     1,
+     7,
+     -4000000
+    ],
+    [
+     20261109,
+     1,
+     7,
+     -6000000
+    ]
+   ],
+   "quotes": {
+    "7": {
+     "kind": "listed",
+     "prices": [
+      [
+       20261103,
+       1000000
+      ],
+      [
+       20261105,
+       1100000
+      ],
+      [
+       20261106,
+       1200000
+      ]
+     ]
+    }
+   },
+   "expect": [
+    [
+     20261102,
+     0
+    ],
+    [
+     20261103,
+     100000
+    ],
+    [
+     20261104,
+     null
+    ],
+    [
+     20261105,
+     66000
+    ],
+    [
+     20261106,
+     72000
+    ],
+    [
+     20261109,
+     0
+    ]
+   ]
+  },
+  {
+   "id": "V2",
+   "why": "Gold typed at 6,000 on 28 Oct and 6,100 on the 5th; the newest value holds. Moved from one account of the member to another on the 4th, it is still 2 units.",
+   "days": [
+    20261102,
+    20261103,
+    20261104,
+    20261105,
+    20261106,
+    20261109
+   ],
+   "changes": [
+    [
+     20261028,
+     1,
+     8,
+     2000000
+    ],
+    [
+     20261104,
+     1,
+     8,
+     -2000000
+    ],
+    [
+     20261104,
+     2,
+     8,
+     2000000
+    ]
+   ],
+   "quotes": {
+    "8": {
+     "kind": "manual",
+     "prices": [
+      [
+       20261028,
+       60000000
+      ],
+      [
+       20261105,
+       61000000
+      ]
+     ]
+    }
+   },
+   "expect": [
+    [
+     20261102,
+     1200000
+    ],
+    [
+     20261103,
+     1200000
+    ],
+    [
+     20261104,
+     1200000
+    ],
+    [
+     20261105,
+     1220000
+    ],
+    [
+     20261106,
+     1220000
+    ],
+    [
+     20261109,
+     1220000
+    ]
+   ]
+  }
+ ]
+}

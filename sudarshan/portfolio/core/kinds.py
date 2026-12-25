@@ -540,6 +540,9 @@ OPS = (
     OpSpec("upstox_performance", "GET", "/upstox/performance", "upstox"),
     # M7.15 N8.1: the class and sector of one holding, the owner's own data; never a family op.
     OpSpec("upstox_classify", "PUT", "/upstox/classes", "write"),
+    # M7.41: the household's net worth now, and at the newest full close; never a family op.
+    OpSpec("networth", "GET", "/networth", "upstox", query=(("max_age", "int"),)),
+    OpSpec("networth_close", "GET", "/networth/close", "read"),
     OpSpec("report_years", "GET", "/reports/years", "upstox"),
     OpSpec(
         "report_trades",

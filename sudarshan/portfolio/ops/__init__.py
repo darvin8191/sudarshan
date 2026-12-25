@@ -65,6 +65,7 @@ from . import (
     import_ops,  # noqa: E402,F401  (M7.22: import_preview, import_commit, import_discard, export_csv)
     journal_ops,  # noqa: E402,F401  (PJ: the journal purpose's account reads)
     mf_ops,  # noqa: E402,F401  (M7.24: mf_search)
+    networth_ops,  # noqa: E402,F401  (M7.41: networth, networth_close)
     risk_ops,  # noqa: E402,F401  (P7 lane R: M7.32; registers with R4)
     share_ops,  # noqa: E402,F401  (M7.37: shares, member privacy, shares_for_viewer)
     split_ops,  # noqa: E402,F401  (M10.2: the market alerts' splits and bonuses)

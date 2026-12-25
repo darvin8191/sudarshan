@@ -48,7 +48,7 @@ export function Loans({
         return (
           <li key={loan.asset_id} className="flex items-center gap-3 py-1.5">
             <div className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate text-[0.9375rem] font-semibold">{loan.name}</span>
+              <span className="text-[0.9375rem] font-semibold break-words">{loan.name}</span>
               <span
                 className={cn(
                   'inline-flex items-center gap-1 text-xs',
