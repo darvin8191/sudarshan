@@ -7,8 +7,8 @@
 import { Info } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Input } from '@/components/ui/input'
-import type { Form } from './AlertForm'
 import { BOX, Choices, Field, marksOf } from './fields'
+import type { Form } from './form'
 import {
   DAY_WORDS,
   floorOf,

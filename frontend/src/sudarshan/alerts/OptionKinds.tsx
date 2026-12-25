@@ -8,7 +8,6 @@ import { Info } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { PriceOp } from '@/api/marketAlerts'
 import { Input } from '@/components/ui/input'
-import type { Form } from './AlertForm'
 import { BOX, Choices, Field, SELECT } from './fields'
 import {
   BUILD_UP_MEANS,
@@ -19,6 +18,7 @@ import {
   OI_BASE_WORDS,
   snap,
 } from './figures'
+import type { Form } from './form'
 import { OP_WORDS } from './words'
 
 const OPS = Object.entries(OP_WORDS).map(([value, label]) => ({ value: value as PriceOp, label }))
