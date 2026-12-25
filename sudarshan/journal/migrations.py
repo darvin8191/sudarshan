@@ -651,10 +651,42 @@ def _v11(conn: Connection) -> None:
         conn.exec_driver_sql(sql)
 
 
+#: Step 12 (v0.26.0 review, rv-money 1 and 5): the instruments to pair again once after this
+#: upgrade (``book.replay_due`` does it at the day's next job and takes each row away). Step 9
+#: could only say what a running trade opened before the journal held at least (one part sold and
+#: bought back held more), and an ``expired`` trade of an older release has no closing instant.
+#: The replay writes both as the fills make them, before either is settled at an expiry.
+V12 = (
+    """CREATE TABLE IF NOT EXISTS replay_due (
+        principal TEXT NOT NULL,
+        mode TEXT NOT NULL,
+        exchange TEXT NOT NULL,
+        symbol TEXT NOT NULL,
+        product_class TEXT NOT NULL,
+        from_ms INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (principal, mode, exchange, symbol, product_class)
+    )""",
+    """INSERT OR REPLACE INTO replay_due
+        SELECT principal, mode, exchange, symbol, product_class, MIN(opened_ms),
+               CAST(strftime('%s', 'now') AS INTEGER) * 1000,
+               CAST(strftime('%s', 'now') AS INTEGER) * 1000
+        FROM round_trip
+        WHERE closed_ms IS NULL AND status IN ('unmatched', 'expired')
+        GROUP BY principal, mode, exchange, symbol, product_class""",
+)
+
+
+def _v12(conn: Connection) -> None:
+    for sql in V12:
+        conn.exec_driver_sql(sql)
+
+
 Step = tuple[int, Callable[[Connection], None]]
 STEPS: tuple[Step, ...] = (
     (1, _v1), (2, _v2), (3, _v3), (4, _v4), (5, _v5), (6, _v6), (7, _v7), (8, _v8), (9, _v9),
-    (10, _v10), (11, _v11),
+    (10, _v10), (11, _v11), (12, _v12),
 )  # fmt: skip
 LATEST = STEPS[-1][0]
 

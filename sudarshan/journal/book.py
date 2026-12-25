@@ -570,6 +570,33 @@ async def replay(service: Any, mode: str, days: Iterable[int]) -> dict[str, int]
     return counts
 
 
+async def replay_due(service: Any, now: int) -> int:
+    """Pair again, once, the instruments an upgrade left for it (migrations step 12): a trade
+    opened before the journal then holds exactly what its fills say (part sold and bought back,
+    step 9 knew only the least it held), and a trade an older release marked expired has the
+    instant its contract stopped trading. Under each mode's capture lock, as every pairing is.
+    Returns how many instruments; a key stays due until its replay is written."""
+    from .capture import capture_for
+
+    store, done = service.store, 0
+    for mode in kinds.MODES:
+        if not await _thread(lambda mode=mode: store.read(OWNER, lambda tx: tx.replays_due(mode))):
+            continue
+        facts = await gather_facts(service, mode, [])
+
+        def write(tx, mode=mode, facts=facts):
+            keys = tx.replays_due(mode)
+            replay_tx(tx, mode, [], now, facts, keys=keys)
+            tx.replays_done(mode, keys)
+            return len(keys)
+
+        async with capture_for(service).locks[mode]:
+            done += await _thread(lambda write=write: store.write(OWNER, write))
+    if done:
+        log.info("%d instruments paired again after the upgrade", done)
+    return done
+
+
 async def expire_open(service: Any, now: int) -> int:
     """The day's jobs' part (review B1): every trade still holding a contract that can no longer
     trade (its own expiry day has passed, or it is today and its derivatives closed at 15:30)

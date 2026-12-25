@@ -85,7 +85,7 @@ async def test_the_settings_start_at_the_owners_defaults_and_are_changed_by_vers
     )  # fmt: skip
     assert more["data"] == {
         "risk_free_bp": 700, "max_holding_pct": "12.5000", "max_sector_pct": "40.0000",
-        "monthly_expenses_paise": 4_000_000, "months_target": 9, "version": 5,
+        "monthly_expenses_paise": 4_000_000, "months_target": 9, "upstox_same_tabs": [], "version": 5,
     }  # fmt: skip
     unset = await rig.call(
         "settings_set", version=5, values={"monthly_expenses_paise": None, "risk_free_bp": 650}

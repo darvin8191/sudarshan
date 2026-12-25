@@ -129,6 +129,9 @@ class Context:
     keys: Mapping[str, int] = field(default_factory=dict)
     names: Names = field(default_factory=Names)
     decimals: Mapping[int, int] = field(default_factory=dict)
+    #: The owner's word on a file whose dates do not say whether the day or the month comes
+    #: first (``kinds.IMPORT_DATE_ORDERS``); None while he has not been asked.
+    date_order: str | None = None
     _named: dict = field(init=False, repr=False, compare=False)
 
     def __post_init__(self):

@@ -174,6 +174,17 @@ async def test_an_expired_contract_waits_for_the_settlement_the_owner_confirms(r
         bad = clean(await rig.call("fo_settle", id=contract["id"], version=1, price_u=price))
         assert bad["code"] == "bad_request" and said in bad["message"], price
     assert clean(await rig.call("fo_settle", id=contract["id"], version=1))["code"] == "bad_request"
+    # Review rv-money 4: the index's own level typed for the worth of the 24,000 call (it was
+    # kept, and the buyer of one lot had gained 15.5 lakh). Half the strike is the last accepted.
+    for level in (24_150 * P, 12_000 * P + 1):
+        far = clean(await rig.call("fo_settle", id=contract["id"], version=1, price_u=level))
+        assert far["code"] == "bad_request", level
+    assert far["message"] == (
+        "12,000.0001 is more than half of this option's strike of 24,000, which looks like the "
+        "price of the index or share. Enter what one unit of NIFTY 29 Oct 2026 24,000 CE itself "
+        "was worth at expiry: for a call, how far the index or share settled above 24,000; for "
+        "a put, how far below; 0 if it expired worthless."
+    )
     kept = (await rig.call("fo_settle", id=contract["id"], version=1, price_u=0))["data"]
     assert kept["settle_price_u"] == 0 and kept["settled_at"] == rig.now and kept["version"] == 2
     # Worthless: the buyer lost 65 x 120, and in the other tab the seller kept 65 x 100.
@@ -186,6 +197,8 @@ async def test_an_expired_contract_waits_for_the_settlement_the_owner_confirms(r
     back = (await rig.call("fo_settle", id=contract["id"], version=2, price_u=None))["data"]
     assert back["settle_price_u"] is None and back["settled_at"] is None
     assert (await book_of(rig))["to_settle"] == 1
+    half = await rig.call("fo_settle", id=contract["id"], version=3, price_u=12_000 * P)
+    assert half["data"]["settle_price_u"] == 12_000 * P  # the index half as far again above
 
 
 @scenario_of

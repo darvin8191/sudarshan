@@ -74,7 +74,16 @@ WORDS = {
     "settle_price": "Enter the settlement price of one unit: 0 for an option that expired "
     "worthless.",
     "settle_zero_future": "A future settles at the price of its index or share, never at 0.",
+    "settle_far": "{price} is more than half of this option's strike of {strike}, which looks "
+    "like the price of the index or share. Enter what one unit of {name} itself was worth at "
+    "expiry: for a call, how far the index or share settled above {strike}; for a put, how far "
+    "below; 0 if it expired worthless.",
 }
+#: An option's worth at expiry above this part of its strike is refused as a slip (v0.26.0
+#: review, rv-money 4): the owner typed the index's or the share's own level, which lies near the
+#: strike. A true worth that large needs the underlying half as far again above a call's strike,
+#: or at half a put's.
+SETTLE_FAR = (1, 2)
 
 
 # ---- a contract ------------------------------------------------------------------------------
@@ -259,6 +268,15 @@ def settle(tx: Tx, contract_id: int, version: int, price_u: Any, now: int) -> di
         raise Invalid(WORDS["settle_price"])
     if price_u == 0 and contract["option_type"] == FUT:
         raise Invalid(WORDS["settle_zero_future"])
+    strike = contract["strike_u"]
+    if contract["option_type"] != FUT and strike and price_u * SETTLE_FAR[1] > strike * SETTLE_FAR[0]:
+        raise Invalid(
+            WORDS["settle_far"].format(
+                price=strike_text(price_u, grouped=True),
+                strike=strike_text(strike, grouped=True),
+                name=name_of(contract),
+            )
+        )
     return tx.change("fo_contract", contract_id, version,
                      {"settle_price_u": price_u, "settled_at": now}, now)  # fmt: skip
 

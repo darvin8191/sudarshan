@@ -301,8 +301,8 @@ def _upload() -> dict:
         except UnicodeDecodeError:
             raise _Unreadable(WORDS["not_text"]) from None
     for name, value in request.form.items():
-        if name in ("format", "account_id", "version"):
-            fields[name] = _int(value) if name != "format" else _text(value)
+        if name in ("format", "account_id", "version", "date_order"):
+            fields[name] = _int(value) if name in ("account_id", "version") else _text(value)
     return fields
 
 
