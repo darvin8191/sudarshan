@@ -109,7 +109,7 @@ describe('the operand sheet offers what the service can read', () => {
   it('moves an indicator that cannot read the screen candles to one it can', () => {
     expect(timeframesOf({ kind: 'ind', id: 'pivot' })).toEqual(['D'])
     expect(starting({ kind: 'ind', id: 'pivot' }, 15)).toMatchObject({ tf: 'D' })
-    expect(timeframesOf({ kind: 'ind', id: 'orb_high' })).toEqual([1, 3, 5, 15, 30, 60])
+    expect(timeframesOf({ kind: 'ind', id: 'orb_high' })).toEqual([1, 2, 3, 5, 10, 15, 20, 30, 60])
   })
 
   it('knows what an operand is, which tab it is on and whether it reads candles', () => {
