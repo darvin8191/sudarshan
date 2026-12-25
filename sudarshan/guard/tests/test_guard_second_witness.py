@@ -109,6 +109,35 @@ def test_what_goes_never_passes_what_a_list_shows_is_held(the_gate, book, now, c
     assert case["sent"] <= abs(shown) + filled
 
 
+# -- one order filled in several trades (review of v0.26.0, finding 1) ------------------------------
+
+
+@pytest.mark.parametrize("state", REFUSING)
+def test_a_sale_in_two_trades_leaves_nothing_to_sell(the_gate, risk_store, book, now, state):
+    """Long 100 still listed, sold by one order as 60 and 40, the order list unread. Each trade
+    was read as an order, one row an order id was kept, and 40 read as held: SELL 40 went and
+    opened a short while new risk was refused."""
+    REFUSING[state](the_gate, risk_store)
+    _lay_out(book, BY_ID["A16"])
+    upstox = broker()
+    for quantity in (40, 60, 100):
+        said = refused_message(upstox.place(order("SELL", quantity), "token"))
+        assert "SUDARSHAN could not tell whether it is an exit" not in said  # it is known: flat
+    assert upstox.reached == []
+
+
+@pytest.mark.parametrize("state", REFUSING)
+def test_a_buy_in_three_trades_is_exited_whole(the_gate, risk_store, book, now, state):
+    """75 bought as three trades of 25, not listed yet, the order list unread: 25 went and 50
+    were refused as opening a position."""
+    REFUSING[state](the_gate, risk_store)
+    _lay_out(book, BY_ID["B16"])
+    upstox = broker()
+    _res, body, ref = upstox.place(order("SELL", 75), "token")
+    assert ref == "OID0" and [data["quantity"] for _what, data in upstox.reached] == ["75"]
+    assert "risk_note" not in body
+
+
 # -- what a refusal says ---------------------------------------------------------------------------
 
 

@@ -109,12 +109,88 @@ def test_a_short_that_does_not_add_up_counts_for_what_surely_remains():
 
 def test_an_order_with_a_fill_keeps_the_larger_of_the_two_figures():
     order = {"order_id": "1", "instrument_token": "T", "status": "open", "filled_quantity": 30}
-    trades = [{"order_id": "1", "instrument_token": "T", "quantity": 20}]
+    trades = [{"order_id": "1", "trade_id": "a", "instrument_token": "T", "quantity": 20}]
     assert witness.with_trades([order], trades, "T")[0]["filled_quantity"] == 30
-    trades.append({"order_id": "1", "instrument_token": "T", "quantity": 25})
+    trades.append({"order_id": "1", "trade_id": "b", "instrument_token": "T", "quantity": 25})
     assert witness.with_trades([order], trades, "T")[0]["filled_quantity"] == 45
+    # a second trade with no trade id may be the first listed twice: the order's own figure stands
+    trades[1] = {"order_id": "1", "instrument_token": "T", "quantity": 25}
+    assert witness.with_trades([order], trades, "T")[0]["filled_quantity"] == 30
+    unfilled = {**order, "filled_quantity": None}
+    assert witness.with_trades([unfilled], trades, "T") == [unfilled]  # and stays untold
     other = {**order, "instrument_token": "U"}
     assert witness.with_trades([other], trades, "T") == [other]  # another instrument's, untouched
+
+
+# -- one order, several trades (review of v0.26.0, finding 1) -------------------------------------
+
+
+def _trade(order_id, trade_id, side, quantity, product="I", token="T"):
+    return {"order_id": order_id, "trade_id": trade_id, "instrument_token": token,
+            "product": product, "transaction_type": side, "quantity": quantity,
+            "exchange_timestamp": "2026-10-27 10:41:30"}  # fmt: skip
+
+
+def _long(quantity):
+    return {"instrument_token": "T", "product": "I", "quantity": quantity,
+            "day_buy_quantity": quantity, "day_sell_quantity": 0}  # fmt: skip
+
+
+def test_an_order_s_trades_are_added_up_into_one_row():
+    """A row a trade kept only the larger trade of an order (``fills.each_once``): a sale of
+    100 as 60 and 40 read as 40 still held, and a buy of 75 in three trades as 25."""
+    sold = [_trade("B", "t0", "BUY", 100), _trade("X", "t1", "SELL", 60),
+            _trade("X", "t2", "SELL", 40)]  # fmt: skip
+    told = witness.as_orders(sold)
+    assert [(row["order_id"], row["filled_quantity"]) for row in told] == [("B", 100), ("X", 100)]
+    seen = witness.second_look([_long(100)], None, sold, "T", "I", rules.SELL, NOW)
+    assert seen == witness.Reading(0)
+    bought = [_trade("B", f"t{n}", "BUY", 25) for n in range(3)]
+    assert witness.second_look([], None, bought, "T", "I", rules.SELL, NOW) == witness.Reading(75)
+
+
+@pytest.mark.parametrize(
+    "second",
+    [
+        _trade("X", "t2", "SELL", None),  # no quantity
+        _trade("X", "t2", "SELL", "many"),
+        _trade("X", "", "SELL", 40),  # no trade id: it may be t1 listed again
+        _trade("X", "t2", "BUY", 40),  # one order on two sides
+        _trade("X", "t2", "SELL", 40, product="D"),  # and in two products
+    ],
+)
+def test_trades_of_one_order_that_cannot_be_added_up_leave_its_fill_untold(second):
+    """Never the part that can be read: a row then counts for what surely remains, and a
+    position no row shows is not known."""
+    trades = [_trade("B", "t0", "BUY", 100), _trade("X", "t1", "SELL", 60), second]
+    told = witness.as_orders(trades)
+    assert [row["filled_quantity"] for row in told][1:] in ([None], [None, None])
+    listed = witness.second_look([_long(100)], None, trades, "T", "I", rules.SELL, NOW)
+    assert listed.doubt == witness.NOT_SIZED and 0 <= listed.position <= 40
+    unlisted = witness.second_look([], None, trades, "T", "I", rules.SELL, NOW)
+    assert unlisted == witness.Reading(0, witness.NOT_SIZED)
+
+
+def test_trades_with_no_order_id_are_orders_of_their_own():
+    trades = [
+        _trade("", "t0", "BUY", 25),
+        _trade("", "t1", "BUY", 25),
+        _trade(None, "t2", "BUY", 15),
+    ]
+    assert [row["filled_quantity"] for row in witness.as_orders(trades)] == [25, 25, 15]
+    assert witness.second_look([], None, trades, "T", "I", rules.SELL, NOW) == witness.Reading(65)
+
+
+def test_what_was_closed_lately_is_still_each_trade_s_own_time():
+    """A12's rule with the order list unread: of one order's two sales the row has taken in the
+    one of 20 minutes ago, and the one of a moment ago may not show yet."""
+    row = {"instrument_token": "T", "product": "D", "quantity": 90, "day_buy_quantity": 130,
+           "day_sell_quantity": 40}  # fmt: skip
+    trades = [_trade("B", "t0", "BUY", 130), _trade("X", "t1", "SELL", 40, product="D"),
+              _trade("X", "t2", "SELL", 25, product="D")]  # fmt: skip
+    trades[1]["exchange_timestamp"] = "2026-10-27 10:22:00"
+    seen = witness.second_look([row], None, trades, "T", "D", rules.SELL, NOW)
+    assert seen == witness.Reading(65, witness.NOT_SIZED)
 
 
 def test_a_trade_on_an_order_the_list_does_not_carry_is_never_added():

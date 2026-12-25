@@ -103,7 +103,8 @@ def test_the_order_size_of_each(sized):  # noqa: F811
          live_max_qty_cash=50)  # fmt: skip
     said = refused_message(upstox.place(order("BUY", 130, symbol=PE), "token"))
     assert said.startswith("This order is 2 lots of NIFTY 25900 PE; your limit is 1 lot per F&O")
-    assert upstox.place(order("BUY", 65, symbol=PE), "token")[2] == "OID0"
+    assert upstox.place(order("BUY", 65, symbol=PE), "token")[2] == "OID1"  # the second to go
+    assert [data["quantity"] for _what, data in upstox.reached] == ["195", "65"]
 
 
 def test_the_price_band_of_each(sized):  # noqa: F811
