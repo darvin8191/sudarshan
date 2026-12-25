@@ -57,6 +57,19 @@ order to a position size of 0 that finds the position flat is a late or repeated
 order to a size other than 0 claims the position the same way when, as the positions row says,
 it reduces or crosses the position; one that only adds is never refused.
 
+A position being converted to another product (``sudarshan/books/convert.py``, v0.26.0) is busy
+too, from before the read the conversion is sized from: its row is about to move to another
+product with no order behind it, and an exit sized from the old row would open a position there.
+It stays busy, in the product it had and in the one it was converted to, after a conversion
+that may have gone until a look at the books finds that Upstox's positions rows and what
+``sudarshan.books.fills`` works out from them and the order book say the same (v0.27.0 review 3):
+a row that shows no day's figure after a conversion is counted twice by that correction, and an
+exit sized on it would sell what is not there. The look is the conversion's own
+(``convert._matched``), made when the next exit, order or conversion of the position asks, at
+most once in ``CONVERSION_CHECK_EVERY_S``, outside the lock; one whose answer is not known is not
+looked at before ``CONVERSION_SHOWS_WITHIN_S``, and none is kept past
+``EXIT_HOLD_KEPT_AT_MOST_S``. One the positions show, with the figures adding up, ends at once.
+
 The sandbox's book shows each exit the moment it is placed, so nothing is noted
 there; the app's Exit still claims its position in the sandbox's book while it
 is placed.
@@ -74,7 +87,7 @@ from __future__ import annotations
 
 import re
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
@@ -104,6 +117,14 @@ EXIT_HOLD_KEPT_AT_MOST_S = 16 * 3600.0
 #: A single exit reads the order book with the gate's limit (sudarshan/guard/readers.READ_LIMIT_S),
 #: cut off there and never retried.
 EXIT_ORDERS_READ_S = 4.0
+
+#: How long, at most, no exit is sent for a position whose conversion to another product Upstox's
+#: positions do not show yet (they can show a fill a minute late, and nothing says a conversion is
+#: quicker).
+CONVERSION_SHOWS_WITHIN_S = 60.0
+#: A position held for a conversion whose figures do not add up is looked at again no more often
+#: than this, however often an exit of it is tried (a strategy tries on every tick).
+CONVERSION_CHECK_EVERY_S = 5.0
 
 #: Order statuses that end a hold: Upstox's order is done, whatever filled.
 FINAL_STATUSES = frozenset({"complete", "rejected", "cancelled"})
@@ -178,6 +199,51 @@ def on_its_way(position: Position, at: float, order: bool = False) -> str:
         f"An exit for {trader_name(position)} is already on its way (sent {clock(at)}). Check "
         "Orders, and exit it again only if it is still open."
     )
+
+
+def being_converted(position: Position, at: float, order: bool = False) -> str:
+    """Why nothing was sent for a position that is being converted to another product since
+    ``at``, or was and Upstox's positions do not show it yet. ``order``: see ``on_its_way``."""
+    what = "this order was not sent" if order else "no exit was sent"
+    then = (
+        "send it again if the position still needs it"
+        if order
+        else "exit it in the product it shows"
+    )
+    return (
+        f"{trader_name(position)} was being converted from {position[2]} at {clock(at)}, and "
+        f"Upstox's positions do not show it yet, so {what}. Look at Positions in a minute, then "
+        f"{then}."
+    )
+
+
+def conversion_not_matched(position: Position, at: float, order: bool = False) -> str:
+    """Why nothing was sent for a position converted at ``at`` whose rows at Upstox and today's
+    orders do not add up: its size cannot be trusted. ``order``: see ``on_its_way``."""
+    what = "this order was not sent" if order else "no exit was sent"
+    then = "place it in the Upstox app" if order else "exit it in the Upstox app"
+    return (
+        f"{trader_name(position)} was converted to another product at {clock(at)}, and Upstox's "
+        f"positions and today's orders do not add up for it yet, so {what}. Try again in a "
+        f"minute; if it still says this, {then}."
+    )
+
+
+@dataclass(eq=False)
+class Conversion:
+    """One conversion that holds its position, in the product it had and the one it took."""
+
+    began: float  # epoch seconds, for the words
+    started: float  # monotonic
+    #: None while it is being sent. After that: when a note with no ``check`` ends, or the
+    #: earliest moment its ``check`` is asked.
+    until: float | None = None
+    #: Says whether the positions rows and the corrected figures agree now: True ends the hold,
+    #: False keeps it, None (the books did not answer) keeps it as it was.
+    check: Callable[[], bool | None] | None = None
+    asked: float = float("-inf")  # when ``check`` last answered, monotonic
+    checking: bool = False
+    unmatched: bool = False  # a look found the figures not adding up
 
 
 def first_exit_unconfirmed(position: Position, at: float, order: bool = False) -> str:
@@ -541,6 +607,13 @@ def order_working(position: Position, orders: list[WorkingOrder], held: int) -> 
     return f"{trader_name(position)} has {said} {working}. Cancel {them} in Orders, then exit."
 
 
+def _conversion_said(position: Position, found: Conversion, order: bool = False) -> str:
+    """The sentence for a position its conversion holds."""
+    if found.unmatched:
+        return conversion_not_matched(position, found.began, order)
+    return being_converted(position, found.began, order)
+
+
 class ExitsInFlight:
     """The exits this process is placing and has placed just now, by book."""
 
@@ -551,6 +624,9 @@ class ExitsInFlight:
         self._every: set[str] = set()
         # Per book, the exits Upstox answered (or may have answered), until their orders end.
         self._placed: dict[str, dict[Position, Hold]] = {}
+        # (book, *position) -> its conversion, while that holds it; a conversion that may have
+        # gone holds the position in both products with one record.
+        self._converting: dict[tuple[str, str, str, str], Conversion] = {}
 
     def _since(self, book: str, position: Position, now: float) -> float | None:
         """When the position's latest exit began, or its latest exit with no order id was noted,
@@ -564,6 +640,150 @@ class ExitsInFlight:
         if noted is not None and not noted.order_ids and not noted.side:
             times.append(noted.at)
         return max(times) if times else None
+
+    def conversion_settled(self, book: str, position: Position) -> None:
+        """The conversion was refused, or the positions show it and the figures add up: exits of
+        ``position`` may go once ``converting`` ends, and those of the other product now."""
+        key = (book, *position)
+        with self._lock:
+            found = self._converting.get(key)
+            if found is not None:
+                found.until = found.check = None
+                found.unmatched = False
+                self._converting = {
+                    each: other
+                    for each, other in self._converting.items()
+                    if other is not found or each == key
+                }
+
+    def _moving(self, book: str, position: Position, now: float) -> Conversion | None:
+        """The conversion that still holds ``position``, if one does; under the lock."""
+        found = self._converting.get((book, *position))
+        if found is None or found.until is None:
+            return found
+        over = (
+            now >= found.until
+            if found.check is None
+            else now - found.started > EXIT_HOLD_KEPT_AT_MOST_S
+        )
+        if over:
+            del self._converting[(book, *position)]
+            return None
+        return found
+
+    def _look_again(self, book: str, position: Position | None = None) -> None:
+        """Ask the conversions that hold ``position`` (or any position of ``book``) whether their
+        figures add up now, and let go of those that do. The look reads Upstox, so it is made
+        outside the lock, by one caller at a time, at most once in ``CONVERSION_CHECK_EVERY_S``:
+        everyone else is answered from what is known. With no conversion noted, which is
+        nearly always, it takes no lock and does nothing: the claim's own hold is the first."""
+        if not self._converting:  # one read of a dict's size: nothing to look at
+            return
+        now = time.monotonic()
+        due: list[Conversion] = []
+        with self._lock:
+            for (claimed_in, *where), found in self._converting.items():
+                if claimed_in != book or (position is not None and tuple(where) != position):
+                    continue
+                if (
+                    found.check is None
+                    or found.until is None
+                    or now < found.until
+                    or found.checking
+                    or now - found.asked < CONVERSION_CHECK_EVERY_S
+                    or any(found is each for each in due)
+                ):
+                    continue
+                found.checking = True
+                due.append(found)
+        for found in due:
+            agreed = None
+            try:
+                agreed = found.check()
+            except Exception:
+                logger.exception("A converted position's figures could not be looked at again")
+            finally:
+                with self._lock:
+                    found.checking = False
+                    found.asked = time.monotonic()
+                    if agreed:
+                        self._converting = {
+                            each: other
+                            for each, other in self._converting.items()
+                            if other is not found
+                        }
+                    elif agreed is False:
+                        found.unmatched = True
+
+    @contextmanager
+    def converting(self, book: str, position: Position) -> Iterator[str | None]:
+        """Claim ``position`` while it is converted to another product: no exit of it starts.
+
+        The claim is let go when the block ends, unless ``conversion_unseen`` was called in it
+        and ``conversion_settled`` was not after it.
+
+        Yields:
+            None while the claim is held; otherwise the sentence saying why nothing may be
+            converted now (an exit of it, an Exit all or another conversion holds it).
+        """
+        key = (book, *position)
+        self._look_again(book, position)
+        now = time.monotonic()
+        since = moving = None
+        with self._lock:
+            # Notes that are over go here, so none outlives its use.
+            for each in [each for each in self._converting if each[0] == book]:
+                self._moving(book, each[1:], now)
+            busy = EXIT_ALL_BEING_PLACED if book in self._every else None
+            if busy is None:
+                since = self._since(book, position, now)
+                moving = self._moving(book, position, now)
+                if since is None and moving is None:
+                    self._converting[key] = Conversion(time.time(), now)
+        if since is not None:  # words built outside the lock
+            busy = on_its_way(position, since)
+        elif moving is not None:
+            busy = _conversion_said(position, moving)
+        try:
+            yield busy
+        finally:
+            if busy is None:
+                with self._lock:
+                    found = self._converting.get(key)
+                    if found is not None and found.until is None:
+                        del self._converting[key]
+
+    def conversion_unseen(
+        self,
+        book: str,
+        position: Position,
+        check: Callable[[], bool | None] | None = None,
+        also: Position | None = None,
+        wait: float = CONVERSION_SHOWS_WITHIN_S,
+        unmatched: bool = False,
+        looked: bool = False,
+    ) -> None:
+        """The conversion may have gone: no exit of ``position``, nor of ``also`` (the same
+        contract in the product it was converted to), until ``check`` says the positions rows and
+        the corrected figures agree. Called inside ``converting``.
+
+        Args:
+            check: The look (``Conversion.check``), first asked ``wait`` seconds from now. None:
+                the note simply ends after ``wait``, as before v0.27.0.
+            also: The position in the other product, held by the same record.
+            wait: How long before the first look.
+            unmatched: A look has already found the figures not adding up.
+            looked: The books were looked at a moment ago: the next look waits its turn.
+        """
+        key = (book, *position)
+        now = time.monotonic()
+        with self._lock:
+            found = self._converting.get(key) or Conversion(time.time(), now)
+            found.until, found.check, found.unmatched = now + wait, check, unmatched
+            found.asked = now if looked else float("-inf")
+            self._converting[key] = found
+            if also is not None:
+                self._converting[(book, *also)] = found
 
     @contextmanager
     def one(self, book: str, position: Position, order: bool = False) -> Iterator[str | None]:
@@ -581,15 +801,21 @@ class ExitsInFlight:
             position is busy.
         """
         key = (book, *position)
+        moving = None
+        self._look_again(book, position)
         with self._lock:
             if book in self._every:
                 busy, since = EXIT_ALL_BEING_PLACED, None
             else:
-                busy, since = None, self._since(book, position, time.monotonic())
-                if since is None:
+                now = time.monotonic()
+                busy, since = None, self._since(book, position, now)
+                moving = self._moving(book, position, now)
+                if since is None and moving is None:
                     self._positions[key] = time.time()
         if since is not None:
             busy = on_its_way(position, since, order)  # words built outside the lock
+        elif moving is not None:
+            busy = _conversion_said(position, moving, order)
         try:
             yield busy
         finally:
@@ -620,15 +846,21 @@ class ExitsInFlight:
 
     def why_busy(self, book: str, position: Position) -> str | None:
         """Why an exit for ``position`` would be refused right now, without claiming anything."""
+        self._look_again(book, position)
         with self._lock:
             if book in self._every:
                 return EXIT_ALL_BEING_PLACED
-            since = self._since(book, position, time.monotonic())
+            now = time.monotonic()
+            since = self._since(book, position, now)
+            moving = self._moving(book, position, now)
+        if since is None and moving is not None:
+            return _conversion_said(position, moving)
         return None if since is None else on_its_way(position, since)
 
     def busy(self, book: str) -> dict[Position, str]:
         """Every position busy in ``book`` now for a reason no order book can settle, each with
         the sentence that says why (an exit being placed, or noted with no order id)."""
+        self._look_again(book)
         now = time.monotonic()
         with self._lock:
             self._forget_old(book, now)
@@ -641,7 +873,17 @@ class ExitsInFlight:
                 if claimed_in == book:
                     key = tuple(position)
                     since[key] = max(began, since.get(key, began))
-        return {position: on_its_way(position, at) for position, at in since.items()}
+            moving = {
+                tuple(position): self._moving(book, tuple(position), now)
+                for claimed_in, *position in list(self._converting)
+                if claimed_in == book
+            }
+        said = {
+            position: _conversion_said(position, found)
+            for position, found in moving.items()
+            if found is not None
+        }
+        return said | {position: on_its_way(position, at) for position, at in since.items()}
 
     def placed(
         self, book: str, position: Position, order_ids: tuple[str, ...] = (), side: str = ""
@@ -750,6 +992,21 @@ class ExitsInFlight:
                 del recent[position]
                 if not recent:
                     del self._placed[book]
+
+    def exit_begun(
+        self, book: str, position: Position, since: float, own: Collection[str] = ()
+    ) -> bool:
+        """Whether an exit of ``position``, or an Exit all, is being placed in ``book`` now, or one
+        of ``position`` was placed at ``since`` (epoch seconds) or later. For a set of legs that
+        sells against what it has just bought (``sudarshan/books/legs.py``); ``own`` are the
+        set's own orders, whose holds are not exits of what it bought."""
+        with self._lock:
+            if book in self._every or (book, *position) in self._positions:
+                return True
+            hold = self._placed.get(book, {}).get(position)
+            if hold is None or hold.at < since:
+                return False
+            return not (hold.order_ids and set(hold.order_ids) <= set(own))
 
     def placed_lately(self, book: str) -> set[Position]:
         """The positions with a note or a hold of an exit in ``book``."""

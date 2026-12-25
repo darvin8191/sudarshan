@@ -78,6 +78,9 @@ SIGNALS_PUSH_INFO = b"sudarshan/signals/push/v1"
 #: Seals the TRINETRA view's changes for the alerts' signals desk (sudarshan-signals to
 #: sudarshan-alerts): their own purpose, so the alerts API opens no other op under it.
 ALERTS_SIGNALS_INFO = b"sudarshan/alerts/signals/v1"
+#: Seals the alerts' question about an order left working when its position closed (N10.4:
+#: sudarshan-alerts to OpenAlgo's sudarshan/books route, which may cancel it).
+BOOKS_LEFTOVER_INFO = b"sudarshan/books/leftover/v1"
 #: Every purpose: a key derived for one never opens another's seal (a test holds them apart).
 PURPOSES = (
     VAULT_INFO,
@@ -104,6 +107,7 @@ PURPOSES = (
     SIGNALS_JOURNAL_INFO,
     SIGNALS_PUSH_INFO,
     ALERTS_SIGNALS_INFO,
+    BOOKS_LEFTOVER_INFO,
 )
 _FINGERPRINT_LABEL = b"sudarshan/vault/key-fingerprint/v1"
 
