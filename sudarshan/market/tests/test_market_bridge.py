@@ -125,6 +125,7 @@ def world(monkeypatch, users):
     monkeypatch.setattr(flows.days, "due_day", lambda now: due_day(now, end_of))
     monkeypatch.setattr(flows, "_held", LockedTTLCache(32, 1e9))
     monkeypatch.setattr(flows, "_asked", LockedTTLCache(64, 1e9))
+    monkeypatch.setattr(flows, "_unread", LockedTTLCache(32, 1e9))
     monkeypatch.setattr(flows, "_shapes_logged", set())
     web = sign_in(make_app().test_client())
 
@@ -389,11 +390,46 @@ def test_an_answer_of_another_shape_is_said_and_logged_once_without_a_value(worl
     world.fake.give("dii", odd)
     with caplog.at_level(logging.WARNING):
         for _ in range(3):
-            assert world.read()["words"] == words.FAILED
-            world.state["clock"] += 31
+            assert (world.read()["state"], world.read()["words"]) == ("unavailable", words.UNREAD)
+            world.state["clock"] += 901
     said = [r.getMessage() for r in caplog.records if "could not be read" in r.getMessage()]
     assert len(said) == 2 and all("net" in line and "4321" not in line for line in said)
     assert TOKEN not in caplog.text
+
+
+def test_a_kind_of_contract_in_another_shape_is_said_and_logged_for_itself(world, caplog):
+    answer = up.fii_days()
+    for name in (up.INDEX_FUT, up.INDEX_OPT, up.STOCK_FUT, up.STOCK_OPT):
+        answer["data"][name] = [
+            {"time_stamp": row["time_stamp"], "longContracts": 77} for row in answer["data"][name]
+        ]
+    world.fake.give("fii", answer)
+    with caplog.at_level(logging.WARNING):
+        contracts, cash = world.read("fo"), world.read("cash")
+    assert (contracts["state"], contracts["words"]) == ("unavailable", words.UNREAD)
+    assert contracts["figures"] is None
+    assert cash["state"] == "ok" and cash["figures"]["fii"]["day"] == "2026-12-22"
+    said = [r.getMessage() for r in caplog.records if "could not be read" in r.getMessage()]
+    assert len(said) == 4 and all("longContracts" in line and "77" not in line for line in said)
+    world.move_to("2026-12-23", "19:00")  # a later answer in the known shape ends it
+    world.fake.give("fii", up.fii_days())
+    assert world.read("fo")["words"] is None
+
+
+def test_a_first_figure_listed_before_18_00_is_not_the_days_and_is_asked_for_again(world):
+    early = up.fii_days()
+    early["data"][up.CASH].insert(0, up.cash("2026-12-23", 1200.0, 900.0))
+    world.fake.give("fii", early)
+    world.move_to("2026-12-23", "16:20")
+    figures = world.read()["figures"]
+    assert figures["fii"]["day"] == "2026-12-22" and figures["days"][0]["day"] == "2026-12-22"
+    final = up.fii_days()
+    final["data"][up.CASH].insert(0, up.cash("2026-12-23", 12000.0, 13100.0))
+    world.fake.give("fii", final)
+    world.state.update(now=up.at("2026-12-23", "18:00"), clock=world.state["clock"] + 900)
+    assert world.read()["figures"]["fii"] == {
+        "day": "2026-12-23", "bought": 12000.0, "sold": 13100.0, "net": -1100.0,
+    }  # fmt: skip
 
 
 def test_upstox_has_no_figures_at_all_yet(world):

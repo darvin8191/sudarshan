@@ -123,14 +123,74 @@ function heldTo<P extends FlowPart>(part: P, figures: Figures[P]): string {
   return newest && newest.fii !== null && newest.dii !== null ? newest.month : ''
 }
 
+const byNewest = <T>(rows: Map<string, T>): T[] =>
+  [...rows].sort(([a], [b]) => (a < b ? 1 : -1)).map(([, row]) => row)
+
+/** One side's last day: the newer of the two, the server's where they are of one day. */
+const newer = (now: CashDay | null, kept: CashDay | null) =>
+  now && kept ? (kept.day > now.day ? kept : now) : (now ?? kept)
+
+/** Rows of both sides, by day or month: the server's, and the phone's for a side it lacks. */
+function joinRows<T extends { fii: number | null; dii: number | null }>(
+  now: readonly T[],
+  kept: readonly T[],
+  keyOf: (row: T) => string
+): T[] {
+  const rows = new Map(kept.map((row) => [keyOf(row), row]))
+  for (const row of now) {
+    const had = rows.get(keyOf(row))
+    rows.set(keyOf(row), {
+      ...row,
+      fii: row.fii ?? had?.fii ?? null,
+      dii: row.dii ?? had?.dii ?? null,
+    })
+  }
+  return byNewest(rows)
+}
+
+function joinMonth(now: CashFigures['month'], kept: CashFigures['month']): CashFigures['month'] {
+  if (!now || !kept) return now ?? kept
+  if (now.month !== kept.month) return now.month > kept.month ? now : kept
+  const { fii, fii_sessions } = now.fii === null ? kept : now
+  const { dii, dii_sessions } = now.dii === null ? kept : now
+  return { month: now.month, fii, fii_sessions, dii, dii_sessions }
+}
+
+const FO_ORDER: FoKind[] = ['index_futures', 'index_options', 'stock_futures', 'stock_options']
+
 /**
- * The server's answer beside what this phone holds. After a restart the server holds nothing until
- * it may read again; the phone's last figures then stand in, and where they are of the session that
- * is due there is nothing left to say.
+ * The server's figures with the phone's own beside them, side by side and kind by kind. After a
+ * restart the server holds nothing until it may read again, and one of its reads can fail while
+ * the other comes: what this phone was given earlier then stands in with its own day, and is never
+ * lost to an answer that lacks it.
  */
+function join<P extends FlowPart>(part: P, now: Figures[P] | null, kept: Figures[P] | null) {
+  if (!now || !kept) return now ?? kept
+  if (part === 'cash') {
+    const [a, b] = [now as CashFigures, kept as CashFigures]
+    return {
+      fii: newer(a.fii, b.fii),
+      dii: newer(a.dii, b.dii),
+      days: joinRows(a.days, b.days, (row) => row.day).slice(0, 10),
+      month: joinMonth(a.month, b.month),
+    } as Figures[P]
+  }
+  if (part === 'months')
+    return joinRows(now as MonthFigures[], kept as MonthFigures[], (row) => row.month).slice(
+      0,
+      12
+    ) as Figures[P]
+  const kinds = [...(now as FoFigures[]), ...(kept as FoFigures[])]
+  return FO_ORDER.flatMap((kind) => {
+    const of = kinds.filter((each) => each.kind === kind)
+    return of.length > 1 && of[1].day > of[0].day ? [of[1]] : of.slice(0, 1)
+  }) as Figures[P]
+}
+
+/** The answer to show, and what the phone keeps: where all that is due is held, nothing is left to say. */
 function withKept<P extends FlowPart>(part: P, answer: FlowAnswer<P>): FlowAnswer<P> {
-  if (answer.figures) return answer
-  const figures = keptFigures(part)
+  const figures = join(part, answer.figures, keptFigures(part))
+  if (figures && answer.figures) keep(part, figures)
   if (figures && answer.awaited && heldTo(part, figures) >= answer.awaited)
     return { state: 'ok', words: null, awaited: null, figures }
   return { ...answer, figures }
@@ -166,7 +226,6 @@ export async function readFlows<P extends FlowPart>(
         awaited: null,
         figures: null,
       })
-    if (data.figures) keep(part, data.figures)
     return withKept(part, data)
   } catch (error) {
     return withKept(part, { ...refusal(error), awaited: null, figures: null })

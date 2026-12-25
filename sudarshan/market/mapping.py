@@ -23,9 +23,16 @@ rupees, DII's (8,523,456,789, "in INR" in its table) only rupees. So the size sa
 record and the same for both its amounts: 1e8 and more is rupees and is divided by 1e7. A day of
 either side is in the thousands of crore (tens of billions of rupees), so the two never meet.
 
+**Which month a monthly record is of.** The month of its ``time_stamp``'s own day in India, the same
+reading as a day's record: in the sample a stamp is the day it speaks of (midnight that begins it),
+not the end of a period, so nothing is taken off it. The first or the last day of a month both name
+that month. Were a month stamped on the first of the next one, every label here would be a month
+late; that cannot be told from the answer itself, so the first live read is compared with a
+published month.
+
 **Not on the pages, to confirm on the first live read:** when a day's figures appear; that an
 options record fills the four call and put fields (where it does not, the totals are shown, calls
-and puts together); and which day of its month a monthly record's ``time_stamp`` names.
+and puts together); and the day a monthly record is stamped with.
 """
 
 from __future__ import annotations
@@ -48,6 +55,11 @@ DATA_TYPES = {
     "stock_futures": "NSE_FO|STOCK_FUTURES",
     "stock_options": "NSE_FO|STOCK_OPTIONS",
 }
+LONG_SHORT = ("total_long_contracts", "total_short_contracts")
+CALLS_PUTS = (
+    ("total_call_long_contracts", "total_call_short_contracts"),
+    ("total_put_long_contracts", "total_put_short_contracts"),
+)
 #: An amount of this size or more is in rupees, a smaller one in crore of rupees.
 RUPEES_FROM = 1e8
 CRORE = 1e7
@@ -119,26 +131,42 @@ def _day(record: Mapping[str, Any]) -> str | None:
     return day.isoformat() if day >= FIRST_DAY else None
 
 
-def rows(answer: Any, kinds: Iterable[str], monthly: bool) -> dict[str, dict[str, Any]] | None:
+def _names(record: Any, kind: str) -> bool:
+    """Whether a record holds its figures under the names above, a day of zeros included."""
+    if not isinstance(record, Mapping) or _number(record.get("time_stamp")) is None:
+        return False
+    whole = ("buy_amount", "sell_amount") if kind == CASH else LONG_SHORT
+    return any(
+        all(_number(record.get(name)) is not None for name in names)
+        for names in (whole, *(CALLS_PUTS if kind.endswith("_options") else ()))
+    )
+
+
+def rows(answer: Any, kinds: Iterable[str], monthly: bool) -> dict[str, dict[str, Any] | None]:
     """Each kind's figures by day (YYYY-MM-DD), or by month (YYYY-MM): ``Cash`` for the cash kind,
     a tuple of ``Open`` for the others. A record without its figures is left out, never read as 0.
-    None when nothing of a non-empty answer could be read: its shape is not the one above."""
+    None for a kind whose records came in another shape than the one above, whatever the others
+    are; nothing yet for a kind is an empty map."""
     data = answer.get("data") if isinstance(answer, Mapping) else None
     if not isinstance(data, Mapping):
-        return None
-    out: dict[str, dict[str, Any]] = {}
+        return dict.fromkeys(kinds)
+    out: dict[str, dict[str, Any] | None] = {}
     for kind in kinds:
-        records = data.get(DATA_TYPES[kind])
+        records = data.get(DATA_TYPES[kind]) or []
+        if not isinstance(records, list) or (records and not any(_names(r, kind) for r in records)):
+            out[kind] = None
+            continue
         found: dict[str, Any] = {}
-        for record in records if isinstance(records, list) else ():
+        for record in records:
             if not isinstance(record, Mapping) or (day := _day(record)) is None:
                 continue
             figures = _cash(record) if kind == CASH else _open(record, kind)
             if figures is not None:
                 found[day[:7] if monthly else day] = figures
         out[kind] = found
-    held = any(records for records in data.values())
-    return None if held and not any(out.values()) else out
+    if data and not any(DATA_TYPES[kind] in data for kind in out):  # named another way altogether
+        return dict.fromkeys(out)
+    return out
 
 
 def sides(figures: Iterable[Open]) -> list[dict[str, Any]]:
@@ -150,11 +178,12 @@ def sides(figures: Iterable[Open]) -> list[dict[str, Any]]:
     ]  # fmt: skip
 
 
-def shape_of(answer: Any) -> str:
-    """The key names of an answer that could not be read, for the log: never a value."""
+def shape_of(answer: Any, kind: str) -> str:
+    """The key names of a kind's records that could not be read, for the log: never a value."""
     data = answer.get("data") if isinstance(answer, Mapping) else None
     if not isinstance(data, Mapping):
         return f"data is {type(data).__name__}"
-    first = next((r for v in data.values() if isinstance(v, list) for r in v[:1]), None)
+    records = data.get(DATA_TYPES[kind])
+    first = records[0] if isinstance(records, list) and records else records
     names = sorted(map(str, first)) if isinstance(first, Mapping) else type(first).__name__
     return f"data types {sorted(map(str, data))[:8]}, a record holds {names}"

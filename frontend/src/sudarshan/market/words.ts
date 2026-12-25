@@ -28,14 +28,36 @@ export const KIND_WORDS: Record<FoKind, string> = {
   stock_options: 'Stock options',
 }
 
+/** "stock options", "index futures and stock options". */
+const listed = (names: readonly string[]) =>
+  names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+
 /**
- * Why the newest session is not on the page yet: its figures come in the evening, and until its
- * midnight that is all there is to say; later, that they have not come.
+ * Why the newest session is not on the page yet: in its own evening it is not out yet, with when it
+ * usually comes; later, that it has not come. `missing` names what lacks it where the rest is there.
  */
-export function awaitedWords(day: string, now: number): string {
+export function awaitedWords(
+  day: string,
+  now: number,
+  missing: readonly string[] = [],
+  when = 'The figures usually come in the evening.'
+): string {
+  const whose = missing.length > 0 ? ` for ${listed(missing)}` : ''
   return istDay(now) === day
-    ? `${dayWords(day)} is not out yet. The figures usually come in the evening.`
-    : `The figures of ${dayWords(day)} have not come yet.`
+    ? `${dayWords(day)} is not out yet${whose}. ${when}`
+    : `The figures of ${dayWords(day)} have not come yet${whose}.`
+}
+
+/** The names of those that lack a session, where some have it; none where all lack it. */
+export function lacking(day: string, held: ReadonlyArray<{ name: string; day: string | null }>) {
+  const late = held.filter((each) => each.day === null || each.day < day)
+  return late.length < held.length ? late.map((each) => each.name) : []
+}
+
+/** "so far, 10 sessions", or each side's own count where one has a session the other lacks. */
+export function sessionsWords(fii: number, dii: number): string {
+  if (fii === dii) return `so far, ${fii} ${fii === 1 ? 'session' : 'sessions'}`
+  return `so far, FII ${fii} and DII ${dii} sessions`
 }
 
 export const monthAwaitedWords = (month: string): string =>

@@ -9,7 +9,7 @@ import { dayWords } from '@/sudarshan/dashboard/marketPhase'
 import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
 import type { FlowAnswer, FoFigures, Sides } from './api'
 import { CARD, META, NOTE, StateNote, TITLE } from './parts'
-import { awaitedWords, contracts, KIND_WORDS, share } from './words'
+import { awaitedWords, contracts, KIND_WORDS, lacking, share } from './words'
 
 /** How the long share moved from the session before: "up 1.1 points from 13.1% on Wed 23 Dec". */
 function Moved({ now, before }: { now: Sides; before: { day: string; side: Sides } | null }) {
@@ -60,8 +60,17 @@ function LongShort({ side }: { side: Sides }) {
   )
 }
 
-function Kind({ figures, first }: { figures: FoFigures; first: boolean }) {
-  const { kind, now, before } = figures
+/** `withDay`: the kinds are of different sessions, so each says its own. */
+function Kind({
+  figures,
+  first,
+  withDay,
+}: {
+  figures: FoFigures
+  first: boolean
+  withDay: boolean
+}) {
+  const { kind, day, now, before } = figures
   return (
     <li className="flex flex-col gap-3 border-t border-[color:var(--divider)] pt-2.5 first:border-t-0 first:pt-0">
       {now.map((side) => {
@@ -72,6 +81,7 @@ function Kind({ figures, first }: { figures: FoFigures; first: boolean }) {
               <h3 className="text-sm font-bold">
                 {KIND_WORDS[kind]}
                 {side.name !== 'all' && `, ${side.name}`}
+                {withDay && <span className="font-medium">{` · ${dayWords(day)}`}</span>}
               </h3>
               <p
                 className={cn(
@@ -121,7 +131,7 @@ export function FoCard({
       {kinds ? (
         <ul className="flex flex-col gap-2.5">
           {kinds.map((figures, at) => (
-            <Kind key={figures.kind} figures={figures} first={at === 0} />
+            <Kind key={figures.kind} figures={figures} first={at === 0} withDay={one === null} />
           ))}
         </ul>
       ) : (
@@ -134,7 +144,22 @@ export function FoCard({
           onRetry={answer.state === 'signin' ? null : onRetry}
         />
       ) : (
-        answer?.awaited && <p className={NOTE}>{awaitedWords(answer.awaited, now)}</p>
+        answer?.awaited && (
+          <p className={NOTE}>
+            {awaitedWords(
+              answer.awaited,
+              now,
+              lacking(
+                answer.awaited,
+                (kinds ?? []).map((each) => ({
+                  name: KIND_WORDS[each.kind].toLowerCase(),
+                  day: each.day,
+                }))
+              ),
+              'These usually come an hour or two after the cash figures.'
+            )}
+          </p>
+        )
       )}
     </section>
   )

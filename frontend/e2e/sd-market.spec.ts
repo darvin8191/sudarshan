@@ -132,6 +132,8 @@ interface State {
   lapsed?: boolean
   /** What the phone kept from an earlier visit. */
   kept?: string
+  /** The phone did not see the session: every previous close is read, 51 in about 20 seconds. */
+  firstVisit?: boolean
   /** The server cannot read the index's list, this many times. */
   noList?: number
 }
@@ -139,7 +141,12 @@ interface State {
 const NO_LIST = "The list of the index's shares could not be read on the server."
 
 const STATES: State[] = [
-  { name: 'evening, the figures are out', clock: '2026-12-22T19:30:00+05:30', held: '2026-12-22' },
+  {
+    name: 'evening, the figures are out',
+    clock: '2026-12-22T19:30:00+05:30',
+    held: '2026-12-22',
+    firstVisit: true,
+  },
   {
     name: 'evening, not out yet',
     clock: '2026-12-23T18:20:00+05:30',
@@ -176,7 +183,14 @@ async function serve(page: Page, state: State, larger = false) {
   const day = state.clock.slice(0, 10)
   await page.clock.install({ time: new Date(state.clock) })
   const parts = (upto: string) => ({ cash: cashFigures(upto), fo: foFigures(upto), months: MONTHS })
+  const session = state.holiday ? '2026-12-24' : day
+  const bases = Object.entries(LEVELS).map(([symbol, { prev }]) => [
+    `${symbol.endsWith('NIFTY') ? 'NSE_INDEX' : 'NSE'}:${symbol}`,
+    [{ session, close: prev, from: 'session' }],
+  ])
   const kept: Record<string, string> = {
+    // The closes the page kept while the session ran, as it does on a phone that had it open.
+    ...(state.firstVisit ? {} : { 'sudarshan-session-bases': JSON.stringify(Object.fromEntries(bases)) }),
     ...(larger ? { 'sudarshan-text': 'large' } : {}),
     ...(state.kept ? { 'sudarshan-market-flows': JSON.stringify(parts(state.kept)) } : {}),
   }
@@ -401,6 +415,7 @@ for (const screen of SCREENS) {
 
     for (const state of STATES) {
       test(state.name, async ({ page }, info) => {
+        if (state.firstVisit) test.slow()
         const { followed } = await serve(page, state, screen.larger)
         const cash = page.getByRole('region', { name: 'FII and DII, cash' })
         const shown = state.held ?? (state.kept as string)
@@ -422,8 +437,14 @@ for (const screen of SCREENS) {
           await expect(moves).toHaveCount(0)
           await expect(page.getByRole('link', { name: 'Reconnect' })).toBeVisible()
         } else {
-          await expect(moves.getByTestId('breadth')).toContainText('up', { timeout: 30_000 })
-          await expect(moves.getByTestId('breadth')).not.toContainText('no figure', { timeout: 30_000 })
+          if (state.firstVisit) {
+            // The points of the heaviest are there in seconds; no count is shown before it is one.
+            await expect(moves.getByTestId('others')).toBeVisible({ timeout: 15_000 })
+            await expect(moves.getByTestId('reading')).toContainText('of 50 shares')
+            await expect(moves.getByTestId('breadth')).toHaveCount(0)
+          }
+          await expect(moves.getByTestId('breadth')).toContainText('32 up', { timeout: 60_000 })
+          await expect(moves.getByTestId('breadth')).not.toContainText('no figure')
           await expect(moves.getByTestId('move')).toContainText('+108.4')
           // The smallest phone with Larger text and a notice above: the index's move is in sight,
           // the count of its shares just under it.

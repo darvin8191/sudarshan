@@ -31,10 +31,13 @@ import type { IndexMove, ShareChange } from './moves'
 
 export const MAX_FOLLOWED = 65
 /**
- * An evening's first visit reads one daily candle series a share, once a session: at the watchlist's
- * pace the count of 50 took 13 s to come, at this one 4 (Upstox takes 50 a second).
+ * How an evening's first visit reads the closes its changes are measured from: one candle read a
+ * share, once a session, a little slower than OpenAlgo releases them (one each 0.35 s for every
+ * screen and strategy together, `services/history_service.py`). Asked faster they only stand in
+ * that queue, ahead of a chart opened meanwhile. The index and its ten heaviest shares come first,
+ * in about 4 seconds, and all 51 in about 20; a read that was refused is made again.
  */
-const CLOSES_PER_SECOND = 12
+export const CLOSES = { perSecond: 2.5, tries: 3 }
 
 export interface IndexNow {
   level: number | null
@@ -46,6 +49,8 @@ export interface IndexNow {
   /** The session the figures are of (YYYY-MM-DD), null where its day is not known. */
   session: string | null
   stale: boolean
+  /** `reading`: more may come by itself; `failed`: the move is not known and nothing more comes. */
+  status: 'reading' | 'ready' | 'failed'
 }
 
 const NONE: Array<{ symbol: string; exchange: string }> = []
@@ -115,7 +120,7 @@ export function useIndexMoves(
       tickAt: tick?.live ? tick.at : null,
     }
   })
-  useBaseReads(
+  const closing = useBaseReads(
     enabled ? apiKey : null,
     rows.flatMap(({ symbol, exchange, base, level }) =>
       base.ask && base.session !== null && level !== null
@@ -123,7 +128,7 @@ export function useIndexMoves(
         : []
     ),
     `${today}:${index?.name ?? ''}`,
-    CLOSES_PER_SECOND
+    CLOSES
   )
 
   const [own, ...others] = rows
@@ -141,16 +146,24 @@ export function useIndexMoves(
     connected: isAuthenticated && !isPaused,
     preOpenUntil: preOpenUntil(dayFacts, now),
   })
+  const level = own?.level ?? null
+  const close = own?.base.close ?? null
+  const move = level !== null && close !== null ? { level, base: close } : null
+  const known = shares.filter((share) => share.percent !== null).length
+  const whole = move !== null && known === shares.length
   return {
-    level: own?.level ?? null,
-    move:
-      own && own.level !== null && own.base.close !== null
-        ? { level: own.level, base: own.base.close }
-        : null,
+    level,
+    move,
     shares,
     line,
     now,
     session: session !== null && !session.startsWith('before:') ? session : null,
     stale: 'stale' in line && line.stale === true,
+    status:
+      !whole && (closing || snapshot.status === 'loading')
+        ? 'reading'
+        : move === null || known === 0
+          ? 'failed'
+          : 'ready',
   }
 }

@@ -72,19 +72,34 @@ def test_a_day_of_zeros_or_before_the_first_day_says_nothing():
 
 def test_an_answer_of_another_shape_is_unreadable_and_its_names_can_be_logged():
     for answer in (None, [], {}, {"data": None}, {"data": []}):
-        assert mapping.rows(answer, ["cash"], False) is None
+        assert mapping.rows(answer, ["cash"], False) == {"cash": None}
     renamed = {"data": {up.CASH: [{"date": "2026-12-22", "net": 12345.678}]}}
-    assert mapping.rows(renamed, ["cash"], False) is None
-    said = mapping.shape_of(renamed)
+    assert mapping.rows(renamed, ["cash"], False) == {"cash": None}
+    said = mapping.shape_of(renamed, "cash")
     assert "date" in said and "net" in said and "12345" not in said
+    assert mapping.rows({"data": {"cash": [up.FII_SAMPLE]}}, ["cash"], False) == {"cash": None}
     # nothing yet for the days asked is not a wrong shape
     assert mapping.rows({"data": {}}, ["cash"], False) == {"cash": {}}
     assert mapping.rows({"data": {up.CASH: []}}, ["cash"], False) == {"cash": {}}
 
 
+def test_a_kind_named_another_way_is_unreadable_alone_and_a_day_of_zeros_is_not():
+    answer = up.fii_days()
+    answer["data"][up.INDEX_FUT] = [{"time_stamp": up.at("2026-12-22"), "longContracts": 5}]
+    answer["data"][up.STOCK_OPT] = [up.futures("2026-12-22", 0, 0)]
+    got = mapping.rows(answer, ["cash", *mapping.FO_KINDS], False)
+    assert got["index_futures"] is None and got["stock_options"] == {}
+    assert len(got["cash"]) == 7 and "2026-12-22" in got["index_options"]
+    assert "longContracts" in mapping.shape_of(answer, "index_futures")
+
+
 def test_months_are_named_by_their_month():
     got = mapping.rows(up.months(300_000.0, 310_000.0, "2026-10", "2026-11"), ["cash"], True)
     assert got == {"cash": {"2026-10": Cash(3e5, 3.1e5), "2026-11": Cash(3e5, 3.1e5)}}
+    # the first and the last day of a month both name it, whatever the hour
+    for stamp in (up.at("2026-11-01"), up.at("2026-11-30", "23:59")):
+        record = {**up.cash("2026-11-01", 3e5, 3.1e5), "time_stamp": stamp}
+        assert list(mapping.rows(up.body(cash=[record]), ["cash"], True)["cash"]) == ["2026-11"]
 
 
 def test_what_a_request_asks():

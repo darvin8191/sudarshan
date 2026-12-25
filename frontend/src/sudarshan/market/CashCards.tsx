@@ -8,7 +8,7 @@ import { dayWords } from '@/sudarshan/dashboard/marketPhase'
 import { TREND_TEXT } from '@/sudarshan/dashboard/Trend'
 import type { CashDay, CashFigures, FlowAnswer, MonthFigures } from './api'
 import { CARD, META, NOTE, Signed, SignedBar, StateNote, TITLE } from './parts'
-import { amount, awaitedWords, crore, monthWords, netWords } from './words'
+import { amount, awaitedWords, crore, lacking, monthWords, netWords, sessionsWords } from './words'
 
 function Net({ who, figure, withDay }: { who: string; figure: CashDay | null; withDay: boolean }) {
   return (
@@ -78,7 +78,18 @@ export function CashCard({ answer, now, busy, onRetry }: CashProps) {
           onRetry={answer.state === 'signin' ? null : onRetry}
         />
       ) : (
-        answer?.awaited && <p className={NOTE}>{awaitedWords(answer.awaited, now)}</p>
+        answer?.awaited && (
+          <p className={NOTE}>
+            {awaitedWords(
+              answer.awaited,
+              now,
+              lacking(answer.awaited, [
+                { name: 'FII', day: figures?.fii?.day ?? null },
+                { name: 'DII', day: figures?.dii?.day ?? null },
+              ])
+            )}
+          </p>
+        )
       )}
     </section>
   )
@@ -163,14 +174,13 @@ export function CashHistory({
   onRetry: (() => void) | null
 }) {
   const { days, month } = cash
-  const sessions = month ? Math.max(month.fii_sessions, month.dii_sessions) : 0
   const monthRows: NetRow[] = [
     ...(month
       ? [
           {
             key: month.month,
             label: monthWords(month.month),
-            note: `so far, ${sessions} ${sessions === 1 ? 'session' : 'sessions'}`,
+            note: sessionsWords(month.fii_sessions, month.dii_sessions),
             fii: month.fii,
             dii: month.dii,
           },

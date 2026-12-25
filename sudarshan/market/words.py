@@ -7,6 +7,10 @@ OTHER_BROKER = "FII and DII figures come from Upstox. Sign in to Upstox to read 
 WAIT = "Upstox asked us to wait. Try again in a minute."
 FAILED = "Upstox did not send the FII and DII figures. Try again in a minute."
 FAILED_NEWER = "Upstox did not send newer FII and DII figures. Try again in a minute."
+UNREAD = (
+    "Upstox sent these figures in a form SUDARSHAN cannot read yet. There is nothing for you to do: "
+    "the app needs an update."
+)
 NOTHING = "Upstox has no FII and DII figures for these days yet. Try again later."
 SESSION = "Sign in to SUDARSHAN again to read this page."
 OWNER_ONLY = "This page is for the owner's sign-in only."
@@ -21,4 +25,5 @@ STATES: dict[str, tuple[str, str | None]] = {
     "broker": ("signin", OTHER_BROKER),
     "wait": ("wait", WAIT),
     "failed": ("unavailable", FAILED),
+    "unread": ("unavailable", UNREAD),
 }

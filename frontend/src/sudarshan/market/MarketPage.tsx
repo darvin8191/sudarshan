@@ -8,60 +8,24 @@
  * ones this phone was given stay on it while a newer read fails. Reads only: nothing here places,
  * changes or cancels an order.
  */
-import { useQuery } from '@tanstack/react-query'
 import { memo, useState } from 'react'
 import { AccessNotice } from '@/sudarshan/AccessNotice'
 import { usePriceAccess } from '@/sudarshan/access'
 import { useMarketOpen } from '@/sudarshan/dashboard/hooks'
-import type { MarketOpen } from '@/sudarshan/dashboard/live'
 import {
   CALENDAR_LOADING,
   type MarketCalendar,
   MarketCalendarSource,
   useIstDay,
 } from '@/sudarshan/dashboard/MarketCalendar'
-import type { DayFacts } from '@/sudarshan/dashboard/marketPhase'
 import { useDayFactsShared } from '@/sudarshan/dashboard/StatusRow'
-import { type IndexShares, readIndexShares } from './api'
 import { CashCard, CashHistory } from './CashCards'
 import { FoCard } from './FoCard'
-import { type IndexName, MovesCard } from './MovesCard'
+import { MovesCard } from './MovesCard'
 import { useFlows } from './useFlows'
-import { useIndexMoves } from './useIndexMoves'
 import { monthAwaitedWords } from './words'
 
 const Calendar = memo(MarketCalendarSource)
-
-/** The part of the page that moves with ticks, so a tick draws this card and nothing else. */
-function Moves({
-  apiKey,
-  marketOpen,
-  dayFacts,
-}: {
-  apiKey: string
-  marketOpen: MarketOpen
-  dayFacts: DayFacts | null
-}) {
-  const [name, setName] = useState<IndexName>('NIFTY')
-  const list = useQuery<IndexShares, Error>({
-    queryKey: ['sudarshan-market-index', name],
-    queryFn: ({ signal }) => readIndexShares(name, signal),
-    staleTime: Number.POSITIVE_INFINITY,
-    retry: false,
-  })
-  const index = list.data ?? null
-  const now = useIndexMoves(apiKey, index, marketOpen, dayFacts)
-  return (
-    <MovesCard
-      name={name}
-      onPick={setName}
-      index={index}
-      failed={list.isError && !list.isFetching ? list.error.message : null}
-      onRetry={() => void list.refetch()}
-      now={now}
-    />
-  )
-}
 
 export default function MarketPage() {
   const access = usePriceAccess()
@@ -91,7 +55,7 @@ export default function MarketPage() {
             onRetry={() => void cash.refetch()}
           />
           {access.apiKey !== null && (
-            <Moves apiKey={access.apiKey} marketOpen={marketOpen} dayFacts={dayFacts} />
+            <MovesCard apiKey={access.apiKey} marketOpen={marketOpen} dayFacts={dayFacts} />
           )}
         </div>
         <div className="flex min-w-0 flex-col gap-2.5 md:gap-4">

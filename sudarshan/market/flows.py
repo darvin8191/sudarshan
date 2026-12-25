@@ -8,7 +8,9 @@ together, DII's days, and the months of each.
 
 A session's figures are taken as they come out, so an answer is kept by its own day and Upstox is
 asked again only when a newer session's figures are due (``days.due_day``) and not held. That read
-brings the days before it once more, so a figure Upstox corrects later is right from the next day:
+brings the days before it once more, so a figure Upstox corrects later is right from the next day.
+A record of a day that is not due yet (a first figure, listed before 18:00 of its own day) is not
+taken as that day's: it is asked for again once it is due.
 
 * everything due is held: served with no call, also while today's Upstox login is missing;
 * a read that brought nothing newer, or was refused, is not made again at once (``AGAIN_S``), so
@@ -18,7 +20,8 @@ brings the days before it once more, so a figure Upstox corrects later is right 
 
 What is held is answered in every state with the day each figure is of, beside the sentence that
 says why no newer one came. ``state``: ``ok``, ``signin`` (today's Upstox login is needed), ``wait``
-(Upstox asked us to slow down) or ``unavailable`` (no usable answer). ``awaited`` names the session
+(Upstox asked us to slow down) or ``unavailable`` (no usable answer; also where a kind's records
+came in a shape this version cannot read, said and logged for that kind alone). ``awaited`` names the session
 (or the month) whose figures are due and have not come. The figures are the market's, the same for everybody, so
 what is held is not tied to a sign-in; a refusal is (by a digest of the token, never the token).
 Kept in memory only: after a restart they are read again. No thread, timer or retry loop.
@@ -42,7 +45,7 @@ logger = get_logger(__name__)
 #: Longer than any closure of the market: a figure held on Thursday serves on Monday.
 KEPT_S = 7 * 86_400
 #: How long after a read that brought nothing newer the next one may go, by how the read ended.
-AGAIN_S = {"ok": 900, "token": 60, "wait": 60, "failed": 30}
+AGAIN_S = {"ok": 900, "token": 60, "wait": 60, "failed": 30, "unread": 900}
 #: Sessions the page lists, and the days before the due one that surely hold them.
 SESSIONS = 10
 SPAN_DAYS = 24
@@ -73,6 +76,8 @@ PARTS: dict[str, tuple[tuple[str, str], ...]] = {
 
 #: What is held: ``(read, kind)`` to ``{day or month: figures}``.
 _held = LockedTTLCache(maxsize=32, ttl=KEPT_S)
+#: Whether the last read of ``(read, kind)`` brought records this version cannot read.
+_unread = LockedTTLCache(maxsize=32, ttl=KEPT_S)
 #: When and how a read last ended for this sign-in, while it must not be made again.
 _asked = LockedTTLCache(maxsize=64, ttl=max(AGAIN_S.values()))
 _flight = KeyedLocks(name="market-flows")
@@ -89,10 +94,10 @@ def monotonic() -> float:
     return time.monotonic()
 
 
-def _unreadable(name: str, answer: Any) -> None:
-    """Log, once for each shape, an answer Upstox called a success that this version cannot read:
-    its key names only, never a value."""
-    text = f"{name}: {mapping.shape_of(answer)}"
+def _log_unread(name: str, kind: str, answer: Any) -> None:
+    """Log, once for each shape, records Upstox sent that this version cannot read: their key names
+    only, never a value."""
+    text = f"{name}, {kind}: {mapping.shape_of(answer, kind)}"
     with _shape_lock:  # a set's bookkeeping only
         first = text not in _shapes_logged and len(_shapes_logged) < SHAPES_KEPT
         if first:
@@ -141,15 +146,15 @@ def _read(name: str, token: str, due: date) -> str:
     if out.kind != "ok":
         return out.kind
     found = mapping.rows(out.answer, read.kinds, read.monthly)
-    if found is None:
-        _unreadable(name, out.answer)
-        return "failed"
+    # The running month is added up from its days, never from a part of it.
+    until = _due_key(name, due)
     for kind, rows in found.items():
-        if read.monthly:  # the running month is added up from its days, never from a part of it
-            rows = {month: row for month, row in rows.items() if month < days.month_of(due)}
-        if rows:
+        _unread[(name, kind)] = rows is None
+        if rows is None:
+            _log_unread(name, kind, out.answer)
+        elif rows := {key: row for key, row in rows.items() if key <= until}:
             _held[(name, kind)] = rows
-    return "ok"
+    return "unread" if all(rows is None for rows in found.values()) else "ok"
 
 
 def _refresh(part: str, user: str, broker: str | None, due: date) -> str:
@@ -255,7 +260,11 @@ def answer(part: str, user: str, broker: str | None) -> dict:
     ended = _refresh(part, user, broker, due) if due is not None else "ok"
     state, said = words.STATES[ended]
     figures = _BODY[part]()
-    if state == "ok" and figures is None:  # Upstox named no day at all, or the calendar is not read
+    if state == "ok" and any(_unread.get(series) for series in PARTS[part]):
+        state, said = words.STATES["unread"]
+    elif (
+        state == "ok" and figures is None
+    ):  # Upstox named no day at all, or the calendar is not read
         state, said = "unavailable", words.NOTHING
     elif said == words.FAILED and figures is not None:
         said = words.FAILED_NEWER
