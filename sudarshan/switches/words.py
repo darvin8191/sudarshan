@@ -30,8 +30,13 @@ NEEDS = {
     "wins over this page. Have it taken out there.",
 }
 NOTHING = "Nothing was changed."
-#: Of the app's own: the owner has not installed root's part, or it is older than this release.
-NOT_READY, OLDER = "not_ready", "older"
+#: Of the app's own: the owner has not installed root's part, its watcher does not run, or it is older
+#: than this release.
+NOT_READY, STOPPED, OLDER = "not_ready", "stopped", "older"
+#: The hours begin half an hour before the market does (``helper.EARLY``).
+OPEN = "The market is open, or opens soon"
+#: Of a change that was cut off and is over.
+LATE = " The server had stopped half way and has finished it now."
 
 
 def title(switch: str) -> str:
@@ -51,15 +56,12 @@ def services(units: Sequence[str]) -> str:
 def market(to: str, switch: str, until: str = USUAL_CLOSE) -> str:
     """Why it waits for the close: ``until`` is the time the market closes today."""
     if to != OFF:
-        return f"The market is open. A feature can be turned on after {until}."
+        return f"{OPEN}. A feature can be turned on after {until}."
     if switch in helper.SWITCHES and "feed" in helper.SWITCHES[switch].units:
-        return (
-            f"The market is open, and turning this off restarts the price feed. Turn it off after "
-            f"{until}."
-        )
+        return f"{OPEN}, and turning this off restarts the price feed. Turn it off after {until}."
     return (
-        "The market is open, and turning this off restarts SUDARSHAN itself: for up to a minute "
-        f"you could not place or cancel an order. Turn it off after {until}."
+        f"{OPEN}, and turning this off restarts SUDARSHAN itself: for up to a minute you could not "
+        f"place or cancel an order. Turn it off after {until}."
     )
 
 
@@ -80,6 +82,10 @@ def why_not(code: str, switch: str = "", to: str = "", until: str = USUAL_CLOSE)
         return market(to, switch, until)
     return {
         NOT_READY: "This server cannot change settings from the phone yet.",
+        STOPPED: "This server takes no changes from the phone now: the part of it that makes them has "
+        "stopped. " + HAVE_IT_LOOKED_AT,
+        helper.FOLDER: "The settings on the server could be changed by somebody else there, so "
+        "nothing is changed from here. " + HAVE_IT_LOOKED_AT,
         OLDER: "The server's own part of this page does not know this feature yet. The next release "
         "brings it.",
         helper.SAME: f"{title(switch)}: already {way(to)}.",
@@ -131,8 +137,13 @@ def result(answer: dict, until: str = USUAL_CLOSE) -> tuple[bool, str]:
     outcome, why = str(answer.get("outcome")), str(answer.get("why") or "")
     switch, to = str(answer.get("switch") or ""), str(answer.get("to") or "")
     if outcome == "done":
-        late = " The server had stopped half way and finished it after its start."
-        return True, f"{title(switch)}: now {way(to)}.{late if why == 'cut_off' else ''}"
+        return True, f"{title(switch)}: now {way(to)}.{LATE if why == 'cut_off' else ''}"
+    if outcome == "waits":
+        return False, (
+            f"{title(switch)}: the server stopped half way through turning this {way(to)}. Nothing "
+            f"that trading needs is restarted before the market closes, so it finishes this by "
+            f"itself after {until}."
+        )
     if outcome == "same":
         return True, f"{why_not(helper.SAME, switch, to)} {NOTHING}"
     was = "on" if to == OFF else "off"
@@ -164,10 +175,15 @@ def notice(kind: str, switch: str, to: str, why: str, when: str) -> list[str]:
     if switch not in SWITCHES or to not in (helper.OFF, helper.ON):
         return []
     if kind == "switch_done":
-        late = " The server had stopped half way and finished it after its start."
         return [
             f"{title(switch)}: turned {way(to)} from the Features page at {when}."
-            f"{late if why == 'cut_off' else ''} {NOT_YOU}"
+            f"{LATE if why == 'cut_off' else ''} {NOT_YOU}"
+        ]
+    if kind == "switch_waits":
+        return [
+            f"{title(switch)}: the server stopped half way through turning this {way(to)}. Nothing "
+            "that trading needs is restarted before the market closes, so it finishes this by itself "
+            "after the close and tells you then."
         ]
     if kind in ("switch_put_back", "switch_failed"):
         _, said = result(

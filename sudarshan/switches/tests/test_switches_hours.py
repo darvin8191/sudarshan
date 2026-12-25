@@ -6,12 +6,17 @@ both readers the same files, awkward ones too, and ask both about every quarter 
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
 
 from sudarshan.autologin.schedule import IST, TradingCalendar
+from sudarshan.switches.root import helper
 from sudarshan.switches.root.helper import in_market_hours
+
+DEPLOY_TOOL = Path(helper.__file__).resolve().parents[2] / "ops" / "deploy" / "sudarshan-deploy"
 
 HOLIDAYS = """\ufeff# NSE holidays
 2026-12-25  # Christmas
@@ -38,7 +43,9 @@ def at(text: str) -> float:
 @pytest.mark.parametrize(
     ("when", "open_"),
     [
-        ("2026-12-23 08:59:59", False),
+        ("2026-12-23 08:29:59", False),
+        ("2026-12-23 08:30:00", True),
+        ("2026-12-23 08:59:59", True),
         ("2026-12-23 09:00:00", True),
         ("2026-12-23 12:00:00", True),
         ("2026-12-23 15:44:59", True),
@@ -48,11 +55,20 @@ def at(text: str) -> float:
         ("2026-12-25 12:00:00", False),  # a holiday
     ],
 )
-def test_nine_to_a_quarter_to_four_on_a_trading_day(when, open_):
+def test_half_past_eight_to_a_quarter_to_four_on_a_trading_day(when, open_):
     assert in_market_hours(at(when), HOLIDAYS, "") is open_
 
 
-def test_every_quarter_of_an_hour_is_judged_as_the_other_services_judge_it(tmp_path):
+def test_the_hours_begin_when_the_deploy_tools_do():
+    """A change made at the last minute before the open could restart OpenAlgo into it."""
+    (first,) = re.findall(r"\(\( t >= (\d+) && t <= 1600 \)\)", DEPLOY_TOOL.read_text())
+    assert helper.SESSION[0] == int(first[:-2]) * 60 + int(first[-2:]) == 8 * 60 + 30
+    # the longest there is: OpenAlgo restarted and waited for, and once more on the old line
+    longest = 2 * (240 + helper.UNITS["openalgo"].wait_s) + helper.Host().proof_s
+    assert longest / 60 < helper.EARLY
+
+
+def test_every_five_minutes_are_judged_as_the_other_services_judge_the_half_hour_ahead(tmp_path):
     holidays, extra = tmp_path / "nse_holidays.txt", tmp_path / "nse_extra_trading_days.txt"
     holidays.write_text(HOLIDAYS, encoding="utf-8")
     extra.write_text(EXTRA, encoding="utf-8")
@@ -60,7 +76,8 @@ def test_every_quarter_of_an_hour_is_judged_as_the_other_services_judge_it(tmp_p
     moment, told = datetime(2026, 12, 21, tzinfo=IST), 0
     while moment < datetime(2027, 1, 30, tzinfo=IST):
         ours = in_market_hours(moment.timestamp(), HOLIDAYS, EXTRA)
-        assert ours == calendar.blocks_test_now(moment), moment
+        ahead = (moment + timedelta(minutes=m) for m in range(0, helper.EARLY + 1, 5))
+        assert ours == any(calendar.blocks_test_now(one) for one in ahead), moment
         told += ours
         moment += timedelta(minutes=5)
     assert told > 2_000  # it did say open

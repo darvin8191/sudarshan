@@ -27,9 +27,10 @@ REFUSALS = {
     code: value
     for code, value in vars(helper).items()
     if code in ("STALE", "REPEATED", "TOO_MANY", "SAME", "MARKET", "MARKET_RESTART", "UNREADABLE",
-                "UNKNOWN", "NO_SERVICE", "OVERRIDE", "FILE", "BUSY")
+                "UNKNOWN", "NO_SERVICE", "OVERRIDE", "FILE", "BUSY", "FOLDER")
 }  # fmt: skip
 NEEDS = sorted({need for entry in helper.SWITCHES.values() for need in entry.needs})
+OURS = (words.NOT_READY, words.STOPPED, words.OLDER)
 TROUBLES = ("down", "unsaid", helper.FILE, "cut_off")
 STEPS = ("waiting", "saving", "restarting", "checking", "putting_back", "not_taken")
 OTHER = words.why_not("a code of another release")
@@ -42,10 +43,11 @@ def every_sentence() -> list[str]:
     said += [words.step(name, switch) for switch in helper.SWITCHES for name in (*STEPS, "new")]
     for switch in helper.SWITCHES:
         for to in (helper.OFF, helper.ON):
-            said += [words.why_not(code, switch, to) for code in [*REFUSALS.values(), *NEEDS]]
+            said += [words.why_not(code, switch, to)
+                     for code in [*REFUSALS.values(), *NEEDS, *OURS]]  # fmt: skip
             said.append(words.waits(to, switch))
             for why in TROUBLES:
-                for outcome in ("done", "same", "refused", "put_back", "failed"):
+                for outcome in ("done", "same", "refused", "waits", "put_back", "failed"):
                     answer = {"outcome": outcome, "why": why, "switch": switch, "to": to}
                     said.append(words.result(answer)[1])
                 for kind in notices.SWITCH_KINDS:
@@ -59,8 +61,8 @@ def test_the_page_and_roots_list_name_the_same_switches_and_services():
 
 
 def test_every_code_root_can_answer_has_a_sentence_of_its_own():
-    assert len(REFUSALS) == 12
-    for code in [*REFUSALS.values(), *NEEDS]:
+    assert len(REFUSALS) == 13
+    for code in [*REFUSALS.values(), *NEEDS, *OURS]:
         said = words.why_not(code, "screener", helper.ON)
         assert (said == OTHER) == (code in helper.ODD), code
     general = words._trouble("a code of another release", "screener", helper.ON)
@@ -105,7 +107,13 @@ def test_what_came_of_a_change():
     assert said("done", to="off") == (True, "Screener: now off.")
     assert said("done", "cut_off") == (
         True,
-        "Screener: now on. The server had stopped half way and finished it after its start.",
+        "Screener: now on. The server had stopped half way and has finished it now.",
+    )
+    assert said("waits", "cut_off", "watchlists") == (
+        False,
+        "Watchlist sections and lists that follow: the server stopped half way through turning this "
+        "on. Nothing that trading needs is restarted before the market closes, so it finishes this "
+        "by itself after 15:45.",
     )
     assert said("same", "same") == (True, "Screener: already on. Nothing was changed.")
     assert said("refused", "portfolio", "tax") == (
@@ -130,7 +138,7 @@ def test_what_came_of_a_change():
 
 def test_the_market_sentence_says_when():
     assert words.why_not("market", "screener", "on", "19:15") == (
-        "The market is open. A feature can be turned on after 19:15."
+        "The market is open, or opens soon. A feature can be turned on after 19:15."
     )
     assert "restarts the price feed" in words.why_not("market_restart", "feed_rest", "off")
     assert "you could not place or cancel an order" in words.why_not(
@@ -178,6 +186,11 @@ def test_the_words_of_each_notice():
         "Change your password (Profile, Account): that signs out every device."
     ]
     assert "looked at now." in told(event("switch_failed", why="down", **facts))[0]
+    assert told(event("switch_waits", why="cut_off", switch="charts_sync", to="on")) == [
+        "Charts on every device: the server stopped half way through turning this on. Nothing that "
+        "trading needs is restarted before the market closes, so it finishes this by itself after "
+        "the close and tells you then."
+    ]
     assert told(event("switch_odd", why="unknown")) == [
         "Something on the server asked at 20:00 IST for a setting the Features page cannot change. "
         "Nothing was changed. If this message comes again, have the server looked at."

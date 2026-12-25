@@ -13,7 +13,7 @@ import threading
 from pathlib import Path
 
 import pytest
-from switches_server import EVENING, MARKET, Server
+from switches_server import EVENING, MARKET, PowerCut, Server
 
 from sudarshan.ops.events import parse_line
 from sudarshan.switches.root import helper
@@ -63,6 +63,27 @@ def test_a_change_leaves_every_other_line_and_the_files_owner_and_mode(server):
     assert stat.S_IMODE((server.state / "before" / "app.env").stat().st_mode) == 0o600
 
 
+@pytest.mark.parametrize(
+    ("was", "becomes"), [(0o600, 0o600), (0o640, 0o640), (0o400, 0o400), (0o644, 0o640), (0o660, 0o640)]
+)  # fmt: skip
+def test_a_settings_file_the_owner_closed_further_stays_closed(server, was, becomes):
+    path = server.etc / "alerts.env"
+    path.chmod(was)
+    assert outcome(server.ask_for("market_alerts", "on")) == ("done", "")
+    assert stat.S_IMODE(path.stat().st_mode) == becomes
+    server.broken.add("alerts")  # and when a change is put back
+    assert server.ask_for("sandbox_alerts", "on", ident="cd" * 16)["outcome"] != "done"
+    assert stat.S_IMODE(path.stat().st_mode) == becomes
+
+
+@pytest.mark.skipif(os.geteuid() != 0, reason="needs root to give a file to another group")
+def test_the_group_a_settings_file_has_is_kept(server):
+    path = server.etc / "alerts.env"
+    os.chown(path, 0, 12345)
+    server.ask_for("market_alerts", "on")
+    assert (path.stat().st_uid, path.stat().st_gid) == (0, 12345)
+
+
 def test_a_settings_file_of_roots_that_is_not_there_yet_is_made(server):
     assert not (server.etc / "feed.env").exists()
     assert outcome(server.ask_for("feed_rest", "on")) == ("done", "")
@@ -82,7 +103,7 @@ def test_the_answer_names_the_switch_and_nothing_secret_is_readable(server):
     for name in readable:
         assert "a-secret" not in (server.state / name).read_text()
         assert stat.S_IMODE((server.state / name).stat().st_mode) == 0o640
-    assert not (server.state / "undo.json").exists() and not (server.state / "now.json").exists()
+    assert not (server.state / helper.CUT_OFF).exists() and not (server.state / "now.json").exists()
 
 
 def test_the_steps_are_said_while_it_runs(server):
@@ -122,6 +143,79 @@ def test_openalgos_own_unit_is_the_one_the_deploy_tool_restarts(server):
     assert asked[0] == ("restart", "app-of-mine.service")
 
 
+# ---- what only root may change --------------------------------------------------------------------
+
+
+def _open_to_the_group(server):
+    server.etc.chmod(0o770)
+
+
+def _open_to_all(server):
+    (server.root / "family_etc").chmod(0o757)
+    server.closed_to_the_app.chmod(0o757)
+
+
+def _a_link_for_the_folder(server):
+    server.etc.rename(server.root / "elsewhere")
+    server.etc.symlink_to(server.root / "elsewhere")
+
+
+def _a_link_for_the_units_name(server):
+    (server.root / "theirs").write_text("SERVICE=ssh\n")
+    (server.etc / "deploy.env").unlink()
+    (server.etc / "deploy.env").symlink_to(server.root / "theirs")
+
+
+def _a_second_name_for_the_units_name(server):
+    os.link(server.etc / "deploy.env", server.root / "theirs")
+
+
+#: Each with whether the page sees it too: which unit is OpenAlgo's is for root alone to read.
+UNGUARDED = {
+    "the settings folder open to its group": (_open_to_the_group, True),
+    "the family's open to everybody": (_open_to_all, True),
+    "a link in the folder's place": (_a_link_for_the_folder, True),
+    "a link that names the unit": (_a_link_for_the_units_name, False),
+    "the file that names it with a second name": (_a_second_name_for_the_units_name, False),
+}
+
+
+@pytest.mark.parametrize("case", UNGUARDED)
+def test_nothing_is_done_where_somebody_other_than_root_could_say_what(server, case):
+    """The settings folder names the unit root restarts and the days it does not: it must be root's."""
+    server.cut_off("market_alerts", "on", ident="ef" * 16)
+    before = server.text("alerts")
+    spoil, page_sees_it = UNGUARDED[case]
+    spoil(server)
+    for n, (switch, to) in enumerate(
+        (("screener", "on"), ("watchlists", "on"), ("portfolio", "off"))
+    ):
+        assert outcome(server.ask_for(switch, to, ident=f"{n:032x}")) == ("refused", "folder")
+        assert server.seen().guarded() is not page_sees_it
+    assert server.log == [] and server.text("alerts") == before
+    assert (server.state / helper.CUT_OFF).exists(), "nor is the change that was cut off finished"
+
+
+@pytest.mark.skipif(os.geteuid() != 0, reason="needs root to give a folder away")
+def test_a_settings_folder_that_is_not_roots_is_not_gone_by(server):
+    os.chown(server.etc, 12345, -1)
+    assert outcome(server.ask_for("screener", "on")) == ("refused", "folder")
+    os.chown(server.etc, 0, -1)
+    os.chown(server.etc / "deploy.env", 12345, -1)
+    assert outcome(server.ask_for("screener", "on", ident="cd" * 16)) == ("refused", "folder")
+    assert server.log == []
+
+
+@pytest.mark.parametrize("name", ["nse_holidays.txt", "nse_extra_trading_days.txt"])
+def test_a_day_file_that_is_a_link_is_not_read(tmp_path, name):
+    """Whoever could point it elsewhere could make a trading day a holiday."""
+    server = Server(tmp_path, now=MARKET)
+    (server.root / "theirs").write_text("2026-12-28 # closed\n")
+    (server.etc / name).symlink_to(server.root / "theirs")
+    assert outcome(server.ask_for("screener", "on")) == ("refused", "file")
+    assert server.log == []
+
+
 # ---- put back -------------------------------------------------------------------------------------
 
 
@@ -148,7 +242,7 @@ def test_a_service_that_does_not_come_up_gets_its_old_setting_back(tmp_path, swi
     assert (event["kind"], event["switch"], event["to"], event["why"]) == (
         "switch_put_back", switch, "on", "down",
     )  # fmt: skip
-    assert not (server.state / "undo.json").exists()
+    assert not (server.state / helper.CUT_OFF).exists()
 
 
 def test_a_service_that_has_failed_for_good_is_not_waited_for(server):
@@ -346,6 +440,22 @@ def test_whatever_sits_there_is_taken_away_and_never_followed(server, plant):
     assert secret.read_bytes() == server.note("market_alerts", "on")
 
 
+def test_a_note_that_cannot_be_taken_ends_the_run_quietly(server, monkeypatch, capsys):
+    """The app can close its own folder to itself: root says so in one line and goes on."""
+    server.leave(server.note("market_alerts", "on"))
+
+    def closed(*args):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(helper.os, "rename", closed)
+    assert server.host.run() is True
+    assert (
+        capsys.readouterr().out == "switches: the request could not be taken: Permission denied\n"
+    )
+    assert server.answers() == [] and server.log == []
+    assert json.loads((server.state / "state.json").read_text())["at"] == int(server.now)
+
+
 def test_a_note_taken_back_by_the_app_is_nothing_at_all(server):
     server.host.run()
     assert server.answers() == [] and server.told() == []
@@ -414,38 +524,177 @@ def test_the_deploy_tool_is_kept_out_while_a_change_runs(server):
 # ---- cut off half way ------------------------------------------------------------------------------
 
 
-class PowerCut(BaseException):
-    pass
-
-
 @pytest.mark.parametrize("comes_up", [True, False])
-@pytest.mark.parametrize("cut", ["before the restart", "after it"])
-def test_a_change_cut_off_is_finished_at_the_next_start(server, cut, comes_up):
+@pytest.mark.parametrize("after_restart", [False, True])
+def test_a_change_a_power_cut_stopped_is_finished_at_the_next_boot(server, after_restart, comes_up):
     before = server.text("alerts")
-
-    def off(unit):
-        if cut == "after it":
-            server._start(unit)
-        raise PowerCut
-
-    server.at_restart = off
-    with pytest.raises(PowerCut):
-        server.ask_for("market_alerts", "on")
-    assert (server.state / "undo.json").exists() and "'on'" in server.text("alerts")
-    assert stat.S_IMODE((server.state / "undo.json").stat().st_mode) == 0o600
-    server.at_restart = lambda unit: None
+    server.cut_off("market_alerts", "on", after_restart=after_restart)
+    assert (server.state / helper.CUT_OFF).exists() and "'on'" in server.text("alerts")
+    assert stat.S_IMODE((server.state / helper.CUT_OFF).stat().st_mode) == 0o600
     if not comes_up:
         server.broken.add("alerts")
-    server._start("alerts")  # the server boots: every service starts on what its file says
+    server.boot()
     server.host.run()
     if comes_up:
-        assert outcome(server.answers()[0]) == ("done", "cut_off")
+        assert outcome(server.answers()[0]) == ("done", "cut_off") and server.log == []
         assert server.host.current("market_alerts") == "on"
     else:
         assert outcome(server.answers()[0]) == ("put_back", "cut_off")
         assert server.text("alerts") == before
     assert server.told()[-1]["why"] == "cut_off"
-    assert not (server.state / "undo.json").exists() and not (server.state / "now.json").exists()
+    assert not (server.state / helper.CUT_OFF).exists() and not (server.state / "now.json").exists()
+
+
+@pytest.mark.parametrize("after_restart", [False, True])
+@pytest.mark.parametrize("switch", helper.SWITCHES)
+def test_a_change_that_was_killed_is_finished_five_seconds_later(server, switch, after_restart):
+    """The server runs on: a service that had not been restarted yet still has the old setting, and
+    most of them have no word for it. "Now on" is said only once each has started on it."""
+    entry = helper.SWITCHES[switch]
+    to = "off" if switch == "portfolio" else "on"
+    server.cut_off(switch, to, after_restart=after_restart)
+    server.host.run()
+    assert outcome(server.answers()[0]) == ("done", "cut_off")
+    assert server.log == ([] if after_restart else list(entry.units))
+    for unit in entry.units:
+        assert server.env[unit].get(entry.key) == to, unit
+    assert [event["kind"] for event in server.told()] == ["switch_done"]
+
+
+def test_a_change_that_is_killed_again_and_again_is_given_up_and_told(server):
+    """systemd starts the program again after each kill: no service may be restarted without end."""
+    server.cut_off("screener", "on")
+    server.at_restart = lambda unit: (_ for _ in ()).throw(PowerCut())
+    starts = 0
+    while (server.state / helper.CUT_OFF).exists():
+        starts += 1
+        try:
+            server.host.run()
+        except PowerCut:
+            assert starts <= helper.MAX_TRIES
+    assert starts == helper.MAX_TRIES + 1 and len(server.log) == helper.MAX_TRIES
+    assert outcome(server.answers()[0]) == ("failed", "cut_off")
+    assert [event["kind"] for event in server.told()] == ["switch_failed"]
+
+
+def test_a_try_that_cannot_be_counted_is_not_made(server, monkeypatch):
+    """A full disk: nothing is restarted, and the next start tries again."""
+    server.cut_off("screener", "on")
+    keep = server.host.keep
+
+    def full(name, *rest):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(server.host, "keep", full)
+    for _ in range(5):
+        with pytest.raises(OSError):
+            server.host.run()
+    assert server.log == []
+    monkeypatch.setattr(server.host, "keep", keep)
+    server.host.run()
+    assert outcome(server.answers()[0]) == ("done", "cut_off")
+
+
+# ---- cut off, and the market is open -----------------------------------------------------------------
+
+HELD = [name for name, entry in helper.SWITCHES.items()
+        if any(helper.UNITS[unit].held for unit in entry.units)]  # fmt: skip
+#: The next trading day, 10:30: the review's own case.
+MONDAY_1030 = MARKET + 24 * 3600 - 1800
+
+
+def test_the_switches_that_wait_are_openalgos_and_the_feeds():
+    assert set(HELD) == {"watchlists", "charts_sync", "feed_rest"}
+
+
+@pytest.mark.parametrize("switch", HELD)
+def test_what_trading_needs_is_not_restarted_to_finish_a_change(server, switch):
+    """Any later start finishes what was cut off, whatever it was started for."""
+    entry = helper.SWITCHES[switch]
+    (server.etc / "alerts.env").write_text("SUDARSHAN_MARKET_ALERTS='on'\n")
+    server._start("alerts")
+    server.cut_off(switch, "on")
+    written = {name: server.text(name) for name in entry.files}
+    server.now = MONDAY_1030
+    off = {"ident": "ef" * 16}
+    assert outcome(server.ask_for("market_alerts", "off", **off)) == ("done", ""), (
+        "that may be done"
+    )
+    assert server.log == ["alerts"]
+    (done, waits) = server.answers()
+    assert (waits["id"], waits["switch"], *outcome(waits)) == (
+        "ab" * 16,
+        switch,
+        "waits",
+        "cut_off",
+    )
+    assert {name: server.text(name) for name in entry.files} == written
+    for turn in range(3):  # and it is told once, however often the program starts
+        server.ask_for("market_alerts", "off", ident=f"{turn:032x}")
+    assert server.log == ["alerts"]
+    assert [event["kind"] for event in server.told()] == ["switch_waits", "switch_done"]
+    server.now = MONDAY_1030 + 5 * 3600 + 16 * 60  # 15:46: the timer
+    server.host.run()
+    assert server.log == ["alerts", *entry.units]
+    assert outcome(server.answers()[0]) == ("done", "cut_off")
+    assert [one["outcome"] for one in server.answers() if one["switch"] == switch] == ["done"]
+    assert [event["kind"] for event in server.told()][-1] == "switch_done"
+    assert not list(server.state.glob("*ing.json")) and not (server.state / helper.CUT_OFF).exists()
+
+
+def test_a_feed_that_did_not_take_the_setting_gets_the_old_one_back_after_the_close(server):
+    server.deaf.add("feed")
+    server.cut_off("feed_rest", "on", after_restart=True)
+    server.now = MONDAY_1030
+    server.host.run()
+    assert server.log == [] and outcome(server.answers()[0]) == ("waits", "cut_off")
+    assert "SUDARSHAN_FEED_REST='on'" in server.text("feed")
+    server.now = MONDAY_1030 + 6 * 3600
+    server.host.run()
+    assert server.log == ["feed"] and outcome(server.answers()[0]) == ("put_back", "cut_off")
+    assert server.host.current("feed_rest") == "off"
+
+
+@pytest.mark.parametrize("switch", HELD)
+def test_one_that_stands_is_said_to_at_once_in_market_hours_too(server, switch):
+    """The server was off for a moment and started again: every service is on the new setting."""
+    server.cut_off(switch, "on")
+    server.now = MONDAY_1030
+    server.boot()
+    server.host.run()
+    assert outcome(server.answers()[0]) == ("done", "cut_off") and server.log == []
+
+
+def test_a_change_of_another_service_is_finished_in_market_hours(server):
+    """An alerts service that was left half way is not left so until the close."""
+    server.cut_off("market_alerts", "on")
+    server.now = MONDAY_1030
+    server.host.run()
+    assert outcome(server.answers()[0]) == ("done", "cut_off") and server.log == ["alerts"]
+
+
+def test_with_day_files_that_cannot_be_read_it_waits(server):
+    server.cut_off("feed_rest", "on")
+    (server.etc / "nse_holidays.txt").symlink_to(server.root / "nowhere")
+    server.host.run()
+    assert server.log == [] and outcome(server.answers()[0]) == ("waits", "cut_off")
+
+
+def test_a_second_change_cut_off_while_one_waits_is_finished_and_the_first_still_waits(server):
+    server.cut_off("feed_rest", "on")
+    server.now = MONDAY_1030
+    server.host.run()
+    (server.etc / "alerts.env").write_text("SUDARSHAN_MARKET_ALERTS='on'\n")
+    server.cut_off("market_alerts", "off", ident="cd" * 16)
+    server.host.run()
+    assert [(a["switch"], a["outcome"]) for a in server.answers()] == [
+        ("market_alerts", "done"), ("feed_rest", "waits"),
+    ]  # fmt: skip
+    server.now += 6 * 3600
+    server.host.run()
+    assert [(a["switch"], a["outcome"]) for a in server.answers()] == [
+        ("feed_rest", "done"), ("market_alerts", "done"),
+    ]  # fmt: skip
 
 
 def test_a_line_openalgo_saves_while_a_change_runs_is_not_lost(server, monkeypatch):
@@ -455,7 +704,7 @@ def test_a_line_openalgo_saves_while_a_change_runs_is_not_lost(server, monkeypat
 
     def meanwhile(name, *rest):
         keep(name, *rest)
-        if name == "undo.json" and "BROKER_API_KEY" not in env.read_text():
+        if name == helper.CUT_OFF and "BROKER_API_KEY" not in env.read_text():
             env.write_text(env.read_text() + "BROKER_API_KEY = 'a-new-one'\n")
 
     monkeypatch.setattr(server.host, "keep", meanwhile)
@@ -491,21 +740,20 @@ def test_a_change_cut_off_before_its_first_write_ends_as_it_was(server, monkeypa
 
 
 def test_while_an_install_runs_a_cut_off_change_waits_and_nothing_new_starts(server):
-    server.at_restart = lambda unit: (_ for _ in ()).throw(PowerCut())
-    with pytest.raises(PowerCut):
-        server.ask_for("market_alerts", "on")
-    server.at_restart = lambda unit: None
+    server.cut_off("market_alerts", "on")
     with server.lock.open() as held:
         fcntl.flock(held, fcntl.LOCK_EX)
         assert outcome(server.ask_for("screener", "on", ident="cd" * 16)) == ("refused", "busy")
-    assert (server.state / "undo.json").exists()
+        assert server.host.run() is False, "systemd starts it again in a moment, not tomorrow"
+    assert (server.state / helper.CUT_OFF).exists() and server.log == []
+    assert server.host.run() is True
     assert outcome(server.ask_for("screener", "on", ident="ef" * 16)) == ("done", "")
     assert [a["why"] for a in server.answers()] == ["", "cut_off", "busy"]
 
 
 @pytest.mark.parametrize("junk", ["{", "[]", '{"id": "x"}', '{"switch": "automation", "to": "on"}'])
 def test_a_record_of_a_cut_off_change_that_cannot_be_read_never_stops_the_next(server, junk):
-    (server.state / "undo.json").write_text(junk)
+    (server.state / helper.CUT_OFF).write_text(junk)
     assert outcome(server.ask_for("market_alerts", "on")) == ("done", "")
 
 
@@ -607,6 +855,23 @@ def test_a_note_another_account_wrote_is_refused(server):
     os.chown(server.asks / helper.REQUEST_NAME, 12345, 12345)
     server.host.run()
     assert outcome(server.answers()[0]) == ("refused", "unreadable") and server.log == []
+
+
+@pytest.mark.parametrize(
+    ("ends", "status", "says"),
+    [(True, 0, ""), (False, 1, ""), (OSError(28, "No space left on device"), 1,
+     "switches: ended early: No space left on device\n")],
+)  # fmt: skip
+def test_what_is_left_to_finish_has_systemd_start_it_again(monkeypatch, capsys, ends, status, says):
+    def run(self):
+        if isinstance(ends, OSError):
+            raise ends
+        return ends
+
+    monkeypatch.setattr(helper.sys, "argv", ["sudarshan-switches"])
+    monkeypatch.setattr(helper.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(helper.Host, "run", run)
+    assert (helper.main(), capsys.readouterr().out) == (status, says)
 
 
 def test_the_program_takes_no_words(monkeypatch, capsys):

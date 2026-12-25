@@ -1,7 +1,7 @@
 """D25: what the page's own tests are given is what the server says.
 
 ``frontend/src/sudarshan/system/switches/state.answers.json`` holds the state the two routes' code
-gives for four moments of a pretend server; the page's unit tests and its phone spec read it, so
+gives for six moments of a pretend server; the page's unit tests and its phone spec read it, so
 they run on the real sentences and the real field names. Written again with::
 
     SUDARSHAN_WRITE_ANSWERS=1 uv run pytest sudarshan/switches/tests/test_switches_answers.py
@@ -16,7 +16,6 @@ from pathlib import Path
 from switches_server import MARKET, Server
 
 from sudarshan.switches import ask, catalogue, state
-from sudarshan.switches.steps import INSTALL
 
 REPO = Path(__file__).resolve().parents[3]
 FILE = REPO / "frontend" / "src" / "sudarshan" / "system" / "switches" / "state.answers.json"
@@ -37,8 +36,7 @@ def whole(server: Server) -> None:
 
 
 def said(server: Server) -> dict:
-    page = state.page(server.seen(), ENV)
-    return page | {"steps": [] if page["ready"] else [step._asdict() for step in INSTALL]}
+    return state.page(server.seen(), ENV)
 
 
 def answers(folder: Path) -> dict[str, dict]:
@@ -69,18 +67,29 @@ def answers(folder: Path) -> dict[str, dict]:
     server.install()
     whole(server)
     out["market"] = said(server)
+    server.watching = False
+    out["stopped"] = said(server)
+
+    server = Server(folder / "waits")
+    server.install()
+    whole(server)
+    server.cut_off("feed_rest", "on", ident=IDENTS[5])
+    server.now = MARKET + 24 * 3600
+    server.host.run()
+    out["waits"] = said(server)
     return out
 
 
 def test_the_pages_fixture_is_what_the_server_says(tmp_path):
-    for name in ("new", "evening", "market"):
+    for name in ("new", "evening", "market", "waits"):
         (tmp_path / name).mkdir()
     found = answers(tmp_path)
-    assert [found[name]["ready"] for name in ("not_installed", "evening", "market")] == [
-        False,
-        True,
-        True,
-    ]
+    assert {name for name, page in found.items() if not page["ready"]} == {
+        "not_installed",
+        "stopped",
+    }
+    assert found["stopped"]["installed"] and not found["not_installed"]["installed"]
+    assert [one["id"] for one in found["waits"]["switches"] if one["waits"]] == ["feed_rest"]
     assert found["market"]["market_until"] == "15:45" and found["changing"]["change"]
     text = json.dumps(found, indent=2, ensure_ascii=False) + "\n"
     if os.environ.get("SUDARSHAN_WRITE_ANSWERS"):

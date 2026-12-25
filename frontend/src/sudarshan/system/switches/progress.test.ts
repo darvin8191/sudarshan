@@ -14,12 +14,13 @@ import {
 
 const state = (change: RunningChange | null, last: PastChange[] = []): FeaturesState => ({
   ready: true,
+  installed: true,
+  guide: { release: '', url: '' },
   market_until: '',
   switches: [],
   fixed: [],
   change,
   last,
-  steps: [],
 })
 const running = (id: string, step: string, text: string): RunningChange => ({
   id,
@@ -35,6 +36,7 @@ const answer = (id: string, ok: boolean, text: string): PastChange => ({
   switch: 'tax',
   to: 'on',
   ok,
+  waits: false,
   text,
   at: 2,
 })
