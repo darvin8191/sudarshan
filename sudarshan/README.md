@@ -1856,7 +1856,7 @@ OpenAlgo's `.env` (the list in "OpenAlgo settings that ship with a release"):
 |---|---|---|
 | `OPENALGO_MCP_READ_ONLY` | `1` | no tool that places, changes or cancels an order, switches the trading mode or sends a Telegram message exists in the MCP server at all |
 | `MCP_OAUTH_WRITE_SCOPE_ENABLED` | `False` | the right to trade is never offered to an AI app and never granted |
-| `MCP_OAUTH_REQUIRE_APPROVAL` | `True` | an AI app that registers itself waits for your approval on the Remote MCP page |
+| `MCP_OAUTH_REQUIRE_APPROVAL` | `True` | an AI app that registers itself waits for your approval on the Remote MCP page, once for each name and sign-in address: one that comes again with a name and address you approved, and have not revoked, does not wait a second time. What it may read is still asked of you on SUDARSHAN's own page at every connect |
 
 When SUDARSHAN starts with Remote MCP on, it checks the first two. If either would allow orders,
 the app starts as usual **without** the assistant (its address answers "not found") and the log
@@ -1876,8 +1876,11 @@ after the 15 minutes its pass would otherwise last, and closes any connection it
 - a logout, a password change or a password reset.
 
 Turning the kill switch off, or logging in again, brings nothing back: connect the assistant
-again in your AI app and give consent again. To end one connection only, use Revoke beside it on
-the Remote MCP page; that one can still work for up to 15 minutes.
+again in your AI app and give consent again. To end one app only, use Revoke beside it on the
+Remote MCP page: that app is refused at its next request too, and its open connection closes,
+while every other app keeps its access (from v0.27.0; before that its pass could still work for
+up to 15 minutes). The same app added again is a new one to SUDARSHAN: the pass it held before
+stays refused.
 
 **The Agent page** (`/agent`) is OpenAlgo's own chat, which needs a paid model key. SUDARSHAN
 leaves it as it ships: not set up, with its trading switch off. The kill switch stops it too.

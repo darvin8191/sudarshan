@@ -951,10 +951,11 @@ export default function RemoteMcp() {
               Revoke {revokeTarget?.client_name}?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              This immediately revokes the client and every refresh token it owns. The client will
-              be unable to call MCP tools and must complete a fresh OAuth dance to regain access —
-              if it's still approved. Active access tokens already issued continue to work until
-              they expire (15 minutes max).
+              {/* SUDARSHAN M17.9: the pass it holds is refused too (sudarshan/assistant/cutoff.py) */}
+              This ends this app's access at once: its sign-in is revoked and the pass it already
+              holds is refused at its next request. Other apps keep their access. To use it again,
+              add it again in the AI app; it then waits here for your approval, unless another
+              approved app has the same name and address.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -985,9 +986,9 @@ export default function RemoteMcp() {
                 unexpected order, or before disabling Remote MCP entirely.
               </span>
               <span className="block">
-                Active access tokens already issued continue to work until they expire — write tools
-                have a 15-minute hard cap. Clients are forced through a fresh OAuth dance to regain
-                refresh capability.
+                {/* SUDARSHAN M17.9: passes already given end too (sudarshan/assistant/cutoff.py) */}
+                Every pass already given is refused at its next request, not some minutes later.
+                Nothing comes back by itself: each app is connected and allowed again.
               </span>
             </AlertDialogDescription>
           </AlertDialogHeader>

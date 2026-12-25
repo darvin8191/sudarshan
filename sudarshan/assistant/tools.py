@@ -18,6 +18,7 @@ secrets are taken out.
 
 from __future__ import annotations
 
+import contextvars
 import functools
 import inspect
 import json
@@ -59,11 +60,24 @@ def today() -> date:
     return datetime.fromtimestamp(now_ms() / 1000, fmt.IST).date()
 
 
+#: Whether the members' names were all known when the tool now running was called. Set by the
+#: tool's own wrapper for the length of its call (a greenlet and a thread each have their own).
+_names_whole: contextvars.ContextVar[bool] = contextvars.ContextVar("names_whole", default=False)
+
+
+def names_whole() -> bool:
+    """Whether every book of members' names had answered when this tool was called. While one
+    has not, a name the owner chose for something may be a member's that nothing here can take
+    out, so a tool says such a thing without its name. False outside a tool: a doubt hides."""
+    return _names_whole.get()
+
+
 def _answered(fn: Callable[..., dict]) -> Callable[..., str]:
     @functools.wraps(fn)
     def run(*args: Any, **kwargs: Any) -> str:
         inspect.signature(fn).bind(*args, **kwargs)  # a wrong argument name is the caller's: said
         names = scrub.member_names()
+        told = _names_whole.set(names.whole)
         try:
             said = fn(*args, **kwargs)
             text = answer.text(said if names.whole else answer.without_own_words(said))
@@ -72,6 +86,8 @@ def _answered(fn: Callable[..., dict]) -> Callable[..., str]:
         except Exception:
             logger.exception(f"The assistant's {fn.__name__} could not answer")
             text = answer.text(answer.not_now(COULD_NOT, now_ms=now_ms()))
+        finally:
+            _names_whole.reset(told)
         return scrub.clean(text, names=names.known)
 
     # FastMCP reads the signature to describe the tool: the text leaves here, not the dict

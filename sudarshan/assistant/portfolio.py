@@ -4,7 +4,9 @@ Values are the portfolio service's own, at the prices it had at the time each an
 its own sums (``sudarshan/portfolio/core``). Tabs are never added together: one holding can be in
 two of them. A family member's or an account's name is never read out: a tab's bars by account
 and by member are left where they are, and the net under every answer takes a member's name out
-of a tab's own name.
+of a tab's own name. While a book of members' names is on but has not answered, that net does not
+know whom to take out: a tab the owner named himself is then said only as "a portfolio tab"
+(``_called``), and the answer says why.
 """
 
 from __future__ import annotations
@@ -18,10 +20,26 @@ from sudarshan.portfolio.core.valuation import Row, row_figures
 
 from . import fmt, ring
 from .answer import NotNow, reading
-from .tools import now_ms, pick, tool
+from .tools import names_whole, now_ms, pick, tool
 
 SHOWN = 25
 NOT_ADDED = "The tabs are not added together: one holding can be in two of them."
+ANY_TAB = "a portfolio tab"
+NAMES_LEFT_OUT = (
+    "The names of the tabs the owner keeps himself are left out just now: SUDARSHAN could not "
+    "read the family members' names, so it could not take them out. Try again in a minute."
+)
+
+
+def _called(tab: Mapping[str, Any]) -> str:
+    """A tab's name as an answer says it. The Upstox tab's name is SUDARSHAN's own. A tab the
+    owner named may carry a member's name: it is said only while every member's name is known,
+    so the net under the answer can take it out."""
+    return tab["name"] if tab.get("system") or names_whole() else ANY_TAB
+
+
+def _names_note(*tabs: Mapping[str, Any]) -> str | None:
+    return NAMES_LEFT_OUT if any(_called(tab) != tab["name"] for tab in tabs) else None
 
 
 def _with_pct(paise: object, share: object) -> str | None:
@@ -161,9 +179,11 @@ def portfolio_summary() -> dict[str, Any]:
         rows.append(row)
         notes.append(said)
     shown = {entry["tab"]["id"] for entry in found.get("entries") or []}
-    rest = [t["name"] for t in listed if t["id"] not in shown and not t.get("archived")]
+    rest = [t for t in listed if t["id"] not in shown and not t.get("archived")]
     if rest:
-        notes.append(f"Not on the dashboard card, so not read here: {', '.join(rest[:20])}.")
+        said = ", ".join(dict.fromkeys(_called(t) for t in rest[:20]))
+        notes.append(f"Not on the dashboard card, so not read here: {said}.")
+    notes.append(_names_note(*(entry["tab"] for entry in found.get("entries") or []), *rest))
     return reading(
         "The tabs of the owner's Portfolio page.",
         now_ms=found.get("read_at") or now,
@@ -175,7 +195,7 @@ def portfolio_summary() -> dict[str, Any]:
 
 def _entry_row(entry: Mapping[str, Any]) -> tuple[dict[str, Any], str | None]:
     tab, live = entry["tab"], entry.get("live")
-    row: dict[str, Any] = {"tab": tab["name"], "kind": TAB_KIND_LABELS.get(tab["kind"])}
+    row: dict[str, Any] = {"tab": _called(tab), "kind": TAB_KIND_LABELS.get(tab["kind"])}
     if live is not None:
         return {**row, **_totals(live), "holdings": fmt.quantity(len(_held(live["rows"])))}, None
     upstox = entry.get("upstox") or {}
@@ -224,7 +244,7 @@ def _find(name: object) -> dict[str, Any]:
         found = pick(name, among, lambda t: (t.get("name"), t.get("name_alt")))
         if found is not None:
             return found
-    listed = ", ".join(t["name"] for t in live[:30])
+    listed = ", ".join(dict.fromkeys(_called(t) for t in live[:30]))
     raise NotNow(f"There is no one tab called that. The tabs are: {listed}.")
 
 
@@ -275,8 +295,9 @@ def portfolio_tab(tab: str = "") -> dict[str, Any]:
     bars = view.get("allocation") or {}
     fixed = view.get("fixed") or {}
     return reading(
-        f"{found['name']}, a tab the owner keeps himself "
-        f"({TAB_KIND_LABELS.get(found['kind'], 'Other')}), largest first."
+        ("A portfolio tab the owner keeps himself " if _names_note(found)
+         else f"{found['name']}, a tab the owner keeps himself ")
+        + f"({TAB_KIND_LABELS.get(found['kind'], 'Other')}), largest first."
         + (" It is archived." if found.get("archived") else "")
         + ("" if held else " It holds nothing now."),
         now_ms=view.get("read_at") or now,
@@ -292,7 +313,8 @@ def portfolio_tab(tab: str = "") -> dict[str, Any]:
         rows=[_row(row, whole) for row in ordered[:SHOWN]],
         total=len(ordered),
         hint="The Portfolio page in SUDARSHAN has them all.",
-        notes=[f"{n['name']}: {n['words']}" for n in (view.get("notes") or [])[:5]],
+        notes=[_names_note(found),
+               *(f"{n['name']}: {n['words']}" for n in (view.get("notes") or [])[:5])],
     )  # fmt: skip
 
 
@@ -322,7 +344,7 @@ def portfolio_returns(tab: str) -> dict[str, Any]:
         for year in report.get("by_fy") or []
     ]
     return reading(
-        f"Returns of {found['name']}, a tab the owner keeps himself.",
+        f"Returns of {_called(found)}, a tab the owner keeps himself.",
         now_ms=now,
         figures={
             **_returns(report),
@@ -332,7 +354,7 @@ def portfolio_returns(tab: str) -> dict[str, Any]:
         },
         rows=rows,
         hint="The tab's Performance view has every year.",
-        notes=[report.get("series_words"), *_benchmark_notes(report)],
+        notes=[_names_note(found), report.get("series_words"), *_benchmark_notes(report)],
     )  # fmt: skip
 
 
@@ -393,10 +415,10 @@ def portfolio_risk(tab: str = "") -> dict[str, Any]:
     Args:
         tab: A tab's name, or empty for the whole portfolio, as one.
     """
-    now, args, title = now_ms(), {}, None
+    now, args, title, hidden = now_ms(), {}, None, None
     if str(tab or "").strip():
         found = _find(tab)
-        args, title = {"tab": found["id"]}, found["name"]
+        args, title, hidden = {"tab": found["id"]}, _called(found), _names_note(found)
     report = ring.ask("portfolio", "risk", args) or {}
     # the Upstox account's part of the figures, from the release that counts it (M7.32)
     theirs = report.get("upstox") or {}
@@ -431,6 +453,7 @@ def portfolio_risk(tab: str = "") -> dict[str, Any]:
         rows=rows,
         hint="The Risk view in SUDARSHAN has them all.",
         notes=[
+            hidden,
             report.get("basis"),
             *(report.get("words") or []),
             *(theirs.get("words") or []),
