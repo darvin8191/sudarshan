@@ -11,7 +11,11 @@ code. The runtime around them translates; it never decides.
     engine      offsets, forming candles, operators, Kleene logic, ranking
     library     indicators over openalgo.ta, with the engine's own fast primitives (rolling)
     price       price action: opening range, pivots, relative strength, extremes; patterns
-    options     OI build-up, PCR, max pain, ATM IV, straddle, IV rank
+    options     OI build-up, PCR, max pain, ATM IV, straddle, IV rank, the Greeks
+    moments     what an instrument stood at some minutes ago: price, open interest, volume
+    breadth     how many of the F&O stocks are above VWAP, up on the day or in a build-up
+    rollover    how much of the open interest is already in next month's future
+    unusual     how many times its usual pace an option strike traded just now
     membership  run outcomes to member transitions and the list's desired set
     alerting    whether a run is worth telling; words: the page's marks and engine line
     bars        ticks to sealed 1-minute bars, the exchange's own candle, pauses, aggregation

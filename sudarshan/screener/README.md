@@ -643,5 +643,5 @@ A screen that checks at market close or after it shows only its sentence.
   session holds reads "Not checked: needs 151 candles of 15 minutes; a day gives 25, ...", the
   eight presets that need them are not usable, and "Warming up · history loading" never shows.
 - Multi-day forward returns (M9.20 after G7): an entry's moves over the next days, and those of
-  a screen that checks after the close, wait for the feed's REST governor; same-day moves are
-  above.
+  a screen that checks at market close or after it, wait for the feed's REST governor; same-day
+  moves are above.
