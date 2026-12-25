@@ -596,6 +596,7 @@ const PositionBoard = memo(function PositionBoard({
         now={now}
         apiKey={apiKey}
         cover={cover}
+        onConverted={refresh}
         onExit={onExit}
       />
 
@@ -652,6 +653,7 @@ export function PositionSheets({
   now,
   apiKey,
   cover,
+  onConverted,
   onExit,
 }: {
   /** What the page has open; the whole book's own questions (Exit all, the kill switch) are its. */
@@ -669,6 +671,8 @@ export function PositionSheets({
   apiKey: string | null
   /** M5.20: the working orders behind the position, for Stop, Target and Exit part. */
   cover: PositionCover
+  /** SUDARSHAN M6.9 (v0.27.0): the page reads its positions again after a conversion. */
+  onConverted: () => void
   /** The page's close-position call. */
   onExit: (position: Position) => unknown
 }) {
@@ -708,7 +712,7 @@ export function PositionSheets({
           held={exitWords(exitMark(marks, sandbox, positionId(target.item)))?.button ?? null}
           sandbox={sandbox}
           cover={cover}
-          onConverted={refresh} // SUDARSHAN M6.9 (v0.26.0)
+          onConverted={onConverted} // SUDARSHAN M6.9 (v0.27.0)
           onClose={close}
           onExit={() => swap({ act: 'exit', row: positionId(target.item) })}
           onAdd={() => swap({ act: 'add', row: positionId(target.item) })}
@@ -1048,7 +1052,7 @@ function PositionSheet({
   sandbox: boolean
   /** M5.20: the working orders behind the position, for Stop, Target and Exit part. */
   cover: PositionCover
-  /** SUDARSHAN M6.9 (v0.26.0): the page reads its positions again after a conversion. */
+  /** SUDARSHAN M6.9 (v0.27.0): the page reads its positions again after a conversion. */
   onConverted: () => void
   onClose: () => void
   onExit: () => void

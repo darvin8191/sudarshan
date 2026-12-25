@@ -200,6 +200,7 @@ function OpenPosition({
       now={now}
       apiKey={apiKey}
       cover={cover}
+      onConverted={() => void refresh()}
       onExit={(position) => closePositionSend(position, () => void refresh())}
     />
   )
