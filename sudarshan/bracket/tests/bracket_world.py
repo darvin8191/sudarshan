@@ -51,6 +51,7 @@ class Books:
         self.busy: str | None = None
         self.elsewhere: dict[str, int] = {}
         self.working = ""
+        self.exit_filled: int | None = None  # what the exit's own orders filled, when known
         self.session = session()
         self.stage = "on"
         self.logged_in = True
@@ -71,7 +72,7 @@ class Books:
             "book": self.book, "exchange": self.exchange, "symbol": self.symbol,
             "product": self.product, "held": self.held, "average": self.average,
             "price": self.price, "busy": self.busy, "elsewhere": dict(self.elsewhere),
-            "working": self.working, "key": self.key, "lot": self.lot, "tick": self.tick,
+            "working": self.working, "exit_filled": self.exit_filled, "key": self.key, "lot": self.lot, "tick": self.tick,
             "session": dict(self.session),
         }  # fmt: skip
 

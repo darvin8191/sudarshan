@@ -302,7 +302,8 @@ def test_m5_the_sandbox_is_held_to_the_same_rules(account, monkeypatch):
     sandbox.held = 65
     sandbox.orders = [
         SimpleNamespace(price_type="SL", action="SELL", quantity=65, pending_quantity=65,
-                        trigger_price=88, price=87, order_status="trigger pending")
+                        trigger_price=88, price=87, order_status="trigger pending",
+                        orderid="S1", strategy="My strategy", gtt_leg_id=None)
     ]  # fmt: skip
     assert ask_exit(**SANDBOX, price=87.0)["outcome"] == c.OWN_ORDER
     assert sandbox.sent == []
@@ -394,7 +395,8 @@ def test_the_sizing_reader_reads_what_the_other_surfaces_reader_reads(account):
     broker.fills.append((time.monotonic(), CE, -65))
     broker.rests("SELL", 65, "SL", trigger=88.0, price=87.1)
     for held_side, side in ((c.LONG, "SELL"), (c.SHORT, "BUY")):
-        ours = sender._book_and_own("token", {**ASK, "side": held_side}, 120.0, {})(
+        owner = SimpleNamespace(token="token", api_key="KEY", broker="upstox")
+        ours = sender._book_and_own(owner, {**ASK, "side": held_side}, 120.0, {})(
             "NFO", CE, "MIS", side)  # fmt: skip
         theirs = surface_exits.upstox_book("token", "upstox", "NFO", CE, "MIS", side)
         for name in ("sized", "positions_read", "orders_read", "held", "elsewhere", "working"):

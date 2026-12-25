@@ -18,10 +18,17 @@ Neither goes through the order mode's queue: in Semi-Auto an order that comes wi
 for a tap in the Action Center, and an exit that waits for a tap is no exit. Both services are
 called past it with the session in hand, as the strategy module does (M6).
 
-One thing is added to ``exit_once``'s reading of the books: the owner's **own** closing order that
-is already the exit (a stop that triggered or whose trigger the price has reached, a limit the
-price has reached) counts as working, so nothing is sent beside it (L7). One that still waits far
-from the price does not (L6), as with the app's Exit.
+Two things are added to ``exit_once``'s reading of the books, both under its claim:
+
+* the owner's **own** stop or target resting on the closing side is cancelled first, through the
+  app's own cancel, and the books are read once more: the exit goes when they show it gone, is
+  sized on what is held then (so one that filled while it was being cancelled is not sold a
+  second time), and is not sent while it still rests (L15 to L18, ``own_orders.py``);
+* a closing order that is not his to cancel (a strategy's, a GTT's leg) and is already the exit
+  (a stop that triggered or whose trigger the price has reached, a limit the price has reached)
+  counts as working for what it covers: nothing is sent beside it, and when it covers less than
+  is held only the difference is sent (L7). One that still waits far from the price does not
+  count (L6), as with the app's Exit.
 
 Every answer is a dict with ``outcome`` (``contract.OUTCOMES``), the ``stage`` and, when it is
 known, ``logged_in``. Nothing here starts a thread, a timer or a loop.
@@ -35,7 +42,7 @@ from typing import Any
 
 from sudarshan.books import exit_guard, surface_exits
 from sudarshan.bracket import contract as c
-from sudarshan.bracket import flag, words
+from sudarshan.bracket import flag, own_orders, words
 from utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -176,6 +183,32 @@ def _waits_for_trigger(status: Any) -> bool:
     return str(status or "").strip().upper().replace("_", " ") == "TRIGGER PENDING"
 
 
+def named(orders: list[tuple[str, str, int, float]]) -> str:
+    """The same orders named and no more: "Your SELL stop for 65 (trigger ₹88.00)"."""
+    return left_words(orders).rsplit(" ", 3)[0] if orders else ""
+
+
+def _as_words(orders: list[Any]) -> list[tuple[str, str, int, float]]:
+    """Working orders (``exit_guard.WorkingOrder``) as ``left_words`` takes them."""
+    return [
+        (o.kind, o.side, o.quantity, o.trigger if o.kind in STOP_KINDS else o.price)
+        for o in orders
+    ]
+
+
+def _filled_by(orders: list[dict], ids: list[str]) -> int | None:
+    """What the exit's own orders ``ids`` filled, by Upstox's order rows; None when there are
+    none or a row or its filled quantity is missing (unknown is never 0)."""
+    by_id = {str(row.get("order_id") or "").strip(): row for row in orders}
+    total = 0
+    for each in ids:
+        filled = by_id.get(each, {}).get("filled_quantity")
+        if isinstance(filled, bool) or not isinstance(filled, int | float):
+            return None
+        total += int(filled)
+    return total if ids else None
+
+
 def left_words(orders: list[tuple[str, str, int, float]]) -> str:
     """The owner's working closing orders in words: "Your SELL stop for 65 (trigger ₹88.00) is
     still working." Empty when there is none."""
@@ -251,10 +284,8 @@ def _live_facts(upstox: Any, positions: list[dict], orders: list[dict], ask: dic
         "price": float(last) if last else None,
         "busy": busy,
         "elsewhere": _elsewhere(upstox, exchange, by_product, letter, side),
-        "working": left_words([
-            (o.kind, o.side, o.quantity, o.trigger if o.kind in STOP_KINDS else o.price)
-            for o in working if o.kind != "MARKET"
-        ]),
+        "working": left_words(_as_words([o for o in working if o.kind != "MARKET"])),
+        "exit_filled": _filled_by(orders, ask.get("exit_orders") or []),
     }  # fmt: skip
 
 
@@ -320,6 +351,20 @@ def _sandbox_orders(user_id: str, exchange: str, symbol: str, product: str, side
     ).all()
 
 
+def _sandbox_filled(user_id: str, ids: list[str]) -> int | None:
+    """What the sandbox orders ``ids`` filled; None when there are none or one is not found."""
+    from database.sandbox_db import SandboxOrders
+
+    if not ids:
+        return None
+    rows = SandboxOrders.query.filter(
+        SandboxOrders.user_id == user_id, SandboxOrders.orderid.in_(ids)
+    ).all()
+    if len(rows) != len(set(ids)):
+        return None
+    return sum(int(row.filled_quantity or 0) for row in rows)
+
+
 def _own_exit_in_sandbox(user_id: str, ask: dict, side: str, price: float | None) -> str:
     """The owner's own sandbox orders that are already the exit at ``price``, in words; "" when
     there is none (L7)."""
@@ -365,6 +410,7 @@ def _look_sandbox(asked: list[dict], now_ms: int) -> dict[str, Any]:
                  float((o.trigger_price if o.price_type in STOP_KINDS else o.price) or 0))
                 for o in orders if o.price_type != "MARKET"
             ]),
+            "exit_filled": _sandbox_filled(user_id, ask.get("exit_orders") or []),
         }  # fmt: skip
         out.append({**facts, **contract} if contract is not None else None)
     return _answer("ok", logged_in=owner.fresh(), positions=out)
@@ -398,59 +444,140 @@ def one_order(exchange: str, symbol: str, quantity: int, lot: int) -> int:
     return min(quantity, most) if most > 0 else quantity
 
 
-def _book_and_own(token: str, ask: dict, price: float | None, seen: dict) -> Any:
-    """``exit_once``'s reader: Upstox's books for one close, as ``surface_exits.upstox_book`` reads
-    them (a test holds the two together), with the owner's own order that is already the exit
-    counted as working. ``seen["own"]`` is set when that is why nothing may be sent."""
-    from broker.upstox.api import order_api as upstox
+class _Seen:
+    """Upstox's books for one close, read whole just now."""
 
-    Book = surface_exits.Book
-
-    def read(exchange: Any, symbol: Any, product: Any, side: Any) -> Any:
+    def __init__(self, upstox: Any, token: str, exchange: Any, symbol: Any, product: Any,
+                 side: Any):  # fmt: skip
+        Book = surface_exits.Book
+        self.failed: Any = None  # the Book to answer with when they could not be read whole
         try:
             rows = upstox._position_rows(symbol, exchange, token)
         except Exception:
             logger.exception("Upstox's positions could not be read to size a server watch exit")
-            return Book(positions_read=False, orders_read=False)
+            self.failed = Book(positions_read=False, orders_read=False)
+            return
         orders = upstox._read_order_rows(token, exit_guard.EXIT_ORDERS_READ_S)
         if orders is None:
-            return Book(orders_read=False)
-        statuses = upstox._order_statuses(orders)
-        if not rows and not upstox.get_token(symbol, exchange):
-            return Book(statuses=statuses)
-        by_product = upstox._held_products(rows, symbol, exchange, orders)
-        if by_product is None:
-            return Book(statuses=statuses)
-        letter = upstox.map_product_type(product)
-        instrument_token = str((rows[0].get("instrument_token") if rows else None)
-                               or upstox.get_token(symbol, exchange) or "")  # fmt: skip
-        waiting = {
+            self.failed = Book(orders_read=False)
+            return
+        self.statuses = upstox._order_statuses(orders)
+        by_product = None
+        if rows or upstox.get_token(symbol, exchange):
+            by_product = upstox._held_products(rows, symbol, exchange, orders)
+        if by_product is None:  # a contract the books cannot be matched to is not "flat"
+            self.failed = Book(statuses=self.statuses)
+            return
+        self.by_product = by_product
+        self.letter = upstox.map_product_type(product)
+        self.held = by_product.get(self.letter, 0)
+        contract = str((rows[0].get("instrument_token") if rows else None)
+                       or upstox.get_token(symbol, exchange) or "")  # fmt: skip
+        self.rows = [row for row in orders if str(row.get("instrument_token") or "") == contract]
+        self.waiting = {
             str(row.get("order_id") or "").strip() for row in orders
             if _waits_for_trigger(row.get("status"))
         }  # fmt: skip
-        closing = upstox._working_exits(orders)[0].get((instrument_token, letter, side), [])
-        market = [order for order in closing if order.kind == "MARKET"]
-        own = [
-            order for order in closing
-            if order.kind != "MARKET"
+        closing = upstox._working_exits(orders)[0].get((contract, self.letter, side), [])
+        self.market = [order for order in closing if order.kind == "MARKET"]
+        self.resting = [order for order in closing if order.kind != "MARKET"]
+
+
+def _cancel_live(owner: Any, order_id: str) -> bool:
+    """The app's own cancel for one order, with the pipe decided (``force_live``: the app's
+    Analyze switch is not read). True when Upstox answered that it took it."""
+    from services.cancel_order_service import cancel_order_with_auth
+
+    original = {"orderid": order_id, "apikey": owner.api_key, "strategy": STRATEGY}
+    try:
+        ok, _response, _status = cancel_order_with_auth(
+            order_id, owner.token, str(owner.broker), original, force_live=True
+        )
+    except Exception:  # it broke on its way: it may have gone, and the books say
+        logger.exception("The owner's own order could not be cancelled before a server watch exit")
+        return False
+    return bool(ok)
+
+
+def _book_and_own(owner: Any, ask: dict, price: float | None, seen: dict) -> Any:
+    """``exit_once``'s reader: Upstox's books for one close, as ``surface_exits.upstox_book`` reads
+    them (a test holds the two together), after the owner's own resting closing orders were
+    cancelled and the books read once more (the module's text). ``seen`` is told what was
+    cancelled, what still rests (then nothing may be sent) and what is held."""
+    from broker.upstox.api import order_api as upstox
+
+    Book = surface_exits.Book
+    token = owner.token
+
+    def read(exchange: Any, symbol: Any, product: Any, side: Any) -> Any:
+        now = _Seen(upstox, token, exchange, symbol, product, side)
+        if now.failed is not None:
+            return now.failed
+        left = surface_exits.closable(side, now.held)
+        his = set()
+        if left and now.resting and not now.market:
+            resting = {order.order_id for order in now.resting}
+            his = own_orders.live_his(
+                upstox, token, str(exchange),
+                [row for row in now.rows if str(row.get("order_id") or "").strip() in resting],
+                str(product), str(side), left,
+            )  # fmt: skip
+        if his:
+            before = [order for order in now.resting if order.order_id in his]
+            answered = {
+                order.order_id: own_orders.may_cancel(c.LIVE, order.order_id)
+                and _cancel_live(owner, order.order_id)
+                for order in before
+            }
+            # Whatever each cancel answered, the books say what is so: one that filled while it
+            # was being cancelled has closed the position, or a part of it.
+            upstox._POSITION_BOOK.invalidate(token)
+            now = _Seen(upstox, token, exchange, symbol, product, side)
+            taken = [order for order in before if answered[order.order_id]]
+            if now.failed is not None:
+                seen["cancelled"] = named(_as_words(taken))
+                return now.failed
+            still = [order for order in now.resting if order.order_id in his]
+            rests = {order.order_id for order in still}
+            # Gone after a cancel Upstox took: cancelled. Gone after one it refused: it filled.
+            seen["cancelled"] = named(_as_words(
+                [order for order in taken if order.order_id not in rests]
+            ))  # fmt: skip
+            left = surface_exits.closable(side, now.held)
+            if still and left:
+                seen["rests"] = named(_as_words(still))
+                seen["asked"] = all(answered.get(order.order_id) for order in still)
+        seen["held"] = now.held
+        seen["elsewhere"] = _elsewhere(upstox, exchange, now.by_product, now.letter, ask["side"])
+        theirs = [
+            order for order in now.resting
+            if order.order_id not in his
             and is_the_exit(order.kind, order.side, order.trigger, order.price,
-                            order.order_id in waiting, price)
+                            order.order_id in now.waiting, price)
         ]  # fmt: skip
-        seen["own"] = bool(own) and not market
-        seen["resting"] = left_words([
-            (o.kind, o.side, o.quantity, o.trigger if o.kind in STOP_KINDS else o.price)
-            for o in closing if o.kind != "MARKET" and o not in own
-        ])  # fmt: skip
-        seen["held"] = by_product.get(letter, 0)
-        seen["elsewhere"] = _elsewhere(upstox, exchange, by_product, letter, ask["side"])
+        seen["resting"] = left_words(_as_words(
+            [o for o in now.resting if o not in theirs and o.order_id not in his]
+        ))  # fmt: skip
+        working, held = list(now.market), now.held
+        if seen.get("rests"):
+            working += [order for order in now.resting if order.order_id in his]
+        elif theirs and not now.market:
+            # L7: an order nobody here may cancel is already closing the position. Nothing goes
+            # beside it for what it covers; what it does not cover is still the server's to close.
+            covered = sum(order.quantity for order in theirs)
+            if covered >= left or any(order.quantity <= 0 for order in theirs):
+                seen["own"] = True
+                working += theirs
+            else:
+                held = (left - covered) * (1 if now.held > 0 else -1)
         return Book(
-            statuses=statuses,
-            held=seen["held"],
+            statuses=now.statuses,
+            held=held,
             elsewhere={
                 upstox.reverse_map_product_type(str(exchange or ""), each) or each: quantity
-                for each, quantity in by_product.items() if each != letter and quantity
+                for each, quantity in now.by_product.items() if each != now.letter and quantity
             },
-            working=tuple(market + own),
+            working=tuple(working),
         )  # fmt: skip
 
     return read
@@ -496,38 +623,100 @@ def _exit_live(ask: dict, quantity: int, price: float | None) -> dict[str, Any]:
     try:
         answer = surface_exits.exit_once(
             c.LIVE, exchange, symbol, product, send, side=side, quantity=quantity,
-            read_book=_book_and_own(token, ask, price, seen), resize=resize,
+            read_book=_book_and_own(owner, ask, price, seen), resize=resize,
             tries_again=True,
         )  # fmt: skip
     except Exception:
         logger.exception("A server watch exit broke; it may have gone")
-        return _answer(c.UNCONFIRMED)
+        return _answer(c.UNCONFIRMED, cancelled=seen.get("cancelled") or "")
     ok, response, status = answer
     said = str(response.get("message") or "") if isinstance(response, dict) else ""
+    # Whatever became of the exit, the owner's order that was cancelled for it is gone: said.
+    cancelled = {"cancelled": seen.get("cancelled") or ""}
     if ok:
-        named = surface_exits.order_ids(answer)
+        ids = surface_exits.order_ids(answer)
         logger.info(f"Server watch: exit sent for {symbol} ({side} {sent['quantity']})")
         return _answer(c.SENT, quantity=sent["quantity"], held=abs(seen.get("held") or 0),
-                       orders=len(named), resting=seen.get("resting") or "",
-                       logged_in=True)  # fmt: skip
+                       orders=len(ids), order_ids=c.order_ids(list(ids)),
+                       resting=seen.get("resting") or "", logged_in=True, **cancelled)  # fmt: skip
     if surface_exits.held(response, status):
         why = str(response.get("why") or "")
         outcome = _HELD_OUTCOMES.get(why, c.BUSY)
+        if why == surface_exits.WORKING and seen.get("rests"):
+            return _answer(c.OWN_RESTS, message=seen["rests"], asked=bool(seen.get("asked")),
+                           held=seen.get("held"), **cancelled)  # fmt: skip
         if why == surface_exits.WORKING and seen.get("own"):
             outcome = c.OWN_ORDER
         if outcome == c.UNSIZED and not owner.fresh():
-            return _answer(c.LOGIN, logged_in=False)
+            return _answer(c.LOGIN, logged_in=False, **cancelled)
         facts = {
             "held": seen.get("held"),
             "product": " and ".join(sorted(seen.get("elsewhere") or ())) or None,
         }
-        return _answer(outcome, message=said, **facts)
+        return _answer(outcome, message=said, **facts, **cancelled)
     if surface_exits.refused(answer):
         if status in (401, 403) and not owner.fresh():
-            return _answer(c.LOGIN, logged_in=False)
+            return _answer(c.LOGIN, logged_in=False, **cancelled)
         # The owner's own order resting beside it is a common cause: the answer names it.
-        return _answer(c.REFUSED, message=said, resting=seen.get("resting") or "")
-    return _answer(c.UNCONFIRMED)
+        return _answer(c.REFUSED, message=said, resting=seen.get("resting") or "", **cancelled)
+    return _answer(c.UNCONFIRMED, **cancelled)
+
+
+def _sandbox_words(orders: list[Any], side: str) -> list[tuple[str, str, int, float]]:
+    return [
+        (o.price_type, side, int(o.pending_quantity or o.quantity),
+         float((o.trigger_price if o.price_type in STOP_KINDS else o.price) or 0))
+        for o in orders
+    ]  # fmt: skip
+
+
+def _cancel_his_in_sandbox(
+    owner: Owner, user_id: str, ask: dict, side: str, held: int
+) -> tuple[str, str, bool]:
+    """Cancel the owner's own resting closing orders in the sandbox before its exit, as in Live
+    (``own_orders``): placed on one of the app's screens, no leg of a GTT, for no more than is
+    held. Returns what is gone and what still rests, in words, and whether every cancel of one
+    that still rests was taken. The sandbox's own cancel is called with the pipe decided: the
+    app's mode is not read (M2)."""
+    from database.sandbox_db import db_session
+    from services.sandbox_service import sandbox_cancel_order
+    from sudarshan.books import leftover_books
+    from sudarshan.books import leftover_rule as rule
+
+    def resting() -> list[Any]:
+        return [
+            order
+            for order in _sandbox_orders(user_id, ask["exchange"], ask["symbol"], ask["product"],
+                                         side)
+            if order.price_type != "MARKET"
+        ]  # fmt: skip
+
+    his = [
+        order for order in resting()
+        if leftover_books.screen(order.strategy) == rule.APP and order.gtt_leg_id is None
+        and 0 < int(order.pending_quantity or order.quantity) <= held
+    ]  # fmt: skip
+    if not his:
+        return "", "", True
+    before = {order.orderid: _sandbox_words([order], side) for order in his}
+    answered = {}
+    for order_id in before:
+        taken = False
+        if own_orders.may_cancel(c.SANDBOX, order_id):
+            try:
+                taken = bool(sandbox_cancel_order(
+                    {"orderid": order_id}, owner.api_key,
+                    {"orderid": order_id, "apikey": owner.api_key, "strategy": STRATEGY},
+                )[0])  # fmt: skip
+            except Exception:
+                logger.exception("A sandbox order could not be cancelled before a server watch exit")
+        answered[order_id] = taken
+    db_session.expire_all()  # the rows as the tables hold them now, not as the first read saw
+    still = {order.orderid for order in resting()} & set(before)
+    gone = [words_ for order_id, each in before.items()
+            if order_id not in still and answered[order_id] for words_ in each]  # fmt: skip
+    rests = [words_ for order_id in still for words_ in before[order_id]]
+    return named(gone), named(rests), all(answered[order_id] for order_id in still)
 
 
 def _nothing_to_close(rows: list[Any], ask: dict, side: str, held: int) -> dict[str, Any] | None:
@@ -562,9 +751,20 @@ def _exit_sandbox(ask: dict, price: float | None) -> dict[str, Any]:
         nothing = _nothing_to_close(rows, ask, side, held)
         if nothing is not None:
             return nothing
+        gone, rests, asked = _cancel_his_in_sandbox(owner, user_id, ask, side, abs(held))
+        cancelled = {"cancelled": gone}
+        if gone or rests:
+            # The books once more: his order may have filled while it was being cancelled.
+            rows = _sandbox_rows(user_id, exchange, symbol)
+            held = next((int(row.quantity) for row in rows if row.product == product), 0)
+            nothing = _nothing_to_close(rows, ask, side, held)
+            if nothing is not None:
+                return {**nothing, **cancelled}
+            if rests:
+                return _answer(c.OWN_RESTS, message=rests, asked=asked, held=held, **cancelled)
         own = _own_exit_in_sandbox(user_id, ask, side, price)
         if own:
-            return _answer(c.OWN_ORDER, message=own)
+            return _answer(c.OWN_ORDER, message=own, **cancelled)
         from services.place_smart_order_service import place_smart_order_with_auth
 
         order = {
@@ -579,17 +779,18 @@ def _exit_sandbox(ask: dict, price: float | None) -> dict[str, Any]:
             )
         except Exception:
             logger.exception("A server watch exit in the sandbox broke; it may have gone")
-            return _answer(c.UNCONFIRMED)
+            return _answer(c.UNCONFIRMED, **cancelled)
     response = response if isinstance(response, dict) else {}
     if ok and response.get("orderid"):
-        return _answer(c.SENT, quantity=abs(held), held=abs(held), orders=1)
+        return _answer(c.SENT, quantity=abs(held), held=abs(held), orders=1,
+                       order_ids=c.order_ids([str(response["orderid"])]), **cancelled)  # fmt: skip
     if ok:  # the sandbox found the position already closed
-        return _answer(c.FLAT, held=0)
+        return _answer(c.FLAT, held=0, **cancelled)
     if isinstance(status, int) and 400 <= status < 500:
         if not owner.fresh():
-            return _answer(c.LOGIN, logged_in=False)
-        return _answer(c.REFUSED, message=str(response.get("message") or ""))
-    return _answer(c.UNCONFIRMED)
+            return _answer(c.LOGIN, logged_in=False, **cancelled)
+        return _answer(c.REFUSED, message=str(response.get("message") or ""), **cancelled)
+    return _answer(c.UNCONFIRMED, **cancelled)
 
 
 def exit_position(ask: dict, quantity: int, lot: int, price: float | None) -> dict[str, Any]:
