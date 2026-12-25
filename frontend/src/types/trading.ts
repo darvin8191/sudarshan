@@ -124,6 +124,8 @@ export interface PlaceOrderRequest {
   price?: number
   trigger_price?: number
   disclosed_quantity?: number
+  /** SUDARSHAN D22: the mode the order was decided in; the server refuses it in the other. */
+  expected_mode?: 'analyze' | 'live'
 }
 
 export interface ApiResponse<T> {

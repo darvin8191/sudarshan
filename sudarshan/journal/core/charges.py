@@ -28,8 +28,13 @@ report replaces it (next release).
 * An option that is exercised (or assigned) is its own segment, ``options_exercise``: the holder
   pays STT on the settlement value at the exercise rate and the writer none. A fill is taken as
   one only when it says so itself (``exercise``); how Upstox's records mark an exercise is still
-  to be seen on a real one, so no fill says so yet. Its brokerage is the plan's; exchange, SEBI
-  and stamp charges on it are not modelled (to verify).
+  to be seen on a real one, so no fill says so yet. **No brokerage is estimated for it** (v0.26.0
+  review, rv-money 6): nobody places an order at an exercise, the plan's price is "per executed
+  order", and no rule of Upstox's for an exercise or an assignment was found (looked for on
+  25 Dec 2026; its charges page could not be read). The tax is the law's and is the whole
+  estimate; exchange, SEBI and stamp charges on it are not modelled either. What Upstox really
+  takes shows when its charges of the expiry day are read, and should be checked once against a
+  contract note.
 
 Rates were read from the Upstox charges page on 14 Nov 2026 (summarised by a fetch tool, so every
 row is also marked "to verify" against the page itself). Exchange rates moved on 1 Mar 2026 and
@@ -202,7 +207,8 @@ def estimate_order(
     day = int(first["day"])
     side = str(first["action"]).upper()
     turnover = sum(money.value_u(int(f["qty"]), int(f["price_u"])) for f in rows)
-    parts["brokerage"] = brokerage_paise(plan, first.get("surface"), day)
+    if segment != "options_exercise":  # no order was placed: see the module's words
+        parts["brokerage"] = brokerage_paise(plan, first.get("surface"), day)
     for kind in ("stt", "exchange", "sebi", "stamp"):
         parts[kind] = _round(turnover, _statutory(segment, side, kind, day))
     taxable = parts["brokerage"] + parts["exchange"] + parts["sebi"]

@@ -794,7 +794,10 @@ candle's time and both figures: the check above, given that day's recording, sho
 The price breaking the previous session's high or low, or crossing its close
 (`market/kinds/prev_day.py`, vectors in `tests/vectors/prev_day.json`), once a day unless another
 frequency is picked. The previous session is the one the calendar gives: Friday on a Monday, the day
-before a holiday after it, and a Muhurat evening too, which is a day candle on a chart.
+before a holiday after it, and a Muhurat evening too, which is a day candle on a chart. After a
+session the calendar does not list (a special Saturday missing from the day files) the level is
+still the newest day candle's, and the words name that candle's own day ("Sat 12 Dec's high"),
+not the calendar's older one.
 
 - **The high and the low** are that day candle's, read from the same history from 09:05, once a day
   for each instrument. Until it is read the card says "Waiting for the previous day's candle" and

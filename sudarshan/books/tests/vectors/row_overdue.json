@@ -1,0 +1,17 @@
+{
+ "about": "When a contract's positions row is missing, not late (v0.27.0). One file for sudarshan/books/fills.py (row_overdue) and frontend/src/sudarshan/books/rowOverdue.ts: the exchange, whether the positions list the contract in any product, and today's orders of it as [filled quantity, seconds since the fill] (null: not told). overdue true: today's orders alone cannot say what is held (what was carried from yesterday is in no book), so nothing is sized, sent or said from them. shows_within_s is the time Upstox may take to list a trade. With no clock at all every case with a fill and no row is overdue.",
+ "shows_within_s": 150,
+ "cases": [
+  {"name": "a row lists it, and its fill is an hour old: the row tells what is held", "exchange": "NFO", "listed": true, "fills": [[65, 3600]], "overdue": false},
+  {"name": "no row and nothing filled today: nothing traded, nothing to doubt", "exchange": "NFO", "listed": false, "fills": [[0, 3600]], "overdue": false},
+  {"name": "no row and one fill five seconds old: a position opened a moment ago, sized from its fills", "exchange": "NFO", "listed": false, "fills": [[65, 5]], "overdue": false},
+  {"name": "no row and one fill exactly 150 seconds old: still in time", "exchange": "NFO", "listed": false, "fills": [[65, 150]], "overdue": false},
+  {"name": "no row and one fill 151 seconds old: Upstox had the time to list it, the row is missing", "exchange": "NFO", "listed": false, "fills": [[65, 151]], "overdue": true},
+  {"name": "no row, one fill five seconds old and one ten minutes old: the row is missing", "exchange": "NFO", "listed": false, "fills": [[65, 5], [65, 600]], "overdue": true},
+  {"name": "no row and a fill whose time cannot be read: the row is missing", "exchange": "BFO", "listed": false, "fills": [[65, null]], "overdue": true},
+  {"name": "no row, an old order that filled nothing and a fresh fill: only fills count", "exchange": "MCX", "listed": false, "fills": [[0, 3600], [65, 5]], "overdue": false},
+  {"name": "no row and an old order whose fill is untold: that is unsized on its own account, not for the row", "exchange": "NFO", "listed": false, "fills": [[null, 3600]], "overdue": false},
+  {"name": "a share on NSE with no row an hour after its fill: nothing is carried there as a position", "exchange": "NSE", "listed": false, "fills": [[100, 3600]], "overdue": false},
+  {"name": "a share on BSE, the same", "exchange": "BSE", "listed": false, "fills": [[100, 3600]], "overdue": false}
+ ]
+}

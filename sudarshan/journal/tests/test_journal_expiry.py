@@ -11,6 +11,7 @@ import io
 import json
 
 import pytest
+import sqlalchemy as sa
 from journal_fakes import make_openalgo_db, trade_row
 from test_journal_capture import DAY, OPT, STOCK, Rig, ist_ms, scenario
 from test_journal_capture import files as files  # noqa: F401  (a fixture)
@@ -129,7 +130,8 @@ def report(rig):
 # ---- from the recording -------------------------------------------------------------------------
 def test_an_option_held_to_expiry_has_its_result_at_that_days_close(rig):
     """65 calls of 25,900 bought at 60.00; the last half hour averages 26,000, so each is worth
-    100.00: gross 2,600.00. The exercise pays 0.15% of 6,500.00, 9.75, beside its brokerage."""
+    100.00: gross 2,600.00. The exercise pays 0.15% of 6,500.00, 9.75: the tax, and no brokerage
+    (nobody places an order at an exercise; review rv-money 6)."""
     held(rig)
     tape(rig, EXPIRY, HALF_HOUR)
     line = close(rig, positions=[position(CALL, 65, 260_000)])
@@ -147,7 +149,7 @@ def test_an_option_held_to_expiry_has_its_result_at_that_days_close(rig):
     assert detail["settlement"] == {
         "underlying": "NIFTY", "day": EXPIRY, "basis": "half_hour", "left_qty": 65,
         "server_u": 260_000_000, "server_estimated": True, "owner_u": None, "others": 0,
-        "exercise_paise": 3_000 + 540 + 975, "delivery": False,
+        "exercise_paise": 975, "delivery": False,
     }  # fmt: skip
     assert set(detail["settlement"]) == {f.name for f in kinds.record("Settlement")}
     assert "1 settlement value found, 1 trade finished" in line
@@ -163,7 +165,7 @@ def test_the_day_report_counts_the_contract_once_and_carries_nothing_that_is_ove
     assert (row["realised_paise"], row["unrealised_paise"]) == (0, 260_000)
     assert (row["trades_closed"], row["wins"], row["losses"]) == (1, 1, 0)
     assert row["positions_overnight"] == []
-    assert row["charges_est_paise"] == 3_000 + 540 + 975  # nothing traded: the exercise alone
+    assert row["charges_est_paise"] == 975  # nothing traded: the exercise's tax alone
     said = report(rig)
     assert "Trades 1 · won 1, lost 0" in said and "Carried overnight: none" in said
     assert (f"Held to expiry: 1 contract, net {rupees(trip['net_paise'], True)}, on an estimated "
@@ -496,6 +498,48 @@ def test_a_contract_opened_before_the_journal_and_held_to_expiry_needs_both(rig)
     assert trips(rig)[0]["gross_paise"] == 0
 
 
+def test_a_position_part_sold_and_bought_back_is_paired_again_once_after_the_upgrade(rig):
+    """Review rv-money 5: 130 calls held before the journal, 65 sold and 65 bought back. Step 9
+    could only say such a running trade held at least 65; step 12 leaves its instrument to be
+    paired again, and the expiry then ends all 130 of them, not 65."""
+    from test_journal_unseen import overnight
+
+    from sudarshan.journal import migrations
+
+    rig.now = ist_ms(OPENED, "10:06:00")
+    rig.portfolio.answers["positions"] = {"state": "ok", "read_at": 1, "note": None,
+                                          "data": [overnight(CALL["token"], 130)]}  # fmt: skip
+    rig.answer_trades([
+        trade_row("t1", "o1", key=CALL["token"], symbol=CALL["symbol"], product="D", side="SELL",
+                  qty=65, price_u=700_000, at=ist_ms(OPENED, "10:01:00")),
+        trade_row("t2", "o2", key=CALL["token"], symbol=CALL["symbol"], product="D", side="BUY",
+                  qty=65, price_u=600_000, at=ist_ms(OPENED, "10:05:00")),
+    ])  # fmt: skip
+    scenario(rig, rig.capture.read_live)
+    (trip,) = trips(rig)
+    assert (trip["status"], trip["held_qty"], trip["qty_max"]) == ("unmatched", 130, 130)
+
+    def as_step_9_left_it(tx):
+        tx.conn.execute(sa.text("UPDATE round_trip SET held_qty = 0"))
+        tx.conn.exec_driver_sql(migrations.V9_HELD)
+        migrations._v12(tx.conn)
+
+    rig.svc.store.write(OWNER, as_step_9_left_it)
+    assert trips(rig)[0]["held_qty"] == 65
+    due = rig.svc.store.read(OWNER, lambda tx: tx.replays_due("live"))
+    assert due == {("NFO", CALL["symbol"], "carry"): trip["opened_ms"]}
+    tape(rig, EXPIRY, HALF_HOUR)
+    close(rig)
+    (trip,) = trips(rig)
+    assert (trip["held_qty"], trip["expired_day"]) == (130, EXPIRY)
+    assert settle.left_qty(trip) == 130
+    assert rig.svc.store.read(OWNER, lambda tx: tx.replays_due("live")) == {}
+    call(rig, "trip_update", id=trip["id"], version=trip["version"], own_open_u=800_000,
+         own_open_day=20261201)  # fmt: skip
+    # 130 at 80.00 and 65 at 60.00 bought; 65 sold at 70.00 and 130 worth 100.00
+    assert trips(rig)[0]["gross_paise"] == (65 * 70 + 130 * 100 - 130 * 80 - 65 * 60) * 100
+
+
 # ---- the claim ---------------------------------------------------------------------------------------
 def test_the_underlying_of_a_contract_expiring_today_is_claimed(rig):
     held(rig)
@@ -527,3 +571,45 @@ def test_a_cut_recording_is_read_up_to_its_end(rig, tmp_path):
     found = settlement.values_of(cut, [NIFTY], end - settle.WINDOW_MS, end)
     assert found is not None and found[NIFTY]
     assert settlement.values_of(tmp_path / "none.jsonl.gz", [NIFTY], 0, 1) is None
+
+
+# ---- a trade that expired before v0.26.0 --------------------------------------------------------
+def as_the_old_release_left_it(rig):
+    """An expired trade of before v0.26.0 once step 9 has run: the day it expired on, no closing
+    instant (that release wrote none) and no result."""
+    def run(tx):
+        tx.conn.execute(sa.text(
+            "UPDATE round_trip SET closed_ms = NULL, gross_paise = NULL, net_paise = NULL, "
+            "hold_s = NULL, settle_u = NULL, settle_level_u = NULL, settle_source = NULL, "
+            "settle_estimated = 0"))  # fmt: skip
+        tx.conn.execute(sa.text("DELETE FROM settlement"))
+
+    rig.svc.store.write(OWNER, run)
+
+
+def test_an_option_that_expired_before_the_upgrade_takes_its_result_from_the_owners_value(rig):
+    """Review rv-money 1: the old release left no closing instant, and a trade without one never
+    had a result, whatever value was typed. 65 calls of 25,900 at 60.00, settled at 26,000."""
+    held(rig)
+    close(rig)  # no recording: the value is not known, the trade waits
+    as_the_old_release_left_it(rig)
+    (trip,) = trips(rig)
+    assert (trip["status"], trip["expired_day"], trip["closed_ms"]) == ("expired", EXPIRY, None)
+    call(rig, "trip_update", id=trip["id"], version=trip["version"], settle_level_u=260_000_000)
+    (trip,) = trips(rig)
+    assert trip["closed_ms"] == ist_ms(EXPIRY, "15:30:00")
+    assert (trip["settle_u"], trip["settle_source"]) == (1_000_000, "owner")
+    assert trip["gross_paise"] == 260_000
+    assert trip["net_paise"] is not None and trip["hold_s"] is not None
+
+
+def test_an_option_that_expired_before_the_upgrade_is_finished_by_the_nights_look(rig):
+    """The same trade with nothing typed: the night's job finds the half hour in the recording."""
+    held(rig)
+    close(rig)
+    as_the_old_release_left_it(rig)
+    tape(rig, EXPIRY, HALF_HOUR)
+    night(rig)
+    (trip,) = trips(rig)
+    assert trip["closed_ms"] == ist_ms(EXPIRY, "15:30:00")
+    assert (trip["settle_source"], trip["gross_paise"]) == ("half_hour", 260_000)

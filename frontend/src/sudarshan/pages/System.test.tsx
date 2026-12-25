@@ -139,7 +139,7 @@ describe('the System page', () => {
     api.status.mockResolvedValue(status({ watch: null }))
     const first = show()
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      "The server's watch has not reported yet."
+      'The server check has not reported yet.'
     )
     expect(screen.queryByTestId('system-summary')).toBeNull()
     expect(screen.getByRole('region', { name: 'AI assistant' })).toBeInTheDocument()
@@ -150,7 +150,7 @@ describe('the System page', () => {
     api.status.mockResolvedValue(old)
     show()
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      /^The watch has not looked since .*What is below is old: have the server looked at\.$/
+      /^The server check has not looked since .*What is below is old: have the server looked at\.$/
     )
   })
 

@@ -33,7 +33,7 @@ def _read(case: dict) -> tuple[witness.Reading, bool]:
     order = case["order"]
     token, side = TOKENS[order["symbol"]], rules.side_of(order["action"])
     product = rules.position_product("live", order["product"])
-    reading = witness.first_look(case["rows"], case["orders"], token, product, side)
+    reading = witness.first_look(case["rows"], case["orders"], token, product, side, NOW)
     if reading.doubt in ("", witness.CONVERTED):
         return reading, False  # settled, or nothing the trade list could settle
     again = witness.second_look(

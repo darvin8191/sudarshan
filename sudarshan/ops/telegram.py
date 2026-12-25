@@ -1,6 +1,6 @@
 """Telegram's ``/server``, in the owner's own chat only (B4, M16.1; P8 5.4 and 7.1).
 
-    /server    what the server watch last saw: what needs the owner, the checks in counts, and the
+    /server    what the server check last saw: what needs the owner, the checks in counts, and the
                outside heartbeat when it was not sent
 
 One command line, so the bot keeps no conversation state, and it places and changes nothing. It
@@ -49,13 +49,15 @@ LINK_AGAIN = (
 )
 STILL_WORKING = "Still working. Send /{command} again in a moment."
 BROKE = "That could not be read just now. The System page in the app has the same."
+# SUDARSHAN M5.20: "the server check" here, because "the server watch" is what keeps the owner's
+# stops (sudarshan/bracket): "the watch has stopped" would read as positions left unwatched.
 NO_REPORT = (
-    "The server watch has not reported yet. Once it is installed it looks every 2 minutes; the "
+    "The server check has not reported yet. Once it is installed it looks every 2 minutes; the "
     "System page shows the same."
 )
 OLD = (
-    "The server watch last reported at {time}, {age} ago, and not since: what follows is as it "
-    "was then. If this stays, the watch has stopped; the System page shows the same."
+    "The server check last reported at {time}, {age} ago, and not since: what follows is as it "
+    "was then. If this stays, the check has stopped; the System page shows the same."
 )
 #: A check's name in the owner's words: the notice desk's (alerts/notices.py ``_CHECK_WORDS``).
 CHECK_WORDS = {
@@ -67,6 +69,7 @@ CHECK_WORDS = {
     "service_journal": "journal",
     "service_signals": "TRINETRA reader",
     "service_push": "phone notifications service",
+    "service_bracket": "server watch",  # SUDARSHAN M5.20
     "openalgo": "OpenAlgo",
     "login": "Upstox login",
     "feed": "price feed's connection",

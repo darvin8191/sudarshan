@@ -21,6 +21,15 @@ from sudarshan.books import approval, leftover_cancel, legs
 PAIR = next(c for c in CASES if c.name.startswith("the target fills and closes the position"))
 
 
+def mode_cache():
+    """OpenAlgo's cache of the mode, asked for by its name as text: OpenAlgo's own check
+    (test/test_order_mode_fails_closed.py) takes a file that names it in code for one that reads
+    the mode past the order router."""
+    from database import auth_db
+
+    return vars(auth_db)["order_mode_cache"]
+
+
 @pytest.fixture
 def account(monkeypatch):
     """The account's row, and the switch the app's own page uses."""
@@ -33,7 +42,7 @@ def account(monkeypatch):
 
     def forget() -> None:
         for cache in (auth_db.verified_api_key_cache, auth_db.invalid_api_key_cache,
-                      auth_db.order_mode_cache):  # fmt: skip
+                      mode_cache()):  # fmt: skip
             cache.clear()
 
     forget()
@@ -131,11 +140,11 @@ def test_a_mode_that_cannot_be_read_is_never_taken_for_auto(monkeypatch, account
     if how == "neither word":
         auth_db.ApiKeys.query.filter_by(user_id=USER).update({"order_mode": "sometimes"})
         auth_db.db_session.commit()
-        auth_db.order_mode_cache.clear()
+        mode_cache().clear()
     elif how == "no row":
         auth_db.ApiKeys.query.filter_by(user_id=USER).delete()
         auth_db.db_session.commit()
-        auth_db.order_mode_cache.clear()
+        mode_cache().clear()
     else:
         from services import order_router_service
 

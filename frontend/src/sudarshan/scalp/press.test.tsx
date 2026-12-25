@@ -1,7 +1,15 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { manualClock } from '@/test/frames'
-import { LATE_TAP_MS, RELEASE_MS, STUCK_MS, useChangedAt, useFrozen, usePressLock } from './press'
+import {
+  LATE_TAP_MS,
+  RELEASE_MS,
+  STUCK_MS,
+  touchedAt,
+  useChangedAt,
+  useFrozen,
+  usePressLock,
+} from './press'
 
 interface Taken {
   button: string
@@ -246,5 +254,26 @@ describe('when a button last changed by itself', () => {
     const movedAt = Date.now()
     view.rerender(show(26_100))
     expect(press().changedAt).toBe(movedAt)
+  })
+})
+
+describe('review v0.26.0: a press is timed by the touch, not by when the page handled it', () => {
+  it('is when the finger touched the glass, on a phone that handles it late', () => {
+    const now = Date.now()
+    // Stamped by the clock, as older browsers and the tests do.
+    expect(touchedAt({ timeStamp: now - 450 })).toBe(now - 450)
+    // Stamped from the page's start, as browsers do now.
+    const since = vi.spyOn(performance, 'now').mockReturnValue(90_000)
+    expect(touchedAt({ timeStamp: 89_550 })).toBe(now - 450)
+    since.mockRestore()
+  })
+
+  it('is now for a key, and for a stamp that makes no sense', () => {
+    const now = Date.now()
+    expect(touchedAt()).toBe(now)
+    expect(touchedAt({})).toBe(now)
+    expect(touchedAt({ timeStamp: 0 })).toBe(now)
+    expect(touchedAt({ timeStamp: now + 5_000 })).toBe(now) // from the future
+    expect(touchedAt({ timeStamp: now - STUCK_MS - 1 })).toBe(now) // older than any finger
   })
 })

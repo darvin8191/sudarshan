@@ -86,6 +86,13 @@ BOOKS_LEFTOVER_INFO = b"sudarshan/books/leftover/v1"
 PUSH_API_INFO = b"sudarshan/push/api/v1"
 #: Seals the messages the alerts and OpenAlgo put in that service's inbox: it opens nothing else.
 PUSH_INBOX_INFO = b"sudarshan/push/inbox/v1"
+#: Seals OpenAlgo's bridge to the server watch's local API (sudarshan-bracket, 127.0.0.1:5587;
+#: M5.20): the owner's set, change and remove, with what OpenAlgo's books say of the position.
+BRACKET_API_INFO = b"sudarshan/bracket/api/v1"
+#: Seals the server watch's requests to OpenAlgo: what is held, whether it is logged in, and the
+#: exit of a watched position. The one key of these with which an order can be asked for: only
+#: the exit of a position OpenAlgo's own books show held.
+BRACKET_INTERNAL_INFO = b"sudarshan/bracket/internal/v1"
 #: Every purpose: a key derived for one never opens another's seal (a test holds them apart).
 PURPOSES = (
     VAULT_INFO,
@@ -115,6 +122,8 @@ PURPOSES = (
     BOOKS_LEFTOVER_INFO,
     PUSH_API_INFO,
     PUSH_INBOX_INFO,
+    BRACKET_API_INFO,
+    BRACKET_INTERNAL_INFO,
 )
 _FINGERPRINT_LABEL = b"sudarshan/vault/key-fingerprint/v1"
 

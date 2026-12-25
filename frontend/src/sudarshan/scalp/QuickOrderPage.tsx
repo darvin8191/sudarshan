@@ -86,7 +86,7 @@ import {
 import { orderOf, type Target, targetOf } from './target'
 import { useQuickBooks } from './useQuickBooks'
 import { type Picks, useQuickChain } from './useQuickChain'
-import { askWarnings, buyNews, priceWarning, strikeName } from './words'
+import { askWarnings, BUY_MAY_FILL, buyNews, priceWarning, strikeName } from './words'
 
 /** While a buy is not known to have been placed, the order book is read this often. */
 export const LOOK_MS = 10_000
@@ -117,7 +117,10 @@ function Setup() {
         </p>
         <ul className="flex list-disc flex-col gap-1.5 pl-5 text-sm">
           <li>Each order asks first, until you choose otherwise.</li>
-          <li>It starts in Analyze mode only: buys go to the sandbox, never to Upstox.</li>
+          <li>
+            It starts in Analyze mode only: buys and half exits go to the sandbox, never to Upstox.
+            In Live it then offers only the app’s own Exit, for what you already hold.
+          </li>
           <li>Live is a separate choice, in the settings of this screen.</li>
           <li>The choice is kept on this phone.</li>
         </ul>
@@ -439,10 +442,15 @@ function Screen({ settings }: { settings: QuickSettings }) {
     if (each.stale) return { kind: 'old', at: each.row.at }
     return venue === null ? { kind: 'hours' } : { kind: 'ok' }
   }
-  const exitNow = (position: Position, what: ExitWhat, ofLot: number | null) =>
+  // Exit half is this screen's own order (the scalping terminal's reducing close), so in Live it
+  // is offered only where the screen may send to Upstox. Exit is the app's own, always there.
+  const halves = sandbox || settings.reach === 'on'
+  const exitNow = (position: Position, what: ExitWhat, ofLot: number | null) => {
+    if (what === 'half' && !halves) return
     void (what === 'half'
       ? exitHalf(position, ofLot, sandbox, reread, access.apiKey ?? '')
       : exitPosition(position, sandbox, reread))
+  }
   const pressExit = (
     position: Position,
     what: ExitWhat,
@@ -453,7 +461,7 @@ function Screen({ settings }: { settings: QuickSettings }) {
     const mark = exitMark(sentMarksNow(), sandbox, id)
     const earlier = mark?.expired === true
     const each = byId.get(id)
-    if (isHeld(mark) || !each) return
+    if (isHeld(mark) || !each || (what === 'half' && !halves)) return
     const why = askReasons({
       asks,
       earlier,
@@ -470,10 +478,21 @@ function Screen({ settings }: { settings: QuickSettings }) {
     why: readonly AskWhy[],
     price: PriceState,
     mark: ReturnType<typeof exitMark>,
-    contract: string
+    contract: string,
+    position: Position
   ) => {
     const said = exitWarning(mark)
-    return [...(said ? [said] : []), ...askWarnings(why, { earlier: null, price, contract })]
+    // A buy of the same contract with no answer yet may fill after this exit, and stay held.
+    const buying =
+      last !== null &&
+      (last.phase === 'sending' || last.phase === 'unsure') &&
+      last.order.symbol === position.symbol &&
+      last.order.exchange === position.exchange
+    return [
+      ...(said ? [said] : []),
+      ...(buying ? [BUY_MAY_FILL] : []),
+      ...askWarnings(why, { earlier: null, price, contract }),
+    ]
   }
   /** The exit asked about, as the books have it now, and still while a finger is on its answer. */
   const exiting = useFrozen(
@@ -519,7 +538,7 @@ function Screen({ settings }: { settings: QuickSettings }) {
       onPointerDownCapture={(event) => {
         press.onPointerDownCapture(event)
         // The question's own Buy, like the bar's, sends what it named when the finger landed.
-        if (overlay?.act === 'buy') press.land('confirm', buyNow)
+        if (overlay?.act === 'buy') press.land('confirm', buyNow, event)
       }}
       style={{ minHeight: `calc(100dvh - ${header}px - 5.75rem - env(safe-area-inset-bottom))` }}
       className="-mb-5 flex touch-manipulation flex-col gap-2 md:mx-auto md:mb-0 md:max-w-xl"
@@ -602,6 +621,7 @@ function Screen({ settings }: { settings: QuickSettings }) {
             others={others}
             apiKey={access.apiKey}
             sandbox={sandbox}
+            halves={halves}
             total={dayTotal(priced.rows)}
             totalStale={openRows.some((each) => each.stale)}
             state={
@@ -677,7 +697,8 @@ function Screen({ settings }: { settings: QuickSettings }) {
                 askedExit?.why ?? [],
                 rowPrice(exiting),
                 exiting.mark,
-                contractOf(exiting.row.item)
+                contractOf(exiting.row.item),
+                exiting.row.item
               )
             : []
         }

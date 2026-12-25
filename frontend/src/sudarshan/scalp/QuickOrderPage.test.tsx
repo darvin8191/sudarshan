@@ -3,7 +3,15 @@
  * subscriptions, ticks pushed by hand, and a clock that moves only when the test moves it.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  createEvent,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -485,7 +493,10 @@ describe('one press, one order', () => {
     ordersAre(orderRow())
     press(screen.getByRole('button', { name: 'Check Orders now' }))
     await settle()
-    expect(news()).toHaveTextContent('Bought at 102.30')
+    // Told by its likeness, with no answer: never called bought on that.
+    expect(news()).toHaveTextContent('An order like it is in Orders')
+    expect(news()).toHaveTextContent('It is filled')
+    expect(news()).not.toHaveTextContent('Bought')
     expect(buy('ce')).not.toHaveAttribute('aria-disabled')
   })
 
@@ -925,5 +936,126 @@ describe('a second tap that lands on what lay beneath, with the switch off', () 
     press(exit()) // well after: his own, and it goes
     await settle()
     expect(close).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('review v0.26.0', () => {
+  /** A finger down that the page comes to handle `late` ms after it touched the glass. */
+  function pressLate(target: HTMLElement, late: number) {
+    const down = createEvent.pointerDown(target)
+    Object.defineProperty(down, 'timeStamp', { value: Date.now() - late })
+    fireEvent(target, down)
+    fireEvent.pointerUp(target)
+    fireEvent.click(target)
+  }
+
+  it('on a slow phone, a strike that rolled in after the finger touched is asked about, not bought', async () => {
+    noQuestions()
+    await open()
+    await ticks()
+    await tick(1_000)
+    expect(buy('ce')).toHaveTextContent('Buy 25,900 CE')
+    // The finger touches "25,900 CE"; the busy page draws the roll to 25,950 before it handles
+    // the touch, 0.45 s after the roll and 0.6 s after the touch.
+    await ticks(25_962)
+    await tick(JUST_MOVED_MS + 50)
+    pressLate(buy('ce'), 600)
+    await settle()
+    expect(place).not.toHaveBeenCalled()
+    expect(dialog()).toHaveTextContent('changed just before your press')
+  })
+
+  it('a strike that rolled well before the touch itself is bought on one press, as before', async () => {
+    noQuestions()
+    await open()
+    await ticks()
+    await tick(1_000)
+    await ticks(25_962)
+    await tick(JUST_MOVED_MS + 250)
+    pressLate(buy('ce'), 200)
+    await settle()
+    expect(place).toHaveBeenCalledTimes(1)
+    expect(strikeSent()).toBe(symbolOf(25_950, 'CE'))
+  })
+
+  it('"Analyze mode only" offers no Exit half in Live, only the app’s own Exit', async () => {
+    changeSettings({ reach: 'analyze' })
+    holding(held())
+    half.mockResolvedValue({ status: 'success', orderid: 'B1' })
+    close.mockResolvedValue({ status: 'success', orderid: 'B2' } as never)
+    await open()
+    await ticks()
+    await tick(1_000)
+    expect(document.querySelector('[data-exit="half"]')).toBeNull()
+    press(document.querySelector('[data-exit="all"]') as HTMLElement)
+    await settle()
+    press(within(dialog()).getByRole('button', { name: 'Exit' }))
+    await settle()
+    expect(half).not.toHaveBeenCalled()
+    expect(close).toHaveBeenCalledTimes(1)
+  })
+
+  it('offers Exit half in Live once the screen may buy in Live, and in Analyze mode either way', async () => {
+    holding(held())
+    await open()
+    await ticks()
+    expect(document.querySelector('[data-exit="half"]')).not.toBeNull()
+    cleanup()
+    changeSettings({ reach: 'analyze' })
+    serverAnalyzes = true
+    useThemeStore.getState().setAppMode('analyzer')
+    await open()
+    await ticks()
+    expect(document.querySelector('[data-exit="half"]')).not.toBeNull()
+  })
+
+  it('an exit asked about while a buy of the same contract has no answer says the buy may still fill', async () => {
+    holding(held({ quantity: 65 }))
+    place.mockReturnValue(new Promise(() => {}) as never)
+    await open()
+    await ticks()
+    await tick(1_000)
+    press(buy('ce'))
+    await settle()
+    press(within(dialog()).getByRole('button', { name: 'Buy 25,900 CE' }))
+    await settle()
+    await tick(ANSWER_MS + 100)
+    await ticks()
+    expect(news()).toHaveTextContent('Not sure if it was placed')
+    await tick(1_500)
+    await ticks()
+    press(document.querySelector('[data-exit="all"]') as HTMLElement)
+    await settle()
+    expect(dialog()).toHaveTextContent(
+      'A buy of this contract may still be placed or filled. This exit closes only what is held now.'
+    )
+  })
+
+  it('says nothing of a buy when none is on its way', async () => {
+    holding(held({ quantity: 65 }))
+    await open()
+    await ticks()
+    await tick(1_000)
+    press(document.querySelector('[data-exit="all"]') as HTMLElement)
+    await settle()
+    expect(dialog()).not.toHaveTextContent('A buy of this contract')
+  })
+
+  it('a buy checked as Analyze that an older server took Live is shown where it is, not lost', async () => {
+    changeSettings({ reach: 'analyze' })
+    serverAnalyzes = true
+    useThemeStore.getState().setAppMode('analyzer')
+    noQuestions()
+    place.mockResolvedValue({ status: 'success', orderid: 'L9' } as never) // Live's answer: no mode
+    await open()
+    await ticks()
+    await tick(1_000)
+    press(buy('ce'))
+    await settle()
+    expect(place).toHaveBeenCalledTimes(1)
+    // The request named the mode it was decided in: a server that checks it sends nothing.
+    expect(place.mock.calls[0][0]).toMatchObject({ expected_mode: 'analyze' })
+    expect(screen.getByTestId('quick-mode')).toHaveTextContent(/live/i)
+    expect(news()).toHaveTextContent('Buy sent')
   })
 })

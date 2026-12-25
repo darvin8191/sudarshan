@@ -34,6 +34,7 @@ import {
   RISK_ALL,
   RISK_NO_TAB,
   RISK_OFF,
+  RISK_SAME_TAB,
   RiskView,
   statText,
 } from './RiskView'
@@ -297,11 +298,74 @@ describe('what risk covers', () => {
   const SAID = [
     'Your Upstox shares are those of its closing record of 22 Dec 2026; what you buy or sell after it shows from the next record.',
     'In the fall and the swings your Upstox shares count from 16 Nov 2026, the first day with a complete closing record.',
-    'TCS is in your own tabs and at Upstox: it is counted once, with the larger of the two quantities.',
   ]
-  const UPSTOX = { from_day: 20261116, as_of_day: 20261222, words: SAID }
+  const ADDED =
+    'TCS is in your tab Long term and at Upstox. Both are added: a tab of your own counts as another account. If Long term only repeats your Upstox shares, turn on "This tab lists my Upstox shares too: count them once" for it.'
+  const ONCE =
+    'TCS is in your tab Long term and at Upstox. You said this tab lists your Upstox shares too, so it is counted once, with the larger of the two quantities.'
+  const UPSTOX = {
+    from_day: 20261116,
+    as_of_day: 20261222,
+    words: SAID,
+    shared: [{ tab_id: 4, names: ['TCS'], once: false, words: ADDED }],
+    same_tabs: [9],
+    settings_version: 3,
+  }
 
-  it('puts the Upstox account in, says since when it counts and what is counted once', async () => {
+  it('names the shares held in an own tab and at Upstox, says they are added, and offers the choice', async () => {
+    api.risk.mockResolvedValue({ enabled: true, data: { ...REPORT, upstox: UPSTOX } })
+    api.save.mockResolvedValue({ enabled: true, data: {} })
+    view([UPSTOX_TAB, ...TABS])
+    const part = within(
+      await screen.findByRole('region', { name: 'Shares in a tab of your own and at Upstox' })
+    )
+    expect(part.getByText(ADDED)).toBeInTheDocument()
+    const box = part.getByRole('checkbox', { name: RISK_SAME_TAB })
+    expect(box).not.toBeChecked() // off until the owner turns it on
+    expect(box).toHaveAccessibleDescription(ADDED)
+    expect(box.closest('label')).toHaveClass('min-h-12')
+    // Turned on: saved from the version the report carried, beside what was chosen before, and
+    // the report is read again and says the other way.
+    api.risk.mockResolvedValue({
+      enabled: true,
+      data: {
+        ...REPORT,
+        upstox: {
+          ...UPSTOX,
+          shared: [{ tab_id: 4, names: ['TCS'], once: true, words: ONCE }],
+          same_tabs: [4, 9],
+          settings_version: 4,
+        },
+      },
+    })
+    await userEvent.click(box)
+    expect(api.save).toHaveBeenCalledWith({ values: { upstox_same_tabs: [9, 4] }, version: 3 })
+    expect(await part.findByText(ONCE)).toBeInTheDocument()
+    expect(part.getByRole('checkbox', { name: RISK_SAME_TAB })).toBeChecked()
+    await userEvent.click(part.getByRole('checkbox', { name: RISK_SAME_TAB }))
+    expect(api.save).toHaveBeenLastCalledWith({ values: { upstox_same_tabs: [9] }, version: 4 })
+  })
+
+  it('offers no choice where no tab of his own holds an Upstox share, and says why a save failed', async () => {
+    api.risk.mockResolvedValue({
+      enabled: true,
+      data: { ...REPORT, upstox: { ...UPSTOX, shared: [] } },
+    })
+    const { unmount } = view([UPSTOX_TAB, ...TABS])
+    await screen.findByRole('note', { name: 'Your Upstox shares' })
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    unmount()
+    api.risk.mockResolvedValue({ enabled: true, data: { ...REPORT, upstox: UPSTOX } })
+    const refused = 'These settings were changed on another screen. Reload the page.'
+    api.save.mockRejectedValue(
+      new PortfolioError({ code: 'version_conflict', message: refused, entryId: null })
+    )
+    view([UPSTOX_TAB, ...TABS])
+    await userEvent.click(await screen.findByRole('checkbox', { name: RISK_SAME_TAB }))
+    expect(await screen.findByText(refused)).toBeInTheDocument()
+  })
+
+  it('puts the Upstox account in and says since when it counts', async () => {
     api.risk.mockResolvedValue({ enabled: true, data: { ...REPORT, upstox: UPSTOX } })
     view([UPSTOX_TAB, ...TABS])
     const said = within(await screen.findByRole('note', { name: 'Your Upstox shares' }))
@@ -343,7 +407,10 @@ describe('what risk covers', () => {
       'Your Upstox shares are not in these figures yet: there is no closing record of them. SUDARSHAN takes one after the close of each trading day on which Upstox answers.'
     api.risk.mockResolvedValue({
       enabled: true,
-      data: { ...REPORT, upstox: { from_day: null, as_of_day: null, words: [none] } },
+      data: {
+        ...REPORT,
+        upstox: { ...UPSTOX, from_day: null, as_of_day: null, words: [none], shared: [] },
+      },
     })
     view([UPSTOX_TAB])
     expect(await screen.findByText(RISK_NO_TAB)).toBeInTheDocument()

@@ -192,8 +192,8 @@ def test_server_without_a_report_or_with_an_old_one():
     old = ops_telegram.server_text(REPORT | {"heartbeat": {"state": "sent"}}, NOW + 3600)
     lines = old.split("\n")
     assert lines[1] == (
-        "The server watch last reported at 09:15, 60 minutes ago, and not since: what follows is "
-        "as it was then. If this stays, the watch has stopped; the System page shows the same."
+        "The server check last reported at 09:15, 60 minutes ago, and not since: what follows is "
+        "as it was then. If this stays, the check has stopped; the System page shows the same."
     )
     assert not any("heartbeat" in line for line in lines)  # sent: nothing to say
     fine = ops_telegram.server_text({"at": NOW, "checks": [{"name": "disk", "level": "fine"}],
