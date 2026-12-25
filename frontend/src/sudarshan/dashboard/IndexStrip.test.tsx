@@ -366,6 +366,17 @@ describe('IndexStrip', () => {
     expect(screen.getAllByRole('link')[3].getAttribute('href')).toContain('BSE_INDEX/SENSEX')
   })
 
+  it("gives the three long-named indices their contracts' name, which a phone's tile holds whole", async () => {
+    choose(['FINNIFTY', 'MIDCPNIFTY', 'NIFTYNXT50'])
+    render(<IndexStrip apiKey="key" marketOpen={CLOSED} />)
+    await settle()
+    expect(screen.getAllByRole('link').map((link) => link.textContent)).toEqual([
+      'FINNIFTY',
+      'MIDCPNIFTY',
+      'NIFTYNXT50',
+    ])
+  })
+
   it('follows the choice as it changes, reading and subscribing the new set once', async () => {
     render(<IndexStrip apiKey="key" marketOpen={CLOSED} />)
     await settle()
