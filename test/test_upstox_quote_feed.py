@@ -394,8 +394,12 @@ def test_leaving_depth_30_returns_the_key_to_full_for_quote(adapter):
 
 
 def test_a_close_before_any_30_level_tick_falls_back_to_full(adapter):
+    """SUDARSHAN: the second close in a row, not the first, which can be the network (M18.2)."""
     _subscribe(adapter, "SBIN")
     adapter._process_batch_subscriptions()
+    adapter._on_close()
+    adapter._on_connect()
+    adapter.ws_client.subscribe.assert_called_with(["NSE_SEG|SBIN"], "full_d30")
     adapter._on_close()
     adapter.ws_client.subscribe.reset_mock()
 

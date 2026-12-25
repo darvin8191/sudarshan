@@ -12,6 +12,7 @@ test_feed_model.py checks the modes themselves over random sequences of screens 
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 from pathlib import Path
 from types import SimpleNamespace
@@ -30,6 +31,7 @@ from upstox_fakes import (
 
 from broker.upstox.streaming import MarketDataFeedV3_pb2 as pb
 from broker.upstox.streaming.upstox_client import UpstoxWebSocketClient
+from websocket_proxy import broker_factory
 from websocket_proxy import server as proxy_server
 from websocket_proxy.base_adapter import BaseBrokerWebSocketAdapter
 
@@ -167,6 +169,75 @@ def test_closing_the_only_depth_screen_leaves_the_mode_the_rest_need(
     asyncio.run(run())
 
 
+def test_a_login_change_ends_what_a_screen_asked_for_at_once(monkeypatch) -> None:
+    """The login changes with a 30-level sheet open on a phone that answers the close late. The other
+    screen is back first, on the new connection, and shows the same share at five levels: the old
+    sheet neither lifts the new feed to 30 nor leaves it there."""
+
+    class Phone(ClientSocket):
+        async def close(self, code: int = 1000, reason: str = "") -> None:
+            """Answers when the test cleans it up."""
+
+    async def run() -> None:
+        desk = Desk(monkeypatch)
+        desk.proxy._invalidated_clients = set()
+        monkeypatch.setattr(broker_factory, "cleanup_pools_for_user", lambda *_args: 0)
+        for client_id in list(desk.proxy.clients):
+            desk.proxy.clients[client_id] = Phone()
+        await desk.ask(SHEET, "Depth", 30)
+        change = json.dumps({"user_id": USER, "cache_type": "ALL"})
+        desk.proxy._handle_cache_invalidation(f"CACHE_INVALIDATE_ALL_{USER}", change)
+        new = build_adapter()
+        desk.proxy.broker_adapters[USER] = pooled(new)
+        back = 9
+        desk.proxy.clients[back] = ClientSocket()
+        desk.proxy.user_mapping[back], desk.proxy.subscriptions[back] = USER, set()
+        await desk.ask(back, "Depth")
+        assert new.upstox.held == {KEY: "full"}
+        await desk.proxy.cleanup_client(SHEET)
+        assert new.upstox.held == {KEY: "full"}
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("replay", [False, True], ids=["the batch", "a reconnect's replay"])
+@pytest.mark.parametrize(
+    ("others", "left"),
+    [((3, 5), "full"), ((1, 5), "ltpc"), (None, None)],
+    ids=["chart", "row", "none"],
+)
+def test_a_sheet_that_goes_while_30_levels_are_being_sent_leaves_none(
+    monkeypatch, replay, others, left
+) -> None:
+    """The timer's thread has read that the key needs 30 and is about to send it; the trader taps back
+    to five, or closes the sheet, on the proxy's own thread. What is on its way still arrives after."""
+    map_symbols(monkeypatch, KEYS)
+    adapter = build_adapter()
+    pool = pool_around(adapter)
+    if others:
+        pool.subscribe("RELIANCE", "NSE", *others)
+    if replay:
+        pool.subscribe("RELIANCE", "NSE", 3, 30)
+    send = adapter.ws_client.subscribe
+
+    def late(keys, mode):
+        if mode == "full_d30":
+            if others == (3, 5):
+                pool.subscribe("RELIANCE", "NSE", 3, 5)
+            else:
+                pool.unsubscribe("RELIANCE", "NSE", 3)
+        return send(keys, mode)
+
+    monkeypatch.setattr(adapter.ws_client, "subscribe", late)
+    if replay:
+        _reconnect(adapter)
+    else:
+        adapter._start_batch_timer = lambda: None  # held, as the 0.5 s timer holds it
+        pool.subscribe("RELIANCE", "NSE", 3, 30)
+        adapter._process_batch_subscriptions()
+    assert adapter.upstox.held == ({KEY: left} if left else {})
+
+
 def test_each_screen_is_told_the_levels_it_gets(monkeypatch) -> None:
     async def run() -> None:
         desk = Desk(monkeypatch)
@@ -238,18 +309,23 @@ def _reconnect(adapter) -> None:
     adapter._on_connect()
 
 
-@pytest.mark.parametrize(("open_sheet", "levels"), [(True, 5), (False, 30)])
-def test_only_a_close_while_30_levels_are_asked_for_reads_as_a_refusal(
-    monkeypatch, open_sheet, levels
+@pytest.mark.parametrize(
+    ("open_sheet", "drops", "levels"), [(True, 1, 30), (True, 2, 5), (False, 2, 30)]
+)
+def test_only_the_second_drop_in_a_row_with_30_levels_asked_for_reads_as_a_refusal(
+    monkeypatch, open_sheet, drops, levels
 ) -> None:
-    """A sheet closed before its first 30-level frame, then a dropped connection an hour later: that
-    is not Upstox refusing 30 levels, and the next sheet gets them."""
+    """One drop in the second before the first 30-level frame is the network: the sheet asks again
+    and the next one gets them too. So do drops after a sheet closed. An account Upstox does not
+    give 30 levels is closed on again at once, and keeps its feed at five."""
     pool, adapter, _symbols = _many(monkeypatch, 2)
     assert pool.subscribe("S0", "NSE", 3, 30)["actual_depth"] == 30
     if not open_sheet:
         pool.unsubscribe("S0", "NSE", 3)
-    _reconnect(adapter)
-    assert adapter.upstox.held == ({"NSE_EQ|S0": "full"} if open_sheet else {})
+    for _drop in range(drops):
+        _reconnect(adapter)
+    mode = "full_d30" if levels == 30 else "full"
+    assert adapter.upstox.held == ({"NSE_EQ|S0": mode} if open_sheet else {})
     assert pool.subscribe("S1", "NSE", 3, 30)["actual_depth"] == levels
 
 

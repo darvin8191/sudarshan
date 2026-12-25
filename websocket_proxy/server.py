@@ -2315,6 +2315,7 @@ class WebSocketProxy(SudarshanProxyMixin):  # SUDARSHAN: mixin (M18.2)
             for client_id, websocket in list(self.clients.items()):
                 if self.user_mapping.get(client_id) == user_id:
                     self._invalidated_clients.add(client_id)
+                    self._forget_levels(client_id)  # SUDARSHAN (M18.2): not on the new feed
                     aio.create_task(self._close_invalidated_client(client_id, websocket))
 
         except json.JSONDecodeError as e:

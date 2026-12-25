@@ -117,6 +117,10 @@ class AdapterSocketMixin:
     # other levels (5 or 30), is passed on here, because the levels are the key's Upstox mode.
     CHANGES_DEPTH = True
 
+    # Connections that closed after 30 levels were asked for and before any came. The second in a
+    # row reads as Upstox refusing them (upstox_adapter._on_close).
+    _d30_lost = 0
+
     def _needed_modes(self) -> dict[str, str]:
         """{instrument key: the Upstox mode its records need}. Caller holds self.lock."""
         needed: dict[str, str] = {}
@@ -162,6 +166,21 @@ class AdapterSocketMixin:
         elif granted < held:
             self._narrow_key(key)
         return granted
+
+    def _settle_d30(self, keys: list[str], mode: str) -> None:
+        """After a send: what became of keys sent at 30 levels while the send was on its way.
+
+        The modes are read under the lock and sent outside it. A sheet that went back to five, or
+        closed, in between found the key still at five, or not held at all, and switched nothing;
+        the send then left the key at 30 levels with nobody asking for them.
+        """
+        for key in keys if mode == "full_d30" else ():
+            with self.lock:
+                wanted = key in self._needed_modes()
+            if wanted:
+                self._narrow_key(key)
+            else:
+                self.ws_client.unsubscribe([key])
 
     def _wants_d30(self) -> bool:
         """Whether any record still needs 30 levels: a close after the last one went is not

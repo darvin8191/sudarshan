@@ -445,7 +445,8 @@ class SudarshanProxyMixin:
             logger.exception(f"Could not put {symbol}.{exchange} back to fewer depth levels")
 
     def _forget_levels(self, client_id) -> None:
-        """From the last clean-up of a client that has gone."""
+        """From a client's last clean-up, and from a login change at once: its socket can close long
+        after the other screens are back, and it must not hold their new feed at 30 levels."""
         for symbol, exchange in list(self._deep_screens()):
             self._note_levels(client_id, (symbol, exchange, 3), None)
 

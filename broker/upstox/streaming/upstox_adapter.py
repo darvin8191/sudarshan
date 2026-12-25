@@ -344,6 +344,7 @@ class UpstoxWebSocketAdapter(BaseBrokerWebSocketAdapter, AdapterSocketMixin):  #
                 )
                 self._note_d30_sent(mode_str)
                 self.ws_client.subscribe(instrument_keys, mode_str)
+                self._settle_d30(instrument_keys, mode_str)  # SUDARSHAN (M18.2)
             except Exception as e:
                 self.logger.error(f"Batch subscribe failed for mode {mode_str}: {e}")
 
@@ -679,6 +680,7 @@ class UpstoxWebSocketAdapter(BaseBrokerWebSocketAdapter, AdapterSocketMixin):  #
                 )
                 self._note_d30_sent(mode_str)
                 self.ws_client.subscribe(instrument_keys, mode_str)
+                self._settle_d30(instrument_keys, mode_str)  # SUDARSHAN (M18.2)
             except Exception as e:
                 self.logger.error(f"Replay subscribe failed for mode {mode_str}: {e}")
 
@@ -693,7 +695,10 @@ class UpstoxWebSocketAdapter(BaseBrokerWebSocketAdapter, AdapterSocketMixin):  #
         self.connected = False
         self._d30_pending = self._d30_pending and self._wants_d30()  # SUDARSHAN (M18.2)
         # disconnect() clears `running` first, so our own close is not a refusal.
-        if self.running and self._d30_pending and not self._d30_confirmed:
+        # SUDARSHAN (M18.2): two in a row; one can be the network, in the second before the first tick.
+        lost = self.running and self._d30_pending and not self._d30_confirmed
+        self._d30_lost += lost
+        if lost and self._d30_lost >= 2:
             self._d30_refused = True
             self.logger.warning(
                 "Upstox closed the connection before sending any 30-level depth; using "
