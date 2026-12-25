@@ -1573,7 +1573,7 @@ the Tax pack off, neither is built.
 | `SUDARSHAN_Tax-pack_FY….pdf` | the year's Tax pack as Reports keeps it (left out, with a line saying so, when none was built) |
 | `trades.csv` | the journal's closed trades of the year, with charges |
 | `orders.csv` | every request that placed, changed or cancelled an order and what was answered, live and sandbox. Never the API key |
-| `risk-history.csv` | orders the risk layer refused, the kill switch, the days a daily loss limit was reached. The whole year: the risk layer keeps each line through its financial year and the year after (its first line is from November 2026, when it came) |
+| `risk-history.csv` | orders the risk layer refused, the kill switch, the days a daily loss limit was reached. The whole year: the risk layer keeps each line through its financial year and the year after (its first line is from November 2026, when it came). One limit: of refused orders it keeps the newest 50,000 lines, so after that many the oldest refusals are missing; the kill switch's and the settings' lines never are |
 | `alerts.csv` | the market alerts that fired, and where each was sent |
 | `assistant-calls.csv` | the AI assistant's calls. The assistant's own tools are not built yet, so the file holds its header only |
 | `server-diary.jsonl` | every server notice of the year |
@@ -1603,7 +1603,7 @@ setting changes it, the setting is named. "For ever" means nothing in the code r
 | `log/` | OpenAlgo's log files; `log/errors.jsonl` | 14 days; the newest 1,000 errors, cut when OpenAlgo starts | `LOG_RETENTION` |
 | `db/historify.duckdb` | market history you download | no limit; the watch warns from 3 GB and you delete on the Historify page | - |
 | `db/sudarshan_risk.db` | risk limits, the kill switch's state, the days a daily loss limit was reached | for ever | - |
-| `db/sudarshan_risk.db`, history | orders refused, kill switch and settings changes | the financial year and the whole year after it: 24 months at most; of the lines refused orders write, the newest 50,000 | `sudarshan/guard/store.py` |
+| `db/sudarshan_risk.db`, history | orders refused, kill switch and settings changes | the financial year and the whole year after it: 24 months at most; of the lines refused orders write, the newest 50,000 (beyond them the oldest go, inside the 24 months) | `sudarshan/guard/store.py` |
 | `db/sudarshan-vault/` | sealed sign-in details | for ever; the list of auto-login tries 30 days | `sudarshan/vault/store.py` |
 | feed recording (`/var/lib/sudarshan-feed/ticks`) | every tick, compressed | 7 days, and at most 1,024 MB a day | `SUDARSHAN_FEED_RECORD_KEEP_DAYS`, `SUDARSHAN_FEED_RECORD_MAX_MB` |
 | feed snapshot | the last tick of each instrument | 30 days after nothing follows it | `sudarshan/feed/service.py` |

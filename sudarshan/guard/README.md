@@ -48,15 +48,16 @@ did not show, what can be done now, and to use the Upstox app for an urgent exit
 | A1, A3 | shows it | adds up | not asked | goes, up to what is held |
 | A2 | shows it, behind a sale | shows the sale | not asked | refused: nothing is held |
 | A4 | behind a second buy | unread | shows both | goes, for both |
-| A5 | shows it | unread | shows the stop that sold it | refused: nothing is held |
+| A5, A16 | shows it | unread | shows the stop that sold it, in one trade or as two trades of one order | refused: nothing is held |
 | A6 | shows it | unread | unread | goes: the row is Upstox's own word for it |
 | A7 | shows nothing | unread | unread | not known |
 | A8, A10, A11 | converted today, behind a sale of it | shows the sale | read or not | not known: the row counts less that sale |
 | A9, A12, A15 | does not add up with the fills, nothing unseen closed it | read | read | goes, for what surely remains |
+| A17 | converted today, behind a sale of it | unread | shows the sale as two trades of one order | not known: the row counts less the whole sale |
 | A13 | shows it | an order beside it has no filled quantity | unread | not known: that order may have closed it |
 | A14 | shows it | the same | shows no trade on that order | goes |
 | B1 | does not list it yet | shows the buy | not asked | goes |
-| B2 | does not list it | unread | shows the buy | goes |
+| B2, B16 | does not list it | unread | shows the buy, in one trade or as three trades of one order | goes, for all of it |
 | B3, B14 | does not list it | the buy has no filled quantity | shows it filled | goes |
 | B4, B5 | does not list it | the buy has no filled quantity | unread, or behind | not known |
 | B6, B7 | does not list it | shows the buy, and another order with no filled quantity | read | goes, for what that order left |
@@ -73,6 +74,41 @@ did not show, what can be done now, and to use the Upstox app for an urgent exit
 
 A positions list that cannot be read is answered from the one last read (150 seconds at most), as
 the day's fills correct it, and judges nothing that stays in doubt.
+
+### One order, several trades
+
+An order can fill in several trades. The order list shows it as one row with the total; the trade
+list shows a row a trade. When the trade list stands in for the order list, the trades are added up
+per order id into one row (`witness.as_orders`) before `sudarshan.books.fills` reads them, because
+that keeps one row an order id, the one with the larger fill. Until the review of v0.26.0 each
+trade was handed over as an order: a long of 100 sold as 60 and 40 read as 40 still held and SELL
+40 went (A16), and 75 bought as three trades of 25 read as 25 (B16).
+
+What was checked after the change, for an order filled in several trades (A: an opening order
+must not go; B: a true exit must not be trapped):
+
+| order list | trade list | how the order's fill is read | A | B |
+|---|---|---|---|---|
+| read, with its filled quantity | not asked | the order list's own total | holds | holds |
+| read, the order has no filled quantity | read | the trades' sum (`with_trades`) | holds (B3, B7) | holds |
+| read, the order has no filled quantity | unread, or behind on a complete order | untold | holds (B4, B5) | refused as not known |
+| read, with its filled quantity | read, and ahead of it | the larger of the two | holds (B14) | holds |
+| unread | read | the trades' sum (`as_orders`) | holds (A16, A17) | holds (A4, B16) |
+| unread | read, one trade of the order has no quantity | untold, never the part that can be read | holds (B12) | a listed row counts for what surely remains; unlisted: not known |
+| unread | read, a trade has no trade id and the order has another | untold: it may be one execution listed twice | holds | the same |
+| unread | read, one order id on two sides, products or instruments | each untold, kept as rows of their own | holds | the same |
+| unread | unread | the positions row alone | A6 (assumption 3 below) | holds for a listed row; unlisted: not known (B8) |
+
+"Untold" always ends in the reading that cannot open a position: a row counts for what surely
+remains of it (every closing order whose fill is untold counted as filled whole), and a position no
+row shows is not known. What was closed lately, for a row that does not add up, is still taken
+trade by trade with each trade's own time (`_each_trade`), so a sale of one order in two trades
+twenty minutes apart takes off only the later one (`test_guard_witness.py`).
+
+Nothing else turns trades into orders. The app's Exit and Exit all, smart orders, the scalping and
+strategy closes and the kill switch's Exit all read only the order list, where one row is one order,
+and refuse when it is unread; the Telegram alerts' reader (`sudarshan/alerts/resync.py`) adds
+trades up per order already, and its rows carry no order id. The phone has no copy of this rule.
 
 ### What is assumed about Upstox
 
@@ -101,6 +137,7 @@ An exit that can still be refused, or that SUDARSHAN cannot send:
 1. A position that may have been converted, until Upstox lists it (C1); the refusal names the
    product that can be closed now.
 2. A carried position Upstox's list leaves out altogether, with no trade today to show it.
+   And its mirror, which sends an order instead: see point 5 of the next list.
 3. Positions unread, and none read in the last 150 seconds. The same when Upstox's allowance of
    reads (500 a minute, 2,000 in half an hour) is used up; that is now said at once, where an exit
    waited up to half an hour for its turn. A script that keeps sending while orders are refused no
@@ -126,3 +163,27 @@ An order that can still open a position while new risk is refused:
    when it began (30 seconds at most).
 4. Shares for delivery: a CNC sale is not judged, because Upstox itself refuses one beyond the
    shares held.
+5. A carried short Upstox's positions leave out altogether, bought back today: with no row, the
+   buy reads as a fresh long not listed yet (B1), and a SELL of it goes and opens the short again.
+   Nothing says Upstox ever leaves a carried position out; it is a suspicion, and the owner's Live
+   check of a carried position in Positions on the first morning settles it. The same with the
+   sides turned round.
+
+## How long the kill switch takes to reach Exit all
+
+With Upstox answering, a few seconds. With Upstox answering nothing, the passes before Exit all
+add up (`killswitch.py`): 10 seconds for sends already on their way, 20 for the orders' cancels,
+2 and another 20 for the second look when the first left something, 20 for the GTTs, and up to 5
+for the cancels to show. So Exit all can start a little over a minute after the tap, about 75
+seconds at most besides Upstox's own reads; it never waits the 120 seconds a single call to Upstox
+can take, but it is not at once. For an urgent exit while Upstox is slow, the Upstox app.
+
+## What the history keeps
+
+Every line is kept through its financial year and the whole year after it (`store.audit_floor`).
+One limit cuts into that: of the lines refused orders write (`store.ORDER_KINDS`), only the newest
+50,000 are kept (`AUDIT_MAX_ORDER_ROWS`), so a script refused all day for months loses its oldest
+refusals inside the two years, and `risk-history.csv` for that year then starts later for those
+lines. Refusals of one kind, surface and symbol within a minute share a line, so it takes about
+50,000 different minutes of refusals. The owner's own lines (the kill switch, settings, a daily
+loss limit reached) are never dropped to make room.
