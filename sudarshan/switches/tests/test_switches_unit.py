@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from sudarshan.switches import state
 from sudarshan.switches.root import helper
 
 ROOT = Path(helper.__file__).resolve().parent
@@ -98,7 +99,9 @@ def test_it_is_given_the_time_the_slowest_change_takes():
     for entry in helper.SWITCHES.values():
         waits = sum(helper.UNITS[unit].wait_s for unit in entry.units)
         slowest = max(slowest, 2 * waits + 2 * 240 + helper.Host().proof_s)  # there, and back again
-    assert float(directives(SERVICE, "TimeoutStartSec")[0]) >= slowest
+    given = float(directives(SERVICE, "TimeoutStartSec")[0])
+    assert given >= slowest
+    assert given == state.LONGEST_S, "the page gives a change up when systemd does"
 
 
 def test_every_service_it_restarts_is_one_a_release_installs():

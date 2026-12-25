@@ -72,7 +72,10 @@ phone: Features, a card, On or Off, the account password
 - **The answer survives a restart.** It is a file of root's, not something the app remembers. While
   the app is down the page says it is restarting and keeps asking.
 - **A change cut off half way** (a power cut) is finished at the next start: if the services answer
-  and say the new state it stands, otherwise the old line goes back. Either way it is told.
+  and say the new state it stands, otherwise the old line goes back. Either way it is told. A copy
+  of a settings file that such a run left is removed at the next run.
+- **Only its own line.** Each file is read again right before it is written, and the way back holds
+  only the old line, so a setting OpenAlgo saves while a change runs is kept.
 - **Not during an install or the nightly backup's upload**: it takes the deploy tool's own lock, so
   neither runs while the other does, and the watch stands aside as it does for an install.
 
@@ -205,8 +208,10 @@ a secret.
 In `tests/`: `test_switches_judge.py` (the judge as a pure function, with a suite of hostile notes),
 `test_switches_file.py` (the settings file's text), `test_switches_hours.py` (held to the calendar the
 other services read), `test_switches_change.py` (a change, the way back, a cut-off one, two at once),
-`test_switches_state.py` (what the page shows, and that root answers the same), `test_switches_words.py`
-(every sentence), `test_switches_list.py` (what may be on the list), `test_switches_unit.py` (the units,
-with `systemd-analyze` where it is installed) and `test_switches_check.py`. The routes are in
+`test_switches_proof.py` (each service's real health document says its state where root looks for it),
+`test_switches_state.py` (what the page shows, and that root answers the same), `test_switches_answers.py`
+(the answers the page's own tests read are the server's), `test_switches_words.py` (every sentence),
+`test_switches_list.py` (what may be on the list), `test_switches_unit.py` (the units, with
+`systemd-analyze` where it is installed) and `test_switches_check.py`. The routes are in
 `sudarshan/tests/test_switches_bridge.py`, and in `sudarshan/ops/tests/test_deploy_switches.py` the deploy
 tool keeps the program at the release and never installs it by itself.

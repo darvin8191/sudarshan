@@ -448,6 +448,35 @@ def test_a_change_cut_off_is_finished_at_the_next_start(server, cut, comes_up):
     assert not (server.state / "undo.json").exists() and not (server.state / "now.json").exists()
 
 
+def test_a_line_openalgo_saves_while_a_change_runs_is_not_lost(server, monkeypatch):
+    """OpenAlgo writes its own .env too (a broker's key, a salt), under a lock of its own process
+    that root cannot take: the change is made in the file as it is at that moment."""
+    keep, env = server.host.keep, server.app / ".env"
+
+    def meanwhile(name, *rest):
+        keep(name, *rest)
+        if name == "undo.json" and "BROKER_API_KEY" not in env.read_text():
+            env.write_text(env.read_text() + "BROKER_API_KEY = 'a-new-one'\n")
+
+    monkeypatch.setattr(server.host, "keep", meanwhile)
+    assert outcome(server.ask_for("tax", "on")) == ("done", "")
+    text = server.text("app")
+    assert "BROKER_API_KEY = 'a-new-one'\n" in text and "SUDARSHAN_TAX='on'\n" in text
+
+
+def test_a_copy_of_a_settings_file_a_killed_run_left_is_taken_away(server):
+    """It is a whole copy of the file, OpenAlgo's with its secrets."""
+    family = server.root / "family_etc"
+    left = [server.app / ".env..env.0123.switches", server.app / "..env.0123.switches",
+            server.etc / ".alerts.env.0123.switches", family / ".family.env.0123.switches"]  # fmt: skip
+    others = [server.app / ".env.backup", server.etc / "alerts.env.0123.switches"]
+    for path in [*left, *others]:
+        path.write_text("A='b'\n")
+    server.host.run()  # with no note at all: at every boot
+    assert [path.name for path in left if path.exists()] == [".env..env.0123.switches"]
+    assert all(path.exists() for path in others)
+
+
 def test_a_change_cut_off_before_its_first_write_ends_as_it_was(server, monkeypatch):
     def cut(name, data):
         raise PowerCut

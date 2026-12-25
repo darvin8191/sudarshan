@@ -579,6 +579,14 @@ class Host:
                 raise
             self._sync(path.parent)
 
+    def sweep(self) -> None:
+        """Take away what a killed run left beside a settings file: a whole copy of it."""
+        for name in FILES:
+            path = self.file_path(name)
+            with self.as_app() if name == "app" else contextlib.nullcontext():
+                for left in path.parent.glob(f".{path.name}.*.switches"):
+                    self._discard(left)
+
     @staticmethod
     def _sync(folder: Path) -> None:
         with contextlib.suppress(OSError):
@@ -834,6 +842,7 @@ class Host:
         with self.locked(self.state / "lock", make=True) as alone:
             if not alone:
                 return  # another run is at work: it takes the next request too
+            self.sweep()
             with self.locked(self.deploy_lock, make=False) as free:
                 undo = self.kept("undo.json")
                 if free and undo is not None:
@@ -879,11 +888,10 @@ class Host:
         entry = SWITCHES[asked.switch]
         self.stage(asked, "saving")
         try:
-            plan, old = {}, {}
+            old = {}
             for name in entry.files:
                 data = self.read_file(name)
-                new, taken = put_lines(data, entry.key, [setting_line(data, entry.key, asked.to)])
-                plan[name] = new
+                taken = put_lines(data, entry.key, [])[1]
                 old[name] = [line.decode("latin-1") for line in taken]
                 self.keep(f"before/{name}.env", data, 0o600)
         except (Unusable, OSError, KeyError):
@@ -899,8 +907,10 @@ class Host:
         }
         self.keep("undo.json", undo, 0o600)  # before the first write: the way back is on the disk
         try:
-            for name, data in plan.items():
-                self.write_file(name, data)
+            for name in entry.files:
+                data = self.read_file(name)  # again: OpenAlgo may have saved another line meanwhile
+                line = setting_line(data, entry.key, asked.to)
+                self.write_file(name, put_lines(data, entry.key, [line])[0])
         except (Unusable, OSError, KeyError):
             self.put_back(asked, old, FILE)
             return
