@@ -36,9 +36,9 @@ from flask import Blueprint, jsonify, request, session
 
 from database.auth_db import (
     Auth,
+    LoginAttempt,
     decrypt_token,
     get_active_sessions,
-    log_login_attempt,
     register_session,
     remove_session,
     upsert_auth,
@@ -536,14 +536,39 @@ def _keep_session_row(username: str, session_id: str) -> None:
         logger.warning("Auto-login: could not record the active session for %s again", username)
 
 
+def _record_login(username: str) -> None:
+    """This login in Login activity, added to the transaction that stores its token.
+
+    The columns are the ones ``database.auth_db.log_login_attempt`` writes (a test holds them to
+    it). OpenAlgo dates the stored token by the last broker login on record, and at the next
+    sign-in revokes one from before the 03:00 rollover (``utils.broker_keys``). Written after the
+    token, a sign-in between the two ended the session this login had just opened, and so did any
+    sign-in that day if the record could not be written: ``log_login_attempt`` hides a failed
+    write. In the token's own commit both are on record, or neither is.
+    """
+    auth_db_session.add(
+        LoginAttempt(
+            username=username,
+            ip_address=None,
+            device_info=AUTOLOGIN_DEVICE,
+            status="success",
+            login_type=LOGIN_TYPE,
+            broker=BROKER,
+            failure_reason=None,
+            timestamp=_now(),
+        )
+    )
+
+
 def _apply_token(username: str, auth_token: str) -> None:
     """Persist a new Upstox token as a manual Upstox login does, its session row first.
 
     The same calls as ``utils.auth_utils.handle_auth_success`` (Upstox passes no feed token and no
     user id there either), minus what only exists for a browser: the Flask session cookie, its
-    sign-in stamp (``mark_signed_in``) and lifetime, and the page a refused login is sent to. One
-    call is in another place: the active-session row is written before the token, not after it.
-    ``test_autologin_parity.py`` pins both lists and that one move, so an upstream change to
+    sign-in stamp (``mark_signed_in``) and lifetime, and the page a refused login is sent to. Two
+    calls are in another place: the active-session row is written before the token, not after it,
+    and the login's own record in the token's commit, not at the end (``_record_login``).
+    ``test_autologin_parity.py`` pins both lists and those two moves, so an upstream change to
     ``handle_auth_success`` fails a test instead of drifting silently. Called inside the internal
     report's request, as a manual login's store runs inside its callback's.
 
@@ -601,6 +626,7 @@ def _apply_token(username: str, auth_token: str) -> None:
             if not publish_broker_keys(keys):
                 published.pop("snapshot")
                 return "login_failed", "Another broker login completed meanwhile. Log in again."
+        _record_login(username)
         return None
 
     # The row before the token (docstring): a stale cookie's teardown that reads the rows after
@@ -678,15 +704,6 @@ def _apply_token(username: str, auth_token: str) -> None:
 
     active = get_active_sessions(username)
     socketio.emit("active_sessions_update", {"count": len(active), "sessions": active})
-
-    log_login_attempt(
-        username=username,
-        ip_address=None,
-        device_info=AUTOLOGIN_DEVICE,
-        status="success",
-        login_type=LOGIN_TYPE,
-        broker=BROKER,
-    )
 
     # Download, load today's saved contract, or keep the one the symbol cache already holds.
     start_master_contract_for_login(BROKER)

@@ -167,18 +167,41 @@ def test_scheduled_login_lands_exactly_like_a_manual_upstox_login(
     _no_secret_in(caplog.text + out.out + out.err, code)
 
 
-def test_the_owners_sign_in_keeps_the_token_the_auto_login_stored(world, monkeypatch):
-    """OpenAlgo dates a token by the broker login on record, and revokes one from before the
-    rollover at the next sign-in. The auto-login's record is such a login: read as none, the
-    owner's first sign-in of the day ended the session it had just opened (M0.2, 2.0.4.x)."""
+def _owner_signs_in(world, monkeypatch) -> str | None:
+    """The owner's sign-in to OpenAlgo while Upstox accepts the stored token.
+
+    Returns the broker whose session it took up, or None when it asked for the broker again.
+    """
     from flask import g
 
     import blueprints.auth as auth_module
     import utils.auth_utils as auth_utils
-    from utils import broker_keys
 
     def stored(**kwargs):
         g.broker_login_completed = True
+
+    with monkeypatch.context() as patch:
+        patch.setattr(auth_utils, "begin_broker_login", lambda *args, **kwargs: None)
+        patch.setattr(auth_module, "_token_check", lambda broker, token: ("valid", ""))
+        patch.setattr(auth_utils, "handle_auth_success", stored)
+        with world.app.test_request_context("/auth/login", method="POST"):
+            answered = auth_module._try_resume_broker_session(OWNER)
+            return answered[0].get_json()["broker"] if answered else None
+
+
+def _stored_token() -> tuple[str, bool]:
+    """The token on record, and whether it is revoked."""
+    row = auth_db.Auth.query.filter_by(name=OWNER).one()
+    stored = (auth_db.decrypt_token(row.auth) if row.auth else "", bool(row.is_revoked))
+    auth_db.db_session.remove()
+    return stored
+
+
+def test_the_owners_sign_in_keeps_the_token_the_auto_login_stored(world, monkeypatch):
+    """OpenAlgo dates a token by the broker login on record, and revokes one from before the
+    rollover at the next sign-in. The auto-login's record is such a login: read as none, the
+    owner's first sign-in of the day ended the session it had just opened (M0.2, 2.0.4.x)."""
+    from utils import broker_keys
 
     clock = WallClock(monkeypatch, MONDAY_0835)
     broker_keys.forget_logged_in_broker()
@@ -187,20 +210,64 @@ def test_the_owners_sign_in_keeps_the_token_the_auto_login_stored(world, monkeyp
     assert broker_keys.token_still_current(OWNER, "upstox")
     assert broker_keys.live_broker() == "upstox"
 
-    monkeypatch.setattr(auth_utils, "begin_broker_login", lambda *args, **kwargs: None)
-    monkeypatch.setattr(auth_module, "_token_check", lambda broker, token: ("valid", ""))
-    monkeypatch.setattr(auth_utils, "handle_auth_success", stored)
     clock.at = MONDAY_0835 + timedelta(minutes=30)
-    with world.app.test_request_context("/auth/login", method="POST"):
-        answer, status = auth_module._try_resume_broker_session(OWNER)
-        assert (status, answer.get_json()["broker"]) == (200, "upstox")
-    row = auth_db.Auth.query.filter_by(name=OWNER).one()
-    assert not row.is_revoked and auth_db.decrypt_token(row.auth) == FAKE_TOKEN
-    auth_db.db_session.remove()
+    assert _owner_signs_in(world, monkeypatch) == "upstox"
+    assert _stored_token() == (FAKE_TOKEN, False)
 
     # The next morning, before that day's auto-login, it is yesterday's again.
     clock.at = MONDAY_0835 + timedelta(days=1)
     assert not broker_keys.token_still_current(OWNER, "upstox")
+
+
+def test_a_sign_in_while_the_auto_login_finishes_keeps_its_token(world, monkeypatch):
+    """v0.26.0 review: the login record was written last, after the feed teardown and the
+    session list. The owner signing in between the token and its record had the new token revoked
+    as yesterday's, while the worker reported success."""
+    clock = WallClock(monkeypatch, MONDAY_0835)
+    told = bp_module.socketio.emit
+    answers = []
+
+    def the_owner_signs_in_now(event, data=None, **kwargs):
+        # The first thing the auto-login does once its token is stored and the guard released.
+        assert _stored_token() == (FAKE_TOKEN, False)
+        answers.append(_owner_signs_in(world, monkeypatch))
+        return told(event, data, **kwargs)
+
+    monkeypatch.setattr(bp_module.socketio, "emit", the_owner_signs_in_now, raising=False)
+    assert worker.main([], env=world.env, clock=clock) == EXIT_OK
+    assert answers == ["upstox"]
+    assert _stored_token() == (FAKE_TOKEN, False)
+
+
+def test_a_login_that_cannot_be_recorded_is_not_stored(world, monkeypatch):
+    """v0.26.0 review: ``log_login_attempt`` hides a write that failed, so the token stood with
+    no login to date it, and any sign-in that day revoked it. Both are one commit now: the
+    attempt fails as a whole, says so, and the next wake-up logs in."""
+    from sqlalchemy import event
+    from sqlalchemy.exc import OperationalError
+
+    from utils import broker_keys
+
+    def locked(mapper, connection, target):
+        raise OperationalError("INSERT", {}, Exception("database is locked"))
+
+    clock = WallClock(monkeypatch, MONDAY_0835)
+    event.listen(auth_db.LoginAttempt, "before_insert", locked)
+    try:
+        assert worker.main([], env=world.env, clock=clock) == EXIT_FAILED
+    finally:
+        event.remove(auth_db.LoginAttempt, "before_insert", locked)
+    assert world.vault.state().last_code == "store_failed"
+    assert _stored_token() == (OLD_TOKEN, False)
+    assert auth_db.LoginAttempt.query.filter_by(username=OWNER).count() == 0
+    assert auth_db.ActiveSession.query.filter_by(username=OWNER).count() == 0
+    auth_db.db_session.remove()
+
+    clock.at = MONDAY_0835 + timedelta(minutes=10)
+    assert worker.main([], env=world.env, clock=clock) == EXIT_OK
+    assert broker_keys.token_still_current(OWNER, "upstox")
+    assert _owner_signs_in(world, monkeypatch) == "upstox"
+    assert _stored_token() == (FAKE_TOKEN, False)
 
 
 def test_second_auto_login_replaces_its_own_session_row(world):
