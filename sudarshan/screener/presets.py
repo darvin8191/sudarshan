@@ -4,14 +4,15 @@ A preset is a screen written the way the phone sends it. ``use`` checks it with 
 hands back the fields of a new screen that starts Paused, so the owner reads it before anything runs.
 ``library`` lists the cards the Library tab shows. Pure: nothing here opens a file or reads a clock.
 
-Seven presets can be judged in this release: ORB breakout, VWAP reclaim, Unusual option activity
-and four from the dashboards study (the opening-range follow-through up and down, opened at the low,
-opened at the high). Eight
-more are written out and listed with what they wait for (``waits``): history before today or a
-daily store of open interest and implied volatility, both waiting for the feed's REST governor
-(release review MEDIUM-6). "Delivery spike" is listed too, with the reason it cannot be used yet,
-because it needs the daily delivery file that is not set up: "Volume spike" does the same on
-volume.
+Seven presets can always be judged: ORB breakout, VWAP reclaim, Unusual option activity and four
+from the dashboards study (the opening-range follow-through up and down, opened at the low, opened
+at the high). Eight more are written out and listed with what they wait for (``waits``), each usable
+as soon as it is there (``waits_now``): the day's record of open interest or implied volatility
+(M9.25), or the past days (``past_days``, M9.1 D4). Three of them still lack an input when past days
+are on: the 15-min EMA cross and the Supertrend turn read minute candles of earlier days, which are
+not kept, and Volume spike reads the NIFTY 500 list, which the release does not carry. "Delivery
+spike" is listed too, with the reason it cannot be used yet, because it needs the daily delivery
+file that is not set up: "Volume spike" does the same on volume.
 
 The six presets of the dashboards study (design 3.10) port technical scans in the order the study
 listed them; each one's about says, in our own words, every way it differs from the usual form of
@@ -38,27 +39,32 @@ NOT_IN_LIBRARY = "That preset is not in the library."
 NO_DELIVERY_FILE = (
     "Needs the daily delivery file, not set up yet. Volume spike does the same on volume."
 )
-#: Presets this release cannot judge yet (release review MEDIUM-6): they read history before today
-#: or a daily store, which wait for the feed's REST governor (SV3, SV4). Each says what it waits for.
+#: What a preset waits for (release review MEDIUM-6), each in the owner's words. The first two read
+#: minute candles of earlier days, which are not kept.
 WAITS_HISTORY_15 = (
-    "Waits for the history download, not set up yet: needs 151 candles of 15 minutes, and a day "
-    "gives 25."
+    "Needs 151 candles of 15 minutes; a day gives 25, and the minute candles of earlier days are "
+    "not kept yet."
 )
+WAITS_SUPERTREND = (
+    "Needs 49 candles of 60 minutes; a day gives 7, and the minute candles of earlier days are "
+    "not kept yet."
+)
+#: These read past days (M9.1 D4): what they say while those are switched off, while the first
+#: ones are being read, and what one still lacks once they are there.
+WAITS_THREE_DAYS = "Needs past days, which are switched off: 3 day candles, and today gives 1."
 WAITS_HISTORY_DAYS = (
-    "Waits for the history download, not set up yet: needs 20 days of candles. NIFTY 500 is "
-    "also checked only after the close."
+    "Needs past days, which are switched off, and the NIFTY 500 list of stocks, which this "
+    "release does not carry."
+)
+PAST_COMING = "Waits for its past days: they are read after the close and before 08:30."
+WAITS_LIST = (
+    "Waits for the NIFTY 500 list of stocks, which this release does not carry. The same rule "
+    "works on F&O stocks in a screen of your own."
 )
 WAITS_OI = "Waits for yesterday's open interest: the day's record keeps it from the next close."
 WAITS_IV = "Waits for the IV history: {have} of {need} sessions recorded."
 #: Sessions of IV the IV presets need recorded (options.MIN_RANK_DAYS).
 IV_SESSIONS = 20
-WAITS_SUPERTREND = (
-    "Waits for the history download, not set up yet: needs 50 day candles and 49 candles of "
-    "60 minutes, and a day gives 1 and 7."
-)
-WAITS_THREE_DAYS = (
-    "Waits for the history download, not set up yet: needs 3 day candles, and a day gives 1."
-)
 
 
 class Unavailable(ValueError):
@@ -81,8 +87,14 @@ class Preset:
     unavailable: str | None = None
     #: The run once the price feed follows the stock futures all day; None: the run never changes.
     followed_run: dict | None = None
-    #: What a preset this release cannot judge yet waits for (history, a daily store); None: usable.
+    #: What a preset that cannot be judged as shipped waits for (past days, a daily store); None:
+    #: usable.
     waits: str | None = None
+    #: The past sessions it reads (M9.1 D4), and what it still waits for once they are kept.
+    past_days: int = 0
+    then_waits: str | None = None
+    #: Lines switched on in its copy once ``PAST_LINES_DAYS`` past sessions are kept.
+    past_lines: tuple[str, ...] = ()
 
 
 # ---- the pieces the presets are made of --------------------------------------------------------
@@ -135,7 +147,7 @@ _SUPERTREND = {"ind": "supertrend", "p": {"atr_length": 7, "factor": "3"}}
 
 
 def _study(key: str, name: str, about: str, universe_run: tuple, where: list, order: str,
-           waits: str | None = None) -> Preset:  # fmt: skip
+           waits: str | None = None, **past) -> Preset:  # fmt: skip
     universe, run = universe_run
     return Preset(
         key=key,
@@ -150,6 +162,7 @@ def _study(key: str, name: str, about: str, universe_run: tuple, where: list, or
             "alerts": _ALSO_VALUE,
         },
         waits=waits,
+        **past,
     )
 
 
@@ -191,8 +204,8 @@ _STUDY: tuple[Preset, ...] = (
         "the exchange's, the pre-open price as the open. Differs from the usual form of this scan: "
         "F&O stocks in place of NIFTY 200; the 3-min lines judge each closed candle, not the one "
         "still forming; two lines, yesterday's close above its 200-day average and a 15-day "
-        "average volume above 10 lakh, are written in and switched off until the history "
-        "download; the body test, (close - open) / (close - low) of 0.7 or more, is written as "
+        "average volume above 10 lakh, read past days: they are on once the screener keeps 200 "
+        "of them and written in switched off until then; the body test, (close - open) / (close - low) of 0.7 or more, is written as "
         "close above open, which finds the same stocks while the 3-min open is its low and stops "
         "meaning the same if that line is switched off; ranked by the day's % change, largest "
         "first.",
@@ -209,6 +222,7 @@ _STUDY: tuple[Preset, ...] = (
                   _number("1000000"), on=False),
         ],
         "desc",
+        past_lines=("c5", "c6"),
     ),
     _study(
         "open_at_high", "Opened at the high, weak start",
@@ -268,6 +282,7 @@ _STUDY: tuple[Preset, ...] = (
         ],
         "desc",
         WAITS_THREE_DAYS,
+        past_days=2,
     ),
 )  # fmt: skip
 
@@ -436,6 +451,8 @@ PRESETS: tuple[Preset, ...] = (
             "alerts": _ALSO_VALUE,
         },
         waits=WAITS_HISTORY_DAYS,
+        past_days=20,
+        then_waits=WAITS_LIST,
     ),
     *_STUDY,
 )  # fmt: skip
@@ -479,29 +496,45 @@ def where(stored: dict) -> str:
     return f"{group} · {when}"
 
 
-def _stored(item: Preset, futures_followed: bool) -> dict:
+#: Past sessions kept before a preset's ``past_lines`` are on: the longest average they read, and
+#: yesterday.
+PAST_LINES_DAYS = 201
+
+
+def _stored(item: Preset, futures_followed: bool, past_sessions: int) -> dict:
     fields = dict(item.spec)
     if futures_followed and item.followed_run is not None:
         fields["run"] = item.followed_run
+    if item.past_lines and past_sessions >= PAST_LINES_DAYS:
+        fields["where"] = {
+            "all": [
+                {**line, "on": line["on"] or line["id"] in item.past_lines}
+                for line in fields["where"]["all"]
+            ]
+        }
     return spec.check(fields)
 
 
-def use(key: str, *, futures_followed: bool = False) -> dict:
+def use(key: str, *, futures_followed: bool = False, past_sessions: int = 0) -> dict:
     """The fields of a new screen made from a preset: its name, its checked screen, Paused."""
     item = preset(key)
     if item.spec is None:
         raise Unavailable(item.key, item.unavailable)
-    stored = _stored(item, futures_followed)
+    stored = _stored(item, futures_followed, past_sessions)
     return {"name": stored["name"], "spec": stored, "status": PAUSED}
 
 
 def waits_now(item: Preset, recorded: Mapping[str, int] | None = None) -> str | None:
     """What a preset waits for now. One that reads yesterday's open interest is usable once the
     day's record holds a session (M9.25); one that reads the IV history once it holds
-    ``IV_SESSIONS``; until then each says how far the record has come. ``recorded`` is the
-    store's ``record_counts``; without it the preset waits as listed."""
+    ``IV_SESSIONS``; until then each says how far the record has come. One that reads past days
+    is usable once ``past_sessions`` of them are kept (M9.1 D4: absent while they are switched
+    off). ``recorded`` is the store's ``record_counts`` with it; without it the preset waits as
+    listed."""
     if recorded is None or item.waits is None:
         return item.waits
+    if item.past_days and "past_sessions" in recorded:
+        return PAST_COMING if recorded["past_sessions"] < item.past_days else item.then_waits
     if item.waits == WAITS_OI:
         return None if recorded.get("oi_sessions", 0) >= 1 else WAITS_OI
     if item.waits.startswith(WAITS_IV.split("{")[0]):
@@ -514,7 +547,7 @@ def library(
     *, futures_followed: bool = False, recorded: Mapping[str, int] | None = None
 ) -> tuple[dict, ...]:
     """The cards of the Library tab, in the order shown."""
-    cards = []
+    cards, past = [], (recorded or {}).get("past_sessions", 0)
     for item in PRESETS:
         waits = waits_now(item, recorded)
         card = {
@@ -526,7 +559,7 @@ def library(
         if item.spec is None:
             card.update(where=None, spec=None, reason=item.unavailable)
         else:
-            stored = _stored(item, futures_followed)
+            stored = _stored(item, futures_followed, past)
             card.update(where=where(stored), spec=stored, reason=waits)
         cards.append(card)
     return tuple(cards)

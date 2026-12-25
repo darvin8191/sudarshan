@@ -1,0 +1,34 @@
+{
+  "about": "Golden vectors for history/figures.py, worked out by hand. A day is [session, open, high, low, close, volume], prices in paise. 'weeks' gives week candles in the same form ([first session, ...]); the last one is forming until this week's last session is over. 'week' and 'month' give [high, low, close] of the last week or calendar month before 'session', or null when the days held do not show where it began. 'year' gives [high, low] of the 52 weeks before 'session'. 'turnover' gives the average of close times volume over the last n days, in rupees.",
+  "weeks": [
+    {"id": "K1", "why": "a whole week and two days of the next one; the days of the 11th's week start in the middle, so it is left out", "days": [[20261211, 90, 95, 89, 94, 1], [20261214, 100, 105, 99, 104, 10], [20261215, 104, 112, 103, 110, 20], [20261216, 110, 111, 97, 98, 30], [20261217, 98, 101, 96, 100, 40], [20261218, 100, 103, 98, 102, 50], [20261221, 103, 109, 101, 108, 60], [20261222, 108, 108, 104, 105, 70]], "weeks": [[20261214, 100, 112, 96, 102, 150], [20261221, 103, 109, 101, 105, 130]]},
+    {"id": "K2", "why": "a week whose Monday was a holiday starts on its Tuesday", "days": [[20261211, 90, 95, 89, 94, 1], [20261215, 104, 112, 103, 110, 20], [20261218, 100, 103, 98, 102, 50], [20261221, 103, 109, 101, 108, 60]], "weeks": [[20261215, 104, 112, 98, 102, 70], [20261221, 103, 109, 101, 108, 60]]},
+    {"id": "K3", "why": "the Muhurat Sunday (8 November 2026) is the last session of the week before it", "days": [[20261030, 90, 95, 89, 94, 1], [20261102, 100, 101, 99, 100, 10], [20261106, 100, 104, 98, 103, 10], [20261108, 103, 107, 102, 106, 5], [20261109, 106, 106, 100, 101, 9]], "weeks": [[20261102, 100, 107, 98, 106, 25], [20261109, 106, 106, 100, 101, 9]]},
+    {"id": "K4", "why": "days of one week only show no week that is known to be whole", "days": [[20261221, 103, 109, 101, 108, 60], [20261222, 108, 108, 104, 105, 70]], "weeks": []},
+    {"id": "K5", "why": "a week with no session at all (a share that did not trade) is no candle", "days": [[20261204, 90, 95, 89, 94, 1], [20261207, 91, 92, 90, 91, 2], [20261221, 103, 109, 101, 108, 60]], "weeks": [[20261207, 91, 92, 90, 91, 2], [20261221, 103, 109, 101, 108, 60]]}
+  ],
+  "week": [
+    {"id": "L1", "why": "on a Tuesday: Monday to Friday of the week before", "session": 20261222, "days": [[20261211, 90, 195, 9, 94, 1], [20261214, 100, 105, 99, 104, 10], [20261216, 110, 111, 97, 98, 30], [20261218, 100, 103, 98, 102, 50], [20261221, 103, 209, 1, 108, 60]], "is": [111, 97, 102]},
+    {"id": "L2", "why": "on a Monday: the same week, with no day of this one yet", "session": 20261221, "days": [[20261211, 90, 195, 9, 94, 1], [20261214, 100, 105, 99, 104, 10], [20261218, 100, 103, 98, 102, 50]], "is": [105, 98, 102]},
+    {"id": "L3", "why": "the days begin in that week: its first sessions may be missing", "session": 20261222, "days": [[20261216, 110, 111, 97, 98, 30], [20261218, 100, 103, 98, 102, 50]], "is": null},
+    {"id": "L4", "why": "nothing before this week", "session": 20261222, "days": [[20261221, 103, 209, 1, 108, 60]], "is": null},
+    {"id": "L5", "why": "on the Monday after the Muhurat Sunday: the Sunday was the week before", "session": 20261109, "days": [[20261030, 90, 95, 89, 94, 1], [20261102, 100, 101, 99, 100, 10], [20261108, 103, 107, 102, 106, 5]], "is": [107, 99, 106]}
+  ],
+  "month": [
+    {"id": "M1", "why": "on any day of December: November", "session": 20261222, "days": [[20261030, 90, 195, 9, 94, 1], [20261102, 100, 101, 99, 100, 10], [20261113, 100, 120, 95, 111, 10], [20261130, 110, 112, 105, 106, 10], [20261201, 106, 300, 2, 107, 10]], "is": [120, 95, 106]},
+    {"id": "M2", "why": "on the first session of January: December, across the year", "session": 20270101, "days": [[20261130, 110, 112, 105, 106, 10], [20261201, 106, 130, 102, 107, 10], [20261231, 107, 109, 101, 108, 10]], "is": [130, 101, 108]},
+    {"id": "M3", "why": "the days begin in November", "session": 20261222, "days": [[20261113, 100, 120, 95, 111, 10], [20261130, 110, 112, 105, 106, 10], [20261201, 106, 300, 2, 107, 10]], "is": null}
+  ],
+  "year": [
+    {"id": "Y1", "why": "the 52 weeks begin on 23 December 2025: the day before it is out, that day is in, today is out", "session": 20261222, "days": [[20251222, 100, 900, 1, 100, 1], [20251223, 100, 150, 90, 100, 1], [20260601, 100, 140, 60, 100, 1], [20261221, 100, 120, 80, 100, 1], [20261222, 100, 999, 2, 100, 1]], "is": [150, 60]},
+    {"id": "Y2", "why": "days from 23 December 2025 only: whether that is the whole year is not known", "session": 20261222, "days": [[20251223, 100, 150, 90, 100, 1], [20261221, 100, 120, 80, 100, 1]], "is": null},
+    {"id": "Y3", "why": "a share listed in the year has no 52 weeks", "session": 20261222, "days": [[20260601, 100, 140, 60, 100, 1], [20261221, 100, 120, 80, 100, 1]], "is": null},
+    {"id": "Y4", "why": "no day in the 52 weeks", "session": 20261222, "days": [[20251201, 100, 140, 60, 100, 1]], "is": null}
+  ],
+  "turnover": [
+    {"id": "T1", "why": "100.00 x 500 and 101.00 x 1,000: 50,000 and 1,01,000 rupees", "n": 2, "days": [[20261218, 1, 1, 1, 77777, 9], [20261221, 1, 1, 1, 10000, 500], [20261222, 1, 1, 1, 10100, 1000]], "is": "75500"},
+    {"id": "T2", "why": "an average that is no whole rupee stays exact: (0.01 x 1 + 0.01 x 1 + 0.01 x 2) / 3", "n": 3, "days": [[20261218, 1, 1, 1, 1, 1], [20261221, 1, 1, 1, 1, 1], [20261222, 1, 1, 1, 1, 2]], "is": "1/75"},
+    {"id": "T3", "why": "fewer days than asked for", "n": 3, "days": [[20261221, 1, 1, 1, 1, 1], [20261222, 1, 1, 1, 1, 2]], "is": null},
+    {"id": "T4", "why": "larger than a 64-bit sum holds: still exact", "n": 2, "days": [[20261221, 1, 1, 1, 4000000000000, 4000000], [20261222, 1, 1, 1, 4000000000000, 4000000]], "is": "160000000000000000"}
+  ]
+}

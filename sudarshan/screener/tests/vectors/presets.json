@@ -211,7 +211,7 @@
     },
     {
       "key": "ema_cross_15",
-      "waits": "Waits for the history download, not set up yet: needs 151 candles of 15 minutes, and a day gives 25.",
+      "waits": "Needs 151 candles of 15 minutes; a day gives 25, and the minute candles of earlier days are not kept yet.",
       "name": "15-min EMA cross",
       "about": "Stocks where the 15-min EMA 20 crosses above EMA 50 while RSI 14 is above 50 and the price is above VWAP.",
       "line": "F&O stocks · 15-min",
@@ -312,7 +312,7 @@
     },
     {
       "key": "volume_spike",
-      "waits": "Waits for the history download, not set up yet: needs 20 days of candles. NIFTY 500 is also checked only after the close.",
+      "waits": "Needs past days, which are switched off, and the NIFTY 500 list of stocks, which this release does not carry.",
       "name": "Volume spike",
       "about": "NIFTY 500 stocks whose volume for the day is at least twice its 20-day average and that closed above the previous close. Checked after the close.",
       "line": "NIFTY 500 · after the close",
@@ -391,7 +391,7 @@
     {
       "key": "open_at_low",
       "name": "Opened at the low, strong start",
-      "about": "F&O stocks that opened at their low of the day so far and above yesterday's close, whose latest 3-min candle opened at its low and closed higher. The day's open, high and low are the exchange's, the pre-open price as the open. Differs from the usual form of this scan: F&O stocks in place of NIFTY 200; the 3-min lines judge each closed candle, not the one still forming; two lines, yesterday's close above its 200-day average and a 15-day average volume above 10 lakh, are written in and switched off until the history download; the body test, (close - open) / (close - low) of 0.7 or more, is written as close above open, which finds the same stocks while the 3-min open is its low and stops meaning the same if that line is switched off; ranked by the day's % change, largest first.",
+      "about": "F&O stocks that opened at their low of the day so far and above yesterday's close, whose latest 3-min candle opened at its low and closed higher. The day's open, high and low are the exchange's, the pre-open price as the open. Differs from the usual form of this scan: F&O stocks in place of NIFTY 200; the 3-min lines judge each closed candle, not the one still forming; two lines, yesterday's close above its 200-day average and a 15-day average volume above 10 lakh, read past days: they are on once the screener keeps 200 of them and written in switched off until then; the body test, (close - open) / (close - low) of 0.7 or more, is written as close above open, which finds the same stocks while the 3-min open is its low and stops meaning the same if that line is switched off; ranked by the day's % change, largest first.",
       "line": "F&O stocks · 3-min",
       "columns": ["ltp", "change_pct", "value"],
       "screen": {
@@ -433,7 +433,7 @@
     },
     {
       "key": "supertrend_turn",
-      "waits": "Waits for the history download, not set up yet: needs 50 day candles and 49 candles of 60 minutes, and a day gives 1 and 7.",
+      "waits": "Needs 49 candles of 60 minutes; a day gives 7, and the minute candles of earlier days are not kept yet.",
       "name": "Supertrend turn with volume, hourly confirmed",
       "about": "F&O stocks whose day close crosses above Supertrend 7, 3 (yesterday at or below it), on volume above the 7-day average, with the 60-min close above its own Supertrend 7, 3. Differs from the usual form of this scan: F&O stocks in place of every listed stock; no company-value filter (the usual form asks for more than 1,500 crore), as none is expected to remove an F&O stock and SUDARSHAN has no source of company values yet; Supertrend averages the true range Wilder's way, the common charting rule, and a scan that averages it otherwise can differ slightly; ranked by the day's % change, largest first.",
       "line": "F&O stocks · 15-min",
@@ -455,7 +455,7 @@
     },
     {
       "key": "two_day_reversal",
-      "waits": "Waits for the history download, not set up yet: needs 3 day candles, and a day gives 1.",
+      "waits": "Needs past days, which are switched off: 3 day candles, and today gives 1.",
       "name": "Two-day reversal from an opening low",
       "about": "F&O stocks that opened at the day's low, below the lows of the two days before, and now trade above the highs of both. Checked on the forming day candle at each 15-minute close; the day's open and low are the exchange's. Differs from the usual form of this scan: F&O stocks in place of every listed stock, whose stand-in, a NIFTY 500 copy checked after the close, comes with that list; no company-value filter (the usual form asks for more than 200 crore), as none is expected to remove an F&O stock and SUDARSHAN has no source of company values yet; ranked by the day's % change, largest first.",
       "line": "F&O stocks · 15-min",

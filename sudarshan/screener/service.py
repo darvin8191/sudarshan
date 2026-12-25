@@ -332,6 +332,7 @@ from . import outbox as _outbox  # noqa: E402  (M9.15: the outbox sender)
 from . import runner as _runner  # noqa: E402  (M9.14: the run loop)
 from . import runtime as _runtime  # noqa: E402  (M9.1: the feed link and live bars)
 from . import screen_ops as _screen_ops  # noqa: E402  (M9.3: the engine line for an open page)
+from .history import reader as _past  # noqa: E402  (M9.1 D4: the days before today)
 
 job("feed")(_runtime.run_feed)
 job("runner")(_runner.run_runner)
@@ -340,6 +341,7 @@ job("engine")(_screen_ops.run_engine_push)
 job("ex_dates")(_exdates.run_ex_dates)
 job("forward")(_forward_job.run_forward)
 job("breadth")(_breadth_ops.run_breadth)
+job("past")(_past.run_past)
 job("claims", OFF_JOBS)(_runtime.release_claims)
 
 
