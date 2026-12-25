@@ -839,7 +839,8 @@ export default function SectorRotation() {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="api">Broker API</SelectItem>
+            {/* SUDARSHAN M1.11: the source by its name, and what each needs */}
+            <SelectItem value="api">Upstox</SelectItem>
             <SelectItem value="db">Historify (local)</SelectItem>
           </SelectContent>
         </Select>
@@ -848,8 +849,8 @@ export default function SectorRotation() {
         {isFetching
           ? 'Loading history...'
           : store.source === 'api'
-            ? 'Broker history needs an active broker login.'
-            : 'Historify works without a broker login.'}
+            ? "Prices come from Upstox, which needs the day's login."
+            : 'Prices come from Historify, kept on your own server. It needs no login.'}
       </p>
     </>
   )

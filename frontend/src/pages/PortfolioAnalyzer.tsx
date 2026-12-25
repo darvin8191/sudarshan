@@ -140,7 +140,8 @@ export default function PortfolioAnalyzer() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="db">Historify (local)</SelectItem>
-                  <SelectItem value="api">Broker API</SelectItem>
+                  {/* SUDARSHAN M1.11: the source by its name */}
+                  <SelectItem value="api">Upstox</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -499,10 +500,10 @@ export default function PortfolioAnalyzer() {
                 </div>
                 {source === 'db' && (
                   <div className="text-text-2 text-xs leading-4">
-                    A real account usually holds something nobody has ingested. Switch the data
-                    source to <strong>Broker API</strong> and run again, slower and rate limited,
-                    but it covers every symbol you own. The figures above do not depend on this and
-                    are unaffected.
+                    {/* SUDARSHAN M1.11 */}
+                    Historify may have no prices for something you hold. Choose{' '}
+                    <strong>Upstox</strong> under Data source and run it again: it is slower, and it
+                    covers everything you own. The figures above do not depend on this.
                   </div>
                 )}
               </Notice>
