@@ -376,8 +376,9 @@ describe('strategy Orderbook broker truth', () => {
     )
 
     expect(rest.get).not.toHaveBeenCalled()
+    // SUDARSHAN M1.11: upstream's sentence in a trader's words (sudarshan/plainWords.ts).
     expect(
-      screen.getByText(/broker orderbook was not requested because no strategy run is available/i)
+      screen.getByText(/^This strategy has not run yet, so it has no orders at Upstox\./)
     ).toBeInTheDocument()
     expect(screen.getByText('Strategy audit records')).toBeInTheDocument()
     expect(screen.queryByText('Broker-confirmed orders')).not.toBeInTheDocument()
@@ -490,8 +491,9 @@ describe('strategy Orderbook broker truth', () => {
       <OrdersTab strategy={strategy} live={live} orders={[localOrder()]} loading={false} active />
     )
 
+    // SUDARSHAN M1.11: upstream's sentence in a trader's words (sudarshan/plainWords.ts).
     expect(
-      await screen.findByText(/broker unavailable.*showing recorded strategy audit, which may lag/i)
+      await screen.findByText(/^Upstox's own list could not be read just now\. .* It may be behind/)
     ).toBeInTheDocument()
     expect(screen.getByText('Strategy audit records')).toBeInTheDocument()
     expect(screen.queryByText('Broker-confirmed orders')).not.toBeInTheDocument()
@@ -1078,8 +1080,9 @@ describe('strategy Tradebook broker truth', () => {
     )
 
     expect(rest.get).not.toHaveBeenCalled()
+    // SUDARSHAN M1.11: as for the orders above.
     expect(
-      screen.getByText(/broker tradebook was not requested because no strategy run is available/i)
+      screen.getByText(/^This strategy has not run yet, so it has no trades at Upstox\./)
     ).toBeInTheDocument()
     expect(screen.getByText('Strategy audit records')).toBeInTheDocument()
     expect(screen.queryByText('Broker-confirmed trades')).not.toBeInTheDocument()

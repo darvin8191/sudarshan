@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { sayPlainly } from '@/sudarshan/plainWords' // SUDARSHAN M1.11
 import { forgetApiKey } from '@/sudarshan/signout' // SUDARSHAN: release review v0.8.0 M2
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || ''
@@ -54,6 +55,7 @@ apiClient.interceptors.response.use(
       forgetApiKey() // SUDARSHAN (M2): no API key left stored behind a refused session
       window.location.href = '/login'
     }
+    sayPlainly(error) // SUDARSHAN M1.11: in a trader's words, never a status code
     return Promise.reject(error)
   }
 )
@@ -169,6 +171,7 @@ webClient.interceptors.response.use(
         error.message = serverMessage
       }
     }
+    sayPlainly(error) // SUDARSHAN M1.11: in a trader's words, never a page's tags or a status code
     return Promise.reject(error)
   }
 )

@@ -4,6 +4,7 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
+import { plainWords } from '@/sudarshan/plainWords' // SUDARSHAN M1.11
 import { INSET, MICRO, RULE } from './strategyLook'
 
 /*
@@ -121,7 +122,10 @@ export function Note({
       )}
     >
       <Icon aria-hidden="true" className={cn('mt-0.5 size-4 shrink-0', look.icon)} />
-      <span className="min-w-0">{children}</span>
+      {/* SUDARSHAN M1.11: a sentence of upstream's in a trader's words */}
+      <span className="min-w-0">
+        {typeof children === 'string' ? plainWords(children) : children}
+      </span>
     </Element>
   )
 }
