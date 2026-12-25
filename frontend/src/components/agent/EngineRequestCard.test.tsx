@@ -184,7 +184,9 @@ describe('the engine request card', () => {
 
     expect(screen.queryByText(LIVE_WARNING)).toBeNull()
     expect(
-      screen.getByText('This bot trades on paper. An approved order goes to the sandbox.')
+      screen.getByText(
+        'This bot trades in the Sandbox. An approved order goes there, not to your broker account.'
+      )
     ).toBeInTheDocument()
   })
 

@@ -670,7 +670,7 @@ class TestTheBridge:
         chat_bridge.answer(account(), "Buy the dip", app)
 
         ((text, token, can_approve),) = app.asked
-        assert text == chat_bridge.ASKS.format(what="Buy 10 SBIN on NSE at market (MIS). (paper)")
+        assert text == chat_bridge.ASKS.format(what="Buy 10 SBIN on NSE at market (MIS). (Sandbox)")
         assert can_approve
         assert token
         assert app.said == ["NIFTY is up."]

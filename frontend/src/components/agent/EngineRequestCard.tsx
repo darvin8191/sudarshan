@@ -88,7 +88,8 @@ function AnswerControls({ request }: { request: EngineRequest }) {
     <>
       {request.kind === 'order' && request.paper && (
         <p className="text-xs font-medium text-muted-foreground">
-          This bot trades on paper. An approved order goes to the sandbox.
+          {/* SUDARSHAN M17.9: our word for it is Sandbox, here and in every line about it. */}
+          This bot trades in the Sandbox. An approved order goes there, not to your broker account.
         </p>
       )}
       {request.kind === 'order' && !request.paper && appMode !== 'analyzer' && (

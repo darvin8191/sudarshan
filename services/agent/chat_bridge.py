@@ -432,7 +432,7 @@ def _engine_line(frame: dict[str, Any]) -> Shown:
         sent = _shown_args(args)
         shown = Shown(f"{shown.text}\n{sent.text}", sent.whole)
     if frame.get("paper"):
-        shown = Shown(f"{shown.text} (paper)", shown.whole)
+        shown = Shown(f"{shown.text} (Sandbox)", shown.whole)  # SUDARSHAN M17.9: our word
     return shown
 
 

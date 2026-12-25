@@ -157,7 +157,7 @@ class TestTheTools:
 
         assert funds == [True]
         assert answer["mode"] == "analyze"
-        assert answer["mode_note"].startswith("This bot trades on paper")
+        assert answer["mode_note"].startswith("This bot trades in the Sandbox")
 
     def test_other_bots_read_the_platform_s_own_account(self, funds: list[bool]) -> None:
         answer = _funds(paper=False)

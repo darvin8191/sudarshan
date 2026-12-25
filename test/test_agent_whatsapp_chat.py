@@ -315,7 +315,7 @@ class TestApprovingFromWhatsApp:
 
         wait_until(lambda: chat_bridge.APPROVED in sent)
         assert sent[0].endswith(whatsapp_chat.REPLY_EITHER)
-        assert "Buy 10 SBIN on NSE at market (MIS). (paper)" in sent[0]
+        assert "Buy 10 SBIN on NSE at market (MIS). (Sandbox)" in sent[0]
         assert answered == [("engine-run", "req-1", USER, True)]
 
     def test_a_call_that_cannot_be_approved_can_still_be_denied(
