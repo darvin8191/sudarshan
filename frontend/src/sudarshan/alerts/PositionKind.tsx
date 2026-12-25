@@ -15,6 +15,7 @@ import { useMarketCalendar } from '@/sudarshan/books/market'
 import { usePositionsBook } from '@/sudarshan/books/useSideBook'
 import { formatNumber, formatRupees } from '@/sudarshan/dashboard/format'
 import { describe } from '@/sudarshan/watchlist/rows'
+import type { Position } from '@/types/trading'
 import { BOX, Choices, FIELD, Field, type KindFieldsProps, LEGEND, marksOf } from './fields'
 import { amountOf, amountWords, canWatch, type PositionForm, quantityOf, reached } from './position'
 
@@ -78,8 +79,7 @@ export function PositionKind({
                 {describe(item.symbol, item.exchange).title}
               </span>
               <span className="text-xs font-medium text-[color:var(--text-secondary)]">
-                {item.product} · {quantityOf(item) > 0 ? 'long' : 'short'}{' '}
-                {formatNumber(Math.abs(quantityOf(item)))}
+                {whichOne(item)}
               </span>
             </span>
             <Money value={now} stale={!live} className="text-sm font-semibold" />
@@ -143,6 +143,13 @@ export function PositionKind({
         ))}
     </>
   )
+}
+
+/** "NFO · 29 Dec 2026 · NRML · long 65": the same strike can be held in two expiries. */
+function whichOne(item: Position): string {
+  const quantity = quantityOf(item)
+  const { detail } = describe(item.symbol, item.exchange)
+  return `${detail} · ${item.product} · ${quantity > 0 ? 'long' : 'short'} ${formatNumber(Math.abs(quantity))}`
 }
 
 /** "Now a profit of ₹3,120.00", "Now a loss of ₹542.75". */

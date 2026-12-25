@@ -38,18 +38,19 @@ export const SELECT =
   'h-12 w-full rounded-md border border-input bg-card px-3 text-base outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50'
 
 /**
- * A narrow form (under 20rem: 320 px, or Larger text) puts a long set of choices in one row that
+ * A phone's form (under 26rem, upright at any text size) puts a long set of choices in one row that
  * scrolls sideways, as a broker app's chips do, so the fields under it are on the screen as the
- * form opens (v0.24.0 phone review L4: the nine kinds took three or four rows there).
+ * form opens (v0.24.0 phone review L4: the nine kinds took three or four rows at 320 px; the
+ * fifteen of v0.28.0 would take five at 360).
  */
 const ONE_ROW = cn(
-  '@max-[20rem]:flex-nowrap @max-[20rem]:overflow-x-auto',
+  '@max-[26rem]:flex-nowrap @max-[26rem]:overflow-x-auto',
   // Room after the last one, so it can stand clear of that fade.
-  '@max-[20rem]:pr-7',
+  '@max-[26rem]:pr-7',
   // Its right edge fades, so the choices past it read as there to scroll to.
-  '@max-[20rem]:[mask-image:linear-gradient(to_left,transparent,black_1.5rem)]'
+  '@max-[26rem]:[mask-image:linear-gradient(to_left,transparent,black_1.5rem)]'
 )
-const ONE_ROW_CHOICE = '@max-[20rem]:shrink-0 @max-[20rem]:grow-0'
+const ONE_ROW_CHOICE = '@max-[26rem]:shrink-0 @max-[26rem]:grow-0'
 /** The width of that fade, in px: a choice under it does not count as in sight. */
 const FADE = 24
 

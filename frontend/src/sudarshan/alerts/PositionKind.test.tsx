@@ -167,7 +167,7 @@ describe('the form, opened from the position’s sheet', () => {
   it('stands on that position, says its profit now, and sends one alert', async () => {
     holds(position({ pnl: 3120, ltp: 148 }), position({ symbol: 'NIFTY29DEC2625000PE' }))
     const { sheet, onSaved } = renderForm({ prefill: FROM_SHEET })
-    expect(await within(sheet).findByText('NRML · long 65')).toBeInTheDocument()
+    expect(await within(sheet).findByText(/NRML · long 65$/)).toBeInTheDocument()
     expect(within(sheet).queryByText(/25000 PE/)).toBeNull() // the other one is one tap away
     expect(within(sheet).queryByRole('button', { name: /Search|Change/ })).toBeNull()
     expect(within(sheet).getByText('Now a profit of ₹3,120.00.')).toBeInTheDocument()
@@ -209,7 +209,7 @@ describe('the form, opened from the position’s sheet', () => {
   it('offers once and once a day, with no candle and no wait', async () => {
     holds(position())
     const { sheet } = renderForm({ prefill: FROM_SHEET })
-    await within(sheet).findByText('NRML · long 65')
+    await within(sheet).findByText(/NRML · long 65$/)
     fireEvent.click(button(sheet, /^More choices/))
     expect(button(sheet, 'Once a day')).toBeEnabled()
     expect(within(sheet).queryByText('At candle close')).toBeNull()
@@ -226,11 +226,11 @@ describe('the form, opened on the Alerts page', () => {
     )
     const { sheet } = renderForm({})
     fireEvent.click(button(sheet, 'Profit or loss'))
-    expect(await within(sheet).findByText('NRML · long 65')).toBeInTheDocument()
+    expect(await within(sheet).findByText(/NRML · long 65$/)).toBeInTheDocument()
     expect(within(sheet).queryByText('CLOSED')).toBeNull()
     expect(button(sheet, 'Save')).toBeDisabled() // none picked yet
     fireEvent.click(button(sheet, /MIS · short 130/))
-    expect(within(sheet).queryByText('NRML · long 65')).toBeNull()
+    expect(within(sheet).queryByText(/NRML · long 65$/)).toBeNull()
     expect(within(sheet).getByText('Now a profit of ₹650.00.')).toBeInTheDocument()
     fireEvent.click(button(sheet, 'Pick another position'))
     fireEvent.click(button(sheet, /NRML · long 65/))
@@ -254,7 +254,7 @@ describe('the form, opened on the Alerts page', () => {
     await within(sheet).findByText('Your positions could not be read.')
     holds(position())
     fireEvent.click(button(sheet, 'Try again'))
-    expect(await within(sheet).findByText('NRML · long 65')).toBeInTheDocument()
+    expect(await within(sheet).findByText(/NRML · long 65$/)).toBeInTheDocument()
   })
 })
 

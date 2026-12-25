@@ -347,7 +347,9 @@ async function serve(page: Page, fixture: Fixture = {}) {
   )
   await page.clock.install({ time: NOW })
   await page.goto('/market-alerts')
-  await expect(page.getByRole('heading', { name: 'Market alerts', level: 1 })).toBeVisible()
+  // The first draw waits for the app's scripts, which can take seconds on a busy machine.
+  const heading = page.getByRole('heading', { name: 'Market alerts', level: 1 })
+  await expect(heading).toBeVisible({ timeout: 30_000 })
 }
 
 /** Sideways scroll and every target in the open form under 48 x 48 CSS px. */
