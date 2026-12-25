@@ -140,14 +140,15 @@ def test_r2_many_exits_at_once_close_the_sandbox_position_once(owner):
     assert answers.count(c.SENT) == 1 and set(answers) <= {c.SENT, c.BUSY, c.FLAT}
 
 
-def rest(action: str, quantity: int, strategy: str = "Positions", order_id: str = "SB-OWN-1"):
+def rest(action: str, quantity: int, strategy: str = "Positions", order_id: str = "SB-OWN-1",
+         product: str = "CNC"):  # fmt: skip
     """A stop of the owner's own resting in the sandbox, as its order ticket leaves one."""
     from database.sandbox_db import SandboxOrders, db_session
 
     db_session.add(SandboxOrders(
         orderid=order_id, user_id=USER, strategy=strategy, symbol="SBIN", exchange="NSE",
         action=action, quantity=quantity, price=None, trigger_price=Decimal("760"),
-        price_type="SL-M", product="CNC", order_status="trigger pending", filled_quantity=0,
+        price_type="SL-M", product=product, order_status="trigger pending", filled_quantity=0,
         pending_quantity=quantity, margin_blocked=Decimal("0"),
     ))  # fmt: skip
     db_session.commit()

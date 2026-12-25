@@ -542,9 +542,7 @@ class _GttsCancelled:
     ``asked`` (every cancel of one that waits on was taken)."""
 
     def __init__(self, book: str, mine: list[own_gtts.Gtt], cancel: Any, read: Any) -> None:
-        answered = {
-            gtt.id: own_orders.may_cancel(book, gtt.id) and cancel(gtt.id) for gtt in mine
-        }
+        answered = {gtt.id: own_orders.may_cancel(book, gtt.id) and cancel(gtt.id) for gtt in mine}
         self.seen = read()
         waits = {gtt.id for gtt in self.seen.waiting}
         went = {number for number, _order, _quantity in self.seen.gone}
@@ -567,7 +565,8 @@ def _book_and_own(owner: Any, ask: dict, price: float | None, seen: dict) -> Any
     def read(exchange: Any, symbol: Any, product: Any, side: Any) -> Any:
         def gtt_book() -> own_gtts.Seen:
             contract = str(upstox.get_token(symbol, exchange) or "")
-            return own_gtts.live(token, contract, upstox.map_product_type(product), str(side))
+            letter = upstox.map_product_type(product)
+            return own_gtts.live(token, contract, str(product), letter, str(side))
 
         gtts = gtt_book()  # before the books, which then hold the order of one that goes meanwhile
         now = _Seen(upstox, token, exchange, symbol, product, side)
@@ -658,7 +657,9 @@ def _book_and_own(owner: Any, ask: dict, price: float | None, seen: dict) -> Any
         seen["stays"] = left_words(others + _gtt_words(list(gtts.waiting)))
         seen["gtts_unread"] = gtts.unread
         working, held = list(now.market), now.held
-        if going and left:  # a GTT's order is on its way and no book shows it yet: nothing beside it
+        if (
+            going and left
+        ):  # a GTT's order is on its way and no book shows it yet: nothing beside it
             working.append(exit_guard.WorkingOrder(str(side), going, GTT))
         if seen.get("rests"):
             working += [order for order in now.resting if order.order_id in his]

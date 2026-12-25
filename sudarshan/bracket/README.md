@@ -27,7 +27,9 @@ The two share one position, and the server keeps them from meeting. When the ser
 reached while your own stop or target rests at Upstox, the server **cancels your order first** and
 sends its exit once Upstox's order book shows it gone (L15 to L20). Left resting, Upstox could
 refuse the server's exit (it can count the second sell as a new short and ask margin for it), or
-take it and leave your stop behind, where it would open a short at its trigger. If your order
+take it and leave your stop behind, where it would open a short at its trigger. A **GTT** of yours
+on the same contract is cancelled the same way (L19): it waits at Upstox for up to a year, and left
+behind it would open a new position on the day its price comes. If your order
 cannot be cancelled, the server sends nothing beside it and says so at once. Your order is
 cancelled only for an exit that may go now: while an earlier order of the position holds exits
 back, or an order that is not yours is already closing all of it, the server sends nothing, so it
@@ -91,6 +93,7 @@ at once:
 | `service.py`, `config.py`, `__main__.py` | the process |
 | `sender.py` | in OpenAlgo: what the books say, and the one exit |
 | `own_orders.py` | in OpenAlgo: which resting orders of the owner's own may be cancelled before the exit, and the one claim shared with the cancel of an order left behind (`sudarshan/books/leftover_cancel.py`) |
+| `own_gtts.py` | the same for a GTT of his that waits at Upstox or in the sandbox: what Upstox's GTT book says of the contract, and which one is his (cases in `tests/vectors/gtts.json`) |
 | `words.py`, `contract.py`, `flag.py` | what a trader reads; the names both halves share; the switch |
 | `blueprints/sudarshan_bracket.py` | OpenAlgo's two doors: the owner's routes, and the service's questions |
 | `frontend/src/sudarshan/bracket/` | the panel on the position's sheet, its form, the line on its card |
@@ -108,7 +111,7 @@ at once:
 | B7 | Telegram for a sandbox watch | yes, each message begins "Sandbox:", so the Analyze check can be done whole |
 | B8 | How long a fault lasts before Telegram says it | 20 seconds; on the sheet at once |
 | B9 | A contract with no trade for 3 minutes while the feed is connected | Upstox's own last price is read with your position, at most every 5 minutes, to tell a quiet contract from one the feed stopped sending |
-| B10 | Your own stop or target resting at Upstox when the server's level is reached | cancelled first, then the exit; only an order you placed yourself (in the app or in Upstox's app), on the closing side, in the position's product, for no more than is held |
+| B10 | Your own stop, target or GTT at Upstox when the server's level is reached | cancelled first, then the exit; only one you placed yourself (in the app or in Upstox's app), on the closing side, in the position's product, for no more than is held |
 
 ## Table of cases
 
@@ -164,8 +167,8 @@ fails when a row has none or a test names no row.
 | L16 | The cancel is refused, or gets no answer | The books are read once more. Gone: the exit goes. Still resting: nothing is sent beside it; the sheet and Telegram say so at once, with what to do (cancel it in Orders); tried again as B5, cancel included |
 | L17 | Your order fills while it is being cancelled | Whole: the position is closed by it, nothing is sent. In part: the rest of it is cancelled and the exit is sized on what is still held |
 | L18 | Two orders of yours rest (a stop and a target) | Each is cancelled, one after the other, then one exit. If one of them still rests nothing is sent, and the message says which was cancelled and which was not |
-| L19 | A GTT at Upstox | It is not in the order book until it triggers, so the server neither sees nor cancels it: cancel it yourself when the server has closed the position. Once it has triggered its order is Upstox's own leg, never cancelled here: L6 and L7 |
-| L20 | An order on the other side, one for more than is held, a strategy's, an alert's or a script's, or one whose sender cannot be told | Never cancelled: L6 and L7 |
+| L19 | A GTT of yours waits at Upstox (or in the sandbox) on the closing side when the server's level is reached | It is in no order book, so the GTT book is read before each exit. Yours is cancelled as your resting stop is (L15 to L18), and before it: while a GTT still waits nothing is sent, so your stop at the exchange is left to protect you. The sheet names it. One for delivery is never touched: it can be the Protect of shares in Holdings, and a sale for delivery opens nothing without the shares. A GTT book that does not answer in 2 seconds holds no exit back: the message that the exit went says to look for a GTT in Orders. Once it has triggered its order is Upstox's own leg, never cancelled here: L6 and L7; one that has just triggered and shows in no book yet is an exit on its way (L5), for 15 seconds at most |
+| L20 | An order or a GTT on the other side, one for more than is held, a strategy's, an alert's or a script's, or one whose sender cannot be told | Never cancelled: L6 and L7. The message that the exit went names a GTT that stays too, and says to cancel it |
 | L21 | The exit is known not to go now while your own order rests: an earlier exit or order of the position is not yet seen ended (L5), or an order that is not yours is already the exit for all that is held (L7) | Nothing of yours is cancelled. Each reason is asked before the first cancel and again right before it, under the position's claim, where no new hold can be noted; the answer the cancel was held back on is the one the exit is refused with. Tried again as B5, and your order is cancelled then, when the exit goes |
 
 ### The server cannot watch
@@ -252,22 +255,30 @@ Stop or Exit on the position.
    - Telegram reaches your phone (every fault and every cancelled order is said there);
    - with the first Live lot, at the first exit: Orders shows your own stop cancelled before the
      server's order, one exit, nothing left working, and the position flat.
+4. With one Live lot and a GTT of yours on the same contract, placed in Upstox's app far from the
+   price (the app has no screen that places one on a position, so the sandbox cannot show this): the
+   sheet names it ("Your GTT to sell 65 at ... also waits at Upstox"); when the server's level is
+   reached, Orders, GTT shows it cancelled, then the exit, and Telegram says both.
 
 ## How long cancelling your own order adds
 
-Nothing when no order of yours rests on the closing side: no extra call is made. When one does,
-before the exit goes: one look in OpenAlgo's own order log for who placed it (and, for an order
-placed in Upstox's app, one read of Upstox's GTT book, cut off after 4 seconds), one cancel for each
-order, and one more read of Upstox's positions and orders. With Upstox answering as it usually
+One read of Upstox's GTT book, before every Live exit but one for delivery: Upstox says nothing of a GTT anywhere else. It
+is cut off after 2 seconds. Nothing more when no order or GTT of yours is there on the closing side.
+When one is, before the exit goes: one look in OpenAlgo's own order log for who placed it (and, for
+an order placed in Upstox's app, one more read of the GTT book, cut off after 4 seconds), one cancel
+for each, and one more read of Upstox's positions and orders (and of the GTT book, when a GTT was
+cancelled). With Upstox answering as it usually
 does that is well under a second for one order. At worst each call lasts as long as Upstox takes
 to answer it; a cancel that gets no answer is not waited for twice: the books are read once, and
 an order that still rests means nothing is sent and you are told at once.
 
 ## What is not covered
 
-- **A GTT is not cancelled.** One that has not triggered is not in Upstox's order book, and the
-  server neither sees it nor cancels it (L19): after the server closed the position, a GTT left
-  behind can open a new one. Cancel it in the Upstox app.
+- **A GTT that is not yours to cancel stays** (L20): the message that the exit went names it. In
+  Live nothing tells of it a second time once the position is flat (`sudarshan-alerts` reads the
+  order book, where a GTT is not). One set for another product of the contract is not looked at.
+- **The sheet names a GTT, not who placed it**: a script's reads the same there as yours, and the
+  server leaves it.
 - **An order that is not yours to cancel still rests after the server's exit** (L6, L20): the
   message of the exit names it. The cancel of an order left behind belongs to `sudarshan/books`;
   the server's exit is a plain order, so that rule sees it like any other exit.

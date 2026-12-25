@@ -17,7 +17,9 @@ import { WATCHES_KEY } from './useWatches'
 import { WatchLine } from './WatchLine'
 
 const request = vi.hoisted(() => vi.fn())
-vi.mock('@/api/client', () => ({ webClient: { request }, apiClient: { post: vi.fn() } }))
+/** The GTT book, read by the panel alone (`gtts.ts`). */
+const book = vi.hoisted(() => vi.fn())
+vi.mock('@/api/client', () => ({ webClient: { request }, apiClient: { post: book } }))
 vi.mock('@/sudarshan/watchlist/api', () => ({
   contractOf: async () => ({ lotSize: 65, tickSize: 0.05 }),
 }))
@@ -117,6 +119,7 @@ const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('butto
 
 beforeEach(() => {
   request.mockReset()
+  book.mockReset().mockResolvedValue({ data: { status: 'success', data: [] } })
   noteWatchStage('on')
 })
 afterEach(() => {
@@ -132,6 +135,7 @@ describe('while the setting is off', () => {
     await Promise.resolve()
     expect(container.textContent).toBe('')
     expect(request).not.toHaveBeenCalled()
+    expect(book).not.toHaveBeenCalled()
   })
 
   it('offers it on a sandbox position only at the sandbox stage', () => {
@@ -400,6 +404,79 @@ describe('while it is watched', () => {
       .textContent
     expect(said).toContain('the server cancels your order and then closes the position')
     expect(said).toContain('the server sends nothing beside it and tells you to cancel')
+  })
+
+  const GTT = {
+    trigger_id: 'GTT-1',
+    trigger_type: 'single',
+    status: 'active',
+    symbol: SYMBOL,
+    exchange: 'NFO',
+    trigger_prices: [88],
+    last_price: 0,
+    legs: [{ action: 'SELL', quantity: 65, price: 88, pricetype: 'LIMIT', product: 'NRML' }],
+  }
+  const leg = (more: object) => ({ ...GTT, legs: [{ ...GTT.legs[0], ...more }] })
+  const gtts = (...rows: object[]) =>
+    book.mockResolvedValue({ data: { status: 'success', data: rows } })
+
+  it.each([
+    ['set', [WATCH]],
+    ['not set yet', []],
+  ])('names his GTT that waits at Upstox: %s', async (_name, watches) => {
+    server({ watches })
+    gtts(GTT)
+    show()
+    const said = (await screen.findByText(/Your GTT to sell 65 at ₹88.00 also waits at Upstox/))
+      .textContent
+    expect(said).toContain('the server cancels your GTT and then closes the position')
+    expect(said).toContain('the server sends nothing beside it and tells you to cancel')
+    expect(book).toHaveBeenCalledTimes(1)
+  })
+
+  it('names a stop with a target as one, and in the sandbox where it waits', async () => {
+    server({})
+    gtts({ ...GTT, trigger_type: 'two-leg', trigger_prices: [140, 88] })
+    show({ sandbox: true })
+    await screen.findByText(/Your GTT to sell 65 at ₹88.00 or ₹140.00 also waits in the sandbox/)
+  })
+
+  it('says that one for more than is held is left there, and what to do', async () => {
+    server({ watches: [WATCH] })
+    gtts(leg({ quantity: 130 }))
+    show()
+    const said = await screen.findByText(/Your GTT to sell 130 at ₹88.00 is for more than you hold/)
+    expect(said.textContent).toContain('left there it can open a new position')
+    expect(screen.queryByText(/also waits/)).toBeNull()
+  })
+
+  it.each([
+    ['another contract’s', { ...GTT, symbol: 'NIFTY29DEC2626000CE' }],
+    ['one that buys more', leg({ action: 'BUY' })],
+    ['one in another product', leg({ product: 'MIS' })],
+    ['one that has ended', { ...GTT, status: 'cancelled' }],
+  ])('says nothing of %s', async (_name, row) => {
+    server({ watches: [WATCH] })
+    gtts(row)
+    show()
+    await screen.findByText('The server is watching.')
+    await waitFor(() => expect(book).toHaveBeenCalled())
+    expect(screen.queryByText(/Your GTT/)).toBeNull()
+  })
+
+  it('does not read it for a position for delivery: a Protect there is the holding’s', async () => {
+    server({})
+    gtts(leg({ product: 'CNC', quantity: 10 }))
+    show({ position: { ...POSITION, exchange: 'NSE', symbol: 'SBIN', product: 'CNC' } as Position })
+    await screen.findByRole('button', { name: /Set stop, target or trail/ })
+    expect(book).not.toHaveBeenCalled()
+  })
+
+  it('says so when the GTT book cannot be read, never that there is none', async () => {
+    server({ watches: [WATCH] })
+    book.mockRejectedValue(new Error('down'))
+    show()
+    await screen.findByText(/Your GTTs could not be read just now/)
   })
 
   it('says why the last one ended', async () => {

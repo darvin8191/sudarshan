@@ -12,9 +12,13 @@ gone, and by the two after it. The server cancels it only when all of this holds
 
 - it is for no more than is held;
 - none of its orders is at the exchange: from then on it is Upstox's own leg (L6, L7, L20);
-- the owner placed it himself: Protect on Holdings, one of the app's order screens, or, when
-  OpenAlgo's log has no record of placing it, Upstox's own app. Never a strategy's, an alert's or a
-  script's, never one whose sender cannot be read.
+- the owner placed it himself: on one of the app's order screens, or, when OpenAlgo's log has no
+  record of placing it, in Upstox's own app. Never a strategy's, an alert's or a script's, never
+  one whose sender cannot be read.
+
+**Never one for delivery** (``DELIVERY``). A sale for delivery needs the shares, so a GTT left behind
+opens nothing: Upstox refuses it, as the sandbox does. And it may be the Protect of shares in
+Holdings, which stay when the position bought today is closed: that must not be cancelled.
 
 **What is read when.** Upstox pushes nothing for this book, so it is read for each exit, cut off after
 ``READ_S``: an exit waits no longer than that for it. It is read before the positions and the orders,
@@ -31,7 +35,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
-from sudarshan.books import leftover_books, protect_check
+from sudarshan.books import leftover_books
 from utils import real_threading
 from utils.logging import get_logger
 
@@ -49,8 +53,9 @@ _WAITS = frozenset({"SCHEDULED", "PENDING", "INACTIVE", "OPEN"})
 _GOING = frozenset({"TRIGGERED", "OPEN"})
 _KNOWN = _WAITS | _GOING | {"COMPLETED", "CANCELLED", "EXPIRED", "FAILED"}
 _OPPOSITE = {"BUY": "SELL", "SELL": "BUY"}
-#: The names the app's own screens place a GTT under: Protect's, and the order screens'.
-OWN_NAMES = leftover_books.OWN_SCREENS | {protect_check.STRATEGY}
+#: The names the app's own order screens place one under. Protect's is not among them: that is for
+#: shares in Holdings, for delivery.
+OWN_NAMES = leftover_books.OWN_SCREENS
 
 
 @dataclass(frozen=True)
@@ -77,6 +82,8 @@ class Seen:
 
 
 UNREAD = Seen(unread=True)
+NONE = Seen()
+DELIVERY = "CNC"
 
 
 def _word(value: Any) -> str:
@@ -84,9 +91,11 @@ def _word(value: Any) -> str:
 
 
 # ---- Upstox's book -----------------------------------------------------------------------------
-def live(auth: str, contract: str, letter: str, side: str) -> Seen:
-    """Upstox's GTT book, read now. ``contract`` is Upstox's instrument key and ``letter`` its product
-    code, ``side`` what closes the position."""
+def live(auth: str, contract: str, product: str, letter: str, side: str) -> Seen:
+    """Upstox's GTT book, read now, unless the position is for delivery. ``contract`` is Upstox's
+    instrument key, ``letter`` its code for ``product``, ``side`` what closes the position."""
+    if product == DELIVERY:
+        return NONE
     if not contract:
         return UNREAD
     try:
@@ -165,7 +174,9 @@ def _of_rules(row: dict, rules: list, side: str) -> tuple[list[dict], list[str]]
 
 # ---- the sandbox's book ------------------------------------------------------------------------
 def sandbox(user_id: str, exchange: str, symbol: str, product: str, side: str) -> Seen:
-    """The sandbox's own rows, as they stand."""
+    """The sandbox's own rows, as they stand; none for a position for delivery."""
+    if product == DELIVERY:
+        return NONE
     from database.sandbox_db import SandboxGTT, db_session
 
     try:

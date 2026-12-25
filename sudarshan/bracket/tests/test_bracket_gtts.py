@@ -26,11 +26,10 @@ from sudarshan.bracket.tests.bracket_account import (
     account,  # noqa: F401 - the fixture
     ask_exit,
 )
-from sudarshan.bracket.tests.test_bracket_sandbox import ASK as SHARES
+from sudarshan.bracket.tests.test_bracket_sandbox import ASK as DELIVERY
 from sudarshan.bracket.tests.test_bracket_sandbox import (
     held,
     hold,
-    look,
     orders,
     owner,  # noqa: F401 - the owner logged in, the stage at sandbox
     rest,
@@ -52,7 +51,7 @@ def later() -> None:
 
 
 # ---- it is cancelled first -----------------------------------------------------------------------
-@pytest.mark.parametrize("by", ["upstox_app", "protect", "app"])
+@pytest.mark.parametrize("by", ["upstox_app", "app"])
 def test_l19_his_waiting_gtt_is_cancelled_before_the_servers_exit_goes(account, by):
     """65 held, a GTT to sell 65 at 88 at Upstox, the server's target reached at 132. On v0.27.0 the
     exit went, the GTT stayed, and at 88 it sold 65 nobody held."""
@@ -311,14 +310,20 @@ def test_l19_which_gtts_can_still_close_the_position(case):
     assert [[order, quantity] for _number, order, quantity in seen.gone] == case["gone"]
 
 
-def test_the_name_protect_places_under_is_the_pages_own():
-    page = Path(__file__).resolve().parents[3] / "frontend/src/sudarshan/books/protect/protect.ts"
-    assert "export const STRATEGY = 'Protect'" in page.read_text(encoding="utf-8")
-    assert "Protect" in own_gtts.OWN_NAMES
+def test_l19_a_gtt_for_delivery_is_never_read_nor_cancelled(monkeypatch):
+    """It may be the Protect of shares in Holdings, which stay when the shares bought today are sold.
+    Left behind it opens nothing: a sale for delivery needs the shares."""
+    monkeypatch.setattr(leftover_books, "gtt_rows", lambda *_: 1 / 0)
+    assert own_gtts.live("token", "NSE_EQ|1", "CNC", "D", "SELL") == own_gtts.NONE
 
 
 # ---- the sandbox itself ------------------------------------------------------------------------------
-def waits(quantity=10, strategy="Protect", action="SELL", product="CNC", status="pending", at=760):
+SHARES = {**DELIVERY, "product": "MIS"}
+
+
+def waits(
+    quantity=10, strategy="Positions", action="SELL", product="MIS", status="pending", at=760
+):
     """A GTT waiting in the sandbox."""
     from database.sandbox_db import SandboxGTT, SandboxGTTLeg, db_session
 
@@ -360,9 +365,9 @@ SHARES_GTT = "Your SELL GTT for 10 (trigger ₹760.00)"
 
 
 def test_l19_the_real_sandbox_cancels_his_waiting_gtt_before_its_exit(owner):
-    hold(10)
+    hold(10, product="MIS")
     waits()
-    rest("SELL", 10)
+    rest("SELL", 10, product="MIS")
     answer = sender.exit_position(SHARES, 10, 1, 800.0)
     assert answer["outcome"] == c.SENT, answer
     assert answer["cancelled"] == f"{SHARES_GTT} and your SELL stop for 10 (trigger ₹760.00)"
@@ -375,9 +380,9 @@ def test_l16_a_sandbox_gtt_that_cannot_be_cancelled_holds_the_exit_and_spares_hi
 ):
     import services.sandbox_service as sandbox_service
 
-    hold(10)
+    hold(10, product="MIS")
     waits()
-    rest("SELL", 10)
+    rest("SELL", 10, product="MIS")
     monkeypatch.setattr(sandbox_service, "sandbox_cancel_gtt_order",
                         lambda *_: (False, {"status": "error"}, 400))  # fmt: skip
     answer = sender.exit_position(SHARES, 10, 1, 800.0)
@@ -387,19 +392,26 @@ def test_l16_a_sandbox_gtt_that_cannot_be_cancelled_holds_the_exit_and_spares_hi
 
 @pytest.mark.parametrize("not_his", [{"strategy": "My strategy"}, {"quantity": 20}])
 def test_l20_the_real_sandbox_leaves_such_a_gtt_and_names_it_once_nothing_is_held(owner, not_his):
-    hold(10)
+    hold(10, product="MIS")
     waits(**not_his)
     answer = sender.exit_position(SHARES, 10, 1, 800.0)
     assert (answer["outcome"], answer["cancelled"]) == (c.SENT, "")
     assert (held(), gtt_status()) == (0, "active")
     # What the service tells him is left behind (words.left_behind).
-    assert look()["working"] == (
+    assert sender.look(c.SANDBOX, [SHARES], 0)["positions"][0]["working"] == (
         f"Your SELL GTT for {not_his.get('quantity', 10)} (trigger ₹760.00) is still working."
     )
 
 
+def test_l19_the_real_sandbox_leaves_the_protect_of_his_holding_alone(owner):
+    hold(10, product="CNC")
+    waits(strategy="Protect", product="CNC")
+    answer = sender.exit_position(DELIVERY, 10, 1, 800.0)
+    assert (answer["outcome"], answer["cancelled"], gtt_status()) == (c.SENT, "", "active")
+
+
 def test_l17_a_sandbox_gtt_being_placed_this_moment_is_the_exit(owner):
-    hold(10)
+    hold(10, product="MIS")
     waits(status="triggering")
     assert sender.exit_position(SHARES, 10, 1, 800.0)["outcome"] == c.BUSY
     assert held() == 10 and orders() == []
@@ -409,7 +421,7 @@ def test_l19_a_sandbox_gtt_table_that_cannot_be_read_does_not_hold_a_stop_back(o
     def broken(*_args):
         raise RuntimeError("database is locked")
 
-    hold(10)
+    hold(10, product="MIS")
     monkeypatch.setattr(own_gtts, "_of_tables", broken)
     answer = sender.exit_position(SHARES, 10, 1, 800.0)
     assert (answer["outcome"], answer["gtts_unread"], held()) == (c.SENT, True, 0)
