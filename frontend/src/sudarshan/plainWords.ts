@@ -75,6 +75,15 @@ const SAID: ReadonlyMap<string, string> = new Map([
   ],
   ['No API key is configured for this user', NO_KEY],
   ['API key not found. Generate one at /apikey', NO_KEY],
+  // An order that may be on its way: Orders is the page's one name.
+  [
+    'The connection to the broker dropped after the order was sent, so it may have been placed. Check the order book before placing it again.',
+    'The connection to Upstox dropped after the order was sent, so it may have been placed. Look at Orders before you place it again.',
+  ],
+  [
+    'This order is already being sent to your broker. Check the order book before approving it again.',
+    'This order is already being sent to Upstox. Look at Orders before you approve it again.',
+  ],
   // The strategy pages.
   [
     'Failed to load strategies. Check the backend logs.',

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { apiClient, webClient } from '@/api/client'
 import { refusalReason, thrownOutcome } from '@/sudarshan/books/sendOutcome'
 import { answer } from '@/test/axiosAnswer'
+import vectors from '../../../sudarshan/books/tests/unanswered_vectors.json'
 import {
   LOGGED_OUT,
   MAY_BE_DONE,
@@ -27,6 +28,15 @@ const NGINX =
 
 describe("OpenAlgo's sentences in a trader's words (M1.11)", () => {
   it.each([
+    // The first is pinned to the server's own constant by test_books_unanswered_place.py.
+    [
+      vectors.unanswered_message,
+      'The connection to Upstox dropped after the order was sent, so it may have been placed. Look at Orders before you place it again.',
+    ],
+    [
+      'This order is already being sent to your broker. Check the order book before approving it again.',
+      'This order is already being sent to Upstox. Look at Orders before you approve it again.',
+    ],
     [
       'Failed to load strategies. Check the backend logs.',
       'Your strategies could not be read just now. This page reads them again by itself every half minute.',

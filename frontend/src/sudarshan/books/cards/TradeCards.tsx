@@ -68,7 +68,7 @@ const TradeBoard = memo(function TradeBoard({
   } else if (trades.length === 0 && loading) {
     content = <LoadingCards />
   } else if (trades.length === 0 && error) {
-    content = <ProblemCard message="The trade book could not be read just now." onRetry={refresh} />
+    content = <ProblemCard message="Your trades could not be read just now." onRetry={refresh} />
   } else if (trades.length === 0) {
     content = <EmptyCard title="No trades today" hint="Every fill shows here as it happens." />
   } else {
@@ -93,7 +93,7 @@ const TradeBoard = memo(function TradeBoard({
         title="Trades"
         refreshing={refreshing}
         onRefresh={refresh}
-        extra={<ExportIcon what="trade book" run={exportTrades} />}
+        extra={<ExportIcon what="trades" run={exportTrades} />}
       />
       {content}
     </div>

@@ -352,7 +352,8 @@ export default function TradeBook() {
         )}
       >
         {/* The top bar carries the title; the h1 stays for assistive technology. */}
-        <h1 className="sr-only">Trade Book</h1>
+        {/* SUDARSHAN M1.11: the page's one name, as the menu has it. */}
+        <h1 className="sr-only">Trades</h1>
         <p className="text-text-2 min-w-0 flex-1 truncate text-sm leading-5">
           View your executed trades
         </p>
@@ -433,7 +434,7 @@ export default function TradeBook() {
             className={cn(PHONE_TOOL, TABLET_TOOL)}
             onClick={() => fetchTrades(true)}
             disabled={isRefreshing}
-            aria-label="Refresh tradebook"
+            aria-label="Refresh trades"
           >
             <RefreshCw className={cn(isRefreshing && 'animate-spin')} />
             <span className="max-md:sr-only">Refresh</span>
@@ -442,7 +443,7 @@ export default function TradeBook() {
             variant="outline"
             className={cn(PHONE_TOOL, TABLET_TOOL)}
             onClick={exportToCSV}
-            aria-label="Export tradebook to CSV"
+            aria-label="Export trades to CSV"
           >
             <Download />
             <span className="max-md:sr-only">Export</span>

@@ -195,7 +195,7 @@ def test_a_sandbox_cancel_that_was_refused_needs_a_look_and_is_counted(account, 
     import services.sandbox_service as sandbox
 
     refused = {"orderid": "S-3", "message": "This order has already filled, so it was not "
-               "cancelled. The fill is in the Trade Book."}  # fmt: skip
+               "cancelled. The fill is in Trades."}  # fmt: skip
     body = {"status": "success", "canceled_orders": ["S-1", "S-2"],
             "failed_cancellations": [refused], "mode": "analyze"}  # fmt: skip
     monkeypatch.setattr(sandbox, "sandbox_cancel_all_orders", lambda *args: (True, body, 200))

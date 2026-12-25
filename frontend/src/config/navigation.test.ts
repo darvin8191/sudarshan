@@ -91,7 +91,7 @@ describe('Navigation Config', () => {
       const labels = navItems.map((item) => item.label)
       expect(labels).toContain('Dashboard')
       expect(labels).toContain('Tools')
-      expect(labels).toContain('Orderbook')
+      expect(labels).toContain('Orders')
       expect(labels).toContain('Positions')
       expect(labels).toContain('Platforms')
       expect(labels).toContain('Trading')
@@ -130,7 +130,7 @@ describe('Navigation Config', () => {
       ])
     })
 
-    it('leaves the Tradebook to the menu, which lists every page the bar does not', () => {
+    it('leaves Trades to the menu, which lists every page the bar does not', () => {
       expect(bottomNavItems.map((item) => item.href)).not.toContain('/tradebook')
       expect(mobileSheetItems.map((item) => item.href)).toContain('/tradebook')
     })

@@ -1,6 +1,8 @@
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
+import { bottomNavItems, mobileSheetItems, navItems } from '@/config/navigation'
+import { getPageTitle } from '@/hooks/usePageTitle'
 import { hasOwnHeading, PageStrip } from './PageStrip'
 
 function at(pathname: string) {
@@ -31,6 +33,21 @@ describe('the title strip over an OpenAlgo page', () => {
       expect(container, path).toBeEmptyDOMElement()
       unmount()
     }
+  })
+
+  // The phone review of v0.26.0: "Tradebook" in the menu over a page headed "Trades", and "Order
+  // Book" over a tab "Orders". Their messages say Orders and Trades, so that is the name.
+  it.each([
+    ['/orderbook', 'Orders'],
+    ['/tradebook', 'Trades'],
+  ])('%s is %s in every menu, on the browser tab and as its title', (path, name) => {
+    const listed = [...navItems, ...bottomNavItems, ...mobileSheetItems]
+      .filter((item) => item.href === path)
+      .map((item) => item.label)
+    expect(new Set(listed)).toEqual(new Set([name]))
+    expect(getPageTitle(path)).toBe(name)
+    at(path)
+    expect(screen.getByText(name)).toBeInTheDocument()
   })
 
   it('leaves a strategy its name, and names the list and the wizard', () => {
