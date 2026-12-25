@@ -234,17 +234,18 @@ export default function Portfolio() {
   const usable = result?.enabled === true
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-4 py-4 md:px-0">
-      <div className="flex min-h-12 items-center justify-between gap-2">
+      {/* One row at 360 px; with Larger text the buttons go under the title, not off the screen. */}
+      <div className="flex min-h-12 flex-wrap items-center justify-between gap-2">
         <h1 className="sd-display text-[1.75rem] leading-none font-bold md:text-[2rem]">
           Portfolio
         </h1>
         {usable && current !== null && (
-          <div className="flex gap-2">
+          <div className="ml-auto flex gap-2">
             <button
               type="button"
               aria-label="Tab settings"
               onClick={() => open({ kind: 'settings' })}
-              className={`${ACTION} border border-input bg-card px-3 hover:bg-accent`}
+              className={`${ACTION} w-12 border border-input bg-card px-0! hover:bg-accent`}
             >
               <Settings2 aria-hidden="true" className="size-5" />
             </button>
@@ -253,7 +254,7 @@ export default function Portfolio() {
                 type="button"
                 aria-label="Customize"
                 onClick={() => open({ kind: 'customize' })}
-                className={`${ACTION} border border-input bg-card px-3 hover:bg-accent`}
+                className={`${ACTION} w-12 border border-input bg-card px-0! hover:bg-accent`}
               >
                 <SlidersHorizontal aria-hidden="true" className="size-5" />
               </button>
