@@ -8,9 +8,10 @@ quantity of "0". The app's Exit and Flow's close send a quantity of "0".
 from __future__ import annotations
 
 import time
+from datetime import datetime
 
 import pytest
-from books_upstox_world import INSTRUMENTS, Broker, install
+from books_upstox_world import INSTRUMENTS, IST, Broker, install
 
 from sudarshan.books import exit_guard, fills
 
@@ -544,16 +545,26 @@ def _row(token, product, quantity, bought, sold):
             "overnight_quantity": 0, "day_buy_quantity": bought, "day_sell_quantity": sold}  # fmt: skip
 
 
+AT = 1_800_000_000.0  # v0.27.0: when the fills below were made, and read five seconds later
+
+
 def _fill(token, product, side, quantity, name="N"):
+    filled = datetime.fromtimestamp(AT, IST).strftime("%Y-%m-%d %H:%M:%S")
     return {"instrument_token": token, "product": product, "transaction_type": side,
-            "filled_quantity": quantity, "exchange": "NFO", "tradingsymbol": name}  # fmt: skip
+            "filled_quantity": quantity, "exchange": "NFO", "tradingsymbol": name,
+            "exchange_timestamp": filled}  # fmt: skip
 
 
 def test_y3_unlisted_nets_by_instrument_and_product():
     orders = [_fill("T", "I", "BUY", 100), _fill("T", "I", "SELL", 40), _fill("U", "D", "SELL", 5)]
-    assert fills.unlisted_nets([], orders) == [
+    assert fills.unlisted_nets([], orders, AT + 5) == [
         ("NFO", "N", "T", "I", 60),
         ("NFO", "N", "U", "D", -5),
+    ]
+    # v0.27.0: an hour on and still no row, nobody can say what is held: named, never sized
+    assert fills.unlisted_nets([], orders, AT + 3600) == [
+        ("NFO", "N", "T", "I", None),
+        ("NFO", "N", "U", "D", None),
     ]
     assert fills.unlisted_nets([], None) == []
     assert fills.unlisted_nets([], [_fill("T", "I", "BUY", 0)]) == []
@@ -638,6 +649,7 @@ def test_z3_the_unlisted_sentence_names_the_contract_from_its_openalgo_symbol(mo
     # out, and the sentence names the contract from its OpenAlgo symbol.
     raw["exchange"] = "XXX"
     monkeypatch.setattr(upstox, "get_symbol", lambda token, exchange: Y)
+    monkeypatch.setattr(upstox, "_epoch", lambda: AT + 5)
     _candidates, skipped, outcomes = upstox._unlisted_positions([], [raw])
     assert skipped[0].startswith(f"{Y} was traded today") and "could not work out" in skipped[0]
     assert outcomes[0]["symbol"] == Y and outcomes[0]["outcome"] == "not_sent"

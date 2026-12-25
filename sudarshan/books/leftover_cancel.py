@@ -172,7 +172,7 @@ class _Live:
         self.api_key, self.token, self.broker = api_key, token, broker
 
     def read(self, exchange: str, symbol: str) -> leftover_books.Books:
-        return leftover_books.live(self.token, exchange, symbol)
+        return leftover_books.live(self.token, exchange, symbol, _now())
 
     def sourced(self, books: leftover_books.Books, order_ids: set[str]) -> leftover_books.Books:
         return leftover_books.with_sources(books, order_ids, self.token)

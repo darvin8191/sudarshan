@@ -6,7 +6,10 @@
 
 The previous session is the last trading day before today by the calendar every service uses, so on
 a Monday it is Friday, and after a holiday the day before it. A Muhurat evening is a session like
-any other, as it is a day candle on a chart.
+any other, as it is a day candle on a chart. A session the calendar does not list (a special
+Saturday missing from the day files) still leaves its day candle in the history: the level is
+that candle's, the newest before today, and the words name the candle's own day, never the
+calendar's older one (v0.26.0 review: "Fri 11 Dec's high" over Saturday's figure).
 
 The high and the low are that day candle's, read from OpenAlgo's history from 09:05 each trading
 day (warmup.py). Until it is read the alert waits in words and nothing fires. A stock whose last
@@ -43,7 +46,8 @@ from sudarshan.alerts.market.kindbase import (
     Kind,
     SpecError,
 )
-from sudarshan.alerts.market.sessions import AUCTION_SEGMENTS, key_day
+from sudarshan.alerts.market.past import _day
+from sudarshan.alerts.market.sessions import AUCTION_SEGMENTS, day_key, key_day
 from sudarshan.alerts.market.wording import (
     amount,
     auction_close,
@@ -117,6 +121,9 @@ class Level(NamedTuple):
     #: What the words of a fire on the first trade add: OPENED, or from when it was checked today,
     #: when that was after the open.
     mark: str | int | None
+    #: The day the level's candle is of (YYYYMMDD) when it is newer than the calendar's previous
+    #: trading day: a session the calendar does not list. None: the calendar's day is the candle's.
+    of: int | None = None
 
 
 def edges(alert, state, frame, value: int, at: int, market, past):
@@ -154,16 +161,23 @@ def _read(alert, frame, value: int, at: int, market, read, held: Level | None):
     bar, opens = read.bars[-1], market.sessions[alert.segment].start
     high = alert.cond.extra[0] == HIGH
     level = bar.high if high else bar.low
+    of = _own_day(bar, market)
     if held is not None:  # read again inside the session: what the first trade was stays
-        return held._replace(stamp=read.at, paise=level)
+        return held._replace(stamp=read.at, paise=level, of=of)
     if alert.since is not None and alert.since > opens:
         up, down = (level + 1, level) if high else (level, level - 1)
-        return Level(market.today, read.at, level, _side(value, up, down), None)
+        return Level(market.today, read.at, level, _side(value, up, down), None, of)
     since = max([read.at, *(
         pause.end or at for pause in within(market.pauses, opens, at)
         if (pause.end or at) - pause.start > GAP_MS
     )])  # fmt: skip
-    return Level(market.today, read.at, level, None, since if since > opens else OPENED)
+    return Level(market.today, read.at, level, None, since if since > opens else OPENED, of)
+
+
+def _own_day(bar, market) -> int | None:
+    """The day candle's own day when it is newer than the calendar's previous trading day."""
+    own = day_key(_day(bar.start))
+    return own if market.previous and own > market.previous else None
 
 
 def _side(value: int, up: int, down: int) -> int:
@@ -174,7 +188,7 @@ def _against(alert, state, value: int, level: Level, market) -> Edges:
     what, at = alert.cond.extra[0], level.paise
     up, down = {HIGH: (at + 1, at), LOW: (at, at - 1), CLOSE: (at, at)}[what]
     fresh = state.side is None or state.session != market.today
-    figure = (at, market.previous, level.mark if fresh else None)
+    figure = (at, level.of or market.previous, level.mark if fresh else None)
     return Edges(value, up, down, level, at, figure=figure, before=level.first)
 
 
@@ -231,7 +245,8 @@ def today_words(alert, past, market, today: date) -> str | None:
     if needs(alert) is None or past.stamp(alert.key, 0, alert.segment, market) is None:
         return None
     bar, what = past.read(alert.key, 0).bars[-1], alert.cond.extra[0]
-    whose = session_before(key_day(market.previous), today) if market.previous else "the last"
+    previous = _own_day(bar, market) or market.previous
+    whose = session_before(key_day(previous), today) if previous else "the last"
     level = amount(alert, bar.high if what == HIGH else bar.low)
     return f"Today's level: {level}, {whose} {what}"
 

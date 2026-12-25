@@ -84,8 +84,8 @@ export async function syncSession({ keepOnFailure = false }: SyncOptions = {}): 
       // so a screen never sees "logged in, no key" on its way to ready.
       setBrokerSession(data.broker_session_expired === true)
       noteProtectStage(data.gtt_protect) // SUDARSHAN G1 (M5.6): the Protect switch
-      noteWatchStage(data.server_watch) // SUDARSHAN M5.20: the server watch's switch
       noteOrderFeatures(data.order_features) // SUDARSHAN M11.7, M6.9: legs together, Convert
+      noteWatchStage(data.server_watch) // SUDARSHAN M5.20: the server watch's switch
       // Fetch broker capabilities (exchanges, type, features)
       await fetchCapabilities()
       if (signedOutSince()) {

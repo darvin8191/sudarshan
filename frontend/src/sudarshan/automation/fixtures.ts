@@ -120,7 +120,7 @@ export function recordOf(over: Partial<RecordAnswer> = {}): RecordAnswer {
     orders: [
       'Each entry is 1 lot (65) of NIFTY 24 Nov FUT, Intraday (MIS), at the market price.',
       'An alert that turns it the other way sends 130 in one order: 65 to close and 65 to open.',
-      'ORB is Active: its next alert in market hours goes to Upstox, with real money.',
+      'Once Live, ORB stays Active: its next alert in market hours goes to Upstox, with real money.',
     ],
     live_allowed: false,
     live_blocked_why: 'Automation is in Sandbox only. Live comes in a later release.',

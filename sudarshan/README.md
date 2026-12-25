@@ -14,8 +14,8 @@ read-only Analytics Token (market data, portfolio reads) — never with an order
 | `portfolio/` | `sudarshan-portfolio` | Upstox tab (holdings, positions, MTF, funds tree, trade history, trade-wise P&L + charges, GTT, MF, portfolio stream) on the Analytics Token + daily snapshots, dividends from corporate actions, sector tags; and the **custom manual portfolio engine**: activity model (BUY/SELL/DIVIDEND/FEE/INTEREST/TRANSFER/SPLIT/BONUS), any asset, tags, imports (CSV/tradebook), FIFO lots, STCG/LTCG (ITA 2025 sections, "verify with CA"), XIRR/TWR, allocation, goals, custom tab layouts. |
 | `journal/` | `sudarshan-journal` | **The trade journal and reports (M14, M15).** Every fill Upstox reports, paired into trades (long, short, flips split, carried across days), with the journal's figures (win rate, profit factor, expectancy, R, drawdown, calendar, heat map, expiry split, how far each trade went for and against) on the Journal page; and the reports (day report, morning brief, week in review, monthly statement with its CSV, tax pack) built on the journal's own schedule, kept in its archive on the Reports page and delivered on Telegram by `sudarshan-alerts`' report desk. It reads the account only through `sudarshan-portfolio`, prices from `sudarshan-feed` and OpenAlgo's own records read-only; it places no order and reaches nothing off this server. Off until `SUDARSHAN_JOURNAL` is on in OpenAlgo's `.env`, which the release sets (below); `127.0.0.1:5586/health` names the installed release and what it is doing. `journal/README.md` has the rest. |
 | `signals/` | `sudarshan-signals` | **The TRINETRA view (M13).** Reads the readings TRINETRA chooses to publish, from its letterbox only (`/var/spool/sudarshan-signals/in`, set up once with `ops/signals/bootstrap.sh`), keeps them with their timeline in `signals.db` and serves them on 127.0.0.1:5588 to OpenAlgo's bridge and the journal, with how fresh they are. It never opens, asks, restarts or signals anything of TRINETRA's, holds no API key and places no order. Off until the release turns `SUDARSHAN_SIGNALS` on. Docs: `signals/README.md`. |
-| `bracket/` | `sudarshan-bracket` | **The server watch (M5.20).** A stop, a target and a trailing stop the server keeps for a position opened by hand. It judges the feed's prices with the one risk core (`services/risk/`) and, when a level is reached, asks OpenAlgo to close the position through the exit path every other surface uses; it holds no broker token and sends no order itself. It says on the sheet and on Telegram when it is not watching. Off until `SUDARSHAN_BRACKET` is `sandbox` or `on` in OpenAlgo's `.env`. A stop order resting at Upstox is safer than a server's stop: `bracket/README.md` says why, and holds the table of cases. |
 | `push/` | `sudarshan-push` | **Notifications on your own phone (M10.6).** The messages Telegram gets (fills and rejections, market alerts, screener results, automation, server and login problems, reports), beside Telegram and never in its place: OpenAlgo and `sudarshan-alerts` put them in its inbox on 127.0.0.1:5589, it encrypts each for the phone and gives it to the browser's notification service. It is the only one of the owner's services that talks to those, and it holds no API key, no Upstox token and no order path. The library beside it (`push/webpush.py`) is shared with the family view, whose notifications keep their own service, account, key and phones. Off until `SUDARSHAN_PUSH=on` in `/etc/sudarshan/push.env`, and each kind is off until it is switched on in the app. Docs: `push/README.md`. |
+| `bracket/` | `sudarshan-bracket` | **The server watch (M5.20).** A stop, a target and a trailing stop the server keeps for a position opened by hand. It judges the feed's prices with the one risk core (`services/risk/`) and, when a level is reached, asks OpenAlgo to close the position through the exit path every other surface uses; it holds no broker token and sends no order itself. It says on the sheet and on Telegram when it is not watching. Off until `SUDARSHAN_BRACKET` is `sandbox` or `on` in OpenAlgo's `.env`. A stop order resting at Upstox is safer than a server's stop: `bracket/README.md` says why, and holds the table of cases. |
 | `family/` | `sudarshan-family` | View-only layer for family members: own users/sessions/TOTP, privacy mode, invitations, per-user watchlists/alerts, audit log, viewer UI variants, family Telegram bot. Backed by the Analytics-Token data plane only; every OpenAlgo write/admin/bot route must answer 401/403 to a viewer. |
 | `autologin/` | `sudarshan-autologin` (oneshot + timer) | The daily Upstox login with TOTP + PIN (Upstox's TOTP token API) at 08:35/08:45/08:55 IST on trading days, and "Test now" from the Auto login page. Fetches the token, then hands it to OpenAlgo, which stores it exactly as a manual login does (its in-memory caches only refresh in its own process); never ends a login Upstox still accepts, and pauses after any refusal until the key or PIN is saved again. The one ring process that receives an order-capable token: it passes it to OpenAlgo and never uses it. Result on the page and in Telegram. |
 | `vault/` | (library) | Owner vault `db/sudarshan-vault/sudarshan_vault.db` (directory 700, file 600; the auto-login unit may write only there): small secrets entered on the phone, Fernet under a key derived (HKDF) from OpenAlgo's pepper; write-only over HTTP. Also holds the auto-login status. |
@@ -79,10 +79,10 @@ nonce that could still be replayed.
 | the journal to the TRINETRA view (`state_at`, `state` only) | `sudarshan/signals/journal/v1` | 4 KiB |
 | the TRINETRA view to OpenAlgo's owner room | `sudarshan/signals/push/v1` | 32 KiB |
 | the TRINETRA view to the alerts' signals desk | `sudarshan/alerts/signals/v1` | 16 KiB |
-| OpenAlgo to the server watch's API (M5.20) | `sudarshan/bracket/api/v1` | 16 KiB |
-| the server watch to OpenAlgo: `look`, `ready` and `exit` (closes a watched position the owner's own books show held, and nothing else) | `sudarshan/bracket/internal/v1` | 16 KiB |
 | OpenAlgo to the owner's phone notifications (M10.6) | `sudarshan/push/api/v1` | 16 KiB |
 | the alerts and OpenAlgo to the inbox of the owner's phone notifications (messages in, nothing out) | `sudarshan/push/inbox/v1` | 32 KiB |
+| OpenAlgo to the server watch's API (M5.20) | `sudarshan/bracket/api/v1` | 16 KiB |
+| the server watch to OpenAlgo: `look`, `ready` and `exit` (closes a watched position the owner's own books show held, and nothing else) | `sudarshan/bracket/internal/v1` | 16 KiB |
 
 **Keys on the one feed socket (U9).** Upstox allows ltpc 5,000, full 2,000 and option_greeks
 3,000 keys per connection; once more than one mode is in use the feed reads "combined" as 1,500
@@ -240,6 +240,26 @@ equal):
   calendar, so the app adds the list at its next start and `upgrade/migrate_nse_holidays_2027.py`
   adds it on the upgrade (`--status` shows what it would do). A date with an entry of yours on the
   Holidays page is left as you wrote it, and one you removed after the list came stays removed.
+
+Whether a year's list has come to a calendar is stored with it (one row of
+`market_holiday_exchanges` that belongs to no holiday, `LIST2027`, which nothing that reads the
+calendar sees; no table or column is added), written in the same transaction as the days. What a
+start or the migration does, the first time and every time after:
+
+| the calendar's 2027 before | what is done | 2027 after |
+|---|---|---|
+| none of the list's days | all ten added | the ten |
+| one or a few of its days typed by you, under any name (the list's own words too) | yours left as written, the rest added | the ten |
+| all ten typed by you | nothing added | your ten |
+| all ten, the list came | nothing | the ten |
+| some removed by you after it came | nothing: they stay out | the rest |
+| all ten removed by you after it came | nothing: they stay out | none |
+
+The add checks and inserts under SQLite's write lock (`BEGIN IMMEDIATE`), so the migration and a
+starting app at the same moment write each day once: the second waits, then finds them there.
+`sudarshan/tests/test_nse_holidays.py` runs every row at a start and by the migration, twice
+each, and two starters held at their first insert. An empty calendar is still left to OpenAlgo's
+seed, and no released version added the list without its mark.
 
 **2027** (NSE circular NSE/FAOP/78112 of 22 December 2026, F&O): 26 January, 10, 22 and 26 March,
 14, 15 and 19 April, 17 May, 16 June and 29 October. Three reports of that day agree with it on
@@ -812,8 +832,8 @@ deploy tool installs both with the release). Nothing needs setting up for it.
 |---|---|---|
 | each SUDARSHAN service: price feed, alerts, portfolio, screener, family view, journal | one has not answered for two looks in a row (about 4 minutes) | at once |
 | the TRINETRA reader (`sudarshan-signals`), which runs whether its view is switched on or off | while the view is on: it has not answered for two looks in a row. While the view is off it is fine as long as it answers, and its silence is not told | at once, while the view is on |
-| the server watch (`sudarshan-bracket`), which runs whether it is switched on or off | while it is switched on: it has not answered for two looks in a row, so no position is being watched | at once, while it is on |
 | the phone notifications service (`sudarshan-push`), which runs whether it is switched on or off | while it is on: it has not answered for two looks in a row. Off, its silence is not told | at once, while it is on (on Telegram, which does not need it) |
+| the server watch (`sudarshan-bracket`), which runs whether it is switched on or off | while it is switched on: it has not answered for two looks in a row, so no position is being watched | at once, while it is on |
 | the Upstox read-only token (the Analytics Token), as the portfolio service found it when it last read your holdings or positions with it (the Upstox tab, the family view and the closing record after each trading day read them). Only those reads decide it. The watch asks Upstox nothing and never sees the token | Upstox did not accept the token at that read | at once |
 | the Upstox login | from 08:58 on a trading day there is no login for today; later in the day, order updates have stopped arriving for 4 minutes | at once |
 | the price feed's connection to Upstox | not connected for 4 minutes while the market is open | at once |
@@ -1250,6 +1270,22 @@ Code: `sudarshan/automation/` (rules and sentences are pure: `rules.py`, `payloa
 `symbols.py`, `words.py`), `blueprints/sudarshan_automation.py`. Tests:
 `sudarshan/automation/tests/`.
 
+## Three order features, off until you turn each on (M5.20, M11.7, M6.9)
+
+| what it adds | setting in OpenAlgo's `.env` |
+|---|---|
+| when your stop or your target closes a position, the other order is cancelled by itself and Telegram says so | `SUDARSHAN_LEFTOVER_CANCEL` |
+| all the legs picked on the option chain are placed from one confirmation, bought legs first | `SUDARSHAN_LEGS_TOGETHER` |
+| a position is converted from Intraday to NRML, or shares to Delivery | `SUDARSHAN_CONVERT_POSITION` |
+
+Each takes `off` (as shipped), `sandbox` (only in Analyze mode) or `on` (Live too). Turn one on at
+`sandbox` first and go through its checks. The address and the fields of Upstox's conversion call
+are its documentation's own; keep `SUDARSHAN_CONVERT_POSITION` at `off` or `sandbox` until the
+points still listed in the document have been compared too. After a conversion, exits of that
+contract wait until Upstox's positions and the day's orders add up, and the app says so. What each
+does in every case, what it never does, its defaults and its checks:
+[`sudarshan/books/LEGS.md`](books/LEGS.md).
+
 ## The server watch: a stop, a target and a trail kept by the server (M5.20)
 
 On an open position's sheet the owner can ask the server to watch it: a stop, a target, a stop that
@@ -1276,21 +1312,6 @@ OpenAlgo and of `sudarshan-bracket`):
 
 The table of cases, the checks to make in Analyze mode and what is not covered:
 `sudarshan/bracket/README.md`.
-## Three order features, off until you turn each on (M5.20, M11.7, M6.9)
-
-| what it adds | setting in OpenAlgo's `.env` |
-|---|---|
-| when your stop or your target closes a position, the other order is cancelled by itself and Telegram says so | `SUDARSHAN_LEFTOVER_CANCEL` |
-| all the legs picked on the option chain are placed from one confirmation, bought legs first | `SUDARSHAN_LEGS_TOGETHER` |
-| a position is converted from Intraday to NRML, or shares to Delivery | `SUDARSHAN_CONVERT_POSITION` |
-
-Each takes `off` (as shipped), `sandbox` (only in Analyze mode) or `on` (Live too). Turn one on at
-`sandbox` first and go through its checks. The address and the fields of Upstox's conversion call
-are its documentation's own; keep `SUDARSHAN_CONVERT_POSITION` at `off` or `sandbox` until the
-points still listed in the document have been compared too. After a conversion, exits of that
-contract wait until Upstox's positions and the day's orders add up, and the app says so. What each
-does in every case, what it never does, its defaults and its checks:
-[`sudarshan/books/LEGS.md`](books/LEGS.md).
 
 ## The fence around the alert links (M12.2)
 

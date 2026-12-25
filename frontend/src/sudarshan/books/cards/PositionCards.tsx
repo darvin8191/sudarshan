@@ -1165,8 +1165,6 @@ function PositionSheet({
               exitHeld={held !== null}
               modifyHere
             />
-            {/* SUDARSHAN M5.20: the stop, target and trail the server keeps; nothing while off. */}
-            <ServerWatch {...{ position, ltp: row.ltp, apiKey, sandbox, cover }} />
             {/* SUDARSHAN M6.9 (v0.26.0): draws nothing unless the server's setting offers it. */}
             <ConvertEntry
               position={position}
@@ -1176,6 +1174,8 @@ function PositionSheet({
               exitHeld={held !== null}
               onConverted={onConverted}
             />
+            {/* SUDARSHAN M5.20: the stop, target and trail the server keeps; nothing while off. */}
+            <ServerWatch {...{ position, ltp: row.ltp, apiKey, sandbox, cover }} />
             {contract.isPending && apiKey !== null && (
               <p className="text-xs font-medium text-muted-foreground">Reading the lot size.</p>
             )}

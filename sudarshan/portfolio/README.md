@@ -489,7 +489,10 @@ entry buys or sells whole lots; what it opens or closes is worked out by the tax
 (`sudarshan.tax.business.pair`: first in, first out per account and contract, long and short), so
 what the tab books is what the paper counts. After the expiry (from 15:30 of its last day) what is
 still open waits for the settlement price the owner confirms: 0 for an option that expired
-worthless, never assumed. A settlement is the contract's, closes it in every tab and can be taken
+worthless, never assumed. For an option that is what one unit of the contract was worth, and a
+price above half its strike is refused in words as a slip (the index's own level typed for a
+26,000 call, v0.26.0 review); a true worth that large, the underlying half as far again above a
+call's strike, cannot be entered yet. A settlement is the contract's, closes it in every tab and can be taken
 back. In the tax paper the entries of an account that counts by its ledger are non-speculative
 business income with their own charges; a contract still waiting is listed as unknown, an option
 too, and `inputs.missing` names it. The feed follows the open contracts (`PriceBook.follow`) and the
@@ -503,12 +506,22 @@ and the money between two of them is the share trades the report reader kept. It
 first complete record, when what it held comes in as money, never as a gain. A day of a delivery
 trade, a day past the last read of the trades and a day on which a bonus or a split has not
 reached the account yet have no value of their own; without the trades read in full the account is
-left out of the fall and the swings, and its shares stay in the bars. A share that an own tab lists
-too (by ISIN, an old one included, in an account of the same member) is counted once, on the side
-that holds more units now, for the whole report; another member's demat is another holding.
-`upstox.words` says since when it counts, what is left out and why, and which shares are counted
-once; the emergency fund counts an Upstox holding of the class cash and never the money in the
-trading account. F&O and funds held at Upstox are in none of it.
+left out of the fall and the swings, and its shares stay in the bars. `upstox.words` says since
+when it counts and what is left out and why; the emergency fund counts an Upstox holding of the
+class cash and never the money in the trading account. F&O and funds held at Upstox are in none
+of it.
+
+**A share in an own tab and at Upstox is added** (v0.26.0 review). An own tab is another account:
+nobody can enter the Upstox account's own units in one (`book.py` refuses its account), so 100 at
+Upstox and 30 in a tab are 130, where the first build counted the larger side only. The report
+names such shares tab by tab (`upstox.shared`: by ISIN, an old one included, in an account of the
+same member; another member's demat is never the same units) with a sentence that says which way
+they are counted, and the Risk page offers one choice for each of those tabs, off until the owner
+turns it on: "This tab lists my Upstox shares too: count them once". It is the owner setting
+`upstox_same_tabs` (tab ids, in `owner_setting`; no schema step), saved through `settings_set`
+from the version the report carried. Only for a tab named there is a share counted once, on the
+side that holds more units now, for the whole report, as before. A tab id that is gone counts for
+nothing.
 
 **The tax working paper** (`ops/tax_ops.py`, `tax_adapter.py`). `tax_get` is one taxpayer's
 year (a member; none is the owner, the first member) among the three Upstox keeps; anything older
@@ -631,6 +644,15 @@ part that declares a document type or an entity is refused, a sheet has at most 
 columns, and no link is followed. An `.xls`, a workbook with a password and one that is not whole
 are refused in words.
 
+What is kept is counted as it is kept (v0.26.0 review): every cell of a sheet may point at one
+long shared text, so the characters kept are added up cell by cell and the sheet is refused past
+the 900,000 its CSV text may have (a 300 KB file of 150,000 such cells was 971 MB before the size
+was looked at). Every other list made from a part has its own bound (500 sheets, 1,000 links,
+70,000 styles, 200,000 shared texts of 8 MiB in all), a part that says it is over 24 MiB is not
+opened, a part is given up past 2 million elements (6 million empty cells pack to 24 KB and took
+25 seconds), and a cell's number over 1e30 is text, never worked out (`1e9999999` as a date took
+minutes). Worst cases measured after the change: under 100 MB and about 5 seconds.
+
 **Trendlyne and TradingView files.** Neither was checked against a real download: no file was at
 hand, and their help pages could not be read when this was written. So the columns are matched
 loosely (case, spaces, brackets and full stops ignored; the header may stand under up to 14 title
@@ -638,10 +660,21 @@ rows) against the spellings in `exports.py`. What was assumed, to check against 
 real file:
 
 - TradingView: `Symbol, Side, Qty, Fill Price, Commission, Closing Time`, symbols with the exchange in
-  front (`NSE:RELIANCE`), `_` for `&` and `-`, cash rows as `$CASH`, days with the year first (a day
-  such as 03/04/2026 is asked for, not guessed).
-- Trendlyne: a name or NSE code, an ISIN where there is one, a transaction type, a date (day first), a
+  front (`NSE:RELIANCE`), `_` for `&` and `-`, cash rows as `$CASH`, days with the year first.
+- Trendlyne: a name or NSE code, an ISIN where there is one, a transaction type, a date, a
   quantity, a price and charges, in any of the usual spellings.
+
+**Which number is the day** (v0.26.0 review; both files). A day in numbers with the year last,
+03/04/2026, may be the 3rd of April or the 4th of March, and neither site was seen writing one, so
+it is never guessed: a Trendlyne file used to be read day first with no question. The file is
+asked first: one date whose first number is over 12 settles every date of it as day first, one
+whose second is as month first. A file with no such date is refused with both readings of its
+first date, and the owner says which on the import sheet ("Dates in the file": Tell from the
+file, Day first, Month first) and chooses the file again; that is `import_preview`'s optional
+`date_order` (`dmy` or `mdy`), used only for such a file. What a file itself says goes before
+what was chosen. A file with dates of both kinds is read date by date, and a date in it that
+could be either day is that row's problem. A year-first date and one with the month in letters
+need none of this. SUDARSHAN's own columns stay day first, as they are documented.
 
 Only purchases and sales are taken; every other row is said in words. A file with no day or no price
 is a list of holdings and is refused with where to find the transactions: a purchase is never dated

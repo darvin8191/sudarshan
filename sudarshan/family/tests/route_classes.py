@@ -160,6 +160,7 @@ public_shell  /python/<strategy_id>/logs             react.react_python_logs
 public_shell  /python/<strategy_id>/schedule         react.react_python_schedule
 public_shell  /python/guide                          react.react_python_guide
 public_shell  /python/new                            react.react_python_new
+public_shell  /quick-order                           react.react_quick_order
 public_shell  /rate-limited                          react.react_rate_limited
 public_shell  /reports                               react.react_reports
 public_shell  /reset-password                        react.react_reset_password
@@ -352,9 +353,6 @@ internal      /sudarshan/alerts/internal/push          sudarshan_alerts.internal
 internal      /sudarshan/autologin/internal/preflight  sudarshan_autologin.internal_preflight          # the auto-login worker asks before a login: sealed, 404 through nginx
 internal      /sudarshan/autologin/internal/report     sudarshan_autologin.internal_report             # the auto-login worker hands over the token: sealed, 404 through nginx
 internal      /sudarshan/books/internal/leftover         sudarshan_books.internal_leftover              # sudarshan-alerts asks about an order left when its position closed: sealed, 404 through nginx (M5.20)
-internal      /sudarshan/bracket/internal/exit         sudarshan_bracket.internal_exit                 # sudarshan-bracket asks to close a watched position whose level was reached: sealed, 404 through nginx (M5.20)
-internal      /sudarshan/bracket/internal/look         sudarshan_bracket.internal_look                 # sudarshan-bracket reads what is held of the positions it watches: sealed, 404 through nginx (M5.20)
-internal      /sudarshan/bracket/internal/ready        sudarshan_bracket.internal_ready                # sudarshan-bracket asks whether an exit could be sent: sealed, 404 through nginx (M5.20)
 internal      /sudarshan/family/internal/chain         sudarshan_family.internal_chain                 # the contracts of an index's option chain, where the owner switched it on: sealed, 404 through nginx (M11.12)
 internal      /sudarshan/family/internal/goals         sudarshan_family.internal_goals                 # the goals the owner shares with a member: sealed, 404 through nginx (M7.34)
 internal      /sudarshan/family/internal/journal       sudarshan_family.internal_journal               # how many trades closed, won and lost, where the owner shares it: sealed, 404 through nginx (M14.9)
@@ -362,6 +360,9 @@ internal      /sudarshan/family/internal/regime        sudarshan_family.internal
 internal      /sudarshan/family/internal/scan          sudarshan_family.internal_scan                  # what one saved scan found, where the owner shares it: sealed, 404 through nginx (M9.27)
 internal      /sudarshan/family/internal/scans         sudarshan_family.internal_scans                 # the saved scans the owner shares with a member: sealed, 404 through nginx (M9.27)
 internal      /sudarshan/family/internal/symbols       sudarshan_family.internal_symbols               # a member's own list finds a share or an index, where the owner switched it on: sealed, 404 through nginx (M8.15)
+internal      /sudarshan/bracket/internal/exit         sudarshan_bracket.internal_exit                 # sudarshan-bracket asks to close a watched position whose level was reached: sealed, 404 through nginx (M5.20)
+internal      /sudarshan/bracket/internal/look         sudarshan_bracket.internal_look                 # sudarshan-bracket reads what is held of the positions it watches: sealed, 404 through nginx (M5.20)
+internal      /sudarshan/bracket/internal/ready        sudarshan_bracket.internal_ready                # sudarshan-bracket asks whether an exit could be sent: sealed, 404 through nginx (M5.20)
 internal      /sudarshan/family/internal/watchlists    sudarshan_family.internal_watchlists            # sudarshan-family reads the lists the owner shares: sealed, 404 through nginx (P6 B1)
 internal      /sudarshan/screener/internal/push        sudarshan_screener_internal.internal_push       # sudarshan-screener pushes results: sealed, 404 through nginx
 internal      /sudarshan/screener/internal/watchlist   sudarshan_screener_internal.internal_watchlist  # sudarshan-screener reads and fills a watchlist: sealed, 404 through nginx

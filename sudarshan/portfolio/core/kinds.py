@@ -203,6 +203,9 @@ PRICE_SOURCES = ("feed", "quote", "amfi", "manual")
 PRICE_BASES = ("last", "close", "nav", "manual")
 
 IMPORT_FORMATS = ("generic", "zerodha", "trendlyne", "tradingview")
+#: How a Trendlyne or TradingView file writes a day in numbers, when the owner has to say
+#: (v0.26.0 review): the day first (31/12/2026) or the month first (12/31/2026).
+IMPORT_DATE_ORDERS = ("dmy", "mdy")
 #: How the bridge sends a file that is not text: an Excel workbook, as base64 (v0.26.0). At the
 #: import limit of 900,000 bytes it seals to about 1.6 MB, under ``IMPORT_MAX_BYTES``.
 IMPORT_BASE64 = "base64"
@@ -289,6 +292,9 @@ SETTING_KEYS = (
     "max_sector_pct",
     "monthly_expenses_paise",
     "months_target",
+    # The own tabs that list the Upstox account's shares too, by id (v0.26.0 review): only
+    # their shares are counted once with the account's. None until the owner names one.
+    "upstox_same_tabs",
 )
 #: The phase's three switches, each off in code; a release turns one on through
 #: ops/deploy/openalgo-env.conf (amendment P2). Off, every op it covers answers "not ready" and the
@@ -729,6 +735,7 @@ SHARED_LISTS = {
     "PRICE_SOURCES": PRICE_SOURCES,
     "PRICE_BASES": PRICE_BASES,
     "IMPORT_FORMATS": IMPORT_FORMATS,
+    "IMPORT_DATE_ORDERS": IMPORT_DATE_ORDERS,
     "IMPORT_STATUSES": IMPORT_STATUSES,
     "IMPORT_ACTIONS": IMPORT_ACTIONS,
     "IMPORT_ROW_STATUSES": IMPORT_ROW_STATUSES,

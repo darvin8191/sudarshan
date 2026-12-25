@@ -27,13 +27,28 @@ OpenAlgo's own lists: 6 Mar, 1 May, 15 Aug, 4 Sep, 2 Oct, 9 Oct, 30 Oct, 14 Nov 
   a 14:20 one. The release that brings the hours turns the day into a special session.
 
 Nothing the owner typed on the Holidays page is changed: a date that has the owner's own entry is
-left as it is, and a date taken out after the list came stays out.
+left as it is, and a date taken out after the list came stays out, all ten of them too.
+
+**Whether a year's list has come is stored**, not guessed from the days found (v0.26.0 review 1:
+one holiday the owner had typed under the list's own name read as "the list came", and the other
+nine were never added). The mark is one row of ``market_holiday_exchanges`` that belongs to no
+holiday (``holiday_id`` 0, ``exchange_code`` "LIST2027"): OpenAlgo reads that table only by a
+holiday's id, so no page, hour or export sees it, and no table or column is added. It is written
+in the transaction that adds the days. Without the mark every listed day with nothing stored is
+added; with it, such a day was taken out by the owner and stays out.
+
+**The add is one transaction that checks and inserts** (review 3). On SQLite it opens with
+``BEGIN IMMEDIATE``, so the migration and a starting app cannot both find a day missing and both
+write it: the second waits for the first (in Python, ``database/__init__.py``), then finds the mark
+and the days there. Another database keeps its own transaction rules and is not covered.
 """
 
 from __future__ import annotations
 
 from datetime import date
 from typing import Any
+
+from sqlalchemy import text
 
 from utils.logging import get_logger
 
@@ -58,6 +73,24 @@ LISTS: dict[int, tuple[tuple[str, str], ...]] = {
     ),
 }
 
+#: The mark that a year's list has come: a row of ``market_holiday_exchanges`` with this
+#: ``holiday_id`` (no holiday has it) and ``mark(year)`` as its ``exchange_code`` (10 characters).
+MARK_ID = 0
+
+
+def mark(year: int) -> str:
+    return f"LIST{year}"
+
+
+def came(calendar: Any, year: int) -> bool:
+    """Whether the year's list was added to this calendar before (its stored mark)."""
+    rows = calendar.HolidayExchange
+    return (
+        rows.query.filter(rows.holiday_id == MARK_ID, rows.exchange_code == mark(year)).first()
+        is not None
+    )
+
+
 #: What ``plan`` says of each day.
 ADD, THERE, OWN, REMOVED = "add", "there", "own", "removed"
 
@@ -80,11 +113,11 @@ def plan(calendar: Any, year: int) -> list[tuple[str, str, str]] | None:
     """What adding the year's list to a stored calendar would do, one (action, day, name) per day.
 
     ``calendar`` is the ``database.market_calendar_db`` module. The actions: ``add`` (nothing is
-    stored for the day), ``there`` (the list's own entry is), ``own`` (the owner's entry for that
-    day, left alone) and ``removed`` (the list came before, which its other days show, and this one
-    was taken out on the Holidays page since: it stays out). None when no calendar is stored at
-    all: OpenAlgo seeds its own years into an empty table only, so this list must not be the first
-    to go in."""
+    stored for the day and the list has not come before), ``there`` (the list's own entry is, or
+    one the owner typed in the same words), ``own`` (the owner's entry for that day, left alone)
+    and ``removed`` (the list came before, which its stored mark says, and this day was taken out
+    on the Holidays page since: it stays out). None when no calendar is stored at all: OpenAlgo
+    seeds its own years into an empty table only, so this list must not be the first to go in."""
     if calendar.Holiday.query.first() is None:
         return None
     stored: dict[str, set[str]] = {}
@@ -92,36 +125,48 @@ def plan(calendar: Any, year: int) -> list[tuple[str, str, str]] | None:
         calendar.Holiday.holiday_date.between(date(year, 1, 1), date(year, 12, 31))
     ):
         stored.setdefault(row.holiday_date.isoformat(), set()).add(row.description)
-    came = any(name in stored.get(day, ()) for day, name in LISTS[year])
+    missing = REMOVED if came(calendar, year) else ADD
     steps = []
     for day, name in LISTS[year]:
         if day in stored:
             action = THERE if name in stored[day] else OWN
         else:
-            action = REMOVED if came else ADD
+            action = missing
         steps.append((action, day, name))
     return steps
 
 
 def add(calendar: Any, year: int) -> list[tuple[str, str, str]] | None:
-    """Add the year's list where ``plan`` says so, in one transaction: all of it or none.
+    """Add the year's list where ``plan`` says so and store its mark, in one transaction that
+    checks and inserts: all of it or none, and never a day twice from two starters.
 
     Returns the plan it applied; None when no calendar is stored or the change could not be made
     (the detail is in the error log, and the next start tries again)."""
+    session = calendar.db_session
     try:
         steps = plan(calendar, year)
-        adding = {day for action, day, _name in steps or () if action == ADD}
-        if not adding:
+        if steps is None or came(calendar, year):  # every later start: no lock is taken
             return steps
+        session.rollback()  # only reads so far; the lock must be what opens the transaction
+        if session.get_bind().dialect.name == "sqlite":
+            session.execute(text("BEGIN IMMEDIATE"))  # the write lock, before the check
+        steps = plan(calendar, year)
+        if steps is None or came(calendar, year):  # another starter wrote it while this one waited
+            session.rollback()
+            return steps
+        adding = {day for action, day, _name in steps if action == ADD}
         for entry in entries(year):
             if entry["date"] in adding:
                 calendar._add_holiday(entry, year)
-        calendar.db_session.commit()
+        session.add(
+            calendar.HolidayExchange(holiday_id=MARK_ID, exchange_code=mark(year), is_open=False)
+        )
+        session.commit()
         calendar.clear_market_calendar_cache()
         logger.info(f"Market Calendar DB: added {len(adding)} NSE trading holiday(s) of {year}")
         return steps
     except Exception:
-        calendar.db_session.rollback()
+        session.rollback()
         logger.exception(f"Market Calendar DB: could not add NSE's trading holidays of {year}")
         return None
 
@@ -134,5 +179,5 @@ def add_shipped() -> None:
         add(calendar, year)
 
 
-__all__ = ["ADD", "CLOSED", "LISTS", "OWN", "REMOVED", "THERE", "add", "add_shipped", "entries",
-           "plan"]  # fmt: skip
+__all__ = ["ADD", "CLOSED", "LISTS", "MARK_ID", "OWN", "REMOVED", "THERE", "add", "add_shipped",
+           "came", "entries", "mark", "plan"]  # fmt: skip

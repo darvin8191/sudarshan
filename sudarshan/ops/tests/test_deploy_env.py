@@ -326,9 +326,9 @@ def test_the_shipped_list_on_a_fresh_install(tmp_path):
     assert after["SUDARSHAN_PORTFOLIO_GOALS"] == "on"  # M7.34, M7.40: goals, a release after that
     assert after["SUDARSHAN_SIGNALS"] == "off"  # M13: the TRINETRA view ships off
     assert after["SUDARSHAN_CHARTS_SYNC"] == "off"  # M4.18: charts across devices ship off
-    assert after["SUDARSHAN_BRACKET"] == "off"  # M5.20: the server watch ships off
     for name in ("LEFTOVER_CANCEL", "LEGS_TOGETHER", "CONVERT_POSITION"):
         assert after[f"SUDARSHAN_{name}"] == "off"  # M5.20, M11.7, M6.9: order features ship off
+    assert after["SUDARSHAN_BRACKET"] == "off"  # M5.20: the server watch ships off
     assert after["OPENALGO_MCP_READ_ONLY"] == "1"  # M17.9: the assistant's three settings
     assert after["MCP_OAUTH_WRITE_SCOPE_ENABLED"] == "False"
     assert after["MCP_OAUTH_REQUIRE_APPROVAL"] == "True"
@@ -349,10 +349,10 @@ def test_the_shipped_list_on_a_fresh_install(tmp_path):
         "SUDARSHAN_PORTFOLIO_GOALS",
         "SUDARSHAN_SIGNALS",
         "SUDARSHAN_CHARTS_SYNC",
-        "SUDARSHAN_BRACKET",
         "SUDARSHAN_LEFTOVER_CANCEL",
         "SUDARSHAN_LEGS_TOGETHER",
         "SUDARSHAN_CONVERT_POSITION",
+        "SUDARSHAN_BRACKET",
         "MAX_WEBSOCKET_CONNECTIONS",
         "WEBSOCKET_BROKER_LINGER_SECONDS",
         "SUDARSHAN_RISK_GUARD",

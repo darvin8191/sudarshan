@@ -37,8 +37,8 @@ const SERVICES: Record<string, string> = {
   family: 'Family view',
   journal: 'Journal',
   signals: 'TRINETRA reader',
-  bracket: 'Server watch', // SUDARSHAN M5.20
   push: 'Phone notifications', // D13
+  bracket: 'Server watch', // SUDARSHAN M5.20
 }
 
 /** A service with a switch of its own says which way it is (the watch's `view` fact). */

@@ -5,6 +5,520 @@ publish. The owner publishes each release on GitHub. The server's deploy timer t
 outside 08:30-16:00 IST on trading days (09:00-15:45 until v0.3.1), keeps backups, and rolls
 back if the app does not come up healthy.
 
+## v0.26.0 (25 Dec 2026)
+
+OpenAlgo 2.0.4.4 under SUDARSHAN (it was 2.0.3.6), and nine pieces of SUDARSHAN's own on top of
+v0.25.1: what a cancel, an exit and a change of an order say and do, the risk guard's reading of
+an exit and Live's own limits, TradingView alerts outside market hours and the step before Live,
+the last session's close on every chart, futures and options in your own portfolio tabs with
+Excel import and equity ETFs in the tax paper, the journal's result for a contract held to expiry
+and pictures on a trade, new kinds of market alert, new screener conditions and times, the 2027
+holidays, and a login by hand that stays. OpenAlgo's own pages come redrawn, inside SUDARSHAN's
+frame and light look. **On the way to an order: no new order path is on. Automation still sends to
+the Sandbox only, and now sends nothing while its exchange is closed; the risk guard still checks
+Analyze-mode orders only; Cancel all's switch stays off; market alerts and the screener stay
+switched off. One thing is new on every order: when OpenAlgo cannot read whether your account
+needs an approval for orders, the order is refused and nothing is sent. Nothing is sent until you
+press Place, Modify order or confirm.**
+
+### What changes for you from the day you install it
+- **A position's row on the dashboard opens its own sheet:** Stop, Target, Exit, Exit part, Add,
+  its working orders and its chart. It is the Positions page's sheet, with the same question
+  before an exit and the same "Exit sent" until the position shows closed.
+- **A cancel or a change that is refused says why:** Upstox's own reason without its code, then
+  what to do ("Not cancelled: ..." with "It may have filled or ended already. Your orders are
+  being read again: if this one still works, cancel it again."). In Live, an order's page and the
+  server's notice are one toast where they were two, and the scalping terminal's F7 says what it
+  cancelled.
+- **A Modify form follows its order.** When the order changes while the form is open, on this
+  screen, in another tab or on another device, the boxes you did not type in take the new figures
+  and the form says "This order changed while this was open. It is now ... Check the boxes before
+  you send." A change sent from another device holds the order here too until the book shows it.
+- **The phone's Exit all reads your orders as its question opens** (Live), as the laptop's Close
+  All did, and says it is reading; "This closes nothing" is said only from that read.
+- **A ticket opens only from a tap.** The browser's Forward or Back no longer brings back a
+  ticket with the product and words of an earlier tap (the phone chart, the option pages, the
+  Watchlist, the Screener's rows).
+- **Words:** the line beside Place names a contract in words; the cards and sheets group the
+  strike ("NIFTY 25,900 CE"); an empty Order Book or Trade Book says so whatever filter is set;
+  the Order Book sorts and exports a market order by its average price; /analyzer names the order
+  a cancel was for in words; the /trading dock writes a refusal's reason whole.
+- **The last session's close on every chart:** a chart of an index opened in the pre-open or
+  during the next day closes yesterday's last candle at the closing value, and the marker names
+  that value with its day and time. /trading and its computed charts now do the same.
+- **The dashboard's index tiles keep the last session's change** after the close and before the
+  open, INDIA VIX included, and the line under them names the day. A watchlist row's change is
+  measured from the close before the session of its price, so it no longer reads 0.00% in the
+  evening.
+- **Small things on the phone:** the chart's timeframe row fits a 320 px phone; the build-up
+  board's rows keep still near a finger; the wide option chain draws once a frame and only the
+  strikes that moved.
+- **Settings > Risk shows two sets of limits:** the daily loss limit, the price band and the
+  order size each show the Sandbox's numbers and, under them, "Live: not set yet". Live's are
+  empty until you fill them in; an empty one holds no order and is never the Sandbox's number.
+- **Automation, in the Sandbox as before:** an alert that arrives while its exchange is closed
+  sends nothing; "Before Live" is a step you can read now; a strategy you no longer use can be
+  deleted; a stock's future, a dated future and BSE's index futures can be traded by their chart's
+  name.
+- **Your own portfolio tabs take futures and options,** as a class of their own beside the
+  shares; an import takes an Excel workbook, and the transactions TradingView and Trendlyne
+  export; the Risk view opens on everything, the Upstox account included; an ETF's sale can be
+  tagged "Equity ETF (taxed like shares)" and is then worked out in the tax paper; a share whose
+  ISIN changed in a split can be joined to its old purchases from the Calendar.
+- **The journal finishes a contract held to its expiry** with its settlement value, takes the
+  opening price of a position from before the journal, keeps up to 4 pictures on a trade, and
+  draws a strategy's name in Gujarati or Hindi in a report's PDF.
+- **2027's trading holidays are in:** ten weekdays, from 26 January to 29 October.
+- **A login by hand through Select Broker stays:** a phone or laptop left open could end the
+  Upstox login just made. And when Upstox does not answer the login, the page says so after 15
+  seconds, where it stayed blank for two minutes.
+- **OpenAlgo's own pages look different** (the wide books, the tools, Profile, Select Broker):
+  redrawn by OpenAlgo, shown in SUDARSHAN's light look under SUDARSHAN's app bar and bottom bar.
+  The profile menu has two new entries, Agent and Connected devices. The phone's cards are as
+  they were.
+
+### On by itself, and what stays behind a switch
+- **On by itself after the install:** everything under "What changes for you" above (the
+  portfolio, the tax paper, the Calendar and Risk, the journal and its reports ship switched on,
+  and a switch you set to off stays off); the 2027 holidays; the order-mode refusal; OpenAlgo's
+  redrawn pages.
+- **Automation stays "Sandbox only".** Every strategy's orders go to the Sandbox whatever the
+  app's mode, and Live cannot be chosen. What is new works there: the market hours, "Before Live"
+  (to read), Delete, the new chart names.
+- **The risk guard stays on Analyze-mode orders only.** Its new reading of an exit under the kill
+  switch or on a locked day, and Live's own limits, hold a Live order only once a later release
+  moves the guard to Live. Before that release, fill in Live's three limits on Settings > Risk.
+- **Cancel all, one cancel for each working order, stays off** (the switch of v0.25.0). With it
+  off, Live Cancel all sends what it sent before.
+- **Market alerts stay switched off,** and so do their new kinds: EMA and RSI, the previous day's
+  high, low and close, list alerts on volume, open interest and the previous day.
+- **The screener stays switched off,** and so do its new conditions, its new times and the F&O
+  breadth line.
+- **Watchlists v2, charts across devices and the TRINETRA view stay off.** The regime a trade was
+  opened in is kept and shown only while the TRINETRA view is on.
+- **From OpenAlgo, off until you choose:** device sign-in, "Allow devices to trade", the copy of
+  the laptop chart kept for devices, the check for a newer OpenAlgo, and the Agent's clock while
+  no agent is set up. The assistant can still never be given an order tool.
+
+### Orders, exits and changes
+- **One toast for one thing in Live.** A sell from Holdings showed the server's notice in a
+  refusal's style beside the page's own "Order placed: sell 10 SBIN at market"; an exit showed
+  two. Each is one toast now, in the page's words.
+- **A refusal with no reason blames nobody:** "Not cancelled: it was refused and no reason was
+  given." A request that could not be sent says to check your connection, and that the order
+  still stands.
+- **Modify forms** (the wide Orders dialog, the /trading dock and the phone's sheet): a form
+  opened before a change kept the old figures, and sending an edit of one box put the others
+  back. They now follow the book; a first change's late answer closes only the form it came from.
+- **The held marks** of the Watchlist and the chains read your positions again every 45 seconds
+  while the market is open, so a contract bought outside SUDARSHAN with the order stream down
+  gets its line and its product without a reconnect.
+- **In Analyze mode:** the basket row asks for a limit price only when one is needed; a Delivery
+  sale refused for want of shares says how many are left and what to do.
+- **A holding with no buying price** (an IPO allotment, a bonus, a transfer) is shown with "no
+  buying price" and left out of the P&L, where one such row emptied the whole Upstox tab.
+
+### The risk guard (it checks Analyze-mode orders only on your server)
+- **Is it an exit?** Under the kill switch or on a locked day an order goes only when it closes
+  a position. The guard now reads that from Upstox's positions, order and trade lists together:
+  a position the positions list does not show yet can still be closed, one already sold is not
+  sold again, and buying back shares sold from holdings is not taken for a short's cover. What
+  stays in doubt is refused with a sentence that says what Upstox did not show, what can be done
+  now, and to use the Upstox app for an urgent exit.
+- **Live's own limits:** filling one in the first time needs no phrase; loosening it does, as
+  before. A Live switch is not saved as on while one of its numbers is missing, and the page says
+  which. The burst brake, the confirm phrase and AI access stay one setting for both.
+- **The kill switch reaches its Exit all sooner when Upstox is slow:** its cancels share a time
+  where each could wait two minutes. With Upstox answering it takes a few seconds; with Upstox
+  silent, a little over a minute. For an urgent exit while Upstox is slow, use the Upstox app.
+- **Cancel all with its switch on** (it ships off) sends one cancel for each order, all within
+  about half a minute, and names the orders it had no time for as still open.
+- **A program that keeps sending refused orders** can no longer use up the reads an exit needs,
+  and an exit that cannot be read in time is told at once where it waited.
+- **The risk history is kept through its financial year and the whole year after it** (it was 90
+  days), so the year's records pack holds the whole year. Of refused orders it keeps the newest
+  50,000 lines; the kill switch's and the settings' lines are never dropped.
+- `sudarshan/guard/README.md` lists every case, and what can still go wrong.
+
+### TradingView automation (Sandbox only)
+- **Nothing is sent while the exchange is closed:** a holiday, a weekend, or outside its hours
+  (NSE and BSE shares to 15:30, their futures and options to 15:45, a special session in its own
+  window). The hours are OpenAlgo's market calendar. An alert that would open, add or turn is
+  refused; the first of each closed time is told on Telegram and none counts towards the day's
+  most alerts.
+- **An exit alert in a closed market is not sent either, and never sent later by itself.** It is
+  told on Telegram each time, and the strategy's card says what is still held and that you have
+  to close it, until an alert is applied or the position is gone.
+- **"Before Live"** is the step in front of Set to Live (Stop or Start, Where its orders go). It
+  shows how the strategy did in the Sandbox (orders, market days, exits, alerts that sent
+  nothing, the journal's result under its name), what is still missing for a sound decision
+  (fewer than 3 market days with an order, no exit alert seen, the risk guard's stage, whether
+  the fence around the alert links is in place, an order mode that could not be read) and what
+  its orders will be once Live. It informs and holds nothing back; Live itself stays closed on
+  your server.
+- **Delete:** Edit, then "Delete this strategy", and one question. Its link stops at once (remove
+  its alert in TradingView too); its log stays under "Deleted strategies" and its trades stay in
+  the journal. It is refused while a contract it traded today or came into the day with shows
+  a position, while an entry or an exit of today could still fill, or while that cannot be read.
+  Delivery shares it bought earlier are holdings, which no alert sells: they do not hold the
+  delete back, and the answer and Telegram name them and say that they stay. A name deleted
+  today can be used again from tomorrow.
+- **A Delivery exit alert after the day of the purchase** found no open position and was lost
+  with nothing said. Its line and Telegram now say how many shares are in Holdings and that
+  nothing was sold: sell them yourself from Holdings.
+- **Chart names:** a stock's future (`NSE:RELIANCE1!`), any NSE index's future, one month's
+  future (`NSE:NIFTYZ2026`) and BSE's index futures (`BSE:BSX1!` is SENSEX). A dated chart never
+  moves on to another month. A BSE stock's future and a BSE option's chart are refused when you
+  save, with what to choose instead. A stock's future on NSE is no longer refused as "not in
+  today's contract list" on the days BSE's expiry was the month's last. A name such as
+  `NSE:RELIANCE12!` is refused, with the two endings that are futures.
+
+### Your own portfolio tabs and the tax paper
+- **Futures and options:** the "Futures and options" card of a tab, "Add an F&O trade". A record
+  only: it sends no order. Whole lots of an NSE or BSE contract, bought or sold; what an entry
+  opens or closes is paired first in, first out, as the tax paper pairs it. After the expiry what
+  is still open waits for the settlement price you confirm (0 for an option that expired
+  worthless, never assumed; an option's price above half its strike is refused as a slip). F&O
+  is not in the tab's value, return, export or Risk view; in the
+  tax paper it is non-speculative business income. Commodity and currency contracts are refused.
+- **Excel import:** an `.xlsx` workbook goes through the same preview as a CSV; its first sheet
+  with something in it is read, and the answer names the sheet. An `.xls`, a workbook with a
+  password, a damaged one and one that unfolds past the size a CSV may have are refused in
+  words. A file with no day or no price is a list of holdings and is refused: a purchase is
+  never dated or priced for you. Where no date of a file tells which number is the day
+  (03/04/2026), the import sheet asks ("Dates in the file") and nothing is guessed.
+- **Risk with the Upstox account:** the view answers one tab, the Upstox tab, or everything
+  together. An own tab is taken for another account, so its shares are added to those at Upstox;
+  where a tab only lists your Upstox shares again, turn on "This tab lists my Upstox shares too:
+  count them once" for that tab. The report names the shares both hold and how they are
+  counted. It reads nothing new from Upstox, and says since when it counts and what is left out.
+- **Equity ETFs:** an ETF's sale stays listed and not computed until you tag it. Tagged, it is
+  worked out like a share (12 months, the share rates, the one yearly exemption), marked in the
+  paper for your CA to confirm. A gold, silver, liquid, bond or overseas ETF is never offered the
+  tag.
+- **A share whose ISIN changed in a split:** the Calendar offers to join the new share to its old
+  purchases where a split Upstox lists explains it and the units agree. Your answer can be
+  changed or taken back.
+
+### The journal and its reports
+- **A contract held to its expiry gets its result.** From 7 December an index contract settles
+  on the last half hour's prices (15:00 to 15:30), so the journal's value is an average of what
+  the price feed recorded then and is marked "estimated" on the trade, the Day report, the
+  statement and the CSV. A value you type in the trade's "Settlement" box comes first and is
+  never replaced; one more than three times off the contract's level is refused as a slip. The
+  Day report of an expiry day has a line "Held to expiry: ...". An option that is worth
+  something at its expiry carries the holder's securities transaction tax, as an estimate of the
+  tax alone; Upstox's own charges for it show once they are read. A contract that expired before
+  this install gets its result too.
+- **A position from before the journal:** type what a unit was opened at and the day, once, and
+  its result counts (without that opening's charges, and the sheet says so).
+- **Pictures:** "Add a picture" on a trade's sheet, up to 4, a photo or a screenshot from the
+  phone; SUDARSHAN's own chart opened from the trade has "Save to this trade". Each is made
+  smaller and drawn again as a plain picture, so nothing else the file carried (where it was
+  taken, which phone) is kept. 100 MB in all; they are in the journal's file, so every backup
+  holds them. A picture you remove is written over in the file, not only unlisted.
+- **Names in Gujarati and Hindi** are drawn in their own letters in the monthly statement and
+  the Tax pack, where they were "?????". Where the server cannot join the letters, the name is
+  spelled in Latin letters and the report says why at its end.
+- **With the TRINETRA view on** (it is off): each trade keeps TRINETRA's regime at its entry, the
+  sheet says it, and the analytics split the results by it.
+
+### Market alerts (switched off): what the switch now brings
+- **EMA and RSI:** the price crossing an EMA, an EMA crossing a longer one, or the RSI crossing a
+  level, on 5, 15 or 60-minute candles or the day's, judged only when the candle closes. Until
+  enough candles are there the card says "Waiting for enough candles" and nothing fires.
+- **The previous day's high, low and close:** a break of the high or the low, or a crossing of
+  the close, once a day unless you pick another frequency. An open beyond the level is told; one
+  broken before the alert was set is not told until the price has been back inside.
+- **List alerts of six kinds:** a % move, a day high or low break, a VWAP cross, a volume spike,
+  open interest and the previous day. Rows a kind has no figure for are left out and counted
+  ("Indices have no traded volume and are left out: 2."). On Telegram the first symbol comes at
+  once and those that follow within 5 minutes as one message, or each as it fires.
+- **After a split or a bonus** a price alert on a share set before it stops itself and its card
+  says why, with one line on Telegram a share.
+- **MCX and currency** are refused when the alert is set, with the reason: the price feed closes
+  at 15:55 while those markets still trade.
+
+### The screener (switched off): what the switch now brings
+- **Greeks:** conditions on an option's delta, gamma, theta and vega, as Upstox sends them, on a
+  strike or on the at-the-money call or put of NIFTY, BANKNIFTY or the row's own underlying.
+- **Open interest** since yesterday's close, since the open, or over the last 15, 30 or 60
+  minutes; summed over the calls or puts around the at-the-money strike; rollover to next month
+  in the last 5 sessions before the monthly expiry; today's open interest ranked among the stored
+  days (it needs 20).
+- **Unusual option activity** on a strike, with a ready-made screen for NIFTY, and **F&O
+  breadth** (the share of F&O stocks above VWAP, above yesterday's close, or in long or short
+  build-up) as a condition and as one line on the Screener page.
+- **When a screen checks:** candles of 1, 2, 3, 5, 10, 15, 20, 30, 60, 120 or 240 minutes, or
+  once a day at market open (09:16), at market close, or after the close. A short last candle is
+  judged as it is and marked.
+- What cannot be judged says "Not checked" with the reason, never a figure from another moment.
+
+### The server's own jobs
+- **Holidays:** the ten days are in the server's day file (the deploy's gate, auto-login, the
+  feed, the alerts, the backups) and in OpenAlgo's market calendar (the sandbox's sessions, the
+  chart's hours, automation). A day you typed on the Holidays page is left as you wrote it, and
+  the other days still arrive; a day you take out afterwards stays out.
+  January's monthly contracts expire on Monday 25 January, since Tuesday is Republic Day.
+- **A notice that was written stays written:** each line is put on the disk before the writer
+  goes on, and two jobs that share a notice file take turns, so an install's or a rollback's
+  notice survives a power cut.
+- **The price feed's reads** now carry each service's own key, as its writes did. The deploy
+  makes the two new keys by itself.
+- **One record of a logout of every device** where SUDARSHAN and OpenAlgo each kept one; no
+  ended session is let back in.
+
+### OpenAlgo 2.0.4.4: what you may notice
+- **An order mode that cannot be read refuses the order.** OpenAlgo used to take the account for
+  Auto and send. Now: "OpenAlgo could not read whether this account needs your approval for
+  orders, so nothing was sent. Try again in a moment." Nothing reached Upstox, so sending again
+  is safe. On SUDARSHAN's screens it reads as a refusal, never as "not confirmed", so an exit is
+  not held after it and a scalping stop tries again on its next price.
+- **MCX and currency options take their at-the-money strike from the future of their own
+  month,** where the soonest future was used: the option chain's spot and ATM, the Scalping
+  ladder, the straddle and volatility tools. NIFTY, BANKNIFTY and stock options are as before.
+- **Options figures:** one stale price at the money no longer sets every IV and Greek, on the
+  phone's chain too; on a stock contract's expiry day time value ends at 15:30; a put-call ratio
+  with no call open interest reads as a dash; a depth ladder no longer blinks empty between
+  frames.
+- **Telegram's bot knows /pair, /unpair, /new, /stop and /bots.** They belong to the Agent's
+  bots; your own commands are as they were, and you need none of the new ones.
+- **The Agent page** (profile menu) is OpenAlgo's chat with AI models and bots. SUDARSHAN does
+  not use it: nothing runs until you set an agent up, and its screens say Sandbox.
+- **Connected devices** (profile menu) is OpenAlgo's sign-in for its phone and TV apps: off.
+- **What SUDARSHAN keeps of its own:** the light look only (no dark look, no accent picker), its
+  app bar, bottom bar and phone cards, Upstox as the one broker, and its own installer (OpenAlgo's
+  "newer release" badge and message are off).
+- OpenAlgo's own notes: `docs/CHANGELOG.md`, 2.0.3.7 to 2.0.4.4.
+
+### What the install does this time
+- **A backup first,** as on every install: the databases, the settings file and the screens'
+  build. If the app does not come up healthy, the deploy rolls back to v0.25.1.
+- **13 new steps in OpenAlgo's upgrade list** (58 in all): 12 of OpenAlgo's own (the Agent's
+  tables, device sign-in, chart sync, the F&O close, the "OpenAlgo updates" alert group) and
+  SUDARSHAN's 2027 holidays. Three earlier steps do more: the two logout records become one, the
+  automation's file gains columns for the closed market and for a deleted strategy, and the risk
+  file gains Live's empty limits. OpenAlgo's were run twice on a filled copy by the merge's
+  review; the others were each tried on a file as v0.25.1 leaves it.
+- **Each service adds to its own file at its first start:** the journal four steps (9 to 12:
+  settlement values, pictures, the regime at entry, and a list of positions to pair once more)
+  and the portfolio three (6 to 8: the ETF tags, F&O, the joined ISINs). The journal then pairs
+  again, once, the positions opened before it, so each holds what its fills say.
+- **Settings:** nothing new is written to `.env`. Every switch stays as it is.
+- **Packages:** OpenAlgo's updated ones come with the install. No new service and no new timer.
+- **Upstox:** no new connection. On an expiry day the journal asks the price feed to follow the
+  underlying of each contract it holds.
+- **The price feed's keys:** the reads go on working during the install, and take the keys
+  within ten minutes of it by themselves.
+
+### Order paths
+- **Nothing new can send an order in Live.** Automation is Sandbox only, the risk guard checks
+  Analyze-mode orders only, and Cancel all's switch is off: with it off, Live Cancel all sends
+  what v0.25.1 sent.
+- **The order-mode refusal** (above) stands in front of every order, change and cancel. It can
+  only refuse, and SUDARSHAN reads it as a refusal: an exit is not held after it as one that
+  "may have gone".
+- **Automation sends less, never more:** nothing while the exchange is closed, entry or exit.
+  An evening alert that used to reach the Sandbox now sends nothing; Check says what it would do
+  in market hours.
+- **New ways in to what you already use, and no other:** the dashboard row's sheet (the Positions
+  page's own Stop, Target, Exit, Exit part and Add). Each has an Analyze-mode check below.
+- **Reads, not sends:** the phone's Exit all question reads the order book as it opens; what
+  Exit all sends is unchanged. A Modify form follows the book; what Modify sends is the boxes as
+  you see them.
+- **In Analyze mode** the guard reads a net Delivery sale of shares as a sale from holdings, not
+  as a short, so buying them back under the kill switch is refused as a new position.
+
+### What you must do
+- **Publish when the link comes.** The deploy tool installs it outside 08:30 to 16:00 on a
+  trading day, once its build is done (about an hour). Published this weekend, Mon 28
+  Dec is its first trading day.
+- **Nothing on the server.** No switch to turn on.
+- **When you have a quiet moment: Settings > Risk, Live's three limits.** They hold nothing yet;
+  they must be filled in before a later release lets the guard check Live.
+- **In TradingView:** when you delete a strategy, remove its alert there too.
+
+### Checks after the install
+Orders in Analyze mode only, each once, by your own hand.
+1. **The install:** About shows v0.26.0; Telegram said "v0.26.0 installed at ... A backup was
+   taken."; order alerts work as before. Ten minutes later, in market hours, the Watchlist and
+   your own portfolio tabs still show prices moving.
+2. **Holidays:** Admin > Holidays, year 2027, shows ten days, 26 January first and 29 October
+   last.
+3. **OpenAlgo's pages:** the laptop's Order Book, Positions, Holdings and Tools open in the
+   light look under SUDARSHAN's bar, with no dark page and no theme switch. The profile menu
+   shows Agent and Connected devices; under Admin > Device sign-in, both switches ("Device
+   sign-in" and "Allow devices to trade") are off.
+4. **Analyze mode, the dashboard:** buy one lot; tap its row on the dashboard: the sheet opens
+   with Stop, Target, Exit, Exit part and Add. Exit: one question, then "Exit sent" on the row
+   until it shows closed. Back closes the sheet before it leaves the dashboard.
+5. **Analyze mode, a Modify form that follows:** a resting limit order; open Modify on the
+   laptop; change its price from the phone. The laptop's form says "This order changed while
+   this was open. It is now ..." and shows the new price. Send one change of quantity: the price
+   stays the new one.
+6. **Analyze mode, words:** the ticket's last line beside Place names an option in words with
+   its date ("NIFTY 25,900 CE"), and so do the Journal's list and a trade's sheet; /analyzer
+   names the order a cancel was for; an empty Order Book with a filter set says it is empty.
+7. **Live, a look only, with a position open:** Positions > Exit all: the question says it is
+   reading your orders, then what it would close. Close the question; send nothing.
+8. **Settings > Risk:** the daily loss limit, the price band and the order size each show the
+   Sandbox's numbers and "Live: not set yet". Fill Live's in if you are ready: the first time
+   asks for no phrase.
+9. **Automation, in the evening or on a holiday:** send one alert of a Sandbox strategy from
+   TradingView (or paste it into Check): nothing is sent, Telegram says the market is closed,
+   and the day's count of alerts does not move. In market hours the same alert goes to the
+   Sandbox as before. Open "Before Live" on a strategy: its Sandbox record and what is missing;
+   the button for Live stays shut with the server's reason.
+10. **Automation, Delete (a Sandbox strategy you no longer use):** with a position open it is
+    refused and names the position. With nothing open: Edit > Delete this strategy > confirm: it
+    is under "Deleted strategies" with its log, its link no longer answers, and its name is
+    refused for a new strategy until tomorrow. If it bought Delivery shares earlier, the answer
+    names them and says they stay in Holdings.
+11. **The chart next morning, 09:00 to 09:15:** NIFTY 50 on 5 minutes, on the phone and on
+    /trading: yesterday's last candle closes at the close the dashboard's tile shows, and the
+    marker names the closing value with its day. The index tiles show yesterday's change and
+    name the day; no watchlist row reads 0.00% for a share that moved.
+12. **An own portfolio tab:** "Futures and options" > "Add an F&O trade": pick a NIFTY option,
+    one lot bought: the card shows it open with a price in market hours, and the tab's value does
+    not change. Delete the entry if it was only a try.
+13. **Import:** an Excel file of your trades: the preview shows the rows and names the sheet;
+    confirm only if they are right. A real TradingView or Trendlyne export, if you have one: say
+    what the preview shows, and whether it asked which number is the day.
+14. **The tax view:** an ETF you sold offers "Equity ETF (taxed like shares)"; tagged, its sale
+    shows "Equity ETF, by your tag"; a gold ETF is not offered the tag. Risk opens on everything,
+    says since when the Upstox account counts, and for a tab that holds a share Upstox holds too
+    offers "This tab lists my Upstox shares too: count them once", off.
+15. **The journal:** a trade's sheet > "Add a picture": it shows in place; a fifth is refused
+    with "This trade has its 4 pictures. Remove one to add another." A contract you held to
+    expiry shows its "Settlement" part; after the next expiry day you carry a contract through,
+    the Day report has its "Held to expiry" line.
+16. **A report's PDF** with a strategy named in Gujarati: the name is in Gujarati letters, or in
+    Latin letters with the reason at the report's end.
+17. **A login by hand,** the next time you make one with another device left open: you stay
+    logged in to Upstox.
+
+### What is refused now that used to be accepted
+- **Any order, change or cancel while OpenAlgo cannot read the order mode:** refused with its
+  sentence; send it again.
+- **An automation alert while its exchange is closed,** an exit too: it went to the Sandbox
+  before.
+- **A BSE stock's future and a BSE option by their chart's name,** and a name such as
+  `NSE:RELIANCE12!`, when the strategy is saved; a new strategy under a name deleted today.
+- **A Live limit switched on with one of its numbers missing** (Settings > Risk).
+- **Under the kill switch or on a locked day, in Analyze mode:** buying back shares sold from
+  holdings; an exit of a position that may have been converted between Intraday and Delivery
+  until Upstox lists it (the refusal names what can be closed now).
+- **In your own tabs:** an F&O entry on MCX or currency; an option's settlement above half its
+  strike; an `.xls` file, a workbook with a password, a file of holdings with no day or price,
+  and a file whose dates cannot be told apart until you say which number is the day.
+- **A fifth picture on a trade,** and a typed settlement value more than three times off the
+  contract's level.
+- **A ticket brought back by the browser's Forward or Back:** it is closed, never drawn.
+
+### Still to check, or not covered
+- **Nothing in this release has run on your server,** and OpenAlgo 2.0.4.4 has not run there
+  either. Every send in its tests is a stand-in, and prices and order books were simulated.
+- **Only a live session can show:** Upstox's real refusal words in the new toasts; one toast
+  for a Live sell and a Live exit; F7's words in Live; the closing value on /trading against the
+  Upstox app; the guard's reading of Upstox's three lists (what Upstox shows after a conversion,
+  and whether its trade list is ever behind its order list), which is why the guard stays on
+  Analyze-mode orders.
+- **Only a real phone can show:** OpenAlgo's redrawn pages at 360 px in sunlight; the dashboard
+  row's sheet under a thumb; the Risk page's two sets of limits with Larger text.
+- **Automation's chart names:** no real TradingView alert has confirmed any of them yet, BSE's
+  codes least of all; send one from each new chart in the Sandbox first. An alert stamped up to 5
+  seconds ahead of the open is taken as inside it, and in the Sandbox it can fill at the last
+  session's price.
+- **The settlement value from 7 December is an estimate** from the price feed's half hour, and
+  the rule itself was read from reports of SEBI's circular, not from every word of it: check one
+  expiry against Upstox's contract note, the exercise charge too.
+- **Exit all and a contract Upstox leaves out** (older than this release): if Upstox's
+  positions list leaves out a contract that was carried from an earlier day and sold today, Exit
+  all could read today's sale as a short. v0.27.0 brings the cure. Until then, after an Exit all
+  in Live, look at your positions in the Upstox app.
+- **With Semi-Auto on** (older than this release), an Exit in Analyze mode waits for your
+  approval like any other order.
+- **Risk across accounts:** the report cannot know by itself whether an own tab is a second
+  account or your Upstox shares listed again; it adds them until you say so for that tab.
+- **TradingView's and Trendlyne's files** were matched from their documented columns; no real
+  download was at hand.
+- **Names in a PDF:** whether your server draws Gujarati letters or spells the name in Latin
+  letters is seen in the first report. A drawn name cannot be searched for in the PDF.
+- **Market alerts and the screener:** everything new there is off and has run only in tests. An
+  EMA can differ from a TradingView chart by a few hundredths of a percent; a future's or an
+  option's own alert is not stopped after a split.
+- **Holidays:** the Muhurat session of 29 October has no hours yet, so that day is closed all
+  day until a later release brings them; MCX has published no 2027 list, so MCX keeps its usual
+  hours on every day.
+- **The risk guard's known limits** are in `sudarshan/guard/README.md`, "What can still go
+  wrong": two exits that rest together (a stop and a target) can both fill; an exit from the
+  Upstox app and one from SUDARSHAN in the same second; a position in a product the app cannot
+  name closes only from the Upstox app.
+- **OpenAlgo's own new pages** (Agent, Connected devices, its strategy and tools pages) are
+  OpenAlgo's work, shown in SUDARSHAN's look. The phone review found them speaking to a
+  developer in places ("Check the backend logs"), a button under 48 dp on the Agent page, and
+  no "Try again" on Connected devices: for v0.27.0.
+- **Small things on the phone, for v0.27.0:** a failed read drops the page's title on
+  Automation, Risk and System; the menu says "Tradebook" where the page says "Trades", and
+  "Order Book" where the tab says "Orders"; an index tile's name is cut at 320 px.
+- **Not in this release:** Live automation; the guard on Live orders; bracket and trailing
+  orders, converting a position, phone scalping, push to the phone, the family's new screens
+  (they are for v0.27.0).
+
+### Decisions taken by default (say the word and they change)
+- **An exit alert in a closed market is told, never kept for the open.** Sent at the open it
+  would close a position hours after its alert with nobody asked.
+- **An empty Live limit holds nothing** and is never the Sandbox's number: the page says "Live:
+  not set yet" until you fill it in.
+- **"Before Live" informs and holds nothing back:** only what the server refuses is refused.
+- **F&O in your own tabs stays out of the tab's value, return and Risk,** as a class of its own.
+- **A share in an own tab is added to those at Upstox** in Risk; counting a tab's shares once is
+  your choice, tab by tab, off until you turn it on.
+- **Delivery shares do not hold a strategy's delete back:** they are named and stay.
+- **An ETF is never tagged for you:** nothing in its ISIN tells an equity ETF from a gold one.
+- **An unknown settlement value is asked for, never guessed** from a last price.
+- **Pictures:** 4 a trade, 100 MB in all.
+- **29 October 2027 is closed all day** until NSE announces the Muhurat hours.
+- **From OpenAlgo, off:** device sign-in and "Allow devices to trade" (two switches, two
+  decisions), the chart copy for devices, the update check, the Agent's clock.
+- **Standing:** Cancel all's switch stays off until your own Live check and your word.
+
+### Reviews
+- **The review of the OpenAlgo merge said: land.** It had found two faults first, both fixed
+  before: the morning auto-login's Upstox session would have been ended by your first sign-in of
+  the day, and automation called a function OpenAlgo had removed. Its small points are fixed too:
+  the auto-login writes its login record with its token, and the choices OpenAlgo had made for
+  you (the Agent's clock, the chart copy, "Allow devices to trade") are off. It checked the 189
+  files both sides changed, the order path, the migrations twice on a filled copy and that an old
+  settings file still starts.
+- **The review of the risk guard said: fix first,** for one thing on the way to an order: with
+  Upstox's order list unread, an order filled in several trades was read by its largest trade
+  alone, so a position sold as 60 and 40 read as 40 still held and a second sale of 40 could go
+  under the kill switch. Fixed, with both cases added to the guard's table, as are its small
+  points (the kill switch's time said honestly, a carried short named among what can go wrong,
+  the history's limit).
+- **The review of automation said: fix first,** for two gaps in Delete: an exit accepted but not
+  filled let a strategy go while its position was open, and Delivery shares that had become
+  holdings were left without a word. Both are fixed as written above, with its small points
+  (`NSE:RELIANCE12!`, "Before Live" and an unread order mode, a year the calendar has no hours
+  for, a name reused on the day of its delete).
+- **The review of the portfolio and the journal said: fix first,** for three things: a contract
+  that expired before the upgrade never got a result; a small Excel file could unfold to
+  hundreds of megabytes and stop the portfolio's service; and Risk counted a share once where a
+  tab is a second account. All are fixed, as are its small points (an option's settlement at
+  the index's level, a position from before the journal paired short, a guessed brokerage for an
+  exercise, a date read day first with no question, a removed picture left readable in the
+  file).
+- **The review of the server, alerts and the screener said: fix first,** for two: one holiday
+  typed by hand under the list's own name kept the other nine days of 2027 out, and the open
+  interest rank's first days could take a far month's figure for the nearest future's. Both are
+  fixed, with the previous day's name after a session the calendar does not list.
+- **The phone review of the whole release said: land.** It had the Portfolio page sliding
+  sideways on a small phone with Larger text fixed on the line, and two wordings since ("Once
+  Live" in front of what goes to Upstox, the strike grouped in the Journal); its other small
+  points are under Still to check, for v0.27.0.
+- **The upgrade from v0.25.1 was rehearsed offline,** on a copy, before the link went out.
+
 ## v0.25.1 (21 Dec 2026)
 
 v0.25.0 with one test changed, and nothing else: no screen, order path, switch or service works

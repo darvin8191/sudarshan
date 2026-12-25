@@ -7,6 +7,7 @@ day's order book rows) with the figures sudarshan.books.fills must work out from
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -14,11 +15,27 @@ import pytest
 from sudarshan.books import fills
 
 VECTORS = json.loads((Path(__file__).parent / "fill_vectors.json").read_text())["cases"]
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def now_of(case):
+    """The moment a vector is read at, in epoch seconds; None for one with no clock."""
+    if not case.get("now"):
+        return None
+    return datetime.strptime(case["now"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=IST).timestamp()
+
+
+def stamp(at):
+    """An epoch moment as Upstox writes a time."""
+    return datetime.fromtimestamp(at, IST).strftime("%Y-%m-%d %H:%M:%S")
 
 
 @pytest.mark.parametrize("case", VECTORS, ids=[case["name"] for case in VECTORS])
 def test_golden_vectors(case):
-    assert fills.held_by_product(case["positions"], case["orders"], case["token"]) == case["held"]
+    held = fills.held_by_product(case["positions"], case["orders"], case["token"], now_of(case))
+    assert held == case["held"]
+    overdue = fills.row_overdue(case["positions"], case["orders"], case["token"], now_of(case))
+    assert overdue is (case.get("row") == "overdue")
 
 
 @pytest.mark.parametrize("case", VECTORS, ids=[case["name"] for case in VECTORS])
@@ -26,7 +43,10 @@ def test_held_for_and_held_each_agree_with_the_vectors(case):
     held = case["held"]
     for product in ("I", "D"):
         expected = None if held is None else held.get(product, 0)
-        assert fills.held_for(case["positions"], case["orders"], case["token"], product) == expected
+        found = fills.held_for(
+            case["positions"], case["orders"], case["token"], product, now_of(case)
+        )
+        assert found == expected
     each = fills.held_each(case["positions"], case["orders"])
     expected_each = [
         None if held is None else held.get(row["product"]) for row in case["positions"]
@@ -38,7 +58,7 @@ ORDER_FIELDS = {
     "order_id", "exchange_order_id", "instrument_token", "exchange", "tradingsymbol", "product",
     "transaction_type", "order_type", "status", "status_message", "quantity", "filled_quantity",
     "pending_quantity", "price", "trigger_price", "average_price", "validity", "is_amo",
-    "order_timestamp",
+    "order_timestamp", "exchange_timestamp",
 }  # fmt: skip
 
 
@@ -152,7 +172,9 @@ def test_an_order_listed_twice_is_one_order(reverse):
     orders = twice[::-1] if reverse else twice
     assert fills.held_by_product([behind], orders, "T") == {"I": 65}
     assert fills.held_each([behind], orders) == [65]
-    assert fills.unlisted_nets([], orders) == [("NFO", "X", "T", "I", 65)]
+    at = 1_800_000_000.0
+    lately = [{**order, "exchange_timestamp": stamp(at)} for order in orders]
+    assert fills.unlisted_nets([], lately, at + 5) == [("NFO", "X", "T", "I", 65)]
     # a second order of the same size is another order
     other = {**buy, "filled_quantity": 65, "order_id": "8"}
     assert fills.held_by_product([behind], [*orders, other], "T") == {"I": 130}
@@ -164,3 +186,53 @@ def test_orders_with_no_id_are_each_their_own():
     assert fills.each_once([buy, dict(buy), {**buy, "order_id": ""}, None]) == [
         buy, buy, {**buy, "order_id": ""}, None,
     ]  # fmt: skip
+
+
+# -- v0.27.0: a row that is missing, not late (the vectors the phone's rule reads too) ------------
+
+OVERDUE = json.loads((Path(__file__).parent / "vectors" / "row_overdue.json").read_text())
+
+
+def _overdue_rows(case, now):
+    """One shared case as Upstox's raw rows: a positions row when it is listed, and an order a
+    fill, filled so many seconds before ``now``."""
+    positions = [_row(quantity=0)] if case["listed"] else []
+    orders = [
+        _order(
+            order_id=str(number),
+            exchange=case["exchange"],
+            status="complete" if filled is None else "",
+            filled_quantity=filled,
+            exchange_timestamp=None if ago is None else stamp(now - ago),
+        )
+        for number, (filled, ago) in enumerate(case["fills"])
+    ]
+    return positions, orders
+
+
+@pytest.mark.parametrize("case", OVERDUE["cases"], ids=[c["name"] for c in OVERDUE["cases"]])
+def test_a_missing_row_follows_the_vectors_the_phone_reads(case):
+    now = 1_800_000_000.0
+    positions, orders = _overdue_rows(case, now)
+    assert fills.row_overdue(positions, orders, "T", now) is case["overdue"]
+    if case["overdue"]:
+        assert fills.held_by_product(positions, orders, "T", now) is None
+        assert [held for *_names, held in fills.unlisted_nets(positions, orders, now)] == [None]
+    # with no clock a fill and no row are never read as a position, except a share's
+    filled = any(quantity for quantity, _ago in case["fills"])
+    cash = case["exchange"] in fills.CASH_EXCHANGES
+    assert fills.row_overdue(positions, orders, "T", None) is (
+        filled and not case["listed"] and not cash
+    )
+
+
+def test_the_vectors_name_the_time_the_code_waits_and_both_answers():
+    assert OVERDUE["shows_within_s"] == fills.SHOWS_WITHIN_S
+    assert {case["overdue"] for case in OVERDUE["cases"]} == {True, False}
+    assert {case["exchange"] for case in OVERDUE["cases"]} >= {"NFO", "NSE", "BSE"}
+
+
+def test_the_guard_s_witness_and_the_books_wait_the_same_time():
+    from sudarshan.guard import witness
+
+    assert witness.SHOWS_WITHIN_S is fills.SHOWS_WITHIN_S and witness._age is fills.age

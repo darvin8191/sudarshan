@@ -12,10 +12,14 @@ nothing: it shapes what the store holds for ``core/risk.py`` and says in words w
   one; a day of a delivery trade, a day before a bonus or a split has reached the account and a
   day past the last read of the trades have no value of their own. Without the year's trades read
   in full there is no return, and the sentence says how to read them.
-* **The same share in an own tab** (by ISIN, an old one included) is counted once: on the side
-  that holds more units of it now, the own tab's on a tie. Only what lies in an account of the
-  member whose Upstox account it is can be the same units; another member's demat is another
-  holding, and is counted too. One side is chosen for the whole report, its past days included.
+* **The same share in an own tab** (by ISIN, an old one included) is **added** to the account's:
+  an own tab is another account (a second demat, a share certificate), and nobody can enter the
+  Upstox account's own units in one. The report names each tab that holds such a share, and the
+  owner may say of a tab that it lists his Upstox shares too (the setting ``upstox_same_tabs``,
+  off for every tab until he turns it on). Only then is a share of that tab counted once: on
+  the side that holds more units of it now, the own tab's on a tie, one side for the whole
+  report, its past days included. Only what lies in an account of the member whose Upstox
+  account it is can be the same units; another member's demat is always another holding.
 """
 
 from __future__ import annotations
@@ -172,30 +176,35 @@ class Once(NamedTuple):
     tabs: dict[int, frozenset[Pair]]
     #: ISINs of the Upstox account.
     isins: frozenset[str]
-    #: The shares held on both sides now, by name.
-    names: list[str]
+    #: The shares held on both sides now, by name, for each own tab that holds one (those of
+    #: ``same`` and the others alike): what the report names and offers the choice on.
+    shared: dict[int, list[str]]
 
 
-def once(tx: Tx, book: Book, lives: Mapping[int, Any], isins: Iterable[str]) -> Once:
-    """Which side counts for each share both sides list, now or on a day of the records
-    (``isins``: every one the account's records and trades name)."""
+def once(tx: Tx, book: Book, lives: Mapping[int, Any], isins: Iterable[str],
+         same: Collection[int] = ()) -> Once:  # fmt: skip
+    """Which side counts for each share the account and a tab of ``same`` both list, now or on a
+    day of the records (``isins``: every one the account's records and trades name). A tab that
+    is not in ``same`` is another account: nothing of it is left out, and its shares are added."""
     owned = own_assets(tx)
     theirs = {isin: owned[isin]["id"] for isin in {*isins, *book.asset_of} if isin in owned}
     accounts = {a["id"] for a in tx.rows("account") if a["member_id"] == book.member_id}
     at_upstox = {row["asset"]["id"]: row["lines"][0]["qty_u"] for row in book.rows}
     pairs: dict[int, dict[int, set[Pair]]] = {}
     units: dict[int, int] = {}
-    names: dict[int, str] = {}
+    shared: dict[int, list[str]] = {}
     for tab_id, live in lives.items():
         for asset_id in set(theirs.values()):
             mine = _lines_of(live.ledger, asset_id, accounts)
             if not mine:
                 continue
+            held = sum(live.ledger.positions[pair].qty_u for pair in mine)
+            if held and at_upstox.get(asset_id):
+                shared.setdefault(tab_id, []).append(live.assets[asset_id]["name"])
+            if tab_id not in same:
+                continue
             pairs.setdefault(asset_id, {})[tab_id] = mine
-            units[asset_id] = units.get(asset_id, 0) + sum(
-                live.ledger.positions[pair].qty_u for pair in mine
-            )
-            names[asset_id] = live.assets[asset_id]["name"]
+            units[asset_id] = units.get(asset_id, 0) + held
     left_tabs: dict[int, set[Pair]] = {}
     left_isins: set[str] = set()
     for asset_id, by_tab in pairs.items():
@@ -204,11 +213,10 @@ def once(tx: Tx, book: Book, lives: Mapping[int, Any], isins: Iterable[str]) -> 
                 left_tabs.setdefault(tab_id, set()).update(mine)
         else:
             left_isins |= {isin for isin, one in theirs.items() if one == asset_id}
-    both = [name for one, name in names.items() if units[one] and at_upstox.get(one)]
     return Once(
         {tab_id: frozenset(found) for tab_id, found in left_tabs.items()},
         frozenset(left_isins),
-        sorted(both),
+        {tab_id: sorted(found) for tab_id, found in shared.items()},
     )
 
 
