@@ -32,6 +32,7 @@ import {
   SEND_BY_MS,
   sendBuy,
 } from './orders'
+import { EXIT_WAITS_FOR_YOU } from './words'
 
 vi.mock('@/api/trading', async (original) => ({
   ...(await original<typeof import('@/api/trading')>()),
@@ -466,6 +467,34 @@ describe('an exit of half', () => {
     void exitHalf(position({ quantity: -130 }), 65, false, refresh, 'k')
     await tick()
     expect(closeLeg.mock.calls[0][0]).toMatchObject({ action: 'BUY', quantity: 65 })
+  })
+
+  it('that Semi-Auto refused says the server’s words and holds nothing', async () => {
+    const words =
+      'Semi-Auto is on: this exit would only wait for your approval in the Action Center, so it was not sent. Use Exit to close the whole position now, or switch to Auto, then press again.'
+    closeLeg.mockRejectedValueOnce(
+      answered(403, { status: 'error', message: words, nothing_sent: true })
+    )
+    void exitHalf(position({ quantity: 130 }), 65, false, refresh, 'k')
+    await tick()
+    expect(said()).toEqual([words])
+    expect(exitMark(sentMarksNow(), false, idOf(position()))).toBeUndefined()
+    expect(isHalf(false, idOf(position()))).toBe(false)
+  })
+
+  it('that the app queued for approval is said as waiting, never as sent, and holds nothing', async () => {
+    closeLeg.mockResolvedValue({
+      status: 'success',
+      mode: 'semi_auto',
+      pending_order_id: 7,
+    } as never)
+    const outcome = exitHalf(position({ quantity: 130 }), 65, false, refresh, 'k')
+    await tick()
+    expect(await outcome).toBe('refused')
+    expect(said()).toEqual([EXIT_WAITS_FOR_YOU])
+    expect(showToast.success).not.toHaveBeenCalled()
+    expect(exitMark(sentMarksNow(), false, idOf(position()))).toBeUndefined()
+    expect(isHalf(false, idOf(position()))).toBe(false)
   })
 
   it('of one lot, or of a lot size not known, is nothing', async () => {
