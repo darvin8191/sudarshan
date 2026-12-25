@@ -209,6 +209,131 @@ def test_a_day_the_owner_took_out_stays_out(calendar):
     assert [action for action, _day, _name in steps].count("there") == 9
 
 
+# ---- whether the list has come: every state of the calendar, both ways, twice -------------------
+#: Three of the list's days under the owner's own words, for the cases below.
+_FEW = (date(2027, 3, 10), date(2027, 4, 14), date(2027, 6, 16))
+
+
+def _typed_one_in_the_lists_words(mc):
+    _enter(mc, REPUBLIC_DAY, "Republic Day")
+
+
+def _typed_a_few(mc):
+    for day in _FEW:
+        _enter(mc, day, f"closed, my note {day.day}")
+
+
+def _typed_all_ten_in_the_lists_words(mc):
+    for day, name in nse_holidays.LISTS[2027]:
+        _enter(mc, date.fromisoformat(day), name)
+
+
+def _came(mc):
+    assert nse_holidays.add(mc, 2027) is not None
+
+
+def _came_then_removed(*days):
+    def before(mc):
+        _came(mc)
+        for day in days or DAYS:
+            _take_out(mc, day)
+
+    return before
+
+
+#: (the calendar before, the 2027 days held after). The README's table, row by row.
+STATES = {
+    "none of its days": (lambda mc: None, DAYS),
+    "one typed by the owner in the list's own words": (_typed_one_in_the_lists_words, DAYS),
+    "a few typed by the owner in his words": (_typed_a_few, DAYS),
+    "all ten typed by the owner in the list's own words": (_typed_all_ten_in_the_lists_words, DAYS),
+    "all of them, the list came": (_came, DAYS),
+    "some removed after it came": (
+        _came_then_removed(REPUBLIC_DAY, date(2027, 6, 16)),
+        [day for day in DAYS if day not in (REPUBLIC_DAY, date(2027, 6, 16))],
+    ),
+    "all removed after it came": (_came_then_removed(), []),
+}
+
+
+@pytest.mark.parametrize("way", ["start", "migration"])
+@pytest.mark.parametrize("state", STATES)
+def test_the_list_arrives_whole_whatever_the_calendar_holds(calendar, tmp_path, state, way):
+    """Review 1: one day typed under the list's own name stopped the other nine, and ten days
+    taken out came back at the next start."""
+    before, days_after = STATES[state]
+    before(calendar)
+    typed = _stored(calendar, 2027)
+    for _twice in (1, 2):
+        if way == "start":
+            calendar.init_db()
+        else:
+            _script(tmp_path / "openalgo.db")
+        now = _stored(calendar, 2027)
+        assert [row[1] for row in now] == days_after, "each day once, none missing, none back"
+        assert [row for row in typed if row in now] == [r for r in typed if r[1] in days_after]
+    assert nse_holidays.came(calendar, 2027)
+    for day in DAYS:  # what a reader of the calendar sees
+        assert calendar.is_market_holiday(day, "NSE") is (day in days_after)
+
+
+def test_the_mark_is_seen_by_nothing_that_reads_the_calendar(calendar):
+    nse_holidays.add(calendar, 2027)
+    rows = calendar.HolidayExchange
+    (kept,) = rows.query.filter(rows.holiday_id == nse_holidays.MARK_ID).all()
+    assert (kept.exchange_code, kept.is_open) == ("LIST2027", False)
+    assert calendar.Holiday.query.filter_by(id=nse_holidays.MARK_ID).first() is None
+    assert len(calendar.get_holidays_by_year(2027)) == 10
+    assert calendar.plan_2026_calendar_correction() == []
+    nse_holidays.add(calendar, 2027)
+    assert rows.query.filter(rows.holiday_id == nse_holidays.MARK_ID).count() == 1
+
+
+def test_status_changes_nothing_and_writes_no_mark(calendar, tmp_path):
+    assert "Would add 10 holiday(s)." in _script(tmp_path / "openalgo.db", "--status")
+    assert _stored(calendar, 2027) == [] and not nse_holidays.came(calendar, 2027)
+
+
+def test_two_starters_at_the_same_moment_write_each_day_once(calendar):
+    """Review 3: the migration and a starting app both found the days missing and both wrote
+    them. Each starter is held at its first insert until the other has got as far as it can."""
+    import threading
+
+    real, meet = calendar._add_holiday, threading.Barrier(2)
+    waited = threading.local()
+
+    def held_at_the_first(info, year):
+        if not getattr(waited, "done", False):
+            waited.done = True
+            try:
+                meet.wait(timeout=3)  # the old code: both arrive here, each with ten to add
+            except threading.BrokenBarrierError:
+                pass  # the other is waiting for the write lock, as it must
+        real(info, year)
+
+    calendar._add_holiday = held_at_the_first
+    plans = []
+
+    def starter():
+        try:
+            plans.append(nse_holidays.add(calendar, 2027))
+        finally:
+            calendar.db_session.remove()
+
+    try:
+        threads = [threading.Thread(target=starter) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=60)
+    finally:
+        calendar._add_holiday = real
+    assert all(found is not None for found in plans) and len(plans) == 2
+    assert [row[1] for row in _stored(calendar, 2027)] == DAYS, "no day twice"
+    counts = sorted([action for action, _d, _n in found].count("add") for found in plans)
+    assert counts == [0, 10], "one added them all, the other found them there"
+
+
 # ---- the seed and a failure --------------------------------------------------------------------
 def test_an_empty_calendar_is_left_to_openalgos_seed(calendar):
     """One row in the table would stop the seed, and 2025 and 2026 would never come."""

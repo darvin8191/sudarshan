@@ -132,6 +132,32 @@ def test_on_a_monday_it_is_fridays_and_after_a_holiday_the_day_before_it():
         "Today's level: ₹100.00, Fri 11 Dec's high")  # fmt: skip
 
 
+def test_a_session_the_calendar_does_not_list_is_named_by_its_own_day():
+    """A special Saturday missing from the day files: the calendar says Friday, the history's
+    last day candle is Saturday's. The level is Saturday's, and so are the words."""
+    monday, saturday, friday = date(2026, 12, 14), date(2026, 12, 12), date(2026, 12, 11)
+    one = alert(HIGH, "prev_day", set_at=at(9, 0, day=monday))
+    day = Day(one, day=monday, previous=friday)
+    rows = [day_row(friday, 95, 100, 90), day_row(saturday, 96, 104, 93)]
+    day.give(KEY, 0, read(rows, minutes=0, count=1, today=monday, previous=friday))
+    day.close = 96
+    assert trade(day, 100.05, at(9, 15, day=monday)) == [], "Friday's high is not the level"
+    (out,) = trade(day, 104.05, at(9, 16, day=monday))
+    assert words.describe(one, out.fire, monday) == (
+        "TATAMOTORS broke Sat 12 Dec's high ₹104.00", "now ₹104.05")  # fmt: skip
+    assert day.book.today_words(one, day.market(at(9, 17, day=monday)), monday) == (
+        "Today's level: ₹104.00, Sat 12 Dec's high")  # fmt: skip
+    # the day after such a session that is the calendar day before: "yesterday's"
+    sunday = date(2026, 12, 13)
+    two = alert({"what": "low"}, "prev_day", set_at=at(9, 0, day=sunday))
+    special = Day(two, day=sunday, previous=friday)
+    special.give(KEY, 0, read(rows, minutes=0, count=1, today=sunday, previous=friday))
+    special.close = 96
+    (out,) = trade(special, 92.95, at(9, 15, day=sunday))
+    assert words.describe(two, out.fire, sunday)[0] == (
+        "TATAMOTORS opened below yesterday's low ₹93.00")  # fmt: skip
+
+
 def test_an_older_day_candle_is_never_taken_for_the_previous_days():
     rows = [day_row(date(2026, 12, n), 95, 100, 90) for n in (2, 3, 4)]  # Monday's is not in yet
     with pytest.raises(ValueError, match="not in the history yet"):

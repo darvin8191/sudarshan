@@ -27,7 +27,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 75  # the service tests alone take about 20 minutes since watchlists v2
+    timeout-minutes: 110  # v0.25.x took 36 to 45; v0.26.0's tests about 12 (frontend) and 40 (services)
     steps:
       - uses: actions/checkout@v6
         with:
