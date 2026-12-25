@@ -414,3 +414,121 @@ def test_the_engine_and_the_signal_path_mark_their_exits():
     entries = inspect.getsource(engine)
     assert entries.count("dispatch_order(") == 2  # one entry, one exit
     assert "closes=exiting" in inspect.getsource(signals)
+
+
+# -- Semi-Auto: an order queued for approval is not an exit (the review of v0.27.0) ----------------
+def _queued():
+    return True, {"status": "success", "message": "Order queued for approval in Action Center",
+                  "mode": "semi_auto", "pending_order_id": 7}, 200  # fmt: skip
+
+
+def test_a_close_queued_for_approval_notes_no_hold(monkeypatch):
+    """A close sent by api key in Semi-Auto is kept in the Action Center: success, no order.
+    That read as "may have gone", and every exit of the position, from any surface, was refused
+    until the order book had settled a close that was never there."""
+    answer = surface_exits.exit_once("live", *POSITION, _queued, lambda: {}, side="SELL")
+    assert answer == _queued() and surface_exits.queued(answer)
+    assert exit_guard.EXITS.placed_lately("live") == set() and len(exit_guard.EXITS) == 0
+    ok, _body, _status = surface_exits.exit_once("live", *POSITION, _ok, lambda: {}, side="SELL")
+    assert ok, "the next exit goes"
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        (True, {"status": "success", "mode": "semi_auto", "orderid": "1"}, 200),
+        (True, {"status": "success", "mode": "semi_auto", "results": [{"orderid": "1"}]}, 200),
+        (True, {"status": "success", "mode": "analyze"}, 200),
+        (True, {"status": "success"}, 200),
+        (False, {"status": "error", "mode": "semi_auto"}, 502),
+    ],
+)
+def test_only_an_answer_that_names_no_order_and_says_it_waits_counts_as_queued(answer):
+    """Control: anything else that may have reached the broker still notes the hold."""
+    assert not surface_exits.queued(answer)
+    surface_exits.exit_once("live", *POSITION, lambda: answer, lambda: {}, side="SELL")
+    assert exit_guard.EXITS.placed_lately("live") == {POSITION}
+
+
+@pytest.fixture
+def half(scalping, monkeypatch):
+    """The scalping terminal's close_leg route, as Quick order's Exit half and the terminal's
+    own Close call it; the order mode is the test's to set."""
+    from flask import Flask
+
+    import services.order_router_service as router
+    import utils.session as session_utils
+    from database.latency_db import init_latency_db
+    from database.order_mode import OrderMode
+
+    init_latency_db()
+    monkeypatch.setattr(session_utils, "is_session_valid", lambda: True)
+    monkeypatch.setattr(scalping, "get_api_key_for_tradingview", lambda user: "key")
+    mode = {"now": OrderMode.SEMI_AUTO}
+    monkeypatch.setattr(router, "order_mode_for_api_key", lambda key: mode["now"])
+    # The route places by api key alone; the books are not this test's subject.
+    monkeypatch.setattr(surface_exits, "_session", lambda *a: ("tok", "upstox"))
+    monkeypatch.setattr(surface_exits, "upstox_book", lambda *a: surface_exits.Book(sized=False))
+    app = Flask(__name__)
+    app.secret_key = "test"
+    app.register_blueprint(scalping.scalping_bp)
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["user"] = "owner"
+        sess["broker"] = "upstox"
+
+    def close(**more):
+        body = {"symbol": X, "exchange": "NFO", "action": "SELL", "product": "MIS",
+                "quantity": 65, **more}  # fmt: skip
+        reply = client.post("/scalping/api/close_leg", json=body)
+        return reply.status_code, reply.get_json()
+
+    close.mode, close.modes = mode, OrderMode
+    return close
+
+
+def test_the_apps_exit_half_in_semi_auto_is_refused_in_words_before_anything_is_sent(
+    scalping, half, monkeypatch
+):
+    """Quick order's Exit half names the mode it was decided in; in Live with Semi-Auto on it
+    is refused with a sentence. Nothing is queued, read, claimed or held."""
+    from sudarshan.books import approval
+
+    reads = []
+    monkeypatch.setattr(surface_exits, "book_reader", lambda *a: reads.append(a))
+    status, body = half(expected_mode="live")
+    assert status == 403 and body["message"] == approval.EXIT_NOT_AT_ONCE_SAID[approval.SEMI_AUTO]
+    assert body["message"].startswith("Semi-Auto is on: ") and body["nothing_sent"] is True
+    assert scalping.sent == [] and reads == []
+    assert exit_guard.EXITS.placed_lately("live") == set() and len(exit_guard.EXITS) == 0
+
+
+def test_the_apps_exit_half_is_refused_when_the_order_mode_cannot_be_read(scalping, half):
+    from sudarshan.books import approval
+
+    half.mode["now"] = half.modes.UNKNOWN
+    status, body = half(expected_mode="live")
+    assert status == 403 and body["message"] == approval.EXIT_NOT_AT_ONCE_SAID[approval.UNREAD]
+    assert scalping.sent == []
+
+
+def test_the_apps_exit_half_in_auto_goes_as_before(scalping, half):
+    """Control."""
+    half.mode["now"] = half.modes.AUTO
+    status, body = half(expected_mode="live")
+    assert status == 200 and body["orderid"] and scalping.sent == [(X, "SELL", 65)]
+
+
+def test_the_terminals_own_close_in_semi_auto_is_left_to_upstream(scalping, half):
+    """Control: a close without the app's mode word (the scalping terminal's own) is not refused
+    here; upstream's door queues it, and since this fix its queued answer holds nothing."""
+    status, _body = half()
+    assert status == 200 and scalping.sent == [(X, "SELL", 65)]
+
+
+def test_the_apps_exit_half_in_the_sandbox_is_not_refused_here(scalping, half, monkeypatch):
+    """Control: only a Live half is refused; the sandbox is left alone."""
+    monkeypatch.setattr(scalping, "_current_mode", lambda: "analyze")
+    monkeypatch.setattr("sudarshan.books.expected_mode.refusal", lambda analyze: None)
+    status, _body = half(expected_mode="analyze")
+    assert status == 200
