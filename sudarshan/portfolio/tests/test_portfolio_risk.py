@@ -140,6 +140,7 @@ def test_the_default_limits_are_the_owners_decision():
         "max_sector_pct": "35.0000",
         "monthly_expenses_paise": None,
         "months_target": 6,
+        "upstox_same_tabs": [],  # an own tab is another account until the owner says otherwise
     }
     assert set(risk.DEFAULTS) == set(kinds.SETTING_KEYS)
     case = FILE["concentration"][0]

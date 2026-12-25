@@ -289,6 +289,9 @@ SETTING_KEYS = (
     "max_sector_pct",
     "monthly_expenses_paise",
     "months_target",
+    # The own tabs that list the Upstox account's shares too, by id (v0.26.0 review): only
+    # their shares are counted once with the account's. None until the owner names one.
+    "upstox_same_tabs",
 )
 #: The phase's three switches, each off in code; a release turns one on through
 #: ops/deploy/openalgo-env.conf (amendment P2). Off, every op it covers answers "not ready" and the

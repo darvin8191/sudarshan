@@ -298,6 +298,7 @@ export const SETTING_KEYS = [
   'max_sector_pct',
   'monthly_expenses_paise',
   'months_target',
+  'upstox_same_tabs',
 ] as const
 export type SettingKey = (typeof SETTING_KEYS)[number]
 /** The phase's switches, each off on the server until a release turns it on. */
@@ -2799,13 +2800,33 @@ export interface RiskLive {
 
 /** The Upstox account's part of a risk report: its shares, from its closing records (v0.26.0).
  * One that an own tab lists too is counted once where the two are added up. */
+/**
+ * An own tab that holds a share the Upstox account holds too (v0.26.0 review). The two are
+ * added, the tab being another account, until the owner says the tab lists his Upstox shares
+ * too; then each such share is counted once, with the larger of the two quantities.
+ */
+export interface RiskShared {
+  tab_id: number
+  /** The shares both hold now, by name. */
+  names: string[]
+  /** The owner said this tab lists his Upstox shares too. */
+  once: boolean
+  /** Which shares, and which way they are counted, in one sentence. */
+  words: string
+}
+
 export interface RiskUpstox {
   /** The first day it counts in the figures on daily values; null while it does not. */
   from_day: Day | null
   /** The closing record its quantities are from; null while there is none. */
   as_of_day: Day | null
-  /** Since when it counts, what is left out and why, and which shares are counted once. */
+  /** Since when it counts, what is left out and why. */
   words: string[]
+  /** The own tabs to choose on, in the tabs' order; none in the Upstox tab's own report. */
+  shared: RiskShared[]
+  /** The setting `upstox_same_tabs` as it stands, and the version to save it from. */
+  same_tabs: number[]
+  settings_version: number
 }
 
 export interface RiskReport {
@@ -2961,6 +2982,8 @@ export interface OwnerSettings {
   max_sector_pct: Pct
   monthly_expenses_paise: Paise | null
   months_target: number
+  /** The own tabs that list the Upstox account's shares too; none until the owner names one. */
+  upstox_same_tabs: number[]
   version: number
 }
 

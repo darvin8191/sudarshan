@@ -10,7 +10,8 @@ This module translates and never decides: the rows of the store become the argum
 ``core/risk.py``, and what it answers is what is sent. The series figures rest on closing values
 (the same daily series the Performance view draws, and the Upstox account's closing records); the
 concentration bars, the overlap and the emergency fund on what each holding is worth now. A share
-in an own tab and at Upstox is counted once where the two are added up (``upstox_risk.once``).
+in an own tab and at Upstox is added, the tab being another account, unless the owner said that
+tab lists his Upstox shares too (the setting ``upstox_same_tabs``; ``upstox_risk.once``).
 """
 
 from __future__ import annotations
@@ -37,6 +38,8 @@ log = logging.getLogger(__name__)
 #: What a setting may be, in the owner's words when it is not.
 RATE_MAX_BP = 5000
 MONTHS_MAX = 120
+MAX_TABS = 50
+MAX_ID = 2**53
 SAYS = {
     "unknown": "That is not a setting of this page. Reload the page.",
     "risk_free_bp": "The risk-free rate must be between 0% and 50% a year.",
@@ -44,6 +47,7 @@ SAYS = {
     "max_sector_pct": "The limit for one sector must be above 0% and at most 100%.",
     "monthly_expenses_paise": "Monthly expenses must be an amount above zero, or left empty.",
     "months_target": "The emergency fund target must be between 1 and 120 months.",
+    "upstox_same_tabs": "That choice could not be kept. Reload the page and choose again.",
     "empty": "Nothing was changed. Change a setting, then save.",
 }
 
@@ -83,6 +87,14 @@ def checked(values: Any) -> dict[str, Any]:
             ok = _int(value, 1, MONTHS_MAX)
         elif name == "monthly_expenses_paise":
             ok = value is None or _int(value, 1, MAX_PAISE)
+        elif name == "upstox_same_tabs":
+            ok = (
+                value.__class__ is list
+                and len(value) <= MAX_TABS
+                and all(_int(one, 1, MAX_ID) for one in value)
+                and len(set(value)) == len(value)
+            )
+            value = sorted(value) if ok else value
         else:
             value = _limit(value)
             ok = value is not None
@@ -93,9 +105,9 @@ def checked(values: Any) -> dict[str, Any]:
 
 
 def settings_of(tx: Tx) -> dict[str, Any]:
-    """``OwnerSettings`` (types.ts): each setting or its default, and one version for the five
+    """``OwnerSettings`` (types.ts): each setting or its default, and one version for them all
     (the sum of the rows' own, so that any change to any of them moves it on)."""
-    out: dict[str, Any] = dict(risk.DEFAULTS)
+    out: dict[str, Any] = {**risk.DEFAULTS, "upstox_same_tabs": []}
     version = 0
     for name in SETTING_KEYS:
         row = tx.setting_get(name)
@@ -218,9 +230,11 @@ def report(
     settings = settings_of(tx)
     lives = {tab["id"]: views._live(tx, tab, Filters(), today, now) for tab in tabs}
     records = _records(views, tx, book, today)
-    # Where the tabs and the account are added up, no share is counted twice.
-    once = upstox_risk.once(tx, book, lives, records.isins())
-    left = once if tab_id is None else upstox_risk.Once({}, frozenset(), [])
+    # An own tab is another account, and its shares are added to the account's. Only in a tab
+    # the owner said lists his Upstox shares too is a share counted once (rv-money 3).
+    same = set(settings["upstox_same_tabs"]) & set(lives)
+    once = upstox_risk.once(tx, book, lives, records.isins(), same)
+    left = once if tab_id is None else upstox_risk.Once({}, frozenset(), {})
     asked = [tab for tab in tabs if tab_id is None or tab["id"] == tab_id]
     with_upstox = tab_id is None or tab_id == book.tab_id
 
@@ -274,7 +288,11 @@ def report(
         # What softens the figures, said beside them (review M4, L1).
         "words": [words.risk_typed(len(typed))] if typed else [],
         # The Upstox account's part, and what it rests on; none in one own tab's report.
-        "upstox": _upstox(book, theirs, left.names) if with_upstox else None,
+        "upstox": (
+            _upstox(book, theirs, _shared(tabs, once, same) if tab_id is None else [], settings)
+            if with_upstox
+            else None
+        ),
         "risk": figures,
         # The inputs of ``concentration`` above, read in the same transaction: the phone prices
         # the rows from ticks newer than ``read_at`` and applies the same rule (risk.json).
@@ -287,20 +305,37 @@ def report(
     }
 
 
-def _upstox(book: upstox_risk.Book, theirs: upstox_risk.Series, both: list[str]) -> dict[str, Any]:
+def _shared(tabs: Iterable[Mapping[str, Any]], once: upstox_risk.Once,
+            same: Collection[int]) -> list[dict[str, Any]]:  # fmt: skip
+    """``RiskShared`` (types.ts) of each own tab that holds a share the account holds too, in
+    the tabs' order: which shares, whether the owner said they are the same, and the sentence."""
+    return [
+        {
+            "tab_id": tab["id"],
+            "names": once.shared[tab["id"]],
+            "once": tab["id"] in same,
+            "words": words.risk_both(once.shared[tab["id"]], tab["name"], tab["id"] in same),
+        }
+        for tab in tabs
+        if tab["id"] in once.shared
+    ]
+
+
+def _upstox(book: upstox_risk.Book, theirs: upstox_risk.Series, shared: list[dict[str, Any]],
+            settings: Mapping[str, Any]) -> dict[str, Any]:  # fmt: skip
     """``RiskUpstox`` (types.ts): from which day the account counts and what is said of it."""
+    choice = {"shared": shared, "same_tabs": settings["upstox_same_tabs"],
+              "settings_version": settings["version"]}  # fmt: skip
     if book.as_of_day is None:
-        return {"from_day": None, "as_of_day": None, "words": [words.RISK_UPSTOX_NONE]}
+        return {"from_day": None, "as_of_day": None, "words": [words.RISK_UPSTOX_NONE], **choice}
     said = [words.risk_upstox(book.as_of_day)]
     if theirs.from_day is not None:
         said.append(words.risk_upstox_from(theirs.from_day))
     elif theirs.why is not None:
         said.append(theirs.why)
-    if both:
-        said.append(words.risk_once(both))
     if book.unpriced:
         said.append(words.risk_upstox_unpriced(book.unpriced))
-    return {"from_day": theirs.from_day, "as_of_day": book.as_of_day, "words": said}
+    return {"from_day": theirs.from_day, "as_of_day": book.as_of_day, "words": said, **choice}
 
 
 async def _listings(ctx, keys: list[str]) -> Mapping[str, Any]:

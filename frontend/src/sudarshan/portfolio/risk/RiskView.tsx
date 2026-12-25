@@ -4,11 +4,13 @@
 // plain line on what it means, and where the service gives no figure its sentence stands in the
 // figure's place, never a zero. The concentration bars move with ticks (`Concentration.tsx`,
 // lane G). The emergency fund is worked out by the service on the values at the moment the view
-// was read, and says when. What the Upstox shares rest on, from which day they count and which
-// are counted once is the service's to say (`RiskReport.upstox`, v0.26.0). Owner's page only.
+// was read, and says when. What the Upstox shares rest on and from which day they count is the
+// service's to say (`RiskReport.upstox`, v0.26.0). A share an own tab and the Upstox account both
+// hold is added, the tab being another account; the page names them tab by tab, says which way
+// they are counted, and offers the owner's choice for each tab (`SameShares`). Owner's page only.
 import { useQuery } from '@tanstack/react-query'
 import { RefreshCw, Settings2 } from 'lucide-react'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { formatAmount, formatPercent } from '@/sudarshan/dashboard/format'
 import { useMarketOpen } from '@/sudarshan/dashboard/hooks'
@@ -19,11 +21,13 @@ import {
   MarketCalendarSource,
   useIstDay,
 } from '@/sudarshan/dashboard/MarketCalendar'
-import { getRisk, PortfolioError, problemOf } from '../api'
+import { getRisk, PortfolioError, problemOf, saveSettings } from '../api'
 import { pctNumber } from '../Signed'
+import { ProblemLine } from '../sheets/TabFields'
+import { useSend } from '../sheets/useSend'
 import { PORTFOLIO_KEY } from '../tab/ActivityTab'
 import { dayText } from '../tab/format'
-import type { RiskDrawdown, RiskReport, RiskStat, TabInfo } from '../types'
+import type { RiskDrawdown, RiskReport, RiskStat, RiskUpstox, TabInfo } from '../types'
 import { Concentration, readWords } from './Concentration'
 import { SettingsSheet } from './SettingsSheet'
 
@@ -32,6 +36,8 @@ export const RISK_KEY = [...PORTFOLIO_KEY, 'risk'] as const
 export const RISK_OFF =
   'The risk view is switched off on the server. It opens here once a release switches it on.'
 export const RISK_ALL = 'All together, Upstox included'
+/** The owner's choice on an own tab, word for word as the service's sentence names it. */
+export const RISK_SAME_TAB = 'This tab lists my Upstox shares too: count them once'
 /** No tab of his own, and no closing record of the Upstox account: there is nothing to work on. */
 export const RISK_NO_TAB =
   'You have no tab of your own yet. To see risk figures for what you hold elsewhere, go back to Portfolio, tap New tab and enter it there.'
@@ -214,6 +220,51 @@ function Figures({
   )
 }
 
+/**
+ * The own tabs that hold a share the Upstox account holds too: the service's sentence on which
+ * way they are counted, and the owner's choice for that tab. Off (the default) the tab is another
+ * account and both are added. Saved at once from the version the report was read at, and the
+ * report is read again.
+ */
+function SameShares({ upstox, onSaved }: { upstox: RiskUpstox; onSaved: () => void }) {
+  const send = useSend()
+  const id = useId()
+  const shared = upstox.shared ?? []
+  if (shared.length === 0) return null
+  const choose = async (tab: number, once: boolean) => {
+    const kept = (upstox.same_tabs ?? []).filter((t) => t !== tab)
+    const values = { upstox_same_tabs: once ? [...kept, tab] : kept }
+    if (await send.run(() => saveSettings({ values, version: upstox.settings_version }))) onSaved()
+  }
+  return (
+    <section aria-label="Shares in a tab of your own and at Upstox" className={cn(CARD, 'flex flex-col gap-1')}>
+      <h3 className={LABEL}>In a tab of your own and at Upstox</h3>
+      {shared.map((one) => (
+        <div
+          key={one.tab_id}
+          className="flex flex-col gap-1 border-t border-[color:var(--divider)] py-2 first:border-t-0"
+        >
+          <p id={`${id}-${one.tab_id}`} className="text-sm text-[color:var(--text-secondary)]">
+            {one.words}
+          </p>
+          <label className="flex min-h-12 items-center gap-3 text-[0.9375rem] font-semibold">
+            <input
+              type="checkbox"
+              className="size-5 shrink-0 accent-[color:var(--brand)]"
+              checked={one.once}
+              disabled={send.pending}
+              aria-describedby={`${id}-${one.tab_id}`}
+              onChange={(e) => void choose(one.tab_id, e.target.checked)}
+            />
+            <span>{RISK_SAME_TAB}</span>
+          </label>
+        </div>
+      ))}
+      <ProblemLine problem={send.problem} />
+    </section>
+  )
+}
+
 export function RiskView({ tabs }: { tabs: readonly TabInfo[] }) {
   const [tab, setTab] = useState<number | null>(null)
   const [settings, setSettings] = useState(false)
@@ -289,6 +340,9 @@ export function RiskView({ tabs }: { tabs: readonly TabInfo[] }) {
             </p>
           ))}
         </section>
+      )}
+      {problem === null && upstox !== null && (
+        <SameShares upstox={upstox} onSaved={() => void query.refetch()} />
       )}
       {problem === null && nothing ? (
         <p className={cn(CARD, 'text-sm text-[color:var(--text-secondary)]')}>{RISK_NO_TAB}</p>

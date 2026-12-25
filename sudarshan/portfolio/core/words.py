@@ -324,16 +324,30 @@ def risk_upstox_trades(since: int) -> str:
     )
 
 
-def risk_once(names: Sequence[str]) -> str:
-    """The shares an own tab and the Upstox account both list: never added up."""
+#: The owner's choice on an own tab that holds a share the Upstox account holds too, word for
+#: word on the Risk page. Off, the tab is another account and both are added.
+RISK_SAME_TAB = "This tab lists my Upstox shares too: count them once"
+
+
+def risk_both(names: Sequence[str], tab: str, once: bool) -> str:
+    """The shares one own tab and the Upstox account both hold, and which way they are counted:
+    added (an own tab is another account) unless the owner said the tab lists the same shares."""
     shown, more = list(names[:RISK_NAMED]), len(names) - RISK_NAMED
     if more > 0:
         shown.append(f"{more} more")
     listed = " and ".join([", ".join(shown[:-1]), shown[-1]]) if len(shown) > 1 else shown[0]
-    are, each = ("is", "it") if len(names) == 1 else ("are", "each")
+    one = len(names) == 1
+    are, each = ("is", "it") if one else ("are", "each")
+    if once:
+        return (
+            f"{listed} {are} in your tab {tab} and at Upstox. You said this tab lists your "
+            f"Upstox shares too, so {each} is counted once, with the larger of the two "
+            "quantities."
+        )
     return (
-        f"{listed} {are} in your own tabs and at Upstox: {each} is counted once, with the larger "
-        "of the two quantities."
+        f"{listed} {are} in your tab {tab} and at Upstox. Both are added: a tab of your own "
+        f"counts as another account. If {tab} only repeats your Upstox shares, turn on "
+        f'"{RISK_SAME_TAB}" for it.'
     )
 
 

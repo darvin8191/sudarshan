@@ -489,7 +489,10 @@ entry buys or sells whole lots; what it opens or closes is worked out by the tax
 (`sudarshan.tax.business.pair`: first in, first out per account and contract, long and short), so
 what the tab books is what the paper counts. After the expiry (from 15:30 of its last day) what is
 still open waits for the settlement price the owner confirms: 0 for an option that expired
-worthless, never assumed. A settlement is the contract's, closes it in every tab and can be taken
+worthless, never assumed. For an option that is what one unit of the contract was worth, and a
+price above half its strike is refused in words as a slip (the index's own level typed for a
+26,000 call, v0.26.0 review); a true worth that large, the underlying half as far again above a
+call's strike, cannot be entered yet. A settlement is the contract's, closes it in every tab and can be taken
 back. In the tax paper the entries of an account that counts by its ledger are non-speculative
 business income with their own charges; a contract still waiting is listed as unknown, an option
 too, and `inputs.missing` names it. The feed follows the open contracts (`PriceBook.follow`) and the
@@ -503,12 +506,22 @@ and the money between two of them is the share trades the report reader kept. It
 first complete record, when what it held comes in as money, never as a gain. A day of a delivery
 trade, a day past the last read of the trades and a day on which a bonus or a split has not
 reached the account yet have no value of their own; without the trades read in full the account is
-left out of the fall and the swings, and its shares stay in the bars. A share that an own tab lists
-too (by ISIN, an old one included, in an account of the same member) is counted once, on the side
-that holds more units now, for the whole report; another member's demat is another holding.
-`upstox.words` says since when it counts, what is left out and why, and which shares are counted
-once; the emergency fund counts an Upstox holding of the class cash and never the money in the
-trading account. F&O and funds held at Upstox are in none of it.
+left out of the fall and the swings, and its shares stay in the bars. `upstox.words` says since
+when it counts and what is left out and why; the emergency fund counts an Upstox holding of the
+class cash and never the money in the trading account. F&O and funds held at Upstox are in none
+of it.
+
+**A share in an own tab and at Upstox is added** (v0.26.0 review). An own tab is another account:
+nobody can enter the Upstox account's own units in one (`book.py` refuses its account), so 100 at
+Upstox and 30 in a tab are 130, where the first build counted the larger side only. The report
+names such shares tab by tab (`upstox.shared`: by ISIN, an old one included, in an account of the
+same member; another member's demat is never the same units) with a sentence that says which way
+they are counted, and the Risk page offers one choice for each of those tabs, off until the owner
+turns it on: "This tab lists my Upstox shares too: count them once". It is the owner setting
+`upstox_same_tabs` (tab ids, in `owner_setting`; no schema step), saved through `settings_set`
+from the version the report carried. Only for a tab named there is a share counted once, on the
+side that holds more units now, for the whole report, as before. A tab id that is gone counts for
+nothing.
 
 **The tax working paper** (`ops/tax_ops.py`, `tax_adapter.py`). `tax_get` is one taxpayer's
 year (a member; none is the owner, the first member) among the three Upstox keeps; anything older
