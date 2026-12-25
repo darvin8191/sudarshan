@@ -6,7 +6,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { RESYNC_MS } from '@/sudarshan/dashboard/live'
-import { familyApi } from './api'
+import { familyApi, looking } from './api'
 import { getFamilyManager, onFamilyBook, setFamilyScreen, useFamilyFeed } from './familyManager'
 import type { BookPart, Screen } from './types'
 
@@ -51,6 +51,9 @@ export function useFamilyBook(
  */
 export function useFamilyScreen(name: Screen): void {
   useEffect(() => {
+    // D33: the owner's look opens no member's socket. The family cookie of whoever is signed in
+    // on his browser would open theirs, and count as their visit.
+    if (looking()) return undefined
     void getFamilyManager().connect()
     setFamilyScreen(name)
     return () => setFamilyScreen(null)

@@ -8,7 +8,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, TriangleAlert } from 'lucide-react'
 import { useMemo } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { useSearchParams } from 'react-router'
 import {
   EmptyCard,
   Last,
@@ -20,6 +20,7 @@ import { formatNumber, formatPercent, formatPrice } from '@/sudarshan/dashboard/
 import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
 import { describe, priceDecimals } from '@/sudarshan/watchlist/rows'
 import { familyApi } from '../api'
+import { FamilyLink } from '../base'
 import { NoteLine } from '../bits'
 import { pairOf } from '../FindSymbol'
 import { useFamilyFeed } from '../familyManager'
@@ -103,7 +104,7 @@ function List() {
         <ul className="flex flex-col gap-2">
           {shared.map((scan) => (
             <li key={scan.id}>
-              <Link
+              <FamilyLink
                 to={`/family/scans?id=${scan.id}`}
                 data-scan={scan.id}
                 className={`${CARD} outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring`}
@@ -123,7 +124,7 @@ function List() {
                   aria-hidden="true"
                   className="size-5 shrink-0 text-[color:var(--text-tertiary)]"
                 />
-              </Link>
+              </FamilyLink>
             </li>
           ))}
         </ul>
@@ -289,13 +290,13 @@ function Detail({ id }: { id: number }) {
   }
   return (
     <div className="flex flex-col gap-3">
-      <Link
+      <FamilyLink
         to="/family/scans"
         className="-ml-2 inline-flex min-h-12 items-center gap-1 self-start rounded-xl px-2 text-[0.9375rem] font-semibold text-primary outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <ChevronLeft aria-hidden="true" className="size-5" />
         {say('scanBack')}
-      </Link>
+      </FamilyLink>
       {content}
     </div>
   )

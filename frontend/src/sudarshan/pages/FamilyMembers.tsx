@@ -88,7 +88,12 @@ export default function FamilyMembers() {
         </div>
       ) : (
         <Tabs defaultValue="members" className="gap-4">
-          <TabsList className="h-12 w-full">
+          {/* v0.28.0: with Larger text on a 320 px phone the four tabs are wider than the screen.
+              The strip scrolls by itself; the page used to grow with it, sheet and all. */}
+          <TabsList
+            data-scrolls=""
+            className="h-12 w-full justify-start overflow-x-auto [scrollbar-width:none]"
+          >
             {TABS.map(([value, label]) => (
               <TabsTrigger key={value} value={value} className="h-full min-h-12">
                 {label}

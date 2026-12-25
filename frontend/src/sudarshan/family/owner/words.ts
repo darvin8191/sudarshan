@@ -164,6 +164,7 @@ export const AUDIT_WORDS: Record<AuditKind, string> = {
   telegram_unlinked: 'Telegram unlinked',
   bot_command: 'Bot command used',
   view: 'Screen opened',
+  previewed: 'You looked at what they see',
   digest_sent: 'Daily summary sent',
   check_failed: 'Install check failed',
   notice_dropped: 'Notification dropped: quiet hours or failures outlasted it',

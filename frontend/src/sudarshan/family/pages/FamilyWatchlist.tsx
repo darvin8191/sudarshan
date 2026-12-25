@@ -11,7 +11,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, X } from 'lucide-react'
 import { type ReactNode, useMemo, useState } from 'react'
-import { Link } from 'react-router'
 import { cn } from '@/lib/utils'
 import {
   EmptyCard,
@@ -24,6 +23,7 @@ import { NotRealTime } from '@/sudarshan/books/cards/readOnlyParts'
 import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
 import { describe } from '@/sudarshan/watchlist/rows'
 import { familyApi } from '../api'
+import { FamilyLink } from '../base'
 import { FindSymbol, pairOf as keyOf } from '../FindSymbol'
 import { useFamilyFeed } from '../familyManager'
 import { familyMarketOpen } from '../feedLine'
@@ -128,7 +128,7 @@ const BODY = 'flex min-h-14 min-w-0 flex-1 flex-col justify-center gap-1 py-2.5'
 function RowBody({ row, chart, children }: { row: ListRow; chart?: string; children: ReactNode }) {
   if (!chart) return <span className={BODY}>{children}</span>
   return (
-    <Link
+    <FamilyLink
       to={chartPath(row)}
       aria-label={chart}
       className={cn(
@@ -137,7 +137,7 @@ function RowBody({ row, chart, children }: { row: ListRow; chart?: string; child
       )}
     >
       {children}
-    </Link>
+    </FamilyLink>
   )
 }
 

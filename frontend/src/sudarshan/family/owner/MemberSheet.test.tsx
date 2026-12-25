@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const api = vi.hoisted(() => ({
@@ -44,6 +45,8 @@ import {
   PRIVACY_UNNOTED,
   REMOVE_ASK,
   RESET_ASK,
+  SEE_NOTHING,
+  SEE_THEIRS,
   SIGN_OUT_ASK,
   SUSPEND_ASK,
   UNLOCK_LINE,
@@ -78,9 +81,11 @@ function mount(
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const spy = vi.spyOn(client, 'invalidateQueries')
   render(
-    <QueryClientProvider client={client}>
-      <MemberSheet {...props} />
-    </QueryClientProvider>
+    <MemoryRouter>
+      <QueryClientProvider client={client}>
+        <MemberSheet {...props} />
+      </QueryClientProvider>
+    </MemoryRouter>
   )
   return { props, spy }
 }
@@ -118,6 +123,22 @@ const order = () =>
 
 // Review M6 (v0.12.0): each privacy switch was a 44 x 24 target under a 14 px name. The whole
 // 48 dp row is the switch's label now. On the old row a tap on the line under the name did nothing.
+describe('See what they see (v0.28.0, D33)', () => {
+  it('opens the look at this member, and nothing for one who is suspended or not there yet', async () => {
+    mount(cardOf({ id: 7 }))
+    const link = await screen.findByRole('link', { name: SEE_THEIRS })
+    expect(link.getAttribute('href')).toBe('/family-members/see/7/')
+    expect(link.className).toContain('min-h-12')
+    cleanup()
+    mount(cardOf({ id: 7, status: 'suspended' }))
+    expect(await screen.findByText(SEE_NOTHING)).toBeTruthy()
+    expect(screen.queryByRole('link', { name: SEE_THEIRS })).toBeNull()
+    cleanup()
+    mount('new')
+    expect(screen.queryByRole('link', { name: SEE_THEIRS })).toBeNull()
+  })
+})
+
 describe('the privacy switches', () => {
   it('each sit in a row that is their label, at least 48 dp tall and as wide as the sheet', async () => {
     mount()

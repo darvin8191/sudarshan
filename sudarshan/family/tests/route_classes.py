@@ -109,6 +109,7 @@ public_shell  /error                                 react.react_error
 public_shell  /faq                                   react.react_faq
 public_shell  /family                                react.react_family_shell
 public_shell  /family-members                        react.react_family_members
+public_shell  /family-members/see/<path:rest>        react.react_family_see
 public_shell  /family/<path:rest>                    react.react_family_shell
 public_shell  /flow                                  react.react_flow_index
 public_shell  /flow/editor/<int:workflow_id>         react.react_flow_editor

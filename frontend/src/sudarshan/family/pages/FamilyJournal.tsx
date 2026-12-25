@@ -8,10 +8,11 @@
 // trade closes, and are no market data.
 import { useQuery } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
-import { Link, useSearchParams } from 'react-router'
+import { useSearchParams } from 'react-router'
 import { EmptyCard, LoadingCards, Money, ProblemCard } from '@/sudarshan/books/cards/parts'
 import { formatNumber, formatRupees } from '@/sudarshan/dashboard/format'
 import { familyApi } from '../api'
+import { FamilyLink } from '../base'
 import { Chips, clockOf, dateOf, NoteLine, todayKey } from '../bits'
 import { type Say, useSay, type WordKey } from '../lang'
 import { useFamilyMeOptional, useShows } from '../session'
@@ -186,7 +187,7 @@ function DayRow({
   ].filter(Boolean)
   return (
     <li>
-      <Link
+      <FamilyLink
         to={`/family/journal?${new URLSearchParams({ period, day: String(row.day) })}`}
         data-day={row.day}
         className="flex min-h-14 w-full items-center gap-3 rounded-[1rem] border bg-card px-4 py-2.5 shadow-[var(--shadow-card)] outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
@@ -204,7 +205,7 @@ function DayRow({
           aria-hidden="true"
           className="size-5 shrink-0 text-[color:var(--text-tertiary)]"
         />
-      </Link>
+      </FamilyLink>
     </li>
   )
 }
@@ -310,13 +311,13 @@ export default function FamilyJournal() {
         </>
       ) : (
         <>
-          <Link
+          <FamilyLink
             to={`/family/journal?period=${period}`}
             className="-ml-2 inline-flex min-h-12 items-center gap-1 self-start rounded-xl px-2 text-[0.9375rem] font-semibold text-primary outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <ChevronLeft aria-hidden="true" className="size-5" />
             {say('journalBack')}
-          </Link>
+          </FamilyLink>
           <h2 className="px-1 text-base leading-tight font-bold">
             {say('journalReport', { day: dayWords(day, language, true) })}
           </h2>

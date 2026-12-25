@@ -5,7 +5,7 @@
 // the page and every 45 s while the market is open. A tab shared as restricted shows holdings and allocation by count only.
 import { useQuery } from '@tanstack/react-query'
 import { Check, Clock, Lock } from 'lucide-react'
-import { Link, useSearchParams } from 'react-router'
+import { useSearchParams } from 'react-router'
 import { cn } from '@/lib/utils'
 import { Hidden } from '@/sudarshan/books/cards/Hidden'
 import { ProblemCard } from '@/sudarshan/books/cards/parts'
@@ -18,6 +18,7 @@ import {
 } from '@/sudarshan/books/cards/readOnlyParts'
 import { RESYNC_MS } from '@/sudarshan/dashboard/live'
 import { FamilyError, familyApi, NO_ANSWER } from '../api'
+import { FamilyLink } from '../base'
 import { useFamilyFeed } from '../familyManager'
 import { HouseholdCard } from '../HouseholdCard'
 import {
@@ -221,12 +222,12 @@ function UpstoxTabBody({ tab }: { tab: SharedTab }) {
         <>
           {!restricted && <TabFigures figures={upstoxFigures(part)} />}
           <HoldingNames holdings={upstoxHoldings(part)} />
-          <Link
+          <FamilyLink
             to="/family/holdings"
             className="flex min-h-12 items-center rounded-[1rem] border bg-card px-4 text-sm font-semibold text-[color:var(--brand)] underline-offset-2 hover:underline"
           >
             Each holding, with its price moving, is on Holdings
-          </Link>
+          </FamilyLink>
         </>
       )}
       <ReadStamp part="Portfolio" readAt={readAt} closed={closed} />

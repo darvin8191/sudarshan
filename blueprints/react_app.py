@@ -1046,6 +1046,13 @@ def react_family_members():
     return serve_react_app()
 
 
+# SUDARSHAN D33 (M20.6): the owner's look at what one member sees, a page of his own app. It holds
+# nothing by itself: each read is the owner bridge's, which answers his session alone.
+@react_bp.route("/family-members/see/<path:rest>", strict_slashes=False)
+def react_family_see(rest: str):
+    return serve_react_app()
+
+
 # SUDARSHAN M2.7, M20.10: the family view's pages, all on the family shell. /family/api and
 # /family/ws belong to sudarshan-family, and nginx sends them there; one that reaches OpenAlgo is
 # told so in the family's envelope.

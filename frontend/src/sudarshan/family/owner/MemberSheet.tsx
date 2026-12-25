@@ -12,6 +12,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   CirclePause,
+  Eye,
   KeyRound,
   Loader2,
   LockOpen,
@@ -22,12 +23,14 @@ import {
   UserPlus,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { SharesList } from '@/sudarshan/portfolio/types'
 import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
 import { newRequestId, OwnerError, ownerApi, ownerProblem } from '../ownerApi'
+import { seePath } from '../preview/look'
 import {
   CATEGORIES,
   type Invite,
@@ -60,6 +63,31 @@ import {
   settled,
   whenOf,
 } from './words'
+
+/** D33: the owner's look at what a member sees, opened from their sheet. */
+export const SEE_THEIRS = 'See what they see'
+export const SEE_LINE =
+  'Opens the family view as they have it now. It signs nobody in and changes nothing.'
+export const SEE_NOTHING = 'They are suspended, so they see nothing until you resume them.'
+
+function SeeTheirs({ card }: { card: MemberCard }) {
+  return (
+    <div className="flex flex-col gap-1">
+      {card.status === 'suspended' ? null : (
+        <Link
+          to={seePath(card.id)}
+          className="inline-flex min-h-12 items-center justify-center gap-2 rounded-lg border border-input bg-card px-4 text-sm font-semibold outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Eye aria-hidden="true" className="size-4" />
+          {SEE_THEIRS}
+        </Link>
+      )}
+      <p className="text-[0.8125rem] text-[color:var(--text-tertiary)]">
+        {card.status === 'suspended' ? SEE_NOTHING : SEE_LINE}
+      </p>
+    </div>
+  )
+}
 
 export const SUSPEND_ASK =
   'Suspend this member? Every device of theirs is signed out at once, and they cannot sign in until you resume them.'
@@ -647,6 +675,7 @@ export function MemberSheet({
         <SaidLine said={once.said} />
         {card ? <FloorNotice text={floorWords} /> : null}
         {unnoted ? <FloorNotice text={PRIVACY_UNNOTED.join(' ')} /> : null}
+        {card ? <SeeTheirs card={card} /> : null}
         <Fields
           key={fieldsKey}
           card={card}

@@ -5,7 +5,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { EyeOff } from 'lucide-react'
 import { useMemo } from 'react'
-import { Link } from 'react-router'
 import { cn } from '@/lib/utils'
 import { ProblemCard, STALE } from '@/sudarshan/books/cards/parts'
 import {
@@ -18,10 +17,12 @@ import {
 import { formatPrice } from '@/sudarshan/dashboard/format'
 import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
 import { FamilyError, familyApi, NO_ANSWER } from '../api'
+import { FamilyLink } from '../base'
 import { instrumentOf, isOpen, type MaskedPosition, positionFigures, totalOf } from '../books'
 import { FundsCard } from '../FundsCard'
 import { useFamilyFeed } from '../familyManager'
 import { familyMarketOpen } from '../feedLine'
+import { MARKET_KEY } from '../keys'
 import { useSay } from '../lang'
 import { chartPath } from '../navigation'
 import { RegimeLine } from '../RegimeLine'
@@ -30,8 +31,6 @@ import type { Quote } from '../types'
 import { useFamilyBoard } from '../useBoard'
 import { useFamilyScreen } from '../useBook'
 import { useViewerLive } from '../useViewerLive'
-
-const MARKET_KEY = ['family', 'market'] as const
 
 const INDEX_BODY = 'flex min-h-12 flex-col justify-center gap-px px-3 py-2'
 
@@ -63,7 +62,7 @@ function Index({
       className="flex flex-col rounded-[1rem] border bg-card"
     >
       {chart ? (
-        <Link
+        <FamilyLink
           to={chartPath(quote)}
           aria-label={`${chart}, ${ltp === null ? '-' : formatPrice(ltp)}`}
           className={cn(
@@ -72,7 +71,7 @@ function Index({
           )}
         >
           {lines}
-        </Link>
+        </FamilyLink>
       ) : (
         <span className={INDEX_BODY}>{lines}</span>
       )}
@@ -217,18 +216,18 @@ export default function FamilyDashboard() {
           </>
         )}
         <div className="flex flex-wrap gap-2 pt-1">
-          <Link
+          <FamilyLink
             to="/family/positions"
             className="inline-flex min-h-12 items-center rounded-xl border px-4 text-sm font-semibold hover:bg-accent"
           >
             Positions
-          </Link>
-          <Link
+          </FamilyLink>
+          <FamilyLink
             to="/family/holdings"
             className="inline-flex min-h-12 items-center rounded-xl border px-4 text-sm font-semibold hover:bg-accent"
           >
             Holdings
-          </Link>
+          </FamilyLink>
         </div>
         <ReadStamp
           part="Positions"
