@@ -92,6 +92,9 @@ class FakeDesk:
         self.book_reads: list[tuple] = []  # every read of what the account holds (M2)
         self.held_book_reads: list[tuple] = []  # every read of a card's book row (GA10.4)
         self.books_unreadable = False
+        #: delivered shares by (analyze, exchange, symbol); None: the holdings cannot be read
+        self.shares: dict[tuple, int] | None = {}
+        self.holdings_reads: list[bool] = []
         self.working: dict[str, bool | None] = {}  # an order that can still fill; ended otherwise
         self.order_reads: list[tuple[bool, list[str]]] = []  # every read of the order book
         self.placed: list[dict[str, Any]] = []
@@ -185,8 +188,8 @@ class FakeDesk:
     def api_key(self) -> str | None:
         return self.key
 
-    def semi_auto(self, api_key: str) -> bool:
-        return self.semi
+    def semi_auto(self, api_key: str) -> bool | None:
+        return self.semi  # None: the order mode could not be read
 
     def broker_session(self, api_key: str):
         return ("token", "upstox")
@@ -249,6 +252,13 @@ class FakeDesk:
         if self.books_unreadable or None in found.values() or len(found) != len(order_ids):
             return None
         return [each for each, working in found.items() if working]
+
+    def holdings(self, api_key, analyze) -> dict[tuple[str, str], int] | None:
+        assert api_key == self.key
+        self.holdings_reads.append(analyze)
+        if self.shares is None:
+            return None
+        return {key[1:]: held for key, held in self.shares.items() if key[0] == analyze}
 
     def held_book(self, mode, exchange, symbol, product) -> dict[str, Any] | None:
         """The card's book row (GA10.4): what ``positions`` holds, at an average of 25,000."""

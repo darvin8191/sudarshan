@@ -208,7 +208,8 @@ class Desk:
     def session(self, exchange: str, at_ms: int) -> hours.Session:
         """Whether an exchange trades at a moment, by OpenAlgo's market calendar: the hours the
         sandbox, the risk guard and the charts read, holidays and special sessions included. A
-        calendar that cannot be read is said so (``is_open`` None), never taken as closed."""
+        calendar that cannot be read, or that has no dates for the year, is said so (``is_open``
+        None), never taken as closed or as open."""
         from database import market_calendar_db as calendar
 
         def window_on(day):
@@ -222,6 +223,14 @@ class Desk:
             return None
 
         try:
+            year = hours.india(at_ms).year
+            if not calendar.get_holidays_by_year(year):
+                # Every year the calendar knows has its holidays. A year with no row at all is one
+                # nobody entered (or one the calendar failed to read, which it answers the same
+                # way): its default hours would make every holiday a trading day. Not read:
+                # entries wait and an exit still goes, as for any calendar that cannot be read.
+                logger.warning(f"Automation: the market calendar has no dates for {year}")
+                return hours.Session(exchange, None, at_ms)
             return hours.session_at(exchange, at_ms, window_on, holiday_on)
         except Exception:
             logger.exception("Automation: the market calendar could not be read")
@@ -472,6 +481,47 @@ class Desk:
             return [each for each in order_ids if statuses[each] not in exit_guard.FINAL_STATUSES]
         except Exception:
             logger.exception("Automation: the status of an order could not be read")
+            return None
+
+    def holdings(self, api_key: str, analyze: bool) -> dict[tuple[str, str], int] | None:
+        """The shares the account holds in delivery, by (exchange, symbol), in one pipe; or ``None``
+        when they cannot be read. A Delivery (CNC) share is a position only on the day it is
+        bought: from the next day it is a holding, which ``held_quantity`` does not see. Only
+        reads: the sandbox's own holdings rows, or Upstox's through OpenAlgo's holdings service
+        with the owner's session, cut off after ``exit_guard.EXIT_ORDERS_READ_S`` and never
+        retried. Asked when a Delivery strategy is deleted, and when its exit finds no position."""
+        try:
+            if analyze:
+                from database.sandbox_db import SandboxHoldings
+                from services.sandbox_service import get_user_id_from_apikey
+
+                user_id = get_user_id_from_apikey(api_key)
+                if not user_id:
+                    return None
+                rows = SandboxHoldings.query.filter_by(user_id=user_id).all()
+                return {(row.exchange, row.symbol): int(row.quantity or 0) for row in rows}
+            token, broker = self.broker_session(api_key)
+            if token is None or broker != "upstox":
+                return None
+            import broker.upstox.api.order_api as upstox
+            from services.holdings_service import get_holdings
+            from sudarshan.books import exit_guard
+
+            limit = upstox._READ_LIMIT.set(exit_guard.EXIT_ORDERS_READ_S)
+            try:
+                ok, answer, _status = get_holdings(auth_token=token, broker=broker)
+            finally:
+                upstox._READ_LIMIT.reset(limit)
+            listed = (answer.get("data") or {}).get("holdings") if ok else None
+            if not isinstance(listed, list):
+                return None
+            found: dict[tuple[str, str], int] = {}
+            for row in listed:
+                key = (str(row.get("exchange") or ""), str(row.get("symbol") or ""))
+                found[key] = found.get(key, 0) + int(_figure(row.get("quantity")) or 0)
+            return found
+        except Exception:
+            logger.exception("Automation: the holdings could not be read")
             return None
 
     def held_book(

@@ -1026,6 +1026,12 @@ positions and fills, and the risk guard all apply as they do to an order you pla
   special session such as Muhurat in its own window. The hours are OpenAlgo's market calendar, so
   a time you change there counts here too. At 09:15:00 the exchange is open, at the closing
   second it is not, whatever the alert's own time says.
+  - One exception, on purpose: an alert whose own time is up to 5 seconds ahead of the server's
+    clock is taken at its own time, because TradingView's clock can run a little ahead. So the
+    opening bar's alert can be sent from 09:14:55 by the server's clock. Upstox may refuse an
+    order that reaches it before the open, and you read that on its line. In the Sandbox such an
+    order fills at the last price the Sandbox has, which before the open is yesterday's, so a
+    Sandbox result that leans on trades in the opening seconds flatters or hurts the strategy.
   - An alert that would open, add or turn is refused, with its sentence in the log. The first of
     each closed time is told on Telegram, the rest are only in the log, and none counts towards
     the day's most alerts.
@@ -1034,17 +1040,36 @@ positions and fills, and the risk guard all apply as they do to an order you pla
     still held and that you have to close it, until an alert is applied or the position is gone.
     An intraday position is squared off before the close, so there the sentence says to check
     Positions.
-  - If the calendar cannot be read, an entry is refused with that reason and an exit goes.
+  - If the calendar cannot be read, an entry is refused with that reason and an exit goes. A
+    year the calendar has no dates for at all reads the same way: the calendar would give every
+    weekday of it ordinary hours, holidays included. Dates for the next year come with a release
+    before it begins; if a server missed that, add the year's holidays under Admin,
+    Holidays, and entries go again.
+- **A share bought for Delivery (CNC) can be sold by its alert only on the day it was bought.**
+  From the next day it is in your Holdings and no longer a position, so the exit alert finds
+  nothing to close and sells nothing. It says so on its line and on Telegram, with how many
+  shares are in Holdings: sell them yourself from Holdings if you want them sold. No alert sells
+  a holding in this release. For a swing strategy whose exit an alert must carry out, use a
+  future with Carry (NRML).
 - **Sandbox or Live is the strategy's own**, never the app's mode or its order mode. Stopped or
   Active is one switch per strategy; `/auto` on Telegram shows and moves it.
 - **A strategy you no longer use can be deleted** (C6): Edit, then Delete this strategy, and one
   question. Its link stops working at once (remove its alert in TradingView too), its name, its
   contract and its place among the 50 are free, and its log can still be read under Deleted
-  strategies, as long as the log keeps a line of it. Its trades stay in the journal under its name,
-  so a new strategy of the same name shares them.
-  - It is not deleted while it holds a position, while an order it sent today could still fill, or
-    while that cannot be read: with the strategy gone, no alert would close the position. Positions
-    decides, not the strategy's own note, so one you closed by hand does not hold it back.
+  strategies, as long as the log keeps a line of it. Its trades stay in the journal under its name.
+  The name can be used again from the next day: on the day of the delete a new strategy of that
+  name would show the deleted one's trades of that day as its own.
+  - It is not deleted while a position is open in a contract it traded, while an order it sent
+    today, an entry or an exit, could still fill, or while either cannot be read: with the
+    strategy gone, no alert would close the position. Positions and Orders decide, not the
+    strategy's own note: a position you closed by hand does not hold it back, and an exit that
+    was placed and has not filled does. The contracts looked at are the one on its note, each one
+    its orders of today named, and the one it held coming into the day. A position of your own in
+    one of those, in the same product, holds it back as well: the book cannot tell them apart.
+  - Shares it bought for Delivery that are in Holdings by now do not hold it back, because no
+    alert sells a holding. The answer, and Telegram, name them and say that they stay. Holdings
+    carry no mark of who bought them, so shares of the same company that you bought yourself are
+    counted in. If Holdings cannot be read, the strategy is not deleted and the sentence says so.
 - **An alert's own time is never trusted more than 5 s ahead of the server's clock.** New link,
   or Stop and then Start, begins the order of alerts again.
 - **If an order went and its result could not be recorded**, you are told at once on Telegram,
