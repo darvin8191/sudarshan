@@ -222,6 +222,22 @@ async function serve(page: Page, state: State) {
       json({ status: 'success', data: dayFacts(day, state.next, state.expiries) }),
     '/sudarshan/autologin/status': () =>
       json({ status: 'success', data: { enabled: true, running: false, next_run: `${day}T08:35:00+05:30` } }),
+    // SUDARSHAN D24: the Market today card: what FIIs and DIIs did in the last published session.
+    '/sudarshan/market/api/flows': () =>
+      json({
+        status: 'success',
+        data: {
+          state: 'ok',
+          words: null,
+          awaited: null,
+          figures: {
+            fii: { day: '2026-11-16', bought: 11542.58, sold: 14076.89, net: -2534.31 },
+            dii: { day: '2026-11-16', bought: 15436.64, sold: 12105.2, net: 3331.44 },
+            days: [],
+            month: null,
+          },
+        },
+      }),
     '/sudarshan/risk/state': () =>
       json({
         status: 'success',
@@ -579,6 +595,19 @@ test.describe(`the dashboard at ${WIDTH} x 800`, () => {
       await page.screenshot({ path: info.outputPath(`day-line-${text}.png`) })
     })
   }
+
+  // SUDARSHAN D24: the small card that opens Market today; it asks once and follows no price.
+  test('the Market today card says what FIIs and DIIs did, with the day, and is one link', async ({ page }, info) => {
+    const { asked } = await serve(page, STATES[0])
+    const card = page.getByRole('link', { name: /Market today/ })
+    await expect(card).toContainText('\u2212\u20b92,534 Cr')
+    await expect(card).toContainText('+\u20b93,331 Cr')
+    await expect(card).toContainText('Cash, Mon 16 Nov')
+    await expect(card).toHaveAttribute('href', '/market')
+    expect(asked.get('/sudarshan/market/api/flows')).toBe(1)
+    await card.scrollIntoViewIfNeeded()
+    await page.screenshot({ path: info.outputPath(`market-card-${WIDTH}.png`) })
+  })
 
   test('in Analyze mode the dashboard asks the journal for no day line', async ({ page }) => {
     const { asked } = await serve(page, { ...STATES[0], analyze: true })

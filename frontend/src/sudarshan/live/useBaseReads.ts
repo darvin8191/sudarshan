@@ -7,7 +7,7 @@
  * At most 60 for a list, four a second (the pace of the 52-week figures, owner decision L2), the
  * ones with no change to show first. Nothing is read while the page is hidden, and nothing on a
  * timer once every row has been asked for; a read that fails is tried again when the list opens
- * again.
+ * again, or in the same visit where the screen asks for that (`tries`).
  */
 import { useEffect, useRef, useState } from 'react'
 import { loadDailyBars } from '@/sudarshan/chart/api'
@@ -30,11 +30,44 @@ export interface BaseAsk {
 
 const idOf = (ask: BaseAsk) => `${keyOf(ask.symbol, ask.exchange)}|${ask.session}`
 
-/** Reads what `asks` needs and draws the caller again as each lands. `scope`: the day and the list. */
-export function useBaseReads(apiKey: string | null, asks: readonly BaseAsk[], scope: string): void {
+/** How a screen may ask, where the watchlist's way does not suit it (D24). */
+export interface Asking {
+  /** Reads a second. OpenAlgo releases one history read each 0.35 s: more only queue there. */
+  perSecond?: number
+  /** How often a read that was refused or got no answer is made in one visit, the first included. */
+  tries?: number
+}
+
+interface Asked {
+  scope: string
+  /** Every change asked for, and how many times. */
+  ids: Map<string, number>
+  /** Refused or not answered, and to be asked for once more, after the ones not asked for yet. */
+  again: Set<string>
+  /** Answered, or given up. */
+  over: Set<string>
+}
+
+const nothingAsked = (scope: string): Asked => ({
+  scope,
+  ids: new Map(),
+  again: new Set(),
+  over: new Set(),
+})
+
+/**
+ * Reads what `asks` needs and draws the caller again as each lands. `scope`: the day and the list.
+ * True while a change that is not shown yet may still come from here.
+ */
+export function useBaseReads(
+  apiKey: string | null,
+  asks: readonly BaseAsk[],
+  scope: string,
+  { perSecond = READS_PER_SECOND, tries = 1 }: Asking = {}
+): boolean {
   const [, setLanded] = useState(0)
-  const asked = useRef({ scope, ids: new Set<string>() })
-  if (asked.current.scope !== scope) asked.current = { scope, ids: new Set() }
+  const asked = useRef<Asked>(nothingAsked(scope))
+  if (asked.current.scope !== scope) asked.current = nothingAsked(scope)
   const queue = useRef(asks)
   queue.current = asks
   const alive = useRef(true)
@@ -45,19 +78,36 @@ export function useBaseReads(apiKey: string | null, asks: readonly BaseAsk[], sc
     }
   }, [])
 
-  const { ids } = asked.current
-  const due = apiKey !== null && ids.size < MAX_READS && asks.some((ask) => !ids.has(idOf(ask)))
+  const { ids, again, over } = asked.current
+  const waits = (ask: BaseAsk) => {
+    const id = idOf(ask)
+    return ids.has(id) ? again.has(id) : ids.size < MAX_READS
+  }
+  const due = apiKey !== null && asks.some(waits)
   // biome-ignore lint/correctness/useExhaustiveDependencies: another list starts its own reads
   useEffect(() => {
     if (!due || apiKey === null) return
     const step = () => {
       if (document.visibilityState === 'hidden') return
-      const { ids } = asked.current
-      if (ids.size >= MAX_READS) return
-      const waiting = queue.current.filter((ask) => !ids.has(idOf(ask)))
-      const ask = waiting.find((each) => each.missing) ?? waiting[0]
+      const mine = asked.current
+      const fresh =
+        mine.ids.size < MAX_READS ? queue.current.filter((ask) => !mine.ids.has(idOf(ask))) : []
+      const ask =
+        fresh.find((each) => each.missing) ??
+        fresh[0] ??
+        queue.current.find((each) => mine.again.has(idOf(each)))
       if (!ask) return
-      ids.add(idOf(ask))
+      const id = idOf(ask)
+      mine.ids.set(id, (mine.ids.get(id) ?? 0) + 1)
+      mine.again.delete(id)
+      const landed = (bars: Awaited<ReturnType<typeof loadDailyBars>>) => {
+        const close = bars === null ? null : closeBefore(bars, ask.session)
+        if (close !== null) sessionBases.settle(keyOf(ask.symbol, ask.exchange), ask.session, close)
+        // No answer (null) is asked for again while tries are left; no candle is an answer.
+        if (bars === null && (mine.ids.get(id) ?? 0) < tries) mine.again.add(id)
+        else mine.over.add(id)
+        if (alive.current && (close !== null || tries > 1)) setLanded((n) => n + 1)
+      }
       const day = ask.session.slice(-10)
       void loadDailyBars(
         apiKey,
@@ -65,18 +115,11 @@ export function useBaseReads(apiKey: string | null, asks: readonly BaseAsk[], sc
         ask.exchange,
         shiftDay(day, -BACK_DAYS),
         shiftDay(day, -1)
-      ).then(
-        (bars) => {
-          const close = bars === null ? null : closeBefore(bars, ask.session)
-          if (close === null) return
-          sessionBases.settle(keyOf(ask.symbol, ask.exchange), ask.session, close)
-          if (alive.current) setLanded((n) => n + 1)
-        },
-        () => {} // not read: the row keeps what it shows
-      )
+      ).then(landed, () => landed(null))
     }
     step()
-    const timer = setInterval(step, 1000 / READS_PER_SECOND)
+    const timer = setInterval(step, 1000 / perSecond)
     return () => clearInterval(timer)
-  }, [due, apiKey, scope])
+  }, [due, apiKey, scope, perSecond])
+  return apiKey !== null && asks.some((ask) => ask.missing && !over.has(idOf(ask)))
 }

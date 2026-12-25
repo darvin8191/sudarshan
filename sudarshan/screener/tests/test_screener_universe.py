@@ -129,7 +129,7 @@ def test_indices_and_the_shipped_lists(master):
     found = u.indices(master.rows("NSE_INDEX"))
     assert [m.key for m in found] == ["NSE_INDEX|Nifty Bank", "NSE_INDEX|Nifty 50"]
     names = u.read_list("NIFTYBANK")
-    assert "HDFCBANK" in names and len(names) == 12 and all(n == n.upper() for n in names)
+    assert "HDFCBANK" in names and len(names) == 14 and all(n == n.upper() for n in names)
     assert len(u.read_list("NIFTY50")) == 50
     for list_id in cat.INDEX_LISTS:
         if list_id in ("NIFTY50", "NIFTYBANK"):
@@ -185,10 +185,10 @@ def test_the_master_is_read_only_and_a_missing_file_is_said_in_words(tmp_path, m
 
 #: The symbols of the two shipped files, pinned by hash so that no constituent list is copied here:
 #: adding the one ``# as of`` header line to each file (M8.8, X1) must not change what the
-#: screener reads from them.
+#: screener reads from them. SUDARSHAN D24: both lists put right on 25 Dec 2026 (see the files).
 PINNED = {
-    "NIFTY50": (50, "f6744964a2feaad4c788f43e1e15139b8980e7536ca40f9869443dc0db694d48"),
-    "NIFTYBANK": (12, "e9b859a1f32410429f12edcdb6ebeb9cae522a2d7d17511cf1d09172b4632da2"),
+    "NIFTY50": (50, "7ab0ef87657f920dbbba53db27e4473daa1618b3ff88f4a3506350bab1dc4e50"),
+    "NIFTYBANK": (14, "51d6eed0eea4d929b39a7a3d960d6e8235346e966472f1c6fd13bf1bdaa28cb9"),
 }
 
 

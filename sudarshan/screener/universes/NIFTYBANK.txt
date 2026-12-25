@@ -1,5 +1,7 @@
 # NIFTY BANK constituents, typed from NSE's index factsheet (S7: shipped with the release, no
 # download). One NSE symbol a line. Check against the current factsheet before trusting a run.
+# SUDARSHAN D24 (25 Dec 2026): YESBANK and UNIONBANK joined on 31 Dec 2025, when the index went
+# from 12 shares to 14.
 # as of 2026-09-30
 HDFCBANK
 ICICIBANK
@@ -13,3 +15,5 @@ CANBK
 FEDERALBNK
 IDFCFIRSTB
 AUBANK
+UNIONBANK
+YESBANK

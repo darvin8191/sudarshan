@@ -123,6 +123,7 @@ from blueprints.sudarshan_bracket import sudarshan_bracket_bp  # SUDARSHAN M5.20
 from blueprints.sudarshan_charts import sudarshan_charts_bp  # SUDARSHAN M4.18 charts across devices
 from blueprints.sudarshan_family import sudarshan_family_bp  # SUDARSHAN M20.6 family view bridge
 from blueprints.sudarshan_journal import sudarshan_journal_bp  # SUDARSHAN M14.1 journal bridge
+from blueprints.sudarshan_market import sudarshan_market_bp  # SUDARSHAN D24 Market today
 from blueprints.sudarshan_options import sudarshan_options_bp  # SUDARSHAN M11.1 option chain
 from blueprints.sudarshan_portfolio import sudarshan_portfolio_bp  # SUDARSHAN M7.18 portfolio bridge
 from blueprints.sudarshan_push import sudarshan_push_bp  # SUDARSHAN M10.6 phone notifications
@@ -424,6 +425,7 @@ def create_app():
     app.register_blueprint(sudarshan_watchlists_bp)  # SUDARSHAN M8.4: sudarshan/watchlists/README.md
     app.register_blueprint(sudarshan_journal_bp)  # SUDARSHAN M14.1: the journal (sudarshan-journal)
     app.register_blueprint(sudarshan_options_bp)  # SUDARSHAN M11.1: sudarshan/options (chain snapshot)
+    app.register_blueprint(sudarshan_market_bp)  # SUDARSHAN D24: sudarshan/market (FII and DII)
     app.register_blueprint(sudarshan_family_bp)  # SUDARSHAN M20.6: the family view's two doors
     app.register_blueprint(sudarshan_automation_bp)  # SUDARSHAN M12.1: sudarshan/automation (alerts)
     app.register_blueprint(sudarshan_bracket_bp)  # SUDARSHAN M5.20: sudarshan/bracket/README.md

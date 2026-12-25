@@ -147,7 +147,7 @@ def test_the_server_copy_of_a_name_wins_over_the_repository(folders):
     got = typed.load(SPEC["nifty50"])
     assert Path(got.stamp[0]).parent == folders
     assert got.typed.symbols == ("AAA", "BBB") and got.typed.as_of == "2026-03-31"
-    assert len(typed.load(SPEC["niftybank"]).typed.symbols) == 12, (
+    assert len(typed.load(SPEC["niftybank"]).typed.symbols) == 14, (
         "the other still comes from the repo"
     )
 

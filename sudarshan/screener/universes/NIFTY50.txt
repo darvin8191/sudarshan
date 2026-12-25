@@ -1,5 +1,8 @@
 # NIFTY 50 constituents, typed from NSE's index factsheet (S7: shipped with the release, no
 # download). One NSE symbol a line. Check against the current factsheet before trusting a run.
+# SUDARSHAN D24 (25 Dec 2026), four names put right: INDIGO and MAXHEALTH came for HEROMOTOCO and
+# INDUSINDBK on 30 Sep 2025, BSE for WIPRO on 30 Sep 2026, and Tata Motors trades as TMPV since
+# Oct 2025 (its commercial vehicles, listed apart, are not in the index).
 # as of 2026-09-30
 ADANIENT
 ADANIPORTS
@@ -11,6 +14,7 @@ BAJFINANCE
 BAJAJFINSV
 BEL
 BHARTIARTL
+BSE
 CIPLA
 COALINDIA
 DRREDDY
@@ -20,11 +24,10 @@ GRASIM
 HCLTECH
 HDFCBANK
 HDFCLIFE
-HEROMOTOCO
 HINDALCO
 HINDUNILVR
 ICICIBANK
-INDUSINDBK
+INDIGO
 INFY
 ITC
 JIOFIN
@@ -33,6 +36,7 @@ KOTAKBANK
 LT
 M&M
 MARUTI
+MAXHEALTH
 NESTLEIND
 NTPC
 ONGC
@@ -43,11 +47,10 @@ SBIN
 SHRIRAMFIN
 SUNPHARMA
 TATACONSUM
-TATAMOTORS
 TATASTEEL
 TCS
 TECHM
 TITAN
+TMPV
 TRENT
 ULTRACEMCO
-WIPRO

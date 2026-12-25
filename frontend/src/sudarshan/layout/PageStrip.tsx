@@ -24,6 +24,7 @@ const OWN_HEADING: ReadonlySet<string> = new Set([
   '/autologin',
   '/market-alerts',
   '/risk',
+  '/market', // SUDARSHAN D24
   '/quick-order', // SUDARSHAN M5.22
   '/automation',
   '/system',

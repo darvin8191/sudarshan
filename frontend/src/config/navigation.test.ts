@@ -44,6 +44,7 @@ describe('menu groups', () => {
     expect([...listed].sort()).toEqual([...given].sort()) // nothing hidden, nothing twice
     expect(groups[1].items.map((item) => item.label)).toEqual([
       'Market alerts',
+      'Market today', // SUDARSHAN D24
       'Screener',
       'Portfolio',
       'Journal',

@@ -1,0 +1,12 @@
+# NIFTY Bank: eight of its heaviest shares and their weights in per cent, typed by hand from "Top
+# constituents by weightage" on the index's factsheet (niftyindices.com). Never downloaded by the app.
+# as of 2026-11-30
+# from NSE Indices' factsheet
+HDFCBANK 19.36
+ICICIBANK 15.25
+KOTAKBANK 10.55
+SBIN 10.16
+AXISBANK 9.62
+FEDERALBNK 6.58
+INDUSINDBK 4.42
+IDFCFIRSTB 4.18
