@@ -1111,9 +1111,12 @@ Code: `sudarshan/automation/` (rules and sentences are pure: `rules.py`, `payloa
 | a position is converted from Intraday to NRML, or shares to Delivery | `SUDARSHAN_CONVERT_POSITION` |
 
 Each takes `off` (as shipped), `sandbox` (only in Analyze mode) or `on` (Live too). Turn one on at
-`sandbox` first and go through its checks. Keep `SUDARSHAN_CONVERT_POSITION` at `off` or `sandbox`
-until its request has been compared with Upstox's documentation. What each does in every case, what
-it never does, its defaults and its checks: [`sudarshan/books/LEGS.md`](books/LEGS.md).
+`sandbox` first and go through its checks. The address and the fields of Upstox's conversion call
+are its documentation's own; keep `SUDARSHAN_CONVERT_POSITION` at `off` or `sandbox` until the
+points still listed in the document have been compared too. After a conversion, exits of that
+contract wait until Upstox's positions and the day's orders add up, and the app says so. What each
+does in every case, what it never does, its defaults and its checks:
+[`sudarshan/books/LEGS.md`](books/LEGS.md).
 
 ## The fence around the alert links (M12.2)
 
