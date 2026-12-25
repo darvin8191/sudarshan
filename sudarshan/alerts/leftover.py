@@ -195,8 +195,15 @@ class Judged:
     by_product: dict[str, int] | None = None
 
 
-def judge(key: str, books: HeldBooks, heard: dict[str, float], today: date) -> Judged:
-    """The cover rule for one instrument, from OpenAlgo's rows (see the module's text). Pure."""
+def judge(
+    key: str, books: HeldBooks, heard: dict[str, float], today: date, now: float | None = None
+) -> Judged:
+    """The cover rule for one instrument, from OpenAlgo's rows (see the module's text). Pure.
+
+    ``now`` (epoch seconds) is asked only for an instrument the positions do not list at all: it
+    is read from its fills while they are fresh, and "not checked" once a fill is older than
+    Upstox takes to list a trade, or with no clock (``sudarshan.books.fills.row_overdue``): what
+    was carried from yesterday is in no book, so "closed" or "turned short" cannot be said."""
     fills = None if books.trades is None else fills_by_order(books.trades)
     trade_at: dict[str, float] = {}
     for trade in books.trades or []:
@@ -236,18 +243,25 @@ def judge(key: str, books: HeldBooks, heard: dict[str, float], today: date) -> J
         else:
             filled = None if fills is None else fills.get(order_id, (0, 0.0))[0]
         fills_shown[order_id] = filled
+        placed = moment(order.get("timestamp"), today)
+        when = max(heard.get(order_id, 0.0), placed or 0.0, trade_at.get(order_id, 0.0))
         raw.append(
             {
                 "instrument_token": key,
+                "exchange": exchange,
                 "transaction_type": order.get("action"),
                 "product": _product(order),
                 "filled_quantity": filled,
                 "status": "",
+                # When it filled, as far as is known, in the form fills.age reads.
+                "exchange_timestamp": (
+                    datetime.fromtimestamp(when, IST).strftime("%Y-%m-%d %H:%M:%S")
+                    if filled and when > 0
+                    else None
+                ),
             }
         )
-        placed = moment(order.get("timestamp"), today)
         if filled:
-            when = max(heard.get(order_id, 0.0), placed or 0.0, trade_at.get(order_id, 0.0))
             if when > 0 and (last_fill is None or when >= last_fill["at"]):
                 last_fill = {"side": order.get("action"), "at": when, "quantity": filled}
         if state in _FINAL:
@@ -255,7 +269,7 @@ def judge(key: str, books: HeldBooks, heard: dict[str, float], today: date) -> J
         left = None if total is None or filled is None or filled > total else total - filled
         working[order_id] = {**order, "remaining": left, "placed_at": placed}
     try:
-        held = held_by_product(rows, raw, key)
+        held = held_by_product(rows, raw, key, now)
     except OverflowError:  # a quantity that is not a finite number (review L2): not checked
         held = None
     as_read = sum(row["quantity"] for row in rows) if _readable(rows) else None
@@ -571,7 +585,7 @@ class LeftoverDesk:
         today = now.astimezone(IST).date()
         again, told = {}, []
         for key, look in ready.items():
-            judged = judge(key, books, self._heard, today)
+            judged = judge(key, books, self._heard, today, now.timestamp())
             # N17.1: the window is taken after the read, so it and the fills known are both as
             # they stand now; a further look gets it back when this one could not say it.
             moved = self._moved.pop(key, {})
