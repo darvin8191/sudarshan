@@ -479,6 +479,52 @@ def test_access_ends_at_once(instance, way):
     assert instance.rpc(again, "ping").status_code == 200
 
 
+def test_an_app_the_owner_revokes_is_refused_at_once_and_only_that_app(instance):
+    """Revoke beside one app on the Remote MCP admin page: the pass it holds is refused at its
+    next question and its open stream closes; another app keeps its access. The same app
+    registered again is another app: its own new pass works after the owner lets it in, and the
+    old pass stays refused. With no approved app of that name left, it waits for the owner again.
+    (After the kill switch above, which stays on: these revoke every app the instance knows.)"""
+    time.sleep(1.1)  # passes from the second after the endings above
+    held, other, owner = instance.connect(), instance.connect(), instance.session()
+    token, kept = held["access_token"], other["access_token"]
+    assert held["client_id"] != other["client_id"]
+    assert instance.rpc(token, "ping").status_code == 200
+    revoke = lambda app: instance.http.post(  # noqa: E731
+        f"/admin/api/oauth/clients/{app}/revoke", headers=owner, json={"confirm": True})  # fmt: skip
+    with instance.http.stream("GET", "/mcp", headers={"Authorization": f"Bearer {token}"}) as stream:
+        chunks = stream.iter_raw()
+        assert b"connected" in next(chunks)
+        assert revoke(held["client_id"]).status_code == 200
+        after = instance.rpc(token, "tools/call", name="risk_state", arguments={})
+        assert after.status_code == 401, "the revoked app still reads"
+        started = time.monotonic()
+        for _ in chunks:
+            assert time.monotonic() - started < 30, "the revoked app's stream stayed open"
+    assert instance.rpc(kept, "ping").status_code == 200, "another app lost its access too"
+    assert "risk" in instance.text(kept, "risk_state").lower()
+    renewed = instance.http.post("/oauth/token", data={
+        "grant_type": "refresh_token", "refresh_token": other["refresh_token"],
+        "client_id": other["client_id"]})  # fmt: skip
+    assert renewed.status_code == 200, renewed.text
+    assert instance.http.get("/mcp", headers={"Authorization": f"Bearer {token}"}).status_code == 401
+
+    again = instance.connect()  # the same name and address, a new id
+    assert again["client_id"] != held["client_id"]
+    assert instance.rpc(again["access_token"], "ping").status_code == 200
+    assert instance.rpc(token, "ping").status_code == 401, "the old pass came back"
+
+    listed = instance.http.get("/admin/api/oauth/clients", headers=owner).json()["clients"]
+    for app in listed:
+        if app["approved"] and not app["revoked_at"]:
+            assert revoke(app["client_id"]).status_code == 200
+    for dead in (kept, again["access_token"], renewed.json()["access_token"]):
+        assert instance.rpc(dead, "ping").status_code == 401
+    _client_id, waits = instance.register()
+    assert waits, "with every app of that name revoked, a new one waits for the owner"
+    assert instance.rpc(token, "ping").status_code == 401
+
+
 def test_nothing_left_the_machine_and_no_order_was_ever_made(instance, trap):
     """Last, over everything above: the guard refused nothing because nothing tried, the proxy's
     stand-in was never spoken to, and every table that could hold an order is empty."""

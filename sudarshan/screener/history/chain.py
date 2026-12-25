@@ -208,6 +208,8 @@ class Chains:
         self.session = 0
         self.asks: list[Ask] = []
         self._tries: dict[Ask, tuple[int, int]] = {}  # (failures in a row, not before)
+        #: No chain is asked for before this: the way there refused the last call (``rest``).
+        self._quiet_until = 0
         self.facts: dict[str, Any] = {}
 
     async def begin(self, session: int) -> None:
@@ -220,14 +222,15 @@ class Chains:
             return
         done = await self.store.aread(OWNER, lambda tx: kept(tx, session))
         self.asks = [ask for ask in asks if (ask.underlying, day_key(ask.expiry)) not in done]
-        self.session, self._tries = session, {}
+        self.session, self._tries, self._quiet_until = session, {}, 0
         self.facts = await self.store.aread(OWNER, facts)
 
     async def step(self, now: int) -> bool:
         """Ask for the next chain; whether one was asked for. ``NoAnswer`` about the way there
-        (governor.WHOLE) is the reader's to rest on."""
+        (governor.WHOLE) is the reader's: it rests the chains (``rest``) and goes on to the
+        candles."""
         ask = next((a for a in self.asks if self._tries.get(a, (0, 0))[1] <= now), None)
-        if ask is None:
+        if ask is None or now < self._quiet_until:
             return False
         try:
             payload = await self.governor.chain(ask.key, ask.expiry)
@@ -250,6 +253,10 @@ class Chains:
         if not self.asks:
             log.info("kept the day's option chains of %s", ", ".join(UNDERLYINGS))
         return True
+
+    def rest(self, until: int) -> None:
+        """No chain before ``until`` (epoch ms); the candles do not wait for it."""
+        self._quiet_until = until
 
     def _failed(self, ask: Ask, exc: NoAnswer) -> None:
         tries = self._tries.get(ask, (0, 0))[0] + 1

@@ -42,7 +42,10 @@ _PATTERNS = (
     re.compile(r"\b[Bb]earer\s+[\w.~+/=-]{8,}"),
     re.compile(r"\beyJ[\w-]{6,}\.[\w-]{6,}\.[\w-]{6,}"),  # a signed token
     re.compile(r"\b(?:https?|wss?)://[^\s\"'\\<>]+"),
-    re.compile(r"\b[\w.+-]+@[\w-]+\.[\w.-]+\b"),
+    # An e-mail address. At most 64 characters before the @ (the longest a mailbox name may be)
+    # and no boundary in front: an unbounded run was tried again from each of its characters,
+    # seconds on a long answer of hyphens or dots. A longer run before an @ loses its last 64.
+    re.compile(r"[\w.+-]{1,64}@[\w-]+\.[\w.-]+\b"),
     re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b"),
     re.compile(r"\b[A-Fa-f0-9]{32,}\b"),
     re.compile(r"(?<![\w+/=.-])(?=[\w+/=-]*\d)(?=[\w+/=-]*[A-Za-z])[\w+/=-]{40,}"),

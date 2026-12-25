@@ -280,5 +280,12 @@ export function offsetRefusal(at: Offset | undefined, tf: TimeFrame | undefined)
 
 /** The service's sentence for looking back too far (vector SE35). */
 export const AGO_WORDS = 'You can look back 100 candles at most.'
+/**
+ * Under the candle chips while Day or Week is picked: what the past days cannot see (their README,
+ * "What it cannot see"; v0.26.0 history review 6). Said where the condition is built, because no
+ * "Not checked" line ever names it: such a share is judged, on mixed prices.
+ */
+export const PAST_DAYS_NOTE =
+  'With past days switched on: a bonus of less than about one share for three, in a share no screen was following that day, can go unseen. If Upstox has not adjusted them, its earlier days still show the old, higher prices.'
 
 export const BUILDUP_NAMES = BUILDUP_STATES

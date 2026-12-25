@@ -2317,6 +2317,11 @@ def api_oauth_client_revoke(client_id):
             return jsonify({"status": "success", "message": "Already revoked."})
 
         revoked_count = revoke_client(client_id, "admin_revoke")
+        # SUDARSHAN M17.9: the pass this app holds is refused from its next call (the row just
+        # marked is read there) and its open stream closes: sudarshan/assistant/cutoff.py
+        from sudarshan.assistant import cutoff as sudarshan_cutoff
+
+        sudarshan_cutoff.close_streams()
         logger.warning(
             f"[OAuth admin] REVOKE client_id={client_id} "
             f"({revoked_count} tokens) by session"

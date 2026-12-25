@@ -5,9 +5,10 @@ shape, the ops, the limits and the owner's sentences (D13). No I/O and no clock.
                                                  another browser's) notification service --> phone
     OpenAlgo's bridge ---------state, settings_set, device_put, device_remove, test, sealed--^
 
-A message is an ``Item``. Its ``title`` says what happened and never holds an instrument, a
-quantity or a price of the owner's; its ``line`` is the one line with the details. ``shown`` is the
-one place that decides what a locked phone may read.
+A message is an ``Item``. Its ``title`` says what happened and never holds a quantity or a price
+of the owner's; its ``line`` is the one line with the details. A market alert's and a screener
+result's title names its instrument or its screen. ``titled`` and ``shown`` are the one place that
+decides what a locked phone may read.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, NamedTuple
+from urllib.parse import parse_qsl
 
 SERVICE = "sudarshan-push"
 SWITCH_ENV = "SUDARSHAN_PUSH"
@@ -41,7 +43,9 @@ class Kind:
     """One switch on the page. ``money``: its messages can hold the owner's quantity, price or
     P&L, so their line is hidden while "Hide details" is on, whatever the sender said. ``keep_s``:
     a message older than this is not sent, and a phone that was away does not get it later.
-    ``one``: what one of them is called when a burst is counted ("7 more order updates")."""
+    ``one``: what one of them is called when a burst is counted ("7 more order updates").
+    ``plain``: set for a kind whose title names an instrument or a screen of the owner's: all
+    that such a message's title says while "Hide details" is on, and its line is hidden too."""
 
     name: str
     label: str
@@ -51,6 +55,7 @@ class Kind:
     urgency: str
     page: str
     one: str
+    plain: str | None = None
 
 
 #: In the page's order. Every one is off until the owner turns it on in the app.
@@ -75,6 +80,7 @@ KINDS = (
         HIGH,
         "/market-alerts?tab=history",
         "market alert",
+        "Market alert",
     ),
     Kind(
         "screener",
@@ -85,6 +91,7 @@ KINDS = (
         HIGH,
         "/screener",
         "screener result",
+        "Screener",
     ),
     Kind(
         "automation",
@@ -131,8 +138,16 @@ PAGES = frozenset({
 _ID = re.compile(r"[A-Za-z0-9:._|@+-]{1,96}")
 _TAG = re.compile(r"[A-Za-z0-9:._|@+-]{1,64}")
 _URL = re.compile(r"/([a-z][a-z-]{0,40})(?:\?[A-Za-z0-9=&._~%+:|@-]{1,240})?")
-#: ``act=`` names a confirmation (exit, cancel): a notification never opens one.
-_ACTS = re.compile(r"[?&]act=")
+
+
+def _acts(address: str) -> bool:
+    """Whether the address carries ``act``, which names a confirmation (exit, cancel): a
+    notification never opens one. The query is read as the browser reads it, so ``%61ct=`` is
+    ``act=`` here too, in any case of its letters."""
+    query = address.partition("?")[2]
+    return any(name.strip().lower() == "act" for name, _ in parse_qsl(query, keep_blank_values=True))
+
+
 #: What a hidden line reads.
 HIDDEN = "Tap to see it in SUDARSHAN."
 
@@ -151,7 +166,7 @@ def page(value: object, fallback: str) -> str:
     """The address a tap opens: one of the owner's pages with a plain query, else ``fallback``."""
     if isinstance(value, str):
         found = _URL.fullmatch(value)
-        if found and found.group(1) in PAGES and not _ACTS.search(value):
+        if found and found.group(1) in PAGES and not _acts(value):
             return value
     return fallback
 
@@ -193,11 +208,21 @@ class Item:
 
 def shown(item: Item, hide: bool) -> str:
     """The one line the phone gets. With "Hide details" on, a message that can hold the owner's
-    money says only that there is something to see: the details never leave the server, because
-    Chrome cannot tell a locked phone from an unlocked one."""
-    if hide and (item.money or BY_NAME[item.kind].money):
+    money, or that names what he watches (a market alert, a screener result), says only that
+    there is something to see: the details never leave the server, because Chrome cannot tell a
+    locked phone from an unlocked one."""
+    kind = BY_NAME[item.kind]
+    if hide and (item.money or kind.money or kind.plain):
         return HIDDEN
     return item.line
+
+
+def titled(item: Item, hide: bool) -> str:
+    """The title the phone gets. With "Hide details" on, a market alert and a screener result
+    say only what kind they are ("Market alert", "Screener"): their own title names the
+    instrument or the screen."""
+    plain = BY_NAME[item.kind].plain
+    return plain if hide and plain else item.title
 
 
 class OpSpec(NamedTuple):

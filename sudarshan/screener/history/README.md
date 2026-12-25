@@ -34,6 +34,10 @@ as `sudarshan-screener`, priority `bulk`, with the screener's own key; never to 
 - **Who**: NIFTY 50, NIFTY BANK, FINNIFTY, MIDCPNIFTY and India VIX, every F&O stock, the shares of
   the active screens' other universes, and those a screen's entry was made on in the last sessions;
   at most 300. No futures and no options. One nobody asks for any more keeps its days 130 days.
+  The list comes from OpenAlgo's master contract. While that is being downloaded, after a
+  download that did not end in `success`, and while it lists none of the indices (the table
+  emptied and not filled again), the list held stays as it is and nobody's days are removed; it
+  is looked at again ten minutes later.
 - **NIFTY 50 first.** While Upstox has not published the session for it, nobody else is asked: it is
   asked again after 2 hours in the evening, 20 minutes in the morning.
 - **One at a time**, 0.6 s apart: about 100 a minute of the 150 (and 300 of the 600 in half an
@@ -47,9 +51,24 @@ What an answer means is `settle.py`; the states are in `day_read` and counted in
 | state | meaning, and when it is asked again |
 |---|---|
 | ready | complete up to the session asked for |
-| waiting | Upstox had not published that session for it: after 2 hours, or 20 minutes in the morning. A share without derivatives that lacks it in the morning did not trade that day |
-| failed | no answer, one cut off, or a part of the history: after 5, 15, then 60 minutes. A part never takes the place of the whole; the same part a fourth time, half a day later, is all there is |
+| waiting | Upstox had not published that session for it: after 2 hours, or 20 minutes in the morning. A share without derivatives that lacks it in the morning did not trade that day. A special session an F&O share has no candle of: below |
+| failed | no answer, one cut off, or a part of the history: after 5, 15, then 60 minutes. A part never takes the place of the whole; the same part a fourth time, half a day later, is all there is. An answer of 620 sessions is whole wherever it begins: after two weeks without a read (the governor off, the server down) the newest 620 begin later than the 620 held, and are taken at once |
 | none | Upstox does not know it, or has no candle of it: after half a day |
+
+**Late, or no candle at all.** An answer without the session asked for can mean either, and the
+two are told apart by the hour and by the kind of session:
+
+- In the evening it is always late: Upstox may simply not have published yet. It is asked for
+  again after 2 hours, on any session, for any instrument.
+- From the next morning on Upstox had the whole night. A share without derivatives then did not
+  trade that day. An index or an F&O share trades in every ordinary session, so on one of those it
+  is still late: it is asked again every 20 minutes to 08:30, and reads "its past days end on ..."
+  until the candle comes.
+- A special session (a weekend or a holiday the extra-days file opens for its own window) is the
+  one case where Upstox may give a day candle for the index and none for a share. So from the
+  next morning or closed day on, once NIFTY 50's own days hold that session, an F&O share or
+  another index without it is complete: its days end at the session before, and Monday's screens
+  are judged. While NIFTY 50 itself lacks the session, everybody goes on waiting.
 
 Four instruments in a row without an answer rest the whole pass for 10 minutes. So does each answer
 that says the way there is closed: the governor switched off, its market hours, its share in use,
@@ -68,16 +87,31 @@ is then false. A day before today is used only while it is known to be on today'
    corporate actions list a split, a bonus or rights for today, unless both agree with the stored
    close.
 2. **That evening**: the new answer must agree with the previous close seen that day; until one does,
-   only the days from the ex-date on are used.
+   only the days from the ex-date on are used. Unless the answer's own days run on across that
+   day, its open within 2% of the close before it: then the exchange's previous close and
+   Upstox's close of one day only differed (an official close against a last trade, in a thin
+   share), no split or bonus moved the price (the smallest bonus moves it 4.8%), and every day
+   is used again from the next morning.
 3. **In any answer**: a jump that size between one session's close and the next one's open, a hole of
    more than 14 days, or three of the index's sessions missing in a row for an F&O stock: only the
    days after it are used.
 4. **Volumes**: when an answer's prices were adjusted and its volumes were not, the volumes before
    the ex-date are not read; the prices are.
 
+Why the two closes differ is not known on the day, so the page names no cause: "Not checked:
+today's previous close and the stored close do not match; earlier days are used again once they
+agree". An open under 72% or over 140% of the stored close reads "today's open is far from the last
+stored close", and a listed action "a split, a bonus or rights is listed for it today". Each ends
+with the day. One case stays until Upstox's history agrees: the closes differed and the share
+also opened more than 2% from its close that day, which a small bonus not yet adjusted looks like
+too. Its days from that day on are used; the earlier ones are not.
+
 What it cannot see: a bonus smaller than about one for three (the price falls less than 28%) in a
 share no screen followed on that day and the portfolio does not read, if Upstox does not adjust its
 history for it. Upstox's documents do not say whether it does, so nothing here relies on it.
+Such a share is judged, on mixed prices, and no "Not checked" line names it; so the page says it
+where a condition is built, under the candle chips while Day or Week is picked
+(`PAST_DAYS_NOTE` in `frontend/src/sudarshan/screener/operandForm.ts`).
 
 ## What a screen can say with it
 
@@ -112,6 +146,17 @@ it, one key outside the screens' limit), and every horizon shows the index over 
 entry made before that has no index beside its horizons; a screen that checks after the close is
 measured from that day's closes.
 
+What the horizons leave out is said on the tab itself, under "In the sessions after"
+(`forward.WORDS`, the answer's `words.notes`):
+
+- for a screen that checks after the close: "its entries are measured from that day's closing
+  price, which could no longer be bought by then" (the first price to be had is the next open);
+- for every screen: a share that did not trade on a day is taken at its last close before it,
+  and dividends are not added back. The same holds for a share that stops trading under its
+  code: a split or a merger that gives it a new ISIN ends the old instrument's days, so the
+  horizons after it repeat its last close and show no move. Nothing here follows a share from
+  one code to the next.
+
 ## The day's option chains
 
 `chain.py`: for NIFTY and BANKNIFTY the next two expiries after today and the last of the nearest
@@ -120,6 +165,12 @@ until 16:05, so not at 15:55. Each chain is one `chain_day` row: the spot, the o
 side, PCR and max pain over the whole chain (the day's closing record has them near the money), and
 every strike packed (`chain.unpack`). At most 400 strikes and 250 sessions, under 5 MB. A chain that
 did not come is asked for again the same evening only. No screen shows them yet.
+
+A chain call never holds the candles back. When the way there refuses one (the governor's share
+in use, a refused token, a route it does not take), the chains alone rest for as long as the
+whole pass would have, and the candles are asked next; a way that is closed to them as well says
+so to the first candle request, and then the pass rests. The chain is asked for again after its
+rest, the same evening.
 
 ## Storage
 

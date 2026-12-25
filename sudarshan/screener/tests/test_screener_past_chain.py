@@ -241,6 +241,31 @@ def test_a_chain_that_never_comes_keeps_nobody_waiting(store, calendar, caplog):
     assert "was not kept" in caplog.text and governor.REFUSED
 
 
+@pytest.mark.parametrize(
+    "refusal",
+    [governor_says("busy", retry=600), governor_says("not-allowed", 403, None),
+     governor_says("token")],
+    ids=["its share used up", "a route the governor does not take", "token"],
+)  # fmt: skip
+def test_a_chain_call_the_way_there_refuses_holds_no_candle_back(store, calendar, refusal):  # noqa: F811
+    """v0.26.0 review 6: a refusal of the way there, to the chain call alone, rested the whole
+    pass each time it was tried, and the evening's candles never came."""
+
+    async def scenario():
+        master = FakeMaster(expiries={"NIFTY": (WEEK,)})
+        async with FakeFeed(calendar) as feed, Run(store, feed, calendar, master=master) as run:
+            feed.chain = lambda key, expiry: refusal
+            await run.until(ms(2026, 12, 22, 16, 20))
+            status = run.reader.status()
+            assert status["ready"] == 6, "the candles of everybody, ten minutes into the evening"
+            assert kept(store) == [] and status["option_chains"]["to_keep"] == 1
+            del feed.chain
+            await run.until(ms(2026, 12, 22, 17, 0))
+            assert kept(store) == [("NIFTY", 20261224)], "and the chain once the way is open"
+
+    go(scenario)
+
+
 def test_no_master_no_chain_and_no_harm():
     made = chain.Chains(None, None, None, lambda: 0)
     asyncio.run(made.begin(20261222))

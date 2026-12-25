@@ -93,6 +93,60 @@ def test_checked_refuses_as_an_expired_token_is_refused(risk_store):
         cutoff.checked(upstream_refuses, Refused)("x")
 
 
+def test_a_pass_of_an_app_the_owner_revoked_is_refused_and_no_other(risk_store, monkeypatch):
+    """The row of the app the pass names decides, read at every call: nothing is kept."""
+    rows = {"kept": (None,), "revoked": ("2026-12-25 10:00:00",)}
+    asked = []
+    monkeypatch.setattr(cutoff, "_revoked_at", lambda app: asked.append(app) or rows.get(app))
+    verify = cutoff.checked(lambda app: {"iat": 5, "client_id": app}, Refused)
+    assert verify("kept") == {"iat": 5, "client_id": "kept"}
+    with pytest.raises(Refused, match="invalid_token"):
+        verify("revoked")
+    assert verify("no-row")["client_id"] == "no-row", "OpenAlgo's device sign-in has no row"
+    rows["kept"] = ("2026-12-25 10:00:01",)
+    with pytest.raises(Refused, match="invalid_token"):
+        verify("kept")  # revoked a moment ago: the next call sees it, with no second's grace
+    assert asked == ["kept", "revoked", "no-row", "kept"]
+    assert not cutoff.app_revoked({}) and not cutoff.app_revoked({"client_id": None})
+
+
+def test_a_revocation_that_cannot_be_read_refuses(risk_store, monkeypatch):
+    def broken(app):
+        raise OperationalError("SELECT", {}, Exception("disk I/O error"))
+
+    monkeypatch.setattr(cutoff, "_revoked_at", broken)
+    assert cutoff.app_revoked({"client_id": "any"}), "a doubt refuses"
+
+
+def test_the_apps_row_is_read_from_openalgos_own_table(risk_store):
+    """The real query on upstream's model, so a renamed column fails here and not on the server."""
+    from datetime import datetime
+
+    from database import oauth_db
+
+    oauth_db.init_db()
+    try:
+        for app, when in (("row-live", None), ("row-revoked", datetime(2026, 12, 25))):
+            oauth_db.db_session.add(oauth_db.OAuthClient(
+                client_id=app, client_name="Claude", redirect_uris="[]", approved=True,
+                revoked_at=when))  # fmt: skip
+        oauth_db.db_session.commit()
+        assert not cutoff.app_revoked({"client_id": "row-live"})
+        assert cutoff.app_revoked({"client_id": "row-revoked"})
+        assert not cutoff.app_revoked({"client_id": "row-unknown"})
+        oauth_db.revoke_client("row-live", "admin_revoke")
+        assert cutoff.app_revoked({"client_id": "row-live"})
+    finally:
+        oauth_db.db_session.remove()
+
+
+def test_closing_the_streams_moves_the_count_and_records_no_moment(risk_store):
+    before = cutoff.ended_count()
+    cutoff.close_streams()
+    assert cutoff.ended_count() != before
+    assert cutoff.valid_after_ms() is None and not cutoff.refuses({"iat": 1})
+
+
 def _code():
     from utils import oauth_codes
 

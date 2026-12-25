@@ -293,6 +293,12 @@ describe('the switches', () => {
     show()
     expect(await screen.findByText(HIDDEN_LINE)).toBeVisible()
     expect(screen.queryByText(EXAMPLE.line)).toBeNull()
+    // what he watches is hidden too, and the page says how such a message then reads
+    expect(
+      screen.getByText(
+        /A market alert and a screener result show only "Market alert" or "Screener"/
+      )
+    ).toBeVisible()
     fireEvent.click(await kind('Hide details'))
     expect(await screen.findByText(EXAMPLE.line)).toBeVisible()
     expect(sent('/settings')[0].data).toEqual({ version: 1, hide: false })

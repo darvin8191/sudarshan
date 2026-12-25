@@ -241,6 +241,73 @@ def test_one_share_is_published_late(store, calendar):
     go(scenario)
 
 
+def without(feed, session: str):
+    """The feed's answer with no candle of ``session`` for a share; the indices have it."""
+
+    def answer(key, first, last):
+        found = feed.candles(key, first, last)
+        if not key.startswith("NSE_INDEX"):
+            found = [row for row in found if not row[0].startswith(session)]
+        return pf.upstox_says(200, {"status": "success", "data": {"candles": found}})
+
+    return answer
+
+
+def test_a_special_session_upstox_gives_for_the_index_alone(store, tmp_path):
+    """v0.26.0 review 4: a Saturday session with a day candle for the indices and none for the
+    shares. Every F&O share waited for it through Sunday and Monday morning, and read "past days
+    end on Friday" all Monday."""
+    calendar = pf.calendar_at(tmp_path, extra="2026-12-05 10:00-11:30  # a special session\n")
+
+    async def scenario():
+        at = ms(2026, 12, 5, 16, 10)
+        async with (
+            FakeFeed(calendar, published=20261205) as feed,
+            Run(store, feed, calendar, at=at) as run,
+        ):
+            feed.answer = without(feed, "2026-12-05")
+            await run.until(ms(2026, 12, 5, 23, 0))
+            assert run.read(NIFTY).complete_to == 20261205
+            for share in SHARES:  # that evening it may only be late: waited for
+                read = run.read(share)
+                assert (read.state, read.trouble) == (rows.WAITING, settle.LATE)
+                assert read.complete_to == 20261204
+            asked = len(feed.asked)
+            await run.until(ms(2026, 12, 7, 8, 30))
+            assert feed.keys()[asked:] == SHARES, "once more each on Sunday, and no more"
+            for share in SHARES:
+                read = run.read(share)
+                assert (read.state, read.trouble) == (rows.OK, None)
+                assert read.complete_to == 20261205 and held(store, share)[-1] == 20261204
+            monday = past_book.Today(20261207, 20261205, ms(2026, 12, 7, 9, 30),
+                                     ms(2026, 12, 11, 15, 30))  # fmt: skip
+            joined = run.reader.book.join(SHARES[0], pf_series(), monday)
+            assert int(joined.days.session[-1]) == 20261204, "judged on Monday, from Friday's days"
+
+    go(scenario)
+
+
+def test_an_ordinary_session_a_share_lacks_is_waited_for_the_morning_after_too(store, calendar):
+    """The other side of review 4: on an ordinary session a share with derivatives has a candle,
+    so one without it is late, and its days are not called complete."""
+
+    async def scenario():
+        async with FakeFeed(calendar) as feed, Run(store, feed, calendar) as run:
+            feed.answer = without(feed, "2026-12-22")
+            await run.until(ms(2026, 12, 23, 8, 30))
+            assert run.read(NIFTY).complete_to == 20261222
+            for share in SHARES:
+                read = run.read(share)
+                assert (read.state, read.trouble) == (rows.WAITING, settle.LATE)
+                assert read.complete_to == 20261221
+            feed.answer = feed.whole
+            feed.published = 20261223
+            await run.until(ms(2026, 12, 23, 17, 0))
+            assert all(run.read(share).complete_to == 20261223 for share in SHARES)
+
+    go(scenario)
+
+
 @pytest.mark.parametrize(
     ("reply", "asked_again_after_s"),
     [
@@ -329,6 +396,58 @@ def test_half_an_answer_never_takes_the_place_of_the_whole(store, calendar):
             feed.answer = feed.whole
             await run.until(ms(2026, 12, 24, 6, 40))
             assert run.read(SHARES[0]).complete_to == 20261223
+
+    go(scenario)
+
+
+def test_after_three_weeks_off_the_first_evening_reads_everybody(store, calendar):
+    """v0.26.0 review 1: the governor off for three weeks, then on. The index's whole answer was
+    taken for a part, and nobody was asked behind it until the next day."""
+
+    async def scenario():
+        at = ms(2026, 11, 30, 16, 10)
+        async with (
+            FakeFeed(calendar, published=20261130) as feed,
+            Run(store, feed, calendar, at=at) as run,
+        ):
+            await run.until(ms(2026, 11, 30, 17, 0))
+            assert run.read(NIFTY).complete_to == 20261130 and len(held(store, NIFTY)) == 620
+            feed.on = False
+            await run.until(ms(2026, 11, 30, 17, 5))
+            run.now, feed.on, feed.published = ms(2026, 12, 22, 16, 0), True, 20261222
+            asked = len(feed.asked)
+            await run.until(ms(2026, 12, 22, 17, 0))
+            for key in EVERYONE:
+                read = run.read(key)
+                assert (read.state, read.trouble, read.complete_to) == (rows.OK, None, 20261222)
+                assert held(store, key)[-1] == 20261222 and len(held(store, key)) == 620
+            assert len(feed.asked) - asked == 6, "everybody once, nobody a second time"
+
+    go(scenario)
+
+
+@pytest.mark.parametrize(
+    "status, indices",
+    [(("error", "1"), False), (("pending", None), True), (("success", "2"), False)],
+    ids=["failed and emptied", "failed, the old table still there", "emptied, called a success"],
+)
+def test_a_master_download_that_failed_throws_no_days_away(store, calendar, status, indices):
+    """v0.26.0 review 2: only "downloading" kept the list held. A failed download leaves the
+    table empty, nobody was wanted any more, and all but the newest hundred lost their days."""
+
+    async def scenario():
+        master = FakeMaster(stocks=150)
+        async with FakeFeed(calendar) as feed, Run(store, feed, calendar, master=master) as run:
+            await run.until(ms(2026, 12, 22, 17, 0))
+            kept = store.read(OWNER, rows.counts)
+            assert kept["instruments"] == 153 and len(run.reader.wanted) == 153
+            master.status, master.stocks = status, {}
+            if not indices:
+                master.index_rows = []
+            await run.until(ms(2026, 12, 22, 17, 30))
+            assert store.read(OWNER, rows.counts) == kept
+            assert len(run.reader.wanted) == 153 and len(run.reader.book) == 153
+            assert held(store, NIFTY)[-1] == 20261222
 
     go(scenario)
 

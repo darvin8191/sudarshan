@@ -51,12 +51,47 @@ def test_hidden_details_never_leave_the_server():
 
 
 def test_a_message_with_no_money_of_his_keeps_its_line_and_a_sender_can_only_hide_more():
-    alert = read(kind="market", title="NIFTY crossed above 26,000.00", line="now 26,003.15")
-    assert shown_of(policy.single(alert, hide=True))["body"] == "now 26,003.15"
-    flagged = read(kind="market", line="your position gains 1,200", money=True)
+    notice = read(kind="server", title="Upstox login failed", line="Open the Auto login page.")
+    said = shown_of(policy.single(notice, hide=True))
+    assert said["body"] == "Open the Auto login page."
+    assert said["title"] == f"Upstox login failed · {c.BRAND}"
+    assert not policy.single(notice, hide=False).details, "nothing of it is hidden: never dropped"
+    flagged = read(kind="server", line="your position gains 1,200", money=True)
     assert shown_of(policy.single(flagged, hide=True))["body"] == c.HIDDEN
     # The kind decides for orders: a sender that forgets the flag, or says no, hides all the same.
     assert shown_of(policy.single(read(money=False), hide=True))["body"] == c.HIDDEN
+
+
+@pytest.mark.parametrize(("kind", "title", "line", "says"), [
+    ("market", "NIFTY crossed above 26,000.00", "now 26,003.15", "Market alert"),
+    ("screener", "Breakouts: 3 new", "SBIN, TCS, INFY came in", "Screener"),
+])  # fmt: skip
+def test_with_details_hidden_an_alert_and_a_screen_name_nothing_the_owner_watches(
+    kind, title, line, says
+):
+    """Owner's decision (v0.27.0): what he watches is his too. The title says only what kind of
+    message it is and the line that there is something to see; neither the instrument, the level
+    nor the screen's name leaves the server. With the switch off it shows as it always did."""
+    item = read(kind=kind, title=title, line=line, tag=f"{kind}-7")
+    hidden = policy.single(item, hide=True)
+    assert shown_of(hidden) == {
+        "v": 1, "kind": kind, "title": f"{says} · {c.BRAND}", "body": c.HIDDEN, "url": item.url,
+        "tag": policy.phone_tag(f"{kind}-7"), "at": item.at, "renotify": False,
+    }  # fmt: skip
+    text = hidden.body.decode("utf-8")
+    for word in ("NIFTY", "26,0", "Breakouts", "SBIN", "TCS", "INFY", "crossed"):
+        assert word not in text, word
+    assert (c.titled(item, True), c.shown(item, True)) == (says, c.HIDDEN)
+    plain = policy.single(item, hide=False)
+    assert shown_of(plain)["title"] == f"{title} · {c.BRAND}" and shown_of(plain)["body"] == line
+    assert plain.details and not hidden.details, "one made before the switch went on is dropped"
+
+
+def test_only_the_kinds_that_name_what_he_watches_have_a_title_of_their_own_kind():
+    assert {k.name: k.plain for k in c.KINDS if k.plain} == {
+        "market": "Market alert", "screener": "Screener"}  # fmt: skip
+    order = read()
+    assert c.titled(order, True) == c.titled(order, False) == order.title
 
 
 @pytest.mark.parametrize("raw", [
@@ -84,6 +119,14 @@ def test_a_message_is_one_plain_line_cut_to_length():
     ("/reports?report=31", "/reports?report=31"),
     ("/orderbook?act=cancelall", "/orderbook"),
     ("/positions?row=x&act=exit", "/orderbook"),
+    ("/positions?%61ct=exitall", "/orderbook"),
+    ("/positions?row=x&%41CT=exit", "/orderbook"),
+    ("/positions?a%63t=exit&row=x", "/orderbook"),
+    ("/positions?ACT=exitall", "/orderbook"),
+    ("/positions?act", "/orderbook"),
+    ("/positions?+act=exitall", "/orderbook"),
+    ("/positions?row=contract%7C1", "/positions?row=contract%7C1"),
+    ("/positions?row=fact=1", "/positions?row=fact=1"),
     ("/family/positions", "/orderbook"),
     ("https://example.invalid/", "/orderbook"),
     ("//example.invalid/orderbook", "/orderbook"),

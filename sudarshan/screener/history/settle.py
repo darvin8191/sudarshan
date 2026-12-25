@@ -3,10 +3,18 @@ the ones held. Pure: the reader asks, this decides, the store keeps both in one 
 
 - An answer that is less than what is held (it begins later, ends earlier, or is empty) is a part:
   the days held stay, and the instrument is asked again. The same part again half a day later
-  (CUT_TRIES) is taken as all the history there is.
+  (CUT_TRIES) is taken as all the history there is. An answer of as many days as are ever kept
+  (KEEP_SESSIONS) is whole wherever it begins: after two weeks without a read the newest 620
+  sessions begin later than the 620 held, and nothing is missing from them.
 - An answer without the session asked for: a share that trades every session, or an index, waits
   for Upstox to publish it (LATE). Another share, once Upstox had the night to publish, did not
   trade that day, and its history is complete.
+  Late and none are told apart by the session and the hour. In the evening every answer without
+  the session is late. After the night (a final slot) a share or an index that trades every
+  session still is, on an ordinary session: it has a candle of every one, so the days held end
+  before it until Upstox gives it. On a special session (slots.special: a weekend or a holiday
+  opened for its own window) Upstox may give a day candle for the index and none for a share:
+  once the leading index's days hold that session, a share without it has none, and is complete.
 - An answer that has it: complete, on the footing basis.py finds.
 - A try that failed is counted; the next one waits longer (RETRY_MIN), and an instrument Upstox
   does not know is asked again half a day later.
@@ -14,11 +22,12 @@ the ones held. Pure: the reader asks, this decides, the store keeps both in one 
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from collections.abc import Sequence
 from typing import NamedTuple
 
 from . import basis
-from .days import Day, shorter
+from .days import KEEP_SESSIONS, Day, shorter
 from .governor import REFUSED as UNKNOWN_THERE
 from .rows import EMPTY, FAILED, OK, REFUSED, WAITING, Read
 from .slots import EVENING, MORNING, Slot
@@ -71,10 +80,12 @@ def answered(
     index: bool,
     sessions: Sequence[int],
     now: int,
+    special: bool = False,
 ) -> Settled:
     """The read after an answer. ``asked_from``: the first day asked for (YYYYMMDD); ``steady``: the
     instrument trades every session (an index, a share with derivatives); ``sessions``: the
-    index's sessions, ascending."""
+    index's sessions, ascending; ``special``: the session asked for is a special one
+    (slots.special)."""
     if not got and not held:
         return Settled(
             read.with_(state=EMPTY, trouble=None, tries=0, next_at=now + HALF_DAY_MS,
@@ -90,14 +101,21 @@ def answered(
     if seen is not None:
         # with no close seen (the ex-date known from the portfolio alone), only a history that
         # moved under the days held shows that it was adjusted
-        fine = moved.prices if close is None else basis.footing_of(got, seen, close) is None
+        if close is None:
+            fine = moved.prices
+        else:
+            # the answer agrees with the close seen that day, or runs on across the day unbroken:
+            # the two closes only differed, and nothing is held against the earlier days for it
+            fine = basis.footing_of(got, seen, close) is None or basis.unbroken(got, seen)
         if fine:
             seen = close = None
         elif start is None or start < seen:
             start, why = seen, basis.SPLIT
 
     last = got[-1].session
-    here = last >= slot.target or (slot.final and not steady)
+    # Upstox had the night: what is not there now is not late (the module notes)
+    none = slot.final and (not steady or (special and _holds(sessions, slot.target)))
+    here = last >= slot.target or none
     known = last if steady else max(last, read.complete_to)
     return Settled(
         read.with_(
@@ -118,9 +136,16 @@ def answered(
     )
 
 
+def _holds(sessions: Sequence[int], session: int) -> bool:
+    at = bisect_left(sessions, session)
+    return at < len(sessions) and sessions[at] == session
+
+
 def _is_part(got: Sequence[Day], held: Sequence[Day], asked_from: int) -> bool:
     if got[-1].session < held[-1].session:
         return True
+    if len(got) >= KEEP_SESSIONS:
+        return False  # all that is ever kept: it begins later only because time has passed
     return shorter(got, max(held[0].session, asked_from))
 
 
