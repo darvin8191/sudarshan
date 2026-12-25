@@ -24,6 +24,9 @@ What it owes the engine (the independent review's A7, cross-design X6, X7):
 - Positions (M10.2 type 4): ``positions.PositionWatch`` reads the books behind the alerts on a
   position (never a price) and hears the order alerts' stream (``follow_orders``); an alert whose
   position is no more stops here, in words.
+- Option chains (M10.2, D9): ``chains.ChainWatch`` keeps the options nearest the money of
+  each index with an alert on its chain claimed beside the alerts' own keys, and every second the
+  clock job has the chain's figures judged (``_step_chains``).
 - One writer (A7.k, l, n): every market.db write goes through one thread, in the order the
   decisions were made: a fire's record before any flush that carries its state; the flush every
   second and on a clean stop. A fire whose record raised NotFound (the alert was deleted) is
@@ -48,8 +51,9 @@ import httpx
 from cryptography.fernet import Fernet
 
 from sudarshan.alerts.config import Settings
-from sudarshan.alerts.market import engine, past, sessions, spec, timed, words
+from sudarshan.alerts.market import chain, engine, past, sessions, spec, timed, words
 from sudarshan.alerts.market.book import READY, Book
+from sudarshan.alerts.market.chains import ChainWatch
 from sudarshan.alerts.market.clock import (
     ARRIVAL_GRACE_MS,
     GAP_S,
@@ -67,6 +71,7 @@ from sudarshan.alerts.market.days import (
     cas_keys,
     expiry_days,
     fno_stocks,
+    option_rows,
 )
 from sudarshan.alerts.market.feedlink import (
     HEALTH,
@@ -265,6 +270,8 @@ class MarketRuntime:
             self._read_positions, self._now, self._orders_state, self._hours_of,
             changed=self._positions_changed, ended=self._position_ended, save=self._save_look,
         )  # fmt: skip
+        #: The option chains behind the put-call ratio and max pain alerts.
+        self.chains = ChainWatch(self._option_rows, self._spawn)
         #: Held while the claims are put at the feed, and by an owner's change from its claim to
         #: its place in the Book, so a renewal never drops a key being added (desk.py).
         self._claims_lock = asyncio.Lock()
@@ -419,14 +426,22 @@ class MarketRuntime:
         self.book.put(alert, state)
         if alert.status == "active":
             self._to_seed.add(alert.id)
-        self._follow_position(alert, look)
+        self._follow(alert, look)
 
-    def _follow_position(self, alert: spec.Alert, look=None) -> None:
-        """An Active alert on a position is followed from ``look`` (held.Look); any other is not."""
-        if alert.kind == position.NAME and alert.status == "active":
+    def _follow(self, alert: spec.Alert, look=None) -> None:
+        """What an Active alert needs besides its own key: its position in the books, from ``look``
+        (held.Look) on, or its index's options, from the strikes its state holds."""
+        active = alert.status == "active"
+        if active and alert.kind == position.NAME:
             self.positions.put(alert, look)
         else:
             self.positions.drop(alert.id)
+        if active and alert.cond.source == chain.SOURCE:
+            seen = getattr(self.book.state(alert.id), "derived", None)
+            self.chains.put(alert, seen if seen.__class__ is chain.Seen else None)
+        else:
+            self.chains.drop(alert.id)
+        self._follow_options()
 
     # ---- the owner's changes, from the local API (desk.py, review A7.m) --------------------------
     def owner_put(
@@ -448,7 +463,7 @@ class MarketRuntime:
         self.book.put(alert, state)
         if alert.status == "active" and (fresh or reset or resume):
             self._to_seed.add(alert.id)
-        self._follow_position(alert, look)
+        self._follow(alert, look)
         self._claims_wake.set()
         self._daily_wake.set()
         self._rebuild()
@@ -460,6 +475,8 @@ class MarketRuntime:
         for kept in (self._alerts, self._channels, self._notes):
             kept.pop(alert_id, None)
         self.positions.drop(alert_id)
+        self.chains.drop(alert_id)
+        self._follow_options()
         self._to_seed.discard(alert_id)
         self._claims_wake.set()
         self._rebuild()
@@ -730,6 +747,8 @@ class MarketRuntime:
                 log.info("market alert %d %s: %s", alert.id, out.status, out.reason.code)
                 self._alerts[alert.id] = dataclasses.replace(alert, status=out.status)
                 self.positions.drop(alert.id)
+                self.chains.drop(alert.id)
+                self._follow_options()
                 self._claims_wake.set()
                 self._rebuild()
                 if self.on_change is not None:  # the open apps' cards (M10.7)
@@ -936,6 +955,7 @@ class MarketRuntime:
             self._roll(now)
             self._watch(now)
             await self._settle()  # frames within the grace are judged before a candle is (L11)
+            self._step_chains(now)
             outcomes = self.book.on_clock(now, self.market)
             if outcomes:
                 self._handle(outcomes, now)
@@ -1002,6 +1022,7 @@ class MarketRuntime:
             auction,
             NO_EXPIRIES if self._expiry is None else self._expiry,
             self.positions.table,
+            self.chains.table,
         )
 
     def closes_by_auction(self, alert: spec.Alert) -> bool:
@@ -1107,6 +1128,9 @@ class MarketRuntime:
                     answer = await self.link.put_claims(keys)
             except FeedRefused as exc:
                 log.error("The price feed refused market alerts' instruments: %s", exc)
+                if self.book.legs:  # without the options every other alert's key is still claimed
+                    self.chains.refuse(True)
+                    self._follow_options()
             except FeedUnreachable:
                 delay = CLAIM_RETRY_S[min(failures, len(CLAIM_RETRY_S) - 1)]
                 failures += 1
@@ -1121,9 +1145,14 @@ class MarketRuntime:
                 log.debug(
                     "claimed %d instruments (live: %s)", len(keys), answer.get("applied_live")
                 )
+                await self._first_figures()
             await self._seed()
-            with contextlib.suppress(TimeoutError):
+            try:
                 await asyncio.wait_for(self._claims_wake.wait(), CLAIM_RENEW_S)
+            except TimeoutError:
+                if self.chains.refused:  # ask for the options again
+                    self.chains.refuse(False)
+                    self._follow_options()
             await asyncio.sleep(0.2)  # a burst of changes is one claim
 
     async def _daily(self) -> None:
@@ -1248,6 +1277,48 @@ class MarketRuntime:
                          == key]:  # fmt: skip
             self.book.seed(alert_id, frame, self.market)
             self._to_seed.discard(alert_id)
+
+    # ---- option chains (chains.py) -------------------------------------------------------------
+    def _option_rows(self, symbol: str) -> list[dict]:
+        if self.openalgo_db is None:
+            raise MasterUnavailable("OpenAlgo's database is not known")
+        return option_rows(self.openalgo_db, symbol, chain.UNDERLYINGS[symbol])
+
+    def _follow_options(self) -> None:
+        """The options of the chains followed now are claimed beside the alerts' own keys."""
+        if self.book.legs != self.chains.legs:
+            self.book.legs = self.chains.legs
+            self._claims_wake.set()
+
+    async def _first_figures(self) -> None:
+        """An option the feed followed before for another service may not change for a while: its
+        last frame is taken from the feed's snapshot, and counts only while it is fresh as any."""
+        missing = sorted(key for key in self.book.legs if key not in self._last)
+        if not missing:
+            return
+        with contextlib.suppress(FeedUnreachable, FeedRefused):
+            for key, frame in (await self.link.snapshot(missing)).items():
+                if key in self.book.legs:
+                    self._last.setdefault(key, frame)
+
+    def _step_chains(self, now: int) -> None:
+        """Every second: each followed chain's figures as they stand, judged for the alerts on it.
+        Not while the price feed is away: the cards say so, and an option counts again once it has
+        sent a frame since."""
+        if not self.chains.keys or self._down_since is not None:
+            return
+        try:
+            since = max((p.start for p in self._pauses if p.cause == "feed"), default=0)
+            self.chains.step(now, self._sessions, self._last, since)
+            self._follow_options()
+            for key in self.chains.keys:
+                frame = {"key": key, "ts_recv": now, chain.SOURCE: True}
+                result = self.book.on_tick(frame, now, self.market)
+                if result.outcomes:
+                    self._handle(result.outcomes, now)
+        except Exception:  # it costs the alerts on a chain, never the others
+            self.chains.fail()
+            self._throttle.exception("chain", "the option chains could not be judged")
 
     # ---- positions (positions.py) --------------------------------------------------------------
     def follow_orders(self, service) -> None:

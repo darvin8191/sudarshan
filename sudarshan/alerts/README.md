@@ -549,8 +549,8 @@ and one per alert (`order <id>: filled`); repeated problems at most once per 5 o
 Price, % move, day high or low, VWAP and time alerts the owner sets on the Alerts page, judged
 tick by tick on the price feed in this same service, and told on Telegram (and, with M10.7, in the app).
 Two more kinds compare with the candles before now: an indicator (EMA, RSI) at a candle's close, and
-the previous day's high, low and close; and one watches an open position's profit or loss (their own
-sections below).
+the previous day's high, low and close; one watches an open position's profit or loss; and two watch
+an index's option chain, its put-call ratio and its max pain (their own sections below).
 On a futures or option contract there are three more kinds, judged on the feed's own figures
 (`market/figures.py`, vectors in `tests/vectors/figures.json`): open interest up or down by a
 percent, or one of the four build-up states (the price against the previous close with open
@@ -642,7 +642,7 @@ sudarshan-feed (one Upstox socket) -> ZMQ 127.0.0.1:5581 (ticks, __health__)
 | `SUDARSHAN_ALERTS_FEED_URL` | `http://127.0.0.1:5580` | the feed's HTTP API, loopback only |
 | `SUDARSHAN_ALERTS_FEED_ZMQ` | `tcp://127.0.0.1:5581` | the feed's ZMQ, loopback only |
 | `SUDARSHAN_ALERTS_PORTFOLIO_URL` | `http://127.0.0.1:5583` | the portfolio's API, loopback only: splits and bonuses, so a price alert set before one stops (below) |
-| `SUDARSHAN_MARKET_ALERTS_MAX_INSTRUMENTS` | `200` | instruments followed at once (the feed's quota is 300) |
+| `SUDARSHAN_MARKET_ALERTS_MAX_INSTRUMENTS` | `200` | instruments followed at once (the feed's quota is 300); an index with a put-call ratio or max pain alert counts as 43 |
 | `SUDARSHAN_MARKET_ALERTS_MAX_ACTIVE` | `500` | Active alerts at once |
 | `SUDARSHAN_MARKET_ALERTS_KEEP_DAYS` | `100` | days of history kept (never under 90). An alert that fired is also kept until the end of the April after its financial year, so the year's records pack lists the whole year (about 13 months at most) |
 | `SUDARSHAN_FEED_IV_UNIT` | not set | the unit Upstox's feed sends an option's IV in: `fraction` (0.185) or `percent` (18.5). Not set, an IV alert is refused when it is saved, with the reason on the form; nothing guesses the unit. Set it after reading one option's IV on a trading day, then restart the service ("The IV unit", below). `/health` names it (`feed_iv_unit`) |
@@ -864,6 +864,64 @@ is held then, or refuse in words.
 What it last knew of its position (the quantity, and what was bought and sold in it that day) is in
 market.db (`alert_position`, step 4). A list alert cannot be one of these, and the evening replay
 check does not judge them: a recording has no positions.
+
+### Put-call ratio and max pain (M10.2, D9)
+
+"NIFTY put-call ratio of the 21 strikes nearest the money crosses above 1.20", and "NIFTY max pain ...
+moves to another strike and stays there for 3 minutes" (`market/kinds/pcr.py`, `market/kinds/max_pain.py`;
+the chain in `market/chain.py`, its window and figures in `market/strikes.py`, what is followed in
+`market/chains.py`, cases in `tests/vectors/chain.json`). On NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, SENSEX
+and BANKEX, always the nearest expiry; never on a list.
+
+**On which value.** The open interest of the calls and the puts of the 21 strikes nearest the money: 42
+options, followed on the price feed in `option_greeks` mode. The window, when it is placed again, the
+ratio and max pain are the screener's own functions (`screener/universe.py`, `chains.py`,
+`options.py`), so a screen and an alert on the same strikes agree. It is not the whole chain's: the
+option chain page counts every strike it has loaded, so its PCR and max pain can differ, and every
+sentence of these alerts says "of the 21 strikes nearest the money". A strike where one side has no
+open interest is left out on both sides, and the sentence then counts those that are in.
+
+**Of which time.** Once a second inside the index's session (09:15 to 15:30), all 42 figures as they
+stand that second; at candle close (the ratio only), the candle's last reading. The card says the last
+one: "Put-call ratio 1.12 at 10:42, strikes 25,500 to 26,500, expiry 29 Dec". No price is asked for
+over REST, but for the feed's own snapshot of an option it followed already.
+
+**When it is told.**
+
+- *Put-call ratio:* when it reaches the level or goes past it from the other side. The day's first
+  reading only says on which side it stands, so nothing is told for where it opens.
+- *Max pain:* when it has stood at another strike for 3 minutes without a break, against the strike it
+  stood at before for as long: "NIFTY max pain moved from 26,000 to 26,100: it has stood there since
+  10:42". A flicker to the next strike and back is not told, nor one that walks on.
+- *The money moves.* The window stays until the index is within three strikes of its outermost one (for
+  NIFTY about 350 points from where it was placed), then it is placed again around the index. Figures of
+  other strikes are another number, so nothing is ever told for the change itself: the next reading only
+  says where it stands, and max pain's 3 minutes start again. The card says from when the new strikes are
+  followed. The same when a strike gets its first open interest.
+- *Expiry day:* the chain is that day's until 15:30, and the next trading day it is the next expiry's.
+- *A stretch it was not checked in* (the feed away, this service restarted, an option without a figure) of
+  more than 10 seconds: a crossing first seen after it is told as "seen after a pause", with the times;
+  max pain's 3 minutes start again; a candle whose close fell into it is not judged, and the card says
+  which. The strikes and the strike max pain stood at are in market.db with the alert's state
+  (`alert_state.base`, no new column), so a restart goes on from them while the index is still inside
+  that window.
+
+**When it is not judged**, and what the card says:
+
+| card | when |
+|---|---|
+| "Looking up the options nearest the money" | the contract list is being read |
+| "Not checking: the options of this index could not be read from the contract list. ..." | it could not be read, is being downloaded or lists none; read again every 5 minutes |
+| "Waiting for a fresh price of the index, which picks the strikes" | no trade of the index today, or none for 2 minutes |
+| "Waiting for 12 of the 42 options nearest the money to send their figures" | after the window is placed, and after a pause of the feed: each option must have sent since |
+| "Not checking: 1 of the 42 options nearest the money has sent nothing for 2 minutes" | a sum without it would be another figure, not a move |
+| "Not checking: 6 of the 21 strikes nearest the money have no open interest yet" | more than 4 of them |
+| "Not checking: the price feed cannot take 42 more options now. ..." | the feed refused them; every other alert's instruments are claimed without them, and it is asked again every 10 minutes |
+
+**The limit.** An index with such an alert counts as 43 instruments (itself and its 42 options) against
+`SUDARSHAN_MARKET_ALERTS_MAX_INSTRUMENTS`, from the moment it is saved; the form says so before that. A
+second alert on the same index adds none. The evening replay check does not judge them: a recording has no
+contract list.
 
 ### A price alert after a split or a bonus (M10.2)
 

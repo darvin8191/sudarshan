@@ -6,14 +6,15 @@
  */
 import type { AlertKind, BuildUp, OiParams } from '@/api/marketAlerts'
 
-export type Snapped = 'percent' | 'iv' | 'delta'
+export type Snapped = 'percent' | 'iv' | 'delta' | 'ratio'
 
-const PLACES: Record<Snapped, number> = { percent: 2, iv: 1, delta: 2 }
+const PLACES: Record<Snapped, number> = { percent: 2, iv: 1, delta: 2, ratio: 2 }
 const TEN = BigInt(10)
 
 /**
  * Typed text as the service stores it: an IV level with one decimal ("18.55" is "18.6"), a delta
- * with two ("0.3" is "0.30"), a percent with at most two and no trailing zeros. Half goes up.
+ * and a put-call ratio with two ("0.3" is "0.30"), a percent with at most two and no trailing zeros.
+ * Half goes up.
  * Null for anything but plain digits with one '.': a delta is typed without its sign.
  */
 export function snap(what: Snapped, text: string): string | null {

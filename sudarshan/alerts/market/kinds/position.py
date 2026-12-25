@@ -158,14 +158,14 @@ def _whose(alert) -> str:
 
 
 def describe(alert, fire, name: str, today: date) -> tuple[str, str]:
-    """('NIFTY 29 DEC 26000 CE position at a profit of ₹5,012.50', 'your level is ₹5,000.00 · long 65
-    (NRML), last price ₹112.40')."""
-    product = alert.cond.extra[1]
+    """('NIFTY 29 DEC 26000 CE position reached your profit level', 'a profit of ₹5,012.50, your level is
+    ₹5,000.00 · long 65 (NRML), last price ₹112.40'). The title has no amount: it is what a locked
+    phone shows while "Hide details" is on (phone_words.py)."""
+    side, product = alert.params["side"], alert.cond.extra[1]
     price = "closing auction price" if fire.auction else "last price"
-    title = f"{name} {_whose(alert)} at a {alert.params['side']} of {money(abs(fire.value))}"
-    return title, (
-        f"your level is {money(abs(fire.level))} · {size(fire.figure[0])} ({product}), "
-        f"{price} {amount(alert, fire.price)}"
+    return f"{name} {_whose(alert)} reached your {side} level", (
+        f"a {side} of {money(abs(fire.value))}, your level is {money(abs(fire.level))} · "
+        f"{size(fire.figure[0])} ({product}), {price} {amount(alert, fire.price)}"
     )
 
 

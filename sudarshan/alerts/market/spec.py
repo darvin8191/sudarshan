@@ -165,6 +165,8 @@ def check(fields: Mapping[str, Any], now: int, *, iv_unit: str | None = None) ->
     if kind is None:
         raise SpecError("kind", "This kind of alert is not available yet.")
     today = datetime.fromtimestamp(now / 1000, IST).date()
+    if kind.refuses is not None and (why := kind.refuses(symbol.strip(), segment)) is not None:
+        raise SpecError("instrument", why)
     contract = _contract(fields.get("kind", "price"), segment, symbol.strip(), iv_unit)
     params = kind.check(fields.get("params"), segment, grain, today)
     if kind is KINDS["volume"] and params["way"] == volume.DAY:

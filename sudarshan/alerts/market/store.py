@@ -77,7 +77,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
 from database.engine_factory import create_db_engine
-from sudarshan.alerts.market import migrations, spec
+from sudarshan.alerts.market import chain, migrations, spec
 from sudarshan.alerts.market.clock import Pause
 from sudarshan.alerts.market.engine import Fire, State, stop_reason
 from sudarshan.alerts.market.figures import Base
@@ -1131,9 +1131,9 @@ def _admit(conn, who: str, fit, new_keys: list[str]) -> None:
     and Active alerts in use as this transaction reads them."""
     if fit is None:
         return
-    keys = conn.execute(select(alert.c.instrument_key).where(
-        alert.c.principal == who, alert.c.status == "active")).scalars().all()  # fmt: skip
-    words = fit(frozenset(keys), len(keys), new_keys)
+    held = conn.execute(select(alert.c.instrument_key, alert.c.kind).where(
+        alert.c.principal == who, alert.c.status == "active")).tuples().all()  # fmt: skip
+    words = fit(chain.followed(held), len(held), new_keys)
     if words:
         raise GroupLimit(words)
 
@@ -1242,21 +1242,26 @@ def _deliveries_of(conn, who: str, ids: list[int]) -> dict[int, dict[str, dict[s
 
 
 def _state(row) -> State:
-    """A stored row as the engine's state, with an open interest alert's base when it has one
-    (a value this release cannot read is no base: the next figure sets one)."""
+    """A stored row as the engine's state, with an open interest alert's base or the strikes a chain
+    alert's last reading was of, when it has one (a value this release cannot read is none: the next
+    figure sets it)."""
     state = State(*(row[name] for name in STATE_FIELDS))
     try:
         kept = json.loads(row["base"]) if row["base"] else None
-        base = Base(int(kept[0]), int(kept[1]), int(kept[2]), str(kept[3])) if kept else None
+        held = chain.unpack(kept)
+        if held is None and kept:
+            held = Base(int(kept[0]), int(kept[1]), int(kept[2]), str(kept[3]))
     except (ValueError, TypeError, IndexError, KeyError):
-        base = None
-    return state._replace(derived=base) if base is not None else state
+        held = None
+    return state._replace(derived=held) if held is not None else state
 
 
 def _put_state(conn, who: str, alert_id: int, state: State, now: int) -> None:
-    base = state.derived if state.derived.__class__ is Base else None
+    held = state.derived
+    kept = (list(held) if held.__class__ is Base
+            else chain.pack(held) if held.__class__ is chain.Seen else None)  # fmt: skip
     values = dict(zip(STATE_FIELDS, state[:9], strict=True)) | {
-        "updated_at": now, "base": json.dumps(list(base)) if base is not None else None}  # fmt: skip
+        "updated_at": now, "base": json.dumps(kept) if kept is not None else None}  # fmt: skip
     stmt = sqlite_insert(alert_state).values(alert_id=alert_id, principal=who, **values)
     conn.execute(stmt.on_conflict_do_update(index_elements=["alert_id"], set_=values))
 

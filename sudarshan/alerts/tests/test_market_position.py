@@ -152,8 +152,8 @@ def test_a_profit_fires_at_the_first_trade_that_reaches_it():
     desk.read("10:00", quantity=65, average_price=98.4, pnl=0, ltp=98.4)
     assert desk.fires("10:00:05", 175.30) == []  # 4,998.50
     assert desk.fires("10:00:06", 175.35) == [
-        ("NIFTY 29 DEC 26000 CE position at a profit of ₹5,001.75",
-         "your level is ₹5,000.00 · long 65 (NRML), last price ₹175.35")
+        ("NIFTY 29 DEC 26000 CE position reached your profit level",
+         "a profit of ₹5,001.75, your level is ₹5,000.00 · long 65 (NRML), last price ₹175.35")
     ]  # fmt: skip
     assert desk.fires("10:00:07", 180) == []  # once
 
@@ -170,14 +170,26 @@ def test_a_loss_is_told_as_one_and_kept_with_its_sign():
     assert desk.fires("10:00:05", 225.85) == []  # 1,995.50 down
     out = desk.trade("10:00:06", 225.95).outcomes[0]
     assert words.describe(desk.alert, out.fire, DAY) == (
-        "NIFTY 29 DEC 26000 CE position at a loss of ₹2,008.50",
-        "your level is ₹2,000.00 · short 130 (NRML), last price ₹225.95",
+        "NIFTY 29 DEC 26000 CE position reached your loss level",
+        "a loss of ₹2,008.50, your level is ₹2,000.00 · short 130 (NRML), last price ₹225.95",
     )
     assert words.amounts(desk.alert, out.fire) == ("-₹2,008.50", "-₹2,000.00")
     assert words.line(desk.alert, out.fire, DAY) == (
-        "Alert: NIFTY 29 DEC 26000 CE position at a loss of ₹2,008.50: your level is ₹2,000.00 · "
-        "short 130 (NRML), last price ₹225.95 (NFO)"
+        "Alert: NIFTY 29 DEC 26000 CE position reached your loss level: a loss of ₹2,008.50, your "
+        "level is ₹2,000.00 · short 130 (NRML), last price ₹225.95 (NFO)"
     )
+
+
+def test_a_locked_phone_is_shown_no_amount():
+    from sudarshan.alerts import phone_words
+
+    desk = Desk(params={"amount": "910"})
+    desk.read("10:00", quantity=65, average_price=98.4, pnl=0, ltp=98.4)
+    fire = desk.trade("10:00:05", 112.4).outcomes[0].fire
+    title, detail = words.describe(desk.alert, fire, DAY)
+    said = {"title": title, "detail": detail, "line": words.line(desk.alert, fire, DAY)}
+    made = phone_words.market(desk.alert, fire, said)
+    assert "₹" not in made["title"] and "₹910.00" in made["line"]
 
 
 def test_a_gain_never_fires_a_loss_nor_a_loss_a_profit():
@@ -231,7 +243,7 @@ def test_the_other_book_is_never_read_for_it():
     assert desk.fires("10:00:05", 500) == []
     desk.read("10:01", quantity=65, average_price=98.4, pnl=0, ltp=98.4)
     ((title, _),) = desk.fires("10:01:05", 500)
-    assert title.startswith("NIFTY 29 DEC 26000 CE sandbox position at a profit of")
+    assert title == "NIFTY 29 DEC 26000 CE sandbox position reached your profit level"
 
 
 def test_once_a_day_starts_again_with_the_day_on_that_days_books():
@@ -291,7 +303,7 @@ def test_a_share_is_judged_at_the_closing_auctions_price_too():
     out = desk.book.on_tick({"key": "NSE_EQ|INE001", "ltp": 801.5, "ltt": at, "ltq": 9,
                              "ts_recv": at, "vtt": 5000}, at, desk.market(at))  # fmt: skip
     detail = words.describe(desk.alert, out.outcomes[0].fire, DAY)[1]
-    assert detail == "your level is ₹100.00 · long 100 (MIS), closing auction price ₹801.50"
+    assert detail == "a profit of ₹150.00, your level is ₹100.00 · long 100 (MIS), closing auction price ₹801.50"
 
 
 # ---- the card's words ------------------------------------------------------------------------------

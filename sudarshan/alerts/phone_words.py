@@ -81,8 +81,21 @@ def market(alert, fire, said: Mapping[str, Any]) -> dict[str, Any] | None:
 _PAUSED = "Market alerts paused "
 
 
+#: How a line on alerts that stopped without firing begins (kinds/position.py, market/splits.py).
+_GONE = {"Alert ended: ": "Market alert ended", "Alert stopped: ": "Market alert stopped"}
+
+
 def market_pause(text: str, at_ms: int) -> dict[str, Any] | None:
-    """Checking stopped, or is back: the second takes the first's place on the phone."""
+    """A line on Telegram that is no firing. Checking stopped, or is back: the second takes the first's
+    place on the phone. Or an alert is no more, though it never fired: its position ended, or its
+    share was split."""
+    if not text.startswith(_PAUSED):
+        title, line = "Market alerts stopped", text
+        for lead, said in _GONE.items():
+            if text.startswith(lead):
+                title, line = said, text.removeprefix(lead)
+        return message("market", title, line, key=f"gone:{at_ms}:{text}", at_ms=at_ms,
+                       url="/market-alerts")  # fmt: skip
     rest = text.removeprefix(_PAUSED)
     started = rest.startswith("since ")
     title = "Market alerts paused" if started else "Market alerts are checking again"

@@ -125,6 +125,9 @@ class Market(NamedTuple):
     #: Where a position alert's position is in the books (kinds/position.place) -> its row as last
     #: read (held.Row), or the code of why there is none (positions.PositionWatch.table).
     held: Mapping[tuple, Any] = NOTHING_HELD
+    #: Index symbol (NIFTY) -> its option chain's reading (chain.Reading), or the code of why there
+    #: is none, for the indices with an alert on it (chains.ChainWatch.table).
+    chains: Mapping[str, Any] = NOTHING_HELD
 
 
 def gate(market: Market, segment: str, at: int, recv: int, now: int, *, trade: bool) -> str:

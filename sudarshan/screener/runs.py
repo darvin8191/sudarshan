@@ -38,6 +38,7 @@ from . import catalog as cat
 from . import digests, forward, scheduler, words
 from . import membership as mem
 from .engine import ENGINE_VERSION, Context, Subject, judge
+from .member import Member  # M10.2: read by the alert service too, without this module
 from .scheduler import Due
 from .store import OWNER, Tx, VersionConflict
 from .types import HIT, MISS, NO_FEED, NOT_CHECKED, Outcome, Plan, Why
@@ -56,16 +57,6 @@ GROUPS_KEPT = 12
 OTHER_REASONS = "Not checked: other reasons"
 #: Membership rows of a screen without a target watchlist live under this list id.
 NO_LIST = 0
-
-
-class Member(NamedTuple):
-    """One instrument of a universe, as the store's ``universe_member`` row names it."""
-
-    key: str
-    symbol: str
-    exchange: str
-    segment: str
-    cas: bool = False
 
 
 class Source(Protocol):

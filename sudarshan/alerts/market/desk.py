@@ -40,7 +40,7 @@ from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Any
 
-from sudarshan.alerts.market import clock, groups, sessions, spec, timed, words
+from sudarshan.alerts.market import chain, clock, groups, sessions, spec, timed, words
 from sudarshan.alerts.market.api import OWNER, SERVICE, ApiError
 from sudarshan.alerts.market.book import BASE_CHANGED, says_why
 from sudarshan.alerts.market.engine import NOT_CHECKED, NOT_JUDGED, Reason, stop_reason
@@ -114,12 +114,15 @@ MAIN = ("NSE_EQ", "NSE_FO", "NSE_INDEX")
 #: What a pushed card carries: enough to apply a change, or to know the page must be read again.
 BRIEF = ("id", "version", "status", "status_reason", "check", "fired_today")
 #: Notes worth a line on the card; one that waits for the feed comes from the Book while it lasts.
-NOTED = frozenset({NOT_CHECKED, NOT_JUDGED, BASE_CHANGED})
+NOTED = frozenset({NOT_CHECKED, NOT_JUDGED, BASE_CHANGED, chain.NO_CLOSE})
 WORDS = {
     "starting": "Market alerts are starting. Try again in a moment.",
     "stopping": "The alert service is stopping. Try again in a minute.",
     "instruments": "Alerts can follow at most {n} instruments at once. Delete alerts on an "
     "instrument you no longer need, or add this alert to an instrument that already has one.",
+    "chain_instruments": f"This alert follows {chain.LEGS + 1} instruments: {{name}} and the "
+    f"{chain.LEGS} options nearest its money. Alerts can follow at most {{n}} at once, and {{used}} are "
+    "in use. Delete alerts you no longer need, then try again.",
     "active": "You can keep at most {n} alerts Active at once. Pause or delete one you no longer "
     "need.",
     "feed_full": "The price feed cannot take another instrument right now. Delete an alert on an "
@@ -186,7 +189,7 @@ class OwnerDesk:
     def health(self) -> dict[str, Any]:
         rt = self.rt
         return {"service": SERVICE, "market_alerts": "on", "market_state": rt.state,
-                "alerts_active": len(rt.book.alerts()), "instruments": len(rt.book.modes()),
+                "alerts_active": len(rt.book.alerts()), "instruments": len(self._followed()),
                 "feed_iv_unit": rt.config.iv_unit or "not set"}  # fmt: skip
 
     async def call(self, op: str, message: Mapping[str, Any]) -> Any:
@@ -299,9 +302,10 @@ class OwnerDesk:
         if group is None or group["status"] == "stopped":
             return None
         held: dict[str, set[int]] = {}
-        for row in alerts:
-            if row["status"] == "active":
-                held.setdefault(row["instrument_key"], set()).add(row["id"])
+        active = [row for row in alerts if row["status"] == "active"]
+        for row in active:
+            held.setdefault(row["instrument_key"], set()).add(row["id"])
+        besides = len(chain.followed((r["instrument_key"], r["kind"]) for r in active)) - len(held)
         have = {m["instrument_key"] for m in members}
         made, why = _made(group, [row for row in answer.rows if row.instrument_key not in have], now)
         rows = [r for r in answer.rows if r.instrument_key in have or r.instrument_key in made]
@@ -309,7 +313,7 @@ class OwnerDesk:
                            for m in members], held, name=group["name"],
                            active=group["status"] == "active", max_instruments=config.max_instruments,
                            max_active=config.max_active, left_out=answer.left_out, why=why,
-                           list_key=(group["list_key"], answer.list_key))  # fmt: skip
+                           list_key=(group["list_key"], answer.list_key), besides=besides)  # fmt: skip
         if plan.action == "stop":
             await self._write(rt.store.stop_group, OWNER, group_id, plan.note, now)
             for row in await self._write(rt.store.group_members, OWNER, group_id):
@@ -395,7 +399,7 @@ class OwnerDesk:
             raise ApiError(400, "invalid", groups.nothing_words(why), "ref")
         keys = [m["instrument_key"] for m in built]
         held = rt.book.alerts()  # the same numbers the transaction reads, said before any claim
-        early = groups.check(keys, {a.key for a in held}, len(held), config.max_instruments,
+        early = groups.check(keys, self._followed(), len(held), config.max_instruments,
                              config.max_active)  # fmt: skip
         if not early.ok:
             raise ApiError(409, "limit", early.words)
@@ -495,7 +499,7 @@ class OwnerDesk:
                     waking = [spec.Alert.of(m | {"status": "active"}) for m in await self._write(
                         rt.store.group_members, OWNER, gid) if m["status"] == "paused"]  # fmt: skip
                     held = rt.book.alerts()
-                    early = groups.check([a.key for a in waking], {a.key for a in held}, len(held),
+                    early = groups.check([a.key for a in waking], self._followed(), len(held),
                                          config.max_instruments, config.max_active, "changed")  # fmt: skip
                     if not early.ok:
                         raise ApiError(409, "limit", early.words)
@@ -1134,7 +1138,7 @@ class OwnerDesk:
 
     def _limits(self) -> dict[str, int]:
         rt = self.rt
-        return {"instruments": rt.config.max_instruments, "instruments_used": len(rt.book.modes()),
+        return {"instruments": rt.config.max_instruments, "instruments_used": len(self._followed()),
                 "active": rt.config.max_active, "active_used": len(rt.book.alerts())}  # fmt: skip
 
     def _admit(self, after: spec.Alert, before: int | None) -> None:
@@ -1145,11 +1149,19 @@ class OwnerDesk:
         active = {alert.id: alert for alert in rt.book.alerts()}
         if before not in active and len(active) + 1 > config.max_active:
             raise ApiError(409, "limit", WORDS["active"].format(n=quantity(config.max_active)))
-        if after.key not in rt.book.modes():
-            keys = {alert.key for alert in active.values() if alert.id != before} | {after.key}
-            if len(keys) > config.max_instruments:
-                n = quantity(config.max_instruments)
-                raise ApiError(409, "limit", WORDS["instruments"].format(n=n))
+        held = [(alert.key, alert.kind) for alert in active.values() if alert.id != before]
+        keys = chain.followed([*held, (after.key, after.kind)])
+        if len(keys) > config.max_instruments and not keys <= self._followed():
+            n = quantity(config.max_instruments)
+            if after.kind in chain.KINDS:
+                used = quantity(len(chain.followed(held)))
+                words_ = WORDS["chain_instruments"].format(name=after.symbol, n=n, used=used)
+                raise ApiError(409, "limit", words_)
+            raise ApiError(409, "limit", WORDS["instruments"].format(n=n))
+
+    def _followed(self) -> frozenset[str]:
+        """The instruments the Active alerts follow (chain.followed)."""
+        return chain.followed((alert.key, alert.kind) for alert in self.rt.book.alerts())
 
     @contextlib.asynccontextmanager
     async def _turn(self, deadline: float):

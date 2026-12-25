@@ -76,8 +76,8 @@ def test_the_check_counts_the_alerts_it_cannot_judge(tmp_path, capsys):
     assert check.main(args) == 0
     lines = capsys.readouterr().out.splitlines()
     assert lines[-2] == (
-        "2 of the alerts compare with earlier candles or sessions, or watch a position, which this "
-        "check does not read: they are not judged here."
+        "2 of the alerts compare with earlier candles or sessions, or watch a position or an index's "
+        "options, which this check does not read: they are not judged here."
     )
 
 

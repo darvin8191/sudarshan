@@ -128,8 +128,8 @@ def judge_day(
 
 
 def unjudged(alerts: Iterable[spec.Alert]) -> int:
-    """How many of ``alerts`` need more than the recorded ticks: sessions before that one, or the
-    books behind a position."""
+    """How many of ``alerts`` need more than the recorded ticks: sessions before that one, the books
+    behind a position, or the contract list behind an index's options."""
     return sum(1 for alert in alerts if needs(alert) is not None or says_why(alert)
                or (alert.kind == "volume" and alert.cond.extra[0] == volume.DAY))  # fmt: skip
 
@@ -239,7 +239,8 @@ def main(argv: list[str] | None = None) -> int:
                   f"{item.text}\n")  # fmt: skip
     if left := unjudged(alerts):
         out.write(f"{left} of the alerts compare with earlier candles or sessions, or watch a "
-                  "position, which this check does not read: they are not judged here.\n")  # fmt: skip
+                  "position or an index's options, which this check does not read: they are not "
+                  "judged here.\n")  # fmt: skip
     fires = sum(1 for item in told if item.text.startswith("Alert:"))
     out.write(
         f"{day}: {len(alerts)} alerts, {counts['ticks']} ticks on their instruments, "

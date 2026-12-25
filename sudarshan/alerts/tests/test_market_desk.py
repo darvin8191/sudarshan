@@ -972,6 +972,7 @@ def test_an_edit_of_an_alert_whose_end_has_passed_is_refused_on_the_end(alerts, 
 
     async def body(office, rt, feed, settings, clock):
         card = await office.call("create", {"alert": draft(ends="2026-10-22")})
+        rt.book.on_clock = lambda now, market: []  # before the clock job has stopped it at its end
         clock.advance(3 * 86400)
         bad = await refused(office.call("update", {"id": card["id"], "version": 1,
                                                    "action": "edit", "alert": draft()}))  # fmt: skip

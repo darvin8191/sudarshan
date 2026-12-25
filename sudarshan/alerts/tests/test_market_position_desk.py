@@ -95,8 +95,8 @@ def test_from_the_books_to_telegram_and_its_history(alerts, quick, soon):
             await feed.tick(KEY, 176.90)  # 4,998.50
             await feed.tick(KEY, 176.95)  # 5,001.75
             await wait_until(lambda: notify.messages)
-            said = (f"Alert: {NAME} position at a profit of ₹5,001.75: your level is ₹5,000.00 · "
-                    "long 65 (NRML), last price ₹176.95 (NFO)")  # fmt: skip
+            said = (f"Alert: {NAME} position reached your profit level: a profit of ₹5,001.75, your "
+                    "level is ₹5,000.00 · long 65 (NRML), last price ₹176.95 (NFO)")  # fmt: skip
             assert said in notify.messages[0]
             [event] = (await office.call("events", {}))["events"]
             assert (event["kind"], event["value"], event["level"]) == (

@@ -8,6 +8,7 @@
  * KindFields.tsx. The type check fails until each is there.
  */
 import type { AlertKind, Candle, Frequency, Params, PriceOp } from '@/api/marketAlerts'
+import { MAX_PAIN, PCR } from './chain'
 import { INDICATOR } from './indicator'
 import { POSITION } from './position'
 import { PREV_DAY } from './prevDay'
@@ -53,6 +54,8 @@ const PARTS = {
   indicator: held(INDICATOR),
   prev_day: held(PREV_DAY),
   position: held(POSITION),
+  pcr: held(PCR),
+  max_pain: held(MAX_PAIN),
 } satisfies Partial<Record<AlertKind, KindPart<unknown>>>
 
 export type OwnKind = keyof typeof PARTS

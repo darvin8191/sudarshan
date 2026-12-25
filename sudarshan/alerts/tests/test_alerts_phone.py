@@ -130,6 +130,19 @@ def test_checking_that_stops_and_starts_again_shares_one_place():
     assert ended["line"].startswith("Paused 10:42:05 to 10:43:05") and ended["tag"] == began["tag"]
 
 
+def test_an_alert_that_ended_or_stopped_is_not_checking_coming_back():
+    ended = ("Alert ended: NIFTY 29 DEC 26000 CE: position at a profit of ₹5,000.00 or more (NRML). "
+             "Position closed and turned at 10:42 on 21 Oct")  # fmt: skip
+    made = phone_words.market_pause(ended, AT_MS)
+    assert made["title"] == "Market alert ended", "no amount on a locked phone"
+    assert made["line"] == ended.removeprefix("Alert ended: ") and made["url"] == "/market-alerts"
+    split = "Alert stopped: SBIN, crosses above ₹812.40. The share was split 1:2 on 5 Jan."
+    assert phone_words.market_pause(split, AT_MS)["title"] == "Market alert stopped"
+    several = phone_words.market_pause("3 alerts on SBIN stopped. The share was split.", AT_MS)
+    assert several["title"] == "Market alerts stopped" and several["line"].startswith("3 alerts on")
+    assert len({made["tag"], several["tag"]}) == 2, "one never takes the other's place"
+
+
 def test_a_screens_result_is_counts_and_opens_the_screen():
     digest = {"screen_id": 4, "run_key": "4:v2:20261021:15:6"}
     said = {"title": "Screener: 15-min EMA cross", "detail": "3 entered, 7 match now", "note": ""}

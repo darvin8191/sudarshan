@@ -239,14 +239,16 @@ def plan(
     holders: Mapping[str, Collection[int]], *, name: str, active: bool,
     max_instruments: int, max_active: int, left_out: Iterable[Mapping[str, Any]] = (),
     list_key: tuple[str | None, str | None] = (None, None), why: Collection[str] = (),
+    besides: int = 0,
 ) -> Plan:  # fmt: skip
     """What the sync does with the list's answer. ``state`` is ok, off (the feature is switched
     off: freeze, never an empty list or an error) or gone (the list was deleted: stop).
     ``list_key`` is the list's created_at as the group stored it and as the route says now.
     ``rows`` are those the group's kind can follow (or already does), so one it cannot takes no
     room of one it can; ``why`` is why each of the others was left (``why_left``).
-    ``holders`` is every Active alert's instrument key -> alert ids; ``active`` is whether the
-    group is Active (a Paused group adds without being held to the limits)."""
+    ``holders`` is every Active alert's instrument key -> alert ids, ``besides`` how many instruments
+    those alerts follow besides their own (an index's options, chain.followed); ``active`` is whether
+    the group is Active (a Paused group adds without being held to the limits)."""
     if state == OFF:
         return Plan("freeze", covered=len(members), total=len(members),
                     note=SWITCHED_OFF.format(n=quantity(len(members))))  # fmt: skip
@@ -264,7 +266,7 @@ def plan(
     for row in add:
         if active:
             if alerts + 1 > max_active or (
-                row.instrument_key not in keys and len(keys) + 1 > max_instruments
+                row.instrument_key not in keys and len(keys) + besides + 1 > max_instruments
             ):
                 continue
             alerts += 1

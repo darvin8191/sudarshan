@@ -57,6 +57,8 @@ export type AlertKind =
   | 'indicator'
   | 'prev_day'
   | 'position'
+  | 'pcr'
+  | 'max_pain'
 export type Frequency = 'once' | 'per_candle' | 'at_close' | 'every_time'
 export type CandleMin = 1 | 5 | 15 | 30 | 60 | 0
 export type PriceOp = 'crosses_above' | 'crosses_below' | 'crosses' | 'at_or_above' | 'at_or_below'
@@ -134,8 +136,18 @@ export interface PositionParams {
   /** Whose position it is, as the service set it: Upstox's or the sandbox's. Never sent. */
   book?: 'live' | 'sandbox'
 }
+/** An index's put-call ratio against a level (M10.2, D9), of the 21 strikes nearest the money. */
+export interface PcrParams {
+  direction: 'above' | 'below' | 'either'
+  /** Two decimals: '1.20'. */
+  level: string
+}
+/** An index's max pain moving to another strike: nothing to choose. */
+export type MaxPainParams = Record<string, never>
 export type Params =
   | PositionParams
+  | PcrParams
+  | MaxPainParams
   | VolumeParams
   | IndicatorParams
   | PrevDayParams
