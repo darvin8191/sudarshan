@@ -278,3 +278,12 @@ def test_the_server_gives_the_windows_the_chart_closes_a_candle_by(world, case):
         for name, window in case["facts"].items()
     }
     assert {name: found[name] for name in expected} == expected
+
+
+def test_the_chart_and_the_screener_tell_an_adjusted_previous_close_by_one_tolerance():
+    """v0.28.0: a share's previous close further than this from its own last price is taken for one
+    adjusted by a bonus or a split, by the chart's closing rule and by the screener's earlier days."""
+    from sudarshan.screener.history.basis import TOLERANCE
+
+    rule = Path(__file__).parents[2] / "frontend/src/lib/trading/closingValue.ts"
+    assert f"export const SAME_CLOSE_PERCENT = {TOLERANCE}\n" in rule.read_text(encoding="utf-8")

@@ -259,6 +259,35 @@ describe('the closing value of the day before, once a new session has begun (v0.
   })
 })
 
+describe("a share's previous close, against the candle it would close (v0.28.0)", () => {
+  const PREOPEN = VECTORS.cases.find((each) => each.name.startsWith('Fri 09:05, a share')) as Case
+  const now = sec(PREOPEN.at)
+  const frame = (prevClose: number) => ({ prevClose, prevCloseTime: now })
+
+  it('waits for history, and is asked again with the next price', () => {
+    const { bars, builder, closing } = chartAt(now, factsOf(PREOPEN.facts), 'NSE')
+    expect(closing.note(26_002, now, frame(25_931.5))).toBe(true)
+    expect(closing.close(builder, [])).toBeNull()
+    expect(closing.note(26_003, now + 1, frame(25_931.5))).toBe(true)
+    expect(closing.close(builder, bars)?.bar).toMatchObject({ close: 25_931.5 })
+    expect(closing.note(26_004, now + 2, frame(25_931.5))).toBe(false)
+  })
+
+  it('is taken up to 2% away on either side, and one refused is not asked about on every tick', () => {
+    for (const [previous, taken] of [
+      [VALUE_1529 / 1.0199, true],
+      [VALUE_1529 / 1.021, false],
+      [VALUE_1529 * 1.0199, true],
+      [VALUE_1529 * 1.021, false],
+    ] as const) {
+      const { closing, apply } = chartAt(now, factsOf(PREOPEN.facts), 'NSE')
+      closing.note(26_002, now, frame(previous))
+      expect(apply() !== null, `${previous}`).toBe(taken)
+      expect(closing.note(26_003, now + 1, frame(previous))).toBe(false)
+    }
+  })
+})
+
 describe('what an index and a combination of legs give the rule', () => {
   it('takes the counts off an index alone', () => {
     expect(withoutIndexCount(true, { ltp: 1, dayVolume: 0, ltq: 0 })).toEqual({
