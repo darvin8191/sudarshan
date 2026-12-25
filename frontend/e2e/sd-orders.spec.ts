@@ -250,8 +250,8 @@ async function serve(page: Page, lapsed = false) {
 
 type Box = { x: number; y: number; width: number; height: number }
 const card = (page: Page, orderid = 'S1') => page.locator(`li[data-order="${orderid}"] button`)
-const orderSheet = (page: Page) => page.getByRole('dialog', { name: 'NIFTY 25900 CE', exact: true })
-const modify = (page: Page) => page.getByRole('dialog', { name: 'Modify NIFTY 25900 CE' })
+const orderSheet = (page: Page) => page.getByRole('dialog', { name: 'NIFTY 25,900 CE', exact: true })
+const modify = (page: Page) => page.getByRole('dialog', { name: 'Modify NIFTY 25,900 CE' })
 const centre = (box: Box) => [box.x + box.width / 2, box.y + box.height / 2] as const
 
 async function open(page: Page, larger: boolean, lapsed = false) {
@@ -339,7 +339,7 @@ for (const screen of [
       expect(edge.y).toBeGreaterThanOrEqual(0)
       expect(edge.y + edge.height).toBeLessThanOrEqual(screen.height + 0.5)
       // The title is on screen, whole.
-      const title = (await sheet.getByRole('heading', { name: 'Modify NIFTY 25900 CE' }).boundingBox()) as Box
+      const title = (await sheet.getByRole('heading', { name: 'Modify NIFTY 25,900 CE' }).boundingBox()) as Box
       expect(title.y).toBeGreaterThanOrEqual(0)
       expect(title.y + title.height).toBeLessThanOrEqual(screen.height)
 
@@ -705,7 +705,7 @@ for (const screen of [
       await orderSheet(page).getByRole('button', { name: 'Cancel order' }).tap()
       const asked = page.getByRole('dialog', { name: 'Cancel this order?' })
       await expect(asked.locator('[data-stays]')).toHaveText([
-        'This is the only stop on your +65 NIFTY 25900 CE: once it is cancelled, the position has no stop.',
+        'This is the only stop on your +65 NIFTY 25,900 CE: once it is cancelled, the position has no stop.',
       ])
       await page.clock.runFor(600)
       // Measured once its opening animation (a small zoom, on the browser's own clock) has ended.

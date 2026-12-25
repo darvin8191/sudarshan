@@ -87,9 +87,12 @@ const LEFT_UNANSWERED = [
 let caught = { outside: [] as string[], sent: [] as string[], modifies: [] as unknown[] }
 /** N14.2: how the fake modify address answers in this test; null refuses it like any order call. */
 let answerModify: ((route: Route) => unknown) | null = null
+/** v0.26.0: how the order book answers from now on in this test; null gives the page's own fixture. */
+let answerOrders: ((route: Route) => unknown) | null = null
 test.beforeEach(() => {
   caught = { outside: [], sent: [], modifies: [] }
   answerModify = null
+  answerOrders = null
 })
 test.afterEach(() => {
   expect(caught.outside, 'a request to another host').toEqual([])
@@ -229,6 +232,7 @@ async function serve(
           json({ status: 'success', data: Array.isArray(position) ? position : [position] })
         )
       case 'orderbook':
+        if (answerOrders) return answerOrders(route)
         return route.fulfill(json({ status: 'success', data: { orders, statistics: {} } }))
       case 'symbol':
         return route.fulfill(
@@ -287,7 +291,7 @@ async function open(
 
 type Box = { x: number; y: number; width: number; height: number }
 const card = (page: Page) => page.locator(`li[data-position="NFO:${CALL}:MIS"] button`)
-const sheet = (page: Page) => page.getByRole('dialog', { name: /NIFTY 25900 CE/ })
+const sheet = (page: Page) => page.getByRole('dialog', { name: /NIFTY 25,900 CE/ })
 const ticket = (page: Page) => page.getByRole('dialog', { name: /Place Order|SELL/ })
 
 async function openSheet(page: Page) {
@@ -349,7 +353,7 @@ for (const screen of [
 
     // N14.2 (design F1): moving a stop was four taps away, in Orders. One covering order now opens
     // its own modify sheet over the position: the Orders page's sheet, its call and its hold.
-    const modifySheet = (page: Page) => page.getByRole('dialog', { name: 'Modify NIFTY 25900 CE' })
+    const modifySheet = (page: Page) => page.getByRole('dialog', { name: 'Modify NIFTY 25,900 CE' })
     const openModify = async (page: Page) => {
       await sheet(page).getByRole('button', { name: 'Modify stop' }).tap()
       await expect(modifySheet(page)).toBeVisible()
@@ -392,7 +396,7 @@ for (const screen of [
       const edge = (await modify.boundingBox()) as Box
       expect(edge.y).toBeGreaterThanOrEqual(0)
       expect(edge.y + edge.height).toBeLessThanOrEqual(screen.height + 0.5)
-      const title = (await modify.getByRole('heading', { name: 'Modify NIFTY 25900 CE' }).boundingBox()) as Box
+      const title = (await modify.getByRole('heading', { name: 'Modify NIFTY 25,900 CE' }).boundingBox()) as Box
       expect(title.y).toBeGreaterThanOrEqual(0)
       for (const control of await modify.locator('button, input').all()) {
         const box = (await control.boundingBox()) as Box
@@ -555,7 +559,7 @@ for (const screen of [
       await open(page, screen.larger, [BOUGHT, STOP], [POSITION, shares])
       await openSheet(page)
       await sheet(page).getByRole('button', { name: /^Exit(?! part)/ }).tap()
-      const exit = page.getByRole('dialog', { name: 'Exit NIFTY 25900 CE?' })
+      const exit = page.getByRole('dialog', { name: 'Exit NIFTY 25,900 CE?' })
       await expect(exit.locator('[data-stays]')).toHaveText([
         'Your stop for 65 (trigger ₹88.00) stays working. Cancel it in Orders after.',
       ])
@@ -570,7 +574,7 @@ for (const screen of [
         'This closes 1 of your 2 open positions at market price: sell 20 RELIANCE. This cannot be undone.'
       )
       await expect(all.locator('[data-stays]')).toHaveText([
-        'NIFTY 25900 CE stays open: an order is working to close it. Cancel that order in Orders first to close it here.',
+        'NIFTY 25,900 CE stays open: an order is working to close it. Cancel that order in Orders first to close it here.',
         'Your working order is not cancelled.',
       ])
       await page.clock.runFor(600)
@@ -605,6 +609,62 @@ for (const screen of [
       await page.touchscreen.tap(shut.x + shut.width / 2, shut.y + shut.height / 2)
       await expect(all).toHaveCount(0)
       // afterEach: no order call reached any address.
+    })
+
+    // v0.26.0: Exit all decided on the order book its cards last read, which nothing reads again by
+    // the clock: after a stop cancelled in Upstox's own app with no push, "This closes nothing".
+    test('Exit all reads the orders as its question opens, says so meanwhile, and closes what it can', async ({
+      page,
+    }) => {
+      await open(page, screen.larger, [BOUGHT, STOP])
+      await expect(card(page).locator('[data-cover]')).toHaveText('Stop ₹88.00 for 65')
+      let release: () => void = () => {}
+      const held = new Promise<void>((resolve) => (release = resolve))
+      let reads = 0
+      answerOrders = async (route) => {
+        reads += 1
+        await held
+        return route.fulfill(json({ status: 'success', data: { orders: [BOUGHT], statistics: {} } }))
+      }
+      await fingerTap(page, page.getByRole('button', { name: 'Exit all' }))
+      const all = page.getByRole('dialog', { name: 'Exit all positions?' })
+      await expect(all.getByRole('status')).toHaveText(
+        'Reading your orders now. A position with an order working to close it stays open: this will name it.'
+      )
+      await expect(all).not.toContainText('This closes nothing')
+      await page.clock.runFor(600)
+      await expect(all.getByRole('button', { name: 'Exit all' })).toBeEnabled()
+      await wholeOnScreen(all)
+      await page.screenshot({ path: test.info().outputPath(`exit-all-reading-${screen.width}.png`) })
+      release()
+      await expect(all.getByRole('status')).toHaveCount(0)
+      await expect(all).toContainText(
+        'This closes your open position at market price: sell 65 NIFTY 25,900 CE. This cannot be undone.'
+      )
+      await expect(all.getByRole('button', { name: 'Exit all' })).toBeEnabled()
+      await wholeOnScreen(all)
+      expect(reads, 'one read of the order book').toBe(1)
+      await fingerTap(page, all.getByRole('button', { name: 'Cancel' }))
+      await expect(all).toHaveCount(0)
+      // The card follows the same read.
+      await expect(card(page).locator('[data-cover]')).toHaveText('No stop')
+    })
+
+    test('Exit all whose orders cannot be read says so, whole, and stays on', async ({ page }) => {
+      await open(page, screen.larger, [BOUGHT, STOP])
+      answerOrders = (route) => route.fulfill(json({ status: 'error', message: 'no' }, 500))
+      await fingerTap(page, page.getByRole('button', { name: 'Exit all' }))
+      const all = page.getByRole('dialog', { name: 'Exit all positions?' })
+      await expect(all.getByRole('status')).toHaveText(
+        'Your orders could not be read just now, so this cannot say what stays open. Exit all reads them again before it sends anything, and names each position it leaves open.'
+      )
+      await expect(all).not.toContainText('This closes nothing')
+      await page.clock.runFor(600)
+      await expect(all.getByRole('button', { name: 'Exit all' })).toBeEnabled()
+      await wholeOnScreen(all)
+      await page.screenshot({ path: test.info().outputPath(`exit-all-failed-${screen.width}.png`) })
+      await fingerTap(page, all.getByRole('button', { name: 'Cancel' }))
+      await expect(all).toHaveCount(0)
     })
 
     // N14.5 (design F8 a): the title, the export and Refresh row and the total card took 216 px at
@@ -707,7 +767,7 @@ for (const screen of [
       await open(page, screen.larger)
       await openSheet(page)
       // v0.23.0 phone review L6: the sheet's title was cut to "NIFTY 259…" at 320 px, Larger text.
-      const title = sheet(page).getByRole('heading', { name: 'NIFTY 25900 CE' })
+      const title = sheet(page).getByRole('heading', { name: 'NIFTY 25,900 CE' })
       expect(
         await title.evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1),
         'the title is whole'
@@ -735,7 +795,7 @@ for (const screen of [
       await open(page, screen.larger, [BOUGHT, STOP, sold], closed)
       const shown = page.getByRole('region', { name: '1 order has no position behind it' })
       await expect(shown).toContainText(
-        'NIFTY 25900 CE is closed, but your SELL stop for 65 (trigger ₹88.00) is still working. If it triggers it opens a new short position.'
+        'NIFTY 25,900 CE is closed, but your SELL stop for 65 (trigger ₹88.00) is still working. If it triggers it opens a new short position.'
       )
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(screen.width)
       const edge = (await shown.boundingBox()) as Box
@@ -1073,5 +1133,154 @@ for (const screen of [
         expect(found.cut, 'their words whole').toEqual([])
         expect(found.outside, 'inside the card').toEqual([])
       })
+  })
+}
+
+/**
+ * Convert to NRML on a position's sheet (M6.9, v0.26.0), where the server's setting offers it. The
+ * server's route is answered here with what it says of a conversion (sudarshan/books/convert.py);
+ * no conversion is asked of anyone. Every value is synthetic.
+ */
+for (const screen of [
+  { name: '360 x 800', width: 360, height: 800, larger: false },
+  { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true },
+]) {
+  test.describe(`Convert to NRML, ${screen.name} (M6.9)`, () => {
+    test.use({
+      viewport: { width: screen.width, height: screen.height },
+      hasTouch: true,
+      isMobile: true,
+    })
+    const TWO_LOTS = { ...POSITION, quantity: 130, day_buy_quantity: 130 }
+    const offer = (page: Page, stage: string) =>
+      page.route('**/auth/session-status*', (route) =>
+        route.fulfill(
+          json({
+            status: 'success',
+            authenticated: true,
+            logged_in: true,
+            user: 'owner',
+            broker: 'upstox',
+            api_key: 'test-key',
+            broker_session_expired: false,
+            active_sessions: 1,
+            order_features: { legs_together: 'off', convert_position: stage },
+          })
+        )
+      )
+    /** The page with two lots held and a stop for both; the book can change under it. */
+    async function begin(page: Page, stage = 'on') {
+      const book: Array<Record<string, unknown>> = [TWO_LOTS]
+      if (screen.larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      await serve(page, [{ ...BOUGHT, quantity: 130 }, { ...STOP, quantity: 130 }], book)
+      await offer(page, stage)
+      await page.route('**/api/v1/margin', (route) => {
+        const [row] = (route.request().postDataJSON() as { positions: Array<{ product: string; quantity: string }> }).positions
+        const each = row.product === 'MIS' ? 100 : 150
+        return route.fulfill(json({ status: 'success', data: { total_margin_required: each * Number(row.quantity) } }))
+      })
+      await page.route('**/api/v1/funds', (route) =>
+        route.fulfill(json({ status: 'success', data: { availablecash: '5000.00', collateral: '0.00' } }))
+      )
+      await page.goto('/positions')
+      await openSheet(page)
+      return book
+    }
+    const convert = (page: Page) => page.getByRole('dialog', { name: 'Convert to NRML (carry forward)' })
+    /** Its parts are whole and inside the screen, and each thing to tap is 48 dp. */
+    async function whole(page: Page) {
+      const found = await convert(page).evaluate((dialog) => {
+        const shown = [...dialog.querySelectorAll<HTMLElement>('button, input, a[href]')].filter(
+          (el) => el.getBoundingClientRect().width > 0
+        )
+        return {
+          small: shown
+            .filter((el) => el.getBoundingClientRect().height < 47.5 || el.getBoundingClientRect().width < 47.5)
+            .map((el) => el.textContent || el.getAttribute('aria-label')),
+          out: [...dialog.querySelectorAll<HTMLElement>('p, button, input, label')]
+            .filter((el) => el.getBoundingClientRect().right > window.innerWidth + 0.5 || el.scrollWidth > el.clientWidth + 1)
+            .map((el) => el.textContent),
+          sideways: document.documentElement.scrollWidth > window.innerWidth,
+        }
+      })
+      expect(found).toEqual({ small: [], out: [], sideways: false })
+    }
+
+    test('off, as it ships, the sheet has no Convert', async ({ page }) => {
+      await begin(page, 'off')
+      await expect(sheet(page).getByRole('button', { name: /Convert/ })).toHaveCount(0)
+    })
+
+    test('says the margin and the stop that stays first; three taps convert once, and the card reads NRML', async ({ page }, info) => {
+      const book = await begin(page)
+      const asked: Array<Record<string, unknown>> = []
+      await page.route('**/sudarshan/books/api/convert', async (route) => {
+        asked.push(route.request().postDataJSON() as Record<string, unknown>)
+        book[0] = { ...TWO_LOTS, product: 'NRML' }
+        return route.fulfill(
+          json({
+            status: 'success',
+            outcome: 'converted',
+            message: 'Converted 130 NIFTY 25900 CE to NRML, carried forward. It stays open until you exit it or it expires.',
+            left: [{ kind: 'stop', quantity: 130, trigger: 88, price: 87.1 }],
+          })
+        )
+      })
+      const entry = sheet(page).getByRole('button', { name: 'Convert to NRML' })
+      await entry.scrollIntoViewIfNeeded()
+      await page.screenshot({ path: info.outputPath(`convert-entry-${screen.width}.png`) })
+      await fingerTap(page, entry)
+      await expect(convert(page)).toBeVisible()
+      await page.clock.runFor(600)
+      await expect(convert(page).locator('[data-convert-margin="read"]')).toHaveText(
+        'As NRML it needs ₹19,500.00. As MIS it needs ₹13,000.00, so about ₹6,500.00 more. Available ₹5,000.00.'
+      )
+      await expect(convert(page).locator('[data-convert-short]')).toContainText('more than is available')
+      await expect(convert(page).locator('[data-convert-stays]')).toContainText(
+        'This order stays in MIS and does not follow: sell 130 if it falls to ₹88.00.'
+      )
+      await whole(page)
+      await page.screenshot({ path: info.outputPath(`convert-${screen.width}.png`) })
+      // A part: one lot less, and back.
+      await convert(page).getByRole('button', { name: 'Lower the quantity by one lot' }).tap()
+      await expect(convert(page).getByRole('button', { name: 'Convert 65' })).toBeVisible()
+      await convert(page).getByRole('button', { name: 'Raise the quantity by one lot' }).tap()
+      const send = convert(page).getByRole('button', { name: 'Convert all 130' })
+      await send.scrollIntoViewIfNeeded()
+      expect(asked, 'nothing is asked before the tap').toEqual([])
+      const box = (await send.boundingBox()) as Box
+      for (let i = 0; i < 3; i += 1) await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+      await expect(page.getByText(/^Converted 130 NIFTY 25900 CE to NRML/)).toBeVisible()
+      await expect(page.getByText('Your stop is still an MIS order. Cancel it in Orders and place a new one.')).toBeVisible()
+      await expect(page.locator(`li[data-position="NFO:${CALL}:NRML"]`)).toBeVisible()
+      await expect(page.locator(`li[data-position="NFO:${CALL}:MIS"]`)).toHaveCount(0)
+      expect(asked).toHaveLength(1)
+      expect(asked[0]).toMatchObject({ mode: 'live', exchange: 'NFO', symbol: CALL, side: 'LONG', quantity: 130 })
+      await page.screenshot({ path: info.outputPath(`converted-${screen.width}.png`) })
+    })
+
+    test('an answer that never comes reads "not confirmed", and nothing is asked again', async ({ page }, info) => {
+      await begin(page)
+      let asked = 0
+      await page.route('**/sudarshan/books/api/convert', (route) => {
+        asked += 1
+        return route.abort('timedout')
+      })
+      const entry = sheet(page).getByRole('button', { name: 'Convert to NRML' })
+      await entry.scrollIntoViewIfNeeded()
+      await entry.tap()
+      await expect(convert(page)).toBeVisible()
+      await page.clock.runFor(600)
+      const send = convert(page).getByRole('button', { name: 'Convert all 130' })
+      await send.scrollIntoViewIfNeeded()
+      await send.tap()
+      await expect(convert(page).locator('[data-convert-said="unconfirmed"]')).toContainText(
+        'No answer came: this conversion may still be going through.'
+      )
+      await expect(convert(page).getByRole('button', { name: /^Convert/ })).toHaveCount(0)
+      await whole(page)
+      await page.screenshot({ path: info.outputPath(`convert-lost-${screen.width}.png`) })
+      expect(asked).toBe(1)
+    })
   })
 }

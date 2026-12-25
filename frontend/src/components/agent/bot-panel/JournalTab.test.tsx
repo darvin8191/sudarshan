@@ -96,7 +96,7 @@ describe('the journal', () => {
     const changes = section('Changes it made')
     expect(within(changes).getByText('09:15')).toBeInTheDocument()
     expect(within(changes).getByText('Done')).toBeInTheDocument()
-    expect(within(changes).getByText('Paper')).toBeInTheDocument()
+    expect(within(changes).getByText('Sandbox')).toBeInTheDocument()
     expect(within(changes).getByText(/order 2512040001/)).toBeInTheDocument()
     expect(
       within(section('Answers')).getByText('Bought 50 NIFTY futures on paper.')

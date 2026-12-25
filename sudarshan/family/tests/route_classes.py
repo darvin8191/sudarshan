@@ -143,6 +143,7 @@ public_shell  /optionchain                           react.react_optionchain
 public_shell  /options                              react.react_options
 public_shell  /options/<exchange>/<underlying>      react.react_options_chain
 public_shell  /orderbook                             react.react_orderbook
+public_shell  /phone-notifications                   react.react_phone_notifications
 public_shell  /platforms                             react.react_platforms
 public_shell  /playground                            react.react_playground
 public_shell  /playground/                           playground.index  # the old address: redirects to the shell's /playground
@@ -234,6 +235,7 @@ public_static /mcp/.well-known/oauth-protected-resource                   mcp_ht
 public_static /mcp/healthz                                                mcp_http_bp.healthz                                     # remote MCP: liveness for a monitor; no data
 public_static /oauth/jwks.json                                            mcp_oauth_bp.jwks_endpoint                              # remote MCP: the public key its tokens are checked with
 public_static /offline.html                                               react.serve_offline_page                                # the family view's offline page, a fixed document from the build; 404 until a build has it (P6 B2)
+public_static /owner-sw.js                                                react.serve_owner_notifications_worker                  # the worker behind the owner's phone notifications, a fixed script from the build, scope held to an address no page has; 404 until a build has it (M10.6, D13)
 public_static /sounds/<path:filename>                                     react.serve_sounds                                      # alert sounds shipped with the app
 public_static /static/<path:filename>                                     static                                                  # Flask's own static folder; the repository has none, so every file is 404
 public_static /sw.js                                                      react.serve_service_worker                              # the family view's service worker script from the build, scope held to /family/; 404 until a build has it (P6 B2)
@@ -349,9 +351,17 @@ webhook       /sudarshan/tv/<token>           sudarshan_automation_bp.alert     
 internal      /sudarshan/alerts/internal/push          sudarshan_alerts.internal_push                  # sudarshan-alerts pushes events: sealed, 404 through nginx
 internal      /sudarshan/autologin/internal/preflight  sudarshan_autologin.internal_preflight          # the auto-login worker asks before a login: sealed, 404 through nginx
 internal      /sudarshan/autologin/internal/report     sudarshan_autologin.internal_report             # the auto-login worker hands over the token: sealed, 404 through nginx
+internal      /sudarshan/books/internal/leftover         sudarshan_books.internal_leftover              # sudarshan-alerts asks about an order left when its position closed: sealed, 404 through nginx (M5.20)
 internal      /sudarshan/bracket/internal/exit         sudarshan_bracket.internal_exit                 # sudarshan-bracket asks to close a watched position whose level was reached: sealed, 404 through nginx (M5.20)
 internal      /sudarshan/bracket/internal/look         sudarshan_bracket.internal_look                 # sudarshan-bracket reads what is held of the positions it watches: sealed, 404 through nginx (M5.20)
 internal      /sudarshan/bracket/internal/ready        sudarshan_bracket.internal_ready                # sudarshan-bracket asks whether an exit could be sent: sealed, 404 through nginx (M5.20)
+internal      /sudarshan/family/internal/chain         sudarshan_family.internal_chain                 # the contracts of an index's option chain, where the owner switched it on: sealed, 404 through nginx (M11.12)
+internal      /sudarshan/family/internal/goals         sudarshan_family.internal_goals                 # the goals the owner shares with a member: sealed, 404 through nginx (M7.34)
+internal      /sudarshan/family/internal/journal       sudarshan_family.internal_journal               # how many trades closed, won and lost, where the owner shares it: sealed, 404 through nginx (M14.9)
+internal      /sudarshan/family/internal/regime        sudarshan_family.internal_regime                # what TRINETRA reads in the market, where the owner shares it: sealed, 404 through nginx (M13.7)
+internal      /sudarshan/family/internal/scan          sudarshan_family.internal_scan                  # what one saved scan found, where the owner shares it: sealed, 404 through nginx (M9.27)
+internal      /sudarshan/family/internal/scans         sudarshan_family.internal_scans                 # the saved scans the owner shares with a member: sealed, 404 through nginx (M9.27)
+internal      /sudarshan/family/internal/symbols       sudarshan_family.internal_symbols               # a member's own list finds a share or an index, where the owner switched it on: sealed, 404 through nginx (M8.15)
 internal      /sudarshan/family/internal/watchlists    sudarshan_family.internal_watchlists            # sudarshan-family reads the lists the owner shares: sealed, 404 through nginx (P6 B1)
 internal      /sudarshan/screener/internal/push        sudarshan_screener_internal.internal_push       # sudarshan-screener pushes results: sealed, 404 through nginx
 internal      /sudarshan/screener/internal/watchlist   sudarshan_screener_internal.internal_watchlist  # sudarshan-screener reads and fills a watchlist: sealed, 404 through nginx
@@ -914,10 +924,12 @@ protected     /sudarshan/alerts/api/test                                        
 protected     /sudarshan/automation/api/alerts                                          sudarshan_automation_bp.api_alerts
 protected     /sudarshan/automation/api/check                                           sudarshan_automation_bp.api_check
 protected     /sudarshan/automation/api/create                                          sudarshan_automation_bp.api_create
+protected     /sudarshan/automation/api/delete                                          sudarshan_automation_bp.api_delete
 protected     /sudarshan/automation/api/list                                            sudarshan_automation_bp.api_list
 protected     /sudarshan/automation/api/mode                                            sudarshan_automation_bp.api_mode
 protected     /sudarshan/automation/api/one                                             sudarshan_automation_bp.api_one
 protected     /sudarshan/automation/api/others                                          sudarshan_automation_bp.api_others
+protected     /sudarshan/automation/api/record                                          sudarshan_automation_bp.api_record
 protected     /sudarshan/automation/api/state                                           sudarshan_automation_bp.api_state
 protected     /sudarshan/automation/api/token                                           sudarshan_automation_bp.api_token
 protected     /sudarshan/automation/api/update                                          sudarshan_automation_bp.api_update
@@ -928,6 +940,9 @@ protected     /sudarshan/autologin/status                                       
 protected     /sudarshan/autologin/test                                                 sudarshan_autologin.test_now
 protected     /sudarshan/autologin/totp-secret                                          sudarshan_autologin.clear_totp_secret
 protected     /sudarshan/autologin/totp-secret                                          sudarshan_autologin.set_totp_secret
+protected     /sudarshan/books/api/convert                                              sudarshan_books.convert_position
+protected     /sudarshan/books/api/legs                                                 sudarshan_books.place_legs
+protected     /sudarshan/books/api/legs/<request_id>                                    sudarshan_books.legs_so_far
 protected     /sudarshan/bracket/api/state                                              sudarshan_bracket.state
 protected     /sudarshan/bracket/api/watches                                            sudarshan_bracket.watch
 protected     /sudarshan/bracket/api/watches/<int:ident>                                sudarshan_bracket.change
@@ -957,6 +972,8 @@ protected     /sudarshan/journal/api/charges/reconcile                          
 protected     /sudarshan/journal/api/day                                                sudarshan_journal.day_curve
 protected     /sudarshan/journal/api/day/levels                                         sudarshan_journal.day_levels_get
 protected     /sudarshan/journal/api/day/levels                                         sudarshan_journal.day_levels_set
+protected     /sudarshan/journal/api/photos/<int:id>                                    sudarshan_journal.photo_get
+protected     /sudarshan/journal/api/photos/<int:id>                                    sudarshan_journal.photo_remove
 protected     /sudarshan/journal/api/playbooks                                          sudarshan_journal.playbook_create
 protected     /sudarshan/journal/api/playbooks                                          sudarshan_journal.playbooks_list
 protected     /sudarshan/journal/api/playbooks/<int:id>                                 sudarshan_journal.playbook_update
@@ -974,6 +991,7 @@ protected     /sudarshan/journal/api/tags/<int:id>                              
 protected     /sudarshan/journal/api/trips                                              sudarshan_journal.trips
 protected     /sudarshan/journal/api/trips/<int:id>                                     sudarshan_journal.trip_get
 protected     /sudarshan/journal/api/trips/<int:id>                                     sudarshan_journal.trip_update
+protected     /sudarshan/journal/api/trips/<int:id>/photos                              sudarshan_journal.photo_add
 protected     /sudarshan/options/api/chain                                              sudarshan_options.chain
 protected     /sudarshan/options/api/expiries                                           sudarshan_options.expiries
 protected     /sudarshan/options/api/futures                                            sudarshan_options.futures_list
@@ -988,12 +1006,16 @@ protected     /sudarshan/portfolio/api/assets/<int:id>/tab                      
 protected     /sudarshan/portfolio/api/calendar                                         sudarshan_portfolio.calendar
 protected     /sudarshan/portfolio/api/corporate-actions                                sudarshan_portfolio.ca_list
 protected     /sudarshan/portfolio/api/corporate-actions/<int:id>                       sudarshan_portfolio.ca_decide
+protected     /sudarshan/portfolio/api/corporate-actions/<int:id>/join                  sudarshan_portfolio.ca_join
 protected     /sudarshan/portfolio/api/dividends                                        sudarshan_portfolio.dividends
 protected     /sudarshan/portfolio/api/dividends/<int:id>                               sudarshan_portfolio.dividend_set
 protected     /sudarshan/portfolio/api/family/privacy                                   sudarshan_portfolio.member_privacy_set
 protected     /sudarshan/portfolio/api/family/shares                                    sudarshan_portfolio.share_remove
 protected     /sudarshan/portfolio/api/family/shares                                    sudarshan_portfolio.share_set
 protected     /sudarshan/portfolio/api/family/shares                                    sudarshan_portfolio.shares_list
+protected     /sudarshan/portfolio/api/fo/<int:id>                                      sudarshan_portfolio.fo_change
+protected     /sudarshan/portfolio/api/fo/<int:id>                                      sudarshan_portfolio.fo_delete
+protected     /sudarshan/portfolio/api/fo/contracts/<int:id>/settlement                 sudarshan_portfolio.fo_settle
 protected     /sudarshan/portfolio/api/goals                                            sudarshan_portfolio.goal_create
 protected     /sudarshan/portfolio/api/goals                                            sudarshan_portfolio.goals_list
 protected     /sudarshan/portfolio/api/goals/<int:id>                                   sudarshan_portfolio.goal_update
@@ -1019,6 +1041,8 @@ protected     /sudarshan/portfolio/api/tabs/<int:id>/activities                 
 protected     /sudarshan/portfolio/api/tabs/<int:id>/activities                         sudarshan_portfolio.activity_create
 protected     /sudarshan/portfolio/api/tabs/<int:id>/export.csv                         sudarshan_portfolio.export_csv
 protected     /sudarshan/portfolio/api/tabs/<int:id>/export.pdf                         sudarshan_portfolio.export_pdf
+protected     /sudarshan/portfolio/api/tabs/<int:id>/fo                                 sudarshan_portfolio.fo_add
+protected     /sudarshan/portfolio/api/tabs/<int:id>/fo                                 sudarshan_portfolio.fo_get
 protected     /sudarshan/portfolio/api/tabs/<int:id>/imports                            sudarshan_portfolio.import_preview
 protected     /sudarshan/portfolio/api/tabs/<int:id>/layout                             sudarshan_portfolio.layout_get
 protected     /sudarshan/portfolio/api/tabs/<int:id>/layout                             sudarshan_portfolio.layout_set
@@ -1037,6 +1061,11 @@ protected     /sudarshan/portfolio/api/upstox/history                           
 protected     /sudarshan/portfolio/api/upstox/performance                               sudarshan_portfolio.upstox_performance
 protected     /sudarshan/portfolio/api/views/<int:id>                                   sudarshan_portfolio.view_delete
 protected     /sudarshan/portfolio/api/views/<int:id>                                   sudarshan_portfolio.view_update
+protected     /sudarshan/push/api/devices                                               sudarshan_push.device_put
+protected     /sudarshan/push/api/devices/remove                                        sudarshan_push.device_remove
+protected     /sudarshan/push/api/settings                                              sudarshan_push.settings_set
+protected     /sudarshan/push/api/state                                                 sudarshan_push.state
+protected     /sudarshan/push/api/test                                                  sudarshan_push.test
 protected     /sudarshan/risk/audit                                                     sudarshan_risk_bp.audit
 protected     /sudarshan/risk/killswitch                                                sudarshan_risk_bp.turn_on
 protected     /sudarshan/risk/preview                                                   sudarshan_risk_bp.preview
@@ -1046,6 +1075,7 @@ protected     /sudarshan/risk/settings                                          
 protected     /sudarshan/risk/state                                                     sudarshan_risk_bp.state
 protected     /sudarshan/risk/status                                                    sudarshan_risk_bp.status
 protected     /sudarshan/screener/api/alerts/seen                                       sudarshan_screener.alerts_seen
+protected     /sudarshan/screener/api/breadth                                           sudarshan_screener.breadth
 protected     /sudarshan/screener/api/dashboard                                         sudarshan_screener.dashboard
 protected     /sudarshan/screener/api/day_record                                        sudarshan_screener.day_record
 protected     /sudarshan/screener/api/dashboard/order                                   sudarshan_screener.widget_order

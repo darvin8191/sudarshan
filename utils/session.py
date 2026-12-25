@@ -334,7 +334,10 @@ def end_every_session(username, *, keep_server_logins: bool = False) -> bool:
     """
     from database.auth_db import clear_browser_sessions, clear_user_sessions, revoke_all_sessions
 
-    recorded = revoke_all_sessions(username) or revoke_all_sessions(username)
+    # False is a write that failed, and only that: upstream's callers read the answer so too.
+    recorded = revoke_all_sessions(username)
+    if recorded is False:
+        recorded = revoke_all_sessions(username)
     if keep_server_logins:
         clear_browser_sessions(username)
     else:
@@ -343,7 +346,7 @@ def end_every_session(username, *, keep_server_logins: bool = False) -> bool:
     from sudarshan.assistant import cutoff as assistant_cutoff
 
     assistant_cutoff.end_all_access("owner_sessions_ended")
-    return bool(recorded)
+    return recorded is not False
 
 
 def last_daily_expiry(now_ist):

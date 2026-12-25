@@ -33,7 +33,7 @@ LABELS = {
     "connectors": "External data",
     "skills": "Skills",
     "may_trade": "Trading",
-    "paper": "Paper trading",
+    "paper": "Sandbox trading",  # SUDARSHAN M17.9: our word
     "archived": "Archived",
     "automations_on": "Automations",
 }

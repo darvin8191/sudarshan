@@ -483,7 +483,7 @@ order the Action Center can execute after approval) or `refuse_unless_auto` (an
 action Semi-Auto mode blocks), never through `database.auth_db.get_order_mode`
 directly. `get_order_mode` returns an `OrderMode`, and `UNKNOWN` when the read
 failed or the stored value is neither mode; both helpers refuse `UNKNOWN` with
-503 and send nothing, and a test fails if another module reads the mode.
+424 (SUDARSHAN; OpenAlgo 503) and send nothing, and a test fails if another module reads the mode.
 
 ### Flow automation
 

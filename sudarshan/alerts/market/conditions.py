@@ -31,12 +31,14 @@ side. An index has no traded volume, so no VWAP: spec refuses one.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import NamedTuple
 
 from sudarshan.alerts.market import figures, sessions
 from sudarshan.alerts.market.clock import Market
 from sudarshan.alerts.market.engine import State
 from sudarshan.alerts.market.grain import edge_down, edge_up, paise, to_decimal
+from sudarshan.alerts.market.kindbase import NEVER, Edges
+from sudarshan.alerts.market.kinds import MODULES
+from sudarshan.alerts.market.past import Past
 from sudarshan.alerts.market.spec import DOWN, UP, Alert
 
 WAITING_CLOSE = "waiting_close"
@@ -47,27 +49,18 @@ UNREACHABLE = "unreachable"
 #: IST is UTC+5:30 all year: (epoch ms + this) // a day numbers the IST date.
 IST_MS = 19_800_000
 DAY_MS = 86_400_000
-#: An edge no value reaches: the level is not live yet (before the start time, or unseeded).
-NEVER = 1 << 62
 
 
-class Edges(NamedTuple):
-    value: int
-    up: int
-    down: int
-    #: The condition's working values for the session, kept in the alert's state.
-    derived: tuple | None = None
-    #: For the words: a % move's base, or the day's high or low before this value.
-    base: int | None = None
-    #: The last trade, when ``value`` is not it (a day high taken from the feed's own high).
-    price: int | None = None
-    #: An open interest alert's words (engine.Fire.figure).
-    figure: tuple | None = None
-
-
-def edges(alert: Alert, state: State, frame: Mapping, value: int, at: int, market: Market):
-    """The Edges for this frame, or a waiting code when the feed has not sent what it needs."""
+def edges(
+    alert: Alert, state: State, frame: Mapping, value: int, at: int, market: Market,
+    past: Past | None = None,
+):  # fmt: skip
+    """The Edges for this frame, or a waiting code when the feed has not sent what it needs (a
+    kindbase.Waiting when the words carry a figure). ``past`` holds the earlier candles."""
     kind = alert.kind
+    module = MODULES.get(kind)
+    if module is not None:
+        return module.edges(alert, state, frame, value, at, market, past)
     if kind == "move":
         return _move(alert, state, frame, value, market)
     if kind == "day_break":

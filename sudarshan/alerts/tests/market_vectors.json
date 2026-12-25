@@ -253,7 +253,7 @@
       "instrument_fields": {"exchange": "MCX", "instrument_key": "MCX_FO|442451"},
       "alert": {"params": {"op": "crosses_above", "level": "100"}},
       "field": "instrument",
-      "message": "Market alerts work on NSE, BSE, NFO and BFO instruments and their indices for now."
+      "message": "MCX trades to 23:30, and to 23:55 from November to March, but the price feed closes at 15:55: an alert would go quiet while its market still moves. So none is set on MCX yet. Until then, an alert set on the chart in Trading works while that chart is open."
     },
     {
       "id": "X7",

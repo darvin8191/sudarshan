@@ -1,4 +1,5 @@
-"""Per-client tokens on the feed's write API (FL1, cross-design Y3.3 and Y25.1).
+"""Per-client tokens on the feed's HTTP API (FL1, cross-design Y3.3 and Y25.1): every write, and
+since v0.26.0 every read that says what the feed follows.
 
 Every ring service that writes to the feed (claims, subscribe, unsubscribe, the REST governor)
 proves which service it is with ``Authorization: Bearer <token>``. A token is one line in
@@ -14,6 +15,14 @@ Two halves share this file:
   changes (a stat of each file at most once a second, on the request path: no thread). While the
   folder holds no token at all, writes stay open and one WARNING says so; as soon as any token
   exists every write needs its client's own.
+
+**Reads.** What the feed follows is what the owner holds, watches and is alerted on, and any
+account on the server could ask for it on the loopback. A price of a key, and the lists
+(everything the feed has a tick for, everything it follows), now need a client's key: any client's
+for a price, any but the family view's for a list (that account may read none of the owner's
+books). The deploy tool that knows this rule makes a key for every reader, OpenAlgo's own (``APP``)
+last; until that one is there reads stay open and one WARNING says so. So the install that brings
+the rule, made by the tool before it, refuses no reader: reads close at the new tool's first run.
 
 The module never logs a token and never puts one in an exception.
 """
@@ -40,10 +49,19 @@ BEARER = "bearer "
 CHECK_EVERY_S = 1.0
 RACY_S = 2  # a file this new is read again, whatever its stamp says
 MAX_NAMES = 64  # refusal counts kept by name; a flood of made-up names shares one
+#: OpenAlgo itself, for its own pages (the watchlists' last prices). Its key is the last one the
+#: deploy tool makes, so reads are closed once it is there.
+APP = "sudarshan-app"
+#: The one client of another account: a key's price, never the lists.
+FAMILY = "sudarshan-family"
 
 OPEN_MODE = (
     "no client key files in %s: writes to the price feed are open to every local process "
     "until the deploy creates them"
+)
+OPEN_READS = (
+    "no client key file for %s in %s: what the price feed follows can be read by every local "
+    "process until the deploy tool's next run makes it"
 )
 
 
@@ -113,6 +131,7 @@ class ClientTokens:
         self._seen: dict[str, tuple[int, int, int] | None] = {}
         self._checked: float | None = None
         self._open_said = False
+        self._reads_open_said = False
         self._bad: set[tuple[str, tuple[int, int, int] | None]] = set()
         self.refused: dict[str, int] = {}
 
@@ -174,7 +193,27 @@ class ClientTokens:
             return False
         return hmac.compare_digest(given[len(BEARER) :].strip().encode(), want.encode())
 
-    def refuse(self, client: str) -> None:
+    def reads(self, header: str | None, *, lists: bool = False) -> bool:
+        """Whether a read of prices (``lists``: of all the feed follows) carrying this
+        Authorization header may go on: any client's own key, for a list any but the family's.
+        Open until OpenAlgo's own key exists (the module's words)."""
+        self._refresh()
+        if APP not in self._tokens:
+            if self._tokens and not self._reads_open_said:  # with no key at all OPEN_MODE says it
+                self._reads_open_said = True
+                log.warning(OPEN_READS, APP, self.folder)
+            return True
+        self._reads_open_said = False
+        given = (header or "").strip()
+        if given[: len(BEARER)].lower() != BEARER:
+            return False
+        shown = given[len(BEARER) :].strip().encode()
+        # every key compared, whichever matches: the time says nothing of which one it was
+        whose = [name for name, want in self._tokens.items()
+                 if hmac.compare_digest(shown, want.encode())]  # fmt: skip
+        return bool(whose) and not (lists and whose == [FAMILY])
+
+    def refuse(self, client: str, what: str = "write") -> None:
         """Count a refusal and log it by client name and count (never the token); the log has the
         first one and then every tenth power, so a loop of bad requests cannot fill it."""
         who = client if NAME_RE.fullmatch(client or "") else "an unnamed client"
@@ -182,4 +221,6 @@ class ClientTokens:
             who = "an unnamed client"
         count = self.refused[who] = self.refused.get(who, 0) + 1
         if count in (1, 10, 100, 1000) or count % 10000 == 0:
-            log.warning("feed write refused for %s: no valid client key (%d so far)", who, count)
+            log.warning(
+                "feed %s refused for %s: no valid client key (%d so far)", what, who, count
+            )

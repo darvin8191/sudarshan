@@ -94,7 +94,30 @@ describe('the Import sheet', () => {
 
   it('says the limit from the constant', () => {
     show()
-    expect(screen.getByText(/Up to 900 KB and 5,000 rows a file/)).toBeTruthy()
+    expect(screen.getByText(/up to 900 KB and 5,000 rows a file/)).toBeTruthy()
+  })
+
+  it('sends an Excel workbook as the file it is, never as text', async () => {
+    api.call.mockResolvedValue({ enabled: true, data: { ...PREVIEW, format: 'trendlyne' } })
+    show()
+    expect((screen.getByLabelText('Choose a file') as HTMLInputElement).accept).toContain('.xlsx')
+    await userEvent.click(screen.getByRole('radio', { name: /Trendlyne portfolio/ }))
+    const book = new File([new Uint8Array([0x50, 0x4b, 3, 4, 0xff])], 'Trades.XLSX')
+    await userEvent.upload(screen.getByLabelText('Choose a file'), book, { applyAccept: false })
+    await screen.findByText('3 new, 1 already in this tab, 2 with problems')
+    expect(api.call).toHaveBeenCalledWith('import_preview', {
+      id: 2,
+      format: 'trendlyne',
+      filename: 'Trades.XLSX',
+      file: book,
+    })
+    expect(screen.getByText(/Trendlyne portfolio/)).toBeTruthy()
+  })
+
+  it('offers the four kinds of file', () => {
+    show()
+    expect(screen.getAllByRole('radio')).toHaveLength(4)
+    expect(screen.getByRole('radio', { name: /TradingView portfolio/ })).toBeTruthy()
   })
 
   it('refuses a file over the limit without sending it', async () => {

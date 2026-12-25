@@ -114,13 +114,29 @@ def position_product(pipe: str, product: object) -> str:
     return word
 
 
-def is_cnc_sell(exchange: object, product: object, side: int | None) -> bool:
-    """A CNC sell on a cash exchange: it can only sell shares held, so it never adds risk."""
-    return (
-        side == SELL
-        and str(product or "").strip().upper() == "CNC"
-        and str(exchange or "").strip().upper() in EQUITY_CASH
-    )
+def is_cnc_sell(exchange: object, product: object, side: int | None, pipe: str = "live") -> bool:
+    """A sell for delivery on a cash exchange: it can only sell shares held, so it never adds
+    risk."""
+    return side == SELL and is_delivery(pipe, exchange, product)
+
+
+def is_delivery(pipe: str, exchange: object, product: object) -> bool:
+    """Shares for delivery: CNC in cash, and at Upstox whatever else is sent as its product D
+    there (NRML), for it is the same order."""
+    kept_as = position_product(pipe, product)
+    return kept_as in ("CNC", "D") and str(exchange or "").strip().upper() in EQUITY_CASH
+
+
+def may_close(side: int | None, position: int) -> bool:
+    """Whether an order on ``side`` is on the closing side of ``position``."""
+    return bool(side and position) and (side > 0) != (position > 0)
+
+
+def held_in(pipe: str, exchange: object, product: object, position: int) -> int:
+    """What a net quantity holds. A net sale for delivery is a sale from holdings, not a short: an
+    order that buys the shares back opens a position, and closes none (the rule Exit all follows,
+    broker/upstox/api/order_api._sale_from_holdings)."""
+    return max(0, position) if is_delivery(pipe, exchange, product) else position
 
 
 def _whole(value: object) -> int:

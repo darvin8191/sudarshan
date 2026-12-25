@@ -52,12 +52,14 @@ from . import __version__, loopback, messages
 from .config import ConfigError, Settings, setup_logging, switched_off
 from .health import health_document  # M18.1: the health document (served by the market API)
 from .leftover import HELD, LeftoverDesk  # M5.20: a closing order left working, told once
+from .leftover_cancel import LeftoverCanceller, canceller_for  # N10.4: cancelled, if switched on
 from .market.config import MarketSettings, feed_url_of, http_port_of, market_on  # M10.1
 from .notices import LanePace, NoticeDesk  # M18.x: the server's own notices (deploy, backup)
 from .nudge import NudgeSender, is_sandbox, nudge_kind, receivers_for
 from .orders import Alert, OrderTracker
 from .outbox import OpenAlgoTelegram, Outbox, Pacer, PositionLane, Throttle
 from .owner import Owner, OwnerError, load_openalgo_modules, prepare_openalgo_env, read_owner
+from .phone import PhoneOutlet, outlet_for  # D13: the outbox's channel "On this phone"
 from .reports_desk import (  # M15.7: the journal's reports
     ORDER_ALERTS_OFF,
     ReportDesk,
@@ -129,11 +131,13 @@ class AlertService:
         owner_reader: Callable[[], Owner],
         clock: Callable[[], datetime] | None = None,
         pacer: Pacer | None = None,  # M10.5: one pace for every Telegram lane
+        phone: PhoneOutlet | None = None,  # D13: what Telegram is told, offered to his phone too
     ):
         self.settings = settings
         self.read_owner = owner_reader
         self.clock = clock or (lambda: datetime.now(IST))
         self.pacer = pacer
+        self.phone = phone
         calendar = TradingCalendar(settings.holidays_file, settings.extra_days_file)
         self.window = AlertWindow(
             calendar, settings.window, settings.always_on, settings.extra_days_file
@@ -149,6 +153,7 @@ class AlertService:
         self.reports_off: str | None = None  # M15.7: why no report desk runs (health.py)
         self.signals: SignalsDesk | None = None  # M13.10 (AL2): TRINETRA's changes on Telegram
         self.leftovers: LeftoverDesk | None = None  # M5.20: orders left with no position behind
+        self.cancels: LeftoverCanceller | None = None  # N10.4: OpenAlgo asked to cancel them
         self.client: httpx.AsyncClient | None = None
         self._stop = asyncio.Event()
         self._state, self._detail = "starting", ""
@@ -194,6 +199,11 @@ class AlertService:
             # fill is queued before it starts, and its notice goes after any order alert.
             self.leftovers = LeftoverDesk(self.store, self._read_held, self._queue, self.clock)
             leftovers = asyncio.create_task(self.leftovers.run(), name="order alerts: leftovers")
+            # N10.4: while its setting is on, OpenAlgo is asked to cancel what the desk names,
+            # on a task of its own (leftover_cancel.py); off, the default, asks nothing.
+            self.cancels = self.leftovers.cancel = canceller_for(self.settings, client, self._queue,
+                                                                 self.clock)  # fmt: skip
+            cancels = asyncio.create_task(self.cancels.run(), name="order alerts: leftover cancel")
             # M18.x: tells what the deploy tool and the backup job recorded (notices.py). It does
             # not depend on the alert window or the order stream.
             self.notices = NoticeDesk(
@@ -206,6 +216,7 @@ class AlertService:
                 # process's one Pacer, after the order alerts (R8, Y18).
                 market_open=self.window.calendar.in_market_hours,
                 pace=LanePace(self.outbox.pacer),
+                phone=self.phone,  # D13
             )
             notices = asyncio.create_task(self.notices.run(), name="order alerts: server notices")
             # M13.10 (AL2): TRINETRA's changes, relayed by sudarshan-signals to the one listener
@@ -244,7 +255,11 @@ class AlertService:
                 # lanes' flushes wait for that one within the grace, the desk is stopped after
                 # them, and what the lanes hold is counted only then: a line queued late is said.
                 self.leftovers.close()
-                looking = self.leftovers.busy
+                self.cancels.close()  # N10.4: what waits is told as with the setting off
+
+                def looking() -> bool:
+                    return self.leftovers.busy() or self.cancels.busy()
+
                 await asyncio.gather(  # M18.x: notices get the same grace
                     self.outbox.flush(STOP_FLUSH_S, looking),
                     self.positions.flush(STOP_FLUSH_S, looking),  # N17.1: after the order alerts
@@ -252,7 +267,8 @@ class AlertService:
                     self.signals.close(STOP_FLUSH_S),  # M13.10: what waits goes after a restart
                     *([self.reports.close(STOP_FLUSH_S)] if self.reports else []),  # M15.7
                 )
-                await cancel_and_wait(leftovers)  # cancel-safe: no await from claim to queue
+                # cancel-safe: no await from a claim to the queue in either
+                await cancel_and_wait(leftovers, cancels)
                 if nudger is not None:
                     await self.nudges.close()
                 left, lines_left = self.outbox.left(), self.positions.left()
@@ -626,6 +642,7 @@ class AlertService:
             return
         self._queue(alerts)
         self._note_fill(message, alerts)
+        self._note_sandbox(message)
         self._nudge(message)
 
     def _note_fill(self, message: dict, alerts: list[Alert], *, heard: bool = True) -> None:
@@ -637,6 +654,16 @@ class AlertService:
             self.leftovers.note(message, alerts, heard=heard)
         except Exception:  # the notice is an extra; it must never cost an alert
             self._throttle.exception("leftover", "a fill could not be noted for a check")
+
+    def _note_sandbox(self, message: dict) -> None:
+        """N10.4: a sandbox fill, which the desk never looks at, may have left an order the
+        setting cancels. Only a note in memory; it must never cost an alert."""
+        if self.cancels is None:
+            return
+        try:
+            self.cancels.sandbox_fill(message)
+        except Exception:
+            self._throttle.exception("sandbox-leftover", "a sandbox fill could not be noted")
 
     def _learn(self, message: dict, fills_read: bool = True) -> None:
         """N17.1: what the order book showed filled after a pause, so a fill told later can say
@@ -686,6 +713,8 @@ class AlertService:
                 self.positions.add(alerts)
                 return
             self.outbox.add(alerts)
+            if self.phone is not None:  # D13: after Telegram's own, to memory only
+                self.phone.orders(alerts)
 
     # ---- state ---------------------------------------------------------------------------------
     def _window_closed(self) -> None:
@@ -740,9 +769,12 @@ async def _serve(service: AlertService, market=None, api=None, port: int = 0) ->
         market, api = await _open_api(api, port, market)
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, _stop, service, market, f"signal {sig.name}")
+    # D13: a task of its own, so a phone service that is down or stuck holds nothing else back
+    phone = service.phone and asyncio.create_task(service.phone.run(), name="phone notifications")
     try:
         await asyncio.gather(service.run(), *([market.run()] if market else []))  # M10.1
     finally:
+        await cancel_and_wait(phone)  # D13: what still waits there, Telegram has
         if api is not None:
             await api.close()
 
@@ -825,6 +857,7 @@ def _market_parts(settings, market, db_path, pacer, off):
         ALERTS_PUSH_INFO,
         ALERTS_SCREENER_DIGEST_INFO,
         ALERTS_SIGNALS_INFO,
+        PORTFOLIO_ALERTS_API_INFO,
         WATCHLISTS_INTERNAL_INFO,
         fernet_for,
         pepper_from,
@@ -843,7 +876,8 @@ def _market_parts(settings, market, db_path, pacer, off):
     runtime = MarketRuntime(settings, market, owner_reader=lambda: read_owner(db_path),
                             pacer=pacer, openalgo_db=db_path,
                             push_fernet=fernet_for(pepper, ALERTS_PUSH_INFO),
-                            members_fernet=fernet_for(pepper, WATCHLISTS_INTERNAL_INFO))  # fmt: skip
+                            members_fernet=fernet_for(pepper, WATCHLISTS_INTERNAL_INFO),
+                            splits_fernet=fernet_for(pepper, PORTFOLIO_ALERTS_API_INFO))  # fmt: skip
     digest_fernet = fernet_for(pepper, ALERTS_SCREENER_DIGEST_INFO)
     return (
         runtime,
@@ -870,8 +904,13 @@ def main() -> int:
         log.exception("sudarshan-alerts cannot load OpenAlgo's database modules")
         return 2
     pacer = Pacer()  # M10.5: fills first, market alerts in what is left
-    service = AlertService(settings, owner_reader=lambda: read_owner(db_path), pacer=pacer)
+    phone = outlet_for(os.environ)  # D13: off unless sudarshan-push says it is on
+    service = AlertService(
+        settings, owner_reader=lambda: read_owner(db_path), pacer=pacer, phone=phone
+    )
     runtime, api, port = _market(settings, market, db_path, pacer, market_off)  # M10.1
+    if hasattr(runtime, "phone"):  # D13: market alerts and the screener's results
+        runtime.phone = phone
     try:
         asyncio.run(_serve(service, runtime, api, port))
     except Exception:  # a bug: systemd restarts it

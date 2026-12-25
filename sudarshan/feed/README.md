@@ -79,10 +79,10 @@ header get 403). JSON in and out; use `127.0.0.1`, not `localhost` (which may re
 
 | request | answer |
 |---|---|
-| `GET /health` | service, release (the installed release tag, `v0.3.3`, from the deploy tool's record; `null` when that cannot be read), version (this service's own code version, not the release), state, detail, connected_since, socket_age_s, last_message_age_s, next_retry_in_s, token_file_readable, subscribed (counts by mode), claims (keys per client), keys_without_data, reconnects, last_error (+ hint), last_disconnect, market_window (below), market_status, cas_status (below), stats, recorder, rest (the governor, below) |
-| `GET /snapshot?keys=K1,K2` | `{"ticks": {key: tick or null}}`; URL-encode the keys (`|` is `%7C`, space `%20`) |
-| `GET /snapshot/all` | every key the service has a tick for (survives restarts and after-hours) |
-| `GET /subscriptions` | the desired set by mode |
+| `GET /health` | service, release (the installed release tag, `v0.3.3`, from the deploy tool's record; `null` when that cannot be read), version (this service's own code version, not the release), state, detail, connected_since, socket_age_s, last_message_age_s, next_retry_in_s, token_file_readable, subscribed (counts by mode), claims (keys per client), keys_without_data (`count`; `GET /subscriptions` names them), reconnects, last_error (+ hint), last_disconnect, market_window (below), market_status, cas_status (below), stats, recorder, rest (the governor, below) |
+| `GET /snapshot?keys=K1,K2` | with a client's key: `{"ticks": {key: tick or null}}`; URL-encode the keys (`|` is `%7C`, space `%20`) |
+| `GET /snapshot/all` | with a client's key: every key the service has a tick for (survives restarts and after-hours) |
+| `GET /subscriptions` | with a client's key: the desired set by mode, and the first ten that sent nothing on the open socket (`keys_without_data`) |
 | `GET /upstox/<Upstox path>` | the REST governor (M18.9, below): Upstox's market-data reads for the other SUDARSHAN services |
 | `POST /subscribe` `{"mode": "ltpc", "keys": [...]}` | 200 with counts; 400 bad mode or key; 409 over an Upstox cap |
 | `POST /unsubscribe` `{"keys": [...]}` | 200 with counts; a key a client claims stays on the socket |
@@ -92,18 +92,32 @@ header get 403). JSON in and out; use `127.0.0.1`, not `localhost` (which may re
 
 **Client tokens (FL1).** The writes (`PUT` and `DELETE /claims/<client>`, `POST /subscribe`,
 `POST /unsubscribe`, and every `/upstox/` call) carry `Authorization: Bearer <token>` of the
-client they name: the path for `/claims/<client>`, `X-Sudarshan-Client` for the rest. Reads
-(`/health`, `/snapshot`, `/snapshot/all`, `/subscriptions`, `GET /claims`) stay open. A token is
+client they name: the path for `/claims/<client>`, `X-Sudarshan-Client` for the rest. A token is
 one line (43 characters, urlsafe base64 without padding) in `/etc/sudarshan/feed-clients/<client>`
 (folder root:sudarshan 750, files 640), made once at every deploy for `sudarshan-alerts`,
-`sudarshan-screener`, `sudarshan-portfolio`, `sudarshan-journal`, `sudarshan-family` and
-`sudarshan-protect`; the folder is `SUDARSHAN_FEED_CLIENTS_DIR`. The feed reads the folder at
-start and again whenever a file in it changes (looked at most once a second, on a request: no
-thread), compares in constant time, and never logs a token.
+`sudarshan-screener`, `sudarshan-portfolio`, `sudarshan-journal`, `sudarshan-family`,
+`sudarshan-protect`, `sudarshan-signals` and `sudarshan-app` (OpenAlgo itself, for its own pages);
+the folder is `SUDARSHAN_FEED_CLIENTS_DIR`. The feed reads the folder at start and again whenever
+a file in it changes (looked at most once a second, on a request: no thread), compares in constant
+time, and never logs a token.
 
-- **No token files at all** (a dev box, or a server before the deploy made them): writes stay
-  open as before and the journal says so once, `writes to the price feed are open to every local
-  process`.
+**The reads that say what the feed follows** (from v0.26.0). `/snapshot`, `/snapshot/all` and
+`/subscriptions` carry a client's token too: what the feed follows is what the owner holds, watches
+and is alerted on, and any account on the server could read it. Any client's token reads a price;
+the two lists take any but the family view's, whose account may read none of the owner's books. No
+client name is needed: the token says which one it is. `/health` and `GET /claims` stay open, with
+states and counts and no instrument in them.
+
+- The install that brings this rule is made by the deploy tool before it, which does not make the
+  last two tokens. Until the new tool's first run (the next ten-minute tick) those reads stay open
+  and the journal says so once (`no client key file for sudarshan-app`), so no reader is refused in
+  between; they close by themselves when that token appears.
+- The tick bus (port 5581) is not covered: in market hours any account on the server can still
+  subscribe to it and see the ticks of each instrument the feed follows.
+
+- **No token files at all** (a dev box, or a server before the deploy made them): writes and reads
+  stay open as before and the journal says so once, `writes to the price feed are open to every
+  local process`.
 - **As soon as one token exists**, a write for a client with no token file, or with a missing,
   wrong or another client's token, is answered 401 with a sentence for the owner ("the part of
   SUDARSHAN sending it did not show its key ... a fault in SUDARSHAN itself"). The journal has
@@ -160,9 +174,9 @@ health topic at once.
 
 ```bash
 curl -s 127.0.0.1:5580/health | python3 -m json.tool
-curl -s '127.0.0.1:5580/snapshot?keys=NSE_INDEX%7CNifty%2050,NSE_EQ%7CINE002A01018'
-curl -s -X POST 127.0.0.1:5580/subscribe -H 'Content-Type: application/json' \
-     -d '{"mode": "full", "keys": ["NSE_EQ|INE009A01021"]}'
+# a read with OpenAlgo's key, handed to curl on its input, never on the command line
+sudo sed 's/^/Authorization: Bearer /' /etc/sudarshan/feed-clients/sudarshan-app \
+  | curl -s -H @- '127.0.0.1:5580/snapshot?keys=NSE_INDEX%7CNifty%2050,NSE_EQ%7CINE002A01018'
 ```
 
 ## REST governor (M18.9): `GET /upstox/<path>`
@@ -214,12 +228,13 @@ hour ever holds more.
 | `sudarshan-portfolio` (5%) | 2 | 25 | 100 |
 | `sudarshan-alerts` (5%) | 2 | 25 | 100 |
 | `sudarshan-journal` | 1 | 10 | 50 |
+| `sudarshan-family` | 1 | 10 | 50 |
 
-- **The ceilings may sum above SUDARSHAN's total** (G3b): with the journal they come to 20 a
-  second, 210 a minute and 850 per 30 minutes. SUDARSHAN's 20, 200 and 800 bind first come
+- **The ceilings may sum above SUDARSHAN's total** (G3b): with the journal and the family they come
+  to 21 a second, 220 a minute and 900 per 30 minutes. SUDARSHAN's 20, 200 and 800 bind first come
   within a priority, so one service cannot take more than its ceiling and all of them together
   never pass the total. The journal's candle calls are bulk (after 16:00); the family service
-  gets the same share when the phone chart arrives (M4.15), not before.
+  has the same share for its phones' chart (M4.17, v0.26.0), one interactive read as a chart opens.
 - **Order of service**: repair, then interactive, then bulk; first come first served within a
   class. At most 4 calls are in flight to Upstox and 64 wait; a request waits at most 30 s. When
   64 wait, the last of them in that order is told it is busy: the newcomer, unless it outranks
@@ -428,7 +443,7 @@ live service holds 5581):
 | `SUDARSHAN_FEED_RECORD` | `1` |
 | `SUDARSHAN_FEED_RECORD_MAX_MB` / `SUDARSHAN_FEED_RECORD_KEEP_DAYS` | `1024` / `7` |
 | `SUDARSHAN_FEED_LOG_LEVEL` | `INFO` |
-| `SUDARSHAN_FEED_CLIENTS_DIR` | `/etc/sudarshan/feed-clients`: one token file per client (FL1); no file at all keeps writes open |
+| `SUDARSHAN_FEED_CLIENTS_DIR` | `/etc/sudarshan/feed-clients`: one token file per client (FL1); no file at all keeps writes and reads open |
 | `SUDARSHAN_DEPLOYED_TAG_FILE` | `/var/lib/sudarshan/deployed_tag` (where the deploy tool records the installed release; `/health` shows it as `release`) |
 | `SUDARSHAN_FEED_REST` | `off`: every `/upstox/` request is answered 503 `off`; the owner sets `on` in `/etc/sudarshan/feed.env` at G7, when the ring's REST callers start |
 | `SUDARSHAN_UPSTOX_API_BASE` | `https://api.upstox.com` (tests point it at a local fake; https is required otherwise) |
@@ -449,9 +464,10 @@ authorize URI's query string (a one-time code) are never logged or shown.
   attempts and connects on its own once a slot frees. The Plus plan's limit is 5 sockets.
 - **`token_rejected`**: the Analytics Token was refused (expired, regenerated, or wrong file).
   Put the current token in the file; the service retries within 5 s of the change.
-- **`keys_without_data.count > 0`** a minute after `connected`: those keys sent nothing. Upstox
-  ignores unknown keys silently; check them against the instrument master (a split changes an
-  ISIN). Illiquid instruments can also be quiet.
+- **`keys_without_data.count > 0`** a minute after `connected`: that many keys sent nothing (the
+  first ten are named in `GET /subscriptions`, read with a key as above). Upstox ignores unknown
+  keys silently; check them against the instrument master (a split changes an ISIN). Illiquid
+  instruments can also be quiet.
 - **Drops**: `last_disconnect` has `socket_age_s`, `code` (1006 = no close frame) and `by`.
   Drops near 600 s with 500+ keys are the open Upstox report U9; every drop is logged with its
   age so a pattern shows.

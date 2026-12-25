@@ -165,6 +165,7 @@ import {
 import { paneFromPreferences } from '@/lib/trading/workspaceState'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
+import { useDeviceSyncAccount } from '@/sudarshan/charts/deviceSync' // SUDARSHAN M4.18
 import { showToast } from '@/utils/toast'
 
 const NO_DRAW: DrawStats = {
@@ -1256,7 +1257,8 @@ function TradingWorkspace({ account }: { account: string | null }) {
     }
   }
   const chartSync = useChartSync({
-    account,
+    // SUDARSHAN M4.18: nothing is sent for devices while none can sign in.
+    account: useDeviceSyncAccount(account),
     sources: chartSyncSources,
     paused: workspace.pending || replaySnapshot.phase !== 'idle',
   })

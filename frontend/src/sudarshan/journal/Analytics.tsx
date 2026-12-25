@@ -37,6 +37,7 @@ import {
 import { HeatMap } from './HeatMap'
 import { JOURNAL_KEY } from './keys'
 import { Problem } from './parts'
+import { regimeNotes } from './regimeWords'
 import {
   type Analytics as AnalyticsAnswer,
   type BlockRow,
@@ -397,12 +398,15 @@ function ResultTable({
   first,
   rows,
   unnamed,
+  few = 0,
 }: {
   label: string
   first: string
   rows: ReadonlyArray<{ name: string; metrics: Metrics }>
   /** What a row with no name reads. */
   unnamed: string
+  /** Under this many trades a row says so beside its count. */
+  few?: number
 }) {
   return (
     <table aria-label={label} className="w-full text-left text-[0.8125rem]">
@@ -423,6 +427,7 @@ function ResultTable({
               {name || unnamed}
               <span className="mt-0.5 block text-xs font-medium text-[color:var(--text-tertiary)]">
                 {m.trips} {m.trips === 1 ? 'trade' : 'trades'}
+                {m.trips < few && ', too few to go by'}
                 {' · '}
                 {m.win_rate_state === 'ok' && m.win_rate !== null ? (
                   <>
@@ -484,6 +489,39 @@ function ExpirySplit({ split }: { split: AnalyticsAnswer['expiry'] }) {
       </p>
       <ResultTable label="Index expiry" first="Index expiry" rows={rows} unnamed="-" />
       <ResultTable label="Instrument expiry" first="Instrument expiry" rows={own} unnamed="-" />
+    </section>
+  )
+}
+
+/**
+ * J2: the results by TRINETRA's regime at each trade's entry, the largest group first, each with
+ * its count and the trades with no reading said apart. The service sends none of it while the
+ * TRINETRA view is switched off, and then nothing of it is here.
+ */
+function RegimeSplitBlock({ split }: { split: NonNullable<AnalyticsAnswer['by_regime']> }) {
+  const notes = regimeNotes(split)
+  if (split.rows.length === 0 && notes.length === 0) return null
+  return (
+    <section aria-label="By regime at entry" className={`${SECTION} flex flex-col gap-2`}>
+      <h2 className="text-base font-bold">By market regime at entry</h2>
+      <p className="text-[0.8125rem] text-[color:var(--text-secondary)]">
+        TRINETRA’s own reading when each trade was opened: of BANKNIFTY for its contracts, of NIFTY
+        for every other.
+      </p>
+      {split.rows.length > 0 && (
+        <ResultTable
+          label="By regime at entry"
+          first="Regime"
+          rows={split.rows}
+          unnamed="-"
+          few={split.few}
+        />
+      )}
+      {notes.map((note) => (
+        <p key={note} className="text-[0.8125rem] font-medium text-[color:var(--text-secondary)]">
+          {note}
+        </p>
+      ))}
     </section>
   )
 }
@@ -660,6 +698,7 @@ export function Analytics({ mode }: { mode: Mode }) {
         />
         <BlockTable title="By tag" rows={answer.by_tag ?? []} first="Tag" unnamed="No tag" />
         {answer.expiry && <ExpirySplit split={answer.expiry} />}
+        {answer.by_regime && <RegimeSplitBlock split={answer.by_regime} />}
         <ChargesLine metrics={answer.metrics} />
         {answer.beta && <BetaLine beta={answer.beta} />}
       </>

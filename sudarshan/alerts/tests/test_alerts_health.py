@@ -39,6 +39,7 @@ from sudarshan.ops.release import DEPLOYED_TAG_FILE
 KEYS = {
     "service", "release", "version", "state", "detail", "window", "owner_ready", "owner_problem",
     "stats", "telegram", "telegram_positions", "report_desk", "signals_desk", "leftover_desk",
+    "phone",
     "night_hours",
 }  # fmt: skip
 DESK_KEYS = {"state", "on", "reason", "waiting", "last_delivery_ms"}
@@ -75,6 +76,7 @@ def test_the_document_before_the_service_has_run(settings_for):
     assert page["stats"] == {"connects": 0, "updates": 0, "alerts": 0}
     assert page["telegram"] is None  # no outbox yet
     assert page["telegram_positions"] is None  # nor the Position lane (N17.1)
+    assert page["phone"] is None  # D13: a service built without the channel has none
     assert page["report_desk"] == {
         "state": "starting", "on": False, "reason": None, "waiting": None, "last_delivery_ms": None,
     }  # fmt: skip

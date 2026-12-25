@@ -57,6 +57,9 @@ PORTFOLIO_JOURNAL_API_INFO = b"sudarshan/portfolio/api/journal/v1"
 #: Seals the screener's one portfolio read (principal sudarshan-screener): ``ex_dates``, the
 #: corporate actions' ex-dates for its "days to ex-date" line (M9.13).
 PORTFOLIO_SCREENER_API_INFO = b"sudarshan/portfolio/api/screener/v1"
+#: Seals the market alerts' one portfolio read (principal sudarshan-alerts): ``splits``, the splits
+#: and bonuses a price alert set before one stops at (M10.2).
+PORTFOLIO_ALERTS_API_INFO = b"sudarshan/portfolio/api/alerts/v1"
 #: Seals OpenAlgo's bridge to the journal's local API (sudarshan-journal, 127.0.0.1:5586; P7).
 JOURNAL_API_INFO = b"sudarshan/journal/api/v1"
 #: Seals the alerts' report desk calls to the journal: report_get, report_file and delivery only.
@@ -82,6 +85,14 @@ BRACKET_API_INFO = b"sudarshan/bracket/api/v1"
 #: exit of a watched position. The one key of these with which an order can be asked for: only
 #: the exit of a position OpenAlgo's own books show held.
 BRACKET_INTERNAL_INFO = b"sudarshan/bracket/internal/v1"
+#: Seals the alerts' question about an order left working when its position closed (N10.4:
+#: sudarshan-alerts to OpenAlgo's sudarshan/books route, which may cancel it).
+BOOKS_LEFTOVER_INFO = b"sudarshan/books/leftover/v1"
+#: Seals OpenAlgo's bridge to the owner's phone notifications (sudarshan-push, 127.0.0.1:5589;
+#: D13): the page's switches, phones and test. Not the family's push, which has no key of ours.
+PUSH_API_INFO = b"sudarshan/push/api/v1"
+#: Seals the messages the alerts and OpenAlgo put in that service's inbox: it opens nothing else.
+PUSH_INBOX_INFO = b"sudarshan/push/inbox/v1"
 #: Every purpose: a key derived for one never opens another's seal (a test holds them apart).
 PURPOSES = (
     VAULT_INFO,
@@ -99,6 +110,7 @@ PURPOSES = (
     PORTFOLIO_FAMILY_API_INFO,
     PORTFOLIO_JOURNAL_API_INFO,
     PORTFOLIO_SCREENER_API_INFO,
+    PORTFOLIO_ALERTS_API_INFO,
     JOURNAL_API_INFO,
     JOURNAL_DELIVERY_INFO,
     JOURNAL_NUDGE_INFO,
@@ -109,6 +121,9 @@ PURPOSES = (
     ALERTS_SIGNALS_INFO,
     BRACKET_API_INFO,
     BRACKET_INTERNAL_INFO,
+    BOOKS_LEFTOVER_INFO,
+    PUSH_API_INFO,
+    PUSH_INBOX_INFO,
 )
 _FINGERPRINT_LABEL = b"sudarshan/vault/key-fingerprint/v1"
 

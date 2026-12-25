@@ -6,6 +6,7 @@ import type { MarketOpen } from '@/sudarshan/dashboard/live'
 import type { FeedState } from '@/sudarshan/live/useFrameLines'
 import { HeldContext } from '@/sudarshan/ticket/held'
 import { useHeldTickets } from '@/sudarshan/ticket/useHeldTickets'
+import { useOldTicket } from '@/sudarshan/ticket/useOldTicket'
 import { type OrderRequest, SymbolSheet } from '@/sudarshan/watchlist/SymbolSheet'
 import type { LiveRow } from '@/sudarshan/watchlist/useLiveRows'
 import type { Address } from './useScreenerAddress'
@@ -41,7 +42,9 @@ export function RowSheets({
   const [order, setOrder] = useState<OrderRequest | null>(null)
   const [alert, setAlert] = useState<AlertPrefill | null>(null)
   const sheet = address.sheet
-  const ordering = sheet === 'order' && order !== null
+  // SUDARSHAN (v0.26.0, F3): the ticket opens only from a tap, never again from a laptop's Forward.
+  const oldTicket = useOldTicket(sheet === 'order', closeSheet)
+  const ordering = sheet === 'order' && order !== null && !oldTicket
   const alerting = sheet === 'alert' && alert !== null
   const orphan = (sheet === 'order' && order === null) || (sheet === 'alert' && alert === null)
   useEffect(() => {

@@ -14,6 +14,9 @@ Orders page counted those orders, marked them "Cancel sent", and they stayed wor
   cancel_all_flag.py): a cancel for every order the book shows open, by the mapping's own statuses,
   one per order as before, each refusal named in Upstox's own words without its code
   (``refusals``).
+- v0.26.0, with the switch on only: one cancel per order id however often the order list shows it,
+  and one time for all of them (``CANCEL_ALL_FOR_S``), each request with a limit of its own. What
+  it did not reach is named (``note``). The last section below.
 
 The golden vectors (vectors/upstox_cancel_all.json) are one order book with a row in each of the
 17 statuses Upstox documents, in the shape GET /v2/order/retrieve-all returns them, and pin for
@@ -149,6 +152,21 @@ def test_no_release_file_turns_the_switch_on():
 # -- A fake Upstox, behind the real module -----------------------------------------------------
 
 
+class Clock:
+    """The Upstox module's clock in the tests of the time a Cancel all takes: nothing waits."""
+
+    def __init__(self):
+        self.now = 5000.0
+
+    def monotonic(self):
+        return self.now
+
+    time = monotonic
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
 class FakeUpstox:
     """Upstox as the HTTP client meets it: ``book`` for the order book, and each cancel answered
     from ``cancels`` by its order id. Every request lands in ``journal``, after the pacing the
@@ -158,6 +176,8 @@ class FakeUpstox:
         self.book = copy.deepcopy(book)
         self.cancels = copy.deepcopy(cancels)
         self.journal: list[dict] = []
+        self.clock: Clock | None = None  # set by ``timed``, for the requests that take time
+        self.hangs: set[str] = set()  # orders whose cancel Upstox never answers
 
     def pace(self, category="standard"):
         self.journal.append({"paced": category})
@@ -180,7 +200,11 @@ class FakeUpstox:
 
     def delete(self, url, headers=None, **options):
         self._note("DELETE", url, headers, options)
-        answer = self.cancels[url.split("order_id=", 1)[1]]
+        orderid = url.split("order_id=", 1)[1]
+        if orderid in self.hangs:
+            self.clock.now += options.get("timeout", 120.0)  # the shared client's own limit
+            raise httpx.ReadTimeout("The read operation timed out")
+        answer = self.cancels[orderid]
         return httpx.Response(
             answer["http"], json=answer["body"], request=httpx.Request("DELETE", url)
         )
@@ -265,12 +289,25 @@ def route_answer(world, monkeypatch, client, state):
 # -- The golden vectors ------------------------------------------------------------------------
 
 
+def requests(journal, state):
+    """What the fake Upstox received, for the vectors. Off, as it is. On, each request without the
+    limit it was given (v0.26.0), after asserting that it has one."""
+    if state == "off":
+        return journal
+    seen = copy.deepcopy(journal)
+    for entry in seen:
+        if "method" in entry:
+            assert float(entry["options"].pop("timeout")) <= 5.0, entry["url"]
+            entry["options"].pop("extensions", None)
+    return seen
+
+
 @pytest.mark.parametrize("state", ["off", "on"])
 def test_the_requests_upstox_receives(world, monkeypatch, state):
     """Off, byte for byte what integ/v0.25.0 sent (this case passes on that code too); on, a
     cancel for each of the 13 orders the book shows open."""
     journal, _answered = module_answer(world, monkeypatch, state)
-    assert journal == VECTORS[state]["requests"]
+    assert requests(journal, state) == VECTORS[state]["requests"]
 
 
 @pytest.mark.parametrize("state", ["off", "on"])
@@ -282,13 +319,13 @@ def test_the_module_s_answer(world, monkeypatch, state):
 @pytest.mark.parametrize("state", ["off", "on"])
 def test_the_service_s_answer_and_the_event_it_publishes(world, monkeypatch, state):
     assert service_answer(world, monkeypatch, state) == VECTORS[state]["service"]
-    assert world.journal == VECTORS[state]["requests"]
+    assert requests(world.journal, state) == VECTORS[state]["requests"]
 
 
 @pytest.mark.parametrize("state", ["off", "on"])
 def test_the_orders_page_route_s_answer(world, monkeypatch, client, state):
     assert route_answer(world, monkeypatch, client, state) == VECTORS[state]["route"]
-    assert world.journal == VECTORS[state]["requests"]
+    assert requests(world.journal, state) == VECTORS[state]["requests"]
 
 
 def _shown_open(row) -> bool:
@@ -379,20 +416,262 @@ def test_with_nothing_working_the_answer_says_so_in_the_sandboxs_words(world, mo
         }
 
 
-# -- A single cancel answers as before ---------------------------------------------------------
+# -- A single cancel says why Upstox refused it (v0.26.0) --------------------------------------
 
 
-def test_a_single_cancel_s_refusal_is_unchanged_and_keeps_upstox_s_words_only_when_asked(world):
+def test_a_single_cancel_refused_says_so_in_upstox_s_words_without_the_code(world):
+    """It answered "Failed to cancel order", which names no cause: Upstox's error body carries its
+    words under ``errors``, with no top-level message. The request is as before (the journal of
+    the tests above), and ``keep_words`` still adds them on their own for Cancel all."""
+    words = "Order is being modified. Try again later."
     refused = next(r for r in world.book if r["status"] == "modify pending")["order_id"]
-    assert upstox.cancel_order(refused, TOKEN) == (
-        {"status": "error", "message": "Failed to cancel order"},
-        400,
-    )
+    assert upstox.cancel_order(refused, TOKEN) == ({"status": "error", "message": words}, 400)
     assert upstox.cancel_order(refused, TOKEN, keep_words=True) == (
-        {
-            "status": "error",
-            "message": "Failed to cancel order",
-            "upstox_words": "Order is being modified. Try again later.",
-        },
+        {"status": "error", "message": words, "upstox_words": words},
         400,
     )
+
+
+# -- What a refused cancel or change says (v0.26.0) ----------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("body", "said"),
+    [
+        (
+            {"status": "error", "errors": [{"errorCode": "UDAPI1", "message": "Price is off."}]},
+            "Price is off.",
+        ),
+        (
+            {"status": "error", "errors": [{"message": "UDAPI100050: Order is complete"}]},
+            "Order is complete",
+        ),
+        ({"status": "error", "message": "Order already completed"}, "Order already completed"),
+        ({"status": "error", "errors": []}, None),
+        ({"status": "error"}, None),
+    ],
+)
+def test_a_refused_cancel_or_change_names_upstox_s_reason_or_keeps_the_old_words(
+    monkeypatch, body, said
+):
+    monkeypatch.setattr(upstox, "get_api_response", lambda *args, **kwargs: dict(body))
+    monkeypatch.setattr(upstox, "transform_modify_order_data", lambda data: {})
+    assert upstox.cancel_order("251021000000001", TOKEN) == (
+        {"status": "error", "message": said or "Failed to cancel order"},
+        400,
+    )
+    answer, code = upstox.modify_order({"orderid": "251021000000001"}, TOKEN)
+    assert code == 400
+    assert answer == {"status": "error", "message": said or "Failed to modify order"}
+
+
+# -- One cancel per order, within one time (v0.26.0, the switch on) ------------------------------
+
+
+def working(number, **row):
+    """An open order of an invented account, ``number`` in its id."""
+    template = next(r for r in VECTORS["book"] if r["status"] == "open")
+    return {**template, "order_id": f"2612230000{number:05d}", **row}
+
+
+@pytest.fixture
+def timed(world, monkeypatch):
+    """The fake with a clock: a cancel it never answers takes as long as its request allows, and
+    every other order it knows is cancelled at once."""
+    world.clock = Clock()
+    monkeypatch.setattr(upstox, "time", world.clock)
+    monkeypatch.setattr(upstox, "get_symbol", lambda token, exchange: "NIFTY29DEC2625900CE")
+
+    def holds(rows, hangs=()):
+        world.book[:] = rows
+        for row in rows:
+            done = {"status": "success", "data": {"order_id": row["order_id"]}}
+            world.cancels[row["order_id"]] = {"http": 200, "body": done}
+        world.hangs = {rows[at]["order_id"] for at in hangs}
+        return [row["order_id"] for row in rows]
+
+    world.holds = holds
+    return world
+
+
+def cancels_sent(world) -> list[str]:
+    return [e["url"].split("order_id=")[1] for e in world.journal if e.get("method") == "DELETE"]
+
+
+def test_an_order_listed_twice_gets_one_cancel(timed, monkeypatch):
+    first, second = working(1), working(2)
+    timed.holds([first, second, copy.deepcopy(first)])
+    _journal, answered = module_answer(timed, monkeypatch, "on")
+    assert cancels_sent(timed) == [first["order_id"], second["order_id"]]
+    assert answered == [[first["order_id"], second["order_id"]], [], []]
+
+
+@pytest.mark.parametrize("ended", ["complete", "cancelled", "rejected"])
+@pytest.mark.parametrize("ended_first", [True, False])
+def test_an_order_that_one_row_shows_ended_gets_none(
+    timed, monkeypatch, client, ended, ended_first
+):
+    rows = [working(1, status=ended), working(1)]
+    timed.holds(rows if ended_first else rows[::-1])
+    answer = route_answer(timed, monkeypatch, client, "on")
+    assert cancels_sent(timed) == []
+    assert answer["body"] == {"status": "info", "message": "No working orders to cancel."}
+
+
+def test_with_upstox_not_answering_every_order_still_gets_a_cancel_within_the_time(
+    timed, monkeypatch, client
+):
+    """13 orders and no answer to any cancel: it took 13 times 120 s (26 minutes)."""
+    ids = timed.holds([working(n) for n in range(13)], hangs=range(13))
+    began = timed.clock.now
+    answer = route_answer(timed, monkeypatch, client, "on")
+    assert cancels_sent(timed) == ids
+    assert timed.clock.now - began <= upstox.CANCEL_ALL_FOR_S + 1
+    assert answer["code"] == 502
+    assert answer["body"]["not_confirmed_cancellations"] == ids
+    assert "13 are not confirmed and may have gone through" in answer["body"]["message"]
+    assert "skipped_orders" not in answer["body"]
+
+
+def test_what_the_time_did_not_reach_is_named_and_counted(timed, monkeypatch, client):
+    """40 orders, no answer to any: each cancel has two seconds at least, so 15 are sent in the
+    30, and the other 25 are said to be still open, by name, and what to do."""
+    ids = timed.holds([working(n) for n in range(40)], hangs=range(40))
+    began = timed.clock.now
+    answer = route_answer(timed, monkeypatch, client, "on")
+    sent = cancels_sent(timed)
+    assert sent == ids[:15] and timed.clock.now - began <= upstox.CANCEL_ALL_FOR_S + 2
+    note = (
+        "Cancel all ran out of time before it reached 25 working orders, so they are "
+        "still open: " + "BUY 65 NIFTY 25900 CE, " * 4 + "BUY 65 NIFTY 25900 CE and 20 more. "
+        "Cancel them in Orders, or send Cancel all again."
+    )
+    assert answer["code"] == 502
+    assert answer["body"]["not_confirmed_cancellations"] == sent
+    assert answer["body"]["skipped_orders"] == ids[15:]
+    assert answer["body"]["note"] == note
+    assert answer["body"]["message"].endswith(f"before cancelling again. {note}")
+
+
+def test_one_order_that_hangs_does_not_cost_the_others_their_cancel(timed, monkeypatch, client):
+    ids = timed.holds([working(n) for n in range(13)], hangs=[0])
+    began = timed.clock.now
+    answer = route_answer(timed, monkeypatch, client, "on")
+    assert answer["body"]["canceled_orders"] == ids[1:]
+    assert answer["body"]["not_confirmed_cancellations"] == ids[:1]
+    assert timed.clock.now - began <= upstox.CANCEL_LIMIT_S
+
+
+def test_a_cancel_alone_waits_five_seconds_at_most_and_the_last_is_never_cut_short(
+    timed, monkeypatch
+):
+    timed.holds([working(1)], hangs=[0])
+    began = timed.clock.now
+    module_answer(timed, monkeypatch, "on")
+    assert timed.clock.now - began == upstox.CANCEL_LIMIT_S
+    limits = [float(e["options"]["timeout"]) for e in timed.journal if e.get("method") == "DELETE"]
+    assert limits == [upstox.CANCEL_LIMIT_S]
+    # Even with 40 to send, each has the two seconds Upstox needs to answer on a slow day.
+    timed.journal.clear()
+    timed.holds([working(n) for n in range(40)], hangs=range(40))
+    module_answer(timed, monkeypatch, "on")
+    limits = [float(e["options"]["timeout"]) for e in timed.journal if e.get("method") == "DELETE"]
+    assert min(limits) >= upstox.CANCEL_AT_LEAST_S
+
+
+def test_a_turn_at_the_pacer_after_the_time_is_not_waited_for(timed, monkeypatch, client):
+    """Upstox's budget is used up after five requests and the sixth's turn is a minute away: it is
+    not sent then, its slot is given back, and its order is named as still open. It waited, up to
+    half an hour under eventlet, and cancelled an order the trader may have placed since."""
+    from broker.upstox.api import rate_limiter
+
+    monkeypatch.setattr(rate_limiter, "time", timed.clock)
+    pacer = rate_limiter.SlidingWindowLimiter("orders", 5, 5, 5, kind="order")
+    monkeypatch.setattr(
+        upstox, "apply_rate_limit", lambda kind="standard": kind == "order" and pacer.acquire()
+    )
+    ids = timed.holds([working(n) for n in range(7)])
+    began = timed.clock.now
+    answer = route_answer(timed, monkeypatch, client, "on")
+    assert cancels_sent(timed) == ids[:5] and timed.clock.now - began < 5
+    assert answer["code"] == 200 and answer["body"]["canceled_orders"] == ids[:5]
+    assert answer["body"]["skipped_orders"] == ids[5:]
+    assert "before it reached 2 working orders, so they are still open" in answer["body"]["message"]
+    assert pacer.depth() == 5  # nothing is left booked for later
+
+
+def test_the_order_list_is_read_within_a_limit_of_its_own(timed, monkeypatch):
+    timed.holds([working(1)])
+    module_answer(timed, monkeypatch, "on")
+    [read] = [e for e in timed.journal if e.get("method") == "GET"]
+    assert float(read["options"]["timeout"]) == upstox.CANCEL_ALL_READ_S
+    # Inside a caller's shorter limit (the kill switch's four seconds) that one stands.
+    timed.journal.clear()
+    token = upstox._READ_LIMIT.set(4.0)
+    try:
+        module_answer(timed, monkeypatch, "on")
+    finally:
+        upstox._READ_LIMIT.reset(token)
+    [read] = [e for e in timed.journal if e.get("method") == "GET"]
+    assert float(read["options"]["timeout"]) == 4.0
+
+
+def test_an_order_list_that_does_not_come_cancels_nothing_and_says_so(timed, monkeypatch):
+    def hangs(url, headers=None, **options):
+        raise httpx.ReadTimeout("The read operation timed out")
+
+    monkeypatch.setattr(timed, "get", hangs)
+    answered = service_answer_of_any_event(timed, monkeypatch)
+    assert cancels_sent(timed) == []
+    assert answered == (
+        False,
+        "Nothing was cancelled: the orders could not be read from the broker. "
+        "Check Orders and try again.",
+        424,
+    )
+
+
+def service_answer_of_any_event(world, monkeypatch):
+    switch(monkeypatch, "on")
+    monkeypatch.setattr(cancel_all_service, "get_analyze_mode", lambda: False)
+    monkeypatch.setattr(cancel_all_service.bus, "publish", lambda event: None)
+    ok, body, code = cancel_all_service.cancel_all_orders_with_auth({}, TOKEN, "upstox", {})
+    return ok, body["message"], code
+
+
+def test_a_name_that_cannot_be_looked_up_never_costs_the_answer(timed, monkeypatch, client):
+    """The cancels have gone by then: what became of them is said, the order by Upstox's name."""
+
+    def broken(token, exchange):
+        raise RuntimeError("the symbol table is locked")
+
+    ids = timed.holds([working(n) for n in range(16)], hangs=range(16))
+    monkeypatch.setattr(upstox, "get_symbol", broken)
+    answer = route_answer(timed, monkeypatch, client, "on")
+    assert answer["body"]["skipped_orders"] == ids[15:]
+    assert (
+        "before it reached 1 working order, so it is still open: "
+        "BUY 65 NIFTY 25900 CE 29 DEC 26. Cancel it in Orders" in answer["body"]["note"]
+    )
+
+
+def test_a_run_inside_another_ends_when_the_earlier_one_does(timed):
+    """The kill switch gives its cancels one time; Cancel all's own inside it is no longer."""
+    with upstox.cancels_within(10):
+        with upstox.cancels_within(30):
+            timed.clock.now += 10
+            assert upstox.cancel_time_over() and upstox.cancel_limit() == 0
+        assert upstox.cancel_order("261223000000001", TOKEN) == (upstox.CANCEL_NOT_REACHED, 429)
+    assert not upstox.cancel_time_over() and upstox.cancel_limit() is None
+    assert [e for e in timed.journal if "method" in e] == []
+
+
+def test_the_alert_on_telegram_says_the_note(timed, monkeypatch):
+    from sudarshan.books import telegram_words
+
+    timed.holds([working(n) for n in range(16)], hangs=range(16))
+    answered = service_answer(timed, monkeypatch, "on")
+    told = telegram_words.cancel_all_left_lines(answered["event"]["response_data"])
+    [said] = [line for line in told if "ran out of time" in line]
+    assert "1 working order, so it is still open: BUY 65 NIFTY 25900 CE" in said
+    assert not any("not included" in line for line in told)

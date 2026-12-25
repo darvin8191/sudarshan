@@ -108,6 +108,38 @@ function answer(all: boolean) {
   }
 }
 
+/** The answer while past days are kept (M9.20 D4): the sessions after each entry, and NIFTY 50. */
+function withSessions() {
+  const base = answer(false)
+  const none = { no_price: 0, split: 0, no_days: 0 }
+  const later = [
+    { sessions: 1, n: 17, rose: 11, fell: 6, average: '0.74', median: '0.55', p25: '-0.62', p75: '1.85',
+      note: 'Few entries: a rough guide only.', index: { n: 17, average: '-0.18', ahead: 12 } },
+    { sessions: 2, n: 14, rose: 8, fell: 6, average: '0.91', median: '0.66', p25: '-1.10', p75: '2.40', pending: 3,
+      note: 'Few entries: a rough guide only.', index: { n: 14, average: '0.22', ahead: 9 } },
+    { sessions: 3, n: 9, rose: 5, fell: 4, pending: 8, note: '9 measured: too few to work out a rate.',
+      index: { n: 9, average: null, ahead: 5 } },
+    { sessions: 5, n: 0, pending: 16, missed: { ...none, split: 1, no_days: 1 } },
+  ]
+  return {
+    ...base,
+    horizons: [
+      ...base.horizons,
+      ...later.map((each) => horizon(`s${each.sessions}`, null, { missed: none, ...each })),
+    ],
+    rows: base.rows.map((row) => ({
+      ...row,
+      moves: { ...row.moves, s1: '1.40', s2: '-0.85', s3: null, s5: null },
+      pending: [...row.pending, 's3', 's5'],
+    })),
+    words: {
+      ...base.words,
+      sessions:
+        "After 1, 2, 3 and 5 sessions: to that day's close; a holiday is no session. NIFTY 50 is measured from the same moment to the same close.",
+    },
+  }
+}
+
 const json = (body: unknown, status = 200) => ({
   status,
   contentType: 'application/json',
@@ -116,6 +148,9 @@ const json = (body: unknown, status = 200) => ({
 const ok = (data: unknown) => json({ status: 'success', enabled: true, data })
 
 const caught = { outside: [] as string[], asked: [] as string[] }
+/** What the page's home says of the F&O stocks (words.py `breadth_line`), both halves counted. */
+const BREADTH_LINE =
+  "F&O breadth at 14:01: 128 of 205 above VWAP, 117 above yesterday's close · 34 of 207 in long build-up, 22 in short build-up"
 test.beforeEach(() => {
   caught.outside = []
   caught.asked = []
@@ -156,8 +191,11 @@ async function serve(
   {
     tab = 'returns',
     widgets = [],
+    past = false,
   }: {
     tab?: 'returns' | 'results' | 'run' | 'home'
+    /** M9.20 D4: past days are switched on. */
+    past?: boolean
     /** N16.4: the widgets the dashboard holds, for the home. */
     widgets?: WidgetCard[]
   } = {}
@@ -191,7 +229,7 @@ async function serve(
       }),
     '/sudarshan/screener/api/screens/4/returns': (url) => {
       caught.asked.push(url.search)
-      return ok(answer(url.searchParams.get('all') === '1'))
+      return ok(past ? withSessions() : answer(url.searchParams.get('all') === '1'))
     },
     '/sudarshan/screener/api/alerts/seen': () => ok({ seen: 0, unseen_alerts: 0 }),
     '/sudarshan/screener/api/screens/4/results': () => ok(results()),
@@ -199,6 +237,8 @@ async function serve(
     '/sudarshan/screener/api/runs/70': () => ok({ ...results(), values_note: null }),
     '/sudarshan/screener/api/dashboard': () =>
       ok(dashboard(widgets, { version: widgets.length > 0 ? 3 : 0, suggested: false, server_time: NOW })),
+    // SUDARSHAN M9.9: the F&O breadth, at its longest, on the page's home.
+    '/sudarshan/screener/api/breadth': () => ok({ at: NOW - 60_000, line: BREADTH_LINE, figures: [] }),
     // GA12: read by this screen and left unanswered here on purpose, as before; listed so a new read fails.
     '/admin/api/holidays': notHere,
     '/admin/api/timings': notHere,
@@ -303,6 +343,24 @@ for (const shape of [
       expect(found.realTime, 'the tab says Real-time').toBe(false)
       expect(new Set(found.columns).size).toBe(shape.columns)
       await page.screenshot({ path: test.info().outputPath(`returns-${shape.width}.png`), fullPage: true })
+    })
+
+    test('adds the sessions after an entry and NIFTY 50 while past days are kept', async ({ page }) => {
+      await serve(page, { past: true })
+      const later = page.getByRole('region', { name: 'In the sessions after' })
+      await expect(later).toContainText('a holiday is no session')
+      await expect(later.getByRole('region', { name: 'After 1 session' })).toContainText(
+        'NIFTY 50 over the same time: −0.18% on average · 12 of 17 did better'
+      )
+      await expect(later.getByRole('region', { name: 'After 3 sessions' })).toContainText('5 of 9 did better')
+      await expect(page.locator('[data-entry="30"]')).toContainText('Day 1 +1.40% · Day 2 −0.85% · Day 3 not yet')
+      const found = await checks(page)
+      expect(found.sideways, 'the page scrolls sideways').toBe(false)
+      expect(found.small, 'a target under 48 x 48').toEqual([])
+      expect(found.colourOnly, 'a figure in colour alone').toEqual([])
+      expect(found.columns).toHaveLength(9)
+      expect(new Set(found.columns).size).toBe(shape.columns)
+      await page.screenshot({ path: test.info().outputPath(`sessions-${shape.width}.png`), fullPage: true })
     })
 
     test('shows the earlier entries too when asked, with its own figures', async ({ page }) => {
@@ -446,6 +504,7 @@ for (const size of [
       await expect(page.getByText('Above hundred').first()).toBeVisible()
       await expect(page.getByText('Nothing on the dashboard yet')).toHaveCount(0)
       await expect(page).toHaveURL(/[?&]tab=screens/)
+      await expect(page.locator('[data-breadth]')).toHaveText(BREADTH_LINE)
       expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth), 'sideways scroll').toBe(false)
       for (const tab of await page.getByRole('tab').all()) {
         const box = await tab.boundingBox()

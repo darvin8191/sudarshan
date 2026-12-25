@@ -327,7 +327,7 @@ export function chainModel({
           : [null, null]
 
   const priced = rows.filter((row) => row.live)
-  const settled = years === 0 && now < snapshot.expiry_ts
+  const settled = years === 0 && snapshot.expiry_ts > now
   if (forward !== null && years > 0) {
     const greeks = chainGreeks(priced.map(pairOf), forward, years, ratePct)
     priced.forEach((row, index) => {

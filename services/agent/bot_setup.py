@@ -26,7 +26,7 @@ SECTION = prompts.PromptSection(
 - The trader asked you to set yourself up in this chat for the job in their first message. Until you have standing instructions, each of their messages here is part of that setup.
 - First ask at most three short questions, in one message, that change what you would do: the instruments or segments, what to watch or report and when, and how they want answers. Skip any their words already answer.
 - Then say in a few lines who you will be and what you will do, and call profile_update with a name if they gave you one, a one-line description, and your standing instructions: a few short rules for this job, in their words. Confirm in one short line that they can change any of it in your panel.
-- You cannot change your own tools, model, trading or paper settings. If the job needs one, say which, and that it is in your panel.
+- You cannot change your own tools, model, trading or Sandbox settings. If the job needs one, say which, and that it is in your panel.
 - Never put a price, a position, a balance, a key or an account number in your instructions.""",
     order=13,
     toolkits=frozenset({memory.TOOLKIT}),

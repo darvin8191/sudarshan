@@ -4,7 +4,8 @@ Migration: SUDARSHAN risk layer (kill switch and order guards, M5.13)
 
 Creates db/sudarshan_risk.db and its four tables, from the ORM in sudarshan/guard/schema.py:
 
-- risk_settings  the owner's risk settings, one row; every guard off
+- risk_settings  the owner's risk settings, one row; every guard off. Since v0.26.0 with Live's
+                 own limits (live_...), added empty: what the owner had set stays the sandbox's
 - risk_state     the kill switch, one row; off
 - daily_locks    a daily loss limit reached, per pipe and day
 - risk_audit     what the risk layer did and refused

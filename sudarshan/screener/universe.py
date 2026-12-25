@@ -40,6 +40,7 @@ from database.engine_factory import create_db_engine
 from sudarshan.alerts.market.sessions import INDEX_UNDERLYINGS, closes_by_auction
 
 from . import catalog as cat
+from . import chains, rollover
 from .runs import Member
 
 log = logging.getLogger("sudarshan.screener")
@@ -240,6 +241,15 @@ def futures_of(futures: Iterable[Listing], today: date, *, index: bool) -> list[
     ]
 
 
+def roll_futures(
+    members: Iterable[Member], futures: Iterable[Listing], today: date
+) -> list[Member]:
+    """This month's and next month's future of each instrument of a screen's universe
+    (rollover.of_universe): a future or an index names its underlying, a share is its own."""
+    names = {chains.underlying_of(m.symbol, m.segment) for m in members}
+    return [_member(row) for row in rollover.of_universe(names, futures, today)]
+
+
 def indices(index_rows: Iterable[Listing]) -> list[Member]:
     wanted = set(INDEX_SYMBOLS.values())
     return [
@@ -423,5 +433,6 @@ __all__ = [
     "nearest",
     "option_window",
     "read_list",
+    "roll_futures",
     "watchlist_members",
 ]

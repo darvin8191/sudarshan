@@ -123,7 +123,7 @@ describe('an exit that got no answer at all', () => {
   it('a tap while it holds says to wait for it, not to look in Orders yet', () => {
     settleSends(beginSends('exit', false, [LONG]), 'unanswered')
     expect(heldWhy(mark())).toBe(
-      'An exit for NIFTY 25900 CE was sent at 10:42:21 and no answer has come yet: it may still be going through. Wait for Positions or Orders to show it before sending another.'
+      'An exit for NIFTY 25,900 CE was sent at 10:42:21 and no answer has come yet: it may still be going through. Wait for Positions or Orders to show it before sending another.'
     )
   })
 })
@@ -160,7 +160,7 @@ describe('a tap on a held Exit says why it sends nothing', () => {
     ],
   ])('%s', (_, make, words) => {
     make()
-    expect(heldWhy(mark())).toContain(`An exit for NIFTY 25900 CE ${words}`)
+    expect(heldWhy(mark())).toContain(`An exit for NIFTY 25,900 CE ${words}`)
   })
 })
 

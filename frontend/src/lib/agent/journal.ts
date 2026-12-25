@@ -33,10 +33,10 @@ export const OUTCOME_LABELS: Record<JournalOutcome, string> = {
   declined: 'You declined',
 }
 
-/** `Paper` or `Live`, or null when the call does not say. */
+/** `Sandbox` or `Live`, or null when the call does not say. SUDARSHAN M17.9: our word. */
 export function callMode(call: Pick<JournalCall, 'paper'>): string | null {
   if (call.paper === null) return null
-  return call.paper ? 'Paper' : 'Live'
+  return call.paper ? 'Sandbox' : 'Live'
 }
 
 const KIND_LABELS: Record<JournalSpend['kind'], string> = {

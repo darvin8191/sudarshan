@@ -23,6 +23,8 @@ never from REST or history, on the entry's own grid (the screen's candles of N m
    the time from the check to T, or the exit candle is UNVERIFIED;
 5. ``no_price``: the run recorded no price; a screen that checks after the close (timeframe
    ``after_close``) is ``next_day`` at every horizon (its exits need the next days' prices);
+   A screen that checks at market close is the same; one that checks at market open is judged on
+   the day's first minute, so its candles are of 1 minute (``candle_minutes``);
 6. ``no_bars``: no bar of the day at or before T is kept (the day's bars were cleared first);
 7. with ``now`` (today), a horizon whose candle is not closed yet is ``pending``, never measured
    and never stored. A candle is closed SETTLED_MS after its end; the day's last one also waits for
@@ -30,12 +32,18 @@ never from REST or history, on the entry's own grid (the screen's candles of N m
 
 The move is (exit - price) / price x 100 as a Decimal, two places, half up.
 
+While past days are kept (M9.20 D4) each entry has the sessions after it too, 1, 2, 3 and 5 of them
+(``history/after.py``), and NIFTY 50 over the same span beside every horizon: from its level at the
+check (``entry.bench``) to its level at the horizon's end (``with_index`` for the day's own).
+
 The report (``report``, GA7.8a) counts a screen's entries in the chosen sessions: those made under
 its current conditions, or every one with ``show_all`` (S3). Per horizon: how many were measured,
 rose, fell and stayed unchanged (by the move as shown, two places), the average, the median and
 the middle half (``statistics.quantiles``, inclusive), and how many were not measured, by reason,
 or wait for their candle. Under 10 measured it gives counts only; 10 to 29 are a rough guide
-(S2). It is a price move (a rise is +), with no buy or sell reading, and says so.
+(S2). A horizon no check of the day can reach (3 candles of 240 minutes: ``out_of_day``) says that,
+in place of a bare "None measured". It is a price move (a rise is +), with no buy or sell reading,
+and says so.
 
 Nothing here reads the database, the clock or the feed: every input is an argument.
 """
@@ -45,6 +53,7 @@ from __future__ import annotations
 import hashlib
 import json
 import statistics
+from bisect import bisect_right
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
@@ -58,7 +67,8 @@ from sudarshan.regimes import index_derivative
 from .bars import Bar
 from .candles import aggregate
 from .events import contract_expiry
-from .types import UNVERIFIED
+from .history import after  # M9.20 D4: the next sessions, and the index beside them
+from .types import MARKET_CLOSE, MARKET_OPEN, UNVERIFIED
 
 #: What changes what a screen matches: where it looks, when it checks and its conditions. Its
 #: name, rank, list and alerts do not.
@@ -72,8 +82,12 @@ LATE, AFTER_CLOSE, PAUSED, NO_PRICE, NO_BARS, NEXT_DAY = (
 )  # fmt: skip
 #: Why a horizon was not measured, in the order the page lists them.
 REASONS = (LATE, AFTER_CLOSE, PAUSED, NO_PRICE, NO_BARS, NEXT_DAY)
+#: ... and why a session after the entry was not (M9.20 D4).
+SESSION_REASONS = (NO_PRICE, after.SPLIT, after.NO_DAYS)
 #: Today's horizon whose candle has not closed yet: answered, never stored.
 PENDING = "pending"
+#: The longest usual session in minutes: futures and options from 7 Dec 2026, 09:15 to 15:45.
+DAY_MIN = 390
 #: A candle counts as closed this long after its end: the seal's 5 s and the feed job's write of
 #: the sealed minute after it (a second's tick), so its last minute is in the store.
 SETTLED_MS = 10_000
@@ -101,9 +115,10 @@ def entry_rows(
     ran_at: int,
     rule: str,
     entered: str,
+    bench: int | None = None,
 ) -> list[dict[str, Any]]:
     """The ``entry`` rows of a run: one for each change whose event is ``entered`` (membership's
-    ENTERED), with the price the run recorded for it."""
+    ENTERED), with the price the run recorded for it, and NIFTY 50's level then (``bench``)."""
     return [
         {
             "screen_id": screen_id,
@@ -118,6 +133,7 @@ def entry_rows(
             "ran_at": ran_at,
             "price": change.row.entry_price,
             "rule": rule,
+            "bench": bench,
         }
         for change in changes
         if change.event == entered
@@ -168,6 +184,14 @@ def move(price: int, exit_price: int) -> Decimal:
     return found if found else CENT * 0
 
 
+def candle_minutes(tf: str) -> int | None:
+    """The minutes of the candles an entry's horizons are counted in, from its run's timeframe
+    label (``RunKey.tf``): None for a run on the finished day, which has none."""
+    if tf == MARKET_OPEN:
+        return 1
+    return int(tf) if tf.isdigit() else None
+
+
 def _all(why: str) -> dict[str, dict[str, Any]]:
     return {horizon: {"why": why} for horizon in HORIZONS}
 
@@ -187,8 +211,8 @@ def exits(
     segment's session that day, ``end`` its own end (``session_end``), ``pauses`` the day's pauses
     that apply to it (the shared ones and its own gaps), ``now`` the moment for today's entries
     (None once the day is over) and ``until`` the last moment its closing print may come."""
-    tf = str(entry.get("tf"))
-    if not tf.isdigit():
+    minutes = candle_minutes(str(entry.get("tf")))
+    if minutes is None:
         return _all(NEXT_DAY)
     price = entry.get("price")
     if not isinstance(price, int) or isinstance(price, bool) or price <= 0:
@@ -200,7 +224,6 @@ def exits(
     if ran_at >= end:
         return _all(AFTER_CLOSE)
     held = within(tuple(pauses), grid.start, end) if pauses else ()
-    minutes = int(tf)
     out = {}
     for horizon in HORIZONS:
         at = (
@@ -237,6 +260,26 @@ def _one(at, ran_at, end, bars, grid, minutes, held, now, until) -> dict[str, An
     return {"p": before[-1].c, "at": at}
 
 
+#: An index bar this old at a horizon's end does not say where the index stood then.
+BENCH_AGE_MS = 3 * MINUTE_MS
+
+
+def with_index(
+    entry: Mapping[str, Any], found: dict[str, dict[str, Any]], bench: Sequence[Bar]
+) -> dict[str, dict[str, Any]]:
+    """``found`` with NIFTY 50's level at each measured horizon (``b``), from its bars of the day
+    (M9.20 D4); nothing is added for an entry whose run noted no level of it."""
+    if entry.get("bench") is None or not bench:
+        return found
+    ends = [bar.end for bar in bench]
+    out = {}
+    for name, exit_ in found.items():
+        place = bisect_right(ends, exit_["at"]) - 1 if "p" in exit_ else -1
+        near = place >= 0 and exit_["at"] - ends[place] < BENCH_AGE_MS
+        out[name] = {**exit_, "b": bench[place].c} if near else exit_
+    return out
+
+
 def pending(found: Mapping[str, Mapping[str, Any]]) -> bool:
     """Whether a horizon still waits for its candle: such exits are answered, never stored."""
     return any(value.get("why") == PENDING for value in found.values())
@@ -258,10 +301,19 @@ WORDS = {
         "its check, before charges and slippage. Past moves do not say what comes next."
     ),
     "day_screen": (
-        "This screen checks once a day, after the close. Its entries need the next days' prices, "
+        "This screen checks once a day, after the close. Its entries need the days after them, "
+        "and past days are switched off."
+    ),
+    "close_screen": (
+        "This screen checks once a day, at market close. Its entries need the next days' prices, "
         "which come in a later release."
     ),
     "rough": "Few entries: a rough guide only.",
+    # M9.20 D4: what the session horizons are
+    "sessions": (
+        "After 1, 2, 3 and 5 sessions: to that day's close; a holiday is no session. NIFTY 50 is "
+        "measured from the same moment to the same close."
+    ),
 }
 
 
@@ -287,6 +339,15 @@ def _text(value: Decimal) -> str:
     return str(found if found else CENT * 0)
 
 
+def out_of_day(key: str, minutes: int | None) -> bool:
+    """Whether the day is always over before a horizon ends: even from the day's first check, at
+    its first candle's close, in the longest usual session (``DAY_MIN``). ``minutes`` is the
+    horizon's own length, ``horizon``'s."""
+    if key == "close" or minutes is None:
+        return False
+    return minutes + minutes // CANDLES[key] > DAY_MIN
+
+
 def note(n: int) -> str | None:
     """What a horizon's sample allows (S2): counts only, a rough guide, or nothing to add."""
     if n < FEW:
@@ -294,15 +355,32 @@ def note(n: int) -> str | None:
     return WORDS["rough"] if n < PLAIN else None
 
 
+def beside(pairs: Sequence[tuple[Decimal, Decimal]]) -> dict[str, Any]:
+    """NIFTY 50 over the same spans (M9.20 D4): of the entries whose index level is known at both
+    ends, its average move and how many did better than it."""
+    n = len(pairs)
+    average = _text(sum((index for _, index in pairs), Decimal(0)) / n) if n >= FEW else None
+    return {"n": n, "average": average, "ahead": sum(1 for own, index in pairs if own > index)}
+
+
+def _index_move(entry: Mapping[str, Any], found: Mapping[str, Any]) -> Decimal | None:
+    bench = entry.get("bench")
+    return move(bench, found["b"]) if bench and found.get("b") else None
+
+
 def horizon(key: str, minutes: int | None, entries: Sequence[Mapping[str, Any]]) -> dict:
     """One horizon's figures over ``entries`` (each with ``price`` and ``exits``)."""
     moves: list[Decimal] = []
-    missed = dict.fromkeys(REASONS, 0)
+    pairs: list[tuple[Decimal, Decimal]] = []
+    next_days = key in after.KEYS
+    missed = dict.fromkeys(SESSION_REASONS if next_days else REASONS, 0)
     waiting = 0
     for entry in entries:
         found = (entry.get("exits") or {}).get(key) or {"why": PENDING}
         if "p" in found:
             moves.append(move(entry["price"], found["p"]))
+            if (index := _index_move(entry, found)) is not None:
+                pairs.append((moves[-1], index))
         elif found.get("why") in missed:
             missed[found["why"]] += 1
         else:
@@ -320,6 +398,7 @@ def horizon(key: str, minutes: int | None, entries: Sequence[Mapping[str, Any]])
     return {
         "key": key,
         "minutes": minutes,
+        **({"sessions": int(key[1:])} if next_days else {}),
         "n": n,
         "rose": sum(1 for m in moves if m > 0),
         "fell": sum(1 for m in moves if m < 0),
@@ -327,16 +406,27 @@ def horizon(key: str, minutes: int | None, entries: Sequence[Mapping[str, Any]])
         **figures,
         "missed": missed,
         "pending": waiting,
-        "note": note(n),
+        "note": _never(key, minutes) if not n and out_of_day(key, minutes) else note(n),
+        **({"index": beside(pairs)} if pairs else {}),
     }
 
 
-def _row(entry: Mapping[str, Any]) -> dict[str, Any]:
+def _never(key: str, minutes: int) -> str:
+    n = CANDLES[key]
+    return (
+        f"Never measured: the day is over before {_plural(n, 'candle', 'candles')} of "
+        f"{minutes // n} minutes {'passes' if n == 1 else 'pass'} after a check."
+    )
+
+
+def _row(entry: Mapping[str, Any], keys: Sequence[str]) -> dict[str, Any]:
     exits = entry.get("exits") or {}
-    moves, waiting = {}, []
-    for key in HORIZONS:
+    moves, index, waiting = {}, {}, []
+    for key in keys:
         found = exits.get(key) or {"why": PENDING}
         moves[key] = str(move(entry["price"], found["p"])) if "p" in found else None
+        if "p" in found and (beside_it := _index_move(entry, found)) is not None:
+            index[key] = str(beside_it)
         if found.get("why") == PENDING:
             waiting.append(key)
     return {
@@ -347,6 +437,7 @@ def _row(entry: Mapping[str, Any]) -> dict[str, Any]:
         "exchange": entry["exchange"],
         "price": entry["price"],
         "moves": moves,
+        **({"index": index} if index else {}),
         "pending": waiting,
     }
 
@@ -362,23 +453,27 @@ def report(
     period_from: int,
     counting_since: int | None,
     now: int,
+    past_days: bool = False,
 ) -> dict[str, Any]:
     """The After entry answer (the module notes) for ``entries``, the screen's entries of the
     period newest first, each with its exits (today's worked out by the caller): ``rule`` and
     ``tf`` are the screen's now, ``period_from`` the first session of the period, and
-    ``counting_since`` the session the file began keeping entries."""
+    ``counting_since`` the session the file began keeping entries. With ``past_days`` the exits
+    hold the session horizons too (history/after.py); a screen that checks after the close has
+    those alone."""
     earlier = sum(1 for e in entries if e["rule"] != rule)
     counted = list(entries) if show_all else [e for e in entries if e["rule"] == rule]
     current = [e["session"] for e in entries if e["rule"] == rule]
     rule_since = min(current) if earlier and current else None
     days_of = sorted({e["session"] for e in counted})
-    minutes = int(tf) if tf.isdigit() else None
+    minutes = candle_minutes(tf)
+    keys = (() if past_days and minutes is None else HORIZONS) + (after.KEYS if past_days else ())
     horizons = [
-        horizon(key, None if minutes is None or key == "close" else CANDLES[key] * minutes, counted)
-        for key in HORIZONS
+        horizon(key, CANDLES[key] * minutes if minutes and key in CANDLES else None, counted)
+        for key in keys
     ]
-    if minutes is None:
-        sample = WORDS["day_screen"]
+    if minutes is None and not past_days:
+        sample = WORDS["close_screen" if tf == MARKET_CLOSE else "day_screen"]
     elif not counted:
         sample = (
             f"No entries yet since its conditions changed. Earlier: {earlier} more."
@@ -395,7 +490,7 @@ def report(
             f"From {_plural(len(counted), 'entry', 'entries')} on "
             f"{_plural(len(days_of), 'session', 'sessions')}, {_span(days_of[0], days_of[-1])}."
         )
-    if minutes is not None and counting_since and period_from < counting_since:
+    if (minutes or past_days) and counting_since and period_from < counting_since:
         sample += f" Entries are kept from {_day(counting_since, True)}."
     # The day too, as the ex-dates line says it, so a tab left open over a weekend never reads
     # Friday's figures as worked out this morning (v0.18.0 review L6).
@@ -405,7 +500,7 @@ def report(
         "screen_id": screen_id,
         "days": days,
         "all": show_all,
-        "tf": tf,
+        "tf": "after_close" if minutes is None else str(minutes),
         "from_session": days_of[0] if days_of else None,
         "to_session": days_of[-1] if days_of else None,
         "sessions": len(days_of),
@@ -414,12 +509,18 @@ def report(
         "rule_since": rule_since,
         "earlier": earlier,
         "horizons": horizons,
-        "rows": [_row(entry) for entry in counted[:ROWS_SHOWN]],
+        "rows": [_row(entry, keys) for entry in counted[:ROWS_SHOWN]],
         "words": {
             "title": WORDS["title"],
             "sample": sample,
             "caution": WORDS["caution"],
-            "line": f"Worked out at {worked} from the screener's own prices.",
+            "line": f"Worked out at {worked} from "
+            + (
+                "the screener's own prices and the days' closes."
+                if past_days
+                else "the screener's own prices."
+            ),
+            **({"sessions": WORDS["sessions"]} if past_days else {}),
         },
     }
 

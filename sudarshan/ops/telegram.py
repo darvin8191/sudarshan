@@ -69,6 +69,7 @@ CHECK_WORDS = {
     "service_journal": "journal",
     "service_signals": "TRINETRA reader",
     "service_bracket": "server watch",  # SUDARSHAN M5.20
+    "service_push": "phone notifications service",
     "openalgo": "OpenAlgo",
     "login": "Upstox login",
     "feed": "price feed's connection",

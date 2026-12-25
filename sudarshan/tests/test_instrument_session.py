@@ -170,22 +170,24 @@ def test_a_stock_contract_in_its_expiry_week_is_settled_by_delivery_an_index_s_n
     assert world("RELIANCE29DEC261500CE", "NFO", week)["delivery"] is None
 
 
-def test_the_last_session_s_closing_window_until_the_next_pre_open(world):
+def test_the_last_session_s_closing_window_until_the_next_cash_close(world):
     """v0.25.0: a chart opened after the session (after midnight, the next morning before the
     pre-open, a weekend, a holiday) closes the last session's last candle at its closing value,
     which its intraday history may lack. The server gives that session's window, with the next
-    pre-open's start; once the next session's pre-open has begun, none (nothing changes an earlier
-    day's candles). Before 7 Dec the print came inside the session, so there is none."""
+    pre-open's start, from which the price shown is the new session's. v0.26.0: it is given
+    through that pre-open and session too, whose previous close is then that closing value, until
+    the cash close, from which today's own window serves. Before 7 Dec the print came inside the
+    session, so there is none."""
     thu, fri = date(2026, 12, 10), date(2026, 12, 11)
     thursday = {"day": "2026-12-10", "from": ms(thu, "15:30"), "until": ms(thu, "15:45"),
                 "holds_until": ms(fri, "09:00")}  # fmt: skip
     same_evening = world("NIFTY", "NSE_INDEX", ms(thu, "19:00"))
     assert same_evening["last_closing"] is None  # today's own window serves the evening
     assert same_evening["closing"] == {"from": ms(thu, "15:30"), "until": ms(thu, "15:45")}
-    for at in ("00:30", "08:45", "08:59"):
+    for at in ("00:30", "08:45", "08:59", "09:00", "09:05", "09:15", "11:00", "15:29"):
         assert world("NIFTY", "NSE_INDEX", ms(fri, at))["last_closing"] == thursday, at
-    assert world("NIFTY", "NSE_INDEX", ms(fri, "09:00"))["last_closing"] is None
-    assert world("NIFTY", "NSE_INDEX", ms(fri, "11:00"))["last_closing"] is None
+    assert world("NIFTY", "NSE_INDEX", ms(fri, "15:30"))["last_closing"] is None
+    assert world("NIFTY", "NSE_INDEX", ms(fri, "19:00"))["last_closing"] is None
     # the same for a stock that closes by auction; none for one without futures, or F&O
     assert world("RELIANCE", "NSE", ms(fri, "08:45"))["last_closing"] == thursday
     assert world("TCS", "NSE", ms(fri, "08:45"))["last_closing"] is None
@@ -231,7 +233,7 @@ def test_the_last_closing_window_with_no_session_found_either_way():
                                         span_on=only_monday) is None  # fmt: skip
 
 
-def test_the_route_answers_the_last_session_s_window_before_the_pre_open(world, monkeypatch):
+def test_the_route_answers_the_last_session_s_window_before_the_open(world, monkeypatch):
     from flask import Flask
 
     import blueprints.sudarshan_session as route
@@ -253,3 +255,26 @@ def test_the_route_answers_the_last_session_s_window_before_the_pre_open(world, 
     assert data["closing"] == {"from": ms(fri, "15:30"), "until": ms(fri, "15:45")}
     assert data["last_closing"] == {"day": "2026-12-10", "from": ms(thu, "15:30"),
                                     "until": ms(thu, "15:45"), "holds_until": ms(fri, "09:00")}  # fmt: skip
+
+
+CLOSING = json.loads(
+    Path(__file__).with_name("closing_value_vectors.json").read_text(encoding="utf-8")
+)
+
+
+@pytest.mark.parametrize("case", CLOSING["cases"], ids=[case["name"] for case in CLOSING["cases"]])
+def test_the_server_gives_the_windows_the_chart_closes_a_candle_by(world, case):
+    """v0.26.0: the vectors the chart's own rule runs on (frontend lib/trading/closingValue.ts):
+    the windows at each moment (``asked`` where the chart asked earlier that day) are the server's."""
+
+    def at_ms(text: str | None) -> int | None:
+        if text is None:
+            return None
+        return int(datetime.fromisoformat(text).replace(tzinfo=IST).timestamp()) * 1000
+
+    found = world(case["symbol"], case["exchange"], at_ms(case.get("asked", case["at"])))
+    expected = {
+        name: window and {k: v if k == "day" else at_ms(v) for k, v in window.items()}
+        for name, window in case["facts"].items()
+    }
+    assert {name: found[name] for name in expected} == expected

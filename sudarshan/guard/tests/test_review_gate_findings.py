@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from guard_world import both
 
 import restx_api  # noqa: F401 - first, as app.py does
 from sudarshan.guard import flag, gate, killswitch, readers
@@ -210,7 +211,7 @@ def test_m_optionsorder_split_is_held_to_the_size_limit_whole(monkeypatch, risk_
     import services.place_options_order_service as options_service
 
     world = _world(monkeypatch, risk_store, {CE: 0}, KillSwitchState())
-    risk_store.save_settings("owner", size_on=True, max_lots_fo=2)
+    risk_store.save_settings("owner", **both(size_on=True, max_lots_fo=2))
     monkeypatch.setattr(readers, "lot_size", lambda symbol, exchange: 65.0)
     monkeypatch.setattr(options_service, "get_order_rate_limit", lambda: 0)
     monkeypatch.setattr(options_service, "get_analyze_mode", lambda: False)
@@ -247,7 +248,7 @@ def test_contrast_splitorder_is_held_whole(monkeypatch, risk_store):
     import services.split_order_service as split_service
 
     world = _world(monkeypatch, risk_store, {CE: 0}, KillSwitchState())
-    risk_store.save_settings("owner", size_on=True, max_lots_fo=2)
+    risk_store.save_settings("owner", **both(size_on=True, max_lots_fo=2))
     monkeypatch.setattr(readers, "lot_size", lambda symbol, exchange: 65.0)
     monkeypatch.setattr(split_service, "get_order_rate_limit", lambda: 0)
     split = {**_order(CE, "BUY", 650), "splitsize": "65"}

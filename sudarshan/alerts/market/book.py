@@ -46,6 +46,11 @@ judged (NOT_A_TRADE). The volume comes in full mode only, so the runtime claims 
 (``modes(full=...)``); without a volume no frame is taken for the print, and an alert at candle
 close judges its last candle when the print's time is over.
 
+A kind with a module of its own (kinds/) may need the candles before now: ``past`` holds them
+(past.py), as the runtime reads them, and each trade the gate lets through makes today's candles
+of the sizes those alerts need. While they are not there the alert waits, and an outcome with a
+note says when it starts to wait and when it stops (READY), so its card can follow at once.
+
 A time alert (timed.py) is never judged by a tick: each trade the gate lets through (a print and
 an index's closing value included) is its key's reading, and when the first trade at or after an
 alert's time arrives before the judgement, the reading as it stood is kept for that alert, so a
@@ -57,9 +62,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import datetime
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
-from sudarshan.alerts.market import conditions, figures, timed
+from sudarshan.alerts.market import conditions, figures, splits, timed
 from sudarshan.alerts.market import volume as spikes
 from sudarshan.alerts.market.clock import (
     AUCTION_PRINT,
@@ -87,20 +92,23 @@ from sudarshan.alerts.market.engine import (
     timer,
 )
 from sudarshan.alerts.market.grain import paise
-from sudarshan.alerts.market.sessions import AUCTION, INDEX_SEGMENTS, day_key
-from sudarshan.alerts.market.spec import AT_CLOSE, BREAK, CROSS, PER_CANDLE, TIME, Alert
+from sudarshan.alerts.market.kindbase import Waiting
+from sudarshan.alerts.market.kinds import MODULES
+from sudarshan.alerts.market.past import Past
+from sudarshan.alerts.market.sessions import AUCTION, AUCTION_SEGMENTS, INDEX_SEGMENTS, day_key
+from sudarshan.alerts.market.spec import BREAK, CROSS, PER_CANDLE, REACH, TIME, Alert
 from sudarshan.autologin.schedule import IST
 
 #: A tick with nothing new for any alert on its key: no new trade, no quote one watches.
 NOTHING_NEW = "nothing_new"
 #: A value that is not a price (0, negative, not finite): dropped and counted.
 BAD_VALUE = "bad_value"
-#: The frequencies judged by candle.
-CANDLED = frozenset({PER_CANDLE, AT_CLOSE})
 #: A note: a % move's base changed inside the session, so its level was worked out again.
 BASE_CHANGED = "base_changed"
-#: The kinds a closing auction's print is judged by (not at candle close).
-AUCTION_KINDS = frozenset({"price", "move"})
+#: The kinds a closing auction's print and an index's closing value are judged by.
+AUCTION_KINDS = frozenset({"price", "move"}) | {n for n, m in MODULES.items() if m.LAST_VALUES}
+#: A note: an alert that waited for the candles before now is judged again.
+READY = "ready"
 #: A CAS key's frame in its auction's time whose volume did not rise: the auction's book, never
 #: a trade (X6i).
 NOT_A_TRADE = "not_a_trade"
@@ -167,7 +175,9 @@ class Book:
         #: first), as the runtime read them; a key missing here has none yet.
         self._daily: dict[str, tuple[int, tuple[int, ...]]] = {}
         #: Alert id -> the figure its waiting words carry (when it has warmed up, the days asked).
-        self._detail: dict[int, int] = {}
+        self._detail: dict[int, Any] = {}
+        #: The closed candles before now, for the kinds that need them (past.py).
+        self.past = Past()
 
     # ---- the alerts ------------------------------------------------------------------------
     def put(self, alert: Alert, state: State | None = None) -> None:
@@ -197,12 +207,34 @@ class Book:
         self._stopped.discard(alert_id)
         return self._states.pop(alert_id, None)
 
+    def stop(self, alert_id: int, reason: Reason) -> Outcome | None:
+        """Stop an Active or Paused alert for something no tick tells (a split: splits.py): it is
+        judged no more from here. None for one the Book does not hold."""
+        state = self._states.get(alert_id)
+        if state is None:
+            return None
+        self._retire(alert_id, "stopped")
+        return Outcome(alert_id, state, status="stopped", reason=reason)
+
     def state(self, alert_id: int) -> State | None:
         return self._states.get(alert_id)
 
     def waiting(self, alert_id: int) -> str | None:
         """What the alert waits for from the feed ("Waiting for the previous close"), if any."""
         return self._waiting.get(alert_id)
+
+    def unread(self, alert: Alert, market: Market) -> str | None:
+        """The waiting code of an alert whose earlier candles are not there (never read today, or
+        read before a pause), before a trade has said so."""
+        need = needs(alert)
+        if need is None or self.past.stamp(alert.key, need[0], alert.segment, market) is not None:
+            return None
+        return MODULES[alert.kind].UNREAD
+
+    def today_words(self, alert: Alert, market: Market, today) -> str | None:
+        """Today's level of a kind that takes it from an earlier session (its module's words)."""
+        module = MODULES.get(alert.kind)
+        return None if module is None else module.today_words(alert, self.past, market, today)
 
     def waiting_reason(self, alert_id: int, now: int) -> Reason | None:
         """The same as a note for the words: a volume spike's carries when it has warmed up, or
@@ -299,6 +331,9 @@ class Book:
         judged = bad = False
         if key in self._timed:
             judged = self._read(key, frame, trade, ltt, ltp, segment, market)
+        if trade in READINGS and (made := paise(ltp)) is not None:  # today's candles (past.py)
+            grid = market.sessions[segment]
+            self.past.trade(key, made, ltt if trade == OK else grid.end - 1, grid)
         states, today = self._states, market.today
         pauses = market.pauses and _session_pauses(market, cls)
         for alert in alerts:
@@ -354,11 +389,16 @@ class Book:
                     continue
             judged = True
             old = start_state = states[alert.id]
+            if old.session != today and (moved := _adjusted(alert, old, frame, market)):
+                outcomes.append(self.stop(alert.id, moved))
+                continue
             up, down = cond.up, cond.down
             if got is not None:
                 up, down = got.up, got.down
             elif up is None:  # a level taken from the feed (conditions.py)
-                got = conditions.edges(alert, old, frame, value, at, market)
+                got = conditions.edges(alert, old, frame, value, at, market, self.past)
+                if alert.kind in MODULES and not self._ready(alert, got, at, outcomes):
+                    continue
                 if got.__class__ is str:
                     if got == conditions.WAITING_CLOSE and alert.kind == "oi":
                         # a build-up keeps its first-figure base while it waits (review L7)
@@ -372,7 +412,7 @@ class Book:
                 value, up, down = got.value, got.up, got.down
                 if got.derived is not old.derived:
                     start_state = old._replace(derived=got.derived)
-            if alert.frequency in CANDLED:
+            if alert.at_close or alert.frequency == PER_CANDLE:
                 grid = market.sessions[segment]  # the cash grid, a CAS key's too
                 k, start, end = candle(grid, alert.candle_min, grid.end - 1 if last else at)
                 due = None
@@ -382,7 +422,8 @@ class Book:
                     grid.close_until is not None and end == grid.end and alert.kind in AUCTION_KINDS
                 ):
                     due = grid.close_until + CLOSE_CHECK_MS  # an index's closing value (M2)
-                obs = Obs(value, at, today, up, down, k, start, end, due)
+                before, figure = (None, None) if got is None else (got.before, got.figure)
+                obs = Obs(value, at, today, up, down, k, start, end, due, before, figure)
             else:
                 obs = Obs(value, at, today, up, down)
             windowed = source == spikes.SOURCE and cond.extra[0] == spikes.WINDOW
@@ -393,7 +434,7 @@ class Book:
             elif out.fire is not None and source in figures.SOURCES:  # an IV or delta fire
                 out = out._replace(fire=out.fire._replace(price=paise(frame.get("ltp"))))
             done = None
-            if printed and alert.frequency == AT_CLOSE:
+            if printed and alert.at_close:
                 done = _close_at_print(alert, out, obs.candle, now, pauses)
             elif printed and out.fire is not None:
                 out = out._replace(fire=out.fire._replace(auction=True))
@@ -403,7 +444,7 @@ class Book:
                 self._changed[alert.id] = (alert.version, final)
             for told in (out,) if done is None else (out, done):
                 if told.fire is not None or told.status is not None or told.note is not None:
-                    outcomes.append(told)
+                    outcomes.append(_settled(alert, told))
                     if told.status is not None:  # it stopped or paused itself: judged no more
                         self._retire(alert.id, told.status)
         if judged:
@@ -443,9 +484,9 @@ class Book:
         alert, state = self._active.get(alert_id), self._states.get(alert_id)
         if alert is not None and alert.cond.mode == TIME:
             return self._seed_reading(alert, frame, market)
-        if alert is None or state.side is not None or alert.frequency == AT_CLOSE:
+        if alert is None or state.side is not None or alert.at_close:
             return False
-        if alert.cond.mode not in (CROSS, BREAK):
+        if alert.cond.mode not in (CROSS, BREAK, REACH):
             return False
         source = alert.cond.source
         if source in figures.SOURCES:
@@ -474,9 +515,11 @@ class Book:
             state = new_session(state, day)
         up, down = alert.cond.up, alert.cond.down
         if up is None:  # VWAP, or a day high or low: their level comes from today's frame
-            got = conditions.edges(alert, state, frame, value, at, market)
-            if got.__class__ is str:
+            got = conditions.edges(alert, state, frame, value, at, market, self.past)
+            if got.__class__ is not conditions.Edges:
                 return False
+            if alert.cond.mode == REACH and got.before is None:
+                return False  # set before today's open: its first trade is told, not taken as seen
             value, up, down = got.value, got.up, got.down
         side = 0 if alert.cond.mode == BREAK else (-1 if value < up else (1 if value > down else 0))
         self._states[alert_id] = state._replace(side=side, ref=value, seen_at=at)
@@ -580,18 +623,40 @@ class Book:
         return conditions.Edges(judged.value, judged.up, judged.up, old.derived, judged.usual,
                                 None, (way, span))  # fmt: skip
 
+    def _ready(self, alert: Alert, got, at: int, outcomes: list[Outcome]) -> bool:
+        """Whether a kind of its own module has its edges; else what it waits for is noted, and
+        a note says when a wait has ended."""
+        if got.__class__ is conditions.Edges:
+            if self._waiting.pop(alert.id, None) is not None:
+                self._detail.pop(alert.id, None)
+                outcomes.append(Outcome(alert.id, self._states[alert.id], note=Reason(READY, at)))
+            return True
+        code, detail = got if got.__class__ is Waiting else (got, None)
+        self._detail[alert.id] = detail
+        self._wait(alert.id, code, at, outcomes)
+        return False
+
     def _wait(self, alert_id: int, code: str, at: int, outcomes: list[Outcome]) -> None:
         """The feed has not sent what the alert needs; the page says so once it starts."""
         if self._waiting.get(alert_id) != code:
             self._waiting[alert_id] = code
             outcomes.append(Outcome(alert_id, self._states[alert_id], note=Reason(code, at)))
 
+    def candles_read(self, key: str) -> list[int]:
+        """The candles before now of ``key`` were read (past.give): its alerts that waited for
+        them wait no more until the next trade says otherwise. Their ids, for their cards."""
+        ids = [alert.id for alert in self._keys.get(key, ()) if needs(alert) is not None]
+        for alert_id in ids:
+            self._waiting.pop(alert_id, None)
+            self._detail.pop(alert_id, None)
+        return ids
+
     def _apply(self, alert: Alert, out: Outcome, outcomes: list[Outcome]) -> None:
         if out.state is not self._states.get(out.alert_id):
             self._states[out.alert_id] = out.state
             self._changed[out.alert_id] = (alert.version, out.state)
         if out.fire is not None or out.status is not None or out.note is not None:
-            outcomes.append(out)
+            outcomes.append(_settled(alert, out))
         if out.status is not None:  # it stopped or paused itself: judged no more
             self._retire(out.alert_id, out.status)
 
@@ -613,6 +678,7 @@ class Book:
     def _index(self, key: str) -> None:
         group = self._groups.get(key)
         held = tuple(group[i] for i in sorted(group)) if group else ()
+        self.past.follow(key, frozenset(n[0] for a in held if (n := needs(a)) is not None))
         timed_alerts = tuple(alert for alert in held if alert.cond.mode == TIME)
         if timed_alerts:
             self._timed[key] = timed_alerts
@@ -628,6 +694,34 @@ class Book:
             self._printed.pop(key, None)
             self._volumes.pop(key, None)
             self._minutes.pop(key, None)
+
+
+def _adjusted(alert: Alert, old: State, frame: Mapping, market: Market) -> Reason | None:
+    """Why a price alert on a share stops at the first trade of a session, before it is judged: the
+    exchange has adjusted the previous close, as for a split or a bonus (splits.py)."""
+    if alert.kind != "price" or alert.cond.source != "ltp":
+        return None
+    if alert.segment not in AUCTION_SEGMENTS or old.session != market.previous:
+        return None
+    end, close = conditions.previous_end(alert.segment, market.previous), paise(frame.get("cp"))
+    if not splits.adjusted(old.ref, old.seen_at, end, close):
+        return None
+    return Reason(splits.ADJUSTED, (old.ref, close))
+
+
+def needs(alert: Alert) -> tuple[int, int] | None:
+    """(candle minutes, how many closed candles) an alert reads before it can be judged (0
+    minutes: day candles); None for a kind that needs none."""
+    module = MODULES.get(alert.kind)
+    return None if module is None else module.needs(alert)
+
+
+def _settled(alert: Alert, out: Outcome) -> Outcome:
+    """A fire of a kind with its own module, as it is recorded and told."""
+    module = MODULES.get(alert.kind)
+    if out.fire is None or module is None:
+        return out
+    return out._replace(fire=module.settle(alert, out.fire))
 
 
 def _last_until(session) -> int:

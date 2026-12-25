@@ -58,11 +58,12 @@ SERVICES = {
     "journal": 5586,
     "bracket": 5587,  # SUDARSHAN M5.20
     "signals": 5588,
+    "push": 5589,  # D13: the owner's phone notifications
 }
 #: A service that runs while its feature is switched off, and says so in its ``/health``:
 #: service -> the key of its answer that holds the switch. Off, it is fine while it answers
 #: (the view being off is the owner's choice) and nobody is told when it does not.
-SWITCH_KEY = {"signals": "signals", "bracket": "watch"}  # SUDARSHAN M5.20: the server watch
+SWITCH_KEY = {"signals": "signals", "bracket": "watch", "push": "push"}  # SUDARSHAN M5.20: the server watch
 RUN_EVERY_MIN = 2  # the timer's period; "two runs in a row" is 4 minutes
 MISSES_TO_FAIL = 2
 LOGIN_FROM_MIN = 8 * 60 + 58  # 08:58: auto-login has had its three tries

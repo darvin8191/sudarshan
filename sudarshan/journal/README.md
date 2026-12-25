@@ -15,23 +15,22 @@ bridge and the pages are built on `core/kinds.py`, which is the one contract.
 
 ## What the journal cannot see
 
-The journal pairs only the fills it has seen. Two kinds of position have no fill it could pair,
-and both are kept out of every figure (the win rate, the analytics, the Day report's trade count,
-the week in review, the monthly statement and the tax pack) and listed apart:
+The journal pairs only the fills it has seen. Three kinds of trade are not finished by them. Until
+what is missing is known, each is kept out of every figure (the win rate, the analytics, the Day
+report's trade count, the week in review, the monthly statement and the tax pack) and listed
+apart. The first two are finished once it is (`finish.py`, next section):
 
 - **Opened before the journal started** (status `unmatched`). When the journal first sees an
   instrument in a carry product it reads, once, what the account held of it at the start of that
   day: Upstox's overnight quantity for a derivative, its holdings (settled and yesterday's) for a
   share. The fills that run that position down are one trade whose buying (or selling) price is
-  not known here: it has no average, no gross and no live P&L, and it is never shown as LONG or
-  SHORT. A delivery sale is never read as a short, read or not: the part of a sale past what the
-  journal saw bought is listed the same way. Upstox's own report has the result.
+  not known here: until the owner types it, the trade has no average, no gross and no live P&L,
+  and it is not shown as LONG or SHORT. A delivery sale is never read as a short, read or not:
+  the part of a sale past what the journal saw bought is listed the same way.
 - **Ended at expiry** (status `expired`). An expiry has no fill, so a contract left open to its
-  expiry never closes by itself. The close check marks every open trade whose contract can no
-  longer trade (its expiry day has passed, or it is an NSE or BSE derivative expiring that day)
-  as ended at expiry, out of the figures until a settlement value is known (Upstox's matched
-  pairs, which the 22:00 catch-up already keeps, can supply it in a later release).
-
+  expiry never closes by itself. The day's jobs end every trade whose contract can no longer
+  trade (its expiry day has passed, or it is an NSE or BSE derivative expiring that day) on its
+  expiry day, and look for what its underlying settled at.
 - **Closing not seen** (status `unmatched`, ended holding more than its fills took off). The
   opening is read once and the catch-up reaches back 3 trading days, so after the journal was off
   for longer (a rollback and forward, or the switch off), a share trade whose sale it missed
@@ -43,6 +42,121 @@ the week in review, the monthly statement and the tax pack) and listed apart:
   read again each night until the share's next fill, so a read that was wrong is put right and
   the trade comes back. If the history later brings the missed sale, the trade closes with its
   result.
+
+## Finishing them: the settlement value and the opening price (v0.26.0)
+
+**What a contract is worth at its expiry** (`core/settle.py`, vectors `tests/vectors/settle.json`).
+A call is worth what its underlying settled above the strike, a put what it settled below, a
+future what it settled at, never less than nothing. Which value that is depends on the expiry day,
+so the rule is one table by its first day (`RULES`) and an old expiry keeps the old rule:
+
+| expiry day | settles on | where the journal finds it |
+|---|---|---|
+| to 6 Dec 2026 | the underlying's official close of the day | the feed's previous close (`cp`) while it names that day; for NIFTY the portfolio's own index closes, once the next session has settled them |
+| from 7 Dec 2026 | an index: its value from its shares' volume-weighted prices of the last half hour of continuous trading, 15:00 to 15:30; a share: its own volume-weighted price of that half hour | the average of what the price feed recorded from 15:00 to 15:30, each value weighted by how long it stood |
+
+Sources, read on 23 Dec 2026: SEBI's circular of 15 October 2026 on the pre-open and closing
+auction sessions, paragraph 4.9.1, as reported by Moneylife ("SEBI introduces 10-minute closing
+auction session, revises expiry settlement rules") and by the law firm K S & K ("SEBI closing
+auction session: derivatives expiry settlement"), which also says that the circular of 16 January
+2026 had named the auction's own closing price for expiries from 3 August. The text of the two
+circulars should be checked against this table once by a person: the summaries were read here, not
+every word. The value of the closing auction, which an index's official close is now, is **not**
+the settlement value from 7 December.
+
+**An estimate, and said to be one.** The exchange weighs that half hour by volume and the feed
+does not carry the shares' volumes, so the journal's average can be a few points away. The trade,
+the Day report, the statement (`*`) and the CSV say "estimated". One case is certain and is not
+marked: an option that would be worth nothing at every value the half hour had, with a quarter of
+a per cent to spare. The average is used only when the recording covers nine tenths of the half
+hour with no gap over two minutes. On an expiry day the journal claims the underlying of every
+contract it holds at the feed, so another index or a share is recorded too.
+
+**The owner's value comes first** and is never replaced: the "Settlement" box on the trade's
+sheet, one value for every contract of that underlying and day, live and sandbox (table
+`settlement`, kept by source). A value more than three times off the contract's own level is
+refused as a slip. An unknown value is asked for, never guessed: no last price, no closing auction
+price, no theoretical value stands in.
+
+**The exercise is part of the cost.** The holder of an option that is worth something pays
+securities transaction tax on that worth (the rate card's `options_exercise`: 0.125%, 0.15% from
+1 April 2026), and an exercised or assigned option is one more order for brokerage and GST. A
+worthless option and a future have no such charge. When Upstox's actual charges for the day
+arrive, the exercise takes its share of them like any order. What Upstox charges for an exercise
+or an assignment should be checked against a contract note.
+
+**A share contract settles by delivery** since October 2019, so its result here is the contract's
+own; the shares that came or went are a trade of their own, which Upstox reports as holdings.
+
+**Opened before the journal**: the owner types what a unit was opened at and the day, once
+(`own_open_u`, `own_open_day`). The trade's result is worked out from it, for the units held then;
+what that opening cost in charges is not in it, and the sheet says so. It counts on the day it
+ended, by its days in the hold table, and in no cell of the heat map (its hour is not known).
+
+**Counted once.** `Tx._finished` is the one condition every figure asks: closed by its fills, or
+finished here. The day report of the expiry day has its own line ("Held to expiry: 1 contract,
+net ..."), because Upstox's unrealised figure of that afternoon still holds the contract. A value
+that arrives later (the 22:00 catch-up, the owner) puts that day's kept report right and says so
+at its end; nothing is sent again. The tax working paper has its own rule for a contract held to
+expiry (`sudarshan/tax/business.py`: Upstox's own profit and loss pair, counted once).
+
+Schema step 9 adds the columns and the table. Tests: `tests/test_journal_settle.py` (the rule),
+`tests/test_journal_expiry.py` (end to end).
+
+## Pictures on a trade (M14.4, v0.26.0)
+
+Up to 4 on a trade (`photos.py`, `ops/photo_ops.py`, table `trade_photo`, schema step 10): a photo
+or a screenshot from the phone, or SUDARSHAN's own chart from the line above it when it was opened
+from the trade ("Save to this trade"). The phone makes each one smaller first (1,600 pixels on the
+longest side, JPEG). The service takes a JPEG, PNG or WebP **by its bytes**, reads its size from
+the header before it unfolds anything, and **draws it again** as a plain JPEG of at most 400 KB:
+turned upright, on white, with nothing else the file carried (where it was taken, which phone,
+bytes after its end). Limits: `kinds.LIMITS` (`photos_per_trade`, `photo_side`, `photo_bytes`,
+`photos_total_mb`: 100 MB in all).
+
+They live in `journal.db`, so **the deploy's copy and every nightly archive hold them**; at the
+limit that is about half of the backups' 10 GB. A picture goes when the owner removes it and with
+its trade; a trade with a picture survives a replay as one with a note does. Adding or removing
+one does not move the trade's version, so a form open on another screen can still be saved. The
+same request sent twice keeps one.
+
+`photo_add` is the one op with a larger request (800 KiB sealed; every other stays at 64 KiB). The
+three ops open under the owner's purpose only: the family service has no way to ask for one. The
+bridge shows a picture in place, checked against its digest and its first bytes, with `nosniff`, a
+content policy that loads and runs nothing, same-origin and `no-store`.
+
+## The market's regime at entry (J1, J2, v0.26.0)
+
+While the TRINETRA view is on (`SUDARSHAN_SIGNALS`), each trade keeps what TRINETRA's regime was
+when it was opened (`context.py`, table `trade_context`, schema step 11): its reader is asked for
+the readings in effect at that moment (`signals_ro.py`, `state_at`), every five minutes, for the
+trades that have no row yet, live and sandbox. BANKNIFTY's contracts take BANKNIFTY's regime, every
+other share or contract on NSE or BSE takes NIFTY's, as the market's; a commodity or currency trade
+takes none. Where no fresh document stood, where the regime had lapsed, and for a trade rebuilt
+from Upstox's history (a day and no time) the row says "not known" and stays so.
+
+The trade's sheet says it in one sentence with TRINETRA's own label; the analytics split the
+results by it, the largest group first, with each group's count of trades, the trades with no
+reading counted apart, and a group under 20 trades marked as too few to go by. With the switch off
+nothing is asked and nothing of what was kept is shown.
+
+## Names in Gujarati and Hindi in a PDF (M15.6, v0.26.0)
+
+A strategy named in Gujarati or Hindi used to be `?????` in the monthly statement and the Tax pack.
+Now (`render/names.py`) it is drawn in its own letters: Pillow joins them (conjuncts, the short i
+before its consonant, the marks over it) with the system's `libfribidi`, from Noto Sans Gujarati
+and Noto Sans Devanagari, Regular (SIL OFL 1.1, 146 KB and 193 KB, unpacked from the packages the
+app's pages already carry: `render/tools/unpack_script_fonts.py`). Each word is a small picture on
+the line, with the word as its text for a screen reader; it cannot be searched for in the PDF.
+
+On a server without `libfribidi` the name is spelled in Latin letters the way it is said
+("Nifti Stredal") and the report says why at its end. No system library is installed for this, and
+fpdf2's own shaping was not taken, because it needs a package this project does not carry
+(`uharfbuzz`). To see which one a server does:
+
+    uv run python -c "from PIL import features; print(features.check('raqm'))"
+
+The CSV and the Telegram text always carry the name as it was typed. Any other script stays `?`.
 
 ## Actual charges and the tax working paper (`SUDARSHAN_TAX`)
 
@@ -74,7 +188,7 @@ One switch, the portfolio's too, read from OpenAlgo's `.env`; off in code.
   never a figure; a delivery sale names the depository charge as left out.
 - **The records pack** (report kind `records`, M19.10; `jobs/fypack.py`) is the year's zip:
   the Tax pack, `trades.csv`, `orders.csv`, `risk-history.csv`, `alerts.csv`,
-  `assistant-calls.csv` (its header only until the assistant's tools exist),
+  `assistant-calls.csv` (`sudarshan/assistant/calls.py`),
   `server-diary.jsonl` and a one-page `00-read-first.pdf` with the checklist of what the owner
   adds from Upstox and his bank. The fy job builds it straight after the Tax pack, on 1 April
   and again on 4 April at 07:00, so it is in the year's archive; `report_build` with kind
@@ -92,8 +206,9 @@ One switch, the portfolio's too, read from OpenAlgo's `.env`; off in code.
 
 Every period report and the tax pack carry one line when the period has any: "Not in these
 figures: N positions opened before the journal started, M contracts that ended at expiry, K
-trades the journal did not see closed. Upstox's own report has them." The Day report says the
-same of its trade count.
+trades the journal did not see closed. Type the opening price or the settlement value on a trade's
+sheet and it counts; Upstox's own report has them." The Day report says the same of its trade
+count. A trade finished since is no longer in that line.
 
 Limits: a read that does not happen (the portfolio service down) is tried again at the next
 replay of the instrument, so a derivative first seen on a day the portfolio could not be asked
@@ -241,10 +356,10 @@ only. A day with no close yet is not corrected: its close counts the fill when i
 
 ## Op names
 
-state, trips, trip_get, trip_update, tags_list, tag_create, tag_update, playbooks_list,
-playbook_create, playbook_update, analytics, reports_list, report_get, report_file, report_build,
-settings_get, settings_set, reconcile_now, day_curve, day_levels_get, day_levels_set,
-delivery, family_day. The table with methods, routes,
+state, trips, trip_get, trip_update, photo_add, photo_get, photo_remove, tags_list, tag_create,
+tag_update, playbooks_list, playbook_create, playbook_update, analytics, reports_list, report_get,
+report_file, report_build, settings_get, settings_set, reconcile_now, day_curve, day_levels_get,
+day_levels_set, delivery, family_day. The table with methods, routes,
 requests and answers is `OPS` in `core/kinds.py`.
 
 ## The TypeScript twin

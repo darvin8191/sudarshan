@@ -128,12 +128,14 @@ def test_a_cash_segment_sale_of_what_is_no_share_is_listed_and_changes_no_figure
         assert got[part] == before[part], part
     assert got["not_computed"][0] == words.not_computed_sales(2, "Rs 15,16,000")
     # v0.13.0 verify N9: an ETF's unit (a fund's ISIN) is told so; a REIT or a bond has no line.
-    why = "ETF units are not computed in this release." if isin[:3] == "INF" else None
+    why = words.WHY_NOT["etf_unit"] if isin[:3] == "INF" else None
     assert got["not_computed_sales"] == [
         {"instrument": isin, "day": 20260610, "amount_paise": 150_000_000, "why": why},
         {"instrument": isin, "day": 20260611, "amount_paise": 1_600_000, "why": why},
     ]
-    assert any("only a company's equity share is computed" in line for line in got["not_computed"])
+    assert any("only a company's equity share, or an equity ETF by your own tag, is computed"
+               in line for line in got["not_computed"])  # fmt: skip
+    assert got["equity_etfs"] == []
 
 
 @pytest.mark.parametrize("isin", NOT_SHARES.values(), ids=NOT_SHARES.keys())
@@ -239,7 +241,7 @@ def test_a_hand_entered_share_without_its_isin_is_told_to_add_it_and_is_not_comp
     got = pack.build_pack(replace(base, trades=base.trades + extra))
     assert [(row["instrument"], row["why"]) for row in got["not_computed_sales"]] == [
         ("Acme Industries", "Add its ISIN in the tab to have it computed."),
-        ("INF000D01015", "ETF units are not computed in this release."),
+        ("INF000D01015", words.WHY_NOT["etf_unit"]),
         ("INE000R25014", None),
         ("Gold coin", None),
         ("No class at all", None),

@@ -2,13 +2,15 @@
 // tab's `useUpstoxLive` (`useFrameLines` for the ticks, `useBookFeed` for where the feed
 // stands), over instruments the caller has already chosen, with the status line corrected by
 // what the server's feed says (`withFeedState`). Nothing polls: the book is the first snapshot and
-// ticks move it.
+// ticks move it. v0.26.0: a symbol with no tick yet shows the last price the service sent when it
+// was followed (never real-time: it is what a screen opened after the close has), and one past
+// the feed's own limit is labelled as not real-time, as one past the socket's cap always was.
 import { useMemo, useRef } from 'react'
 import { type FeedRow, useBookFeed } from '@/sudarshan/books/feed'
 import { keyOf, type MarketOpen } from '@/sudarshan/dashboard/live'
 import { useFrameLines } from '@/sudarshan/live/useFrameLines'
 import { type Tick, tickOf } from '@/sudarshan/portfolio/liveTab'
-import { useFamilyFeed } from './familyManager'
+import { useFamilyFeed, useFamilyQuotes } from './familyManager'
 import { withFeedState } from './feedLine'
 import { LIMITS } from './types'
 
@@ -26,6 +28,8 @@ export interface ViewerLive {
   stale: (instrument: Instrument | null) => boolean
   /** Instruments past the socket's cap: shown at the book's price, never "Real-time". */
   capped: ReadonlySet<string>
+  /** Open interest by instrument, where its ticks carry it (an option chain's legs only). */
+  oi: ReadonlyMap<string, number>
 }
 
 export function useViewerLive({
@@ -38,8 +42,9 @@ export function useViewerLive({
   cap?: number
 }): ViewerLive {
   const feedState = useFamilyFeed().state
+  const sent = useFamilyQuotes()
   // Each instrument once, in screen order, the first `cap` of them.
-  const { wanted, capped } = useMemo(() => {
+  const { wanted, over } = useMemo(() => {
     const seen = new Map<string, Instrument>()
     for (const instrument of instruments) {
       const key = keyOf(instrument.symbol, instrument.exchange)
@@ -48,9 +53,10 @@ export function useViewerLive({
     const all = [...seen.entries()]
     return {
       wanted: all.slice(0, cap).map(([, instrument]) => instrument),
-      capped: new Set(all.slice(cap).map(([key]) => key)),
+      over: all.slice(cap).map(([key]) => key),
     }
   }, [instruments, cap])
+  const capped = useMemo(() => new Set([...over, ...sent.capped]), [over, sent.capped])
 
   const { lines, directions, feed } = useFrameLines({
     instruments: wanted,
@@ -67,8 +73,26 @@ export function useViewerLive({
       const tick = tickOf(line)
       if (tick) good.current.set(key, tick)
     }
-    return new Map(good.current)
-  }, [lines, wanted])
+    const all = new Map<string, Tick>()
+    for (const key of keys) {
+      const tick = good.current.get(key)
+      const price = sent.prices.get(key)
+      if (tick) all.set(key, tick)
+      else if (price) {
+        all.set(key, { ltp: price.ltp, prev_close: price.close, at: price.at, live: false })
+      }
+    }
+    return all
+  }, [lines, wanted, sent.prices])
+
+  const oi = useMemo(() => {
+    const found = new Map<string, number>()
+    for (const [key, line] of lines) {
+      const value = (line.data as { oi?: unknown }).oi
+      if (typeof value === 'number' && value > 0) found.set(key, value)
+    }
+    return found
+  }, [lines])
 
   const feedRows: FeedRow[] = useMemo(
     () =>
@@ -116,5 +140,6 @@ export function useViewerLive({
     now: book.now,
     stale,
     capped,
+    oi,
   }
 }

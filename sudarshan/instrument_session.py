@@ -8,11 +8,11 @@ M1, M2, M3). The phone never computes sessions: the chart's calendar is the exch
   take it (sessions.closing_window). None before 7 Dec, when the print came inside the session, and
   for a stock without futures, F&O and a day the cash market does not trade.
 - ``last_closing`` (v0.25.0): the same window of the cash market's last session before today, with
-  its day and ``holds_until``, the next session's pre-open start; given only while no later
-  session has begun (after midnight, the next morning before 09:00, a weekend, a holiday). A chart
-  opened then closes that session's last candle at its closing value, which its intraday history
-  may lack (it ends at the 15:29 trade); once the next session's pre-open begins it is gone, and
-  nothing changes an earlier day's candles.
+  its day and ``holds_until``, the next session's pre-open start. A chart opened after that session
+  closes its last candle at its closing value, which its intraday history may lack (it ends at the
+  15:29 trade). Until ``holds_until`` the price shown is that value; from then on (v0.26.0) it is
+  the new session's, and the closing value is the previous close the feed sends beside it. So the
+  window is given until today's cash close, from which today's own window serves.
 - ``stops_at``: an expiring NFO or BFO contract stops trading on its expiry day at its regime's
   stop (``regimes.expiry_stop``): 15:40 until 6 Dec 2026; from 7 Dec 15:30 for an index contract
   and 15:45 for a stock contract. The chart opens no candle after it, the countdown ends at it,
@@ -86,13 +86,12 @@ def last_closing_of(
     auction: bool,
     span_on: Callable[[date], tuple[int, int] | None],
 ) -> dict[str, Any] | None:
-    """The closing window of the cash market's last session before ``day`` (v0.25.0), while no
-    later session has begun: a chart opened that evening after midnight, the next morning before
-    the pre-open, on a weekend or a holiday closes that session's last candle with it, as it does
-    with today's. ``span_on(d)`` is the cash market's (open, close) on a day in epoch ms, or None
-    when it does not trade. None once today's pre-open has begun (nothing changes an earlier day's
-    candles then), for a day before the closing print came after the cash close, and when no
-    session is found within LOOK_AHEAD_DAYS.
+    """The closing window of the cash market's last session before ``day`` (v0.25.0): a chart
+    opened after midnight, the next morning, on a weekend or a holiday closes that session's last
+    candle with it, as it does with today's. ``span_on(d)`` is the cash market's (open, close) on a
+    day in epoch ms, or None when it does not trade. None from today's cash close on (today's own
+    window serves then; v0.26.0: it was None from today's pre-open), for a day before the closing
+    print came after the cash close, and when no session is found within LOOK_AHEAD_DAYS.
 
     The answer: ``{"day", "from", "until", "holds_until"}``; ``holds_until`` is the next session's
     pre-open start, from which a price is that session's, not the last one's closing value (None
@@ -100,7 +99,7 @@ def last_closing_of(
     if exchange not in CASH_DAY:
         return None
     today = span_on(day)
-    if today is not None and now_ms >= today[0] - PRE_OPEN_MIN * MINUTE_MS:
+    if today is not None and now_ms >= today[1]:
         return None
     for back in range(1, LOOK_AHEAD_DAYS + 1):
         earlier = day - timedelta(days=back)
@@ -172,7 +171,7 @@ def facts(symbol: str, exchange: str, now_ms: int) -> dict[str, Any]:
     symbol, exchange = symbol.strip().upper(), exchange.strip().upper()
     found: dict[str, Any] = {"day": day.isoformat(), "stops_at": None, "closing": None}
     found["delivery"] = None  # SUDARSHAN B7 (M5.21)
-    found["last_closing"] = None  # v0.25.0: the last session's, while no later one has begun
+    found["last_closing"] = None  # v0.25.0: the last session's, until today's cash close
 
     def end_of(code: str) -> int | None:
         window = get_effective_session_window(day, code)

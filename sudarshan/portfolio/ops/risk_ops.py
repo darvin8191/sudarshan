@@ -1,30 +1,38 @@
 """Risk and X-ray, and the owner's settings for it (phase P7, lane R: M7.32).
 
-``risk`` answers ``RiskReport`` (types.ts) for one custom tab, or for every custom tab together
-when no tab is named; ``settings_get`` and ``settings_set`` read and write the five settings the
-figures use (``kinds.SETTING_KEYS``). All three wait for ``SUDARSHAN_PORTFOLIO_INSIGHTS``
-(``ops.switched``) and are the owner's alone: none is a family op.
+``risk`` answers ``RiskReport`` (types.ts) for one custom tab, for the Upstox tab, or for every
+custom tab and the Upstox account together when no tab is named; ``settings_get`` and
+``settings_set`` read and write the five settings the figures use (``kinds.SETTING_KEYS``). All
+three wait for ``SUDARSHAN_PORTFOLIO_INSIGHTS`` (``ops.switched``) and are the owner's alone: none
+is a family op.
 
 This module translates and never decides: the rows of the store become the arguments of
 ``core/risk.py``, and what it answers is what is sent. The series figures rest on closing values
-(the same daily series the Performance view draws); the concentration bars, the overlap and the
-emergency fund on what each holding is worth now.
+(the same daily series the Performance view draws, and the Upstox account's closing records); the
+concentration bars, the overlap and the emergency fund on what each holding is worth now. A share
+in an own tab and at Upstox is counted once where the two are added up (``upstox_risk.once``).
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import asyncio
+import logging
+from collections.abc import Collection, Iterable, Mapping
 from fractions import Fraction
 from typing import Any
 
+from .. import upstox_risk
 from ..core import history, performance, risk, valuation, words
 from ..core.days import day_of_instant
 from ..core.filters import Filters
 from ..core.kinds import HOLDING_KINDS, MAX_PAISE, SETTING_KEYS
 from ..core.money import format_pct
+from ..resolver import ResolverUnavailable
 from ..store import Invalid, NotFound, Tx, VersionConflict
 from . import op
-from .common import answer, need, parts, scope_now, warmed, whole
+from .common import answer, need, parts, scope_now, warmed, whole, work
+
+log = logging.getLogger(__name__)
 
 #: What a setting may be, in the owner's words when it is not.
 RATE_MAX_BP = 5000
@@ -137,43 +145,47 @@ def _custom(tx: Tx) -> list[dict[str, Any]]:
     ]
 
 
-def _holdings(live) -> list[risk.Holding]:
-    """What a tab holds now, one line per asset: its value at the price, or its cost without one
-    (as the holdings list and the allocation bars count it). The asset is the instrument: the
-    same asset in another tab is the same holding."""
-    found = []
-    for aid in live.rows_by:
-        asset = live.assets[aid]
-        if asset["kind"] in HOLDING_KINDS:
-            value = valuation.row_figures(live.core[aid]).value_paise
-            found.append(risk.Holding(str(aid), asset["name"], value, live.facts[aid].sector))
-    return found
+def _rows(live, left: Collection[upstox_risk.Pair] = ()) -> list[dict[str, Any]]:
+    """What a tab holds, as its own view gives it (``HoldingRow``), less the lines left out: what
+    the figures below and the phone's bars are worked out from."""
+    rows = [row for row in live.rows if row["asset"]["kind"] in HOLDING_KINDS]
+    return upstox_risk.without(rows, left)
 
 
-def _live_rows(live) -> list[dict[str, Any]]:
-    """The rows ``_holdings`` counted, as the tab's own view gives them (``HoldingRow``): what the
-    phone needs to work the same weights out again as ticks move the prices."""
-    return [row for row in live.rows if row["asset"]["kind"] in HOLDING_KINDS]
+def _value(row: Mapping[str, Any]) -> int:
+    return valuation.row_figures(valuation.Row.of(row)).value_paise
 
 
-def _liquid(tabs: list[dict[str, Any]], lives: Mapping[int, Any]) -> int:
-    """Cash-like value: all of a tab of the kind FD and cash, and elsewhere the assets of the
-    class cash."""
-    total = 0
-    for tab in tabs:
-        live = lives[tab["id"]]
-        for aid in live.rows_by:
-            if tab["kind"] == "cash" or live.facts[aid].asset_class == "cash":
-                total += max(0, valuation.row_figures(live.core[aid]).value_paise)
-    return total
+def _holdings(rows: Iterable[Mapping[str, Any]]) -> list[risk.Holding]:
+    """One line per asset: its value at the price, or its cost without one (as the holdings list
+    and the allocation bars count it). The asset is the instrument: the same asset in another tab
+    is the same holding."""
+    return [
+        risk.Holding(
+            str(row["asset"]["id"]), row["asset"]["name"], _value(row), row["asset"]["sector"]
+        )
+        for row in rows
+    ]
 
 
-def _daily(views, tx: Tx, tab: Mapping[str, Any], live, today: int) -> history.Daily:
-    """The tab's daily series, from the cache the Performance view fills (same key)."""
+def _liquid(rows: Iterable[Mapping[str, Any]], whole_tab: bool = False) -> int:
+    """Cash-like value: all of a tab of the kind FD and cash (``whole_tab``), and elsewhere the
+    assets the owner gave the class cash."""
+    return sum(
+        max(0, _value(row)) for row in rows if whole_tab or row["asset"]["asset_class"] == "cash"
+    )
+
+
+def _daily(
+    views, tx: Tx, tab: Mapping[str, Any], live, today: int, left: Collection[upstox_risk.Pair] = ()
+) -> history.Daily:
+    """The tab's daily series, from the cache the Performance view fills (same key); with lines
+    left out, one of its own."""
     key = (tab["id"], tab["version"], today, views.prices.stamp(tx))
+    key = (*key, frozenset(left)) if left else key
     days = views.cache.get(key)
     if days is None:
-        ledger = live.ledger
+        ledger = upstox_risk.ledger_without(live.ledger, left)
         used = [live.assets[a] for a in sorted({a for (_, a) in ledger.positions if a is not None})]
         used = [a for a in used if a["kind"] in HOLDING_KINDS]
         quotes = {aid: history.Quotes.of(q) for aid, q in views.prices.closes(tx, used).items()}
@@ -182,17 +194,47 @@ def _daily(views, tx: Tx, tab: Mapping[str, Any], live, today: int) -> history.D
     return days
 
 
-def report(views, tx: Tx, tab_id: int | None, now: int) -> dict[str, Any]:
-    """``RiskReport`` (types.ts) of the tab ``tab_id``, or of every custom tab as one."""
+def _records(views, tx: Tx, book: upstox_risk.Book, today: int) -> upstox_risk.History:
+    """The Upstox account's closing records and trades, kept while neither changes: they are
+    read whole, and there is one more set of them each trading day."""
+    key = ("upstox", today, *tx.upstox_stamp())
+    found = views.cache.get(key)
+    if found is None:
+        found = upstox_risk.history(tx, today)
+        views.cache.put(key, found)
+    return found
+
+
+def report(
+    views, tx: Tx, tab_id: int | None, now: int, listings: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
+    """``RiskReport`` (types.ts) of the tab ``tab_id``, or of every custom tab and the Upstox
+    account as one. ``listings`` names the Upstox holdings (the master contract's rows)."""
     today = day_of_instant(now)
     tabs = _custom(tx)
-    if tab_id is not None and tab_id not in {tab["id"] for tab in tabs}:
+    book = upstox_risk.read(tx, views.prices, listings or {}, today, now)
+    if tab_id is not None and tab_id not in {book.tab_id, *(tab["id"] for tab in tabs)}:
         raise NotFound()
     settings = settings_of(tx)
     lives = {tab["id"]: views._live(tx, tab, Filters(), today, now) for tab in tabs}
+    records = _records(views, tx, book, today)
+    # Where the tabs and the account are added up, no share is counted twice.
+    once = upstox_risk.once(tx, book, lives, records.isins())
+    left = once if tab_id is None else upstox_risk.Once({}, frozenset(), [])
     asked = [tab for tab in tabs if tab_id is None or tab["id"] == tab_id]
-    series = [_daily(views, tx, tab, lives[tab["id"]], today) for tab in asked]
-    points, opening = risk.together([days.points for days in series])
+    with_upstox = tab_id is None or tab_id == book.tab_id
+
+    series = [
+        _daily(views, tx, tab, lives[tab["id"]], today, left.tabs.get(tab["id"], ())).points
+        for tab in asked
+    ]
+    rows = [row for tab in asked for row in _rows(lives[tab["id"]], left.tabs.get(tab["id"], ()))]
+    theirs = None
+    if with_upstox:
+        theirs = upstox_risk.series(tx, records, left.isins)
+        series.append(theirs.points)
+        rows += [row for row in book.rows if row["asset"]["isin"] not in left.isins]
+    points, opening = risk.together(series)
     periods = performance.periods(points, opening)
     figures = risk.series_figures(
         periods,
@@ -200,21 +242,23 @@ def report(views, tx: Tx, tab_id: int | None, now: int) -> dict[str, Any]:
         settings["risk_free_bp"],
         views.prices.holidays(),
     )
-    mine = [each for tab in asked for each in _holdings(lives[tab["id"]])]
+    mine = _holdings(rows)
     figures["concentration"] = risk.concentration(
         mine, settings["max_holding_pct"], settings["max_sector_pct"]
     )
+    others = [(tab["id"], _rows(lives[tab["id"]])) for tab in tabs]
+    others += [(book.tab_id, book.rows)] if book.as_of_day is not None else []
     figures["overlap"] = (
         []
         if tab_id is None
-        else [
-            risk.overlap(tab["id"], mine, _holdings(lives[tab["id"]]))
-            for tab in tabs
-            if tab["id"] != tab_id
-        ]
+        else [risk.overlap(one, mine, _holdings(held)) for one, held in others if one != tab_id]
     )
+    liquid = sum(
+        _liquid(_rows(lives[tab["id"]], once.tabs.get(tab["id"], ())), tab["kind"] == "cash")
+        for tab in tabs
+    ) + _liquid(row for row in book.rows if row["asset"]["isin"] not in once.isins)
     figures["emergency"] = risk.emergency(
-        _liquid(tabs, lives), settings["monthly_expenses_paise"], settings["months_target"]
+        liquid, settings["monthly_expenses_paise"], settings["months_target"]
     )
     last = periods[-1].day if periods else None
     typed = {
@@ -227,8 +271,10 @@ def report(views, tx: Tx, tab_id: int | None, now: int) -> dict[str, Any]:
         "tab_id": tab_id,
         "as_of_day": last or today,
         "basis": words.risk_basis(last) if last else words.SERIES_WAITING,
-        # What the figures leave out or soften, said beside them (review M4, L1).
-        "words": [words.RISK_OWN_TABS, *([words.risk_typed(len(typed))] if typed else [])],
+        # What softens the figures, said beside them (review M4, L1).
+        "words": [words.risk_typed(len(typed))] if typed else [],
+        # The Upstox account's part, and what it rests on; none in one own tab's report.
+        "upstox": _upstox(book, theirs, left.names) if with_upstox else None,
         "risk": figures,
         # The inputs of ``concentration`` above, read in the same transaction: the phone prices
         # the rows from ticks newer than ``read_at`` and applies the same rule (risk.json).
@@ -236,15 +282,48 @@ def report(views, tx: Tx, tab_id: int | None, now: int) -> dict[str, Any]:
             "read_at": now,
             "max_holding_pct": settings["max_holding_pct"],
             "max_sector_pct": settings["max_sector_pct"],
-            "rows": [row for tab in asked for row in _live_rows(lives[tab["id"]])],
+            "rows": rows,
         },
     }
 
 
+def _upstox(book: upstox_risk.Book, theirs: upstox_risk.Series, both: list[str]) -> dict[str, Any]:
+    """``RiskUpstox`` (types.ts): from which day the account counts and what is said of it."""
+    if book.as_of_day is None:
+        return {"from_day": None, "as_of_day": None, "words": [words.RISK_UPSTOX_NONE]}
+    said = [words.risk_upstox(book.as_of_day)]
+    if theirs.from_day is not None:
+        said.append(words.risk_upstox_from(theirs.from_day))
+    elif theirs.why is not None:
+        said.append(theirs.why)
+    if both:
+        said.append(words.risk_once(both))
+    if book.unpriced:
+        said.append(words.risk_upstox_unpriced(book.unpriced))
+    return {"from_day": theirs.from_day, "as_of_day": book.as_of_day, "words": said}
+
+
+async def _listings(ctx, keys: list[str]) -> Mapping[str, Any]:
+    """The master contract's row of each Upstox holding, for its name and the ticks the phone
+    follows; none when the contract cannot be read (the shares are then named as Upstox does)."""
+    resolver = ctx.ensure_resolver() if keys else None
+    if resolver is None:
+        return {}
+    try:
+        return await asyncio.get_running_loop().run_in_executor(None, resolver.by_keys, keys)
+    except ResolverUnavailable:
+        log.warning("The master contract could not be read, so Upstox shares carry no symbol.")
+        return {}
+
+
 @op("risk")
 async def risk_report(ctx, message):
-    await warmed(ctx)
     _, views = parts(ctx)
-    now, scope = ctx.clock(), scope_now()
+    scope = scope_now()
     tab_id = None if message.get("tab") is None else whole(message, "tab")
-    return await answer(lambda: views.store.read(scope, lambda tx: report(views, tx, tab_id, now)))
+    keys = await work(lambda: views.store.read(scope, upstox_risk.last_keys))
+    _, listings = await asyncio.gather(warmed(ctx, keys), _listings(ctx, keys))
+    now = ctx.clock()
+    return await answer(
+        lambda: views.store.read(scope, lambda tx: report(views, tx, tab_id, now, listings))
+    )

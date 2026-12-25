@@ -112,7 +112,7 @@ describe('the cards', () => {
   // v0.13.0 verify N9: neither is computed; the owner is told what to do, or what to know.
   it('says under a sale what the paper says of it, and nothing where it says nothing', () => {
     const add = 'Add its ISIN in the tab to have it computed.'
-    const etf = 'ETF units are not computed in this release.'
+    const etf = 'An ETF is counted only once you tag it as an equity ETF (taxed like shares).'
     const p = pack((x) => {
       x.not_computed_sales = [
         { instrument: 'Acme Industries', day: 20260702, amount_paise: 5_00_000, why: add },
@@ -125,9 +125,37 @@ describe('the cards', () => {
     expect(screen.getAllByText(etf)).toHaveLength(1)
   })
 
+  // v0.26.0: an equity ETF is counted by the owner's tag; a gold or liquid one is never offered it.
+  it('offers the tag once under an ETF that may be an equity one, and never under gold', async () => {
+    const onTag = vi.fn()
+    const gold = 'This is a gold ETF by its name or class. It is not taxed like shares.'
+    const nifty = { instrument: 'INF204KB14I2', name: 'NIFTY BEES', etf: 'offer' as const }
+    const p = pack((x) => {
+      x.not_computed_sales = [
+        { ...nifty, day: 20260702, amount_paise: 1_00_000 },
+        { ...nifty, day: 20260703, amount_paise: 2_00_000 },
+        {
+          instrument: 'INF204KB17I5',
+          name: 'GOLD BEES',
+          day: 1,
+          amount_paise: 3,
+          etf: 'gold',
+          why: gold,
+        },
+        { instrument: 'INE041025011', name: 'A REIT', day: 20260704, amount_paise: 2 },
+      ]
+    })
+    render(<LeftOutCard pack={p} onTag={onTag} />)
+    const button = screen.getByRole('button', { name: 'Equity ETF (taxed like shares)' })
+    expect(button).toHaveClass('min-h-12')
+    await userEvent.click(button)
+    expect(onTag.mock.calls).toEqual([['INF204KB14I2']])
+    expect(screen.getByText(gold)).toBeTruthy()
+  })
+
   it('names a sale outside the paper, with its ISIN under the name; the ISIN alone when unnamed', () => {
     const kinds =
-      "ETF units (equity ones too), REIT and InvIT units, gold bonds, government securities, debentures and preference shares: of what trades on the exchange, only a company's equity share is computed. A sale of any other is listed with its value."
+      "ETF units you have not tagged as an equity ETF, REIT and InvIT units, gold bonds, government securities, debentures and preference shares: of what trades on the exchange, only a company's equity share, or an equity ETF by your own tag, is computed. A sale of any other is listed with its value."
     const p = pack((x) => {
       x.not_computed_sales = [
         {

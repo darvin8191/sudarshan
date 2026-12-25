@@ -7,7 +7,7 @@ import {
   SlidersHorizontal,
   X,
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { tradingApi } from '@/api/trading'
 import {
   ActiveFiltersRow,
@@ -83,6 +83,7 @@ import { rejectionWords } from '@/sudarshan/books/cards/OrderSheet'
 import { useOrderCancels } from '@/sudarshan/books/cards/useOrderCancels'
 // SUDARSHAN: live status, the LTP of working orders, the book re-read (src/sudarshan/books).
 import { useBookFeed } from '@/sudarshan/books/feed'
+import { movedWords, useFollowOrder } from '@/sudarshan/books/followOrder' // SUDARSHAN v0.26.0
 import { TickPrice } from '@/sudarshan/books/LiveFigures'
 // SUDARSHAN M4.7: the cancel and modify calls, shared with the phone chart's line sheet.
 import { modifyHeldNow, sendModifyHeld } from '@/sudarshan/books/modifyHold'
@@ -97,6 +98,7 @@ import {
   pushedStatuses,
   useOrderUpdates,
 } from '@/sudarshan/books/orderFold'
+import { byShownPrice, shownPrice } from '@/sudarshan/books/orderPrice' // SUDARSHAN v0.26.0
 import { cancelOrderSend, modifyOrderSend } from '@/sudarshan/books/orderSends'
 import { QuoteStatus } from '@/sudarshan/books/QuoteStatus'
 // SUDARSHAN v0.25.0: Cancel all's one toast, shared with the sandbox's own in Analyze mode.
@@ -121,6 +123,7 @@ import { BookSymbolLink } from '@/sudarshan/chart/BookSymbolLink'
 import { usePhoneLayout } from '@/sudarshan/chart/usePhoneLayout'
 import { useMarketOpen } from '@/sudarshan/dashboard/hooks'
 import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
+import { priceDecimals } from '@/sudarshan/watchlist/rows'
 import type { Order, OrderStats } from '@/types/trading'
 import { showToast } from '@/utils/toast'
 
@@ -306,6 +309,8 @@ export default function OrderBook() {
   // Modify order state
   const [modifyDialogOpen, setModifyDialogOpen] = useState(false)
   const [modifyingOrder, setModifyingOrder] = useState<Order | null>(null)
+  /** SUDARSHAN v0.26.0: which opening of the Modify form is on screen. */
+  const modifyOpening = useRef(0)
   // SUDARSHAN: the modify dialog's quote ticks while it is open, instead of
   // being read once (useLiveQuote: one REST snapshot, then the socket).
   const {
@@ -348,12 +353,9 @@ export default function OrderBook() {
         return sortConfig.direction === 'asc' ? aTime - bTime : bTime - aTime
       }
 
-      // Numeric comparison for Price (broker payloads may carry it as string)
-      if (sortConfig.key === 'price') {
-        const aPrice = Number(aValue) || 0
-        const bPrice = Number(bValue) || 0
-        return sortConfig.direction === 'asc' ? aPrice - bPrice : bPrice - aPrice
-      }
+      // SUDARSHAN v0.26.0: by the price the column shows (a market order's average, not the price
+      // the sandbox keeps for its margin); broker payloads may carry it as string.
+      if (sortConfig.key === 'price') return byShownPrice(a, b, sortConfig.direction)
 
       // Standard string comparison for Symbol, Action, and Status
       if (aValue < bValue) return sortConfig.direction === 'asc' ? -1 : 1
@@ -362,7 +364,7 @@ export default function OrderBook() {
       // Symbol sort groups orders by instrument; order each group by price
       // so the book reads as a ladder per instrument (issue #1339 part 2).
       if (sortConfig.key === 'symbol') {
-        return (Number(a.price) || 0) - (Number(b.price) || 0)
+        return byShownPrice(a, b, 'asc') // SUDARSHAN v0.26.0: the price shown
       }
       return 0
     })
@@ -567,6 +569,7 @@ export default function OrderBook() {
   })
 
   const openModifyDialog = async (order: Order) => {
+    modifyOpening.current += 1 // SUDARSHAN v0.26.0
     setModifyingOrder(order)
     setModifyForm({
       quantity: order.quantity,
@@ -582,12 +585,25 @@ export default function OrderBook() {
   // SUDARSHAN M4.7: the call itself lives in books/orderSends.ts, as the cancel above.
   const handleModifyOrder = async () => {
     if (!modifyingOrder) return
+    const sentFrom = modifyOpening.current // SUDARSHAN v0.26.0
     // SUDARSHAN: a modify that may have gone (not confirmed) closes the form too, onto the book.
     const outcome = await modifyOrderSend(modifyingOrder, modifyForm, () => void fetchOrders(true))
-    if (outcome !== 'refused') setModifyDialogOpen(false)
+    // SUDARSHAN v0.26.0: the form it was sent from, never one opened on another order since.
+    if (outcome !== 'refused' && modifyOpening.current === sentFrom) setModifyDialogOpen(false)
     // SUDARSHAN N14.1: the phone sheet marks the order while its change is not confirmed.
     return outcome
   }
+
+  // SUDARSHAN v0.26.0 (F4): the form follows an order changed elsewhere while it is open
+  // (books/followOrder.ts): the boxes not typed in, and a line saying what the order is now.
+  const modifyingNow = modifyDialogOpen
+    ? orders.find((order) => order.orderid === modifyingOrder?.orderid)
+    : undefined
+  const modifyMoved = useFollowOrder(
+    modifyDialogOpen ? modifyingOrder : null,
+    modifyingNow,
+    setModifyForm
+  )
 
   // SUDARSHAN v0.25.0: the wide dialog's button keeps the hold the phone sheet keeps
   // (books/modifyHold.ts): one change however it is pressed, none while an earlier change of
@@ -596,7 +612,9 @@ export default function OrderBook() {
   const handleWideModify = () => {
     if (!modifyingOrder) return
     const sandbox = appMode === 'analyzer'
-    const going = sendModifyHeld(sandbox, modifyingOrder, handleModifyOrder)
+    // SUDARSHAN v0.26.0: held from the order's figures as the book has them now, not as the form
+    // opened: a form that followed a change would otherwise be let go by the book it followed.
+    const going = sendModifyHeld(sandbox, modifyingNow ?? modifyingOrder, handleModifyOrder)
     if (going) return void going.catch(() => {})
     const why = modifyHeldNow(sandbox, modifyingOrder.orderid)
     if (why) showToast.warning(why, 'orders')
@@ -627,7 +645,7 @@ export default function OrderBook() {
         sanitizeCSV(o.exchange),
         sanitizeCSV(o.action),
         sanitizeCSV(o.quantity),
-        sanitizeCSV(o.price),
+        sanitizeCSV(shownPrice(o) ?? ''), // SUDARSHAN v0.26.0: the price shown, or none
         sanitizeCSV(o.trigger_price),
         sanitizeCSV(o.pricetype),
         ...(isCrypto ? [] : [sanitizeCSV(o.product)]),
@@ -938,7 +956,8 @@ export default function OrderBook() {
                   </StateRow>
                 ) : sortedAndFilteredOrders.length === 0 ? (
                   <StateRow colSpan={columnCount}>
-                    {hasActiveFilters ? (
+                    {/* SUDARSHAN v0.26.0: an empty book is empty, whatever filter is set. */}
+                    {hasActiveFilters && orders.length > 0 ? (
                       <EmptyState
                         icon={Funnel}
                         title="No orders match your filters"
@@ -1342,6 +1361,12 @@ export default function OrderBook() {
               </div>
             )}
           </div>
+          {/* SUDARSHAN v0.26.0 (F4): changed elsewhere while this was open: what it is now. */}
+          {modifyMoved && modifyingNow && (
+            <output className="block text-sm font-semibold text-[color:var(--warning-text)]">
+              {movedWords(modifyingNow, priceDecimals(modifyingNow.exchange))}
+            </output>
+          )}
           {/* SUDARSHAN v0.25.0: a change of this order held: said here, and the button waits. */}
           {wideChangeHeld && (
             <output className="block text-sm font-semibold text-warning">{wideChangeHeld}</output>

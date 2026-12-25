@@ -542,7 +542,8 @@ describe('chart setup saves follow configuration changes only', () => {
     drawings?: Record<string, Record<string, Record<string, unknown>>>
     delete_contexts?: string[]
   }
-  const server = { bodies: [] as Body[], devicesReading: false, revision: 0 }
+  // SUDARSHAN M4.18: a device can sign in here, or nothing is saved (sudarshan/charts/deviceSync.ts).
+  const server = { bodies: [] as Body[], devicesReading: false, revision: 0, signIn: true }
   const doc = (price: number) =>
     JSON.stringify({
       version: 2,
@@ -590,6 +591,7 @@ describe('chart setup saves follow configuration changes only', () => {
               saved_at: null,
               writer_id: null,
               devices_reading: server.devicesReading,
+              device_sign_in: server.signIn,
               pruned_contexts: {},
             },
           })
@@ -651,6 +653,7 @@ describe('chart setup saves follow configuration changes only', () => {
     server.bodies = []
     server.devicesReading = false
     server.revision = 0
+    server.signIn = true
     serve()
     localStorage.setItem('oa-trading-layout', 'grid4')
     fake.panes = {
@@ -688,6 +691,22 @@ describe('chart setup saves follow configuration changes only', () => {
     expect(body.workspace?.panes[0].chart).not.toHaveProperty('viewport')
     expect(body.drawings).toBeUndefined()
     // Named-workspace autosave heard it too.
+    expect(fake.changed).toHaveBeenCalled()
+  })
+
+  it('sends nothing while device sign-in is off on the server (SUDARSHAN M4.18)', async () => {
+    server.signIn = false
+    render(<Trading />)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Replay p0' })).toBeVisible())
+    await later(500)
+    press()
+    signal('p0', { kind: 'stored', key: 'indicators' })
+    signal('p1', { kind: 'stored', key: 'draw:NSE:TCS' })
+    await later()
+    await later()
+    expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).toContain('/chart-sync/api/summary')
+    expect(server.bodies).toEqual([])
+    // The page itself heard the change, as ever.
     expect(fake.changed).toHaveBeenCalled()
   })
 

@@ -37,6 +37,7 @@ import { HoldingCards } from '@/sudarshan/books/cards/HoldingCards'
 import { useBookFeed } from '@/sudarshan/books/feed'
 import { PnlFigure, TickPrice } from '@/sudarshan/books/LiveFigures'
 // SUDARSHAN v0.25.0: Buy more's and Sell's toast in a trader's words.
+import { orderToastId } from '@/sudarshan/books/liveToast'
 import { placedToast } from '@/sudarshan/books/sandboxToast'
 import { holdingsMayChange, useBookSync, useLatestRead } from '@/sudarshan/books/useBookSync'
 // SUDARSHAN M4.15: on a phone, a symbol opens the phone chart (src/sudarshan/chart).
@@ -274,9 +275,10 @@ export default function Holdings() {
         // placed: sell 10 SBIN at market", as the ticket sent it. In Analyze mode the sandbox's
         // own toast says the same, so this one would say it twice.
         if (!sandbox) {
-          const said = placedToast(order)
-          if (said) showToast.success(said.text, 'orders')
-          else showToast.success('Order placed', 'orders', { description: `Order ID ${orderId}` })
+          // v0.26.0: under the order's id, so the server's own word on it (hooks/useSocket.ts) is
+          // the same toast and not a second one; no order id is shown.
+          const said = placedToast(order)?.text ?? 'Order placed. See it in Orders.'
+          showToast.success(said, 'orders', { id: orderToastId(orderId) })
         }
         setOrderIntent(null)
         fetchHoldings(true)

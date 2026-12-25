@@ -24,7 +24,10 @@ export interface EngineLine {
 }
 
 export type ScreenStatus = 'active' | 'paused' | 'stopped'
-export type TimeFrame = 1 | 3 | 5 | 15 | 30 | 60 | 'D' | 'W'
+export type MinuteFrame = 1 | 2 | 3 | 5 | 10 | 15 | 20 | 30 | 60 | 120 | 240
+export type TimeFrame = MinuteFrame | 'D' | 'W'
+/** The runs that come once a day (SUDARSHAN M9.14), besides every candle close. */
+export type OnceADay = 'market_open' | 'market_close' | 'after_close'
 
 // ---- the screen, as the owner writes it (design 3.2) -------------------------------------------
 export type Offset = 0 | { ago: number } | 'first_today' | 'last_prev_day'
@@ -34,18 +37,38 @@ export type Operand =
   | { field: string; tf?: TimeFrame; at?: Offset }
   | { ind: string; p?: Record<string, number | string>; out?: string; tf?: TimeFrame; at?: Offset }
   | {
-      oi: 'buildup' | 'oi_change_pct'
-      window: { kind: 'day' } | { kind: 'candles'; n: number }
+      oi: OiFigure
+      /** 'day' is since yesterday's close. */
+      window: { kind: 'day' } | TodayWindow | { kind: 'candles'; n: number }
       tf?: TimeFrame
     }
-  | { opt: string; underlying?: string; tf?: TimeFrame }
+  // SUDARSHAN M9.9: one figure at the check, with nothing to measure it from.
+  | { oi: OiNowFigure }
+  | {
+      opt: string
+      underlying?: string
+      tf?: TimeFrame
+      side?: OptionSide
+      /** Strikes each side of the ATM that a figure near the money adds up, and over what. */
+      strikes?: number
+      window?: TodayWindow
+    }
   // SUDARSHAN M9.13 (GA8.3): trading days to a share's next ex-date (of one kind, or any) or to
   // a contract's expiry; 0 is the day itself.
   | { event: 'ex_days'; kind?: EventKind }
   | { event: 'expiry_days' }
+  // SUDARSHAN M9.9: a share of the F&O stocks in percent, the same for every row.
+  | { breadth: BreadthFigure }
   | { math: 'add' | 'sub' | 'mul' | 'div'; args: [Operand, Operand] }
 
 export type EventKind = 'any' | 'dividend' | 'bonus' | 'split' | 'rights'
+export type BreadthFigure = 'above_vwap' | 'above_close' | 'long_buildup' | 'short_buildup'
+/** The call or the put of a figure that is one side's (M9.10). */
+export type OptionSide = 'CE' | 'PE'
+export type OiFigure = 'buildup' | 'oi_change_pct' | 'oi_change'
+export type OiNowFigure = 'rollover' | 'oi_pctile'
+/** A stretch of today an open interest change is measured over (M9.9). */
+export type TodayWindow = { kind: 'open' } | { kind: 'minutes'; n: 15 | 30 | 60 }
 
 export interface Clause {
   id: string
@@ -75,7 +98,7 @@ export interface ScreenSpec {
   schema: 1
   name: string
   universe: Universe
-  run: { on: 'close'; tf: 1 | 3 | 5 | 15 | 30 | 60 } | { on: 'after_close' }
+  run: { on: 'close'; tf: MinuteFrame } | { on: OnceADay }
   where: Group
   rank?: { by: Operand; order: 'asc' | 'desc' } | null
   target?: {
@@ -279,7 +302,8 @@ export interface Today {
 
 // ---- the dashboard (M9.16): a widget is addressed by its screen and its kind, never by an id ----
 export type WidgetKind = 'table' | 'count'
-export type CheckMode = 'intraday' | 'forming_day' | 'after_close'
+/** `after_close`, `market_open` and `market_close` check once a day. */
+export type CheckMode = 'intraday' | 'forming_day' | OnceADay
 
 export interface WidgetSort {
   by: 'change_pct' | 'ltp' | 'entered' | 'value'
@@ -430,10 +454,19 @@ export interface WidgetAdded extends DashboardWritten {
 }
 
 // ---- after entry: how a screen's entries moved (M9.20, `returns`) -------------------------------
-/** The horizons: after 1, 3, 5 and 10 of the screen's candles, and the day's close. */
-export type HorizonKey = '1' | '3' | '5' | '10' | 'close'
-/** Why a horizon of an entry was not measured (forward.py REASONS). */
-export type MissedReason = 'late' | 'after_close' | 'paused' | 'no_price' | 'no_bars' | 'next_day'
+/** The horizons: after 1, 3, 5 and 10 of the screen's candles, and the day's close; and, while
+ * past days are switched on, after 1, 2, 3 and 5 sessions (M9.20 D4). */
+export type HorizonKey = '1' | '3' | '5' | '10' | 'close' | 's1' | 's2' | 's3' | 's5'
+/** Why a horizon of an entry was not measured (forward.py REASONS and SESSION_REASONS). */
+export type MissedReason =
+  | 'late'
+  | 'after_close'
+  | 'paused'
+  | 'no_price'
+  | 'no_bars'
+  | 'next_day'
+  | 'split'
+  | 'no_days'
 /** The periods the owner may pick, in sessions. */
 export type ReturnsPeriod = 10 | 30 | 100
 
@@ -441,6 +474,8 @@ export interface ReturnsHorizon {
   key: HorizonKey
   /** The horizon in minutes of the screen's candles; null for the close and a day screen. */
   minutes: number | null
+  /** The horizon in sessions after the entry's own; absent for the day's horizons. */
+  sessions?: number
   /** Entries measured at this horizon; the figures below are null under 10 (S2). */
   n: number
   rose: number
@@ -451,11 +486,14 @@ export interface ReturnsHorizon {
   median: string | null
   p25: string | null
   p75: string | null
-  missed: Record<MissedReason, number>
-  /** Today's entries whose candle for this horizon has not closed yet. */
+  missed: Partial<Record<MissedReason, number>>
+  /** Entries whose candle, or whose session, for this horizon has not closed yet. */
   pending: number
   /** What the sample allows, in the server's words, or null when it allows the figures plainly. */
   note: string | null
+  /** NIFTY 50 over the same spans: how many entries it is known for, its average move (null under
+   * 10) and how many of them did better. Absent when its level is known for none. */
+  index?: { n: number; average: string | null; ahead: number }
 }
 
 export interface ReturnsRow {
@@ -467,7 +505,9 @@ export interface ReturnsRow {
   exchange: string
   /** The price at the check: paise from the service, rupees once api.ts has read it. */
   price: number | null
-  moves: Record<HorizonKey, string | null>
+  moves: Partial<Record<HorizonKey, string | null>>
+  /** NIFTY 50's move over the same span, where its level is known. */
+  index?: Partial<Record<HorizonKey, string>>
   pending: HorizonKey[]
 }
 
@@ -487,7 +527,30 @@ export interface Returns {
   earlier: number
   horizons: ReturnsHorizon[]
   rows: ReturnsRow[]
-  words: { title: string; sample: string; caution: string; line: string }
+  words: { title: string; sample: string; caution: string; line: string; sessions?: string }
+}
+
+// ---- the F&O breadth (M9.9, `breadth`) ----------------------------------------------------------
+/** One figure: how many of how many, or why it could not be counted. */
+export interface BreadthCount {
+  what: BreadthFigure
+  label: string
+  n?: number
+  /** Of those that could be judged, of the F&O stocks looked at. */
+  of?: number
+  total?: number
+  /** `n` of `of` in percent, two places. */
+  pct?: string
+  why?: string
+}
+
+/** The op's answer and the push, one shape: what the page's line shows and a card can draw. */
+export interface Breadth {
+  /** The minute's close it was read at (epoch ms); null when there is nothing to show. */
+  at: number | null
+  /** The service's sentence; null while no Active screen follows the F&O stocks. */
+  line: string | null
+  figures: BreadthCount[]
 }
 
 // ---- pushes (design 4.5) ------------------------------------------------------------------------
@@ -534,7 +597,7 @@ export const WORDS = {
 export type IndOperand = Extract<Operand, { ind: string }>
 export type OptOperand = Extract<Operand, { opt: string }>
 export type EventOperand = Extract<Operand, { event: string }>
-export type OiOperand = Extract<Operand, { oi: 'buildup' | 'oi_change_pct' }>
+export type OiOperand = Extract<Operand, { oi: OiFigure }>
 export type FieldOperand = Extract<Operand, { field: string }>
 
 // ---- the day's closing record (M9.25, `day_record`) -----------------------------------------------

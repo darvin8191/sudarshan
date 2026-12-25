@@ -12,6 +12,9 @@ page says how many were left and marks only the orders a cancel was sent for.
 - ``on``: it sends a cancel, one per order as before, for every order the order book shows as
   open, by the mapping's own statuses (one list, never a copy). Each cancel Upstox refuses is
   named in the answer with Upstox's own words, without its error code (``refusals``).
+  Since v0.26.0 an order listed twice gets one cancel, one that any row shows ended gets none,
+  and the cancels share 30 seconds (order_api ``CANCEL_ALL_FOR_S``): each waits a few seconds for
+  its answer, never 120, and the orders it had no time for are named as still open (``note``).
 
 Sending is behind the switch because it sends cancels that were not sent before
 (.claude/rules/sudarshan.md, "Feature flags"). It is read on every call; any other value reads as

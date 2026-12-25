@@ -15,7 +15,10 @@ above to at-or-below, "crosses" on either; a move away from "at" does not fire, 
 only seeds the side. A level check ("is at or above") fires on every value that meets it, the first
 included, as its frequency allows. "Reaches" (a volume spike) is a crossing upward whose first
 value counts as coming from below: it fires when the value is first at or above its edge, and
-again only after it has been below.
+again only after it has been below; downward, its first value counts as coming from above. An
+observation may carry the side of the value before it (``Obs.before``, an indicator's from the
+closed candles behind it): it stands in for a side the alert does not have yet, so its first value
+can already be a crossing.
 
 Frequency: once (then Stopped); once per candle (judged by the observation's candle); at candle
 close (the candle's last value, judged once a later trade shows the candle has ended, or by the
@@ -79,6 +82,9 @@ class Forming(NamedTuple):
     #: When the timer judges it, if not at its end plus CLOSE_CHECK_MS: the last candle of a
     #: stock that closes by auction waits for the auction's price (clock.auction).
     due: int | None = None
+    #: ``Obs.before`` and ``Obs.figure`` of that last value.
+    before: int | None = None
+    figure: tuple | None = None
 
 
 class State(NamedTuple):
@@ -122,6 +128,10 @@ class Obs(NamedTuple):
     end: int = 0
     #: At candle close: when the timer judges this candle, if not at its end plus the grace.
     due: int | None = None
+    #: The side the value before stood on, for an alert with none of its own yet.
+    before: int | None = None
+    #: What the fire's words need of this value (``Fire.figure``).
+    figure: tuple | None = None
 
 
 class Fire(NamedTuple):
@@ -166,7 +176,8 @@ class Fire(NamedTuple):
     blind: str | None = None
     #: An open interest alert (figures.py): where its base came from ("close" or "first"), when
     #: that figure was seen, and the previous close in paise for a build-up (else None). Its
-    #: ``base`` is the base open interest and ``price`` the last price.
+    #: ``base`` is the base open interest and ``price`` the last price. An indicator's
+    #: (kinds/indicator.py): the closing price, what crossed and the line it crossed.
     figure: tuple | None = None
 
 
@@ -209,7 +220,7 @@ def step(
     expires, ends = alert.expires_at, alert.ends_at
     if (expires is not None and obs.at >= expires) or (ends is not None and obs.at >= ends):
         return _stop(alert, state, now, stop_reason(alert, obs.at), pauses, obs.session)
-    if alert.frequency == AT_CLOSE:
+    if alert.at_close:
         return _at_close(alert, state, obs, now, previous, pauses)
     opening = False
     if obs.session != state.session:
@@ -295,8 +306,10 @@ def judge(
     direction = alert.cond.direction
     before = state.side
     mode = alert.cond.mode
+    if before is None:
+        before = obs.before
     if mode == REACH and before is None:
-        before = -1  # the first value counts as coming from below
+        before = -direction  # the first value counts as coming from below (upward)
     if mode == CROSS or mode == REACH:
         side = -1 if value < up else (1 if value > down else 0)
         event = 0
@@ -371,9 +384,10 @@ def close(alert: Alert, state: State, now: int, pauses: tuple[Pause, ...] = ()) 
     if pauses and paused_during(pauses, f.start, f.end):
         return Outcome(alert.id, state, note=Reason(NOT_CHECKED, f.start))
     out = judge(alert, state, Obs(f.value, f.end, state.session, f.up, f.down, f.candle,
-                f.start, f.end), now, pauses)  # fmt: skip
+                f.start, f.end, before=f.before), now, pauses)  # fmt: skip
     if out.fire is not None:
-        out = out._replace(fire=out.fire._replace(trade_time=f.at, span=(f.start, f.end)))
+        out = out._replace(fire=out.fire._replace(trade_time=f.at, span=(f.start, f.end),
+                                                  figure=f.figure))  # fmt: skip
     return out
 
 
@@ -395,7 +409,7 @@ def _at_close(alert, state, obs, now, previous, pauses) -> Outcome:
         state = new_session(state, obs.session, carries(alert, state, previous))
     s = state
     forming = Forming(obs.candle, obs.start, obs.end, obs.value, obs.at, obs.up, obs.down,
-                      due=obs.due)  # fmt: skip
+                      due=obs.due, before=obs.before, figure=obs.figure)  # fmt: skip
     state = State(s.session, s.side, s.ref, s.seen_at, s.last_fired_at, s.last_fired_candle,
                   s.fires, s.fires_session, s.quota_base, forming, s.derived)  # fmt: skip
     if done is None:

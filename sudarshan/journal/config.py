@@ -215,6 +215,7 @@ class Settings:
     #: None: not known here (a test, a laptop); the records pack then says the file is not kept.
     alerts_dir: Path | None = None
     watch_dir: Path | None = None
+    log_dir: Path | None = None  # OpenAlgo's, where the assistant's calls are kept (M17.9 U8)
     holidays_file: Path = Path(HOLIDAYS_FILE)
     extra_days_file: Path = Path(EXTRA_TRADING_DAYS_FILE)
 
@@ -265,6 +266,7 @@ class Settings:
             risk_db=_app_path(get("SUDARSHAN_RISK_DB") or RISK_DB, app_dir),
             alerts_dir=Path(get("SUDARSHAN_JOURNAL_ALERTS_DIR") or ALERTS_DIR),
             watch_dir=Path(get("SUDARSHAN_JOURNAL_WATCH_DIR") or WATCH_DIR),
+            log_dir=_app_path(get("LOG_DIR") or "log", app_dir),
             holidays_file=Path(get("SUDARSHAN_NSE_HOLIDAYS_FILE") or HOLIDAYS_FILE),
             extra_days_file=Path(get("SUDARSHAN_NSE_EXTRA_DAYS_FILE") or EXTRA_TRADING_DAYS_FILE),
         )

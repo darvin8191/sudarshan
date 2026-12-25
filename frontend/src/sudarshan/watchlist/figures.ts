@@ -229,7 +229,9 @@ export function cellsOf(
   exchange: string,
   snapshot: Snapshot | undefined,
   line: SymbolData | undefined,
-  daily?: RowDaily
+  daily?: RowDaily,
+  /** v0.26.0: the previous close the row's change is measured from, so the two agree. */
+  prevClose?: number | null
 ): FigureCell[] {
   const kind = kindOf(symbol, exchange)
   const row = keyOf(symbol, exchange)
@@ -240,7 +242,8 @@ export function cellsOf(
       return { id, row, state: 'none', text: null, speech: `No ${noun} for ${ARTICLE[kind]}` }
     if (id === 'oichg' || id === 'yhigh' || id === 'ylow')
       return { id, row, ...dailyCell(id, exchange, daily, snapshot, line) }
-    const value = figureNumber(id, snapshot, line)
+    const value =
+      id === 'prev' && prevClose !== undefined ? prevClose : figureNumber(id, snapshot, line)
     if (value === null)
       return { id, row, state: 'wait', text: null, speech: `${name} not received yet` }
     const text =

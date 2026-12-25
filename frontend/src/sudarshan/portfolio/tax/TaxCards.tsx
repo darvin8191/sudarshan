@@ -1,7 +1,7 @@
 // SUDARSHAN P7 F1 (M7.27): the per-head cards of the tax working paper (design p7 9.1). Every
 // figure and every sentence is the pack's own (sudarshan/tax); the only sum made here is the big
 // figure of a card from the two taxable amounts the pack gives beside it.
-import { List } from 'lucide-react'
+import { Info, List } from 'lucide-react'
 import type { BusinessBlock, BusinessIncome, CapitalGains, TaxCarry } from '../types'
 import { fyLabel, rateText, rs } from './format'
 import { Card, Line, OUTLINE, Result, RULE, Sentences } from './parts'
@@ -32,7 +32,20 @@ export function Carried({ rows }: { rows: readonly TaxCarry[] }) {
   )
 }
 
-export function CapitalGainsCard({ cg, onSchedule }: { cg: CapitalGains; onSchedule: () => void }) {
+/** How many ETFs are in the gains by the owner's tag alone (v0.26.0), for the CA to confirm. */
+export function etfsWords(count: number): string {
+  return `${count} ${count === 1 ? 'holding is' : 'holdings are'} counted as ${count === 1 ? 'an equity ETF' : 'equity ETFs'} by your own tag. Your CA should confirm ${count === 1 ? 'it' : 'each'}.`
+}
+
+export function CapitalGainsCard({
+  cg,
+  etfs = 0,
+  onSchedule,
+}: {
+  cg: CapitalGains
+  etfs?: number
+  onSchedule: () => void
+}) {
   const tax = cg.indicative_tax
   const left = cg.needs_fmv.length + cg.unknown_cost.length
   return (
@@ -78,6 +91,12 @@ export function CapitalGainsCard({ cg, onSchedule }: { cg: CapitalGains; onSched
         ))}
       </div>
       <Carried rows={cg.carried} />
+      {etfs > 0 && (
+        <p className="flex gap-1.5 text-sm font-semibold text-[color:var(--warning-text)]">
+          <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          {etfsWords(etfs)}
+        </p>
+      )}
       {left > 0 && (
         <p className="text-sm text-[color:var(--text-secondary)]">
           {left} {left === 1 ? 'sale is' : 'sales are'} listed and in no total. Open the sales to

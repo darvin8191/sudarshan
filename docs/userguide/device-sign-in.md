@@ -214,7 +214,7 @@ Diagnostics.
 | Switch | New install and after an upgrade | Effect |
 |---|---|---|
 | **Device sign-in** | Off | On lets the apps sign in with a code. Off stops new sign-ins, makes the API and the live feed refuse device tokens, and closes every device's live feed at once. No device is signed out: devices already signed in work again when you turn it back on, if they have not lapsed |
-| **Allow devices to trade** | On | Each device still needs **Trading** ticked when you approve it. Off allows read-only devices only: Trading is not offered on the approval page, and no device can place orders |
+| **Allow devices to trade** | Off (SUDARSHAN; OpenAlgo ships it on) | Turn it on only for a device that should place orders. Each device still needs **Trading** ticked when you approve it. Off allows read-only devices only: Trading is not offered on the approval page, and no device can place orders |
 
 While device sign-in is off, **Connected devices** still lists your devices,
 and **Sign out** and **Sign out all devices** still work. A device can also

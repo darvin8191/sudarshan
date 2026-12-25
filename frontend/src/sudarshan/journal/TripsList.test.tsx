@@ -198,6 +198,33 @@ describe('TripsList', () => {
     expect(within(expired).queryByText(/Profit|Loss/)).toBeNull()
   })
 
+  it('lists a contract held to expiry among the closed trades once its result is known, and says so', async () => {
+    serve(
+      [],
+      [
+        closedTrip({
+          id: 3,
+          symbol: 'NIFTY18NOV2625000CE',
+          exchange: 'NFO',
+          net_paise: 81250,
+          close_day: 20261118,
+          status: 'expired',
+          expired_day: 20261118,
+          settle_estimated: true,
+        }),
+        closedTrip({ id: 4, net_paise: 5000, close_day: 20261118, status: 'unmatched' }),
+        closedTrip({ id: 5, net_paise: 6000, close_day: 20261118 }),
+      ]
+    )
+    show()
+    const ended = await screen.findAllByTestId('trip-ended')
+    expect(ended.map((n) => n.textContent).sort()).toEqual([
+      'Held to expiry, value estimated',
+      'Opening price from you',
+    ])
+    expect(screen.queryByTestId('aside-fold')).toBeNull()
+  })
+
   const expiredTrips = (count: number) =>
     Array.from({ length: count }, (_, i) =>
       trip({

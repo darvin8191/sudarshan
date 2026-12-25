@@ -359,6 +359,16 @@ function PhoneBack() {
   )
 }
 
+/** A laptop browser's Forward (v0.26.0, F3); the installed phone app has none. */
+function BrowserForward() {
+  const navigate = useNavigate()
+  return (
+    <button type="button" className="h-12" onClick={() => navigate(1)}>
+      Browser forward
+    </button>
+  )
+}
+
 function renderAt(path: InitialEntry, before: InitialEntry[] = []) {
   return render(
     <QueryClientProvider client={createQueryClient()}>
@@ -370,6 +380,7 @@ function renderAt(path: InitialEntry, before: InitialEntry[] = []) {
         </Routes>
         <Where />
         <PhoneBack />
+        <BrowserForward />
       </MemoryRouter>
     </QueryClientProvider>
   )
@@ -562,27 +573,29 @@ describe('the phone chart page at 390 px', () => {
     expect(change.querySelector('[data-direction="down"]')).not.toBeNull()
   })
 
-  it.each<[string, FeedLine, RegExp]>([
-    ['Real-time', { kind: 'live' }, /^Real-time$/],
+  // Each line is made as its test runs: made as the file loads, a slow machine had it 12 s old by
+  // then, and "updated 3s ago" had two digits (v0.26.0).
+  it.each<[string, () => FeedLine, RegExp]>([
+    ['Real-time', () => ({ kind: 'live' }), /^Real-time$/],
     [
       'Delayed',
-      { kind: 'polling', at: Date.now() - 3000, stale: false },
+      () => ({ kind: 'polling', at: Date.now() - 3000, stale: false }),
       /^Delayed · updated \ds ago$/,
     ],
     [
       'Stale',
-      { kind: 'delayed', at: Date.now() - 40_000, stale: true },
+      () => ({ kind: 'delayed', at: Date.now() - 40_000, stale: true }),
       /^Stale · updated \d+s ago$/,
     ],
     [
       'Reconnecting',
-      { kind: 'connecting', at: Date.now() - 5000, stale: false, again: true },
+      () => ({ kind: 'connecting', at: Date.now() - 5000, stale: false, again: true }),
       /^Reconnecting · updated \ds ago$/,
     ],
-    ['Market closed', { kind: 'closed' }, /^Market closed$/],
+    ['Market closed', () => ({ kind: 'closed' }), /^Market closed$/],
   ])('says %s with a word and a mark, never colour alone', async (_name, line, words) => {
     await opened()
-    emit((cb) => cb.onStatus(status(line)))
+    emit((cb) => cb.onStatus(status(line())))
     const chip = document.querySelector('[data-feed]')
     expect(chip?.textContent).toMatch(words)
     expect(chip?.querySelector('svg, [aria-hidden="true"]')).not.toBeNull()
@@ -2193,6 +2206,30 @@ describe('the lines of the charted instrument (C5)', () => {
       status: 'success',
       data: fakes.positions as never,
     }))
+  })
+
+  // v0.26.0 (F3): the entry holds the product and the words of its own tap, however old.
+  it('does not bring a closed ticket back with Forward: a new tap decides on what is held now', async () => {
+    fakes.positions = []
+    await opened('/chart/NSE/SBIN', ['/dashboard'])
+    const sell = await screen.findByRole('button', { name: 'SELL' })
+    await waitFor(() => expect(sell).toBeEnabled())
+    await userEvent.click(sell)
+    expect(screen.getByRole('dialog', { name: 'Order ticket' })).toHaveTextContent('SELL SBIN')
+    fireEvent.click(screen.getByText('Phone back'))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    fireEvent.click(screen.getByText('Browser forward'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    fireEvent.click(screen.getByText('Browser forward'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    // Still on the chart, one Back from where it was opened, and Sell opens a ticket as before.
+    expect(screen.getByRole('status', { name: 'Location' })).toHaveTextContent('/chart/NSE/SBIN')
+    await userEvent.click(screen.getByRole('button', { name: 'SELL' }))
+    expect(screen.getByRole('dialog', { name: 'Order ticket' })).toHaveTextContent('SELL SBIN')
+    fireEvent.click(screen.getByText('Phone back'))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    fireEvent.click(screen.getByText('Phone back'))
+    expect(screen.getByRole('status', { name: 'Location' })).toHaveTextContent('/dashboard')
   })
 
   it('opens an instrument not held exactly as before, with no word of holdings', async () => {

@@ -3,16 +3,18 @@
  * [15 min] [EMA 50]` (design 5.2). Plain functions, so a test can call them.
  */
 import {
+  BREADTH_BY_ID,
   EVENT_BY_ID,
   EVENT_KINDS,
   FIELD_BY_ID,
   GROUP_TITLES,
   INDICATOR_BY_ID,
   type IndicatorInfo,
+  OI_NOW_BY_ID,
   OPERATOR_BY_ID,
   OPTION_BY_ID,
 } from './catalog'
-import type { Clause, Offset, Operand, TimeFrame } from './types'
+import type { Clause, Offset, OiOperand, Operand, TimeFrame } from './types'
 
 export function tfWords(tf: TimeFrame | undefined): string {
   if (tf === undefined) return ''
@@ -60,6 +62,23 @@ export interface Chips {
   at: string | null
 }
 
+const OI_WORDS: Record<OiOperand['oi'], string> = {
+  buildup: 'OI build-up',
+  oi_change_pct: 'OI change %',
+  oi_change: 'OI change',
+}
+
+/** What an open interest change is measured from (M9.9). */
+export function windowWords(window: OiOperand['window']): string {
+  if (window.kind === 'day') return "since yesterday's close"
+  if (window.kind === 'open') return 'since the open'
+  return window.kind === 'minutes' ? `last ${window.n} min` : `${window.n} candles`
+}
+
+/** How many strikes around the ATM a figure adds up; nothing for the ATM strike alone. */
+const nearWords = (each: number): string | null =>
+  each > 0 ? `${each} ${each === 1 ? 'strike' : 'strikes'} each side` : null
+
 const BUILDUP = {
   long_buildup: 'Long build-up',
   short_buildup: 'Short build-up',
@@ -90,19 +109,37 @@ export function operandChips(operand: Operand | undefined): Chips {
     }
   }
   if ('oi' in operand) {
-    const what = operand.oi === 'buildup' ? 'OI build-up' : 'OI change %'
-    const window = operand.window.kind === 'day' ? 'today' : `${operand.window.n} candles`
+    if (!('window' in operand))
+      return { tf: null, text: OI_NOW_BY_ID.get(operand.oi)?.label ?? operand.oi, at: null }
     return {
-      tf: operand.window.kind === 'day' ? null : tfWords(operand.tf),
-      text: `${what} (${window})`,
+      tf: operand.window.kind === 'candles' ? tfWords(operand.tf) : null,
+      text: `${OI_WORDS[operand.oi]} (${windowWords(operand.window)})`,
       at: null,
     }
   }
   if ('opt' in operand) {
     const info = OPTION_BY_ID.get(operand.opt)
     const base = info?.label ?? operand.opt
-    const of = operand.underlying && operand.underlying !== 'self' ? ` (${operand.underlying})` : ''
-    return { tf: info?.timed ? tfWords(operand.tf) : null, text: `${base}${of}`, at: null }
+    // M9.10: 'ATM delta (NIFTY call)', 'ATM delta (put)' of the row's own underlying; M9.9:
+    // 'ATM OI change (NIFTY call, 2 strikes each side, last 30 min)'.
+    const whose = [
+      operand.underlying && operand.underlying !== 'self' ? operand.underlying : null,
+      info?.side ? (operand.side === 'PE' ? 'put' : 'call') : null,
+    ]
+      .filter(Boolean)
+      .join(' ')
+    const of = [
+      whose,
+      info?.near ? nearWords(operand.strikes ?? 0) : null,
+      info?.near ? windowWords(operand.window ?? { kind: 'open' }) : null,
+    ]
+      .filter(Boolean)
+      .join(', ')
+    return {
+      tf: info?.timed ? tfWords(operand.tf) : null,
+      text: of ? `${base} (${of})` : base,
+      at: null,
+    }
   }
   if ('event' in operand) {
     // M9.13: 'Days to ex-date (Dividend)', 'Days to ex-date', 'Days to expiry'.
@@ -112,6 +149,13 @@ export function operandChips(operand: Operand | undefined): Chips {
       ? ` (${EVENT_KINDS.find((k) => k.id === operand.kind)?.label ?? operand.kind})`
       : ''
     return { tf: null, text: `${base}${of}`, at: null }
+  }
+  if ('breadth' in operand) {
+    return {
+      tf: null,
+      text: `% of ${BREADTH_BY_ID.get(operand.breadth)?.label ?? 'F&O stocks'}`,
+      at: null,
+    }
   }
   const sign = { add: '+', sub: '-', mul: '×', div: '÷' }[operand.math]
   const [a, b] = operand.args.map((arg) => inline(arg))

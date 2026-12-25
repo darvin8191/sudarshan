@@ -93,6 +93,15 @@ SEND_CHECK_EVERY_S = 0.2
 SEND_DEADLINE: contextvars.ContextVar = contextvars.ContextVar("upstox_send_deadline", default=None)
 
 
+# SUDARSHAN M5.13 (v0.26.0): how long a read may take, set by a caller that must not wait (the risk
+# gate, an exit's look at the order list, Cancel all, the kill switch; order_api.py reads it as
+# ``_READ_LIMIT``). Its turn at the standard pacer counts too: with the half hour's allowance used
+# up that turn can be half an hour away, and an exit waited for it. Such a read is refused at once
+# (BrokerBusyError, as under gthread), which its callers take as a list that did not come. Unset
+# for every other read, which waits its turn as before.
+READ_LIMIT: contextvars.ContextVar = contextvars.ContextVar("upstox_read_limit", default=None)
+
+
 class SendWithdrawn(Exception):
     """A send the risk gate let through that is not sent after all; nothing went to Upstox."""
 
@@ -276,6 +285,10 @@ class SlidingWindowLimiter:
         than blocking the single worker. The sleep is outside the lock.
         """
         slot, sleep_time = self._book()
+        within = READ_LIMIT.get() if self.kind == "data" else None
+        if within and sleep_time > within:  # SUDARSHAN M5.13: too late for who is waiting
+            self.release(slot)
+            raise busy_error(sleep_time, self.kind)
         due = SEND_DEADLINE.get() if self.kind == "order" else None
         if due is not None and time.monotonic() + sleep_time > due[0]:
             self.release(slot)  # SUDARSHAN M6.9: its turn comes after the time it may be sent

@@ -26,6 +26,10 @@ the session and no pause is marked; the auction print is judged as recorded. Nor
 portfolio's ex-dates (M9.13): days to an ex-date are "Not checked" in a replay, and a difference
 on a run of a screen that counts them is listed as explained. Days to an expiry come from the
 contract's own symbol and the calendar, as in the service, and are judged.
+
+With ``--from-db`` the days before the recorded one are read from the same file while past days
+are switched on (M9.1 D4, history/replay.py), so a day or week condition is judged as the service
+judged it.
 """
 
 from __future__ import annotations
@@ -52,15 +56,40 @@ from sudarshan.autologin.schedule import (
 )
 
 from . import alerting as al
-from . import candles, chains, events, scheduler, spec, words
+from . import (
+    breadth,
+    candles,
+    chains,
+    events,
+    moments,
+    options,
+    rollover,
+    scheduler,
+    spec,
+    unusual,
+    words,
+)
 from . import membership as mem
 from . import ops as _ops  # noqa: F401  (first: screen_ops and dashboard_ops import each other)
 from .bars import Bars
 from .engine import Context, Subject, timeframes
+from .history import live as past_live  # M9.1 D4: the days before the replayed one
+from .history.replay import book_from
 from .runs import Judged, Member, evaluate
 from .screen_ops import sched_screen
 from .store import OWNER, open_read_only
-from .types import DAY, HIT, MINUTE_TFS, NOT_CHECKED, Plan, RunKey, Series
+from .types import (
+    DAY,
+    HIT,
+    MINUTE_TFS,
+    NO_OPTIONS,
+    NOT_CHECKED,
+    WEEK,
+    Plan,
+    RunKey,
+    Series,
+    Why,
+)
 from .universe import Listing
 
 CLEAN, DIFFERENT, CANNOT = 0, 1, 2
@@ -97,9 +126,19 @@ class ReplaySource:
     #: yesterday's open interest by key, the stored days of each underlying's monthly ATM IV and
     #: of India VIX before the replayed day (oldest first), and the session before's nearest IV.
     prev_oi: Mapping[str, int] = field(default_factory=dict)
+    #: Each underlying's nearest future's closing open interest on the days before.
+    oi_history: Mapping[str, Sequence[int]] = field(default_factory=dict)
     iv_history: Mapping[str, Sequence[float]] = field(default_factory=dict)
     vix_history: Sequence[float] = ()
     iv_before: Mapping[str, float] = field(default_factory=dict)
+    #: The F&O breadth last worked out, with the moment it was asked for.
+    counted: tuple[int, breadth.Breadth] | None = None
+    #: Each option window's unusual activity last worked out, with the moment it was asked for.
+    busy: tuple[int, dict[str, Mapping[str, Any]]] | None = None
+    #: Each underlying's two futures a rollover line reads; None until one asks.
+    months_of: rollover.Months | None = None
+    #: The days before the replayed one (``--from-db``); None: past days were switched off.
+    past: Any = None
 
     def members(self, universe: Mapping[str, Any]) -> Sequence[Member]:
         return self.members_by_universe.get(_uni_key(universe), [])
@@ -127,7 +166,14 @@ class ReplaySource:
         if windows:
             chains.mark_minute(self.iv_marks, now, windows, self.index_keys(), self.last)
 
-    def subject(self, member: Member, plan: Plan, boundary: int) -> Subject | None:
+    def _join(self, key: str, boundary: int, cp: int | None):
+        """M9.1 D4: the day and week candles with the days before in front, or why not."""
+        day = candles.read(self.bars, key, DAY, self.market, boundary)
+        return past_live.join(
+            self.past, key, day, self.market, self.trading_days, boundary, cp, None
+        )
+
+    def subject(self, member: Member, plan: Plan, boundary: int) -> Subject | Why | None:
         frame = self.last.get(member.key)
         if frame is None and not self.bars.bars(member.key):
             return None
@@ -138,16 +184,72 @@ class ReplaySource:
             else:
                 series[tf] = Series.of(tf, [])
         own = self.market.sessions.get(member.segment)
+        row = None
+        if "greeks" in plan.uses:  # an option strike's own Greeks, as the live source reads them
+            closed = chains.closes_of(self.market.sessions)["fo_close"]
+            at = self.market.feed.heard_at or boundary
+            row = chains.row_greeks(member.symbol, frame, at, closed)
+        if "rollover" in plan.uses:
+            row = {**(row or {}), "rollover": self._rollover(member, boundary)}
+        if "unusual" in plan.uses:
+            row = {**(row or {}), "unusual": self._unusual(member, boundary)}
+        if "oi_pctile" in plan.uses:
+            row = {**(row or {}), "oi_pctile": self._oi_rank(member, frame, boundary)}
+        cp, year = paise(frame.get("cp")) if frame else None, None
+        if self.past is not None and past_live.reads_past(plan):  # M9.1 D4
+            joined = self._join(member.key, boundary, cp)
+            if isinstance(joined, Why):
+                return joined
+            series |= {DAY: joined.days, WEEK: joined.weeks}
+            year = None if isinstance(joined.year, Why) else joined.year
         return Subject(
             member.symbol,
             series,
-            cp=paise(frame.get("cp")) if frame else None,
+            cp=cp,
+            year=year,
             auction_end=own.end if (member.cas and own is not None) else None,
             printed=self.bars.printed(member.key, self.market.today) if member.cas else False,
             expiry=events.contract_expiry(member.symbol, member.segment),
             underlying=chains.underlying_of(member.symbol, member.segment),
             prev_oi=self.prev_oi.get(member.key),
+            row=row,
+            moments=lambda window: self._moments(member.key, window, boundary),
         )
+
+    def _moments(self, key: str, window: tuple, boundary: int):
+        return moments.pair(self.bars, key, window, boundary, self.market)
+
+    def _oi_rank(self, member: Member, frame: Mapping[str, Any] | None, boundary: int):
+        """As the live source's, on the days screener.db holds before the replayed one."""
+        now = moments.oi_at(
+            self.bars, member.key, boundary, self.market, frame, self.prev_oi.get(member.key)
+        )
+        if isinstance(now, Why):
+            return now
+        under = chains.underlying_of(member.symbol, member.segment)
+        return options.percentile(self.oi_history.get(under, ()), now)
+
+    def _unusual(self, member: Member, boundary: int):
+        """As the live source's, on the window screener.db says was followed."""
+        under = chains.underlying_of(member.symbol, member.segment)
+        if self.busy is None or self.busy[0] != boundary:
+            self.busy = (boundary, {})
+        found = self.busy[1]
+        if under not in found:
+            rows = self.windows().get(under, ())
+            found[under] = unusual.of_window(rows, boundary, self.bars, self.market)
+        return found[under].get(member.key, Why(NO_OPTIONS, (under,)))
+
+    def _rollover(self, member: Member, boundary: int):
+        """As the live source's, on the futures screener.db says were followed for the line."""
+        if self.months_of is None:
+            self.months_of = rollover.followed(self.members_by_universe, chains.underlying_of)
+        return rollover.answer(
+            self.months_of.get(chains.underlying_of(member.symbol, member.segment), ()),
+            boundary, bars=self.bars, market=self.market, frames=self.last,
+            prev_oi=self.prev_oi,
+            days=self.trading_days if self.trading_days[:1] == (self.market.today,) else (),
+        )  # fmt: skip
 
     def context(self, boundary: int, session: int) -> Context:
         """As the live source's: the index's candles from the recording's bars, the chains from
@@ -163,9 +265,15 @@ class ReplaySource:
                 windows, index_keys, self.last, at=at, boundary=boundary, marks=self.iv_marks,
                 monthlies=monthlies, iv_history=self.iv_history, iv_before=self.iv_before,
                 vix_history=self.vix_history, **chains.closes_of(self.market.sessions),
+                moments=lambda key, window: self._moments(key, window, boundary),
             )  # fmt: skip
 
         def read(key: str, tf) -> Series | None:
+            if self.past is not None and tf in (DAY, WEEK):  # M9.1 D4
+                joined = self._join(key, boundary, None)
+                if isinstance(joined, Why):
+                    return None
+                return joined.days if tf == DAY else joined.weeks
             if tf in MINUTE_TFS or tf == DAY:
                 return candles.read(self.bars, key, tf, self.market, boundary)
             return None
@@ -173,7 +281,19 @@ class ReplaySource:
         return Context(
             boundary, session, self.market.previous, opens=self._opens,
             bench=chains.bench(index_keys, read), options=view, trading_days=days,
+            breadth=lambda what: self.breadth(boundary).share(what),
         )  # fmt: skip
+
+    def breadth(self, at: int) -> breadth.Breadth:
+        """The F&O breadth as the live source reads it, on the universes screener.db kept."""
+        if self.counted is None or self.counted[0] != at:
+            found = breadth.read(
+                self.bars, self.market, self.last, at,
+                stocks=self.members_by_universe.get("fno_stocks"),
+                futures=self.members_by_universe.get("fno_futures"), prev_oi=self.prev_oi,
+            )  # fmt: skip
+            self.counted = (at, found)
+        return self.counted[1]
 
     def _opens(self, session: int) -> int | None:
         """When the cash session of ``session`` opened, as the live source answers it: what an
@@ -593,8 +713,7 @@ def main(argv: Sequence[str] | None = None, say: Callable[[str], None] = _say) -
             wanted = chains.with_needs(
                 (row["spec"]["universe"], spec.compile_plan(row["spec"])) for row in screens
             )
-            lines = ("bench", "options", chains.MONTHLY)
-            names = [chains.uni_key(s) for s in wanted if s["kind"] in lines]
+            names = [chains.uni_key(s) for s in wanted if s["kind"] in chains.LINE_KINDS]
             found, listings = _lines_universes_from_db(engine, names)
             universes = {**found, **universes}
         missing = [
@@ -618,6 +737,9 @@ def main(argv: Sequence[str] | None = None, say: Callable[[str], None] = _say) -
         start = epoch_ms(day, 0)
         carried = _members_from_db(engine, screens, start) if engine is not None else {}
         stored = _record_from_db(engine, day, calendar) if engine is not None else {}
+        if engine is not None:  # M9.1 D4
+            keys = {m.key for members in universes.values() for m in members}
+            stored["past"] = book_from(engine, keys, day_key(day))
         lines = asyncio.run(
             replay_day(
                 itertools.chain([first], ticks),
@@ -839,6 +961,10 @@ def _record_from_db(engine, day: date, calendar) -> dict[str, Any]:
             oi = conn.execute(
                 text("SELECT key, oi FROM oi_daily WHERE session = :s"), {"s": previous}
             ).all()
+            nearest = conn.execute(
+                text("SELECT key, oi FROM oi_daily WHERE key LIKE 'near:%' AND session < :s"),
+                {"s": today},
+            ).all()
             days = (
                 conn.execute(
                     text(
@@ -860,10 +986,14 @@ def _record_from_db(engine, day: date, calendar) -> dict[str, Any]:
         values = [float(r[column]) for r in rows if r[column] is not None][:252]
         return tuple(reversed(values))
 
-    from .record import UNDERLYINGS
+    from .record import NEAR, UNDERLYINGS
 
+    near: dict[str, list[int]] = {}
+    for key, value in nearest:
+        near.setdefault(key[len(NEAR) :], []).append(int(value))
     return {
-        "prev_oi": {key: int(value) for key, value in oi},
+        "prev_oi": {key: int(value) for key, value in oi if not key.startswith(NEAR)},
+        "oi_history": {name: tuple(days) for name, days in near.items()},
         "iv_history": {name: series(rows, "atm_iv") for name, rows in by_name.items()},
         "vix_history": series(by_name.get(UNDERLYINGS[0], []), "vix"),
         "iv_before": {

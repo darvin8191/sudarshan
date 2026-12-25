@@ -511,6 +511,25 @@ describe('Live Cancel all’s toast says what it left working (v0.25.0)', () => 
     ).toEqual({ text: `No order was cancelled. ${THREE}`, style: 'warning' })
   })
 
+  it('names the orders Cancel all had no time for, in the server’s own sentence (v0.26.0)', () => {
+    const note =
+      'Cancel all ran out of time before it reached 2 working orders, so they are still open: BUY 65 NIFTY 25900 CE and SELL 30 BANKNIFTY FUT. Cancel them in Orders, or send Cancel all again.'
+    const answer = {
+      status: 'success',
+      canceled_orders: ['A1'],
+      failed_cancellations: [],
+      skipped_orders: ['A2', 'A3'],
+      note,
+    }
+    expect(cancelAllToast(answer)).toEqual({ text: `1 order cancelled. ${note}`, style: 'warning' })
+    expect(
+      cancelAllToast({ ...answer, canceled_orders: [], failed_cancellations: ['A1'] })
+    ).toEqual({
+      text: `No order was cancelled: 1 could not be. Check Orders for it. ${note}`,
+      style: 'error',
+    })
+  })
+
   it('gives each refusal’s reason once, without its code, and still counts', () => {
     const answer = {
       status: 'error',

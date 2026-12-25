@@ -70,12 +70,12 @@ def test_the_header_line_of_the_words_is_not_printed_twice():
     assert para.lines[0].startswith("Mon 9 Nov")
 
 
-def test_v1_holds_latin_and_the_rupee_only_no_indic_text():
-    d = _doc(D.Paragraph(("Strategy सुदर्शन ok ₹5.00",)))
+def test_a_script_with_no_font_here_is_question_marks_never_a_gap():
+    """Gujarati and Hindi names are drawn or spelled (test_journal_render_names.py); any other
+    script has no font in the reports."""
+    d = _doc(D.Paragraph(("Strategy தமிழ் ok ₹5.00",)))
     parsed = read_pdf(pdf.render_pdf(d))
-    text = parsed.text
-    assert not re.search("[ऀ-ॿ]", text)
-    assert "Strategy ??????? ok ₹5.00" in "\n".join(parsed.pages[0].lines)
+    assert "Strategy ????? ok ₹5.00" in "\n".join(parsed.pages[0].lines)
 
 
 def test_every_money_cell_carries_its_sign():

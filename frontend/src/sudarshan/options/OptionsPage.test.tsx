@@ -193,6 +193,26 @@ describe('the legs held, on the Chain tab (N15.4)', () => {
     expect(book.getPositions).toHaveBeenCalledWith('test-key')
   })
 
+  // v0.26.0 (F6): bought outside SUDARSHAN with the order stream down, nothing told the chain.
+  it('marks a leg bought elsewhere at the books’ 45 s re-read', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      await open()
+      expect(book.getPositions).toHaveBeenCalledTimes(1)
+      expect(document.querySelectorAll('[data-held]')).toHaveLength(0)
+      book.getPositions.mockResolvedValue({
+        status: 'success',
+        data: [position(25_900, 'CE', 65)],
+      })
+      await act(async () => vi.advanceTimersByTime(45_000))
+      await settle()
+      expect(book.getPositions).toHaveBeenCalledTimes(2)
+      expect(document.querySelectorAll('[data-held]')).toHaveLength(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('reads nothing while another tab shows, and nothing while the chain cannot be read', async () => {
     chainRead.mockResolvedValue({
       state: 'unavailable',

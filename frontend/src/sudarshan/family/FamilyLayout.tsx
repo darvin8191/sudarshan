@@ -21,9 +21,10 @@ import { BrandLockup } from '@/sudarshan/BrandLockup'
 import { usePushResync } from '@/sudarshan/pwa/push'
 import { registerFamilyWorker } from '@/sudarshan/pwa/register'
 import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
-import { FamilyError, familyApi, onSignedOut } from './api'
+import { FamilyError, familyApi, onNotShared, onSignedOut } from './api'
 import { FamilyBadge } from './FamilyBadge'
 import { getFamilyManager } from './familyManager'
+import { wording } from './lang'
 import { bare, FAMILY_HOME, familyMenu, familyTitle } from './navigation'
 import {
   claimForMember,
@@ -106,6 +107,9 @@ export function FamilyLayout() {
   // Any "signed out" answer, or a socket closed for it, checks the session again at once.
   useEffect(() => onSignedOut(() => void client.invalidateQueries({ queryKey: ME_KEY })), [client])
 
+  // v0.26.0: a part the owner has switched off since is off the menu after its first refusal.
+  useEffect(() => onNotShared(() => void client.invalidateQueries({ queryKey: ME_KEY })), [client])
+
   const error = session.error instanceof FamilyError ? session.error : null
   const signedOut = error?.code === 'signed_out' || error?.code === 'signin_failed'
   useEffect(() => {
@@ -166,7 +170,8 @@ export function FamilyLayout() {
   if (!filledForMember(client, me.member.id)) return <PageLoader />
 
   const { bar, more: rest } = familyMenu(me)
-  const title = familyTitle(location.pathname)
+  const say = wording(me.member.language)
+  const title = familyTitle(location.pathname, me.member.language)
   const inMore = rest.some((item) => isActive(location.pathname, item.href))
   const initial = me.member.handle.slice(0, 1).toUpperCase()
 
@@ -266,7 +271,7 @@ export function FamilyLayout() {
                 >
                   <Ellipsis className="size-[1.375rem]" />
                 </span>
-                <span className="leading-none">More</span>
+                <span className="leading-none">{say('menuMore')}</span>
               </button>
             </div>
           </nav>
@@ -276,7 +281,7 @@ export function FamilyLayout() {
           <BottomSheet
             open={more}
             onOpenChange={setMore}
-            title="More"
+            title={say('menuMore')}
             hiddenDescription="More screens of the family view"
           >
             <ul className="flex flex-col gap-1">

@@ -23,6 +23,7 @@ vi.mock('@/sudarshan/chart/api', async (importOriginal) => ({
   loadDailyBars: (...args: unknown[]) => loadDailyBars(...args),
 }))
 
+import { sessionBases } from '@/sudarshan/live/sessionBase'
 import { at, serverFacts } from '@/test/dayFacts'
 import { feed } from '@/test/marketDataHarness'
 import { IndexStrip, SNAPSHOT_MAX_AGE_MS } from './IndexStrip'
@@ -90,6 +91,7 @@ beforeEach(() => {
   getMultiQuotes.mockResolvedValue(ANSWER)
   loadDailyBars.mockReset()
   loadDailyBars.mockResolvedValue(null)
+  sessionBases.reset()
   choose(THREE)
 })
 
@@ -525,5 +527,136 @@ describe("IndexStrip after the close: the day's change stays (v0.25.0)", () => {
     await settle()
     // Monday 16 Nov closed at 25,920.00, from Friday's 25,750.25.
     expect(tiles()[0]).toHaveTextContent('NIFTY 5025,920.00+0.66%')
+  })
+})
+
+/**
+ * v0.26.0: INDIA VIX first seen after the close, with the feed's previous close already its own
+ * last value, had no change line; and nothing said whose change a tile shows while the market is
+ * shut. Monday 16 and Tuesday 17 November 2026, invented prices.
+ */
+describe("IndexStrip while the market is shut: the last session's change, named (v0.26.0)", () => {
+  const facts = readDayFacts(serverFacts('2026-11-17'))
+  const bars = (...closes: Array<[string, number]>) =>
+    closes.map(([day, close]) => ({
+      day,
+      close,
+      open: null,
+      high: null,
+      low: null,
+      volume: null,
+      oi: null,
+    }))
+  const CANDLES: Record<string, ReturnType<typeof bars>> = {
+    NIFTY: bars(['2026-11-13', 25750.25], ['2026-11-16', 25920]),
+    BANKNIFTY: bars(['2026-11-13', 58000], ['2026-11-16', 57900]),
+    INDIAVIX: bars(['2026-11-13', 14.5], ['2026-11-16', 14.97]),
+  }
+  const words = () => screen.queryByTestId('index-change-of')?.textContent ?? null
+  /** An index's frame: its value, the feed's previous close and when the value was made. */
+  const frame = (symbol: string, ltp: number, prev: number, when: number) =>
+    act(() => feed.push(symbol, 'NSE_INDEX', { ltp, prev_close: prev, last_trade_time: when }))
+  /** Quotes as they are after 16:00: no previous close. */
+  const evening = (nifty: number, bank: number, vix: number) =>
+    getMultiQuotes.mockResolvedValue({
+      status: 'success',
+      results: [quote('NIFTY', nifty, 0), quote('BANKNIFTY', bank, 0), quote('INDIAVIX', vix, 0)],
+    })
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    // Daily candles up to the day asked for, as the server answers.
+    loadDailyBars.mockImplementation(async (_key, symbol, _exchange, _from, to) =>
+      CANDLES[symbol as string].filter((bar) => bar.day <= to)
+    )
+  })
+
+  it("opened in the evening: every tile, INDIA VIX too, has the day's change, and the line names the day", async () => {
+    vi.setSystemTime(at('2026-11-17', '18:30'))
+    evening(25931.5, 57842.1, 14.22)
+    render(<IndexStrip apiKey="key" marketOpen={CLOSED} dayFacts={facts} />)
+    await settle()
+    const closed = at('2026-11-17', '15:44')
+    frame('NIFTY', 25931.5, 25931.5, closed) // moved on to its own closing value
+    frame('BANKNIFTY', 57842.1, 57900, closed) // not moved on
+    frame('INDIAVIX', 14.22, 14.22, closed)
+    await pass(2000)
+    expect(tiles().map((tile) => tile.textContent)).toEqual([
+      'NIFTY 5025,931.50+0.04%',
+      `NIFTY BANK57,842.10${MINUS}0.10%`,
+      `INDIA VIX14.22${MINUS}5.01%`,
+    ])
+    expect(words()).toBe('· change on Tue 17 Nov')
+    expect(loadDailyBars).toHaveBeenCalledTimes(3)
+  })
+
+  it("followed through the close it reads no candles, and at night the day's name stays", async () => {
+    vi.setSystemTime(at('2026-11-17', '15:28'))
+    const { rerender } = render(<IndexStrip apiKey="key" marketOpen={OPEN} dayFacts={facts} />)
+    await settle()
+    const open = at('2026-11-17', '15:27')
+    frame('NIFTY', 25931.5, 25920, open)
+    frame('BANKNIFTY', 57842.1, 57900, open)
+    frame('INDIAVIX', 14.22, 14.97, open)
+    expect(words()).toBeNull() // the market is open: the change is the day's
+    await pass(at('2026-11-17', '15:50') - Date.now())
+    rerender(<IndexStrip apiKey="key" marketOpen={CLOSED} dayFacts={facts} />)
+    await settle()
+    for (const [symbol, value] of [
+      ['NIFTY', 25931.5],
+      ['BANKNIFTY', 57842.1],
+      ['INDIAVIX', 14.22],
+    ] as const)
+      frame(symbol, value, value, at('2026-11-17', '15:44'))
+    await pass(1000)
+    expect(tiles()[2]).toHaveTextContent(`INDIA VIX14.22${MINUS}5.01%`)
+    expect(words()).toBe('· change on Tue 17 Nov')
+    // Past midnight, before Wednesday's session: still Tuesday's change, still named.
+    vi.setSystemTime(at('2026-11-18', '00:30'))
+    await pass(1000)
+    expect(tiles()[2]).toHaveTextContent(`INDIA VIX14.22${MINUS}5.01%`)
+    expect(words()).toBe('· change on Tue 17 Nov')
+    expect(loadDailyBars).not.toHaveBeenCalled()
+  })
+
+  it("in the pre-open a tile that has not moved keeps its last session's change, named beside the line", async () => {
+    vi.setSystemTime(at('2026-11-17', '09:05'))
+    evening(25960, 57950, 14.97)
+    const { container } = render(<IndexStrip apiKey="key" marketOpen={CLOSED} dayFacts={facts} />)
+    await settle()
+    const monday = at('2026-11-16', '15:30')
+    frame('NIFTY', 25960, 25920, at('2026-11-17', '09:04'))
+    frame('BANKNIFTY', 57950, 57900, at('2026-11-17', '09:04'))
+    frame('INDIAVIX', 14.97, 14.97, monday) // rolled: 0.00% on the old rule
+    await pass(2000)
+    expect(tiles().map((tile) => tile.textContent)).toEqual([
+      'NIFTY 5025,960.00+0.15%',
+      'NIFTY BANK57,950.00+0.09%',
+      'INDIA VIX14.97+3.24%',
+    ])
+    expect(line(container)).toHaveTextContent('Pre-open · opens 09:15')
+    expect(words()).toBe('· INDIA VIX: change on Mon 16 Nov')
+  })
+
+  it('with quotes alone before the open it says the last session, whose day it does not know', async () => {
+    vi.setSystemTime(at('2026-11-17', '08:30'))
+    evening(25920, 57900, 14.97)
+    render(<IndexStrip apiKey="key" marketOpen={CLOSED} dayFacts={facts} />)
+    await settle()
+    await pass(2000)
+    expect(tiles()[0]).toHaveTextContent('NIFTY 5025,920.00+0.66%')
+    expect(tiles()[2]).toHaveTextContent('INDIA VIX14.97+3.24%')
+    expect(words()).toBe('· change in the last session')
+  })
+
+  it('names nothing where no tile has a change', async () => {
+    vi.setSystemTime(at('2026-11-17', '18:30'))
+    loadDailyBars.mockResolvedValue(null)
+    evening(25931.5, 57842.1, 14.22)
+    render(<IndexStrip apiKey="key" marketOpen={CLOSED} dayFacts={facts} />)
+    await settle()
+    await pass(2000)
+    expect(tiles()[0]).toHaveTextContent(/^NIFTY 5025,931\.50$/)
+    expect(words()).toBeNull()
   })
 })

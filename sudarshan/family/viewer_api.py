@@ -29,13 +29,14 @@ check, the same rule for Origin.
 
 from __future__ import annotations
 
+import contextlib
 import hmac
 import json
 import secrets
 from typing import Any
 from urllib.parse import urlsplit
 
-from . import lockout, sessions, words
+from . import lockout, sessions, switches, words
 from .accounts import Accounts, Outcome, device_from
 from .contract import (
     COOKIE,
@@ -47,7 +48,7 @@ from .contract import (
     VIEWER_PREFIX,
     viewer_op,
 )
-from .errors import FamilyError
+from .errors import FamilyError, StoreError
 from .listener import Request, Response
 from .store import Secrets
 
@@ -95,8 +96,9 @@ def hidden_of(privacy: dict[str, bool]) -> list[str]:
     return hidden
 
 
-def me_of(session: sessions.Session) -> dict[str, Any]:
-    """The member asking, as their phone reads them (the contract's ``Me``)."""
+def me_of(session: sessions.Session, on: dict[str, dict[str, str]] | None = None) -> dict[str, Any]:
+    """The member asking, as their phone reads them (the contract's ``Me``); ``on`` is what the
+    owner switched on for them (none: nothing is)."""
     member, row = session.member, session.row
     return {
         "member": {k: member[k] for k in ("id", "handle", "display_name", "role", "language")},
@@ -105,6 +107,7 @@ def me_of(session: sessions.Session) -> dict[str, Any]:
         "limited": member["role"] == "child",
         "device": sessions.device(row, session.id_hash),
         "expires_at": min(row["absolute_expires_at"], row["idle_expires_at"]),
+        "shows": switches.shows_of(on or {}),
     }
 
 
@@ -117,6 +120,15 @@ class ViewerApi:
 
     def __init__(self, accounts: Accounts, keys: Secrets | None):
         self.accounts, self.keys = accounts, keys
+        #: The members' switches (parts.install seats them; without a data plane, none is on).
+        self.switches: switches.Switches | None = None
+
+    async def _me_of(self, session: sessions.Session) -> dict[str, Any]:
+        on: dict[str, dict[str, str]] = {}
+        if self.switches is not None:
+            with contextlib.suppress(StoreError):  # less, never more: the parts read as off
+                on = await self.switches.read(int(session.member["id"]))
+        return me_of(session, on)
 
     # ---- what a request carries ----
     def _device(self, request: Request) -> sessions.Device:
@@ -183,7 +195,12 @@ class ViewerApi:
         handler = getattr(self, f"_{op.name}", None)
         if handler is None:
             raise FamilyError("not_ready")
-        return await handler(request, args, session)
+        try:
+            return await handler(request, args, session)
+        except FamilyError as exc:
+            if session is not None:  # v0.26.0: in the member's own language where there is one
+                exc.spoken(session.member.get("language"))
+            raise
 
     async def authorize(self, request: Request) -> sessions.Session:
         """The WebSocket's handshake: this host's page, a session that signs its member in."""
@@ -192,12 +209,11 @@ class ViewerApi:
         return await self.accounts.check(cookies_of(request).get(COOKIE))
 
     # ---- sign-in ----
-    @staticmethod
-    def _signed_in(outcome: Outcome) -> Response:
+    async def _signed_in(self, outcome: Outcome) -> Response:
         cookies = [session_cookie(outcome.session_id or ""), csrf_cookie(new_csrf())]
         if outcome.phone:
             cookies.append(phone_cookie(outcome.phone))
-        return Response.ok(me_of(outcome.session), cookies)  # type: ignore[arg-type]
+        return Response.ok(await self._me_of(outcome.session), cookies)  # type: ignore[arg-type]
 
     async def _join_info(self, request: Request, args: dict, session: Any) -> Response:
         return Response.ok(await self.accounts.join_info(args.get("code"), self._device(request)))
@@ -206,16 +222,16 @@ class ViewerApi:
         outcome = await self.accounts.join(args.get("code"), args.get("handle"),
                                            args.get("password"), args.get("totp"),
                                            self._device(request))  # fmt: skip
-        return self._signed_in(outcome)
+        return await self._signed_in(outcome)
 
     async def _login(self, request: Request, args: dict, session: Any) -> Response:
         outcome = await self.accounts.login(args.get("handle"), args.get("password"),
                                             args.get("totp"), self._device(request))  # fmt: skip
-        return self._signed_in(outcome)
+        return await self._signed_in(outcome)
 
     # ---- the member's own account ----
     async def _me(self, request: Request, args: dict, session: sessions.Session) -> Response:
-        return Response.ok(me_of(session))
+        return Response.ok(await self._me_of(session))
 
     async def _logout(self, request: Request, args: dict, session: sessions.Session) -> Response:
         await self.accounts.logout(session)

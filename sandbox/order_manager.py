@@ -279,10 +279,11 @@ class OrderManager:
                     )
                     total_available = position_qty + holdings_qty
 
-                    if total_available <= 0:
-                        cnc_sell_rejection_reason = f"Cannot sell {symbol} in CNC. No positions or holdings available. CNC (delivery) requires existing shares. Use MIS for intraday short selling."
-                    elif quantity > total_available:
-                        cnc_sell_rejection_reason = f"Cannot sell {quantity} shares of {symbol} in CNC. Only {total_available} shares available (Position: {position_qty}, Holdings: {holdings_qty})"
+                    if total_available <= 0 or quantity > total_available:
+                        # SUDARSHAN v0.26.0: the cause and the next step, in a trader's words.
+                        cnc_sell_rejection_reason = sandbox_words.too_few_shares(
+                            symbol, quantity, total_available
+                        )
                     else:
                         logger.info(
                             f"CNC SELL validation passed: {symbol} - Available: {total_available} (Pos: {position_qty}, Hold: {holdings_qty}), Requested: {quantity}"

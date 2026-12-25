@@ -10,8 +10,8 @@ registers the MCP blueprints. With remote MCP switched on, they are registered o
 - ``MCP_OAUTH_WRITE_SCOPE_ENABLED`` is off, so the write scope is never offered or granted.
 
 Otherwise the app starts as usual without the assistant: an AI setting never stops trading. The
-third lock is the tool allow-list (``policy.py``, a later release). Under all of them, every order
-call still meets the risk gate and the kill switch.
+third lock is the tool allow-list (``policy.py``). Under all of them, every order call still meets
+the risk gate and the kill switch.
 
 Each setting is read exactly as upstream reads it (``mcp/mcpserver.py:_env_flag`` and
 ``utils/mcp_oauth_policy.py:_setting``); a test holds the two readings together. This
@@ -27,7 +27,7 @@ READ_ONLY = "OPENALGO_MCP_READ_ONLY"
 WRITE_SCOPE = "MCP_OAUTH_WRITE_SCOPE_ENABLED"
 REQUIRE_APPROVAL = "MCP_OAUTH_REQUIRE_APPROVAL"
 
-#: What the log (and, from a later release, the System page) says while the locks refuse.
+#: What the log and the System page say while the locks refuse.
 REFUSED = (
     "The assistant is switched off: its settings would allow orders. "
     "Set OPENALGO_MCP_READ_ONLY=1 and MCP_OAUTH_WRITE_SCOPE_ENABLED=False."

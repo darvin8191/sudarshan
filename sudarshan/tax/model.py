@@ -18,8 +18,10 @@ class Trade:
     """One fill. ``instrument`` is the ISIN for EQ and MF, and for a derivative the contract
     ``(exchange, scrip, expiry day, strike_u, option_type)`` with "FUT" for a future. A buyback is
     a SELL with ``kind_hint`` "buyback", dated the day of the buyback. ``asset_class`` is the
-    ledger's tag: "equity" makes a fund unit equity-oriented, "manual" and "liability" are never
-    computed. Charges are None when not known per trade (Upstox's history)."""
+    ledger's tag: "equity" makes a fund unit equity-oriented, "equity_etf" is the owner's own tag
+    on an ETF ("Equity ETF (taxed like shares)", ``classify.EQUITY_ETF``), "manual" and
+    "liability" are never computed. Charges are None when not known per trade (Upstox's
+    history)."""
 
     taxpayer: int
     account: int

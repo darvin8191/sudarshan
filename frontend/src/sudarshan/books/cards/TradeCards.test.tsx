@@ -95,7 +95,7 @@ describe('Trade book on a phone', () => {
     const cards = within(screen.getByRole('list', { name: 'Trades' })).getAllByRole('link')
     expect(cards).toHaveLength(2)
     expect(cards[0]).toHaveTextContent('SELL')
-    expect(cards[0]).toHaveTextContent('NIFTY 25900 CE')
+    expect(cards[0]).toHaveTextContent('NIFTY 25,900 CE')
     expect(cards[0]).toHaveTextContent('10:41:51')
     expect(cards[0]).toHaveTextContent('65 at 168.05')
     expect(cards[0]).toHaveTextContent('NFO · 27 Oct 2026 · MIS')

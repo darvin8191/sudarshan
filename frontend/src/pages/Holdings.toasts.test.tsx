@@ -114,7 +114,11 @@ describe('Holdings, after the ticket answered', () => {
   it('says what Sell and Buy more placed, never the order id first', async () => {
     const page = await shown()
     act(() => page.onSuccess('26122100000042', SELL))
-    expect(toast.success).toHaveBeenCalledWith('Order placed: sell 10 SBIN at market', 'orders')
+    // v0.26.0: under the order's id, so the server's own word on it is this toast, not a second
+    // one with the id in it (hooks/useSocket.live.test.tsx).
+    expect(toast.success).toHaveBeenCalledWith('Order placed: sell 10 SBIN at market', 'orders', {
+      id: 'live-order:26122100000042',
+    })
     // The ticket's own boxes decide: a limit buy of one share reads as one.
     act(() =>
       page.onSuccess('26122100000043', {
@@ -127,8 +131,14 @@ describe('Holdings, after the ticket answered', () => {
     )
     expect(toast.success).toHaveBeenLastCalledWith(
       'Order placed: buy 1 SBIN, limit 803.00',
-      'orders'
+      'orders',
+      { id: 'live-order:26122100000043' }
     )
+    // One the ticket could not describe still shows no id: where to look instead.
+    act(() => page.onSuccess('26122100000044', { ...SELL, symbol: '' }))
+    expect(toast.success).toHaveBeenLastCalledWith('Order placed. See it in Orders.', 'orders', {
+      id: 'live-order:26122100000044',
+    })
     for (const [text] of toast.success.mock.calls) expect(text).not.toMatch(/2612210000004/)
   })
 

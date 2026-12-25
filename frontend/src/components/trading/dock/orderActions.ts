@@ -17,6 +17,9 @@
 import { tradingApi } from '@/api/trading'
 import type { AppMode } from '@/stores/themeStore'
 // SUDARSHAN M6.9: a send that may have gone says so in the app's words, never the transport's.
+// SUDARSHAN v0.26.0: a refused cancel or change says why and what next, in the Orders page's words.
+import { REFUSED_READ_MS, refusedToast } from '@/sudarshan/books/liveToast'
+import { CANCEL_SENT } from '@/sudarshan/books/orderSends'
 // SUDARSHAN v0.25.0: Cancel all's result in the Orders page's words, as long (phone review 2, M2).
 import { cancelAllToast, cancelAllToastOptions } from '@/sudarshan/books/sandboxToast'
 import { answerBody, heldText, type SendKind, thrownOutcome } from '@/sudarshan/books/sendOutcome'
@@ -59,6 +62,15 @@ function sendFailed(kind: SendKind, e: unknown): void {
   else showToast.warning(heldText(kind, outcome, answerBody(e)), 'orders')
 }
 
+/** SUDARSHAN v0.26.0: a refused cancel or change: the cause, and what to do next under it. */
+export function sayDockRefusal(
+  kind: 'cancel' | 'modify',
+  answer: { body?: unknown; error?: unknown }
+): void {
+  const { text, detail } = refusedToast(kind, answer)
+  showToast.error(text, 'orders', { description: detail, duration: REFUSED_READ_MS })
+}
+
 /** Cancel one working order. True when the server accepted the cancel. */
 export async function cancelDockOrder(order: DockOrder, ctx: OrderActionContext): Promise<boolean> {
   if (ctx.refuse()) return false
@@ -68,12 +80,17 @@ export async function cancelDockOrder(order: DockOrder, ctx: OrderActionContext)
     ok = res.status === 'success'
     if (ok) {
       // cancel_order_event only plays the sound in live mode.
-      if (ctx.appMode === 'live') showToast.success(`Order cancelled: ${order.orderid}`, 'orders')
+      // SUDARSHAN v0.26.0: the Orders page's sentence, never the order's id.
+      if (ctx.appMode === 'live') showToast.success(CANCEL_SENT, 'orders')
     } else if (ctx.appMode === 'live') {
-      showToast.error(res.message || 'Cancel failed', 'orders')
+      sayDockRefusal('cancel', { body: res }) // SUDARSHAN v0.26.0
     }
   } catch (e) {
-    if (!handledGlobally(ctx, e)) sendFailed('cancel', e)
+    if (!handledGlobally(ctx, e)) {
+      // SUDARSHAN v0.26.0
+      if (thrownOutcome(e) === 'refused') sayDockRefusal('cancel', { error: e })
+      else sendFailed('cancel', e)
+    }
   }
   ctx.refresh()
   return ok

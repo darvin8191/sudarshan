@@ -12,28 +12,38 @@ through that day), and an F&O alert when its contract expires.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sudarshan.alerts.market import figures, sessions, volume
+from sudarshan.alerts.market import evening, figures, sessions, volume
 from sudarshan.alerts.market.grain import INDEX_TICK, PAISA, Grain, edge_down, edge_up, to_decimal
+from sudarshan.alerts.market.kindbase import (  # noqa: F401  read from here too
+    AT_CLOSE,
+    BREAK,
+    CANDLES,
+    CROSS,
+    DAY,
+    DIRECTIONS,
+    DOWN,
+    EITHER,
+    EVERY_TIME,
+    FREQUENCIES,
+    LEVEL,
+    ONCE,
+    PER_CANDLE,
+    REACH,
+    TIME,
+    UP,
+    Compiled,
+    Kind,
+    SpecError,
+)
+from sudarshan.alerts.market.kinds import MODULES
 from sudarshan.autologin.schedule import IST
 
-#: How a condition fires: on a move across its level, on every value that meets it, or on each
-#: new break of a day high or low (a level check whose every hit is a new event); a time alert has
-#: no condition on the price, only a clock time (timed.py). A volume spike fires when its value
-#: first reaches its edge (engine.py: a crossing upward whose first value counts as from below).
-CROSS, LEVEL, BREAK, TIME, REACH = "cross", "level", "break", "time", "reach"
-#: Which way, matching the engine's sides (-1 below, 0 at, 1 above).
-UP, DOWN, EITHER = 1, -1, 0
-ONCE, PER_CANDLE, AT_CLOSE, EVERY_TIME = "once", "per_candle", "at_close", "every_time"
-FREQUENCIES = (ONCE, PER_CANDLE, AT_CLOSE, EVERY_TIME)
-#: Candle choices in minutes; 0 is the day (the whole session).
-DAY = 0
-CANDLES = (1, 5, 15, 30, 60, DAY)
 SOURCES = ("ltp", "bid", "ask")
 #: OpenAlgo's exchange for each segment market alerts cover.
 EXCHANGES = {
@@ -65,50 +75,6 @@ MAX_WAIT_S = 24 * 3600
 NOTE_MAX = 120
 
 
-class SpecError(ValueError):
-    """A definition the engine cannot run; ``message`` is for the owner, ``field`` for the form."""
-
-    def __init__(self, field: str, message: str):
-        super().__init__(message)
-        self.field = field
-        self.message = message
-
-
-@dataclass(frozen=True, slots=True)
-class Compiled:
-    """What a kind's parameters mean to the engine."""
-
-    mode: str
-    direction: int
-    source: str = "ltp"
-    #: Fixed edges in paise (a price level); None when a condition derives them from the feed.
-    up: int | None = None
-    down: int | None = None
-    #: The feed mode the alert needs: "ltpc" (last price and previous close), "option_greeks"
-    #: (an option's open interest, IV and Greeks) or "full".
-    feed: str = "ltpc"
-    #: A kind's own numbers (conditions.py): a % move's factors, a day break's start offset.
-    extra: tuple = ()
-
-
-@dataclass(frozen=True, slots=True)
-class Kind:
-    #: (params, segment, grain, the day the alert is set): the day's own session hours apply.
-    check: Callable[[Any, str, Grain, date | None], dict[str, Any]]
-    compile: Callable[[Mapping[str, Any], Grain, str], Compiled]
-    #: Words for this kind's check in a sentence ("Every time on '% move' needs ...").
-    words: Callable[[Mapping[str, Any]], str]
-    frequency: str
-    candle: int | None = None
-    wait_s: int = 0
-    #: Why "At candle close" makes no sense for the kind, when it does not.
-    no_close: str | None = None
-    #: The only frequencies the kind takes (once per candle with the Day candle only), and the
-    #: words for any other; None: every frequency.
-    frequencies: tuple[str, ...] | None = None
-    frequency_words: str = ""
-
-
 @dataclass(frozen=True, slots=True)
 class Alert:
     """One alert as the engine runs it. ``params`` is the stored JSON; treat it as read-only."""
@@ -135,6 +101,13 @@ class Alert:
     #: When the definition was last set or changed (the row's ``updated_at``): a time alert set
     #: after today's time is first due the next day (timed.py).
     since: int | None = None
+    #: The list alert it belongs to (groups.py), or None: how its lines go to Telegram (lane.py).
+    group_id: int | None = None
+
+    @property
+    def at_close(self) -> bool:
+        """Judged only when its candle closes: chosen so, or the only way its kind is judged."""
+        return self.frequency == AT_CLOSE or self.cond.closes
 
     @classmethod
     def of(cls, row: Mapping[str, Any]) -> Alert:
@@ -163,6 +136,7 @@ class Alert:
             cond=KINDS[row["kind"]].compile(row["params"], grain, segment),
             expires_at=sessions.expiry_close(segment, expiry, index=index) if expiry else None,
             since=row.get("updated_at"),
+            group_id=row.get("group_id"),
         )
 
 
@@ -174,10 +148,7 @@ def check(fields: Mapping[str, Any], now: int, *, iv_unit: str | None = None) ->
     segment = sessions.segment_of(key) if isinstance(key, str) else ""
     exchange = fields.get("exchange")
     if segment not in sessions.SEGMENTS or EXCHANGES.get(exchange) != segment:
-        raise SpecError(
-            "instrument",
-            "Market alerts work on NSE, BSE, NFO and BFO instruments and their indices for now.",
-        )
+        raise SpecError("instrument", evening.refusal(exchange))
     symbol = fields.get("symbol")
     if not isinstance(symbol, str) or not 0 < len(symbol.strip()) <= 60:
         raise SpecError("instrument", "Pick the instrument again from the search.")
@@ -293,7 +264,7 @@ def _compile_price(params: Mapping[str, Any], grain: Grain, segment: str) -> Com
 
 
 MOVE_DIRECTIONS = {"up": UP, "down": DOWN, "either": EITHER}
-VWAP_DIRECTIONS = {"above": UP, "below": DOWN, "either": EITHER}
+VWAP_DIRECTIONS = DIRECTIONS
 MAX_RISE = 1000
 
 
@@ -591,6 +562,7 @@ KINDS: dict[str, Kind] = {
         wait_s=900,
         no_close=_NO_CLOSE.format("Volume"),
     ),  # fmt: skip
+    **{name: module.KIND for name, module in MODULES.items()},  # a module each: kinds/
 }
 #: The day's volume passes K times its average once a day at most.
 VOLUME_DAY = Kind(
@@ -678,12 +650,13 @@ def _date(value) -> date | None:
 
 
 def _candle(fields: Mapping[str, Any], frequency: str, kind: Kind) -> int | None:
-    if frequency not in (PER_CANDLE, AT_CLOSE):
+    if frequency not in (PER_CANDLE, AT_CLOSE) and not kind.closes:
         return None
     value = fields.get("candle_min", fields.get("candle", kind.candle))
     value = DAY if value == "day" else value
-    if isinstance(value, bool) or value not in CANDLES:
-        raise SpecError("candle", "Pick a candle of 1, 5, 15, 30 or 60 minutes, or Day.")
+    if isinstance(value, bool) or value not in (kind.candles or CANDLES):
+        words = kind.candle_words or "Pick a candle of 1, 5, 15, 30 or 60 minutes, or Day."
+        raise SpecError("candle", words)
     return int(value)
 
 

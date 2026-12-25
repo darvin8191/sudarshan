@@ -118,7 +118,11 @@ def _with_skipped(body, answered):
         body["skipped_orders"] = skipped
         said = str(body["message"]).rstrip()
         said = said if said.endswith((".", "!", "?")) else f"{said}."
-        body["message"] = f"{said} {_not_included(len(skipped))}"
+        # SUDARSHAN v0.26.0: the note says why and names them (Cancel all ran out of its time).
+        note = str(answered.get("note") or "").strip()
+        if note:
+            body["note"] = note
+        body["message"] = f"{said} {note or _not_included(len(skipped))}"
     if answered.get("refusals"):
         body["refusals"] = list(answered["refusals"])
     return body

@@ -30,7 +30,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { sendChange } from '@/sudarshan/alerts/actions'
-import { units } from '@/sudarshan/books/cards/format'
+import { describe, units } from '@/sudarshan/books/cards/format'
 import {
   cancelHeldWhy,
   cancelWarning,
@@ -70,7 +70,6 @@ import {
 } from '@/sudarshan/books/sent'
 import { keypadDone } from '@/sudarshan/ticket/keypadDone'
 import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
-import { describe } from '@/sudarshan/watchlist/rows'
 import type { Order, Position } from '@/types/trading'
 import { showToast } from '@/utils/toast'
 import { positionPnl } from './LineLabels'

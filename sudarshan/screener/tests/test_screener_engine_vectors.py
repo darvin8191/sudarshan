@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 from screener_helpers import assert_same, candle, day_key, ladder, ms, want
 
-from sudarshan.screener import engine, events, library, options, spec
+from sudarshan.screener import engine, events, library, moments, options, spec
 from sudarshan.screener import types as T
 from sudarshan.screener.types import Candle, Outcome, Series, Why
 
@@ -98,11 +98,15 @@ def expand(node):
     return node
 
 
+def universe_of(raw) -> dict:
+    return raw if isinstance(raw, dict) else {"kind": raw}
+
+
 def screen_of(case: dict) -> dict:
     return {
         "schema": 1,
         "name": case["id"],
-        "universe": {"kind": case.get("universe", "fno_stocks")},
+        "universe": universe_of(case.get("universe", "fno_stocks")),
         "run": case.get("run", {"on": "close", "tf": 15}),
         "where": expand(case["where"]),
         "rank": case.get("rank"),
@@ -123,6 +127,18 @@ def view_of(raw: dict) -> options.View:
     )
 
 
+def moments_of(raw: dict):
+    """``Subject.moments`` from {"open" or "minutes:30": [[price, oi], [price, oi]] or a why}."""
+
+    def read(window: tuple):
+        found = raw[":".join(str(part) for part in window)]
+        if isinstance(found, dict):
+            return want(found)
+        return tuple(moments.Moment(0, price, oi, 0) for price, oi in found)
+
+    return read
+
+
 def subject_of(case: dict) -> engine.Subject:
     return engine.Subject(
         "TEST",
@@ -139,6 +155,8 @@ def subject_of(case: dict) -> engine.Subject:
             if "ex_dates" in case
             else None
         ),
+        row={name: want(raw) for name, raw in case["row"].items()} if "row" in case else None,
+        moments=moments_of(case["moments"]) if "moments" in case else None,
     )
 
 
@@ -166,6 +184,7 @@ def context_of(case: dict) -> engine.Context:
         bench=lambda index, tf: bench.get((index, tf)),
         options=view_of(case["view"]) if "view" in case else None,
         trading_days=days_of(case.get("days")),
+        breadth=(lambda what: want(case["breadth"][what])) if "breadth" in case else None,
     )
 
 

@@ -5,10 +5,12 @@ than calling it, because that function also writes a browser session cookie, whi
 login must not create. Two tests keep the copy honest:
 
 * behaviour: both run against the same recorders and must make the same calls, in the same order,
-  with the same token arguments. The documented differences: the device label and type, and the
+  with the same token arguments. The documented differences: the device label and type; the
   active-session row, which the auto-login writes before the token, not after it (v0.19.0 server
   review L1, ``test_autologin_row_window.py``), and writes again under the commit guard if a stale
   cookie's teardown cleared it meanwhile (v0.19.0 verifier V1, ``test_autologin_teardown_race.py``);
+  and the login's own record, which goes in the token's commit, not after it (v0.26.0 review,
+  ``test_autologin_e2e.py``);
 * upstream drift: the set of calls inside ``handle_auth_success`` is pinned. When OpenAlgo adds a
   step there, this fails and says what to re-check, instead of the auto-login silently skipping it.
 """
@@ -19,8 +21,8 @@ import ast
 from pathlib import Path
 
 import pytest
-from autologin_app import OWNER, FakeSocketIO, Recorder
-from autologin_fakes import FAKE_TOKEN
+from autologin_app import OWNER, FakeSocketIO, Recorder, WallClock, reset_openalgo_db
+from autologin_fakes import FAKE_TOKEN, MONDAY_0835
 from flask import Flask
 
 import blueprints.sudarshan_autologin as bp_module
@@ -144,7 +146,7 @@ def _recorders(monkeypatch, module, log):
     else:
         monkeypatch.setattr(module, "register_session", register)
         monkeypatch.setattr(module, "get_active_sessions", sessions)
-        monkeypatch.setattr(module, "log_login_attempt", attempt)
+        monkeypatch.setattr(module, "_record_login", attempt)
         monkeypatch.setattr(module, "socketio", socket)
         monkeypatch.setattr(module, "remove_session", Recorder("remove_session", log))
         monkeypatch.setattr(module, "_keep_session_row", Recorder("_keep_session_row", log))
@@ -175,14 +177,18 @@ def _auto_login(monkeypatch, vault):
     return [entry for entry in log if entry[0] != "remove_session"]
 
 
-def _row_first(names: list[str]) -> list[str]:
-    """A manual login's calls with its session row moved to where the auto-login writes it:
-    after the login's first checks, before anything under the commit guard; and, under the
-    guard, the check that the row is still on record (written again if not)."""
-    moved = [name for name in names if name != "register_session"]
-    assert len(moved) == len(names) - 1, names
+def _as_the_auto_login_orders_them(names: list[str]) -> list[str]:
+    """A manual login's calls with its two records moved to where the auto-login writes them.
+
+    The session row after the login's first checks, before anything under the commit guard, and,
+    under the guard, the check that it is still on record (written again if not). The login
+    record last in the write's fence, so the token's own commit stores it.
+    """
+    moved = [name for name in names if name not in ("register_session", "log_login_attempt")]
+    assert len(moved) == len(names) - 2, names
     moved.insert(moved.index("live_broker"), "register_session")
     moved.insert(moved.index("live_broker") + 1, "_keep_session_row")
+    moved.insert(moved.index("upsert_auth"), "log_login_attempt")
     return moved
 
 
@@ -191,7 +197,9 @@ def test_same_calls_same_order_same_token_arguments(monkeypatch, vault):
     monkeypatch.undo()
     auto = _auto_login(monkeypatch, vault)
 
-    assert [name for name, _, _ in auto] == _row_first([name for name, _, _ in manual])
+    assert [name for name, _, _ in auto] == _as_the_auto_login_orders_them(
+        [name for name, _, _ in manual]
+    )
     by_name = {name: (args, kwargs) for name, args, kwargs in manual}
     for name, args, kwargs in auto:
         if name == "upsert_auth":
@@ -229,10 +237,35 @@ def test_same_calls_same_order_same_token_arguments(monkeypatch, vault):
             assert kwargs["device_info"] == bp_module.AUTOLOGIN_DEVICE
             assert len(kwargs["session_id"]) == len(manual_kwargs["session_id"]) == 64
         elif name == "log_login_attempt":
-            manual_kwargs = by_name[name][1]
-            for key in ("username", "status", "broker"):
-                assert kwargs[key] == manual_kwargs[key]
-            assert (manual_kwargs["login_type"], kwargs["login_type"]) == ("oauth", "auto_totp")
+            # What it writes: test_the_login_record_is_the_one_openalgo_writes.
+            assert (args, kwargs) == ((OWNER,), {})
+            assert by_name[name][1]["login_type"] == "oauth"
+
+
+def test_the_login_record_is_the_one_openalgo_writes(monkeypatch):
+    """The auto-login adds its Login activity row itself, so that the token's commit stores it.
+    Every column but the row's id is what ``log_login_attempt`` writes for the same login."""
+    reset_openalgo_db()
+    clock = WallClock(monkeypatch, MONDAY_0835)
+    auth_db.log_login_attempt(
+        username=OWNER,
+        ip_address=None,
+        device_info=bp_module.AUTOLOGIN_DEVICE,
+        status="success",
+        login_type=bp_module.LOGIN_TYPE,
+        broker=bp_module.BROKER,
+    )
+    bp_module._record_login(OWNER)
+    auth_db.db_session.commit()
+    auth_db.db_session.remove()
+    columns = [c.name for c in auth_db.LoginAttempt.__table__.columns if c.name != "id"]
+    openalgos, ours = (
+        {name: getattr(row, name) for name in columns}
+        for row in auth_db.LoginAttempt.query.order_by(auth_db.LoginAttempt.id).all()
+    )
+    auth_db.db_session.remove()
+    assert ours == openalgos
+    assert ours["timestamp"].replace(tzinfo=None) == clock.at.replace(tzinfo=None)
 
 
 def test_the_upstox_oauth_callback_passes_no_feed_token_or_user_id():

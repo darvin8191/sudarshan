@@ -6,7 +6,8 @@ moves it toward zero an exit leg, and one that crosses zero is split into an exi
 and an entry leg of the rest: a new round trip opens at that same fill. A trip opens at the first
 entry leg from ``q = 0`` and closes when ``q`` returns to 0.
 
-The journal pairs only the fills it has seen, so two cases are kept out of every figure:
+The journal pairs only the fills it has seen, so two cases are kept out of every figure until
+what is missing is known (``core/settle.py`` finishes them then):
 
 * **Unmatched.** A position held before the journal's first fill of the instrument: ``openings``
   gives the quantity held then (signed, a short is negative) and ``q`` starts there. The trip
@@ -18,7 +19,8 @@ The journal pairs only the fills it has seen, so two cases are kept out of every
   one, else one of its own, ended at once.
 * **Expired.** A contract left open past its own expiry day: an expiry has no fill, so the trip
   never closes by itself. ``past_expiry`` says when its status becomes ``expired`` (the replay
-  and the close check apply it); its result waits for a settlement value.
+  and the day's jobs apply it); its result comes from the underlying's settlement value
+  (``core/settle.py``), and it counts once that is known.
 
 * **Counted again.** A share trade left open whose sale the journal never saw (it was off for
   longer than its catch-up reaches) would stay an open LONG for ever (verification N2).
@@ -133,10 +135,12 @@ def held_before(opening: Mapping[str, Any] | None, fills: Iterable[Mapping[str, 
 def unclosed(trip: Mapping[str, Any]) -> bool:
     """Whether an unmatched trip is one the journal saw opened and did not see closed (ended by
     a recount): it ended holding more than its fills took off. A position opened before the
-    journal ends with at least as much sold as it saw bought."""
+    journal ends with at least as much sold as it saw bought, or at its contract's expiry
+    (``expired_day``)."""
     return (
         trip.get("status") == UNMATCHED
         and trip.get("closed_ms") is not None
+        and trip.get("expired_day") is None
         and int(trip.get("entry_qty") or 0) > int(trip.get("exit_qty") or 0)
     )
 
@@ -203,6 +207,9 @@ def _new_trip(fill: dict[str, Any], side: str, status: str = OPEN) -> dict[str, 
         "close_day": None,
         "status": status,
         "qty_max": 0,
+        # The units held before the journal's first fill of the instrument (an unmatched trip's;
+        # 0 for one the journal saw opened): what the owner's own opening price is for.
+        "held_qty": 0,
         "entry_qty": 0,
         "exit_qty": 0,
         "entry_value_u": 0,
@@ -297,7 +304,7 @@ def _pair_key(group: list[dict[str, Any]], opening: int, cash: bool,
         if trip is None and q:
             # Held before this fill (an opening, or a recount): the run-off of it is unmatched.
             trip = _new_trip(fill, "long" if q > 0 else "short", UNMATCHED)
-            trip["qty_max"] = abs(q)
+            trip["qty_max"] = trip["held_qty"] = abs(q)
         step = 1 if fill["action"] == "BUY" else -1
         remaining = fill["qty"]
         ended: dict[str, Any] | None = None
@@ -316,9 +323,11 @@ def _pair_key(group: list[dict[str, Any]], opening: int, cash: bool,
             # A delivery sale past what the journal saw bought: shares held before it.
             if ended is not None and ended["status"] == UNMATCHED:
                 _add_leg(ended, fill, "exit", remaining)
+                ended["held_qty"] += remaining
             else:
                 lone = _new_trip(fill, "long", UNMATCHED)
                 _add_leg(lone, fill, "exit", remaining)
+                lone["held_qty"] = remaining
                 _end(lone, fill)
                 out.append(lone)
             continue

@@ -128,8 +128,8 @@ export function DetailsTab({
       <SwitchRow
         flat
         icon={NotebookPen}
-        title="Trade on paper"
-        hint="Orders and account reads use the sandbox"
+        title="Trade in the Sandbox" // SUDARSHAN M17.9: our word
+        hint="Orders and account reads use the Sandbox"
         checked={bot.paper}
         color={bot.color}
         onChange={(paper) => onPatch({ paper })}

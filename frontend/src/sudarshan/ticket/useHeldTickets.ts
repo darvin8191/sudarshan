@@ -1,8 +1,14 @@
 /**
  * The positions a screen reads for its sheets' tickets (`held.ts`), and the read a moment after
  * a Place. A screen that already reads the positions (the chart's books) uses `useRereadAfterPlace`
- * with its own read; any other uses `useHeldTickets`, which reads them as the option chain does:
- * when the screen opens, after an order event, on a reconnect and on return, never on a timer.
+ * with its own read; any other uses `useHeldTickets`, which reads them by the books' own rules
+ * (`books/useBookSync.ts`): when the screen opens, after an order event, on a reconnect and on
+ * return, and, on a screen that says when its market is open, every 45 s while it is.
+ *
+ * That last one came with v0.26.0 (F6 of the v0.25.0 review), for the screens that stay open, the
+ * Watchlist and the option chains: with the order stream down, a contract bought outside
+ * SUDARSHAN was on their marks only after a reconnect or a return, and its ticket opened in the
+ * usual product until then. A sheet that reads as it opens passes no clock and needs none.
  */
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import type { TicketFailure } from '@/components/trading/PlaceOrderDialog'
@@ -66,10 +72,16 @@ export function useHeldTickets({
 }: {
   apiKey: string | null
   enabled: boolean
+  /** Whether a market is open (null: not known): the books' 45 s re-read goes by it. */
   marketOpen?: () => boolean | null
 }): HeldTickets {
   const unknown = useCallback(() => null, [])
-  const read = useHeldRows({ apiKey, enabled, marketOpen: marketOpen ?? unknown, resync: false })
+  const read = useHeldRows({
+    apiKey,
+    enabled,
+    marketOpen: marketOpen ?? unknown,
+    resync: marketOpen !== undefined,
+  })
   const marks = useMemo(() => heldMarks(read.rows), [read.rows])
   const on = enabled && apiKey !== null
   const unread = read.failed ? true : read.rows === null ? 'reading' : false

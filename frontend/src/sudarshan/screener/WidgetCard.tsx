@@ -22,6 +22,7 @@ import { keyOf } from '@/sudarshan/dashboard/live'
 import { rememberOpenList } from '@/sudarshan/watchlist/openList'
 import type { LiveRow } from '@/sudarshan/watchlist/useLiveRows'
 import { dayStart, type LineIcon, type LineView } from './cardLine'
+import { ONCE_BY_ID } from './catalog'
 import { cardKey, rowsBehind, rowsRun } from './dashboardCache'
 import { StatusChip } from './marks'
 import { clockFor, ResultLine, rowLiveOf, runWords, sameRowLive } from './Results'
@@ -60,7 +61,7 @@ export function Line({ line }: { line: LineView }) {
   )
 }
 
-/** Two day-only choices of "when it checks", as the chip under the name. */
+/** "When it checks" when it is not at each of its closes, as the chip under the name. */
 export function ModeChip({ mode }: { mode: Card['mode'] }) {
   if (mode === 'intraday') return null
   const forming = mode === 'forming_day'
@@ -76,7 +77,7 @@ export function ModeChip({ mode }: { mode: Card['mode'] }) {
       )}
     >
       <Icon aria-hidden="true" className="size-3.5" />
-      {forming ? 'Forming day candle' : 'After the close'}
+      {forming ? 'Forming day candle' : ONCE_BY_ID.get(mode)?.label}
     </span>
   )
 }

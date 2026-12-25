@@ -115,6 +115,35 @@ const INPUTS: TaxInputs = {
       version: 1,
     },
   ],
+  etfs: [
+    {
+      isin: 'INF204KB15I9',
+      name: 'NIP IND ETF BANK BEES',
+      symbol: 'BANKBEES',
+      not_equity: null,
+      words: null,
+      id: 21,
+      version: 1,
+    },
+    {
+      isin: 'INF204KB14I2',
+      name: 'NIP IND ETF NIFTY BEES',
+      symbol: 'NIFTYBEES',
+      not_equity: null,
+      words: null,
+      id: null,
+      version: null,
+    },
+    {
+      isin: 'INF204KB17I5',
+      name: 'NIP IND ETF GOLD BEES',
+      symbol: 'GOLDBEES',
+      not_equity: 'gold',
+      words: 'This is a gold ETF by its name or class. Ask your CA.',
+      id: null,
+      version: null,
+    },
+  ],
   settings: {
     member_id: 1,
     turnover_method: null,
@@ -281,6 +310,59 @@ describe('the sheet', () => {
     }
   })
 
+  // v0.26.0: the owner's tag on an equity ETF, tried first on the paper of the taxpayer on screen.
+  it('tags an equity ETF after its dry run, and offers nothing on a gold one', async () => {
+    api.save.mockResolvedValue({
+      enabled: true,
+      data: { kind: 'equity_etf', row: null, effect: ['In FY 2026-27 this changes a figure.'] },
+    })
+    const refreshed = show()
+    const etfs = within(
+      await screen.findByRole('region', { name: 'Equity ETF (taxed like shares)' })
+    )
+    expect(etfs.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'BANKBEESCounted like shares, by your tagChange',
+      'NIFTYBEESNot counted. Tag it if it holds Indian shares.Tag',
+      'GOLDBEESThis is a gold ETF by its name or class. Ask your CA.',
+    ])
+    expect(etfs.getAllByRole('button')).toHaveLength(2) // gold opens nothing
+    await userEvent.click(etfs.getByRole('button', { name: /NIFTYBEES/ }))
+    expect(screen.getByText('INF204KB14I2')).toBeTruthy()
+    expect(screen.getByText(/Tag it only if the fund holds Indian shares/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'See what it changes' }))
+    const row = { isin: 'INF204KB14I2' }
+    expect(api.save).toHaveBeenLastCalledWith({
+      kind: 'equity_etf',
+      row,
+      id: undefined,
+      version: undefined,
+      dry_run: true,
+      fy: 2026,
+      member: 1,
+    })
+    await userEvent.click(await screen.findByRole('button', { name: 'Save' }))
+    expect(api.save).toHaveBeenLastCalledWith({
+      kind: 'equity_etf',
+      row,
+      id: undefined,
+      version: undefined,
+      request_id: expect.any(String),
+    })
+    await waitFor(() => expect(refreshed).toHaveBeenCalled())
+  })
+
+  it('takes a kept tag off after asking once, with nothing else to change on it', async () => {
+    api.remove.mockResolvedValue({ enabled: true, data: { id: 21 } })
+    show()
+    await userEvent.click(await screen.findByRole('button', { name: /BANKBEES/ }))
+    expect(screen.queryByRole('button', { name: 'See what it changes' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Remove the tag' }))
+    expect(api.remove).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, remove the tag' }))
+    expect(api.remove).toHaveBeenCalledWith({ id: 21, version: 1, kind: 'equity_etf' })
+  })
+
   it('names how each account counts, a tab account left out as Not for tax', async () => {
     show()
     const accounts = within(await screen.findByRole('region', { name: 'Accounts' }))
@@ -363,6 +445,7 @@ describe('the sheet', () => {
       version: undefined,
       dry_run: true,
       fy: 2026,
+      member: 1, // a price names no one: it is tried on the paper of the taxpayer on screen
     })
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(refreshed).toHaveBeenCalled())

@@ -67,7 +67,7 @@ class TestTheChanges:
             'Name: "Options desk" to "Swing desk"',
             "Tools: all to market, memory",
             "Trading: off to on",
-            "Paper trading: off to on",
+            "Sandbox trading: off to on",
         ]
         assert not any(change.restorable for change in found)
 

@@ -357,8 +357,8 @@ def test_a_screen_needing_more_candles_than_a_day_holds_says_it_waits_for_histor
     groups = values.get(NOT_CHECKED_KEY, {}).get("groups") or [{}]
     reason = groups[0].get("reason") if "RELIANCE" in groups[0].get("symbols", ()) else None
     assert reason == (
-        "Not checked: needs 151 candles of 15 minutes; a day gives 25, and history before today "
-        "waits for its download (not set up yet)"
+        "Not checked: needs 151 candles of 15 minutes; a day gives 25, and the minute candles of "
+        "earlier days are not kept yet"
     ), f"the warm-up reads as progress that cannot come today: {reason!r}, {run['matched']} matched"
 
 

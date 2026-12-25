@@ -338,8 +338,9 @@ describe('in Live mode the page speaks alone, in a trader’s words', () => {
     api.cancelOrder.mockResolvedValue({ status: 'success', orderid: ORDER_ID })
     await cancelOrderSend(ORDER_ID, () => {})
     expect(asked()).toEqual([
-      // It read "Exit sent: buy 1,950 NIFTY 15 DEC 25900 CE".
-      ['success', `Exit sent: buy 1,950 ${IN_WORDS}`, undefined],
+      // It read "Exit sent: buy 1,950 NIFTY 15 DEC 25900 CE". Under its order's id since v0.26.0:
+      // the server's event says the same exit, and the two are one toast.
+      ['success', `Exit sent: buy 1,950 ${IN_WORDS}`, { id: `live-order:${ORDER_ID}` }],
       ['success', 'Cancel sent. The order shows as cancelled once Orders has it.', undefined],
     ])
   })

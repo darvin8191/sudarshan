@@ -1,6 +1,6 @@
 import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, ChevronDown, Info, LoaderCircle, Search } from 'lucide-react'
-import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import {
   type AlertDraft,
@@ -8,24 +8,12 @@ import {
   type AlertKind,
   type AlertRow,
   type AlertsError,
-  type BreakParams,
-  type Candle,
-  type FigureParams,
-  type Frequency,
   type MarketAlertsState,
-  type MoveParams,
   marketAlertsApi,
-  type OiParams,
   type Params,
   type Prefs,
   type PriceOp,
-  type PriceParams,
-  type PriceSource,
   problemOf,
-  type TimeParams,
-  type VolumeParams,
-  type VolumeWindow,
-  type VwapParams,
 } from '@/api/marketAlerts'
 import { SymbolSearchDialog } from '@/components/trading/SymbolSearchDialog'
 import { Input } from '@/components/ui/input'
@@ -44,38 +32,36 @@ import { describe, isIndex } from '@/sudarshan/watchlist/rows'
 import { toast } from '@/utils/toast'
 import { PriceLine } from './AlertCard'
 import { NO_ANSWER_HOLD_MS, noteDropped } from './actions'
+import { BOX, Choices, FIELD, Field, FieldError, LEGEND, SELECT } from './fields'
+import { contractOf, FIGURE_KINDS, FIGURE_NOT_FOR, SCREENER_WORDS, startPercent } from './figures'
 import {
-  contractOf,
-  deltaInRange,
-  FIGURE_KINDS,
-  FIGURE_NOT_FOR,
-  FIGURE_NOT_PLAIN,
-  SCREENER_WORDS,
-  snap,
-  startPercent,
-} from './figures'
+  type AlertPrefill,
+  draftOf,
+  endWords,
+  type Form,
+  formProblem,
+  initialForm,
+  istToday,
+  KINDS,
+  kindDefaults,
+  moreWords,
+  paramsOf,
+  shownFields,
+  withOwn,
+} from './form'
+import { type FormParts, HowOften, KindSection } from './KindSection'
+import { isOwnKind, partOf } from './kinds'
 import { BusyIcon, HELD } from './lines'
 import { ALERTS_PATH } from './marketAlerts'
 import { needsQuote, segmentOpen } from './measure'
-import { OptionKinds } from './OptionKinds'
 import { dropRow, PREFS_KEY, putRow, STATE_KEY } from './stateCache'
-import { VolumeKind } from './VolumeKind'
-import {
-  floorOf,
-  NO_VOLUME,
-  timesInRange,
-  VOLUME_NOT_PLAIN,
-  type VolumeWay,
-  volumeParams,
-  WAY_DEFAULTS,
-} from './volume'
+import { NO_VOLUME, WAY_DEFAULTS } from './volume'
 import {
   aheadToday,
   checksAtWords,
   EXPIRY_NOTE,
   isCovered,
   isDerivative,
-  KIND_DEFAULTS,
   levelFrom,
   NOT_FOR,
   NOT_PLAIN,
@@ -84,312 +70,12 @@ import {
   priceNote,
   tickOf,
   timePreview,
+  whyNotOn,
 } from './words'
 
-/** A new alert's instrument and price, from a watchlist symbol or the chart. */
-export interface AlertPrefill {
-  symbol: string
-  exchange: string
-  /** The tick the master contract gives, for the "Checks at" hint. */
-  tick: string | number | null
-  /** The live price when the form opened: the level box's hint until the first tick (O12). */
-  price: number | null
-  /** The kind the form opens on (an option leg's "Alert on OI, IV or delta"); else Price. */
-  kind?: AlertKind
-}
+export type { AlertPrefill } from './form'
 
-interface Picked {
-  symbol: string
-  exchange: AlertExchange
-  tick: string | null
-}
-
-export interface Form {
-  instrument: Picked | null
-  kind: AlertKind
-  op: PriceOp
-  level: string
-  source: PriceSource
-  move: MoveParams['direction']
-  percent: string
-  base: 'close' | 'open'
-  side: BreakParams['side']
-  after: string
-  vwap: VwapParams['direction']
-  /** A time alert's clock time ('HH:MM') and its days. */
-  at: string
-  days: TimeParams['days']
-  /** Open interest: a change or a build-up state, a change's way, and the percent. */
-  oiWhat: OiParams['what']
-  oiWay: 'up' | 'down' | 'either'
-  oiPercent: string
-  /** An option's IV level in percent, and its delta level without the sign. */
-  ivLevel: string
-  deltaLevel: string
-  /** A volume spike: which way, its window, the multiples of each way, and the least volume. */
-  volWay: VolumeWay
-  volWindow: VolumeWindow
-  volTimes: string
-  volDayTimes: string
-  volFloor: string
-  frequency: Frequency
-  candle: Candle
-  cooldown: number
-  /** `keep` (an edit) and `default` (a new one) leave `ends` out. */
-  ends: 'default' | 'keep' | 'date' | 'none'
-  endDate: string
-  channels: Prefs | null
-  note: string
-}
-
-export function initialForm(row: AlertRow | null, prefill: AlertPrefill | null): Form {
-  const blank: Form = {
-    instrument: null,
-    kind: 'price',
-    op: 'crosses_above',
-    level: '',
-    source: 'ltp',
-    move: 'up',
-    percent: '',
-    base: 'close',
-    side: 'high',
-    after: '09:30',
-    vwap: 'above',
-    at: '09:20',
-    days: 'trading',
-    oiWhat: 'change',
-    oiWay: 'up',
-    oiPercent: '',
-    ivLevel: '',
-    deltaLevel: '',
-    volWay: 'window',
-    volWindow: 5,
-    volTimes: '3',
-    volDayTimes: '1.5',
-    volFloor: '',
-    frequency: 'once',
-    candle: 'day',
-    cooldown: 0,
-    ends: 'default',
-    endDate: '',
-    channels: null,
-    note: '',
-  }
-  if (!row) {
-    if (!prefill || !isCovered(prefill.exchange)) return blank
-    const exchange = prefill.exchange.toUpperCase() as AlertExchange
-    // Decision O12: the level starts empty from a symbol too; its price is the box's hint.
-    return {
-      ...blank,
-      instrument: { symbol: prefill.symbol, exchange, tick: tickOf(exchange, prefill.tick) },
-      oiPercent: startPercent(prefill.symbol, exchange),
-      ...(prefill.kind ? kindDefaults(prefill.kind) : {}),
-    }
-  }
-  const params = row.params
-  const price = row.kind === 'price' ? (params as PriceParams) : null
-  const move = row.kind === 'move' ? (params as MoveParams) : null
-  const broken = row.kind === 'day_break' ? (params as BreakParams) : null
-  const time = row.kind === 'time' ? (params as TimeParams) : null
-  const oi = row.kind === 'oi' ? (params as OiParams) : null
-  const figure = row.kind === 'iv' || row.kind === 'greek' ? (params as FigureParams) : null
-  const spike = row.kind === 'volume' ? (params as VolumeParams) : null
-  return {
-    ...blank,
-    instrument: { symbol: row.symbol, exchange: row.exchange, tick: row.tick_size },
-    kind: row.kind,
-    op: price?.op ?? figure?.op ?? blank.op,
-    oiWhat: oi?.what ?? 'change',
-    oiWay: oi?.direction ?? 'up',
-    oiPercent: oi?.percent ?? '',
-    ivLevel: row.kind === 'iv' ? (figure?.level ?? '') : '',
-    deltaLevel: row.kind === 'greek' ? (figure?.level ?? '') : '',
-    volWay: spike?.way ?? blank.volWay,
-    volWindow: spike?.way === 'window' ? spike.window : blank.volWindow,
-    volTimes: spike?.way === 'window' ? spike.times : blank.volTimes,
-    volDayTimes: spike?.way === 'day' ? spike.times : blank.volDayTimes,
-    volFloor: spike?.way === 'window' && spike.floor ? String(spike.floor) : '',
-    level: price?.level ?? '',
-    source: price?.source ?? 'ltp',
-    move: move?.direction ?? 'up',
-    percent: move?.percent ?? '',
-    base: move?.base ?? 'close',
-    side: broken?.side ?? 'high',
-    after: broken?.after ?? '09:30',
-    vwap: row.kind === 'vwap' ? (params as VwapParams).direction : 'above',
-    at: time?.at ?? blank.at,
-    days: time?.days ?? blank.days,
-    frequency: row.frequency,
-    candle: row.candle_min === null || row.candle_min === 0 ? 'day' : row.candle_min,
-    cooldown: row.cooldown_s,
-    ends: 'keep',
-    channels: row.channels,
-    note: row.note,
-  }
-}
-
-export function paramsOf(form: Form): Params {
-  if (form.kind === 'price') return { op: form.op, level: form.level.trim(), source: form.source }
-  if (form.kind === 'move') {
-    return { base: form.base, direction: form.move, percent: form.percent.trim() }
-  }
-  if (form.kind === 'day_break') return { side: form.side, after: form.after }
-  if (form.kind === 'time') return { at: form.at, days: form.days }
-  // A typed figure goes as the service stores it ("18.55" is "18.6"), so a save whose answer was
-  // lost is found again by the same params.
-  if (form.kind === 'oi') {
-    const percent = snap('percent', form.oiPercent) ?? form.oiPercent.trim()
-    return form.oiWhat === 'change'
-      ? { what: 'change', direction: form.oiWay, percent }
-      : { what: form.oiWhat, percent }
-  }
-  if (form.kind === 'iv') {
-    return { op: form.op, level: snap('iv', form.ivLevel) ?? form.ivLevel.trim() }
-  }
-  if (form.kind === 'greek') {
-    const level = snap('delta', form.deltaLevel) ?? form.deltaLevel.trim()
-    return { greek: 'delta', op: form.op, level }
-  }
-  if (form.kind === 'volume') return volumeParams(form)
-  return { direction: form.vwap }
-}
-
-/** The whole draft, every field sent: an edit keeps what it does not change only by sending it. */
-function draftOf(form: Form, instrument: Picked, price: number | null): AlertDraft {
-  const draft: AlertDraft = {
-    symbol: instrument.symbol,
-    exchange: instrument.exchange,
-    kind: form.kind,
-    params: paramsOf(form),
-    frequency: form.frequency,
-    cooldown_s: form.cooldown,
-    note: form.note.trim(),
-    channels: form.channels,
-  }
-  if (form.frequency === 'per_candle' || form.frequency === 'at_close') {
-    draft.candle = onceADay(form) ? 'day' : form.candle
-  }
-  if (form.ends === 'date') draft.ends = form.endDate
-  if (form.ends === 'none') draft.ends = null
-  if (price !== null) draft.price = price
-  return draft
-}
-
-const KINDS: Array<{ value: AlertKind; label: string }> = [
-  { value: 'price', label: 'Price' },
-  { value: 'move', label: '% move' },
-  { value: 'day_break', label: 'Day high/low' },
-  { value: 'vwap', label: 'VWAP' },
-  { value: 'time', label: 'Time' },
-  { value: 'oi', label: 'Open interest' },
-  { value: 'iv', label: 'IV' },
-  { value: 'greek', label: 'Delta' },
-  { value: 'volume', label: 'Volume' },
-]
-
-/** A time alert and the day's volume against its average: once on a day, or once. */
-function onceADay(form: Form): boolean {
-  return form.kind === 'time' || (form.kind === 'volume' && form.volWay === 'day')
-}
-/** A time alert is sent once on each day it is due, or once (spec.py). */
-const TIME_FREQUENCIES: Array<{ value: Frequency; label: string }> = [
-  { value: 'per_candle', label: 'Once a day' },
-  { value: 'once', label: 'Once' },
-]
 const OPS = Object.entries(OP_WORDS).map(([value, label]) => ({ value: value as PriceOp, label }))
-export const FREQUENCIES: Array<{ value: Frequency; label: string }> = [
-  { value: 'once', label: 'Once' },
-  { value: 'per_candle', label: 'Once per candle' },
-  { value: 'at_close', label: 'At candle close' },
-  { value: 'every_time', label: 'Every time' },
-]
-export const CANDLES: Array<{ value: Candle; label: string }> = [
-  { value: 1, label: '1 min' },
-  { value: 5, label: '5 min' },
-  { value: 15, label: '15 min' },
-  { value: 30, label: '30 min' },
-  { value: 60, label: '60 min' },
-  { value: 'day', label: 'Day' },
-]
-export const WAITS = [0, 60, 300, 900, 1800, 3600]
-
-export function waitWords(seconds: number): string {
-  if (seconds === 0) return 'No wait'
-  if (seconds % 3600 === 0) return seconds === 3600 ? '1 hour' : `${seconds / 3600} hours`
-  if (seconds % 60 === 0) return `${seconds / 60} min`
-  return `${seconds} s`
-}
-
-/** The day today in India, YYYY-MM-DD, the earliest end date. */
-export function istToday(): string {
-  return new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10)
-}
-
-const DAY_MONTH = new Intl.DateTimeFormat('en-IN', {
-  timeZone: 'Asia/Kolkata',
-  day: 'numeric',
-  month: 'short',
-})
-
-/** An edit's end as it is now: the last day it works, or none of its own. */
-export function endWords(endsAt: number | null): string {
-  // The end is the moment it stops, the midnight after its last day.
-  return endsAt === null ? 'No end date' : `Works through ${DAY_MONTH.format(endsAt - 1)}`
-}
-
-/** "21 Dec": a date picked as YYYY-MM-DD, as the end line says it. */
-function pickedDay(day: string): string {
-  const at = Date.parse(`${day}T12:00:00+05:30`)
-  return Number.isNaN(at) ? day : DAY_MONTH.format(at)
-}
-
-/**
- * N16.3 (decision O12): the less-used choices in one line, as the row that folds them shows it:
- * "Once · ends in 60 days · Telegram and app". Each part says what is set, and where the alert
- * follows the alert settings and they are not read yet, it says that instead of guessing.
- */
-export function moreWords({
-  form,
-  row,
-  derivative,
-  channels,
-}: {
-  form: Form
-  row: AlertRow | null
-  /** The instrument is a dated contract: its default end is its expiry. */
-  derivative: boolean
-  /** Where it will go: its own channels, else the alert settings once read; null while not known. */
-  channels: Prefs | null
-}): string {
-  const timed = onceADay(form)
-  const often =
-    (timed ? TIME_FREQUENCIES : FREQUENCIES).find((each) => each.value === form.frequency)?.label ??
-    'Once'
-  const candle =
-    form.candle === 'day' ? 'day' : CANDLES.find((each) => each.value === form.candle)?.label
-  const parts = [
-    !timed && form.frequency === 'per_candle' && candle
-      ? `Once per ${candle} candle`
-      : !timed && form.frequency === 'at_close' && candle
-        ? `At ${candle} candle close`
-        : often,
-  ]
-  if (!timed && form.cooldown > 0) parts.push(`${waitWords(form.cooldown)} between`)
-  if (form.ends === 'default') parts.push(derivative ? 'ends at expiry' : 'ends in 60 days')
-  else if (form.ends === 'keep' && row) {
-    const now = endWords(row.ends_at)
-    parts.push(`${now.charAt(0).toLowerCase()}${now.slice(1)}`)
-  } else if (form.ends === 'date')
-    parts.push(form.endDate ? `works through ${pickedDay(form.endDate)}` : 'ends on a date')
-  else if (form.ends === 'none') parts.push('no end')
-  if (channels === null) parts.push('sent as your alert settings say')
-  else if (channels.telegram && channels.app) parts.push('Telegram and app')
-  else if (channels.telegram) parts.push('Telegram only')
-  else if (channels.app) parts.push('app only')
-  else parts.push('sent nowhere')
-  if (form.note.trim() !== '') parts.push('with a note')
-  return parts.join(' · ')
-}
 
 /** N16.3: the choices folded under "More choices", which a refusal of one opens. */
 const MORE_FIELDS: ReadonlySet<string> = new Set([
@@ -400,149 +86,6 @@ const MORE_FIELDS: ReadonlySet<string> = new Set([
   'channels',
   'note',
 ])
-
-export const FIELD = 'flex flex-col gap-1.5'
-export const LEGEND = 'pb-1 text-xs font-semibold text-[color:var(--text-secondary)]'
-export const BOX = 'h-12 text-base'
-export const SELECT =
-  'h-12 w-full rounded-md border border-input bg-card px-3 text-base outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50'
-
-/**
- * A narrow form (under 20rem: 320 px, or Larger text) puts a long set of choices in one row that
- * scrolls sideways, as a broker app's chips do, so the fields under it are on the screen as the
- * form opens (v0.24.0 phone review L4: the nine kinds took three or four rows there).
- */
-const ONE_ROW = cn(
-  '@max-[20rem]:flex-nowrap @max-[20rem]:overflow-x-auto',
-  // Its right edge fades, so the choices past it read as there to scroll to.
-  '@max-[20rem]:[mask-image:linear-gradient(to_left,transparent,black_1.5rem)]'
-)
-const ONE_ROW_CHOICE = '@max-[20rem]:shrink-0 @max-[20rem]:grow-0'
-
-/** A row of choices: one pressed; one that cannot be had is off, and says why under the row. */
-export function Choices<T extends string | number>({
-  legend,
-  value,
-  options,
-  onPick,
-  error,
-  oneRow = false,
-}: {
-  legend: string
-  value: T
-  options: Array<{ value: T; label: string; off?: string }>
-  onPick: (value: T) => void
-  error?: ReactNode
-  /** In one row that scrolls sideways on a narrow form (`ONE_ROW`). */
-  oneRow?: boolean
-}) {
-  const reasons = [...new Set(options.map((option) => option.off).filter(Boolean))]
-  return (
-    // A fieldset is as wide as its content unless told otherwise: one row would widen the form.
-    <fieldset className={cn(FIELD, oneRow && 'min-w-0')}>
-      <legend className={LEGEND}>{legend}</legend>
-      <div
-        className={cn(
-          'flex flex-wrap gap-1 rounded-[0.875rem] bg-[color:var(--surface-2)] p-1',
-          oneRow && ONE_ROW
-        )}
-      >
-        {options.map((option) => {
-          const on = option.value === value
-          return (
-            <button
-              key={String(option.value)}
-              type="button"
-              aria-pressed={on}
-              disabled={option.off !== undefined}
-              onClick={() => onPick(option.value)}
-              className={cn(
-                // At least 48 dp wide too: "IV" alone was 38 px at 320 (v0.22.0 phone review M3).
-                'flex min-h-12 min-w-12 grow items-center justify-center rounded-[0.6875rem] px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50',
-                oneRow && cn(ONE_ROW_CHOICE, 'whitespace-nowrap'),
-                on
-                  ? 'border border-primary bg-card font-bold text-primary shadow-[var(--shadow-card)]'
-                  : 'font-semibold text-[color:var(--text-secondary)]'
-              )}
-            >
-              {option.label}
-            </button>
-          )
-        })}
-      </div>
-      {reasons.map((reason) => (
-        <p
-          key={reason}
-          className="flex items-start gap-1.5 text-xs font-medium text-muted-foreground"
-        >
-          <Info aria-hidden="true" className="mt-px size-3.5 shrink-0" />
-          {reason}
-        </p>
-      ))}
-      {error}
-    </fieldset>
-  )
-}
-
-/** A field: its label, for its control alone, then what is said under it. */
-export function Field({
-  id,
-  label,
-  children,
-  after,
-  beside = false,
-}: {
-  id: string
-  label: string
-  children: ReactNode
-  after?: ReactNode
-  /**
-   * On a narrow form (under 20rem) the label stands beside its control, not above it, so the
-   * price alert's fields are all on the screen as the form opens (v0.24.0 phone review L4).
-   */
-  beside?: boolean
-}) {
-  if (!beside) {
-    return (
-      <div className={FIELD}>
-        <label htmlFor={id} className={LEGEND}>
-          {label}
-        </label>
-        {children}
-        {after}
-      </div>
-    )
-  }
-  return (
-    <div className={FIELD}>
-      <div className="flex flex-col gap-1.5 @max-[20rem]:flex-row @max-[20rem]:items-center @max-[20rem]:gap-3">
-        <label
-          htmlFor={id}
-          className={cn(LEGEND, '@max-[20rem]:w-20 @max-[20rem]:shrink-0 @max-[20rem]:pb-0')}
-        >
-          {label}
-        </label>
-        <div className="min-w-0 flex-1">{children}</div>
-      </div>
-      {after}
-    </div>
-  )
-}
-
-/** A field's own error from the answer: the server's sentence, with a mark beside it. */
-export function FieldError({ id, text }: { id: string; text: string | null }) {
-  if (!text) return null
-  return (
-    <p
-      id={id}
-      role="alert"
-      className="flex items-start gap-1.5 text-sm font-semibold text-[color:var(--down)]"
-    >
-      <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-      {text}
-    </p>
-  )
-}
 
 /**
  * The form for a new alert, or for one already set (M10.3), in a sheet: the instrument, the kind
@@ -573,9 +116,10 @@ export function AlertFormSheet({
   const [form, setForm] = useState(() => initialForm(row, prefill))
   // The version the form opened on: an edit made elsewhere meanwhile meets the server's conflict.
   const [version] = useState(() => row?.version ?? 0)
-  const [problem, setProblem] = useState<{ field: string | null; text: string } | null>(() =>
-    prefill && !isCovered(prefill.exchange) ? { field: 'instrument', text: NOT_FOR.exchange } : null
-  )
+  const [problem, setProblem] = useState<{ field: string | null; text: string } | null>(() => {
+    const why = prefill && whyNotOn(prefill.exchange)
+    return why ? { field: 'instrument', text: why } : null
+  })
   // `sending` from the tap until the answer; `held` while an answer that never came is looked
   // for in the alerts, Save off meanwhile so a second tap cannot make a second alert.
   const [saving, setSaving] = useState<'sending' | 'held' | null>(null)
@@ -615,6 +159,7 @@ export function AlertFormSheet({
   const inputId = (field: string) => `${ids}-input-${field}`
 
   const { instrument } = form
+  const part = partOf(form.kind)
   const index = instrument !== null && isIndex(instrument.exchange)
   // A stock in its closing auction says so, not "Delayed": the auction is known from the alert
   // being edited, or from any alert the page holds on the same instrument.
@@ -669,14 +214,18 @@ export function AlertFormSheet({
   // symbol starts empty too, the price it opened with as the hint until the first tick.
   const levelHint = ltp !== null ? levelFrom(ltp) : undefined
 
-  const set = (patch: Partial<Form>, field?: string) => {
-    setForm((now) => ({ ...now, ...patch }))
+  const change = (next: (now: Form) => Form, field?: string) => {
+    setForm(next)
     if (!field || problem?.field === field || problem?.field === null) setProblem(null)
   }
+  const set = (patch: Partial<Form>, field?: string) =>
+    change((now) => ({ ...now, ...patch }), field)
+  /** The kind's own fields, for a kind with a module of its own (kinds.ts). */
+  const setOwn = (patch: object, field?: string) => change((now) => withOwn(now, patch), field)
   // A number typed as anything but plain digits is refused at once, in the form's own words.
-  const setText = (field: 'level' | 'percent', text: string) => {
-    set(field === 'level' ? { level: text } : { percent: text }, field)
-    if (!plainNumber(text)) setProblem({ field, text: NOT_PLAIN[field] })
+  const setLevel = (level: string) => {
+    set({ level }, 'level')
+    if (!plainNumber(level)) setProblem({ field: 'level', text: NOT_PLAIN.level })
   }
   // A kind brings its own defaults only when it changes: the one already pressed keeps the rest.
   const pickKind = (kind: AlertKind) => {
@@ -695,6 +244,9 @@ export function AlertFormSheet({
   const kindOff = (kind: AlertKind): string | undefined => {
     if (kind === 'vwap') return index ? NOT_FOR.indexVwap : undefined
     if (kind === 'volume') return index ? NO_VOLUME : undefined
+    if (isOwnKind(kind)) {
+      return instrument ? partOf(kind).off?.(instrument.symbol, instrument.exchange) : undefined
+    }
     if (!FIGURE_KINDS.has(kind)) return undefined
     const unit = kind === 'iv' && state?.iv && !state.iv.ready ? state.iv.reason : undefined
     if (!instrument) return unit
@@ -702,12 +254,13 @@ export function AlertFormSheet({
     return contract === 'option' ? unit : FIGURE_NOT_FOR.option
   }
   // A refusal marks its field where the field is on screen, and shows above Save otherwise.
-  const shown = shownFields(form)
+  const shown = shownFields(form).add('instrument').add('channels')
   const marked = problem?.field && shown.has(problem.field) ? problem.field : null
   // N16.3: How often, Wait, Ends, Send to and Note fold under one row for a new alert (an edit
   // opens with them shown). A refusal of one of them opens the fold, and it stays open.
   const [more, setMore] = useState(row !== null)
-  const folded = marked !== null && MORE_FIELDS.has(marked)
+  const folded =
+    marked !== null && MORE_FIELDS.has(marked) && !(marked === 'candle' && part?.candles)
   const open = more || folded
   useEffect(() => {
     if (folded) setMore(true)
@@ -745,23 +298,21 @@ export function AlertFormSheet({
     !settings.isFetching &&
     !settings.isError
   const channels = form.channels ?? settings.data ?? null
-  const atClose =
-    form.kind === 'day_break'
-      ? NOT_FOR.breakAtClose
-      : FIGURE_KINDS.has(form.kind) || form.kind === 'volume'
-        ? FIGURE_NOT_FOR.close
-        : form.kind === 'price' && form.source !== 'ltp'
-          ? NOT_FOR.quoteAtClose
-          : undefined
-  const waits = WAITS.includes(form.cooldown)
-    ? WAITS
-    : [...WAITS, form.cooldown].sort((a, b) => a - b)
+  const parts: FormParts = {
+    form,
+    set,
+    setOwn,
+    refuse: (field, text) => setProblem({ field, text }),
+    errorOf,
+    invalid,
+    inputId,
+  }
 
   const pick = (found: SearchRow) => {
     closeSearch()
     const exchange = String(found.exchange ?? '').toUpperCase()
     if (!isCovered(exchange)) {
-      setProblem({ field: 'instrument', text: NOT_FOR.exchange })
+      setProblem({ field: 'instrument', text: whyNotOn(exchange) ?? NOT_FOR.exchange })
       return
     }
     const quoted = isIndex(exchange) // no VWAP, no bid or ask
@@ -770,7 +321,8 @@ export function AlertFormSheet({
     const lost =
       (quoted && (form.kind === 'vwap' || form.kind === 'volume')) ||
       (form.kind === 'oi' && now === null) ||
-      ((form.kind === 'iv' || form.kind === 'greek') && now !== 'option')
+      ((form.kind === 'iv' || form.kind === 'greek') && now !== 'option') ||
+      part?.off?.(String(found.symbol), exchange) !== undefined
     set(
       {
         instrument: {
@@ -796,14 +348,9 @@ export function AlertFormSheet({
 
   const save = async () => {
     if (!instrument || once.current) return
-    const typed = form.kind === 'price' ? 'level' : form.kind === 'move' ? 'percent' : null
-    if (typed && !plainNumber(form[typed])) {
-      setProblem({ field: typed, text: NOT_PLAIN[typed] })
-      return
-    }
-    const figure = figureProblem(form)
-    if (figure) {
-      setProblem(figure)
+    const typed = formProblem(form)
+    if (typed) {
+      setProblem(typed)
       return
     }
     once.current = true
@@ -954,7 +501,7 @@ export function AlertFormSheet({
                 autoComplete="off"
                 value={form.level}
                 placeholder={levelHint}
-                onChange={(event) => setText('level', event.target.value)}
+                onChange={(event) => setLevel(event.target.value)}
                 className={BOX}
                 {...invalid('level')}
               />
@@ -994,68 +541,6 @@ export function AlertFormSheet({
               }
               error={errorOf('source')}
             />
-          </>
-        )}
-
-        {form.kind === 'move' && (
-          <>
-            <Choices
-              legend="Way"
-              value={form.move}
-              options={[
-                { value: 'up' as const, label: 'Up' },
-                { value: 'down' as const, label: 'Down' },
-                { value: 'either' as const, label: 'Either way' },
-              ]}
-              onPick={(move) => set({ move }, 'direction')}
-              error={errorOf('direction')}
-            />
-            <Field id={inputId('percent')} label="Move, in %" after={errorOf('percent')}>
-              <Input
-                id={inputId('percent')}
-                inputMode="decimal"
-                autoComplete="off"
-                value={form.percent}
-                onChange={(event) => setText('percent', event.target.value)}
-                className={BOX}
-                {...invalid('percent')}
-              />
-            </Field>
-            <Choices
-              legend="From"
-              value={form.base}
-              options={[
-                { value: 'close' as const, label: 'Previous close' },
-                { value: 'open' as const, label: 'Today’s open' },
-              ]}
-              onPick={(base) => set({ base }, 'base')}
-              error={errorOf('base')}
-            />
-          </>
-        )}
-
-        {form.kind === 'day_break' && (
-          <>
-            <Choices
-              legend="Breaks"
-              value={form.side}
-              options={[
-                { value: 'high' as const, label: 'Day high' },
-                { value: 'low' as const, label: 'Day low' },
-              ]}
-              onPick={(side) => set({ side }, 'side')}
-              error={errorOf('side')}
-            />
-            <Field id={inputId('after')} label="From" after={errorOf('after')}>
-              <Input
-                id={inputId('after')}
-                type="time"
-                value={form.after}
-                onChange={(event) => set({ after: event.target.value }, 'after')}
-                className={BOX}
-                {...invalid('after')}
-              />
-            </Field>
           </>
         )}
 
@@ -1108,41 +593,7 @@ export function AlertFormSheet({
           </>
         )}
 
-        {FIGURE_KINDS.has(form.kind) && (
-          <OptionKinds
-            form={form}
-            set={set}
-            refuse={(field, text) => setProblem({ field, text })}
-            errorOf={errorOf}
-            invalid={invalid}
-            inputId={inputId}
-          />
-        )}
-
-        {form.kind === 'volume' && (
-          <VolumeKind
-            form={form}
-            set={set}
-            refuse={(field, text) => setProblem({ field, text })}
-            errorOf={errorOf}
-            invalid={invalid}
-            inputId={inputId}
-          />
-        )}
-
-        {form.kind === 'vwap' && (
-          <Choices
-            legend="Crosses VWAP"
-            value={form.vwap}
-            options={[
-              { value: 'above' as const, label: 'Above' },
-              { value: 'below' as const, label: 'Below' },
-              { value: 'either' as const, label: 'Either way' },
-            ]}
-            onPick={(vwap) => set({ vwap }, 'direction')}
-            error={errorOf('direction')}
-          />
-        )}
+        <KindSection {...parts} />
 
         <button
           type="button"
@@ -1173,52 +624,7 @@ export function AlertFormSheet({
 
         {open && (
           <div id={fieldId('more')} className="flex flex-col gap-4">
-            <Choices
-              legend="How often"
-              value={form.frequency}
-              options={
-                onceADay(form)
-                  ? TIME_FREQUENCIES
-                  : FREQUENCIES.map((each) => ({
-                      ...each,
-                      off: each.value === 'at_close' ? atClose : undefined,
-                    }))
-              }
-              onPick={(frequency) => set({ frequency }, 'frequency')}
-              error={errorOf('frequency')}
-            />
-            {!onceADay(form) &&
-              (form.frequency === 'per_candle' || form.frequency === 'at_close') && (
-                <Choices
-                  legend="Candle"
-                  value={form.candle}
-                  options={CANDLES}
-                  onPick={(candle) => set({ candle }, 'candle')}
-                  error={errorOf('candle')}
-                />
-              )}
-
-            {!onceADay(form) && (
-              <Field
-                id={inputId('cooldown_s')}
-                label="Wait between alerts"
-                after={errorOf('cooldown_s')}
-              >
-                <select
-                  id={inputId('cooldown_s')}
-                  value={form.cooldown}
-                  onChange={(event) => set({ cooldown: Number(event.target.value) }, 'cooldown_s')}
-                  className={SELECT}
-                  {...invalid('cooldown_s')}
-                >
-                  {waits.map((seconds) => (
-                    <option key={seconds} value={seconds}>
-                      {waitWords(seconds)}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-            )}
+            <HowOften {...parts} />
 
             <Choices
               legend="Ends"
@@ -1431,55 +837,6 @@ async function savedMeanwhile(
   } catch {
     return null
   }
-}
-
-/** A kind as it starts: its own frequency, candle and wait (contract 1.3). */
-export function kindDefaults(kind: AlertKind): Partial<Form> {
-  const start = KIND_DEFAULTS[kind]
-  return { kind, frequency: start.frequency, candle: start.candle, cooldown: start.cooldown }
-}
-
-/** A figure kind's typed text that is not a plain number: the field and the form's sentence. */
-function figureProblem(form: Form): { field: string; text: string } | null {
-  if (form.kind === 'oi' && snap('percent', form.oiPercent) === null) {
-    return { field: 'percent', text: FIGURE_NOT_PLAIN.oi_percent }
-  }
-  if (form.kind === 'iv' && snap('iv', form.ivLevel) === null) {
-    return { field: 'level', text: FIGURE_NOT_PLAIN.iv_level }
-  }
-  if (form.kind === 'greek' && !deltaInRange(form.deltaLevel)) {
-    return { field: 'level', text: FIGURE_NOT_PLAIN.delta_level }
-  }
-  if (form.kind === 'volume') {
-    if (!timesInRange(form.volWay === 'day' ? form.volDayTimes : form.volTimes)) {
-      return { field: 'times', text: VOLUME_NOT_PLAIN.times }
-    }
-    if (form.volWay === 'window' && floorOf(form.volFloor) === null) {
-      return { field: 'floor', text: VOLUME_NOT_PLAIN.floor }
-    }
-  }
-  return null
-}
-
-/** The fields on screen for the form as it stands, which a refusal can mark. */
-function shownFields(form: Form): Set<string> {
-  const kind = {
-    price: ['op', 'level', 'source'],
-    move: ['direction', 'percent', 'base'],
-    day_break: ['side', 'after'],
-    vwap: ['direction'],
-    time: ['at', 'days'],
-    oi: ['what', 'direction', 'percent'],
-    iv: ['op', 'level'],
-    greek: ['op', 'level'],
-    volume: ['way', 'window', 'times', 'floor'],
-  }[form.kind]
-  const timed = onceADay(form)
-  const candle =
-    !timed && (form.frequency === 'per_candle' || form.frequency === 'at_close') ? ['candle'] : []
-  const common = ['instrument', 'kind', 'frequency', 'ends', 'channels', 'note']
-  if (!timed) common.push('cooldown_s')
-  return new Set([...common, ...kind, ...candle])
 }
 
 /** What "Send to" follows when the alert has no channels of its own, and whether it is known yet. */

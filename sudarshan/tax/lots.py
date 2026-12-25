@@ -69,14 +69,20 @@ def canonical(isin: str, aliases: dict[str, str]) -> str:
     return isin
 
 
+def names_of(aliases, actions) -> dict[str, str]:
+    """Old ISIN to new: the ones given, and those the accepted actions brought."""
+    names = dict(aliases or {})
+    names.update({a.instrument: a.new_isin for a in actions if a.accepted and a.new_isin})
+    return names
+
+
 def replay(trades, opening=(), actions=(), all_delivery=frozenset(), aliases=None,
            as_of_day: int | None = None) -> LotBook:  # fmt: skip
     """Replay share and equity-fund trades into lots. ``all_delivery`` holds the (taxpayer,
     account, isin, day) the owner marked as delivery; trades of other heads are passed over.
     ``as_of_day``: the day the lots are counted to, so that an action not confirmed whose day
     is after it is said to be coming rather than waiting for a confirmation it cannot have."""
-    names = dict(aliases or {})
-    names.update({a.instrument: a.new_isin for a in actions if a.accepted and a.new_isin})
+    names = names_of(aliases, actions)
     events: list[tuple] = [(lot.acquired_day, 0, 0, lot) for lot in opening]
     events += [(action.ex_day, 1, 0, action) for action in actions]
     days: dict[tuple, list[Trade]] = {}

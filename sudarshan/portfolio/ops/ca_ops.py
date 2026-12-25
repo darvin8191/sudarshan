@@ -6,7 +6,8 @@ its "days to ex-date" line, behind the same switch. ``ca_list`` shows Upstox's e
 and splits waiting for his one tap; ``ca_decide`` is that tap. Neither reads Upstox by itself: the
 events come from the nightly read (``corpactions.py``), except one instrument a minute that the
 owner asks to be read again (``isin``). Nothing here writes a ledger: a tab gets a split or a bonus
-through the entry form, and ``ca_decide`` only records that it did.
+through the entry form, and ``ca_decide`` only records that it did. ``ca_join`` is his answer on
+a share whose ISIN changed in a split (``joins.py``): the same share, or not.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from collections.abc import Callable
 from datetime import timedelta
 from typing import Any
 
-from .. import corpactions, dividends
+from .. import corpactions, dividends, joins, lotcheck
 from ..core.days import add_days, day_of_instant, financial_year, from_date, is_day, to_date
 from ..core.kinds import CALENDAR_NEXT_DAYS, CALENDAR_PAST_DAYS
 from ..errors import ApiError
@@ -76,6 +77,24 @@ async def ca_decide(ctx, message):
             OWNER, lambda tx: corpactions.decide(tx, event_id, args, day_of_instant(now), now)
         ),
         lambda row: {key: row[key] for key in keep},
+    )
+
+
+JOIN_KEYS = ("id", "event_id", "old_isin", "new_isin", "state", "version")
+
+
+@op("ca_join")
+async def ca_join(ctx, message):
+    store, now = need(ctx), ctx.clock()
+    today, event_id = day_of_instant(now), whole(message, "id")
+    args = {key: message.get(key) for key in ("old_isin", "new_isin", "state", "version",
+                                              "request_id")}  # fmt: skip
+
+    def run(tx):
+        return joins.decide(tx, event_id, args, today, now, lotcheck.TaxLots(tx, today, now))
+
+    return await answer(
+        lambda: store.write(OWNER, run), lambda row: {key: row[key] for key in JOIN_KEYS}
     )
 
 

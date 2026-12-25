@@ -107,8 +107,8 @@ const PUT = {
 } as Position
 
 const book = (...positions: Position[]) => ({ status: 'success', data: positions })
-const card = () => screen.getByRole('button', { name: /NIFTY 25900 CE/ })
-const putCard = () => screen.getByRole('button', { name: /BANKNIFTY 57500 PE/ })
+const card = () => screen.getByRole('button', { name: /NIFTY 25,900 CE/ })
+const putCard = () => screen.getByRole('button', { name: /BANKNIFTY 57,500 PE/ })
 const exitAll = () => screen.getByRole('button', { name: 'Exit all' })
 const user = () => userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
 type Tap = ReturnType<typeof user>
@@ -198,7 +198,7 @@ async function exitOnce(tap: Tap) {
     within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit(?! part)/ })
   )
   await tap.click(
-    within(screen.getByRole('dialog', { name: 'Exit NIFTY 25900 CE?' })).getByRole('button', {
+    within(screen.getByRole('dialog', { name: 'Exit NIFTY 25,900 CE?' })).getByRole('button', {
       name: 'Exit',
     })
   )
@@ -417,7 +417,7 @@ describe('e: when its time runs out', () => {
     await tap.click(
       within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit(?! part)/ })
     )
-    expect(screen.getByRole('dialog', { name: 'Exit NIFTY 25900 CE?' })).toHaveTextContent(
+    expect(screen.getByRole('dialog', { name: 'Exit NIFTY 25,900 CE?' })).toHaveTextContent(
       /Orders shows the exit sent at 10:42:2\d cancelled: it closed nothing\. This sends a new exit\./
     )
   })
@@ -499,7 +499,7 @@ describe('the two books', () => {
     theme.appMode = 'live'
     api.getPositions.mockResolvedValue(book(PUT))
     await reread(tap)
-    expect(screen.queryByRole('button', { name: /NIFTY 25900 CE/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /NIFTY 25,900 CE/ })).toBeNull()
 
     // Back to Analyze, its book still on the way: the broker's book on screen
     // must not count as the sandbox's.
@@ -584,7 +584,7 @@ describe('the wide table on the same page', () => {
     await settle()
     expect(api.closePosition).toHaveBeenCalledTimes(1)
     expect(toast.warning).toHaveBeenLastCalledWith(
-      expect.stringMatching(/^An exit for NIFTY 25900 CE was sent at 10:42:2\d and has not shown/),
+      expect.stringMatching(/^An exit for NIFTY 25,900 CE was sent at 10:42:2\d and has not shown/),
       'positions'
     )
 
@@ -601,7 +601,7 @@ async function openExitConfirmation(tap: Tap): Promise<HTMLElement> {
   await tap.click(
     within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit(?! part)/ })
   )
-  return screen.getByRole('dialog', { name: 'Exit NIFTY 25900 CE?' })
+  return screen.getByRole('dialog', { name: 'Exit NIFTY 25,900 CE?' })
 }
 
 const EXIT_NOT_CONFIRMED =
@@ -915,7 +915,7 @@ describe('m: a confirmation tapped once its position is held again', () => {
     api.getPositions.mockResolvedValue(book({ ...LONG, quantity: 65, pnl: 650 } as Position, PUT))
     await pass(46_000)
     // The card, behind the open confirmation.
-    expect(screen.getByRole('button', { name: /NIFTY 25900 CE/, hidden: true })).toHaveTextContent(
+    expect(screen.getByRole('button', { name: /NIFTY 25,900 CE/, hidden: true })).toHaveTextContent(
       'Exit sent · 65 of 130 left'
     )
     await tap.click(within(confirmation).getByRole('button', { name: 'Exit' }))
@@ -923,7 +923,7 @@ describe('m: a confirmation tapped once its position is held again', () => {
     expect(api.closePosition).toHaveBeenCalledTimes(1)
     expect(toast.warning).toHaveBeenLastCalledWith(
       expect.stringMatching(
-        /^An exit for NIFTY 25900 CE was sent at 10:42:2\d and has closed 65 of 130 so far\. Check Orders before sending another\.$/
+        /^An exit for NIFTY 25,900 CE was sent at 10:42:2\d and has closed 65 of 130 so far\. Check Orders before sending another\.$/
       ),
       'positions'
     )
@@ -945,7 +945,7 @@ describe('m: Exit all’s confirmation tapped once an exit is held again', () =>
     await settle()
     expect(api.closeAllPositions).not.toHaveBeenCalled()
     expect(toast.warning).toHaveBeenLastCalledWith(
-      expect.stringMatching(/^An exit for NIFTY 25900 CE was sent at 10:42:2\d and has closed 65/),
+      expect.stringMatching(/^An exit for NIFTY 25,900 CE was sent at 10:42:2\d and has closed 65/),
       'positions'
     )
   })
@@ -1065,7 +1065,7 @@ describe('r: the wide table’s question, once its position is held again', () =
     expect(api.closePosition).toHaveBeenCalledTimes(1)
     expect(toast.warning).toHaveBeenLastCalledWith(
       expect.stringMatching(
-        /^An exit for NIFTY 25900 CE was sent at 10:42:2\d and has closed 65 of 130 so far\./
+        /^An exit for NIFTY 25,900 CE was sent at 10:42:2\d and has closed 65 of 130 so far\./
       ),
       'positions'
     )
@@ -1099,7 +1099,7 @@ describe('s: the app is still placing an earlier exit (its 409)', () => {
     await tap.click(
       within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit(?! part)/ })
     )
-    expect(screen.getByRole('dialog', { name: 'Exit NIFTY 25900 CE?' })).toHaveTextContent(
+    expect(screen.getByRole('dialog', { name: 'Exit NIFTY 25,900 CE?' })).toHaveTextContent(
       /An exit for this position was still being placed at 10:42:\d\d and has not shown in the book yet\./
     )
     expect(api.closePosition).toHaveBeenCalledTimes(2)
@@ -1164,7 +1164,7 @@ describe('s: the app is still placing an earlier exit (its 409)', () => {
     await tap.click(
       within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit(?! part)/ })
     )
-    expect(screen.getByRole('dialog', { name: 'Exit NIFTY 25900 CE?' })).toHaveTextContent(
+    expect(screen.getByRole('dialog', { name: 'Exit NIFTY 25,900 CE?' })).toHaveTextContent(
       /The exit sent at 10:42:2\d has not shown in the book yet\./
     )
   })
@@ -1202,7 +1202,7 @@ describe('t: an exit the broker sliced', () => {
 
 describe('u: Exit all says what became of each position', () => {
   const PUT_STOP =
-    'BANKNIFTY 57500 PE has a BUY 30 SL-M order (trigger 240.00, order ending 3456, placed 10:42:20) working to close it, so no exit was sent for it. Cancel it in Orders, then exit.'
+    'BANKNIFTY 57,500 PE has a BUY 30 SL-M order (trigger 240.00, order ending 3456, placed 10:42:20) working to close it, so no exit was sent for it. Cancel it in Orders, then exit.'
   const CALL_LATE =
     'Upstox was slow to answer, so Exit all stopped before sending an exit for it. Exit it again.'
   const each = (call: object, put: object) => [
@@ -1312,9 +1312,12 @@ describe('u: Exit all says what became of each position', () => {
       within(screen.getByRole('dialog')).getByRole('button', { name: /^Exit(?! part)/ })
     )
     await tap.click(
-      within(screen.getByRole('dialog', { name: 'Exit BANKNIFTY 57500 PE?' })).getByRole('button', {
-        name: 'Exit',
-      })
+      within(screen.getByRole('dialog', { name: 'Exit BANKNIFTY 57,500 PE?' })).getByRole(
+        'button',
+        {
+          name: 'Exit',
+        }
+      )
     )
     await settle()
     expect(toast.error).toHaveBeenLastCalledWith('Market is closed', 'positions')

@@ -18,6 +18,12 @@ ORDER_MODE_UNREADABLE_MESSAGE = (
 )
 INVALID_API_KEY_MESSAGE = "Invalid openalgo apikey"
 
+# SUDARSHAN M6.9: 424, where OpenAlgo answers 503. On every order path here a 5xx says the order may
+# have reached the broker, so an exit is held and not sent again (sudarshan/books/surface_exits.py,
+# the pages' sendOutcome.ts). This one was refused before anything was sent, and a stop loss that met
+# it must go out on its next tick.
+ORDER_MODE_UNREADABLE_STATUS = 424
+
 OrderResponse = tuple[bool, dict[str, Any], int]
 
 
@@ -76,7 +82,8 @@ def hold_for_approval(
     if mode is None:
         return _invalid_api_key()
     logger.warning(f"{api_type} refused: the order mode could not be read")
-    return False, {"status": "error", "message": ORDER_MODE_UNREADABLE_MESSAGE}, 503
+    refusal = {"status": "error", "message": ORDER_MODE_UNREADABLE_MESSAGE}
+    return False, refusal, ORDER_MODE_UNREADABLE_STATUS  # SUDARSHAN M6.9
 
 
 def refuse_unless_auto(
@@ -114,7 +121,8 @@ def refuse_unless_auto(
         refusal, status = {"status": "error", "message": semi_auto_message}, 403
     else:
         logger.warning(f"{api_type} refused: the order mode could not be read")
-        refusal, status = {"status": "error", "message": unreadable_message}, 503
+        refusal = {"status": "error", "message": unreadable_message}
+        status = ORDER_MODE_UNREADABLE_STATUS  # SUDARSHAN M6.9
     publish_refusal(refusal)
     return False, refusal, status
 

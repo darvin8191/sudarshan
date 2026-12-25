@@ -302,13 +302,25 @@ def cancel_gtt_order(trigger_id, auth):
     payload = json.dumps({"gtt_order_id": str(trigger_id)})
     logger.info(f"Upstox cancel_gtt payload: {payload}")
 
+    # SUDARSHAN M6.9: the kill switch's cancels share one time (order_api.cancels_within).
+    from broker.upstox.api.order_api import CANCEL_NOT_REACHED, cancel_limit
+
+    limit = cancel_limit()
+    if limit == 0:
+        return dict(CANCEL_NOT_REACHED), 429
     try:
         apply_rate_limit(_RATE_LIMIT_CATEGORY)
+    except SendWithdrawn as exc:  # SUDARSHAN M6.9: its turn came after that time
+        return {"status": "error", "message": exc.text}, 429
     except BrokerBusyError as exc:
         return {"status": "error", "message": str(exc)}, 429
     client = get_httpx_client()
     response = client.request(
-        "DELETE", f"{_GTT_BASE}/cancel", headers=_headers(auth), content=payload
+        "DELETE",
+        f"{_GTT_BASE}/cancel",
+        headers=_headers(auth),
+        content=payload,
+        **({"timeout": limit} if limit else {}),  # SUDARSHAN M6.9
     )
     logger.info(f"Upstox cancel_gtt raw: status={response.status_code}, body={response.text}")
 

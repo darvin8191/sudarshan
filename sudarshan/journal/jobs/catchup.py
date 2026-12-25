@@ -474,6 +474,12 @@ async def catch_up(service: Any, today: int, now: int, late: bool) -> str:
 
     if await announce_correction(service, service.clock()) is False:
         unsaid = UNSAID
+    # A trade that ended at expiry on a day the journal was down, or whose value came since.
+    from ..settlement import end_and_settle
+
+    ended, expiry_line = await end_and_settle(service, now)
+    if ended or expiry_line:
+        lines.append(f"{ended} ended at expiry; {expiry_line}".rstrip("; "))
     done = service.parts.setdefault("catchup_done", set())
     days = [to_day(d) for d in plan.previous_trading_days(to_date(today), CATCHUP_DAYS)]
     from .charges import actual_charges

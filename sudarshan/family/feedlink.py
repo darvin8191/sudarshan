@@ -4,10 +4,11 @@
                                                keys (frame 0 compared whole: ZMQ matches by prefix)
                     HTTP    127.0.0.1:5580  <- PUT/DELETE /claims/sudarshan-family with the family's
                                                own token (/etc/sudarshan-family/feed-token), GET
-                                               /health, GET /snapshot (both open)
+                                               /health (open), GET /snapshot (the same token)
 
 No Upstox socket of its own: the feed holds the one socket for the ring, and this service claims
-only what viewer screens follow, in ``ltpc``:
+only what viewer screens follow, in ``ltpc``; the legs of an option chain a phone has open in
+``option_greeks``, the lightest mode that carries open interest (``mode_of``; M11.12):
 
 * **What is claimed** (``allocate``): the three indices, then the keys of the members' own book rows
   that a screen follows, then the other keys a screen follows (shared lists) in the order they were
@@ -126,6 +127,12 @@ def tick_data(frame: Mapping[str, Any]) -> dict[str, Any] | None:
             "close": close, "prev_close": close, "ltt": ltt, "timestamp": stamp}  # fmt: skip
 
 
+def open_interest(frame: Mapping[str, Any] | None) -> int | None:
+    """A frame's open interest; None where it carries none (the feed leaves a zero out)."""
+    found = (frame or {}).get("oi")
+    return found if type(found) is int and found > 0 else None
+
+
 def allocate(first: Iterable[str], watch: Iterable[str], held: frozenset[str],
              total: int | None, quota: int, line: int = LINE) -> tuple[str, ...]:  # fmt: skip
     """The keys to claim: ``first`` (indices, then book rows) in order up to the quota, then
@@ -167,11 +174,14 @@ class FeedLink:
         self.quota, self.clock, self.market_open, self.mono = quota, clock, market_open, monotonic
         self.wanted, self.sockets = wanted, sockets
         self.on_tick, self.on_state, self.on_claims = on_tick, on_state, on_claims
+        #: The mode each key is claimed in (the chains' legs need open interest; parts.install).
+        self.mode_of: Callable[[str], str] = lambda key: MODE
         self.health: Health | None = None
         self.state, self.since = "reconnecting", clock()
         self.ticks: dict[str, dict[str, Any]] = {}  # the last frame of each claimed key
         self.allocated: tuple[str, ...] = ()
         self.claimed: frozenset[str] = frozenset()  # what the feed took at the last PUT
+        self.modes: dict[str, str] = {}  # and in which mode each
         self.claimed_at = -1e9
         self.claimed_started: str | None = None
         self.failed_at: float | None = None
@@ -246,6 +256,8 @@ class FeedLink:
             return
         self.ticks[key] = frame
         self.counts["ticks"] += 1
+        if self.mode_of(key) != MODE and (oi := open_interest(frame)) is not None:
+            data["oi"] = oi
         self.on_tick(key, data)
 
     def _heard(self, health: Health | None) -> None:
@@ -300,10 +312,11 @@ class FeedLink:
                 del self.ticks[key]
         self.on_claims(frozenset(alloc))  # every step: a symbol just followed may be past the cap
         started = self.health.started_at if self.health else None
-        due = frozenset(alloc) != self.claimed or now - self.claimed_at >= RENEW_S or (
+        modes = {key: self.mode_of(key) for key in sorted(alloc)}
+        due = modes != self.modes or now - self.claimed_at >= RENEW_S or (
             self.claimed and started is not None and started != self.claimed_started)  # fmt: skip
         if due and (self.failed_at is None or now - self.failed_at >= RETRY_S):
-            await self._put(alloc, now)
+            await self._put(modes, now)
 
     async def _total(self, now: float) -> int | None:
         """The socket's total, from health heard in the last 15 s, else asked (at most every 5 s)."""
@@ -320,8 +333,8 @@ class FeedLink:
                 self._warn("down", "the price feed is not answering the family view")
         return self.health.total if self.health is not None else None
 
-    async def _put(self, keys: tuple[str, ...], now: float) -> None:
-        body = {"keys": dict.fromkeys(sorted(keys), MODE)}
+    async def _put(self, keys: dict[str, str], now: float) -> None:
+        body = {"keys": keys}
         try:
             answer = await self.http.put(f"{self.url}/claims/{CLIENT}", json=body, timeout=TIMEOUT,
                                          headers=auth_headers(TOKEN_FILE, self.etc_dir))  # fmt: skip
@@ -331,6 +344,7 @@ class FeedLink:
             return
         if answer.status_code == 200:
             self.claimed, self.claimed_at, self.failed_at = frozenset(keys), now, None
+            self.modes = dict(keys)
             self.claimed_started = self.health.started_at if self.health else None
             self.counts["claims"] += 1
             return
@@ -351,6 +365,7 @@ class FeedLink:
             return
         if answer.status_code in (200, 204, 404):
             self.claimed, self.allocated, self.failed_at = frozenset(), (), None
+            self.modes = {}
             self._follow(())
             self.ticks.clear()
             self.on_claims(frozenset())
@@ -368,7 +383,8 @@ class FeedLink:
             batch = rest[start : start + SNAPSHOT_BATCH]
             try:
                 answer = await self.http.get(f"{self.url}/snapshot", timeout=TIMEOUT,
-                                             params={"keys": ",".join(batch)})  # fmt: skip
+                                             params={"keys": ",".join(batch)},
+                                             headers=auth_headers(TOKEN_FILE, self.etc_dir))  # fmt: skip
                 ticks = answer.json().get("ticks") if answer.status_code == 200 else None
             except (httpx.HTTPError, ValueError, AttributeError):
                 break

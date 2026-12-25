@@ -40,6 +40,7 @@ from . import (  # noqa: E402
     charges_ops,  # noqa: F401  (P7 J4: charges_reconcile; B6: charges_estimate)
     day_ops,  # noqa: F401  (N12.3: day_curve, day_levels_get, day_levels_set)
     nudge_ops,  # noqa: F401  (JB3': nudge)
+    photo_ops,  # noqa: F401  (M14.4: photo_add, photo_get, photo_remove)
     playbook_ops,  # noqa: F401  (JB4: playbooks_list, playbook_create, playbook_update)
     report_ops,  # noqa: F401  (JB7: reports_list, report_get, report_file, report_build, delivery)
     service_ops,  # noqa: F401  (JB7: reconcile_now, family_day)

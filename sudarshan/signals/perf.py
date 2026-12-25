@@ -29,6 +29,7 @@ from urllib.parse import quote
 
 import httpx
 
+from sudarshan.feed.client_auth import auth_headers
 from sudarshan.signals import contract as c
 from sudarshan.signals.service import job
 
@@ -44,6 +45,8 @@ OPEN_FROM = time(9, 15)
 CLOSE_FROM = time(15, 25)
 SCORED_KINDS = ("first", "state", "bias")
 FEED_TIMEOUT_S = 3.0
+#: Whose key this service shows the feed (feed/client_auth.py); it claims nothing there.
+FEED_CLIENT = "sudarshan-signals"
 LOOK_AHEAD_DAYS = 15
 
 
@@ -220,6 +223,7 @@ async def read_feed(feed_url: str) -> dict[str, Any]:
         async with httpx.AsyncClient(trust_env=False, follow_redirects=False) as client:
             answer = await client.get(
                 f"{feed_url}/snapshot?keys={keys}",
+                headers=auth_headers(FEED_CLIENT),
                 timeout=httpx.Timeout(FEED_TIMEOUT_S, connect=1.0),
             )
         ticks = answer.json().get("ticks") if answer.status_code == 200 else None

@@ -65,6 +65,16 @@ class Listing:
         return SEGMENT.get(self.exchange, self.key.partition("|")[0])
 
 
+@dataclass(frozen=True, slots=True)
+class FoListing:
+    """A future or an option in the master contract (M7.20, v0.26.0)."""
+
+    symbol: str
+    exchange: str
+    key: str
+    lot_size: int
+
+
 def isin_of(key: str | None) -> str | None:
     """The ISIN of a cash instrument key (``NSE_EQ|INE002A01018``), else None."""
     segment, _, rest = (key or "").partition("|")
@@ -146,6 +156,26 @@ class Resolver:
                 listing = _pick([r for r in rows if r["token"] == key])
                 if listing is not None:
                     found[key] = listing
+        return found
+
+    def contracts(self, wanted: Iterable[tuple[str, str]]) -> dict[tuple[str, str], FoListing]:
+        """The futures and options named by (exchange, OpenAlgo symbol) that today's master
+        contract still lists. An expired one is in it no more."""
+        pairs = sorted(set(wanted))
+        found: dict[tuple[str, str], FoListing] = {}
+        for start in range(0, len(pairs), 500):
+            batch = pairs[start : start + 500]
+            names = {f"s{n}": symbol for n, (_, symbol) in enumerate(batch)}
+            marks = ", ".join(f":{name}" for name in names)
+            rows = self._query(
+                "SELECT symbol, exchange, token, lotsize FROM symtoken "
+                f"WHERE exchange IN ('NFO', 'BFO') AND symbol IN ({marks})",
+                **names,
+            )
+            for row in rows:
+                pair, lot = (row["exchange"], row["symbol"]), row["lotsize"]
+                if pair in batch and row["token"] and isinstance(lot, int) and lot > 0:
+                    found[pair] = FoListing(row["symbol"], row["exchange"], row["token"], lot)
         return found
 
     def has_derivatives(self, symbol: str) -> bool:

@@ -11,6 +11,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from .core import kinds, money
+from .finish import shown
 
 
 def fields_of(record: str) -> tuple[str, ...]:
@@ -22,6 +23,7 @@ FILL = fields_of("Fill")
 NOTE = fields_of("TripNote")
 TAG = fields_of("Tag")
 PLAYBOOK = fields_of("Playbook")
+PHOTO = tuple(name for name in fields_of("Photo") if name != "created_ms")
 ORDER_REF = fields_of("OrderRef")
 
 
@@ -30,12 +32,15 @@ def pick(row: Mapping[str, Any], names: Iterable[str]) -> dict[str, Any]:
 
 
 def trip_out(row: Mapping[str, Any]) -> dict[str, Any]:
-    return pick(row, TRIP)
+    """A trip as ``Trip``: one the fills do not finish shows, once it has a result, the averages
+    over all that opened and ended it (``finish.shown``), not its fills' alone."""
+    averages = {k: v for k, v in shown(row).items() if k in ("entry_avg_u", "exit_avg_u")}
+    return {**pick(row, TRIP), **averages}
 
 
 def row_out(row: Mapping[str, Any], note: Mapping[str, Any] | None) -> dict[str, Any]:
     """A row of the trades list (``TripRow``): the trip and its mistake tags."""
-    return {**pick(row, TRIP), "mistakes": list((note or {}).get("mistakes") or [])}
+    return {**trip_out(row), "mistakes": list((note or {}).get("mistakes") or [])}
 
 
 def fill_out(row: Mapping[str, Any], ref: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -46,7 +51,7 @@ def fill_out(row: Mapping[str, Any], ref: Mapping[str, Any] | None) -> dict[str,
 def excursion_out(row: Mapping[str, Any]) -> dict[str, Any] | None:
     """The trip's excursion (``Excursion``); None while it is open. Capture is the net over the
     MFE, only where the MFE is above 0 (design 5.4)."""
-    if row["status"] != "closed":
+    if row["status"] not in ("closed", "expired"):
         return None
     mfe, net = row.get("mfe_paise"), row.get("net_paise")
     capture = (
@@ -79,6 +84,11 @@ def actual_out(row: Mapping[str, Any]) -> dict[str, Any] | None:
 
 def note_out(row: Mapping[str, Any] | None) -> dict[str, Any] | None:
     return None if row is None else pick(row, NOTE)
+
+
+def photo_out(row: Mapping[str, Any]) -> dict[str, Any]:
+    """A picture on a trade (``Photo``), without its bytes."""
+    return {**pick(row, PHOTO), "created_ms": int(row["created_at"])}
 
 
 def tag_out(row: Mapping[str, Any]) -> dict[str, Any]:

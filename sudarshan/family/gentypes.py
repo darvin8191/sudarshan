@@ -102,6 +102,7 @@ def render() -> str:
     out += _map("LIMITS", c.LIMITS) + [""]
     out += _map("ERROR_STATUS", c.ERROR_STATUS) + [""]
     out += _tuple("CATEGORIES", c.CATEGORIES)
+    out += _tuple("CHAIN_INDICES", c.CHAIN_INDICES)
     out += ["export const PRIVACY_DEFAULTS = {"]
     for role, shown in c.PRIVACY_DEFAULTS.items():
         values = ", ".join(f"{k}: {_lit(v)}" for k, v in shown.items())

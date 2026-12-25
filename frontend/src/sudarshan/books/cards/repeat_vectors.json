@@ -33,28 +33,28 @@
       "name": "NFO option, MARKET",
       "order": { "symbol": "NIFTY24NOV2625800PE", "exchange": "NFO", "action": "BUY", "quantity": 65, "price": 0, "trigger_price": 0, "pricetype": "MARKET", "product": "MIS", "orderid": "3005", "order_status": "complete" },
       "contract": { "lotSize": 65, "tickSize": 0.05 },
-      "ticket": { "action": "BUY", "quantity": 1, "priceType": "Market", "product": "MIS", "price": null, "trigger": null, "line": "BUY 65 (1 lot) NIFTY24NOV2625800PE · MARKET · MIS" },
+      "ticket": { "action": "BUY", "quantity": 1, "priceType": "Market", "product": "MIS", "price": null, "trigger": null, "line": "BUY 65 (1 lot) NIFTY 25,800 PE · 24 Nov · MARKET · MIS" },
       "sends": { "symbol": "NIFTY24NOV2625800PE", "exchange": "NFO", "action": "BUY", "quantity": 65, "pricetype": "MARKET", "product": "MIS" }
     },
     {
       "name": "NFO option, LIMIT (the test day's resting BUY LIMIT 10.05)",
       "order": { "symbol": "NIFTY24NOV2625800PE", "exchange": "NFO", "action": "BUY", "quantity": 65, "price": 10.05, "trigger_price": 0, "pricetype": "LIMIT", "product": "MIS", "orderid": "3006", "order_status": "open" },
       "contract": { "lotSize": 65, "tickSize": 0.05 },
-      "ticket": { "action": "BUY", "quantity": 1, "priceType": "Limit", "product": "MIS", "price": 10.05, "trigger": null, "line": "BUY 65 (1 lot) NIFTY24NOV2625800PE · LIMIT 10.05 · MIS" },
+      "ticket": { "action": "BUY", "quantity": 1, "priceType": "Limit", "product": "MIS", "price": 10.05, "trigger": null, "line": "BUY 65 (1 lot) NIFTY 25,800 PE · 24 Nov · LIMIT 10.05 · MIS" },
       "sends": { "symbol": "NIFTY24NOV2625800PE", "exchange": "NFO", "action": "BUY", "quantity": 65, "pricetype": "LIMIT", "product": "MIS", "price": 10.05 }
     },
     {
       "name": "NFO option, SL",
       "order": { "symbol": "NIFTY24NOV2625800PE", "exchange": "NFO", "action": "SELL", "quantity": 130, "price": 95, "trigger_price": 96, "pricetype": "SL", "product": "NRML", "orderid": "3007", "order_status": "trigger pending" },
       "contract": { "lotSize": 65, "tickSize": 0.05 },
-      "ticket": { "action": "SELL", "quantity": 2, "priceType": "SL-L", "product": "NRML", "price": 95, "trigger": 96, "line": "SELL 130 (2 lots) NIFTY24NOV2625800PE · SL-L 95.00, trigger 96.00 · NRML" },
+      "ticket": { "action": "SELL", "quantity": 2, "priceType": "SL-L", "product": "NRML", "price": 95, "trigger": 96, "line": "SELL 130 (2 lots) NIFTY 25,800 PE · 24 Nov · SL-L 95.00, trigger 96.00 · NRML" },
       "sends": { "symbol": "NIFTY24NOV2625800PE", "exchange": "NFO", "action": "SELL", "quantity": 130, "pricetype": "SL", "product": "NRML", "price": 95, "trigger_price": 96 }
     },
     {
       "name": "NFO option, SL-M",
       "order": { "symbol": "NIFTY24NOV2625800PE", "exchange": "NFO", "action": "SELL", "quantity": 65, "price": 0, "trigger_price": 96.35, "pricetype": "SL-M", "product": "MIS", "orderid": "3008", "order_status": "rejected" },
       "contract": { "lotSize": 65, "tickSize": 0.05 },
-      "ticket": { "action": "SELL", "quantity": 1, "priceType": "SL-M", "product": "MIS", "price": null, "trigger": 96.35, "line": "SELL 65 (1 lot) NIFTY24NOV2625800PE · SL-M, trigger 96.35 · MIS" },
+      "ticket": { "action": "SELL", "quantity": 1, "priceType": "SL-M", "product": "MIS", "price": null, "trigger": 96.35, "line": "SELL 65 (1 lot) NIFTY 25,800 PE · 24 Nov · SL-M, trigger 96.35 · MIS" },
       "sends": { "symbol": "NIFTY24NOV2625800PE", "exchange": "NFO", "action": "SELL", "quantity": 65, "pricetype": "SL-M", "product": "MIS", "trigger_price": 96.35 }
     },
     {
@@ -62,7 +62,7 @@
       "offTick": true,
       "order": { "symbol": "NIFTY24NOV2625800PE", "exchange": "NFO", "action": "BUY", "quantity": 65, "price": 10.03, "trigger_price": 0, "pricetype": "LIMIT", "product": "MIS", "orderid": "3009", "order_status": "open" },
       "contract": { "lotSize": 65, "tickSize": 0.05 },
-      "ticket": { "action": "BUY", "quantity": 1, "priceType": "Limit", "product": "MIS", "price": 10.05, "trigger": null, "line": "BUY 65 (1 lot) NIFTY24NOV2625800PE · LIMIT 10.05 · MIS" },
+      "ticket": { "action": "BUY", "quantity": 1, "priceType": "Limit", "product": "MIS", "price": 10.05, "trigger": null, "line": "BUY 65 (1 lot) NIFTY 25,800 PE · 24 Nov · LIMIT 10.05 · MIS" },
       "sends": { "symbol": "NIFTY24NOV2625800PE", "exchange": "NFO", "action": "BUY", "quantity": 65, "pricetype": "LIMIT", "product": "MIS", "price": 10.05 }
     }
   ]

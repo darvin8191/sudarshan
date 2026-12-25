@@ -31,6 +31,10 @@ not be read, instruments waiting for a look, Position lines said (``held``), and
 are off for the rest of the day (``lines_off_today``: more than 2,000 orders filled today, N17.1);
 null before the desk is built. Counts only.
 
+``phone`` (M10.6, D13) is the outbox's channel "On this phone" (``phone.PhoneOutlet.health``): on,
+switched off on the server, not answering, or nothing sent yet; the messages waiting, offered,
+dropped and the posts that failed. Counts only.
+
 ``night_hours`` (M10.9, M20.4) says the owner's night hours in words, from alerts.env: "Night hours
 22:30 to 07:00: TRINETRA's messages that can wait are sent at 07:00.", that there are none, or why
 a value set for them was not used.
@@ -70,6 +74,7 @@ def health_document(service) -> dict:
         "report_desk": report_desk_block(service),
         "signals_desk": signals_desk_block(service),
         "leftover_desk": leftover_desk_block(service),
+        "phone": phone_block(service),
         "night_hours": night_words(
             service.settings.night_hours, service.settings.night_hours_problem
         ),
@@ -101,6 +106,12 @@ def position_lane_block(service) -> dict | None:
     """The Position lane's counts (N17.1), or None before it is built or with order alerts off."""
     lane = getattr(service, "positions", None)
     return lane.health() if lane is not None else None
+
+
+def phone_block(service) -> dict | None:
+    """The channel "On this phone" (D13), or None when it could not be sealed."""
+    phone = getattr(service, "phone", None)
+    return phone.health() if phone is not None else None
 
 
 def leftover_desk_block(service) -> dict | None:

@@ -26,14 +26,25 @@ import { useSend } from './useSend'
 
 export const FORMAT_WORDS: Record<ImportFormat, { label: string; hint: string }> = {
   generic: {
-    label: 'Generic CSV',
+    label: 'SUDARSHAN’s own columns',
     hint: 'Columns: date, action, symbol, exchange, isin, quantity, price, amount, charges, account, tds, ratio, note.',
   },
   zerodha: {
     label: 'Zerodha tradebook',
     hint: 'Equity trades only. Zerodha gives 365 days per download, so several files are normal.',
   },
+  trendlyne: {
+    label: 'Trendlyne portfolio',
+    hint: 'The transactions, not the holdings: each purchase and sale with its date and price.',
+  },
+  tradingview: {
+    label: 'TradingView portfolio',
+    hint: 'The transactions, not the holdings. Cash and dividend rows are left out, in words.',
+  },
 }
+
+/** An Excel workbook, by its name; its bytes are what the service goes by. */
+const isWorkbook = (file: File): boolean => /\.xls[xm]?$/i.test(file.name)
 
 const ROW_WORDS = { new: 'New', dup: 'Already in this tab', bad: 'Problem' } as const
 
@@ -162,12 +173,11 @@ export function ImportSheet({
       return
     }
     await send.run(async () => {
-      const text = await readText(file)
       const result = await portfolioCall('import_preview', {
         id: tab.id,
         format,
         filename: file.name,
-        text,
+        ...(isWorkbook(file) ? { file } : { text: await readText(file) }),
         ...(accountId === '' ? {} : { account_id: accountId }),
       })
       setPreview(unwrap(result))
@@ -278,7 +288,7 @@ export function ImportSheet({
             <input
               ref={picker}
               type="file"
-              accept=".csv,text/csv"
+              accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
               className="sr-only"
               aria-label="Choose a file"
               tabIndex={-1}
@@ -295,7 +305,8 @@ export function ImportSheet({
               {send.pending ? 'Checking the file' : 'Choose a file'}
             </button>
             <p className="text-xs text-[color:var(--text-tertiary)]">
-              Up to {LIMIT_TEXT} and 5,000 rows a file. Nothing is saved until you add the rows.
+              A CSV or an Excel (.xlsx) file, up to {LIMIT_TEXT} and 5,000 rows a file. Nothing is
+              saved until you add the rows.
             </p>
             {tooBig && (
               <p

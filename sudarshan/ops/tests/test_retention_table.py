@@ -39,6 +39,7 @@ def test_every_number_in_the_table_is_the_codes_own():
     from sudarshan.ops import events
     from sudarshan.ops.backup import Settings as BackupSettings
     from sudarshan.ops.watch import checks, diary
+    from sudarshan.push.owner import store as push
     from sudarshan.screener import store as screener
     from sudarshan.signals import store as signals
     from sudarshan.vault import store as vault
@@ -47,8 +48,10 @@ def test_every_number_in_the_table_is_the_codes_own():
     day_ms = 86_400_000
     assert automation.KEEP_DAYS == 90 and automation.KEEP_ROWS == 20_000
     assert "90 days, and at most 20,000 lines" in _row(table, "sudarshan_automation")
-    assert guard.AUDIT_KEEP == timedelta(days=90)
-    assert "| 90 days |" in _row(table, "sudarshan_risk.db", "history")
+    assert (guard.FY_START_MONTH, guard.AUDIT_MAX_ORDER_ROWS) == (4, 50_000)
+    risk = _row(table, "sudarshan_risk.db", "history")
+    assert "the financial year and the whole year after it: 24 months at most" in risk
+    assert "the newest 50,000" in risk
     assert vault.ATTEMPT_RETENTION == timedelta(days=30)
     assert "auto-login tries 30 days" in _row(table, "sudarshan-vault")
     assert feed.SNAPSHOT_KEEP_DAYS == 30 and "30 days" in _row(table, "feed snapshot")
@@ -77,6 +80,8 @@ def test_every_number_in_the_table_is_the_codes_own():
     kept = _row(table, "signals.db")
     assert "as received 30 days" in kept and "counters 40 days" in kept
     assert bracket.ENDED_KEEP_MS == 14 * day_ms and "14 days" in _row(table, "bracket.db")
+    assert push.KEEP_MESSAGES_MS == 7 * day_ms
+    assert "the marks of messages 7 days" in _row(table, "push.db")
     assert events.KEEP_LINES == 200 and "newest 200 lines" in _row(table, "notice files")
     assert diary.KEEP_YEARS == 8 and "| 8 years |" in _row(table, "server diary")
     assert checks.HISTORIFY_WARN_GB == 3.0 and "from 3 GB" in _row(table, "historify")

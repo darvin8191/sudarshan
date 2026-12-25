@@ -88,7 +88,7 @@
     "D": 50,
     "60": 49
    },
-   "expect": "Waits for the history download: needs 50 day candles, and today gives 1."
+   "expect": "Needs past days, which are switched off: 50 day candles, and today gives 1."
   },
   {
    "id": "W2",
@@ -110,7 +110,7 @@
    "need": {
     "15": 151
    },
-   "expect": "Waits for the history download: needs 151 candles of 15 minutes, and a day gives 25."
+   "expect": "Needs 151 candles of 15 minutes; a day gives 25, and the minute candles of earlier days are not kept yet."
   },
   {
    "id": "W5",
@@ -124,21 +124,59 @@
    "need": {
     "W": 1
    },
-   "expect": "Waits for the history download: needs 1 week candle, and today gives none."
+   "expect": "Needs past days, which are switched off: 1 week candle, and today gives none."
   },
   {
    "id": "W7",
    "need": {
     "D": 3
    },
-   "expect": "Waits for the history download: needs 3 day candles, and today gives 1."
+   "expect": "Needs past days, which are switched off: 3 day candles, and today gives 1."
   },
   {
    "id": "W8",
    "need": {
     "1": 376
    },
-   "expect": "Waits for the history download: needs 376 candles of 1 minutes, and a day gives 375."
+   "expect": "Needs 376 candles of 1 minute; a day gives 375, and the minute candles of earlier days are not kept yet."
+  },
+  {
+   "id": "W9",
+   "why": "past days switched on give the day and the week candles",
+   "need": {
+    "D": 621,
+    "W": 123,
+    "15": 25
+   },
+   "past_days": true,
+   "expect": null
+  },
+  {
+   "id": "W10",
+   "why": "an average of 500 days, seeded over 1,500, is longer than what is kept",
+   "need": {
+    "D": 1500
+   },
+   "past_days": true,
+   "expect": "Needs 1,500 day candles, and 621 are kept. Use a shorter length."
+  },
+  {
+   "id": "W11",
+   "need": {
+    "W": 150
+   },
+   "past_days": true,
+   "expect": "Needs 150 week candles, and 123 are kept. Use a shorter length."
+  },
+  {
+   "id": "W12",
+   "why": "past days are day candles: the hours before today are still not there",
+   "need": {
+    "D": 50,
+    "60": 49
+   },
+   "past_days": true,
+   "expect": "Needs 49 candles of 60 minutes; a day gives 7, and the minute candles of earlier days are not kept yet."
   }
  ],
  "clauses": [
@@ -530,7 +568,7 @@
     "status": "stopped",
     "state": "real_time",
     "line": "Real-time",
-    "waits": "Waits for the history download: needs 3 day candles, and today gives 1."
+    "waits": "Needs past days, which are switched off: 3 day candles, and today gives 1."
    },
    "kind": "stopped",
    "words": "Stopped",
@@ -585,10 +623,10 @@
    "in": {
     "state": "real_time",
     "line": "Real-time \u00b7 next check 11:15",
-    "waits": "Waits for the history download: needs 3 day candles, and today gives 1."
+    "waits": "Needs past days, which are switched off: 3 day candles, and today gives 1."
    },
    "kind": "waits",
-   "words": "Waits for the history download: needs 3 day candles, and today gives 1.",
+   "words": "Needs past days, which are switched off: 3 day candles, and today gives 1.",
    "live": false
   },
   {

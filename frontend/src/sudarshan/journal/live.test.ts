@@ -7,7 +7,9 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { closedTrip, trip } from './fixtures'
 import {
+  closingNotSeen,
   dayWords,
+  endWords,
   excursionBar,
   groupByDay,
   holdWords,
@@ -138,6 +140,23 @@ describe('the words and groups', () => {
   it('names the owner’s strategy over the recorded one', () => {
     expect(strategyOf({ strategy: 'Flow: gap', strategy_override: null })).toBe('Flow: gap')
     expect(strategyOf({ strategy: 'Flow: gap', strategy_override: 'ORB' })).toBe('ORB')
+  })
+
+  it('says how a trade its fills did not finish ended (M14.1)', () => {
+    expect(endWords(trip({ id: 1, status: 'closed' }))).toBeNull()
+    expect(endWords(trip({ id: 1, status: 'expired', expired_day: 20261222 }))).toBe(
+      'Held to expiry'
+    )
+    expect(
+      endWords(trip({ id: 1, status: 'expired', expired_day: 20261222, settle_estimated: true }))
+    ).toBe('Held to expiry, value estimated')
+    expect(endWords(trip({ id: 1, status: 'unmatched' }))).toBe('Opening price from you')
+  })
+
+  it('does not call a position held to its expiry one whose closing was not seen', () => {
+    const left = { status: 'unmatched' as const, closed_ms: 5, entry_qty: 65, exit_qty: 0 }
+    expect(closingNotSeen(left)).toBe(true)
+    expect(closingNotSeen({ ...left, expired_day: 20261222 })).toBe(false)
   })
 
   it('calls a result profit, loss or flat', () => {
