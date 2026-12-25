@@ -5,6 +5,270 @@ publish. The owner publishes each release on GitHub. The server's deploy timer t
 outside 08:30-16:00 IST on trading days (09:00-15:45 until v0.3.1), keeps backups, and rolls
 back if the app does not come up healthy.
 
+## v0.28.0 (26 Dec 2026)
+
+More to read, and an order path that says what it does, on top of v0.27.0. To read: **Market
+today** (what FIIs and DIIs did, and what moves NIFTY), 30 levels of market depth, the **net
+worth** of the whole family, the family view as each member sees it, and new alerts: on a
+position's profit or loss, the put-call ratio, max pain and India VIX's rank. For your orders: an
+order goes in the mode that stands on your screen, Live or Analyze, or not at all; Exit in Analyze
+mode no longer waits in the Action Center; and a close you approve late closes only what you still
+hold. OpenAlgo stays at 2.0.4.4. **This release brings no new way to place an order, and installed
+and left alone it sends, changes, cancels and converts nothing that v0.27.0 did not. What changes
+at once on the orders you already use stands first, below.** The one part that touches an order by
+itself, the server watch and your GTTs, stays behind the watch's own switch, which is off.
+
+### What changes for you from the day you install it
+- **An order goes in the mode you see, or not at all.** Live and Analyze can be switched on
+  another device while a screen still shows the old one. Until now an exit could then go to the
+  Sandbox and read as sent, or a practice order could go to Upstox. Now nothing is sent, and the
+  screen says it: "The app was switched to Live meanwhile. Nothing was sent." It then shows the
+  mode the app is in.
+- **Exit in Analyze mode goes at once with Semi-Auto on,** as it does in Live. Until now it waited
+  in the Action Center while the phone said "Exit sent".
+- **An order that waits for your approval says so,** on every screen, and is never called sent or
+  placed.
+- **A waiting order keeps the mode it was made in.** Approved while the app is in the other mode it
+  sends nothing and waits on, and the page says why.
+- **A close from the scalping terminal that you approve later** closes only what you still hold,
+  and with nothing held it sends nothing. You need not reject it by hand any more.
+- **The x on a position in the chart terminal (/trading)** is the app's own Exit now, sized by the
+  server. It was a plain market order of the size drawn there.
+- **Market today** is a new page (menu, Analyse), with a small card on the Dashboard.
+- **Net worth** is a new view in Portfolio.
+- **30 levels:** the market depth sheet, from a watchlist row or the phone chart, has "5 levels"
+  and "30 levels".
+- **"See what they see"** on a member's sheet (Family) opens the family view as that member has it.
+- **A page that could not be read says so, with Try again.** Some forty pages of OpenAlgo's said
+  "nothing yet", 0 or an empty box then. API key is one of them: it now says not to make a new key.
+- **The Telegram bot says Orders and Trades,** like the app. `/orders` and `/trades` answer, and
+  the old commands still work.
+- **NIFTY 50 and NIFTY Bank are the lists of today again,** in the screener and the watchlists too;
+  ours were out of date. In a saved NIFTY 50 screen the shares that left the index (Hero MotoCorp,
+  IndusInd Bank, Wipro, and Tata Motors under its old symbol) show as "left" once, at the first run
+  after the install.
+- **Small things:** a share's chart opened before 09:15 ends on yesterday's closing price; the chart
+  terminal's toolbar fits a 1280 px laptop; more buttons and switches are big enough for a thumb; a
+  page that breaks says what to do next.
+
+### On by itself, and what stays behind a switch
+- **On by itself after the install:** all of the points above.
+- **Inside "Market alerts", which is off until you switch it on:** the new alerts.
+- **Off for each member until you switch it on:** the household's net worth in the family view.
+- **Inside the server watch (`SUDARSHAN_BRACKET`), which is off:** a GTT of yours that waits on the
+  same contract.
+- **As before:** automation is Sandbox only; the risk guard checks Analyze-mode orders only; the
+  four switches for orders of v0.27.0, Cancel all's switch, market alerts, the screener, Watchlists
+  v2, charts across devices, the family view, phone notifications, the assistant and the TRINETRA
+  view stay as you have them.
+
+### The mode of an order (on by itself)
+- **Every order, exit, cancel and change the app's own pages send names the mode on the screen,**
+  and the server refuses it when it is about to go the other way: the order ticket, Exit from
+  Positions, the Dashboard, the watchlist and the charts, Exit all, Cancel, Cancel all, Modify,
+  Quick order, the scalping terminal, baskets, splits and options orders.
+- **After such a refusal** the screen turns to the other mode and sends nothing for a second and a
+  half, exits included, so that the second tap of a fast finger is not an order in a mode you did
+  not mean. The order ticket closes.
+- **An order in several parts** is asked again for each part: a switch in the middle stops the
+  rest.
+- **Orders from outside** (TradingView, scripts, other programs) name no mode and go exactly as
+  before.
+
+### The Action Center (on by itself)
+- **It names the mode** beside a waiting order, and an approval pressed on a page that shows the
+  other mode approves nothing.
+- **It says what an approval did:** why nothing was placed, that only two of a basket's three went,
+  or that it is not confirmed and to look at Orders before you approve or place it again. In the
+  Approved list such an order says "Nothing sent" or "Not confirmed".
+- **A scalping close is sized when you approve it.** "Approved. Only 65 of the 130 was still held,
+  so 65 went out." or "Approved, but nothing was sent. ... is no longer held as MIS." It never
+  closes more than you hold, and never while another exit of the position is on its way.
+- **Approve all** takes the closes first.
+
+### Market today (on by itself; it only reads)
+- **FII and DII, cash:** what each bought and sold in the last published session, net; the last ten
+  sessions; and month by month since April 2026.
+- **FII in futures and options:** the contracts they hold long and short at the day's end, and how
+  the long share moved. It shows what they hold, not what will happen. These figures usually come
+  an hour or two after the cash ones; a kind that is a day behind shows its own day.
+- **What moves NIFTY,** in real time while the page is open: the points each heavy share gives or
+  takes, and how many of the index's shares are up and down. NIFTY Bank is one tap away. The
+  weights are NSE Indices' of 30 Nov 2026, so the points are close, not exact, and the page says
+  of which day they are.
+- **Where it comes from:** Upstox, with your morning login, about once a session, from 18:00 of its
+  day. Nothing is asked of NSE.
+
+### 30 levels of market depth (on by itself)
+- **For NSE shares and NSE futures and options,** with your Upstox Plus: the quantity bid and
+  offered in the 30 levels, which of the two is larger, and a bar behind each quantity, on every
+  tick.
+- **Only while that sheet is open** are 30 levels streamed. Every other screen keeps five, also on
+  your other devices.
+
+### Net worth (on by itself with Portfolio)
+- **The whole family, one member, or yours alone:** what is owned less the loans, by kind and by
+  member, with what it was made of and a line over time. Shares move with their prices; each other
+  part says of which day its value is.
+- **Not counted, and said on the page:** archived tabs, a loan that stands on no tab, futures and
+  options you typed into a tab, open positions, and shares bought with margin (MTF). Margin from
+  pledged shares is never counted, because it is not yours.
+
+### The family view: what they see, and the household's total
+- **"See what they see":** the member's own screens with your band above them, "You are only
+  looking. Nothing can be changed, and prices are as last read." It signs nobody in, does not move
+  their phone, and writes one line in the audit record. Their settings and the option chain are
+  left out, and the page says so.
+- **The household's net worth for a member** is one more switch under "Also show them": one figure
+  on their Portfolio page, at the last close, never what it is made of. Before you switch it on the
+  page names what that member could work out from it, for example the worth of a tab you have not
+  shared. With their profit and loss hidden they see no total; with their funds hidden your trading
+  account's cash is left out of it.
+- **A holding with no buying price** says so in the family view. It said "Avg 0.00".
+
+### New alerts (inside Market alerts, off)
+- **On one open position:** at a profit or a loss of the amount you choose, from the position's own
+  sheet ("Alert on profit or loss") or from the Alerts page. The figure is the one on the Positions
+  page. The alert ends when the position is closed, turned or converted, and one on a delivery buy
+  when the shares move to your holdings. If the position was closed and no order update came, the
+  alert ends and tells you.
+- **On an index's put-call ratio, and on its max pain** when it moves to another strike and stays
+  there for three minutes: of the 21 strikes nearest the money of the nearest expiry, for NIFTY,
+  BANKNIFTY, FINNIFTY, MIDCPNIFTY, SENSEX and BANKEX. A ratio already past your level at the open,
+  or when the strikes move with the index, is not told; the card says so.
+- **On India VIX's rank or percentile** in its last year.
+- **On every option of a list:** its delta, or its IV once `SUDARSHAN_FEED_IV_UNIT` is set.
+- **When an alert cannot be checked** its card says why, and the Alerts page counts such alerts.
+  After five minutes of that in market hours you get one message, and one more when it is checked
+  again. This holds for every market alert.
+
+### The server watch and your GTTs (off)
+- **Until now a GTT of yours was neither seen nor cancelled** when the server closed the position,
+  and could open a new one weeks later. Now the sheet names it, and the server cancels it before
+  its exit, as it does your resting stop. While a GTT still waits, nothing is sent.
+- **A GTT for delivery is never touched,** nor one for more than you hold, on the other side, or
+  not placed by you.
+
+### What the install does this time
+- **A backup first,** as on every install. If the app does not come up healthy, the deploy rolls
+  back to v0.27.0.
+- **No new service, no new setting and no new step in OpenAlgo's upgrade list** (58). The market
+  alerts' own file gains one step (4) when market alerts are switched on; it only adds room for
+  new data.
+- **Packages:** `orjson` has holes nobody has mended yet, so the app does not use it any more. The
+  server takes its copy out at the install after this one. axios, kaleido and choreographer are
+  raised.
+- **Upstox:** the FII and DII figures, about once a session; and one more subscription while Market
+  today or a sheet with 30 levels is open.
+
+### What you must do
+- **Publish when the link comes.** The deploy tool installs it outside 08:30 to 16:00 on a trading
+  day, once its build is done (about an hour).
+- **Once, for the bot's menu:** send BotFather the list of commands again (`sudarshan/README.md`,
+  "The Telegram bot's name and picture", step 5).
+- **Nothing on the server.**
+
+### Checks after the install
+Orders in Analyze mode only, each once, by your own hand, in market hours.
+
+1. **The install:** About shows v0.28.0; Telegram said "v0.28.0 installed at ... A backup was
+   taken."
+2. **Exit in Analyze mode with Semi-Auto on:** buy one lot (it waits: approve it in the Action
+   Center), then Exit, and with another lot Exit all. Each goes at once, and nothing new stands in
+   the Action Center. Cancel and Modify of a resting order the same.
+3. **Two phones:** both on Positions with one lot held in Analyze. Switch the mode on one, then
+   press Exit on the other: it says that the app was switched and that nothing was sent, and then
+   shows the new mode. Switch back to Analyze.
+4. **A waiting order and the mode:** with Semi-Auto on place an order in Analyze (it waits), switch
+   to Live and approve it: nothing is sent and it still waits. Switch back to Analyze and approve
+   it: it goes.
+5. **A close approved late:** hold two lots in the scalping terminal in Semi-Auto and press Close
+   (it waits). Exit one lot from Positions, then approve the close: only the other lot goes, and
+   the page says so. Then Close again with a lot held, Exit it, and approve: nothing is sent.
+6. **Market today,** after 18:00 on a trading day: the figures are those of
+   upstox.com/fii-dii-data; index options show calls and puts apart; "By month" names the right
+   months. In the session: the index's move is the one on the Dashboard.
+7. **30 levels:** a NIFTY option in the watchlist, its sheet, "30 levels": 30 rows within a second
+   or two. The same contract's chart on another device keeps ticking, also after you close the
+   sheet.
+8. **Net worth:** the total against what you know; with a position open, "held as margin" and
+   "profit not settled yet" against the Upstox app.
+9. **"See what they see"** beside that member's own phone: the same screens and figures.
+10. **With market alerts on:** an alert on an open position names "Read at ..." with the figure of
+    the Positions page, and one fire comes at that figure; one on NIFTY's put-call ratio shows a
+    ratio on its card. With an alert on a Live position, switch to Analyze for six minutes: one
+    message says that it is not checked, and one more, about a minute after you switch back, that it
+    is again.
+11. **The server watch, only if you use it, in Live, one lot:** a GTT of yours on the same
+    contract, placed in the Upstox app far from the price: the sheet names it, and when the
+    server's level comes, Orders shows it cancelled before the exit.
+
+### What is refused now that used to be accepted
+- **An order of the app's own pages in the mode the app is no longer in.**
+- **An approval of an order made in the other mode;** it waits on.
+- **An approved scalping close with nothing held,** or while another exit of it is on its way.
+- **Any press in the second and a half** after the app said that the mode was switched.
+
+### Still to check, or not covered
+- **Nothing in this release has run on your server.** Every send in its tests is a stand-in;
+  prices, order books and Upstox's answers were simulated.
+- **Only Upstox's first live answers can show:** whether DII's figures come in rupees or in crore
+  (the page tells them apart by their size); how calls and puts are named; how soon a day appears;
+  whether its "available" cash is already less the margin in use.
+- **In Semi-Auto a scalping stop stands down once its close waits for you:** OpenAlgo does it so.
+  Until you approve, nothing protects that position. The Exit in Positions goes at once.
+- **A scalping close above the exchange's freeze quantity** whose every part Upstox refuses reads
+  "not confirmed", and other exits of it are held for up to 150 seconds. Older than this release.
+- **Shares still arriving (T1)** are counted in Performance and Risk, and not in Net worth. The
+  first live read decides which is right.
+- **A position alert** can still fire for up to 15 seconds after the position was closed, when the
+  order update of that close was lost.
+- **An alert on an option chain:** in a quiet index (BANKEX, FINNIFTY) an option can send nothing
+  for ten minutes, and the card then says "Not checking".
+- **The x on a position in the chart terminal** asks nothing, as before. On shares you sold from
+  your Holdings today it buys them back, as Exit in Positions does after its question.
+- **NIFTY's and BANKNIFTY's own IV rank** needs a year of stored history and is not here yet.
+- **Said late:** the server watch's own messages also come on Telegram only. v0.27.0's notes
+  named only TRINETRA's and the kill switch's.
+- **Not in this release:** 15-minute screens and the NIFTY 100, 200 and 500 lists; Live automation;
+  the guard on Live orders; Protect in Live.
+
+### Decisions taken by default (say the word and they change)
+- **The household's total** is the last full close, not the figure of the moment, and is off for
+  every member.
+- **An approval is one attempt:** a close that found nothing to close ends as "Nothing sent" and
+  does not wait again.
+- **Approve all** sends the closes first, then the rest in the order it had.
+- **A GTT for delivery** is never cancelled by the server.
+- **The chain alerts** look at the 21 strikes nearest the money, as the screener does, not at the
+  whole chain.
+- **Standing:** Cancel all's switch stays off until your own Live check and your word.
+
+### Reviews
+- **Every part was read by someone who had not built it,** and each review said: fix first. All
+  their points are mended, each with a test that fails without the mend, but for one that stands
+  under "Still to check" (a scalping close above the freeze quantity).
+- **The orders were read twice.** The first review found that an approved close could be answered
+  from a refusal two seconds old and end while the position was still held. The second found that
+  after a refused order the same button could send it again at once, now in the other mode; that an
+  approval with no answer read as failed; that Approve all could buy and then sell the same
+  contract; and that an order from the chart terminal whose answer was lost said to try again. Of
+  the server watch it found two faults about a GTT that sells while it is being cancelled.
+- **Market today:** it read the past days of 51 shares so fast that an order from the same phone
+  could have waited seconds, and it named the wrong day when one kind of figure was late.
+- **30 levels:** the install could have taken out packages the app still needs. Now only what a
+  release names by its name goes, and a rollback puts it back.
+- **Net worth:** a tab that could not be worked out still had its loan subtracted.
+  **"See what they see":** it could say "Real-time" where the member has closing prices. No way into
+  it was found for anybody but you.
+- **The new alerts:** a position alert could fire after the position was closed, when the order
+  update was lost; and an alert that could not be checked said so on its card only.
+- **The upgrade was rehearsed offline** on a filled copy of v0.27.0: no step failed, a second run
+  changed nothing, and the app then started without an error in both ways it can run.
+- **That everything ships off was tried, not only read:** each new address was asked once, each
+  order feature answered that it is off, and an exit, a cancel, a change, Exit all and Cancel all
+  named for the other mode were each refused with nothing sent.
+
 ## v0.27.0 (27 Dec 2026)
 
 New ways to handle a position, and more to read, on top of v0.26.0. For your orders: an order left
