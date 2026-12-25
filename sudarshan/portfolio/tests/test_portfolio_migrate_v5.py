@@ -118,8 +118,13 @@ def populated_at_step_four(tmp_path) -> Path:
 
 
 # ---- the step ---------------------------------------------------------------------------------
-def test_step_five_is_the_latest_and_its_shared_tables_belong_to_no_one():
-    assert [n for n, _ in migrations.STEPS] == [1, 2, 3, 4, 5] and migrations.LATEST == 5
+#: What a file at step 4 or none still needs, and the latest: later steps stack on step 5.
+LATEST = migrations.LATEST
+FROM_FIVE = list(range(5, LATEST + 1))
+
+
+def test_step_five_is_in_its_place_and_its_shared_tables_belong_to_no_one():
+    assert [n for n, _ in migrations.STEPS] == list(range(1, LATEST + 1)) and LATEST >= 5
     assert {"ca_event", "ca_read"} <= set(migrations.SHARED_TABLES)
     text = " ".join(migrations.V5)
     for table in PHASE:
@@ -142,13 +147,13 @@ def test_every_owner_table_of_the_step_has_a_principal_stamps_and_a_version(tmp_
 
 def test_an_empty_file_gets_the_step_and_status_says_so(tmp_path, capsys):
     path = tmp_path / "s" / DB_FILENAME
-    assert "version: file none, code 5" in status(path, capsys) and not path.exists()
+    assert f"version: file none, code {LATEST}" in status(path, capsys) and not path.exists()
     opened = PortfolioStore(path, now=NOW)
-    assert opened.applied == [1, 2, 3, 4, 5]
+    assert opened.applied == [1, 2, 3, 4, *FROM_FIVE]
     opened.close()
     assert set(PHASE) <= tables(path) and "tax_mode" in columns(path, "account")
-    assert rows(path, "PRAGMA user_version") == [(5,)]
-    assert "version: file 5, code 5" in status(path, capsys)
+    assert rows(path, "PRAGMA user_version") == [(LATEST,)]
+    assert f"version: file {LATEST}, code {LATEST}" in status(path, capsys)
 
 
 # ---- a populated copy forced back to step 4 -----------------------------------------------------
@@ -159,16 +164,16 @@ def test_a_populated_copy_at_step_four_keeps_every_owner_row_and_status_writes_n
     before = snapshot(path)
     assert all(found for _, found in before.values()), "the copy must hold a row in every table"
     said = status(path, capsys)
-    assert "version: file 4, code 5" in said and "pending: [5]" in said
+    assert f"version: file 4, code {LATEST}" in said and f"pending: {FROM_FIVE}" in said
     assert snapshot(path) == before and not set(PHASE) & tables(path)  # --status wrote nothing
     assert "tax_mode" not in columns(path, "account")
     opened = PortfolioStore(path, now=NOW)
-    assert opened.applied == [5] and opened.seeded == {"owner": []}
+    assert opened.applied == FROM_FIVE and opened.seeded == {"owner": []}
     opened.close()
     assert snapshot(path, before) == before
     assert set(PHASE) <= tables(path)
-    assert rows(path, "PRAGMA user_version") == [(5,)]
-    assert "version: file 5, code 5" in status(path, capsys)
+    assert rows(path, "PRAGMA user_version") == [(LATEST,)]
+    assert f"version: file {LATEST}, code {LATEST}" in status(path, capsys)
 
 
 def test_tax_mode_is_filled_from_each_accounts_own_kind_never_from_one_default(tmp_path):
@@ -194,14 +199,14 @@ def test_running_twice_changes_nothing_and_never_overwrites_a_mode_the_owner_cho
     after = rows(path, "SELECT id, name, kind, tax_mode, version, updated_at FROM account")
     rows(path, "PRAGMA user_version = 4")  # the step asked to run again on the same file
     again = PortfolioStore(path, now=NOW + 5)
-    assert again.applied == [5]
+    assert again.applied == FROM_FIVE
     with again.engine.begin() as conn:  # and by hand, twice more
         migrations._v5(conn)
         migrations._v5(conn)
     again.close()
     assert rows(path, "SELECT id, name, kind, tax_mode, version, updated_at FROM account") == after
     assert dict(rows(path, "SELECT name, tax_mode FROM account"))["Later"] is None
-    assert rows(path, "PRAGMA user_version") == [(5,)]
+    assert rows(path, "PRAGMA user_version") == [(LATEST,)]
 
 
 def test_a_step_that_fails_part_way_leaves_the_file_at_step_four(tmp_path, monkeypatch):
@@ -221,7 +226,7 @@ def test_a_file_a_newer_release_wrote_is_refused(tmp_path):
     path = tmp_path / "s" / DB_FILENAME
     PortfolioStore(path, now=NOW).close()
     store_module.stop()
-    rows(path, "PRAGMA user_version = 6")
+    rows(path, f"PRAGMA user_version = {LATEST + 1}")
     with pytest.raises(migrations.SchemaTooNew):
         PortfolioStore(path, now=NOW)
     assert migrate.main(["--status", "--path", str(path)]) == 2

@@ -25,6 +25,7 @@ from sudarshan.screener.types import (
     STATE,
     TF,
     WEEK,
+    Breadth,
     Clause,
     Event,
     Field,
@@ -39,7 +40,10 @@ from sudarshan.screener.types import (
 
 NUMBER_LIMIT = 10**12
 NUMBER_PLACES = 6
-ALL_TFS_WORDS = "Pick a timeframe: 1, 3, 5, 15, 30 or 60 minutes, day or week."
+ALL_TFS_WORDS = (
+    f"Pick a timeframe: {', '.join(map(str, MINUTE_TFS[:-1]))} or {MINUTE_TFS[-1]} minutes, day or "
+    "week."
+)
 
 
 class SpecError(ValueError):
@@ -55,8 +59,8 @@ class SpecError(ValueError):
 class Scope:
     """What the screen being checked says about itself, and what its operands add up to."""
 
-    on: str  # "close" | "after_close"
-    tf: TF  # the run's candle: DAY after the close
+    on: str  # a name of catalog.RUN_ON
+    tf: TF  # the run's candle: 1 at the market's open, DAY at its close and after it
     universe: str
     need: dict = field(default_factory=dict)
     instances: set = field(default_factory=set)
@@ -152,7 +156,7 @@ def _ago(at) -> int:
 
 
 # ---- operands ----------------------------------------------------------------------------------
-_KINDS = ("num", "field", "ind", "oi", "opt", "event", "math")
+_KINDS = ("num", "field", "ind", "oi", "opt", "event", "breadth", "math")
 
 
 def operand(
@@ -250,7 +254,7 @@ def _ind(raw: dict, scope: Scope, path: str):
 
 
 def _tfs_words(tfs: tuple) -> str:
-    return "day candles" if tfs == (DAY,) else "minute candles"
+    return "day candles" if tfs == (DAY,) else f"candles of {max(tfs)} minutes or less"
 
 
 def _related(spec: cat.IndSpec, name: str, values: dict, tf: TF, path: str) -> None:
@@ -269,15 +273,25 @@ def _related(spec: cat.IndSpec, name: str, values: dict, tf: TF, path: str) -> N
 
 def _oi(raw: dict, scope: Scope, path: str):
     what = raw["oi"]
-    if what.__class__ is not str or what not in cat.OI_WHATS:
-        raise SpecError(path, "Pick the open interest build-up or its change.")
-    if scope.universe not in cat.OI_UNIVERSES:
-        raise SpecError(path, _no_oi())
+    spec = cat.OI.get(what) if what.__class__ is str else None
+    if spec is None:
+        raise SpecError(
+            path, "Pick the open interest build-up, its change, the rollover or its percentile."
+        )
+    if scope.universe not in (spec.universes or cat.OI_UNIVERSES):
+        raise SpecError(path, spec.refusal or _no_oi())
+    if not spec.windowed:  # one figure at the check: its source fills it in for the row
+        scope.uses.add(what)
+        zero = Fraction(0)
+        return {"oi": what}, Oi(what, ("now",), scope.tf, zero, zero, spec.unit)
     window = raw.get("window") or {"kind": "day"}
     kind = window.get("kind") if window.__class__ is dict else None
     if kind == "day":
         stored_window, compiled_window, tf = {"kind": "day"}, ("day",), scope.tf
         stored_tf = {}
+    elif kind in cat.TODAY_WINDOWS:
+        stored_window, compiled_window = _today_window(window, f"{path}.window")
+        stored_tf, tf = {}, scope.tf
     elif kind == "candles":
         tf = timeframe(raw.get("tf"), scope, f"{path}.tf")
         n = whole(window.get("n"), f"{path}.window.n", 1, 50, "The number of candles")
@@ -287,7 +301,7 @@ def _oi(raw: dict, scope: Scope, path: str):
             {"tf": tf},
         )
     else:
-        raise SpecError(f"{path}.window", "Pick the day so far or a number of candles.")
+        raise SpecError(f"{path}.window", WINDOW_WORDS)
     stored = {"oi": what, "window": stored_window, **stored_tf}
     zero = Fraction(0)
     min_price = min_oi = zero
@@ -305,13 +319,39 @@ def _oi(raw: dict, scope: Scope, path: str):
     return stored, Oi(what, compiled_window, tf, min_price, min_oi, cat.OI_WHATS[what])
 
 
+WINDOW_WORDS = (
+    "Pick what the open interest is measured from: yesterday's close, the open, the last 15, 30 or "
+    "60 minutes, or some candles ago."
+)
+
+
+def _today_window(raw, path: str) -> tuple[dict, tuple]:
+    """(stored, compiled) of a stretch of today: since the open, or the last 15, 30 or 60 minutes."""
+    kind = raw.get("kind") if raw.__class__ is dict else None
+    if kind == "open":
+        return {"kind": "open"}, ("open",)
+    minutes = raw.get("n") if kind == "minutes" else None
+    if minutes.__class__ is not int or minutes not in cat.OI_MINUTES:
+        raise SpecError(path, "Pick since the open, or the last 15, 30 or 60 minutes.")
+    return {"kind": "minutes", "n": minutes}, ("minutes", minutes)
+
+
 def _opt(raw: dict, scope: Scope, path: str):
     what = raw["opt"]
     spec = cat.OPT.get(what) if what.__class__ is str else None
     if spec is None:
-        raise SpecError(path, "Pick PCR, max pain, implied volatility, the straddle or a rank.")
+        raise SpecError(
+            path,
+            "Pick PCR, max pain, implied volatility, the straddle, a rank, a Greek or unusual "
+            "activity.",
+        )
     stored: dict = {"opt": what}
-    underlying = "NIFTY"
+    if spec.row:  # the strike's own figure: the row is the option
+        if scope.universe not in cat.STRIKE_UNIVERSES:
+            raise SpecError(path, _own_strike(what))
+        scope.uses.add("greeks" if what in cat.GREEKS else what)
+        return stored, Opt(what, "self", None, spec.unit)
+    underlying, side = "NIFTY", ""
     if spec.underlying:
         underlying = raw.get("underlying", "self")
         if underlying not in (*cat.UNDERLYINGS, "self"):
@@ -319,12 +359,38 @@ def _opt(raw: dict, scope: Scope, path: str):
                 f"{path}.underlying", "Pick NIFTY, BANKNIFTY or the row's own underlying."
             )
         stored["underlying"] = underlying
+    if spec.side:
+        side = raw.get("side", cat.SIDES[0])
+        if side not in cat.SIDES:
+            raise SpecError(f"{path}.side", "Pick the call or the put.")
+        stored["side"] = side
+    strikes, window = 0, ()
+    if spec.near:
+        strikes = whole(
+            raw.get("strikes", 0), f"{path}.strikes", 0, cat.NEAR_EACH, "Strikes each side"
+        )
+        stored["strikes"] = strikes
+        stored["window"], window = _today_window(
+            raw.get("window") or {"kind": "open"}, f"{path}.window"
+        )
     tf = None
     if spec.timed:
         tf = timeframe(raw.get("tf"), scope, f"{path}.tf")
         stored["tf"] = tf
     scope.uses.add("options" if spec.underlying else "vix")
-    return stored, Opt(what, underlying, tf, spec.unit)
+    return stored, Opt(what, underlying, tf, spec.unit, side, strikes, window)
+
+
+def _own_strike(what: str) -> str:
+    if what not in cat.GREEKS:
+        return (
+            f"{cat.OPT[what].words} is an option strike's own figure. Look at NIFTY or BANKNIFTY "
+            "option strikes."
+        )
+    return (
+        f"{cat.OPT[what].words} is an option strike's own figure. Look at NIFTY or BANKNIFTY "
+        f"option strikes, or pick the ATM {cat.OPT[what].words.lower()}."
+    )
 
 
 def _event(raw: dict, scope: Scope, path: str):
@@ -348,6 +414,18 @@ def _event(raw: dict, scope: Scope, path: str):
         kinds = cat.CA_KINDS if name == "any" else (name,)
     scope.uses.add("events")
     return stored, Event(what, kinds, DAYS)
+
+
+def _breadth(raw: dict, scope: Scope, path: str):
+    """A share of the F&O stocks (breadth.py): on any universe, since it is the market's."""
+    what = raw["breadth"]
+    if what.__class__ is not str or what not in cat.BREADTH:
+        raise SpecError(
+            path,
+            "Pick how many F&O stocks are above VWAP, above yesterday's close, or in a build-up.",
+        )
+    scope.uses.add("breadth")
+    return {"breadth": what}, Breadth(what)
 
 
 def _math(raw: dict, scope: Scope, path: str):
@@ -393,7 +471,9 @@ def _math(raw: dict, scope: Scope, path: str):
 
 
 _BUILD = {"num": _num, "field": _field, "ind": _ind, "oi": _oi, "opt": _opt, "event": _event,
-          "math": _math}  # fmt: skip
+          "breadth": _breadth, "math": _math}  # fmt: skip
+#: The operands that are one figure at a check, with no candles behind them: never crossed.
+_ONE_FIGURE = ("oi", "opt", "event", "breadth")
 
 
 def adopt(num: Num, unit: str) -> Num:
@@ -422,7 +502,7 @@ OBV_WORDS = (
 def tfs_of(item: Operand) -> set:
     if item.kind == "math":
         return tfs_of(item.a) | tfs_of(item.b)
-    if item.kind in ("num", "opt", "event") and getattr(item, "tf", None) is None:
+    if item.kind in ("num", "opt", "event", "breadth") and getattr(item, "tf", None) is None:
         return set()
     if item.kind == "field" and item.tf is None:
         return set()
@@ -444,12 +524,15 @@ def account(item: Operand, extra: int, scope: Scope, path: str, state: str | Non
         _account_field(item, extra, scope, path)
     elif kind == "ind":
         _account_ind(item, extra, scope, path, state)
+    elif kind == "oi" and (item.window[0] == "now" or item.window[0] in cat.TODAY_WINDOWS):
+        # one figure, or read from the day's minutes (moments): only the run's own candle is asked
+        scope.require(scope.tf, 1, "Reading the run's candle", _SMALLER, path)
     elif kind == "oi":
         count = 1 if item.window[0] == "day" else item.window[1] + 1
         scope.require(item.tf, count + extra, "Looking back that far", _SMALLER, path)
     elif kind == "opt" and item.tf is not None:
         scope.require(item.tf, 2, "Reading the change in implied volatility", _SMALLER, path)
-    elif kind == "event":
+    elif kind in ("event", "breadth"):
         # Judged at each check of an instrument that traded in the run's candle (engine._early):
         # with no line on candles, that candle is what the source builds.
         scope.require(scope.tf, 1, "Reading the run's candle", _SMALLER, path)
@@ -559,7 +642,7 @@ def _binary(spec: cat.OpSpec, op: str, left: Operand, right: Operand, cid: str) 
             "A cross compares two lines on the same candles. Pick the same timeframe on both sides.",
         )
     for side, name in ((left, "left"), (right, "right")):
-        if side.kind in ("oi", "opt", "event"):
+        if side.kind in _ONE_FIGURE:
             raise SpecError(
                 f"{cid}.{name}",
                 "A cross needs a line with candles behind it. Use 'Is above' or 'Is below' for this one.",
@@ -590,6 +673,24 @@ def _unary(op: str, left: Operand, cid: str) -> None:
             f"{cid}.op",
             f"{cat.EVENTS[left.what].words} is a count of days, not a line on candles. Use "
             "'Is at or below', 'Equals' or 'Is between'.",
+        )
+    if left.kind == "breadth" and op in ("rising", "falling"):
+        raise SpecError(
+            f"{cid}.op",
+            "The share of the F&O stocks is one figure at each check, not a line on candles. Use "
+            "'Is above', 'Is below' or 'Is between'.",
+        )
+    if left.kind == "oi" and left.window[0] == "now" and op in ("rising", "falling"):
+        raise SpecError(
+            f"{cid}.op",
+            f"{cat.OI[left.what].words} is one figure at each check, not a line on candles. Use "
+            "'Is above', 'Is below' or 'Is between'.",
+        )
+    if left.kind == "oi" and left.window[0] in cat.TODAY_WINDOWS and op in ("rising", "falling"):
+        raise SpecError(
+            f"{cid}.op",
+            "An open interest change over a stretch of today is one figure, not a line on candles. "
+            "Use 'Is above', 'Is below' or 'Is between'.",
         )
     if is_obv(left) and op not in ("rising", "falling"):
         raise SpecError(f"{cid}.left", OBV_WORDS)

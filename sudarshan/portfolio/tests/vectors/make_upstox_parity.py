@@ -12,6 +12,8 @@ the arithmetic. Units: qty_u is shares x 1,000,000, price_u rupees x 10,000, mon
   and that part of its money, by quantity, is left out.
 * points: a closing record's value, and the share trades of each day from the first record on;
   a day whose net quantity of some share changed has no value of its own.
+* uncredited: from a bonus's or a split's ex-date a record waits until it holds more units than
+  the trades explain, for up to seven days; entering: the first value comes in as money.
 
 Run: python3 make_upstox_parity.py
 """
@@ -325,7 +327,79 @@ POINTS = [
     },
 ]
 
-OUT = {"note": NOTE, "allocation": ALLOCATION, "counted": COUNTED, "points": POINTS}
+#: A bonus or a split whose new units are not in the account yet (M7.32, v0.26.0). ``held`` is
+#: each record as [day, units of X]; ``events`` [ISIN, ex-date]; the record waits for up to 7 days.
+UNCREDITED = [
+    {
+        "id": "W1 a 1:1 bonus on 10 held: the records of 10 and 11 Nov still hold 10, 12 Nov 20",
+        "held": [[20261109, 10], [20261110, 10], [20261111, 10], [20261112, 20], [20261113, 20]],
+        "trades": [],
+        "events": [["X", 20261110]],
+        "expect": [20261110, 20261111],
+    },
+    {
+        "id": "W2 5 more bought on 11 Nov: 15 on 12 Nov is 10 and 5, not the split; 25 is",
+        "held": [[20261109, 10], [20261110, 10], [20261111, 10], [20261112, 15], [20261113, 25]],
+        "trades": [[20261111, "X", "BUY", 5, 500]],
+        "events": [["X", 20261110]],
+        "expect": [20261110, 20261111, 20261112],
+    },
+    {
+        "id": "W3 never seen to arrive: from the seventh day on the records count again",
+        "held": [[20261109, 10], [20261110, 10], [20261116, 10], [20261117, 10], [20261118, 10]],
+        "trades": [],
+        "events": [["X", 20261110]],
+        "expect": [20261110, 20261116],
+    },
+    {
+        "id": "W4 the old 10 sold on the ex-date, the new 10 still to come: they are waited for",
+        "held": [[20261109, 10], [20261110, 0], [20261111, 0], [20261112, 10]],
+        "trades": [[20261110, "X", "SELL", 10, 500]],
+        "events": [["X", 20261110]],
+        "expect": [20261110, 20261111],
+    },
+    {
+        "id": "W5 not held the day before the ex-date, or no record from before it: nothing waits",
+        "held": [[20261109, 0], [20261110, 10], [20261111, 10]],
+        "trades": [[20261110, "X", "BUY", 10, 500]],
+        "events": [["X", 20261110], ["X", 20261109], ["Y", 20261110]],
+        "expect": [],
+    },
+]
+
+#: The account's series as one more portfolio: [day, value or None, in, out].
+ENTERING = [
+    {
+        "id": "N1 what was held on the first day with a value comes in as money that day",
+        "points": [
+            [20261110, None, 700, 0],
+            [20261111, 1000, 0, 40],
+            [20261112, 1100, 0, 0],
+            [20261113, None, 50, 0],
+            [20261116, 1200, 0, 10],
+        ],
+        "expect": [
+            [20261111, 1000, 1000, 0],
+            [20261112, 1100, 0, 0],
+            [20261113, None, 50, 0],
+            [20261116, 1200, 0, 10],
+        ],
+    },
+    {
+        "id": "N2 no day has a value of its own: there is nothing to join",
+        "points": [[20261110, None, 700, 0], [20261111, None, 0, 0]],
+        "expect": [],
+    },
+]
+
+OUT = {
+    "note": NOTE,
+    "allocation": ALLOCATION,
+    "counted": COUNTED,
+    "points": POINTS,
+    "uncredited": UNCREDITED,
+    "entering": ENTERING,
+}
 
 
 def build() -> dict:

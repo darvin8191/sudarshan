@@ -662,12 +662,12 @@ def test_an_exit_all_during_an_exit_closes_the_rest_at_once(broker):
 
 @pytest.mark.parametrize("surface", ["app", "api", "flow"])
 def test_every_exit_all_surface_takes_the_one_claim(broker, surface, monkeypatch):
-    import database.auth_db as auth_db
     import services.close_position_service as close_service
+    import services.order_router_service as order_router
+    from database.order_mode import OrderMode
 
     monkeypatch.setattr(close_service, "get_auth_token_broker", lambda key: ("token", "upstox"))
-    monkeypatch.setattr(auth_db, "verify_api_key", lambda key: "owner")
-    monkeypatch.setattr(auth_db, "get_order_mode", lambda user: "auto")
+    monkeypatch.setattr(order_router, "order_mode_for_api_key", lambda key: OrderMode.AUTO)
 
     def send():
         if surface == "app":
@@ -769,11 +769,12 @@ def test_the_app_s_exit_decides_its_pipe_once(broker, monkeypatch):
     import services.order_router_service as order_router
     import services.place_smart_order_service as smart_service
     import services.sandbox_service as sandbox_service
+    from database.order_mode import OrderMode
 
     monkeypatch.setattr(orders, "get_analyze_mode", lambda: True)  # the route's read
     monkeypatch.setattr(smart_service, "get_analyze_mode", lambda: False)  # switched meanwhile
     monkeypatch.setattr(orders, "get_api_key_for_tradingview", lambda user: API_KEY)
-    monkeypatch.setattr(order_router, "should_route_to_pending", lambda key, kind: False)
+    monkeypatch.setattr(order_router, "order_mode_for_api_key", lambda key: OrderMode.AUTO)
     monkeypatch.setattr(smart_service, "get_auth_token_broker", lambda key: ("token", "upstox"))
     claimed = []
 

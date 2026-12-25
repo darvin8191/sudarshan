@@ -897,6 +897,98 @@
     "target": 0,
     "late_s": null
    }
+  },
+  {
+   "name": "C6: before flat after an exit refused while the market was closed: known, no wait and no gap",
+   "strategy": {},
+   "state": {
+    "last_target": 1,
+    "unsent_target": 0
+   },
+   "alert": {
+    "position": "long",
+    "fired_s": 1794804308,
+    "before": "flat"
+   },
+   "now": 1794804310,
+   "day": "2026-11-16",
+   "claimed": false,
+   "waited": false,
+   "expect": {
+    "verdict": null,
+    "target": 1,
+    "wait": false,
+    "gap": false
+   }
+  },
+  {
+   "name": "C6: before long after a long entry refused while the market was closed: no gap",
+   "strategy": {},
+   "state": {
+    "last_target": 0,
+    "unsent_target": 1
+   },
+   "alert": {
+    "position": "flat",
+    "fired_s": 1794804308,
+    "before": "long"
+   },
+   "now": 1794804310,
+   "day": "2026-11-16",
+   "claimed": false,
+   "waited": false,
+   "expect": {
+    "verdict": null,
+    "target": 0,
+    "wait": false,
+    "gap": false
+   }
+  },
+  {
+   "name": "C6: before short fits neither what was applied nor what was refused: a gap as before",
+   "strategy": {},
+   "state": {
+    "last_target": 1,
+    "unsent_target": 0
+   },
+   "alert": {
+    "position": "flat",
+    "fired_s": 1794804308,
+    "before": "short"
+   },
+   "now": 1794804310,
+   "day": "2026-11-16",
+   "claimed": false,
+   "waited": true,
+   "expect": {
+    "verdict": null,
+    "target": 0,
+    "wait": false,
+    "gap": true
+   }
+  },
+  {
+   "name": "C6: before long still fits what was applied, whatever was refused since",
+   "strategy": {},
+   "state": {
+    "last_target": 1,
+    "unsent_target": 0
+   },
+   "alert": {
+    "position": "flat",
+    "fired_s": 1794804308,
+    "before": "long"
+   },
+   "now": 1794804310,
+   "day": "2026-11-16",
+   "claimed": false,
+   "waited": false,
+   "expect": {
+    "verdict": null,
+    "target": 0,
+    "wait": false,
+    "gap": false
+   }
   }
  ]
 }

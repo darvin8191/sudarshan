@@ -6,7 +6,8 @@
 import { cn } from '@/lib/utils'
 import { directionOf, formatPercent } from '@/sudarshan/dashboard/format'
 import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
-import { type BuildupState, type Filter, NAMED, STATE_WORDS } from './buildup'
+import { type BuildupState, type Filter, NAMED, STATE_HELP, STATE_WORDS } from './buildup'
+import { STEPS, TODAY_SO_FAR } from './buildupWords'
 import type { BuildUp } from './model'
 
 /** Each state's ink on its tint. The words carry the state; the colour only repeats them. */
@@ -71,6 +72,32 @@ export function StateTag({ state, noFigure }: { state: BuildupState; noFigure: s
         : price {price}, open interest {oi}
       </span>
     </span>
+  )
+}
+
+/** What the board's info button opens: the four states, when one is named, and how the list is sorted. */
+export function StatesHelp({ id, futures }: { id: string; futures: boolean }) {
+  return (
+    <ul
+      id={id}
+      aria-label="What the states mean"
+      className="flex flex-col gap-1 rounded-[0.875rem] border border-[color:var(--border-subtle)] bg-card px-3 py-2 text-sm text-[color:var(--text-secondary)]"
+    >
+      {NAMED.map((state) => (
+        <li key={state}>{STATE_HELP[state]}</li>
+      ))}
+      <li>
+        {futures
+          ? "A state is named once the price has moved 0.1% from the previous close and open interest 1% from the last session's record; a future that record has no figure for shows none. "
+          : "A state is named once the price has moved 0.1% and open interest 1% from the last session's close, as Upstox's chain gives it. "}
+        {TODAY_SO_FAR}
+      </li>
+      <li>{STEPS}</li>
+      <li>
+        The largest OI change is first. The list is sorted again every few seconds, never while a
+        finger is on it.
+      </li>
+    </ul>
   )
 }
 

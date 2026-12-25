@@ -10,10 +10,19 @@ checked against a row's own trades and prices where the row carries them.
     realised, unrealised   guard.daily.live_figure over the positions rows, to paise half up;
                            positions not read: the journal's trips closed today (realised),
                            unrealised not known, marked approximate
-    trades, won, lost      live trips closed today, by their net after the charges estimate
-    charges estimate       core/charges over today's live fills, per executed order
+    trades, won, lost      live trades that ended today with a result, by their net after the
+                           charges estimate: closed by their fills, or held to a contract's
+                           expiry today once its settlement value is known (``settlement.py``)
+    charges estimate       core/charges over today's live fills, per executed order, and over the
+                           options exercised at today's expiry
     fills_live             today's fills recorded live (the close check's are counted apart)
-    carried overnight      positions still open in a carry product
+    carried overnight      positions still open in a carry product, a contract that expired today
+                           aside: Upstox's rows still list it at the close, and it is over
+
+A contract held to its expiry is still a position in Upstox's rows at this hour, so its move is in
+Upstox's unrealised figure and never added to it again; the trade itself is counted once, in the
+trades of its expiry day.
+
     kill switch, lock      db/sudarshan_risk.db, read-only (cross-design Y30)
 """
 
@@ -34,6 +43,8 @@ from ..capture import upstox_product
 from ..config import setup_logging
 from ..core import charges as charges_core
 from ..core import kinds, metrics
+from ..core.pairing import past_expiry
+from ..finish import exercise_charges
 from ..openalgo_ro import RecordsUnavailable, records_for
 from ..portfolio import PortfolioUnavailable, link_for
 from ..risk_ro import risk_for
@@ -109,8 +120,10 @@ def to_paise(rupees: float) -> int:
     return int((Decimal(repr(rupees)) * 100).quantize(Decimal(1), rounding=ROUND_HALF_UP))
 
 
-def carried(rows: Iterable[Mapping[str, Any]], listings: Mapping[str, Any]) -> list[dict]:
-    """Positions still open in a carry product: what goes overnight (the brief reads it back)."""
+def carried(rows: Iterable[Mapping[str, Any]], listings: Mapping[str, Any],
+            today: int | None = None) -> list[dict]:  # fmt: skip
+    """Positions still open in a carry product: what goes overnight (the brief reads it back). A
+    contract whose expiry is ``today`` goes nowhere: Upstox's rows list it until the morning."""
     out = []
     for row in rows:
         qty_u, product = row.get("qty_u"), str(row.get("product") or "").upper()
@@ -119,6 +132,9 @@ def carried(rows: Iterable[Mapping[str, Any]], listings: Mapping[str, Any]) -> l
         key = str(row.get("instrument_key") or "")
         listing = listings.get(key)
         exchange = listing.exchange if listing else ""
+        if today is not None and past_expiry(exchange, listing and listing.expiry_day, today,
+                                             after_close=True):  # fmt: skip
+            continue
         out.append({
             "symbol": listing.symbol if listing else str(row.get("name") or key),
             "exchange": exchange,
@@ -156,6 +172,11 @@ def realised_from_trips(trips: Iterable[Mapping[str, Any]]) -> int:
     return sum(int(t["gross_paise"] or 0) for t in trips)
 
 
+def trades_of(tx: Any, day: int) -> list[dict[str, Any]]:
+    """The live trades that ended on ``day`` with a result, whichever way they ended."""
+    return tx.trips_page("live", finished=True, from_day=day, to_day=day, limit=100_000)
+
+
 def recount(tx: Any, day: int) -> dict[str, Any]:
     """The close's figures that follow from the day's fills, worked out again from the fills and
     trades recorded now, as the close itself works them out: the charges estimate, the trade
@@ -163,9 +184,10 @@ def recount(tx: Any, day: int) -> dict[str, Any]:
     own trades. The close check at 16:05 and the evening read at 22:00 both write these."""
     fills = [f for f in tx.fills_of("live", day=day) if f["source"] != "withdrawn"]
     refs = tx.order_refs("live", {f["order_id"] for f in fills})
-    trips = tx.trips_page("live", status="closed", from_day=day, to_day=day, limit=100_000)
-    values = {"charges_est_paise": day_charges(fills, refs, tx.settings()["charges_plan"]),
-              **trade_counts(trips)}  # fmt: skip
+    trips = trades_of(tx, day)
+    plan = tx.settings()["charges_plan"]
+    values = {"charges_est_paise": day_charges(fills, refs, plan)
+              + exercise_charges(tx, day, plan), **trade_counts(trips)}  # fmt: skip
     closed = tx.day_close_get("live", day)
     if closed is not None and closed.get("read_at") is None:  # the close's own figure
         values["realised_paise"] = realised_from_trips(trips)
@@ -186,6 +208,12 @@ async def close_day(service: Any, today: int, now: int, late: bool) -> str:
 
         out = await capture_for(service).read_live("close_reconcile", withdraw=False)
         read_first = f"the day's trades read first: {out.line()}; "
+    # Contracts that expired today end now, so the day's counts and its report have them.
+    from ..settlement import end_and_settle
+
+    ended, expiry_line = await end_and_settle(service, now)
+    if ended or expiry_line:
+        read_first += f"{ended} ended at expiry; {expiry_line + '; ' if expiry_line else ''}"
     try:
         answer = await link_for(service).positions()
     except PortfolioUnavailable as exc:
@@ -206,14 +234,16 @@ async def close_day(service: Any, today: int, now: int, late: bool) -> str:
         figure = guard_daily(service.settings.log_level).live_figure(guard_rows(rows))
 
     def write(tx):
-        trips = tx.trips_page("live", status="closed", from_day=today, to_day=today, limit=100_000)
+        trips = trades_of(tx, today)
+        plan = tx.settings()["charges_plan"]
         fills = [f for f in tx.fills_of("live", day=today) if f["source"] != "withdrawn"]
         refs = tx.order_refs("live", {f["order_id"] for f in fills})
         values = {
             **trade_counts(trips),
-            "charges_est_paise": day_charges(fills, refs, tx.settings()["charges_plan"]),
+            "charges_est_paise": day_charges(fills, refs, plan)
+            + exercise_charges(tx, today, plan),
             "fills_live": sum(1 for f in fills if f["source"] == "stream_read"),
-            "positions_overnight": carried(rows or [], listings),
+            "positions_overnight": carried(rows or [], listings, today),
             "kill_switch": None if not risk.read else ("on" if risk.kill_switch else "off"),
             "daily_lock": risk.lock_clock() if risk.read else None,
         }  # fmt: skip

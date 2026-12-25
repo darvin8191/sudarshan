@@ -30,6 +30,7 @@ DAY = 86_400
 CSV_HEADER = (
     "Close day", "Open day", "Exchange", "Symbol", "Product", "Side", "Quantity",
     "Entry average", "Exit average", "Gross", "Charges", "Net", "Strategy", "Hold seconds",
+    "Ended by",
 )  # fmt: skip
 NO_NUMBER = {
     "no_trades": "No trades",
@@ -156,15 +157,44 @@ def unpriced(trip: Mapping[str, Any]) -> bool:
     return trip.get("charges_modelled") is False and trip.get("charges_actual_paise") is None
 
 
+def ended_by(trip: Mapping[str, Any]) -> str:
+    """How a finished trade ended, for the CSV: by its fills, or at its contract's expiry on a
+    settlement value that is known, or estimated."""
+    if trip.get("expired_day") is None:
+        return "fills"
+    return "expiry, estimated value" if trip.get("settle_estimated") else "expiry"
+
+
+def expiry_notes(trips: Sequence[Mapping[str, Any]]) -> tuple[str, ...]:
+    """What the marks beside a symbol in ``trades_table`` mean, for those it has."""
+    ended = [t for t in trips if t.get("expired_day") is not None]
+    out = []
+    if any(not t.get("settle_estimated") for t in ended):
+        out.append("* Held to its expiry: valued at the settlement value of that day.")
+    if any(t.get("settle_estimated") for t in ended):
+        out.append("** Held to its expiry, on an estimated settlement value: the average of the "
+                   "last half hour the server recorded. Type the exact value on the trade's "
+                   "sheet and build the statement again.")  # fmt: skip
+    return tuple(out)
+
+
 def trades_table(trips: Sequence[Mapping[str, Any]]) -> D.Table:
-    """Every closed trade: day, symbol, side, quantity, charges, net and result."""
+    """Every finished trade: day, symbol, side, quantity, charges, net and result; one held to
+    its expiry is marked (``expiry_notes``)."""
     rows = []
     for t in trips:
         net = int(t["net_paise"])
         rows.append(
             (
                 words.day_label(int(t["close_day"])),
-                str(t["symbol"]),
+                str(t["symbol"])
+                + (
+                    ""
+                    if t.get("expired_day") is None
+                    else "**"
+                    if t.get("settle_estimated")
+                    else "*"
+                ),
                 D.Chip("LONG" if t["side"] == "long" else "SHORT"),
                 str(t["qty_max"]),
                 D.Ink(NOT_ESTIMATED) if unpriced(t) else D.Money(-int(t.get("charges_paise") or 0)),
@@ -326,6 +356,7 @@ def trades_csv(trips: Sequence[Mapping[str, Any]]) -> str:
                 paise_text(t["net_paise"]),
                 csv_cell(strategy_of(t)),
                 "" if t.get("hold_s") is None else int(t["hold_s"]),
+                ended_by(t),
             ]
         )
     return out.getvalue()

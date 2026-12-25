@@ -1,4 +1,4 @@
-"""Report words and the family line (JA7): vectors W1-W18 and F1-F10, and the rules on every word."""
+"""Report words and the family line (JA7): vectors W1-W21 and F1-F10, and the rules on every word."""
 
 from __future__ import annotations
 

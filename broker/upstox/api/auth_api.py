@@ -14,6 +14,13 @@ logger = get_logger(__name__)
 ACCOUNT_INACTIVE = "account_inactive"
 INACTIVE_CODES = ("UDAPI100058",)
 
+# SUDARSHAN M2.20: the token exchange has limits of its own, auto-login's (5 s to connect, 15 s for
+# the answer). The shared client's 120 s kept the browser on a blank page for two minutes when
+# Upstox took the request and never answered, as long as the login slot lasts. A request that got
+# no answer comes back as this code, so Select Broker can say it.
+TOKEN_TIMEOUT = httpx.Timeout(15.0, connect=5.0)
+NO_ANSWER = "broker_no_answer"
+
 
 def authenticate_broker(code):
     try:
@@ -37,7 +44,7 @@ def authenticate_broker(code):
         }
 
         client = get_httpx_client()
-        response = client.post(url, data=data)
+        response = client.post(url, data=data, timeout=TOKEN_TIMEOUT)  # SUDARSHAN M2.20
 
         if response.status_code == 200:
             response_data = response.json()
@@ -74,9 +81,9 @@ def authenticate_broker(code):
                 )
             return None, error_msg
 
-    except httpx.RequestError as e:
+    except httpx.RequestError:
         logger.exception("An HTTP request error occurred during Upstox authentication.")
-        return None, f"An HTTP request error occurred: {e}"
+        return None, NO_ANSWER  # SUDARSHAN M2.20: told apart, never the exception's own words
 
     except Exception:
         logger.exception("An unexpected error occurred during Upstox authentication.")

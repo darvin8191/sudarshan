@@ -8,6 +8,8 @@ import {
   LIMITS,
   type Mood,
   PAISE_PER_RUPEE,
+  PRICE_SCALE,
+  type Settlement,
   type Trip,
   type TripNote,
   type TripUpdateReq,
@@ -39,6 +41,39 @@ export function riskText(paise: number | null): string {
   const rupees = Math.floor(paise / PAISE_PER_RUPEE)
   const rest = paise % PAISE_PER_RUPEE
   return rest === 0 ? String(rupees) : `${rupees}.${String(rest).padStart(2, '0')}`
+}
+
+/**
+ * A price or an index level the owner typed, as `price_u` (rupees x 10^4): up to four places, above
+ * zero, commas and the rupee sign allowed; an empty box is no price and is valid.
+ */
+export function parsePriceU(text: string): { u: number | null; valid: boolean } {
+  const cleaned = text.replace(/[₹,\s]/g, '')
+  if (cleaned === '') return { u: null, valid: true }
+  const match = /^(\d{1,8})(?:\.(\d{1,4}))?$/.exec(cleaned)
+  if (!match) return { u: null, valid: false }
+  const u = Number(match[1]) * PRICE_SCALE + Number((match[2] ?? '').padEnd(4, '0') || 0)
+  return u > 0 ? { u, valid: true } : { u: null, valid: false }
+}
+
+/** A `price_u` as the text its box starts from: "200.5", "25873.4", "". */
+export function priceInput(u: number | null | undefined): string {
+  if (u === null || u === undefined) return ''
+  const rest = String(u % PRICE_SCALE)
+    .padStart(4, '0')
+    .replace(/0+$/, '')
+  return `${Math.floor(u / PRICE_SCALE)}${rest ? `.${rest}` : ''}`
+}
+
+/** 20260410 as the date box holds it, "2026-04-10", and back; an empty box is no day. */
+export const dayInput = (day: number | null | undefined): string => {
+  if (day === null || day === undefined) return ''
+  const text = String(day)
+  return `${text.slice(0, 4)}-${text.slice(4, 6)}-${text.slice(6)}`
+}
+export const parseDay = (text: string): number | null => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text)
+  return match ? Number(`${match[1]}${match[2]}${match[3]}`) : null
 }
 
 /** net / risk as "+1.63" or "−0.65" (hundredths, half away from zero); null with no risk or net. */
@@ -91,9 +126,20 @@ export interface SheetForm {
   mistakes: number[]
   mood: Mood | null
   notes: string
+  /** What a unit was opened at and the day, for a trade opened before the journal started. */
+  openedAt: string
+  openedOn: string
+  /** The owner's own settlement value, for a contract held to its expiry. */
+  settled: string
 }
 
-export function formOf(trip: Trip, note: TripNote | null | undefined): SheetForm {
+/** The boxes a form kept by an earlier release does not have. */
+export const NO_ENTRIES = { openedAt: '', openedOn: '', settled: '' } as const
+
+export function formOf(
+  trip: Trip & { settlement?: Settlement | null },
+  note: TripNote | null | undefined
+): SheetForm {
   return {
     strategy: trip.strategy_override ?? '',
     setupId: trip.setup_id,
@@ -102,8 +148,15 @@ export function formOf(trip: Trip, note: TripNote | null | undefined): SheetForm
     mistakes: [...(note?.mistakes ?? [])].sort((a, b) => a - b),
     mood: note?.mood ?? null,
     notes: note?.notes ?? '',
+    openedAt: priceInput(trip.own_open_u),
+    openedOn: dayInput(trip.own_open_day),
+    settled: priceInput(trip.settlement?.owner_u),
   }
 }
+
+/** Whether the journal saw none or only a part of the trade opened: it takes an opening price. */
+export const openedBefore = (trip: Pick<Trip, 'status' | 'held_qty'>): boolean =>
+  trip.status === 'unmatched' && (trip.held_qty ?? 0) > 0
 
 const sameList = (a: readonly number[], b: readonly number[]) =>
   a.length === b.length && a.every((v, n) => v === b[n])
@@ -116,6 +169,19 @@ export function problemsOf(form: SheetForm): string[] {
   }
   if (!parseRupees(form.risk).valid) {
     out.push('Risk is a rupee amount above zero, such as 500 or 1,250.50. Correct it or clear it.')
+  }
+  const openedAt = parsePriceU(form.openedAt)
+  if (!openedAt.valid) {
+    out.push(
+      'The opening price is what one unit was opened at, above zero, such as 200.50. Correct it or clear it.'
+    )
+  } else if ((openedAt.u === null) !== (parseDay(form.openedOn) === null)) {
+    out.push('An opening needs both its price and its day. Fill both boxes, or clear both.')
+  }
+  if (!parsePriceU(form.settled).valid) {
+    out.push(
+      'The settlement value is the index or share itself, such as 25,873.40. Correct it or clear it.'
+    )
   }
   if (form.notes.length > LIMITS.notes) {
     out.push(
@@ -164,6 +230,16 @@ export function buildUpdate(trip: Trip, start: SheetForm, form: SheetForm): Trip
     update.mood = form.mood
     changed = true
   }
+  if (!sameField('openedAt', start, form) || !sameField('openedOn', start, form)) {
+    // The two are one entry: both go, or both are cleared.
+    update.own_open_u = parsePriceU(form.openedAt).u
+    update.own_open_day = parseDay(form.openedOn)
+    changed = true
+  }
+  if (!sameField('settled', start, form)) {
+    update.settle_level_u = parsePriceU(form.settled).u
+    changed = true
+  }
   return changed ? update : null
 }
 
@@ -190,6 +266,9 @@ export const FIELD_WORDS: Record<keyof SheetForm, string> = {
   mistakes: 'the mistakes',
   mood: 'the mood',
   notes: 'the notes',
+  openedAt: 'the opening price',
+  openedOn: 'the day it was opened',
+  settled: 'the settlement value',
 }
 
 const FIELDS = Object.keys(FIELD_WORDS) as Array<keyof SheetForm>
@@ -203,6 +282,12 @@ function sameField(key: keyof SheetForm, a: SheetForm, b: SheetForm): boolean {
       const x = parseRupees(a.risk)
       const y = parseRupees(b.risk)
       return x.valid && y.valid ? x.paise === y.paise : a.risk.trim() === b.risk.trim()
+    }
+    case 'openedAt':
+    case 'settled': {
+      const x = parsePriceU(a[key])
+      const y = parsePriceU(b[key])
+      return x.valid && y.valid ? x.u === y.u : a[key].trim() === b[key].trim()
     }
     case 'checklist':
       return serializeChecklist(a.checklist) === serializeChecklist(b.checklist)

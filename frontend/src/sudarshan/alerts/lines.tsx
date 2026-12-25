@@ -31,11 +31,13 @@ import type {
   LineCode,
   MoveParams,
   OiParams,
+  PriceOp,
   PriceParams,
   StatusLine,
   VwapParams,
 } from '@/api/marketAlerts'
 import { cn } from '@/lib/utils'
+import { partOf } from './kinds'
 
 /**
  * The marks the Alerts page draws (M10.3): a status line with an icon for its code, an alert's
@@ -137,19 +139,24 @@ export function AlertStatusChip({ status }: { status: AlertStatus }) {
 
 type Way = 'up' | 'down' | 'either'
 
+/** The arrow of each price check. */
+const OP_LOOK: Record<PriceOp, { way: Way; icon: LucideIcon }> = {
+  crosses_above: { way: 'up', icon: ArrowUpRight },
+  at_or_above: { way: 'up', icon: ArrowUpToLine },
+  crosses_below: { way: 'down', icon: ArrowDownRight },
+  at_or_below: { way: 'down', icon: ArrowDownToLine },
+  crosses: { way: 'either', icon: ArrowUpDown },
+}
+
 /** Which way an alert's condition looks, and the arrow that says so. */
 function wayOf(row: Pick<AlertRow, 'kind' | 'params'>): { way: Way; icon: LucideIcon } {
+  const part = partOf(row.kind)
+  if (part) return OP_LOOK[part.looks(row.params)] ?? OP_LOOK.crosses
   switch (row.kind) {
     case 'iv':
     case 'greek':
-    case 'price': {
-      const { op } = row.params as PriceParams
-      if (op === 'crosses_above') return { way: 'up', icon: ArrowUpRight }
-      if (op === 'at_or_above') return { way: 'up', icon: ArrowUpToLine }
-      if (op === 'crosses_below') return { way: 'down', icon: ArrowDownRight }
-      if (op === 'at_or_below') return { way: 'down', icon: ArrowDownToLine }
-      return { way: 'either', icon: ArrowUpDown }
-    }
+    case 'price':
+      return OP_LOOK[(row.params as PriceParams).op] ?? OP_LOOK.crosses
     case 'move': {
       const { direction } = row.params as MoveParams
       if (direction === 'up') return { way: 'up', icon: TrendingUp }

@@ -1,10 +1,11 @@
 /**
- * The tool registry, shared by the /tools page and the home page.
+ * The tool registry, read by the /tools page, the home page, the side rail and
+ * the navigation's place lookup.
  *
- * Lives here rather than inside the page so the home page can state how many
- * tools exist without importing the page component -- and so the number is
- * derived rather than typed. A hardcoded count goes stale the moment a tool is
- * added, which is exactly how the previous "15+" survived three new tools.
+ * Lives here rather than inside the page so the others can list the tools or
+ * state how many exist without importing the page component, and so the number
+ * is derived rather than typed: a hardcoded count goes stale the moment a tool
+ * is added.
  */
 import {
   Activity,

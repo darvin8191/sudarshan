@@ -85,7 +85,7 @@ describe('what the card says', () => {
     show([row()], [BUY, STOP, TARGET_FILLED])
     const card = screen.getByRole('region', { name: '1 order has no position behind it' })
     expect(card).toHaveTextContent(
-      'NIFTY 25900 CE is closed, but your SELL stop for 65 (trigger ₹88.00) is still working. If it triggers it opens a new short position.'
+      'NIFTY 25,900 CE is closed, but your SELL stop for 65 (trigger ₹88.00) is still working. If it triggers it opens a new short position.'
     )
     // A sign beside the colour.
     expect(card.querySelector('svg')).not.toBeNull()
@@ -99,7 +99,7 @@ describe('what the card says', () => {
     const sold = order({ orderid: 'M2', quantity: 130, timestamp: '2026-12-07 09:30:00' })
     const rows = coverRows(coverOfBooks([row({ quantity: -65 })], [BUY, STOP, sold]))
     expect(rows.map((one) => one.text)).toEqual([
-      'You are now short 65 NIFTY 25900 CE, and your older SELL stop for 65 (trigger ₹88.00) is still working. If it triggers it would add to the short you now hold.',
+      'You are now short 65 NIFTY 25,900 CE, and your older SELL stop for 65 (trigger ₹88.00) is still working. If it triggers it would add to the short you now hold.',
     ])
   })
 
@@ -108,7 +108,7 @@ describe('what the card says', () => {
     show([row({ quantity: 65, average_price: 110 })], [BUY, big])
     const card = screen.getByRole('region', { name: 'Closing orders for more than you hold' })
     expect(card).toHaveTextContent(
-      'NIFTY 25900 CE: you hold 65, but SELL stops for 130 are working. The extra 65 would open a short position.'
+      'NIFTY 25,900 CE: you hold 65, but SELL stops for 130 are working. The extra 65 would open a short position.'
     )
     expect(coverHeading(coverRows(coverOfBooks([row()], [BUY, STOP, TARGET_FILLED])))).toBe(
       '1 order has no position behind it'

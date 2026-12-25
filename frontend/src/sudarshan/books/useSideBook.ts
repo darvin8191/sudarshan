@@ -32,6 +32,11 @@ export interface SideBook<Row> {
   at: number | null
   /** The last read failed: the rows are as of `at`. */
   failed: boolean
+  /**
+   * How many reads have been shown, for a caller that decides on its own (v0.26.0): once it has
+   * called `refresh`, only that read or a newer one can raise it. Left out by a book held elsewhere.
+   */
+  reads?: number
   refresh: () => Promise<void>
 }
 
@@ -47,6 +52,7 @@ function useSideBook<Row>(
   const [rows, setRows] = useState<Row[]>([])
   const [at, setAt] = useState<number | null>(null)
   const [failed, setFailed] = useState(false)
+  const [reads, setReads] = useState(0)
   const beginRead = useLatestRead()
   const on = enabled && apiKey !== null
   const reader = useRef(read)
@@ -66,6 +72,7 @@ function useSideBook<Row>(
     if (answer !== null) {
       setRows(answer)
       setAt(askedAt)
+      setReads((count) => count + 1)
     }
     setFailed(answer === null)
   }, [on, apiKey, beginRead])
@@ -88,11 +95,11 @@ function useSideBook<Row>(
       }),
     [beginRead]
   )
-  return { rows, at, failed, refresh, setRows }
+  return { rows, at, failed, reads, refresh, setRows }
 }
 
 /** One read of the order book, as every side book takes it; null when it did not answer. */
-export async function readOrders(apiKey: string, askedAt: number): Promise<Order[] | null> {
+async function readOrders(apiKey: string, askedAt: number): Promise<Order[] | null> {
   const response = await tradingApi.getOrders(apiKey)
   if (response.status !== 'success' || !response.data) return null
   const orders = response.data.orders ?? []

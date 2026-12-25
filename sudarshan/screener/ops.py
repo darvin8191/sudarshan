@@ -54,6 +54,7 @@ def op(name: str, registry: dict[str, Handler] | None = None) -> Callable[[Handl
 
 # One import line per row that adds ops, in merge order (each module registers at import):
 from . import (
+    breadth_ops,  # noqa: E402,F401  (M9.9: breadth)
     dashboard_ops,  # noqa: E402,F401  (M9.16: dashboard, widget)
     record_ops,  # noqa: E402,F401  (M9.25: day_record, oi_record)
     returns_ops,  # noqa: E402,F401  (M9.20: returns)

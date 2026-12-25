@@ -10,6 +10,7 @@ import pytest
 
 from sudarshan.alerts.market.sessions import epoch_ms, sessions_of
 from sudarshan.screener import membership as mem
+from sudarshan.screener import ops as _ops  # noqa: F401  (first: screen_ops needs it when alone)
 from sudarshan.screener import scheduler as sch
 from sudarshan.screener.runs import Member
 from sudarshan.screener.types import HIT, MISS, RunKey

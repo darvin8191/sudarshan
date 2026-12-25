@@ -25,6 +25,7 @@ import pytest
 import websocket_proxy  # noqa: F401  (loads the adapter registry before anything else)
 from websocket_proxy import server as proxy_server
 from websocket_proxy import sudarshan_ext
+from websocket_proxy.device_auth import AUTH_KIND_API_KEY
 from websocket_proxy.server import WebSocketProxy
 from websocket_proxy.sudarshan_ext import ClientOutbox, merge_ticks
 
@@ -110,6 +111,7 @@ def _bare_proxy() -> WebSocketProxy:
     proxy.clients = {}
     proxy.subscriptions = {}
     proxy.user_mapping = {}
+    proxy.auth_kind = {}
     proxy.user_broker_mapping = {USER: "upstox"}
     proxy.broker_adapters = {}
     proxy.subscription_index = defaultdict(set)
@@ -141,6 +143,7 @@ async def _serve(
         client_id = id(browser)
         assert client_id in proxy.clients
         proxy.user_mapping[client_id] = USER
+        proxy.auth_kind[client_id] = AUTH_KIND_API_KEY
         proxy.subscriptions[client_id] = {json.dumps(ROW | {"symbol": s}) for s in symbols}
         for symbol in symbols:
             proxy.subscription_index[(symbol, "NSE", 2)].add(client_id)

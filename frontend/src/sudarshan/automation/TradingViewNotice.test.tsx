@@ -22,7 +22,12 @@ describe('the TradingView page points strategies to Automation (M12.1, P5)', () 
     expect(page).toContain(
       "import { TradingViewNotice } from '@/sudarshan/automation/TradingViewNotice'"
     )
-    expect(page.indexOf('<TradingViewNotice />')).toBeGreaterThan(page.indexOf('{/* Header */}'))
-    expect(page.indexOf('<TradingViewNotice />')).toBeLessThan(page.indexOf('{/* Left Column'))
+    const at = (part: string) => {
+      const found = page.indexOf(part)
+      expect(found, part).toBeGreaterThan(-1)
+      return found
+    }
+    expect(at('<TradingViewNotice />')).toBeGreaterThan(at('<PageBand'))
+    expect(at('<TradingViewNotice />')).toBeLessThan(at('<BuilderLayout'))
   })
 })

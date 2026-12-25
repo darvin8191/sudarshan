@@ -634,7 +634,11 @@ export const LiveList = memo(function LiveList({
     <>
       {/* No key to read with: nothing is connecting, and the page's notice says why. */}
       {apiKey !== null && live.line && (
-        <LiveLine line={live.line} now={live.now} className="flex min-h-5 px-1" />
+        <p className="flex min-h-5 flex-wrap items-center gap-x-1.5 px-1 text-xs font-semibold text-muted-foreground">
+          <LiveLine line={live.line} now={live.now} />
+          {/* v0.26.0: whose change the rows show while the market is shut. */}
+          {live.whose !== null && <span data-testid="list-change-of">{`· ${live.whose}`}</span>}
+        </p>
       )}
 
       {readFailed && (

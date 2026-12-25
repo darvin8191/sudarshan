@@ -47,15 +47,18 @@ function whose(session: number | null, yesterday: boolean): string {
   return yesterday ? "Yesterday's" : `${sessionDay(session)}'s`
 }
 
-/** The line under the board's title: what OI change is measured from, or why there is none. */
+/**
+ * The line under the board's title: what OI change is measured from, or why there is none. In a
+ * few words when all is well ("OI change since Fri 4 Dec, 15:50"), since the list is what the board
+ * is for; that Upstox sends OI in steps is said with what the states mean (v0.26.0).
+ */
 export function recordWords(record: RecordState): string {
   switch (record.kind) {
     case 'reading':
       return "Reading the last session's open interest."
     case 'ok': {
       const at = record.at === null ? '' : `, ${IST_MINUTE.format(record.at)}`
-      const which = record.yesterday ? "yesterday's record" : "the last session's record"
-      return `OI change is since ${which} (${sessionDay(record.session)}${at}). ${STEPS}`
+      return `OI change since ${sessionDay(record.session)}${at}`
     }
     case 'off':
       return `${whose(record.expected, record.yesterday)} open interest was not recorded, ${PRICES_ONLY} ${KEPT_FROM}`

@@ -21,6 +21,14 @@
  * M10.2 type 4 (a volume spike) on a share, upright: the card's condition with "Warming up until"
  * beside its mark, the form's two ways with their fields, the hour's window off with its reason,
  * Save sending each way's params, and the same sideways and 48 x 48 checks.
+ *
+ * M10.2 types 3 and 2b (an indicator on candles, and the previous day's high, low and close) on a
+ * share, upright and at 320 x 640 with Larger text: the card's condition with its waiting words,
+ * the form opening with its kind in sight, each choice's fields, Save sending its params and its
+ * candle, and the same checks.
+ *
+ * M8.14 (an alert on a list): its six kinds with their fields at both sizes, the rows it says are
+ * left out, Save sending the group, and the service's own answer after it.
  */
 import { expect, type Locator, type Page, test } from '@playwright/test'
 
@@ -128,8 +136,73 @@ const VOLUME_ROW = {
   check: { code: 'waiting', line: 'Warming up until 10:35', real_time: false },
 }
 
+/** M10.2 type 3: an indicator alert on a share, whose earlier candles are still too few. */
+const INDICATOR_ROW = {
+  ...VOLUME_ROW,
+  id: 13,
+  kind: 'indicator',
+  params: { what: 'ema_ema', direction: 'above', length: 9, slow: 21 },
+  frequency: 'at_close',
+  candle_min: 15,
+  cooldown_s: 0,
+  words: {
+    condition: 'EMA 9 crosses above EMA 21 on 15-min candles',
+    meta: 'At a 15-min candle’s close · ends 19 Jan 2027',
+    checks_at: null,
+  },
+  check: {
+    code: 'waiting',
+    line: 'Waiting for enough candles: 40 of the 63 it needs so far',
+    real_time: false,
+  },
+}
+
+/** M10.2 type 2b: a break of the previous day's low, before that day's candle is read. */
+const PREV_DAY_ROW = {
+  ...VOLUME_ROW,
+  id: 14,
+  kind: 'prev_day',
+  params: { what: 'low' },
+  frequency: 'per_candle',
+  candle_min: 0,
+  cooldown_s: 0,
+  words: {
+    condition: 'Breaks the previous day’s low',
+    meta: 'Once a day · ends 19 Jan 2027',
+    checks_at: null,
+  },
+  check: { code: 'waiting', line: 'Waiting for the previous day’s candle', real_time: false },
+}
+
 const IV_WAITS =
   'IV alerts wait for one check of Upstox’s IV figures on a trading day. Price, OI and delta alerts work now.'
+
+const OWN_ROWS = [INDICATOR_ROW, PREV_DAY_ROW]
+
+/** M8.14: the list alert the service answers Save with. */
+const GROUP_ANSWER = {
+  id: 3,
+  version: 1,
+  ref: 'list:swing',
+  name: 'Swing',
+  frequency: 'per_candle',
+  candle_min: 0,
+  cooldown_s: 0,
+  ends_at: null,
+  status: 'active',
+  status_reason: '',
+  delivery: 'first_then_digest',
+  digest_min: 5,
+  note: '',
+  covered: 3,
+  left_out: ['Only futures and options have open interest; the other rows are left out: 21.'],
+  synced_at: NOW,
+  created_at: NOW,
+  updated_at: NOW,
+  members: 3,
+  words: { title: 'Swing list', condition: 'Open interest up 10% or more', meta: 'Once a day' },
+  follow: '',
+}
 
 interface Fixture {
   /** The answer to a change: the saved row, or a refusal. */
@@ -140,6 +213,8 @@ interface Fixture {
   figures?: { ivReady: boolean }
   /** M10.2 type 4: the volume spike alert as well. */
   volume?: boolean
+  /** The kinds with a module of their own (M10.2 type 3) as well. */
+  own?: boolean
 }
 
 const caught = { outside: [] as string[], unrouted: [] as string[], changes: [] as unknown[] }
@@ -192,7 +267,7 @@ async function serve(page: Page, fixture: Fixture = {}) {
           segments: { NSE_INDEX: CLOSED, NSE_FO: CLOSED },
           limits: { instruments: 200, instruments_used: 1, active: 500, active_used: 1 },
           prefs: { telegram: true, app: true },
-          alerts: [ROW, ...(fixture.contract ? [CONTRACT_ROW] : []), ...(fixture.figures ? [FIGURE_ROW] : []), ...(fixture.volume ? [VOLUME_ROW] : [])],
+          alerts: [ROW, ...(fixture.contract ? [CONTRACT_ROW] : []), ...(fixture.figures ? [FIGURE_ROW] : []), ...(fixture.volume ? [VOLUME_ROW] : []), ...(fixture.own ? OWN_ROWS : [])],
           ...(fixture.figures && {
             iv: fixture.figures.ivReady
               ? { ready: true, unit: 'percent', reason: '' }
@@ -216,6 +291,27 @@ async function serve(page: Page, fixture: Fixture = {}) {
       caught.changes.push(body)
       const params = (body as { alert: { params: unknown } }).alert.params
       return json({ status: 'success', data: { ...VOLUME_ROW, version: 3, params } })
+    },
+    ...Object.fromEntries(
+      OWN_ROWS.map((row) => [
+        `/sudarshan/alerts/api/alerts/${row.id}`,
+        (body: unknown) => {
+          caught.changes.push(body)
+          const { params } = (body as { alert: { params: unknown } }).alert
+          return json({ status: 'success', data: { ...row, version: 3, params } })
+        },
+      ])
+    ),
+    '/sudarshan/alerts/api/groups': (body) => {
+      const { group } = body as { group: { kind: string; params: unknown } }
+      caught.changes.push(group)
+      return json({
+        status: 'success',
+        data: {
+          group: { ...GROUP_ANSWER, kind: group.kind, params: group.params },
+          fit: 'This alert needs 3 instruments and 3 alerts. In use now: 1 of 200 instruments and 1 of 500 Active alerts. It fits.',
+        },
+      })
     },
     '/sudarshan/alerts/api/alerts/7': (body) => {
       caught.changes.push(body)
@@ -664,6 +760,183 @@ test.describe('a volume spike on a share, upright (M10.2 type 4)', () => {
     })
   })
 })
+
+/** One alert's card, its sheet and Edit. */
+async function openOwnForm(page: Page, id: number, condition: string, waiting: string) {
+  const card = page.locator(`[data-alert="${id}"]`)
+  await expect(card).toContainText(condition)
+  await expect(card.locator('[data-line="waiting"]')).toContainText(waiting)
+  await expect(card.locator('[data-line="waiting"] svg')).toHaveCount(1) // never colour alone
+  await card.click()
+  const edit = page.getByRole('dialog').getByRole('button', { name: 'Edit' })
+  await settled(page, edit)
+  await edit.click()
+  const form = page.getByRole('dialog')
+  await settled(page, form.getByRole('heading', { name: 'Edit alert' }))
+  return form
+}
+
+/** Whether a choice is whole inside its row, which scrolls sideways on a narrow form. */
+const inItsRow = (choice: Locator) =>
+  choice.evaluate((el) => {
+    const [box, row] = [el.getBoundingClientRect(), (el.parentElement as HTMLElement).getBoundingClientRect()]
+    return box.left >= row.left - 0.5 && box.right <= row.right + 0.5
+  })
+
+for (const screen of [
+  { label: '360 x 800', viewport: { width: 360, height: 800 }, larger: false },
+  { label: '320 x 640 with Larger text', viewport: { width: 320, height: 640 }, larger: true },
+]) {
+  test.describe(`an indicator on candles at ${screen.label} (M10.2 type 3)`, () => {
+    test.use({ viewport: screen.viewport, hasTouch: true, isMobile: true })
+
+    test('two EMAs, then the RSI on 60-minute candles, and Save sends them', async ({ page }, info) => {
+      if (screen.larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      await serve(page, { own: true })
+      const form = await openOwnForm(
+        page,
+        13,
+        'EMA 9 crosses above EMA 21 on 15-min candles',
+        'Waiting for enough candles: 40 of the 63 it needs so far'
+      )
+      const kind = form.getByRole('group', { name: 'Alert when' }).getByRole('button', { name: 'Indicator' })
+      await expect(kind).toHaveAttribute('aria-pressed', 'true')
+      expect(await inItsRow(kind), 'the kind in sight as the form opens').toBe(true)
+      await expect(form.getByLabel('First EMA (shorter)')).toHaveValue('9')
+      await expect(form.getByLabel('Second EMA (longer)')).toHaveValue('21')
+      const candle = form.getByRole('group', { name: 'Candle' })
+      await expect(candle.getByRole('button')).toHaveText(['5 min', '15 min', '60 min', 'Day'])
+      await expect(candle.getByRole('button', { name: '15 min' })).toHaveAttribute('aria-pressed', 'true')
+      await expect(form.getByText(/Checked when each 15-minute candle closes, never inside it/)).toBeVisible()
+      await expect(page.locator('main')).not.toContainText(/Real-time/)
+      await noSidewaysNoSmall(page, 'two EMAs')
+      await page.screenshot({ path: info.outputPath(`indicator-ema-${screen.viewport.width}.png`) })
+
+      // the first EMA longer than the second: refused under its field, nothing sent
+      await form.getByLabel('First EMA (shorter)').fill('50')
+      await form.getByLabel('Second EMA (longer)').blur()
+      await form.getByRole('button', { name: 'Save' }).click()
+      await expect(
+        form.getByText('The first EMA must be the shorter one: give it a smaller length than the second.')
+      ).toBeVisible()
+      expect(caught.changes).toEqual([])
+      await noSidewaysNoSmall(page, 'a refused length')
+      await page.screenshot({ path: info.outputPath(`indicator-refused-${screen.viewport.width}.png`) })
+
+      await form.getByRole('group', { name: 'Watch' }).getByRole('button', { name: 'RSI' }).click()
+      await form.getByLabel('RSI level').fill('62.50')
+      await form.getByRole('group', { name: 'RSI crosses the level' }).getByRole('button', { name: 'Below' }).click()
+      await candle.getByRole('button', { name: '60 min' }).click()
+      await noSidewaysNoSmall(page, 'the RSI')
+      await page.screenshot({ path: info.outputPath(`indicator-rsi-${screen.viewport.width}.png`) })
+      await form.getByRole('button', { name: 'Save' }).click()
+      await expect(page.getByRole('heading', { name: 'Edit alert' })).toHaveCount(0)
+      expect(caught.changes).toHaveLength(1)
+      expect(caught.changes[0]).toMatchObject({
+        version: 2,
+        action: 'edit',
+        alert: {
+          symbol: 'TATAMOTORS',
+          kind: 'indicator',
+          params: { what: 'rsi', direction: 'below', length: 14, level: '62.5' },
+          frequency: 'at_close',
+          candle: 60,
+        },
+      })
+    })
+  })
+}
+
+for (const screen of [
+  { label: '360 x 800', viewport: { width: 360, height: 800 }, larger: false },
+  { label: '320 x 640 with Larger text', viewport: { width: 320, height: 640 }, larger: true },
+]) {
+  test.describe(`the previous day at ${screen.label} (M10.2 type 2b)`, () => {
+    test.use({ viewport: screen.viewport, hasTouch: true, isMobile: true })
+
+    test('its low, then its close with a way, and Save sends them', async ({ page }, info) => {
+      if (screen.larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      await serve(page, { own: true })
+      const form = await openOwnForm(
+        page,
+        14,
+        'Breaks the previous day’s low',
+        'Waiting for the previous day’s candle'
+      )
+      const kind = form.getByRole('group', { name: 'Alert when' }).getByRole('button', { name: 'Previous day' })
+      await expect(kind).toHaveAttribute('aria-pressed', 'true')
+      expect(await inItsRow(kind), 'the kind in sight as the form opens').toBe(true)
+      const what = form.getByRole('group', { name: 'Previous day’s' })
+      await expect(what.getByRole('button')).toHaveText(['High broken', 'Low broken', 'Close crossed'])
+      await expect(what.getByRole('button', { name: 'Low broken' })).toHaveAttribute('aria-pressed', 'true')
+      await expect(form.getByText(/on a Monday it is Friday’s/)).toBeVisible()
+      await noSidewaysNoSmall(page, 'the low')
+      await page.screenshot({ path: info.outputPath(`prev-day-low-${screen.viewport.width}.png`) })
+
+      await what.getByRole('button', { name: 'Close crossed' }).click()
+      const way = form.getByRole('group', { name: 'Crosses the previous close' })
+      await way.getByRole('button', { name: 'Either way' }).click()
+      await noSidewaysNoSmall(page, 'the close')
+      await page.screenshot({ path: info.outputPath(`prev-day-close-${screen.viewport.width}.png`) })
+      await form.getByRole('button', { name: 'Save' }).click()
+      await expect(page.getByRole('heading', { name: 'Edit alert' })).toHaveCount(0)
+      expect(caught.changes).toHaveLength(1)
+      expect(caught.changes[0]).toMatchObject({
+        alert: {
+          kind: 'prev_day',
+          params: { what: 'close', direction: 'either' },
+          frequency: 'per_candle',
+          candle: 'day',
+        },
+      })
+    })
+  })
+}
+
+for (const screen of [
+  { label: '360 x 800', viewport: { width: 360, height: 800 }, larger: false },
+  { label: '320 x 640 with Larger text', viewport: { width: 320, height: 640 }, larger: true },
+]) {
+  test.describe(`an alert on a list at ${screen.label} (M8.14)`, () => {
+    test.use({ viewport: screen.viewport, hasTouch: true, isMobile: true })
+
+    test('each of its kinds fits, says what is left out, and Save says what the service answered', async ({
+      page,
+    }, info) => {
+      if (screen.larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      await serve(page)
+      await page.goto('/market-alerts?sheet=list&ref=list:swing&name=Swing&count=24')
+      const form = page.getByRole('dialog')
+      await settled(page, form.getByRole('heading', { name: 'Alert on a list' }))
+      await expect(form.getByText('Every symbol of Swing (24)')).toBeVisible()
+      const kinds = form.getByRole('group', { name: 'Alert when' })
+      const names = ['% move', 'Day high/low', 'VWAP', 'Volume', 'Open interest', 'Previous day']
+      await expect(kinds.getByRole('button')).toHaveText(names)
+      for (const name of [...names.slice(1), 'Open interest']) {
+        const kind = kinds.getByRole('button', { name })
+        await kind.click()
+        await expect(kind).toHaveAttribute('aria-pressed', 'true')
+        await noSidewaysNoSmall(page, `the list form, ${name}`)
+        await page.screenshot({
+          path: info.outputPath(`list-${name.replace(/\W+/g, '-')}-${screen.viewport.width}.png`),
+        })
+      }
+      await expect(form.getByText(/Only futures and options have open interest/)).toBeVisible()
+      await form.getByRole('button', { name: 'Save' }).click()
+      await expect(form.getByText('List alert set')).toBeVisible()
+      await expect(form.getByText(/It fits\./)).toBeVisible()
+      await expect(form.getByText(/the other rows are left out: 21\./)).toBeVisible()
+      expect(caught.changes).toHaveLength(1)
+      expect(caught.changes[0]).toMatchObject({
+        ref: 'list:swing',
+        name: 'Swing',
+        kind: 'oi',
+        params: { what: 'change', direction: 'up', percent: '10' },
+        delivery: 'first_then_digest',
+      })
+    })
+  })
+}
 
 /**
  * v0.21.0 alerts report, left open: at 320 x 640 the heading "Market alerts" took two lines beside

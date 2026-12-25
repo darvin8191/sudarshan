@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from sudarshan.automation import flag, payload, rules, words
+from sudarshan.automation import flag, hours, payload, rules, words
 from sudarshan.automation import model as m
 
 HERE = Path(__file__).parent
@@ -193,6 +193,7 @@ def test_the_state_after_an_order():
     assert entry == {
         "last_target": 1, "last_fired_s": 500, "held_exchange": "NFO",
         "held_symbol": "NIFTY24NOV26FUT", "held_side": "long", "held_since_ms": AT,
+        "unsent_target": None, "unsent_ms": None,
     }  # fmt: skip
     maybe = rules.state_after("not_confirmed", False, -1, ALERT, "NFO", "X", AT)
     assert maybe["held_side"] == "short"  # an entry that may have gone is held
@@ -204,7 +205,7 @@ def test_the_state_after_an_order():
     assert rules.state_after("no_action", True, 0, ALERT, "NFO", "X", AT)["held_symbol"] is None
     # an exit that is not confirmed keeps the held contract
     assert rules.state_after("not_confirmed", False, 0, ALERT, "NFO", "X", AT) == {
-        "last_target": 0, "last_fired_s": 500,
+        "last_target": 0, "last_fired_s": 500, "unsent_target": None, "unsent_ms": None,
     }  # fmt: skip
 
 
@@ -242,13 +243,36 @@ SAMPLES = {
     "wanted": "NIFTY29DEC26FUT", "confirmed": False, "state": "active", "surface": "the app",
     "mode": "live", "other": "Second", "side_": "long", "epoch_s": 1794804302, "seconds": 130,
     "product": "MIS", "strategy": m.Strategy(id=1, name="ORB", underlying="NIFTY"), "option": False,
-    "days": 2, "yesterday": True,
+    "days": 2, "yesterday": True, "at_ms": 1794804302000, "now_ms": 1794890702000, "points": 1,
+    "intraday": False, "scaled": False, "session": None, "exits": 2, "count": 1, "guarded": True,
+    "lot": 5, "refusals": {"late": 2, "market_closed": 1},
 }  # fmt: skip
+#: Each kind of strategy the step before Live words (words.live_orders).
+LIVE_KINDS = [
+    m.Strategy(id=1, name="ORB", underlying="NIFTY", lots=2),
+    m.Strategy(id=1, name="ORB", underlying="NIFTY", kind="option", strike_offset="ATM", lots=1),
+    m.Strategy(id=1, name="ORB", underlying="NIFTY", size_mode="scaled", multiplier=65, max_lots=3),
+    m.Strategy(id=1, name="ORB", underlying="SBIN", kind="same", chart="NSE:SBIN", exchange="NSE",
+               product="CNC", direction="long", lots=None, quantity=1),
+]  # fmt: skip
+#: Each way an exchange is closed: over for the day, not begun, a holiday, a weekend, and with no
+#: session in sight.
+DAY = 1794973500000  # Wed 18 Nov 2026, 09:15 in India
+SHUT = [
+    hours.Session("NFO", False, DAY + 24_000_000, DAY, DAY + 23_100_000, DAY + 86_400_000),
+    hours.Session("BFO", False, DAY - 60_000, DAY, DAY + 23_100_000, DAY),
+    hours.Session("NSE", False, DAY, next_open_ms=DAY + 86_400_000, holiday="Diwali {x} <Laxmi>"),
+    hours.Session("MCX", False, DAY + 3 * 86_400_000, next_open_ms=DAY + 5 * 86_400_000),
+    hours.Session("BSE", False, DAY + 3 * 86_400_000),
+]
 REASONS = {
     "bad_message": [*payload.REASONS],
-    "not_mapped": ["unknown", "no_chart", "not_listed", "no_expiry", "master", "commodity", "index", "unchecked"],
+    "not_mapped": [
+        "unknown", "no_chart", "not_listed", "no_expiry", "master", "commodity", "index", "unread",
+        "expired", "not_yet", "last_day", "no_option_expiry", "no_price", "no_strike",
+    ],
     "not_sized": ["freeze", "lot"],
-    "mode_refused": ["app_in_analyze", "guard_not_on", "semi_auto", "sandbox_only"],
+    "mode_refused": ["app_in_analyze", "guard_not_on", "semi_auto", "mode_unread", "sandbox_only"],
 }  # fmt: skip
 
 
@@ -271,8 +295,29 @@ def _sentences():
             variants = [{**v, "late_s": s} for v in variants for s in (130, -12, 4000)]
         if "mode" in params:
             variants = [{**v, "mode": s} for v in variants for s in m.MODES]
+        if "session" in params:
+            variants = [{**v, "session": s} for v in variants for s in SHUT]
+        if "points" in params:
+            variants = [{**v, "points": p} for v in variants for p in (1, -1)]
+            variants += [{**v, "symbol": None, "side_": None, "points": 0} for v in variants]
+        if "days" in params:
+            variants = [{**v, "days": n} for v in variants for n in (0, 1, 3)]
+        if "exits" in params:
+            variants = [{**v, "exits": n} for v in variants for n in (0, 1, 4)]
+        if "count" in params:
+            variants = [{**v, "count": n} for v in variants for n in (1, 2)]
+        if "refusals" in params:
+            variants += [{"refusals": {}}, *({"refusals": {key: 1}} for key in words._REFUSED)]
+        if "lot" in params:
+            variants = [{**v, "strategy": s} for v in variants for s in LIVE_KINDS]
+            variants += [{**v, "symbol": None, "lot": None} for v in variants]
+        for flag_ in ("intraday", "scaled", "guarded", "option"):
+            if flag_ in params:
+                variants = [{**v, flag_: on} for v in variants for on in (True, False)]
         for kwargs in variants:
-            yield name, kwargs, fn(**kwargs)
+            said = fn(**kwargs)
+            for text in said if isinstance(said, list) else [said]:
+                yield name, kwargs, text
     for key, value in vars(words).items():
         if key.isupper() and not key.startswith("_"):
             for text in value.values() if isinstance(value, dict) else [value]:

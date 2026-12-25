@@ -1,9 +1,10 @@
 """The report PDF (JB8, M15.6): fpdf2, vendored fonts, no browser.
 
-What a v1 PDF holds is Latin text, the rupee sign and the wordmark outline, and nothing else
-(cross-design Y39: Indic text needs shaping and the build has none). A character outside the
-vendored fonts, a strategy name in Devanagari for one, is printed as ``?``, never as a gap or a
-different font, and the page header carries सुदर्शन as outlines, the same ones the app draws.
+A PDF's own words are Latin text and the rupee sign, and the page header carries सुदर्शन as
+outlines, the same ones the app draws. A name the owner wrote in Gujarati or Hindi is drawn in its
+own letters, joined as they should be, where this server can join them, and spelled in Latin
+letters where it cannot (``names.py``, v0.26.0). A character of any other script is printed as
+``?``, never as a gap or a different font (cross-design Y39).
 
 Never colour alone (design 6.5): every chip is a filled box with its word inside, every money
 cell carries its sign, a profit or loss figure is a signed number as well as a colour.
@@ -20,7 +21,7 @@ from fpdf import FPDF
 from fpdf.drawing import DeviceRGB
 
 from sudarshan.journal.render import doc as D
-from sudarshan.journal.render import fonts, paths, style
+from sudarshan.journal.render import fonts, names, paths, style
 
 PAGE_W = 210.0
 PAGE_H = 297.0
@@ -52,6 +53,20 @@ def clean(text: str) -> str:
     return "".join(c if fonts.can_draw(c, "barlow", "noto") else "?" for c in text)
 
 
+def _by_font(text: str, own: str) -> list[tuple[str, str]]:
+    """``text`` in stretches by the family that draws them: ``own``, or Noto for what it lacks."""
+    if own == NUM:
+        return [(text, NUM)]
+    out: list[tuple[str, str]] = []
+    for ch in text:
+        family = own if fonts.can_draw(ch, "barlow") else NUM
+        if out and out[-1][1] == family:
+            out[-1] = (out[-1][0] + ch, family)
+        else:
+            out.append((ch, family))
+    return out
+
+
 class _Report(FPDF):
     def __init__(self, report: D.ReportDoc) -> None:
         super().__init__(orientation="P", unit="mm", format="A4")
@@ -62,6 +77,8 @@ class _Report(FPDF):
         self.set_producer("SUDARSHAN journal renderer")
         self.set_title(f"{style.BRAND_WORD} - {report.title} - {report.period_label}")
         self.set_author("SUDARSHAN")
+        #: A name was spelled in Latin letters because this server cannot join its own.
+        self.spelled = False
         self._register_fonts()
 
     def _register_fonts(self) -> None:
@@ -154,13 +171,94 @@ class _Report(FPDF):
             else:
                 p.style.stroke_color = None
 
+    # ---- names in Gujarati or Hindi letters (names.py) -------------------------------------
+    def _named(self, text: str) -> str:
+        """``text`` as this file can hold it: a Gujarati or Hindi name stays when its letters can
+        be joined here, and is spelled in Latin letters when they cannot."""
+        if not names.has_indic(text):
+            return clean(text)
+        if not names.can_shape():
+            self.spelled = True
+            return clean(names.latin(text))
+        return "".join(
+            clean(run.text) if run.script is None else run.text for run in names.runs(text)
+        )
+
+    def _ink(self) -> tuple[int, int, int]:
+        colour = self.text_color
+        parts = (colour.r, colour.g, colour.b) if hasattr(colour, "r") else (colour.g,) * 3
+        return tuple(round(part * 255) for part in parts)  # type: ignore[return-value]
+
+    def _laid(self, text: str) -> list[tuple[str | names.Picture, str, float]]:
+        """``text`` as what is set one after another in the current font: a stretch of letters
+        with the family that has them (the rupee sign is Noto's; ``text()`` looks for no
+        fallback), or a joined word's picture; each with how far the line goes on after it. A
+        space beside a joined word is a little wider, as those scripts set it."""
+        found = names.runs(text)
+        out: list[tuple[str | names.Picture, str, float]] = []
+        style_now, own = self.font_style, BODY if self.font_family == BODY.lower() else NUM
+        room = 0.06 * self.font_size
+
+        def wider() -> None:
+            part, said, goes_on = out[-1]
+            out[-1] = (part, said, goes_on + room)
+
+        for n, run in enumerate(found):
+            if run.script is not None:
+                word = names.picture(run, self.font_size_pt, self._ink())
+                out.append((word, run.text, word.advance / self.k))
+                continue
+            if n and run.text.startswith(" "):
+                wider()
+            for part, family in _by_font(run.text, own):
+                self.set_font(family, style_now)
+                out.append((part, family, self.get_string_width(part)))
+            self.set_font(own, style_now)
+            if n + 1 < len(found) and run.text.endswith(" "):
+                wider()
+        return out
+
+    def wide(self, text: str) -> float:
+        """How wide ``text`` is on the page in the current font, its joined words included."""
+        if not names.has_indic(text):
+            return self.get_string_width(text)
+        return sum(goes_on for _, _, goes_on in self._laid(text))
+
+    def put(self, x: float, base: float, text: str) -> None:
+        """``text`` from ``x`` on the baseline ``base``, its joined words as pictures."""
+        if not names.has_indic(text):
+            self.text(x, base, text)
+            return
+        family_now, style_now = self.font_family, self.font_style
+        for part, said, goes_on in self._laid(text):
+            if isinstance(part, str):
+                self.set_font(said, style_now)
+                self.text(x, base, part)
+            else:
+                self.image(part.image, x=x + part.left / self.k, y=base + part.top / self.k,
+                           w=part.width / self.k, h=part.height / self.k, alt_text=said)  # fmt: skip
+            x += goes_on
+        self.set_font(family_now, style_now)
+
+    def _wrapped(self, text: str, width: float) -> list[str]:
+        """``text`` in lines of at most ``width``, broken at its spaces."""
+        lines, now = [], ""
+        for word in text.split(" "):
+            longer = f"{now} {word}" if now else word
+            if now and self.wide(longer) > width:
+                lines.append(now)
+                now = word
+            else:
+                now = longer
+        return [*lines, now]
+
     def _fit(self, text: str, width: float) -> str:
         """The text cut with an ellipsis so it fits ``width`` in the current font."""
-        text = clean(text)
-        if self.get_string_width(text) <= width:
+        text = self._named(text)
+        if self.wide(text) <= width:
             return text
-        while text and self.get_string_width(text + "...") > width:
-            text = text[:-1]
+        while text and self.wide(text + "...") > width:
+            text = names.shorter(text)
         return text.rstrip() + "..."
 
     def ensure(self, height: float) -> None:
@@ -181,9 +279,16 @@ class _Report(FPDF):
         self.set_font(BODY, "", 9.5)
         self.set_text_color(*style.INK)
         for line in b.lines:
-            line = clean(line)
+            line = self._named(line)
             if not line:
                 self.set_y(self.get_y() + 2)
+                continue
+            if names.has_indic(line):  # fpdf2 cannot set a picture among a paragraph's words
+                for part in self._wrapped(line, CONTENT_W - 2 * self.c_margin):
+                    self.ensure(4.9)
+                    y = self.get_y()
+                    self.put(MARGIN + self.c_margin, y + 0.5 * 4.9 + 0.3 * self.font_size, part)
+                    self.set_y(y + 4.9)
                 continue
             n = len(
                 self.multi_cell(CONTENT_W, 4.9, line, dry_run=True, output="LINES", wrapmode="WORD")
@@ -298,9 +403,9 @@ class _Report(FPDF):
             self.set_font(NUM if numeric else BODY, "B" if bold else "", 8 if numeric else 8.5)
             self.set_text_color(*style.INK)
             text = self._fit(text, w - 2 * pad)
-            tw = self.get_string_width(text)
+            tw = self.wide(text)
             tx = x + w - pad - tw if numeric else (x + (w - tw) / 2 if align == "c" else x + pad)
-            self.text(tx, base, text)
+            self.put(tx, base, text)
 
     def table(self, b: D.Table) -> None:
         total_share = sum(c.share for c in b.columns)
@@ -384,6 +489,8 @@ class _Report(FPDF):
                 self.picture(block)
             else:  # pragma: no cover - the Block union is closed
                 raise TypeError(f"unknown block {type(block).__name__}")
+        if self.spelled:
+            self.paragraph(D.Paragraph((names.WHY_LATIN,)))
 
 
 def render_pdf(report: D.ReportDoc, created_ms: int | None = None) -> bytes:

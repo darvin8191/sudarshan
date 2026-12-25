@@ -89,7 +89,7 @@ function aboveZero(value: unknown): number | null {
   return text(value) !== '' && Number.isFinite(n) && n > 0 ? n : null
 }
 
-function units(n: number): string {
+export function units(n: number): string {
   return Number.isInteger(n) ? formatAmount(n, 0) : String(n)
 }
 
@@ -115,7 +115,7 @@ const STOP_TYPES = new Set(['SL', 'SL-M'])
  * stands in for the request's side and quantity where the answer says what went (a null
  * quantity: none known); `marketOnly` keeps the price words to "at market".
  */
-function described(
+export function described(
   request: SandboxRequest,
   sent: { action?: unknown; quantity?: unknown } = {},
   marketOnly = false
@@ -335,12 +335,21 @@ function phoneNow(): boolean {
 }
 
 /**
+ * v0.26.0: whether the wide Order Book is on the page. OpenAlgo 2.0.4 draws its tools, Cancel All
+ * among them, in the corner the toaster uses.
+ */
+function wideBookShown(): boolean {
+  return document.querySelector('[data-cancel-all]') !== null
+}
+
+/**
  * v0.25.0 (phone review 2, M1): the options of Cancel all's toast, the same from each sender (the
  * Orders page, the sandbox's `analyzer_update`, the /trading dock), because the last to speak sets
- * them for the one toast. A warning or a refusal stays `CANCEL_ALL_READ_MS`, and on a phone it
- * rises from the screen's foot: at the top it lay over the Cancel all button it talks about (at
- * 320 x 640 with Larger text, 287 px of a 640 px screen). A success or "none working" is as
- * before. `id` false: a toast of its own (the page's when no answer came at all).
+ * them for the one toast. A warning or a refusal stays `CANCEL_ALL_READ_MS`, and on a phone or
+ * over the wide Order Book it rises from the screen's foot: at the top it lay over the Cancel all
+ * button it talks about (at 320 x 640 with Larger text, 287 px of a 640 px screen; at 1366 x 768,
+ * the whole button). A success or "none working" is as before. `id` false: a toast of its own (the
+ * page's when no answer came at all).
  */
 export function cancelAllToastOptions(
   style: CancelAllToast['style'],
@@ -351,7 +360,7 @@ export function cancelAllToastOptions(
     : {}
   if (style !== 'warning' && style !== 'error') return options
   options.duration = CANCEL_ALL_READ_MS
-  if (phoneNow()) options.position = 'bottom-center'
+  if (phoneNow() || wideBookShown()) options.position = 'bottom-center'
   return options
 }
 
@@ -410,6 +419,8 @@ export function cancelAllToast(answer: unknown): CancelAllToast | null {
     canceled_orders?: unknown
     failed_cancellations?: unknown
     skipped_orders?: unknown
+    /** v0.26.0: why, and which: Cancel all ran out of its time before it reached them. */
+    note?: unknown
   }
   const cancelled = listed(said.canceled_orders)
   const failed = listed(said.failed_cancellations)
@@ -421,7 +432,7 @@ export function cancelAllToast(answer: unknown): CancelAllToast | null {
   const orders = `${done} order${done === 1 ? '' : 's'}`
   // v0.25.0: orders still working that it sent no cancel for are said, never "none working".
   const skipped = listed(said.skipped_orders) ?? 0
-  const left = skipped > 0 ? ` ${notIncluded(skipped)}` : ''
+  const left = skipped > 0 ? ` ${withoutCode(said.note) || notIncluded(skipped)}` : ''
   if (refused === 0) {
     if (skipped > 0) {
       const lead = done > 0 ? `${orders} cancelled.` : 'No order was cancelled.'

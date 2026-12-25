@@ -64,6 +64,8 @@ STRUCTURAL = frozenset(
         "resolved_at", "price_day", "valuation_day", "first_flow_day", "nav_day", "ex_day",
         "acquired_day", "credited_day", "gone_at", "expires_at", "from", "to", "fy", "fy_label",
         "loss_fy", "night", "record_day",
+        # the first day the Upstox account counts in a risk report (v0.26.0)
+        "from_day",
         "auction_from", "auction_until", "auction_close",
         # states, flags and versions
         "state", "status", "detail", "version", "schema_version", "service_version",
@@ -89,10 +91,15 @@ STRUCTURAL = frozenset(
         # what was confirmed for a bonus or a split (its ratio, words and choices are hidden),
         # one by one in the list of every one confirmed
         "fix", "decided", "confirmed",
+        # which ETFs the owner tagged as equity ones, and which kind any other is (v0.26.0)
+        "etfs", "equity_etfs", "equity_etf", "etf", "not_equity",
         # whose a calendar row's share is (held, traded or in a tab; on a watchlist), and when
         # the watchlists were read with how many shares they hold: no figure of the owner's
         # (GA8.1; the calendar itself is hidden by ``qty``)
         "holding", "watchlist", "watchlists", "share_count",
+        # a share whose ISIN changed in a split (v0.26.0): the two ISINs; its quantities, ratio
+        # and words are hidden, and the whole list is the owner's only
+        "joins", "old_isin", "new_isin",
     }
 )  # fmt: skip
 

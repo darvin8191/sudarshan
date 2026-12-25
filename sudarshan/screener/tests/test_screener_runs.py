@@ -17,7 +17,7 @@ from sudarshan.screener import digests, spec
 from sudarshan.screener import scheduler as sch
 from sudarshan.screener import store as store_module
 from sudarshan.screener.engine import Context, Subject
-from sudarshan.screener.runs import NOT_CHECKED_KEY, Judged, Member, evaluate, record
+from sudarshan.screener.runs import NOT_CHECKED_KEY, SLICE_S, Judged, Member, evaluate, record
 from sudarshan.screener.store import OWNER, ScreenerStore, Tx
 from sudarshan.screener.types import HIT, MISS, NOT_CHECKED, Outcome
 from sudarshan.vault import ALERTS_SCREENER_DIGEST_INFO, fernet_for
@@ -124,15 +124,41 @@ def test_evaluation_judges_every_member_and_yields_between_slices():
     many = [Member(f"NSE_EQ|{n}", f"S{n}", "NSE", "NSE_EQ") for n in range(60)]
     judged = asyncio.run(
         evaluate(
-            plan, many, source, Context(boundary.end, SESSION), yielder=lambda: yields.append(1)
+            plan, many, source, Context(boundary.end, SESSION), yielder=lambda: yields.append(1),
+            clock=lambda: 0.0,
         )
-    )
+    )  # fmt: skip
     assert len(judged) == 60 and len(yields) == 2, "a yield after each full slice of 25"
     judged = asyncio.run(evaluate(plan, MEMBERS, source, Context(boundary.end, SESSION)))
     kinds = {j.member.key: j.outcome.kind for j in judged}
     assert kinds == {"NSE_EQ|A": HIT, "NSE_EQ|B": MISS, "NSE_EQ|C": NOT_CHECKED}
     assert judged[2].outcome.why[0].code == "no_feed"
     assert judged[0].prices == (12000, 9000)
+
+
+def test_evaluation_yields_as_soon_as_a_slice_has_taken_its_time():
+    """Members that take 6 ms each: the loop has its turn after every third one, not after 25 of
+    them (150 ms), and never after the last."""
+    source = FakeSource({"NSE_EQ|A": 12000})
+    plan = spec.compile_plan(spec.check(SPEC))
+    boundary = sch.boundaries(SCREEN, SESSIONS)[3]
+    many = [Member(f"NSE_EQ|{n}", f"S{n}", "NSE", "NSE_EQ") for n in range(12)]
+    now, turns = [0.0], []
+
+    def took(member):  # what the member's candles cost
+        now[0] += 0.006
+        return None, None
+
+    source.prices = took
+    ctx = Context(boundary.end, SESSION)
+    judged = asyncio.run(
+        evaluate(
+            plan, many, source, ctx, yielder=lambda: turns.append(round(now[0], 3)),
+            clock=lambda: now[0],
+        )
+    )  # fmt: skip
+    assert len(judged) == 12 and turns == [0.018, 0.036, 0.054]
+    assert SLICE_S <= 0.015 < 0.05
 
 
 def test_the_first_run_records_the_whole_set_enters_members_and_tells_once(opened):

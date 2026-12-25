@@ -360,6 +360,8 @@ describe('an exit of half', () => {
     expect(close).not.toHaveBeenCalled()
     expect(isHalf(false, idOf(three))).toBe(true)
     expect(said()).toEqual(['Exit sent: sell 65 NIFTY 25,900 CE · 17 Nov'])
+    // One toast with the server's own word on the order (hooks/useSocket.ts).
+    expect(vi.mocked(showToast.success).mock.calls[0][2]).toEqual({ id: 'live-order:B1' })
   })
 
   it('buys back half of a short position', async () => {

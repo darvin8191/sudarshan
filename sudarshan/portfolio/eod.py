@@ -30,6 +30,7 @@ import logging
 from datetime import date
 from typing import Any
 
+from . import fo
 from .core.days import day_of_instant, to_date
 from .core.money import value_paise
 from .feedlink import INDEX_KEYS
@@ -61,7 +62,8 @@ def _read(service: Any, fn):
 async def record_day(service: Any, today: int, now: int, late: bool, sched: Schedule) -> str:
     """Take the closing record of ``today``; returns the sentence the job log keeps."""
     store, prices = service.store, service.ensure_prices()
-    await prices.warm(store, now)
+    contracts = await _read(service, lambda tx: fo.live_keys(tx, today))
+    await prices.warm(store, now, **({"more": contracts} if contracts else {}))
     counts = {"prices": 0, "indexes": 0}
 
     def write(tx: Tx) -> None:
@@ -88,6 +90,12 @@ async def record_day(service: Any, today: int, now: int, late: bool, sched: Sche
                 continue
             tx.index_close_put(name, today, tick["price_u"], "feed")
             counts["indexes"] += 1
+        for contract in fo.live_contracts(tx, today):
+            info = fo.price_of(tx, prices, contract, today)
+            if info["price_u"] is not None and info["day"] == today:
+                tx.fo_known(contract["id"], {
+                    "close_price_u": info["price_u"], "close_day": today, "close_at": info["at"],
+                })  # fmt: skip
         from .amfi import apply_navs
 
         counts["funds"] = apply_navs(tx, today, sched, now)

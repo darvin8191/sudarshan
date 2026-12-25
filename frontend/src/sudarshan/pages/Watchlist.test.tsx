@@ -223,6 +223,7 @@ vi.mock('@/sudarshan/watchlist/ListTabs', async (importOriginal) => {
 import { createQueryClient } from '@/app/providers'
 import { useAuthStore } from '@/stores/authStore'
 import { STALE_MS } from '@/sudarshan/dashboard/live'
+import { sessionBases } from '@/sudarshan/live/sessionBase'
 import { STORAGE_KEY as PRODUCT_KEY } from '@/sudarshan/ticket/productPref'
 import { LISTS_FULL } from '@/sudarshan/watchlist/ListTabs'
 import { OPEN_GUARD } from '@/sudarshan/watchlist/openGuard'
@@ -405,6 +406,7 @@ beforeEach(() => {
   commits = 0
   shell.renders = 0
   localStorage.clear()
+  sessionBases.reset() // v0.26.0: the previous closes a test's ticks gave are its own
   server.state.lists = JSON.parse(JSON.stringify([MAIN, OPTIONS]))
   server.state.nextId = 1000
   server.state.reorderGate = null
@@ -1206,6 +1208,18 @@ describe('Watchlist sheet', () => {
     expect(remote.getPositions).toHaveBeenCalledTimes(2)
   })
 
+  // v0.26.0 (F6): bought outside SUDARSHAN with the order stream down, nothing told the page.
+  it('takes a contract bought elsewhere at the books’ 45 s re-read, and reads none of it once shut', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    renderPage()
+    await waitFor(() => expect(remote.getPositions).toHaveBeenCalledTimes(1))
+    await pass(45_000)
+    expect(remote.getPositions).toHaveBeenCalledTimes(2)
+    calendar.state.open = false
+    await pass(180_000)
+    expect(remote.getPositions).toHaveBeenCalledTimes(2)
+  })
+
   it('reads no positions without the key, and a sheet then says nothing of holdings', async () => {
     useAuthStore.setState({ apiKey: null })
     renderPage()
@@ -1555,7 +1569,7 @@ describe('Watchlist market alerts (M10.2)', () => {
     expect(screen.queryByRole('dialog', { name: 'New alert' })).toBeNull()
     expect(
       within(sheet).getByText(
-        'Market alerts work on NSE, BSE, NFO and BFO instruments and their indices for now.'
+        /^Currency contracts trade to 17:00, but the price feed closes at 15:55/
       )
     ).toBeVisible()
   })

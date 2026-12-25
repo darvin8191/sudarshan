@@ -282,6 +282,12 @@ export class LiveBarBuilder {
    * value, for a day history already holds; history read again keeps it (`reconcile`).
    */
   private heldClose: { time: number; price: number } | null = null
+  /**
+   * SUDARSHAN (v0.26.0): the closing value a session's last candle took, and when: history read
+   * again once the next session has begun ends that candle at the 15:29 trade, and the candle
+   * keeps its closing value (`keepClosingValue`). `at` lies in the session's last minute.
+   */
+  private lastValue: { at: number; time: number; price: number } | null = null
   private cur: Bar | null = null
   /** The current bar is a flat bar the clock opened, and no trade has reached it yet. */
   private empty = false
@@ -364,11 +370,68 @@ export class LiveBarBuilder {
 
   /**
    * SUDARSHAN (review M1, M2): today's closing print window, or none; and (v0.25.0) the last
-   * session's, while no later session has begun.
+   * session's, until today's cash close.
    */
   setClosing(closing: ClosingWindow | null, earlier: ClosingWindow | null = null): void {
     this.closing = closing
     this.earlier = earlier
+  }
+
+  /**
+   * SUDARSHAN (v0.26.0): close a session's last candle at its closing value (`closingValue.ts`
+   * says which value that is). `time` is the value's own, inside the window. The candle is the one
+   * the builder holds while nothing later has opened; once the next session has, it stands
+   * behind the forming one in `held`, the bars the host draws, and comes back as the update's
+   * `previous`. History read again keeps it. Null when nothing changes.
+   */
+  closeSession(
+    window: ClosingWindow,
+    price: number,
+    time: number,
+    held: readonly Bar[]
+  ): LiveBarUpdate | null {
+    const cur = this.cur
+    if (!cur || !Number.isFinite(price) || price <= 0) return null
+    const at = window.from - 1
+    if (cur.time <= at) return this.onTick({ time, price, polled: true })
+    let i = held.length - 1
+    while (i >= 0 && held[i].time > at) i--
+    if (i < 0 || !this.holds(held[i].time, at)) return null
+    this.lastValue = { at, time, price }
+    const closed = withClose(held[i], price)
+    if (this.prev && this.prev.time === closed.time) {
+      this.prev = { ...closed }
+      this.prevCloseAt = time
+    }
+    if (sameBar(closed, held[i])) return null
+    return {
+      bar: { ...cur },
+      isNew: false,
+      provisional: this.provisional,
+      placeholder: this.empty,
+      previous: closed,
+    }
+  }
+
+  /** SUDARSHAN (v0.26.0): whether the candle stamped `barTime` is the one an instant falls in. */
+  private holds(barTime: number, at: number): boolean {
+    return this.bucketing.kind === 'calendar'
+      ? this.periodOf(barTime) === this.periodOf(at)
+      : barTime === this.bucketStart(at)
+  }
+
+  /**
+   * SUDARSHAN (v0.26.0): a session's last candle in a fresh copy of history, at the closing value
+   * it took, once the forming candle belongs to a later one. (While it is still the forming
+   * candle, `reconcile` keeps its close.)
+   */
+  private keepClosingValue(bars: Bar[]): void {
+    const last = this.lastValue
+    const cur = this.cur
+    if (!last || !cur || this.holds(cur.time, last.at)) return
+    let i = bars.length - 1
+    while (i >= 0 && bars[i].time > last.at) i--
+    if (i >= 0 && this.holds(bars[i].time, last.at)) bars[i] = withClose(bars[i], last.price)
   }
 
   /**
@@ -504,6 +567,13 @@ export class LiveBarBuilder {
     // moves a bar, and it goes to the day's last candle, never a new one.
     const closing = this.closingAt(tick)
     if (closing === false) return null
+    // SUDARSHAN (v0.26.0): kept for a copy of history read once the next session has begun.
+    if (
+      window &&
+      (closing !== null || this.isDayBar()) &&
+      (this.lastValue === null || tick.time >= this.lastValue.time)
+    )
+      this.lastValue = { at: window.from - 1, time: tick.time, price }
     const flowing = this.flowing(tick)
     this.noteStamp(tick)
     const bucket = closing ?? this.bucketStart(tick.time)
@@ -929,6 +999,7 @@ export class LiveBarBuilder {
   mergeSnapshot(bars: readonly Bar[], readAt?: number): Bar[] {
     this.noteRead(readAt)
     const out = bars.slice()
+    this.keepClosingValue(out) // SUDARSHAN (v0.26.0)
     const cur = this.cur
     if (!cur || !out.length) return out
     const prev = this.prev

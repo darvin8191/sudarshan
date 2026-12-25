@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { SymbolData } from '@/lib/MarketDataManager'
+import { black76Price } from '@/lib/optionGreeks'
 import {
   BUILD_UP_WORDS,
   buildUpOf,
@@ -9,6 +12,7 @@ import {
   maxPain,
 } from './model'
 import vectors from './vectors.json'
+import { atmStrike } from './window'
 
 interface Case {
   name: string
@@ -128,7 +132,8 @@ describe('the chain model', () => {
     expect(leg?.ltp).toBeNull()
     expect(leg?.greeks).toBeNull()
     expect(model.expectedMove).toBeNull()
-    expect(model.forwardFrom).toBe('spot')
+    // The strikes beside the money agree, so they stand in for its pair (OpenAlgo's rule).
+    expect(model.forwardFrom).toBe('parity')
   })
 
   it('has no spot, forward, walls or at-the-money strike when nobody sent a price', () => {
@@ -172,5 +177,167 @@ describe('the chain model', () => {
 
   it('has no max pain without any open interest', () => {
     expect(maxPain([{ strike: 100, ceOi: null, peOi: 0 }], 100)).toBeNull()
+  })
+})
+
+const YEAR_MS = 365 * 86_400_000
+const at = (iso: string) => Date.parse(`${iso}+05:30`)
+
+/** A made-up chain with one price a leg, 0 for a leg with none. */
+function pairs(
+  rows: ReadonlyArray<readonly [strike: number, ce: number, pe: number]>,
+  spot: number,
+  stopsAt: number
+): ChainSnapshot {
+  const leg = (strike: number, side: string, ltp: number) => ({
+    symbol: `TEST${strike}${side}`,
+    exchange: 'NFO',
+    lot: 1,
+    tick: 0.05,
+    ltp,
+  })
+  return {
+    as_of: stopsAt - YEAR_MS,
+    spot,
+    expiry: '2026-12-29',
+    expiry_ts: stopsAt,
+    strikes: rows.map(([strike, ce, pe]) => ({
+      strike,
+      ce: leg(strike, 'CE', ce),
+      pe: leg(strike, 'PE', pe),
+    })),
+  }
+}
+
+/**
+ * OpenAlgo 2.0.4.2 (#2765): one stale price at the money set the forward, and with it every Greek on
+ * the page. The server and the wide page answer these cases alike; so does the phone.
+ */
+describe('the forward against the cases the server and the wide page share', () => {
+  interface Shared {
+    name: string
+    atm_strike: number | null
+    underlying_ltp: number
+    years_to_expiry: number
+    pairs: Array<[number, number, number]>
+    forward: number | null
+    source: string
+  }
+  const file = resolve(__dirname, '../../../../test/fixtures/parity_forward/vectors.json')
+  const shared = (JSON.parse(readFileSync(file, 'utf8')) as { vectors: Shared[] }).vectors
+  // The phone takes the strike nearest the spot; a case that names another is not one it meets.
+  const mine = shared.filter(
+    (each) =>
+      each.atm_strike !== null &&
+      each.years_to_expiry > 0 &&
+      atmStrike(
+        each.underlying_ltp,
+        each.pairs.map(([strike]) => strike)
+      ) === each.atm_strike
+  )
+
+  it('meets most of them', () => {
+    expect(mine.length).toBeGreaterThan(20)
+    expect(new Set(mine.map((each) => each.source)).size).toBe(4)
+  })
+
+  it.each(mine.map((each) => [each.name, each] as const))('%s', (_name, each) => {
+    const stopsAt = at('2026-12-29T15:30:00')
+    const model = chainModel({
+      snapshot: pairs(each.pairs, each.underlying_ltp, stopsAt),
+      lines: new Map(),
+      followed: null,
+      now: stopsAt - each.years_to_expiry * YEAR_MS,
+    })
+    const none = each.source === 'underlying'
+    expect(model.forwardFrom).toBe(none ? 'spot' : 'parity')
+    expect(model.forward).toBeCloseTo(none ? each.underlying_ltp : (each.forward as number), 6)
+  })
+})
+
+/** OpenAlgo 2.0.4.2 (#2766): the settlement price of a stock's contracts is fixed at 15:30. */
+describe('a stock chain on its expiry day', () => {
+  const STOPS = at('2026-12-29T15:45:00')
+  const FORWARD = 1310
+  const strikes = [1280, 1290, 1300, 1310, 1320, 1330, 1340]
+  const chainAt = (clock: string, sigma: number) => {
+    const now = at(`2026-12-29T${clock}`)
+    const years = Math.max(0, at('2026-12-29T15:30:00') - now) / YEAR_MS
+    const price = (flag: 'c' | 'p', strike: number) =>
+      years > 0
+        ? black76Price(flag, FORWARD, strike, years, 0, sigma)
+        : Math.max(flag === 'c' ? FORWARD - strike : strike - FORWARD, 0)
+    return chainModel({
+      snapshot: pairs(
+        strikes.map((strike) => [strike, price('c', strike), price('p', strike)] as const),
+        FORWARD,
+        STOPS
+      ),
+      lines: new Map(),
+      followed: null,
+      now,
+    })
+  }
+
+  it.each([
+    '09:15:00',
+    '14:00:00',
+    '15:00:00',
+    '15:20:00',
+  ])('reads 40 percent as 40 at %s, not as if 15 minutes more were left', (clock) => {
+    const model = chainAt(clock, 0.4)
+    expect(model.atmIv).toBeCloseTo(40, 4)
+    expect(model.settled).toBe(false)
+  })
+
+  it('shows what each leg has become from 15:30 to its stop, and nothing after it', () => {
+    const model = chainAt('15:35:00', 0.4)
+    expect([model.years, model.settled, model.atmIv]).toEqual([0, true, null])
+    const by = new Map(model.rows.map((row) => [row.strike, row]))
+    expect(by.get(1300)?.ce?.greeks).toMatchObject({ delta: 1, iv: null, theta: 0 })
+    expect(by.get(1300)?.pe?.greeks).toMatchObject({ delta: 0, iv: null })
+    expect(by.get(1320)?.ce?.greeks?.delta).toBe(0)
+    expect(by.get(1320)?.pe?.greeks?.delta).toBe(-1)
+    const after = chainAt('15:45:00', 0.4)
+    expect(after.settled).toBe(false)
+    for (const row of after.rows) expect([row.ce?.greeks, row.pe?.greeks]).toEqual([null, null])
+  })
+
+  it('shows an IV above 500 percent as it is more than a day out, and none inside the day', () => {
+    // OpenAlgo 2.0.4.2 (#2773): it read 500 for both.
+    const stopsAt = at('2026-12-29T15:30:00')
+    const priced = (days: number) => {
+      const years = days / 365
+      const pair = (strike: number) =>
+        [
+          strike,
+          black76Price('c', 100, strike, years, 0, 8),
+          black76Price('p', 100, strike, years, 0, 8),
+        ] as const
+      return chainModel({
+        snapshot: pairs([pair(90), pair(100), pair(110)], 100, stopsAt),
+        lines: new Map(),
+        followed: null,
+        now: stopsAt - years * YEAR_MS,
+      })
+    }
+    expect(priced(3).atmIv).toBeCloseTo(800, 3)
+    const inside = priced(0.2)
+    expect(inside.atmIv).toBeNull()
+    expect(inside.rows[1].ce?.greeks?.iv).toBeNull()
+  })
+
+  it('has no put-call ratio with no call open interest, never 0', () => {
+    // OpenAlgo 2.0.4.2 (#2772).
+    const snapshot = pairs([[1310, 5, 5]], FORWARD, STOPS)
+    Object.assign(snapshot.strikes[0].ce ?? {}, { oi: 0 })
+    Object.assign(snapshot.strikes[0].pe ?? {}, { oi: 500 })
+    const model = chainModel({
+      snapshot,
+      lines: new Map(),
+      followed: null,
+      now: at('2026-12-29T12:00:00'),
+    })
+    expect([model.pcr, model.rows[0].pcr]).toEqual([null, null])
   })
 })

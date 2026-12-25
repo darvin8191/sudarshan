@@ -42,6 +42,7 @@ a route that refuses every caller, but not cleanly, keeps its class and is liste
 
 from __future__ import annotations
 
+import re
 from typing import NamedTuple
 
 PROTECTED = "protected"
@@ -69,13 +70,20 @@ public_shell  /<broker>/auth                         react.react_broker_auth
 public_shell  /about                                 react.react_about
 public_shell  /action-center                         react.react_action_center
 public_shell  /admin                                 react.react_admin_index
+public_shell  /admin/device-sign-in                 react.react_admin_device_sign_in
 public_shell  /admin/diagnostics                     react.react_admin_diagnostics
 public_shell  /admin/freeze                          react.react_admin_freeze
 public_shell  /admin/holidays                        react.react_admin_holidays
 public_shell  /admin/remote-mcp                      react.react_admin_remote_mcp
 public_shell  /admin/timings                         react.react_admin_timings
 public_shell  /agent                                 react.react_agent
+public_shell  /agent/automations                    react.react_agent_automations
+public_shell  /agent/automations/<any(builtin):bot>  react.react_agent_automations
+public_shell  /agent/automations/<int:bot>           react.react_agent_automations
+public_shell  /agent/c/<int:conversation_id>         react.react_agent_chat
 public_shell  /agent/config                          react.react_agent_config
+public_shell  /agent/config/<any(models, engines, behaviour, trading, 'chat-apps', connectors, 'web-search', voice, move):section>  react.react_agent_config_section
+public_shell  /agent/config/connectors/<any(module, custom):kind>/<name>  react.react_agent_connector
 public_shell  /alerts                                react.react_alerts_index
 public_shell  /analyzer                              react.react_analyzer
 public_shell  /arbitrage                             react.react_arbitrage
@@ -93,6 +101,8 @@ public_shell  /chartink/<int:strategy_id>            react.react_chartink_view
 public_shell  /chartink/<int:strategy_id>/configure  react.react_chartink_configure
 public_shell  /chartink/new                          react.react_chartink_new
 public_shell  /dashboard                             react.react_dashboard
+public_shell  /device                                react.react_device_approve
+public_shell  /devices                               react.react_connected_devices
 public_shell  /discord                               react.react_discord_alerts
 public_shell  /download                              react.react_download
 public_shell  /error                                 react.react_error
@@ -204,6 +214,10 @@ public_static /.well-known/oauth-authorization-server                     mcp_we
 public_static /.well-known/oauth-protected-resource                       mcp_wellknown_bp.discovery_protected_resource           # remote MCP: protected-resource metadata (RFC 9728)
 public_static /.well-known/oauth-protected-resource/<path:resource_path>  mcp_wellknown_bp.discovery_protected_resource_for_path  # remote MCP: protected-resource metadata (RFC 9728)
 public_static /.well-known/oauth-protected-resource/mcp                   mcp_wellknown_bp.discovery_protected_resource_for_path  # remote MCP: protected-resource metadata (RFC 9728)
+public_static /.well-known/openalgo-device                                device_wellknown_bp.discovery                           # device sign-in, off until the owner turns it on: says whether it is on, no account data
+public_static /agent/api/apps/frame                                       agent_apps_bp.frame                                     # the Agent's connector views: the empty frame a view is written into, no account data
+public_static /agent/mcp/oauth/client.json                                agent_bp.mcp_client_document                            # the Agent's connectors: this app's OAuth client document, for the connector's own site
+public_static /agent/mcp/oauth/told.js                                    agent_bp.mcp_sign_in_told_script                        # the Agent's connectors: the script of the page that says how a sign-in ended, no account data
 public_static /api/config/host                                            get_host_config                                         # the address in HOST_SERVER, which the visitor already used; no account data
 public_static /api/v1/                                                    api_v1.root                                             # the API's documentation page, switched off (404)
 public_static /api/v1/sectorrotation/options                              api_v1.sectorrotation_sector_rotation_options           # the sector map's fixed choices (benchmarks, timeframes, sectors): no key, no account data
@@ -236,10 +250,13 @@ public_auth   /auth/logout                        auth.logout                   
 public_auth   /auth/reset-password                auth.reset_password           # password reset by email, in steps
 public_auth   /auth/reset-password-email/<token>  auth.reset_password_email     # the link in the reset email
 public_auth   /auth/session-status                auth.get_session_status       # tells the app whether this browser is logged in
+public_auth   /oauth/device/code                  device_oauth_bp.device_code   # device sign-in (RFC 8628), off until the owner turns it on: a device asks for a code, and the owner approves it, signed in, at /device
 public_auth   /oauth/register                     mcp_oauth_bp.register_client  # remote MCP: open client registration (RFC 7591); the owner still consents at /oauth/authorize
 
 # --- webhook: a key or a token in the request, not a session ---
 ## the REST API: the API key in the body or query; refused without it
+webhook       /agent/api/chatgpt/import       agent_bp.chatgpt_import                       # the Agent's ChatGPT sign-in, sent from the owner's own computer: a single-use import code made in the app
+webhook       /agent/webhook/<token>          agent_bp.routine_webhook                      # the Agent's routines: the address's own token
 webhook       /api/v1/analyzer/               api_v1.analyzer_analyzer_status
 webhook       /api/v1/analyzer/toggle         api_v1.analyzer_analyzer_toggle
 webhook       /api/v1/basketorder/            api_v1.basket_order_basket_order
@@ -320,6 +337,8 @@ webhook       /flow/webhook/<token>/<symbol>  flow.trigger_webhook_with_symbol  
 webhook       /mcp                            mcp_http_bp.mcp_dispatch                      # remote MCP calls: an OAuth bearer token
 webhook       /mcp                            mcp_http_bp.mcp_preflight                     # remote MCP CORS preflight: OPTIONS only, nothing to walk
 webhook       /mcp                            mcp_http_bp.mcp_sse                           # remote MCP stream: an OAuth bearer token
+webhook       /oauth/device/revoke            device_oauth_bp.device_revoke                 # device sign-in: the refresh token the device gives back
+webhook       /oauth/device/token             device_oauth_bp.device_token                  # device sign-in: the device code or refresh token the device holds
 webhook       /oauth/revoke                   mcp_oauth_bp.revoke_endpoint                  # remote MCP: client credentials
 webhook       /oauth/token                    mcp_oauth_bp.token_endpoint                   # remote MCP: client credentials and PKCE
 webhook       /postback/<broker>              postback_bp.broker_postback                   # broker order postbacks: matched to the live broker session
@@ -346,6 +365,8 @@ protected     /action-center/approve/<int:order_id>                             
 protected     /action-center/count                                                      orders_bp.action_center_count
 protected     /action-center/delete/<int:order_id>                                      orders_bp.delete_pending_order_route
 protected     /action-center/reject/<int:order_id>                                      orders_bp.reject_pending_order_route
+protected     /admin/api/device-sign-in                                                 admin_bp.api_device_sign_in_get
+protected     /admin/api/device-sign-in                                                 admin_bp.api_device_sign_in_put
 protected     /admin/api/errors                                                         admin_bp.api_errors_list
 protected     /admin/api/errors/client                                                  admin_bp.api_errors_client_report
 protected     /admin/api/errors/groups                                                  admin_bp.api_errors_groups
@@ -372,31 +393,149 @@ protected     /admin/api/system/report                                          
 protected     /admin/api/timings                                                        admin_bp.api_timings_list
 protected     /admin/api/timings/<exchange>                                             admin_bp.api_timings_edit
 protected     /admin/api/timings/check                                                  admin_bp.api_timings_check
+protected     /agent/api/apps/<int:conversation_id>/<page>                              agent_apps_bp.get_page
+protected     /agent/api/apps/<int:conversation_id>/calls/<call>                        agent_apps_bp.get_call
+protected     /agent/api/apps/<int:conversation_id>/rpc                                 agent_apps_bp.rpc
+protected     /agent/api/automations/pause                                              agent_bp.automations_pause
+protected     /agent/api/automations/pause                                              agent_bp.set_automations_pause
+protected     /agent/api/backtests/<run_id>/tearsheet                                   agent_backtests_bp.get_tearsheet
+protected     /agent/api/backtests/<run_id>/trades                                      agent_backtests_bp.get_trades
+protected     /agent/api/bots                                                           agent_bp.create_bot
+protected     /agent/api/bots                                                           agent_bp.list_bots
+protected     /agent/api/bots/<bot_ref>                                                 agent_bp.delete_bot
+protected     /agent/api/bots/<bot_ref>                                                 agent_bp.update_bot
+protected     /agent/api/bots/<bot_ref>/automations                                     agent_bp.bot_automations
+protected     /agent/api/bots/<bot_ref>/automations                                     agent_bp.switch_bot_automations
+protected     /agent/api/bots/<bot_ref>/changes                                         agent_bp.bot_changes
+protected     /agent/api/bots/<bot_ref>/check-backs                                     agent_bp.list_bot_check_backs
+protected     /agent/api/bots/<bot_ref>/journal                                         agent_bp.get_bot_journal
+protected     /agent/api/bots/<bot_ref>/memory                                          agent_bp.get_bot_memory
+protected     /agent/api/bots/<bot_ref>/memory                                          agent_bp.put_bot_memory
+protected     /agent/api/bots/<bot_ref>/memory/changes                                  agent_bp.get_bot_memory_changes
+protected     /agent/api/bots/<bot_ref>/memory/changes/<int:change_id>/undo             agent_bp.undo_bot_memory_change
+protected     /agent/api/bots/<bot_ref>/routines                                        agent_bp.create_bot_routine
+protected     /agent/api/bots/<bot_ref>/routines                                        agent_bp.list_bot_routines
+protected     /agent/api/bots/<bot_ref>/routines/calendar                               agent_bp.bot_routines_calendar
+protected     /agent/api/bots/<bot_ref>/skills                                          agent_bp.get_bot_skills
+protected     /agent/api/bots/<bot_ref>/skills-on                                       agent_bp.bot_skill_switches
+protected     /agent/api/bots/<bot_ref>/skills-on                                       agent_bp.set_bot_skill_switches
+protected     /agent/api/bots/<bot_ref>/skills/<name>                                   agent_bp.delete_bot_skill
+protected     /agent/api/bots/<bot_ref>/skills/<name>                                   agent_bp.switch_bot_skill
+protected     /agent/api/bots/<bot_ref>/skills/changes                                  agent_bp.bot_skill_changes
+protected     /agent/api/bots/<bot_ref>/skills/changes/<int:change_id>/undo             agent_bp.undo_bot_skill_change
+protected     /agent/api/bots/<bot_ref>/watches                                         agent_bp.list_bot_watches
 protected     /agent/api/catalog/models                                                 agent_bp.catalog_models
 protected     /agent/api/catalog/providers                                              agent_bp.catalog_providers
+protected     /agent/api/channels                                                       agent_bp.channels_list
+protected     /agent/api/channels/<kind>                                                agent_bp.channel_turn_on
+protected     /agent/api/channels/<kind>                                                agent_bp.channel_unpair
+protected     /agent/api/channels/<kind>                                                agent_bp.channel_update
+protected     /agent/api/channels/<kind>/code                                           agent_bp.channel_code
 protected     /agent/api/chat/<run_id>/cancel                                           agent_bp.cancel_run
+protected     /agent/api/chat/<run_id>/requests/<request_id>                            agent_bp.answer_engine_request
 protected     /agent/api/chat/confirm                                                   agent_bp.chat_confirm
 protected     /agent/api/chat/stream                                                    agent_bp.chat_stream
 protected     /agent/api/chatgpt/cancel                                                 agent_bp.chatgpt_cancel
+protected     /agent/api/chatgpt/import-code                                            agent_bp.chatgpt_import_code
 protected     /agent/api/chatgpt/login                                                  agent_bp.chatgpt_login
+protected     /agent/api/chatgpt/models                                                 agent_bp.chatgpt_model_list
 protected     /agent/api/chatgpt/session                                                agent_bp.chatgpt_forget
+protected     /agent/api/chatgpt/sign-in-tool                                           agent_bp.chatgpt_sign_in_tool
 protected     /agent/api/chatgpt/status                                                 agent_bp.chatgpt_status
+protected     /agent/api/check-backs/<int:check_back_id>                                agent_bp.pause_check_back
+protected     /agent/api/commands/bots/<bot_ref>                                        agent_commands_bp.get_settings
+protected     /agent/api/commands/bots/<bot_ref>                                        agent_commands_bp.put_settings
+protected     /agent/api/commands/bots/<bot_ref>/rules                                  agent_commands_bp.get_rules
+protected     /agent/api/commands/bots/<bot_ref>/rules                                  agent_commands_bp.post_rule
+protected     /agent/api/commands/bots/<bot_ref>/rules/<int:rule_id>                    agent_commands_bp.delete_rule
+protected     /agent/api/commands/bots/<bot_ref>/runs                                   agent_commands_bp.get_runs
+protected     /agent/api/commands/conversations/<int:conversation_id>/level             agent_commands_bp.get_conversation_level
+protected     /agent/api/commands/conversations/<int:conversation_id>/level             agent_commands_bp.put_conversation_level
 protected     /agent/api/conversations                                                  agent_bp.create_conversation
 protected     /agent/api/conversations                                                  agent_bp.list_conversations
 protected     /agent/api/conversations/<int:conversation_id>                            agent_bp.delete_conversation
 protected     /agent/api/conversations/<int:conversation_id>                            agent_bp.get_conversation
+protected     /agent/api/conversations/<int:conversation_id>/check-backs                agent_bp.list_check_backs
+protected     /agent/api/conversations/<int:conversation_id>/check-backs/<int:check_back_id>  agent_bp.cancel_check_back
+protected     /agent/api/conversations/<int:conversation_id>/check-backs/<int:check_back_id>  agent_bp.change_check_back
+protected     /agent/api/conversations/<int:conversation_id>/compact                    agent_bp.compact_conversation
+protected     /agent/api/conversations/<int:conversation_id>/fresh-start                agent_bp.start_fresh
+protected     /agent/api/conversations/<int:conversation_id>/fresh-start/undo           agent_bp.undo_fresh_start
+protected     /agent/api/conversations/<int:conversation_id>/live                       agent_bp.follow_conversation
 protected     /agent/api/conversations/<int:conversation_id>/messages/<int:message_id>  agent_bp.truncate_conversation
+protected     /agent/api/conversations/<int:conversation_id>/model                      agent_bp.set_conversation_model
+protected     /agent/api/conversations/<int:conversation_id>/queue                      agent_bp.conversation_queue
+protected     /agent/api/conversations/<int:conversation_id>/queue/<int:queued_id>      agent_bp.delete_queued_message
+protected     /agent/api/conversations/<int:conversation_id>/queue/<int:queued_id>/restart  agent_bp.restart_with_queued_message
+protected     /agent/api/conversations/<int:conversation_id>/queue/<int:queued_id>/steer  agent_bp.steer_queued_message
+protected     /agent/api/conversations/<int:conversation_id>/watches                    agent_bp.list_watches
+protected     /agent/api/conversations/<int:conversation_id>/watches/<int:watch_id>     agent_bp.cancel_watch
+protected     /agent/api/conversations/<int:conversation_id>/watches/<int:watch_id>     agent_bp.change_watch
+protected     /agent/api/conversations/search                                           agent_bp.search_conversations
+protected     /agent/api/engines                                                        agent_bp.list_engines
+protected     /agent/api/engines/<kind>                                                 agent_bp.update_engine
+protected     /agent/api/engines/<kind>/install                                         agent_bp.install_engine
+protected     /agent/api/engines/<kind>/keys/<env>                                      agent_bp.remove_engine_key
+protected     /agent/api/engines/<kind>/keys/<env>                                      agent_bp.save_engine_key
+protected     /agent/api/engines/<kind>/models                                          agent_bp.add_engine_model
+protected     /agent/api/engines/<kind>/sign-in                                         agent_bp.cancel_engine_sign_in
+protected     /agent/api/engines/<kind>/sign-in                                         agent_bp.engine_sign_in_status
+protected     /agent/api/engines/<kind>/sign-in                                         agent_bp.start_engine_sign_in
+protected     /agent/api/engines/<kind>/sign-in/code                                    agent_bp.send_engine_sign_in_code
+protected     /agent/api/engines/<kind>/sign-out                                        agent_bp.sign_out_engine
+protected     /agent/api/engines/<kind>/test                                            agent_bp.test_engine
+protected     /agent/api/engines/refresh                                                agent_bp.refresh_engines
+protected     /agent/api/inbox                                                          agent_bp.inbox_list
+protected     /agent/api/inbox/<int:item_id>                                            agent_bp.inbox_dismiss
+protected     /agent/api/inbox/<int:item_id>/answer                                     agent_bp.inbox_answer
 protected     /agent/api/mcp                                                            agent_bp.get_mcp_servers
+protected     /agent/api/mcp/connectors/<slug>/logo                                     agent_bp.get_mcp_connector_logo
+protected     /agent/api/mcp/probe                                                      agent_bp.probe_mcp_server
+protected     /agent/api/mcp/servers                                                    agent_bp.create_mcp_server
+protected     /agent/api/mcp/servers/<key>                                              agent_bp.delete_mcp_server
+protected     /agent/api/mcp/servers/<key>                                              agent_bp.patch_mcp_server
+protected     /agent/api/mcp/servers/<key>                                              agent_bp.update_mcp_server
+protected     /agent/api/mcp/servers/<key>/auth                                         agent_bp.change_mcp_sign_in_method
+protected     /agent/api/mcp/servers/<key>/icon                                         agent_bp.get_mcp_connector_icon
+protected     /agent/api/mcp/servers/<key>/sign-in                                      agent_bp.start_mcp_sign_in
+protected     /agent/api/mcp/servers/<key>/sign-in/<flow_id>                            agent_bp.mcp_sign_in_flow
+protected     /agent/api/mcp/servers/<key>/sign-out                                     agent_bp.mcp_sign_out
+protected     /agent/api/mcp/sign-ins                                                   agent_bp.start_new_mcp_sign_in
+protected     /agent/api/mcp/sign-ins/<flow_id>                                         agent_bp.finish_new_mcp_sign_in
 protected     /agent/api/mcp/test                                                       agent_bp.test_mcp_servers
+protected     /agent/api/media/<int:conversation_id>/<media_id>                         agent_media_bp.get_media
+protected     /agent/api/model-catalog                                                  agent_bp.list_model_catalog
+protected     /agent/api/model-catalog/pick                                             agent_bp.pick_catalog_model
 protected     /agent/api/models                                                         agent_bp.create_model
 protected     /agent/api/models                                                         agent_bp.list_models
 protected     /agent/api/models/<int:model_id>                                          agent_bp.delete_model
 protected     /agent/api/models/<int:model_id>                                          agent_bp.update_model
 protected     /agent/api/models/<int:model_id>/default                                  agent_bp.set_default_model
 protected     /agent/api/models/<int:model_id>/test                                     agent_bp.test_model
+protected     /agent/api/routines/<int:routine_id>                                      agent_bp.change_routine
+protected     /agent/api/routines/<int:routine_id>                                      agent_bp.remove_routine
+protected     /agent/api/routines/<int:routine_id>/address                              agent_bp.replace_routine_address
+protected     /agent/api/routines/<int:routine_id>/run                                  agent_bp.run_routine_now
+protected     /agent/api/routines/<int:routine_id>/runs                                 agent_bp.list_routine_runs
+protected     /agent/api/routines/<int:routine_id>/undo                                 agent_bp.undo_routine_change
+protected     /agent/api/routines/preview                                               agent_bp.preview_routine_schedule
+protected     /agent/api/routines/send-to                                               agent_bp.routine_channels
 protected     /agent/api/settings                                                       agent_bp.get_settings
 protected     /agent/api/settings                                                       agent_bp.put_settings
+protected     /agent/api/skills/uploaded                                                agent_bp.upload_skill
+protected     /agent/api/skills/uploaded/<name>                                         agent_bp.delete_skill
+protected     /agent/api/skills/uploaded/<name>                                         agent_bp.replace_skill
+protected     /agent/api/skills/uploaded/<name>                                         agent_bp.uploaded_skill_files
+protected     /agent/api/skills/uploaded/<name>/download                                agent_bp.download_skill
 protected     /agent/api/status                                                         agent_bp.agent_status
+protected     /agent/api/transfer/check                                                 agent_transfer_bp.check
+protected     /agent/api/transfer/export                                                agent_transfer_bp.export
+protected     /agent/api/transfer/import                                                agent_transfer_bp.import_file
+protected     /agent/api/transfer/prompt                                                agent_transfer_bp.prompt
+protected     /agent/api/transfer/summary                                               agent_transfer_bp.summary
+protected     /agent/api/usage                                                          agent_bp.get_usage
+protected     /agent/api/view-data                                                      agent_views_bp.view_data
+protected     /agent/api/views/<int:conversation_id>/<view>/state                       agent_views_bp.save_view_state
 protected     /agent/api/voice                                                          agent_bp.get_voice
 protected     /agent/api/voice                                                          agent_bp.put_voice
 protected     /agent/api/voice/approve                                                  agent_bp.post_voice_approve
@@ -405,11 +544,14 @@ protected     /agent/api/voice/key                                              
 protected     /agent/api/voice/session                                                  agent_bp.post_voice_session
 protected     /agent/api/voice/test                                                     agent_bp.test_voice
 protected     /agent/api/voice/transcript                                               agent_bp.post_voice_transcript
+protected     /agent/api/watches/<int:watch_id>                                         agent_bp.pause_watch
 protected     /agent/api/websearch                                                      agent_bp.get_websearch
 protected     /agent/api/websearch                                                      agent_bp.put_websearch
 protected     /agent/api/websearch/providers/<provider>/key                             agent_bp.delete_websearch_key
 protected     /agent/api/websearch/providers/<provider>/key                             agent_bp.put_websearch_key
 protected     /agent/api/websearch/providers/<provider>/test                            agent_bp.test_websearch_provider
+protected     /agent/mcp/oauth/callback                                                 agent_bp.mcp_sign_in_callback
+protected     /agent/mcp/oauth/check/<flow_id>                                          agent_bp.mcp_sign_in_check
 protected     /alerts/channels                                                          alert_channels_bp.list_channels
 protected     /alerts/channels/<name>                                                   alert_channels_bp.update_channel
 protected     /alerts/channels/<name>/test                                              alert_channels_bp.send_test
@@ -430,6 +572,7 @@ protected     /api/broker/credentials                                           
 protected     /api/broker/credentials/<broker>                                          broker_config_bp.forget_broker
 protected     /api/broker/credentials/<broker>                                          broker_config_bp.save_broker
 protected     /api/broker/list                                                          broker_config_bp.list_brokers
+protected     /api/broker/rate-plan/<broker>                                            broker_config_bp.set_rate_plan
 protected     /api/cache/clear                                                          master_contract_status_bp.clear_cache
 protected     /api/cache/health                                                         master_contract_status_bp.get_cache_health
 protected     /api/cache/reload                                                         master_contract_status_bp.reload_cache
@@ -477,6 +620,11 @@ protected     /auth/test-smtp                                                   
 protected     /cancel_all_orders                                                        orders_bp.cancel_all_orders_ui
 protected     /cancel_gtt_order                                                         orders_bp.cancel_gtt_order_ui
 protected     /cancel_order                                                             orders_bp.cancel_order_ui
+protected     /chart-sync/api/instrument                                                chart_sync.get_instrument
+protected     /chart-sync/api/modules/<sha256>                                          chart_sync.get_module
+protected     /chart-sync/api/state                                                     chart_sync.get_state
+protected     /chart-sync/api/state                                                     chart_sync.save_state
+protected     /chart-sync/api/summary                                                   chart_sync.get_summary
 protected     /chart/test/api/history                                                   chart_test_bp.chart_test_history
 protected     /chartink/                                                                chartink_bp.index
 protected     /chartink/<int:strategy_id>                                               chartink_bp.view_strategy
@@ -495,6 +643,14 @@ protected     /close_position                                                   
 protected     /custom-indicators/<path:filename>                                        custom_indicators_bp.module
 protected     /custom-indicators/index.json                                             custom_indicators_bp.index
 protected     /dashboard                                                                dashboard_bp.dashboard
+protected     /devices/api/<device_id>/sign-out                                         devices.sign_out
+protected     /devices/api/catalogue                                                    devices.catalogue
+protected     /devices/api/confirm-password                                             devices.confirm
+protected     /devices/api/list                                                         devices.list_devices
+protected     /devices/api/request/approve                                              devices.approve
+protected     /devices/api/request/deny                                                 devices.deny
+protected     /devices/api/request/lookup                                               devices.lookup
+protected     /devices/api/sign-out-all                                                 devices.sign_out_all
 protected     /dhan/initiate-oauth                                                      brlogin.dhan_initiate_oauth
 protected     /flow/api/index-symbols                                                   flow.get_index_symbols_lot_sizes
 protected     /flow/api/monitor/status                                                  flow.get_monitor_status
@@ -756,10 +912,12 @@ protected     /sudarshan/alerts/api/test                                        
 protected     /sudarshan/automation/api/alerts                                          sudarshan_automation_bp.api_alerts
 protected     /sudarshan/automation/api/check                                           sudarshan_automation_bp.api_check
 protected     /sudarshan/automation/api/create                                          sudarshan_automation_bp.api_create
+protected     /sudarshan/automation/api/delete                                          sudarshan_automation_bp.api_delete
 protected     /sudarshan/automation/api/list                                            sudarshan_automation_bp.api_list
 protected     /sudarshan/automation/api/mode                                            sudarshan_automation_bp.api_mode
 protected     /sudarshan/automation/api/one                                             sudarshan_automation_bp.api_one
 protected     /sudarshan/automation/api/others                                          sudarshan_automation_bp.api_others
+protected     /sudarshan/automation/api/record                                          sudarshan_automation_bp.api_record
 protected     /sudarshan/automation/api/state                                           sudarshan_automation_bp.api_state
 protected     /sudarshan/automation/api/token                                           sudarshan_automation_bp.api_token
 protected     /sudarshan/automation/api/update                                          sudarshan_automation_bp.api_update
@@ -795,6 +953,8 @@ protected     /sudarshan/journal/api/charges/reconcile                          
 protected     /sudarshan/journal/api/day                                                sudarshan_journal.day_curve
 protected     /sudarshan/journal/api/day/levels                                         sudarshan_journal.day_levels_get
 protected     /sudarshan/journal/api/day/levels                                         sudarshan_journal.day_levels_set
+protected     /sudarshan/journal/api/photos/<int:id>                                    sudarshan_journal.photo_get
+protected     /sudarshan/journal/api/photos/<int:id>                                    sudarshan_journal.photo_remove
 protected     /sudarshan/journal/api/playbooks                                          sudarshan_journal.playbook_create
 protected     /sudarshan/journal/api/playbooks                                          sudarshan_journal.playbooks_list
 protected     /sudarshan/journal/api/playbooks/<int:id>                                 sudarshan_journal.playbook_update
@@ -812,6 +972,7 @@ protected     /sudarshan/journal/api/tags/<int:id>                              
 protected     /sudarshan/journal/api/trips                                              sudarshan_journal.trips
 protected     /sudarshan/journal/api/trips/<int:id>                                     sudarshan_journal.trip_get
 protected     /sudarshan/journal/api/trips/<int:id>                                     sudarshan_journal.trip_update
+protected     /sudarshan/journal/api/trips/<int:id>/photos                              sudarshan_journal.photo_add
 protected     /sudarshan/options/api/chain                                              sudarshan_options.chain
 protected     /sudarshan/options/api/expiries                                           sudarshan_options.expiries
 protected     /sudarshan/options/api/futures                                            sudarshan_options.futures_list
@@ -961,7 +1122,9 @@ protected     /traffic/                                                         
 protected     /traffic/api/logs                                                         traffic_bp.get_logs
 protected     /traffic/api/stats                                                        traffic_bp.get_stats
 protected     /traffic/export                                                           traffic_bp.export_logs
+protected     /updates/status                                                           updates_bp.update_status
 protected     /volsurface/api/surface-data                                              vol_surface_bp.surface_data
+protected     /watchlist/api/device/lists                                               watchlist_device_bp.device_lists
 protected     /watchlist/api/lists                                                      watchlist_bp.create_list
 protected     /watchlist/api/lists                                                      watchlist_bp.lists
 protected     /watchlist/api/lists/<int:watchlist_id>                                   watchlist_bp.remove_list
@@ -1037,10 +1200,11 @@ def _parse(text: str) -> tuple[dict[tuple[str, str], str], dict[tuple[str, str],
         if line.startswith("#"):
             continue
         left, _, reason = line.partition("#")
-        fields = left.split()
+        # Only a converter that lists its values, <any(a, b):x>, has a space in it.
+        fields = re.sub(r"<any\([^)]*\)", lambda any_of: any_of[0].replace(" ", "\0"), left).split()
         if len(fields) != 3 or fields[0] not in CLASSES:
             raise ValueError(f"TABLE line {number} is not '<class> <rule> <endpoint>': {raw!r}")
-        cls, rule, endpoint = fields
+        cls, rule, endpoint = fields[0], fields[1].replace("\0", " "), fields[2]
         if (rule, endpoint) in routes:
             raise ValueError(f"TABLE line {number} names {rule} ({endpoint}) a second time")
         reason = reason.strip() or group

@@ -146,9 +146,13 @@ def hold_bucket(trip: Trip) -> str:
 
 
 def hold_buckets(trips: Iterable[Trip]) -> list[dict[str, Any]]:
-    """Every bucket in order, with its trips, wins and net (empty buckets included)."""
+    """Every bucket in order, with its trips, wins and net (empty buckets included). A trade
+    opened and closed on one day at an hour not known (``hold_s`` None: its opening is the
+    owner's own entry, a day alone) is in no bucket."""
     acc = {b: {"bucket": b, "trips": 0, "wins": 0, "net_paise": 0} for b in kinds.HOLD_BUCKETS}
     for t in trips:
+        if t.get("hold_s") is None and int(t["open_day"]) == int(t["close_day"]):
+            continue
         row = acc[hold_bucket(t)]
         row["trips"] += 1
         row["wins"] += 1 if net_of(t) > 0 else 0

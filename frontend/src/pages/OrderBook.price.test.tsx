@@ -48,7 +48,7 @@ vi.mock('@/components/socket/SocketProvider', () => ({
 import { resetOrderMemoryForTests } from '@/sudarshan/books/orderFold'
 import { resetSentForTests } from '@/sudarshan/books/sent'
 import { fakeScreen } from '@/test/screenWidth'
-import { render, screen, within } from '@/test/test-utils'
+import { fireEvent, render, screen, within } from '@/test/test-utils'
 import OrderBook from './OrderBook'
 
 /** An order as the sandbox's book sends it, with its fill. */
@@ -152,5 +152,94 @@ describe("the wide Order Book's Price column", () => {
     })
 
     expect(cell).toHaveTextContent(/^₹104\.00$/)
+  })
+})
+
+// v0.26.0: the column said "Market" with its average, while sorting by price put the order at the
+// price the sandbox had kept for its margin, and Export wrote that price as if it were the fill.
+describe('sorting and exporting by the price shown', () => {
+  const LIMIT: BookRow = {
+    ...BUY,
+    orderid: '26121442317002',
+    pricetype: 'LIMIT',
+    price: 103,
+    average_price: 0,
+    filled_quantity: 0,
+    order_status: 'open',
+  }
+  const RESTING: BookRow = {
+    ...BUY,
+    orderid: '26121442317003',
+    price: 120,
+    average_price: 0,
+    filled_quantity: 0,
+    order_status: 'open',
+  }
+  const ids = () =>
+    screen
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => within(row).getByText(/^261214/).textContent)
+
+  it('puts a filled market order at its average and one with no price last, both ways', async () => {
+    await priceCell(BUY, LIMIT, RESTING)
+    const byPrice = screen.getByRole('columnheader', { name: /^Price/ })
+    fireEvent.click(byPrice)
+    // 103 before 103.15; by the kept price (102.95) the market order came first.
+    expect(ids()).toEqual([LIMIT.orderid, BUY.orderid, RESTING.orderid])
+    fireEvent.click(byPrice)
+    expect(ids()).toEqual([BUY.orderid, LIMIT.orderid, RESTING.orderid])
+  })
+
+  it('exports the average of a filled market order, and no price for one still working', async () => {
+    let csv = ''
+    vi.stubGlobal(
+      'Blob',
+      class {
+        constructor(parts: string[]) {
+          csv = parts.join('')
+        }
+      }
+    )
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:orders')
+    vi.spyOn(URL, 'revokeObjectURL').mockReturnValue(undefined)
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockReturnValue(undefined)
+    try {
+      await priceCell(BUY, LIMIT, RESTING)
+      fireEvent.click(screen.getByRole('button', { name: 'Export' }))
+    } finally {
+      vi.unstubAllGlobals()
+    }
+    const priceOf = (id: string) =>
+      csv
+        .split('\n')
+        .find((line) => line.includes(id))
+        ?.split(',')[4]
+    expect(csv.split('\n')[0].split(',')[4]).toBe('Price')
+    expect(priceOf(BUY.orderid)).toBe('103.15')
+    expect(priceOf(LIMIT.orderid)).toBe('103')
+    expect(priceOf(RESTING.orderid)).toBe('')
+  })
+})
+
+describe('an empty Order Book with a filter set', () => {
+  const pickRejected = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Filters' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByText('Rejected'))
+  }
+
+  it('says there are no orders today, not that none match the filter', async () => {
+    getOrders.mockResolvedValue({ status: 'success', data: { orders: [], statistics: STATS } })
+    render(<OrderBook />)
+    expect(await screen.findByText('No orders today')).toBeInTheDocument()
+    pickRejected()
+    expect(screen.getByText('No orders today')).toBeInTheDocument()
+    expect(screen.queryByText('No orders match your filters')).toBeNull()
+  })
+
+  it('still says so when there are orders and none of them match', async () => {
+    await priceCell(BUY)
+    pickRejected()
+    expect(screen.getByText('No orders match your filters')).toBeInTheDocument()
   })
 })

@@ -45,6 +45,7 @@ from bridge_app import (
     OWNER,
     VIEWER,
     csrf_headers,
+    drop_ended_sessions,
     make_app,
     reset_session_cutoffs,
     reset_users,
@@ -69,7 +70,8 @@ REPO = TESTS_DIR.parents[2]
 PEPPER = os.environ["API_KEY_PEPPER"]  # the conftest's fake
 IST = pytz.timezone("Asia/Kolkata")
 ORDER = {"symbol": "SBIN", "action": "BUY", "orderid": "SIO1-1", "exchange": "NSE",
-         "price_type": "MARKET", "product_type": "MIS", "mode": "live"}  # fmt: skip
+         "price_type": "MARKET", "product_type": "MIS", "mode": "live",
+         "quantity": 1}  # fmt: skip  (v0.26.0: what the app's toast says was placed)
 
 
 def at(hour: int, minute: int, day: int = 9) -> datetime:
@@ -485,6 +487,7 @@ def test_after_a_logout_elsewhere_the_login_page_and_the_session_read_sign_the_d
 
     monkeypatch.setattr(auth_module, "upsert_auth", lambda *a, **k: 1)
     app, browser, connect = world
+    drop_ended_sessions(app)
     app.register_blueprint(auth_module.auth_bp)
     laptop, phone, tablet = _devices(app, "192.0.2.1", "192.0.2.2", "192.0.2.3")
     json_read = {"Accept": "application/json"}

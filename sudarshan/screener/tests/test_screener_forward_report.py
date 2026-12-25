@@ -22,8 +22,10 @@ import threading
 import time
 import warnings
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
+from loop_evidence import Evidence
 from screener_helpers import ms
 from sqlalchemy import insert
 from test_screener_runtime import Calendar
@@ -334,7 +336,20 @@ def watch_exits(monkeypatch) -> list[str]:
     return threads
 
 
-def window(service, screen: dict, entries: int, stall: float = 0.0) -> tuple[float, float]:
+#: The longest the loop may stand still, and a sealed bar's write may wait (seconds).
+LIMIT = 0.05
+
+
+class Window(NamedTuple):
+    """One measured window: the longest the loop stood still and the longest a write waited, in
+    seconds (``math.inf`` when no write got through), and what was seen beside them."""
+
+    stood: float
+    waited: float
+    seen: Evidence | None = None
+
+
+def window(service, screen: dict, entries: int, stall: float = 0.0) -> Window:
     """One measured window: the op on ``screen`` (``entries`` of today's entries) with a ticker
     and the feed's job beside it. The feed's job writes a sealed bar every 20 ms with a
     synchronous store write, as ``LiveSource.persist`` does, so a read that held the store thread
@@ -342,19 +357,22 @@ def window(service, screen: dict, entries: int, stall: float = 0.0) -> tuple[flo
     that long by itself, as a stall of the machine or of its disk would.
 
     A full garbage collection stops every thread, the loop's too, whatever the op does, so the
-    window is measured with the collector off. Returns the longest the loop stood still and the
-    longest a write waited, in seconds (``math.inf`` when no write got through)."""
+    window is measured with the collector off."""
     gaps: list[float] = []
     waits: list[float] = []
     last = [time.perf_counter()]
     pending = [0.0]
+    seen = Evidence()
+
+    def stood_still(gap: float) -> None:
+        gaps.append(gap)
+        seen.stood(gap)
 
     async def ticker():
         while True:
             await asyncio.sleep(0.005)
-            now = time.perf_counter()
-            gaps.append(now - last[0] - 0.005)
-            last[0] = now
+            stood_still(time.perf_counter() - last[0] - 0.005)
+            last[0] = time.perf_counter()
 
     def put(row: dict, pause: float):
         def write(tx):
@@ -371,9 +389,13 @@ def window(service, screen: dict, entries: int, stall: float = 0.0) -> tuple[flo
                    "l": n, "c": n, "v": 1, "oi": None, "atp": None, "src": "ticks", "flags": 0,
                    "cum": None, "last_trade": None}  # fmt: skip
             pause, pending[0] = pending[0], 0.0
+            write = put(row, pause)
+            seen.mark()
             began = time.perf_counter()
-            service.store.write(OWNER, put(row, pause))
-            waits.append(time.perf_counter() - began)
+            service.store.write(OWNER, write)
+            ended = time.perf_counter()
+            waits.append(ended - began)
+            seen.wrote(write, began, ended)
 
     async def main():
         tasks = [asyncio.create_task(ticker()), asyncio.create_task(feed())]
@@ -381,26 +403,28 @@ def window(service, screen: dict, entries: int, stall: float = 0.0) -> tuple[flo
             await asyncio.sleep(0.05)
             gaps.clear()
             waits.clear()
+            seen.clear()
             pending[0] = stall
             try:
                 got = await REGISTRY["returns"](service, {"id": screen["id"]})
             except ApiError as exc:
                 got = exc
-            gaps.append(time.perf_counter() - last[0])  # a loop that stood still shows here
+            stood_still(time.perf_counter() - last[0])  # a loop that stood still shows here
             return got
         finally:
             await cancel_and_wait(*tasks)
 
     gc.disable()
     try:
-        got = asyncio.run(main())
+        with seen.watching():
+            got = asyncio.run(main())
     finally:
         gc.enable()
     if isinstance(got, ApiError):  # a slower box spends the budget first: it must say so
         assert (got.code, got.message) in (TOO_LONG, TOO_MANY)
     else:
         assert got["entries"] == entries
-    return max(gaps), max(waits, default=math.inf)  # none: no write got through while it worked
+    return Window(max(gaps), max(waits, default=math.inf), seen)  # none: no write got through
 
 
 def skip_if_loaded() -> None:
@@ -409,18 +433,23 @@ def skip_if_loaded() -> None:
         pytest.skip("the box is too loaded to time the loop; the structural tests still run")
 
 
-def middle(windows: list[tuple[float, float]]) -> tuple[float, float]:
+def middle(windows: list[Window]) -> tuple[float, float]:
     """The middle of three windows' longest stand-still, and of their longest waits."""
-    return sorted(w[0] for w in windows)[1], sorted(w[1] for w in windows)[1]
+    return sorted(w.stood for w in windows)[1], sorted(w.waited for w in windows)[1]
 
 
-def in_ms(windows: list[tuple[float, float]]) -> str:
-    """Each window's longest stand-still and longest wait, for a failure's message."""
-    return "; ".join(
-        f"stood {stood * 1000:.0f} ms, "
-        + (f"waited {waited * 1000:.0f} ms" if waited < math.inf else "no write")
-        for stood, waited in windows
+def in_ms(windows: list[Window]) -> str:
+    """Each window's longest stand-still and longest wait, and on a line of its own what was seen
+    in each window over the limit (``loop_evidence``), for a failure's message or the warning."""
+    figures = "; ".join(
+        f"stood {w.stood * 1000:.0f} ms, "
+        + (f"waited {w.waited * 1000:.0f} ms" if w.waited < math.inf else "no write")
+        for w in windows
     )
+    return "\n".join([figures, *(
+        f"window {n}: {w.seen.line()}" for n, w in enumerate(windows, 1)
+        if w.seen is not None and max(w.stood, w.waited) >= LIMIT
+    )])  # fmt: skip
 
 
 def test_the_loop_stays_free_while_the_op_works_on_2000_entries(service):
@@ -439,16 +468,20 @@ def test_the_loop_stays_free_while_the_op_works_on_2000_entries(service):
     left in the run's log as a warning. On a box slower than the review's the 1 s budget ends
     the op first, and the window measures that second of its work.
 
+    A window over the limit says what was seen beside it (v0.26.0, ``loop_evidence``): the
+    write's wait against its run, each thread's CPU time and involuntary switches, and the box's
+    steal and disk wait, so the next outlier names its cause.
+
     A box so loaded that wall time says nothing is skipped and says so; the structural tests
     below hold the work's threads and its stop either way."""
     skip_if_loaded()
     screen = busy(service, 2000, 320)
     windows = [window(service, screen, 2000) for _ in range(3)]
     stood, waited = middle(windows)
-    assert stood < 0.05, f"the loop stood still for {stood * 1000:.0f} ms ({in_ms(windows)})"
+    assert stood < LIMIT, f"the loop stood still for {stood * 1000:.0f} ms: {in_ms(windows)}"
     assert waited < math.inf, "the feed's job never wrote while the op worked"
-    assert waited < 0.05, f"a sealed bar's write waited {waited * 1000:.0f} ms ({in_ms(windows)})"
-    if max(max(w) for w in windows) >= 0.05:
+    assert waited < LIMIT, f"a sealed bar's write waited {waited * 1000:.0f} ms: {in_ms(windows)}"
+    if max(max(w.stood, w.waited) for w in windows) >= LIMIT:
         warnings.warn(
             f"the loop-lag test passed on its middle window, one window was over 50 ms: "
             f"{in_ms(windows)}",
@@ -458,7 +491,7 @@ def test_the_loop_stays_free_while_the_op_works_on_2000_entries(service):
 
 #: The most the loop stood still, and a write waited, in the twenty windows measured on the
 #: build's kind of machine after v0.25.0's release build failed.
-QUIET = (0.022, 0.022)
+QUIET = Window(0.022, 0.022)
 
 
 def test_one_stall_of_the_machine_is_not_the_ops(service):
@@ -470,10 +503,11 @@ def test_one_stall_of_the_machine_is_not_the_ops(service):
     measured here, so a stall of the machine during this test cannot fail it."""
     screen = busy(service, 600, 96)
     stalled = window(service, screen, 600, stall=0.15)
-    assert stalled[0] >= 0.14 and stalled[1] >= 0.15, in_ms([stalled])
+    assert stalled.stood >= 0.14 and stalled.waited >= 0.15, in_ms([stalled])
     for order in itertools.permutations([stalled, QUIET, QUIET]):
-        assert max(middle(list(order))) < 0.05, in_ms(list(order))
-    assert min(middle([stalled, stalled, QUIET])) >= 0.05, in_ms([stalled, stalled, QUIET])
+        assert max(middle(list(order))) < LIMIT, in_ms(list(order))
+    assert min(middle([stalled, stalled, QUIET])) >= LIMIT, in_ms([stalled, stalled, QUIET])
+    assert "window 1: the longest write waited" in in_ms([stalled, QUIET, QUIET])
 
 
 def test_a_hold_of_the_ops_own_shows_in_every_window(service, monkeypatch):
@@ -490,7 +524,7 @@ def test_a_hold_of_the_ops_own_shows_in_every_window(service, monkeypatch):
     screen = busy(service, 600, 96)
     windows = [window(service, screen, 600) for _ in range(3)]
     stood, waited = middle(windows)
-    assert stood >= 0.05 and waited >= 0.05, in_ms(windows)
+    assert stood >= LIMIT and waited >= LIMIT, in_ms(windows)
 
 
 def test_the_exits_are_worked_out_off_the_loop_and_off_the_store_thread(service, monkeypatch):

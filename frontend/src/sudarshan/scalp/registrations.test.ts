@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { menuGroups, profileMenuItems } from '@/config/navigation'
+import { hasOwnHeading } from '@/sudarshan/layout/PageStrip'
 
 /**
  * The quick-order screen is not done until its three registrations are present (CLAUDE.md, "Adding
@@ -44,6 +45,11 @@ describe('the quick-order screen is registered three times', () => {
     )
     const hrefs = trade?.items.map((item) => item.href) ?? []
     expect(hrefs[hrefs.indexOf('/quick-order') - 1]).toBe('/options')
+  })
+
+  it('writes its own title, so the frame puts none over it', () => {
+    expect(hasOwnHeading('/quick-order', true)).toBe(true)
+    expect(hasOwnHeading('/quick-order')).toBe(true)
   })
 })
 

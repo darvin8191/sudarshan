@@ -144,7 +144,8 @@ def _literal(data: bytes, i: int) -> tuple[bytes, int]:
         i += 1
 
 
-_TOKEN = re.compile(rb"\s*(\(|<[0-9A-Fa-f\s]*>|\[|\]|/[^\s/\[\]()<>]+|[^\s/\[\]()<>]+)")
+#: A dictionary in a page's stream is the tag of a picture with a text of its own; it draws nothing.
+_TOKEN = re.compile(rb"\s*(\(|<<[^<>]*>>|<[0-9A-Fa-f\s]*>|\[|\]|/[^\s/\[\]()<>]+|[^\s/\[\]()<>]+)")
 
 
 def _interpret(content: bytes, fonts: dict[str, dict[int, str]]) -> Page:
@@ -172,6 +173,8 @@ def _interpret(content: bytes, fonts: dict[str, dict[int, str]]) -> Page:
         if tok == b"(":
             raw, i = _literal(content, m.end() - 1)
             operands.append(raw)
+            continue
+        if tok.startswith(b"<<"):
             continue
         if tok.startswith(b"<"):
             operands.append(bytes.fromhex(tok[1:-1].decode()))

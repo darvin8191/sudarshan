@@ -1,5 +1,5 @@
 import { AlertTriangle } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useInsertionEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { tradingApi } from '@/api/trading'
 import { onModeChange, useThemeStore } from '@/stores/themeStore'
@@ -193,18 +193,19 @@ export default function Dashboard() {
     }
   }, [])
 
+  const masterContractRef = useRef(masterContract)
+  // Updated after each commit, ahead of every effect, rather than during render,
+  // which React may throw away before it reaches the screen.
+  useInsertionEffect(() => {
+    masterContractRef.current = masterContract
+  })
   useEffect(() => {
     checkMasterContractStatus()
 
     // Poll every 5 seconds until successful
     const interval = setInterval(() => {
-      setMasterContract((prev) => {
-        if (prev.status === 'success') {
-          return prev // Don't check again if already successful
-        }
-        checkMasterContractStatus()
-        return prev
-      })
+      if (masterContractRef.current.status === 'success') return // Don't check again
+      checkMasterContractStatus()
     }, 5000)
 
     return () => clearInterval(interval)
@@ -284,6 +285,8 @@ export default function Dashboard() {
               dayFacts={dayFacts}
               // SUDARSHAN N12.4: the journal's day record is Live only
               dayLine={appMode === 'live'}
+              // SUDARSHAN M3.3 (v0.26.0): a position row opens that position's own sheet
+              apiKey={apiKey}
             />
           )}
           {/* SUDARSHAN M3.11: the Portfolio card, beside the Holdings card while the owner's

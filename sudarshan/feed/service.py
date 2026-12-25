@@ -566,7 +566,7 @@ class FeedService(ClaimsMixin):
 
     def health(self) -> dict:
         now, mono = self.clock(), time.monotonic()
-        missing = [k for k in self.subs.desired() if k not in self._seen] if self._live else []
+        missing = self._without_data()
         retry = None if self._next_retry_at is None else max(0.0, self._next_retry_at - mono)
         stats = self._stats | {"snapshot_keys": len(self.store.ticks)}
         return {
@@ -584,7 +584,7 @@ class FeedService(ClaimsMixin):
             "subscribed": self.subs.counts(),
             "claims": self.subs.claim_counts(),
             "subscriptions_live": self._live,
-            "keys_without_data": {"count": len(missing), "sample": missing[:10]},
+            "keys_without_data": {"count": len(missing)},  # which ones: GET /subscriptions
             "reconnects": max(0, self._stats["connects"] - 1),
             "last_error": self._last_error,
             "last_disconnect": self._last_disconnect,
@@ -603,8 +603,13 @@ class FeedService(ClaimsMixin):
             return self.store.ticks
         return {key: self.store.ticks.get(key) for key in keys}
 
+    def _without_data(self) -> list[str]:
+        """The keys the open socket follows that have sent nothing on it yet."""
+        return [k for k in self.subs.desired() if k not in self._seen] if self._live else []
+
     def subscriptions(self) -> dict:
-        return {"by_mode": self.subs.by_mode(), "counts": self.subs.counts()}
+        return {"by_mode": self.subs.by_mode(), "counts": self.subs.counts(),
+                "keys_without_data": self._without_data()[:10]}  # fmt: skip
 
     async def subscribe(self, mode, keys) -> dict:
         keys = validate(mode, keys)

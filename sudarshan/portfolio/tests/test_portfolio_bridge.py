@@ -478,6 +478,25 @@ def test_an_import_passes_the_file_on_as_text(bridge, service, calls):
     }  # fmt: skip
 
 
+def test_an_excel_workbook_passes_as_base64_and_says_so(bridge, service, calls):
+    """v0.26.0: it used to be refused as "not text". An older .xls goes too, to be told in words."""
+    import base64
+
+    headers = as_owner(bridge)
+    for magic in (b"PK\x03\x04", b"\xd0\xcf\x11\xe0"):
+        raw = magic + bytes(range(256))
+        assert upload(bridge, headers, raw).status_code == 200
+        args = calls.calls[-1][1]["args"]
+        assert base64.b64decode(args["text"]) == raw and args["encoding"] == "base64"
+        assert args["format"] == "generic" and args["id"] == 3
+
+
+def test_a_workbook_of_the_largest_size_gets_through_the_seal(bridge, service, calls):
+    headers = as_owner(bridge)
+    raw = b"PK\x03\x04" + b"\xff" * (kinds.IMPORT_MAX_FILE_BYTES - 4)
+    assert upload(bridge, headers, raw).status_code == 200
+
+
 def test_an_import_of_the_largest_size_gets_through_the_seal(bridge, service, calls):
     headers = as_owner(bridge)
     row = b'"2026-01-02","BUY","RELIANCE","10","1234.50","\xe2\x82\xb9"\n'
@@ -507,7 +526,7 @@ def test_a_body_over_the_seal_is_told_the_same_way(bridge, service, calls):
 def test_a_file_that_is_not_text_and_no_file_are_told_in_words(bridge, service, calls):
     headers = as_owner(bridge)
     binary = upload(bridge, headers, b"\xff\xfe\x00\x01\x80")
-    assert "not text" in error_of(binary)["message"]
+    assert "neither a CSV nor an Excel (.xlsx) file" in error_of(binary)["message"]
     none = bridge.post(
         f"{PREFIX}/tabs/3/imports", data={"format": "generic"},
         content_type="multipart/form-data", headers={**JSON, **headers},

@@ -22,10 +22,9 @@ import { scalpingApi } from '@/api/scalping'
 import { SEND_TIMEOUT_MS, tradingApi } from '@/api/trading'
 import { halfQuantity } from '@/components/trading/dock/chartOrderRows'
 import { type AppMode, useThemeStore } from '@/stores/themeStore'
-import { units } from '@/sudarshan/books/cards/format'
 import { positionId } from '@/sudarshan/books/cards/PositionCards'
+import { exitSentWords, orderToastId } from '@/sudarshan/books/liveToast'
 import { closePositionSend } from '@/sudarshan/books/orderSends'
-import { contractOf } from '@/sudarshan/books/sandboxToast'
 import {
   answerBody,
   answeredHeld,
@@ -328,12 +327,13 @@ async function closeHalf(
     if (answer !== 'no answer' && answer?.status === 'success') {
       const { ids, refused } = placedOf(answer)
       if (refused !== null) return refuse(refused)
-      // In Analyze mode the sandbox says it itself (hooks/useSocket.ts).
-      if (!sandbox)
-        showToast.success(
-          `Exit sent: ${action.toLowerCase()} ${units(quantity)} ${contractOf(position)}`,
-          'positions'
-        )
+      // In Analyze mode the sandbox says it itself (hooks/useSocket.ts); in Live this is one toast
+      // with the server's own word on the order.
+      if (!sandbox) {
+        const id = orderToastId(ids[0])
+        const words = exitSentWords({ symbol, exchange, sent: { action, quantity } })
+        showToast.success(words, 'positions', id ? { id } : undefined)
+      }
       refresh()
       return { outcome: 'sent', orderids: ids }
     }

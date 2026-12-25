@@ -1065,6 +1065,103 @@ def test_the_close_event_carries_its_real_status(monkeypatch, answered, status, 
     assert data.get("not_confirmed", False) is flagged
 
 
+def _pushed(monkeypatch, handler, event):
+    import subscribers.socketio_subscriber as subscriber
+
+    emitted = []
+    monkeypatch.setattr(
+        subscriber.socketio, "emit", lambda name, data: emitted.append((name, data))
+    )
+    getattr(subscriber, handler)(event)
+    [pushed] = emitted
+    return pushed
+
+
+def test_one_position_s_close_event_names_it_and_what_was_sent(monkeypatch):
+    """v0.26.0: the app showed two toasts for one Live Exit, the event's ("Position close order
+    placed successfully.") naming nothing. It now names the position, its order and what went, so
+    the page's answer and the event are one toast; Exit all's still names none."""
+    from events import PositionClosedEvent
+
+    answered = {
+        "status": "success",
+        "message": "Position close order placed successfully.",
+        "orderid": "251021000000009",
+    }
+    event = PositionClosedEvent(
+        mode="live",
+        symbol="NIFTY17NOV2625900CE",
+        exchange="NFO",
+        product="NRML",
+        orderid="251021000000009",
+        message=answered["message"],
+        response_data={**answered, "sent": {"action": "SELL", "quantity": 65, "closes": True}},
+    )
+    assert _pushed(monkeypatch, "on_position_closed", event) == (
+        "close_position_event",
+        {
+            "status": "success",
+            "message": "Position close order placed successfully.",
+            "mode": "live",
+            "symbol": "NIFTY17NOV2625900CE",
+            "exchange": "NFO",
+            "product": "NRML",
+            "orderid": "251021000000009",
+            "sent": {"action": "SELL", "quantity": 65},
+        },
+    )
+    event.response_data = answered  # what it sent is not known: not said
+    assert "sent" not in _pushed(monkeypatch, "on_position_closed", event)[1]
+    everything = PositionClosedEvent(mode="live", message="All Open Positions Squared Off")
+    assert _pushed(monkeypatch, "on_position_closed", everything)[1] == {
+        "status": "success",
+        "message": "All Open Positions Squared Off",
+        "mode": "live",
+    }
+
+
+def test_a_placed_order_s_event_carries_what_a_trader_is_told_of_it(monkeypatch):
+    """v0.26.0: the app read "SELL Order Placed for Symbol: SBIN, Order ID: ...": the event had
+    no quantity and no price. A smart order's request carries the alert's quantity, so it says
+    what was sent, or that it is a smart order and nothing of the size."""
+    from events import OrderPlacedEvent
+
+    plain = {
+        "symbol": "SBIN",
+        "action": "SELL",
+        "orderid": "42",
+        "exchange": "NSE",
+        "price_type": "SL",
+        "product_type": "CNC",
+        "mode": "live",
+    }
+    order = {
+        "mode": "live",
+        "symbol": "SBIN",
+        "exchange": "NSE",
+        "action": "SELL",
+        "quantity": 10,
+        "pricetype": "SL",
+        "product": "CNC",
+        "orderid": "42",
+        "request_data": {"price": 99.5, "trigger_price": 100, "quantity": 10, "strategy": "x"},
+    }
+    placed = OrderPlacedEvent(api_type="placeorder", **order)
+    assert _pushed(monkeypatch, "on_order_placed", placed) == (
+        "order_event",
+        {**plain, "quantity": 10, "price": 99.5, "trigger_price": 100},
+    )
+    smart = OrderPlacedEvent(api_type="placesmartorder", **order)
+    smart.request_data = {}
+    assert _pushed(monkeypatch, "on_order_placed", smart)[1] == {**plain, "smart": True}
+    smart.response_data = {"sent": {"action": "BUY", "quantity": 25, "closes": True}}
+    assert _pushed(monkeypatch, "on_order_placed", smart)[1] == {
+        **plain,
+        "smart": True,
+        "sent": {"action": "BUY", "quantity": 25, "closes": True},
+    }
+
+
 # -- Cancel all says what happened to each cancel ----------------------------------------------
 
 
@@ -1136,7 +1233,9 @@ def test_cancel_all_whose_order_book_could_not_be_read_says_nothing_was_cancelle
         lambda channel: settings.ChannelSettings(enabled=True, categories=frozenset()),
     )
     monkeypatch.setattr(
-        alert_module.telegram_alert_service, "send_order_alert", lambda *args: told.append(args)
+        alert_module.telegram_alert_service,
+        "send_order_alert",
+        lambda *args, username=None: told.append(args),
     )
     code, body = _cancel_all(client, monkeypatch, [CANCELLED], book_status="error")
     assert code == 424

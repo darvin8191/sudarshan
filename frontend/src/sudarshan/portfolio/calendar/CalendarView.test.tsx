@@ -15,6 +15,7 @@ vi.mock('../api', async (importOriginal) => ({
   getCalendar: () => api.call('calendar'),
   listCorporateActions: () => api.call('ca_list'),
   decideCorporateAction: (args: object) => api.call('ca_decide', args),
+  joinShare: (args: object) => api.call('ca_join', args),
 }))
 
 import { createQueryClient } from '@/app/providers'
@@ -24,6 +25,7 @@ import type {
   CaDecided,
   CaEvent,
   CaExpected,
+  CaJoin,
   CaList,
   CalendarReport,
   CalendarRow,
@@ -146,6 +148,7 @@ const LIST: CaList = {
   reads: [],
   read_status: { state: 'ok', night: 20261113, words: null },
   lot_check: NO_CHECK,
+  joins: [],
 }
 
 function serve(over: Record<string, unknown> = {}) {
@@ -690,6 +693,113 @@ describe('what was confirmed', () => {
 
 // GA8.2: the shares on the owner's watchlists beside his holdings, marked, with a choice of
 // Holdings, Watchlists or All, and when the lists were read.
+describe('a share whose ISIN changed in a split', () => {
+  const pair = (more: Partial<CaJoin> = {}): CaJoin => ({
+    event_id: 31,
+    old_isin: 'INE000C01012',
+    new_isin: 'INE000C01020',
+    name: 'Gamma Tools',
+    ex_day: 20261006,
+    state: 'offered',
+    version: null,
+    ratio_num: 5,
+    ratio_den: 1,
+    old_qty_u: 100_000_000,
+    new_qty_u: 500_000_000,
+    words:
+      'Gamma Tools has a new ISIN since its split of 6 Oct 2026. The 100 you held under the old one became 500 under the new one.',
+    ...more,
+  })
+  const answer = (more: Partial<CaJoin>) =>
+    pair({ ratio_num: null, ratio_den: null, old_qty_u: null, new_qty_u: null, ...more })
+  const joins = (rows: CaJoin[]) => ({ ca_list: { ...LIST, joins: rows }, ca_join: { id: 1 } })
+
+  it('waits under To confirm with both ISINs, and joins the two in one tap', async () => {
+    const user = userEvent.setup()
+    serve(joins([pair()]))
+    show()
+    const card = within(await screen.findByRole('article', { name: 'New ISIN of Gamma Tools' }))
+    expect(within(screen.getByRole('region', { name: 'To confirm' })).getByRole('article')).toBe(
+      screen.getByRole('article', { name: 'New ISIN of Gamma Tools' })
+    )
+    expect(card.getByText(pair().words)).toBeInTheDocument()
+    expect(card.getByText('Split, ex-date 6 Oct 2026')).toBeInTheDocument()
+    expect(card.getByText('INE000C01012')).toBeInTheDocument()
+    expect(card.getByText('INE000C01020')).toBeInTheDocument()
+    for (const button of card.getAllByRole('button')) expect(button.className).toContain('min-h-12')
+    await user.dblClick(card.getByRole('button', { name: 'Yes, join them' }))
+    await waitFor(() => expect(calls('ca_list').length).toBeGreaterThan(1)) // read again
+    expect(calls('ca_join')[0]).toEqual({
+      id: 31,
+      old_isin: 'INE000C01012',
+      new_isin: 'INE000C01020',
+      state: 'joined',
+      request_id: expect.any(String),
+    })
+    expect(new Set(calls('ca_join').map((c) => c.request_id)).size).toBe(1)
+  })
+
+  it('keeps them apart when he says so, and shows the service’s sentence on a refusal', async () => {
+    const user = userEvent.setup()
+    serve({
+      ...joins([pair()]),
+      ca_join: new PortfolioError({
+        code: 'refused',
+        message: 'Reload the page to see what it finds now.',
+        entryId: null,
+      }),
+    })
+    show()
+    await user.click(await screen.findByRole('button', { name: 'No, keep them apart' }))
+    expect(await screen.findByText('Reload the page to see what it finds now.')).toBeInTheDocument()
+    expect(calls('ca_join')[0].state).toBe('left')
+    expect(calls('ca_list')).toHaveLength(1)
+  })
+
+  it('lists his answer under Confirmed and changes it from its version', async () => {
+    const user = userEvent.setup()
+    serve(joins([answer({ state: 'joined', version: 2, words: 'Joined: one share.' })]))
+    show()
+    const list = within(await screen.findByRole('region', { name: 'Confirmed' }))
+    expect(screen.queryByRole('region', { name: 'To confirm' })).toBeNull()
+    expect(list.getByText('Joined: one share.')).toBeInTheDocument()
+    expect(list.getByText(/what you said of a share with a new ISIN/)).toBeInTheDocument()
+    await user.click(list.getByRole('button', { name: 'Change what I said' }))
+    await user.click(list.getByRole('button', { name: 'Keep the two apart' }))
+    await waitFor(() => expect(calls('ca_join')).toHaveLength(1))
+    expect(calls('ca_join')[0]).toEqual({
+      id: 31,
+      old_isin: 'INE000C01012',
+      new_isin: 'INE000C01020',
+      state: 'left',
+      version: 2,
+    })
+  })
+
+  it('offers joining again two he kept apart, and leaves it as it is when he goes back', async () => {
+    const user = userEvent.setup()
+    serve(joins([answer({ state: 'left', version: 4, words: 'You said these are two.' })]))
+    show()
+    const list = within(await screen.findByRole('region', { name: 'Confirmed' }))
+    await user.click(list.getByRole('button', { name: 'Change what I said' }))
+    await user.click(list.getByRole('button', { name: 'Keep it as it is' }))
+    expect(list.queryByRole('button', { name: 'Join the two' })).toBeNull()
+    await user.click(list.getByRole('button', { name: 'Change what I said' }))
+    await user.click(list.getByRole('button', { name: 'Join the two' }))
+    await waitFor(() => expect(calls('ca_join')).toHaveLength(1))
+    expect(calls('ca_join')[0]).toMatchObject({ state: 'joined', version: 4 })
+  })
+
+  it('shows nothing of it for an answer from before this release', async () => {
+    const { joins: _, ...before } = LIST
+    serve({ ca_list: before })
+    show()
+    expect(await screen.findByText('Coming up')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'To confirm' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Confirmed' })).toBeNull()
+  })
+})
+
 describe('the watchlists', () => {
   const WATCHED = row({
     event_id: 4,

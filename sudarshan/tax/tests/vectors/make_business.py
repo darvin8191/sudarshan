@@ -90,6 +90,12 @@ PAIRS = [
     case("B6-option-settled", "a call bought at 30 and settled at 12.50 on expiry: 65 x 12.50 = "
          "812.50 against 1,950: -1,137.50, not flagged", [t(20260811, "BUY", 65, 30)],
          [r("options", 20260811, EXP, 65, 195_000, 81_250)], settlements=[(CALL, 125_000)]),
+    case("B6-settlement-awaited", "the same call while the owner has not confirmed its "
+         "settlement (None is given for it): not known, so listed and left out, never taken as "
+         "worthless; the 65 sold before stay booked at 65 x 10 = +650",
+         [t(20260810, "BUY", 130, 30), t(20260811, "SELL", 65, 40)],
+         [r("options", 20260810, 20260811, 65, 195_000, 260_000)], unknown=1,
+         settlements=[(CALL, None)]),
     case("B7-short-expires", "a put sold at 40 and never bought back: taken as worthless, the "
          "whole premium 2,600 is profit, flagged", [t(20260811, "SELL", 65, 40, PUT)],
          [r("options", 20260811, EXP, 65, 0, 260_000, "assumed_zero")]),

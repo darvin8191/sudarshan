@@ -216,6 +216,9 @@ function wideChain() {
     underlying_ltp: SPOT,
     underlying_prev_close: 25_803.9,
     expiry_date: '17-NOV-26',
+    // With the expiry's instant the page works out each leg's greeks from its price, on every tick.
+    expiry_ts: ist('2026-11-17', '15:40') / 1000,
+    server_ts: Date.parse('2026-11-16T10:42:05+05:30') / 1000,
     atm_strike: atm,
     chain: STRIKES.filter((strike) => Math.abs(strike - atm) <= 25 * 50).map((strike) => ({
       strike,
@@ -965,6 +968,18 @@ test.describe('the options screen at 360 x 800', () => {
     expect(cost.ticked, 'the rows followed the tape').toBeGreaterThan(10)
   })
 
+  // M11.1 (v0.26.0): the wide table on a phone drew every strike again for each tick of one leg.
+  test('the cost run on the wide table: 51 strikes, their greeks worked out as they tick', async ({ page, browser }, info) => {
+    test.skip(!!process.env.CI && !process.env.SD_COST_RUN, QUIET_MACHINE)
+    test.slow()
+    const { ticks, seen } = await serve(page, { ...OPEN, wide: true }, '/optionchain?exchange=NFO&underlying=NIFTY&wide=1', 'Option Chain')
+    test.skip(await isDevServer(page), 'the cost run measures a production build: vite build, then vite preview')
+    await expect(page.locator('tr[data-strike]')).toHaveCount(51)
+    await expect.poll(() => seen.subscribed.size).toBeGreaterThan(100)
+    const cost = await costRun(page, browser, info, ticks, () => page.locator('[data-tick]').count())
+    expect(cost.ticked, 'the rows followed the tape').toBeGreaterThan(50)
+  })
+
   test('the cost run on the Straddle tab: the same tape with the computed chart drawing', async ({ page, browser }, info) => {
     test.skip(!!process.env.CI && !process.env.SD_COST_RUN, QUIET_MACHINE)
     test.slow()
@@ -1031,9 +1046,20 @@ for (const viewport of [
       await expect(page.locator('[data-feed="live"]').first()).toBeVisible()
       await expect(page.locator('[data-board-row]')).toHaveCount(BOARD.length)
       // Monday measures from Friday's close: the session is named, never called yesterday.
-      await expect(page.locator('[data-buildup-record="ok"]')).toHaveText(
-        "OI change is since the last session's record (Fri 13 Nov, 15:50). Upstox sends OI in steps, not with every trade."
-      )
+      await expect(page.locator('[data-buildup-record="ok"]')).toHaveText('OI change since Fri 13 Nov, 15:50')
+      // v0.26.0: the rest is behind the info button, so the list starts high on the screen.
+      const meaning = page.getByRole('button', { name: 'What the states mean' })
+      if (viewport.width < viewport.height) {
+        const first = (await page.locator('[data-board-row]').first().boundingBox()) as DOMRect
+        // 274 px as drawn on 23 Dec 2026; three lines of words and a row of help made it about 410.
+        expect(first.y, 'the first row starts high on the screen').toBeLessThan(290)
+      }
+      await meaning.tap()
+      const help = page.getByRole('list', { name: 'What the states mean' })
+      await expect(help).toContainText('Upstox sends OI in steps, not with every trade.')
+      await expect(help).toContainText('never while a finger is on it')
+      await meaning.tap()
+      await expect(help).toHaveCount(0)
       for (const state of ['long_buildup', 'short_buildup', 'short_covering', 'long_unwinding']) {
         const tag = page.locator(`[data-board-row] [data-buildup="${state}"]`).first()
         await expect(tag).toBeVisible()
@@ -1235,7 +1261,7 @@ for (const { viewport, larger } of [
       const ticket = page.getByRole('dialog').filter({ hasText: 'NIFTY17NOV2625900CE' })
       await settled(page, ticket)
       await expect(ticket.getByText('Total qty: 65', { exact: true })).toBeVisible()
-      await expect(ticket.getByTestId('ticket-summary')).toHaveText(/^BUY 65 \(1 lot\) NIFTY17NOV2625900CE · /)
+      await expect(ticket.getByTestId('ticket-summary')).toHaveText(/^BUY 65 \(1 lot\) NIFTY 25,900 CE · 17 Nov · /)
       for (const unit of ['Lots', 'Shares']) {
         const box = (await ticket.getByRole('button', { name: unit, exact: true }).boundingBox()) as DOMRect
         expect(box.width, `${unit} is a 48 dp target`).toBeGreaterThanOrEqual(47.5)
@@ -1860,7 +1886,7 @@ test.describe("a held leg's ticket opens in its product (v0.24.0 phone review H1
       await fingerTap(page, action)
       let ticket = page.getByRole('dialog').filter({ hasText: 'NIFTY17NOV2625950CE' })
       await settled(page, ticket)
-      await expect(ticket.getByTestId('ticket-summary')).toHaveText(/^BUY 65 \(1 lot\) NIFTY17NOV2625950CE · MARKET · MIS$/)
+      await expect(ticket.getByTestId('ticket-summary')).toHaveText(/^BUY 65 \(1 lot\) NIFTY 25,950 CE · 17 Nov · MARKET · MIS$/)
       let place = ticket.getByRole('button', { name: 'Place BUY Order' })
       await bringUp(place)
       await fingerTap(page, place)
@@ -1891,7 +1917,7 @@ test.describe("a held leg's ticket opens in its product (v0.24.0 phone review H1
       await fingerTap(page, action)
       ticket = page.getByRole('dialog').filter({ hasText: 'NIFTY17NOV2625900CE' })
       await settled(page, ticket)
-      await expect(ticket.getByTestId('ticket-summary')).toHaveText(/^SELL 65 \(1 lot\) NIFTY17NOV2625900CE · MARKET · NRML$/)
+      await expect(ticket.getByTestId('ticket-summary')).toHaveText(/^SELL 65 \(1 lot\) NIFTY 25,900 CE · 17 Nov · MARKET · NRML$/)
       await page.screenshot({ path: info.outputPath(`held-ticket-${size.width}${size.larger ? 'L' : ''}.png`) })
       expect(await ticketCuts(ticket), 'parts of the ticket that are cut').toEqual([])
       place = ticket.getByRole('button', { name: 'Place SELL Order' })
@@ -1968,7 +1994,7 @@ test.describe("a held leg's ticket opens in its product (v0.24.0 phone review H1
       await fingerTap(page, sell)
       let ticket = page.getByRole('dialog').filter({ hasText: 'NIFTY17NOV2625900CE' })
       await settled(page, ticket)
-      await expect(ticket.getByTestId('ticket-summary')).toHaveText(/^SELL 65 \(1 lot\) NIFTY17NOV2625900CE · MARKET · NRML$/)
+      await expect(ticket.getByTestId('ticket-summary')).toHaveText(/^SELL 65 \(1 lot\) NIFTY 25,900 CE · 17 Nov · MARKET · NRML$/)
       // Starting on the held product is not a pick: nothing is remembered for the segment.
       expect(await page.evaluate(() => localStorage.getItem('sudarshan-ticket-product'))).toBeNull()
       await page.goBack()
@@ -1984,7 +2010,7 @@ test.describe("a held leg's ticket opens in its product (v0.24.0 phone review H1
       await fingerTap(page, buy)
       ticket = page.getByRole('dialog').filter({ hasText: 'NIFTY17NOV2625950CE' })
       await settled(page, ticket)
-      await expect(ticket.getByTestId('ticket-summary')).toHaveText(/^BUY 65 \(1 lot\) NIFTY17NOV2625950CE · MARKET · MIS$/)
+      await expect(ticket.getByTestId('ticket-summary')).toHaveText(/^BUY 65 \(1 lot\) NIFTY 25,950 CE · 17 Nov · MARKET · MIS$/)
     })
 })
 
@@ -2220,7 +2246,7 @@ for (const size of [
       // Upstream's hover-only buttons are not on the page at all.
       await expect(page.getByRole('button', { name: /^(Buy|Sell) NIFTY/ })).toHaveCount(0)
       const fresh = await fromStrike(page, 25_950, 'Buy NIFTY17NOV2625950CE')
-      expect(fresh.summary).toMatch(/^BUY 65 \(1 lot\) NIFTY17NOV2625950CE · MARKET · MIS$/)
+      expect(fresh.summary).toMatch(/^BUY 65 \(1 lot\) NIFTY 25,950 CE · 17 Nov · MARKET · MIS$/)
       expect(fresh.note).toBeNull()
       expect(await ticketCuts(fresh.dialog), 'parts of the ticket that are cut').toEqual([])
       await page.screenshot({ path: info.outputPath(`wide-sheet-fresh-${size.width}.png`) })
@@ -2228,7 +2254,7 @@ for (const size of [
       await page.keyboard.press('Escape')
       await expect(page.getByRole('dialog')).toHaveCount(0)
       const held = await fromStrike(page, 25_900, 'Sell NIFTY17NOV2625900CE')
-      expect(held.summary).toMatch(/^SELL 65 \(1 lot\) NIFTY17NOV2625900CE · MARKET · NRML$/)
+      expect(held.summary).toMatch(/^SELL 65 \(1 lot\) NIFTY 25,900 CE · 17 Nov · MARKET · NRML$/)
       expect(held.note).toBe('You hold +65 (NRML): its ticket opens in NRML.')
       expect(await ticketCuts(held.dialog), 'parts of the ticket that are cut').toEqual([])
       await page.screenshot({ path: info.outputPath(`wide-sheet-held-${size.width}.png`) })
@@ -2254,14 +2280,14 @@ test.describe('the wide table on a laptop, 1366 x 900, with a mouse (phone revie
     let ticket = page.getByRole('dialog')
     await expect(ticket).toBeVisible()
     await expect(page.getByRole('dialog', { name: /^Strike / })).toHaveCount(0)
-    await expect(ticket.getByTestId('ticket-summary')).toHaveText(/^BUY 65 \(1 lot\) NIFTY17NOV2625950CE · MARKET · MIS$/)
+    await expect(ticket.getByTestId('ticket-summary')).toHaveText(/^BUY 65 \(1 lot\) NIFTY 25,950 CE · 17 Nov · MARKET · MIS$/)
     await page.waitForTimeout(600)
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await page.locator('tr[data-strike="25900"]').hover()
     await page.getByRole('button', { name: 'Sell NIFTY17NOV2625900CE' }).click()
     ticket = page.getByRole('dialog')
-    await expect(ticket.getByTestId('ticket-summary')).toHaveText(/^SELL 65 \(1 lot\) NIFTY17NOV2625900CE · MARKET · NRML$/)
+    await expect(ticket.getByTestId('ticket-summary')).toHaveText(/^SELL 65 \(1 lot\) NIFTY 25,900 CE · 17 Nov · MARKET · NRML$/)
     await expect(ticket.getByTestId('ticket-held-note')).toHaveText('You hold +65 (NRML): its ticket opens in NRML.')
     await page.screenshot({ path: info.outputPath('wide-laptop-held.png') })
     await page.waitForTimeout(600)

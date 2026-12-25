@@ -34,6 +34,12 @@ CODES = {
     T.OTHER_DAY,
     T.NO_FEED,
     T.NO_EVENTS,
+    T.SHORT_SPAN,
+    T.NOT_FROM_OPEN,
+    T.NEAR_STRIKES,
+    T.BREADTH_SHORT,
+    T.ROLLOVER,
+    T.EXPIRY_DAY,
 }
 FLOORS = {
     "reasons": 49,

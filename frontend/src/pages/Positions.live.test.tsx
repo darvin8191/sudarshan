@@ -137,7 +137,7 @@ describe('Positions, live', () => {
     expect(cells[5].querySelector('[data-stale="true"]')).not.toBeNull()
     // Greyed, but the triangle and the figure stay.
     expect(cells[5].querySelector('[data-tick="down"]')).not.toBeNull()
-    expect(cells[6]).toHaveClass('text-muted-foreground')
+    expect(cells[6].querySelector('[data-stale="true"]')).toHaveClass('text-muted-foreground')
     expect(cells[6]).toHaveTextContent('₹1,885.00')
   })
 

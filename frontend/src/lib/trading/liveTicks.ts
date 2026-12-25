@@ -25,6 +25,11 @@ export interface FrameExtras {
   /** The previous session's close. */
   prevClose?: number
   /**
+   * SUDARSHAN (v0.26.0): the trade time of the frame that carried that previous close, which says
+   * whose previous close it is; kept with it, so a later frame without one never lends it its time.
+   */
+  prevCloseTime?: number
+  /**
    * The exchange's time of the last trade, in UTC seconds: `last_trade_time`,
    * or the short `ltt` a price-only frame carries instead.
    */
@@ -107,9 +112,12 @@ export function readFrameExtras(
   const oi = count(data.oi)
   if (oi !== undefined) extras.oi = oi
   const prevClose = positive(data.prev_close)
-  if (prevClose !== undefined) extras.prevClose = prevClose
   const tradeTime = seconds(data.last_trade_time ?? data.ltt)
   if (tradeTime !== undefined) extras.tradeTime = tradeTime
+  if (prevClose !== undefined) {
+    extras.prevClose = prevClose
+    extras.prevCloseTime = tradeTime
+  }
   return { symbol, exchange, extras }
 }
 

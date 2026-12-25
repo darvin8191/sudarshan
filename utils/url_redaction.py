@@ -13,7 +13,7 @@ _URL_CREDENTIAL = re.compile(
     # SUDARSHAN M12.2: the Automation alert link, /sudarshan/tv/<token>, is one more. Any run of
     # slashes before the secret (/sudarshan/tv//<token>, which the router answers with a
     # redirect that the traffic log keeps) is part of the prefix, so that form is masked too.
-    r"(?P<prefix>/(?:(?:strategy|flow|chartink)/webhook|sudarshan/tv)/+)[^/\s?#'\"<>]+",
+    r"(?P<prefix>/(?:(?:strategy|flow|chartink|agent)/webhook|sudarshan/tv)/+)[^/\s?#'\"<>]+",
     flags=re.IGNORECASE,
 )
 

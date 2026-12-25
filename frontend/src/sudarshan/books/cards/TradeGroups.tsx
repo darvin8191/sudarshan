@@ -4,9 +4,8 @@ import { Link } from 'react-router'
 import { cn } from '@/lib/utils'
 import { chartPath } from '@/sudarshan/chart/prefs'
 import { formatRupees } from '@/sudarshan/dashboard/format'
-import { describe } from '@/sudarshan/watchlist/rows'
 import type { Trade } from '@/types/trading'
-import { clockOf, figure, momentOf, units } from './format'
+import { clockOf, describe, figure, momentOf, units } from './format'
 import { CARD, price, SideChip } from './parts'
 
 /**

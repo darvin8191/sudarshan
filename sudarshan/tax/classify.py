@@ -10,6 +10,14 @@ bonds, government securities, debentures and preference shares, none of which ta
 share's rates, its yearly exemption or the 31 January 2018 rule as a matter of course. So each of
 those, and anything whose ISIN is missing or unknown, is not computed, whatever class its ledger
 gives it (a listed asset's class is "equity" until the owner changes it, so the class cannot say).
+
+**The one exception is the owner's own tag** (v0.26.0). An equity ETF's unit is a unit of an equity
+oriented fund, sold on the exchange with STT, and takes a listed share's rules; nothing in its
+ISIN tells it from a gold, liquid or bond ETF. So a trade whose class is ``EQUITY_ETF`` (the
+owner tagged that ISIN "Equity ETF (taxed like shares)") and whose ISIN is a fund's unit is
+computed as a share, and the pack says how many were, for the CA to confirm. The tag does
+nothing on anything that is no fund's unit. ``etf_kind`` reads a name for the ETFs that must
+never be offered that tag: gold, silver, liquid, bond and overseas ones.
 """
 
 from __future__ import annotations
@@ -37,6 +45,9 @@ CASH_PRODUCTS = ("CNC", "MIS")
 #: share, a debenture, a REIT's or an InvIT's unit).
 EQUITY_ISSUERS = ("INE", "IN9")
 EQUITY_SECURITY = "01"
+FUND_ISSUER = "INF"
+#: The class of a trade in an ETF the owner tagged "Equity ETF (taxed like shares)".
+EQUITY_ETF = "equity_etf"
 
 
 def is_equity_share(instrument: object) -> bool:
@@ -52,16 +63,31 @@ def is_equity_share(instrument: object) -> bool:
     )
 
 
+def is_etf_unit(instrument: object) -> bool:
+    """Whether an ISIN is a fund's unit (INF). Traded in the cash segment, that is an ETF."""
+    return looks_like_isin(instrument) and str(instrument).startswith(FUND_ISSUER)
+
+
+def is_tagged_etf(trade: Trade) -> bool:
+    """Whether a trade is computed as a share by the owner's tag alone: an ETF's unit in the
+    cash segment that he tagged as an equity ETF. The tag on anything else says nothing."""
+    return (
+        trade.segment == "EQ" and trade.asset_class == EQUITY_ETF and is_etf_unit(trade.instrument)
+    )
+
+
 def head_of(trade: Trade) -> str:
-    """The head of one trade by itself. An EQ trade of a company's equity share is delivery here;
-    how much of a day's buying and selling is intraday is ``intraday_qty``'s to say, because it
-    needs the whole day. An EQ trade of anything else is not computed."""
+    """The head of one trade by itself. An EQ trade of a company's equity share, or of an ETF the
+    owner tagged as an equity one, is delivery here; how much of a day's buying and selling is
+    intraday is ``intraday_qty``'s to say, because it needs the whole day. An EQ trade of anything
+    else is not computed."""
     if trade.asset_class in NOT_COMPUTED_CLASSES:
         return NOT_COMPUTED
     if trade.segment in DERIVATIVE_SEGMENTS:
         return DERIVATIVE
     if trade.segment == "EQ":
-        return DELIVERY if is_equity_share(trade.instrument) else NOT_COMPUTED
+        share = is_equity_share(trade.instrument) or is_tagged_etf(trade)
+        return DELIVERY if share else NOT_COMPUTED
     if trade.segment == "MF" and trade.asset_class == "equity":
         return EQUITY_MF
     return NOT_COMPUTED
@@ -85,14 +111,48 @@ def why_not(trade: Trade) -> str | None:
     """Which of the two reasons the owner can act on or should know applies to a trade that is
     not computed: a share entered by hand in a tab whose asset has no ISIN (its key is its name,
     so the rule above cannot call it a share), or an ETF's unit (a fund's ISIN, INF, traded in
-    the cash segment; an equity ETF's too). None for anything else, and for a computed trade."""
+    the cash segment) he has not tagged as an equity one. None for anything else, and for a
+    computed trade."""
     if head_of(trade) != NOT_COMPUTED or trade.segment != "EQ":
         return None
     instrument = trade.instrument
     if looks_like_isin(instrument):
-        return ETF_UNIT if str(instrument).startswith("INF") else None
+        return ETF_UNIT if is_etf_unit(instrument) else None
     if trade.source == "ledger" and trade.asset_class == "equity" and isinstance(instrument, str):
         return NO_ISIN
+    return None
+
+
+#: The ETFs that are not equity-oriented, or not of Indian companies, by the words their names and
+#: symbols are written with (a "gold and silver" fund is told as gold, the first that matches). A
+#: share's rates never apply to one, so none is offered the tag, and one asked for is refused.
+#: Symbols run words together (GOLDBEES, LIQUIDCASE, EBBETF0430, MON100), so a long word is looked
+#: for anywhere; a short one must stand on its own ("BANKING SECTOR" is no G-Sec).
+ETF_KINDS = {
+    "gold": re.compile(r"GOLD(?!MAN)"),
+    "silver": re.compile(r"SILV|SLVR"),
+    "liquid": re.compile(
+        r"LIQUID|LIQID|LIQETF|\bLIQ|OVERNIGHT|MONEY ?MARKET|\b1D RATE|CASHIETF|\bTREPS?\b"
+    ),
+    "bond": re.compile(
+        r"BOND|BBETF|GILT|SDL|GSEC(?!TOR)|\bG[- ]SEC\b|NETFGSC|TBILL(?!ION)|\bT[- ]BILLS?\b"
+        r"|TREASURY|\bDEBT\b"
+    ),
+    "overseas": re.compile(
+        r"NASDAQ|MON100|MONQ50|\bN100\b|NYSE|FANG|S&P ?500|\bSP ?500|SPTOP50|HANG ?SENG|HNGSNG"
+        r"|HKTECH|DOW JONES|NIKKEI|TOPIX|JAPAN|CHINA|TAIWAN|KOREA|EUROPE"
+    ),
+}
+
+
+def etf_kind(names) -> str | None:
+    """Which kind of non-equity ETF any of an ETF's names says it is (``ETF_KINDS``), or None when
+    none of them does. None is no proof of an equity ETF: it only means the owner may be asked,
+    and the tag stays his own word."""
+    texts = [" ".join(str(name).upper().split()) for name in names if name]
+    for kind, words in ETF_KINDS.items():
+        if any(words.search(text) for text in texts):
+            return kind
     return None
 
 

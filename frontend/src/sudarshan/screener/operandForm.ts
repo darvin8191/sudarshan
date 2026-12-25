@@ -1,10 +1,11 @@
 /**
  * What the operand sheet offers and builds (design 5.2), as plain functions a test calls: the
- * tabs (Price, Indicators, Volume, OI & options, Events, Number), the items of each, an operand
+ * tabs (Price, Indicators, Volume, OI & options, Events, Market, Number), the items of each, an operand
  * started from an item with the screen's own timeframe, and the range of each parameter in words.
  * Events (M9.13, GA8.3): days to a share's next ex-date and to a contract's expiry.
  */
 import {
+  BREADTH,
   BUILDUP_STATES,
   EVENTS,
   FIELD_BY_ID,
@@ -12,14 +13,15 @@ import {
   INDICATOR_BY_ID,
   INDICATORS,
   type IndicatorInfo,
+  OI_NOW,
   OPTION_BY_ID,
   OPTIONS,
   type ParamInfo,
   TIMEFRAMES,
 } from './catalog'
-import type { Offset, Operand, TimeFrame } from './types'
+import type { BreadthFigure, Offset, OiFigure, OiNowFigure, Operand, TimeFrame } from './types'
 
-export type OperandTab = 'price' | 'indicators' | 'volume' | 'oi' | 'events' | 'number'
+export type OperandTab = 'price' | 'indicators' | 'volume' | 'oi' | 'events' | 'market' | 'number'
 
 export const OPERAND_TABS: Array<{ id: OperandTab; label: string }> = [
   { id: 'price', label: 'Price' },
@@ -27,15 +29,17 @@ export const OPERAND_TABS: Array<{ id: OperandTab; label: string }> = [
   { id: 'volume', label: 'Volume' },
   { id: 'oi', label: 'OI & options' },
   { id: 'events', label: 'Events' },
+  { id: 'market', label: 'Market' },
   { id: 'number', label: 'Number' },
 ]
 
 export type Pick =
   | { kind: 'field'; id: string }
   | { kind: 'ind'; id: string }
-  | { kind: 'oi'; what: 'buildup' | 'oi_change_pct' }
+  | { kind: 'oi'; what: OiFigure | OiNowFigure }
   | { kind: 'opt'; id: string }
   | { kind: 'event'; id: 'ex_days' | 'expiry_days' }
+  | { kind: 'breadth'; id: BreadthFigure }
   | { kind: 'num' }
   | { kind: 'math' }
 
@@ -85,6 +89,20 @@ export const ITEMS: Item[] = [
     tab: 'oi',
     pick: { kind: 'oi', what: 'oi_change_pct' },
   },
+  {
+    key: 'oi:oi_change',
+    label: 'OI change (quantity)',
+    tab: 'oi',
+    pick: { kind: 'oi', what: 'oi_change' },
+  },
+  ...OI_NOW.map(
+    (o): Item => ({
+      key: `oi:${o.id}`,
+      label: o.label,
+      tab: 'oi',
+      pick: { kind: 'oi', what: o.id },
+    })
+  ),
   ...OPTIONS.map(
     (o): Item => ({
       key: `opt:${o.id}`,
@@ -99,6 +117,14 @@ export const ITEMS: Item[] = [
       label: e.label,
       tab: 'events',
       pick: { kind: 'event', id: e.id },
+    })
+  ),
+  ...BREADTH.map(
+    (b): Item => ({
+      key: `breadth:${b.id}`,
+      label: b.label,
+      tab: 'market',
+      pick: { kind: 'breadth', id: b.id },
     })
   ),
   { key: 'num', label: 'A number', tab: 'number', pick: { kind: 'num' } },
@@ -116,11 +142,7 @@ export function searchItems(text: string): Item[] {
 /** The tab an item is on: where the sheet opens for an operand already chosen. */
 export function tabOfPick(pick: Pick): OperandTab {
   const key =
-    pick.kind === 'field' || pick.kind === 'ind' || pick.kind === 'opt' || pick.kind === 'event'
-      ? `${pick.kind}:${pick.id}`
-      : pick.kind === 'oi'
-        ? `oi:${pick.what}`
-        : pick.kind
+    'id' in pick ? `${pick.kind}:${pick.id}` : pick.kind === 'oi' ? `oi:${pick.what}` : pick.kind
   return ITEMS.find((item) => item.key === key)?.tab ?? 'price'
 }
 
@@ -132,6 +154,7 @@ export function pickOf(operand: Operand): Pick {
   if ('oi' in operand) return { kind: 'oi', what: operand.oi }
   if ('opt' in operand) return { kind: 'opt', id: operand.opt }
   if ('event' in operand) return { kind: 'event', id: operand.event }
+  if ('breadth' in operand) return { kind: 'breadth', id: operand.breadth }
   return { kind: 'math' }
 }
 
@@ -152,6 +175,10 @@ export function defaultsOf(info: IndicatorInfo): Record<string, number | string>
   return Object.fromEntries(info.params.map((param) => [param.name, param.default]))
 }
 
+/** Whether an open interest reading is measured from an earlier moment (not one figure). */
+const measured = (what: OiFigure | OiNowFigure): what is OiFigure =>
+  !OI_NOW.some((each) => each.id === what)
+
 /** An operand started from an item, on the timeframe the screen's own candles are. */
 export function starting(pick: Pick, tf: TimeFrame): Operand {
   switch (pick.kind) {
@@ -166,17 +193,23 @@ export function starting(pick: Pick, tf: TimeFrame): Operand {
       return { ind: pick.id, p: info ? defaultsOf(info) : {}, tf: chosen }
     }
     case 'oi':
-      return { oi: pick.what, window: { kind: 'day' } }
+      return measured(pick.what)
+        ? { oi: pick.what, window: { kind: 'day' } }
+        : { oi: pick.what as OiNowFigure }
     case 'opt': {
       const info = OPTION_BY_ID.get(pick.id)
       return {
         opt: pick.id,
         ...(info?.underlying ? { underlying: 'NIFTY' } : {}),
         ...(info?.timed ? { tf } : {}),
+        ...(info?.side ? { side: 'CE' as const } : {}),
+        ...(info?.near ? { strikes: 0, window: { kind: 'open' as const } } : {}),
       }
     }
     case 'event':
       return pick.id === 'ex_days' ? { event: 'ex_days', kind: 'any' } : { event: 'expiry_days' }
+    case 'breadth':
+      return { breadth: pick.id }
     default:
       return { num: '0' }
   }

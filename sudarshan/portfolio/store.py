@@ -75,7 +75,8 @@ VERSIONED = frozenset(
     {
         "member", "account", "tab", "asset", "tab_layout", "saved_view", "tab_share",
         "member_privacy", "tax_opening_lot", "tax_fmv", "tax_carry", "tax_day_override",
-        "tax_trade_mark", "ca_decision", "dividend_line", "goal",
+        "tax_trade_mark", "tax_etf", "ca_decision", "dividend_line", "goal", "fo_contract",
+        "fo_entry", "isin_join",
     }
 )  # fmt: skip
 #: A taxpayer's own tax inputs, one table each (step 5); the 31 Jan 2018 prices are everyone's.
@@ -497,10 +498,28 @@ class Tx:
             ("import_batch", "tab_id"),
             ("tab_liability", "tab_id"),
             ("tab_share", "tab_id"),
+            ("fo_entry", "tab_id"),
         ):
             t = self._t(name)
             self.conn.execute(delete(t).where(t.c[column] == tab_id, self._mine(t)))
+        self.fo_sweep()
         self.remove("tab", tab_id)
+
+    # ---- futures and options in the tabs (step 7; fo.py) ----
+    def fo_sweep(self) -> int:
+        """Drop the contracts no entry names any more, their settlements with them: a contract
+        entered with a wrong lot size is entered again from nothing. How many went."""
+        t, entries = self._t("fo_contract"), self._t("fo_entry")
+        used = select(entries.c.contract_id).where(self._mine(entries))
+        return int(self.conn.execute(delete(t).where(self._mine(t), t.c.id.notin_(used))).rowcount)
+
+    def fo_known(self, contract_id: int, values: Mapping[str, Any]) -> None:
+        """What the day's closing record or the list of contracts says of a contract (its last
+        price, the key it is priced by). Not the owner's change, so its version stays."""
+        t = self._t("fo_contract")
+        self.conn.execute(
+            update(t).where(t.c.id == contract_id, self._mine(t)).values(**self._in(values))
+        )
 
     # ---- Upstox's reports (M7.6, M7.7, V3) ----
     def report_get(self, kind: str, fy: int, segment: str) -> dict[str, Any] | None:
@@ -686,6 +705,15 @@ class Tx:
             )
         t = self._t("benchmark_close")
         parts.append(tuple(self.conn.execute(select(func.count(), func.max(t.c.day))).one()))
+        return tuple(parts)
+
+    def upstox_stamp(self) -> tuple:
+        """Changes whenever a closing record of the Upstox account or its trade history does."""
+        parts: list[Any] = []
+        for table in ("upstox_eod", "report_cache"):
+            t = self._t(table)
+            query = select(func.count(), func.max(t.c.updated_at)).where(self._mine(t))
+            parts += tuple(self.conn.execute(query).one())
         return tuple(parts)
 
     def job_runs(self) -> list[dict[str, Any]]:

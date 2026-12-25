@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
+from guard_world import both
 
 from sudarshan.guard import band, flag, gate, readers, rules, words
 from sudarshan.guard.store import KillSwitchState
@@ -44,6 +45,8 @@ class Book:
         self.orders: dict[str, readers.Working] = {}
         self.statuses: dict[str, str] = {}  # order id -> status, as the order book shows it
         self.order_rows: list[dict] = []  # Upstox's raw order book, which corrects the rows
+        # Its trades for the day, the second witness (witness.py); None: they cannot be read.
+        self.trade_rows: list[dict] | None = None
         self.gtts: dict[str, readers.Gtt] = {}
         self.calls: list[str] = []
         self.fail: set[str] = set()
@@ -79,6 +82,12 @@ class Book:
     def live_order_rows(self, auth):
         self._read("order_rows")
         return list(self.order_rows)
+
+    def live_trade_rows(self, auth):
+        self._read("trade_rows")
+        if self.trade_rows is None:
+            raise readers.Unreadable("trade_rows")
+        return list(self.trade_rows)
 
     def live_order_statuses(self, auth):
         self._read("statuses")
@@ -932,7 +941,7 @@ def test_a_change_or_a_gtt_that_reverses_is_refused_whole(the_gate, book):
 def test_a_reversal_with_nothing_refusing_is_judged_whole_by_the_limits(the_gate, book):
     """Only the kill switch and the day's lock cut a reversal; the price band holds it whole and
     names the exit that fits, which is never held to the band."""
-    the_gate._store.save_settings("owner", band_on=True)
+    the_gate._store.save_settings("owner", **both(band_on=True))
     book.rows = [row(CE, 65)]
     the_gate._read.quote = lambda *args: band.Quote(150.0, 149.9, 150.1)
     upstox = broker()

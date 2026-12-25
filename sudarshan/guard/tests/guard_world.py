@@ -11,9 +11,19 @@ from flask import Flask
 from flask_wtf.csrf import CSRFProtect, generate_csrf
 
 from sudarshan.guard import killswitch, words
+from sudarshan.guard.schema import LIVE_FIELDS
 from sudarshan.tests.session_clock import login_moment
 
 OWNER = "owner"
+
+
+def both(**limits) -> dict:
+    """The same limits for the sandbox and for Live, for a test of a guard rather than of whose
+    numbers it holds an order to (test_guard_live_limits.py)."""
+    names = {name: column for column, name in LIVE_FIELDS.items()}
+    return limits | {names[name]: value for name, value in limits.items() if name in names}
+
+
 # Fake credentials, for the throwaway test database only.
 OWNER_PASSWORD = "Fake-Pass-123!"  # pragma: allowlist secret
 FAKE_API_KEY = "fake-risk-api-key-" + "0" * 46  # pragma: allowlist secret

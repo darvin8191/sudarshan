@@ -17,7 +17,18 @@ from collections.abc import Mapping
 
 from sudarshan.screener import catalog as cat
 from sudarshan.screener.operand import Scope, SpecError, account, clause, is_obv, operand, whole
-from sudarshan.screener.types import DAY, STATE, Clause, Group, Node, Not, Plan
+from sudarshan.screener.types import (
+    AFTER_CLOSE,
+    DAY,
+    MARKET_OPEN,
+    ONCE_A_DAY,
+    STATE,
+    Clause,
+    Group,
+    Node,
+    Not,
+    Plan,
+)
 
 __all__ = ["SpecError", "build", "check", "compile_plan"]
 
@@ -54,7 +65,8 @@ def build(fields: Mapping) -> tuple[dict, Plan]:
     name = _name(fields.get("name"))
     universe = _universe(fields.get("universe"))
     run = _run(fields.get("run"), universe)
-    scope = Scope(run["on"], run.get("tf", DAY), universe["kind"])
+    size = 1 if run["on"] == MARKET_OPEN else DAY  # a run once a day has no candle size of its own
+    scope = Scope(run["on"], run.get("tf", size), universe["kind"])
     walker = _Walker(scope, _explicit_ids(fields.get("where")))
     where, root = walker.walk(fields.get("where"), 0, "where")
     if root is None:
@@ -136,18 +148,23 @@ def _list_id(raw, path: str) -> int:
 def _run(raw, universe: dict) -> dict:
     raw = {"on": "close", "tf": 15} if raw is None else raw
     if raw.__class__ is not dict or raw.get("on") not in cat.RUN_ON:
-        raise SpecError("run", "Pick when to check: at each candle close, or after the close.")
+        raise SpecError(
+            "run",
+            "Pick when to check: at each candle close, at market open, at market close or after "
+            "the close.",
+        )
     _only(raw, ("on", "tf"), "run")
-    if raw["on"] == "after_close":
-        run = {"on": "after_close"}
+    if raw["on"] in ONCE_A_DAY:
+        run = {"on": raw["on"]}
     else:
         tf = raw.get("tf", 15)
         if tf.__class__ is not int or tf not in cat.RUN_TFS:
-            raise SpecError("run", "Check at the close of 1, 3, 5, 15, 30 or 60-minute candles.")
+            sizes = f"{', '.join(map(str, cat.RUN_TFS[:-1]))} or {cat.RUN_TFS[-1]}-minute"
+            raise SpecError("run", f"Check at the close of {sizes} candles.")
         run = {"on": "close", "tf": tf}
     if universe["kind"] == "index_list":
         name, followed = cat.INDEX_LISTS[universe["id"]]
-        if not followed and run["on"] != "after_close":
+        if not followed and run["on"] != AFTER_CLOSE:
             raise SpecError(
                 "run",
                 f"{name} is checked after the close (16:05). Checks at each candle close cover the "

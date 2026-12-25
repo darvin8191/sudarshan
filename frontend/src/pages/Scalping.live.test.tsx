@@ -28,6 +28,7 @@ vi.mock('@/api/trading', () => ({
   },
 }))
 const getExpiry = vi.fn()
+const cancelAll = vi.fn()
 vi.mock('@/api/scalping', () => {
   const empty = () => Promise.resolve({ status: 'success', data: [] })
   return {
@@ -43,17 +44,18 @@ vi.mock('@/api/scalping', () => {
       deleteSL: empty,
       placeOrder: empty,
       closeAll: empty,
-      cancelAll: empty,
+      cancelAll: (...args: unknown[]) => cancelAll(...args),
       closeLeg: empty,
     },
   }
 })
 const toastInfo = vi.fn()
+const toasts = vi.hoisted(() => ({ success: vi.fn(), warning: vi.fn(), error: vi.fn() }))
 vi.mock('@/utils/toast', async (importOriginal) => {
   const real = await importOriginal<typeof import('@/utils/toast')>()
   return {
     ...real,
-    showToast: { ...real.showToast, info: (...args: unknown[]) => toastInfo(...args) },
+    showToast: { ...real.showToast, ...toasts, info: (...args: unknown[]) => toastInfo(...args) },
   }
 })
 vi.mock('@/stores/authStore', () => ({
@@ -276,5 +278,55 @@ describe('a page left open past midnight in India (review N3)', () => {
     // Tuesday's list carries today's stop; the page then waits for it, with no poll in between.
     await pass(60 * 60_000)
     expect(getExpiry).toHaveBeenCalledTimes(2)
+  })
+})
+
+// SUDARSHAN v0.26.0: F7 said nothing in Live when it worked, so a trader could not tell a cancel
+// that went from a key the terminal never heard.
+describe('F7 in Live says what it did', () => {
+  const press = async () => {
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F7' }))
+    })
+    await pass(0)
+  }
+
+  it('when it cancelled, when nothing was working, and when it left one working', async () => {
+    renderScalping()
+    await pass(0)
+    toastInfo.mockClear()
+    cancelAll.mockResolvedValueOnce({
+      status: 'success',
+      canceled_orders: ['1', '2'],
+      failed_cancellations: [],
+    })
+    await press()
+    expect(cancelAll).toHaveBeenCalledTimes(1)
+    expect(toasts.success.mock.calls).toEqual([
+      ['2 orders cancelled.', 'orders', { id: 'sudarshan-cancel-all-result' }],
+    ])
+    cancelAll.mockResolvedValueOnce({
+      status: 'success',
+      canceled_orders: [],
+      failed_cancellations: [],
+    })
+    await press()
+    expect(toastInfo).toHaveBeenCalledWith('No working orders to cancel.', 'orders', {
+      id: 'sudarshan-cancel-all-result',
+    })
+    cancelAll.mockResolvedValueOnce({
+      status: 'success',
+      canceled_orders: ['1'],
+      failed_cancellations: [],
+      skipped_orders: ['9'],
+    })
+    await press()
+    expect(toasts.warning).toHaveBeenCalledWith(
+      expect.stringContaining('1 working order was not included.'),
+      'orders',
+      { id: 'sudarshan-cancel-all-result', duration: 12_000 }
+    )
+    expect(cancelAll).toHaveBeenCalledTimes(3)
+    expect(toasts.error).not.toHaveBeenCalled()
   })
 })

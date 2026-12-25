@@ -30,16 +30,28 @@ a report's line inside the transaction that claims the report, so the line is on
 the claim commits: a power cut can leave a line without its claim (written again under the same
 id, kept once), never a claim without its line. The file is kept short by its writer (the newest
 ``KEEP_LINES`` lines).
+
+One writer at a time (v0.26.0). The nightly backup and the monthly restore test write one file from
+two processes, and the family view one from several threads. Compaction reads the file and puts a
+shorter one in its place, so a line another writer added in between went with the old file although
+its ``record`` had said True, and two compactions at once wrote over each other's new file. A writer
+now holds the file's own lock (``flock``) from the look for its id to the end of the compaction. The
+lock goes with the writer, however it ends. A writer that waited looks again whether the file it
+opened is still the one in the folder, and opens the new one if a compaction replaced it. Readers
+take no lock: the file changes by whole appended lines or in one rename. The deploy tool is the one
+writer of its own file (``deploy.lock``).
 """
 
 from __future__ import annotations
 
 import errno
+import fcntl
 import json
 import math
 import os
 import re
 import stat
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -108,6 +120,10 @@ KEEP_LINES = 200
 COMPACT_ABOVE = 2 * KEEP_LINES
 MAX_BYTES = 1 << 20
 MAX_VALUE = 200
+#: How long a writer waits for the one before it (its line, its sync and at times a compaction take
+#: milliseconds, on a busy disk a second or two). After it ``record`` says False, never True.
+LOCK_WAIT_S = 10.0
+LOCK_POLL_S = 0.01
 
 
 @dataclass(frozen=True)
@@ -190,7 +206,8 @@ def record(
     An id already in the file is not written again. The file is created private (mode 600) and
     compacted to its newest ``KEEP_LINES`` lines once it has grown past ``COMPACT_ABOVE``. True
     means the line is on the disk (``fsync``), the one written now or the one already there: a
-    power cut cannot take back what True said.
+    power cut cannot take back what True said, nor can another writer's compaction (one writer at
+    a time, the module's words; False when the one before it does not finish in ``LOCK_WAIT_S``).
 
     ``file_mode`` is the mode a new file is created with (0o640 for a spool another account
     reads), set on the file itself once it is made: ``os.open`` takes the umask off its mode, and
@@ -206,22 +223,60 @@ def record(
     try:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         payload = (json.dumps(line, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
-        fd, made = _open_for_append(path, file_mode)
+        fd, made = _open_alone(path, file_mode)
         try:
             if not any(event.id == event_id for event in read_events(path)):
                 _append(fd, payload)
             os.fsync(fd)  # also a line already there: its writer may have stopped before this
+            if made:
+                _sync_folder(path.parent)  # the new file's name, or a power cut can lose the file
+            try:
+                _compact(path)
+            except OSError:
+                pass  # the event is written; a file left long is trimmed by the next writer
         finally:
-            os.close(fd)
-        if made:
-            _sync_folder(path.parent)  # the new file's name, or a power cut can lose the file
+            os.close(fd)  # the lock goes with it
     except OSError:
         return False
-    try:
-        _compact(path)
-    except OSError:
-        pass  # the event is written; a file left long is trimmed by the next writer
     return True
+
+
+def _open_alone(path: Path, file_mode: int) -> tuple[int, bool]:
+    """The file open for appending with its lock held, and whether this call made it. A writer that
+    waited opens the file again: a compaction may have replaced it, and the old one is no longer in
+    the folder."""
+    deadline, made = time.monotonic() + LOCK_WAIT_S, False
+    while True:
+        fd, new = _open_for_append(path, file_mode)
+        made = made or new
+        try:
+            if _locked(fd) and _is_the_file(fd, path):
+                return fd, made
+        except BaseException:
+            os.close(fd)
+            raise
+        os.close(fd)
+        if time.monotonic() >= deadline:
+            raise TimeoutError(errno.ETIMEDOUT, "another writer holds the file")
+        time.sleep(LOCK_POLL_S)
+
+
+def _locked(fd: int) -> bool:
+    """Whether this open file now has the lock (never a wait inside the kernel)."""
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    return True
+
+
+def _is_the_file(fd: int, path: Path) -> bool:
+    """Whether the open file is still the one in the folder under this name."""
+    try:
+        here, held = os.stat(path, follow_symlinks=False), os.fstat(fd)
+    except FileNotFoundError:
+        return False
+    return (here.st_dev, here.st_ino) == (held.st_dev, held.st_ino)
 
 
 def _open_for_append(path: Path, file_mode: int) -> tuple[int, bool]:

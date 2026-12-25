@@ -40,8 +40,8 @@ never a move to another port.
 | 5000 | OpenAlgo (REST `/api/v1`, the pages, the bridges to the ring) |
 | 8765 | OpenAlgo's WebSocket proxy |
 | 5555 | OpenAlgo's own ZMQ bus (its proxy's SUB binds; publishers connect) |
-| 5580 | `sudarshan-feed` HTTP: `/health`, `/snapshot`, `/claims` (M18.1), and the REST governor under `/upstox/` (M18.9, off by default) |
-| 5581 | `sudarshan-feed` ZMQ PUB: ticks and `__health__` |
+| 5580 | `sudarshan-feed` HTTP: `/health`, open; `/snapshot`, `/subscriptions`, `/claims` (M18.1) and the REST governor under `/upstox/` (M18.9, off by default), with a client's key |
+| 5581 | `sudarshan-feed` ZMQ PUB: ticks and `__health__` (open to any account on the server) |
 | 5582 | `sudarshan-alerts`: the market alerts' sealed local API, and `GET /health` (the release installed and what the service is doing; the one listener, no other port) |
 | 5583 | `sudarshan-portfolio`: its sealed local API, and `GET /health` (the release installed and what the service is doing; the one listener, no other port; a taken port is tried again every minute) |
 | 5584 | `sudarshan-screener`: its sealed local API |
@@ -65,7 +65,7 @@ nonce that could still be replayed.
 | OpenAlgo to the portfolio API | `sudarshan/portfolio/api/v1` | 64 KiB (an import 2 MiB: a 1.2 MB file seals to 1.5 to 1.9 MiB, see `portfolio/core/kinds.py`) |
 | OpenAlgo to the screener API | `sudarshan/screener/api/v1` | 64 KiB |
 | the screener to OpenAlgo | `sudarshan/screener/internal/v1` | 16 KiB |
-| OpenAlgo to the journal API | `sudarshan/journal/api/v1` | 64 KiB (a report's file comes back in the answer, at most 8 MiB) |
+| OpenAlgo to the journal API | `sudarshan/journal/api/v1` | 64 KiB; 800 KiB for the one op that carries a picture (a report's file comes back in the answer, at most 8 MiB) |
 | the alerts' report desk to the journal (`report_get`, `report_file`, `delivery` only) | `sudarshan/journal/delivery/v1` | 16 KiB |
 | the alerts' "orders changed" nudge to the journal | `sudarshan/journal/nudge/v1` | 4 KiB |
 | the family service to the journal (P6, counts only) | `sudarshan/journal/family/v1` | 4 KiB |
@@ -91,7 +91,7 @@ the base file subscribes.
 | `sudarshan-portfolio` | 200 (ltpc) | - | 200 |
 | `sudarshan-screener` | 320 (full, option_greeks) | 700 | 700 |
 | `sudarshan-family` (P6) | - | 100 | 100 |
-| `sudarshan-journal` | 50 (ltpc, its open trades) | - | 50 |
+| `sudarshan-journal` | 50 (ltpc, its open trades, and on an expiry day what its contracts settle on) | - | 50 |
 | `sudarshan-protect` (P7, later) | - | 50 | 50 |
 | any other client (one slot) | - | - | 50 |
 | the ring in all | 782 at worst | 1,412 | 1,450 |
@@ -214,6 +214,36 @@ the list; the tool that install puts in place applies it on its first run, the n
 The deploy tool also asks the market gate again right before it stops OpenAlgo, in case the
 window opened during the download. `sudarshan-deploy --check` shows what the latest release
 would change. Tests: `sudarshan/ops/tests/test_deploy_calendar.py`.
+
+### Each year's trading holidays
+
+NSE publishes the next year's trading holidays in the second half of December. A release carries
+them in two places, and one change writes both (`sudarshan/tests/test_nse_holidays.py` holds them
+equal):
+
+- `[nse_holidays.txt]` in `ops/deploy/nse-calendar.conf`, for the day file the deploy tool,
+  auto-login, the feed, the alerts, the backups and the other ring services read;
+- `sudarshan/nse_holidays.py`, for OpenAlgo's own market calendar (the sandbox's sessions,
+  scheduled strategies, the chart's hours, the phone's day line). OpenAlgo seeds only an empty
+  calendar, so the app adds the list at its next start and `upgrade/migrate_nse_holidays_2027.py`
+  adds it on the upgrade (`--status` shows what it would do). A date with an entry of yours on the
+  Holidays page is left as you wrote it, and one you removed after the list came stays removed.
+
+**2027** (NSE circular NSE/FAOP/78112 of 22 December 2026, F&O): 26 January, 10, 22 and 26 March,
+14, 15 and 19 April, 17 May, 16 June and 29 October. Three reports of that day agree with it on
+all ten weekdays, and on the nine holidays that fall on a weekend and close nothing extra: ANI's
+(as Punjab Kesari carried it), INDmoney's (NSE and BSE) and Univest's (BSE's list). January's
+monthly contracts expire on Monday the 25th, because the last Tuesday is Republic Day, and
+SENSEX's contracts of the week of 15 April on Tuesday the 13th; both days come from the master
+contract, never from a weekday. Still to come, each with a later release:
+
+- **29 October, Diwali Laxmi Pujan.** NSE holds a Muhurat session that day and has not announced
+  its hours, so the day is closed everywhere until then. The release that brings them adds
+  `line 2027-10-29 HH:MM-HH:MM  # Muhurat ...` under `[nse_extra_trading_days.txt]` and a migration
+  that turns OpenAlgo's entry into a special session, as `upgrade/migrate_muhurat_2026.py` did.
+- **MCX.** On 23 December 2026 no report carried an official 2027 list from MCX (the pages that
+  name its days call them tentative). OpenAlgo's calendar therefore says nothing about MCX on
+  these days and gives it its usual hours, 09:00 to 23:55, as in any year it has no list for.
 
 ## The ring's databases in a deploy's backup (M18.11)
 
@@ -740,6 +770,9 @@ holds no Telegram or OpenAlgo secret and cannot be made to send anything:
 - recording is best effort, in its own subshell with its own error handling: a missing `jq`, a full
   disk or an unwritable folder costs the notice, never an install or a rollback; the file keeps its
   newest 200 lines; `--check` records nothing;
+- a line that was written stays: each one is synced to the disk before the writer goes on, and the
+  writers that share a file (the backup and the monthly restore test) take turns by a lock on it,
+  so shortening the file never loses a line another one is adding;
 - a release that fails at every timer run is recorded once per release and cause; a release that
   waits is recorded once; the facts of one run share a run id and are told in one message;
 - the owner's phone stays quiet while the market trades: from 09:15 to the F&O close (15:40;
@@ -933,10 +966,13 @@ these pieces does anything:
 **The price feed's client tokens (every server, from this release).** The deploy tool makes one
 token per ring client of the price feed, once, in `/etc/sudarshan/feed-clients/` (folder root,
 group `sudarshan`, mode 750; each file mode 640): `sudarshan-alerts`, `sudarshan-screener`,
-`sudarshan-portfolio`, `sudarshan-journal`, `sudarshan-family` and `sudarshan-protect`. Each holds
+`sudarshan-portfolio`, `sudarshan-journal`, `sudarshan-family`, `sudarshan-protect`, and from
+v0.26.0 `sudarshan-signals` and `sudarshan-app` (OpenAlgo's own pages). Each holds
 32 random bytes as 43 characters on one line. They are what a ring client shows the feed when it
 changes the instruments the feed follows for it, so one client can no longer drop or replace
-another's (the feed starts asking for them with its own change). A token that is there is never
+another's (the feed starts asking for them with its own change), and from v0.26.0 when it reads a
+price or the list of what the feed follows, which no other account on the server can then read
+over HTTP (`sudarshan/feed/README.md`, "Client tokens"). A token that is there is never
 written again; one that is deleted is made again, new, at the next run. The feed reads them all;
 the family account reads only its own copy in `/etc/sudarshan-family/feed-token`. They are the
 only new files a server without the family set-up gets, and making them is not logged.
@@ -1021,8 +1057,30 @@ positions and fills, and the risk guard all apply as they do to an order you pla
   the close, so the first alert of a later day says so and picks today's contract. Until that
   alert the Automation page and `/auto` say the position was closed at the session's end; they
   never show it as held.
+- **Nothing is sent while the exchange is closed** (C6), a holiday, a weekend or the hours outside
+  its session: NSE and BSE cash to 15:30, NSE and BSE F&O to 15:45 (15:40 before 7 Dec 2026), and a
+  special session such as Muhurat in its own window. The hours are OpenAlgo's market calendar, so
+  a time you change there counts here too. At 09:15:00 the exchange is open, at the closing
+  second it is not, whatever the alert's own time says.
+  - An alert that would open, add or turn is refused, with its sentence in the log. The first of
+    each closed time is told on Telegram, the rest are only in the log, and none counts towards
+    the day's most alerts.
+  - **An exit alert is not sent either, and it is never sent later by itself.** It is told on
+    Telegram each time the chart and the position part, and the strategy's card says what is
+    still held and that you have to close it, until an alert is applied or the position is gone.
+    An intraday position is squared off before the close, so there the sentence says to check
+    Positions.
+  - If the calendar cannot be read, an entry is refused with that reason and an exit goes.
 - **Sandbox or Live is the strategy's own**, never the app's mode or its order mode. Stopped or
   Active is one switch per strategy; `/auto` on Telegram shows and moves it.
+- **A strategy you no longer use can be deleted** (C6): Edit, then Delete this strategy, and one
+  question. Its link stops working at once (remove its alert in TradingView too), its name, its
+  contract and its place among the 50 are free, and its log can still be read under Deleted
+  strategies, as long as the log keeps a line of it. Its trades stay in the journal under its name,
+  so a new strategy of the same name shares them.
+  - It is not deleted while it holds a position, while an order it sent today could still fill, or
+    while that cannot be read: with the strategy gone, no alert would close the position. Positions
+    decides, not the strategy's own note, so one you closed by hand does not hold it back.
 - **An alert's own time is never trusted more than 5 s ahead of the server's clock.** New link,
   or Stop and then Start, begins the order of alerts again.
 - **If an order went and its result could not be recorded**, you are told at once on Telegram,
@@ -1031,6 +1089,56 @@ positions and fills, and the risk guard all apply as they do to an order you pla
   entry and says so; an exit alert still goes. You are told again after each further day. Only
   after Positions has stayed unreadable for 16 hours, counted from the first read that failed,
   is the alert closed as not confirmed: then check Positions yourself.
+
+**Which chart names a strategy can trade** (M12.10, C6). "Its chart" trades the contract the chart
+shows, found in today's contract list by the name TradingView gives the chart:
+
+| the chart | example | what it trades | a real alert has confirmed the name |
+|---|---|---|---|
+| a share | `NSE:RELIANCE`, `BSE:RELIANCE`, `NSE:M_M`, `NSE:BAJAJ_AUTO` | the share (`_` stands for `&` or `-`) | not yet |
+| NIFTY's or BANKNIFTY's future | `NSE:NIFTY1!`, `NSE:BANKNIFTY2!` | this month's (`1!`) or next month's (`2!`) | not yet |
+| another NSE index's future | `NSE:FINNIFTY1!`, `NSE:MIDCPNIFTY1!`, `NSE:NIFTYNXT501!` | the same | not yet |
+| a stock's future | `NSE:RELIANCE1!`, `NSE:M_M1!` | the same | not yet |
+| one month's future | `NSE:NIFTYZ2026`, `NSE:RELIANCEZ2026` | that month's, and nothing after it stops | not yet |
+| a BSE index's future | `BSE:BSX1!` (SENSEX), `BSE:BKX1!` (BANKEX), `BSE:SX501!` (SENSEX 50), `BSE:BSXZ2026` | the index's future on BSE F&O | not yet |
+| an NSE option | `NSE:NIFTY261124C25000`, `NSE:BAJAJ_AUTO261124C9000` | that option, bought only | not yet |
+
+The month letters are the exchanges' own: F January, G February, H March, J April, K May, M June,
+N July, Q August, U September, V October, X November, Z December. The names are TradingView's, from
+its help pages and its symbol pages. When the first real alert from a chart arrives, the strategy's
+log shows whether the name was read; until then, send one from each new chart in the Sandbox first.
+
+- TradingView calls SENSEX's future `BSE:BSX1!`, not `SENSEX1!`. Either may be typed in the form:
+  the alert is matched to it.
+- A dated chart never moves on. Past its contract's stop, or before the list has it, its alert sends
+  nothing and the sentence names the `1!` chart to use. A carry strategy opens nothing in a dated
+  contract on its last day (a stock's future still held at its end is settled in shares).
+- **Not read, and refused when you save the strategy, with what to choose instead:** a BSE stock's
+  future (BSE's charts name the share by a code, `BSE:RELI1!`), and a BSE option (no page found says
+  how TradingView names one). Choose "A future" or "An option", name the underlying and BFO; the
+  alert may still come from any chart.
+- A stock has futures and options on NSE and on BSE with different expiry days. Each strategy reads
+  the expiry days of its own exchange. (Up to v0.25 the two were read as one list, and a stock's
+  future on NSE could be refused as "not in today's contract list".)
+
+**Before a strategy goes Live** (C6) the page shows one step in front of the button, "Before Live",
+from Stop or Start, Where its orders go. It is there in every stage, so you can read it now:
+
+- how it did in the Sandbox: orders sent and on how many market days, how many were exits, the
+  alerts that had nothing to do and the ones that sent nothing, and the result the journal has
+  under its name (its closed trades, after estimated charges). It counts from the day it was made
+  or from the day you last changed what it trades (its contract, product, size or side; a new
+  name or limit does not start it again);
+- what is still missing for a sound decision: fewer than 3 market days with an order, no exit
+  alert seen, alerts that sent nothing and why, an order that was not confirmed, the risk guard's
+  stage, and whether the alert links are fenced. That last one your own phone checks, as a
+  stranger's would: it asks for an alert link that does not exist and looks whether nginx or the
+  app answers;
+- what its orders will be: the lots and the quantity, the product, and the double order of a turn
+  from long to short.
+
+It informs and holds nothing back. Only what the server refuses is refused: the stage, the risk
+guard, a held position, a contract another strategy trades, and a wrong phrase.
 
 `SUDARSHAN_AUTOMATION` in OpenAlgo's `.env` (set by the release, above):
 
@@ -1069,10 +1177,11 @@ The alert log keeps 90 days, and at most 20,000 lines per strategy. Older lines 
 you open the Automation page.
 
 What it does not do: sell options, limit orders, rolling a held position to the next contract,
-replaying a missed alert, checking market hours, or noticing an order that the exchange rejects
-after Upstox accepted it ("sent" means the order was placed, not that it filled: the order alert
-tells you the rest). While a strategy holds a position, your own trades in the same contract and
-product are part of that position: its next alert will "correct" a manual trade there.
+replaying a missed alert, sending an alert of a closed market when it opens, or noticing an order
+that the exchange rejects after Upstox accepted it ("sent" means the order was placed, not that it
+filled: the order alert tells you the rest). While a strategy holds a position, your own trades in
+the same contract and product are part of that position: its next alert will "correct" a manual
+trade there.
 
 ## Protect: one sell order on a holding (M5.6)
 
@@ -1193,8 +1302,9 @@ Tests: `sudarshan/guard/tests/test_guard_phrase.py`.
 
 A logout, a password change or a password reset on one device signs every device out at its next
 page, read or reconnect, a phone that was asleep at the time included (v0.8.0). The server keeps
-that moment (`session_cutoffs`) and refuses a session that logged in before it. A second device's
-login never signs the first one out.
+that moment (`session_revocations`, OpenAlgo's own record; SUDARSHAN's second one was folded into it
+in v0.26.0) and refuses a session that signed in before it. A second device's login never signs the
+first one out.
 
 What they do not change:
 
@@ -1552,7 +1662,7 @@ Each April, for the year just ended:
 | the strategy behind each automated order: the TradingView alert's name and the Pine script as it was | TradingView; the order's strategy name in the journal | you: export the scripts with the year |
 | every fill, paired into trades, with charges; the monthly statements and the tax pack | the journal (`journal.db`, the Reports page) | SUDARSHAN, for ever; download the tax pack and the year's statements |
 | every order request and the broker's answer | OpenAlgo's order log (`order_logs` in `db/openalgo.db`) | SUDARSHAN, for ever |
-| what the risk layer refused, and the kill switch's history | `sudarshan_risk.db` (Settings > Risk > History) | SUDARSHAN, for 90 days: the year's records pack holds what was still there when it was built |
+| what the risk layer refused, and the kill switch's history | `sudarshan_risk.db` (Settings > Risk > History) | SUDARSHAN, through the financial year and the whole year after it; the year's records pack holds all of the year |
 | market alerts that fired | the alerts' history | SUDARSHAN, through the financial year and until the end of the April after it |
 | one full archive of the server from just after the year's end, with the year's Tax pack, its records pack and March's charges in it | the nightly backup: the first complete archive made from 4 April on, and its offsite copy under a name starting `sudarshan-fy-` ("Nightly backups") | SUDARSHAN, for 8 years on the server and in the bucket (once both delete rules carry the prefix filter of step 3); a copy with the year's papers costs nothing |
 | installs, rollbacks, backup failures, restore drills, family sign-ins and every notice the watch told | the server diary, `/var/lib/sudarshan-watch/log/<year>.jsonl` ("Watching the server"), which the nightly backup takes | SUDARSHAN, for 8 years |
@@ -1573,7 +1683,7 @@ the Tax pack off, neither is built.
 | `SUDARSHAN_Tax-pack_FY….pdf` | the year's Tax pack as Reports keeps it (left out, with a line saying so, when none was built) |
 | `trades.csv` | the journal's closed trades of the year, with charges |
 | `orders.csv` | every request that placed, changed or cancelled an order and what was answered, live and sandbox. Never the API key |
-| `risk-history.csv` | orders the risk layer refused, the kill switch, the days a daily loss limit was reached. The risk layer keeps 90 days of refusals, so until that changes this file starts in January |
+| `risk-history.csv` | orders the risk layer refused, the kill switch, the days a daily loss limit was reached. The whole year: the risk layer keeps each line through its financial year and the year after (its first line is from November 2026, when it came). One limit: of refused orders it keeps the newest 50,000 lines, so after that many the oldest refusals are missing; the kill switch's and the settings' lines never are |
 | `alerts.csv` | the market alerts that fired, and where each was sent |
 | `assistant-calls.csv` | the AI assistant's calls. The assistant's own tools are not built yet, so the file holds its header only |
 | `server-diary.jsonl` | every server notice of the year |
@@ -1603,7 +1713,7 @@ setting changes it, the setting is named. "For ever" means nothing in the code r
 | `log/` | OpenAlgo's log files; `log/errors.jsonl` | 14 days; the newest 1,000 errors, cut when OpenAlgo starts | `LOG_RETENTION` |
 | `db/historify.duckdb` | market history you download | no limit; the watch warns from 3 GB and you delete on the Historify page | - |
 | `db/sudarshan_risk.db` | risk limits, the kill switch's state, the days a daily loss limit was reached | for ever | - |
-| `db/sudarshan_risk.db`, history | orders refused, kill switch and settings changes | 90 days | `sudarshan/guard/store.py` |
+| `db/sudarshan_risk.db`, history | orders refused, kill switch and settings changes | the financial year and the whole year after it: 24 months at most; of the lines refused orders write, the newest 50,000 (beyond them the oldest go, inside the 24 months) | `sudarshan/guard/store.py` |
 | `db/sudarshan-vault/` | sealed sign-in details | for ever; the list of auto-login tries 30 days | `sudarshan/vault/store.py` |
 | feed recording (`/var/lib/sudarshan-feed/ticks`) | every tick, compressed | 7 days, and at most 1,024 MB a day | `SUDARSHAN_FEED_RECORD_KEEP_DAYS`, `SUDARSHAN_FEED_RECORD_MAX_MB` |
 | feed snapshot | the last tick of each instrument | 30 days after nothing follows it | `sudarshan/feed/service.py` |
@@ -1615,7 +1725,7 @@ setting changes it, the setting is named. "For ever" means nothing in the code r
 | `screener.db`, runs | each run and its matches; the values behind a run; messages sent | runs 100 days (never under 90); values 7 days; sent messages 2 days | `SUDARSHAN_SCREENER_KEEP_DAYS` |
 | `screener.db`, closing record | each session's NIFTY and BANKNIFTY IV, straddle, near-money PCR and max pain (five minutes before the cash close), India VIX's close, and the open interest of the contracts followed (five minutes after the F&O close) | IV 600 days; open interest the newest 120 recorded sessions | `sudarshan/screener/store.py` |
 | `portfolio.db` | entries, closing records, Upstox's reports as read, job rows | for ever (no rule removes job rows) | - |
-| `journal.db` | fills, trades, notes, every report and its file (the Tax pack and the records pack among them) | for ever; the job log 400 days | `sudarshan/journal/jobs/catchup.py` |
+| `journal.db` | fills, trades, notes, pictures on trades (100 MB in all at most), settlement values, every report and its file (the Tax pack and the records pack among them) | for ever; the job log 400 days | `sudarshan/journal/jobs/catchup.py` |
 | `family.db` | members, the audit | for ever; ended sign-ins 90 days; sent messages 7 days; instrument names 30 days | `sudarshan/family/` |
 | `signals.db` | TRINETRA's timeline, alerts and marks | for ever; the documents as received 30 days; daily counters 40 days | `sudarshan/signals/store.py` |
 | notice files (`events.jsonl`) | what each producer told | the newest 200 lines each | `sudarshan/ops/events.py` |

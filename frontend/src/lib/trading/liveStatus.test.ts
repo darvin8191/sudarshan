@@ -491,6 +491,81 @@ describe("an index's closing value after the cash close (v0.25.0)", () => {
   })
 })
 
+/**
+ * SUDARSHAN (v0.26.0): the next morning, a weekend or a holiday the price shown is still the last
+ * session's closing value, and the marker said only "Market closed". It names the value, with the
+ * day and the time it was sent, until the next session's pre-open.
+ */
+describe("the last session's closing value until the next pre-open (v0.26.0)", () => {
+  const at = (day: number, h: number, mi: number, s = 0) => ist(2026, 12, day, h, mi, s)
+  const windowOn = (day: number) => ({
+    from: at(day, 15, 30) / 1000,
+    until: at(day, 15, 45) / 1000,
+  })
+  const monday = { ...windowOn(14), day: '2026-12-14', holdsUntil: at(15, 9, 0) / 1000 }
+
+  function open(from: number, exchange = 'NSE_INDEX') {
+    vi.useFakeTimers()
+    vi.setSystemTime(from)
+    const seen: LiveStatus[] = []
+    const tracker = new LiveStatusTracker({ exchange, onChange: (s) => seen.push(s) })
+    tracker.reset(exchange)
+    tracker.setCalendar(nse())
+    tracker.setTransport('live')
+    return { tracker, seen }
+  }
+
+  it('Tue 08:45: named with its day, then the pre-open from 09:00 on its own clock', () => {
+    const { tracker, seen } = open(at(15, 8, 45))
+    // The stream's first frame carries Monday's value with its own time; the facts come after it.
+    tracker.noteTick(at(14, 15, 44, 49) / 1000, true, at(14, 15, 44, 49) / 1000)
+    expect(tracker.status().line).toEqual({ kind: 'closed' })
+    tracker.setClosing(windowOn(15), monday)
+    const status = tracker.status()
+    expect(status.line).toEqual({ kind: 'closed', closingAt: at(14, 15, 44, 49) })
+    expect(liveDetail(status, Date.now())).toBe(
+      'The market has closed. The price is the closing value, sent on Mon, 14 Dec at 15:44:49. Opens at 09:15.'
+    )
+    vi.advanceTimersByTime(at(15, 9, 0, 1) - Date.now())
+    expect(seen.at(-1)?.line).toEqual({ kind: 'closed', preOpenUntil: at(15, 9, 15) })
+    // After the close that day, yesterday's value is not named while today's has not come.
+    vi.advanceTimersByTime(at(15, 15, 30, 2) - Date.now())
+    expect(tracker.status().line).toEqual({ kind: 'closed' })
+    tracker.noteTick(at(15, 15, 40) / 1000, true, at(15, 15, 40) / 1000)
+    expect(tracker.status().line).toEqual({ kind: 'closed', closingAt: at(15, 15, 40) })
+    tracker.destroy()
+  })
+
+  it('says it with no calendar too, and never over prices of a session nobody listed', () => {
+    const { tracker } = open(at(15, 8, 45))
+    tracker.setCalendar(null)
+    tracker.setClosing(windowOn(15), monday)
+    tracker.noteTick(at(14, 15, 44, 49) / 1000, true, at(14, 15, 44, 49) / 1000)
+    expect(tracker.status().line).toEqual({ kind: 'closed', closingAt: at(14, 15, 44, 49) })
+    tracker.setCalendar(nse())
+    tracker.noteTick(at(15, 8, 45, 1) / 1000, true, at(15, 8, 45, 1) / 1000)
+    tracker.noteTick(at(15, 8, 45, 3) / 1000, true, at(15, 8, 45, 3) / 1000)
+    expect(tracker.status().line).toEqual({ kind: 'live' })
+    tracker.destroy()
+  })
+
+  it('a page left open from the evening keeps naming it once the date changes, and a quote names none', () => {
+    const { tracker } = open(at(14, 15, 44, 40))
+    tracker.setClosing(windowOn(14))
+    tracker.noteTick(at(14, 15, 44, 49) / 1000, true, at(14, 15, 44, 49) / 1000)
+    tracker.noteTick(at(14, 15, 50) / 1000, true, at(14, 15, 50) / 1000) // a value after the window
+    vi.setSystemTime(at(15, 0, 0, 1))
+    tracker.setClosing(windowOn(15), monday)
+    expect(tracker.status().line).toEqual({ kind: 'closed', closingAt: at(14, 15, 44, 49) })
+    // Another instrument: a quote alone, which carries no time of its own.
+    tracker.reset('NSE_INDEX')
+    tracker.setClosing(windowOn(15), monday)
+    tracker.noteTick(undefined, false)
+    expect(tracker.status().line).toEqual({ kind: 'closed' })
+    tracker.destroy()
+  })
+})
+
 // v0.25.0 phone review L2: at 09:05 NIFTY's chart said "Market closed" while the dashboard said
 // "Pre-open · opens 09:15". The cash market (a share, or an index of NSE or BSE) has a pre-open
 // in the 15 minutes before its open, as the server's day facts say; F&O has none.

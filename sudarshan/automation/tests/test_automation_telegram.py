@@ -320,7 +320,7 @@ def test_the_queue_is_the_one_the_kill_switch_uses_and_goes_to_the_owner_only(mo
 
 def test_the_bot_registers_the_command():
     source = (REPO / "services" / "telegram_bot_service.py").read_text()
-    assert 'CommandHandler("auto", self.cmd_auto)' in source
+    assert '"auto": self.cmd_auto,' in source
     assert "await automation_telegram.handle(self, update, context)" in source
 
 

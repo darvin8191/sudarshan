@@ -2,7 +2,20 @@
 // sudarshan/screener/catalog.py (the service checks every screen against that one, in the
 // owner's words; test_ui_catalog_matches.py fails when the two name different things). It holds
 // only what the builder needs to offer a choice and to write a clause as a sentence.
-import type { Clause, EventKind, Group, GroupKind, Node, Offset, Operand, TimeFrame } from './types'
+import type {
+  BreadthFigure,
+  Clause,
+  EventKind,
+  Group,
+  GroupKind,
+  MinuteFrame,
+  Node,
+  Offset,
+  OiNowFigure,
+  OnceADay,
+  Operand,
+  TimeFrame,
+} from './types'
 
 export interface FieldInfo {
   id: string
@@ -43,6 +56,14 @@ export interface OptionInfo {
   label: string
   timed: boolean
   underlying: boolean
+  /** True: the option strike's own figure; only a screen over option strikes has it. */
+  row?: boolean
+  /** True: one side's figure, so the call or the put is picked. */
+  side?: boolean
+  /** True: added up over the strikes near the ATM and a stretch of today, so both are picked. */
+  near?: boolean
+  /** What the figure is and which sign it carries, as catalog.py says it. */
+  about?: string
 }
 
 export const FIELDS: FieldInfo[] = [
@@ -329,7 +350,7 @@ export const INDICATORS: IndicatorInfo[] = [
     family: 'price',
     params: [{ name: 'minutes', kind: 'int', default: 15, low: 5, high: 60, choices: [] }],
     outs: ['value'],
-    tfs: [1, 3, 5, 15, 30, 60],
+    tfs: [1, 2, 3, 5, 10, 15, 20, 30, 60],
   },
   {
     id: 'orb_low',
@@ -337,7 +358,7 @@ export const INDICATORS: IndicatorInfo[] = [
     family: 'price',
     params: [{ name: 'minutes', kind: 'int', default: 15, low: 5, high: 60, choices: [] }],
     outs: ['value'],
-    tfs: [1, 3, 5, 15, 30, 60],
+    tfs: [1, 2, 3, 5, 10, 15, 20, 30, 60],
   },
   {
     id: 'pivot',
@@ -399,6 +420,27 @@ export const OPERATORS: OperatorInfo[] = [
   { id: 'is', label: 'Is', arity: 'unary', args: ['name'] },
 ]
 
+// M9.10: what each Greek means and which sign it carries. The service reads a put's delta below 0
+// and a call's above whatever the feed sends, so the words hold.
+const DELTA =
+  "How far the option's price moves for each point its index moves. A call's delta is 0 to 1 and a put's is -1 to 0, so for puts type a number below 0, like -0.4."
+const GAMMA =
+  'How far the delta moves for each point the index moves. It is above 0 for calls and puts alike, and small: 0.0008, say.'
+const THETA =
+  "What one day takes off the option's price, in rupees a share. It is below 0 for calls and puts alike: -12 means the price loses about 12 rupees a day."
+const VEGA =
+  "How far the option's price moves, in rupees a share, when implied volatility moves by one point. It is above 0 for calls and puts alike."
+const NEAR =
+  "How far the open interest of the calls, or of the puts, moved over a stretch of today, on the strike nearest the index and as many strikes each side as you pick, added up. Since the open is against each strike's first minute of the day, by 09:20 at the latest."
+// M9.11: the whole definition of unusual activity (unusual.py), said where it is picked.
+const UNUSUAL =
+  "How many times its usual pace the strike traded in the last 15 minutes: their volume against an average 15 minutes of the hour before them, so 3 means three times as fast. It reads 0, nothing unusual, unless three things hold: at least 1 crore rupees of premium changed hands in those 15 minutes, the day's volume is above the strike's open interest, and the pace is at least twice that of the strikes on each side of it, so a rush in the whole chain does not count. Not checked before 10:30, nor on the day the strike expires."
+const UPSTOX = ' Worked out by Upstox; not read when it is over 2 minutes old.'
+const AT_MONEY = ' Read on the strike nearest the index, at the nearest expiry.'
+/** The option strike's own figure, and the ATM call's or put's. */
+const OWN = { timed: false, underlying: false, row: true }
+const AT_ATM = { timed: false, underlying: true, side: true }
+
 export const OPTIONS: OptionInfo[] = [
   { id: 'pcr', label: 'PCR', timed: false, underlying: true },
   { id: 'max_pain', label: 'Max pain', timed: false, underlying: true },
@@ -409,6 +451,43 @@ export const OPTIONS: OptionInfo[] = [
   { id: 'iv_pct', label: 'IV percentile', timed: false, underlying: true },
   { id: 'vix_rank', label: 'India VIX rank', timed: false, underlying: false },
   { id: 'vix_pct', label: 'India VIX percentile', timed: false, underlying: false },
+  { id: 'delta', label: 'Delta', ...OWN, about: DELTA + UPSTOX },
+  { id: 'gamma', label: 'Gamma', ...OWN, about: GAMMA + UPSTOX },
+  { id: 'theta', label: 'Theta', ...OWN, about: THETA + UPSTOX },
+  { id: 'vega', label: 'Vega', ...OWN, about: VEGA + UPSTOX },
+  { id: 'atm_delta', label: 'ATM delta', ...AT_ATM, about: DELTA + AT_MONEY + UPSTOX },
+  { id: 'atm_gamma', label: 'ATM gamma', ...AT_ATM, about: GAMMA + AT_MONEY + UPSTOX },
+  { id: 'atm_theta', label: 'ATM theta', ...AT_ATM, about: THETA + AT_MONEY + UPSTOX },
+  { id: 'atm_vega', label: 'ATM vega', ...AT_ATM, about: VEGA + AT_MONEY + UPSTOX },
+  { id: 'atm_oi_change', label: 'ATM OI change', ...AT_ATM, near: true, about: NEAR },
+  { id: 'atm_oi_change_pct', label: 'ATM OI change %', ...AT_ATM, near: true, about: NEAR },
+  { id: 'unusual', label: 'Unusual activity', ...OWN, about: UNUSUAL },
+]
+
+/** The minutes an open interest change can look back over, and the strikes each side of the ATM. */
+export const OI_MINUTES = [15, 30, 60] as const
+export const NEAR_EACH = 3
+
+/** SUDARSHAN M9.9: the open interest readings that are one figure at the check (catalog.py OI). */
+export interface OiNowInfo {
+  id: OiNowFigure
+  label: string
+  about: string
+}
+
+export const OI_NOW: OiNowInfo[] = [
+  {
+    id: 'rollover',
+    label: 'Rollover',
+    about:
+      "How much of an underlying's open interest is already in next month's future: next month's, out of this month's and next month's together, so 40 means 40 of every 100. Counted in the last 5 sessions before the monthly expiry and on that day. The screener follows next month's future for it, which counts toward its limit of instruments.",
+  },
+  {
+    id: 'oi_pctile',
+    label: 'OI percentile',
+    about:
+      "Where the open interest of the nearest future stands among the days the screener has recorded: 90 means it was lower on 90 of every 100 of them. One figure a day is kept, for up to 120 days, and this waits for 20. In the week before the monthly expiry positions move to next month's future, so it reads low then; and after a split or a bonus the earlier days are not on the same footing.",
+  },
 ]
 
 /** SUDARSHAN M9.13 (GA8.3): days to an event of the instrument's (catalog.py EVENTS). */
@@ -429,6 +508,41 @@ export const EVENT_KINDS: Array<{ id: EventKind; label: string }> = [
   { id: 'bonus', label: 'Bonus' },
   { id: 'split', label: 'Split' },
   { id: 'rights', label: 'Rights' },
+]
+
+/** SUDARSHAN M9.9: a share of the F&O stocks, the same for every row (catalog.py BREADTH). */
+export interface BreadthInfo {
+  id: BreadthFigure
+  label: string
+  about: string
+}
+
+const SHARE =
+  ' A share of the F&O stocks in percent, the same for every row; not read when fewer than 9 in 10 of them have traded in the last 5 minutes.'
+const BUILDUPS =
+  " on its nearest future since yesterday's close, by at least 0.1% and 1%, as the build-up board counts it. Needs the day's closing record."
+
+export const BREADTH: BreadthInfo[] = [
+  {
+    id: 'above_vwap',
+    label: 'F&O stocks above VWAP',
+    about: `How many of the F&O stocks trade above their own VWAP of the day.${SHARE}`,
+  },
+  {
+    id: 'above_close',
+    label: "F&O stocks above yesterday's close",
+    about: `How many of the F&O stocks trade above yesterday's close.${SHARE}`,
+  },
+  {
+    id: 'long_buildup',
+    label: 'F&O stocks in long build-up',
+    about: `How many of the F&O stocks have the price up and open interest up${BUILDUPS}${SHARE}`,
+  },
+  {
+    id: 'short_buildup',
+    label: 'F&O stocks in short build-up',
+    about: `How many of the F&O stocks have the price down and open interest up${BUILDUPS}${SHARE}`,
+  },
 ]
 
 export const PATTERNS = [
@@ -468,14 +582,36 @@ export const MAX_DEPTH = 3
 export const MAX_INSTANCES = 12
 export const NAME_MAX = 60
 
-export const TIMEFRAMES: TimeFrame[] = [1, 3, 5, 15, 30, 60, 'D', 'W']
-export const RUN_TIMEFRAMES = [1, 3, 5, 15, 30, 60] as const
+/** The candle sizes a screen can be checked on, and those a line can read. */
+export const RUN_TIMEFRAMES: MinuteFrame[] = [1, 2, 3, 5, 10, 15, 20, 30, 60, 120, 240]
+export const TIMEFRAMES: TimeFrame[] = [...RUN_TIMEFRAMES, 'D', 'W']
+
+/**
+ * SUDARSHAN M9.14: the checks that come once a day, in the order of the day (catalog.py RUN_ON).
+ * `label` is the choice, `says` the sentence under it.
+ */
+export const ONCE_A_DAY: Array<{ id: OnceADay; label: string; says: string }> = [
+  {
+    id: 'market_open',
+    label: 'Market open',
+    says: "Once a day at market open (09:16), on the day's first minute",
+  },
+  {
+    id: 'market_close',
+    label: 'Market close',
+    says: 'Once a day at market close, on the finished day, as soon as its last prices are in',
+  },
+  { id: 'after_close', label: 'After the close', says: 'After the close (16:05)' },
+]
 
 export const FIELD_BY_ID = new Map(FIELDS.map((field) => [field.id, field]))
 export const INDICATOR_BY_ID = new Map(INDICATORS.map((indicator) => [indicator.id, indicator]))
+export const ONCE_BY_ID = new Map(ONCE_A_DAY.map((each) => [each.id as string, each]))
 export const OPERATOR_BY_ID = new Map(OPERATORS.map((operator) => [operator.id, operator]))
 export const OPTION_BY_ID = new Map(OPTIONS.map((option) => [option.id, option]))
 export const EVENT_BY_ID = new Map(EVENTS.map((event) => [event.id as string, event]))
+export const OI_NOW_BY_ID = new Map(OI_NOW.map((each) => [each.id as string, each]))
+export const BREADTH_BY_ID = new Map(BREADTH.map((each) => [each.id as string, each]))
 
 export const GROUP_TITLES: Record<GroupKind, string> = {
   all: 'Match all of these',

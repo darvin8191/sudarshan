@@ -511,6 +511,25 @@ describe('Live Cancel all’s toast says what it left working (v0.25.0)', () => 
     ).toEqual({ text: `No order was cancelled. ${THREE}`, style: 'warning' })
   })
 
+  it('names the orders Cancel all had no time for, in the server’s own sentence (v0.26.0)', () => {
+    const note =
+      'Cancel all ran out of time before it reached 2 working orders, so they are still open: BUY 65 NIFTY 25900 CE and SELL 30 BANKNIFTY FUT. Cancel them in Orders, or send Cancel all again.'
+    const answer = {
+      status: 'success',
+      canceled_orders: ['A1'],
+      failed_cancellations: [],
+      skipped_orders: ['A2', 'A3'],
+      note,
+    }
+    expect(cancelAllToast(answer)).toEqual({ text: `1 order cancelled. ${note}`, style: 'warning' })
+    expect(
+      cancelAllToast({ ...answer, canceled_orders: [], failed_cancellations: ['A1'] })
+    ).toEqual({
+      text: `No order was cancelled: 1 could not be. Check Orders for it. ${note}`,
+      style: 'error',
+    })
+  })
+
   it('gives each refusal’s reason once, without its code, and still counts', () => {
     const answer = {
       status: 'error',
@@ -566,6 +585,25 @@ describe('Cancel all’s toast options (phone review 2, M1)', () => {
     expect(cancelAllToastOptions('error')).toEqual({ id: CANCEL_ALL_TOAST, duration: 12_000 })
     expect(cancelAllToastOptions('success')).toEqual({ id: CANCEL_ALL_TOAST })
     expect(cancelAllToastOptions('info')).toEqual({ id: CANCEL_ALL_TOAST })
+  })
+
+  it('over the wide Order Book, from the foot too: its Cancel All lies in the toaster’s corner', () => {
+    fakeScreen('wide')
+    const button = document.createElement('button')
+    button.setAttribute('data-cancel-all', 'true')
+    document.body.append(button)
+    try {
+      expect(cancelAllToastOptions('warning')).toEqual({
+        id: CANCEL_ALL_TOAST,
+        duration: 12_000,
+        position: 'bottom-center',
+      })
+      expect(cancelAllToastOptions('success')).toEqual({ id: CANCEL_ALL_TOAST })
+    } finally {
+      button.remove()
+    }
+    // Any other wide page, and the /trading dock: the toaster's own corner.
+    expect(cancelAllToastOptions('warning')).toEqual({ id: CANCEL_ALL_TOAST, duration: 12_000 })
   })
 
   it('on a phone, from the screen’s foot, clear of the Cancel all button at its top', () => {

@@ -21,6 +21,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
+from guard_world import both
 from test_guard_sandbox import USER, _place, _position, sandbox  # noqa: F401 - the fixture
 
 from sudarshan.guard import daily, readers
@@ -127,7 +128,7 @@ def test_a_partial_exit_then_an_entry_never_locks_the_day_on_a_doubled_loss(
     price = {"ltp": 800.0}
     _prices(monkeypatch, price)
     told = _quiet_announcements(monkeypatch)
-    risk_store.save_settings("owner", daily_loss_limit=LIMIT)
+    risk_store.save_settings("owner", **both(daily_loss_limit=LIMIT))
     monkeypatch.setattr(sandbox, "_in_session", lambda exchange, at: True)
     assert _place("BUY", 100)[0]
     price["ltp"] = 700.0
@@ -319,7 +320,7 @@ def test_with_no_price_new_orders_pause_and_exits_go_and_the_screens_hear_why(
     price = {"ltp": 800.0}
     _prices(monkeypatch, price)
     _quiet_announcements(monkeypatch)
-    risk_store.save_settings("owner", daily_loss_limit=LIMIT)
+    risk_store.save_settings("owner", **both(daily_loss_limit=LIMIT))
     monkeypatch.setattr(sandbox, "_in_session", lambda exchange, at: True)
     assert _place("BUY", 100)[0]
     monkeypatch.setattr(PositionManager, "_fetch_quotes_from_websocket", lambda self, s: {})
@@ -341,7 +342,7 @@ def test_an_exit_never_reads_the_figure_and_an_entry_does(sandbox, monkeypatch, 
     price = {"ltp": 800.0}
     _prices(monkeypatch, price)
     _quiet_announcements(monkeypatch)
-    risk_store.save_settings("owner", daily_loss_limit=LIMIT)
+    risk_store.save_settings("owner", **both(daily_loss_limit=LIMIT))
     monkeypatch.setattr(sandbox, "_in_session", lambda exchange, at: True)
     original = readers.sandbox_day
     read: list = []
@@ -402,7 +403,7 @@ def test_a_reversal_while_new_orders_are_paused_sends_its_exit_and_says_so(
     price = {"ltp": 800.0}
     _prices(monkeypatch, price)
     _quiet_announcements(monkeypatch)
-    risk_store.save_settings("owner", daily_loss_limit=LIMIT)
+    risk_store.save_settings("owner", **both(daily_loss_limit=LIMIT))
     monkeypatch.setattr(sandbox, "_in_session", lambda exchange, at: True)
     assert _place("BUY", 100)[0] and _position() == 100
     _no_price_now(monkeypatch)
@@ -425,7 +426,7 @@ def test_a_plain_entry_while_paused_is_refused_and_an_exit_goes(
     price = {"ltp": 800.0}
     _prices(monkeypatch, price)
     _quiet_announcements(monkeypatch)
-    risk_store.save_settings("owner", daily_loss_limit=LIMIT)
+    risk_store.save_settings("owner", **both(daily_loss_limit=LIMIT))
     monkeypatch.setattr(sandbox, "_in_session", lambda exchange, at: True)
     assert _place("BUY", 100)[0]
     _no_price_now(monkeypatch)

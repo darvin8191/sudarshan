@@ -192,12 +192,17 @@ def same_ratio(one: tuple[int | None, int | None], other: tuple[int | None, int 
     return one[0] * other[1] == one[1] * other[0] or one[0] * other[0] == one[1] * other[1]
 
 
-def twins(one: Mapping[str, Any], other: Mapping[str, Any]) -> bool:
+def twins(
+    one: Mapping[str, Any], other: Mapping[str, Any], same: Mapping[str, str] | None = None
+) -> bool:
     """Whether two stored bonus or split rows are one event listed twice: the same share and
     kind on the same ex-date (whatever each ratio says: a company does not split twice in a
     day), or on ex-dates within ``TWIN_DAYS`` with ratios that say the same thing (a corrected
-    date). The hash of a row changes with every rewording; the owner's decision must not."""
-    if (one["isin"], one["kind"]) != (other["isin"], other["kind"]) or one["kind"] not in LOT_KINDS:
+    date). The hash of a row changes with every rewording; the owner's decision must not.
+    ``same``: each old ISIN of a share the owner joined with the one it goes by now."""
+    names = same or {}
+    first, second = (names.get(row["isin"], row["isin"]) for row in (one, other))
+    if (first, one["kind"]) != (second, other["kind"]) or one["kind"] not in LOT_KINDS:
         return False
     if one["ex_day"] == other["ex_day"]:
         return True
@@ -207,15 +212,18 @@ def twins(one: Mapping[str, Any], other: Mapping[str, Any]) -> bool:
     )
 
 
-def groups(events: list[Mapping[str, Any]]) -> list[list[Mapping[str, Any]]]:
+def groups(
+    events: list[Mapping[str, Any]], same: Mapping[str, str] | None = None
+) -> list[list[Mapping[str, Any]]]:
     """The bonus and split rows as events: each list is one event with every wording of it, in
-    the order given. A row joins the first event it is a twin of any wording of."""
+    the order given. A row joins the first event it is a twin of any wording of; a split listed
+    under both ISINs of a share the owner joined (``same``) is one event too."""
     found: list[list[Mapping[str, Any]]] = []
     for event in events:
         if event["kind"] not in LOT_KINDS:
             continue
         for group in found:
-            if any(twins(event, other) for other in group):
+            if any(twins(event, other, same) for other in group):
                 group.append(event)
                 break
         else:
