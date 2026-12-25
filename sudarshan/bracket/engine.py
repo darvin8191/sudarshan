@@ -530,9 +530,7 @@ class Engine:
             self.tell(told.still_refused(claim.leg, int((now - w.refused_at) // 60), why))
 
     # ---- ending ------------------------------------------------------------------------------
-    def _end(
-        self, w: Watched, code: str, *, quiet: bool = False, **facts: Any
-    ) -> asyncio.Future:
+    def _end(self, w: Watched, code: str, *, quiet: bool = False, **facts: Any) -> asyncio.Future:
         """End a watch; the answer is the write of it to the file, for a caller that must know
         it was written."""
         r = w.record

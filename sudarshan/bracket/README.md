@@ -23,9 +23,13 @@ So: **a stop resting at Upstox is the safer one.** Use the sheet's Stop for the 
 be exceeded, and the server for the target and the trail. The sheet says which kind each one is,
 and it says when the server is not watching and what to do then.
 
-The two share one position. While a sell order for the whole position rests at Upstox, Upstox may
-refuse the server's exit (it can count the second sell as a new short and ask margin for it). The
-sheet says so when both are set, and a refusal says to cancel the resting order first.
+The two share one position, and the server keeps them from meeting. When the server's level is
+reached while your own stop or target rests at Upstox, the server **cancels your order first** and
+sends its exit once Upstox's order book shows it gone (L15 to L20). Left resting, Upstox could
+refuse the server's exit (it can count the second sell as a new short and ask margin for it), or
+take it and leave your stop behind, where it would open a short at its trigger. If your order
+cannot be cancelled, the server sends nothing beside it and says so at once. The sheet says all
+this while both are set.
 
 ## The switch
 
@@ -58,7 +62,8 @@ at once:
   read of Upstox on a timer.
 - **The books** (what is held) are read by OpenAlgo when something happens: a position is put under
   watch, an order of it changes, an exit was sent, the service or its order stream comes back, the
-  day opens. Never on a timer while nothing happens.
+  day opens. Never on a timer while nothing happens, with one exception: a contract whose last
+  trade is minutes old is asked about at most every 5 minutes (B9, W9).
 - **One record per position** (book, exchange, symbol, product) in
   `/var/lib/sudarshan-bracket/bracket.db` (folder 700, file 600), with a version: a change made on
   an old copy of the sheet is refused, not merged.
@@ -83,6 +88,7 @@ at once:
 | `gateway.py`, `feed.py`, `orders.py`, `telling.py`, `api.py` | its lines to OpenAlgo, to the price feed, to the order stream, to Telegram, and its own sealed door |
 | `service.py`, `config.py`, `__main__.py` | the process |
 | `sender.py` | in OpenAlgo: what the books say, and the one exit |
+| `own_orders.py` | in OpenAlgo: which resting orders of the owner's own may be cancelled before the exit, and the one claim shared with the cancel of an order left behind (`sudarshan/books/leftover_cancel.py`) |
 | `words.py`, `contract.py`, `flag.py` | what a trader reads; the names both halves share; the switch |
 | `blueprints/sudarshan_bracket.py` | OpenAlgo's two doors: the owner's routes, and the service's questions |
 | `frontend/src/sudarshan/bracket/` | the panel on the position's sheet, its form, the line on its card |
@@ -99,6 +105,8 @@ at once:
 | B6 | Shares bought today for delivery (CNC) | watched until today's close; from tomorrow they are in Holdings, where Protect is |
 | B7 | Telegram for a sandbox watch | yes, each message begins "Sandbox:", so the Analyze check can be done whole |
 | B8 | How long a fault lasts before Telegram says it | 20 seconds; on the sheet at once |
+| B9 | A contract with no trade for 3 minutes while the feed is connected | Upstox's own last price is read with your position, at most every 5 minutes, to tell a quiet contract from one the feed stopped sending |
+| B10 | Your own stop or target resting at Upstox when the server's level is reached | cancelled first, then the exit; only an order you placed yourself (in the app or in Upstox's app), on the closing side, in the position's product, for no more than is held |
 
 ## Table of cases
 
@@ -118,6 +126,7 @@ fails when a row has none or a test names no row.
 | S7 | A second watch on the same position, or a change made on an old copy of the sheet | Refused with the current one shown; never two records |
 | S8 | More positions than the feed's quota allows | Refused, naming the limit |
 | S9 | A trail with a gap of nothing, over 99%, or finer than a tick | Refused, or snapped to the tick and shown as it will be |
+| S10 | A change sent from a page of the other mode, or with the books of another position than the one watched | Refused as an old copy of the sheet; nothing is read for it and the levels stay |
 
 ### The position changes while it is watched
 
@@ -129,6 +138,7 @@ fails when a row has none or a test names no row.
 | P4 | The position is closed elsewhere (Exit, the Upstox app, the kill switch, a square-off) | Stops watching, sends nothing, says so once |
 | P5 | The position is reversed elsewhere | Stops watching, sends nothing, says so once: the old levels mean nothing for the new side |
 | P6 | The position is converted to another product | Stops watching, says which product holds it now |
+| P7 | The server's exit closed the position and more was bought before the books were read | Settled by what the exit's own orders filled, not by what is held: the watch ends, and what was bought after it is another position, which is not sold and not watched |
 
 ### A level is reached
 
@@ -139,15 +149,21 @@ fails when a row has none or a test names no row.
 | L3 | One tick is past both | Counts as the stop (the risk core's rule) |
 | L4 | The price gaps past the stop (at the open, after a pause) | Exits at the first price seen in trading hours, and says how far past the stop it was |
 | L5 | An exit for the position is already working or being placed | No second order; the claim is let go; the books are looked at again. If that lasts 30 seconds, the owner is told that the level is reached and an earlier exit comes first, then again as in L11 |
-| L6 | The owner's own stop order rests beside it, its trigger not reached | The exit goes. The owner's order still rests: left there it could open a new position, so the sheet says so while both are set, the message of the exit names it and says to cancel it, and it is told again once nothing is held (Live: by `sudarshan-alerts`; sandbox: by this service) |
-| L7 | The owner's own stop or target is reached or triggered too | That order is the exit: nothing is sent beside it; if it does not fill, the owner is told what to do |
+| L6 | A closing order that is not yours to cancel rests beside it, its trigger not reached (L20 says which) | The exit goes. That order still rests: left there it could open a new position, so the message of the exit names it and says to cancel it, and it is told again once nothing is held (Live: by `sudarshan-alerts`; sandbox: by this service) |
+| L7 | Such an order is reached or triggered too | That order is the exit for what it covers: nothing is sent beside it, and when it covers less than is held only the difference is sent; if it does not fill, the owner is told what to do |
 | L8 | Upstox refuses the exit, or takes it and ends it a moment later (its risk check) | The claim is released, the owner is told Upstox's words and what to do (an own order resting beside it is named, to cancel first), or that the order was taken and ended with the position still open; tried again (B5) while the price is past the level |
 | L9 | No answer, or one that cannot be confirmed | Told after 15 seconds without an answer. The claim is kept, nothing is sent again until the books settle it; the owner is told to check Orders |
 | L10 | The exit fills in part | Never a second order while the first works; when it ends, the rest is watched again |
 | L11 | The exit rests at its protected price | Waits; after 30 seconds the owner is told it is still working and where to change it, then again every minute for 5 minutes, every 5 until 30, every 15 after |
-| L12 | The trail moves the stop | Only tighter, from the best price since the watch was set; shown on the sheet, kept across a restart |
+| L12 | The trail moves the stop | Only tighter, from the best price since the watch was set; shown on the sheet; written to the file at once, so a crash a moment later never brings the looser stop back |
 | L13 | Upstox's positions lag the fills | Sized from the fills, so a position already closed is not closed again |
 | L14 | More than one order can carry | One freeze-sized order at a time until nothing is held, whatever the price does meanwhile and across a restart; never after the market has closed: then the owner is told what is still open |
+| L15 | Your own stop or target rests at Upstox (or in the sandbox) when the server's level is reached | Under the same claim, before the exit: it is cancelled through the app's own cancel, the books are read once more, and the exit goes when they show it gone. Telegram says your order was cancelled, in its own message, whatever becomes of the exit |
+| L16 | The cancel is refused, or gets no answer | The books are read once more. Gone: the exit goes. Still resting: nothing is sent beside it; the sheet and Telegram say so at once, with what to do (cancel it in Orders); tried again as B5, cancel included |
+| L17 | Your order fills while it is being cancelled | Whole: the position is closed by it, nothing is sent. In part: the rest of it is cancelled and the exit is sized on what is still held |
+| L18 | Two orders of yours rest (a stop and a target) | Each is cancelled, one after the other, then one exit. If one of them still rests nothing is sent, and the message says which was cancelled and which was not |
+| L19 | A GTT at Upstox | It is not in the order book until it triggers, so the server neither sees nor cancels it: cancel it yourself when the server has closed the position. Once it has triggered its order is Upstox's own leg, never cancelled here: L6 and L7 |
+| L20 | An order on the other side, one for more than is held, a strategy's, an alert's or a script's, or one whose sender cannot be told | Never cancelled: L6 and L7 |
 
 ### The server cannot watch
 
@@ -157,7 +173,7 @@ Stop or Exit on the position.
 
 | id | Situation | What the server does |
 |---|---|---|
-| W1 | The price feed is down, or its service is | Says so; judges the first price after it comes back |
+| W1 | The price feed is down, or its service is | Says so. A price heard before the feed was lost is never judged after it, nor against levels changed meanwhile: the first trade after the loss is. Until it comes the sheet says it waits for the next price, with the last one and its time |
 | W2 | The feed is connected but nothing arrives (stale) | The same: a silent feed is not a quiet market |
 | W3 | No price has come for this contract yet | Says it is waiting for the first price; an option that rarely trades is not a fault |
 | W4 | OpenAlgo does not answer | Says an exit cannot be sent; a level reached meanwhile is tried again (B5) |
@@ -165,6 +181,7 @@ Stop or Exit on the position.
 | W6 | The order stream dropped | Prices are still judged; the books are read once when it is back |
 | W7 | The feed refuses the claim | Says so; asked again every minute |
 | W8 | The service itself is down | The sheet says "the server is not watching" (OpenAlgo says it, not the service); the server check (`sudarshan-watch`) tells it on Telegram |
+| W9 | The feed is connected but stopped sending this contract (its last trade is minutes old and Upstox shows another price, B9) | Says it is not watching, with the last price and its time; puts its claim at the feed again; goes on at the next trade. "The server is watching." always carries the last price and its time |
 
 ### The clock
 
@@ -200,6 +217,8 @@ Stop or Exit on the position.
 | R6 | A restart after a refusal | Watching again |
 | R7 | The file cannot be written when a level is reached, or takes longer than a second | The exit still goes, held by the claim in memory; the owner is told the server could not record it |
 | R8 | The file was written by a newer release, or will not open | The service stays up, watches nothing and says so |
+| R10 | The cancel of an order left behind (`sudarshan/books`) and the server's exit look at the same order of yours at the same moment | One claim for both, taken and checked in one step: one cancel is sent, never two. While the other's cancel is on its way the server sends nothing beside an order that still rests, and its exit goes as soon as the book shows it gone; while the server's exit is being placed, the other waits |
+| R11 | The file cannot be written when you remove a watch | Refused in words: it is still watched, and you can try again. Never "removed" for a watch that a restart would bring back |
 | R9 | Something nobody planned for fails: while the claim is written or a message made, in the exit request, in a read of the books, or while one position is judged | Nothing that fails before the request keeps the exit from going. The claim is never left behind: it is read as "may have gone" and the books settle it. The other positions stay watched; that one says the server is not watching it, and what to do |
 
 ## Switching it on, and what the owner checks
@@ -212,6 +231,10 @@ Stop or Exit on the position.
      sandbox position is flat with one order, never two;
    - the same with a target, and with a trail (gap 5 points, from a profit of 0): the stop on the
      sheet follows the price up and never comes back down;
+   - place your own stop on the sandbox position (Stop on the sheet), then set a server target a
+     little over the price: when it is reached Telegram says "Sandbox: Server watch: your order was
+     cancelled", then "target reached", then "closed"; Orders shows your stop cancelled and one
+     exit, and nothing is left working;
    - buy one more lot by hand: the sheet says it covers both; sell all with Exit: it says the
      position was closed elsewhere and sends nothing;
    - stop `sudarshan-feed` for a minute: the sheet says at once that the server is not watching,
@@ -219,13 +242,37 @@ Stop or Exit on the position.
    - restart `sudarshan-bracket` while it watches: the levels are still there;
    - switch the app to Live while the sandbox watch is open, and back: nothing goes to Upstox.
 3. Only after that, `on`, first with one lot, and with a stop order resting at Upstox beside it.
+   Before `on`, all of this must be true:
+   - every check of step 2 was seen in Analyze mode, the cancel of your own stop among them;
+   - the app's order mode is the one you trade in: the server's exit and its cancel go at once in
+     Semi-Auto too (M6), they never wait for a tap;
+   - Telegram reaches your phone (every fault and every cancelled order is said there);
+   - with the first Live lot, at the first exit: Orders shows your own stop cancelled before the
+     server's order, one exit, nothing left working, and the position flat.
+
+## How long cancelling your own order adds
+
+Nothing when no order of yours rests on the closing side: no extra call is made. When one does,
+before the exit goes: one look in OpenAlgo's own order log for who placed it (and, for an order
+placed in Upstox's app, one read of Upstox's GTT book, cut off after 4 seconds), one cancel for each
+order, and one more read of Upstox's positions and orders. With Upstox answering as it usually
+does that is well under a second for one order. At worst each call lasts as long as Upstox takes
+to answer it; a cancel that gets no answer is not waited for twice: the books are read once, and
+an order that still rests means nothing is sent and you are told at once.
 
 ## What is not covered
 
-- **A stop at Upstox is not cancelled before the server's exit goes.** If the owner's own stop was
-  jumped over by a gap and rests unfilled, the server does not send a second sell beside it: it
-  says to cancel or change it. The cancel of an order left behind belongs to
-  `sudarshan/books`; the server's exit is a plain order, so that rule sees it like any other exit.
+- **A GTT is not cancelled.** One that has not triggered is not in Upstox's order book, and the
+  server neither sees it nor cancels it (L19): after the server closed the position, a GTT left
+  behind can open a new one. Cancel it in the Upstox app.
+- **An order that is not yours to cancel still rests after the server's exit** (L6, L20): the
+  message of the exit names it. The cancel of an order left behind belongs to `sudarshan/books`;
+  the server's exit is a plain order, so that rule sees it like any other exit.
+- **After your own stop was cancelled, the exit can still fail** (Upstox refuses it, or the price
+  comes back before it is tried again). The position then has neither: Telegram says so in the
+  message about the cancelled order, with what to do.
+- A trade that came while the feed was lost is judged when the feed is back. A price the feed only
+  repeats (the same trade, heard again) never is.
 - **The sandbox closes with Analyze mode's own Exit**, which takes its price from Upstox's quote:
   the fill can differ from the price that reached the level.
 - A peak made while the service was down is not known to the trail.

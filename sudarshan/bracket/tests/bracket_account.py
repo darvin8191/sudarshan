@@ -38,7 +38,7 @@ class Upstox(Broker):
         #: answer never comes), "unheard" (not cancelled, no answer), "filled" (it filled first),
         #: "half" (half of it filled first, the rest is cancelled), or a callable for a test.
         self.on_cancel: dict[str, object] = {}
-        self.gtts: list[dict] = []
+        self.gtts: list[dict] | None = []  # None: the GTT book does not answer
 
     def rests(self, side, qty, kind, trigger=0.0, price=0.0, triggered=False, by=None):
         """A resting order. ``by``: "app" (the owner, on one of the app's screens),
@@ -89,6 +89,8 @@ class Upstox(Broker):
         refusal = {"status": "error", "errors": [{"errorCode": "UDAPI1", "message": "no"}]}
         if callable(how):
             how = how(order_id)
+        if not any(order["id"] == order_id for order in self.working):
+            return FakeResponse(400, refusal)  # it has ended already
         if how == "refuse":
             return FakeResponse(400, refusal)
         if how == "filled":
@@ -106,7 +108,11 @@ class Upstox(Broker):
 
     def get(self, url, headers=None, **kwargs):
         if url.endswith("/v3/order/gtt"):
+            if self.gtts is None:
+                return FakeResponse(503, {"status": "error", "errors": [{"message": "down"}]})
             return FakeResponse(200, {"status": "success", "data": self.gtts})
+        if url.endswith("/v2/order/trades/get-trades-for-day"):
+            return FakeResponse(200, {"status": "success", "data": []})
         return super().get(url, headers, **kwargs)
 
     def _order_book(self, timeout=None):

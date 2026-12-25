@@ -191,8 +191,7 @@ def named(orders: list[tuple[str, str, int, float]]) -> str:
 def _as_words(orders: list[Any]) -> list[tuple[str, str, int, float]]:
     """Working orders (``exit_guard.WorkingOrder``) as ``left_words`` takes them."""
     return [
-        (o.kind, o.side, o.quantity, o.trigger if o.kind in STOP_KINDS else o.price)
-        for o in orders
+        (o.kind, o.side, o.quantity, o.trigger if o.kind in STOP_KINDS else o.price) for o in orders
     ]
 
 
@@ -539,11 +538,14 @@ def _book_and_own(owner: Any, ask: dict, price: float | None, seen: dict) -> Any
                 return now.failed
             still = [order for order in now.resting if order.order_id in his]
             rests = {order.order_id for order in still}
-            # Gone after a cancel Upstox took: cancelled. Gone after one it refused: it filled.
-            seen["cancelled"] = named(_as_words(
-                [order for order in taken if order.order_id not in rests]
-            ))  # fmt: skip
-            left = surface_exits.closable(side, now.held)
+            after = surface_exits.closable(side, now.held)
+            # Gone after a cancel Upstox took: cancelled. Gone after one with no answer or a
+            # refusal: cancelled if all is still held, else it filled (and is not named).
+            seen["cancelled"] = named(_as_words([
+                order for order in (before if after == left else taken)
+                if order.order_id not in rests
+            ]))  # fmt: skip
+            left = after
             if still and left:
                 seen["rests"] = named(_as_words(still))
                 seen["asked"] = all(answered.get(order.order_id) for order in still)
@@ -709,7 +711,9 @@ def _cancel_his_in_sandbox(
                     {"orderid": order_id, "apikey": owner.api_key, "strategy": STRATEGY},
                 )[0])  # fmt: skip
             except Exception:
-                logger.exception("A sandbox order could not be cancelled before a server watch exit")
+                logger.exception(
+                    "A sandbox order could not be cancelled before a server watch exit"
+                )
         answered[order_id] = taken
     db_session.expire_all()  # the rows as the tables hold them now, not as the first read saw
     still = {order.orderid for order in resting()} & set(before)
