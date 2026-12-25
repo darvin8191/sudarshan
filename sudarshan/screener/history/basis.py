@@ -15,7 +15,10 @@ evidence:
    carries the adjustment from the ex-date's first frame) against the last stored close, and the
    day's open against it by the rule of 1. When they differ the stored days are not used that day.
 3. ``footing_of``: after that day, a new answer must agree with the previous close seen then, or
-   the days before the ex-date stay unknown.
+   the days before the ex-date stay unknown. ``unbroken``: unless the answer's own days run on
+   across that day (its open within TOLERANCE of the close before it). Then the two closes only
+   differed (a last trade against the exchange's official close in a thin share), nothing changed
+   the share's footing, and what was seen that day is dropped.
 4. ``rebased``: an answer whose closes differ from the stored ones on the same sessions was
    adjusted since. If its volumes were not adjusted with it, the volumes up to the last session
    before the ex-date count the old shares, so they stay unknown (``old_shares_to``) until an
@@ -98,6 +101,16 @@ def footing_of(days: Sequence[Day], seen_session: int, seen_close: int) -> int |
     return seen_session
 
 
+def unbroken(days: Sequence[Day], seen_session: int) -> bool:
+    """Whether ``days`` run on across ``seen_session`` on one footing: the open of that session
+    (or of the first one after it) is the close before it, within TOLERANCE. The evidence that a
+    previous close which did not match the stored one was no split, bonus or rights: any of those
+    moves the open by at least 4.8% of that close. False when ``days`` do not hold both sides."""
+    before = [day for day in days if day.session < seen_session]
+    after = [day for day in days if day.session >= seen_session]
+    return bool(before and after) and same_close(before[-1].c, after[0].o)
+
+
 class Rebased(NamedTuple):
     """What an answer changed about the sessions already held."""
 
@@ -146,4 +159,7 @@ def _followed(moved) -> bool:
     return same_close(held * before, given * after)
 
 
-__all__ = ["HOLE", "JUMP", "SPLIT", "Rebased", "footing_of", "moved_today", "rebased", "whole_from"]
+__all__ = [
+    "HOLE", "JUMP", "SPLIT", "Rebased", "footing_of", "moved_today", "rebased", "unbroken",
+    "whole_from",
+]  # fmt: skip

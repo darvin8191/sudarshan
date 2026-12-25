@@ -527,7 +527,15 @@ export interface Returns {
   earlier: number
   horizons: ReturnsHorizon[]
   rows: ReturnsRow[]
-  words: { title: string; sample: string; caution: string; line: string; sessions?: string }
+  words: {
+    title: string
+    sample: string
+    caution: string
+    line: string
+    sessions?: string
+    /** What the session horizons leave out, each a sentence under `sessions` (the server's). */
+    notes?: string[]
+  }
 }
 
 // ---- the F&O breadth (M9.9, `breadth`) ----------------------------------------------------------

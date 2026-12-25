@@ -37,7 +37,7 @@ from . import chain as day_chain
 from . import days as past_days
 from . import governor as gov
 from . import rows, settle
-from .slots import EVENING, Slot, slot_at
+from .slots import EVENING, Slot, slot_at, special
 
 log = logging.getLogger("sudarshan.screener.history")
 
@@ -81,11 +81,15 @@ def wanted_of(
     master: Any, day, members: Iterable[Any], entries: Iterable[tuple[str, str]]
 ) -> list[Want]:
     """Who past days are kept for, the most needed first (LIMIT cuts the end), from the master
-    contract; ``universe.MasterUnavailable`` while it is being downloaded."""
+    contract; ``universe.MasterUnavailable`` while it is being downloaded, after a download that
+    failed, and while it lists no index (the table emptied and not filled again): the list held
+    stays, and with it the days kept."""
     download = master.download()
-    if download is not None and download[0] == "downloading":
-        raise universe.MasterUnavailable
+    if download is not None and download[0] != "success":
+        raise universe.MasterUnavailable  # being downloaded, or the download failed
     listed = {row.symbol: row for row in master.rows("NSE_INDEX")}
+    if not any(name in listed for name in INDICES):
+        raise universe.MasterUnavailable  # an emptied table lists nobody: nobody is forgotten for it
     found = {
         listed[name].key: Want(listed[name].key, name, True, True)
         for name in INDICES
@@ -203,12 +207,20 @@ class Reader:
         return PACE_S
 
     async def _chain(self, slot: Slot, now: int) -> bool:
-        """One of today's option chains, before anything else; whether one was asked for."""
+        """One of today's option chains, before anything else; whether one was asked for.
+
+        A refusal of the way there rests the chains alone, never the pass: the candles are asked
+        next, and a way that is closed to them too says so to the first one, which rests the pass
+        as ever. So a chain call that is refused evening after evening (a route the governor does
+        not take, a share of its own used up) holds no candle back."""
         await self.chains.begin(slot.target)
         try:
             asked = await self.chains.step(now)
         except gov.NoAnswer as exc:
-            self._rest(exc)
+            self.chains.rest(self.clock() + self._rest_ms(exc))
+            if exc.kind == gov.OFF:
+                self._switch_at = 0
+            self._say(exc)
             return True
         self.requests += asked
         return asked
@@ -296,6 +308,7 @@ class Reader:
             self._listed(read, held, slot, now).with_(symbol=want.symbol), held, got,
             slot=slot, asked_from=day_key(first), steady=want.steady, index=want.index,
             sessions=self._sessions(want), now=now,
+            special=special(self.calendar, slot.target),
         )  # fmt: skip
         await self._keep(settled.read, settled.days)
 
@@ -341,11 +354,13 @@ class Reader:
 
     def _rest(self, exc: gov.NoAnswer) -> None:
         """The way there is closed: nobody is asked for a while."""
-        rest = min(max(exc.retry_ms, self.pause_ms(exc.kind)), QUIET_MAX_MS)
-        self._quiet_until = self.clock() + rest
+        self._quiet_until = self.clock() + self._rest_ms(exc)
         if exc.kind == gov.OFF:
             self._switch_at = 0  # asked again at once: it was switched off meanwhile
         self._say(exc)
+
+    def _rest_ms(self, exc: gov.NoAnswer) -> int:
+        return min(max(exc.retry_ms, self.pause_ms(exc.kind)), QUIET_MAX_MS)
 
     @staticmethod
     def pause_ms(kind: str) -> int:
@@ -359,7 +374,11 @@ class Reader:
             key, (session, close) = self.book.notes.popitem()
             read = self.book.reads().get(key)
             if read is not None:
-                log.info("%s trades on another footing today (a split or a bonus)", read.symbol)
+                log.info(
+                    "%s: today's previous close and the stored close do not match, or a split, a "
+                    "bonus or rights is listed for today; its earlier days are not used today",
+                    read.symbol,
+                )
                 await self._keep(
                     read.with_(seen_session=session, seen_close=close, updated_at=now), None
                 )

@@ -133,10 +133,15 @@ _PAST = {
     "kind": "past days are kept for shares and indices, not for futures and options",
     "limit": "past days are kept for {} instruments, and it is past them",
     "behind": f"its past days end on {{}}; {_READ_AGAIN}",
-    "moved": "a split, a bonus or rights changed its price today; earlier days are used again once "
-    "Upstox has adjusted them",
-    "apart": "its days before {} are from before a split, a bonus or a long break, and Upstox has "
-    "not adjusted them",
+    # only what is known: why the two closes differ is not (v0.26.0 history review 3)
+    "moved": "today's previous close and the stored close do not match; earlier days are used "
+    "again once they agree",
+    "opened": "today's open is far from the last stored close; earlier days are used again once "
+    "the stored days agree with today's prices",
+    "listed": "a split, a bonus or rights is listed for it today; earlier days are used again once "
+    "the stored days agree with today's prices",
+    "apart": "its days before {} do not match the prices after them (a split, a bonus, rights or a "
+    "long break); they are used again once Upstox's history agrees",
     "long_ago": "it last traded on {}, too long ago to compare with today",
     "volume": "its earlier volumes count the shares of before a split, and Upstox has not adjusted "
     "them",

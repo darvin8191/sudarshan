@@ -27,6 +27,9 @@ from typing import NamedTuple
 from sudarshan.alerts.market.grain import paise
 from sudarshan.alerts.market.sessions import day_key, key_day
 
+#: Sessions kept an instrument: an EMA of 200 days is ready after 600 candles, and two and a half
+#: years hold the 52 weeks before any of the last 100 days' runs.
+KEEP_SESSIONS = 620
 #: An answer that starts this many calendar days after what is held is a part of the history.
 SHORTER_DAYS = 10
 #: More rows than ten years of days is no answer to anything asked here.
@@ -104,4 +107,4 @@ def shorter(new: Sequence[Day], held_first: int | None) -> bool:
     return (key_day(new[0].session) - key_day(held_first)).days > SHORTER_DAYS
 
 
-__all__ = ["Day", "Unusable", "read", "shorter"]
+__all__ = ["KEEP_SESSIONS", "Day", "Unusable", "read", "shorter"]

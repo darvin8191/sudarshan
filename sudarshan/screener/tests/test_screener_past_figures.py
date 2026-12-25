@@ -197,12 +197,12 @@ def test_a_share_that_has_not_traded_today_has_its_past_days_only():
         (lambda: a_book(flat(weekdays(20261218, 300))), KEY, today(), (book.BEHIND, 20261218)),
         # a one for ten bonus this morning, in the exchange's previous close; a split in the open
         (lambda: a_book(), KEY, today(cp=9_090), (book.MOVED,)),
-        (lambda: a_book(), KEY, today(opened=1_000), (book.MOVED,)),
+        (lambda: a_book(), KEY, today(opened=1_000), (book.OPENED,)),
         # listed for today: used only when the previous close and the open both agree
-        (lambda: a_book(), KEY, today(events=(("split", 20261222),)), (book.MOVED,)),
-        (lambda: a_book(), KEY, today(cp=10_000, events=(("bonus", 20261222),)), (book.MOVED,)),
+        (lambda: a_book(), KEY, today(events=(("split", 20261222),)), (book.LISTED,)),
+        (lambda: a_book(), KEY, today(cp=10_000, events=(("bonus", 20261222),)), (book.LISTED,)),
         (lambda: a_book(), KEY, today(cp=10_000, opened=9_500, events=(("rights", 20261222),)),
-         (book.MOVED,)),
+         (book.LISTED,)),
         (lambda: a_book(usable_from=20261222, why=basis.SPLIT), KEY, today(), (book.APART, 20261222)),
         (lambda: a_book(flat(weekdays(20261130, 300)), complete_to=20261221), KEY, today(),
          (book.LONG_AGO, 20261130)),
