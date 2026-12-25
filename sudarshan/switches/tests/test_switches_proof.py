@@ -88,10 +88,13 @@ def alerts(env, folder):
 
     if not market_on(env):  # what service.py puts behind the same listener
         return OffDesk().health()
-    book = SimpleNamespace(alerts=list, modes=dict)
-    return OwnerDesk(
-        SimpleNamespace(state="running", book=book, config=SimpleNamespace(iv_unit=None))
-    ).health()
+    runtime = SimpleNamespace(
+        state="running",
+        book=SimpleNamespace(alerts=list, modes=dict),
+        chains=SimpleNamespace(unjudged_minutes=dict),
+        config=SimpleNamespace(iv_unit=None),
+    )
+    return OwnerDesk(runtime).health()
 
 
 SERVICES = {"portfolio": portfolio, "journal": journal, "screener": screener, "signals": signals,
