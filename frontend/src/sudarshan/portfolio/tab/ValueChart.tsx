@@ -8,8 +8,8 @@
 // a tab's first day is a marked point.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useThemeStore } from '@/stores/themeStore'
-import { holdTouchMoves } from '@/sudarshan/touchHold'
 import { formatNumber } from '@/sudarshan/dashboard/format'
+import { holdTouchMoves } from '@/sudarshan/touchHold'
 import type { Day, PerformanceReport } from '../types'
 import { rupeesText } from './format'
 import { withToday } from './performance'

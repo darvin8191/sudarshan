@@ -48,6 +48,7 @@ function Sale({ row }: { row: TaxGain }) {
         )}
         {row.fmv_used && <span className={TAG}>31 Jan 2018 price used</span>}
         {row.buyback !== null && <span className={TAG}>Buyback</span>}
+        {row.equity_etf && <span className={TAG}>Equity ETF, by your tag</span>}
       </span>
       {row.to_check && (
         <span className="flex gap-1.5 text-sm font-semibold text-[color:var(--warning-text)]">

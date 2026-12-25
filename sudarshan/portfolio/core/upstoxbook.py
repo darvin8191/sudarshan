@@ -39,6 +39,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from fractions import Fraction
 from typing import NamedTuple
 
+from .days import days_between
 from .money import round_div, value_paise
 from .performance import Flow, Point
 
@@ -268,6 +269,62 @@ def points(records: Iterable[tuple[int, int | None]], trades: Iterable[Trade]) -
         paid, got = money.get(day, (0, 0))
         found.append(Point(day, None if day in moved else values.get(day), paid, got))
     return found
+
+
+def uncredited(
+    held: Mapping[int, Mapping[str, int]],
+    trades: Iterable[Trade],
+    events: Iterable[tuple[str, int]],
+    reach: int,
+) -> set[int]:
+    """The closing records a bonus or a split leaves without a value of their own (M7.32).
+
+    On the ex-date the price is already the new one, while the new units reach the demat account
+    some days later (a split often under a new ISIN). A record between the two would show the
+    share at a part of its worth: a fall that never happened. So from the ex-date a record counts
+    again only once it holds more units than the trades alone explain, or ``reach`` days on.
+
+    ``held`` is each record's units by ISIN, ``events`` the bonuses and splits as (ISIN, ex-date).
+    """
+    traded = list(trades)
+    moved: dict[str, set[int]] = {}
+    for trade in traded:
+        if trade.isin is not None:
+            moved.setdefault(trade.isin, set()).add(trade.day)
+    days = sorted(held)
+    found: set[int] = set()
+    for isin, ex_day in set(events):
+        eve = max((day for day in days if day < ex_day), default=None)
+        before = 0 if eve is None else held[eve].get(isin, 0)
+        if before <= 0:
+            continue
+        for day in days:
+            if day < ex_day:
+                continue
+            if days_between(ex_day, day) >= reach:
+                break
+            net = sum(
+                trade.qty_u if trade.buy else -trade.qty_u
+                for trade in traded
+                if trade.isin == isin and eve < trade.day <= day
+            )
+            if day not in moved.get(isin, ()) and held[day].get(isin, 0) > before + net:
+                break
+            found.add(day)
+    return found
+
+
+def entering(found: Sequence[Point]) -> list[Point]:
+    """The account's series as one more portfolio beside the owner's tabs (``risk.together``).
+
+    It begins on its first day with a value. What the account held then was there before its
+    records began, so it comes in as money put in on that day, never as a gain.
+    """
+    start = next((at for at, point in enumerate(found) if point.value_paise is not None), None)
+    if start is None:
+        return []
+    first = found[start]
+    return [Point(first.day, first.value_paise, in_paise=first.value_paise), *found[start + 1 :]]
 
 
 def last_quiet_day(days: Iterable[int], trades: Iterable[Trade], before: int) -> int | None:

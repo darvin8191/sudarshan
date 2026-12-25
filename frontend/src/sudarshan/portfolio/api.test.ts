@@ -77,6 +77,23 @@ describe('portfolioCall', () => {
     expect(form.has('id')).toBe(false)
   })
 
+  it('an Excel workbook is sent byte for byte, not as text', async () => {
+    client.request.mockResolvedValue({
+      data: { status: 'success', enabled: true, data: { batch_id: 1 } },
+    })
+    const file = new Blob([new Uint8Array([0x50, 0x4b, 3, 4, 0xff, 0x00])])
+    await portfolioCall('import_preview', {
+      id: 3,
+      format: 'generic',
+      filename: 'trades.xlsx',
+      file,
+    })
+    const form = client.request.mock.calls[0][0].data as FormData
+    const sent = form.get('file') as File
+    expect([sent.name, sent.size]).toEqual(['trades.xlsx', 6]) // as text, 0xff would be 3 bytes
+    expect(form.has('text')).toBe(false)
+  })
+
   it('switched off is a result with the sentence, not an error', async () => {
     client.get.mockResolvedValue({
       data: { status: 'success', enabled: false, data: null, message: WORDS.off },

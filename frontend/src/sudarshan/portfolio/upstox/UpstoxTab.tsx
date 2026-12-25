@@ -16,6 +16,7 @@ import { PortfolioError, portfolioCall, problemOf } from '../api'
 import { Segments, UPSTOX_LABELS } from '../StubViews'
 import { SECONDARY } from '../sheets/TabFields'
 import { PORTFOLIO_KEY } from '../tab/ActivityTab'
+import { TAX_KEY } from '../tax/keys'
 import type { UpstoxAllocation } from '../types'
 import { UPSTOX_VIEWS, type UpstoxView } from '../usePortfolioOverlay'
 import { AllocationView } from './AllocationView'
@@ -191,6 +192,8 @@ function ParityPart({
               }
           )
           void classes.refetch()
+          // An ETF's tag changes the tax paper, whichever year is opened next.
+          if (saved.etf) void client.invalidateQueries({ queryKey: TAX_KEY })
         }}
       />
     </>

@@ -4,7 +4,7 @@ Derivatives are paired first in, first out per taxpayer, account and contract, l
 alike: a sell with nothing held opens a short. What is still open after the contract's expiry is
 closed on the expiry day at the settlement price the caller supplies; with none, an option is
 taken as expired worthless (and flagged) and a future is listed as unknown and left out of every
-total. A trade belongs to the year it is closed in. Intraday shares (from ``lots``) are the
+total, as is any contract the caller says still waits for its settlement. A trade belongs to the year it is closed in. Intraday shares (from ``lots``) are the
 speculative bucket. Flags are sentences that say "ask your CA", never a verdict.
 """
 
@@ -31,7 +31,9 @@ class Paired(NamedTuple):
 
 def pair(trades, settlements=None, as_of_day: int = 0) -> Paired:
     """Pair derivative trades. ``settlements`` maps a contract to its final settlement price
-    (price_u); a contract counts as expired once ``as_of_day`` is past its expiry day."""
+    (price_u); a contract counts as expired once ``as_of_day`` is past its expiry day. One mapped
+    to None waits for its settlement: it is unknown whatever its kind, and an option of it is
+    never taken as worthless (v0.26.0: the F&O of the owner's own tabs, which he settles)."""
     settlements = settlements or {}
     groups: dict[tuple, list] = {}
     for trade in sorted(trades, key=lambda t: (t.day, t.seq)):
@@ -68,7 +70,7 @@ def pair(trades, settlements=None, as_of_day: int = 0) -> Paired:
             row = (taxpayer, account, contract, piece[0], piece[1], piece[2], piece[3])
             if as_of_day <= expiry:
                 out.open.append(row)
-            elif price is None and kind == "futures":
+            elif price is None and (kind == "futures" or contract in settlements):
                 out.unknown_settlement.append(row)
             else:  # an option with no settlement price is taken as expired worthless
                 flag = "assumed_zero" if price is None else None

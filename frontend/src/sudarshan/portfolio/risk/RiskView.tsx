@@ -1,10 +1,11 @@
 // SUDARSHAN P7 F7 (M7.32): the Risk view, `/portfolio?view=risk` (design p7 9.3): every custom tab
-// together or one of them. Largest fall, volatility and the three ratios are statistics on closing
-// values and say which day they reach; each has one plain line on what it means, and where the
-// service gives no figure its sentence stands in the figure's place, never a zero. The
-// concentration bars move with ticks (`Concentration.tsx`, lane G). The emergency fund is worked
-// out by the service on the values at the moment the view was read, and says when. Owner's page
-// only.
+// and the Upstox account together, the Upstox tab, or one custom tab. Largest fall, volatility and
+// the three ratios are statistics on closing values and say which day they reach; each has one
+// plain line on what it means, and where the service gives no figure its sentence stands in the
+// figure's place, never a zero. The concentration bars move with ticks (`Concentration.tsx`,
+// lane G). The emergency fund is worked out by the service on the values at the moment the view
+// was read, and says when. What the Upstox shares rest on, from which day they count and which
+// are counted once is the service's to say (`RiskReport.upstox`, v0.26.0). Owner's page only.
 import { useQuery } from '@tanstack/react-query'
 import { RefreshCw, Settings2 } from 'lucide-react'
 import { useState } from 'react'
@@ -30,11 +31,13 @@ export const RISK_KEY = [...PORTFOLIO_KEY, 'risk'] as const
 /** The view's own sentence while its switch is off on the server (the op answers `not_ready`). */
 export const RISK_OFF =
   'The risk view is switched off on the server. It opens here once a release switches it on.'
-/** Risk reads the owner's own tabs only, and says so (v0.14.0 review M4). */
-export const RISK_OWN_TABS =
-  'Risk is worked out on your own tabs; the Upstox portfolio is not included yet.'
+export const RISK_ALL = 'All together, Upstox included'
+/** No tab of his own, and no closing record of the Upstox account: there is nothing to work on. */
 export const RISK_NO_TAB =
-  'You have no tab of your own yet. To see risk figures, go back to Portfolio, tap New tab and enter what you hold in it.'
+  'You have no tab of your own yet. To see risk figures for what you hold elsewhere, go back to Portfolio, tap New tab and enter it there.'
+/** What the emergency fund counts. The money of the trading account is for trading. */
+export const FUND_COUNTS =
+  'Counts your cash tabs and every holding you gave the class Cash, at Upstox too. Money lying in the Upstox account is not counted.'
 
 /**
  * The months the emergency fund covers, to one decimal as the figure shows them. Below the
@@ -144,13 +147,11 @@ function Figures({
         <p className={cn(MEANING, 'pt-1')}>
           {report.basis} {risk.days > 0 && `Rests on ${risk.days} trading days.`}
         </p>
-        {(report.words ?? [])
-          .filter((line) => line !== RISK_OWN_TABS)
-          .map((line) => (
-            <p key={line} className={MEANING}>
-              {line}
-            </p>
-          ))}
+        {(report.words ?? []).map((line) => (
+          <p key={line} className={MEANING}>
+            {line}
+          </p>
+        ))}
       </section>
       <Concentration report={report} readAt={readAt} marketOpen={marketOpen} />
       {risk.overlap.length > 0 && shared && (
@@ -202,6 +203,7 @@ function Figures({
               Of your expenses covered; your target is {risk.emergency.target_months} months. As of{' '}
               {readWords(report.live?.read_at ?? readAt)}, when this view was read.
             </span>
+            <span className={MEANING}>{FUND_COUNTS}</span>
           </>
         )}
         {risk.emergency.note && (
@@ -218,10 +220,11 @@ export function RiskView({ tabs }: { tabs: readonly TabInfo[] }) {
   const [market, setMarket] = useState<MarketCalendar>(CALENDAR_LOADING)
   const day = useIstDay()
   const { isOpen } = useMarketOpen(market)
-  // Only the owner's own tabs in use have risk figures: the Upstox tab and an archived one
-  // answer "not found", so they are not offered.
+  // The tabs in use: an archived one answers "not found", so it is not offered. The Upstox tab
+  // comes first, then the owner's own in their order.
   const own = tabs.filter((t) => !t.system && !t.archived && t.kind !== 'upstox')
-  const chosen = tab !== null && own.some((t) => t.id === tab) ? tab : null
+  const offered = [...tabs.filter((t) => t.kind === 'upstox'), ...own]
+  const chosen = tab !== null && offered.some((t) => t.id === tab) ? tab : null
   const query = useQuery({
     queryKey: [...RISK_KEY, 'report', chosen] as const,
     queryFn: async ({ signal }) => {
@@ -231,11 +234,16 @@ export function RiskView({ tabs }: { tabs: readonly TabInfo[] }) {
       }
       return result.data
     },
-    enabled: own.length > 0,
+    enabled: offered.length > 0,
     retry: false,
     refetchOnWindowFocus: false,
   })
   const problem = query.error ? problemOf(query.error) : null
+  const upstox = (query.data as Partial<RiskReport> | undefined)?.upstox ?? null
+  // Nothing of his own and no closing record yet: never "60 more to go" for ever.
+  const nothing =
+    own.length === 0 &&
+    (query.data === undefined ? offered.length === 0 : upstox?.as_of_day == null)
   return (
     <div className="flex flex-col gap-3">
       <MarketCalendarSource key={day} onChange={setMarket} />
@@ -256,10 +264,7 @@ export function RiskView({ tabs }: { tabs: readonly TabInfo[] }) {
           </button>
         </span>
       </div>
-      <p role="note" className="text-sm text-[color:var(--text-secondary)]">
-        {RISK_OWN_TABS}
-      </p>
-      {own.length > 0 && (
+      {offered.length > 0 && (
         <label className="flex flex-col gap-1.5">
           <span className="text-sm font-semibold text-[color:var(--text-secondary)]">Tab</span>
           <select
@@ -267,8 +272,8 @@ export function RiskView({ tabs }: { tabs: readonly TabInfo[] }) {
             value={chosen ?? ''}
             onChange={(e) => setTab(e.target.value === '' ? null : Number(e.target.value))}
           >
-            <option value="">All your tabs together</option>
-            {own.map((t) => (
+            <option value="">{RISK_ALL}</option>
+            {offered.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name}
               </option>
@@ -276,8 +281,16 @@ export function RiskView({ tabs }: { tabs: readonly TabInfo[] }) {
           </select>
         </label>
       )}
-      {own.length === 0 ? (
-        // No tab of his own: say how to start one, never "60 more to go" for ever.
+      {problem === null && upstox !== null && (
+        <section aria-label="Your Upstox shares" role="note" className="flex flex-col gap-1.5">
+          {upstox.words.map((line) => (
+            <p key={line} className="text-sm text-[color:var(--text-secondary)]">
+              {line}
+            </p>
+          ))}
+        </section>
+      )}
+      {problem === null && nothing ? (
         <p className={cn(CARD, 'text-sm text-[color:var(--text-secondary)]')}>{RISK_NO_TAB}</p>
       ) : problem !== null ? (
         <p className={cn(CARD, 'text-sm text-[color:var(--text-secondary)]')} aria-live="polite">

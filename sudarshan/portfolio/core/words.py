@@ -286,8 +286,61 @@ def risk_typed(count: int) -> str:
     return f"{held}; days without a new value count as no change, so the swings read steadier."
 
 
-#: The risk view is the owner's own tabs only (review M4).
-RISK_OWN_TABS = "Risk is worked out on your own tabs; the Upstox portfolio is not included yet."
+#: The Upstox account in the risk figures (v0.26.0): its shares come from the closing records.
+RISK_UPSTOX_NONE = (
+    "Your Upstox shares are not in these figures yet: there is no closing record of them. "
+    "SUDARSHAN takes one after the close of each trading day on which Upstox answers."
+)
+RISK_UPSTOX_NO_VALUE = (
+    "The fall and the swings leave your Upstox shares out for now: no closing record of them is "
+    "complete yet. The next one is taken after the close of a trading day."
+)
+#: How many shares a sentence names before it counts the rest.
+RISK_NAMED = 6
+
+
+def risk_upstox(as_of_day: int) -> str:
+    """Which closing record the quantities of the Upstox account are from."""
+    return (
+        f"Your Upstox shares are those of its closing record of {date(as_of_day)}; what you buy "
+        "or sell after it shows from the next record."
+    )
+
+
+def risk_upstox_from(from_day: int) -> str:
+    """From which day the Upstox account is part of the figures that rest on daily values."""
+    return (
+        f"In the fall and the swings your Upstox shares count from {date(from_day)}, the first "
+        "day with a complete closing record."
+    )
+
+
+def risk_upstox_trades(since: int) -> str:
+    """The money between two records is Upstox's share trades: unread, there is no return."""
+    return (
+        "The fall and the swings leave your Upstox shares out for now: Upstox's share trades "
+        f"since {date(since)} are not read in full yet. Open Trades on the Upstox tab, choose "
+        "this year and the EQ segment, and read them."
+    )
+
+
+def risk_once(names: Sequence[str]) -> str:
+    """The shares an own tab and the Upstox account both list: never added up."""
+    shown, more = list(names[:RISK_NAMED]), len(names) - RISK_NAMED
+    if more > 0:
+        shown.append(f"{more} more")
+    listed = " and ".join([", ".join(shown[:-1]), shown[-1]]) if len(shown) > 1 else shown[0]
+    are, each = ("is", "it") if len(names) == 1 else ("are", "each")
+    return (
+        f"{listed} {are} in your own tabs and at Upstox: {each} is counted once, with the larger "
+        "of the two quantities."
+    )
+
+
+def risk_upstox_unpriced(count: int) -> str:
+    """Upstox holdings the closing record has no price and no cost for."""
+    held = "1 Upstox holding has" if count == 1 else f"{count} Upstox holdings have"
+    return f"{held} no price in the closing record, so what it is worth is not known here."
 
 
 #: The names of the bars that hold what has no sector, no cap size or no tag (design 4.8), and the
@@ -391,6 +444,27 @@ IMPORT_UNREADABLE = (
     "This file could not be read as a CSV table. "
     "Save it as CSV (UTF-8) from your spreadsheet and try again."
 )
+#: An Excel workbook (v0.26.0).
+XLSX_UNREADABLE = (
+    "This Excel file could not be read. Open it in Excel, save it again as .xlsx or as CSV "
+    "(UTF-8), and import that file."
+)
+XLSX_OLD = (
+    "This is an older Excel file (.xls) or one with a password. Open it in Excel, save it as "
+    ".xlsx with no password or as CSV (UTF-8), and import that file."
+)
+XLSX_TOO_LARGE = (
+    "This Excel file holds more than SUDARSHAN reads at once. Keep only the sheet with the "
+    "entries, split it into shorter date ranges and import each part."
+)
+XLSX_EMPTY = "This Excel file has no sheet with anything in it. Choose the file with the entries."
+
+
+def import_sheet(name: str) -> str:
+    """Which sheet of a workbook was read: only the first with something in it is."""
+    return f"Read from the sheet '{shown(name)}'."
+
+
 ROW_CELLS = (
     "This row has more columns than the first row. A note with a comma needs quotes around it."
 )
@@ -570,6 +644,45 @@ def import_not_tradebook(missing: Sequence[str]) -> str:
         f"Its first row has no {_list(list(missing))} column{'' if len(missing) == 1 else 's'}. "
         "Download the tradebook from Zerodha Console as CSV and choose that file."
     )
+
+
+# ---- a TradingView or a Trendlyne portfolio's transactions (v0.26.0) ------------------------------
+ROW_CASH = "Cash put in or taken out is not an entry here. The row is left out."
+
+
+def import_not_export(site: str, missing: Sequence[str]) -> str:
+    """The file has no table of purchases and sales: a list of holdings is the usual cause."""
+    lacks = "column" if len(missing) == 1 else "columns"
+    return (
+        f"No table of trades was found in this file: it has no {_list(list(missing))} {lacks}. "
+        f"In {site}, export the portfolio's transactions, not its holdings, and choose that file."
+    )
+
+
+def row_not_a_trade(text: str) -> str:
+    if not text.strip():
+        return "It does not say whether it is a purchase or a sale."
+    return (
+        f"'{shown(text)}' is not a purchase or a sale. Only those are read from this file; enter "
+        "this one in the tab yourself."
+    )
+
+
+def row_day_unclear(text: str) -> str:
+    return (
+        f"The date '{shown(text)}' can be read two ways. Write it with the year first, as "
+        "2026-03-10, in the file and choose it again."
+    )
+
+
+def row_other_market(symbol: str) -> str:
+    return f"'{shown(symbol)}' is not a share on NSE or BSE, so it cannot be entered here."
+
+
+def row_price_kept(price_u: int) -> str:
+    """An average price has more decimals than a price keeps; the amount is not touched by it."""
+    text = f"{price_u // PRICE_SCALE}.{price_u % PRICE_SCALE:04d}"
+    return f"The price is kept as {text}; the amount is worked out from the price as written."
 
 
 def row_segment(segment: str) -> str:

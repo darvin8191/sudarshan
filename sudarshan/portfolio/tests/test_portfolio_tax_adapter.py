@@ -23,6 +23,7 @@ from sudarshan.portfolio.core.ledger import replay
 from sudarshan.portfolio.core.model import Entry
 from sudarshan.portfolio.store import DB_FILENAME, PortfolioStore, Scope
 from sudarshan.tax import lots
+from sudarshan.tax import words as tax_words
 from sudarshan.tax.model import OpeningLot, Trade
 from sudarshan.tax.pack import build_pack
 
@@ -209,7 +210,7 @@ def test_an_etf_a_reit_or_a_gold_bond_in_upstoxs_share_history_is_listed_and_not
     pack = build_pack(given)
     assert pack["not_computed_sales"] == [
         {"instrument": isin, "day": 20261027, "amount_paise": 60_000_000,
-         "why": "ETF units are not computed in this release." if isin[:3] == "INF" else None}
+         "why": tax_words.WHY_NOT["etf_unit"] if isin[:3] == "INF" else None}
     ]  # fmt: skip
     assert (
         "1 sale of assets outside this working paper (sale value Rs 6,00,000)"

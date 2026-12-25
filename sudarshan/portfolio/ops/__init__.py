@@ -60,6 +60,7 @@ from . import (
     book_ops,  # noqa: E402,F401  (members, accounts, assets, values, entries)
     ca_ops,  # noqa: E402,F401  (P7 lane C: M7.13, M7.29, M7.36; registers with C3 to C5)
     export_ops,  # noqa: E402,F401  (P7 lane X: M7.40; registers with X1, X2)
+    fo_ops,  # noqa: E402,F401  (M7.20: futures and options in the owner's own tabs)
     goal_ops,  # noqa: E402,F401  (P7 lane R: M7.34; registers with R6)
     import_ops,  # noqa: E402,F401  (M7.22: import_preview, import_commit, import_discard, export_csv)
     journal_ops,  # noqa: E402,F401  (PJ: the journal purpose's account reads)

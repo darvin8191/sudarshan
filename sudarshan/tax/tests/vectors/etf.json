@@ -1,0 +1,987 @@
+[
+ {
+  "id": "E-SHORT",
+  "note": "bought at 2,50,000 and sold 97 days on at 2,80,000: 30,000 short-term, 20% is 6,000 and the cess 4% of it, 240",
+  "in": {
+   "fy": 2026,
+   "taxpayer": 1,
+   "as_of_day": 20261223,
+   "as_of_ms": 0,
+   "trades": [
+    {
+     "taxpayer": 1,
+     "account": 1,
+     "day": 20260505,
+     "seq": 20260505,
+     "side": "BUY",
+     "segment": "EQ",
+     "instrument": "INF000D01015",
+     "qty_u": 1000000000,
+     "price_u": 2500000,
+     "amount_paise": 25000000,
+     "asset_class": "equity_etf"
+    },
+    {
+     "taxpayer": 1,
+     "account": 1,
+     "day": 20260810,
+     "seq": 20260810,
+     "side": "SELL",
+     "segment": "EQ",
+     "instrument": "INF000D01015",
+     "qty_u": 1000000000,
+     "price_u": 2800000,
+     "amount_paise": 28000000,
+     "asset_class": "equity_etf"
+    }
+   ]
+  },
+  "out": {
+   "sales": [
+    {
+     "sale_day": 20260810,
+     "acquired_day": 20260505,
+     "qty_u": 1000000000,
+     "cost_paise": 25000000,
+     "gain_paise": 3000000,
+     "term": "short",
+     "rate_bp": 2000,
+     "status": "ok",
+     "fmv_used": false
+    }
+   ],
+   "figures": {
+    "st_gain": 3000000,
+    "st_loss": 0,
+    "lt_gain": 0,
+    "lt_loss": 0,
+    "exemption": 0,
+    "st_taxable": 3000000,
+    "lt_taxable": 0,
+    "tax": 600000,
+    "cess": 24000,
+    "intraday": 0,
+    "turnover": 0
+   },
+   "etfs": [
+    "INF000D01015"
+   ]
+  }
+ },
+ {
+  "id": "E-LONG",
+  "note": "4,00,000 to 5,80,000 over 20 months: 1,80,000 long-term, less the exemption of 1,25,000 leaves 55,000; 12.5% is 6,875 and the cess 275",
+  "in": {
+   "fy": 2026,
+   "taxpayer": 1,
+   "as_of_day": 20261223,
+   "as_of_ms": 0,
+   "trades": [
+    {
+     "taxpayer": 1,
+     "account": 1,
+     "day": 20250203,
+     "seq": 20250203,
+     "side": "BUY",
+     "segment": "EQ",
+     "instrument": "INF000D01015",
+     "qty_u": 2000000000,
+     "price_u": 2000000,
+     "amount_paise": 40000000,
+     "asset_class": "equity_etf"
+    },
+    {
+     "taxpayer": 1,
+     "account": 1,
+     "day": 20261020,
+     "seq": 20261020,
+     "side": "SELL",
+     "segment": "EQ",
+     "instrument": "INF000D01015",
+     "qty_u": 2000000000,
+     "price_u": 2900000,
+     "amount_paise": 58000000,
+     "asset_class": "equity_etf"
+    }
+   ]
+  },
+  "out": {
+   "sales": [
+    {
+     "sale_day": 20261020,
+     "acquired_day": 20250203,
+     "qty_u": 2000000000,
+     "cost_paise": 40000000,
+     "gain_paise": 18000000,
+     "term": "long",
+     "rate_bp": 1250,
+     "status": "ok",
+     "fmv_used": false
+    }
+   ],
+   "figures": {
+    "st_gain": 0,
+    "st_loss": 0,
+    "lt_gain": 18000000,
+    "lt_loss": 0,
+    "exemption": 12500000,
+    "st_taxable": 0,
+    "lt_taxable": 5500000,
+    "tax": 687500,
+    "cess": 27500,
+    "intraday": 0,
+    "turnover": 0
+   },
+   "etfs": [
+    "INF000D01015"
+   ]
+  }
+ },
+ {
+  "id": "E-TWELVE-MONTHS",
+  "note": "200 bought 10 Aug 2025 at 200: 100 sold on the anniversary are still short-term (5,000 at 20% is 1,000, cess 40), 100 sold the day after are long-term (5,000, inside the exemption)",
+  "in": {
+   "fy": 2026,
+   "taxpayer": 1,
+   "as_of_day": 20261223,
+   "as_of_ms": 0,
+   "trades": [
+    {
+     "taxpayer": 1,
+     "account": 1,
+     "day": 20250810,
+     "seq": 20250810,
+     "side": "BUY",
+     "segment": "EQ",
+     "instrument": "INF000D01015",
+     "qty_u": 200000000,
+     "price_u": 2000000,
+     "amount_paise": 4000000,
+     "asset_class": "equity_etf"
+    },
+    {
+     "taxpayer": 1,
+     "account": 1,
+     "day": 20260810,
+     "seq": 20260810,
+     "side": "SELL",
+     "segment": "EQ",
+     "instrument": "INF000D01015",
+     "qty_u": 100000000,
+     "price_u": 2500000,
+     "amount_paise": 2500000,
+     "asset_class": "equity_etf"
+    },
+    {
+     "taxpayer": 1,
+     "account": 1,
+     "day": 20260811,
+     "seq": 20260811,
+     "side": "SELL",
+     "segment": "EQ",
+     "instrument": "INF000D01015",
+     "qty_u": 100000000,
+     "price_u": 2500000,
+     "amount_paise": 2500000,
+     "asset_class": "equity_etf"
+    }
+   ]
+  },
+  "out": {
+   "sales": [
+    {
+     "sale_day": 20260810,
+     "acquired_day": 20250810,
+     "qty_u": 100000000,
+     "cost_paise": 2000000,
+     "gain_paise": 500000,
+     "term": "short",
+     "rate_bp": 2000,
+     "status": "ok",
+     "fmv_used": false
+    },
+    {
+     "sale_day": 20260811,
+     "acquired_day": 20250810,
+     "qty_u": 100000000,
+     "cost_paise": 2000000,
+     "gain_paise": 500000,
+     "term": "long",
+     "rate_bp": 1250,
+     "status": "ok",
+     "fmv_used": false
+    }
+   ],
+   "figures": {
+    "st_gain": 500000,
+    "st_loss": 0,
+    "lt_gain": 500000,
+    "lt_loss": 0,
+    "exemption": 500000,
+    "st_taxable": 500000,
+    "lt_taxable": 0,
+    "tax": 100000,
+    "cess": 4000,
+    "intraday": 0,
+    "turnover": 0
+   },
+   "etfs": [
+    "INF000D01015"
+   ]
+  }
+ },
+ {
+  "id": "E-2018-PRICE",
+  "note": "500 bought in 2015 for 42,500; 114.20 on 31 Jan 2018 is 57,100; sold at 1,40,000: the cost is the higher of 42,500 and the lower of 57,100 and 1,40,000, so 82,900 long-term, all of it inside the exemption",
+  "in": {
+   "fy": 2026,
+   "taxpayer": 1,
+   "as_of_day": 20261223,
+   "as_of_ms": 0,
+   "trades": [
+    {
+     "taxpayer": 1,
+     "account": 1,
+     "day": 20260706,
+     "seq": 20260706,
+     "side": "SELL",
+     "segment": "EQ",
+     "instrument": "INF000D01015",
+     "qty_u": 500000000,
+     "price_u": 2800000,
+     "amount_paise": 14000000,
+     "asset_class": "equity_etf"
+    }
+   ],
+   "opening": [
+    {
+     "taxpayer": 1,
+     "account": 1,
+     "instrument": "INF000D01015",
+     "acquired_day": 20150312,
+     "qty_u": 500000000,
+     "cost_paise": 4250000,
+     "source": "owner"
+    }
+   ],
+   "fmv": {
+    "INF000D01015": 1142000
+   }
+  },
+  "out": {
+   "sales": [
+    {
+     "sale_day": 20260706,
+     "acquired_day": 20150312,
+     "qty_u": 500000000,
+     "cost_paise": 5710000,
+     "gain_paise": 8290000,
+     "term": "long",
+     "rate_bp": 1250,
+     "status": "ok",
+     "fmv_used": true
+    }
+   ],
+   "figures": {
+    "st_gain": 0,
+    "st_loss": 0,
+    "lt_gain": 8290000,
+    "lt_loss": 0,
+    "exemption": 8290000,
+    "st_taxable": 0,
+    "lt_taxable": 0,
+    "tax": 0,
+    "cess": 0,
+    "intraday": 0,
+    "turnover": 0
+   },
+   "etfs": [
+    "INF000D01015"
+   ]
+  }
+ },
+ {
+  "id": "E-2018-PRICE-UNKNOWN",
+  "note": "the same sale with no 31 Jan 2018 price: listed as needing it and in no total, though the tag counts it",
+  "in": {
+   "fy": 2026,
+   "taxpayer": 1,
+   "as_of_day": 20261223,
+   "as_of_ms": 0,
+   "trades": [
+    {
+     "taxpayer": 1,
+     "account": 1,
+     "day": 20260706,
+     "seq": 20260706,
+     "side": "SELL",
+     "segment": "EQ",
+     "instrument": "INF000D01015",
+     "qty_u": 500000000,
+     "price_u": 2800000,
+     "amount_paise": 14000000,
+     "asset_class": "equity_etf"
+    }
+   ],
+   "opening": [
+    {
+     "taxpayer": 1,
+     "account": 1,
+     "instrument": "INF000D01015",
+     "acquired_day": 20150312,
+     "qty_u": 500000000,
+     "cost_paise": 4250000,
+     "source": "owner"
+    }
+   ]
+  },
+  "out": {
+   "sales": [
+    {
+     "sale_day": 20260706,
+     "status": "needs_fmv",
+     "gain_paise": null
+    }
+   ],
+   "figures": {
+    "st_gain": 0,
+    "st_loss": 0,
+    "lt_gain": 0,
+    "lt_loss": 0,
+    "exemption": 0,
+    "st_taxable": 0,
+    "lt_taxable": 0,
+    "tax": 0,
+    "cess": 0,
+    "intraday": 0,
+    "turnover": 0
+   },
+   "etfs": [
+    "INF000D01015"
+   ]
+  }
+ },
+ {
+  "id": "E-RATE-CHANGE",
+  "note": "FY 2024-25, sold on 22 and 23 Jul 2024. ETF one, held since Apr 2023: 6,000 at 10% and 6,000 at 12.5%, both inside the exemption. ETF two, bought in June: 1,000 at 15% is 150 and 1,000 at 20% is 200; tax 350, cess 14",
+  "in": {
+   "fy": 2024,
+   "taxpayer": 1,
+   "as_of_day": 20261223,
+   "as_of_ms": 0,
+   "trades": [
+    {
+     "taxpayer": 1,
+     "account": 1,
+     "day": 20230403,
+     "seq": 20230403,
+     "side": "BUY",
+     "segment": "EQ",
+     "instrument": "INF000D01015",
+     "qty_u": 200000000,
+     "price_u": 2000000,
+     "amount_paise": 4000000,
+     "asset_class": "equity_etf"
+    },
+    {
+     "taxpayer": 1,
+     "account": 1,
+     "day": 20240722,
+     "seq": 20240722,
+     "side": "SELL",
+     "segment": "EQ",
+     "instrument": "INF000D01015",
+     "qty_u": 100000000,
+     "price_u": 2600000,
+     "amount_paise": 2600000,
+     "asset_class": "equity_etf"
+    },
+    {
+     "taxpayer": 1,
+     "account": 1,
+     "day": 20240723,
+     "seq": 20240723,
+     "side": "SELL",
+     "segment": "EQ",
+     "instrument": "INF000D01015",
+     "qty_u": 100000000,
+     "price_u": 2600000,
+     "amount_paise": 2600000,
+     "asset_class": "equity_etf"
+    },
+    {
+     "taxpayer": 1,
+     "account": 1,
+     "day": 20240603,
+     "seq": 20240603,
+     "side": "BUY",
+     "segment": "EQ",
+     "instrument": "INF000E01013",
+     "qty_u": 200000000,
+     "price_u": 1000000,
+     "amount_paise": 2000000,
+     "asset_class": "equity_etf"
+    },
+    {
+     "taxpayer": 1,
+     "account": 1,
+     "day": 20240722,
+     "seq": 20240722,
+     "side": "SELL",
+     "segment": "EQ",
+     "instrument": "INF000E01013",
+     "qty_u": 100000000,
+     "price_u": 1100000,
+     "amount_paise": 1100000,
+     "asset_class": "equity_etf"
+    },
+    {
+     "taxpayer": 1,
+     "account": 1,
+     "day": 20240723,
+     "seq": 20240723,
+     "side": "SELL",
+     "segment": "EQ",
+     "instrument": "INF000E01013",
+     "qty_u": 100000000,
+     "price_u": 1100000,
+     "amount_paise": 1100000,
+     "asset_class": "equity_etf"
+    }
+   ]
+  },
+  "out": {
+   "sales": [
+    {
+     "sale_day": 20240722,
+     "acquired_day": 20230403,
+     "qty_u": 100000000,
+     "cost_paise": 2000000,
+     "gain_paise": 600000,
+     "term": "long",
+     "rate_bp": 1000,
+     "status": "ok",
+     "fmv_used": false
+    },
+    {
+     "sale_day": 20240722,
+     "acquired_day": 20240603,
+     "qty_u": 100000000,
+     "cost_paise": 1000000,
+     "gain_paise": 100000,
+     "term": "short",
+     "rate_bp": 1500,
+     "status": "ok",
+     "fmv_used": false
+    },
+    {
+     "sale_day": 20240723,
+     "acquired_day": 20230403,
+     "qty_u": 100000000,
+     "cost_paise": 2000000,
+     "gain_paise": 600000,
+     "term": "long",
+     "rate_bp": 1250,
+     "status": "ok",
+     "fmv_used": false
+    },
+    {
+     "sale_day": 20240723,
+     "acquired_day": 20240603,
+     "qty_u": 100000000,
+     "cost_paise": 1000000,
+     "gain_paise": 100000,
+     "term": "short",
+     "rate_bp": 2000,
+     "status": "ok",
+     "fmv_used": false
+    }
+   ],
+   "figures": {
+    "st_gain": 200000,
+    "st_loss": 0,
+    "lt_gain": 1200000,
+    "lt_loss": 0,
+    "exemption": 1200000,
+    "st_taxable": 200000,
+    "lt_taxable": 0,
+    "tax": 35000,
+    "cess": 1400,
+    "intraday": 0,
+    "turnover": 0
+   },
+   "etfs": [
+    "INF000D01015",
+    "INF000E01013"
+   ]
+  }
+ },
+ {
+  "id": "E-ONE-EXEMPTION",
+  "note": "the ETF's 1,80,000 and a share's loss of 40,000 (1,00,000 to 60,000) are one schedule: 1,40,000 less one exemption of 1,25,000 leaves 15,000; 12.5% is 1,875 and the cess 75",
+  "in": {
+   "fy": 2026,
+   "taxpayer": 1,
+   "as_of_day": 20261223,
+   "as_of_ms": 0,
+   "trades": [
+    {
+     "taxpayer": 1,
+     "account": 1,
+     "day": 20250203,
+     "seq": 20250203,
+     "side": "BUY",
+     "segment": "EQ",
+     "instrument": "INF000D01015",
+     "qty_u": 2000000000,
+     "price_u": 2000000,
+     "amount_paise": 40000000,
+     "asset_class": "equity_etf"
+    },
+    {
+     "taxpayer": 1,
+     "account": 1,
+     "day": 20261020,
+     "seq": 20261020,
+     "side": "SELL",
+     "segment": "EQ",
+     "instrument": "INF000D01015",
+     "qty_u": 2000000000,
+     "price_u": 2900000,
+     "amount_paise": 58000000,
+     "asset_class": "equity_etf"
+    },
+    {
+     "taxpayer": 1,
+     "account": 1,
+     "day": 20250203,
+     "seq": 20250203,
+     "side": "BUY",
+     "segment": "EQ",
+     "instrument": "INE000A01010",
+     "qty_u": 100000000,
+     "price_u": 10000000,
+     "amount_paise": 10000000
+    },
+    {
+     "taxpayer": 1,
+     "account": 1,
+     "day": 20261020,
+     "seq": 20261020,
+     "side": "SELL",
+     "segment": "EQ",
+     "instrument": "INE000A01010",
+     "qty_u": 100000000,
+     "price_u": 6000000,
+     "amount_paise": 6000000
+    }
+   ]
+  },
+  "out": {
+   "sales": [
+    {
+     "sale_day": 20261020,
+     "acquired_day": 20250203,
+     "qty_u": 2000000000,
+     "cost_paise": 40000000,
+     "gain_paise": 18000000,
+     "term": "long",
+     "rate_bp": 1250,
+     "status": "ok",
+     "fmv_used": false
+    },
+    {
+     "sale_day": 20261020,
+     "acquired_day": 20250203,
+     "qty_u": 100000000,
+     "cost_paise": 10000000,
+     "gain_paise": -4000000,
+     "term": "long",
+     "rate_bp": 1250,
+     "status": "ok",
+     "fmv_used": false
+    }
+   ],
+   "figures": {
+    "st_gain": 0,
+    "st_loss": 0,
+    "lt_gain": 18000000,
+    "lt_loss": 4000000,
+    "exemption": 12500000,
+    "st_taxable": 0,
+    "lt_taxable": 1500000,
+    "tax": 187500,
+    "cess": 7500,
+    "intraday": 0,
+    "turnover": 0
+   },
+   "etfs": [
+    "INF000D01015"
+   ]
+  }
+ },
+ {
+  "id": "E-INTRADAY",
+  "note": "bought and sold on one day, 25,000 to 25,200: nothing was delivered, so it is intraday (speculative): 200, turnover 200, and no capital gain",
+  "in": {
+   "fy": 2026,
+   "taxpayer": 1,
+   "as_of_day": 20261223,
+   "as_of_ms": 0,
+   "trades": [
+    {
+     "taxpayer": 1,
+     "account": 1,
+     "day": 20260810,
+     "seq": 20260810,
+     "side": "BUY",
+     "segment": "EQ",
+     "instrument": "INF000D01015",
+     "qty_u": 100000000,
+     "price_u": 2500000,
+     "amount_paise": 2500000,
+     "asset_class": "equity_etf"
+    },
+    {
+     "taxpayer": 1,
+     "account": 1,
+     "day": 20260810,
+     "seq": 20260810,
+     "side": "SELL",
+     "segment": "EQ",
+     "instrument": "INF000D01015",
+     "qty_u": 100000000,
+     "price_u": 2520000,
+     "amount_paise": 2520000,
+     "asset_class": "equity_etf"
+    }
+   ]
+  },
+  "out": {
+   "sales": [],
+   "figures": {
+    "st_gain": 0,
+    "st_loss": 0,
+    "lt_gain": 0,
+    "lt_loss": 0,
+    "exemption": 0,
+    "st_taxable": 0,
+    "lt_taxable": 0,
+    "tax": 0,
+    "cess": 0,
+    "intraday": 20000,
+    "turnover": 20000
+   },
+   "etfs": [
+    "INF000D01015"
+   ]
+  }
+ },
+ {
+  "id": "E-SPLIT",
+  "note": "10 units for 12,000 become 100 on 1 Dec 2025 (each becomes 10); 50 sold at 7,500 cost 6,000: 1,500 long-term, held from the first purchase",
+  "in": {
+   "fy": 2026,
+   "taxpayer": 1,
+   "as_of_day": 20261223,
+   "as_of_ms": 0,
+   "trades": [
+    {
+     "taxpayer": 1,
+     "account": 1,
+     "day": 20250102,
+     "seq": 20250102,
+     "side": "BUY",
+     "segment": "EQ",
+     "instrument": "INF000D01015",
+     "qty_u": 10000000,
+     "price_u": 12000000,
+     "amount_paise": 1200000,
+     "asset_class": "equity_etf"
+    },
+    {
+     "taxpayer": 1,
+     "account": 1,
+     "day": 20260504,
+     "seq": 20260504,
+     "side": "SELL",
+     "segment": "EQ",
+     "instrument": "INF000D01015",
+     "qty_u": 50000000,
+     "price_u": 1500000,
+     "amount_paise": 750000,
+     "asset_class": "equity_etf"
+    }
+   ],
+   "actions": [
+    {
+     "kind": "SPLIT",
+     "instrument": "INF000D01015",
+     "ex_day": 20251201,
+     "num": 10,
+     "den": 1
+    }
+   ]
+  },
+  "out": {
+   "sales": [
+    {
+     "sale_day": 20260504,
+     "acquired_day": 20250102,
+     "qty_u": 50000000,
+     "cost_paise": 600000,
+     "gain_paise": 150000,
+     "term": "long",
+     "rate_bp": 1250,
+     "status": "ok",
+     "fmv_used": false
+    }
+   ],
+   "figures": {
+    "st_gain": 0,
+    "st_loss": 0,
+    "lt_gain": 150000,
+    "lt_loss": 0,
+    "exemption": 150000,
+    "st_taxable": 0,
+    "lt_taxable": 0,
+    "tax": 0,
+    "cess": 0,
+    "intraday": 0,
+    "turnover": 0
+   },
+   "etfs": [
+    "INF000D01015"
+   ]
+  }
+ },
+ {
+  "id": "E-NEW-ISIN",
+  "note": "the same split with a new ISIN: bought under the old one, sold under the new, one ETF and one lot",
+  "in": {
+   "fy": 2026,
+   "taxpayer": 1,
+   "as_of_day": 20261223,
+   "as_of_ms": 0,
+   "trades": [
+    {
+     "taxpayer": 1,
+     "account": 1,
+     "day": 20250102,
+     "seq": 20250102,
+     "side": "BUY",
+     "segment": "EQ",
+     "instrument": "INF000D01015",
+     "qty_u": 10000000,
+     "price_u": 12000000,
+     "amount_paise": 1200000,
+     "asset_class": "equity_etf"
+    },
+    {
+     "taxpayer": 1,
+     "account": 1,
+     "day": 20260504,
+     "seq": 20260504,
+     "side": "SELL",
+     "segment": "EQ",
+     "instrument": "INF000D01023",
+     "qty_u": 50000000,
+     "price_u": 1500000,
+     "amount_paise": 750000,
+     "asset_class": "equity_etf"
+    }
+   ],
+   "actions": [
+    {
+     "kind": "SPLIT",
+     "instrument": "INF000D01015",
+     "ex_day": 20251201,
+     "num": 10,
+     "den": 1,
+     "new_isin": "INF000D01023"
+    }
+   ]
+  },
+  "out": {
+   "sales": [
+    {
+     "sale_day": 20260504,
+     "acquired_day": 20250102,
+     "qty_u": 50000000,
+     "cost_paise": 600000,
+     "gain_paise": 150000,
+     "term": "long",
+     "rate_bp": 1250,
+     "status": "ok",
+     "fmv_used": false
+    }
+   ],
+   "figures": {
+    "st_gain": 0,
+    "st_loss": 0,
+    "lt_gain": 150000,
+    "lt_loss": 0,
+    "exemption": 150000,
+    "st_taxable": 0,
+    "lt_taxable": 0,
+    "tax": 0,
+    "cess": 0,
+    "intraday": 0,
+    "turnover": 0
+   },
+   "etfs": [
+    "INF000D01023"
+   ]
+  }
+ },
+ {
+  "id": "E-BOUGHT-ONLY",
+  "note": "bought in the year and not sold: nothing is taxed, so nothing is counted by the tag yet",
+  "in": {
+   "fy": 2026,
+   "taxpayer": 1,
+   "as_of_day": 20261223,
+   "as_of_ms": 0,
+   "trades": [
+    {
+     "taxpayer": 1,
+     "account": 1,
+     "day": 20260505,
+     "seq": 20260505,
+     "side": "BUY",
+     "segment": "EQ",
+     "instrument": "INF000D01015",
+     "qty_u": 1000000000,
+     "price_u": 2500000,
+     "amount_paise": 25000000,
+     "asset_class": "equity_etf"
+    }
+   ]
+  },
+  "out": {
+   "sales": [],
+   "figures": {
+    "st_gain": 0,
+    "st_loss": 0,
+    "lt_gain": 0,
+    "lt_loss": 0,
+    "exemption": 0,
+    "st_taxable": 0,
+    "lt_taxable": 0,
+    "tax": 0,
+    "cess": 0,
+    "intraday": 0,
+    "turnover": 0
+   },
+   "etfs": []
+  }
+ },
+ {
+  "id": "E-UNTAGGED",
+  "note": "E-SHORT's trades with no tag: in no figure, listed with the sale's value",
+  "in": {
+   "fy": 2026,
+   "taxpayer": 1,
+   "as_of_day": 20261223,
+   "as_of_ms": 0,
+   "trades": [
+    {
+     "taxpayer": 1,
+     "account": 1,
+     "day": 20260505,
+     "seq": 20260505,
+     "side": "BUY",
+     "segment": "EQ",
+     "instrument": "INF000D01015",
+     "qty_u": 1000000000,
+     "price_u": 2500000,
+     "amount_paise": 25000000
+    },
+    {
+     "taxpayer": 1,
+     "account": 1,
+     "day": 20260810,
+     "seq": 20260810,
+     "side": "SELL",
+     "segment": "EQ",
+     "instrument": "INF000D01015",
+     "qty_u": 1000000000,
+     "price_u": 2800000,
+     "amount_paise": 28000000
+    }
+   ]
+  },
+  "out": {
+   "sales": [],
+   "figures": {
+    "st_gain": 0,
+    "st_loss": 0,
+    "lt_gain": 0,
+    "lt_loss": 0,
+    "exemption": 0,
+    "st_taxable": 0,
+    "lt_taxable": 0,
+    "tax": 0,
+    "cess": 0,
+    "intraday": 0,
+    "turnover": 0
+   },
+   "etfs": []
+  }
+ },
+ {
+  "id": "E-CLASS-IS-NOT-A-TAG",
+  "note": "a listed asset's class is equity until changed: still no tag",
+  "in": {
+   "fy": 2026,
+   "taxpayer": 1,
+   "as_of_day": 20261223,
+   "as_of_ms": 0,
+   "trades": [
+    {
+     "taxpayer": 1,
+     "account": 1,
+     "day": 20260505,
+     "seq": 20260505,
+     "side": "BUY",
+     "segment": "EQ",
+     "instrument": "INF000D01015",
+     "qty_u": 1000000000,
+     "price_u": 2500000,
+     "amount_paise": 25000000,
+     "asset_class": "equity"
+    },
+    {
+     "taxpayer": 1,
+     "account": 1,
+     "day": 20260810,
+     "seq": 20260810,
+     "side": "SELL",
+     "segment": "EQ",
+     "instrument": "INF000D01015",
+     "qty_u": 1000000000,
+     "price_u": 2800000,
+     "amount_paise": 28000000,
+     "asset_class": "equity"
+    }
+   ]
+  },
+  "out": {
+   "sales": [],
+   "figures": {
+    "st_gain": 0,
+    "st_loss": 0,
+    "lt_gain": 0,
+    "lt_loss": 0,
+    "exemption": 0,
+    "st_taxable": 0,
+    "lt_taxable": 0,
+    "tax": 0,
+    "cess": 0,
+    "intraday": 0,
+    "turnover": 0
+   },
+   "etfs": []
+  }
+ }
+]

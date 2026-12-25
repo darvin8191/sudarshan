@@ -22,7 +22,7 @@ from sudarshan.portfolio.ops import REGISTRY, op, switched
 
 PHASE_OPS = (
     "tax_get", "tax_inputs", "tax_input_set", "tax_input_delete", "tax_csv", "report_csv",
-    "ca_list", "ca_decide", "dividends", "dividend_set", "calendar", "risk", "settings_get",
+    "ca_list", "ca_decide", "ca_join", "dividends", "dividend_set", "calendar", "risk", "settings_get",
     "settings_set", "goals_list", "goal_create", "goal_update", "export_pdf",
 )  # fmt: skip
 

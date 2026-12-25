@@ -202,7 +202,10 @@ ASSET_CLASS_LABELS = {
 PRICE_SOURCES = ("feed", "quote", "amfi", "manual")
 PRICE_BASES = ("last", "close", "nav", "manual")
 
-IMPORT_FORMATS = ("generic", "zerodha")
+IMPORT_FORMATS = ("generic", "zerodha", "trendlyne", "tradingview")
+#: How the bridge sends a file that is not text: an Excel workbook, as base64 (v0.26.0). At the
+#: import limit of 900,000 bytes it seals to about 1.6 MB, under ``IMPORT_MAX_BYTES``.
+IMPORT_BASE64 = "base64"
 IMPORT_STATUSES = ("preview", "committed", "discarded", "undone")
 #: The ``action`` column of the generic CSV. TRANSFER (between two accounts of the tab) is an
 #: addition to the design's list, so that an export read back gives the same ledger (vector I7).
@@ -233,6 +236,12 @@ XIRR_STATES = ("shown", "later", "none")
 BENCHMARKS = ("nifty50", "nifty500")
 BENCHMARK_LABELS = {"nifty50": "NIFTY 50", "nifty500": "NIFTY 500"}
 
+#: Futures and options in the owner's own tabs (M7.20, v0.26.0): the exchanges whose contracts can
+#: be entered, what a contract is, and the most lots of one entry.
+FO_EXCHANGES = ("NFO", "BFO")
+FO_KINDS = ("FUT", "CE", "PE")
+FO_LOTS_MAX = 10_000
+
 JOB_NAMES = (
     "eod",
     "settle",
@@ -246,8 +255,9 @@ JOB_NAMES = (
 JOB_STATUSES = ("ok", "late", "failed", "skipped")
 
 # ---- the money features of phase P7: tax, insights, goals ------------------------------------
-#: What a tax input is (one op writes the six small tables, ``kind`` checked against this list;
-#: ``account_mode`` sets how an account of the owner's own counts, owner decision 9),
+#: What a tax input is (one op writes the seven small tables, ``kind`` checked against this list;
+#: ``account_mode`` sets how an account of the owner's own counts, owner decision 9; ``equity_etf``
+#: is his tag on an ETF, "Equity ETF (taxed like shares)", v0.26.0),
 #: how an account counts for tax, and the schedules the tax CSV gives. The buckets, methods and
 #: readings are the tax core's (sudarshan/tax: model.BUCKETS and the rule rows); a test holds the
 #: two copies together once both are in the tree.
@@ -259,6 +269,7 @@ TAX_INPUT_KINDS = (
     "trade_mark",
     "settings",
     "account_mode",
+    "equity_etf",
 )
 TAX_MODES = ("reports", "ledger", "none")
 TAX_SCHEDULES = ("capital_gains", "business", "losses", "dividends")
@@ -301,6 +312,7 @@ SWITCHED_OPS = {
     "insights": (
         "ca_list",
         "ca_decide",
+        "ca_join",
         "dividends",
         "dividend_set",
         "calendar",
@@ -578,6 +590,7 @@ OPS = (
         query=(("scope", "str"), ("from", "day"), ("to", "day"), ("isin", "str")),
     ),
     OpSpec("ca_decide", "POST", "/corporate-actions/<id>", "write"),
+    OpSpec("ca_join", "POST", "/corporate-actions/<id>/join", "write"),
     OpSpec("dividends", "GET", "/dividends", "read", query=(("fy", "int"), ("member", "int"))),
     OpSpec("dividend_set", "POST", "/dividends/<id>", "write"),
     OpSpec("calendar", "GET", "/calendar", "read", query=(("from", "day"), ("to", "day"))),
@@ -595,6 +608,11 @@ OPS = (
         query=(("view", "str"),),
         download=True,
     ),
+    OpSpec("fo_get", "GET", "/tabs/<id>/fo", "read"),
+    OpSpec("fo_add", "POST", "/tabs/<id>/fo", "write"),
+    OpSpec("fo_change", "PATCH", "/fo/<id>", "write"),
+    OpSpec("fo_delete", "DELETE", "/fo/<id>", "write"),
+    OpSpec("fo_settle", "PUT", "/fo/contracts/<id>/settlement", "write"),
 )
 OP_NAMES = tuple(op.name for op in OPS)
 #: A write op whose body may carry ``dry_run``: the bridge counts those against the dry-run
@@ -686,6 +704,7 @@ SHARED_NUMBERS = {
     "STAT_MIN_DAYS": STAT_MIN_DAYS,
     "CALENDAR_PAST_DAYS": CALENDAR_PAST_DAYS,
     "CALENDAR_NEXT_DAYS": CALENDAR_NEXT_DAYS,
+    "FO_LOTS_MAX": FO_LOTS_MAX,
 }
 SHARED_LISTS = {
     "ACTIVITY_KINDS": ACTIVITY_KINDS,
@@ -741,8 +760,13 @@ SHARED_LISTS = {
     "EXPORT_VIEWS": EXPORT_VIEWS,
     "SETTING_KEYS": SETTING_KEYS,
     "SWITCH_NAMES": SWITCH_NAMES,
+    "FO_EXCHANGES": FO_EXCHANGES,
+    "FO_KINDS": FO_KINDS,
 }
-SHARED_STRINGS = {"API_PREFIX": API_PREFIX}
+#: The owner's choice on an ETF, word for word wherever it is offered (v0.26.0; the tax core's
+#: ``words.EQUITY_ETF``, and a test holds the two together).
+EQUITY_ETF_LABEL = "Equity ETF (taxed like shares)"
+SHARED_STRINGS = {"API_PREFIX": API_PREFIX, "EQUITY_ETF_LABEL": EQUITY_ETF_LABEL}
 SHARED_LABELS = {
     "ACTIVITY_KIND_LABELS": ACTIVITY_KIND_LABELS,
     "ACCOUNT_KIND_LABELS": ACCOUNT_KIND_LABELS,

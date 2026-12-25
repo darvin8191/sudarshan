@@ -70,6 +70,8 @@ export const STAT_DAYS = 60
 export const STAT_MIN_DAYS = 20
 export const CALENDAR_PAST_DAYS = 90
 export const CALENDAR_NEXT_DAYS = 180
+/** The most lots one F&O entry takes (v0.26.0). */
+export const FO_LOTS_MAX = 10_000
 
 // ---- lists: the same members, in the same order, as core/kinds.py ----
 export const ACTIVITY_KINDS = [
@@ -152,7 +154,7 @@ export const PRICE_SOURCES = ['feed', 'quote', 'amfi', 'manual'] as const
 export type PriceSource = (typeof PRICE_SOURCES)[number]
 export const PRICE_BASES = ['last', 'close', 'nav', 'manual'] as const
 export type PriceBasis = (typeof PRICE_BASES)[number]
-export const IMPORT_FORMATS = ['generic', 'zerodha'] as const
+export const IMPORT_FORMATS = ['generic', 'zerodha', 'trendlyne', 'tradingview'] as const
 export type ImportFormat = (typeof IMPORT_FORMATS)[number]
 export const IMPORT_STATUSES = ['preview', 'committed', 'discarded', 'undone'] as const
 export type ImportStatus = (typeof IMPORT_STATUSES)[number]
@@ -267,6 +269,7 @@ export const TAX_INPUT_KINDS = [
   'trade_mark',
   'settings',
   'account_mode',
+  'equity_etf',
 ] as const
 export type TaxInputKind = (typeof TAX_INPUT_KINDS)[number]
 export const TAX_MODES = ['reports', 'ledger', 'none'] as const
@@ -300,6 +303,13 @@ export type SettingKey = (typeof SETTING_KEYS)[number]
 /** The phase's switches, each off on the server until a release turns it on. */
 export const SWITCH_NAMES = ['tax', 'insights', 'goals'] as const
 export type SwitchName = (typeof SWITCH_NAMES)[number]
+
+/** Futures and options in the owner's own tabs (M7.20, v0.26.0): NSE and BSE F&O only. */
+export const FO_EXCHANGES = ['NFO', 'BFO'] as const
+export type FoExchange = (typeof FO_EXCHANGES)[number]
+/** A future, a call, a put. */
+export const FO_KINDS = ['FUT', 'CE', 'PE'] as const
+export type FoKind = (typeof FO_KINDS)[number]
 
 // ---- strings ----
 export const API_PREFIX = '/sudarshan/portfolio/api'
@@ -578,6 +588,7 @@ export const OPS: readonly OpSpec[] = [
     ],
   },
   { name: 'ca_decide', method: 'POST', route: '/corporate-actions/<id>', cls: 'write' },
+  { name: 'ca_join', method: 'POST', route: '/corporate-actions/<id>/join', cls: 'write' },
   {
     name: 'dividends',
     method: 'GET',
@@ -613,6 +624,11 @@ export const OPS: readonly OpSpec[] = [
     query: [['view', 'str']],
     download: true,
   },
+  { name: 'fo_get', method: 'GET', route: '/tabs/<id>/fo', cls: 'read' },
+  { name: 'fo_add', method: 'POST', route: '/tabs/<id>/fo', cls: 'write' },
+  { name: 'fo_change', method: 'PATCH', route: '/fo/<id>', cls: 'write' },
+  { name: 'fo_delete', method: 'DELETE', route: '/fo/<id>', cls: 'write' },
+  { name: 'fo_settle', method: 'PUT', route: '/fo/contracts/<id>/settlement', cls: 'write' },
 ]
 
 // ---- the answer every op gives ----
@@ -1369,6 +1385,8 @@ export interface UpstoxHoldingClass {
   instrument_key: string
   asset_class: AssetClass | null
   sector: string | null
+  /** An ETF, while the tax paper is on: whether it is tagged as an equity one, or may be. */
+  etf?: TaxEtf
 }
 
 /** The Upstox holdings by class and by sector. The bars are worked out at the prices of the
@@ -1641,11 +1659,13 @@ export interface MemberUpdateArgs extends Targets, Versioned {
   relation?: string | null
 }
 
-/** `id` is the tab. `text` is the file as UTF-8 text (at most IMPORT_MAX_FILE_BYTES, 5,000 rows). */
+/** `id` is the tab. The file (at most IMPORT_MAX_FILE_BYTES, 5,000 rows) is a CSV as UTF-8 `text`,
+ * or an Excel workbook (.xlsx) as the `file` itself: the bridge passes its bytes on as they are. */
 export interface ImportPreviewArgs extends Targets {
   format: ImportFormat
   filename: string
-  text: string
+  text?: string
+  file?: Blob
   /** The account for rows that do not name one. */
   account_id?: number
 }
@@ -1944,6 +1964,9 @@ export interface TaxGain {
   buyback: 'exempt' | 'dividend_and_loss' | 'capital_gain' | null
   /** The share's lots and the Upstox holdings differ: check this line before relying on it. */
   to_check: boolean
+  /** An ETF counted as a share by the owner's own tag ("Equity ETF (taxed like shares)"): for the
+   * CA to confirm. */
+  equity_etf: boolean
   dividend_paise: Paise
 }
 
@@ -2104,14 +2127,36 @@ export interface TaxCharges {
   state: ReportState
 }
 
+/** The owner's choice on an ETF, word for word wherever it is offered. */
+export const EQUITY_ETF_LABEL = 'Equity ETF (taxed like shares)'
+/** The ETFs that are never taxed like shares, by their name or the owner's class. */
+export type EtfKind = 'gold' | 'silver' | 'liquid' | 'bond' | 'overseas'
+
+/** An ETF the records know, and the owner's tag on it: "Equity ETF (taxed like shares)". */
+export interface TaxEtf {
+  isin: string
+  name: string | null
+  symbol: string | null
+  /** Which of the five kinds it is; null when the tag may be offered. */
+  not_equity: EtfKind | null
+  /** Why the tag is not offered, in words. */
+  words: string | null
+  /** The tag's row and version (`tax_input_delete` with kind `equity_etf`); both null untagged. */
+  id: number | null
+  version: number | null
+}
+
 /** A sale the paper does not compute (a manual asset, a fund that is not equity). */
 export interface TaxSaleOutside {
   /** The ISIN of what trades on the exchange; a contract or a manual asset names itself. */
   instrument: string
   /** What the ISIN is (an ETF, a REIT, a gold bond), where a record names it; else null or absent. */
   name?: string | null
-  /** What the owner is told of it (add the ISIN; ETF units are not computed), where there is something. */
+  /** What the owner is told of it (add the ISIN; tag an equity ETF), where there is something. */
   why?: string | null
+  /** An ETF's unit: "offer" when the owner may tag it "Equity ETF (taxed like shares)", else the
+   * kind its name or class says, which is never offered; absent for anything else. */
+  etf?: 'offer' | EtfKind | null
   day: Day
   amount_paise: Paise
 }
@@ -2139,6 +2184,8 @@ export interface TaxPack {
   business: BusinessIncome
   dividends: TaxDividends
   charges: TaxCharges
+  /** The ETFs in the year's figures by the owner's tag alone; the first note says how many. */
+  equity_etfs: { isin: string; name: string | null }[]
   not_computed: string[]
   not_computed_sales: TaxSaleOutside[]
   notes: string[]
@@ -2238,7 +2285,17 @@ export interface TaxInputs {
   carries: TaxCarryInput[]
   day_overrides: TaxDayOverride[]
   trade_marks: TaxTradeMark[]
+  /** Every ETF the records know: the tagged ones first, those never offered the tag last. */
+  etfs: TaxEtf[]
   settings: TaxSettings
+}
+
+/** The owner's tag on an ETF as it is kept (`tax_input_set` kind `equity_etf`, row `isin`). */
+export interface TaxEtfTag {
+  id: number
+  isin: string
+  treat: 'equity_etf'
+  version: number
 }
 
 export type TaxInputRecord =
@@ -2247,6 +2304,7 @@ export type TaxInputRecord =
   | TaxCarryInput
   | TaxDayOverride
   | TaxTradeMark
+  | TaxEtfTag
   | TaxSettings
   | TaxAccount
 
@@ -2264,6 +2322,8 @@ export interface TaxInputSetArgs {
   dry_run?: boolean
   /** The year whose figures a dry run compares; none is the year running. */
   fy?: number
+  /** Whose paper a dry run compares where the row names no one (a price, an ETF's tag). */
+  member?: number
 }
 
 export interface TaxInputSaved {
@@ -2410,6 +2470,53 @@ export interface CaList {
   reads: CaRead[]
   read_status: CaReadStatus
   lot_check: LotCheck
+  /** Shares whose ISIN changed in a split: waiting for the owner first, then what he said. */
+  joins: CaJoin[]
+}
+
+/** `joined`: one share, so its purchases under the old ISIN count for the new one. `left`: two. */
+export type CaJoinState = 'joined' | 'left'
+
+/**
+ * A share whose ISIN changed in a split (v0.26.0): offered only where the split and the account's
+ * own records explain it, and joined only by the owner's word (`ca_join`).
+ */
+export interface CaJoin {
+  /** The split that explains it: the id `ca_join` is sent to. */
+  event_id: number
+  old_isin: string
+  new_isin: string
+  name: string | null
+  /** The split's ex-date; null when Upstox's row of it is no longer there. */
+  ex_day: Day | null
+  state: 'offered' | CaJoinState
+  /** What an answer is changed from; null while it is offered. */
+  version: number | null
+  /** Offered only: the reading of the split that the account's records prove. */
+  ratio_num: number | null
+  ratio_den: number | null
+  /** Offered only: held under the old ISIN the day before, and what that became. */
+  old_qty_u: QtyU | null
+  new_qty_u: QtyU | null
+  words: string
+}
+
+export interface CaJoinArgs extends Targets {
+  old_isin: string
+  new_isin: string
+  state: CaJoinState
+  version?: number
+  request_id?: string
+}
+
+/** The owner's answer as it was saved. */
+export interface CaJoinRow {
+  id: number
+  event_id: number
+  old_isin: string
+  new_isin: string
+  state: CaJoinState
+  version: number
 }
 
 /** One share whose tax lots and Upstox holdings differ (design p7 4.3). */
@@ -2624,7 +2731,7 @@ export interface CalendarReport {
 // ---- phase P7: risk, settings and goals (M7.32, M7.34) ----
 
 export interface RiskArgs {
-  /** A custom tab; none is every tab together. */
+  /** A custom tab or the Upstox tab; none is every custom tab and the Upstox account together. */
   tab?: number
 }
 
@@ -2681,7 +2788,8 @@ export interface RiskFigures {
 
 /** What `concentration` was worked out from, read with it: the phone prices the rows from ticks
  * newer than `read_at` and applies the same rule (vectors/risk.json), so the bars move. One row
- * per holding of each tab asked for; the same asset in two tabs is two rows and one holding. */
+ * per holding of each tab asked for; the same asset in two tabs is two rows and one holding. An
+ * Upstox share the owner has in no tab has an asset id below zero, made up for this answer. */
 export interface RiskLive {
   read_at: EpochMs
   max_holding_pct: Pct
@@ -2689,15 +2797,162 @@ export interface RiskLive {
   rows: HoldingRow[]
 }
 
+/** The Upstox account's part of a risk report: its shares, from its closing records (v0.26.0).
+ * One that an own tab lists too is counted once where the two are added up. */
+export interface RiskUpstox {
+  /** The first day it counts in the figures on daily values; null while it does not. */
+  from_day: Day | null
+  /** The closing record its quantities are from; null while there is none. */
+  as_of_day: Day | null
+  /** Since when it counts, what is left out and why, and which shares are counted once. */
+  words: string[]
+}
+
 export interface RiskReport {
   tab_id: number | null
   as_of_day: Day
   /** "On closing values up to 13 Nov 2026." */
   basis: string
-  /** What the figures leave out or soften: "Risk is worked out on your own tabs; ...". */
+  /** What softens the figures: "2 holdings here have typed values; ...". */
   words: string[]
+  /** Null in the report of one custom tab. */
+  upstox: RiskUpstox | null
   risk: RiskFigures
   live: RiskLive
+}
+
+// ---- futures and options in the owner's own tabs (M7.20, v0.26.0) ----
+// A class of its own on the tab's page: in none of the tab's value, allocation, return, risk or
+// capital gains, and business income in the tax paper. No op here is a family op.
+
+/** A contract as a form names it. */
+export interface FoContractInput {
+  exchange: FoExchange
+  /** "NIFTY", "RELIANCE". */
+  underlying: string
+  expiry: Day
+  option_type: FoKind
+  /** Left out for a future. */
+  strike_u?: PriceU | null
+  /** Left out for a contract in today's list, whose lot size SUDARSHAN knows. */
+  lot_size?: number | null
+}
+
+export interface FoContract {
+  id: number
+  exchange: FoExchange
+  underlying: string
+  expiry: Day
+  /** 0 for a future. */
+  strike_u: PriceU
+  option_type: FoKind
+  /** OpenAlgo's symbol, "NIFTY24DEC2624000CE": what a tick is followed by. */
+  symbol: string
+  /** "NIFTY 24 Dec 2026 24,000 CE" */
+  name: string
+  lot_size: number
+  /** In today's list of contracts and still trading: only then does a tick price it. */
+  listed: boolean
+  /** The settlement the owner confirmed: 0 is an option that expired worthless, null is none yet. */
+  settle_price_u: PriceU | null
+  settled_at: EpochMs | null
+  version: number
+}
+
+export interface FoEntryInput {
+  side: 'BUY' | 'SELL'
+  lots: number
+  /** The price of one unit. */
+  price_u: PriceU
+  trade_date: Day
+  account_id: number
+  charges_paise?: Paise
+  note?: string | null
+}
+
+export interface FoEntry {
+  id: number
+  contract_id: number
+  account_id: number
+  side: 'BUY' | 'SELL'
+  trade_date: Day
+  lots: number
+  qty_u: QtyU
+  price_u: PriceU
+  amount_paise: Paise
+  charges_paise: Paise
+  note: string | null
+  version: number
+}
+
+/** What is open of one contract in one account, first in, first out. */
+export interface FoPosition {
+  contract_id: number
+  account_id: number
+  side: 'long' | 'short'
+  /** Never negative: `side` says which way. */
+  qty_u: QtyU
+  lots: number
+  /** What the open units were bought for, or sold for when short. */
+  opened_paise: Paise
+  avg_price_u: PriceU
+  /** The day of the oldest open entry. */
+  since: Day
+  /** `to_settle`: past its expiry, and it waits for the settlement the owner confirms. */
+  state: 'open' | 'to_settle'
+  price: PriceInfo
+  fresh: Freshness
+  /** Null when there is no price, and while it waits for its settlement: not known, never 0. */
+  pnl_paise: Paise | null
+  /** `to_settle` only: what it last traded at on its last day, to check a settlement against. */
+  suggested_u: PriceU | null
+}
+
+/** What is closed of one contract in one account, before charges. */
+export interface FoClosed {
+  contract_id: number
+  account_id: number
+  pnl_paise: Paise
+  qty_u: QtyU
+  last_day: Day
+}
+
+export interface FoBook {
+  tab_id: number
+  today: Day
+  read_at: EpochMs
+  contracts: FoContract[]
+  /** The ones to settle first, then by expiry. */
+  positions: FoPosition[]
+  closed: FoClosed[]
+  /** Newest first. */
+  entries: FoEntry[]
+  /** Of the open positions with a price; null when none has one. */
+  pnl_paise: Paise | null
+  /** Open positions with no price: left out of `pnl_paise`. */
+  unpriced: number
+  to_settle: number
+  /** Before charges; null when nothing is closed yet. */
+  booked_paise: Paise | null
+  charges_paise: Paise
+}
+
+export interface FoAddArgs extends Targets {
+  request_id: string
+  contract: FoContractInput
+  entry: FoEntryInput
+}
+
+export interface FoChangeArgs extends Targets, Versioned {
+  /** The whole entry: it replaces the old one on the same contract. */
+  entry: FoEntryInput
+}
+
+export type FoDeleteArgs = Targets & Versioned
+
+export interface FoSettleArgs extends Targets, Versioned {
+  /** Null takes the settlement back. */
+  price_u: PriceU | null
 }
 
 export interface OwnerSettings {
@@ -2816,6 +3071,7 @@ export interface PortfolioOps {
   report_csv: { args: ReportCsvArgs; data: ExportFile }
   ca_list: { args: CaListArgs; data: CaList }
   ca_decide: { args: CaDecideArgs; data: CaDecisionRow }
+  ca_join: { args: CaJoinArgs; data: CaJoinRow }
   dividends: { args: DividendsArgs; data: DividendsReport }
   dividend_set: { args: DividendSetArgs; data: DividendLine }
   calendar: { args: CalendarArgs; data: CalendarReport }
@@ -2826,6 +3082,11 @@ export interface PortfolioOps {
   goal_create: { args: GoalCreateArgs; data: GoalsList }
   goal_update: { args: GoalUpdateArgs; data: GoalsList }
   export_pdf: { args: ExportArgs; data: ExportPdf }
+  fo_get: { args: Targets; data: FoBook }
+  fo_add: { args: FoAddArgs; data: FoBook }
+  fo_change: { args: FoChangeArgs; data: FoBook }
+  fo_delete: { args: FoDeleteArgs; data: FoBook }
+  fo_settle: { args: FoSettleArgs; data: FoContract }
 }
 
 export type OpName = keyof PortfolioOps
