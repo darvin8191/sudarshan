@@ -241,6 +241,73 @@ def test_one_share_is_published_late(store, calendar):
     go(scenario)
 
 
+def without(feed, session: str):
+    """The feed's answer with no candle of ``session`` for a share; the indices have it."""
+
+    def answer(key, first, last):
+        found = feed.candles(key, first, last)
+        if not key.startswith("NSE_INDEX"):
+            found = [row for row in found if not row[0].startswith(session)]
+        return pf.upstox_says(200, {"status": "success", "data": {"candles": found}})
+
+    return answer
+
+
+def test_a_special_session_upstox_gives_for_the_index_alone(store, tmp_path):
+    """v0.26.0 review 4: a Saturday session with a day candle for the indices and none for the
+    shares. Every F&O share waited for it through Sunday and Monday morning, and read "past days
+    end on Friday" all Monday."""
+    calendar = pf.calendar_at(tmp_path, extra="2026-12-05 10:00-11:30  # a special session\n")
+
+    async def scenario():
+        at = ms(2026, 12, 5, 16, 10)
+        async with (
+            FakeFeed(calendar, published=20261205) as feed,
+            Run(store, feed, calendar, at=at) as run,
+        ):
+            feed.answer = without(feed, "2026-12-05")
+            await run.until(ms(2026, 12, 5, 23, 0))
+            assert run.read(NIFTY).complete_to == 20261205
+            for share in SHARES:  # that evening it may only be late: waited for
+                read = run.read(share)
+                assert (read.state, read.trouble) == (rows.WAITING, settle.LATE)
+                assert read.complete_to == 20261204
+            asked = len(feed.asked)
+            await run.until(ms(2026, 12, 7, 8, 30))
+            assert feed.keys()[asked:] == SHARES, "once more each on Sunday, and no more"
+            for share in SHARES:
+                read = run.read(share)
+                assert (read.state, read.trouble) == (rows.OK, None)
+                assert read.complete_to == 20261205 and held(store, share)[-1] == 20261204
+            monday = past_book.Today(20261207, 20261205, ms(2026, 12, 7, 9, 30),
+                                     ms(2026, 12, 11, 15, 30))  # fmt: skip
+            joined = run.reader.book.join(SHARES[0], pf_series(), monday)
+            assert int(joined.days.session[-1]) == 20261204, "judged on Monday, from Friday's days"
+
+    go(scenario)
+
+
+def test_an_ordinary_session_a_share_lacks_is_waited_for_the_morning_after_too(store, calendar):
+    """The other side of review 4: on an ordinary session a share with derivatives has a candle,
+    so one without it is late, and its days are not called complete."""
+
+    async def scenario():
+        async with FakeFeed(calendar) as feed, Run(store, feed, calendar) as run:
+            feed.answer = without(feed, "2026-12-22")
+            await run.until(ms(2026, 12, 23, 8, 30))
+            assert run.read(NIFTY).complete_to == 20261222
+            for share in SHARES:
+                read = run.read(share)
+                assert (read.state, read.trouble) == (rows.WAITING, settle.LATE)
+                assert read.complete_to == 20261221
+            feed.answer = feed.whole
+            feed.published = 20261223
+            await run.until(ms(2026, 12, 23, 17, 0))
+            assert all(run.read(share).complete_to == 20261223 for share in SHARES)
+
+    go(scenario)
+
+
 @pytest.mark.parametrize(
     ("reply", "asked_again_after_s"),
     [

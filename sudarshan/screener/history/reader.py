@@ -37,7 +37,7 @@ from . import chain as day_chain
 from . import days as past_days
 from . import governor as gov
 from . import rows, settle
-from .slots import EVENING, Slot, slot_at
+from .slots import EVENING, Slot, slot_at, special
 
 log = logging.getLogger("sudarshan.screener.history")
 
@@ -300,6 +300,7 @@ class Reader:
             self._listed(read, held, slot, now).with_(symbol=want.symbol), held, got,
             slot=slot, asked_from=day_key(first), steady=want.steady, index=want.index,
             sessions=self._sessions(want), now=now,
+            special=special(self.calendar, slot.target),
         )  # fmt: skip
         await self._keep(settled.read, settled.days)
 

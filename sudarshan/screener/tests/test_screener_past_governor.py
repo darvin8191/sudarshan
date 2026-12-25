@@ -14,7 +14,7 @@ from past_fakes import NIFTY, FakeFeed, Reply, governor_says, ms
 
 from sudarshan.feed.rest import MarketHours
 from sudarshan.screener.history import governor as gov
-from sudarshan.screener.history.slots import CLOSED, EVENING, MORNING, Slot, slot_at
+from sudarshan.screener.history.slots import CLOSED, EVENING, MORNING, Slot, slot_at, special
 
 EXTRA = "2026-11-08 14:05-15:40\n2026-12-22 17:00-18:00\n"  # a Sunday, and a second window
 
@@ -62,6 +62,15 @@ def test_the_three_moments_past_days_may_be_read_in(tmp_path, at, slot):
     midnight = (at + 19_800_000) // 86_400_000 * 86_400_000 - 19_800_000
     assert found == Slot(kind, target, midnight + (hour * 60 + minute) * 60_000)
     assert found.final is (kind != EVENING)
+
+
+@pytest.mark.parametrize(
+    ("session", "is_special"),
+    [(20261108, True), (20261106, False), (20261222, False), (20261107, False), (20261225, False)],
+    ids=["a Sunday opened", "a Friday", "a weekday with a second window", "a Saturday", "a holiday"],
+)
+def test_a_special_session_is_one_the_extra_days_file_alone_opens(tmp_path, session, is_special):
+    assert special(pf.calendar_at(tmp_path, extra=EXTRA), session) is is_special
 
 
 def test_a_slot_never_meets_the_hours_bulk_is_refused_in(tmp_path):

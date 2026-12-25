@@ -18,7 +18,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, NamedTuple
 
-from sudarshan.alerts.market.sessions import day_key, epoch_ms, previous_trading_day
+from sudarshan.alerts.market.sessions import day_key, epoch_ms, key_day, previous_trading_day
 from sudarshan.autologin.schedule import IST
 
 EVENING, MORNING, CLOSED = "evening", "morning", "closed"
@@ -50,6 +50,17 @@ def previous_session(calendar: Any, day) -> int | None:
     return None if found is None else day_key(found)
 
 
+def special(calendar: Any, session: int) -> bool:
+    """Whether ``session`` trades by the extra-days file alone: a weekend or a holiday opened for
+    its own window (a mock session, Muhurat trading). Upstox may give a day candle of such a
+    session for the index and none for a share (settle.answered)."""
+    day = key_day(session)
+    if not calendar.is_trading_day(day):
+        return False
+    usual = getattr(calendar, "trades_anyway", None)
+    return not usual(day) if usual is not None else day.weekday() >= 5
+
+
 def slot_at(now: int, calendar: Any, hours: Any) -> Slot | None:
     """The slot ``now`` (epoch ms) falls in, or None. ``hours``: the governor's bulk hours
     (``sudarshan.feed.rest.MarketHours``: ``plan(day).spans`` in IST minutes)."""
@@ -71,4 +82,4 @@ def slot_at(now: int, calendar: Any, hours: Any) -> Slot | None:
     return Slot(MORNING, before, epoch_ms(day, ahead[0]))
 
 
-__all__ = ["CLOSED", "EVENING", "MORNING", "Slot", "previous_session", "slot_at"]
+__all__ = ["CLOSED", "EVENING", "MORNING", "Slot", "previous_session", "slot_at", "special"]

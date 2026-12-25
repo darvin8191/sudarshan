@@ -51,9 +51,24 @@ What an answer means is `settle.py`; the states are in `day_read` and counted in
 | state | meaning, and when it is asked again |
 |---|---|
 | ready | complete up to the session asked for |
-| waiting | Upstox had not published that session for it: after 2 hours, or 20 minutes in the morning. A share without derivatives that lacks it in the morning did not trade that day |
+| waiting | Upstox had not published that session for it: after 2 hours, or 20 minutes in the morning. A share without derivatives that lacks it in the morning did not trade that day. A special session an F&O share has no candle of: below |
 | failed | no answer, one cut off, or a part of the history: after 5, 15, then 60 minutes. A part never takes the place of the whole; the same part a fourth time, half a day later, is all there is. An answer of 620 sessions is whole wherever it begins: after two weeks without a read (the governor off, the server down) the newest 620 begin later than the 620 held, and are taken at once |
 | none | Upstox does not know it, or has no candle of it: after half a day |
+
+**Late, or no candle at all.** An answer without the session asked for can mean either, and the
+two are told apart by the hour and by the kind of session:
+
+- In the evening it is always late: Upstox may simply not have published yet. It is asked for
+  again after 2 hours, on any session, for any instrument.
+- From the next morning on Upstox had the whole night. A share without derivatives then did not
+  trade that day. An index or an F&O share trades in every ordinary session, so on one of those it
+  is still late: it is asked again every 20 minutes to 08:30, and reads "its past days end on ..."
+  until the candle comes.
+- A special session (a weekend or a holiday the extra-days file opens for its own window) is the
+  one case where Upstox may give a day candle for the index and none for a share. So from the
+  next morning or closed day on, once NIFTY 50's own days hold that session, an F&O share or
+  another index without it is complete: its days end at the session before, and Monday's screens
+  are judged. While NIFTY 50 itself lacks the session, everybody goes on waiting.
 
 Four instruments in a row without an answer rest the whole pass for 10 minutes. So does each answer
 that says the way there is closed: the governor switched off, its market hours, its share in use,

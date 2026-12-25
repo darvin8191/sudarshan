@@ -123,7 +123,7 @@ def test_an_answer_settles_the_read_and_the_days_held(case):
     found = settle.answered(
         the_read(case.get("read", {})), held, got, slot=Slot(kind, target, 0), now=NOW,
         asked_from=case.get("asked_from", 20240101), steady=case.get("steady", True),
-        index=False, sessions=case.get("sessions", ()),
+        index=False, sessions=case.get("sessions", ()), special=case.get("special", False),
     )  # fmt: skip
     check(found.read, case["then"])
     assert found.days == (got if case["then"]["days"] else None)
