@@ -53,8 +53,9 @@ holds back the position's other exits.**
   there: FINNIFTY, MIDCPNIFTY and NIFTYNXT50.
 - **Words:** the menu has three new entries: "Quick order (off)" under Trade, "Phone
   notifications" and "Features" under System. The question before a logout says that phone
-  notifications keep arriving. The System page and /server say "server check" for what looks at
-  the server every 2 minutes, because "Server watch" is now the stop the server keeps. An order
+  notifications keep arriving. Sector Rotation and Portfolio Analyzer call the source of their
+  prices Upstox or Historify. The System page and /server say "server check" for what looks at the
+  server every 2 minutes, because "Server watch" is now the stop the server keeps. An order
   another program sends under the name of one of SUDARSHAN's own screens goes as asked and is
   listed with "(outside sender)" after that name.
 
@@ -386,12 +387,10 @@ and not Semi-Auto (the longer lists are in `sudarshan/books/LEGS.md` and
 
 For each reading feature you want:
 
-10. **The Features page:** the fourth command prints eight lines that begin with PASS. Then turn
-    "Analyze mode orders on Telegram" on and off again, outside 08:30 to 15:45 on a trading day:
-    two messages on Telegram. If the first change is refused although all eight lines pass,
-    nothing was changed: have `deploy.env`, `alerts.env`, `nse_holidays.txt` and
-    `nse_extra_trading_days.txt` in `/etc/sudarshan` looked at. Each that is there must belong to
-    root.
+10. **The Features page:** the fourth command prints eight lines that begin with PASS. A line that
+    begins with FAIL says what to do, or which file to have looked at; the command itself changes
+    nothing. Then turn "Analyze mode orders on Telegram" on and off again, outside 08:30 to 15:45
+    on a trading day: two messages on Telegram.
 11. **Phone notifications:** "Turn on", then "Send a test": it shows on the phone, and the page
     says when. With "Fills and rejections" on, the next fill shows as "Order filled", with no
     figure.
