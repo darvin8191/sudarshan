@@ -1,0 +1,79 @@
+# सुदर्शन / SUDARSHAN phone notifications (M10.6, D13): the owner's own phone, beside Telegram. The
+# alerts and OpenAlgo put messages in its inbox on 127.0.0.1:5589 (loopback only); it encrypts each
+# for the phone and posts it to the browser's notification service (Google's for Chrome). It is the
+# only one of the owner's services that talks to them, and it holds no API key, no broker token and
+# no order path. The family's notifications are another service with another account and key.
+# Off until SUDARSHAN_PUSH=on in /etc/sudarshan/push.env (made by the deploy tool, switched off);
+# off, it opens nothing and answers every request as off. GET /health on 5589 says which release is
+# installed and what it is doing.
+# Docs: sudarshan/push/README.md. Installed, enabled and restarted by sudarshan-deploy.
+
+[Unit]
+Description=SUDARSHAN phone notifications (the owner's)
+After=network-online.target
+Wants=network-online.target
+# Ordering only: it reads one value of OpenAlgo's .env (the pepper its seals come from) at start.
+After=openalgo.service
+
+[Service]
+Type=simple
+User=sudarshan
+Group=sudarshan
+Slice=sudarshan.slice
+WorkingDirectory=/opt/sudarshan/apps/openalgo
+ExecStart=/opt/sudarshan/apps/openalgo/.venv/bin/python -m sudarshan.push.owner
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+EnvironmentFile=-/etc/sudarshan/push.env
+# The only place it writes: /var/lib/sudarshan-push (push.db, and the signing key it makes once).
+StateDirectory=sudarshan-push
+StateDirectoryMode=0700
+# It talks to other companies' servers, so it is shown none of the owner's records: not OpenAlgo's
+# databases, not the machine keys (systemd reads push.env before the service starts), not the other
+# services' stores. "-": one that does not exist on this server is passed over.
+InaccessiblePaths=-/etc/sudarshan -/etc/sudarshan-family -/opt/sudarshan/apps/openalgo/db
+InaccessiblePaths=-/var/lib/sudarshan-alerts -/var/lib/sudarshan-journal -/var/lib/sudarshan-portfolio
+InaccessiblePaths=-/var/lib/sudarshan-screener -/var/lib/sudarshan-signals -/var/lib/sudarshan-feed
+InaccessiblePaths=-/var/lib/sudarshan-family -/var/lib/sudarshan-family-export
+InaccessiblePaths=-/var/lib/sudarshan-watch -/var/lib/sudarshan-backup
+# Restarted after a crash, every 10 s. Not after exit status 2 (a setting it cannot use). A taken
+# port is not a crash: it waits and tries again every minute.
+Restart=on-failure
+RestartSec=10
+RestartPreventExitStatus=2
+# SIGTERM: a push on its way gets 3 s, the rest is let go (Telegram has it); killed after 20 s.
+TimeoutStopSec=20
+# Squeezed before it is killed (75% of MemoryMax), and behind TRINETRA when the box is busy. It
+# starts at about 75 MB (its TLS and database libraries) and stays there.
+MemoryHigh=144M
+MemoryMax=192M
+CPUWeight=40
+TasksMax=32
+LimitNOFILE=512
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+SystemCallArchitectures=native
+# No IPAddressDeny: the notification services are outbound on 443 at addresses that change. The code
+# holds the list instead: its HTTP client refuses every host but theirs before a byte leaves
+# (sudarshan/common/push_http.py), follows no redirect and reads no proxy from the environment.
+
+[Install]
+WantedBy=multi-user.target

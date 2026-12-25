@@ -33,6 +33,7 @@ from __future__ import annotations
 import threading
 from typing import Callable, Iterable
 
+from sudarshan.assistant import policy as sudarshan_policy  # SUDARSHAN M17.9 (S3a)
 from utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -124,6 +125,10 @@ TOOL_SCOPES: dict[str, str] = {
 }
 
 
+# SUDARSHAN M17.9 (S3a): SUDARSHAN's own read-only tools and the scope each needs
+TOOL_SCOPES.update(sudarshan_policy.SCOPES)
+
+
 # Tools that change something but are deliberately not write-scoped.
 # Every entry is a tool a read-only token can still trigger, so each one
 # needs a justification next to its TOOL_SCOPES entry above.
@@ -132,6 +137,9 @@ WRITE_SCOPE_EXCEPTIONS = {"send_telegram_alert", "send_slack_alert", "send_disco
 
 def required_scope(tool_name: str) -> str | None:
     """Return the scope required to call ``tool_name``, or None if unknown."""
+    if not sudarshan_policy.allows(tool_name):  # SUDARSHAN M17.9 (S3a): not on the list
+        sudarshan_policy.note_refused(tool_name)
+        return None
     return TOOL_SCOPES.get(tool_name)
 
 
@@ -172,6 +180,7 @@ def list_tools_for_scopes(granted_scopes: Iterable[str]) -> list[str]:
         name
         for name, scope in TOOL_SCOPES.items()
         if scope in granted and (active is None or name in active)
+        and sudarshan_policy.allows(name)  # SUDARSHAN M17.9 (S3a)
     )
 
 
@@ -239,6 +248,8 @@ def get_tool_callable(tool_name: str) -> Callable | None:
     """
     if tool_name not in TOOL_SCOPES:
         return None
+    if not sudarshan_policy.allows(tool_name):  # SUDARSHAN M17.9 (S3a): not on the list
+        return None
     active = active_tool_names()
     if active is not None and tool_name not in active:
         return None
@@ -246,6 +257,10 @@ def get_tool_callable(tool_name: str) -> Callable | None:
     if module is None:
         return None
     fn = getattr(module, tool_name, None)
+    if callable(fn):  # SUDARSHAN M17.9: no key, address or name leaves in any answer
+        from sudarshan.assistant import tools as sudarshan_tools
+
+        fn = sudarshan_tools.guarded(tool_name, fn)
     return fn if callable(fn) else None
 
 

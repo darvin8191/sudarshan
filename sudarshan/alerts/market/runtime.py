@@ -210,6 +210,8 @@ class MarketRuntime:
         self._alerts: dict[int, spec.Alert] = {}
         self._channels: dict[int, dict | None] = {}
         self._prefs = {"telegram": True, "app": True}
+        #: SUDARSHAN D13: the channel "On this phone" (alerts/phone.py), set by the service.
+        self.phone = None
         #: Alert id -> its latest note (a candle not checked, a base changed) and when it came.
         self._notes: dict[int, tuple[engine.Reason, int]] = {}
         #: Each followed key's latest frame, as received while it was followed.
@@ -767,6 +769,8 @@ class MarketRuntime:
         if channels.get("telegram"):
             group = await self._digest_of(alert)
             self.lane.add([Line(event_id, line, _at(fire.at), group)])
+        if self.phone is not None and any(channels.values()):  # SUDARSHAN D13
+            self.phone.market(alert, fire, options)
 
     async def _digest_of(self, alert: spec.Alert | None) -> Group | None:
         """The list alert a fire belongs to when its lines go as "the first at once, those that
@@ -891,6 +895,8 @@ class MarketRuntime:
         """A line that is no fire (a pause): no record, so no delivery to write."""
         if self._prefs["telegram"]:
             self.lane.add([Line(self._next_line_id(), text, _at(at))])
+            if self.phone is not None:  # SUDARSHAN D13
+                self.phone.market_pause(text, at)
 
     def _next_line_id(self) -> int:
         self._line_ids -= 1

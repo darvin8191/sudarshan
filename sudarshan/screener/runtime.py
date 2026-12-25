@@ -19,8 +19,9 @@ engine line). Its job (``run_feed``) does, in one asyncio task:
   each key's own gaps: the stretch a key followed again was not followed (bars.follow_from),
   kept in the store with its key (MEDIUM-1).
 
-What it does not do yet: history before today (SV3, the REST governor) and the daily stores
-(SV4); a plan that needs more candles than today holds is judged "warming up" by the engine.
+The days before today are not read here: a plan that needs them has them put in front of today's
+day candle from memory (``past``, history/book.py, M9.1 D4), or the instrument is "Not checked"
+with the reason. The minute candles of earlier days are not kept.
 """
 
 from __future__ import annotations
@@ -72,6 +73,8 @@ from . import catalog as cat
 from .bars import UNFOLLOWED, Bar, Bars, Followed, Sealed
 from .config import MAX_KEYS_CEILING
 from .engine import Context, Subject, timeframes
+from .history import live as past_live  # M9.1 D4: the days before today
+from .history.reader import past_book_of
 from .runs import Member
 from .store import OWNER, StoreError, Tx
 from .types import (
@@ -297,6 +300,8 @@ class LiveSource:
         self._calendar_at = 0
         #: The portfolio's ex-dates (exdates.ExDatesLink, a job of its own reads them); None: none.
         self.ex_dates: Any = None
+        #: The days before today (history/book.py), None while they are switched off (M9.1 D4).
+        self.past: Callable[[], Any] = lambda: None
         self._master_asked = 0
         self.counts = {"frames": 0, "trades": 0, "sealed": 0, "late": 0}
         #: Each followed underlying's ATM IV at the day's minute closes (chains.IvMarks).
@@ -336,8 +341,11 @@ class LiveSource:
         if member.key in self._over:  # cut by the key limit: never "no price yet" (LOW-6)
             return Why(OVER_LIMIT, (self.settings.max_keys,))
         grid = self.market.sessions.get(member.segment)
+        past = self.past() if past_live.reads_past(plan) else None  # M9.1 D4
         for tf, need in plan.need.items():  # more than today alone can hold (MEDIUM-6)
             most = _day_holds(tf, grid)
+            if past is not None and tf in (DAY, WEEK):
+                continue
             if most is not None and need > most:
                 return Why(NEEDS_HISTORY, (need, str(tf), most))
         frame = self._last.get(member.key)
@@ -348,8 +356,16 @@ class LiveSource:
             if tf in MINUTE_TFS or tf == DAY:
                 series[tf] = candles.read(self.bars, member.key, tf, self.market, boundary)
             else:
-                series[tf] = Series.of(tf, [])  # weeks need history (SV3)
+                series[tf] = Series.of(tf, [])  # the weeks come with the days before today
         cp = frame.get("cp") if frame else None
+        ex_dates = self.ex_dates.of_key(member.key, self.clock()) if self.ex_dates else None
+        year = None
+        if past is not None:  # M9.1 D4: the days before today in front of today's candle
+            joined = self._join(past, member.key, series.get(DAY), boundary, paise(cp), ex_dates)
+            if isinstance(joined, Why):
+                return joined
+            series |= {DAY: joined.days, WEEK: joined.weeks}
+            year = None if isinstance(joined.year, Why) else joined.year
         own = self.market.sessions.get(member.segment)
         auction_end = own.end if (member.cas and own is not None) else None
         row = None
@@ -366,10 +382,11 @@ class LiveSource:
             member.symbol,
             series,
             cp=paise(cp),
+            year=year,
             auction_end=auction_end,
             printed=self.bars.printed(member.key, self.market.today) if member.cas else False,
             expiry=events.contract_expiry(member.symbol, member.segment),
-            ex_dates=self.ex_dates.of_key(member.key, self.clock()) if self.ex_dates else None,
+            ex_dates=ex_dates,
             underlying=chains.underlying_of(member.symbol, member.segment),
             prev_oi=self.prev_oi.get(member.key)
             if session_of(boundary) == self.market.today
@@ -457,9 +474,26 @@ class LiveSource:
         return self.breadth(at) if at is not None else None
 
     def _candles(self, key: str, tf, boundary: int) -> Series | None:
+        past = self.past() if tf in (DAY, WEEK) else None  # M9.1 D4
+        if past is not None:
+            joined = self._join(past, key, None, boundary, None, None)
+            if isinstance(joined, Why):
+                return None
+            return joined.days if tf == DAY else joined.weeks
         if tf in MINUTE_TFS or tf == DAY:
             return candles.read(self.bars, key, tf, self.market, boundary)
-        return None  # weeks need history (SV3)
+        return None  # weeks need the days before today
+
+    def _join(self, past, key: str, day: Series | None, boundary: int, cp, ex_dates):
+        """M9.1 D4: ``history.live.join`` with today's own day candle."""
+        if day is None:
+            day = candles.read(self.bars, key, DAY, self.market, boundary)
+        return past_live.join(past, key, day, self.market, self._ahead, boundary, cp, ex_dates)
+
+    def followed(self) -> list[Member]:
+        """Every member of the universes in use, once (whose past days are kept, M9.1 D4)."""
+        found = {m.key: m for members in self._universes.values() for m in members}
+        return list(found.values())
 
     # ---- the index and the option chains a screen's lines read (N3.1) ------------------------------
     def windows(self, of: str = "options") -> dict[str, list[universe.Listing]]:
@@ -740,6 +774,20 @@ class LiveSource:
             {"kind": RECORD_FUTURES},
         ]
 
+    def outside_specs(self, now: int) -> list[dict[str, str]]:
+        """What is followed outside the screens' key limit: the record's (``record_specs``), and
+        NIFTY 50 while past days are kept, the index each entry is measured against (M9.20 D4)."""
+        bench = [chains.bench_spec("NIFTY")] if self.past() is not None else []
+        return [*self.record_specs(now), *bench]
+
+    def bench_level(self, now: int) -> int | None:
+        """M9.20 D4: NIFTY 50's level at a check, in paise; None when its price is not current."""
+        key = self._index_key("NIFTY") if self.past() is not None else None
+        frame = self._last.get(key) if key is not None else None
+        if frame is None or now - self._heard.get(key, 0) > chains.STALE_MS:
+            return None
+        return paise(frame.get("ltp"))
+
     def record_moved(self, now: int) -> bool:
         """Whether the record's window opened or closed since the universes were last built."""
         return bool(self.record_specs(now)) != self._record_open
@@ -807,8 +855,10 @@ class LiveSource:
             for m in self._universes.get(RECORD_FUTURES, ())
         }
 
+        since = record.near_since(self._listings[key] for key in near if key in self._listings)
+
         def write(tx: Tx) -> dict[str, Any]:
-            tx.oi_near_fill(near, session)
+            tx.oi_near_fill(near, session, since)
             tx.daily_put("oi_daily", rows + record.near_rows(rows, near))
             tx.vix_put(session, vix)
             tx.record_prune(now)
@@ -1000,7 +1050,8 @@ class LiveSource:
         """The universes the active screens use, from the master; the keys to follow.
 
         ``outside`` are followed past the key limit: the day's closing record (``record_specs``),
-        whose keys the screener's feed quota holds beside the screens' (M9.25).
+        whose keys the screener's feed quota holds beside the screens' (M9.25), and the index the
+        entries are measured against (``outside_specs``).
 
         A full rebuild (the day, the master) reads every universe again; while the master is being
         downloaded or is empty, the universes already built stay as they are and the master
@@ -1026,7 +1077,8 @@ class LiveSource:
         outside_names = {_uni_key(s) for s in outside} - set(wanted)
         for kind_spec in outside:
             wanted.setdefault(_uni_key(kind_spec), kind_spec)
-        self._outside, self._record_open = frozenset(outside_names), bool(outside)
+        self._outside = frozenset(outside_names)
+        self._record_open = any(s["kind"] in (RECORD, RECORD_FUTURES) for s in outside)
         again = (set(rebuild) | self.stale_windows(now)) & set(self._universes) if reuse else set()
         again |= {  # a list read again moves the futures its rollover line reads
             n for n, s in wanted.items() if s["kind"] == rollover.ROLL and s["id"] in again
@@ -1326,7 +1378,7 @@ class LiveSource:
             return False
         self.refresh_universes(
             specs, now, reuse=True, lists={list_id: items}, rebuild={name},
-            outside=self.record_specs(now),
+            outside=self.outside_specs(now),
         )  # fmt: skip
         self.counts_extra["lists_reread"] += 1
         await self.claim()
@@ -1593,7 +1645,7 @@ def _day_holds(tf, grid) -> int | None:
     if grid is None:
         return None
     if tf in (DAY, WEEK):
-        return 1
+        return int(tf == DAY)  # a week needs days before today (M9.1 D4)
     if isinstance(tf, int) and tf > 0:
         return candles_in(tf, grid.end - grid.start)
     return None
@@ -1662,6 +1714,7 @@ async def run_feed(service, *, tick_s: float = TICK_S) -> None:
     )
     source.lists_reader = lambda specs: _watchlists(service, specs)
     source.ex_dates = service.parts.get("exdates")
+    source.past = lambda: past_book_of(service)  # M9.1 D4
     service.parts["source"] = source
     service.parts["engine"] = source
     service.parts["record"] = _RecordPart(source)
@@ -1692,7 +1745,7 @@ async def run_feed(service, *, tick_s: float = TICK_S) -> None:
                 else:
                     lists = await _watchlists(service, specs)
                     source.refresh_universes(
-                        specs, now, reuse=not full, lists=lists, outside=source.record_specs(now)
+                        specs, now, reuse=not full, lists=lists, outside=source.outside_specs(now)
                     )
                 if full:
                     last_master_min = _minute(now)

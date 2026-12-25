@@ -1,0 +1,98 @@
+{
+  "note": "Worked out by hand; read by sudarshan/bracket/tests/test_bracket_rules.py and by frontend/src/sudarshan/bracket/levels.test.ts, so the sheet and the server cannot disagree. Each step is one price: the stop in force after it, the best price, whether the trail follows, and the leg reached (null: none).",
+  "cases": [
+    {
+      "name": "a long option: the stop stays until the trail starts, then follows and never loosens",
+      "side": "long", "average": 110.0, "tick": 0.05, "stop": 88.0, "target": null,
+      "trail": {"gap_value": 10, "gap_unit": "points", "start_value": 20, "start_unit": "points"},
+      "gap": 10.0, "start": 20.0, "starts_at": 130.0,
+      "steps": [
+        {"price": 112.0, "stop_now": 88.0, "best": 112.0, "trailing": false, "leg": null},
+        {"price": 129.95, "stop_now": 88.0, "best": 129.95, "trailing": false, "leg": null},
+        {"price": 130.0, "stop_now": 120.0, "best": 130.0, "trailing": true, "leg": null},
+        {"price": 124.0, "stop_now": 120.0, "best": 130.0, "trailing": true, "leg": null},
+        {"price": 141.35, "stop_now": 131.35, "best": 141.35, "trailing": true, "leg": null},
+        {"price": 131.4, "stop_now": 131.35, "best": 141.35, "trailing": true, "leg": null},
+        {"price": 131.35, "stop_now": 131.35, "best": 141.35, "trailing": true, "leg": "trail"}
+      ]
+    },
+    {
+      "name": "a short option: everything the other way round",
+      "side": "short", "average": 110.0, "tick": 0.05, "stop": 132.0, "target": 60.0,
+      "trail": {"gap_value": 10, "gap_unit": "points", "start_value": 20, "start_unit": "points"},
+      "gap": 10.0, "start": 20.0, "starts_at": 90.0,
+      "steps": [
+        {"price": 115.0, "stop_now": 132.0, "best": 110.0, "trailing": false, "leg": null},
+        {"price": 90.05, "stop_now": 132.0, "best": 90.05, "trailing": false, "leg": null},
+        {"price": 90.0, "stop_now": 100.0, "best": 90.0, "trailing": true, "leg": null},
+        {"price": 70.0, "stop_now": 80.0, "best": 70.0, "trailing": true, "leg": null},
+        {"price": 79.95, "stop_now": 80.0, "best": 70.0, "trailing": true, "leg": null},
+        {"price": 80.0, "stop_now": 80.0, "best": 70.0, "trailing": true, "leg": "trail"}
+      ]
+    },
+    {
+      "name": "the stop the owner set is reached before any trail: the leg is the stop",
+      "side": "long", "average": 110.0, "tick": 0.05, "stop": 88.0, "target": 132.0,
+      "trail": {"gap_value": 10, "gap_unit": "points", "start_value": 20, "start_unit": "points"},
+      "gap": 10.0, "start": 20.0, "starts_at": 130.0,
+      "steps": [
+        {"price": 88.05, "stop_now": 88.0, "best": 110.0, "trailing": false, "leg": null},
+        {"price": 88.0, "stop_now": 88.0, "best": 110.0, "trailing": false, "leg": "stop"}
+      ]
+    },
+    {
+      "name": "the target",
+      "side": "long", "average": 110.0, "tick": 0.05, "stop": 88.0, "target": 132.0, "trail": null,
+      "gap": null, "start": null, "starts_at": null,
+      "steps": [
+        {"price": 131.95, "stop_now": 88.0, "best": 131.95, "trailing": false, "leg": null},
+        {"price": 132.0, "stop_now": 88.0, "best": 132.0, "trailing": false, "leg": "target"}
+      ]
+    },
+    {
+      "name": "one price past both counts as the stop",
+      "side": "long", "average": 110.0, "tick": 0.05, "stop": 120.0, "target": 115.0, "trail": null,
+      "gap": null, "start": null, "starts_at": null,
+      "steps": [{"price": 118.0, "stop_now": 120.0, "best": 118.0, "trailing": false, "leg": "stop"}]
+    },
+    {
+      "name": "percent: a gap of 10% and a start of 5% of an average of 87.35, on the tick",
+      "side": "long", "average": 87.35, "tick": 0.05, "stop": null, "target": null,
+      "trail": {"gap_value": 10, "gap_unit": "percent", "start_value": 5, "start_unit": "percent"},
+      "gap": 8.75, "start": 4.35, "starts_at": 91.7,
+      "steps": [
+        {"price": 91.65, "stop_now": null, "best": 91.65, "trailing": false, "leg": null},
+        {"price": 91.7, "stop_now": 82.95, "best": 91.7, "trailing": true, "leg": null},
+        {"price": 60.0, "stop_now": 82.95, "best": 91.7, "trailing": true, "leg": "trail"}
+      ]
+    },
+    {
+      "name": "a start of 0 follows from the first step in profit, never before",
+      "side": "long", "average": 110.0, "tick": 0.05, "stop": null, "target": null,
+      "trail": {"gap_value": 10, "gap_unit": "points", "start_value": 0, "start_unit": "points"},
+      "gap": 10.0, "start": 0.0, "starts_at": 110.05,
+      "steps": [
+        {"price": 109.0, "stop_now": null, "best": 110.0, "trailing": false, "leg": null},
+        {"price": 110.0, "stop_now": null, "best": 110.0, "trailing": false, "leg": null},
+        {"price": 110.05, "stop_now": 100.05, "best": 110.05, "trailing": true, "leg": null}
+      ]
+    },
+    {
+      "name": "a future on a 0.05 tick: the stop set is tighter than the trail, so it stands",
+      "side": "short", "average": 25900.0, "tick": 0.05, "stop": 25950.0, "target": null,
+      "trail": {"gap_value": 100, "gap_unit": "points", "start_value": 10, "start_unit": "points"},
+      "gap": 100.0, "start": 10.0, "starts_at": 25890.0,
+      "steps": [
+        {"price": 25890.0, "stop_now": 25950.0, "best": 25890.0, "trailing": true, "leg": null},
+        {"price": 25840.0, "stop_now": 25940.0, "best": 25840.0, "trailing": true, "leg": null},
+        {"price": 25940.0, "stop_now": 25940.0, "best": 25840.0, "trailing": true, "leg": "trail"}
+      ]
+    },
+    {
+      "name": "a jump far past the stop is still the stop",
+      "side": "long", "average": 110.0, "tick": 0.05, "stop": 88.0, "target": null, "trail": null,
+      "gap": null, "start": null, "starts_at": null,
+      "steps": [{"price": 41.0, "stop_now": 88.0, "best": 110.0, "trailing": false, "leg": "stop"}]
+    }
+  ]
+}

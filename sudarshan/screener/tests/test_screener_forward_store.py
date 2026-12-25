@@ -209,7 +209,7 @@ def test_a_populated_schema_five_file_gets_step_six_and_keeps_every_row(schema_f
     applied = _run(path)
     assert applied.returncode == 0, applied.stdout + applied.stderr
     assert "[OK] step 6" in applied.stdout and "Migration complete." in applied.stdout
-    assert _sql(path, "PRAGMA user_version") == [(7,)]
+    assert _sql(path, "PRAGMA user_version") == [(migrations.LATEST,)]
     after = _dump(path)
     assert after.pop("entry") == [], "entries were made up for the runs before"
     noted = [row for row in after["meta"] if row[0] == migrations.ENTRIES_SINCE]

@@ -316,13 +316,15 @@ def record(
     repaired: bool = False,
     push: bool = True,
     ex_dates: Mapping[str, Any] | None = None,
+    bench: int | None = None,
 ) -> Report:
     """Write one evaluated run inside ``tx`` (a write transaction on the store thread).
 
     ``screen`` and ``state`` are the rows as read in this transaction; ``due`` names the boundary
     and the version the run judged. A screen that moved on gets a superseded row only.
     ``ex_dates``: for a run that counted days to an ex-date, ``{"as_of"}`` of the ex-dates it used
-    (``words.M_EX_DATES``, v0.18.0).
+    (``words.M_EX_DATES``, v0.18.0). ``bench``: NIFTY 50's level now, kept with each entry
+    (M9.20 D4); None: not known.
     """
     spec = screen["spec"]
     run_key = str(due.key)
@@ -385,6 +387,7 @@ def record(
             ran_at=now,
             rule=forward.rule_of(spec),
             entered=mem.EV_ENTERED,
+            bench=bench,
         )
     )
 

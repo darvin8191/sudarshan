@@ -7,6 +7,8 @@ import { chartHref } from '@/lib/trading/chartLink'
 import { cn } from '@/lib/utils'
 import { AccessNotice } from '@/sudarshan/AccessNotice'
 import { usePriceAccess, useReadWhenReady } from '@/sudarshan/access'
+// SUDARSHAN M6.9 (v0.26.0): convert MIS to NRML or Delivery, where the setting offers it.
+import { ConvertEntry } from '@/sudarshan/books/convert/ConvertEntry'
 import { useExitOrderReads } from '@/sudarshan/books/exitOrders'
 import { type FeedRow, useBookFeed } from '@/sudarshan/books/feed'
 import { isFinalStatus } from '@/sudarshan/books/orderFold'
@@ -28,6 +30,8 @@ import {
   useSentTold,
 } from '@/sudarshan/books/sent'
 import { istTime } from '@/sudarshan/books/time'
+import { ServerWatch } from '@/sudarshan/bracket/ServerWatch' // SUDARSHAN M5.20
+import { WatchLine } from '@/sudarshan/bracket/WatchLine' // SUDARSHAN M5.20
 import { chartPath } from '@/sudarshan/chart/prefs'
 import { usePhoneLayout } from '@/sudarshan/chart/usePhoneLayout'
 import { directionOf, formatRupees } from '@/sudarshan/dashboard/format'
@@ -594,6 +598,7 @@ const PositionBoard = memo(function PositionBoard({
         now={now}
         apiKey={apiKey}
         cover={cover}
+        onConverted={refresh}
         onExit={onExit}
       />
 
@@ -650,6 +655,7 @@ export function PositionSheets({
   now,
   apiKey,
   cover,
+  onConverted,
   onExit,
 }: {
   /** What the page has open; the whole book's own questions (Exit all, the kill switch) are its. */
@@ -667,6 +673,8 @@ export function PositionSheets({
   apiKey: string | null
   /** M5.20: the working orders behind the position, for Stop, Target and Exit part. */
   cover: PositionCover
+  /** SUDARSHAN M6.9 (v0.27.0): the page reads its positions again after a conversion. */
+  onConverted: () => void
   /** The page's close-position call. */
   onExit: (position: Position) => unknown
 }) {
@@ -706,6 +714,7 @@ export function PositionSheets({
           held={exitWords(exitMark(marks, sandbox, positionId(target.item)))?.button ?? null}
           sandbox={sandbox}
           cover={cover}
+          onConverted={onConverted} // SUDARSHAN M6.9 (v0.27.0)
           onClose={close}
           onExit={() => swap({ act: 'exit', row: positionId(target.item) })}
           onAdd={() => swap({ act: 'add', row: positionId(target.item) })}
@@ -969,6 +978,8 @@ const PositionCard = memo(function PositionCard({
         {coverText && coverState && <CoverLine text={coverText} state={coverState} />}
         {/* SUDARSHAN B7 (M5.21): an open stock contract in its expiry week. */}
         {quantity !== 0 && <SettlementLine symbol={symbol} exchange={exchange} />}
+        {/* SUDARSHAN M5.20: what the server keeps for it, or that it is not watching. */}
+        {quantity !== 0 && <WatchLine symbol={symbol} exchange={exchange} product={product} />}
       </button>
     </li>
   )
@@ -1029,6 +1040,7 @@ function PositionSheet({
   held,
   sandbox,
   cover,
+  onConverted,
   onClose,
   onExit,
   onAdd,
@@ -1044,6 +1056,8 @@ function PositionSheet({
   sandbox: boolean
   /** M5.20: the working orders behind the position, for Stop, Target and Exit part. */
   cover: PositionCover
+  /** SUDARSHAN M6.9 (v0.27.0): the page reads its positions again after a conversion. */
+  onConverted: () => void
   onClose: () => void
   onExit: () => void
   onAdd: () => void
@@ -1151,6 +1165,17 @@ function PositionSheet({
               exitHeld={held !== null}
               modifyHere
             />
+            {/* SUDARSHAN M6.9 (v0.26.0): draws nothing unless the server's setting offers it. */}
+            <ConvertEntry
+              position={position}
+              apiKey={apiKey}
+              sandbox={sandbox}
+              cover={cover}
+              exitHeld={held !== null}
+              onConverted={onConverted}
+            />
+            {/* SUDARSHAN M5.20: the stop, target and trail the server keeps; nothing while off. */}
+            <ServerWatch {...{ position, ltp: row.ltp, apiKey, sandbox, cover }} />
             {contract.isPending && apiKey !== null && (
               <p className="text-xs font-medium text-muted-foreground">Reading the lot size.</p>
             )}

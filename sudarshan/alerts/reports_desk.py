@@ -406,6 +406,7 @@ class ReportDesk:
         pacer: The process's one outbox.Pacer; the desk takes the reports lane's slots.
         watch: Asks the journal whether it is on (JournalWatch); the desk delivers only while it
             says so. None delivers without asking (a desk driven on its own, as the tests do).
+        phone: D13: the channel "On this phone" (phone.PhoneOutlet), or None.
     """
 
     def __init__(
@@ -421,7 +422,9 @@ class ReportDesk:
         *,
         lane: str = outbox.REPORTS,
         watch: JournalWatch | None = None,
+        phone=None,
     ):
+        self.phone = phone
         self.spool, self.store, self.journal = Path(spool), store, journal
         self.send_text, self.files = send_text, files
         self.owner_ready, self.clock, self.pacer, self.lane = owner_ready, clock, pacer, lane
@@ -608,6 +611,8 @@ class ReportDesk:
         text = _text_of(data, has_file)
         if text is None:
             return await self._end(event, key, report_id, "ns:empty", now)
+        if self.phone is not None:  # D13: once, however often Telegram has to be tried
+            self.phone.report(event, report_id, text)
         if not await self._slot():
             self.store.release_notices([key])
             return 0.0
@@ -793,6 +798,7 @@ def report_desk_for(service, telegram, client: httpx.AsyncClient) -> ReportDesk 
         service.clock,
         service.outbox.pacer,
         watch=JournalWatch(base, client),
+        phone=getattr(service, "phone", None),  # D13
     )
 
 

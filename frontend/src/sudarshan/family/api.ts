@@ -60,6 +60,15 @@ export function announceSignedOut(): void {
   for (const listener of [...signedOutListeners]) listener()
 }
 
+const notSharedListeners = new Set<() => void>()
+
+/** v0.26.0: a part answered "not shared": what the owner switched on has changed since `me` was
+ *  read, so the shell reads it again and the menu follows. */
+export function onNotShared(listener: () => void): () => void {
+  notSharedListeners.add(listener)
+  return () => notSharedListeners.delete(listener)
+}
+
 // ---- the call --------------------------------------------------------------------------------
 const SPECS = new Map(VIEWER_OPS.map((spec) => [spec.name, spec]))
 
@@ -101,6 +110,16 @@ function bodyOf(route: string, args: Record<string, unknown>): Record<string, un
   return body
 }
 
+/** What a read carries beyond its path (v0.26.0): market words only, never a figure or a name. */
+function queryOf(route: string, args: Record<string, unknown>): string {
+  const query = new URLSearchParams()
+  for (const [name, value] of Object.entries(bodyOf(route, args))) {
+    if (value !== null && value !== '') query.set(name, String(value))
+  }
+  const text = query.toString()
+  return text ? `?${text}` : ''
+}
+
 async function answerOf(response: Response): Promise<Envelope<unknown> | null> {
   try {
     const body: unknown = await response.json()
@@ -134,7 +153,8 @@ export async function familyCall<N extends ViewerOpName>(
   init.signal = abort.signal
   let response: Response
   try {
-    response = await fetch(pathOf(spec.route, given), init)
+    const asked = spec.method === 'GET' ? queryOf(spec.route, given) : ''
+    response = await fetch(`${pathOf(spec.route, given)}${asked}`, init)
   } catch {
     throw new FamilyError('unanswered', NO_ANSWER)
   } finally {
@@ -149,6 +169,7 @@ export async function familyCall<N extends ViewerOpName>(
     if (answer.code === 'signed_out' && spec.auth === 'session' && name !== 'me') {
       announceSignedOut()
     }
+    if (answer.code === 'not_shared') for (const listener of [...notSharedListeners]) listener()
     throw new FamilyError(answer.code, message, text(answer.field))
   }
   throw new FamilyError('unreadable', UNREADABLE)
@@ -184,6 +205,23 @@ export const familyApi = {
   // watchlists
   watchlists: (): Res<'watchlists'> => familyCall('watchlists'),
   watchlist: (id: number): Res<'watchlist'> => familyCall('watchlist', { id }),
+  // the member's own small list, where the owner switched it on (v0.26.0)
+  ownList: (): Res<'own_list'> => familyCall('own_list'),
+  ownAdd: (body: Args<'own_add'>): Res<'own_add'> => familyCall('own_add', body),
+  ownRemove: (body: Args<'own_remove'>): Res<'own_remove'> => familyCall('own_remove', body),
+  symbols: (q: string, signal?: AbortSignal): Res<'symbols'> =>
+    familyCall('symbols', { q }, signal),
+  // the parts the owner switches on for one member (v0.26.0), view only
+  chart: (args: Args<'chart'>, signal?: AbortSignal): Res<'chart'> =>
+    familyCall('chart', args, signal),
+  chain: (args: Args<'chain'>, signal?: AbortSignal): Res<'chain'> =>
+    familyCall('chain', args, signal),
+  scans: (signal?: AbortSignal): Res<'scans'> => familyCall('scans', undefined, signal),
+  scan: (id: number, signal?: AbortSignal): Res<'scan'> => familyCall('scan', { id }, signal),
+  journal: (args: Args<'journal'>, signal?: AbortSignal): Res<'journal'> =>
+    familyCall('journal', args, signal),
+  goals: (signal?: AbortSignal): Res<'goals'> => familyCall('goals', undefined, signal),
+  regime: (signal?: AbortSignal): Res<'regime'> => familyCall('regime', undefined, signal),
   // settings, push and Telegram
   settings: (): Res<'settings'> => familyCall('settings'),
   settingsSet: (body: Args<'settings_set'>): Res<'settings_set'> =>

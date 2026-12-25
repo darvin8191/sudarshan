@@ -3,7 +3,9 @@ import { useAuthStore } from '@/stores/authStore'
 import { useBrokerStore } from '@/stores/brokerStore'
 import { useSessionStore } from '@/stores/sessionStore'
 import { useThemeStore } from '@/stores/themeStore'
+import { noteOrderFeatures } from '@/sudarshan/books/orderFeatures' // SUDARSHAN M11.7, M6.9
 import { noteProtectStage } from '@/sudarshan/books/protect/stage'
+import { noteWatchStage } from '@/sudarshan/bracket/stage' // SUDARSHAN M5.20
 import { inFamilyScope } from '@/sudarshan/pwa/register' // SUDARSHAN P6 D2
 
 /**
@@ -82,6 +84,8 @@ export async function syncSession({ keepOnFailure = false }: SyncOptions = {}): 
       // so a screen never sees "logged in, no key" on its way to ready.
       setBrokerSession(data.broker_session_expired === true)
       noteProtectStage(data.gtt_protect) // SUDARSHAN G1 (M5.6): the Protect switch
+      noteOrderFeatures(data.order_features) // SUDARSHAN M11.7, M6.9: legs together, Convert
+      noteWatchStage(data.server_watch) // SUDARSHAN M5.20: the server watch's switch
       // Fetch broker capabilities (exchanges, type, features)
       await fetchCapabilities()
       if (signedOutSince()) {

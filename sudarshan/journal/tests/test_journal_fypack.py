@@ -33,6 +33,7 @@ from test_journal_reports import call
 from sudarshan.alerts.market import spec
 from sudarshan.alerts.market.engine import Fire, State
 from sudarshan.alerts.market.store import DB_FILENAME, MarketStore
+from sudarshan.assistant import calls
 from sudarshan.journal import openalgo_ro, periods
 from sudarshan.journal.core import kinds
 from sudarshan.journal.errors import ApiError
@@ -137,8 +138,16 @@ def year(rig, files, tmp_path):  # noqa: F811
     by_year[2026].insert(0, "not json at all\n")
     for calendar_year, lines in by_year.items():
         (watch_dir / "log" / f"{calendar_year}.jsonl").write_text("".join(lines))
+    # SUDARSHAN M17.9 (U8): the AI assistant's calls, kept the same way
+    log_dir = tmp_path / "log"
+    (log_dir / calls.FOLDER).mkdir(parents=True)
+    for n, (day, clock, _) in enumerate(EDGES):
+        line = {"at": ist_ms(day, clock) / 1000, "client": "Claude", "tool": "journal_trades",
+                "args": f"hash{n}", "outcome": "success"}  # fmt: skip
+        with (log_dir / calls.FOLDER / f"{day // 10000}.jsonl").open("a") as sink:
+            sink.write(json.dumps(line) + "\n")
     rig.svc.settings = dataclasses.replace(
-        rig.svc.settings, alerts_dir=alerts_dir, watch_dir=watch_dir
+        rig.svc.settings, alerts_dir=alerts_dir, watch_dir=watch_dir, log_dir=log_dir
     )
     return rig
 
@@ -252,7 +261,7 @@ def test_the_pack_of_4_april_holds_the_year_from_1_april_to_31_march_and_no_more
         orders, risk = _rows(pack, "orders.csv"), _rows(pack, "risk-history.csv")
         alerts, trades = _rows(pack, "alerts.csv"), _rows(pack, "trades.csv")
         diary = [json.loads(ln) for ln in pack.read("server-diary.jsonl").splitlines()]
-        assistant = pack.read("assistant-calls.csv").decode()
+        assistant = _rows(pack, "assistant-calls.csv")
         everything = b"".join(pack.read(name) for name in pack.namelist())
         stamps = {info.date_time for info in pack.infolist()}
     # the year's edges, in India's time, in every store
@@ -276,7 +285,10 @@ def test_the_pack_of_4_april_holds_the_year_from_1_april_to_31_march_and_no_more
     assert alerts[0]["time_ist"] == "2026-04-01T00:00:00+05:30" and alerts[0]["telegram"]
     assert [d["id"] for d in diary] == ["watch-disk-1", "watch-disk-2"]
     assert len(trades) == 4 and trades[0]["Close day"] == "2026-11-02"
-    assert assistant == ",".join(fypack.ASSISTANT_COLUMNS) + "\r\n"  # the header alone
+    assert [(a["time_ist"], a["arguments_sha256"]) for a in assistant] == [
+        ("2026-04-01T00:00:00+05:30", "hash1"), ("2027-03-31T23:59:59+05:30", "hash2"),
+    ]  # fmt: skip
+    assert (assistant[0]["client"], assistant[0]["outcome"]) == ("Claude", "answered")
     # nothing secret leaves a store: not the API key, not the audit's detail
     assert SECRET.encode() not in everything and b"apikey" not in everything
     assert stamps == {(2027, 4, 4, 7, 5, 0)}  # the build's own time, never the wall clock
@@ -286,6 +298,8 @@ def test_the_pack_of_4_april_holds_the_year_from_1_april_to_31_march_and_no_more
         {"name": "risk-history.csv", "rows": 4, "from": "2026-04-01", "to": "2027-03-31",
          "note": None},
         {"name": "alerts.csv", "rows": 2, "from": "2026-04-01", "to": "2027-03-31", "note": None},
+        {"name": "assistant-calls.csv", "rows": 2, "from": "2026-04-01", "to": "2027-03-31",
+         "note": None},
         {"name": "server-diary.jsonl", "rows": 2, "from": "2026-04-01", "to": "2027-03-31",
          "note": None},
     ]  # fmt: skip
@@ -305,10 +319,10 @@ def test_the_first_page_is_one_page_and_says_whose_record_is_whose(year, book): 
     for item in ("contract notes", "ledger", "bank", "TradingView"):
         assert item in text
     assert "orders.csv: 5 order requests and their answers, 1 Apr 2026 to 31 Mar 2027." in text
-    assert "assistant-calls.csv holds its header only" in text and "not part of this" in text
+    assert "2 questions from the AI assistant, 1 Apr 2026 to 31 Mar 2027." in text
     said = row["text"].split("\n")
     assert said[0] == "सुदर्शन · SUDARSHAN" and said[1] == "Records pack · FY 2026-27"
-    assert said[2] == fypack.WHOSE and fypack.NO_ASSISTANT in said
+    assert said[2] == fypack.WHOSE
     assert [ln for ln in said if ln.startswith("[ ]")] == list(fypack.CHECKLIST)
     assert "SUDARSHAN_Tax-pack_FY2627.pdf: the year's Tax pack, a working paper." in said
     assert fypack.TOO_LARGE not in row["text"]
@@ -449,11 +463,12 @@ def test_a_catch_up_run_on_a_later_day_builds_the_pack_with_what_can_be_read(yea
     assert job["status"] == "late"
 
 
-def test_a_server_without_the_other_stores_still_gets_its_pack(rig, book):  # noqa: F811
+def test_a_server_without_the_other_stores_still_gets_its_pack(rig, book, tmp_path):  # noqa: F811
     """A laptop, or a server where alerts and the watch never ran: each file is there with its
     header, and the page says which stores are not kept. No Tax pack: the pack says how to get
     one in."""
     rig.now = at(20270331, "22:00")
+    rig.svc.settings = dataclasses.replace(rig.svc.settings, log_dir=tmp_path)  # never switched on
     built = build(rig, "records")
     row = kept(rig, "records")
     assert built["id"] == row["id"] and row["period_key"] == "FY2627"
@@ -462,7 +477,9 @@ def test_a_server_without_the_other_stores_still_gets_its_pack(rig, book):  # no
         assert pack.namelist() == MEMBERS[1:]
         assert pack.read("alerts.csv").decode() == ",".join(fypack.ALERT_COLUMNS) + "\r\n"
         assert pack.read("server-diary.jsonl") == b""
+        assert pack.read("assistant-calls.csv").decode() == ",".join(calls.COLUMNS) + "\r\n"
     for line in (
+        "assistant-calls.csv: no questions from the AI assistant in this year.",
         "alerts.csv: the alerts' history is not kept on this server, so the file holds its "
         "header only.",
         "server-diary.jsonl: the server diary is not kept on this server, so the file holds "

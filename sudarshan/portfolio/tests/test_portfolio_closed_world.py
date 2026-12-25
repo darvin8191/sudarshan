@@ -100,6 +100,10 @@ STRUCTURAL = frozenset(
         # a share whose ISIN changed in a split (v0.26.0): the two ISINs; its quantities, ratio
         # and words are hidden, and the whole list is the owner's only
         "joins", "old_isin", "new_isin",
+        # the Risk page's choice on an own tab that holds a share of the Upstox account
+        # (v0.26.0 review): which tabs, the shares' names, the choice and the settings' version;
+        # no figure, and the report and the settings are the owner's only
+        "shared", "names", "once", "same_tabs", "settings_version", "upstox_same_tabs",
     }
 )  # fmt: skip
 

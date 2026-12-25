@@ -143,6 +143,7 @@ public_shell  /optionchain                           react.react_optionchain
 public_shell  /options                              react.react_options
 public_shell  /options/<exchange>/<underlying>      react.react_options_chain
 public_shell  /orderbook                             react.react_orderbook
+public_shell  /phone-notifications                   react.react_phone_notifications
 public_shell  /platforms                             react.react_platforms
 public_shell  /playground                            react.react_playground
 public_shell  /playground/                           playground.index  # the old address: redirects to the shell's /playground
@@ -235,6 +236,7 @@ public_static /mcp/.well-known/oauth-protected-resource                   mcp_ht
 public_static /mcp/healthz                                                mcp_http_bp.healthz                                     # remote MCP: liveness for a monitor; no data
 public_static /oauth/jwks.json                                            mcp_oauth_bp.jwks_endpoint                              # remote MCP: the public key its tokens are checked with
 public_static /offline.html                                               react.serve_offline_page                                # the family view's offline page, a fixed document from the build; 404 until a build has it (P6 B2)
+public_static /owner-sw.js                                                react.serve_owner_notifications_worker                  # the worker behind the owner's phone notifications, a fixed script from the build, scope held to an address no page has; 404 until a build has it (M10.6, D13)
 public_static /sounds/<path:filename>                                     react.serve_sounds                                      # alert sounds shipped with the app
 public_static /static/<path:filename>                                     static                                                  # Flask's own static folder; the repository has none, so every file is 404
 public_static /sw.js                                                      react.serve_service_worker                              # the family view's service worker script from the build, scope held to /family/; 404 until a build has it (P6 B2)
@@ -350,6 +352,17 @@ webhook       /sudarshan/tv/<token>           sudarshan_automation_bp.alert     
 internal      /sudarshan/alerts/internal/push          sudarshan_alerts.internal_push                  # sudarshan-alerts pushes events: sealed, 404 through nginx
 internal      /sudarshan/autologin/internal/preflight  sudarshan_autologin.internal_preflight          # the auto-login worker asks before a login: sealed, 404 through nginx
 internal      /sudarshan/autologin/internal/report     sudarshan_autologin.internal_report             # the auto-login worker hands over the token: sealed, 404 through nginx
+internal      /sudarshan/books/internal/leftover         sudarshan_books.internal_leftover              # sudarshan-alerts asks about an order left when its position closed: sealed, 404 through nginx (M5.20)
+internal      /sudarshan/family/internal/chain         sudarshan_family.internal_chain                 # the contracts of an index's option chain, where the owner switched it on: sealed, 404 through nginx (M11.12)
+internal      /sudarshan/family/internal/goals         sudarshan_family.internal_goals                 # the goals the owner shares with a member: sealed, 404 through nginx (M7.34)
+internal      /sudarshan/family/internal/journal       sudarshan_family.internal_journal               # how many trades closed, won and lost, where the owner shares it: sealed, 404 through nginx (M14.9)
+internal      /sudarshan/family/internal/regime        sudarshan_family.internal_regime                # what TRINETRA reads in the market, where the owner shares it: sealed, 404 through nginx (M13.7)
+internal      /sudarshan/family/internal/scan          sudarshan_family.internal_scan                  # what one saved scan found, where the owner shares it: sealed, 404 through nginx (M9.27)
+internal      /sudarshan/family/internal/scans         sudarshan_family.internal_scans                 # the saved scans the owner shares with a member: sealed, 404 through nginx (M9.27)
+internal      /sudarshan/family/internal/symbols       sudarshan_family.internal_symbols               # a member's own list finds a share or an index, where the owner switched it on: sealed, 404 through nginx (M8.15)
+internal      /sudarshan/bracket/internal/exit         sudarshan_bracket.internal_exit                 # sudarshan-bracket asks to close a watched position whose level was reached: sealed, 404 through nginx (M5.20)
+internal      /sudarshan/bracket/internal/look         sudarshan_bracket.internal_look                 # sudarshan-bracket reads what is held of the positions it watches: sealed, 404 through nginx (M5.20)
+internal      /sudarshan/bracket/internal/ready        sudarshan_bracket.internal_ready                # sudarshan-bracket asks whether an exit could be sent: sealed, 404 through nginx (M5.20)
 internal      /sudarshan/family/internal/watchlists    sudarshan_family.internal_watchlists            # sudarshan-family reads the lists the owner shares: sealed, 404 through nginx (P6 B1)
 internal      /sudarshan/screener/internal/push        sudarshan_screener_internal.internal_push       # sudarshan-screener pushes results: sealed, 404 through nginx
 internal      /sudarshan/screener/internal/watchlist   sudarshan_screener_internal.internal_watchlist  # sudarshan-screener reads and fills a watchlist: sealed, 404 through nginx
@@ -928,6 +941,13 @@ protected     /sudarshan/autologin/status                                       
 protected     /sudarshan/autologin/test                                                 sudarshan_autologin.test_now
 protected     /sudarshan/autologin/totp-secret                                          sudarshan_autologin.clear_totp_secret
 protected     /sudarshan/autologin/totp-secret                                          sudarshan_autologin.set_totp_secret
+protected     /sudarshan/books/api/convert                                              sudarshan_books.convert_position
+protected     /sudarshan/books/api/legs                                                 sudarshan_books.place_legs
+protected     /sudarshan/books/api/legs/<request_id>                                    sudarshan_books.legs_so_far
+protected     /sudarshan/bracket/api/state                                              sudarshan_bracket.state
+protected     /sudarshan/bracket/api/watches                                            sudarshan_bracket.watch
+protected     /sudarshan/bracket/api/watches/<int:ident>                                sudarshan_bracket.change
+protected     /sudarshan/bracket/api/watches/<int:ident>                                sudarshan_bracket.remove
 protected     /sudarshan/charts/api/doc                                                 sudarshan_charts.doc_get
 protected     /sudarshan/charts/api/doc                                                 sudarshan_charts.doc_put
 protected     /sudarshan/charts/api/state                                               sudarshan_charts.state
@@ -1042,6 +1062,11 @@ protected     /sudarshan/portfolio/api/upstox/history                           
 protected     /sudarshan/portfolio/api/upstox/performance                               sudarshan_portfolio.upstox_performance
 protected     /sudarshan/portfolio/api/views/<int:id>                                   sudarshan_portfolio.view_delete
 protected     /sudarshan/portfolio/api/views/<int:id>                                   sudarshan_portfolio.view_update
+protected     /sudarshan/push/api/devices                                               sudarshan_push.device_put
+protected     /sudarshan/push/api/devices/remove                                        sudarshan_push.device_remove
+protected     /sudarshan/push/api/settings                                              sudarshan_push.settings_set
+protected     /sudarshan/push/api/state                                                 sudarshan_push.state
+protected     /sudarshan/push/api/test                                                  sudarshan_push.test
 protected     /sudarshan/risk/audit                                                     sudarshan_risk_bp.audit
 protected     /sudarshan/risk/killswitch                                                sudarshan_risk_bp.turn_on
 protected     /sudarshan/risk/preview                                                   sudarshan_risk_bp.preview

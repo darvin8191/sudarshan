@@ -34,7 +34,7 @@ import type { MissedReason, ReturnsHorizon, ScreenRow } from './types'
 
 const NOW = Date.parse('2026-11-25T14:02:00+05:30')
 const ROW = { id: 4, name: 'Above hundred' } as ScreenRow
-const NONE: Record<MissedReason, number> = {
+const NONE: Partial<Record<MissedReason, number>> = {
   late: 0,
   after_close: 0,
   paused: 0,
@@ -314,7 +314,7 @@ describe('the After entry tab', () => {
 
   it('a day screen says it waits for the next days, with no card of zeros', async () => {
     const sentence =
-      "This screen checks once a day, after the close. Its entries need the next days' prices, which come in a later release."
+      'This screen checks once a day, after the close. Its entries need the days after them, and past days are switched off.'
     http.get.mockImplementation(() =>
       ok(answer({ tf: 'after_close', words: { ...answer().words, sample: sentence } }))
     )
@@ -322,6 +322,110 @@ describe('the After entry tab', () => {
     expect(await screen.findByText(sentence)).toBeVisible()
     expect(screen.queryByRole('region', { name: /^After 1 candle/ })).toBeNull()
     expect(screen.queryByRole('region', { name: 'Entries, newest first' })).toBeNull()
+  })
+
+  /** The horizons past days add (M9.20 D4), as the service answers them. */
+  const session = (n: 1 | 2 | 3 | 5, extra: Partial<ReturnsHorizon> = {}): ReturnsHorizon => ({
+    ...horizon('close', extra),
+    key: `s${n}`,
+    sessions: n,
+    missed: { no_price: 0, split: 0, no_days: 0, ...extra.missed },
+  })
+  const SESSIONS = [
+    session(1, {
+      n: 14,
+      rose: 9,
+      fell: 5,
+      average: '0.61',
+      median: '0.40',
+      p25: '-0.35',
+      p75: '1.20',
+      note: 'Few entries: a rough guide only.',
+      index: { n: 14, average: '-0.12', ahead: 11 },
+    }),
+    session(2, {
+      n: 6,
+      rose: 4,
+      fell: 2,
+      note: '6 measured: too few to work out a rate.',
+      pending: 8,
+      index: { n: 5, average: null, ahead: 3 },
+    }),
+    session(3, { missed: { split: 1, no_days: 2 }, pending: 11 }),
+    session(5, { pending: 14 }),
+  ]
+  const SAID =
+    'After 1, 2, 3 and 5 sessions: to that day’s close; a holiday is no session. NIFTY 50 is measured from the same moment to the same close.'
+
+  it('shows the sessions after an entry with NIFTY 50 beside them while past days are kept', async () => {
+    const data = answer()
+    const rows = [
+      {
+        ...data.rows[0],
+        moves: { ...data.rows[0].moves, s1: '1.40', s2: null, s3: null, s5: null },
+        index: { s1: '0.20' },
+        pending: ['close', 's2', 's3', 's5'],
+      },
+    ]
+    http.get.mockImplementation(() =>
+      ok(
+        answer({
+          horizons: [...BANDS, ...SESSIONS],
+          rows,
+          words: { ...data.words, sessions: SAID },
+        })
+      )
+    )
+    render(<Returns screen={ROW} />)
+    const later = await screen.findByRole('region', { name: 'In the sessions after' })
+    expect(within(later).getByText(SAID)).toBeVisible()
+    const first = within(later).getByRole('region', { name: 'After 1 session' })
+    expect(first).toHaveTextContent(
+      'NIFTY 50 over the same time: −0.12% on average · 11 of 14 did better'
+    )
+    const second = within(later).getByRole('region', { name: 'After 2 sessions' })
+    expect(second).toHaveTextContent('NIFTY 50 over the same time: 3 of 5 did better')
+    expect(second).toHaveTextContent('Not closed yet: 8')
+    expect(within(later).getByRole('region', { name: 'After 3 sessions' })).toHaveTextContent(
+      'Not measured: 3 (1 a split or a bonus came between, 2 no past days kept)'
+    )
+    // the day's own horizons stay where they were, with no index line when none is known
+    const plain = screen.getByRole('region', { name: 'After 1 candle (15 min)' })
+    expect(later).not.toContainElement(plain)
+    expect(plain.querySelector('[data-index]')).toBeNull()
+    const line = document.querySelector('[data-entry="30"]')
+    expect(line).toHaveTextContent('Day 1 +1.40% · Day 2 not yet · Day 3 not yet · Day 5 not yet')
+  })
+
+  it('a day screen has the sessions after its entries alone', async () => {
+    http.get.mockImplementation(() =>
+      ok(
+        answer({
+          tf: 'after_close',
+          horizons: SESSIONS,
+          rows: [
+            {
+              ...answer().rows[0],
+              moves: { s1: '1.40', s2: null, s3: null, s5: null },
+              pending: ['s2'],
+            },
+          ],
+        })
+      )
+    )
+    render(<Returns screen={ROW} />)
+    expect(await screen.findByRole('region', { name: 'After 5 sessions' })).toBeVisible()
+    expect(screen.queryByRole('region', { name: /candle/ })).toBeNull()
+    expect(document.querySelector('[data-entry="30"]')).toHaveTextContent(
+      'Day 1 +1.40% · Day 2 not yet · Day 3 not measured · Day 5 not measured'
+    )
+  })
+
+  it('shows no session, and no word of them, while past days are switched off', async () => {
+    render(<Returns screen={ROW} />)
+    await screen.findByRole('region', { name: 'After 1 candle (15 min)' })
+    expect(screen.queryByRole('region', { name: 'In the sessions after' })).toBeNull()
+    expect(document.body).not.toHaveTextContent('NIFTY 50')
   })
 
   it('says the screener is switched off or not answering in the sentences the page knows', async () => {

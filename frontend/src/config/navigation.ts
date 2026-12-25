@@ -37,6 +37,7 @@ import {
   ServerCog,
   Settings,
   ShieldAlert,
+  Smartphone,
   TrendingUp,
   User,
   Users,
@@ -151,6 +152,13 @@ export const profileMenuItems: NavItem[] = [
   // SUDARSHAN: upstream's one page for every order-alert channel (Telegram, WhatsApp, Slack,
   // Discord: which orders each hears). Named Order alerts, apart from Market alerts above.
   { href: '/alerts', label: 'Order alerts', icon: BellDot, group: 'System' },
+  // SUDARSHAN M10.6 (D13): the same messages on the owner's own phone, beside Telegram.
+  {
+    href: '/phone-notifications',
+    label: 'Phone notifications',
+    icon: Smartphone,
+    group: 'System',
+  },
   // SUDARSHAN (cross-design Y36): Watchlist, Screener, Portfolio, Journal, Reports, then Holdings.
   // M8.2: the watchlist, for a wide screen where the bottom bar is hidden.
   { href: '/watchlist', label: 'Watchlist', icon: Bookmark, group: 'Trade' },

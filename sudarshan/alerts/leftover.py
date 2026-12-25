@@ -75,7 +75,7 @@ import math
 import time
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 
 from sudarshan.autologin.schedule import IST
@@ -258,6 +258,14 @@ def judge(key: str, books: HeldBooks, heard: dict[str, float], today: date) -> J
         held = held_by_product(rows, raw, key)
     except OverflowError:  # a quantity that is not a finite number (review L2): not checked
         held = None
+    # SUDARSHAN v0.27.0 review 1: a product traded today that the positions do not list, and
+    # that the day's fills alone leave at nothing, is not "flat": what was carried from yesterday
+    # is in no book when its row is missing (Upstox can answer with success and no row). Not
+    # checked, and looked at once more; a new position not listed yet is read from its fills.
+    listed = {row["product"] for row in rows}
+    traded = {order["product"] for order in raw if order["filled_quantity"]}
+    if held is not None and any(held.get(product, 0) == 0 for product in traded - listed):
+        held = None
     as_read = sum(row["quantity"] for row in rows) if _readable(rows) else None
     lagging = held is not None and as_read is not None and sum(held.values()) != as_read
     inputs = [
@@ -407,6 +415,9 @@ class LeftoverDesk:
         self._full: date | None = None
         self._wake = asyncio.Event()
         self._closing = False
+        #: SUDARSHAN N10.4 (leftover_cancel.py): asked first about an order left working, while its
+        #: setting is on; the line is then its to claim and send. None: told only, as always.
+        self.cancel = None
         self.throttle = Throttle(300.0)
         self.stats = {"looks": 0, "told": 0, "not_checked": 0, "unread": 0, "held": 0}
 
@@ -614,12 +625,30 @@ class LeftoverDesk:
                 again[key] = look
             for said, order_ids, text in lines(judged, today):
                 name = claim_key(key, said, order_ids)
+                if said == LEFTOVER and self._handed_on(judged, order_ids, name, text, today):
+                    continue  # SUDARSHAN N10.4: asked about first, then told
                 if self._claim(name, said, now):
                     told.append(Alert(name, said.partition("_")[0], 0, text, now))
         self._again(again)
         if told:
             self.stats["told"] += sum(1 for alert in told if alert.kind != HELD)
             self.queue(told)
+
+    def _handed_on(self, judged: Judged, order_ids, name: str, text: str, today: date) -> bool:
+        """SUDARSHAN N10.4: whether OpenAlgo is asked to cancel these first. Only for a position
+        that has closed (never one that has turned round), and only while the setting is on."""
+        if self.cancel is None or judged.answer["held"] != 0:
+            return False
+
+        def line_for(some: tuple[str, ...]) -> str:
+            answer = {**judged.answer, "leftover": [i for i in order_ids if i in some]}
+            only = lines(replace(judged, answer=answer), today)
+            return next((line for said, _ids, line in only if said == LEFTOVER), text)
+
+        return self.cancel.take(
+            judged.exchange, judged.symbol, order_ids, name, text, line_for,
+            lambda: self._claim(name, LEFTOVER, self.clock()),
+        )  # fmt: skip
 
     def _settle(self, key: str, fills: dict[str, int | None]) -> None:
         """Review M1: each order's fill as the books show it is known (never lowered), and no

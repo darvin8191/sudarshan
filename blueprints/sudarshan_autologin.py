@@ -737,6 +737,20 @@ def _notify_owner(username: str, text: str) -> bool:
         return False
 
 
+def _tell_phone(message: dict, text: str) -> None:
+    """SUDARSHAN D13: a scheduled login that failed, offered to the owner's phone after Telegram
+    was told; never waits (sudarshan/push/owner/tell.py). A test he pressed himself is answered on
+    the page he is looking at. The watch's "Upstox is connected again" takes its place later."""
+    if message.get("kind") == "test" or not text:
+        return
+    from sudarshan.push.owner.tell import tell
+
+    line = text.partition("\n")[2] or text  # without the brand's line
+    run = message.get("run_id") or _now().isoformat()
+    tell("server", "Upstox login failed", line.removeprefix("Upstox auto-login failed. "),
+         key=f"autologin:{run}", url="/autologin", tag="check-login", urgent=True)  # fmt: skip
+
+
 @sudarshan_autologin_bp.route("/internal/report", methods=["POST"])
 def internal_report():
     message, refused = _open_sealed_request("report")
@@ -752,6 +766,7 @@ def internal_report():
 
     if outcome == "failed":
         _notify_owner(owner.username, text)
+        _tell_phone(message, text)  # SUDARSHAN D13
         return jsonify({"status": "success", "applied": False})
     if outcome != "ok":
         return jsonify({"status": "error", "applied": False, "message": "Unknown report"}), 400
@@ -768,12 +783,11 @@ def internal_report():
     except Exception:
         logger.exception("Auto-login: the new Upstox login could not be stored")
         reason = messages.message_for("store_failed")
-        _notify_owner(
-            owner.username,
-            messages.telegram_failed(
-                reason, at=_now(), test=message.get("kind") == "test", next_try=None
-            ),
+        said = messages.telegram_failed(
+            reason, at=_now(), test=message.get("kind") == "test", next_try=None
         )
+        _notify_owner(owner.username, said)
+        _tell_phone(message, said)  # SUDARSHAN D13
         return jsonify({"status": "error", "applied": False, "message": reason}), 500
     logger.info("Auto-login: new Upstox login stored for %s", owner.username)
     _notify_owner(owner.username, text)

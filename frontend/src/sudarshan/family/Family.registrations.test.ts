@@ -29,6 +29,11 @@ describe('the family routes in App.tsx', () => {
     ['FamilyTrades', "import('@/sudarshan/family/pages/FamilyTrades')"],
     ['FamilyWatchlist', "import('@/sudarshan/family/pages/FamilyWatchlist')"],
     ['FamilyPortfolio', "import('@/sudarshan/family/pages/FamilyPortfolio')"],
+    ['FamilyChart', "import('@/sudarshan/family/pages/FamilyChart')"],
+    ['FamilyChain', "import('@/sudarshan/family/pages/FamilyChain')"],
+    ['FamilyScans', "import('@/sudarshan/family/pages/FamilyScans')"],
+    ['FamilyJournal', "import('@/sudarshan/family/pages/FamilyJournal')"],
+    ['FamilyGoals', "import('@/sudarshan/family/pages/FamilyGoals')"],
     ['FamilySettings', "import('@/sudarshan/family/pages/FamilySettings')"],
     ['FamilyLogin', "import('@/sudarshan/family/pages/FamilyLogin')"],
     ['FamilyJoin', "import('@/sudarshan/family/pages/FamilyJoin')"],
@@ -47,6 +52,11 @@ describe('the family routes in App.tsx', () => {
       ['trades', 'FamilyTrades'],
       ['watchlist', 'FamilyWatchlist'],
       ['portfolio', 'FamilyPortfolio'],
+      ['chart', 'FamilyChart'],
+      ['chain', 'FamilyChain'],
+      ['scans', 'FamilyScans'],
+      ['journal', 'FamilyJournal'],
+      ['goals', 'FamilyGoals'],
       ['settings', 'FamilySettings'],
     ]) {
       expect(FAMILY_BLOCK).toContain(`<Route path="${path}" element={<${page} />} />`)
@@ -105,13 +115,46 @@ describe('the viewer menu (family/navigation.ts)', () => {
     ])
   })
 
-  it('has Orders, Trades, Portfolio and Settings behind More', () => {
+  it('has Orders, Trades, Portfolio, the parts switched on, and Settings behind More', () => {
     expect(familyMoreItems.map((item) => [item.label, item.href])).toEqual([
       ['Orders', '/family/orders'],
       ['Trades', '/family/trades'],
       ['Portfolio', '/family/portfolio'],
+      ['Chart', '/family/chart'],
+      ['Option chain', '/family/chain'],
+      ['Scans', '/family/scans'],
+      ['Journal', '/family/journal'],
+      ['Goals', '/family/goals'],
       ['Settings', '/family/settings'],
     ])
+  })
+
+  it('lists a part only for a member the owner switched it on for', () => {
+    const parts = familyMoreItems.filter((item) => item.part)
+    expect(parts.length).toBeGreaterThan(0)
+    const none = familyMenu(meOf()).more.map((item) => item.href)
+    for (const { href, part } of parts) {
+      expect(none).not.toContain(href)
+      const off = meOf().shows[part as 'chain'] as unknown
+      const given = Array.isArray(off) ? ['NIFTY'] : typeof off === 'string' ? 'counts' : true
+      const on = meOf('viewer', { shows: { ...meOf().shows, [part as string]: given } })
+      expect(familyMenu(on).more.map((item) => item.href)).toContain(href)
+    }
+    // an answer from a service older than this page has no `shows`: none of them is listed
+    const { shows: _shows, ...old } = meOf()
+    expect(familyMenu(old as never).more.some((item) => item.part)).toBe(false)
+  })
+
+  it("speaks the member's language, on the bar, behind More and in the title", () => {
+    const me = meOf()
+    const gu = familyMenu({ ...me, member: { ...me.member, language: 'gu' } })
+    const en = familyMenu(me)
+    expect(gu.bar.map((item) => item.href)).toEqual(en.bar.map((item) => item.href))
+    for (const item of [...gu.bar, ...gu.more]) {
+      expect(item.label).toMatch(/[\u0a80-\u0aff]/)
+      expect(familyTitle(item.href, 'gu')).toBe(item.label)
+    }
+    for (const item of [...en.bar, ...en.more]) expect(familyTitle(item.href)).toBe(item.label)
   })
 
   it('points only at registered family routes, and none to an owner page', () => {

@@ -10,7 +10,8 @@ Upstox Portfolio Stream Feed -> OpenAlgo's order adapter (in gunicorn) -> event 
   -> sudarshan-alerts: authenticate (the owner's API key), subscribe_orders
        after every subscription: the day's order book and trade book, once (resync.py)
        after a fill: positions, then the order book, once (leftover.py, M5.20): a closing
-       order left working with no position behind it is told once, Live only; nothing is cancelled;
+       order left working with no position behind it is told once, Live only; it is cancelled only
+       while SUDARSHAN_LEFTOVER_CANCEL is on, by OpenAlgo (leftover_cancel.py, N10.4: books/LEGS.md);
        the same look says what the fill left ("Position closed: ...", N17.1), Live only
   -> orders.py: is this change worth a message? claimed once in /var/lib/sudarshan-alerts/alerts.db
   -> outbox.py: merged and paced -> POST 127.0.0.1:5000/api/v1/telegram/notify
@@ -257,6 +258,25 @@ with order alerts off and market alerts on, the process runs but reports have no
 either. The `report_desk` block of `/health` (below) says which, and the Reports page shows "Not
 sent: the alerts service is switched off on the server" for any of them.
 
+## On this phone (M10.6, D13)
+
+What this service tells Telegram it also offers to your own phone, through `sudarshan-push`
+(`sudarshan/push/README.md` says how to switch it on; it ships off, and each kind is off until you
+turn it on in the app). Telegram's messages, their order and their pace are the same with it and
+without it.
+
+- `phone.py` is the channel. Each desk names the same thing there, after Telegram's: order news, the
+  server's notices (when their quiet market hours let them go), the reports, market alerts and their
+  pauses, the screener's results. Naming it only writes to memory. One task of its own posts what
+  waits to the inbox on 127.0.0.1:5589, sealed, and only to a port this account holds.
+- `phone_words.py` words it: a title and one line cut from Telegram's own, and the page a tap opens.
+  Not offered: what a fill left of its position, an alert's own note, and TRINETRA's messages.
+- A phone service that is off, stopped or stuck holds nothing up here. What waits is tried again only
+  while it is still news, and nothing is kept across a restart.
+
+Tests: `test_alerts_phone.py` (the words), `test_alerts_phone_channel.py` (the channel, against the
+real `sudarshan-push`).
+
 ## Health page (M18.1)
 
 The market alerts' local API is the only listener on 5582, and its `GET /health` returns this document
@@ -280,6 +300,7 @@ message text.
 | `stats` | connections, order updates and alerts of the day's window; counted again from zero when the window closes |
 | `telegram` | messages and lines sent, dropped and failed, over the same period; `null` before the sender starts |
 | `telegram_positions` | the Position line's own lane (below): messages and lines sent, lines dropped (no slot within a minute, or more than 300 contracts' lines at once) and failed since the service started, and the lines waiting now; `null` before the lane starts |
+| `phone` | the channel "On this phone" (below): `state` in words (on, switched off, not answering, nothing sent yet), the messages waiting, offered and dropped, and the posts that failed, since this start; `null` when it cannot be sealed |
 | `night_hours` | the owner's night hours for TRINETRA's messages in words ("Night hours 22:30 to 07:00: TRINETRA's messages that can wait are sent at 07:00."), that there are none, or why the value set for them was not used |
 | `report_desk` | the report desk (Reports, above): `state` `on` (delivering), `journal_off` or `journal_down` (waiting for the journal: it delivers once the journal says it is on), `off` (no desk: order alerts off, `SUDARSHAN_JOURNAL=off` here, or no key to seal with) or `starting`; `on` true only while delivering; `reason` in words; `waiting`, the reports in the journal's file not over yet (`null` without a desk); `last_delivery_ms`, when a report last went to Telegram, since this start. The journal reads it for the Reports page |
 
@@ -750,7 +771,10 @@ candle's time and both figures: the check above, given that day's recording, sho
 The price breaking the previous session's high or low, or crossing its close
 (`market/kinds/prev_day.py`, vectors in `tests/vectors/prev_day.json`), once a day unless another
 frequency is picked. The previous session is the one the calendar gives: Friday on a Monday, the day
-before a holiday after it, and a Muhurat evening too, which is a day candle on a chart.
+before a holiday after it, and a Muhurat evening too, which is a day candle on a chart. After a
+session the calendar does not list (a special Saturday missing from the day files) the level is
+still the newest day candle's, and the words name that candle's own day ("Sat 12 Dec's high"),
+not the calendar's older one.
 
 - **The high and the low** are that day candle's, read from the same history from 09:05, once a day
   for each instrument. Until it is read the card says "Waiting for the previous day's candle" and

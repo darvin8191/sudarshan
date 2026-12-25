@@ -32,7 +32,12 @@ from typing import Any
 from sudarshan.portfolio.book import _entry_fields, _names, _writable_tab
 from sudarshan.portfolio.core import words
 from sudarshan.portfolio.core.days import day_of_instant
-from sudarshan.portfolio.core.kinds import HOLDING_KINDS, IMPORT_BASE64, IMPORT_FORMATS
+from sudarshan.portfolio.core.kinds import (
+    HOLDING_KINDS,
+    IMPORT_BASE64,
+    IMPORT_DATE_ORDERS,
+    IMPORT_FORMATS,
+)
 from sudarshan.portfolio.core.ledger import replay
 from sudarshan.portfolio.core.model import BadEntry, Entry, Refusal
 from sudarshan.portfolio.imports import exports, generic, xlsx, zerodha
@@ -61,6 +66,7 @@ WORDS = {
     "format": "Choose the kind of file from the list.",
     "account": "Choose the account the entries belong to from the list.",
     "name": "Give the file a name.",
+    "date_order": words.IMPORT_DATE_ORDER,
     "nothing": "There is nothing new in this file to add.",
 }
 #: Two sentences of a row (the row's number is put in front of them, as for every row's problem).
@@ -99,11 +105,16 @@ class Importer:
         *,
         now: int,
         encoding: str | None = None,
+        date_order: str | None = None,
     ) -> dict[str, Any]:
         """``text`` is the file: as it is, or an Excel workbook as base64 (``encoding``), which is
-        read into the same CSV text here, before the store's one thread is asked for."""
+        read into the same CSV text here, before the store's one thread is asked for.
+        ``date_order`` is the owner's word on a file whose dates do not say which number is the
+        day (``exports.file_order``); it is used only for such a file."""
         if fmt not in FORMATS:
             raise Invalid(WORDS["format"])
+        if date_order is not None and date_order not in IMPORT_DATE_ORDERS:
+            raise Invalid(WORDS["date_order"])
         if not isinstance(text, str) or not isinstance(filename, str) or not filename.strip():
             raise Invalid(WORDS["name"])
         sheet = None
@@ -117,7 +128,7 @@ class Importer:
             if tab is None:
                 raise NotFound()
             _writable_tab(tx, tab_id, tab["version"])
-            result = _read(tx, tab_id, fmt, text, account_id, now, self.resolver)
+            result = _read(tx, tab_id, fmt, text, account_id, now, self.resolver, date_order)
             made = self._store(tx, tab, fmt, filename.strip()[:200], result, now)
             if sheet is not None:
                 made["words"] = f"{_stopped(made['words'])} {words.import_sheet(sheet.name)}"
@@ -280,8 +291,9 @@ def _drop_old(tx: Tx, now: int) -> None:
 
 
 def _read(
-    tx: Tx, tab_id: int, fmt: str, text: str, account_id: int | None, now: int, resolver: Any = None
-) -> Preview:
+    tx: Tx, tab_id: int, fmt: str, text: str, account_id: int | None, now: int,
+    resolver: Any = None, date_order: str | None = None,
+) -> Preview:  # fmt: skip
     accounts = {a["id"]: a["name"] for a in tx.rows("account") if not a["system"]}
     if account_id is not None and account_id not in accounts:
         raise Invalid(WORDS["account"])
@@ -346,6 +358,7 @@ def _read(
         keys={r["import_key"]: day_of_instant(r["created_at"]) for r in rows if r["import_key"]},
         names=names,
         decimals=decimals,
+        date_order=date_order,
     )
     try:
         return FORMATS[fmt](text, ctx)

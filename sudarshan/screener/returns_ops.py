@@ -4,8 +4,9 @@
 the last 10, 30 or 100 sessions (30 when none is named; never older than the runs kept), under its
 current conditions unless ``all``. An entry not measured yet (today's) is measured here, on the
 fly, from ``bar_today`` by the same rule the job keeps, so only candles already closed count
-(S4). It reads the store and the calendar files only: never the feed, OpenAlgo or REST. The
-whole answer is worked out within a 1 s budget, or the owner reads a sentence to try again.
+(S4). The closes of the sessions after an entry come from the past days in memory while they are
+switched on (M9.20 D4, history/after.py). It reads the store and the calendar files only: never
+the feed, OpenAlgo or REST. The whole answer is worked out within a 1 s budget, or the owner reads a sentence to try again.
 
 The service's loop never waits for this work, so a busy screen's tab holds up no bar, run or
 alert of any screen. The store is read in reads the loop awaits (``ScreenerStore.aread``), the
@@ -28,6 +29,8 @@ from sudarshan.alerts.market.sessions import day_key, key_day
 from sudarshan.autologin.schedule import IST
 
 from . import forward, forward_job
+from .history import after  # M9.20 D4: the sessions after an entry
+from .history.reader import past_book_of
 from .migrations import ENTRIES_SINCE
 from .ops import ApiError, op
 from .screen_ops import _int, _store
@@ -101,6 +104,19 @@ def _slice(tx: Tx, *, keys: Sequence[str], session: int) -> dict[str, list]:
     return out
 
 
+def _bench(tx: Tx, *, entries: Sequence[Mapping[str, Any]], session: int) -> list:
+    return forward_job.bench_bars(tx, entries, session)
+
+
+def _worked(found: list[dict], held: Mapping[str, Any] | None, **report: Any) -> dict[str, Any]:
+    """The answer, on a worker thread: with the sessions after each entry while past days are
+    switched on (``held``, the days of its instruments and of NIFTY 50 as the book has them)."""
+    if held is not None:
+        since = min((entry["session"] for entry in found), default=0)
+        found = after.with_sessions(found, held, since)
+    return forward.report(found, past_days=held is not None, **report)
+
+
 async def measured(
     store: Any,
     found: list[dict],
@@ -125,14 +141,18 @@ async def measured(
         sessions = forward_job.sessions_on(calendar, key_day(session))
         shared, own = pauses[session]
         keys = tuple(by_key)
+        every = [entry for entries in by_key.values() for entry in entries]
+        bench = await _read(store, functools.partial(_bench, entries=every, session=session))
+        check()
         while keys:
             bars = await _read(store, functools.partial(_slice, keys=keys, session=session))
             check()
             keys = keys[len(bars) :]
             entries = [entry for key in bars for entry in by_key[key]]
             done = await asyncio.to_thread(
-                forward_job.exits_from, entries, bars, shared, own, sessions, now, check=check
-            )
+                forward_job.exits_from, entries, bars, shared, own, sessions, now, check=check,
+                bench=bench,
+            )  # fmt: skip
             worked.update((entry["id"], exits) for entry, exits in done)
             progress["done"] = len(worked)
     return [{**e, "exits": worked[e["id"]]} if e["id"] in worked else e for e in found]
@@ -177,9 +197,12 @@ async def returns(ctx, args: Mapping[str, Any]) -> dict[str, Any]:
         ):
             raise ApiError.of("unavailable", WORDS["too_many"]) from None
         raise
+    book = past_book_of(ctx)
+    keys = {after.INDEX_KEY, *(entry["key"] for entry in found)}
     answer = await asyncio.to_thread(
-        forward.report,
+        _worked,
         found,
+        None if book is None else book.held(keys),
         screen_id=screen_id,
         rule=forward.rule_of(row["spec"]),
         tf=_tf(row["spec"]),

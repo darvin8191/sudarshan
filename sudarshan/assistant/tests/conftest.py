@@ -6,7 +6,10 @@ here first (the guard tests' own guards).
 
 from __future__ import annotations
 
+import json
 import os
+import subprocess
+import sys
 import tempfile
 
 import dotenv
@@ -45,3 +48,27 @@ def risk_store(tmp_path, monkeypatch):
     yield fresh
     fresh.dispose()
     cutoff._cache.clear()
+
+
+@pytest.fixture(scope="session")
+def starts(tmp_path_factory) -> dict:
+    """The locks probe's report: OpenAlgo's real app started once under each setting of the locks,
+    in an interpreter and a folder of its own (``locks_probe.py``)."""
+    from sudarshan.family.tests.test_g5_routes import probe_environment
+
+    here = tmp_path_factory.mktemp("locks-probe").resolve()
+    out, log = here / "report.json", here / "probe.log"
+    with log.open("w", encoding="utf-8") as sink:
+        done = subprocess.run(
+            [sys.executable, "-m", "sudarshan.assistant.tests.locks_probe", str(out)],
+            cwd=here,
+            env={**probe_environment(here), "SUDARSHAN_RISK_DB": f"{here}/sudarshan_risk.db"},
+            stdout=sink,
+            stderr=subprocess.STDOUT,
+            timeout=280,
+            check=False,
+        )
+    if done.returncode != 0 or not out.exists():
+        tail = log.read_text(encoding="utf-8", errors="replace")[-6000:]
+        pytest.fail(f"the locks probe did not finish (exit {done.returncode}):\n{tail}")
+    return json.loads(out.read_text(encoding="utf-8"))

@@ -127,6 +127,8 @@ OTHER_DAY = "other_day"  # (name,): only today's candles can be read for this va
 NO_FEED = "no_feed"  # (): no price from the feed yet
 #: (need, tf, most): more candles of ``tf`` than today alone can give, before the history download
 NEEDS_HISTORY = "needs_history"
+#: (what, ...): why the days before today are not used (history/book.py, M9.1 D4)
+PAST_DAYS = "past_days"
 OVER_LIMIT = "over_limit"  # (limit,): past the instruments the screener may follow tick by tick
 SHORT_SPAN = "short_span"  # (need, have): fewer minutes of today than the window asks for
 #: (start,): it has no figure from the first minutes of the day; the first is of the minute given
@@ -169,6 +171,8 @@ class Candle(NamedTuple):
 #: trade or the exchange's own 1-minute candle; and today's day candle whose open, high and low the
 #: exchange has not given yet (no frame carried its day candle: they are not the first trade's).
 UNVERIFIED, REPAIRED, LATE, FROM_I1, NO_EXCHANGE_DAY = 1, 2, 4, 8, 16
+#: A day before a split whose volume still counts the old shares (history/basis.py, M9.1 D4).
+OLD_SHARES = 32
 _COLUMNS = ("start", "end", "session", "o", "h", "l", "c", "v", "oi", "atp", "flags")
 
 

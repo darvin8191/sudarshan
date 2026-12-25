@@ -59,6 +59,7 @@ import numpy as np
 
 from sudarshan.screener import catalog as cat
 from sudarshan.screener import events, library, moments, options, patterns, price
+from sudarshan.screener.history import figures  # M9.1 D4: the days before today
 from sudarshan.screener.types import (
     AFTER_CLOSE,
     BREADTH_SHORT,
@@ -488,6 +489,9 @@ class Reading:
         ohl = field.name in ("open", "high", "low")  # the close, volume, OI and VWAP stand alone
         if (pause := self._read(series, index, index + 1, found.forming, ohl)) is not None:
             return pause
+        if field.name in ("volume", "turnover"):  # M9.1 D4
+            if (other := figures.other_shares(series, index, index + 1)) is not None:
+                return other
         if field.name == "change_pct":
             days = self.subject.series.get(DAY)
             return price.change_pct(series, index, days, self.ctx.session, self.subject.cp)
@@ -507,6 +511,8 @@ class Reading:
 
     def _level(self, name: str) -> Value:
         days, session, cp = self.subject.series.get(DAY), self.ctx.session, self.subject.cp
+        if name in figures.LEVELS:
+            return self._earlier(name, days)
         at: int | Why | None = None
         if name in TODAY_LEVELS:
             at = price.today_index(days, session)
@@ -519,6 +525,18 @@ class Reading:
             if (pause := self._read(days, at, at + 1, forming)) is not None:
                 return pause
         return price.session_level(name, days, session, cp, self.subject.year)
+
+    def _earlier(self, name: str, days: Series | None) -> Value:
+        """M9.1 D4: a level of the last week or the last calendar month before today's."""
+        period, side = figures.LEVELS[name]
+        if days is None or not len(days):
+            return Why(NO_DATA, (period,))
+        of = figures.previous_week if period == figures.LAST_WEEK else figures.previous_month
+        span = of(days, self.ctx.session)
+        if isinstance(span, Why):
+            return span
+        pause = self._read(days, *span)
+        return pause if pause is not None else figures.level(days, span, side)
 
     def _ind(self, ind: Ind, back: int) -> Value:
         if cat.IND[ind.name].family == "library":
@@ -533,6 +551,8 @@ class Reading:
         params = dict(ind.params)
         if ind.name in ("highest", "lowest"):
             return self._extremum(ind, found, params)
+        if ind.name == "avg_turnover":
+            return self._turnover(ind, found, params)
         if ind.name in ("orb_high", "orb_low"):
             return self._opening_range(ind, found, params)
         return self._strength(ind, found, params)
@@ -548,6 +568,9 @@ class Reading:
             return Why(WARMING, (need, have))
         if (pause := self._read(series, index, index + 1, found.forming)) is not None:
             return pause
+        if cat.reads_volume(ind.name, params):  # M9.1 D4
+            if (other := figures.other_shares(series, index + 1 - need, index + 1)) is not None:
+                return other
         arrays = self._memo.get(ind.instance)
         if arrays is None:
             arrays = self._memo[ind.instance] = library.compute(ind.name, params, series)
@@ -562,6 +585,19 @@ class Reading:
             return result
         ohl = params["source"] in ("open", "high", "low")
         pause = self._read(series, index - n + 1, index + 1, found.forming, ohl)
+        if pause is None and params["source"] == "volume":  # M9.1 D4
+            pause = figures.other_shares(series, index - n + 1, index + 1)
+        return pause if pause is not None else result
+
+    def _turnover(self, ind: Ind, found: Located, params: Mapping) -> Value:
+        """M9.1 D4: close times volume, averaged over the last candles."""
+        series, index, n = found.series, found.index, params["length"]
+        result = figures.average_turnover(series, index, n)
+        if isinstance(result, Why):
+            return result
+        pause = self._read(series, index - n + 1, index + 1, found.forming, ohl=False)
+        if pause is None:
+            pause = figures.other_shares(series, index - n + 1, index + 1)
         return pause if pause is not None else result
 
     def _opening_range(self, ind: Ind, found: Located, params: Mapping) -> Value:

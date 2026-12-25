@@ -27,6 +27,7 @@ from sudarshan.autologin.schedule import IST
 from . import dashboard as dash
 from . import presets, scheduler, spec, words
 from .contract import WORDS
+from .history.reader import past_book_of, past_sessions  # M9.1 D4
 from .operand import SpecError
 from .ops import ApiError, op
 from .screen_ops import (
@@ -153,7 +154,9 @@ def _card(
         "mode_words": mode_words,
         "day_only": only_day,
         "waits": dash.waits_of(
-            need, _day_span(screen, sessions, datetime.fromtimestamp(now / 1000, IST).date())
+            need,
+            _day_span(screen, sessions, datetime.fromtimestamp(now / 1000, IST).date()),
+            past_days=past_book_of(ctx) is not None,
         ),
         # today's next check, else the next trading day's, as the engine line words it
         "next_at": (
@@ -386,7 +389,10 @@ async def widget_add(ctx, args: Mapping[str, Any]) -> dict[str, Any]:
     if key is not None:
         try:
             item = presets.preset(key)
-            made = presets.use(key, futures_followed=ctx.settings.max_keys >= 700)
+            made = presets.use(
+                key, futures_followed=ctx.settings.max_keys >= 700,
+                past_sessions=past_sessions(ctx) or 0,
+            )  # fmt: skip
         except presets.Unavailable as exc:
             raise ApiError.of("refused", exc.message) from None
         waits = presets.waits_now(item, await recorded(ctx))

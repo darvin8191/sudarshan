@@ -467,6 +467,16 @@ _SERVICES = {
     "journal": ("journal", "The Journal and Reports pages are not updating."),
     # Told only while the view is switched on (the watch's rule): the page is the owner's own.
     "signals": ("TRINETRA reader", "The TRINETRA page shows no new readings."),
+    # D13: told only while phone notifications are switched on (the same rule).
+    "push": (
+        "phone notifications service",
+        "Nothing from the app shows on your phone; Telegram is not affected.",
+    ),
+    # SUDARSHAN M5.20: only while the watch is switched on (checks.SWITCH_KEY)
+    "bracket": (
+        "server watch",
+        "No position is being watched: set stop orders at Upstox for the ones you hold.",
+    ),
 }
 #: Where the owner looks (M20.8): the System page shows every check the watch makes.
 LOOK = "open the System page and have the server looked at"
@@ -1019,6 +1029,7 @@ class NoticeDesk:
         market_open: True while the market trades (the trading calendar's in_market_hours); in
             market hours only the failures go out. None: no quiet hours.
         pace: When the next message may start (NoticePace; LanePace once the Pacer is merged).
+        phone: D13: the channel "On this phone" (phone.PhoneOutlet), or None.
     """
 
     def __init__(
@@ -1031,7 +1042,9 @@ class NoticeDesk:
         *,
         market_open: Callable[[datetime], bool] | None = None,
         pace: Pace | None = None,
+        phone=None,
     ):
+        self.phone = phone
         self.spools = tuple(spools)
         self.store = store
         self.send = send
@@ -1093,6 +1106,8 @@ class NoticeDesk:
                 self.stats["dropped"] += len(ids)
                 log.info("%d server notice(s) had nothing to tell and were not sent", len(ids))
                 return 1.0
+            if self.phone is not None:  # D13: as Telegram's rules let them go, whatever it answers
+                self.phone.notices(batch, self.clock())
             if not self.owner_ready():
                 self.store.release_notices(ids)
                 return self._try_later("there is no OpenAlgo API key to send with yet")

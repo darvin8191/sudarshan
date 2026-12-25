@@ -5,16 +5,18 @@
 
 import { useQueryClient } from '@tanstack/react-query'
 import { Download, FileUp, TriangleAlert, Undo2 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
 import { PortfolioError, portfolioCall } from '../api'
 import { PORTFOLIO_KEY } from '../tab/ActivityTab'
 import {
   type Account,
+  IMPORT_DATE_ORDERS,
   IMPORT_FORMATS,
   IMPORT_MAX_FILE_BYTES,
   type ImportCommitted,
+  type ImportDateOrder,
   type ImportFormat,
   type ImportPreview,
   type ImportRow,
@@ -42,6 +44,19 @@ export const FORMAT_WORDS: Record<ImportFormat, { label: string; hint: string }>
     hint: 'The transactions, not the holdings. Cash and dividend rows are left out, in words.',
   },
 }
+
+/**
+ * How the dates of a Trendlyne or TradingView file are written (v0.26.0 review). The service
+ * tells it from the file where a date settles it (a 25 can only be a day); where none does it
+ * refuses the file and names this choice in its sentence, so the words here are the service's.
+ */
+export const DATES_LABEL = 'Dates in the file'
+export const DATE_ORDER_WORDS: Record<ImportDateOrder | '', string> = {
+  '': 'Tell from the file',
+  dmy: 'Day first (31/12/2026)',
+  mdy: 'Month first (12/31/2026)',
+}
+const ASKS_DATES: readonly ImportFormat[] = ['trendlyne', 'tradingview']
 
 /** An Excel workbook, by its name; its bytes are what the service goes by. */
 const isWorkbook = (file: File): boolean => /\.xls[xm]?$/i.test(file.name)
@@ -139,11 +154,13 @@ export function ImportSheet({
   const own = accounts.filter((a) => !a.system)
   const [format, setFormat] = useState<ImportFormat>('generic')
   const [accountId, setAccountId] = useState<number | ''>('')
+  const [dateOrder, setDateOrder] = useState<ImportDateOrder | ''>('')
   const [preview, setPreview] = useState<ImportPreview | null>(null)
   const [committed, setCommitted] = useState<ImportCommitted | null>(null)
   const [removed, setRemoved] = useState<number | null>(null)
   const [tooBig, setTooBig] = useState(false)
   const picker = useRef<HTMLInputElement>(null)
+  const datesHint = useId()
   const send = useSend()
   const queries = useQueryClient()
 
@@ -152,6 +169,7 @@ export function ImportSheet({
     if (!open) return
     setFormat('generic')
     setAccountId(own.length === 1 ? own[0].id : '')
+    setDateOrder('')
     setPreview(null)
     setCommitted(null)
     setRemoved(null)
@@ -179,6 +197,7 @@ export function ImportSheet({
         filename: file.name,
         ...(isWorkbook(file) ? { file } : { text: await readText(file) }),
         ...(accountId === '' ? {} : { account_id: accountId }),
+        ...(dateOrder !== '' && ASKS_DATES.includes(format) ? { date_order: dateOrder } : {}),
       })
       setPreview(unwrap(result))
     })
@@ -284,6 +303,30 @@ export function ImportSheet({
                   ))}
                 </select>
               </label>
+            )}
+            {ASKS_DATES.includes(format) && (
+              <div className="flex flex-col gap-1.5">
+                <label className="flex flex-col gap-1.5">
+                  <span className={LABEL}>{DATES_LABEL}</span>
+                  <select
+                    className={FIELD}
+                    value={dateOrder}
+                    disabled={send.pending}
+                    aria-describedby={datesHint}
+                    onChange={(event) => setDateOrder(event.target.value as ImportDateOrder | '')}
+                  >
+                    {(['', ...IMPORT_DATE_ORDERS] as const).map((key) => (
+                      <option key={key} value={key}>
+                        {DATE_ORDER_WORDS[key]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <span id={datesHint} className="text-xs text-[color:var(--text-tertiary)]">
+                  A date such as 03/04/2026 can be the 3rd of April or the 4th of March. Where no
+                  date in the file settles it, SUDARSHAN asks you here and guesses nothing.
+                </span>
+              </div>
             )}
             <input
               ref={picker}

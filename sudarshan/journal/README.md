@@ -80,10 +80,14 @@ price, no theoretical value stands in.
 
 **The exercise is part of the cost.** The holder of an option that is worth something pays
 securities transaction tax on that worth (the rate card's `options_exercise`: 0.125%, 0.15% from
-1 April 2026), and an exercised or assigned option is one more order for brokerage and GST. A
-worthless option and a future have no such charge. When Upstox's actual charges for the day
-arrive, the exercise takes its share of them like any order. What Upstox charges for an exercise
-or an assignment should be checked against a contract note.
+1 April 2026). That tax is the whole estimate: **no brokerage is estimated for an exercise or an
+assignment** (v0.26.0 review). Nobody places an order at one, Upstox prices its plans "per
+executed order", and no rule of Upstox's for an exercise was found (looked for on 25 Dec 2026 by
+search; its charges page could not be read), so Rs 30 and its GST would have been a guess. The
+trade's sheet says the exercise charge is an estimate and what it holds. A worthless option, a
+writer's assignment and a future have no such charge. When Upstox's actual charges for the day
+arrive, the exercise takes its share of them like any order, brokerage included if Upstox took
+any. To check once against a contract note of an exercised option: what Upstox charges.
 
 **A share contract settles by delivery** since October 2019, so its result here is the contract's
 own; the shares that came or went are a trade of their own, which Upstox reports as holdings.
@@ -99,6 +103,14 @@ net ..."), because Upstox's unrealised figure of that afternoon still holds the 
 that arrives later (the 22:00 catch-up, the owner) puts that day's kept report right and says so
 at its end; nothing is sent again. The tax working paper has its own rule for a contract held to
 expiry (`sudarshan/tax/business.py`: Upstox's own profit and loss pair, counted once).
+
+**A trade that expired before v0.26.0** carries the day it expired on and no closing instant (the
+older release wrote none). It ends at the instant its contract stopped trading whenever its result
+is asked for (`finish.apply`), so the value the owner types, or the one the night's job finds,
+finishes it like any other. Schema step 12 lists the instruments to pair again once after the
+upgrade (table `replay_due`; `book.replay_due`, run by the day's jobs before a trade is ended at
+an expiry): each such trade, and each running trade opened before the journal, whose `held_qty`
+step 9 could only put at the least it held (130 held, 65 sold and bought back, read as 65).
 
 Schema step 9 adds the columns and the table. Tests: `tests/test_journal_settle.py` (the rule),
 `tests/test_journal_expiry.py` (end to end).
@@ -116,7 +128,10 @@ bytes after its end). Limits: `kinds.LIMITS` (`photos_per_trade`, `photo_side`, 
 
 They live in `journal.db`, so **the deploy's copy and every nightly archive hold them**; at the
 limit that is about half of the backups' 10 GB. A picture goes when the owner removes it and with
-its trade; a trade with a picture survives a replay as one with a note does. Adding or removing
+its trade, and what is deleted from `journal.db` is written over (`PRAGMA secure_delete` on every
+connection, v0.26.0 review), so its bytes do not stay in the file's free pages or in any copy or
+archive made after that; an archive made while the picture was there keeps it until the archives'
+own rotation drops that archive. a trade with a picture survives a replay as one with a note does. Adding or removing
 one does not move the trade's version, so a form open on another screen can still be saved. The
 same request sent twice keeps one.
 
@@ -188,7 +203,7 @@ One switch, the portfolio's too, read from OpenAlgo's `.env`; off in code.
   never a figure; a delivery sale names the depository charge as left out.
 - **The records pack** (report kind `records`, M19.10; `jobs/fypack.py`) is the year's zip:
   the Tax pack, `trades.csv`, `orders.csv`, `risk-history.csv`, `alerts.csv`,
-  `assistant-calls.csv` (its header only until the assistant's tools exist),
+  `assistant-calls.csv` (`sudarshan/assistant/calls.py`),
   `server-diary.jsonl` and a one-page `00-read-first.pdf` with the checklist of what the owner
   adds from Upstox and his bank. The fy job builds it straight after the Tax pack, on 1 April
   and again on 4 April at 07:00, so it is in the year's archive; `report_build` with kind

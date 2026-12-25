@@ -30,6 +30,13 @@ export const LIMITS = {
   internal_bytes: 4096,
   internal_lists: 50,
   ws_symbols: 150,
+  own_symbols: 10,
+  search_min: 2,
+  search_max: 40,
+  search_hits: 20,
+  member_scans: 10,
+  scan_rows: 100,
+  member_goals: 10,
 } as const
 
 export const ERROR_STATUS = {
@@ -56,6 +63,7 @@ export const ERROR_STATUS = {
 } as const
 
 export const CATEGORIES = ['pnl', 'qty', 'funds', 'orders'] as const
+export const CHAIN_INDICES = ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX'] as const
 export const PRIVACY_DEFAULTS = {
   viewer: { pnl: true, qty: true, funds: false, orders: true },
   child: { pnl: false, qty: false, funds: false, orders: false },
@@ -77,7 +85,33 @@ export type Screen =
   | 'trades'
   | 'watchlist'
   | 'portfolio'
-export type ShareKind = 'watchlist' | 'book'
+  | 'chart'
+  | 'chain'
+  | 'scans'
+  | 'journal'
+  | 'goals'
+export type ChartSpan = 'day' | 'months'
+export type ChartSource = 'history' | 'here' | 'none'
+export type ChartNote = 'history_off' | 'history_down'
+export type ChainIndex = 'NIFTY' | 'BANKNIFTY' | 'FINNIFTY' | 'MIDCPNIFTY' | 'SENSEX'
+export type ChainBase = 'close' | 'seen'
+export type ChainNote = 'not_loaded' | 'none_listed' | 'no_spot'
+export type RingState = 'ok' | 'off' | 'down'
+export type JournalPeriod = 'today' | 'week' | 'month' | 'fy'
+export type JournalShown = 'none' | 'counts' | 'money'
+export type RegimeBias = 'bull' | 'bear' | 'neutral'
+export type RegimeQuality = 'ok' | 'degraded' | 'no_data'
+export type RegimeFresh = 'fresh' | 'stale' | 'stopped' | 'never'
+export type ShareKind =
+  | 'watchlist'
+  | 'book'
+  | 'own_list'
+  | 'chart'
+  | 'chain'
+  | 'scan'
+  | 'journal'
+  | 'goal'
+  | 'regime'
 export type ShareLevel = 'view' | 'restricted'
 export type Channel = 'push' | 'telegram'
 export type NudgeKind = 'orders' | 'holdings'
@@ -140,6 +174,13 @@ export interface Limits {
   internal_bytes: number
   internal_lists: number
   ws_symbols: number
+  own_symbols: number
+  search_min: number
+  search_max: number
+  search_hits: number
+  member_scans: number
+  scan_rows: number
+  member_goals: number
 }
 
 export interface Privacy {
@@ -191,6 +232,16 @@ export interface Device {
   notifications: string | null
 }
 
+export interface Shows {
+  own_list: boolean
+  chart: boolean
+  chain: ChainIndex[]
+  scans: boolean
+  journal: JournalShown
+  goals: boolean
+  regime: boolean
+}
+
 export interface Me {
   member: Member
   privacy: Privacy
@@ -198,6 +249,7 @@ export interface Me {
   limited: boolean
   device: Device
   expires_at: number
+  shows: Shows
 }
 
 export interface Quote {
@@ -287,6 +339,192 @@ export interface SharedListView {
   refreshed_at: number | null
 }
 
+export interface OwnList {
+  rows: ListRow[]
+  most: number
+}
+
+export interface SymbolHits {
+  hits: ListRow[]
+}
+
+export interface ChartCandles {
+  t: number[]
+  o: number[]
+  h: number[]
+  l: number[]
+  c: number[]
+}
+
+export interface ChartView {
+  symbol: string
+  exchange: string
+  name: string
+  span: ChartSpan
+  minutes: number
+  candles: ChartCandles
+  source: ChartSource
+  since: number | null
+  note: ChartNote | null
+  at: number
+}
+
+export interface ChainExpiry {
+  date: string
+  stops_at: number
+}
+
+export interface ChainLeg {
+  symbol: string
+  ltp: number | null
+  close: number | null
+  oi: number | null
+  before: number | null
+}
+
+export interface ChainRow {
+  strike: number
+  call: ChainLeg | null
+  put: ChainLeg | null
+}
+
+export interface ChainView {
+  index: ChainIndex
+  name: string
+  exchange: string | null
+  spot: ListRow | null
+  spot_price: number | null
+  lot_size: number | null
+  expiries: ChainExpiry[]
+  expiry: string | null
+  rows: ChainRow[]
+  listed: number
+  base: ChainBase
+  since: number | null
+  note: ChainNote | null
+  at: number
+}
+
+export interface ScanRun {
+  at: number
+  candle: string
+  matches: number
+  entered: number
+  exited: number
+  not_checked: number
+}
+
+export interface Scan {
+  id: number
+  name: string
+  where: string
+  active: boolean
+  run: ScanRun | null
+}
+
+export interface ScanList {
+  state: RingState
+  scans: Scan[]
+}
+
+export interface ScanRow {
+  rank: number
+  symbol: string
+  exchange: string
+  ltp: number | null
+  change_percent: number | null
+}
+
+export interface NotCheckedGroup {
+  reason: string
+  count: number
+  symbols: string[]
+}
+
+export interface NotChecked {
+  count: number
+  groups: NotCheckedGroup[]
+}
+
+export interface ScanView {
+  state: RingState
+  scan: Scan | null
+  rows: ScanRow[]
+  not_checked: NotChecked | null
+}
+
+export interface JournalTotals {
+  trades: number | null
+  won: number | null
+  lost: number | null
+  flat: number | null
+  won_percent: number | null
+}
+
+export interface JournalMoney {
+  net_paise: number
+  gross_paise: number
+  charges_paise: number
+  charges_estimated: boolean
+  charges_missing: number
+}
+
+export interface JournalDay {
+  day: number
+  trades: number | null
+  won: number | null
+  net_paise: number | null
+}
+
+export interface JournalView {
+  state: RingState
+  period: JournalPeriod | null
+  day: number | null
+  totals: JournalTotals | null
+  money: JournalMoney | null
+  days: JournalDay[]
+  hidden: Category[]
+  at: number
+}
+
+export interface Goal {
+  id: number
+  name: string
+  name_alt: string | null
+  target_day: number | null
+  months_left: number | null
+  percent: number | null
+  on_track: boolean | null
+  value_paise: number | null
+  target_paise: number | null
+  monthly_paise: number | null
+  problem: boolean
+  partial: boolean
+}
+
+export interface GoalList {
+  state: RingState
+  goals: Goal[]
+  hidden: Category[]
+  at: number
+}
+
+export interface RegimeRow {
+  instrument: string
+  label: string
+  bias: RegimeBias
+  quality: RegimeQuality
+  since: number | null
+  as_of: number | null
+}
+
+export interface Regime {
+  state: RingState
+  fresh: RegimeFresh
+  read_at: number | null
+  rows: RegimeRow[]
+}
+
 export interface Quiet {
   from: string
   to: string
@@ -348,6 +586,7 @@ export interface Tick {
   close: number | null
   ltt: number | null
   timestamp: number | null
+  oi?: number
 }
 
 export interface WsMarketData {
@@ -395,6 +634,72 @@ export interface InternalList {
 export interface InternalWatchlists {
   lists: InternalList[]
   gone: number[]
+}
+
+export interface InternalSymbols {
+  loaded: boolean
+  hits: InternalRow[]
+}
+
+export interface InternalLeg {
+  symbol: string
+  instrument_key: string
+}
+
+export interface InternalStrike {
+  strike: number
+  call: InternalLeg | null
+  put: InternalLeg | null
+}
+
+export interface InternalChain {
+  loaded: boolean
+  exchange: string | null
+  spot: InternalRow | null
+  lot_size: number | null
+  expiries: ChainExpiry[]
+  expiry: string | null
+  strikes: InternalStrike[]
+}
+
+export interface InternalScans {
+  state: RingState
+  scans: Scan[]
+}
+
+export interface InternalScanRow {
+  rank: number
+  symbol: string
+  exchange: string
+  instrument_key: string | null
+  ltp: number | null
+  change_percent: number | null
+}
+
+export interface InternalScan {
+  state: RingState
+  scan: Scan | null
+  rows: InternalScanRow[]
+  not_checked: NotChecked | null
+}
+
+export interface InternalJournal {
+  state: RingState
+  totals: JournalTotals | null
+  money: JournalMoney | null
+  days: JournalDay[]
+}
+
+export interface InternalGoals {
+  state: RingState
+  goals: Goal[]
+}
+
+export interface InternalRegime {
+  state: RingState
+  fresh: RegimeFresh
+  read_at: number | null
+  rows: RegimeRow[]
 }
 
 export interface MemberCard {
@@ -512,6 +817,17 @@ export const VIEWER_OPS: readonly ViewerOpSpec[] = [
   { name: 'portfolio_tab', method: 'GET', route: '/portfolio/tabs/<id>', auth: 'session' },
   { name: 'watchlists', method: 'GET', route: '/watchlists', auth: 'session' },
   { name: 'watchlist', method: 'GET', route: '/watchlists/<id>', auth: 'session' },
+  { name: 'own_list', method: 'GET', route: '/own_list', auth: 'session' },
+  { name: 'own_add', method: 'POST', route: '/own_list', auth: 'session' },
+  { name: 'own_remove', method: 'POST', route: '/own_list/remove', auth: 'session' },
+  { name: 'symbols', method: 'GET', route: '/symbols', auth: 'session' },
+  { name: 'chart', method: 'GET', route: '/chart', auth: 'session' },
+  { name: 'chain', method: 'GET', route: '/chain', auth: 'session' },
+  { name: 'scans', method: 'GET', route: '/scans', auth: 'session' },
+  { name: 'scan', method: 'GET', route: '/scans/<id>', auth: 'session' },
+  { name: 'journal', method: 'GET', route: '/journal', auth: 'session' },
+  { name: 'goals', method: 'GET', route: '/goals', auth: 'session' },
+  { name: 'regime', method: 'GET', route: '/regime', auth: 'session' },
   { name: 'settings', method: 'GET', route: '/settings', auth: 'session' },
   { name: 'settings_set', method: 'PUT', route: '/settings', auth: 'session' },
   { name: 'push_key', method: 'GET', route: '/push/key', auth: 'session' },
@@ -545,6 +861,17 @@ export type ViewerOpName =
   | 'portfolio_tab'
   | 'watchlists'
   | 'watchlist'
+  | 'own_list'
+  | 'own_add'
+  | 'own_remove'
+  | 'symbols'
+  | 'chart'
+  | 'chain'
+  | 'scans'
+  | 'scan'
+  | 'journal'
+  | 'goals'
+  | 'regime'
   | 'settings'
   | 'settings_set'
   | 'push_key'
@@ -630,6 +957,48 @@ export type WatchlistsReq = Record<string, never>
 export interface WatchlistReq {
   id: number
 }
+
+export type OwnListReq = Record<string, never>
+
+export interface OwnAddReq {
+  symbol: string
+  exchange: string
+}
+
+export interface OwnRemoveReq {
+  symbol: string
+  exchange: string
+}
+
+export interface SymbolsReq {
+  q: string
+}
+
+export interface ChartReq {
+  symbol: string
+  exchange: string
+  span: ChartSpan
+}
+
+export interface ChainReq {
+  index: ChainIndex
+  expiry?: string
+}
+
+export type ScansReq = Record<string, never>
+
+export interface ScanReq {
+  id: number
+}
+
+export interface JournalReq {
+  period?: JournalPeriod
+  day?: number
+}
+
+export type GoalsReq = Record<string, never>
+
+export type RegimeReq = Record<string, never>
 
 export type SettingsReq = Record<string, never>
 
@@ -773,6 +1142,17 @@ export interface ViewerOps {
   portfolio_tab: { req: PortfolioTabReq; res: PortfolioTab }
   watchlists: { req: WatchlistsReq; res: SharedList[] }
   watchlist: { req: WatchlistReq; res: SharedListView }
+  own_list: { req: OwnListReq; res: OwnList }
+  own_add: { req: OwnAddReq; res: OwnList }
+  own_remove: { req: OwnRemoveReq; res: OwnList }
+  symbols: { req: SymbolsReq; res: SymbolHits }
+  chart: { req: ChartReq; res: ChartView }
+  chain: { req: ChainReq; res: ChainView }
+  scans: { req: ScansReq; res: ScanList }
+  scan: { req: ScanReq; res: ScanView }
+  journal: { req: JournalReq; res: JournalView }
+  goals: { req: GoalsReq; res: GoalList }
+  regime: { req: RegimeReq; res: Regime }
   settings: { req: SettingsReq; res: Settings }
   settings_set: { req: SettingsSetReq; res: Done }
   push_key: { req: PushKeyReq; res: PushKey }

@@ -118,11 +118,14 @@ from blueprints.strike_profile import strike_profile_bp  # Import the Strike Pro
 from blueprints.sudarshan_alerts import sudarshan_alerts_bp  # SUDARSHAN M10 market alerts
 from blueprints.sudarshan_automation import sudarshan_automation_bp  # SUDARSHAN M12.1 automation
 from blueprints.sudarshan_autologin import sudarshan_autologin_bp  # SUDARSHAN M2.20 auto-login
+from blueprints.sudarshan_books import sudarshan_books_bp  # SUDARSHAN M5.20 order features
+from blueprints.sudarshan_bracket import sudarshan_bracket_bp  # SUDARSHAN M5.20 server watch
 from blueprints.sudarshan_charts import sudarshan_charts_bp  # SUDARSHAN M4.18 charts across devices
 from blueprints.sudarshan_family import sudarshan_family_bp  # SUDARSHAN M20.6 family view bridge
 from blueprints.sudarshan_journal import sudarshan_journal_bp  # SUDARSHAN M14.1 journal bridge
 from blueprints.sudarshan_options import sudarshan_options_bp  # SUDARSHAN M11.1 option chain
 from blueprints.sudarshan_portfolio import sudarshan_portfolio_bp  # SUDARSHAN M7.18 portfolio bridge
+from blueprints.sudarshan_push import sudarshan_push_bp  # SUDARSHAN M10.6 phone notifications
 from blueprints.sudarshan_risk import sudarshan_risk_bp  # SUDARSHAN M5.13 kill switch, risk
 from blueprints.sudarshan_screener import (  # SUDARSHAN M9 screener bridge
     sudarshan_screener_bp,
@@ -422,9 +425,12 @@ def create_app():
     app.register_blueprint(sudarshan_options_bp)  # SUDARSHAN M11.1: sudarshan/options (chain snapshot)
     app.register_blueprint(sudarshan_family_bp)  # SUDARSHAN M20.6: the family view's two doors
     app.register_blueprint(sudarshan_automation_bp)  # SUDARSHAN M12.1: sudarshan/automation (alerts)
+    app.register_blueprint(sudarshan_bracket_bp)  # SUDARSHAN M5.20: sudarshan/bracket/README.md
     app.register_blueprint(sudarshan_system_bp)  # SUDARSHAN M20.8: the System page, Disconnect
     app.register_blueprint(sudarshan_signals_bp)  # SUDARSHAN M13: sudarshan/signals/README.md
+    app.register_blueprint(sudarshan_push_bp)  # SUDARSHAN M10.6: sudarshan/push/README.md
     app.register_blueprint(sudarshan_charts_bp)  # SUDARSHAN M4.18: sudarshan/charts/README.md
+    app.register_blueprint(sudarshan_books_bp)  # SUDARSHAN M5.20 N10.4: sudarshan/books/LEGS.md
 
     # Remote MCP (HTTP + OAuth) — opt-in via MCP_HTTP_ENABLED. Off by default.
     # Pre-flight refusal: must NEVER coexist with FLASK_DEBUG=True (debug-mode

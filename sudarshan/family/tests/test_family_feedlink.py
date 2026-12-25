@@ -340,3 +340,30 @@ def test_a_bus_that_cannot_be_opened_leaves_nothing_open_however_often_it_is_tri
             await watch.aassert_clean()
 
     run(go())
+
+
+def test_a_key_whose_mode_changes_is_claimed_again_at_once(tmp_path):
+    """v0.26.0 (M11.12): a leg of an open option chain is claimed with its open interest; the same
+    keys in another mode are another claim, though no key came or went."""
+
+    async def go():
+        fake = FakeFeed()
+        url, zmq_url = await fake.start()
+        modes = {"NSE_FO|1": "ltpc"}
+        async with httpx.AsyncClient(trust_env=False) as http:
+            link = FeedLink(http=http, feed_url=url, zmq_url=zmq_url, etc_dir=tmp_path, quota=100,
+                            clock=lambda: 1, market_open=lambda now: True,
+                            wanted=lambda: (["NSE_FO|1"], []), sockets=lambda: 1,
+                            on_tick=lambda *a: None, on_state=lambda *a: None,
+                            on_claims=lambda *a: None)  # fmt: skip
+            link.mode_of = lambda key: modes.get(key, "ltpc")
+            await link.step()
+            await link.step()
+            assert len(fake.claims()) == 1
+            modes["NSE_FO|1"] = "option_greeks"
+            await link.step()
+            sent = [body["keys"]["NSE_FO|1"] for body, _ in fake.claims()]
+            assert sent == ["ltpc", "option_greeks"]
+        await fake.close()
+
+    asyncio.run(go())

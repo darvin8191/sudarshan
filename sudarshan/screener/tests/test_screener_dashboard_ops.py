@@ -223,7 +223,8 @@ def test_a_screen_that_needs_history_says_what_it_waits_for(service):
     screen = named(service, "Needs days", **needs_days)
     card = call(service, "widget", id=screen["id"], kind="table")
     assert (
-        card["waits"] == "Waits for the history download: needs 3 day candles, and today gives 1."
+        card["waits"]
+        == "Needs past days, which are switched off: 3 day candles, and today gives 1."
     )
     assert card["line"]["kind"] == "waits" and card["day_only"] is True
     assert card["mode"] == "forming_day" and card["mode_words"].startswith("Forming day candle")

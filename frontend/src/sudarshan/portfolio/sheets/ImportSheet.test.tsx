@@ -17,7 +17,7 @@ import { createQueryClient } from '@/app/providers'
 import { PortfolioError } from '../api'
 import { IMPORT_MAX_FILE_BYTES, type ImportPreview, WORDS } from '../types'
 import { tab } from './fixtures'
-import { ImportSheet } from './ImportSheet'
+import { DATE_ORDER_WORDS, DATES_LABEL, ImportSheet } from './ImportSheet'
 
 const GOLD = tab(2, 'Gold', { version: 4 })
 
@@ -90,6 +90,38 @@ describe('the Import sheet', () => {
     expect(rows[0].textContent).toContain('Problem') // told by a word as well as the mark
     expect(rows[2].textContent).toContain('Row 3 is already in this tab (imported 28 Oct).')
     expect(screen.getByRole('list', { name: 'Counts' }).textContent).toContain('With problems: 2')
+  })
+
+  it('asks how the dates are written when the file cannot tell, and sends the answer with the file again', async () => {
+    const asked =
+      'The dates in this file can be read two ways: \'03/04/2026\' is 3 Apr 2026 with the day first or 4 Mar 2026 with the month first, and no date in the file settles it. Under "Dates in the file" choose "Day first" or "Month first", then choose the file again.'
+    api.call.mockRejectedValueOnce(
+      new PortfolioError({ code: 'bad_request', message: asked, entryId: null })
+    )
+    api.call.mockResolvedValue({ enabled: true, data: PREVIEW })
+    show()
+    // SUDARSHAN's own columns and Zerodha's file write the year first: nothing to choose.
+    expect(screen.queryByRole('combobox', { name: DATES_LABEL })).toBeNull()
+    await userEvent.click(screen.getByRole('radio', { name: /Trendlyne portfolio/ }))
+    const dates = screen.getByRole('combobox', { name: DATES_LABEL })
+    expect(dates).toHaveValue('') // told from the file until he says
+    expect(dates).toHaveClass('min-h-12')
+    await upload(file('tl.csv', 'x\n'))
+    expect(await screen.findByText(asked)).toBeInTheDocument()
+    expect(api.call.mock.lastCall?.[1]).not.toHaveProperty('date_order')
+    // The sentence names the choice by the words on the sheet.
+    for (const key of ['dmy', 'mdy'] as const)
+      expect(asked).toContain(`"${DATE_ORDER_WORDS[key].split(' (')[0]}"`)
+    await userEvent.selectOptions(dates, DATE_ORDER_WORDS.mdy)
+    await upload(file('tl.csv', 'x\n'))
+    await screen.findByText('3 new, 1 already in this tab, 2 with problems')
+    expect(api.call).toHaveBeenLastCalledWith('import_preview', {
+      id: 2,
+      format: 'trendlyne',
+      filename: 'tl.csv',
+      text: 'x\n',
+      date_order: 'mdy',
+    })
   })
 
   it('says the limit from the constant', () => {

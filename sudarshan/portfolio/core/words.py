@@ -324,16 +324,30 @@ def risk_upstox_trades(since: int) -> str:
     )
 
 
-def risk_once(names: Sequence[str]) -> str:
-    """The shares an own tab and the Upstox account both list: never added up."""
+#: The owner's choice on an own tab that holds a share the Upstox account holds too, word for
+#: word on the Risk page. Off, the tab is another account and both are added.
+RISK_SAME_TAB = "This tab lists my Upstox shares too: count them once"
+
+
+def risk_both(names: Sequence[str], tab: str, once: bool) -> str:
+    """The shares one own tab and the Upstox account both hold, and which way they are counted:
+    added (an own tab is another account) unless the owner said the tab lists the same shares."""
     shown, more = list(names[:RISK_NAMED]), len(names) - RISK_NAMED
     if more > 0:
         shown.append(f"{more} more")
     listed = " and ".join([", ".join(shown[:-1]), shown[-1]]) if len(shown) > 1 else shown[0]
-    are, each = ("is", "it") if len(names) == 1 else ("are", "each")
+    one = len(names) == 1
+    are, each = ("is", "it") if one else ("are", "each")
+    if once:
+        return (
+            f"{listed} {are} in your tab {tab} and at Upstox. You said this tab lists your "
+            f"Upstox shares too, so {each} is counted once, with the larger of the two "
+            "quantities."
+        )
     return (
-        f"{listed} {are} in your own tabs and at Upstox: {each} is counted once, with the larger "
-        "of the two quantities."
+        f"{listed} {are} in your tab {tab} and at Upstox. Both are added: a tab of your own "
+        f"counts as another account. If {tab} only repeats your Upstox shares, turn on "
+        f'"{RISK_SAME_TAB}" for it.'
     )
 
 
@@ -670,8 +684,30 @@ def row_not_a_trade(text: str) -> str:
 
 def row_day_unclear(text: str) -> str:
     return (
-        f"The date '{shown(text)}' can be read two ways. Write it with the year first, as "
+        f"The date '{shown(text)}' can be read two ways, and this file writes some dates with "
+        "the day first and others with the month first. Write it with the year first, as "
         "2026-03-10, in the file and choose it again."
+    )
+
+
+#: The choice on the import sheet, word for word, that the sentence below sends the owner to.
+IMPORT_DATES_LABEL = "Dates in the file"
+IMPORT_DATE_ORDER_WORDS = {"dmy": "Day first", "mdy": "Month first"}
+IMPORT_DATE_ORDER = "Choose how the dates in the file are written, then choose the file again."
+
+
+def import_date_order(text: str, day_first: int | None, month_first: int | None) -> str:
+    """No date of the file says whether its day or its month comes first: asked, never guessed."""
+    ways = " or ".join(
+        f"{date(day)} with the {name} first"
+        for day, name in ((day_first, "day"), (month_first, "month"))
+        if day is not None
+    )
+    return (
+        f"The dates in this file can be read two ways: '{shown(text)}' is {ways}, and no date "
+        f"in the file settles it. Under \"{IMPORT_DATES_LABEL}\" choose "
+        f"\"{IMPORT_DATE_ORDER_WORDS['dmy']}\" or \"{IMPORT_DATE_ORDER_WORDS['mdy']}\", then "
+        "choose the file again."
     )
 
 

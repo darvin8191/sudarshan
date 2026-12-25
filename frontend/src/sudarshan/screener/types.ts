@@ -454,10 +454,19 @@ export interface WidgetAdded extends DashboardWritten {
 }
 
 // ---- after entry: how a screen's entries moved (M9.20, `returns`) -------------------------------
-/** The horizons: after 1, 3, 5 and 10 of the screen's candles, and the day's close. */
-export type HorizonKey = '1' | '3' | '5' | '10' | 'close'
-/** Why a horizon of an entry was not measured (forward.py REASONS). */
-export type MissedReason = 'late' | 'after_close' | 'paused' | 'no_price' | 'no_bars' | 'next_day'
+/** The horizons: after 1, 3, 5 and 10 of the screen's candles, and the day's close; and, while
+ * past days are switched on, after 1, 2, 3 and 5 sessions (M9.20 D4). */
+export type HorizonKey = '1' | '3' | '5' | '10' | 'close' | 's1' | 's2' | 's3' | 's5'
+/** Why a horizon of an entry was not measured (forward.py REASONS and SESSION_REASONS). */
+export type MissedReason =
+  | 'late'
+  | 'after_close'
+  | 'paused'
+  | 'no_price'
+  | 'no_bars'
+  | 'next_day'
+  | 'split'
+  | 'no_days'
 /** The periods the owner may pick, in sessions. */
 export type ReturnsPeriod = 10 | 30 | 100
 
@@ -465,6 +474,8 @@ export interface ReturnsHorizon {
   key: HorizonKey
   /** The horizon in minutes of the screen's candles; null for the close and a day screen. */
   minutes: number | null
+  /** The horizon in sessions after the entry's own; absent for the day's horizons. */
+  sessions?: number
   /** Entries measured at this horizon; the figures below are null under 10 (S2). */
   n: number
   rose: number
@@ -475,11 +486,14 @@ export interface ReturnsHorizon {
   median: string | null
   p25: string | null
   p75: string | null
-  missed: Record<MissedReason, number>
-  /** Today's entries whose candle for this horizon has not closed yet. */
+  missed: Partial<Record<MissedReason, number>>
+  /** Entries whose candle, or whose session, for this horizon has not closed yet. */
   pending: number
   /** What the sample allows, in the server's words, or null when it allows the figures plainly. */
   note: string | null
+  /** NIFTY 50 over the same spans: how many entries it is known for, its average move (null under
+   * 10) and how many of them did better. Absent when its level is known for none. */
+  index?: { n: number; average: string | null; ahead: number }
 }
 
 export interface ReturnsRow {
@@ -491,7 +505,9 @@ export interface ReturnsRow {
   exchange: string
   /** The price at the check: paise from the service, rupees once api.ts has read it. */
   price: number | null
-  moves: Record<HorizonKey, string | null>
+  moves: Partial<Record<HorizonKey, string | null>>
+  /** NIFTY 50's move over the same span, where its level is known. */
+  index?: Partial<Record<HorizonKey, string>>
   pending: HorizonKey[]
 }
 
@@ -511,7 +527,7 @@ export interface Returns {
   earlier: number
   horizons: ReturnsHorizon[]
   rows: ReturnsRow[]
-  words: { title: string; sample: string; caution: string; line: string }
+  words: { title: string; sample: string; caution: string; line: string; sessions?: string }
 }
 
 // ---- the F&O breadth (M9.9, `breadth`) ----------------------------------------------------------

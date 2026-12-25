@@ -19,11 +19,11 @@ import {
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { cn } from '@/lib/utils'
+import { describe } from '@/sudarshan/books/cards/format'
 import { istTime } from '@/sudarshan/books/time'
 import { tripChartPath } from '@/sudarshan/chart/tripMarkers' // SUDARSHAN M14.8
 import { Signed } from '@/sudarshan/portfolio/Signed'
 import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
-import { describe } from '@/sudarshan/watchlist/rows'
 import { journalData, problemOf, type SheetFill, type TripDetail, WORDS } from './api'
 import { ChargesParts } from './ChargesParts'
 import { clearDraft, readDraft, writeDraft } from './drafts'
@@ -1118,7 +1118,7 @@ export function TripSheet({
                 >
                   {`${paiseAmount(trip.settlement.exercise_paise)} of it is for the ${
                     trip.side === 'long' ? 'exercise' : 'assignment'
-                  } at expiry, an estimate.`}
+                  } at expiry. That is an estimate: the tax on the exercised value only. What Upstox itself charges for it shows once its charges for that day are read.`}
                 </p>
               )}
               <Row label="Net">
