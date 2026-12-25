@@ -279,7 +279,8 @@ async function open(page: Page, larger: boolean, ready: string) {
   await page.goto('/orderbook')
   // The query devtools' corner button is a development aid that sits over the page's foot.
   await page.addStyleTag({ content: '.tsqd-parent-container { display: none !important; }' })
-  await expect(page.locator(ready).first()).toBeVisible()
+  // The first draw waits for the app's scripts: 4 s of the usual 5 on a machine with other runs on it.
+  await expect(page.locator(ready).first()).toBeVisible({ timeout: 20_000 })
   if (larger) await expect(page.locator('html')).toHaveAttribute('data-text', 'large')
 }
 
