@@ -1,4 +1,4 @@
-"""One position held (M10.2 type 4): its profit or loss at a price, and whether it is still the
+"""One position held (M10.2, D9): its profit or loss at a price, and whether it is still the
 position an alert was set on. Pure: no I/O, no clock; positions.py reads the books.
 
 **The figure** is the one the Positions page shows (``frontend/src/sudarshan/books/prices.ts``, the

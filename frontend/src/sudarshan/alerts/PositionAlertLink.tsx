@@ -1,5 +1,5 @@
 /**
- * "Alert on profit or loss" on an open position's own sheet (M10.2 type 4): the way to the alert's
+ * "Alert on profit or loss" on an open position's own sheet (M10.2, D9): the way to the alert's
  * form on the Alerts page, with this position picked. A link: nothing is read or sent here.
  */
 import { BellPlus } from 'lucide-react'

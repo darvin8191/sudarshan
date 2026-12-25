@@ -21,7 +21,7 @@ What it owes the engine (the independent review's A7, cross-design X6, X7):
   still pending more than 5 minutes after their event are marked not sent, never sent late.
 - The clock (A7.g, j): ``Book.on_clock`` every second; ``now`` is the wall clock when a value is
   judged.
-- Positions (M10.2 type 4): ``positions.PositionWatch`` reads the books behind the alerts on a
+- Positions (M10.2, D9): ``positions.PositionWatch`` reads the books behind the alerts on a
   position (never a price) and hears the order alerts' stream (``follow_orders``); an alert whose
   position is no more stops here, in words.
 - Option chains (M10.2, D9): ``chains.ChainWatch`` keeps the options nearest the money of

@@ -128,7 +128,7 @@ def _step2(conn):
 
 
 def test_step_4_on_a_populated_copy_of_the_release_before_and_again_forced_back(path, store):
-    """M10.2 type 4: what a position alert last knew of its position."""
+    """M10.2, D9: what a position alert last knew of its position."""
     price = store.create("owner", FIELDS, NOW)
     store.close()
     raw(path, "DROP TABLE alert_position")  # what v0.27.0 left

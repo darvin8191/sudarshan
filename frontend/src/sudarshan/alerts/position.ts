@@ -1,5 +1,5 @@
 /**
- * One position's profit or loss (M10.2 type 4) on the form: what it holds, what it sends and what
+ * One position's profit or loss (M10.2, D9) on the form: what it holds, what it sends and what
  * it says. The rules are the alert service's (sudarshan/alerts/market/kinds/position.py); the
  * figure is the one the Positions page shows (books/prices.ts), which the service works out by the
  * same cases (tests/vectors/position.json).

@@ -1,5 +1,5 @@
 /**
- * The alerts of v0.28.0 on a phone (M10.2 type 4, D9): the form of each kind, its card and its line in
+ * The alerts of v0.28.0 on a phone (M10.2, D9): the form of each kind, its card and its line in
  * History at 360 x 800,
  * at 320 x 640 with Larger text and at 360 x 800 with it, in a real browser. Nothing reaches a server:
  * the answers are fixtures here, the market-data socket is played here, and any other request is

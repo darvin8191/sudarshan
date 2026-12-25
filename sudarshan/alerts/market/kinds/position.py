@@ -1,4 +1,4 @@
-"""One position's profit or loss (M10.2 type 4, kind ``position``). Pure.
+"""One position's profit or loss (M10.2, D9, kind ``position``). Pure.
 
     profit   the position is at a profit of this many rupees or more
     loss     the position is at a loss of this many rupees or more

@@ -188,7 +188,7 @@ def _v3(conn: Connection) -> None:
 
 
 def _v4(conn: Connection) -> None:
-    """Step 4 (M10.2 type 4): what a position alert last knew of its position (held.Look), so a
+    """Step 4 (M10.2, D9): what a position alert last knew of its position (held.Look), so a
     restart finds one that was closed meanwhile. Nothing is backfilled: no alert had one."""
     conn.exec_driver_sql("""CREATE TABLE IF NOT EXISTS alert_position (
         alert_id INTEGER PRIMARY KEY,

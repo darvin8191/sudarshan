@@ -1,4 +1,4 @@
-"""One position's profit or loss (M10.2 type 4): the figure and the position (tests/vectors/
+"""One position's profit or loss (M10.2, D9): the figure and the position (tests/vectors/
 position.json), and the engine on it. The books' reads are test_market_positions.py's.
 """
 

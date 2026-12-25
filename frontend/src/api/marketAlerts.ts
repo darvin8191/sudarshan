@@ -128,7 +128,7 @@ export interface PrevDayParams {
   /** The close only. */
   direction?: 'above' | 'below' | 'either'
 }
-/** One position's profit or loss (M10.2 type 4): the figure Positions shows for its own row. */
+/** One position's profit or loss (M10.2, D9): the figure Positions shows for its own row. */
 export interface PositionParams {
   side: 'profit' | 'loss'
   /** Rupees, without a sign. */

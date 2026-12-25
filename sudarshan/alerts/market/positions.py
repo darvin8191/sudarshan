@@ -1,4 +1,4 @@
-"""The books behind the alerts on a position (M10.2 type 4): when they are read, and what a read settles.
+"""The books behind the alerts on a position (M10.2, D9): when they are read, and what a read settles.
 
 A position is not market data, so it is read through OpenAlgo's own API on 127.0.0.1 with the key the
 service holds (the calls of resync.py), and its price never is: that comes with the ticks. While at

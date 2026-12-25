@@ -1,5 +1,5 @@
 /**
- * The fields of an alert on a position (M10.2 type 4): which of the open positions, a profit or a
+ * The fields of an alert on a position (M10.2, D9): which of the open positions, a profit or a
  * loss, and how much. The positions are the app's own book (Live or the sandbox, as the app is
  * now), read once as the form opens and after an order event, and priced by the ticks as on the
  * Positions page. Each control is at least 48 dp.

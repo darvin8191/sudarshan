@@ -441,7 +441,7 @@ def test_updates_for_another_account_are_ignored(settings_for, fast):
 def test_each_update_of_the_owners_is_passed_on_and_a_failure_there_costs_no_alert(
     settings_for, fast
 ):
-    """M10.2 type 4: the alerts on a position hear every fill (market/positions.py)."""
+    """M10.2, D9: the alerts on a position hear every fill (market/positions.py)."""
 
     async def scenario():
         async with FakeProxy() as proxy, FakeOpenAlgo() as notify:

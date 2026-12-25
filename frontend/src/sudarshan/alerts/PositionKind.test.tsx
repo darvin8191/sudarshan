@@ -1,5 +1,5 @@
 /**
- * An alert on a position's profit or loss on the phone (M10.2 type 4): the figure is the Positions
+ * An alert on a position's profit or loss on the phone (M10.2, D9): the figure is the Positions
  * page's own (the alert service's vectors, run through the page's code), the form picks one of the
  * open positions and says where it stands, and the address the position's sheet opens it with.
  */

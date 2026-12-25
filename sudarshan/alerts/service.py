@@ -164,7 +164,7 @@ class AlertService:
         self._after_close: set[asyncio.Task] = set()  # book reads the window's close let finish
         self._throttle = Throttle(300.0)
         self.stats = {"connects": 0, "updates": 0, "alerts": 0}
-        #: M10.2 type 4: told every order update of the owner's as it comes (market/positions.py):
+        #: M10.2, D9: told every order update of the owner's as it comes (market/positions.py):
         #: a note in memory, never I/O. ``state`` says whether the stream is up.
         self.on_order: Callable[[dict], None] | None = None
 
@@ -653,7 +653,7 @@ class AlertService:
         self._nudge(message)
 
     def _pass_on(self, message: dict) -> None:
-        """M10.2 type 4: a fill changes what an alert on a position counts. It must never cost an
+        """M10.2, D9: a fill changes what an alert on a position counts. It must never cost an
         order alert."""
         if self.on_order is None:
             return
@@ -928,7 +928,7 @@ def main() -> int:
     runtime, api, port = _market(settings, market, db_path, pacer, market_off)  # M10.1
     if hasattr(runtime, "phone"):  # D13: market alerts and the screener's results
         runtime.phone = phone
-        runtime.follow_orders(service)  # M10.2 type 4: a fill changes what a position alert counts
+        runtime.follow_orders(service)  # M10.2, D9: a fill changes what a position alert counts
     try:
         asyncio.run(_serve(service, runtime, api, port))
     except Exception:  # a bug: systemd restarts it

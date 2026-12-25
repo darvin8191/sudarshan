@@ -699,7 +699,7 @@ class OwnerDesk:
         name = group["name"] if group else "it belongs to"
         raise ApiError(409, "group_member", WORDS["group_member"].format(name=name))
 
-    # ---- an alert on a position (M10.2 type 4) ---------------------------------------------------
+    # ---- an alert on a position (M10.2, D9) ---------------------------------------------------
     async def _look(self, checked: dict, current: Mapping[str, Any] | None = None,
                     going: bool = True):  # fmt: skip
         """An alert on a position is set on the position held now: whose book it is in goes into its

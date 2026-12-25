@@ -816,7 +816,7 @@ not the calendar's older one.
 - A stock more than 5% away from its last close in the history (a split, a bonus) is not checked
   that day, and its card says so.
 
-### One position's profit or loss (M10.2 type 4)
+### One position's profit or loss (M10.2, D9)
 
 "NIFTY 29 DEC 26000 CE position at a profit of ₹5,000 or more", "... at a loss of ₹2,000 or more"
 (`market/kinds/position.py`, the figure and the position in `market/held.py`, the reads of the books in

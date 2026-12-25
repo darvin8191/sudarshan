@@ -1,4 +1,4 @@
-"""When the books behind an alert on a position are read, and what a read settles (M10.2 type 4).
+"""When the books behind an alert on a position are read, and what a read settles (M10.2, D9).
 
 A small account stands in for OpenAlgo: fills change its positions the way Upstox's rows do, may show
 in them late, and may go unheard on the order stream. The clock is the test's own.

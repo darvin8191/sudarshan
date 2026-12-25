@@ -1,4 +1,4 @@
-"""An alert on a position, whole (M10.2 type 4): set through the owner's desk on what OpenAlgo's books
+"""An alert on a position, whole (M10.2, D9): set through the owner's desk on what OpenAlgo's books
 say, judged on the feed's ticks, told on Telegram, stopped when the position is closed. The feed and
 OpenAlgo are the fakes; the clock is the test's own.
 """
