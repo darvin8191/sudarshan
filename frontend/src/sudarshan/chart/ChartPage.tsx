@@ -58,6 +58,7 @@ import { useNow } from '@/sudarshan/dashboard/hooks'
 import { LiveLine, stoppedWords } from '@/sudarshan/dashboard/LiveLine'
 import { keyOf } from '@/sudarshan/dashboard/live'
 import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
+import { CLOSED_BOOK } from '@/sudarshan/depth/book'
 import { TripSnapshot } from '@/sudarshan/journal/TripSnapshot' // SUDARSHAN M14.4
 import { RegimeChip, regimeInstrument } from '@/sudarshan/signals' // SUDARSHAN M13.4
 import {
@@ -522,6 +523,7 @@ const ChartScreen = memo(function ChartScreen({
         onSessionClose: setClosesAt,
         onStudies: () => setStudyVersion((n) => n + 1),
         onDepth: (depth) => prices.setDepth(depth),
+        onDepthLevels: (levels) => prices.setGranted(levels),
         onDrawNote: (id) => askNote.current(id),
       },
     })
@@ -550,7 +552,13 @@ const ChartScreen = memo(function ChartScreen({
   }, [owner, info])
 
   // D2: 30 levels of the book while the depth sheet asks for them.
-  const askDepthLevels = useCallback((levels: 5 | 30) => owner?.setDepthLevels(levels), [owner])
+  const askDepthLevels = useCallback(
+    (levels: 5 | 30) => {
+      prices.setGranted(null)
+      owner?.setDepthLevels(levels)
+    },
+    [owner, prices]
+  )
 
   // Once per contract opened, and again each time the market opens or closes (N4.3: the session
   // the open interest belongs to moves on at the open): the open interest the header's change runs from.
@@ -1915,7 +1923,7 @@ function OpenInterestLine({
 function bookQuiet(status: LiveStatus | null): string | null {
   const line = status?.line
   if (!line) return null
-  if (line.kind === 'closed') return 'Market closed: the book as the session left it.'
+  if (line.kind === 'closed') return CLOSED_BOOK
   if (line.kind === 'connecting') return 'Reconnecting: the book is not current.'
   if (line.kind === 'polling' || (line.kind === 'delayed' && line.stale))
     return 'Delayed: the book is not current.'

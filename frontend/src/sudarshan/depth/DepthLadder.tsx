@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect, useState } from 'react'
+import { type CSSProperties, useEffect, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { formatAmount, formatPrice } from '@/sudarshan/dashboard/format'
 import { useMarketDataManager } from '@/sudarshan/live/useFrameLines'
@@ -14,21 +14,28 @@ import {
 } from './book'
 
 /**
- * How long Upstox has to move a symbol to 30 levels before the sheet says it sends five: the
- * server collects subscribes for half a second, and the next frame of a quiet contract takes a while.
+ * How long frames of five levels may still come after 30 were granted: the server collects subscribes
+ * for half a second before it asks Upstox. Counted only while prices are current.
  */
 export const DEEP_WAIT_MS = 4000
 
 /**
  * Holds a symbol at 30 levels while `on`, and no longer: the sheet's own five-level reader stays
  * beside it and draws what arrives. Closing the sheet, leaving the page or going back to five lets go.
+ * Returns the server's answer: 30, or 5 where Upstox gives no more; null until it has come.
  */
-export function useThirtyLevels(symbol: string, exchange: string, on: boolean): void {
+export function useThirtyLevels(symbol: string, exchange: string, on: boolean): number | null {
   const manager = useMarketDataManager()
-  useEffect(
-    () => (on ? manager.subscribe(symbol, exchange, 'Depth', () => {}, true) : undefined),
-    [manager, symbol, exchange, on]
-  )
+  const [granted, setGranted] = useState<number | null>(null)
+  useEffect(() => {
+    if (!on) return
+    const release = manager.subscribe(symbol, exchange, 'Depth', () => {}, setGranted)
+    return () => {
+      release()
+      setGranted(null)
+    }
+  }, [manager, symbol, exchange, on])
+  return granted
 }
 
 const CHOICES: readonly Levels[] = [5, 30]
@@ -73,15 +80,20 @@ function Totals({ ladder, count, grey }: { ladder: Ladder; count: Levels; grey: 
 /**
  * One book, the same in the watchlist's symbol sheet and on the phone chart: the choice of 5 or 30
  * levels where Upstox has 30, what is bid and offered in them with the larger side in words, and the
- * levels with a bar behind each quantity. Whoever draws it feeds it a new book on every tick, and
- * holds 30 levels only while `levels` is 30.
+ * levels with a bar behind each quantity. Whoever draws it feeds it a new `book` object on every
+ * depth frame and only then, and holds 30 levels only while `levels` is 30.
+ *
+ * "Upstox is sending 5 levels" rests on the server's answer, or on frames of five levels that came
+ * after 30 were granted; while prices are not current nothing is said of what Upstox sends.
  */
 export function DepthLadder({
   book,
   exchange,
   decimals,
   grey,
+  current,
   levels,
+  granted,
   onLevels,
   empty,
 }: {
@@ -90,23 +102,30 @@ export function DepthLadder({
   decimals: number
   /** The book is not current: drawn grey (the screen around it says why). */
   grey: boolean
+  /** Prices are arriving: the market is open and the feed is up. */
+  current: boolean
   /** What the trader asked for. */
   levels: Levels
+  /** The server's answer to 30 levels (30 or 5), null until it has come. */
+  granted: number | null
   onLevels: (levels: Levels) => void
   /** Said while there is no book. */
   empty: string
 }) {
   const sent = book ? sentLevels(book) : null
-  const short = levels === 30 && sent === 5
+  const short = levels === 30 && sent === 5 && current
+  /** The book on screen when 30 levels were asked for: it says nothing of what comes after. */
+  const atAsk = useRef<Book | null>(null)
+  const late = short && granted !== 5 && book !== atAsk.current
   const [waited, setWaited] = useState(false)
   useEffect(() => {
-    if (!short) return
+    if (!late) return
     const timer = setTimeout(() => setWaited(true), DEEP_WAIT_MS)
     return () => {
       clearTimeout(timer)
       setWaited(false)
     }
-  }, [short])
+  }, [late])
 
   const shown: Levels = levels === 30 && sent === 30 ? 30 : 5
   const ladder = book ? ladderOf(book, shown) : null
@@ -127,7 +146,10 @@ export function DepthLadder({
               key={choice}
               type="button"
               aria-pressed={choice === levels}
-              onClick={() => onLevels(choice)}
+              onClick={() => {
+                atAsk.current = book
+                onLevels(choice)
+              }}
               className={cn(
                 'min-h-12 rounded-[0.6875rem] px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring',
                 choice === levels
@@ -142,7 +164,7 @@ export function DepthLadder({
       )}
       {short && (
         <output className="text-sm font-semibold text-[color:var(--text-secondary)]">
-          {waited ? 'Upstox is sending 5 levels.' : 'Asking Upstox for 30 levels.'}
+          {granted === 5 || waited ? 'Upstox is sending 5 levels.' : 'Asking Upstox for 30 levels.'}
         </output>
       )}
       {ladder ? (

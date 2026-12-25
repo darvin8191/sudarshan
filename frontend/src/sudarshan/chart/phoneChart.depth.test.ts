@@ -94,6 +94,26 @@ describe('the book and open interest', () => {
     expect(depths()).toEqual([30, 5])
   })
 
+  it("passes on the proxy's answer while 30 levels are asked for, and only of its own contract", async () => {
+    const { chart, heard } = mountChart()
+    await chart.load(CONTRACT, 'NFO', '5m')
+    await vi.advanceTimersByTimeAsync(0)
+    const socket = FakeProxySocket.latest() as FakeProxySocket
+    socket.accept()
+    const answer = (symbol: string, depth: number) =>
+      socket.receive({
+        type: 'subscribe',
+        status: 'success',
+        subscriptions: [{ symbol, exchange: 'NFO', status: 'success', mode: 'Depth', depth }],
+      })
+    answer(CONTRACT, 5) // to the chart's own five levels: nobody asked for more
+    chart.setDepthLevels(30)
+    answer('NIFTY27OCT2625900PE', 30)
+    expect(heard.levels).toEqual([])
+    answer(CONTRACT, 5)
+    expect(heard.levels).toEqual([5])
+  })
+
   it('never asks for 30 levels of a contract Upstox sends five of', async () => {
     const { chart } = mountChart()
     chart.setDepthLevels(30)

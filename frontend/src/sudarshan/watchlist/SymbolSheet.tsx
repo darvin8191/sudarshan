@@ -23,7 +23,7 @@ import { UNAVAILABLE, useWhyNot, WhyNot } from '@/sudarshan/books/cards/parts'
 import { chartPath } from '@/sudarshan/chart/prefs'
 import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
 import { ago, keyOf, STALE_MS } from '@/sudarshan/dashboard/live'
-import type { Levels } from '@/sudarshan/depth/book'
+import { type Book, CLOSED_BOOK, type Levels } from '@/sudarshan/depth/book'
 import { DepthLadder, useThirtyLevels } from '@/sudarshan/depth/DepthLadder'
 import { type FeedState, useFrameLines, useMarketDataManager } from '@/sudarshan/live/useFrameLines'
 import { foExchange, optionsPath } from '@/sudarshan/options/words'
@@ -153,7 +153,7 @@ function Depth({
   )
   const { lines, feed } = useFrameLines({ instruments, mode: 'Depth' })
   const [levels, setLevels] = useState<Levels>(5)
-  useThirtyLevels(item.symbol, item.exchange, levels === 30)
+  const granted = useThirtyLevels(item.symbol, item.exchange, levels === 30)
   const line = lines.get(keyOf(item.symbol, item.exchange))
   const depth = line?.data.depth
 
@@ -165,6 +165,11 @@ function Depth({
   const age = changed.current ? now - changed.current.at : null
   const old = age !== null && marketOpen === true && age > STALE_MS
   const stale = old && !feed.connected
+  const closed = marketOpen === false
+  const drawn = useMemo<Book | null>(
+    () => (book ? { bids: book.buy ?? [], asks: book.sell ?? [] } : null),
+    [book]
+  )
 
   return (
     <section aria-labelledby="sd-depth-title" className="flex flex-col gap-1">
@@ -185,12 +190,17 @@ function Depth({
           </span>
         )}
       </div>
+      {closed && drawn && (
+        <p className="text-sm font-medium text-[color:var(--warning-text)]">{CLOSED_BOOK}</p>
+      )}
       <DepthLadder
-        book={book ? { bids: book.buy ?? [], asks: book.sell ?? [] } : null}
+        book={drawn}
         exchange={item.exchange}
         decimals={priceDecimals(item.exchange)}
-        grey={stale}
+        grey={stale || closed}
+        current={feed.connected && !closed}
         levels={levels}
+        granted={granted}
         onLevels={setLevels}
         empty={
           marketOpen === false

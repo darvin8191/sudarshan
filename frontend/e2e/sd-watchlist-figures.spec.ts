@@ -377,6 +377,8 @@ async function serve(page: Page, fixture: Fixture) {
   const subscribed = new Map<string, string>()
   /** D2: every subscribe and release of a book, in order: the levels asked for, 0 for a release. */
   const books: number[] = []
+  /** D2: what the proxy answers a sheet that asks for 30 levels. */
+  const grant = { levels: 30 }
   const send = (symbol: string, exchange: string, data: Record<string, unknown>) => {
     for (const socket of open)
       socket.send(JSON.stringify({ type: 'market_data', symbol, exchange, data }))
@@ -399,7 +401,11 @@ async function serve(page: Page, fixture: Fixture) {
         if (message.action === 'subscribe') {
           for (const each of message.symbols ?? [message])
             subscribed.set(`${each.exchange}:${each.symbol}`, String(message.mode))
-          socket.send(JSON.stringify({ type: 'subscribe', status: 'success' }))
+          const levels = message.depth === 30 ? grant.levels : 5
+          const subscriptions = (message.symbols ?? [message]).map(
+            (each: { symbol: string; exchange: string }) => ({ ...each, status: 'success', mode: message.mode, depth: levels })
+          )
+          socket.send(JSON.stringify({ type: 'subscribe', status: 'success', subscriptions }))
         }
         if (message.action === 'unsubscribe')
           for (const each of message.symbols ?? [message])
@@ -410,7 +416,7 @@ async function serve(page: Page, fixture: Fixture) {
   await page.goto('/watchlist')
   await page.clock.resume()
   await expect(page.getByRole('button', { name: /^INFY/ })).toBeVisible()
-  return { send, subscribed, books }
+  return { send, subscribed, books, grant }
 }
 
 /** Sideways scroll, and every figure as it is drawn: whole, inside its row, and how many show. */
@@ -1088,7 +1094,7 @@ for (const { viewport, larger } of [
 
     test('shows them live, says when Upstox sends five, and lets go when it closes', async ({ page }, info) => {
       if (larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
-      const { send, books } = await serve(page, { cols: [] })
+      const { send, books, grant } = await serve(page, { cols: [] })
       const side = (levels: number, best: number, step: number, quantity: number) =>
         Array.from({ length: levels }, (_, n) => ({ price: best + n * step, quantity: quantity * (n + 1), orders: 0 }))
       const play = (levels: number, quantity = 12_480) =>
@@ -1108,13 +1114,18 @@ for (const { viewport, larger } of [
       const deep = sheet.getByRole('button', { name: '30 levels' })
       await deep.scrollIntoViewIfNeeded()
       expect((await deep.boundingBox())?.height, 'the button is 48 dp').toBeGreaterThanOrEqual(48)
+      grant.levels = 5
       await deep.tap()
+      await expect(sheet.getByText('Upstox is sending 5 levels.')).toBeVisible()
       expect(books).toEqual([5, 30])
-      await expect(sheet.getByText('Asking Upstox for 30 levels.')).toBeVisible()
-      await expect(sheet.getByText('Upstox is sending 5 levels.')).toBeVisible({ timeout: 8000 })
       await expect(sheet.getByRole('row')).toHaveCount(6)
       await page.screenshot({ path: info.outputPath(`sheet-five-${viewport.width}.png`) })
 
+      grant.levels = 30
+      await sheet.getByRole('button', { name: '5 levels' }).tap()
+      await deep.tap()
+      await expect(sheet.getByText('Asking Upstox for 30 levels.')).toBeVisible()
+      expect(books).toEqual([5, 30, 5, 30])
       play(30)
       await expect(sheet.getByRole('row')).toHaveCount(31)
       await expect(sheet.getByText('Upstox is sending 5 levels.')).toHaveCount(0)

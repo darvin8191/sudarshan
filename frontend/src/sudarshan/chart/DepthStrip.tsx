@@ -11,7 +11,7 @@
  */
 import { ChevronRight } from 'lucide-react'
 import type { DepthLevel } from 'openalgo-charts'
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { cn } from '@/lib/utils'
 import { formatPrice, groupedNumber } from '@/sudarshan/dashboard/format'
 import type { Levels } from '@/sudarshan/depth/book'
@@ -134,8 +134,12 @@ function LiveLevels({
   quiet: boolean
   onLevels: (levels: Levels) => void
 }) {
-  const { depth } = useSyncExternalStore(prices.subscribe, prices.get)
+  const { depth, granted } = useSyncExternalStore(prices.subscribe, prices.get)
   const [levels, setLevels] = useState<Levels>(5)
+  const book = useMemo(
+    () => (depth ? { bids: depth.bids.map(level), asks: depth.asks.map(level) } : null),
+    [depth]
+  )
   useEffect(() => {
     if (levels !== 30) return
     onLevels(30)
@@ -143,11 +147,13 @@ function LiveLevels({
   }, [levels, onLevels])
   return (
     <DepthLadder
-      book={depth ? { bids: depth.bids.map(level), asks: depth.asks.map(level) } : null}
+      book={book}
       exchange={exchange}
       decimals={decimals}
       grey={quiet}
+      current={!quiet}
       levels={levels}
+      granted={granted}
       onLevels={setLevels}
       empty="The book shows with the next tick."
     />

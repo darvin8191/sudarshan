@@ -891,6 +891,9 @@ describe('the phone chart page at 390 px', () => {
     expect(chart().setDepthLevels).not.toHaveBeenCalled()
     await userEvent.click(within(sheet).getByRole('button', { name: '30 levels' }))
     expect(chart().setDepthLevels.mock.calls).toEqual([[30]])
+    expect(within(sheet).getByText('Asking Upstox for 30 levels.')).toBeVisible()
+    emit((cb) => cb.onDepthLevels?.(5)) // the proxy's answer: Upstox gives no more
+    expect(await within(sheet).findByText('Upstox is sending 5 levels.')).toBeVisible()
     await userEvent.click(within(sheet).getByRole('button', { name: 'Close' }))
     await waitFor(() => expect(chart().setDepthLevels.mock.calls).toEqual([[30], [5]]))
   })

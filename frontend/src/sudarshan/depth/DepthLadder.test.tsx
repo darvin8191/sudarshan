@@ -18,7 +18,9 @@ const show = (props: Partial<Parameters<typeof DepthLadder>[0]> = {}) => {
     exchange: 'NFO',
     decimals: 2,
     grey: false,
+    current: true,
     levels: 5 as Levels,
+    granted: null,
     onLevels: vi.fn(),
     empty: 'Waiting for market depth.',
     ...props,
@@ -97,8 +99,37 @@ describe('the ladder', () => {
     expect(total()).toContain('in these 5 levels')
   })
 
-  it('says so when Upstox keeps sending five, and draws them', () => {
+  it('says so at once when the server answers five', () => {
     const { now } = show({ levels: 30 })
+    now({ levels: 30, granted: 5 })
+    expect(screen.getByRole('status')).toHaveTextContent('Upstox is sending 5 levels.')
+    expect(rows()).toHaveLength(5)
+  })
+
+  it('says nothing of what Upstox sends without a frame since 30 were asked for', () => {
+    const old = book(5)
+    const { now } = show({ book: old })
+    fireEvent.click(screen.getByRole('button', { name: '30 levels' }))
+    now({ book: old, levels: 30, granted: 30 })
+    act(() => vi.advanceTimersByTime(DEEP_WAIT_MS * 10)) // a quiet contract
+    expect(screen.getByRole('status')).toHaveTextContent('Asking Upstox for 30 levels.')
+    now({ book: book(5), levels: 30, granted: 30 }) // and then one, of five
+    act(() => vi.advanceTimersByTime(DEEP_WAIT_MS))
+    expect(screen.getByRole('status')).toHaveTextContent('Upstox is sending 5 levels.')
+  })
+
+  it('says neither while prices are not current, and waits afresh once they are', () => {
+    const { now } = show({ levels: 30, grey: true, current: false })
+    act(() => vi.advanceTimersByTime(DEEP_WAIT_MS * 2))
+    expect(screen.queryByRole('status')).toBeNull()
+    now({ levels: 30, grey: true, current: false, granted: 5 })
+    expect(screen.queryByRole('status')).toBeNull()
+    now({ grey: false, current: true })
+    expect(screen.getByRole('status')).toHaveTextContent('Asking Upstox for 30 levels.')
+  })
+
+  it('says so when Upstox keeps sending five, and draws them', () => {
+    const { now } = show({ levels: 30, granted: 30 })
     act(() => vi.advanceTimersByTime(DEEP_WAIT_MS - 1))
     now({ levels: 30, book: book(5) }) // a tick does not start the wait again
     expect(screen.getByRole('status')).toHaveTextContent('Asking Upstox for 30 levels.')

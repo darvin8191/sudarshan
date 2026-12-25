@@ -19,6 +19,9 @@ export interface Book {
   asks: readonly Level[]
 }
 
+/** Said over a grey book once the market has closed. */
+export const CLOSED_BOOK = 'Market closed: the book as the session left it.'
+
 /** Upstox sends 30 levels of NSE shares and NSE F&O; of every other market it sends five. */
 export const hasDeepBook = (exchange: string): boolean => /^(NSE|NFO)$/i.test(exchange)
 

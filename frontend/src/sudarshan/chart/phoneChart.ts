@@ -35,6 +35,7 @@ import {
   registeredIndicators,
   type SeriesApi,
   type SeriesMarkers,
+  type WsControlMessage,
   withBarCache,
 } from 'openalgo-charts'
 import { chartMotionOptions } from '@/lib/trading/chartMotion'
@@ -165,6 +166,8 @@ export interface PhoneChartCallbacks {
   onStudies?(): void
   /** The book, on every depth frame of the charted instrument (C9): five levels, or 30 while asked for. */
   onDepth?(depth: MarketDepth): void
+  /** How many levels the proxy grants while the page asks for 30 (D2): 30, or 5 where Upstox gives no more. */
+  onDepthLevels?(levels: number): void
   /** A text note was placed and waits for its words (C7). */
   onDrawNote?(id: string): void
 }
@@ -347,6 +350,7 @@ export class PhoneChart {
       socketFactory: this.frames.socketFactory,
     })
     this.offs.push(this.ws.onState((state) => this.onWsState(state)))
+    this.offs.push(this.ws.onControl((message) => this.onAnswer(message)))
     this.offs.push(this.ws.onLtp((event) => this.onLtpEvent(event)))
     this.offs.push(
       this.ws.onDepth((symbol, exchange, depth) => this.onDepthEvent(symbol, exchange, depth))
@@ -1386,6 +1390,18 @@ export class PhoneChart {
     const sub = this.subscribed
     if (sub?.mode === 'Depth' && hasDeepBook(sub.exchange)) {
       this.ws.subscribe('Depth', sub.symbol, sub.exchange, levels)
+    }
+  }
+
+  /** The proxy's answer to a subscribe names the levels it serves; it matters while 30 are asked for. */
+  private onAnswer(message: WsControlMessage): void {
+    if (message.type !== 'subscribe' || this.depthLevels !== 30) return
+    const answers = Array.isArray(message.subscriptions) ? message.subscriptions : []
+    const sub = this.subscribed
+    for (const { symbol, exchange, depth } of answers) {
+      if (symbol === sub?.symbol && exchange === sub?.exchange && typeof depth === 'number') {
+        this.cb.onDepthLevels?.(depth)
+      }
     }
   }
 
