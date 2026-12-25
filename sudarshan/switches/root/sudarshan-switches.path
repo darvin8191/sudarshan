@@ -1,0 +1,16 @@
+# सुदर्शन / SUDARSHAN settings from the phone (D25): waits for the app's note.
+# The app (OpenAlgo, user sudarshan) leaves one small file that names a switch and says on or off;
+# systemd sees it and starts sudarshan-switches.service, which reads it as root, takes it away and
+# judges it by its own list. Nothing in the file is ever a path, a service or a command.
+# Installed once by the owner: sudarshan/switches/README.md, "Installing it, once". It is not one of
+# the units sudarshan-deploy installs: nothing it installs from a release may run as root.
+
+[Unit]
+Description=SUDARSHAN settings from the phone (waits for a request)
+
+[Path]
+PathExists=/opt/sudarshan/apps/openalgo/db/sudarshan-switches/request.json
+Unit=sudarshan-switches.service
+
+[Install]
+WantedBy=multi-user.target

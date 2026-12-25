@@ -629,9 +629,10 @@ def test_the_check_option_reports_without_changing(tmp_path, list_code, says):
         .replace("/etc/sudarshan/", f"{etc}/")
         .replace('STATE="/var/lib/sudarshan"', f'STATE="{state}"')
     )
+    (tmp_path / "sudarshan-deploy.sh").write_text(script)  # one argument holds at most 128 KiB
     before = _snapshot(app)
     done = subprocess.run(
-        ["bash", "-c", script, "sudarshan-deploy", "--check"],
+        ["bash", "-c", f'. "{tmp_path / "sudarshan-deploy.sh"}"', "sudarshan-deploy", "--check"],
         capture_output=True,
         text=True,
         env={

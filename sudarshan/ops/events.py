@@ -1,7 +1,8 @@
 """Notices: the facts behind the Telegram messages about the server itself (M18.x).
 
 The deploy tool runs as root and must never hold a Telegram or an OpenAlgo secret, and nothing in
-the ring may be able to ask root for anything. So the tool only RECORDS what happened, one JSON
+the ring may be able to ask root for anything (but one of a few named switches on or off, of root's
+own list: ``sudarshan/switches``, D25). So the tool only RECORDS what happened, one JSON
 line in a file the ring can read, and ``sudarshan-alerts`` (``alerts/notices.py``) words the
 message for the owner and sends it, once per event id. The nightly backup job (``backup.py``)
 records its failures the same way, in a file of its own: it runs as the sudarshan user and cannot
@@ -11,7 +12,7 @@ A line (every value is a string, as ``jq --arg`` writes them):
 
     v     "1", the format
     id    the event's id: letters, digits and . _ -, at most 120; a message is sent once per id
-    src   who recorded it: deploy, backup, family, journal, watch or signals
+    src   who recorded it: deploy, backup, family, journal, watch, signals or switches
     kind  what happened (KINDS)
     at    seconds since 1970 when it happened
     run   the events of one run share it; the owner is told one run's facts in one message
@@ -75,8 +76,13 @@ WATCH_SPOOL = Path("/var/lib/sudarshan-watch/events.jsonl")
 #: its unit's state directory: TRINETRA has not published today, stopped publishing, publishes again,
 #: or publishes a newer format (``signals/notices.py``).
 SIGNALS_SPOOL = Path("/var/lib/sudarshan-signals/events.jsonl")
+#: Root's settings helper records each change made from the Features page here (D25), in this format
+#: and by code of its own (``sudarshan/switches/root/helper.py``: it imports nothing of the app's).
+SWITCHES_SPOOL = Path("/var/lib/sudarshan-switches/events.jsonl")
 #: What the notice desk reads. A missing file is normal: the family service may not be on.
-DEFAULT_SPOOLS = (DEPLOY_SPOOL, BACKUP_SPOOL, FAMILY_SPOOL, WATCH_SPOOL, SIGNALS_SPOOL)
+DEFAULT_SPOOLS = (
+    DEPLOY_SPOOL, BACKUP_SPOOL, FAMILY_SPOOL, WATCH_SPOOL, SIGNALS_SPOOL, SWITCHES_SPOOL,
+)  # fmt: skip
 #: What a notice can be about. Each has its words in ``sudarshan/alerts/notices.py``, except
 #: ``report`` (src journal): it carries the id of a report, its kind and the sha256 of its file and
 #: no text, and belongs to the report desk, not to the notice desk.
@@ -109,10 +115,14 @@ KINDS = frozenset(
         "signals_stale",
         "signals_back",
         "signals_format",
+        "switch_done",
+        "switch_put_back",
+        "switch_failed",
+        "switch_odd",
     }
 )
 FORMAT = "1"
-SOURCES = frozenset({"deploy", "backup", "journal", "family", "watch", "signals"})
+SOURCES = frozenset({"deploy", "backup", "journal", "family", "watch", "signals", "switches"})
 DEFAULT_FILE_MODE = 0o600
 ID = re.compile(r"[A-Za-z0-9._-]{1,120}")
 KEEP_LINES = 200

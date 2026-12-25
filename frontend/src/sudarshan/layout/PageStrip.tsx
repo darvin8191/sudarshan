@@ -27,6 +27,7 @@ const OWN_HEADING: ReadonlySet<string> = new Set([
   '/quick-order', // SUDARSHAN M5.22
   '/automation',
   '/system',
+  '/system/switches', // D25: Features
   '/journal',
   '/reports',
   '/trinetra',
