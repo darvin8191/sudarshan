@@ -243,6 +243,15 @@ for (const screen of [
       const width = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
       expect(width, 'no sideways page scroll').toBeLessThanOrEqual(0)
 
+      // The address to register can be read to its last letter, and Forget stands clear of Save.
+      const whole = page.getByTestId('redirect-whole')
+      await expect(whole).toHaveText(await page.locator('#broker-redirect-url').inputValue())
+      expect(await whole.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
+      const [saveBox, forgetBox] = await Promise.all(
+        ['Save', 'Forget this broker'].map((name) => page.getByRole('button', { name, exact: true }).boundingBox())
+      )
+      expect((forgetBox?.y ?? 0) - (saveBox?.y ?? 0) - (saveBox?.height ?? 0)).toBeGreaterThanOrEqual(15.5)
+
       // Each key box takes a tap at its edge.
       for (const id of ['broker-field-api_key', 'broker-field-api_secret', 'broker-redirect-url']) {
         const box = page.locator(`#${id}`)

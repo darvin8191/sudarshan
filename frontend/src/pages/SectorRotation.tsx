@@ -220,7 +220,7 @@ function InfoTip({ text }: { text: string }) {
         <button
           type="button"
           aria-label={text}
-          className="text-text-3 hover:text-foreground inline-grid size-4 cursor-help place-items-center"
+          className="text-text-3 hover:text-foreground relative inline-grid size-4 cursor-help place-items-center max-md:after:absolute max-md:after:-inset-4 max-md:after:content-['']"
         >
           <Info aria-hidden="true" className="size-3" />
         </button>
@@ -495,7 +495,7 @@ function RankingTable({
           <Button
             size="xs"
             variant="secondary"
-            className="max-md:h-11 max-md:px-3"
+            className="max-md:h-11 max-md:min-w-11 max-md:px-3"
             onClick={onShowAll}
           >
             All
@@ -543,23 +543,23 @@ function RankingTable({
                   onMouseLeave={() => onFocus(null)}
                 >
                   <td className={TD}>
-                    {/* A 16 box (14 inside its edge) with a 44 target on phones. */}
+                    {/* A 16 box (14 inside its edge) with a 48 target on phones. */}
                     <Checkbox
                       checked={!off}
                       onCheckedChange={() => onToggle(key)}
                       aria-label={`Show ${e.label}`}
-                      className="relative max-md:after:absolute max-md:after:-inset-[15px] max-md:after:content-['']"
+                      className="relative max-md:after:absolute max-md:after:-inset-[17px] max-md:after:content-['']"
                     />
                   </td>
                   <td className={cn(TD, 'px-1')} title={`${e.symbol} (${e.exchange})`}>
                     <span className="[overflow-wrap:anywhere]">{e.label}</span>
                     {/* Phones: the quadrant and the bar count sit under the label, so the row
                         fits the width and its remove button stays on screen. */}
-                    <span className="mt-1 flex items-center gap-2 md:hidden">
+                    <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 md:hidden">
                       <Badge variant={QUADRANT_BADGE[e.quadrant]}>
                         {QUADRANT_LABEL[e.quadrant]}
                       </Badge>
-                      <span className="text-text-3 text-xs leading-4">
+                      <span className="text-text-3 text-xs leading-4 whitespace-nowrap">
                         {barsLabel}{' '}
                         <span className="text-text-2 font-mono tabular-nums">
                           {e.bars_in_quadrant}

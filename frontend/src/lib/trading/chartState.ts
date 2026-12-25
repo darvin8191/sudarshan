@@ -1,3 +1,4 @@
+import { andNext } from '@/sudarshan/plainWords'
 /**
  * What a pane says while its chart is not simply showing bars.
  *
@@ -89,14 +90,17 @@ export function chartStateCopy(view: ChartStateView): ChartStateCopy {
   if (view.kind === 'empty') {
     return {
       title: `No data for ${symbol || 'this symbol'}${interval ? ` on ${interval}` : ''}`,
-      text: `${view.message ?? 'The broker returned no bars for this range'}. Try another interval, or check the symbol.`,
+      text: andNext(
+        view.message ?? 'The broker returned no bars for this range',
+        'Try another interval, or check the symbol.'
+      ),
       role: 'status',
     }
   }
   if (view.kind === 'error') {
     return {
       title: `Could not load ${symbol || 'the chart'}${interval ? ` on ${interval}` : ''}`,
-      text: `${view.message ?? 'The broker did not return bars'}. Try again in a moment.`,
+      text: andNext(view.message ?? 'The broker did not return bars', 'Try again in a moment.'),
       role: 'alert',
     }
   }

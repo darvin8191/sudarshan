@@ -19,6 +19,7 @@ import {
 } from '@/lib/agent/automations'
 import { istToday, useRoutineCalendar } from '@/lib/agent/routines'
 import { cn } from '@/lib/utils'
+import { andNext } from '@/sudarshan/plainWords'
 
 const WEEK = 7
 const HOUR_HEIGHT = 48
@@ -130,7 +131,7 @@ export function AutomationsCalendar({
       {calendar.error ? (
         <Alert variant="destructive">
           <AlertDescription className="flex flex-wrap items-center gap-4">
-            <span className="min-w-0 flex-1">{`${calendar.error}. Try again.`}</span>
+            <span className="min-w-0 flex-1">{andNext(calendar.error)}</span>
             <Button type="button" size="sm" variant="outline" onClick={calendar.retry}>
               Retry
             </Button>

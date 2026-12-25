@@ -10,6 +10,7 @@ import {
 } from '@/lib/agent/automationSwitches'
 import { istTime } from '@/lib/agent/istTime'
 import { priceText, watchCondition } from '@/lib/agent/watches'
+import { andNext } from '@/sudarshan/plainWords'
 
 interface WatchesAndCheckBacksProps {
   bot: RoutineScope
@@ -94,7 +95,7 @@ export function WatchesAndCheckBacks({ bot, nameOf, onOpenChat }: WatchesAndChec
       </ul>
       {error ? (
         <p role="alert" className="px-3 py-2 text-sm text-loss xl:px-4">
-          {`${error}. Try again.`}
+          {andNext(error)}
         </p>
       ) : null}
     </section>

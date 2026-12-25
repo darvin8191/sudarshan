@@ -33,7 +33,8 @@ export default function AgentAutomations() {
 
   return (
     <AppChrome fill>
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      {/* SUDARSHAN M1.11: theme.css sizes this page's small buttons for a thumb by this mark. */}
+      <div data-agent-page className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <header className="flex h-11 shrink-0 items-center gap-3 border-b border-line px-1.5 [--tw-border-style:var(--rule-style)] xl:px-2.5">
           <Button asChild variant="ghost" size="sm" className="max-md:h-11">
             <Link to="/agent">

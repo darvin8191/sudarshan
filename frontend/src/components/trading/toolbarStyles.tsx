@@ -76,6 +76,13 @@ export const TB_LABEL_MID = 'hidden min-[1680px]:inline'
  */
 export const TB_LABEL_WIDE = 'hidden min-[1920px]:inline'
 
+/**
+ * SUDARSHAN M4.1 (v0.28.0): layered onto a control that is often disabled. Below 1366 it leaves the
+ * row while it can do nothing (no change to undo, one chart and so nothing to sync), and with that
+ * the row holds an option's long name at 1280 without scrolling.
+ */
+export const TB_YIELD = 'max-[1365.98px]:disabled:hidden'
+
 /** The count pill Indicators and Compare wear: a quiet figure, never the accent. */
 export const TB_COUNT =
   'inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-raised px-[5px] font-mono text-xs font-medium leading-4 text-text-2 tabular-nums'

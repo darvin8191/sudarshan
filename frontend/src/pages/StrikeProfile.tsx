@@ -115,7 +115,7 @@ function Segmented<T extends string | number | null>({
             type="button"
             aria-pressed={option.value === value}
             onClick={() => onChange(option.value)}
-            className={`inline-flex h-11 min-w-8 items-center justify-center rounded-sm px-2 text-xs transition-colors md:h-9 xl:h-6 ${
+            className={`inline-flex h-11 min-w-8 max-md:min-w-[48px] items-center justify-center rounded-sm px-2 text-xs transition-colors md:h-9 xl:h-6 ${
               option.value === value
                 ? 'bg-pressed font-medium text-foreground'
                 : 'text-text-2 hover:bg-raised hover:text-foreground'

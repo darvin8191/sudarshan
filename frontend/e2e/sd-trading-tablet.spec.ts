@@ -163,8 +163,14 @@ async function serve(page: Page, analyze: boolean, held: Array<Record<string, un
     return routes.refuse(route)
   })
   // GA12: read by this screen and left unanswered here on purpose, as before; listed so a new read fails.
-  for (const path of ['/admin/api/holidays', '/sudarshan/charts/api/state', '/sudarshan/risk/state'])
-    await page.route(`**${path}`, (route) => route.fulfill(notHere()))
+  // The ticket's charges line among them, asked for once the ticket has stood open a moment.
+  for (const path of [
+    '/admin/api/holidays',
+    '/sudarshan/charts/api/state',
+    '/sudarshan/risk/state',
+    '/sudarshan/journal/api/charges/estimate',
+  ])
+    await page.route((url) => url.pathname === path, (route) => route.fulfill(notHere()))
   await page.routeWebSocket(/\/proxy$/, (ws) => {
     ws.onMessage((raw) => {
       const message = JSON.parse(String(raw)) as Record<string, unknown>
@@ -331,4 +337,35 @@ test.describe('/trading on a laptop, 1366 x 768: the ticket of a share pane neve
       await expect(page.getByRole('dialog')).toHaveCount(0)
       expect(seen.orders, 'nothing was sent').toBe(0)
     })
+})
+
+// 1280 is the narrowest laptop: the row fitted a share from 1366, and scrolled below it (M4.1,
+// v0.28.0). An option's name is the longest thing the row holds.
+test.describe('/trading on a small laptop, 1280 x 800: every chart control is on the screen', () => {
+  test.use({ viewport: { width: 1280, height: 800 }, hasTouch: false })
+
+  for (const look of ['live', 'analyzer'] as const)
+    for (const [symbol, exchange] of [
+      ['SBIN', 'NSE'],
+      ['NIFTY29DEC2625900CE', 'NFO'],
+    ])
+      test(`${symbol} in the ${look} look: the toolbar does not scroll`, async ({ page }, info) => {
+        await serve(page, look === 'analyzer')
+        await page.goto(`/trading?symbol=${symbol}&exchange=${exchange}`)
+        await page.addStyleTag({ content: '.tsqd-parent-container { display: none !important; }' })
+        await page.clock.runFor(3000)
+        const bar = page.locator('[data-workspace-toolbar] > [role=toolbar]')
+        await expect(bar.getByRole('button', { name: /^Product / })).toBeVisible({ timeout: 20_000 })
+        await page.evaluate(() => document.fonts.ready)
+        const room = await bar.evaluate((row) => ({
+          shown: row.clientWidth,
+          needed: row.scrollWidth,
+          controls: [...row.querySelectorAll<HTMLElement>('button, input, a')].map(
+            (each) =>
+              `${each.getAttribute('aria-label') || each.innerText.trim() || each.id} ${Math.round(each.getBoundingClientRect().width)}`
+          ),
+        }))
+        await page.screenshot({ path: info.outputPath('toolbar.png'), clip: { x: 0, y: 0, width: 1280, height: 60 } })
+        expect(room.needed, room.controls.join(', ')).toBeLessThanOrEqual(room.shown)
+      })
 })

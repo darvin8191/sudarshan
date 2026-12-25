@@ -676,7 +676,7 @@ export default function OIRange() {
                 key={n}
                 variant="outline"
                 size="sm"
-                className="min-w-7 font-mono max-md:h-11 max-md:min-w-10 max-md:px-2"
+                className="min-w-7 font-mono max-md:h-11 max-md:min-w-11 max-md:px-2"
                 onClick={() => applyAround(n)}
                 disabled={!hasData}
               >

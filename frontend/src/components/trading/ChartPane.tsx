@@ -151,6 +151,7 @@ import {
   TB_LABEL_MID,
   TB_LABEL_WIDE,
   TB_ON,
+  TB_YIELD,
   ToolbarDivider,
 } from './toolbarStyles'
 
@@ -1507,7 +1508,7 @@ export function ChartPane({
             <span className="inline-flex shrink-0">
               <button
                 type="button"
-                className={cn(TB_BTN, TB_ICON)}
+                className={cn(TB_BTN, TB_ICON, TB_YIELD)}
                 onClick={() => terminalRef.current?.historyPress('undo')}
                 disabled={!history.canUndo}
                 aria-label="Undo chart change"
@@ -1520,7 +1521,7 @@ export function ChartPane({
             <span className="inline-flex shrink-0">
               <button
                 type="button"
-                className={cn(TB_BTN, TB_ICON)}
+                className={cn(TB_BTN, TB_ICON, TB_YIELD)}
                 onClick={() => terminalRef.current?.historyPress('redo')}
                 disabled={!history.canRedo}
                 aria-label="Redo chart change"

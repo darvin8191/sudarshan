@@ -819,6 +819,20 @@ html[data-cvd='1'] {
   .max-md\:min-w-11 {
     min-width: 3rem;
   }
+  /* A select's trigger carries its height as a variant of its own size. */
+  [data-slot='select-trigger'][data-size='default'][class*='data-[size=default]:h-11'],
+  [data-slot='select-trigger'][data-size='sm'][class*='data-[size=sm]:h-11'] {
+    height: 3rem;
+  }
+  /* The Agent's settings and automations: their small buttons (Try again and Retry among them) are
+     28 px high, their search box 32, their tabs 36. */
+  [data-agent-page] [data-slot='button'][data-size='sm'],
+  [data-agent-page] [data-slot='input'] {
+    min-height: 3rem;
+  }
+  [data-agent-page] [data-slot='tabs-list'] {
+    height: 3.0625rem;
+  }
   /* The hidden areas count from inside the control's 1 px edge. */
   .max-md\:after\:-inset-3\.5::after {
     inset: -1.0625rem;

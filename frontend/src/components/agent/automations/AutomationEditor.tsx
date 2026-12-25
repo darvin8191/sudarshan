@@ -241,7 +241,13 @@ function ResultsSection({ draft, set }: { draft: AutomationDraft; set: SetDraft 
           <p role="alert" className="text-loss">
             {reading.error}
           </p>
-          <Button type="button" size="sm" variant="outline" onClick={reading.retry}>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="max-md:h-11"
+            onClick={reading.retry}
+          >
             Retry
           </Button>
         </div>

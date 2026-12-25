@@ -147,6 +147,16 @@ export function plainWords(text: string): string {
 }
 
 /**
+ * A sentence and what to do next, for a page that puts the two together: one full stop between
+ * them, and no second "try again" after a sentence that has said it.
+ */
+export function andNext(sentence: string, next = 'Try again.'): string {
+  const said = sentence.trim()
+  const ended = /[.!?]$/.test(said) ? said : `${said}.`
+  return /\btry again\b/i.test(said) ? ended : `${ended} ${next}`
+}
+
+/**
  * Whether a request may have changed something, so that a lost answer does not mean "not done".
  * A page's own route changes something unless it is a GET. Under /api/v1 prices, history and
  * backtests are asked for with a POST too: there, only an order, a cancel or a close does.

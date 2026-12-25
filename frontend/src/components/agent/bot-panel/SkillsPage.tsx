@@ -50,6 +50,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { formatRelative } from '@/lib/agent/relativeTime'
 import { tokenCost } from '@/lib/agent/skills'
 import { cn } from '@/lib/utils'
+import { andNext } from '@/sudarshan/plainWords'
 import { BotSwitch, Card, ROW } from './rows'
 import { SkillFilesDialog } from './SkillFilesDialog'
 
@@ -210,9 +211,15 @@ function SkillList({
       <Card>
         <div className={cn(ROW, 'flex-col items-start gap-2')}>
           <p role="alert" className="text-[13px] text-destructive">
-            {agentErrorMessage(error, 'Could not read the skills')}. Try again.
+            {andNext(agentErrorMessage(error, 'Could not read the skills'))}
           </p>
-          <Button type="button" size="sm" variant="outline" onClick={onRetry}>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="max-md:h-11"
+            onClick={onRetry}
+          >
             Retry
           </Button>
         </div>

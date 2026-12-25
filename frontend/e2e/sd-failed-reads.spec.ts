@@ -118,6 +118,10 @@ for (const screen of [
       },
       // Nothing of the Agent is read until it is set up, which its page says.
       { path: '/agent', says: /SUDARSHAN does not need it/, press: 'Configure the agent' },
+      // Its settings, whose Try again was 28 px high, and its automations, where a sentence with a
+      // full stop of its own got a second one.
+      { path: '/agent/config', says: RESTARTING, press: 'Try again' },
+      { path: '/agent/automations', says: RESTARTING, press: 'Retry' },
       { path: '/arbitrage', says: RESTARTING },
       { path: '/sector-rotation', says: RESTARTING },
       // Where the chart would be (M11.5): the option tools, which said nothing.
@@ -143,6 +147,7 @@ for (const screen of [
             .join('\n')
         )
         expect(shown).not.toMatch(DEVELOPER)
+        expect(shown, 'two full stops').not.toMatch(/[a-z]\.\.(?!\.)/)
         if (press) {
           const way = page.getByRole('main').locator('a, button').filter({ hasText: press }).first()
           await forAThumb(way)
