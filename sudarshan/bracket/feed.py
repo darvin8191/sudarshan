@@ -158,11 +158,13 @@ class FeedLink:
         try:
             answer = await self.client.get(
                 f"{self.http_url}/snapshot", params={"keys": ",".join(wanted)},
-                follow_redirects=False,
+                headers=auth_headers(c.FEED_CLIENT), follow_redirects=False,
             )  # fmt: skip
             ticks = answer.json().get("ticks") if answer.status_code == 200 else None
         except (httpx.HTTPError, ValueError, AttributeError):
             return {}
+        if answer.status_code == 401:  # the claim's key was good a moment ago
+            self._say("prices", "the price feed did not say the prices that stand now (its key)")
         return ticks if isinstance(ticks, dict) else {}
 
     async def _call(self, method: str, body: Any) -> None:

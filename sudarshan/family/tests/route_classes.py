@@ -349,6 +349,9 @@ webhook       /sudarshan/tv/<token>           sudarshan_automation_bp.alert     
 internal      /sudarshan/alerts/internal/push          sudarshan_alerts.internal_push                  # sudarshan-alerts pushes events: sealed, 404 through nginx
 internal      /sudarshan/autologin/internal/preflight  sudarshan_autologin.internal_preflight          # the auto-login worker asks before a login: sealed, 404 through nginx
 internal      /sudarshan/autologin/internal/report     sudarshan_autologin.internal_report             # the auto-login worker hands over the token: sealed, 404 through nginx
+internal      /sudarshan/bracket/internal/exit         sudarshan_bracket.internal_exit                 # sudarshan-bracket asks to close a watched position whose level was reached: sealed, 404 through nginx (M5.20)
+internal      /sudarshan/bracket/internal/look         sudarshan_bracket.internal_look                 # sudarshan-bracket reads what is held of the positions it watches: sealed, 404 through nginx (M5.20)
+internal      /sudarshan/bracket/internal/ready        sudarshan_bracket.internal_ready                # sudarshan-bracket asks whether an exit could be sent: sealed, 404 through nginx (M5.20)
 internal      /sudarshan/family/internal/watchlists    sudarshan_family.internal_watchlists            # sudarshan-family reads the lists the owner shares: sealed, 404 through nginx (P6 B1)
 internal      /sudarshan/screener/internal/push        sudarshan_screener_internal.internal_push       # sudarshan-screener pushes results: sealed, 404 through nginx
 internal      /sudarshan/screener/internal/watchlist   sudarshan_screener_internal.internal_watchlist  # sudarshan-screener reads and fills a watchlist: sealed, 404 through nginx
@@ -925,6 +928,10 @@ protected     /sudarshan/autologin/status                                       
 protected     /sudarshan/autologin/test                                                 sudarshan_autologin.test_now
 protected     /sudarshan/autologin/totp-secret                                          sudarshan_autologin.clear_totp_secret
 protected     /sudarshan/autologin/totp-secret                                          sudarshan_autologin.set_totp_secret
+protected     /sudarshan/bracket/api/state                                              sudarshan_bracket.state
+protected     /sudarshan/bracket/api/watches                                            sudarshan_bracket.watch
+protected     /sudarshan/bracket/api/watches/<int:ident>                                sudarshan_bracket.change
+protected     /sudarshan/bracket/api/watches/<int:ident>                                sudarshan_bracket.remove
 protected     /sudarshan/charts/api/doc                                                 sudarshan_charts.doc_get
 protected     /sudarshan/charts/api/doc                                                 sudarshan_charts.doc_put
 protected     /sudarshan/charts/api/state                                               sudarshan_charts.state

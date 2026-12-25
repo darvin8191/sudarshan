@@ -110,6 +110,7 @@ class FakeFeed:
         self.claims: dict[str, dict[str, str]] = {}
         self.refuses: tuple[int, dict] | None = None
         self.stands: dict[str, dict] = {}  # the snapshot
+        self.key: str | None = None  # this client's key, when the feed asks for one
         self.started_at = "2026-12-23T08:30:00"
 
     async def start(self) -> None:
@@ -121,6 +122,8 @@ class FakeFeed:
 
     async def _answer(self, method: str, path: str, headers: dict, body: bytes) -> Any:
         self.calls.append((method, path))
+        if self.key and headers.get("authorization") != f"Bearer {self.key}":
+            return 401, {"error": "no valid client key"}  # a price is refused too (v0.26.0)
         if path.startswith("/snapshot"):
             return 200, {"ticks": self.stands}
         if self.refuses is not None:

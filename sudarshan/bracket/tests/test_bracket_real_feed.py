@@ -14,6 +14,7 @@ from sudarshan.bracket import contract as c
 from sudarshan.bracket import service as service_module
 from sudarshan.bracket.tests.bracket_ring import Ring, now_ms, until
 from sudarshan.feed import service as feed_service
+from sudarshan.feed.client_auth import auth_headers
 from sudarshan.feed.config import Settings as FeedSettings
 from sudarshan.feed.protocol import pb2
 from sudarshan.feed.service import FeedService
@@ -85,7 +86,8 @@ class RealFeed:
 
 @pytest.fixture
 def ring(tmp_path, monkeypatch):
-    """A Ring over the real feed, both holding the key file the deploy makes for this client."""
+    """A Ring over the real feed, with the key files the deploy makes: this client's, another's and
+    OpenAlgo's own, which is the one that closes the feed's reads (v0.26.0)."""
     clients = tmp_path / "feed" / "clients"
     monkeypatch.setenv("SUDARSHAN_FEED_CLIENTS_DIR", str(clients))
     monkeypatch.setattr(feed_service, "HEALTH_EVERY_S", 0.1)
@@ -94,7 +96,7 @@ def ring(tmp_path, monkeypatch):
     made = Ring(tmp_path)
     made.feed = RealFeed(tmp_path)
     clients.mkdir()
-    for name in (c.FEED_CLIENT, "sudarshan-alerts"):
+    for name in (c.FEED_CLIENT, "sudarshan-alerts", "sudarshan-app"):
         (clients / name).write_text(secrets.token_urlsafe(32) + "\n")
         (clients / name).chmod(0o640)
     return made
@@ -123,6 +125,27 @@ def test_w1_a_claim_at_the_real_feed_brings_its_prices_and_the_stop_goes(ring):
             await until(lambda: ring.books.exits, 10)
             assert (ring.books.exits[0]["leg"], ring.books.exits[0]["price"]) == ("stop", 89.5)
             await until(lambda: c.FEED_CLIENT not in ring.feed.service.subs.claims, 10)
+
+    run(case())
+
+
+def test_w2_the_price_that_stands_at_the_real_feed_is_read_when_the_watch_is_set(ring):
+    """An option that rarely trades: its last trade came before the watch, and none comes after."""
+
+    async def case():
+        async with ring:
+            await ring.start()
+            claimed = await ring.client.put(
+                f"{ring.feed.url}/claims/sudarshan-alerts", json={"keys": {KEY: "ltpc"}},
+                headers=auth_headers("sudarshan-alerts"),
+            )  # fmt: skip
+            assert claimed.status_code == 200, claimed.text
+            await until(lambda: KEY in ring.feed.subscribed(), 10)
+            await ring.feed.price(KEY, 95)
+            await until(lambda: KEY in ring.feed.service.store.ticks, 10)
+            await ring.set(stop=90)
+            await until(lambda: [w.price for w in ring.service.engine.open.values()] == [95], 10)
+            assert (await ring.state())["watches"][0]["status"]["code"] == "watching"
 
     run(case())
 

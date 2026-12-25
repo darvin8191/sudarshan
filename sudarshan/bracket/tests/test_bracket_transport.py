@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import secrets
 import socket
 from types import SimpleNamespace
 
@@ -206,6 +207,25 @@ def test_the_claim_is_put_read_back_and_put_again_after_the_feed_restarted(monke
     def _beats(feed, ear):
         asyncio.ensure_future(feed.health())
         return ear.feeds
+
+    linked(case)
+
+
+def test_the_claim_and_the_price_that_stands_are_both_asked_with_this_clients_key(
+    monkeypatch, tmp_path
+):
+    """Since v0.26.0 the feed says no price to a client that shows no key: an option that rarely
+    trades would have none here until its next trade."""
+    monkeypatch.setenv("SUDARSHAN_FEED_CLIENTS_DIR", str(tmp_path))
+
+    async def case(feed, ear, link):
+        feed.key = secrets.token_urlsafe(32)
+        feed.stands = {"NSE_FO|1001": {"ltp": 95, "ltt": 7}}
+        assert await link.claim() is False and ear.claims == [(frozenset(), True)]
+        (tmp_path / c.FEED_CLIENT).write_text(feed.key + "\n")
+        assert await link.claim() is True
+        assert ear.prices == [("NSE_FO|1001", 95, 7)]
+        assert await release_claim(feed.url) is True and feed.claims == {}
 
     linked(case)
 
