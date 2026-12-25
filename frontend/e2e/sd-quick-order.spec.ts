@@ -96,6 +96,9 @@ async function serve(page: Page, scene: Scene = {}) {
     ([kept, larger]) => {
       if (kept) localStorage.setItem('sudarshan-quick-order', kept as string)
       if (larger) localStorage.setItem('sudarshan-text', 'large')
+      // This phone has a network, whatever the machine that runs the spec has: the screen sends
+      // nothing on a phone that says it is offline (orders.test.ts has that case).
+      Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => true })
     },
     [settings && JSON.stringify(settings), scene.larger === true] as const
   )
