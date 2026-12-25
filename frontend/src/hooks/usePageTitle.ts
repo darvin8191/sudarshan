@@ -78,6 +78,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/historify': 'Historify',
   '/historify/charts': 'Historify Charts',
   '/chart': 'Chart', // SUDARSHAN M4.15
+  '/system/switches': 'Features', // SUDARSHAN M20.8 D25
 }
 
 /** Dynamic route patterns for parameterized routes */

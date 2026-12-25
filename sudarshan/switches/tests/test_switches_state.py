@@ -33,7 +33,9 @@ def card(server: Server, switch: str) -> dict:
 def test_every_switch_is_shown_as_its_file_has_it(ready):
     page = state.page(ready.seen(), {})
     assert page["ready"] is True and page["market_until"] == ""
-    assert [one["id"] for one in page["switches"]] == list(catalogue.SWITCHES)
+    listed = [(one["group"], one["id"]) for one in page["switches"]]
+    assert listed == [(group, name) for group, names in catalogue.GROUPS.items() for name in names]
+    assert sorted(name for _group, name in listed) == sorted(catalogue.SWITCHES), "each once"
     assert {one["id"] for one in page["switches"] if one["state"] == "on"} == {"portfolio"}
     for n, switch in enumerate(catalogue.SWITCHES):
         to = "off" if switch == "portfolio" else "on"

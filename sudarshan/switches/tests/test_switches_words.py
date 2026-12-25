@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import re
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
 from switches_server import EVENING, MARKET
@@ -30,6 +31,7 @@ REFUSALS = {
 }  # fmt: skip
 NEEDS = sorted({need for entry in helper.SWITCHES.values() for need in entry.needs})
 TROUBLES = ("down", "unsaid", helper.FILE, "cut_off")
+STEPS = ("waiting", "saving", "restarting", "checking", "putting_back", "not_taken")
 OTHER = words.why_not("a code of another release")
 
 
@@ -37,6 +39,7 @@ def every_sentence() -> list[str]:
     said = [text for entry in catalogue.SWITCHES.values() for text in (entry.what, entry.note, entry.off)]  # fmt: skip
     said += [service.restarts for service in catalogue.SERVICES.values()]
     said += [fixed.why for fixed in catalogue.FIXED.values()]
+    said += [words.step(name, switch) for switch in helper.SWITCHES for name in (*STEPS, "new")]
     for switch in helper.SWITCHES:
         for to in (helper.OFF, helper.ON):
             said += [words.why_not(code, switch, to) for code in [*REFUSALS.values(), *NEEDS]]
@@ -83,6 +86,14 @@ def test_a_trader_can_read_every_sentence():
         or "trinetra" in text
     ]
     assert bad == []
+
+
+def test_every_step_root_writes_has_its_own_sentence():
+    written = set(
+        re.findall(r'self\.stage\(asked, "([a-z_]+)"\)', Path(helper.__file__).read_text())
+    )
+    assert written == set(STEPS) - {"waiting", "not_taken"}
+    assert len({words.step(name, "tax") for name in (*STEPS, "new")}) == len(STEPS) + 1
 
 
 def test_what_came_of_a_change():
