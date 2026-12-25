@@ -26,6 +26,7 @@ from database.settings_db import get_analyze_mode
 from services.expiry_service import get_expiry_dates
 from services.history_service import get_history
 from services.option_chain_service import get_option_chain
+from sudarshan.books import expected_mode  # SUDARSHAN D22
 from services.option_symbol_service import no_underlying_future_message, resolve_underlying_quote
 from utils.latency_monitor import track_latency
 from utils.logging import get_logger
@@ -839,6 +840,11 @@ def _reducing_exit(symbol, exchange, product, action, quantity, auth_token, brok
         (split_data if split_chunk and quantity > split_chunk else order_data)["quantity"] = held
 
     live = _current_mode() == "live"
+    # SUDARSHAN D22: a close decided in the other mode is refused before any book is read; the
+    # order's own service refuses it again on the read that picks its pipe (expected_mode.py).
+    switched = expected_mode.refusal(not live)
+    if switched:
+        return switched
     answer = surface_exits.exit_once(
         "live" if live else "sandbox",
         exchange,
@@ -862,6 +868,7 @@ def _reducing_exit(symbol, exchange, product, action, quantity, auth_token, brok
 @scalping_bp.route("/scalping/api/close_leg", methods=["POST"])
 @check_session_validity
 @track_latency("CLOSE")
+@expected_mode.from_request  # SUDARSHAN D22: the app's half exit may name its mode
 def close_leg():
     """Risk-reducing single-leg exit (used by the trailing-SL engine + per-row Close)."""
     data = request.get_json(silent=True) or {}

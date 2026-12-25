@@ -7,6 +7,7 @@ from marshmallow import ValidationError
 from limiter import limiter
 from restx_api.schemas import OrderSchema
 from services.place_order_service import place_order
+from sudarshan.books import expected_mode  # SUDARSHAN D22
 from utils.logging import get_logger
 
 ORDER_RATE_LIMIT = os.getenv("ORDER_RATE_LIMIT", "10 per second")
@@ -22,6 +23,7 @@ order_schema = OrderSchema()
 @api.route("/", strict_slashes=False)
 class PlaceOrder(Resource):
     @limiter.limit(ORDER_RATE_LIMIT)
+    @expected_mode.from_request  # SUDARSHAN D22: the app's orders may name their mode
     def post(self):
         """Place an order with the broker"""
         try:
