@@ -26,9 +26,22 @@ export interface FormParts {
   errorOf: (field: string) => ReactNode
   invalid: (field: string) => Record<string, unknown>
   inputId: (field: string) => string
+  /** For a kind that picks its instrument itself: how, and whether the alert is set already. */
+  pickInstrument?: (symbol: string, exchange: string) => void
+  editing?: boolean
 }
 
-export function KindSection({ form, set, setOwn, refuse, errorOf, invalid, inputId }: FormParts) {
+export function KindSection({
+  form,
+  set,
+  setOwn,
+  refuse,
+  errorOf,
+  invalid,
+  inputId,
+  pickInstrument,
+  editing,
+}: FormParts) {
   const part = partOf(form.kind)
   const OwnKindFields = isOwnKind(form.kind) ? KIND_FIELDS[form.kind] : null
   return (
@@ -142,6 +155,9 @@ export function KindSection({ form, set, setOwn, refuse, errorOf, invalid, input
           errorOf={errorOf}
           invalid={invalid}
           inputId={inputId}
+          instrument={form.instrument}
+          pickInstrument={pickInstrument}
+          editing={editing}
         />
       )}
       {part?.candles && (

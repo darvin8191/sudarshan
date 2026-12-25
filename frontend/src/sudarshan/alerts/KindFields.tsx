@@ -3,6 +3,7 @@ import type { ComponentType } from 'react'
 import type { KindFieldsProps } from './fields'
 import { IndicatorKind } from './IndicatorKind'
 import type { OwnKind } from './kinds'
+import { PositionKind } from './PositionKind'
 import { PrevDayKind } from './PrevDayKind'
 
 /** The registry draws every one the same way; only its own module knows what its fields hold. */
@@ -12,4 +13,5 @@ const held = <F,>(fields: ComponentType<KindFieldsProps<F>>) =>
 export const KIND_FIELDS: Record<OwnKind, ComponentType<KindFieldsProps<unknown>>> = {
   indicator: held(IndicatorKind),
   prev_day: held(PrevDayKind),
+  position: held(PositionKind),
 }

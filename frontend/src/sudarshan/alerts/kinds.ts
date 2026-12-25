@@ -9,6 +9,7 @@
  */
 import type { AlertKind, Candle, Frequency, Params, PriceOp } from '@/api/marketAlerts'
 import { INDICATOR } from './indicator'
+import { POSITION } from './position'
 import { PREV_DAY } from './prevDay'
 
 /** One kind, `F` being what the form holds for it (typed text as typed). */
@@ -28,6 +29,8 @@ export interface KindPart<F> {
   shown: (own: F) => string[]
   /** How often it can fire, when not every way. */
   frequencies?: Array<{ value: Frequency; label: string }>
+  /** Sent once on a day, or once: no candle to pick and no wait. */
+  onceADay?: boolean
   /** Its own candles, for a kind judged on candles however often it fires. */
   candles?: Array<{ value: Candle; label: string }>
   /** Why it is off for an instrument, in the service's words. */
@@ -49,6 +52,7 @@ const held = <F>(part: KindPart<F>) => part as unknown as KindPart<unknown>
 const PARTS = {
   indicator: held(INDICATOR),
   prev_day: held(PREV_DAY),
+  position: held(POSITION),
 } satisfies Partial<Record<AlertKind, KindPart<unknown>>>
 
 export type OwnKind = keyof typeof PARTS

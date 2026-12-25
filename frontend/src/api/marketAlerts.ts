@@ -56,6 +56,7 @@ export type AlertKind =
   | 'volume'
   | 'indicator'
   | 'prev_day'
+  | 'position'
 export type Frequency = 'once' | 'per_candle' | 'at_close' | 'every_time'
 export type CandleMin = 1 | 5 | 15 | 30 | 60 | 0
 export type PriceOp = 'crosses_above' | 'crosses_below' | 'crosses' | 'at_or_above' | 'at_or_below'
@@ -124,7 +125,17 @@ export interface PrevDayParams {
   /** The close only. */
   direction?: 'above' | 'below' | 'either'
 }
+/** One position's profit or loss (M10.2 type 4): the figure Positions shows for its own row. */
+export interface PositionParams {
+  side: 'profit' | 'loss'
+  /** Rupees, without a sign. */
+  amount: string
+  product: string
+  /** Whose position it is, as the service set it: Upstox's or the sandbox's. Never sent. */
+  book?: 'live' | 'sandbox'
+}
 export type Params =
+  | PositionParams
   | VolumeParams
   | IndicatorParams
   | PrevDayParams

@@ -549,7 +549,8 @@ and one per alert (`order <id>: filled`); repeated problems at most once per 5 o
 Price, % move, day high or low, VWAP and time alerts the owner sets on the Alerts page, judged
 tick by tick on the price feed in this same service, and told on Telegram (and, with M10.7, in the app).
 Two more kinds compare with the candles before now: an indicator (EMA, RSI) at a candle's close, and
-the previous day's high, low and close (their own sections below).
+the previous day's high, low and close; and one watches an open position's profit or loss (their own
+sections below).
 On a futures or option contract there are three more kinds, judged on the feed's own figures
 (`market/figures.py`, vectors in `tests/vectors/figures.json`): open interest up or down by a
 percent, or one of the four build-up states (the price against the previous close with open
@@ -615,8 +616,8 @@ sudarshan-feed (one Upstox socket) -> ZMQ 127.0.0.1:5581 (ticks, __health__)
   `/sudarshan/alerts/api/*` for the Alerts page, each route behind the session, CSRF, the owner
   himself (a family viewer gets 403 everywhere, reads included) and a limiter. A new or edited
   alert takes its instrument key, tick size and expiry from the master contract, with an Upstox
-  login only. It forwards through OpenAlgo's shared HTTP client with explicit timeouts (3 s, 6 s
-  for a change, 12 s for the test) after checking who listens on 5582, and learns whether market
+  login only. It forwards through OpenAlgo's shared HTTP client with explicit timeouts (3 s, 10 s
+  for a change of an alert, 12 s for the test) after checking who listens on 5582, and learns whether market
   alerts are on from the service's `/health`. It holds no thread, loop or scheduler. The list alert
   routes (`POST /api/groups`, `PATCH` and `DELETE /api/groups/<id>`, `POST /api/groups/sync`) are
   each route written out beside the others (the bridge is not generic over the service's ops), with
@@ -813,6 +814,56 @@ not the calendar's older one.
   then, the message says from when it was checked, or names the pause.
 - A stock more than 5% away from its last close in the history (a split, a bonus) is not checked
   that day, and its card says so.
+
+### One position's profit or loss (M10.2 type 4)
+
+"NIFTY 29 DEC 26000 CE position at a profit of ₹5,000 or more", "... at a loss of ₹2,000 or more"
+(`market/kinds/position.py`, the figure and the position in `market/held.py`, the reads of the books in
+`market/positions.py`, cases in `tests/vectors/position.json`). Set from an open position's own sheet
+("Alert on profit or loss") or from the Alerts page, once or once a day.
+
+**What is judged.** The figure the Positions page shows for that position's own row: the book's own
+profit or loss, moved by what the price has done since the book was read (`books/prices.ts`; the phone's
+tests run the same cases through the page's code). What was booked on the row today is in it, as on
+the page. **On which value, of which time.** The last trade of the contract, at its own time, through the
+same gate as a price alert (a stock's closing auction price too); the row is that of the last read of
+the books that settled, which the card names: "Read at 10:42: long 65, a profit of ₹3,120.00 at
+₹98.40". A level already reached when the alert is set goes at the next trade; the form says so first.
+
+**When the books are read.** Through OpenAlgo's own API on 127.0.0.1, only while such an alert is
+Active and the order stream is up: at the start, on a new day, when the stream comes back, a second
+after a fill (a burst as one) and again until the books show it, and once a minute from ten minutes
+before the open to the close, the positions alone. A price is never read.
+
+**When it is not judged, and what the card says then:**
+
+| the card | when |
+|---|---|
+| "Waiting for your positions to be read" | before the day's first read, or the service's |
+| "Reading your position again after an order" | from a fill of the contract until the books are read again |
+| "Waiting for your positions to show your last order" | the books were read and one of them lags the fill |
+| "Not checking: what you hold could not be worked out from the order book ..." | a fill quantity Upstox left out, or rows that do not add up |
+| "Not checking since 10:32: your positions could not be read ..." | two reads failed; a row with nothing traded since is used for 3 minutes first |
+| "Not checking: your positions do not list this one now ..." | the row is missing and no order closed it; for 2 minutes of the session, then the alert ends |
+| "Not checking: the app is in Analyze mode, so your Live positions cannot be read" | the alert is on a Live position |
+| "Not checking: this alert is on a sandbox position and the app is in Live mode" | the other way round; it is seen within a minute of the switch |
+| "Not checking: order updates are reconnecting ..." or "... order alerts are switched off ..." | a fill would not be heard |
+| "Not checking: no average price came with this position ..." | its figure cannot be followed |
+
+**When it ends.** An alert is on one position: one contract in one product, in the book it was set in,
+for as long as it is never flat. Adding to it or closing a part keeps it. It stops, and its card says
+why, when the position is closed (by any way: Exit, the Upstox app, a square-off), when it is turned to
+the other side, when it was closed and opened again (also between two reads, or while the service was
+down), when it is no longer listed and no order closed it (converted to another product, or moved to
+holdings), and at the contract's expiry. When enough was traded to have closed it and nobody heard in
+which order, it stops too: an alert never carries over to what may be a new position. Telegram says so
+only when something is still held ("Alert ended: ... It watches nothing now; set it again if you still
+want it."): a close of the owner's own is told by the order alerts. Resume and Restart set it on what
+is held then, or refuse in words.
+
+What it last knew of its position (the quantity, and what was bought and sold in it that day) is in
+market.db (`alert_position`, step 4). A list alert cannot be one of these, and the evening replay
+check does not judge them: a recording has no positions.
 
 ### A price alert after a split or a bonus (M10.2)
 

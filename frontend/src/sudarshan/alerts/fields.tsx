@@ -198,6 +198,11 @@ export interface KindFieldsProps<F> {
   errorOf: (field: string) => ReactNode
   invalid: (field: string) => Record<string, unknown>
   inputId: (field: string) => string
+  /** The form's instrument, for a kind that picks it itself (a position); a list's form has none. */
+  instrument?: { symbol: string; exchange: string } | null
+  pickInstrument?: (symbol: string, exchange: string) => void
+  /** An alert already set: what it is on stays. */
+  editing?: boolean
 }
 
 /**

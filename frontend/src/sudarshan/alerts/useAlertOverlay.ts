@@ -8,6 +8,9 @@ import { ALERTS_PATH } from './marketAlerts'
  *
  * - `?alert=<id>`: an alert's details sheet (a toast's View opens it);
  * - `?sheet=new`: the form for a new alert; `?sheet=edit&alert=<id>`: the form for that alert;
+ * - `?sheet=position&symbol=<symbol>&exchange=<exchange>&product=<product>`: the form for an alert
+ *   on that open position's profit or loss, the address of the position's own sheet (build it with
+ *   `positionAlertAddress`);
  * - `?sheet=settings`: where alerts are sent, and the test;
  * - `?sheet=list&ref=<ref>&name=<name>&count=<rows>`: the form for a new list alert (M8.14), one
  *   alert per symbol of the list or section `ref` names. This is the address the watchlist's
@@ -32,6 +35,7 @@ export type AlertOverlay =
   | { kind: 'new' }
   | { kind: 'edit'; id: number }
   | { kind: 'settings' }
+  | { kind: 'position'; symbol: string; exchange: string; product: string }
   | { kind: 'list'; ref: string; name: string; count: number | null; fed: boolean }
   | { kind: 'group'; id: number }
 
@@ -78,10 +82,29 @@ export function listAlertAddress(list: {
   return `${ALERTS_PATH}?${query.toString()}`
 }
 
+/** The address a position's sheet opens the form with (the contract above). */
+export function positionAlertAddress(position: {
+  symbol: string
+  exchange: string
+  product: string
+}): string {
+  const { symbol, exchange, product } = position
+  const query = new URLSearchParams({ sheet: 'position', symbol, exchange, product })
+  return `${ALERTS_PATH}?${query.toString()}`
+}
+
+function positionOf(params: URLSearchParams): AlertOverlay | null {
+  const [symbol, exchange, product] = ['symbol', 'exchange', 'product'].map(
+    (name) => params.get(name)?.trim() ?? ''
+  )
+  return symbol && exchange && product ? { kind: 'position', symbol, exchange, product } : null
+}
+
 export function alertOverlayOf(params: URLSearchParams): AlertOverlay | null {
   const sheet = params.get('sheet')
   const id = idOf(params)
   if (sheet === 'list') return listOf(params)
+  if (sheet === 'position') return positionOf(params)
   if (sheet === 'group') {
     const group = groupIdOf(params)
     return group === null ? null : { kind: 'group', id: group }
@@ -100,7 +123,14 @@ function withOverlay(params: URLSearchParams, next: AlertOverlay | null): URLSea
   const out = new URLSearchParams(params)
   out.delete('alert')
   out.delete('sheet')
-  for (const name of ['ref', 'name', 'count', 'fed', 'group']) out.delete(name)
+  for (const name of ['ref', 'name', 'count', 'fed', 'group', 'symbol', 'exchange', 'product']) {
+    out.delete(name)
+  }
+  if (next?.kind === 'position') {
+    out.set('symbol', next.symbol)
+    out.set('exchange', next.exchange)
+    out.set('product', next.product)
+  }
   if (next?.kind === 'list') {
     out.set('ref', next.ref)
     out.set('name', next.name)

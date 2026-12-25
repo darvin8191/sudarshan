@@ -184,7 +184,8 @@ export default function MarketAlerts() {
   // What the page follows (cross-design R4): the open sheet's alert first, which a link can open
   // from another tab, then the tab's cards in order. 100 instruments in all: an open form follows
   // its own instrument, so the page keeps one place free for it.
-  const formOpen = overlay?.kind === 'new' || overlay?.kind === 'edit'
+  const formOpen =
+    overlay?.kind === 'new' || overlay?.kind === 'edit' || overlay?.kind === 'position'
   const cap = formOpen ? LIVE_CAP - 1 : LIVE_CAP
   const followed = useMemo(
     () =>
@@ -218,7 +219,7 @@ export default function MarketAlerts() {
   const orphan =
     overlay !== null &&
     state !== undefined &&
-    (overlay.kind === 'new' || overlay.kind === 'list'
+    (overlay.kind === 'new' || overlay.kind === 'list' || overlay.kind === 'position'
       ? !enabled
       : overlay.kind === 'group'
         ? shownGroup === null
@@ -406,6 +407,14 @@ export default function MarketAlerts() {
         onOpenGroup={openGroup}
       />
       {overlay?.kind === 'new' && enabled && <AlertFormSheet onClose={close} onSaved={saved} />}
+      {overlay?.kind === 'position' && enabled && (
+        <AlertFormSheet
+          key={`${overlay.symbol}-${overlay.product}`}
+          prefill={{ ...overlay, tick: null, price: null, kind: 'position' }}
+          onClose={close}
+          onSaved={saved}
+        />
+      )}
       {overlay?.kind === 'list' && enabled && (
         <ListAlertFormSheet
           key={`${overlay.ref}`}
