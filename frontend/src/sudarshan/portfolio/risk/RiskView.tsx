@@ -237,7 +237,10 @@ function SameShares({ upstox, onSaved }: { upstox: RiskUpstox; onSaved: () => vo
     if (await send.run(() => saveSettings({ values, version: upstox.settings_version }))) onSaved()
   }
   return (
-    <section aria-label="Shares in a tab of your own and at Upstox" className={cn(CARD, 'flex flex-col gap-1')}>
+    <section
+      aria-label="Shares in a tab of your own and at Upstox"
+      className={cn(CARD, 'flex flex-col gap-1')}
+    >
       <h3 className={LABEL}>In a tab of your own and at Upstox</h3>
       {shared.map((one) => (
         <div
