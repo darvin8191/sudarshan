@@ -48,7 +48,7 @@ describe('PriceStore', () => {
     const store = new PriceStore(frame.schedule)
     const heard = vi.fn()
     const off = store.subscribe(heard)
-    expect(store.get()).toEqual({ tick: null, streamed: null, depth: null, oi: null })
+    expect(store.get()).toEqual({ tick: null, streamed: null, depth: null, oi: null, granted: null })
 
     const first = tick(100, false, ist(10, 0, 1))
     store.set(first)
