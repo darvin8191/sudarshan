@@ -341,6 +341,23 @@ describe('Holdings', () => {
     expect(screen.getByTestId('holdings-value').textContent).toContain('220.00')
   })
 
+  it('says that an average is not known, and leaves the holding out of what went in', async () => {
+    const received = { ...FULL_HOLDING, symbol: 'GIFTX', avg_price_u: 0, pnl_paise: 0 }
+    routeFetch({
+      '/family/api/books/holdings': ok(bookOf('holdings', [FULL_HOLDING, received])),
+    })
+    mount('/family/holdings', <FamilyHoldings />, '/family/holdings')
+    const card = (await screen.findByText('GIFTX')).closest('li') as HTMLElement
+    expect(card.textContent).toContain('Avg not known')
+    expect(card.textContent).toContain('P&L not known')
+    expect(card.textContent).not.toContain('Avg 0.00')
+    const header = screen.getByTestId('holdings-value').closest('section') as HTMLElement
+    expect(header.textContent).toContain('without 1 holding the broker gives no buying price for')
+    await userEvent.click(within(card).getByRole('button'))
+    const sheet = await screen.findByRole('dialog')
+    expect(within(sheet).getAllByText('Not known')).toHaveLength(3)
+  })
+
   it('has no Buy more and no Sell, in the list or the sheet', async () => {
     routeFetch({ '/family/api/books/holdings': ok(bookOf('holdings', [FULL_HOLDING])) })
     mount('/family/holdings?act=buy&row=NSE:HELDX', <FamilyHoldings />, '/family/holdings')

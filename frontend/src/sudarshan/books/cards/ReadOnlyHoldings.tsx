@@ -83,8 +83,12 @@ export function ReadOnlyHoldings({
     [rows, live.ticks, live.capped, readAt]
   )
   const current = totalOf(figured.map((entry) => entry.figures.value))
-  const invested = totalOf(figured.map((entry) => entry.figures.invested))
-  const pnl = totalOf(figured.map((entry) => entry.figures.pnl))
+  // A holding with no buying price is left out of what went in and of the P&L on it, and said, as
+  // the owner's Upstox tab does.
+  const costed = figured.filter((entry) => !entry.figures.uncosted)
+  const uncosted = figured.length - costed.length
+  const invested = totalOf(costed.map((entry) => entry.figures.invested))
+  const pnl = totalOf(costed.map((entry) => entry.figures.pnl))
   const today = totalOf(figured.map((entry) => entry.figures.today))
   const percent =
     pnl === undefined
@@ -170,6 +174,12 @@ export function ReadOnlyHoldings({
               </dd>
             </div>
           </dl>
+          {uncosted > 0 && (
+            <p className="text-xs font-medium text-[color:var(--text-secondary)]">
+              Invested and P&amp;L are without {uncosted} holding{uncosted === 1 ? '' : 's'} the
+              broker gives no buying price for.
+            </p>
+          )}
         </section>
         <ServiceWords state={state} words={words} />
         {error && <ProblemCard message={error} onRetry={onRetry} />}
@@ -215,6 +225,15 @@ export function ReadOnlyHoldings({
   )
 }
 
+const NOT_KNOWN = 'Not known'
+
+/** The average price; Upstox gives none for shares that were received and not bought, and a
+ *  missing one is never 0.00. */
+function Average({ value, exchange }: { value: number | null | undefined; exchange: string }) {
+  if (value === undefined) return <Hidden />
+  return value === null ? 'not known' : price(value, exchange)
+}
+
 function HoldingCard({
   row,
   id,
@@ -246,14 +265,24 @@ function HoldingCard({
           >
             {named.title}
           </span>
-          <Figure value={figures.pnl} stale={stale} className="text-base leading-tight font-bold" />
+          {figures.uncosted ? (
+            <span className="shrink-0 text-sm leading-tight font-medium text-muted-foreground">
+              P&amp;L not known
+            </span>
+          ) : (
+            <Figure
+              value={figures.pnl}
+              stale={stale}
+              className="text-base leading-tight font-bold"
+            />
+          )}
         </span>
         <span className="flex items-baseline justify-between gap-3">
           <span className="flex min-w-0 flex-wrap items-baseline gap-x-1 text-xs leading-tight font-medium text-[color:var(--text-tertiary)]">
             Qty {figures.quantity === undefined ? <Hidden /> : units(figures.quantity)} · Avg{' '}
-            {figures.average === undefined ? <Hidden /> : price(figures.average, exchange)}
+            <Average value={figures.average} exchange={exchange} />
           </span>
-          {figures.pnlPercent !== undefined && (
+          {figures.pnlPercent !== undefined && !figures.uncosted && (
             <SignedPercent
               value={figures.pnlPercent}
               stale={stale}
@@ -311,12 +340,14 @@ function HoldingSheet({
       description={named.detail}
       aside={
         <div className="flex flex-col items-end gap-0.5 pt-2">
-          <Figure
-            value={figures.pnl}
-            stale={stale}
-            className="sd-display text-[1.5rem] leading-none font-bold"
-          />
-          {figures.pnlPercent !== undefined && (
+          {!figures.uncosted && (
+            <Figure
+              value={figures.pnl}
+              stale={stale}
+              className="sd-display text-[1.5rem] leading-none font-bold"
+            />
+          )}
+          {figures.pnlPercent !== undefined && !figures.uncosted && (
             <SignedPercent
               value={figures.pnlPercent}
               stale={stale}
@@ -338,7 +369,12 @@ function HoldingSheet({
             },
             {
               label: 'Average price',
-              value: figures.average === undefined ? <Hidden /> : price(figures.average, exchange),
+              value:
+                figures.average === null ? (
+                  NOT_KNOWN
+                ) : (
+                  <Average value={figures.average} exchange={exchange} />
+                ),
             },
             {
               label: 'Last price',
@@ -352,9 +388,15 @@ function HoldingSheet({
                 />
               ),
             },
-            { label: 'Invested', value: <Plain value={figures.invested} /> },
+            {
+              label: 'Invested',
+              value: figures.uncosted ? NOT_KNOWN : <Plain value={figures.invested} />,
+            },
             { label: 'Current value', value: <Plain value={figures.value} stale={stale} /> },
-            { label: 'Overall P&L', value: <Figure value={figures.pnl} stale={stale} /> },
+            {
+              label: 'Overall P&L',
+              value: figures.uncosted ? NOT_KNOWN : <Figure value={figures.pnl} stale={stale} />,
+            },
             { label: 'Day’s change', value: <Figure value={figures.today} stale={stale} /> },
             {
               label: 'Product',
