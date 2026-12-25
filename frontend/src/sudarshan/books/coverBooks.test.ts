@@ -76,6 +76,44 @@ describe('what is held, from the row and the fills it does not show yet', () => 
   })
 })
 
+describe('an instrument the positions do not list (v0.27.0)', () => {
+  // 65 carried from yesterday and sold today at 10:00, a BUY stop of his still working, and no
+  // positions row of the contract: today's orders alone say "short 65".
+  const sold = order({ orderid: 'X1', order_status: 'complete', timestamp: '2026-12-07 10:00:00' })
+  const stop = order({
+    orderid: 'B1',
+    action: 'BUY',
+    pricetype: 'SL',
+    trigger_price: 140,
+    price: 141,
+    order_status: 'trigger pending',
+    timestamp: '2026-12-07 09:20:00',
+  })
+  const at = Date.parse('2026-12-07T10:00:00')
+
+  it('is read from its fills a moment after them, as a position opened just now is', () => {
+    const entry = coverOfBooks([], [sold, stop], () => null, at + 5_000).get(key)
+    expect(entry?.held).toEqual({ MIS: -65 })
+    expect(entry?.answer.checked).toBe(true)
+  })
+
+  it('is not checked once the row is overdue, or with no clock: never flat, never short', () => {
+    for (const now of [at + 3_600_000, null]) {
+      const entry = coverOfBooks([], [sold, stop], () => null, now).get(key)
+      expect(entry?.held).toBeNull()
+      expect(entry?.answer.checked).toBe(false)
+      expect(entry?.answer.leftover).toEqual([])
+    }
+  })
+
+  it('is read as before when a row lists it, whatever the time', () => {
+    const flat = row({ quantity: 0, day_buy_quantity: 0, day_sell_quantity: 65 })
+    const entry = coverOfBooks([flat], [sold, stop], () => null, at + 3_600_000).get(key)
+    expect(entry?.held).toEqual({ MIS: 0 })
+    expect(entry?.answer.checked).toBe(true)
+  })
+})
+
 describe('the books through the rule', () => {
   it('names the stop left working the moment the target is known to have filled', () => {
     const filled = { ...TARGET, order_status: 'complete' }

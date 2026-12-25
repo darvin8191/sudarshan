@@ -1259,3 +1259,25 @@ def test_analyze_mode_is_never_told_on_telegram(settings_for, fast, quick_looks)
             await asyncio.wait_for(task, 10)
 
     asyncio.run(scenario())
+
+
+def test_v0270_a_contract_the_positions_do_not_list_is_read_from_its_fills_only_while_fresh():
+    """65 carried from yesterday and sold today, with no positions row of the contract: today's
+    orders alone say "short 65". Read a moment after the fill (a row not there yet) that is what
+    the fills say; an hour on, or with no clock, what is held is in no book: not checked, so no
+    "Order left working" and no "Position turned short" is said of it."""
+    from datetime import datetime
+
+    from sudarshan.alerts.leftover import IST
+
+    sold = order("x1", "complete", "SELL", "10:00:00", quantity=65)
+    at = datetime(2026, 10, 21, 10, 0, 0, tzinfo=IST).timestamp()
+    fresh = judge(KEY, books([], [sold, stop()]), {}, TODAY, at + 5)
+    assert fresh.by_product == {"MIS": -65} and fresh.answer["checked"] is True
+    for now in (at + 3600, None):
+        late = judge(KEY, books([], [sold, stop()]), {}, TODAY, now)
+        assert late.by_product is None and late.answer["checked"] is False
+        assert [text for _said, _ids, text in lines(late, TODAY)] == []
+    # a listed row is read as before, whatever the time
+    listed = judge(KEY, books([position(0, 0, 65)], [sold]), {}, TODAY, at + 3600)
+    assert listed.by_product == {"MIS": 0}

@@ -186,3 +186,53 @@ def test_orders_with_no_id_are_each_their_own():
     assert fills.each_once([buy, dict(buy), {**buy, "order_id": ""}, None]) == [
         buy, buy, {**buy, "order_id": ""}, None,
     ]  # fmt: skip
+
+
+# -- v0.27.0: a row that is missing, not late (the vectors the phone's rule reads too) ------------
+
+OVERDUE = json.loads((Path(__file__).parent / "vectors" / "row_overdue.json").read_text())
+
+
+def _overdue_rows(case, now):
+    """One shared case as Upstox's raw rows: a positions row when it is listed, and an order a
+    fill, filled so many seconds before ``now``."""
+    positions = [_row(quantity=0)] if case["listed"] else []
+    orders = [
+        _order(
+            order_id=str(number),
+            exchange=case["exchange"],
+            status="complete" if filled is None else "",
+            filled_quantity=filled,
+            exchange_timestamp=None if ago is None else stamp(now - ago),
+        )
+        for number, (filled, ago) in enumerate(case["fills"])
+    ]
+    return positions, orders
+
+
+@pytest.mark.parametrize("case", OVERDUE["cases"], ids=[c["name"] for c in OVERDUE["cases"]])
+def test_a_missing_row_follows_the_vectors_the_phone_reads(case):
+    now = 1_800_000_000.0
+    positions, orders = _overdue_rows(case, now)
+    assert fills.row_overdue(positions, orders, "T", now) is case["overdue"]
+    if case["overdue"]:
+        assert fills.held_by_product(positions, orders, "T", now) is None
+        assert [held for *_names, held in fills.unlisted_nets(positions, orders, now)] == [None]
+    # with no clock a fill and no row are never read as a position, except a share's
+    filled = any(quantity for quantity, _ago in case["fills"])
+    cash = case["exchange"] in fills.CASH_EXCHANGES
+    assert fills.row_overdue(positions, orders, "T", None) is (
+        filled and not case["listed"] and not cash
+    )
+
+
+def test_the_vectors_name_the_time_the_code_waits_and_both_answers():
+    assert OVERDUE["shows_within_s"] == fills.SHOWS_WITHIN_S
+    assert {case["overdue"] for case in OVERDUE["cases"]} == {True, False}
+    assert {case["exchange"] for case in OVERDUE["cases"]} >= {"NFO", "NSE", "BSE"}
+
+
+def test_the_guard_s_witness_and_the_books_wait_the_same_time():
+    from sudarshan.guard import witness
+
+    assert witness.SHOWS_WITHIN_S is fills.SHOWS_WITHIN_S and witness._age is fills.age

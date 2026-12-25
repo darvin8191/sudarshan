@@ -495,8 +495,9 @@ def _held_products(rows, symbol, exchange, orders):
     """SUDARSHAN M6.9: the signed quantity held in each product of one instrument, for an exit to
     be sized from: its positions rows corrected by the order book's fills across the products
     (``sudarshan.books.fills``), or None when that cannot be worked out. No row stands for a
-    position the book does not list yet, so its fills alone count; an instrument Upstox has no
-    token for holds nothing."""
+    position the book does not list yet, so its fills alone count, while they are fresh
+    (v0.27.0, ``fills.row_overdue``: past that the row is missing and the answer is None); an
+    instrument Upstox has no token for holds nothing."""
     if rows:
         # SUDARSHAN M6.9 (Y4): rows are the instrument's own; one with no token is a row this
         # cannot match to the order book, and when none has one what is held cannot be worked
@@ -1307,7 +1308,9 @@ def _unlisted_positions(rows, orders):
     sale is a sale from holdings, not an open position. An unlisted product of an instrument that
     has a row in another product is named and not sent (V1): a conversion in Upstox's app whose
     new row is not shown yet cannot be told from a fresh position, and an exit sent in the old
-    product would open the opposite position."""
+    product would open the opposite position. One with no row in any product and a fill older
+    than Upstox takes to list a trade is named and not sent either (v0.27.0): the row is missing,
+    not late, and today's orders cannot say what was carried from yesterday."""
     candidates, skipped, outcomes = [], [], []
     listed_in = {}  # token -> the products (as the app writes them) Upstox's positions list
     for row in rows or ():
