@@ -478,7 +478,7 @@ describe('what happened', () => {
     expect(within(result).getByText('Net').nextElementSibling?.textContent).toContain('+₹812.50')
     expect(within(result).getByText('Quantity').nextElementSibling?.textContent).toBe('65')
     expect(within(result).getByTestId('trip-exercise').textContent).toBe(
-      '₹42.55 of it is for the exercise at expiry, an estimate.'
+      '₹42.55 of it is for the exercise at expiry. That is an estimate: the tax on the exercised value only. What Upstox itself charges for it shows once its charges for that day are read.'
     )
     const part = screen.getByRole('region', { name: 'Settlement' })
     expect(part.textContent).toContain('The value of NIFTY itself, not of the contract')
@@ -677,7 +677,7 @@ describe('what happened', () => {
   it('names the contract in its title as the books do, with its exchange and expiry (review H5)', async () => {
     serve(detail({ exchange: 'NFO', symbol: 'NIFTY17NOV2625000CE' }))
     show()
-    const title = await screen.findByRole('heading', { name: /NIFTY 25000 CE/ })
+    const title = await screen.findByRole('heading', { name: /NIFTY 25,000 CE/ })
     expect(title.textContent).not.toContain('NIFTY17NOV')
     expect(screen.getByText('Closed trade').textContent).toBe('Closed trade · NFO · 17 Nov 2026')
   })

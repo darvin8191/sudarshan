@@ -237,6 +237,10 @@ def engine(path: Path) -> Engine:
     @event.listens_for(made, "connect")
     def _no_driver_begin(dbapi_connection, record):
         dbapi_connection.isolation_level = None  # the "begin" listener below opens them instead
+        # What is deleted is written over (v0.26.0 review, rv-money 8): a picture or a note the
+        # owner removes does not stay readable in the file's free pages, nor in the copies and
+        # archives made of it from then on. A setting of the connection, so on every one.
+        dbapi_connection.execute("PRAGMA secure_delete = ON")
 
     @event.listens_for(made, "begin")
     def _begin(conn):
@@ -730,6 +734,23 @@ class Tx:
         return True
 
     # ---- what the account held, counted again later (verification N2) ----
+    def replays_due(self, mode: str) -> dict[tuple[str, str, str], int]:
+        """The keys an upgrade left to be paired again once, each with the instant to pair it
+        from (migrations step 12)."""
+        t = self._t("replay_due")
+        found = self.conn.execute(select(t).where(self._mine(t), t.c.mode == mode)).mappings()
+        return {(r["exchange"], r["symbol"], r["product_class"]): int(r["from_ms"]) for r in found}
+
+    def replays_done(self, mode: str, keys: Iterable[tuple[str, str, str]]) -> None:
+        t = self._t("replay_due")
+        for exchange, symbol, pclass in keys:
+            self.conn.execute(
+                delete(t).where(
+                    self._mine(t), t.c.mode == mode, t.c.exchange == exchange,
+                    t.c.symbol == symbol, t.c.product_class == pclass,
+                )  # fmt: skip
+            )
+
     def recounts_of(self, mode: str) -> dict[tuple[str, str, str], list[tuple[int, int]]]:
         """Each key's recounts as (day, quantity held at the start of that day), oldest first."""
         t = self._t("key_recount")

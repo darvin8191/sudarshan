@@ -68,7 +68,7 @@ describe('the chart on a trade', () => {
     expect(button.className).toContain('min-h-12')
     await tap('Save to this trade')
     expect(await screen.findByText(/This chart is on the trade now/)).toBeTruthy()
-    expect(drawnText[0]).toBe('NIFTY 25800 CE · 5m')
+    expect(drawnText[0]).toBe('NIFTY 25,800 CE · 5m')
     expect(drawnText[1]).toMatch(/^NFO · 22 Dec 2026 · as on .+, \d\d:\d\d:\d\d IST$/)
     expect(api.data.mock.calls.map(([op, args]) => [op, args.id, args.kind])).toEqual([
       ['photo_add', 7, 'chart'],

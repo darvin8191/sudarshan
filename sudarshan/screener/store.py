@@ -1356,18 +1356,30 @@ class Tx:
         )
         return {key[len(NEAR) :]: tuple(map(int, days.split(","))) for key, days in found}
 
-    def oi_near_fill(self, names: Mapping[str, str], before: int) -> int:
+    def oi_near_fill(self, names: Mapping[str, str], before: int, since: Mapping[str, int]) -> int:
         """The sessions recorded before this release kept (no ``near:`` row at all) filled from
-        the rows of today's nearest futures (``names``: key to underlying): each has been its
-        underlying's nearest since the last expiry, and those days are recorded under its key. A
-        day a figure is missing from is left as it is. Rows written; none once it has run."""
+        the rows of today's nearest futures (``names``: key to underlying), each from its own
+        first session on (``since``: key to YYYYMMDD): a future is its underlying's nearest only
+        from the last expiry day on, and a row of it from before that day is next month's open
+        interest, recorded because a screen or the index sets followed it too (v0.26.0 review 2).
+        A key ``since`` does not name is not filled. A day a figure is missing from is left as it
+        is. Rows written; none once it has run."""
         t = self._t("oi_daily")
         have = select(t.c.session).where(_near(t))
-        rows = self._all(
-            select(t).where(
-                t.c.session < before, t.c.session.not_in(have), t.c.key.in_(list(names))
+        keys_from: dict[int, list[str]] = {}
+        for key in names:
+            if key in since:
+                keys_from.setdefault(int(since[key]), []).append(key)
+        rows: list[dict[str, Any]] = []
+        for first, keys in sorted(keys_from.items()):
+            rows += self._all(
+                select(t).where(
+                    t.c.session >= first,
+                    t.c.session < before,
+                    t.c.session.not_in(have),
+                    t.c.key.in_(keys),
+                )
             )
-        )
         return self.daily_put("oi_daily", [{**r, "key": NEAR + names[r["key"]]} for r in rows])
 
     def oi_session_before(self, session: int) -> int | None:

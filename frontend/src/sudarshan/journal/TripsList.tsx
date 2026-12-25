@@ -18,6 +18,7 @@ import {
 import { useCallback, useId, useMemo, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { usePriceAccess } from '@/sudarshan/access'
+import { describe } from '@/sudarshan/books/cards/format'
 import { useMarketOpen, useNow } from '@/sudarshan/dashboard/hooks'
 import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
 import {
@@ -27,7 +28,6 @@ import {
   useIstDay,
 } from '@/sudarshan/dashboard/MarketCalendar'
 import { Signed } from '@/sudarshan/portfolio/Signed'
-import { describe } from '@/sudarshan/watchlist/rows'
 import { journalData, problemOf } from './api'
 import { JOURNAL_KEY } from './keys'
 import {
@@ -105,7 +105,7 @@ function ExcursionBar({ trip }: { trip: Trip }) {
 }
 
 /**
- * The contract as the books and the watchlist name it (review H5): "NIFTY 25000 CE" with its side,
+ * The contract as the books name it (review H5): "NIFTY 25,000 CE" with its side,
  * over "NFO · 17 Nov 2026" beside the figure. Nothing is cut: the name wraps under its own width,
  * and the figure moves under the detail line when the two do not fit side by side.
  */

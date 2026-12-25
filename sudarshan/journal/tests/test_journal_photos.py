@@ -6,6 +6,7 @@ but the owner's opens one. Every picture is drawn here."""
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import io
 import sqlite3
@@ -162,6 +163,32 @@ def traded(rig, trade="t1", order="o1", qty=65, side="BUY", at="10:05:00"):
 def add(rig, trip, raw=None, **more):
     return call(rig, "photo_add", id=trip, kind=more.pop("kind", "photo"),
                 image_b64=b64(raw or drawn()), **more)  # fmt: skip
+
+
+def test_a_removed_pictures_bytes_do_not_stay_in_the_file(rig):
+    """Review rv-money 8: the row went and its pages stayed, readable, in journal.db's free
+    pages, and so in every copy and archive made after the picture was removed."""
+    import os
+
+    from sudarshan.journal.store import DB_FILENAME
+
+    trip = traded(rig)
+    kept = add(rig, trip, noisy(300))
+    raw = base64.b64decode(call(rig, "photo_get", id=kept["id"])["file_b64"])
+    part = raw[len(raw) // 2 : len(raw) // 2 + 48]  # a stretch from the middle of the picture
+    where = rig.svc.settings.state_dir / DB_FILENAME
+
+    def on_disk() -> bytes:
+        with contextlib.closing(sqlite3.connect(where)) as conn:
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        return b"".join(
+            path.read_bytes() for path in (where, where.with_name(where.name + "-wal"))
+            if os.path.exists(path)
+        )  # fmt: skip
+
+    assert len(raw) > 8_192 and part in on_disk()  # several pages of it, and it is there
+    call(rig, "photo_remove", id=kept["id"])
+    assert part not in on_disk()
 
 
 def test_a_picture_is_added_listed_served_and_removed(rig):
