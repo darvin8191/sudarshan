@@ -331,7 +331,7 @@ press Place, Modify order or confirm.**
 
 ### What you must do
 - **Publish when the link comes.** The deploy tool installs it outside 08:30 to 16:00 on a
-  trading day, once its build is done (about 30 to 40 minutes). Published this weekend, Mon 28
+  trading day, once its build is done (about an hour). Published this weekend, Mon 28
   Dec is its first trading day.
 - **Nothing on the server.** No switch to turn on.
 - **When you have a quiet moment: Settings > Risk, Live's three limits.** They hold nothing yet;
