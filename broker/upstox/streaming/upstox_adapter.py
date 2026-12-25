@@ -215,6 +215,13 @@ class UpstoxWebSocketAdapter(BaseBrokerWebSocketAdapter, AdapterSocketMixin):  #
         instrument_key = self._create_instrument_key(token_info)
         correlation_id = f"{symbol}_{exchange}_{mode}"
 
+        # SUDARSHAN (M18.2): Depth asked for again at other levels (5 or 30) moves its one key.
+        levels = self._change_depth(correlation_id, exchange, depth_level) if mode == 3 else None
+        if levels is not None:
+            return self._create_success_response(
+                f"Depth of {symbol} on {exchange} is held at {levels} levels", actual_depth=levels
+            )
+
         with self.lock:
             existing = self.subscriptions.get(correlation_id)
             if existing is not None:
@@ -684,6 +691,7 @@ class UpstoxWebSocketAdapter(BaseBrokerWebSocketAdapter, AdapterSocketMixin):  #
         """Handle WebSocket closure"""
         self.logger.info("WebSocket connection closed")
         self.connected = False
+        self._d30_pending = self._d30_pending and self._wants_d30()  # SUDARSHAN (M18.2)
         # disconnect() clears `running` first, so our own close is not a refusal.
         if self.running and self._d30_pending and not self._d30_confirmed:
             self._d30_refused = True

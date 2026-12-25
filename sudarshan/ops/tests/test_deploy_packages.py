@@ -21,7 +21,8 @@ from test_deploy_calendar import DEPLOY_TOOL, Box, _function, _shim, whole_tool
 from test_deploy_notices import install_box
 
 ROOT = Path(__file__).resolve().parents[3]
-PREV = "0123456789abcdef0123456789abcdef01234567"  # what the fake git says HEAD is before an install
+# what the fake git says HEAD is before an install, and an earlier release
+PREV = "0123456789abcdef0123456789abcdef01234567"
 OLDER = "89abcdef0123456789abcdef0123456789abcdef"
 
 # git show REF:requirements-nginx.txt prints web/list-REF; a checkout puts that release's list in the app

@@ -6,7 +6,10 @@ Kept out of server.py so the upstream file carries only short, marked hooks:
   connection open for a while after their last screen closes, so a phone that
   turns its screen off and on again reuses it instead of opening a new one;
 - client outboxes: each client's messages go through its own queue and sender
-  task, so one slow client never holds back another.
+  task, so one slow client never holds back another;
+- depth levels: Upstox streams a symbol at 5 or 30 levels, one of the two for
+  every screen, so the key is held at 30 while any screen asks for 30, and a
+  screen that asked for 5 is sent 5.
 
 WebSocketProxy inherits SudarshanProxyMixin. Everything here runs on the proxy's
 event loop, except _on_user_pools_cleaned, which may be called from any thread
@@ -96,6 +99,23 @@ def merge_ticks(older: dict, newer: dict) -> dict:
     if not (isinstance(old_data, dict) and isinstance(new_data, dict)):
         return newer
     return {**newer, "data": {**old_data, **new_data}}
+
+
+#: Levels a side of the ordinary book; Depth asked for at more is `full_d30` at Upstox.
+ORDINARY_LEVELS = 5
+
+
+def five_levels(data: dict) -> dict:
+    """The payload with an ordinary book: itself, or a copy whose deeper book is cut."""
+    book = data.get("depth")
+    if not isinstance(book, dict):
+        return data
+    cut = {
+        side: levels[:ORDINARY_LEVELS]
+        for side in ("buy", "sell")
+        if isinstance(levels := book.get(side), list) and len(levels) > ORDINARY_LEVELS
+    }
+    return {**data, "depth": {**book, **cut}} if cut else data
 
 
 class LoopClock:
@@ -371,6 +391,75 @@ class SudarshanProxyMixin:
             return False
         outbox.offer(message, stream)
         return True
+
+    # ------------------------------------------------------------------------
+    # Depth levels: one key at Upstox, each screen its own book
+    # ------------------------------------------------------------------------
+
+    def _deep_screens(self) -> dict:
+        """(symbol, exchange) -> {client_id: levels}, of the clients that asked for more than five."""
+        deep = self.__dict__.get("_depth_levels")
+        if deep is None:
+            deep = self._depth_levels = {}
+        return deep
+
+    def _levels_wanted(self, client_id, sub_key, asked):
+        """From subscribe_client: how many levels to hold the key at, this client's wish included.
+
+        What a client asks for last is its wish: 30 when its sheet opens, 5 when it closes.
+        """
+        symbol, exchange, mode = sub_key
+        others = {**self._deep_screens().get((symbol, exchange), {}), client_id: 0}
+        return max([asked, *others.values()]) if mode == 3 and isinstance(asked, int) else asked
+
+    def _note_levels(self, client_id, sub_key, asked) -> None:
+        """The client holds the key in Depth at `asked` levels now; None when it let go of it."""
+        symbol, exchange, mode = sub_key
+        if mode != 3:
+            return
+        deep = self._deep_screens()
+        if isinstance(asked, int) and asked > ORDINARY_LEVELS:
+            deep.setdefault((symbol, exchange), {})[client_id] = asked
+            return
+        screens = deep.get((symbol, exchange))
+        if screens is not None:
+            screens.pop(client_id, None)
+            if not screens:
+                del deep[(symbol, exchange)]
+
+    def _leave_levels(self, client_id, adapter, sub_key) -> None:
+        """From a release while other clients keep the key in Depth: back to what they asked for.
+
+        Best effort: the client is leaving whatever the broker says, and a key left deeper than
+        needed is set right by the next subscribe or reconnect.
+        """
+        symbol, exchange, mode = sub_key
+        if mode != 3 or client_id not in self._deep_screens().get((symbol, exchange), {}):
+            return
+        self._note_levels(client_id, sub_key, None)
+        try:
+            adapter.subscribe(
+                symbol, exchange, mode, self._levels_wanted(client_id, sub_key, ORDINARY_LEVELS)
+            )
+        except Exception:
+            logger.exception(f"Could not put {symbol}.{exchange} back to fewer depth levels")
+
+    def _forget_levels(self, client_id) -> None:
+        """From the last clean-up of a client that has gone."""
+        for symbol, exchange in list(self._deep_screens()):
+            self._note_levels(client_id, (symbol, exchange, 3), None)
+
+    @staticmethod
+    def _levels_told(asked, response):
+        """The levels a subscribe answers: a client that asked for five gets five, whatever the key
+        is held at; one that asked for more is told what the broker granted."""
+        if isinstance(asked, int) and asked <= ORDINARY_LEVELS:
+            return asked
+        return response.get("actual_depth", asked)
+
+    def _own_book(self, client_id, sub_key, data: dict) -> dict:
+        """The payload as this client asked for it: the deeper book only to one that asked."""
+        return data if client_id in self._deep_screens().get(sub_key[:2], {}) else five_levels(data)
 
     # ------------------------------------------------------------------------
     # Broker linger
