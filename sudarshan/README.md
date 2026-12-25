@@ -1756,8 +1756,8 @@ Five minutes in Telegram, in your chat with BotFather, once. Nothing on the serv
 ```
 status - Connection and mode
 positions - Open positions
-orderbook - Today's orders
-tradebook - Today's trades
+orders - Today's orders
+trades - Today's trades
 holdings - Holdings
 funds - Funds
 pnl - Today's P&L
@@ -1774,7 +1774,8 @@ help - What the bot can do
 on purpose, so they are not one tap away. The bot answers only an account that was linked with
 your API key, and `/killswitch`, `/server` and `/trinetra` only in your private chat with it.
 `/server` says what the server check last saw and `/trinetra` TRINETRA's readings; neither
-changes anything. If the menu was set before they existed, send step 5's list again.
+changes anything. `/orderbook` and `/tradebook`, the names before v0.28.0, still work. If the menu
+was set before v0.28.0, send step 5's list again.
 
 ## Records to keep each year (M19.10)
 

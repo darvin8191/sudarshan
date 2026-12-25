@@ -299,8 +299,9 @@ function BotCommands() {
           <div>
             <p className="text-text-3"># Trading Information</p>
             <p>/menu - Interactive menu</p>
-            <p>/orderbook - View orders</p>
-            <p>/tradebook - View trades</p>
+            {/* SUDARSHAN M16.1: the pages' own names; /orderbook and /tradebook still work */}
+            <p>/orders - Your orders today</p>
+            <p>/trades - Your trades today</p>
             <p>/positions - Open positions</p>
             <p>/holdings - View holdings</p>
             <p>/funds - Account funds</p>
