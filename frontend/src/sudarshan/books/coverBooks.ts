@@ -15,16 +15,25 @@
  * It is made only when every row of the instrument says what it bought and
  * sold today and every order of it says how much has filled; otherwise the
  * rows are used as read, and the next positions read catches up.
+ *
+ * An instrument with fills today that the positions do not list at all is
+ * read from its fills only while they are fresh (`rowOverdue.ts`, the
+ * server's rule): past that the row is missing, what was carried from
+ * yesterday is in no book, and the answer is "not checked", never "flat".
  */
 import { figure, momentOf } from '@/sudarshan/books/cards/format'
 import type { Order, Position } from '@/types/trading'
 import { type Cover, type CoverFill, type CoverOrder, cover, heldForRule } from './cover'
 import { type BookOrder, bookStatus, isFinalStatus } from './orderFold'
+import { rowOverdue, type TodaysFill } from './rowOverdue'
 
 export interface InstrumentCover {
   exchange: string
   symbol: string
-  /** Signed quantity held in each product, as worked out; null when the positions were not read. */
+  /**
+   * Signed quantity held in each product, as worked out; null when the positions were not read,
+   * or list no row of an instrument whose fills are too old to stand for one (`rowOverdue`).
+   */
   held: Record<string, number> | null
   answer: Cover
   /** The instrument's working orders, by id, as the book has them. */
@@ -124,7 +133,8 @@ export function heldOf(
 export function coverOfBooks(
   positions: readonly Position[] | null,
   orders: readonly Order[] | null,
-  filledAt: (orderid: string) => number | null = () => null
+  filledAt: (orderid: string) => number | null = () => null,
+  now: number | null = Date.now()
 ): Map<string, InstrumentCover> {
   const out = new Map<string, InstrumentCover>()
   if (orders === null) return out
@@ -144,18 +154,20 @@ export function coverOfBooks(
   for (const [key, name] of names) {
     const rows = rowsOf.get(key) ?? []
     const book = ordersOf.get(key) ?? []
-    const held = positions === null ? null : heldOf(rows, book)
+    let held = positions === null ? null : heldOf(rows, book)
     const cash = CASH.has(name.exchange.toUpperCase())
     const working = new Map<string, BookOrder>()
     const remaining = new Map<string, number>()
     const inputs: CoverOrder[] = []
     let lastFill: CoverFill | null = null
+    const todays: TodaysFill[] = []
     for (const order of book) {
       const at = momentOf(order.timestamp)
       const filled = filledOf(order)
       if (filled !== null && filled > 0) {
         const heard = filledAt(String(order.orderid))
         const when = Math.max(heard ?? 0, at)
+        todays.push({ filled, at: when > 0 ? when : null })
         if (when > 0 && (lastFill === null || when >= lastFill.at)) {
           lastFill = { side: order.action, at: when, quantity: filled }
         }
@@ -179,6 +191,8 @@ export function coverOfBooks(
       })
     }
     if (rows.length === 0 && working.size === 0) continue
+    // No row of it at all, long after a fill: today's orders alone cannot say what is held.
+    if (held !== null && rowOverdue(name.exchange, rows.length > 0, todays, now)) held = null
     // A cash delivery quantity below zero is a sale from holdings, not a short (server review M2).
     const answer = cover(heldForRule(name.exchange, held), inputs, lastFill)
     out.set(key, { ...name, held, answer, working, remaining })

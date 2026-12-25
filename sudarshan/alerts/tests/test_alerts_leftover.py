@@ -106,14 +106,23 @@ def test_a_positions_row_one_fill_late_is_corrected_by_the_fills():
 def test_a_missing_positions_row_is_never_read_as_flat():
     """v0.27.0 review 1: 65 carried, 65 bought and sold today, and Upstox's positions answer
     without the row. The fills alone net to nothing; 65 are still held, so no stop is called
-    left and no "Position closed" is said. A new position not listed yet is still read."""
+    left and no "Position closed" is said, a moment after the fills (when the shared rule,
+    ``fills.row_overdue``, still sizes a contract from them) as much as an hour later or with no
+    clock. A new position not listed yet is still read, for as long as that rule allows."""
     day = [ENTRY, stop(), target()]
+    moment_after, hour_after = (
+        ist(2026, 10, 21, 10, 1, 40).timestamp(),
+        ist(2026, 10, 21, 11, 1, 40).timestamp(),
+    )
     for rows in ([], [position(product="NRML", quantity=0, day_buy=0, day_sell=0)]):
-        judged = judge(KEY, books(rows, day), {}, TODAY)
-        assert not judged.answer["checked"] and lines(judged, TODAY) == []
-        assert held_tail(judged, {"e1": 65, "t1": 65}, {"MIS": -65}, TODAY)[0] is None
-    fresh = judge(KEY, books([], [ENTRY, stop()]), {}, TODAY)
+        for now in (moment_after, hour_after, None):
+            judged = judge(KEY, books(rows, day), {}, TODAY, now)
+            assert not judged.answer["checked"] and lines(judged, TODAY) == []
+            assert held_tail(judged, {"e1": 65, "t1": 65}, {"MIS": -65}, TODAY)[0] is None
+    fresh = judge(KEY, books([], [ENTRY, stop()]), {}, TODAY, moment_after)
     assert fresh.answer["checked"] and fresh.answer["held"] == 65
+    for now in (hour_after, None):
+        assert not judge(KEY, books([], [ENTRY, stop()]), {}, TODAY, now).answer["checked"]
 
 
 def test_closing_orders_for_more_than_is_held():
@@ -1272,3 +1281,25 @@ def test_analyze_mode_is_never_told_on_telegram(settings_for, fast, quick_looks)
             await asyncio.wait_for(task, 10)
 
     asyncio.run(scenario())
+
+
+def test_v0270_a_contract_the_positions_do_not_list_is_read_from_its_fills_only_while_fresh():
+    """65 carried from yesterday and sold today, with no positions row of the contract: today's
+    orders alone say "short 65". Read a moment after the fill (a row not there yet) that is what
+    the fills say; an hour on, or with no clock, what is held is in no book: not checked, so no
+    "Order left working" and no "Position turned short" is said of it."""
+    from datetime import datetime
+
+    from sudarshan.alerts.leftover import IST
+
+    sold = order("x1", "complete", "SELL", "10:00:00", quantity=65)
+    at = datetime(2026, 10, 21, 10, 0, 0, tzinfo=IST).timestamp()
+    fresh = judge(KEY, books([], [sold, stop()]), {}, TODAY, at + 5)
+    assert fresh.by_product == {"MIS": -65} and fresh.answer["checked"] is True
+    for now in (at + 3600, None):
+        late = judge(KEY, books([], [sold, stop()]), {}, TODAY, now)
+        assert late.by_product is None and late.answer["checked"] is False
+        assert [text for _said, _ids, text in lines(late, TODAY)] == []
+    # a listed row is read as before, whatever the time
+    listed = judge(KEY, books([position(0, 0, 65)], [sold]), {}, TODAY, at + 3600)
+    assert listed.by_product == {"MIS": 0}

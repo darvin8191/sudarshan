@@ -344,6 +344,40 @@ def test_a_pair_whose_row_is_missing_is_asked_again_and_cancelled_once_it_is_lis
     assert by_outcome(ask()) == {"cancelled": {"S": ""}}
 
 
+#: Bought and sold again within a minute and a half, with a stop still resting.
+QUICK = Case(
+    "opened and closed within two minutes",
+    (
+        order("E", "BUY", rule.MARKET, 65, 10, 10),
+        order("S", S, STOP, 65, 10),
+        order("T", S, LIMIT, 65, 10, 11),
+    ),
+)
+
+
+def test_a_missing_row_is_read_by_the_rule_every_reader_of_a_position_shares(monkeypatch):
+    """``fills.row_overdue`` (M6.9, v0.27.0): with no row of the contract, its fills say what is
+    held only while Upstox may still be about to list it; past that, or with no clock, nobody
+    can. Neither is read as "closed" here: the stop stays, and it is asked again."""
+    from sudarshan.books import fills
+
+    upstox = world.live(monkeypatch, QUICK)
+    monkeypatch.setattr(upstox, "positions", lambda: [])
+    filled = [row for row in upstox.orders() if row["filled_quantity"]]
+    last = max(leftover_books.moment(row["exchange_timestamp"]) for row in filled)
+
+    def held(now):
+        return leftover_books.live("token", QUICK.exchange, upstox.symbol, now).held
+
+    assert held(last + 30) == {"MIS": 0}
+    assert held(last + fills.SHOWS_WITHIN_S + 1) is None and held(None) is None
+    for later in (30, fills.SHOWS_WITHIN_S + 1):
+        monkeypatch.setattr(leftover_cancel, "_now", lambda later=later: last + later)
+        answer = ask(QUICK)
+        assert (answer["state"], answer["again"], answer["results"]) == (rule.UNCHECKED, True, [])
+    assert upstox.cancelled == []
+
+
 def test_the_sandbox_needs_a_row_of_the_closing_product_too(monkeypatch):
     from database.sandbox_db import SandboxPositions, db_session
 
