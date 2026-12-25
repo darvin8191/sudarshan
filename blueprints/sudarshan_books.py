@@ -46,7 +46,7 @@ from sudarshan.autologin.handoff import (
     NoncesFull,
     open_sealed,
 )
-from sudarshan.books import convert, leftover_cancel, legs, order_flags
+from sudarshan.books import convert, leftover_cancel, legs, order_flags, own_names
 from sudarshan.books.rate_limit import TOO_MANY
 from sudarshan.vault import BOOKS_LEFTOVER_INFO, fernet_for, pepper_from
 from utils import real_threading
@@ -94,6 +94,34 @@ _leftover_key = LazyInit(
 )
 #: One question a contract whose position closed; five a second is far more than a day has.
 _nonces = NonceBook(2 * SEAL_TTL_S * 5, lock=real_threading.RLock())
+
+
+def _owner_session() -> bool:
+    """Whether this request comes with the owner's own logged-in session."""
+    from utils.session import is_session_valid
+
+    owner = find_user_by_username()
+    return owner is not None and session.get("user") == owner.username and is_session_valid()
+
+
+@sudarshan_books_bp.before_app_request
+def _names_kept_for_the_app():
+    """v0.27.0 review 4: an order sent to the API under a name of the app's own screens, without
+    the owner's session, is renamed before any view reads it (``sudarshan/books/own_names.py``).
+    The view reads the same parsed body (Flask keeps one per request), nothing is refused and
+    nothing else of the request is touched; the session is looked at only for such a name."""
+    if request.method != "POST" or not request.path.startswith("/api/v1/"):
+        return None
+    try:
+        body = request.get_json(silent=True)
+        if own_names.keep_for_the_app(body, _owner_session):
+            logger.warning(
+                "An order came from outside the app under a name kept for the app's own screens: "
+                "it goes as asked, and is recorded as an outside sender's"
+            )
+    except Exception:
+        logger.exception("An order's sender name could not be checked")
+    return None
 
 
 def _refused(status: int, message: str):

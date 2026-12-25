@@ -12,8 +12,10 @@ Who placed an order (``sources``) decides whether it may be touched at all:
 - an order OpenAlgo placed is in its own record (``order_logs``, ``analyzer_logs``) with the name
   its sender gave it. The app's own order ticket names the screen it was opened on
   (``OWN_SCREENS``); the server's watch on a position is ``WATCH``; any other name is a strategy,
-  an alert or a script. The strategy module keeps a record of its own, which is asked first, so a
-  strategy named like a screen is still a strategy's;
+  an alert or a script. These names are kept for the app: an order sent to the API under one of
+  them without the owner's own session is recorded under another (``own_names.py``), so an alert
+  named "Options" is an alert's. The strategy module keeps a record of its own, which is asked
+  first, so a strategy named like a screen is still a strategy's;
 - one with no such record and no mark of an API at Upstox (its ``tag``) was placed in Upstox's own
   app, unless Upstox's GTT book names it: then a GTT placed it, and Upstox ends its other leg
   itself. When the GTT book cannot say, it counts as a GTT's;
