@@ -4,6 +4,8 @@
  * (`/api/v1/placeorder`), Exit is the Positions page's (`closePositionSend`: the server sizes it),
  * and a half is the scalping terminal's reducing close (`/scalping/api/close_leg`: in Live never
  * more than is held; the sandbox sends what it is asked, so there the position is read first).
+ * In Semi-Auto the server refuses a Live half in words (an exit that waits for a tap is no exit);
+ * one it queued all the same is said as waiting, never as sent, and holds nothing.
  * Every one goes through the server's own checks (the risk guard, one exit at a time).
  *
  * Before each one, two questions, because this screen can send on a single press:
@@ -56,6 +58,7 @@ import { showToast } from '@/utils/toast'
 import { ANSWER_MS, type Buy, moveBuy, settleBuy } from './buys'
 import { forgetHalf, noteHalf } from './halves'
 import {
+  EXIT_WAITS_FOR_YOU,
   HAS_CHANGED,
   MODE_UNREAD,
   modeChanged,
@@ -385,6 +388,11 @@ async function closeHalf(
     if (answer !== 'no answer' && answer?.status === 'success') {
       const { ids, refused } = placedOf(answer)
       if (refused !== null) return refuse(refused)
+      // Queued for approval, no order named: nothing is at the broker, so nothing is held for it.
+      if (ids.length === 0 && (answer as { mode?: unknown }).mode === 'semi_auto') {
+        showToast.warning(EXIT_WAITS_FOR_YOU, 'positions')
+        return 'refused'
+      }
       // In Analyze mode the sandbox says it itself (hooks/useSocket.ts); in Live this is one toast
       // with the server's own word on the order.
       if (!sandbox) {

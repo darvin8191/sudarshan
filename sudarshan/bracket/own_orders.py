@@ -23,22 +23,14 @@ Nothing here sends or reads anything.
 
 from __future__ import annotations
 
-import time
 from collections.abc import Iterable
 from typing import Any
 
 from sudarshan.books import leftover_books, leftover_cancel
 from sudarshan.books import leftover_rule as rule
-from utils import real_threading
 from utils.logging import get_logger
 
 logger = get_logger(__name__)
-
-#: A cancel the leftover rule claimed this long ago is over, however it went: one Upstox call
-#: takes 120 s at most. After it the server may send its own for an order that still rests.
-LEFTOVER_DONE_S = 150.0
-KEPT_S = 24 * 3600.0
-MAX_KEPT = 2000
 
 
 def his_to_cancel(
@@ -80,40 +72,11 @@ def live_his(
     return {order.id for order in his_to_cancel(books.orders, product, side, held)}
 
 
-class _Ours:
-    """The cancels this module claimed, so that it may try its own again. Dict work only under a
-    real lock: the app's requests come on green threads or on real ones."""
-
-    def __init__(self) -> None:
-        self._lock = real_threading.Lock()
-        self._taken: dict[tuple[str, str], float] = {}
-
-    def add(self, key: tuple[str, str]) -> None:
-        now = time.monotonic()
-        with self._lock:
-            if len(self._taken) >= MAX_KEPT:
-                self._taken = {k: at for k, at in self._taken.items() if now - at < KEPT_S}
-            if len(self._taken) < MAX_KEPT:
-                self._taken[key] = now
-
-    def has(self, key: tuple[str, str]) -> bool:
-        with self._lock:
-            return key in self._taken
-
-
-OURS = _Ours()
-
-
 def may_cancel(book: str, order_id: str) -> bool:
     """Whether the server may send a cancel for this order now. One claim covers it and the
     leftover rule (``leftover_cancel.CLAIMS``), taken and checked in one hold there: while the
     leftover rule's own cancel of the order may still be on its way, a second is never sent
-    beside it. The server may repeat its own cancel (one that was refused, or got no answer)."""
-    key = (book, order_id)
-    if leftover_cancel.CLAIMS.take(book, order_id):
-        OURS.add(key)
-        return True
-    if OURS.has(key):
-        return True
-    age = leftover_cancel.CLAIMS.age(book, order_id)
-    return age is not None and age > LEFTOVER_DONE_S
+    beside it. The server may repeat its own cancel (one that was refused, or got no answer);
+    the leftover rule may send its own once the server's last is over
+    (``leftover_cancel.CANCEL_OVER_S``)."""
+    return leftover_cancel.CLAIMS.take(book, order_id, leftover_cancel.WATCH)

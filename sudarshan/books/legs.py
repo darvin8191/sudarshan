@@ -20,13 +20,19 @@ two to four contracts, each with its side, quantity, product and price rule. Thi
    and offers the app's own Exit for it.
 
 A leg takes the claim on its position while its order is sent (``exit_guard.EXITS.one``), as
-every exit and every order that reduces a position does, and in Live the hold is noted after it
-(v0.27.0): a leg that sells what is held is an exit of it, and an Exit tapped in the same instant
-would be sized from books that do not show the leg yet. So the Exit is refused with the sentence
-while the leg is on its way and until the order book shows the leg's order ended; a leg whose
-position is busy with an exit, or held for an earlier exit's order, is not sent and the set stops.
-Every leg does this, whichever way it trades: the books are not read to tell an add from a
-reduction, and a missing row would say "an add" of a leg that is not one.
+every exit and every order that reduces a position does: an Exit tapped in the same instant is
+refused with the sentence, and a leg whose position is busy with an exit, or held for an earlier
+exit's order, is not sent and the set stops. Every leg does this, whichever way it trades.
+
+In Live the hold is noted after a leg **on the closing side** (v0.27.0): a leg that sells what is
+held is an exit of it, and an Exit tapped right after would be sized from books that do not show
+the leg yet, so it is refused until the order book shows the leg's order ended. A leg that adds
+(a buy with nothing held or a long, a sell with a short) notes none: an exit sized without it
+closes less than is held, never more, and a hold for it kept every exit of the position back, the
+server watch's stop included, with words about "the earlier exit" that were not true. Which it is
+is read from Upstox's books right before the leg takes its claim, never under it
+(``_may_close``): the positions rows corrected by the order book's fills. When they cannot say
+(a read that failed, a row that is missing), the leg is taken for one that closes, and noted.
 
 The pipe is decided once, for the whole set. Live passes ``force_live``, so switching the app to
 Analyze mode in the middle cannot send the later legs to the sandbox. The sandbox names no broker,
@@ -665,6 +671,22 @@ def _held_for_an_exit(
     return guard.hold_verdict(book, position, pipe.statuses(), order=True)
 
 
+def _may_close(leg: Leg, pipe: _Live | _Sandbox) -> bool:
+    """Whether this leg may be on the side that closes what is held of its position in Live, by
+    Upstox's books read now: False only when they say it adds (nothing held, or held the way the
+    leg trades). Books that cannot say read as "it may close"."""
+    try:
+        book = surface_exits.upstox_book(
+            pipe.token, pipe.broker, leg.exchange, leg.symbol, leg.product, leg.side
+        )
+    except Exception:  # a read that broke says nothing of the position
+        logger.exception("The books could not be read to tell whether a leg closes a position")
+        return True
+    if not (book.sized and book.positions_read and book.orders_read) or book.held is None:
+        return True
+    return surface_exits.closable(leg.side, book.held) > 0
+
+
 def _send(run: Run, leg: Leg, pipe: _Live | _Sandbox) -> bool:
     """Send one leg's order, once, under the claim on its position. False when it was refused,
     may have gone unanswered, or was not sent because the position is busy (the leg then still
@@ -672,6 +694,10 @@ def _send(run: Run, leg: Leg, pipe: _Live | _Sandbox) -> bool:
     live = run.book == order_flags.LIVE_BOOK
     guard = exit_guard.EXITS
     position = exit_guard.position_of(leg.exchange, leg.symbol, leg.product)
+    # Read before the claim is taken, so that nothing waits on Upstox under it. A position
+    # opened the other way in the moment between is the one case this misses: its exit is then
+    # sized without this leg, as it was before v0.27.0.
+    closes = live and _may_close(leg, pipe)
     with guard.one(run.book, position, order=True) as busy:
         if busy is None:
             busy = _held_for_an_exit(run.book, position, pipe)
@@ -691,9 +717,10 @@ def _send(run: Run, leg: Leg, pipe: _Live | _Sandbox) -> bool:
             logger.exception("A leg placed together with others could not be sent")
             ok, answer = False, {}
         finally:
-            if live and went:
+            if closes and went:
                 # Before the claim is let go: the next exit or order on this contract waits until
                 # the order book shows this one ended (or, with no order named, as a close does).
+                # A leg that adds notes nothing: no exit of the position has to wait for it.
                 guard.placed(run.book, position, (order_id,) if order_id else (), leg.side)
     said = str(answer.get("message") or "").strip()
     if ok and order_id:

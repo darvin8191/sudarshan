@@ -28,6 +28,13 @@ within seconds, so the fills alone size a contract only while every fill of it t
 and still no row, nobody can say what is held, and the answer is None: nothing is sent for it.
 The time is an argument (``now``); this module reads no clock.
 
+One reader is let past that rule, and only for an order that opens (``closed_out_today``): when
+no row lists the contract and today's fills of it come to nothing in every product, an entry is
+sized from flat. Whether Upstox keeps the row of a contract bought and sold again today (at
+quantity 0) or drops it is not on record in this repository; if it drops it, the rule above would
+refuse every later entry of that contract for the day. Nothing that closes or reduces is ever
+sized this way (``sudarshan/books/README.md`` has the reasons).
+
 This module reads Upstox's raw rows and performs no I/O. It adds no field to anything
 /api/v1/orderbook, /orderstatus or /positionbook return (.claude/rules/sudarshan.md).
 """
@@ -166,6 +173,36 @@ def row_overdue(
         if seconds is None or seconds > SHOWS_WITHIN_S:
             overdue = True
     return overdue
+
+
+def closed_out_today(positions: Iterable[dict], orders: Iterable[dict] | None, token: str) -> bool:
+    """Whether an instrument no positions row lists was traded today and closed out again: the
+    order book was read, every order of it says its side, its product and what it filled,
+    something filled, and in each product the fills bought as much as they sold.
+
+    For an order that opens a position and for nothing else: it then goes as from flat, as a
+    smart order sized from the rows alone always has. What it cannot rule out is a position
+    carried from yesterday whose row Upstox does not show (the reason for ``row_overdue``); an
+    entry sent beside one adds to it or reduces it, where an exit sized that way would open a
+    position nobody asked for. False for anything it cannot tell."""
+    if orders is None or not token:
+        return False
+    for row in positions:
+        if isinstance(row, dict) and str(row.get("instrument_token") or "").strip() == token:
+            return False
+    net: dict[str, int] = {}
+    traded = False
+    for order in each_once(orders):
+        if not isinstance(order, dict) or str(order.get("instrument_token") or "").strip() != token:
+            continue
+        filled = _filled(order)
+        side = str(order.get("transaction_type") or "").strip().upper()
+        product = _product(order)
+        if filled is None or side not in ("BUY", "SELL") or not product:
+            return False
+        traded = traded or filled > 0
+        net[product] = net.get(product, 0) + (filled if side == "BUY" else -filled)
+    return traded and not any(net.values())
 
 
 def each_once(orders: Iterable[Any]) -> list[Any]:

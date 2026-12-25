@@ -14,8 +14,10 @@ the same position from the app, TradingView or Exit all was being placed or stil
 - the hold check (``exit_guard.hold_verdict``) when an earlier exit for the position is held: the
   order book is read then, and only then, so a close with no hold open costs no extra call;
 - the hold noted after (``exit_guard.exit_placed``) with the orders the broker named, unless the
-  answer was a refusal, so the next exit for the position from any surface is held until the
-  order book shows this one ended. An answer that may have reached the broker and named no order
+  answer was a refusal or says the order waits for the owner's approval in the Action Center
+  (``queued``: Semi-Auto mode holds an order that comes by api key, and nothing has reached the
+  broker), so the next exit for the position from any surface is held until the order book shows
+  this one ended. An answer that may have reached the broker and named no order
   (a timeout, say) is noted with the side the close closes on: the surface sizes its next close
   from Upstox's positions, which can show this one's fill a minute late, and nothing corrects
   that, so the order book settles the hold, not the 15 s note (``exit_guard``,
@@ -37,7 +39,9 @@ exits are: from Upstox's positions rows corrected by the order book's fills
 - never sends more than the surface asked for, and never an order the surface did not ask for.
 
 A refusal for one of those reasons is kept for ``SIZING_REFUSAL_KEPT_S``, so a close tried again
-on every tick costs Upstox one read of each book in that time, not one per tick.
+on every tick costs Upstox one read of each book in that time, not one per tick. The server
+watch's refusals are kept apart (``_refusal_key``): its reader also judges the owner's own
+resting orders, so its sentence is not another surface's answer, nor theirs its own.
 
 The surface keeps its own claims (the strategy module's ``claim_leg_exit`` is untouched: a
 refusal here is a refused dispatch, which releases that claim as any other refusal does, and the
@@ -85,6 +89,21 @@ def refused(answer: Answer | None) -> bool:
     return isinstance(status, int) and 400 <= status < 500
 
 
+def queued(answer: Answer | None) -> bool:
+    """Whether an answer says the order waits for the owner's approval in the Action Center
+    (``services.order_router_service.queue_order``, Semi-Auto mode) and named no order: nothing
+    reached the broker, so nothing is held for it. An order approved later is a new order, sent
+    from the Action Center."""
+    if answer is None:
+        return False
+    ok, response, _status = answer
+    if not ok or not isinstance(response, dict) or response.get("mode") != "semi_auto":
+        return False
+    return not response.get("orderid") and not any(
+        isinstance(part, dict) and part.get("orderid") for part in response.get("results") or []
+    )
+
+
 #: Marks an answer of ``exit_once`` that sent nothing because the position is busy or held.
 HELD = "exit_held"
 
@@ -124,7 +143,7 @@ def worded(answer: Answer, tries_again: bool = False) -> Answer:
     exit itself afterwards (``tries_again``: a strategy run, a scalping close with a stop or
     target set), a refusal of ``exit_once``'s own that sends the trader to the Upstox app says
     how to close there without a second fill (``exit_guard.while_tried``). Only the words change:
-    the memory of a refusal (``REFUSALS``) keeps the shared words, for every surface alike.
+    the memory of a refusal (``REFUSALS``) keeps the shared words for the surfaces that share it.
     """
     ok, response, status = answer
     if not tries_again or ok or not isinstance(response, dict) or response.get(HELD) is not True:
@@ -150,6 +169,10 @@ class Book:
     held: int | None = None  # signed, in the close's product; None: it cannot be worked out
     elsewhere: dict[str, int] = field(default_factory=dict)  # other products (the app's words)
     working: tuple = ()  # the MARKET orders working on the side the close closes on
+    # The reader asked the hold of an earlier exit itself, before something it does that cannot be
+    # taken back (the server watch cancels the owner's own order), and it refused: its sentence.
+    # ``exit_once`` answers with it, so the reader and the send never judge one hold two ways.
+    earlier: str = ""
 
 
 #: ``(exchange, symbol, product, side) -> Book``: what ``exit_once`` sizes a close on.
@@ -157,9 +180,10 @@ BookReader = Callable[[object, object, object, object], Book]
 
 
 class _Refusals:
-    """The sizing refusals of the last ``SIZING_REFUSAL_KEPT_S``, by position and side. Kept under
-    a real lock held for dict work only: a strategy exit and a scalping close can come from a
-    green thread and a real one."""
+    """The sizing refusals of the last ``SIZING_REFUSAL_KEPT_S``, by position, side and reader
+    (``_refusal_key``): a refusal is repeated only to a surface that reads the books the same
+    way. Kept under a real lock held for dict work only: a strategy exit and a scalping close can
+    come from a green thread and a real one."""
 
     def __init__(self) -> None:
         self._lock = real_threading.Lock()
@@ -211,8 +235,21 @@ def kept_refusal(
     if book != "live":
         return None
     position = exit_guard.position_of(exchange, symbol, product)
-    kept = REFUSALS.get((book, position, str(side or "").strip().upper()))
+    kept = REFUSALS.get(_refusal_key(book, position, side))
     return None if kept is None else worded(kept, tries_again)
+
+
+def _refusal_key(
+    book: str, position: tuple[str, str, str], side: object, surface: str | None = None
+) -> tuple:
+    """Where a sizing refusal is kept. The scalping terminal and the strategy module read the
+    books with the same reader (``book_reader``), so one's refusal is true for the other and they
+    share it, each in its own words on the way out (``worded``). A surface whose reader judges
+    more (``surface``: the server watch's counts the owner's own resting orders, and its
+    sentences name them) keeps its own: nobody else is answered from it, nor it from theirs."""
+    if surface is None:
+        return (book, position, str(side or "").strip().upper())
+    return (book, position, str(side or "").strip().upper(), surface)
 
 
 def closable(side: object, held_now: int) -> int:
@@ -410,6 +447,7 @@ def exit_once(
     read_book: BookReader | None = None,
     resize: Callable[[int], None] | None = None,
     tries_again: bool = False,
+    surface: str | None = None,
 ) -> Answer:
     """Send one exit of a position that its surface sized itself, one at a time per position.
 
@@ -434,6 +472,9 @@ def exit_once(
         tries_again: True for a surface that tries a refused exit again by itself (the strategy
             module keeps the leg managed): its refusals are said in its own words (``worded``).
             What is sent, read, claimed and kept is the same either way.
+        surface: The name of a surface whose ``read_book`` judges more than the plain reader
+            (the server watch's counts the owner's own resting orders): its sizing refusals are
+            kept under that name (``_refusal_key``), apart from every other surface's.
 
     Returns:
         ``send``'s own answer (with ``sent_quantity`` when it was made smaller); or
@@ -456,7 +497,7 @@ def exit_once(
                     logger.warning(f"Exit for {position[1]} not sent: an earlier exit is not ended")
                     return worded(_held_answer(said, why=EARLIER), tries_again)
         else:
-            key = (book, position, str(side or "").strip().upper())
+            key = _refusal_key(book, position, side, surface)
             kept = REFUSALS.get(key)
             if kept is not None:
                 return worded(kept, tries_again)
@@ -465,11 +506,12 @@ def exit_once(
             except Exception:
                 logger.exception("Upstox's books could not be read to size a close")
                 read = Book(positions_read=False, orders_read=False)
-            if position in exit_guard.EXITS.placed_lately(book):
+            said = read.earlier or None
+            if said is None and position in exit_guard.EXITS.placed_lately(book):
                 said = exit_guard.EXITS.hold_verdict(book, position, read.statuses)
-                if said:
-                    logger.warning(f"Exit for {position[1]} not sent: an earlier exit is not ended")
-                    return worded(_held_answer(said, why=EARLIER), tries_again)
+            if said:
+                logger.warning(f"Exit for {position[1]} not sent: an earlier exit is not ended")
+                return worded(_held_answer(said, why=EARLIER), tries_again)
             if read.sized:
                 send_quantity, refusal = sized(position, side, quantity, read)
                 if refusal is None and send_quantity != int(quantity) and resize is None:
@@ -490,7 +532,9 @@ def exit_once(
         try:
             answer = send()
         finally:
-            if answer is None or not refused(answer):
+            # A queued answer is the Action Center's, not the broker's: nothing went, and a hold
+            # noted for it would refuse every exit of the position, the server's stop included.
+            if answer is None or not (refused(answer) or queued(answer)):
                 exit_guard.EXITS.placed(book, position, order_ids(answer), str(side or ""))
         if send_quantity is not None and isinstance(answer[1], dict):
             answer = (answer[0], {**answer[1], "sent_quantity": send_quantity}, answer[2])

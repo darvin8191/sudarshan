@@ -90,6 +90,12 @@ def from_request(view: Callable[..., Any]) -> Callable[..., Any]:
     return held
 
 
+def named() -> bool:
+    """Whether this request named the mode it was decided in: only the app's own screens do
+    (``from_request``), so it also tells an order of theirs from the scalping terminal's."""
+    return _expected.get() is not None
+
+
 def refusal(analyze: object) -> Answer | None:
     """Why the order of this request may not take the pipe ``analyze`` names, or None when it may.
 
