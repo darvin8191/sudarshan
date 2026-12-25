@@ -1628,23 +1628,25 @@ release_names() {   # $1 = a list in the release: its names, read from the tag, 
 packages_out() {   # never an error of the install: what cannot be read or taken out is logged and stays
     (
         set +eEu; trap - ERR
-        local py="${APP_DIR}/.venv/bin/python" asked name shown version
+        local names asked name shown version
+        names="$(release_names "${PKG_LIST}")"
+        [[ -n "${names}" ]] || exit 0   # a release that names nothing: nothing read, nothing said
         asked="$(release_names requirements-nginx.txt)"
         if [[ -z "${asked}" ]]; then log "WARNING: packages: the list ${tag} asks for could not be read: none is taken out"; exit 0; fi
         asked+=$'\n'"$(release_names sudarshan/requirements.txt)"
         while IFS= read -r name; do
             if grep -qxF -- "${name}" <<< "${asked}"; then log "packages: ${name} stays: ${tag} asks for it"; continue; fi
-            shown="$(as_svc "${UV_PIP[@]}" show --python "${py}" "${name}" < /dev/null 2>/dev/null)" || continue   # not installed
+            shown="$(as_svc "${UV_PIP[@]}" show --python "${APP_DIR}/.venv/bin/python" "${name}" < /dev/null 2>/dev/null)" || continue   # not installed
             version="$(sed -nE 's/^Version:[[:space:]]*([0-9A-Za-z.+!_-]+)$/\1/p' <<< "${shown}")"
             if [[ -z "${version}" ]] || ! echo "${name}==${version}" >> "${bdir}/packages-out.txt"; then
                 log "WARNING: packages: ${name} stays: its version could not be noted for a rollback"; continue
             fi
-            if as_svc "${UV_PIP[@]}" uninstall --quiet --python "${py}" "${name}" < /dev/null; then
+            if as_svc "${UV_PIP[@]}" uninstall --quiet --python "${APP_DIR}/.venv/bin/python" "${name}" < /dev/null; then
                 log "packages: took out ${name} ${version} (${PKG_LIST} says why)"
             else
                 log "WARNING: packages: ${name} ${version} could not be taken out"
             fi
-        done < <(release_names "${PKG_LIST}")
+        done <<< "${names}"
     ) || true
 }
 packages_back() {   # from a rollback: what packages_out took out of this install, in the versions it had

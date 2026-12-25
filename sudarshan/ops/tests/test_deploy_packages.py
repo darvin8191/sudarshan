@@ -34,7 +34,8 @@ PREV = (
 # checkout puts that release's requirement list in the app.
 FAKE_GIT = r"""
 case " $* " in
-    *" show "*) at="${!#}"; ref="${at%%:*}"; cat "${FAKE_WEB}/tree/${ref##*/}/$(basename "${at#*:}")" ;;
+    *" show "*) at="${!#}"; ref="${at%%:*}"; echo "${at#*:}" >> "${FAKE_WEB}/read"
+        cat "${FAKE_WEB}/tree/${ref##*/}/$(basename "${at#*:}")" ;;
     *" checkout "*) ref="${!#}"; cp "${FAKE_WEB}/tree/${ref##*/}/requirements-nginx.txt" "$2/" ;;
     *" rev-parse "*) echo 0123456789abcdef0123456789abcdef01234567 ;;
 esac
@@ -133,10 +134,9 @@ def test_a_release_after_the_one_that_dropped_it_takes_it_out_and_a_rollback_put
     [
         (LIST, "Or_JSON  # x\n", "packages: or-json stays: v1.0.1 asks for it"),
         ("# nothing could be read\n", OUT, "WARNING: packages: the list v1.0.1 asks for"),
-        (DROPPED, None, ""),
         (DROPPED, "# nothing to take out\nnumba  # not installed\n", ""),
     ],
-    ids=["the release asks for it", "its list cannot be read", "no list", "not installed"],
+    ids=["the release asks for it", "its list cannot be read", "not installed"],
 )
 def test_nothing_else_is_ever_taken_out(tmp_path, new, out, says):
     new = new.replace("orjson==", "or.json==") if "stays" in says else new
@@ -145,6 +145,17 @@ def test_nothing_else_is_ever_taken_out(tmp_path, new, out, says):
     assert done.returncode == 0, done.stdout + done.stderr
     assert set(THERE) <= set(_env(box)) and "or-json" in _env(box)
     assert says in done.stdout and "took out" not in done.stdout
+
+
+@whole_tool
+@pytest.mark.parametrize("out", [None, "# nothing to take out\n"], ids=["no list", "no name"])
+def test_a_release_that_names_nothing_says_nothing_and_reads_nothing_more(tmp_path, out):
+    box = _box(tmp_path, prev=LIST, new=DROPPED, env=THERE, out=out)
+    done = box.run()
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "packages:" not in done.stdout and _env(box).keys() == THERE.keys()
+    read = (box.web / "read").read_text().splitlines()
+    assert read == ["sudarshan/ops/deploy/packages-out.conf"]
 
 
 @whole_tool
