@@ -158,36 +158,92 @@ def _once(trades: list[dict]) -> list[dict]:
     return out
 
 
+def _filled_whole(trade: dict) -> dict:
+    """One trade as an order row that has filled: the shape ``sudarshan.books.fills`` reads."""
+    return {
+        "order_id": trade.get("order_id"),
+        "instrument_token": trade.get("instrument_token"),
+        "product": trade.get("product"),
+        "transaction_type": trade.get("transaction_type"),
+        "status": "complete",
+        "filled_quantity": trade.get("quantity"),
+        "exchange_timestamp": trade.get("exchange_timestamp"),
+    }
+
+
 def as_orders(trades: Iterable[dict]) -> list[dict]:
-    """Trades as order rows that have filled, the shape ``sudarshan.books.fills`` reads. A trade
-    with no quantity is an order whose fill cannot be told, never one of 0."""
-    return [
-        {
-            "order_id": trade.get("order_id"),
-            "instrument_token": trade.get("instrument_token"),
-            "product": trade.get("product"),
-            "transaction_type": trade.get("transaction_type"),
-            "status": "complete",
-            "filled_quantity": trade.get("quantity"),
-            "exchange_timestamp": trade.get("exchange_timestamp"),
-        }
-        for trade in trades
-        if isinstance(trade, dict)
-    ]
+    """The day's trades as the order list would show them: one row an order, filled by the sum
+    of its trades. An order fills in several trades (a sale of 100 as 60 and 40), and
+    ``fills.each_once`` keeps one row an order id, the one with the larger fill: a row a trade
+    read that sale as 60 sold and 40 still held (review of v0.26.0, finding 1).
+
+    A fill is untold (None: never 0, never the part that can be read) when one of the order's
+    trades has no quantity that can be read, or no trade id while the order has another trade
+    (``_once`` cannot tell that one from the same execution listed twice). Trades under one
+    order id that name two instruments, products or sides are not one order: each is kept as a
+    row of its own with its fill untold. A trade with no order id is an order of its own. A row
+    made of several trades carries no time: ``_surely_left`` takes each trade's own
+    (``_each_trade``)."""
+    rows: dict[object, dict] = {}
+    of_order: dict[str, list[object]] = {}
+    for at, trade in enumerate(trades):
+        if not isinstance(trade, dict):
+            continue
+        row, order_id = _filled_whole(trade), _text(trade, "order_id")
+        what = (
+            _text(trade, "instrument_token"),
+            _word(row["product"]),
+            _word(row["transaction_type"]),
+        )
+        key: object = (order_id, *what) if order_id else at
+        before = rows.get(key)
+        if before is None:
+            rows[key] = {**row, "_named": bool(_text(trade, "trade_id"))}
+            of_order.setdefault(order_id, []).append(key)
+            continue
+        total = _sum(before["filled_quantity"], row["filled_quantity"])
+        if not (before["_named"] and _text(trade, "trade_id")):
+            total = None
+        before.update(filled_quantity=total, exchange_timestamp=None)
+    for order_id, keys in of_order.items():
+        if order_id and len(keys) > 1:
+            for key in keys:
+                rows[key].update(order_id=None, filled_quantity=None)
+    return [{k: v for k, v in row.items() if k != "_named"} for row in rows.values()]
+
+
+def _sum(one: object, more: object) -> int | None:
+    """Two quantities added; None when either cannot be read (None stays None)."""
+    one, more = fills._whole(one), fills._whole(more)
+    return None if one is None or more is None else one + more
+
+
+def _each_trade(trades: Iterable[dict]) -> list[dict]:
+    """Each trade as a row of its own, with its own time: for what was closed lately, never for
+    a position (``as_orders``)."""
+    return [_filled_whole(trade) for trade in trades if isinstance(trade, dict)]
 
 
 def with_trades(orders: Iterable[dict], trades: Iterable[dict], token: str) -> list[dict]:
     """``orders`` with each fill of ``token`` at least what the trade list shows for that order.
 
-    An order Upstox gives no filled quantity takes its trades' total. With no trade it has filled
+    An order Upstox gives no filled quantity takes its trades' total (untold when one of several
+    trades has no trade id, as in ``as_orders``). With no trade it has filled
     nothing, unless it is complete: a complete order has filled, so the trade list is behind and
     its fill stays untold. Trades are matched by order id alone; one on an order the order list
     does not carry is left out, never added beside it."""
     traded: dict[str, int | None] = {}
+    unnamed: set[str] = set()  # orders with a trade that has no trade id
     for trade in trades:
         order_id = _text(trade, "order_id")
-        quantity, before = fills._whole(trade.get("quantity")), traded.get(order_id, 0)
-        traded[order_id] = None if quantity is None or before is None else before + quantity
+        if order_id not in traded:
+            traded[order_id] = fills._whole(trade.get("quantity"))
+        elif order_id in unnamed or not _text(trade, "trade_id"):
+            traded[order_id] = None  # it may be one execution listed twice (``_once``)
+        elif traded[order_id] is not None:
+            traded[order_id] = _sum(traded[order_id], trade.get("quantity"))
+        if not _text(trade, "trade_id"):
+            unnamed.add(order_id)
     out = []
     for order in orders:
         if not isinstance(order, dict) or _text(order, "instrument_token") != token:
@@ -239,7 +295,7 @@ def _surely_left(
     if trades is not None:
         timed = [
             each
-            for each in as_orders(trades)
+            for each in _each_trade(trades)
             if _word(each["product"]) == product
             and rules.may_close(rules.side_of(each["transaction_type"]), shown)
         ]

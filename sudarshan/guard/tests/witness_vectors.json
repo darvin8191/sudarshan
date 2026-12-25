@@ -238,6 +238,39 @@
    "sent": 65
   },
   {
+   "id": "A16",
+   "name": "the order list is unread and the trade list shows one order that sold it in two trades (60 and 40): flat, refused",
+   "rows": [
+    {"exchange": "NFO", "instrument_token": "NSE_FO|49213", "tradingsymbol": "NIFTY27OCT2625900CE", "product": "I", "quantity": 100, "overnight_quantity": 0, "day_buy_quantity": 100, "day_sell_quantity": 0, "last_price": 101.0}],
+   "orders": null,
+   "trades": [
+    {"exchange": "NFO", "instrument_token": "NSE_FO|49213", "trading_symbol": "NIFTY27OCT2625900CE", "product": "I", "order_type": "MARKET", "transaction_type": "BUY", "quantity": 100, "order_id": "261027000000001", "trade_id": "T11", "average_price": 100.0, "exchange_timestamp": "2026-10-27 09:20:00", "order_timestamp": "2026-10-27 09:20:00"},
+    {"exchange": "NFO", "instrument_token": "NSE_FO|49213", "trading_symbol": "NIFTY27OCT2625900CE", "product": "I", "order_type": "MARKET", "transaction_type": "SELL", "quantity": 60, "order_id": "261027000000002", "trade_id": "T21", "average_price": 100.0, "exchange_timestamp": "2026-10-27 10:41:30", "order_timestamp": "2026-10-27 10:41:30"},
+    {"exchange": "NFO", "instrument_token": "NSE_FO|49213", "trading_symbol": "NIFTY27OCT2625900CE", "product": "I", "order_type": "MARKET", "transaction_type": "SELL", "quantity": 40, "order_id": "261027000000002", "trade_id": "T22", "average_price": 100.0, "exchange_timestamp": "2026-10-27 10:41:30", "order_timestamp": "2026-10-27 10:41:30"}],
+   "asks_trades": true,
+   "order": {"symbol": "NIFTY27OCT2625900CE", "exchange": "NFO", "action": "SELL", "quantity": 40, "product": "MIS"},
+   "position": 0,
+   "doubt": "",
+   "sent": 0
+  },
+  {
+   "id": "A17",
+   "name": "converted today and sold 20 minutes ago in two trades of one order, the order list unread and the row behind: nothing surely remains, refused",
+   "rows": [
+    {"exchange": "NFO", "instrument_token": "NSE_FO|49213", "tradingsymbol": "NIFTY27OCT2625900CE", "product": "I", "quantity": 0, "overnight_quantity": 0, "day_buy_quantity": 0, "day_sell_quantity": 0, "last_price": 101.0},
+    {"exchange": "NFO", "instrument_token": "NSE_FO|49213", "tradingsymbol": "NIFTY27OCT2625900CE", "product": "D", "quantity": 65, "overnight_quantity": 0, "day_buy_quantity": 65, "day_sell_quantity": 0, "last_price": 101.0}],
+   "orders": null,
+   "trades": [
+    {"exchange": "NFO", "instrument_token": "NSE_FO|49213", "trading_symbol": "NIFTY27OCT2625900CE", "product": "I", "order_type": "MARKET", "transaction_type": "BUY", "quantity": 65, "order_id": "261027000000001", "trade_id": "T11", "average_price": 100.0, "exchange_timestamp": "2026-10-27 09:20:00", "order_timestamp": "2026-10-27 09:20:00"},
+    {"exchange": "NFO", "instrument_token": "NSE_FO|49213", "trading_symbol": "NIFTY27OCT2625900CE", "product": "D", "order_type": "MARKET", "transaction_type": "SELL", "quantity": 40, "order_id": "261027000000002", "trade_id": "T21", "average_price": 100.0, "exchange_timestamp": "2026-10-27 10:22:00", "order_timestamp": "2026-10-27 10:22:00"},
+    {"exchange": "NFO", "instrument_token": "NSE_FO|49213", "trading_symbol": "NIFTY27OCT2625900CE", "product": "D", "order_type": "MARKET", "transaction_type": "SELL", "quantity": 25, "order_id": "261027000000002", "trade_id": "T22", "average_price": 100.0, "exchange_timestamp": "2026-10-27 10:22:00", "order_timestamp": "2026-10-27 10:22:00"}],
+   "asks_trades": true,
+   "order": {"symbol": "NIFTY27OCT2625900CE", "exchange": "NFO", "action": "SELL", "quantity": 65, "product": "NRML"},
+   "position": 0,
+   "doubt": "not_sized",
+   "sent": 0
+  },
+  {
    "id": "B1",
    "name": "not listed yet, the order list shows the buy: an exit goes",
    "rows": [],
@@ -440,6 +473,21 @@
    "position": 65,
    "doubt": "",
    "sent": 65
+  },
+  {
+   "id": "B16",
+   "name": "not listed, the order list is unread and the trade list shows one buy of 75 in three trades of 25: an exit of all 75 goes",
+   "rows": [],
+   "orders": null,
+   "trades": [
+    {"exchange": "NFO", "instrument_token": "NSE_FO|49213", "trading_symbol": "NIFTY27OCT2625900CE", "product": "I", "order_type": "MARKET", "transaction_type": "BUY", "quantity": 25, "order_id": "261027000000001", "trade_id": "T11", "average_price": 100.0, "exchange_timestamp": "2026-10-27 10:41:30", "order_timestamp": "2026-10-27 10:41:30"},
+    {"exchange": "NFO", "instrument_token": "NSE_FO|49213", "trading_symbol": "NIFTY27OCT2625900CE", "product": "I", "order_type": "MARKET", "transaction_type": "BUY", "quantity": 25, "order_id": "261027000000001", "trade_id": "T12", "average_price": 100.0, "exchange_timestamp": "2026-10-27 10:41:30", "order_timestamp": "2026-10-27 10:41:30"},
+    {"exchange": "NFO", "instrument_token": "NSE_FO|49213", "trading_symbol": "NIFTY27OCT2625900CE", "product": "I", "order_type": "MARKET", "transaction_type": "BUY", "quantity": 25, "order_id": "261027000000001", "trade_id": "T13", "average_price": 100.0, "exchange_timestamp": "2026-10-27 10:41:30", "order_timestamp": "2026-10-27 10:41:30"}],
+   "asks_trades": true,
+   "order": {"symbol": "NIFTY27OCT2625900CE", "exchange": "NFO", "action": "SELL", "quantity": 75, "product": "MIS"},
+   "position": 75,
+   "doubt": "",
+   "sent": 75
   },
   {
    "id": "C1",
