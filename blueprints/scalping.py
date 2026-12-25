@@ -27,7 +27,7 @@ from services.expiry_service import get_expiry_dates
 from services.history_service import get_history
 from services.option_chain_service import get_option_chain
 from services.option_symbol_service import no_underlying_future_message, resolve_underlying_quote
-from sudarshan.books import expected_mode  # SUDARSHAN D22
+from sudarshan.books import approval, expected_mode  # SUDARSHAN D22, v0.28.0
 from utils.latency_monitor import track_latency
 from utils.logging import get_logger
 from utils.session import check_session_validity
@@ -903,8 +903,6 @@ def close_leg():
     # wait for approval (Semi-Auto), before anything is read or queued: an exit that waits for a
     # tap is no exit (sudarshan/books/approval.py). The terminal's own closes are as upstream.
     if expected_mode.named() and _current_mode() == "live":
-        from sudarshan.books import approval
-
         waits = approval.exit_refusal(api_key)
         if waits is not None:
             return jsonify(waits[1]), waits[2]
@@ -918,6 +916,7 @@ def close_leg():
 @scalping_bp.route("/scalping/api/close_all", methods=["POST"])
 @check_session_validity
 @track_latency("CLOSE")
+@expected_mode.from_request  # SUDARSHAN D22
 def close_all():
     """Close only the SCALPING strategy's open positions (F6), each freeze-safe.
 
@@ -956,6 +955,7 @@ def close_all():
     results = []
     closed = 0
     unconfirmed = 0  # SUDARSHAN M6.9: closes that may have reached Upstox, named no order
+    waiting = 0  # SUDARSHAN v0.28.0: closes kept for approval (Semi-Auto), said to the app's page
     for t in tracked:
         netqty = posmap.get((t["symbol"], t["exchange"].upper(), t["product"].upper()), 0)
         if netqty == 0:
@@ -965,6 +965,10 @@ def close_all():
             t["symbol"], t["exchange"], t["product"], exit_action, abs(netqty),
             auth_token, broker, api_key,
         )
+        if expected_mode.named() and approval.waits((ok2, resp2, _c)):  # SUDARSHAN v0.28.0
+            waiting += 1
+            results.append({"symbol": t["symbol"], "status": "waiting", "message": approval.WAITS_SAID})
+            continue
         results.append(
             {
                 "symbol": t["symbol"],
@@ -985,6 +989,8 @@ def close_all():
     # "No scalping position was closed" (409, the refused dispatch) only when every close was
     # refused; any not confirmed answers 502, as Exit all does; some closed and the rest refused
     # answers 200 with the status "error" the terminal shows as a toast.
+    if waiting and waiting == len(results):  # SUDARSHAN v0.28.0: nothing has gone out
+        return jsonify(approval.all_wait(results))
     if closed < len(results):
         not_closed = [r for r in results if r["status"] != "success"]
         said = [f"{r['symbol']}: {r['message'] or 'its exit was not sent.'}" for r in not_closed]

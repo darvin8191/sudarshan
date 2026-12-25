@@ -83,6 +83,34 @@ with fills and no row, of a contract the positions list in another product, may 
 and is named, never sent. The leftover cancel (`leftover_rule.judge`, the legs lane) answers
 unchecked unless the positions list the contract in the closing order's product.
 
+## At once, or after an approval (v0.28.0)
+
+In Semi-Auto OpenAlgo keeps an order for the owner's approval in the Action Center. The door is one
+question (`services/order_router_service.py`): did the request come with an API key alone? An
+alert, a script and the app's own order ticket do; the owner's own Exit, Cancel and Modify come with
+his login. What each route does, read from the code and run
+(`tests/route_world.py`, `test_books_route_matrix.py`; "waits" is kept in the Action Center and sends
+nothing, "refused" is 403 in words):
+
+| Pressed or sent | Route | Live: Auto, Semi-Auto | Analyze: Auto, Semi-Auto |
+|---|---|---|---|
+| Exit (Positions, dashboard, watchlist, charts, Quick order, payoff) | `/close_position` | at once, at once | at once, at once (**waited** until v0.28.0, and the phone said "Exit sent") |
+| Exit all | `/close_all_positions` | at once, at once | at once, at once |
+| Cancel, Cancel all, Modify, a GTT's cancel and change | `/cancel_order`, `/cancel_all_orders`, `/modify_order`, `/cancel_gtt_order`, `/modify_gtt_order` | at once, at once | at once, at once |
+| The scalping terminal's Cancel all | `/scalping/api/cancel_all` | at once, at once (**refused** until v0.28.0; still so for a request that names no mode) | at once, at once |
+| The `/trading` chart's line: x and drag of an order, x of the position | the three routes above (an API key's until v0.28.0: **refused**, **refused**, **waited**) | at once, at once | at once, at once |
+| The order ticket, a basket, a new Protect, the terminal's Buy | `/api/v1/placeorder`, `basketorder`, `placegttorder`, `/scalping/api/order` | at once, waits | at once, waits |
+| The terminal's Close, Close all and its stop | `/scalping/api/close_leg`, `close_all` | at once, waits | at once, waits |
+| Quick order's Exit half | `/scalping/api/close_leg` | at once, refused | at once, waits |
+| An alert or a script: an order, a smart order, a basket, a split, options | `/api/v1/...` | at once, waits | at once, waits |
+| An alert or a script: a cancel, a change, a close | `/api/v1/...` | at once, refused | at once, at once |
+
+An order that waits answers "success" and names no order. Every screen that sends one reads that
+(`approval.waits`, `waitsForApproval` on the phone, one file of cases) and says it waits: never sent,
+placed or set, no hold kept for it, no stop set for a position that is not there, and the ticket
+closes so a second press leaves no second order. The `/trading` chart's x on a position was a
+plain market order of the size drawn there, outside the claim below; it is the app's Exit now.
+
 ## One exit at a time: what the review of v0.27.0 changed
 
 - **An order that waits for approval is not an exit.** In Semi-Auto an order that comes by API

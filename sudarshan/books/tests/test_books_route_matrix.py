@@ -8,7 +8,7 @@ import json
 
 import pytest
 import route_world
-from route_world import CASES, KEY_ROUTES, LOT, ROUTES, STATES, X
+from route_world import CASES, LOT, ROUTES, STATES, X
 
 #: What v0.28.0 changed for a request that names no mode, and nothing else: the app's own Exit
 #: waited in the Action Center in this one state. No outside platform can ask this route: it needs
@@ -140,5 +140,65 @@ def test_a_cancel_all_by_key_is_still_refused_in_semi_auto(world):
         assert (did["status"], did["sent"], did["waiting"]) == (403, [], []), route
 
 
-def test_the_world_s_own_orders_are_what_the_tests_say():
-    assert KEY_ROUTES["/api/v1/placeorder"]["quantity"] == LOT
+
+# -- an order kept for approval is never called sent ------------------------------------------------
+
+QUEUED_ANSWERS = json.loads(
+    (route_world.UNNAMED.parent / "queued_answers.json").read_text(encoding="utf-8")
+)["cases"]
+
+
+@pytest.mark.parametrize("case", QUEUED_ANSWERS, ids=lambda case: case["name"])
+def test_whether_an_answer_waits_for_approval(case):
+    """The phone reads the same cases (frontend/src/sudarshan/books/waits.test.tsx)."""
+    from sudarshan.books import surface_exits
+
+    answer = case["answer"]
+    status = 200 if answer["status"] == "success" else 500
+    assert surface_exits.queued((status == 200, answer, status)) is case["waits"]
+
+
+@pytest.mark.parametrize("pipe", ["live", "analyze"])
+def test_the_terminal_s_close_all_says_that_its_closes_wait(world, pipe):
+    """It answered "Closed 1 scalping position(s)" while the one close waited for a tap."""
+    world.switch(pipe, "semi_auto")
+    did = world.ask("/scalping/api/close_all", expected_mode=pipe)
+    body = json.loads(did["answer"])
+    assert (did["status"], did["sent"]) == (200, []) and len(did["waiting"]) == 1
+    assert body["message"] == (
+        "1 close waits for your approval in the Action Center. Nothing has gone out yet."
+    )
+    assert (body["status"], body["mode"]) == ("success", "semi_auto")
+    assert [each["status"] for each in body["results"]] == ["waiting"]
+
+
+def test_a_close_all_of_which_one_went_and_one_waits_says_each(world, monkeypatch):
+    """The order mode was switched between the two."""
+    from database import scalping_db
+
+    Y = "NIFTY29DEC2625900PE"
+    scalping_db.track_symbol(Y, "NFO", "MIS", mode="live")
+    row = {"exchange": "NFO", "product": "MIS", "quantity": LOT}
+    monkeypatch.setattr(
+        "services.positionbook_service.get_positionbook",
+        lambda **kwargs: (True, {"data": [{**row, "symbol": X}, {**row, "symbol": Y}]}, 200),
+    )
+    from database import symbol as master
+
+    contract = master.SymToken.query.filter_by(symbol=X).first()
+    copied = {c.name: getattr(contract, c.name) for c in master.SymToken.__table__.columns}
+    master.db_session.add(master.SymToken(**{**copied, "id": None, "symbol": Y, "token": "2"}))
+    master.db_session.commit()
+    world.on_send = lambda call: world.switch(mode="semi_auto")
+    did = world.ask("/scalping/api/close_all", expected_mode="live")
+    body = json.loads(did["answer"])
+    assert len(did["sent"]) == 1 and len(did["waiting"]) == 1
+    assert (did["status"], body["status"]) == (200, "error")
+    first, second = (each["symbol"] for each in body["results"])
+    assert body["message"] == (
+        f"Closed 1 of 2 scalping positions. {second}: its close waits for your approval in the "
+        "Action Center; nothing has gone out yet."
+    )
+    assert {first, second} == {X, Y}
+    master.SymToken.query.filter_by(symbol=Y).delete()
+    master.db_session.commit()

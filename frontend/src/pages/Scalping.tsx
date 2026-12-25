@@ -38,9 +38,11 @@ import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
 import { useThemeStore } from '@/stores/themeStore'
 // SUDARSHAN: broker order updates, re-syncs, the status line and tick direction (src/sudarshan/books).
+import { sayWaits } from '@/sudarshan/books/approvalWords' // SUDARSHAN v0.28.0
 import { liveCancelAll, liveCancelAllFailed } from '@/sudarshan/books/liveToast'
 import { useMarketCalendar } from '@/sudarshan/books/market'
 import { TickDirections } from '@/sudarshan/books/prices'
+import { waitsForApproval } from '@/sudarshan/books/sendOutcome' // SUDARSHAN v0.28.0
 import { useBookSync } from '@/sudarshan/books/useBookSync'
 import { AWAY_MS } from '@/sudarshan/books/useReturn'
 import { useSpacedRead } from '@/sudarshan/books/useSpacedRead'
@@ -893,7 +895,11 @@ export default function Scalping() {
           ltp: legLtp != null && legLtp > 0 ? legLtp : undefined,
         })
         setLastLatencyMs(Math.round(performance.now() - t0))
-        if (res.status === 'success') {
+        if (waitsForApproval(res)) {
+          // SUDARSHAN v0.28.0: kept for approval: said so, and no stop is set for a position that
+          // is not there. It said nothing at all, and the stop was set.
+          sayWaits('order')
+        } else if (res.status === 'success') {
           attachPredefinedSL(leg, action, quantity, s.product)
           // Books refresh from this order's SocketIO event (order_event / analyzer_update)
           // via useBookSync — no manual refetch here, to avoid a double refresh.
@@ -920,7 +926,9 @@ export default function Scalping() {
   const doCloseAll = useCallback(async () => {
     try {
       const res = await scalpingApi.closeAll()
-      if (res.status !== 'success' && appMode === 'live') {
+      if (waitsForApproval(res)) {
+        sayWaits('closes') // SUDARSHAN v0.28.0: nothing has gone out
+      } else if (res.status !== 'success' && appMode === 'live') {
         showToast.error(res.message ?? 'Close all failed', 'orders')
       }
     } catch (e) {
@@ -962,7 +970,9 @@ export default function Scalping() {
           quantity: Math.abs(row.netQty),
           product: row.product,
         })
-        if (res.status !== 'success' && appMode === 'live') {
+        if (waitsForApproval(res)) {
+          sayWaits('close') // SUDARSHAN v0.28.0: nothing has gone out
+        } else if (res.status !== 'success' && appMode === 'live') {
           showToast.error(res.message ?? 'Close failed', 'orders')
         }
       } catch (e) {

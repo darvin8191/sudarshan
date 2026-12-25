@@ -16,13 +16,21 @@
 
 import { tradingApi } from '@/api/trading'
 import type { AppMode } from '@/stores/themeStore'
+// SUDARSHAN v0.28.0: an order that waits for approval is never called sent.
+import { sayWaits } from '@/sudarshan/books/approvalWords'
 // SUDARSHAN M6.9: a send that may have gone says so in the app's words, never the transport's.
 // SUDARSHAN v0.26.0: a refused cancel or change says why and what next, in the Orders page's words.
 import { REFUSED_READ_MS, refusedToast } from '@/sudarshan/books/liveToast'
 import { CANCEL_SENT } from '@/sudarshan/books/orderSends'
 // SUDARSHAN v0.25.0: Cancel all's result in the Orders page's words, as long (phone review 2, M2).
 import { cancelAllToast, cancelAllToastOptions } from '@/sudarshan/books/sandboxToast'
-import { answerBody, heldText, type SendKind, thrownOutcome } from '@/sudarshan/books/sendOutcome'
+import {
+  answerBody,
+  heldText,
+  type SendKind,
+  thrownOutcome,
+  waitsForApproval,
+} from '@/sudarshan/books/sendOutcome'
 import { showToast } from '@/utils/toast'
 import type { DockOrder, DockPosition } from './blotter'
 
@@ -109,8 +117,10 @@ export async function closeDockPosition(
   let ok = false
   try {
     const res = await tradingApi.closePosition(p.symbol, p.exchange, p.product)
-    ok = res.status === 'success'
-    if (!ok && ctx.appMode === 'live') {
+    const waits = waitsForApproval(res) // SUDARSHAN v0.28.0
+    if (waits) sayWaits('exit')
+    ok = res.status === 'success' && !waits
+    if (!ok && !waits && ctx.appMode === 'live') {
       showToast.error(res.message || 'Close failed', 'orders')
     }
   } catch (e) {

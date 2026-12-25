@@ -25,12 +25,14 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { type ExecutableStrategyLeg, isLegExecutable, type StrategyLeg } from '@/lib/strategyMath'
 import { cn } from '@/lib/utils'
+import { sayWaits } from '@/sudarshan/books/approvalWords'
 import { contractOf } from '@/sudarshan/books/sandboxToast'
 import {
   answerBody,
   notConfirmed,
   refusalReason,
   thrownOutcome,
+  waitsForApproval,
 } from '@/sudarshan/books/sendOutcome'
 import { showToast } from '@/utils/toast'
 
@@ -265,6 +267,12 @@ export function ExecuteBasketDialog({
       if (resp.status !== 'success') {
         showToast.error(resp.message || 'Basket order failed')
         setSubmitting(false)
+        return
+      }
+      // SUDARSHAN v0.28.0: kept for approval; it read "Basket placed: 0/0 orders".
+      if (waitsForApproval(resp)) {
+        sayWaits('orders')
+        onOpenChange(false)
         return
       }
       const resultList = resp.results ?? []

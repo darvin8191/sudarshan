@@ -60,7 +60,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from sudarshan.books import exit_guard
+from sudarshan.books import approval, exit_guard
 from sudarshan.books.single_exit import EXIT_NOT_CONFIRMED, placed_order_ids
 from utils import real_threading
 from utils.logging import get_logger
@@ -91,17 +91,9 @@ def refused(answer: Answer | None) -> bool:
 
 def queued(answer: Answer | None) -> bool:
     """Whether an answer says the order waits for the owner's approval in the Action Center
-    (``services.order_router_service.queue_order``, Semi-Auto mode) and named no order: nothing
-    reached the broker, so nothing is held for it. An order approved later is a new order, sent
-    from the Action Center."""
-    if answer is None:
-        return False
-    ok, response, _status = answer
-    if not ok or not isinstance(response, dict) or response.get("mode") != "semi_auto":
-        return False
-    return not response.get("orderid") and not any(
-        isinstance(part, dict) and part.get("orderid") for part in response.get("results") or []
-    )
+    (``approval.waits``): nothing reached the broker, so nothing is held for it. An order approved
+    later is a new order, sent from the Action Center."""
+    return approval.waits(answer)
 
 
 #: Marks an answer of ``exit_once`` that sent nothing because the position is busy or held.

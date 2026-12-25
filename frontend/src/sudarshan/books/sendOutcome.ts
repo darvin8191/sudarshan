@@ -153,6 +153,19 @@ export function sentOrderIds(body: unknown): string[] {
 }
 
 /**
+ * v0.28.0: whether an answer says the order waits for the owner's approval in the Action Center
+ * (Semi-Auto) and named no order: nothing has left this machine, so it was not sent, and nothing is
+ * held for it. The server reads an answer the same way (`sudarshan/books/surface_exits.py`,
+ * `queued`); both are held to `sudarshan/books/tests/vectors/queued_answers.json`.
+ */
+export function waitsForApproval(body: unknown): boolean {
+  if (!appAnswered(body) || body.status !== 'success') return false
+  if ((body as { mode?: unknown }).mode !== 'semi_auto' || sentOrderId(body)) return false
+  const parts = (body as { results?: unknown }).results
+  return !(Array.isArray(parts) && parts.some((part) => sentOrderId(part) !== null))
+}
+
+/**
  * What an Exit all's answer says became of each position (its `positions`),
  * by the row's id (`exchange:symbol:product`, as the cards key a position):
  * sent with its orders, not confirmed (it may have gone), or nothing sent, with

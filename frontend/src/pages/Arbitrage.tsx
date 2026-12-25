@@ -29,6 +29,8 @@ import { TABLET_UP_QUERY } from '@/lib/breakpoints'
 import { MarketDataManager, type SymbolData } from '@/lib/MarketDataManager'
 import { serverSentence } from '@/lib/serverSentence'
 import { useAuthStore } from '@/stores/authStore'
+import { sayWaits } from '@/sudarshan/books/approvalWords' // SUDARSHAN v0.28.0
+import { waitsForApproval } from '@/sudarshan/books/sendOutcome' // SUDARSHAN v0.28.0
 import { showToast } from '@/utils/toast'
 
 // Recompute the ranked table on a fixed cadence rather than on every tick so a
@@ -396,7 +398,11 @@ export default function Arbitrage() {
     setSubmitting(true)
     try {
       const res = await tradingApi.placeBasketOrder(apiKey, 'calendar_arbitrage', orders)
-      if (res.status === 'success') {
+      if (waitsForApproval(res)) {
+        // SUDARSHAN v0.28.0: kept for approval; it read "Spread order placed: 0/2 legs".
+        sayWaits('orders')
+        setTradeRow(null)
+      } else if (res.status === 'success') {
         const ok = (res.results || []).filter((r) => r.status === 'success').length
         const modeNote = res.mode === 'analyze' ? ' (analyzer)' : ''
         showToast.success(`Spread order placed: ${ok}/${orders.length} legs${modeNote}`, 'orders')

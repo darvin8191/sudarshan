@@ -243,8 +243,12 @@ export interface DrawStats {
   shortcuts: Record<string, string>
 }
 
+// SUDARSHAN v0.28.0: the × on the position's line is the app's own Exit, as the dock's Close is.
+import { closeDockPosition } from '@/components/trading/dock/orderActions'
 import type { AgentChartCommand } from '@/lib/agent/stream'
 import type { AppMode, ThemeMode } from '@/stores/themeStore'
+import { OrderWaits } from '@/sudarshan/books/approvalWords' // SUDARSHAN v0.28.0
+import { chartFetch } from '@/sudarshan/books/chartFetch' // SUDARSHAN v0.28.0
 import { CHART_BRANDING } from '@/sudarshan/brand'
 import {
   type AlertChart,
@@ -1927,6 +1931,11 @@ export class TradingTerminal {
   private toast(msg: string, kind: ToastKind = '') {
     this.cb.onToast(msg, kind)
   }
+  /** SUDARSHAN v0.28.0: an order that did not go: its reason, or that it waits (not a failure). */
+  private toastNotSent(e: unknown) {
+    if (e instanceof OrderWaits) this.toast(e.message)
+    else this.toast(this.cleanError(e), 'err')
+  }
 
   private tradeMode(): AppMode {
     return this.getTheme().appMode
@@ -2533,7 +2542,7 @@ export class TradingTerminal {
       this.toast(`placed ${summary} (id ${r.orderId})`, 'ok')
       this.pollBook()
     } catch (e) {
-      this.toast(this.cleanError(e), 'err')
+      this.toastNotSent(e) // SUDARSHAN v0.28.0
     }
   }
 
@@ -2565,6 +2574,7 @@ export class TradingTerminal {
       this.pollBook()
       return { orderId: r.orderId }
     } catch (e) {
+      if (e instanceof OrderWaits) throw e // SUDARSHAN v0.28.0: the ticket says that it waits
       throw new Error(this.cleanError(e))
     }
   }
@@ -2572,25 +2582,28 @@ export class TradingTerminal {
   async exitPosition() {
     if (this.refuseWhileReplaying()) return
     if (!this.trade || !this.position || !this.sym) return
-    const qty = Math.abs(this.position.net)
-    const side: OrderSide = this.position.net > 0 ? 'SELL' : 'BUY'
-    try {
-      // Square off with a plain market placeorder (opposite side, position qty) —
-      // never placesmartorder.
-      await this.trade.place({
-        symbol: this.sym.symbol,
-        exchange: this.sym.exchange,
-        side,
-        type: 'MARKET',
-        qty,
-        product: (this.position.product || this.product) as 'CNC' | 'NRML' | 'MIS',
-        mode: this.tradeMode(),
-      })
-      this.toast('position closed', 'ok')
-      this.pollBook()
-    } catch (e) {
-      this.toast(this.cleanError(e), 'err')
-    }
+    const { symbol, exchange } = this.sym
+    const { net, avg, product } = this.position
+    // SUDARSHAN v0.28.0: the app's own Exit, as the right-click menu's Close and the dock send it:
+    // sized by the server from what is held, one exit at a time with every other surface, and at
+    // once in Semi-Auto. It was a plain market order of the size drawn on this chart, which could go
+    // beside another exit, and in Semi-Auto waited for approval. The app's own toast says it.
+    await closeDockPosition(
+      {
+        symbol,
+        exchange,
+        product: product || this.product,
+        quantity: net,
+        average_price: avg,
+        ltp: 0,
+        pnl: 0,
+      },
+      {
+        appMode: this.tradeMode(),
+        refuse: () => false, // asked above
+        refresh: () => void this.pollBook(),
+      }
+    )
   }
 
   /* ── chart build + interaction wiring ─────────────────────────────────── */
@@ -8470,7 +8483,13 @@ export class TradingTerminal {
       },
     })
     this.cachedBars = withBarCache(this.rest, { ttlMs: 10 * 60_000 })
-    this.trade = new OpenAlgoTradeFeed({ baseUrl: '', apiKey: this.apiKey, strategy: STRATEGY })
+    this.trade = new OpenAlgoTradeFeed({
+      baseUrl: '',
+      apiKey: this.apiKey,
+      strategy: STRATEGY,
+      // SUDARSHAN v0.28.0: the owner's own buttons, naming the chart's mode (books/chartFetch.ts).
+      fetchImpl: chartFetch(() => this.tradeMode()),
+    })
 
     // broker-supported intervals → the timeframe dropdown
     let groups: IntervalGroup[]
