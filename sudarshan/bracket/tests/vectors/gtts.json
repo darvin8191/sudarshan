@@ -127,7 +127,13 @@
    ]
   },
   "waiting": [],
-  "gone": []
+  "gone": [],
+  "done": [
+   [
+    "261227000005",
+    65
+   ]
+  ]
  },
  {
   "what": "cancelled",
@@ -228,6 +234,90 @@
      "status": "SCHEDULED",
      "trigger_price": 100.0,
      "order_id": null
+    },
+    {
+     "strategy": "STOPLOSS",
+     "status": "INACTIVE",
+     "trigger_price": 88.0,
+     "order_id": null
+    },
+    {
+     "strategy": "TARGET",
+     "status": "INACTIVE",
+     "trigger_price": 140.0,
+     "order_id": null
+    }
+   ]
+  },
+  "waiting": [],
+  "gone": []
+ },
+ {
+  "what": "a stop and a target behind a buy that works at the exchange (open)",
+  "row": {
+   "transaction_type": "BUY",
+   "rules": [
+    {
+     "strategy": "ENTRY",
+     "status": "OPEN",
+     "trigger_price": 100.0,
+     "order_id": "261227000005"
+    },
+    {
+     "strategy": "STOPLOSS",
+     "status": "INACTIVE",
+     "trigger_price": 88.0,
+     "order_id": null
+    },
+    {
+     "strategy": "TARGET",
+     "status": "INACTIVE",
+     "trigger_price": 140.0,
+     "order_id": null
+    }
+   ]
+  },
+  "waiting": [],
+  "gone": []
+ },
+ {
+  "what": "a stop and a target behind a buy that works at the exchange (triggered)",
+  "row": {
+   "transaction_type": "BUY",
+   "rules": [
+    {
+     "strategy": "ENTRY",
+     "status": "TRIGGERED",
+     "trigger_price": 100.0,
+     "order_id": null
+    },
+    {
+     "strategy": "STOPLOSS",
+     "status": "INACTIVE",
+     "trigger_price": 88.0,
+     "order_id": null
+    },
+    {
+     "strategy": "TARGET",
+     "status": "INACTIVE",
+     "trigger_price": 140.0,
+     "order_id": null
+    }
+   ]
+  },
+  "waiting": [],
+  "gone": []
+ },
+ {
+  "what": "a stop and a target behind a buy that works at the exchange (pending)",
+  "row": {
+   "transaction_type": "BUY",
+   "rules": [
+    {
+     "strategy": "ENTRY",
+     "status": "PENDING",
+     "trigger_price": 100.0,
+     "order_id": "261227000005"
     },
     {
      "strategy": "STOPLOSS",
@@ -350,7 +440,13 @@
    ]
   },
   "waiting": [],
-  "gone": []
+  "gone": [],
+  "done": [
+   [
+    "261227000005",
+    65
+   ]
+  ]
  },
  {
   "what": "a stop and a target behind an entry that was cancelled",

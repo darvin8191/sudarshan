@@ -42,6 +42,7 @@ known, ``logged_in``. Nothing here starts a thread, a timer or a loop.
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -539,11 +540,15 @@ def _cancel_gtt_live(owner: Any, number: str) -> bool:
 class _GttsCancelled:
     """The owner's own GTTs asked to be cancelled for one exit, and what became of them by the GTT
     book read after it: ``taken`` (gone), ``still`` (they wait on, or nobody can say otherwise) and
-    ``asked`` (every cancel of one that waits on was taken)."""
+    ``asked`` (every cancel of one that waits on was taken). One that placed its order meanwhile is
+    in neither: it was not cancelled, and until its order is in the books it is on its way
+    (``seen.gone``), though Upstox's book may already call it over (``seen.done``)."""
 
     def __init__(self, book: str, mine: list[own_gtts.Gtt], cancel: Any, read: Any) -> None:
         answered = {gtt.id: own_orders.may_cancel(book, gtt.id) and cancel(gtt.id) for gtt in mine}
-        self.seen = read()
+        seen = read()
+        over = tuple(each for each in seen.done if each[0] in answered)
+        self.seen = replace(seen, gone=seen.gone + over)
         waits = {gtt.id for gtt in self.seen.waiting}
         went = {number for number, _order, _quantity in self.seen.gone}
         unread = self.seen.unread
@@ -936,8 +941,9 @@ def _exit_sandbox(ask: dict, price: float | None) -> dict[str, Any]:
         if dropped is not None:
             gone = _gtt_words(dropped.taken) + gone
         cancelled = {"cancelled": named(gone)}
-        if gone or rests:
-            # The books once more: his order may have filled while it was being cancelled.
+        if gone or rests or dropped is not None:
+            # The books once more: his order may have filled while it was being cancelled, or his
+            # GTT have placed one.
             rows = _sandbox_rows(user_id, exchange, symbol)
             held = next((int(row.quantity) for row in rows if row.product == product), 0)
             nothing = _nothing_to_close(rows, ask, side, held)

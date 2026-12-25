@@ -164,6 +164,9 @@ class Book:
     held: int | None = None  # signed, in the close's product; None: it cannot be worked out
     elsewhere: dict[str, int] = field(default_factory=dict)  # other products (the app's words)
     working: tuple = ()  # the MARKET orders working on the side the close closes on
+    # False: what is held cannot be told, and the positions list the contract in no product
+    # (``fills.row_overdue``), so no screen of the app shows a row to exit either.
+    listed: bool = True
     # The reader asked the hold of an earlier exit itself, before something it does that cannot be
     # taken back (the server watch cancels the owner's own order), and it refused: its sentence.
     # ``exit_once`` answers with it, so the reader and the send never judge one hold two ways.
@@ -351,10 +354,11 @@ def upstox_book(
         return Book(orders_read=False)
     statuses = upstox._order_statuses(orders)
     if not rows and not upstox.get_token(symbol, exchange):
-        return Book(statuses=statuses)  # a contract the books cannot be matched to: not "flat"
+        # a contract the books cannot be matched to: not "flat"
+        return Book(statuses=statuses, listed=False)
     by_product = upstox._held_products(rows, symbol, exchange, orders)
     if by_product is None:
-        return Book(statuses=statuses)
+        return Book(statuses=statuses, listed=bool(rows))
     letter = upstox.map_product_type(product)
     position = exit_guard.position_of(exchange, symbol, product)
     working = statuses.market_working(position, str(side or "").strip().upper())

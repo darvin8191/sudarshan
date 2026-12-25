@@ -26,6 +26,7 @@ import { Label } from '@/components/ui/label'
 import { type ExecutableStrategyLeg, isLegExecutable, type StrategyLeg } from '@/lib/strategyMath'
 import { cn } from '@/lib/utils'
 import { sayWaits } from '@/sudarshan/books/approvalWords'
+import { modeChanged } from '@/sudarshan/books/namedMode'
 import { contractOf } from '@/sudarshan/books/sandboxToast'
 import {
   answerBody,
@@ -291,6 +292,7 @@ export function ExecuteBasketDialog({
       // 403". One that may have gone says so, never in the transport's words.
       if (thrownOutcome(err) === 'refused') {
         showToast.error(refusalReason(err) ?? BASKET_NOT_SENT)
+        if (modeChanged(err)) onOpenChange(false) // SUDARSHAN D22: filled in for the other mode
       } else {
         const said = notConfirmed(answerBody(err)) ? refusalReason(err) : null
         showToast.warning(said ?? BASKET_NOT_CONFIRMED)

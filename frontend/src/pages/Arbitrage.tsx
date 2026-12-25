@@ -30,6 +30,7 @@ import { MarketDataManager, type SymbolData } from '@/lib/MarketDataManager'
 import { serverSentence } from '@/lib/serverSentence'
 import { useAuthStore } from '@/stores/authStore'
 import { sayWaits } from '@/sudarshan/books/approvalWords' // SUDARSHAN v0.28.0
+import { modeChanged } from '@/sudarshan/books/namedMode' // SUDARSHAN v0.28.0
 import { waitsForApproval } from '@/sudarshan/books/sendOutcome' // SUDARSHAN v0.28.0
 import { showToast } from '@/utils/toast'
 
@@ -413,6 +414,7 @@ export default function Arbitrage() {
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to place spread order'
       showToast.error(serverSentence(err, message))
+      if (modeChanged(err)) setTradeRow(null) // SUDARSHAN D22: filled in for the other mode
     } finally {
       setSubmitting(false)
     }

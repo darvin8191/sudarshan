@@ -12,7 +12,9 @@ sandbox itself (`test_the_real_sandbox...`).
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import route_world
@@ -26,6 +28,7 @@ POSITION = ("NFO", X, "MIS")
 PIPES = ["live", "analyze"]
 END = {"live": "upstox", "analyze": "sandbox"}
 OTHER = {"live": "analyze", "analyze": "live"}
+REAL_BOOK = surface_exits.upstox_book  # `route_world` puts a stand-in there for each test
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -130,6 +133,34 @@ def test_two_closes_of_one_position_approved_together_close_it_once(world, pipe)
     ]  # fmt: skip
 
 
+@pytest.mark.parametrize("named", [True, False], ids=["the page", "a page of v0.27.0"])
+@pytest.mark.parametrize("pipe", PIPES)
+def test_approve_all_sends_the_closes_first(world, pipe, named):
+    """A Close left waiting, its position exited by hand since, and a newer buy of the contract: the
+    newest went first, and the old Close then found the buy held and sold it."""
+    from database.action_center_db import PendingOrder, db_session
+
+    old = _close(world, pipe)
+    PendingOrder.query.filter_by(id=old).update({"created_at": datetime(2026, 12, 28, 10, 15)})
+    db_session.commit()
+    _hold(world, 0)
+    entry = world.post("/scalping/api/order", expected_mode=pipe).get_json()["pending_order_id"]
+    world.on_send = lambda call: _hold(world, LOT)  # it is held as soon as it reaches the end
+    did = world.ask("/action-center/approve-all", **({"expected_mode": pipe} if named else {}))
+    assert [(end, order["action"]) for end, _call, order in did["sent"]] == [(END[pipe], "BUY")]
+    assert (_row(old), _row(entry)) == (("approved", "no_action"), ("approved", "open"))
+
+
+def test_without_a_close_approve_all_keeps_its_order_newest_first():
+    rows = [SimpleNamespace(id=n, order_data=text) for n, text in enumerate((
+        '{"symbol": "A"}', "not an order", '{"sudarshan": {"closes": true}}', "[]", None,
+        '{"sudarshan": {"decided_in": "live"}}', '{"sudarshan": {"closes": true}}',
+    ))]  # fmt: skip
+    assert [row.id for row in kept.closes_first(rows)] == [2, 6, 0, 1, 3, 4, 5]
+    del rows[6], rows[2]
+    assert kept.closes_first(rows) == rows
+
+
 @pytest.mark.parametrize("pipe", PIPES)
 def test_two_closes_approved_at_the_same_moment_from_two_screens_send_one(world, pipe):
     """The second approval comes while the first is on its way to the end."""
@@ -221,6 +252,30 @@ def test_an_earlier_exit_not_seen_ended_holds_the_approval_back(world):
     sent, answer = _approve(world, number, "live")
     assert (sent, answer["code"]) == ([], 424)
     assert "still working" in answer["message"]
+
+
+def test_a_contract_upstox_s_positions_do_not_list_is_looked_at_in_the_upstox_app(
+    world, monkeypatch
+):
+    """Upstox's own two reads, as it answers them: traded an hour ago, and no row of it. There is no
+    Exit for it in Positions either, where the page sent him."""
+    from broker.upstox.api import order_api as upstox
+
+    number = _close(world, "live")
+    monkeypatch.setattr(surface_exits, "upstox_book", REAL_BOOK)
+    monkeypatch.setattr(upstox, "_position_rows", lambda *_: [])
+    order = {"order_id": "1", "instrument_token": "NSE_FO|1001", "exchange": "NFO", "product": "I",
+             "transaction_type": "SELL", "status": "complete", "filled_quantity": LOT,
+             "exchange_timestamp": "2026-12-28 09:16:03"}  # fmt: skip
+    monkeypatch.setattr(upstox, "_read_order_rows", lambda *_: [order])
+    sent, answer = _approve(world, number, "live")
+    assert (sent, answer["code"]) == ([], 424)
+    assert answer["message"] == (
+        "Approved, but nothing was sent. Upstox's positions do not list NIFTY 25900 CE just now, so "
+        "how much you hold of it is not known. Look in the Upstox app, and close it there with a "
+        "market order if it is still open."
+    )
+    assert _row(number) == ("approved", "no_action")
 
 
 def test_a_close_whose_answer_never_came_is_not_confirmed_and_holds_the_position(world):

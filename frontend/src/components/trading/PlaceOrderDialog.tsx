@@ -30,6 +30,7 @@ import { useThemeStore } from '@/stores/themeStore'
 // SUDARSHAN v0.28.0: an order kept for approval (Semi-Auto) is said as waiting, never as failed.
 import { OrderWaits, sayWaits } from '@/sudarshan/books/approvalWords'
 // SUDARSHAN M5.20 (N9): what a ticket opened from a position is told; it changes nothing sent.
+import { modeChanged } from '@/sudarshan/books/namedMode'
 import { type PositionTicket, stopLimitFor } from '@/sudarshan/books/positionOrders'
 // SUDARSHAN: where the quote stands (Real-time, Reconnecting, Updated, Market closed).
 import { QuoteStatus } from '@/sudarshan/books/QuoteStatus'
@@ -543,6 +544,9 @@ export function PlaceOrderDialog({
       const failure = ticketFailure(err)
       const errorMsg = sayTicketFailure(order, failure, ticketRefusalReason(err), sandbox)
       onError?.(errorMsg, failure)
+      // SUDARSHAN D22 (v0.28.0): the screen is in the other mode now, and this ticket was filled in
+      // for the one before: it closes, so a second tap on Place is not a real order.
+      if (modeChanged(err)) onOpenChange(false)
     } finally {
       sending.current = false
       setIsSubmitting(false)

@@ -20,7 +20,8 @@ field of the order: the Action Center's page is told in words (``shown``).
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import json
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -112,6 +113,20 @@ def taken(order_data: dict[str, Any]) -> tuple[dict[str, Any], Note]:
     return rest, Note(
         decided_in if decided_in in _NAMES else None, closes=note.get(_CLOSES) is True
     )
+
+
+def closes_first(rows: Iterable[Any]) -> list[Any]:
+    """The waiting orders as Approve all sends them: the closes first, and otherwise in the order they
+    came. The newest goes first there, so an entry of a contract went before an old close of it, which
+    then found the entry held and closed that."""
+
+    def closes(row: Any) -> bool:
+        try:
+            return taken(json.loads(row.order_data))[1].closes
+        except (TypeError, ValueError, AttributeError):  # its own approval says why
+            return False
+
+    return sorted(rows, key=lambda row: not closes(row))
 
 
 def shown(order_data: dict[str, Any]) -> dict[str, Any]:

@@ -34,6 +34,7 @@ import {
 import {
   answerBody,
   answeredHeld,
+  fromSandbox,
   type HeldOutcome,
   heldText,
   refusalReason,
@@ -48,13 +49,6 @@ import type { SendOutcome, SentAnswer } from './sent'
 
 type Category = 'orders' | 'positions'
 type Style = 'success' | 'info' | 'warning' | 'error'
-
-/** Whether an answer is the sandbox's own (Analyze mode), which its event says too. */
-function fromSandbox(body: unknown): boolean {
-  return (
-    typeof body === 'object' && body !== null && (body as { mode?: unknown }).mode === 'analyze'
-  )
-}
 
 /** One toast, with the id another sender of the same result shares and a line under it. */
 function say(

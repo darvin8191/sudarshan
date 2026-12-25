@@ -52,11 +52,11 @@ describe('ExecuteBasketDialog', () => {
     submitBasket.mockResolvedValue({ status: 'success', results: [] })
   })
 
-  function executeOne() {
+  function executeOne(onOpenChange = vi.fn()) {
     render(
       <ExecuteBasketDialog
         open
-        onOpenChange={vi.fn()}
+        onOpenChange={onOpenChange}
         exchange="NFO"
         strategyName="One leg"
         apiKey="api-key"
@@ -78,6 +78,23 @@ describe('ExecuteBasketDialog', () => {
     )
     executeOne()
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(sentence))
+  })
+
+  it('closes when the app was switched meanwhile: it was filled in for the other mode', async () => {
+    // SUDARSHAN D22, v0.28.0
+    const message = 'The app was switched to Live meanwhile. Nothing was sent.'
+    const refusal = { status: 'error', message, mode_changed: true, platform_mode: 'live' }
+    submitBasket.mockRejectedValue(
+      await axiosFailure(
+        (adapter) => axios.post('/api/v1/basketorder', {}, { adapter }),
+        412,
+        refusal
+      )
+    )
+    const onOpenChange = vi.fn()
+    executeOne(onOpenChange)
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    expect(toast.error).toHaveBeenCalledWith(message)
   })
 
   it("says a basket with no answer may have gone, never in the transport's words", async () => {

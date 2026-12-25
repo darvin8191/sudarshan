@@ -41,6 +41,7 @@ const toasts = vi.hoisted(() => ({ success: vi.fn(), warning: vi.fn(), error: vi
 vi.mock('@/utils/toast', () => ({ showToast: toasts }))
 
 import { WAITS } from '@/sudarshan/books/approvalWords'
+import { asThrown } from '@/sudarshan/books/sendOutcome'
 import { feed } from '@/test/marketDataHarness'
 import { render, screen } from '@/test/test-utils'
 import Arbitrage from './Arbitrage'
@@ -81,6 +82,15 @@ describe('a spread order', () => {
     expect(place).toHaveBeenCalledTimes(1)
     expect(toasts.warning.mock.calls.map(([text]) => text)).toEqual([WAITS.orders])
     expect(toasts.success).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: 'Place spread order' })).toBeNull()
+  })
+
+  it('refused because the app was switched meanwhile, its form closes', async () => {
+    const message = 'The app was switched to Live meanwhile. Nothing was sent.'
+    const data = { status: 'error', message, mode_changed: true, platform_mode: 'live' }
+    place.mockRejectedValue(asThrown(message, { status: 412, data }))
+    await placeSpread()
+    expect(toasts.error.mock.calls.map(([text]) => text)).toEqual([message])
     expect(screen.queryByRole('button', { name: 'Place spread order' })).toBeNull()
   })
 })

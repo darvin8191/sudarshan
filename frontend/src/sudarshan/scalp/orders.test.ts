@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { scalpingApi } from '@/api/scalping'
 import { tradingApi } from '@/api/trading'
 import { useThemeStore } from '@/stores/themeStore'
+import { forgetTurnForTests, inThisMode } from '@/sudarshan/books/namedMode'
 import {
   exitMark,
   isHeld,
@@ -101,6 +102,7 @@ beforeEach(() => {
   resetBuysForTests()
   resetSentForTests()
   resetHalvesForTests()
+  forgetTurnForTests()
   mode = analyze(false)
   vi.stubGlobal(
     'fetch',
@@ -327,6 +329,10 @@ describe('nothing is sent', () => {
     expect(buysNow().sandbox).toMatchObject({ phase: 'refused' })
     expect(buysNow().sandbox?.said).toMatch(/switched to Live/)
     expect(useThemeStore.getState().appMode).toBe('live')
+    // Its own look turned the screen, so every order button rests as after the server's refusal.
+    const next = vi.fn(async () => ({ data: null }))
+    await expect(inThisMode(next)).rejects.toThrow(/switched to Live, so nothing was sent/)
+    expect(next).not.toHaveBeenCalled()
   })
 
   it('when the server does not say its mode in time, or says something else', async () => {

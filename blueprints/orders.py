@@ -15,7 +15,7 @@ from services.positionbook_service import get_positionbook
 from services.tradebook_service import get_tradebook
 
 # SUDARSHAN M6.9: the app's Exit of one position, claimed in the book it goes to.
-from sudarshan.books import approved, exit_guard, expected_mode
+from sudarshan.books import approved, exit_guard, expected_mode, kept
 from sudarshan.books.single_exit import EXIT_NOT_CONFIRMED, exit_live, exit_order, exit_sandbox
 from sudarshan.books.telegram_words import APP_EXIT_STRATEGY
 from utils import runtime
@@ -1174,7 +1174,8 @@ def approve_pending_order_route(order_id):
 
     if (
         not success
-        and runtime.gthread_active()
+        # SUDARSHAN D22: the app's own page is told under every worker, not "Failed to approve".
+        and (runtime.gthread_active() or expected_mode.named())
         and _pending_order_already_handled(order_id, login_username)
     ):
         # Another request approved or rejected it first. Nothing was sent by
@@ -1322,10 +1323,12 @@ def approve_all_pending_orders():
 
     # The already-handled reporting below is gthread only. Eventlet and the
     # development server answer exactly as they always have.
-    gthread = runtime.gthread_active()
+    # SUDARSHAN D22: but the app's own page, which names its mode, is told under every worker.
+    gthread = runtime.gthread_active() or expected_mode.named()
 
     # Get all pending orders for this user
     pending_orders = get_pending_orders(login_username, status="pending")
+    pending_orders = kept.closes_first(pending_orders)  # SUDARSHAN M6.9: before a newer entry
 
     if not pending_orders:
         return jsonify({"status": "info", "message": "No pending orders to approve"}), 200

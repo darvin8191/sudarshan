@@ -29,7 +29,14 @@ import {
 import { useAuthStore } from '@/stores/authStore'
 import { useThemeStore } from '@/stores/themeStore'
 import type { Holding, Order, Position } from '@/types/trading'
-import { modeChanged, named, saidBySandbox, takeServerMode } from './namedMode'
+import {
+  forgetTurnForTests,
+  modeChanged,
+  named,
+  saidBySandbox,
+  TURNED_HOLD_MS,
+  takeServerMode,
+} from './namedMode'
 import { cancelOrderSend, closePositionSend, modifyOrderSend } from './orderSends'
 import { changeProtect, placeProtect, removeProtect } from './protect/send'
 import { exitMark, resetSentForTests, sendHeld, sentMarksNow } from './sent'
@@ -90,6 +97,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks()
   resetSentForTests()
+  forgetTurnForTests()
   useThemeStore.getState().setAppMode('live')
 })
 
@@ -147,6 +155,45 @@ describe('every order from the app’s own pages names the mode on the screen', 
     expect(useThemeStore.getState().appMode).toBe('live')
   })
 
+  // The second tap of the same finger lands on a button that means the other book by now: it sent
+  // the practice order that had just been refused to Upstox.
+  it.each(
+    SENDS
+  )('%s: sends nothing for a moment after a refusal turned the screen, and says why', async (_n, path, send) => {
+    let now = 5_000
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    refuses()
+    await tradingApi.placeOrder(LEG).catch(() => {}) // whichever button it was
+    expect(useThemeStore.getState().appMode).toBe('live')
+    answer = async () => ({ data: { status: 'success', orderid: 'REAL-1', data: [] } })
+    const orders = () => asked.filter(([route]) => route !== '/gttorderbook').length
+    for (const later of [0, TURNED_HOLD_MS - 1]) {
+      now = 5_000 + later
+      const thrown = await send().then(
+        () => null,
+        (error: AxiosError<{ message: string }>) => error.response?.data.message
+      )
+      expect(orders()).toBe(1)
+      expect([...toast.error.mock.calls.map(([text]) => text), thrown].join(' ')).toContain(
+        LIVE_NOW
+      )
+      expect(toast.success).not.toHaveBeenCalled()
+      resetSentForTests()
+    }
+    now = 5_000 + TURNED_HOLD_MS
+    await send()
+    expect(asked.at(-1)?.[0]).toBe(path)
+    expect(orders()).toBe(2)
+  })
+
+  it('a refusal that turned nothing holds nothing back', async () => {
+    useThemeStore.getState().setAppMode('live')
+    refuses() // the page is in Live already: the order waits in the other mode (kept.py)
+    await tradingApi.placeOrder(LEG).catch(() => {})
+    await tradingApi.placeOrder(LEG).catch(() => {})
+    expect(asked).toHaveLength(2)
+  })
+
   it('keeps the mode a screen decided in earlier (Quick order)', () => {
     expect(named({ symbol: 'A' }, 'live')).toEqual({ symbol: 'A', expected_mode: 'live' })
   })
@@ -198,12 +245,14 @@ describe('what the trader reads when the app was switched meanwhile', () => {
     expect(said()[0]).toContain(LIVE_NOW)
   })
 
-  it('only that refusal is said there: the sandbox’s own is the sandbox’s to say', () => {
+  it('a refusal of the app’s own is said there: the sandbox’s is the sandbox’s to say', () => {
     const thrown = (data: unknown) =>
       new AxiosError('', '', undefined, undefined, { data, status: 400 } as never)
-    expect(saidBySandbox('analyzer', thrown({ status: 'error', message: 'No' }))).toBe(true)
+    const sandboxs = { status: 'error', message: 'No', mode: 'analyze' }
+    expect(saidBySandbox('analyzer', thrown(sandboxs))).toBe(true)
+    expect(saidBySandbox('analyzer', thrown({ status: 'error', message: 'No' }))).toBe(false)
     expect(saidBySandbox('analyzer', thrown(REFUSED))).toBe(false)
-    expect(saidBySandbox('live', thrown({ status: 'error', message: 'No' }))).toBe(false)
+    expect(saidBySandbox('live', thrown(sandboxs))).toBe(false)
     expect(saidBySandbox('analyzer', new AxiosError('timeout'))).toBe(false)
     expect(modeChanged(new Error('x'))).toBe(false)
   })
@@ -246,6 +295,12 @@ describe('no page builds an order request of its own', () => {
   it('every file that names an order route is one of the builders', () => {
     const found = files('').filter((path) => ORDER_ROUTE.test(code(path)))
     expect(found.sort()).toEqual([...BUILDERS, ...SHOWN].sort())
+  })
+
+  it('the chart’s feed is built only with this module’s own way of sending', () => {
+    const built = files('').filter((path) => code(path).includes('new OpenAlgoTradeFeed('))
+    expect(built).toEqual(['lib/trading/terminal.ts'])
+    expect(code(built[0])).toMatch(/new OpenAlgoTradeFeed\(\{[^)]*\.\.\.chartOrders\(/)
   })
 
   it.each(BUILDERS)('%s names the mode on every one', (path) => {

@@ -78,6 +78,8 @@ vi.mock('@/components/socket/SocketProvider', () => ({
 }))
 
 import { WAITS } from '@/sudarshan/books/approvalWords'
+import { forgetTurnForTests, inThisMode } from '@/sudarshan/books/namedMode'
+import { asThrown } from '@/sudarshan/books/sendOutcome'
 import { feed } from '@/test/marketDataHarness'
 import { render } from '@/test/test-utils'
 import Scalping from './Scalping'
@@ -175,6 +177,25 @@ describe('in Semi-Auto the terminal says that its order waits', () => {
     expect(api.closeLeg.mock.calls[0][0]).toMatchObject({ symbol: CALL, may_wait: true })
     expect(said()).toEqual([WAITS.closes, WAITS.close])
   })
+})
+
+it('One-Click pressed twice around a switch to Live: the second press only says why (D22)', async () => {
+  const message = 'The app was switched to Live meanwhile. Nothing was sent.'
+  const data = { status: 'error', message, mode_changed: true, platform_mode: 'live' }
+  const sent = vi.fn(async () => {
+    throw asThrown(message, { status: 412, data })
+  })
+  api.placeOrder.mockImplementation(() => inThisMode(sent)) // as `api/scalping.ts` sends it
+  theme.appMode = 'analyzer'
+  await terminal()
+  await key('ArrowUp')
+  expect(theme.setAppMode).toHaveBeenCalledWith('live')
+  theme.appMode = 'live'
+  await pass(200)
+  await key('ArrowUp')
+  expect(sent).toHaveBeenCalledTimes(1)
+  expect(toasts.error.mock.calls.map(([text]) => text)).toEqual([message, message])
+  forgetTurnForTests()
 })
 
 describe('a book the terminal could not read (M1.11)', () => {

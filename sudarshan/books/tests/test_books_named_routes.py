@@ -180,6 +180,37 @@ def test_an_approval_pressed_on_a_page_in_the_other_mode_approves_nothing(world)
         assert len(world.waiting()) == 1
 
 
+def test_one_that_another_phone_approved_a_moment_ago_is_said_so_to_the_page(world, monkeypatch):
+    """OpenAlgo says it under its gthread worker only: the second phone read "Failed to approve order"
+    of an order that had just gone. Any other caller reads what it read."""
+    from database import action_center_db
+
+    world.switch("live", "semi_auto")
+    number = world.post("/api/v1/placeorder").get_json()["pending_order_id"]
+    path = f"/action-center/approve/{number}"
+    assert len(world.ask(path, expected_mode="live")["sent"]) == 1
+    second, other = world.ask(path, expected_mode="live"), world.ask(path)
+    assert (second["status"], second["sent"]) == (409, [])
+    assert "already approved or rejected" in json.loads(second["answer"])["message"]
+    assert (other["status"], other["sent"]) == (400, [])
+    assert json.loads(other["answer"])["message"] == "Failed to approve order"
+
+    # Approve all, pressed on both: the first phone's took each row after the second had listed them.
+    listed = action_center_db.get_pending_orders
+
+    def taken_since(user, status):
+        rows = listed(user, status=status)
+        for row in rows:
+            action_center_db.approve_pending_order(row.id, user, user)
+        return rows
+
+    monkeypatch.setattr(action_center_db, "get_pending_orders", taken_since)
+    for named, said in (({"expected_mode": "live"}, "none were sent again"), ({}, "all 0 orders")):
+        world.post("/api/v1/placeorder")
+        did = world.ask("/action-center/approve-all", **named)
+        assert did["sent"] == [] and said in json.loads(did["answer"])["message"]
+
+
 def test_a_switch_that_lands_as_an_alert_s_order_is_approved_puts_it_back(world, monkeypatch):
     """The approval named Analyze; the toggle goes Live before the order service reads it."""
     import services.place_order_service as service

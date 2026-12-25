@@ -54,7 +54,13 @@ import { PHONE_QUERY } from '@/lib/breakpoints'
 import { cn } from '@/lib/utils'
 import { useAlertStore } from '@/stores/alertStore'
 // SUDARSHAN D22: an approval names the mode on this page, and approved is not the same as placed.
-import { APPROVAL_READ_MS, notPlaced, waitsNote } from '@/sudarshan/books/approvalWords'
+import {
+  APPROVAL_READ_MS,
+  notPlaced,
+  sayIfNotAnswered,
+  sayNotApproved,
+  waitsNote,
+} from '@/sudarshan/books/approvalWords'
 import { inThisMode, named } from '@/sudarshan/books/namedMode'
 import { type FirstRead, NotRead, unread } from '@/sudarshan/NotRead'
 import { showToast } from '@/utils/toast'
@@ -382,16 +388,14 @@ export default function ActionCenterPage() {
       } else if (response.data.status === 'warning') {
         showToast.warning(response.data.message, 'actionCenter', APPROVAL_READ_MS)
         fetchData()
+      } else if (sayIfNotAnswered('approve', response.data)) {
+        fetchData() // SUDARSHAN D22: the app's error page is no answer about the order
       } else {
         showToast.error(response.data.message || 'Failed to approve order', 'actionCenter')
       }
     } catch (error: unknown) {
-      const err = error as { response?: { data?: { message?: string } } }
-      showToast.error(
-        err.response?.data?.message || 'Failed to approve order',
-        'actionCenter',
-        APPROVAL_READ_MS // SUDARSHAN D22: the reason, long enough to read
-      )
+      // SUDARSHAN D22: the server's reason, long enough to read; without an answer, that it may have gone.
+      sayNotApproved('approve', error)
       fetchData() // SUDARSHAN D22: refused or not confirmed, it waits no longer, or waits again
     } finally {
       setIsApproving(null)
@@ -460,6 +464,8 @@ export default function ActionCenterPage() {
       } else if (response.data.status === 'warning') {
         showToast.warning(response.data.message, 'actionCenter', APPROVAL_READ_MS)
         fetchData()
+      } else if (sayIfNotAnswered('approveAll', response.data)) {
+        fetchData() // SUDARSHAN D22
       } else {
         showToast.error(
           response.data.message || 'Failed to approve all orders',
@@ -469,12 +475,7 @@ export default function ActionCenterPage() {
         fetchData() // SUDARSHAN D22: none of them waits as it did
       }
     } catch (error: unknown) {
-      const err = error as { response?: { data?: { message?: string } } }
-      showToast.error(
-        err.response?.data?.message || 'Failed to approve all orders',
-        'actionCenter',
-        APPROVAL_READ_MS // SUDARSHAN D22
-      )
+      sayNotApproved('approveAll', error) // SUDARSHAN D22
       fetchData() // SUDARSHAN D22
     } finally {
       setIsApprovingAll(false)

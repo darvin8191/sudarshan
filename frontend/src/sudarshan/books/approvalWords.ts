@@ -8,6 +8,7 @@
  * what is said is here: never "sent", "placed" or "failed", and always where it waits.
  */
 import { showToast } from '@/utils/toast'
+import { answerBody, answeredHeld, heldText, refusalReason, thrownOutcome } from './sendOutcome'
 
 export type WaitKind = 'order' | 'orders' | 'exit' | 'close' | 'closes' | 'protect'
 
@@ -45,6 +46,32 @@ export function waitsNote(order: { placed_in?: string; closes?: true }): string 
 
 /** How long the Action Center's page shows why an approval placed nothing, or not all of it. */
 export const APPROVAL_READ_MS = { duration: 12_000 }
+
+const NOT_APPROVED = {
+  approve: 'Failed to approve order',
+  approveAll: 'Failed to approve all orders',
+} as const
+
+/**
+ * An approval that threw. The server says why nothing went, or that it cannot say (`approved.py`), and
+ * its words stand. With no answer of its own (the network, a page of the web server) the order may
+ * have gone: that is said, and never that it failed, or the owner approves or places it again.
+ */
+export function sayNotApproved(kind: keyof typeof NOT_APPROVED, error: unknown): void {
+  const outcome = thrownOutcome(error)
+  const said = outcome === 'unanswered' ? null : refusalReason(error)
+  if (outcome === 'refused' || said) {
+    showToast.error(said ?? NOT_APPROVED[kind], 'actionCenter', APPROVAL_READ_MS)
+  } else
+    showToast.warning(heldText(kind, outcome, answerBody(error)), 'actionCenter', APPROVAL_READ_MS)
+}
+
+/** An answer of "yes" that is not the app's own (its error page, for a view that broke). */
+export function sayIfNotAnswered(kind: keyof typeof NOT_APPROVED, body: unknown): boolean {
+  if (answeredHeld(body) !== 'unanswered') return false
+  showToast.warning(heldText(kind, 'unanswered'), 'actionCenter', APPROVAL_READ_MS)
+  return true
+}
 
 /**
  * What an approved order that names no order at Upstox (or in the sandbox) says of itself in the

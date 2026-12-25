@@ -4,7 +4,7 @@
  */
 import { AxiosError } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@/test/test-utils'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@/test/test-utils'
 
 const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
 const toast = vi.hoisted(() => ({
@@ -26,6 +26,7 @@ vi.mock('@/components/socket/SocketProvider', () => ({
 vi.mock('@/utils/toast', () => ({ showToast: toast }))
 
 import { useThemeStore } from '@/stores/themeStore'
+import { forgetTurnForTests } from '@/sudarshan/books/namedMode'
 import ActionCenterPage from './ActionCenter'
 
 const waiting = { id: 7, symbol: 'SBIN', status: 'pending', broker_status: null }
@@ -68,6 +69,7 @@ const refusal = (status: number, data: unknown) =>
 
 beforeEach(() => {
   vi.clearAllMocks()
+  forgetTurnForTests()
   useThemeStore.getState().setAppMode('analyzer')
   lists(waiting)
 })
@@ -106,6 +108,46 @@ describe('an approval on the Action Center’s page', () => {
     expect(toast.error.mock.calls[0][0]).toBe(message)
     expect(toast.success).not.toHaveBeenCalled()
     expect(useThemeStore.getState().appMode).toBe('live')
+  })
+
+  it('pressed twice around that switch, it approves nothing into the other mode', async () => {
+    const message = 'The app was switched to Live meanwhile. Nothing was sent.'
+    http.post.mockRejectedValueOnce(
+      refusal(412, { status: 'error', message, mode_changed: true, platform_mode: 'live' })
+    )
+    http.post.mockResolvedValue({ data: { status: 'success', message: 'Approved' } })
+    await press(/^Approve(?! All)/)
+    fireEvent.click(screen.getAllByRole('button', { name: /^Approve(?! All)/ })[0])
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(2))
+    expect(toast.error.mock.calls[1][0]).toBe(message)
+    expect(http.post).toHaveBeenCalledTimes(1)
+  })
+
+  // It read "Failed to approve order", of an order that may have gone: approved or placed again, two.
+  it.each([
+    [/^Approve(?! All)/, /^No answer came for this approval: it may still be going through\./],
+    [/^Approve All/, /^No answer came for Approve All: its orders may still be going through\./],
+  ])('with no answer it says that it may have gone (%s)', async (button, words) => {
+    for (const lost of [
+      () => http.post.mockRejectedValue(new AxiosError('Network Error', 'ERR_NETWORK')),
+      () => http.post.mockRejectedValue(refusal(504, '<html>504 Gateway Time-out</html>')),
+      () => http.post.mockResolvedValue({ data: '<!doctype html><title>OpenAlgo</title>' }),
+    ]) {
+      vi.clearAllMocks()
+      lost()
+      await press(button)
+      expect(toast.warning.mock.calls[0][0]).toMatch(words)
+      expect(toast.warning.mock.calls[0][0]).toMatch(/Look at Orders before you approve or place/)
+      expect(toast.error).not.toHaveBeenCalled()
+      cleanup()
+    }
+  })
+
+  it('an answer that cannot say is said in the server’s own words', async () => {
+    const message = 'The order was approved, but it is not confirmed: it may have gone through.'
+    http.post.mockRejectedValue(refusal(502, { status: 'warning', message }))
+    await press(/^Approve(?! All)/)
+    expect(toast.error.mock.calls[0][0]).toBe(message)
   })
 
   it('says why an approved order was not placed, long enough to read', async () => {

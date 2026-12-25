@@ -59,6 +59,28 @@ describe('the dock order actions', () => {
     expect(fake.toast.error).toHaveBeenCalledWith('No position', 'orders')
   })
 
+  // SUDARSHAN v0.28.0: a refusal of the app's own never reached the sandbox, so its event said
+  // nothing, and neither did the dock or the × on the chart.
+  it.each([
+    [409, 'An exit for NIFTY 25900 CE is already on its way (sent 10:15:00).'],
+    [403, 'Invalid openalgo apikey'],
+  ])('says in Analyze what the app itself refused (%s), and leaves the sandbox’s to it', async (status, message) => {
+    const no = (data: object) =>
+      new AxiosError('x', 'ERR', undefined, undefined, {
+        status,
+        statusText: '',
+        headers: {},
+        config: { headers: new AxiosHeaders() },
+        data: { status: 'error', message, ...data },
+      })
+    fake.api.closePosition.mockRejectedValueOnce(no({ mode: 'analyze' }))
+    await closeDockPosition(position, ctx({ appMode: 'analyzer' }))
+    expect(fake.toast.error).not.toHaveBeenCalled()
+    fake.api.closePosition.mockRejectedValueOnce(no({}))
+    await closeDockPosition(position, ctx({ appMode: 'analyzer' }))
+    expect(fake.toast.error.mock.calls).toEqual([[message, 'orders']])
+  })
+
   it('says a send that may still be going through in the app’s words, never the transport’s', async () => {
     // SUDARSHAN M6.9: what axios throws when the 45 s wait runs out.
     const timedOut = new AxiosError('timeout of 45000ms exceeded', AxiosError.ECONNABORTED)

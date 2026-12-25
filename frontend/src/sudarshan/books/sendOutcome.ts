@@ -1,4 +1,4 @@
-import axios from 'axios'
+import axios, { AxiosError, AxiosHeaders } from 'axios'
 import type { EachAnswer, SendOutcome, SentAnswer } from './sent'
 
 /**
@@ -35,8 +35,19 @@ import type { EachAnswer, SendOutcome, SentAnswer } from './sent'
 /** A send that is not a refusal: the app could not confirm it, or no answer came at all. */
 export type HeldOutcome = 'unconfirmed' | 'unanswered'
 
-/** The sends the books make, for the words their toasts use; a GTT's cancel from B1. */
-export type SendKind = 'exit' | 'exitAll' | 'cancel' | 'cancelAll' | 'gttCancel' | 'modify'
+/**
+ * The sends the books make, for the words their toasts use; a GTT's cancel from B1, the Action
+ * Center's approvals from v0.28.0.
+ */
+export type SendKind =
+  | 'exit'
+  | 'exitAll'
+  | 'cancel'
+  | 'cancelAll'
+  | 'gttCancel'
+  | 'modify'
+  | 'approve'
+  | 'approveAll'
 
 /** Whether a body is the app's own answer: a JSON object with its status word. */
 export function appAnswered(body: unknown): body is { status: string; message?: unknown } {
@@ -97,6 +108,27 @@ export function answeredHeld(body: unknown): HeldOutcome | null {
 export function stillPlacing(error: unknown): boolean {
   return (
     axios.isAxiosError(error) && error.response?.status === 409 && appAnswered(error.response.data)
+  )
+}
+
+/**
+ * What a request through axios would have thrown, for one that did not go through it or that never
+ * left: every screen reads it the same way. Without `answer`, none came.
+ */
+export function asThrown(message: string, answer?: { status: number; data: unknown }): AxiosError {
+  return new AxiosError(
+    message,
+    undefined,
+    undefined,
+    undefined,
+    answer && { ...answer, statusText: '', headers: {}, config: { headers: new AxiosHeaders() } }
+  )
+}
+
+/** Whether an answer is the sandbox's own (Analyze mode), which its event says too. */
+export function fromSandbox(body: unknown): boolean {
+  return (
+    typeof body === 'object' && body !== null && (body as { mode?: unknown }).mode === 'analyze'
   )
 }
 
@@ -255,6 +287,10 @@ export const NOT_CONFIRMED = {
     'This GTT cancel is not confirmed: it may have gone through. Check the GTT tab before cancelling it again.',
   modify:
     'This change is not confirmed: it may have gone through. Check the order in Orders before changing it again.',
+  approve:
+    'This approval is not confirmed: it may have gone through. Look at Orders before you approve or place the order again.',
+  approveAll:
+    'Approve All is not confirmed: some orders may have gone through. Look at Orders before you approve or place any of them again.',
 } as const
 
 /**
@@ -273,6 +309,10 @@ export const NO_ANSWER = {
     'No answer came for this GTT cancel: it may still be going through. Wait for the GTT tab to show it gone before cancelling again.',
   modify:
     'No answer came for this change: it may still be going through. Check the order in Orders before changing it again.',
+  approve:
+    'No answer came for this approval: it may still be going through. Look at Orders before you approve or place the order again.',
+  approveAll:
+    'No answer came for Approve All: its orders may still be going through. Look at Orders before you approve or place any of them again.',
 } as const
 
 /**

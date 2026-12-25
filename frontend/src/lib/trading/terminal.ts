@@ -248,7 +248,7 @@ import { closeDockPosition } from '@/components/trading/dock/orderActions'
 import type { AgentChartCommand } from '@/lib/agent/stream'
 import type { AppMode, ThemeMode } from '@/stores/themeStore'
 import { OrderWaits } from '@/sudarshan/books/approvalWords' // SUDARSHAN v0.28.0
-import { chartFetch } from '@/sudarshan/books/chartFetch' // SUDARSHAN v0.28.0
+import { chartOrders, inWords } from '@/sudarshan/books/chartFetch' // SUDARSHAN v0.28.0
 import { CHART_BRANDING } from '@/sudarshan/brand'
 import {
   type AlertChart,
@@ -2574,7 +2574,7 @@ export class TradingTerminal {
       this.pollBook()
       return { orderId: r.orderId }
     } catch (e) {
-      if (e instanceof OrderWaits) throw e // SUDARSHAN v0.28.0: the ticket says that it waits
+      if (inWords(e)) throw e // SUDARSHAN v0.28.0: the ticket reads what became of it
       throw new Error(this.cleanError(e))
     }
   }
@@ -8488,7 +8488,7 @@ export class TradingTerminal {
       apiKey: this.apiKey,
       strategy: STRATEGY,
       // SUDARSHAN v0.28.0: the owner's own buttons, naming the chart's mode (books/chartFetch.ts).
-      fetchImpl: chartFetch(() => this.tradeMode()),
+      ...chartOrders(() => this.tradeMode()),
     })
 
     // broker-supported intervals → the timeframe dropdown

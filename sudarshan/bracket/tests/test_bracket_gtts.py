@@ -14,6 +14,7 @@ import pytest
 
 import restx_api  # noqa: F401 - imported first, as the app does, to settle its import cycle
 from sudarshan.books import exit_guard, leftover_books, surface_exits
+from sudarshan.books.tests.books_upstox_world import FakeResponse
 from sudarshan.books.tests.test_books_sandbox_day import (
     USER,
     _no_outside_connection,  # noqa: F401 - the guard
@@ -174,6 +175,65 @@ def test_l17_a_gtt_that_goes_while_it_is_cancelled_is_never_sold_beside(account)
     assert sells(broker) == [] and broker.true_qty(CE) == 0
 
 
+def sells_whole(broker, number, listed) -> None:
+    """The GTT's price comes: its order fills at once and Upstox's GTT book calls it COMPLETED. The
+    order book shows that order under its number, once ``listed`` says so."""
+    order, book = broker.rests("SELL", 65, "MARKET"), broker._order_book
+    broker._fill(order)
+    broker.gtt_goes(number, order, "COMPLETED")
+
+    def orders_now(timeout=None):
+        rows, ours = [], {each["id"] for each in broker.orders}
+        for row in book(timeout).json()["data"]:
+            if row["transaction_type"] == "SELL" and row["order_id"] not in ours:
+                row = {**row, "order_id": order} if listed() else None
+            rows.append(row)
+        return FakeResponse(200, {"status": "success", "data": [row for row in rows if row]})
+
+    broker._order_book = orders_now
+
+
+@pytest.mark.parametrize("behind", [False, True], ids=["listed", "the order book behind"])
+def test_l17_a_gtt_that_sells_while_it_is_cancelled_is_not_called_cancelled(account, behind):
+    """It was told as cancelled, and with its order not in the order book yet the server's exit went
+    as well: 65 held, 130 sold."""
+    broker = account(65, lag=30.0)  # the positions show a fill late
+    number, listed = broker.waits(), [not behind]
+    broker.on_cancel[number] = lambda _: sells_whole(broker, number, lambda: listed[0]) or "refuse"
+    for _try in range(2):  # the next one comes five seconds later
+        answer = ask_exit(price=88.0)
+        assert (answer["outcome"], answer["cancelled"]) == (c.BUSY if behind else c.FLAT, "")
+        later()
+    listed[0] = True
+    assert ask_exit(price=88.0)["outcome"] == c.FLAT
+    assert sells(broker) == [] and broker.true_qty(CE) == 0
+
+
+def test_l17_what_such_a_gtt_did_not_cover_is_still_the_servers_to_close(account):
+    broker = account(130)
+    number = broker.waits()
+    broker.on_cancel[number] = lambda _: sells_whole(broker, number, lambda: True) or "refuse"
+    assert ask_exit(130, price=88.0)["outcome"] == c.BUSY
+    later()
+    assert ask_exit(130, price=88.0)["outcome"] == c.SENT
+    assert sells(broker) == [65] and broker.true_qty(CE) == 0
+
+
+@pytest.mark.parametrize("how", [None, "refuse"])
+def test_l20_a_buy_of_his_at_the_exchange_is_not_cancelled_for_its_stop_and_target(account, how):
+    """65 held, and a GTT to buy 65 more has triggered: its order works, its own stop and target wait
+    behind it. That counted as his waiting SELL: Upstox took the cancel and his buy was gone, or it
+    refused and the server's stop was not sent while the buy worked."""
+    broker = account(65)
+    number = broker.waits("SELL", 65, 88.0, 140.0)
+    buy = broker.rests("BUY", 65, "LIMIT", price=95.0, by="upstox_app")
+    broker.gtts[0]["rules"][0].update(status="OPEN", order_id=buy)
+    broker.on_cancel[number] = how
+    answer = ask_exit(price=87.0)
+    assert (answer["outcome"], answer["cancelled"], broker.gtt_cancels) == (c.SENT, "", [])
+    assert sells(broker) == [65] and [order["id"] for order in broker.working] == [buy]
+
+
 def test_l17_a_gtt_in_flight_says_nothing_of_a_position_that_is_closed(account):
     broker = account(0)
     broker.gtt_goes(broker.waits())
@@ -320,6 +380,7 @@ def test_l19_which_gtts_can_still_close_the_position(case):
         tuple(each) for each in case["waiting"]
     ]
     assert [[order, quantity] for _number, order, quantity in seen.gone] == case["gone"]
+    assert [[order, quantity] for _number, order, quantity in seen.done] == case.get("done", [])
 
 
 def test_l19_a_gtt_for_delivery_is_never_read_nor_cancelled(monkeypatch):
@@ -432,6 +493,32 @@ def test_l17_a_sandbox_gtt_being_placed_this_moment_is_the_exit_and_not_for_ever
     assert held() == 10 and orders() == []
     monkeypatch.setattr(own_gtts, "FIRED_FOR_S", 0.0)  # it was left so: the stop still goes
     assert sender.exit_position(SHARES, 10, 1, 800.0)["outcome"] == c.SENT and held() == 0
+
+
+@pytest.mark.parametrize(("placed", "outcome"), [(True, c.SENT), (False, c.BUSY)])
+def test_l17_a_sandbox_gtt_that_goes_while_it_is_cancelled_is_not_called_cancelled(
+    owner, monkeypatch, placed, outcome
+):
+    """``placed``: its order is in the sandbox's book already, so what it left is the server's to
+    close; until then it is an exit on its way."""
+    import services.sandbox_service as sandbox_service
+    from database.sandbox_db import SandboxGTT, db_session
+
+    monkeypatch.setattr(own_gtts, "FIRED", own_gtts._Fired())
+    hold(10, product="MIS")
+    waits()
+
+    def goes(*_):
+        row = SandboxGTT.query.filter_by(user_id=USER).one()
+        row.gtt_status = "triggered"
+        row.legs[0].leg_status = "triggered" if placed else "triggering"
+        db_session.commit()
+        return False, {"status": "error", "message": "not found"}, 404
+
+    monkeypatch.setattr(sandbox_service, "sandbox_cancel_gtt_order", goes)
+    answer = sender.exit_position(SHARES, 10, 1, 800.0)
+    assert (answer["outcome"], answer["cancelled"]) == (outcome, "")
+    assert held() == (0 if placed else 10)
 
 
 def test_l19_a_sandbox_gtt_table_that_cannot_be_read_does_not_hold_a_stop_back(owner, monkeypatch):

@@ -60,6 +60,11 @@ _NOTHING_SENT = {
     ELSEWHERE: "{0} is no longer held as {1}, but it is held in another product. Use Exit in Positions "
     "to close that.",
 }
+#: The same for a contract with no row in Upstox's positions: there is no Exit for it in Positions.
+_NOT_LISTED = (
+    "Upstox's positions do not list {0} just now, so how much you hold of it is not known. Look in "
+    "the Upstox app, and close it there with a market order if it is still open."
+)
 #: The same for a market order open in the sandbox, which is no order at Upstox.
 _ON_ITS_WAY = "An exit for {0} is already on its way. Check Orders."
 
@@ -103,23 +108,32 @@ def close(kind: str, order: dict[str, Any], api_key: str, auth_token: str, broke
         return place_order(order_data=order, api_key=api_key, auth_token=auth_token, broker=broker)
 
     where = (order.get("exchange"), order.get("symbol"), order.get("product"))
+    listed = True
     if analyze:
         answer = _in_the_sandbox(where, order.get("action"), asked, send, resize, api_key)
     else:
+        reader = surface_exits.book_reader(api_key, auth_token, broker)
+
+        def read(*of: object) -> Book:
+            nonlocal listed
+            book = reader(*of)
+            listed = book.listed
+            return book
+
         answer = surface_exits.exit_once(
             "live",
             *where,
             send,
             side=order.get("action"),
             quantity=asked,
-            read_book=surface_exits.book_reader(api_key, auth_token, broker),
+            read_book=read,
             resize=resize,
             fresh=True,  # its answer ends the row: never what a close before it was told
             # Another close may still wait here, or a stop may be set: a refusal that sends him to
             # the Upstox app says to close there with a market order, so that both cannot fill.
             tries_again=True,
         )
-    return _ended_as(exit_guard.position_of(*where), asked, answer)
+    return _ended_as(exit_guard.position_of(*where), asked, answer, listed)
 
 
 def _in_the_sandbox(
@@ -175,16 +189,20 @@ def _sandbox_book(api_key: str, position: exit_guard.Position, side: object) -> 
     return Book(held=held, working=working)
 
 
-def _ended_as(position: exit_guard.Position, asked: int, answer: Answer) -> Answer:
+def _ended_as(
+    position: exit_guard.Position, asked: int, answer: Answer, listed: bool = True
+) -> Answer:
     """``answer`` as the approval ends with it: a close that sent nothing in this page's words, one
-    whose answer never came as not confirmed, a smaller one with what was asked."""
+    whose answer never came as not confirmed, a smaller one with what was asked. ``listed``: whether
+    Upstox's positions show the contract at all (``Book.listed``)."""
     ok, response, status = answer
     if ok:
         smaller = isinstance(response, dict) and response.get("sent_quantity")
         return (ok, {**response, "asked_quantity": asked}, status) if smaller else answer
     if not surface_exits.held(response, status):
         return surface_exits.not_confirmed(answer)
-    ours = _NOTHING_SENT.get(response.get("why"))
+    why = response.get("why")
+    ours = _NOT_LISTED if why == UNCONFIRMED and not listed else _NOTHING_SENT.get(why)
     if ours:
         name = exit_guard.trader_name(position)
         response = {**response, "message": ours.format(name, position[2])}
