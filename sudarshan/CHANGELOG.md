@@ -127,6 +127,8 @@ itself, the server watch and your GTTs, stays behind the watch's own switch, whi
 - **A holding with no buying price** says so in the family view. It said "Avg 0.00".
 
 ### New alerts (inside Market alerts, off)
+- **The button "Alert on profit or loss" is on every open position's sheet** from the install on.
+  While market alerts are off it opens the Alerts page, which says so.
 - **On one open position:** at a profit or a loss of the amount you choose, from the position's own
   sheet ("Alert on profit or loss") or from the Alerts page. The figure is the one on the Positions
   page. The alert ends when the position is closed, turned or converted, and one on a delivery buy
