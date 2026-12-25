@@ -107,8 +107,13 @@ def checks(strategy: m.Strategy, state: m.State, did: dict[str, Any], desk: Desk
     if desk.app_in_analyze():
         found.append(("analyze", False, words.READY_ANALYZE))
     api_key = desk.api_key()
-    if api_key and desk.semi_auto(api_key):
+    # True: orders wait for a tap in the Action Center. None: the order mode could not be read
+    # (a desk that can say so does), and every alert is refused until it can.
+    held = desk.semi_auto(api_key) if api_key else False
+    if held:
         found.append(("semi_auto", False, words.READY_SEMI_AUTO))
+    elif held is None:
+        found.append(("mode_unread", False, words.READY_MODE_UNREAD))
     listed = [{"key": key, "ok": bool(ok), "sentence": said} for key, ok, said in found]
     return sorted(listed, key=lambda check: check["ok"])  # stable: the order above within each
 

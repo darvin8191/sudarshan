@@ -123,6 +123,10 @@ def test_a_share_is_one_contract_however_it_is_named():
         ("BSE:SENSEX261126C80000", "cannot read the chart name of a BSE option yet"),
         ("NSE:NIFTY3!", "ends in 1! (this month's) or 2! (next month's)"),
         ("NSE:NIFTY!", "ends in 1! (this month's) or 2! (next month's)"),
+        # a month digit typed twice is not next month's future of "RELIANCE1" (review, finding 6)
+        ("NSE:RELIANCE12!", "ends in 1! (this month's) or 2! (next month's)"),
+        ("NSE:RELIANCE21!", "ends in 1! (this month's) or 2! (next month's)"),
+        ("BSE:BSX11!", "ends in 1! (this month's) or 2! (next month's)"),
         ("NYMEX:CL1!", "The chart must be an NSE or BSE chart."),
     ],
 )

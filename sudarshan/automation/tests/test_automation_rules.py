@@ -246,6 +246,7 @@ SAMPLES = {
     "days": 2, "yesterday": True, "at_ms": 1794804302000, "now_ms": 1794890702000, "points": 1,
     "intraday": False, "scaled": False, "session": None, "exits": 2, "count": 1, "guarded": True,
     "lot": 5, "refusals": {"late": 2, "market_closed": 1},
+    "shares": [(10, "SBIN", "sandbox"), (4, "M&M", "live")],
 }  # fmt: skip
 #: Each kind of strategy the step before Live words (words.live_orders).
 LIVE_KINDS = [
