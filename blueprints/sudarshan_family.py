@@ -20,8 +20,9 @@ OpenAlgo never reads, so every route below answers it as it answers a stranger.
      another account's program, or a table that cannot be read: nothing is sent;
    - the body is one Fernet token under ``FAMILY_ADMIN_INFO`` (60 s, once), ``{"op", "nonce",
      "principal": "owner", <the op's fields>}`` (the contract's admin door), posted to
-     ``/v1/admin/<op>`` through the shared httpx client: 3 s for a read, 6 s for a write, 1 s to
-     connect, no redirect followed, the answer read up to 2 MiB within that time. Under eventlet it
+     ``/v1/admin/<op>`` through the shared httpx client: 3 s for a read (13 s for ``preview``, a
+     look at what a member sees, which waits for the portfolio as their phone does), 6 s for a
+     write, 1 s to connect, no redirect followed, the answer read up to 2 MiB within that time. Under eventlet it
      is a green socket wait that yields to the hub; under gthread it holds one pool thread for at
      most that. No thread, timer or event loop is added to the app;
    - the answer is the contract's envelope, ``{"status": "success", "data"}`` (the ``Off`` record
@@ -143,11 +144,13 @@ API_PREFIX = "/sudarshan/family/api"
 INTERNAL_PATH = "/sudarshan/family/internal/watchlists"
 
 SERVICE_URL = f"http://127.0.0.1:{contract.PORT}"
-READS = frozenset({"state", "member_list", "device_list", "audit_list", "share_list"})
+READS = frozenset({"state", "member_list", "device_list", "audit_list", "share_list", "preview"})
 ADMIN_MAX_BYTES = contract.LIMITS["admin_bytes"]
 ANSWER_MAX_BYTES = 2 * 1024 * 1024
 CONNECT_TIMEOUT_S = 1.0
-TIMEOUTS_S = {"read": 3.0, "write": 6.0}
+#: SUDARSHAN D33: a look at what a member sees (``preview``) waits as their own phone does, for a
+#: read of the portfolio that may take 12 s; every other op is the service's own.
+TIMEOUTS_S = {"read": 3.0, "write": 6.0, "preview": 13.0}
 LIMITS = {"read": "120 per minute", "write": "30 per minute"}
 #: One scope for a class, so the class is what is limited, not each route of it.
 SCOPES = {cls: f"sudarshan-family-{cls}" for cls in LIMITS}
@@ -449,7 +452,8 @@ def _send(op: contract.SealedOp, fields: dict):
         return _error("too_large")
     status, body = 0, None
     try:
-        status, raw = _post(f"{url}{contract.ADMIN_PREFIX}{op.name}", blob, cls)
+        wait = "preview" if op.name == "preview" else cls
+        status, raw = _post(f"{url}{contract.ADMIN_PREFIX}{op.name}", blob, wait)
         body = json.loads(raw)
     except _Unsent:
         _warn_once("unsent", "Family: sudarshan-family did not take a %s request", op.name)

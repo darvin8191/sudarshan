@@ -255,6 +255,7 @@ AUDIT_KINDS = (
     "digest_sent",
     "check_failed",
     "notice_dropped",  # F10 (feat/family-t2): a message dropped (quiet hours outlasted it, say)
+    "previewed",  # v0.28.0 (D33): the owner looked at what a member sees; one line a viewing
 )
 
 # ---- errors -----------------------------------------------------------------------------------
@@ -328,6 +329,8 @@ WORD_KEYS = (
     "goals_down",
     "regime_down",
     "household_down",
+    "preview_only",  # v0.28.0 (D33): the owner's look at what a member sees changes nothing
+    "preview_suspended",
 )
 
 PRIMITIVES = ("string", "int", "number", "bool", "json")
@@ -518,6 +521,8 @@ RECORDS = {
     "AuditLine": "id:int, at:int, actor:string, member_id:int|null, kind:AuditKind, "
     "device:string|null, place:string|null, detail:json",
     "AuditPage": "lines:AuditLine[], older:int|null",
+    # D33: the member it is of, and that viewer op's own answer
+    "Preview": "member_id:int, data:json",
     # ``noted``: added by OpenAlgo's owner bridge, never by this service: false when OpenAlgo's
     # own note does not hold the share as it is here, so the family is not given it (or less).
     "Share": "id:int, kind:ShareKind, ref:string, member_id:int|null, role:Role|null, "
@@ -643,6 +648,16 @@ ADMIN_OPS = (
     SealedOp("share_set", "kind:ShareKind, ref:string, member_id?:int|null, role?:Role|null, "
              "level:ShareLevel, expires_at?:int|null, version?:int|null", "Share"),
     SealedOp("share_remove", "id:int, version:int", "Done"),
+    # D33: what one member's phone would be answered, for the owner's eyes: ``look`` is one of
+    # ``PREVIEW_OPS`` and ``args`` its fields as JSON text (``preview.py``).
+    SealedOp("preview", "member_id:int, look:string, args?:string", "Preview"),
+)  # fmt: skip
+#: The viewer reads the owner may look at as a member has them (``preview.py``), named one by one: a
+#: new one is a decision. Never a write, nor what is the member's own account (devices, settings,
+#: notifications), nor the option chain, whose prices come only while a phone has it open.
+PREVIEW_OPS = (
+    "me", "market", "summary", "book", "portfolio", "portfolio_tab", "watchlists", "watchlist",
+    "own_list", "chart", "scans", "scan", "journal", "goals", "regime", "household",
 )  # fmt: skip
 NUDGE_OPS = (SealedOp("nudge", "kind:NudgeKind, sandbox:bool, at:int", "NudgeTaken"),)
 #: The one call out: ``list_ids`` are 1 to ``LIMITS["internal_lists"]`` distinct positive ids, for

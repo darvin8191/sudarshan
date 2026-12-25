@@ -964,6 +964,7 @@ protected     /sudarshan/family/api/member_list                                 
 protected     /sudarshan/family/api/member_remove                                       sudarshan_family.member_remove
 protected     /sudarshan/family/api/member_status                                       sudarshan_family.member_status
 protected     /sudarshan/family/api/member_update                                       sudarshan_family.member_update
+protected     /sudarshan/family/api/preview                                             sudarshan_family.preview
 protected     /sudarshan/family/api/share_list                                          sudarshan_family.share_list
 protected     /sudarshan/family/api/share_remove                                        sudarshan_family.share_remove
 protected     /sudarshan/family/api/share_set                                           sudarshan_family.share_set

@@ -72,6 +72,7 @@ SAMPLE = {
     "signin_reset": {"member_id": 2, "version": 4},
     "signin_unlock": {"member_id": 2},
     "device_revoke": {"member_id": 2, "id": "a1b2c3d4e5f60718"},
+    "preview": {"member_id": 2, "look": "book", "args": '{"part": "positions"}'},
     "share_set": {"kind": "watchlist", "ref": "7", "member_id": None, "role": "viewer",
                   "level": "view", "expires_at": None},
     "share_remove": {"id": 9, "version": 1},
@@ -166,7 +167,8 @@ def test_every_admin_op_has_one_route_named_as_it_and_the_internal_route_is_one_
     expected |= {(f"sudarshan_family.internal_{op.name}", contract.INTERNAL_PREFIX + op.name,
                   ("POST",)) for op in contract.INTERNAL_PARTS}  # fmt: skip
     assert rules == expected
-    assert bp_module.READS == {"state", "member_list", "device_list", "audit_list", "share_list"}
+    assert bp_module.READS == {"state", "member_list", "device_list", "audit_list", "share_list",
+                               "preview"}  # fmt: skip
     assert bp_module.READS <= set(contract.ADMIN_OP_NAMES)
 
 
@@ -457,6 +459,24 @@ def test_query_fields_are_read_as_the_contract_says(bridge, family):
 
 
 # -- the answers ---------------------------------------------------------------------------------
+
+
+def test_a_look_at_what_a_member_sees_is_the_owners_alone_and_waits_for_the_portfolio(
+    bridge, family, monkeypatch
+):
+    """D33: no session, or a member's own cookie, or another user: nothing is sent. The owner's look
+    goes on as the page asked it and waits longer than the service's own reads."""
+    spec = next(op for op in OPS if op.name == "preview")
+    waits, sent = [], bp_module._post
+    monkeypatch.setattr(bp_module, "_post", lambda url, blob, wait: (
+        waits.append(bp_module.TIMEOUTS_S[wait]) or sent(url, blob, wait)))  # fmt: skip
+    assert send(bridge, spec, headers={"Cookie": f"{contract.COOKIE}=abc"}).status_code == 401
+    assert send(bridge, spec).status_code == 401
+    assert family.calls == [] and waits == []
+    login_session(bridge)
+    assert send(bridge, spec).status_code == 200
+    assert family.calls == [("preview", SAMPLE["preview"])] and waits == [13.0]
+    assert bridge.post(f"{PREFIX}/preview", json=SAMPLE["preview"]).status_code == 405
 
 
 def test_switched_off_is_the_services_off_record_passed_on(bridge, family):

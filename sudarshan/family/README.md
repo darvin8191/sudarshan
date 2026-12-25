@@ -320,6 +320,7 @@ How it is kept safe, the same for every part:
 | `service.py`, `listener.py`, `ws.py`, `admin_api.py`, `health.py`, `config.py`, `__main__.py` | the process, its one listener and its doors | F2 |
 | `viewer_api.py` | the viewer API: cookies, CSRF, sign-in, the member's own account | F4 |
 | `switches.py`, `parts.py`, `ownlist.py`, `chart.py`, `chain.py`, `scans.py`, `journal.py`, `goals.py`, `household.py`, `regime.py`, `partread.py`, `fields.py` | what the owner switched on for one member: the switches, where each part is seated, the member's own small list, the view-only chart, the read-only option chain, the shared scans, the journal and a day's report, the shared goals, the household's net worth, TRINETRA's reading; and what they share: a part's answer kept a few seconds, each member's pace and OpenAlgo's note asked for one switch (`partread.py`), one field read by its type | v0.27.0, v0.27.0 |
+| `preview.py` | the owner's look at what one member sees: a closed list of reads over a memory of its own | v0.28.0 |
 | `partmask.py` | the one rule for what a member's privacy and a switch's level leave of the journal, a goal, the household's total and TRINETRA's label; applied by the publisher and again by this service | v0.27.0 |
 | `publish/` | OpenAlgo's half of the parts: run by the bridge in OpenAlgo's process, never imported by this service | v0.27.0 |
 | `notices.py`, `backup.py` | the owner's notices, the store's copy for the nightly backup | F11 |
@@ -329,6 +330,32 @@ How it is kept safe, the same for every part:
 | `safe_http.py` | the channels' HTTP transport: a request a stop cancels while it connects leaves no socket open (httpx 0.28 with anyio 4.14 loses it otherwise) | F8, F10 |
 
 ## Channels
+
+### Seeing what a member sees (D33, v0.28.0)
+
+Family page, tap the member, "See what they see": the family view as that member has it now, with a band
+that says whose view it is and a way back. It is answered by the viewer routes' own classes on that
+member's row (`preview.py`, the sealed admin op `preview`), so it cannot say anything else than their
+phone: `test_every_look_is_what_the_members_own_phone_is_answered` asks both and compares, screen by
+screen, for a viewer, a child, funds shown, nothing switched on and no list. A member who has not joined yet can be looked at
+(see what the invite will show); one who is suspended sees nothing, and the page says so.
+
+It is a look and nothing else. What keeps it one, and the test in `tests/test_family_preview.py` that
+fails when that guard is taken out:
+
+| it must never | what holds it | test |
+|---|---|---|
+| be reached by a viewer | it is an op of the sealed admin door and of OpenAlgo's owner bridge (the owner's session, 401 or 403 for anybody else), and no viewer route; a member's cookie, another door's key, another op's seal and anything that came through nginx are refused | `test_nothing_a_family_phone_carries_reaches_it`; `test_a_look_at_what_a_member_sees_is_the_owners_alone_and_waits_for_the_portfolio` (`sudarshan/tests/test_family_bridge.py`); the G5 route list |
+| make a session, a cookie or a code | the read routes are given a stand-in that is in no table (`stand_in`), and only the answer's data goes on, never a header | `test_a_look_leaves_one_line_of_the_audit_and_nothing_else` (every table before and after) |
+| pass a write on | the looks are a closed list of reads (`PREVIEW_OPS`), and `Viewing.screens` has no other handler; every other op is refused in words before the member is even read | `test_every_other_op_is_refused_in_words_and_reaches_nothing`; `test_the_looks_are_a_closed_list_of_reads_and_what_is_left_out_is_named` |
+| count as the member's visit, or move their phone | the stand-in is not a session, so "last seen" stays; a viewing has its own memory of the books, lists and parts, its own pace, and the sockets' rules with no socket behind them | the same test of the tables and of everything kept for the member's phone; `test_looking_takes_nothing_from_the_members_own_pace_and_tells_their_phone_nothing` |
+| show one member's data as another's | a viewing is of one member id and its memory goes with it; the answer names the member, and the page takes no other | `test_two_members_looked_at_side_by_side_are_each_their_own` |
+| go unseen | the first look of a viewing writes one line of the audit (`previewed`) before anything is answered, and without the line there is no answer; ten minutes without a look end the viewing | `test_one_line_a_viewing_and_a_new_one_after_ten_minutes_without_a_look`; `test_without_its_line_there_is_no_answer_and_nothing_is_asked` |
+
+Left out, and said on the page: their settings, devices and notifications (theirs alone), and the option
+chain (its prices come only while a phone has it open, and opening one here would change what their
+phone follows). A new viewer read is not looked at by itself: it goes on the list or in the test's
+list of what is left out.
 
 ### The family bot (F8, M16.4)
 

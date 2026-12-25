@@ -153,6 +153,7 @@ export type AuditKind =
   | 'digest_sent'
   | 'check_failed'
   | 'notice_dropped'
+  | 'previewed'
 export type BotState = 'polling' | 'token_missing' | 'token_refused'
 export type ErrorCode = keyof typeof ERROR_STATUS
 
@@ -766,6 +767,11 @@ export interface AuditPage {
   older: number | null
 }
 
+export interface Preview {
+  member_id: number
+  data: unknown
+}
+
 export interface Share {
   id: number
   kind: ShareKind
@@ -923,6 +929,7 @@ export type AdminOpName =
   | 'share_list'
   | 'share_set'
   | 'share_remove'
+  | 'preview'
 
 export interface JoinInfoReq {
   code: string
@@ -1140,6 +1147,12 @@ export interface AdminShareRemoveReq {
   version: number
 }
 
+export interface AdminPreviewReq {
+  member_id: number
+  look: string
+  args?: string
+}
+
 export interface AdminNudgeReq {
   kind: NudgeKind
   sandbox: boolean
@@ -1210,4 +1223,5 @@ export interface AdminOps {
   share_list: { req: AdminShareListReq; res: Share[] }
   share_set: { req: AdminShareSetReq; res: Share }
   share_remove: { req: AdminShareRemoveReq; res: Done }
+  preview: { req: AdminPreviewReq; res: Preview }
 }
