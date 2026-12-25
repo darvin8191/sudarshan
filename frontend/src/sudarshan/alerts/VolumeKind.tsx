@@ -7,7 +7,8 @@
 import { Info } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Input } from '@/components/ui/input'
-import { BOX, Choices, Field, FieldError, type Form } from './AlertForm'
+import type { Form } from './AlertForm'
+import { BOX, Choices, Field, marksOf } from './fields'
 import {
   DAY_WORDS,
   floorOf,
@@ -37,19 +38,11 @@ export function VolumeKind({
 }) {
   const day = form.volWay === 'day'
   const times = day ? form.volDayTimes : form.volTimes
-  // The form holds one refusal at a time; each of these two fields is also marked by what it
-  // holds, so a second bad field is not left unmarked until Save (v0.22.0 phone review L2).
-  const bad: Record<string, string | null> = {
+  const bad = {
     times: times.trim() !== '' && !timesInRange(times) ? VOLUME_NOT_PLAIN.times : null,
     floor: !day && floorOf(form.volFloor) === null ? VOLUME_NOT_PLAIN.floor : null,
   }
-  const own = (field: string) => `${inputId(field)}-own`
-  const errorAt = (field: string) =>
-    errorOf(field) ?? (bad[field] ? <FieldError id={own(field)} text={bad[field]} /> : null)
-  const markAt = (field: string) => ({
-    ...(bad[field] ? { 'aria-invalid': true, 'aria-describedby': own(field) } : {}),
-    ...invalid(field),
-  })
+  const { errorAt, markAt } = marksOf(bad, errorOf, invalid, inputId)
   return (
     <>
       <Choices

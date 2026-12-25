@@ -8,7 +8,8 @@ import { Info } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { PriceOp } from '@/api/marketAlerts'
 import { Input } from '@/components/ui/input'
-import { BOX, Choices, Field, type Form, SELECT } from './AlertForm'
+import type { Form } from './AlertForm'
+import { BOX, Choices, Field, SELECT } from './fields'
 import {
   BUILD_UP_MEANS,
   BUILD_UPS,

@@ -359,6 +359,7 @@ two exists in this release. Each purpose has its own principal and its own list 
 | family (`PORTFOLIO_FAMILY_API_INFO`) | `viewer:<member id>` | reads: `state`, `summary`, `tab_get`, `performance`, `upstox_book`, `upstox_history`, `shares_for_viewer` |
 | journal (`PORTFOLIO_JOURNAL_API_INFO`) | `sudarshan-journal` | reads: `trades_day`, `order_history`, `historical_trades`, `pnl_report` (part `charges` also for some days: `from`, `to`, both inside the year), `positions`, `holdings`, `funds`, `benchmark_closes`, and `tax_pack` (`fy`, `member`: the owner's own working paper, as `tax_get` answers it, behind `SUDARSHAN_TAX`) |
 | screener (`PORTFOLIO_SCREENER_API_INFO`, M9.13) | `sudarshan-screener` | `ex_dates` only, behind `SUDARSHAN_PORTFOLIO_INSIGHTS`: each share whose corporate actions were read cleanly in the last 15 days, with the kind and ex-date of its events from a week back to 400 days on (`corpactions.ex_dates`); public facts, no quantity, tab or decision |
+| market alerts (`PORTFOLIO_ALERTS_API_INFO`, M10.2) | `sudarshan-alerts` | `splits` only, behind `SUDARSHAN_PORTFOLIO_INSIGHTS`: the splits and bonuses the nightly read keeps, from a year back to a month on, with the ex-date and the ratio as Upstox writes it (`ops/split_ops.py`), so a price alert set before one stops on that morning; public facts only |
 
 * **Family scope** (`sharing.py`): built here, never taken from the caller. Tabs are the member's
   unexpired `tab_share` rows (the member's own row beats their role's) intersected with

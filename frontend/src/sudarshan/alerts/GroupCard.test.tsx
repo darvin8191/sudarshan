@@ -101,6 +101,16 @@ describe('the card', () => {
     expect(
       groupLine(groupRow({ kind: 'vwap', params: { direction: 'above' }, members: 1234 }))
     ).toContain('VWAP cross · 1,234 symbols')
+    // any other kind in the service's own words
+    const words = {
+      title: 'Swing list · Volume in 5 minutes 4 times the usual',
+      condition: 'Volume in 5 minutes 4 times the usual',
+      meta: 'Every time · wait 15 min',
+    }
+    const params = { way: 'window' as const, window: 5 as const, times: '4', floor: 0 }
+    expect(groupLine(groupRow({ kind: 'volume', params, words }))).toBe(
+      'Swing · Volume in 5 minutes 4 times the usual · 24 symbols · Active · follows the list'
+    )
   })
 
   it('hides its member alerts until it is expanded', async () => {

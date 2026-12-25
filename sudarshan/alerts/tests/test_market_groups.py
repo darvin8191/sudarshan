@@ -31,9 +31,24 @@ def test_the_diff(v):
     assert [r.instrument_key for r in add] == v["add"] and list(remove) == v["remove"]
 
 
-@pytest.mark.parametrize("v", VECTORS["left_out"], ids=lambda v: str(len(v["items"])))
+@pytest.mark.parametrize("v", VECTORS["left_out"], ids=lambda v: str(len(v["words"])))
 def test_rows_left_out_are_told_in_words(v):
-    assert list(groups.left_out_words(v["items"])) == v["words"]
+    assert list(groups.left_out_words(v["items"], v.get("why", ()))) == v["words"]
+
+
+@pytest.mark.parametrize("v", VECTORS["kinds"], ids=lambda v: v["kind"])
+def test_which_kinds_are_set_on_a_list(v):
+    assert groups.kind_refusal(v["kind"]) == v["refusal"]
+
+
+@pytest.mark.parametrize("v", VECTORS["why_left"], ids=lambda v: f"{v['kind']} {v['key']}")
+def test_why_a_row_cannot_carry_a_kind(v):
+    assert groups.why_left(v["kind"], v["key"]) == v["why"]
+
+
+@pytest.mark.parametrize("v", VECTORS["nothing"], ids=lambda v: "-".join(v["why"]) or "empty")
+def test_a_list_that_gives_no_alert_says_why(v):
+    assert groups.nothing_words(v["why"]) == v["words"]
 
 
 def _keys(v) -> tuple[list[str], int, int, list[str]]:
@@ -99,13 +114,16 @@ def test_a_row_is_read_from_the_routes_answer():
 
 
 def test_groups_does_no_io_and_reads_no_clock():
-    """The pure core's rule: no imports of a store, a clock, the network, logging or files."""
+    """The pure core's rule: no imports of a store, a clock, the network, logging or files
+    (sessions and evening are the tables of segments and their hours, pure as well)."""
     tree = ast.parse(inspect.getsource(groups))
     imported = {
         n.module if isinstance(n, ast.ImportFrom) else a.name
         for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom))
         for a in (n.names if isinstance(n, ast.Import) else [n])
     }  # fmt: skip
-    assert imported <= {"__future__", "collections.abc", "typing", "sudarshan.alerts.messages"}
+    assert imported <= {"__future__", "collections.abc", "typing", "sudarshan.alerts.messages",
+                        "sudarshan.alerts.market.sessions",
+                        "sudarshan.alerts.market.evening"}  # fmt: skip
     names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
     assert not names & {"open", "print", "time", "datetime", "logging"}

@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   aheadToday,
+  COVERED,
   checksAtWords,
   levelEdges,
   levelFrom,
@@ -19,6 +20,7 @@ import {
   tickEdges,
   tickOf,
   timePreview,
+  whyNotOn,
 } from './words'
 
 interface LevelCase {
@@ -48,6 +50,24 @@ const prices = VECTORS.snap.filter((each): each is PriceCase => 'price' in each)
 
 /** JSON cannot carry NaN or Infinity, so the vectors write them as text. */
 const number = (value: number | string) => (typeof value === 'string' ? Number(value) : value)
+
+describe('an exchange market alerts do not follow', () => {
+  const { refusals } = JSON.parse(
+    readFileSync(
+      join(process.cwd(), '..', 'sudarshan', 'alerts', 'tests', 'vectors', 'not_covered.json'),
+      'utf-8'
+    )
+  ) as { refusals: Array<{ exchange: string; words: string }> }
+  for (const { exchange, words } of refusals) {
+    it(`says why on ${exchange}, in the service’s own sentence`, () => {
+      expect(whyNotOn(exchange)).toBe(words)
+    })
+  }
+
+  it('has nothing to say where they are set', () => {
+    for (const exchange of COVERED) expect(whyNotOn(exchange)).toBeNull()
+  })
+})
 
 describe('the snap vectors', () => {
   it('reads every case of the group', () => {

@@ -59,6 +59,28 @@ def test_the_check_prints_what_would_have_fired_and_writes_nothing(tmp_path, cap
     assert hashlib.sha256(db.read_bytes()).hexdigest() == before  # read-only
 
 
+def test_the_check_counts_the_alerts_it_cannot_judge(tmp_path, capsys):
+    """An indicator and the day's volume compare with sessions before the recording."""
+    db, day = tmp_path / "market.db", tmp_path / "2026-10-21.jsonl.gz"
+    store, created = MarketStore(db), ms("2026-10-21", "08:00:00")
+    share = {"instrument_key": SBIN, "symbol": "SBIN", "exchange": "NSE", "tick_size": "0.05"}
+    for kind, params in (("indicator", {"direction": "above"}),
+                         ("volume", {"way": "day"}), ("volume", {"way": "window"}),
+                         ("price", {"op": "crosses", "level": "100"})):  # fmt: skip
+        store.create("owner", spec.check(share | {"kind": kind, "params": params}, created), created)
+    store.close()
+    at = ms("2026-10-21", "09:20:00")
+    recording(day, [{"key": SBIN, "ltp": 99.9, "ltt": at, "ltq": 1, "ts_recv": at + 15}])
+    args = [str(day), "--db", str(db), "--holidays", str(tmp_path / "none.txt"), "--extra-days",
+            str(tmp_path / "none.txt")]  # fmt: skip
+    assert check.main(args) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[-2] == (
+        "2 of the alerts compare with earlier candles or sessions, which this check does not "
+        "read: they are not judged here."
+    )
+
+
 def test_the_check_run_in_openalgos_directory_writes_nothing_there(tmp_path):
     """Review M5: run as the README says, from OpenAlgo's directory with --openalgo-db, the master
     read imported database.symbol, whose logging module created log/errors.jsonl in the current

@@ -363,7 +363,7 @@ describe('a new alert', () => {
     await user.click(screen.getByRole('button', { name: 'GOLDM on MCX' }))
     expect(
       within(sheet).getByText(
-        'Market alerts work on NSE, BSE, NFO and BFO instruments and their indices for now.'
+        /^MCX trades to 23:30, and to 23:55 from November to March, but the price feed closes at 15:55/
       )
     ).toBeInTheDocument()
     expect(within(sheet).getByRole('button', { name: 'Save' })).toBeDisabled()

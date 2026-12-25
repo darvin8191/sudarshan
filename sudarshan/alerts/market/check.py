@@ -17,7 +17,9 @@ How it judges, as the service would, with what a recording cannot hold left out:
   told, and no pause is marked;
 - an open interest alert counts from the recording's first figure for its contract (the service
   may have counted from the last figure of the day before), and an IV alert is judged only when
-  ``SUDARSHAN_FEED_IV_UNIT`` is set where this runs, as it is for the service.
+  ``SUDARSHAN_FEED_IV_UNIT`` is set where this runs, as it is for the service;
+- an alert that compares with earlier candles or sessions (an indicator, the day's volume against
+  its average) is not judged: this reads no history. The summary counts them.
 
 Compare its lines with the day's History on the Alerts page; a fire the service told and this
 did not (or the other way round) is worth a look in the journal.
@@ -29,14 +31,14 @@ import argparse
 import dataclasses
 import json
 import sys
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 
 from sudarshan.alerts.config import ConfigError
-from sudarshan.alerts.market import engine, sessions, spec, words
-from sudarshan.alerts.market.book import Book
+from sudarshan.alerts.market import engine, past, sessions, spec, volume, words
+from sudarshan.alerts.market.book import Book, needs
 from sudarshan.alerts.market.clock import ARRIVAL_GRACE_MS, Feed, Market
 from sudarshan.alerts.market.config import iv_unit_of
 from sudarshan.autologin.schedule import (
@@ -69,11 +71,15 @@ def judge_day(
     previous: int,
     cas: frozenset[str] = frozenset(),
     iv_unit: str | None = None,
+    reads: Mapping[tuple[str, int], past.Read] | None = None,
 ) -> tuple[list[Told], dict[str, int]]:
     """The engine over one day's ticks, (key, ts_recv, frame) in order, judged at ``ts_recv``.
     ``iv_unit`` is the feed's IV unit as the service has it set (None: IV alerts are not
-    judged, and each says so once)."""
+    judged, and each says so once); ``reads`` the candles before the day by (key, minutes), for
+    the kinds that need them (tests: the check itself reads no history)."""
     book = Book(iv_unit)
+    for (key, minutes), read in (reads or {}).items():
+        book.past.give(key, minutes, read)
     by_id = {}
     for alert in alerts:
         live = dataclasses.replace(alert, status="active")
@@ -119,6 +125,12 @@ def judge_day(
             note(book.on_clock(clock, market(clock)), clock)
             clock += 1000
     return told, counts
+
+
+def unjudged(alerts: Iterable[spec.Alert]) -> int:
+    """How many of ``alerts`` compare with sessions before the recorded one."""
+    return sum(1 for alert in alerts if needs(alert) is not None
+               or (alert.kind == "volume" and alert.cond.extra[0] == volume.DAY))  # fmt: skip
 
 
 #: The notes worth a line: a candle not judged at its close (the others are the card's).
@@ -224,6 +236,9 @@ def main(argv: list[str] | None = None) -> int:
         moment = datetime.fromtimestamp(item.at / 1000, IST)
         out.write(f"{moment:%H:%M:%S}.{moment.microsecond // 1000:03d}  #{item.alert_id}  "
                   f"{item.text}\n")  # fmt: skip
+    if left := unjudged(alerts):
+        out.write(f"{left} of the alerts compare with earlier candles or sessions, which this "
+                  "check does not read: they are not judged here.\n")  # fmt: skip
     fires = sum(1 for item in told if item.text.startswith("Alert:"))
     out.write(
         f"{day}: {len(alerts)} alerts, {counts['ticks']} ticks on their instruments, "

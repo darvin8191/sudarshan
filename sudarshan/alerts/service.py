@@ -825,6 +825,7 @@ def _market_parts(settings, market, db_path, pacer, off):
         ALERTS_PUSH_INFO,
         ALERTS_SCREENER_DIGEST_INFO,
         ALERTS_SIGNALS_INFO,
+        PORTFOLIO_ALERTS_API_INFO,
         WATCHLISTS_INTERNAL_INFO,
         fernet_for,
         pepper_from,
@@ -843,7 +844,8 @@ def _market_parts(settings, market, db_path, pacer, off):
     runtime = MarketRuntime(settings, market, owner_reader=lambda: read_owner(db_path),
                             pacer=pacer, openalgo_db=db_path,
                             push_fernet=fernet_for(pepper, ALERTS_PUSH_INFO),
-                            members_fernet=fernet_for(pepper, WATCHLISTS_INTERNAL_INFO))  # fmt: skip
+                            members_fernet=fernet_for(pepper, WATCHLISTS_INTERNAL_INFO),
+                            splits_fernet=fernet_for(pepper, PORTFOLIO_ALERTS_API_INFO))  # fmt: skip
     digest_fernet = fernet_for(pepper, ALERTS_SCREENER_DIGEST_INFO)
     return (
         runtime,

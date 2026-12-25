@@ -1569,7 +1569,7 @@ describe('Watchlist market alerts (M10.2)', () => {
     expect(screen.queryByRole('dialog', { name: 'New alert' })).toBeNull()
     expect(
       within(sheet).getByText(
-        'Market alerts work on NSE, BSE, NFO and BFO instruments and their indices for now.'
+        /^Currency contracts trade to 17:00, but the price feed closes at 15:55/
       )
     ).toBeVisible()
   })

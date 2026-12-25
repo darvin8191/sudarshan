@@ -1,6 +1,6 @@
 /**
- * The list mode of the alert form (M8.14): "Every symbol of Swing (24)", only the three kinds that
- * make sense across many symbols, the two deliveries, the right body to POST .../groups, and the
+ * The list mode of the alert form (M8.14): "Every symbol of Swing (24)", only the kinds that make
+ * sense across many symbols, each with the fields one symbol's form has, the two deliveries, the right body to POST .../groups, and the
  * service's own sentences after Save (fits, does not fit, left out, a ranked list) shown as sent.
  */
 import { QueryClientProvider } from '@tanstack/react-query'
@@ -62,10 +62,17 @@ beforeEach(() => {
 })
 
 describe('the form in list mode', () => {
-  it('names the list and its rows, and offers three kinds and two deliveries', () => {
+  it('names the list and its rows, and offers the kinds that hold each symbol to its own day', () => {
     const { sheet } = renderForm({ target: SWING })
     expect(within(sheet).getByText('Every symbol of Swing (24)')).toBeInTheDocument()
-    expect(labels(sheet, 'Alert when')).toEqual(['% move', 'Day high/low', 'VWAP'])
+    expect(labels(sheet, 'Alert when')).toEqual([
+      '% move',
+      'Day high/low',
+      'VWAP',
+      'Volume',
+      'Open interest',
+      'Previous day',
+    ])
     expect(within(sheet).queryByText('Price')).toBeNull()
     expect(labels(sheet, 'Telegram')).toEqual([
       'Alerts that follow within 5 minutes go as one message',
@@ -77,6 +84,72 @@ describe('the form in list mode', () => {
     expect(within(sheet).queryByText(FED_HINT)).toBeNull()
     expect(everySymbol('', null)).toBe('Every symbol of this list')
     expect(everySymbol('Nifty 50', 1234)).toBe('Every symbol of Nifty 50 (1,234)')
+  })
+
+  it('sends a volume spike, once a day for the day’s volume, and says indices are left out', async () => {
+    api.createGroup.mockResolvedValue({ group: groupRow({ kind: 'volume' }), fit: FITS })
+    const user = userEvent.setup()
+    const { sheet } = renderForm({ target: SWING })
+    await user.click(within(sheet).getByRole('button', { name: 'Volume' }))
+    expect(within(sheet).getByText(/Indices in the list have no traded volume/)).toBeInTheDocument()
+    expect(pressed(sheet, 'How often')).toEqual(['Every time'])
+    expect(within(sheet).getByRole('button', { name: 'At candle close' })).toBeDisabled()
+    await user.click(within(sheet).getByRole('button', { name: 'Day’s volume' }))
+    expect(labels(sheet, 'How often')).toEqual(['Once a day', 'Once'])
+    expect(within(sheet).queryByLabelText('Wait between alerts')).toBeNull()
+    const times = within(sheet).getByLabelText('Times the 20-day average')
+    await user.clear(times)
+    await user.type(times, '1')
+    await user.click(within(sheet).getByRole('button', { name: 'Save' }))
+    expect(api.createGroup).not.toHaveBeenCalled()
+    expect(times).toHaveAttribute('aria-invalid', 'true')
+    await user.type(times, '.8')
+    await user.click(within(sheet).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.createGroup).toHaveBeenCalled())
+    expect(api.createGroup.mock.calls[0][0]).toMatchObject({
+      kind: 'volume',
+      params: { way: 'day', days: 20, times: '1.8' },
+      frequency: 'per_candle',
+      candle: 'day',
+      cooldown_s: 0,
+    })
+  })
+
+  it('sends an open interest change, and says which rows are left out', async () => {
+    api.createGroup.mockResolvedValue({ group: groupRow({ kind: 'oi' }), fit: FITS })
+    const user = userEvent.setup()
+    const { sheet } = renderForm({ target: SWING })
+    await user.click(within(sheet).getByRole('button', { name: 'Open interest' }))
+    expect(
+      within(sheet).getByText(/Only futures and options have open interest/)
+    ).toBeInTheDocument()
+    expect(within(sheet).getByLabelText('Open interest change, in %')).toHaveValue('10')
+    await user.click(within(sheet).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.createGroup).toHaveBeenCalled())
+    expect(api.createGroup.mock.calls[0][0]).toMatchObject({
+      kind: 'oi',
+      params: { what: 'change', direction: 'up', percent: '10' },
+      frequency: 'per_candle',
+      candle: 'day',
+    })
+  })
+
+  it('sends a break of the previous day’s high or low, and a way for its close', async () => {
+    api.createGroup.mockResolvedValue({ group: groupRow({ kind: 'prev_day' }), fit: FITS })
+    const user = userEvent.setup()
+    const { sheet } = renderForm({ target: SWING })
+    await user.click(within(sheet).getByRole('button', { name: 'Previous day' }))
+    expect(pressed(sheet, 'Previous day’s')).toEqual(['High broken'])
+    await user.click(within(sheet).getByRole('button', { name: 'Close crossed' }))
+    await user.click(within(sheet).getByRole('button', { name: 'Either way' }))
+    await user.click(within(sheet).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.createGroup).toHaveBeenCalled())
+    expect(api.createGroup.mock.calls[0][0]).toMatchObject({
+      kind: 'prev_day',
+      params: { what: 'close', direction: 'either' },
+      frequency: 'per_candle',
+      candle: 'day',
+    })
   })
 
   it('says a screen feeds the list', () => {

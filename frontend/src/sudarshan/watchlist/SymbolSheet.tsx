@@ -19,7 +19,7 @@ import type { WatchlistItem } from '@/api/watchlist'
 import type { DepthLevel } from '@/lib/MarketDataManager'
 import { cn } from '@/lib/utils'
 import type { AlertPrefill } from '@/sudarshan/alerts/AlertForm'
-import { isCovered, NOT_FOR } from '@/sudarshan/alerts/words'
+import { whyNotOn } from '@/sudarshan/alerts/words'
 import { UNAVAILABLE, useWhyNot, WhyNot } from '@/sudarshan/books/cards/parts'
 import { chartPath } from '@/sudarshan/chart/prefs'
 import { formatAmount, formatPrice } from '@/sudarshan/dashboard/format'
@@ -478,7 +478,7 @@ function Sheet({
     if (contract.data) onOrder({ item, action, contract: contract.data, product })
   }
   // M10.2: market alerts cover NSE, BSE, NFO, BFO and their indices; anything else says why.
-  const alertWhy = useWhyNot(isCovered(item.exchange) ? null : NOT_FOR.exchange)
+  const alertWhy = useWhyNot(whyNotOn(item.exchange))
   const alertPrefill = (): AlertPrefill => ({
     symbol: item.symbol,
     exchange: item.exchange,

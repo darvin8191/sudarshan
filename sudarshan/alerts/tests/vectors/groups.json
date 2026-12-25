@@ -93,7 +93,51 @@
       "remove": []
     }
   ],
+  "kinds": [
+    {"kind": "volume", "refusal": null},
+    {"kind": "oi", "refusal": null},
+    {"kind": "prev_day", "refusal": null},
+    {"kind": "price", "refusal": "A price level is per symbol. For a list, pick a % move, a break of the day's or the previous day's high or low, a VWAP cross, a volume spike or an open interest change."},
+    {"kind": "iv", "refusal": "This kind of alert is set on one symbol at a time. For a list, pick a % move, a break of the day's or the previous day's high or low, a VWAP cross, a volume spike or an open interest change."}
+  ],
+  "why_left": [
+    {"kind": "volume", "key": "NSE_INDEX|Nifty 50", "why": "index"},
+    {"kind": "vwap", "key": "BSE_INDEX|SENSEX", "why": "index"},
+    {"kind": "volume", "key": "NSE_FO|52001", "why": "other"},
+    {"kind": "oi", "key": "NSE_EQ|INE001A01020", "why": "no_oi"},
+    {"kind": "oi", "key": "NSE_INDEX|Nifty 50", "why": "no_oi"},
+    {"kind": "oi", "key": "BSE_FO|830001", "why": "other"},
+    {"kind": "move", "key": "NSE_INDEX|Nifty 50", "why": "other"}
+  ],
+  "nothing": [
+    {"why": ["no_oi", "no_oi"], "words": "Only futures and options have open interest, and this list holds none. Pick another alert, or a list with contracts."},
+    {"why": ["index"], "words": "This list holds only indices, which have no traded volume. Pick another alert or another list."},
+    {"why": ["no_oi", "other"], "words": "This list has no symbols that alerts can follow yet. Add some, then set the alert."},
+    {"why": [], "words": "This list has no symbols that alerts can follow yet. Add some, then set the alert."}
+  ],
   "left_out": [
+    {
+      "items": [
+        {
+          "why": "atm"
+        },
+        {
+          "why": "unknown"
+        }
+      ],
+      "why": [
+        "other",
+        "index",
+        "index",
+        "no_oi"
+      ],
+      "words": [
+        "ATM and strike rows change contract during the day and are left out: 1.",
+        "Indices have no traded volume and are left out: 2.",
+        "Only futures and options have open interest; the other rows are left out: 1.",
+        "Rows without a contract to follow are left out: 2."
+      ]
+    },
     {
       "items": [
         {
