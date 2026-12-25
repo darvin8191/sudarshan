@@ -167,7 +167,7 @@ def why_not(seen: Seen, switch: str, to: str) -> tuple[str, str]:
     return code, words.why_not(code, switch, to, seen.until or words.USUAL_CLOSE) if code else ""
 
 
-def _switch(seen: Seen, switch: str) -> dict:
+def _switch(seen: Seen, switch: str, group: str) -> dict:
     said, units = SWITCHES[switch], helper.SWITCHES[switch].units
     try:
         state = seen.current(switch)
@@ -179,6 +179,7 @@ def _switch(seen: Seen, switch: str) -> dict:
         refused[to] = "" if code == helper.SAME else sentence
     return {
         "id": switch,
+        "group": group,
         "title": said.title,
         "what": said.what,
         "note": said.note,
@@ -245,7 +246,12 @@ def page(seen: Seen, env: Mapping[str, str] = os.environ) -> dict:
     return {
         "ready": seen.ready,
         "market_until": seen.until,
-        "switches": [_switch(seen, switch) for switch in SWITCHES if shipped(seen, switch)],
+        "switches": [
+            _switch(seen, switch, group)
+            for group, switches in catalogue.GROUPS.items()
+            for switch in switches
+            if shipped(seen, switch)
+        ],
         "fixed": _fixed(seen, env),
         "change": now,
         "last": last,

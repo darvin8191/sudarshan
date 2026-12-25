@@ -22,7 +22,14 @@ class Words:
     off: str = ""  # what else stops when it is turned off
 
 
-#: In the order the page shows them.
+#: The page's headings, and the switches under each; the page shows them in this order.
+GROUPS: dict[str, tuple[str, ...]] = {
+    "Alerts": ("market_alerts", "sandbox_alerts", "push"),
+    "Screener, watchlists and charts": ("screener", "screener_record", "watchlists", "charts_sync"),
+    "Portfolio and journal": ("portfolio", "journal", "tax", "insights", "goals"),
+    "TRINETRA, prices and family": ("signals", "feed_rest", "family"),
+}
+
 SWITCHES: dict[str, Words] = {
     "market_alerts": Words(
         "Market alerts",
@@ -140,18 +147,18 @@ SERVICES: dict[str, Service] = {
 
 # ---- what is changed on the server ---------------------------------------------------------------
 
-ORDERS = "It decides which orders are sent, changed or cancelled."
 #: How the page says the stage a setting is at.
 OFF, SANDBOX, ON = "Off", "Sandbox only", "On"
 
 
 @dataclass(frozen=True)
 class Fixed:
-    """A setting the page shows and never changes."""
+    """A setting the page shows and never changes. Without a ``why`` of its own it decides which
+    orders are sent, changed or cancelled, which the page says once for all of them."""
 
     title: str
     key: str  # the setting's name; the page never shows it
-    why: str = ORDERS
+    why: str = ""
     part: str = ""  # a file of the release that has the feature; "" = every release has it
     on: str = "on"  # how the setting says on
     sandbox: bool = True  # it has the stage between off and on
