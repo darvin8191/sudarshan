@@ -5,7 +5,7 @@
 
 import { useQueryClient } from '@tanstack/react-query'
 import { Download, FileUp, TriangleAlert, Undo2 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
 import { PortfolioError, portfolioCall } from '../api'
@@ -160,6 +160,7 @@ export function ImportSheet({
   const [removed, setRemoved] = useState<number | null>(null)
   const [tooBig, setTooBig] = useState(false)
   const picker = useRef<HTMLInputElement>(null)
+  const datesHint = useId()
   const send = useSend()
   const queries = useQueryClient()
 
@@ -304,25 +305,28 @@ export function ImportSheet({
               </label>
             )}
             {ASKS_DATES.includes(format) && (
-              <label className="flex flex-col gap-1.5">
-                <span className={LABEL}>{DATES_LABEL}</span>
-                <select
-                  className={FIELD}
-                  value={dateOrder}
-                  disabled={send.pending}
-                  onChange={(event) => setDateOrder(event.target.value as ImportDateOrder | '')}
-                >
-                  {(['', ...IMPORT_DATE_ORDERS] as const).map((key) => (
-                    <option key={key} value={key}>
-                      {DATE_ORDER_WORDS[key]}
-                    </option>
-                  ))}
-                </select>
-                <span className="text-xs text-[color:var(--text-tertiary)]">
+              <div className="flex flex-col gap-1.5">
+                <label className="flex flex-col gap-1.5">
+                  <span className={LABEL}>{DATES_LABEL}</span>
+                  <select
+                    className={FIELD}
+                    value={dateOrder}
+                    disabled={send.pending}
+                    aria-describedby={datesHint}
+                    onChange={(event) => setDateOrder(event.target.value as ImportDateOrder | '')}
+                  >
+                    {(['', ...IMPORT_DATE_ORDERS] as const).map((key) => (
+                      <option key={key} value={key}>
+                        {DATE_ORDER_WORDS[key]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <span id={datesHint} className="text-xs text-[color:var(--text-tertiary)]">
                   A date such as 03/04/2026 can be the 3rd of April or the 4th of March. Where no
                   date in the file settles it, SUDARSHAN asks you here and guesses nothing.
                 </span>
-              </label>
+              </div>
             )}
             <input
               ref={picker}
