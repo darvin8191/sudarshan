@@ -15,7 +15,7 @@ from services.positionbook_service import get_positionbook
 from services.tradebook_service import get_tradebook
 
 # SUDARSHAN M6.9: the app's Exit of one position, claimed in the book it goes to.
-from sudarshan.books import exit_guard
+from sudarshan.books import exit_guard, expected_mode
 from sudarshan.books.single_exit import EXIT_NOT_CONFIRMED, exit_live, exit_order
 from sudarshan.books.telegram_words import APP_EXIT_STRATEGY
 from utils import runtime
@@ -612,6 +612,7 @@ def export_positions():
 @check_session_validity
 @limiter.limit(API_RATE_LIMIT)
 @track_latency("CLOSE")
+@expected_mode.from_request  # SUDARSHAN D22: the app's Exit may name the mode it was decided in
 def close_position():
     """Close a specific position - uses broker API in live mode, placesmartorder service in analyze mode"""
     try:
@@ -637,7 +638,12 @@ def close_position():
         # Check if in analyze mode
         # SUDARSHAN M6.9: the pipe is decided here once: the exit is claimed in the book it is
         # sent to, and sent there even if the mode is switched meanwhile.
-        if get_analyze_mode():
+        # SUDARSHAN D22: and an exit decided in the other mode is refused on that same read.
+        analyze = get_analyze_mode()
+        switched = expected_mode.refusal(analyze)
+        if switched:
+            return jsonify(switched[1]), switched[2]
+        if analyze:
             # In analyze mode, use placesmartorder service with quantity=0 and position_size=0
             api_key = get_api_key_for_tradingview(login_username)
 

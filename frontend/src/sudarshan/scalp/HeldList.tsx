@@ -70,6 +70,7 @@ export function HeldList({
   others,
   apiKey,
   sandbox,
+  halves,
   total,
   totalStale,
   state,
@@ -84,6 +85,11 @@ export function HeldList({
   others: number
   apiKey: string | null
   sandbox: boolean
+  /**
+   * Exit half is offered. It is this screen's own order, so in Live it comes only with the
+   * setting that lets the screen send to Upstox; Exit is the app's own and is always there.
+   */
+  halves: boolean
   /** The day's P&L of the options, those closed today included. */
   total: number | null
   totalStale: boolean
@@ -138,6 +144,7 @@ export function HeldList({
               held={held}
               apiKey={apiKey}
               sandbox={sandbox}
+              halves={halves}
               press={press}
               onExit={onExit}
             />
@@ -186,12 +193,14 @@ function Row({
   held: { row, mark, stale },
   apiKey,
   sandbox,
+  halves,
   press,
   onExit,
 }: {
   held: HeldRow
   apiKey: string | null
   sandbox: boolean
+  halves: boolean
   press: PressLock
   onExit: OnExit
 }) {
@@ -235,6 +244,7 @@ function Row({
           mark={mark}
           apiKey={apiKey}
           sandbox={sandbox}
+          halves={halves}
           press={press}
           onExit={onExit}
         >
@@ -251,6 +261,7 @@ function Actions({
   mark,
   apiKey,
   sandbox,
+  halves,
   press,
   onExit,
   children,
@@ -260,6 +271,7 @@ function Actions({
   mark: SentMark | undefined
   apiKey: string | null
   sandbox: boolean
+  halves: boolean
   press: PressLock
   onExit: OnExit
   children: ReactNode
@@ -285,25 +297,27 @@ function Actions({
     <>
       <div className="flex items-center gap-2">
         {children}
-        <button
-          type="button"
-          data-exit="half"
-          onPointerDown={() => press.land(`exit:half:${id}`, now)}
-          {...part.button(() => pressed('half'))}
-          className={cn(
-            part.why === null ? OUTLINED : UNAVAILABLE,
-            button,
-            'flex-col gap-0 leading-tight'
-          )}
-        >
-          <span className="text-sm whitespace-nowrap">Exit half</span>{' '}
-          {half > 0 && <span className="text-xs font-medium tabular-nums">{units(half)}</span>}
-          <span className="sr-only"> of {name}</span>
-        </button>
+        {halves && (
+          <button
+            type="button"
+            data-exit="half"
+            onPointerDown={(event) => press.land(`exit:half:${id}`, now, event)}
+            {...part.button(() => pressed('half'))}
+            className={cn(
+              part.why === null ? OUTLINED : UNAVAILABLE,
+              button,
+              'flex-col gap-0 leading-tight'
+            )}
+          >
+            <span className="text-sm whitespace-nowrap">Exit half</span>{' '}
+            {half > 0 && <span className="text-xs font-medium tabular-nums">{units(half)}</span>}
+            <span className="sr-only"> of {name}</span>
+          </button>
+        )}
         <button
           type="button"
           data-exit="all"
-          onPointerDown={() => press.land(`exit:all:${id}`, now)}
+          onPointerDown={(event) => press.land(`exit:all:${id}`, now, event)}
           {...whole.button(() => pressed('all'))}
           className={cn(whole.why === null ? cn(ACTION, fill) : UNAVAILABLE, button)}
         >
@@ -320,7 +334,7 @@ function Actions({
         </span>
       )}
       <WhyNot {...whole} />
-      {!whole.told && <WhyNot {...part} />}
+      {halves && !whole.told && <WhyNot {...part} />}
     </>
   )
 }

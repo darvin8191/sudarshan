@@ -1,6 +1,8 @@
 import { useEffect } from 'react'
 import { profileMenuItems } from '@/config/navigation'
 import { useBrokerStore } from '@/stores/brokerStore'
+import { namedAsOff } from '@/sudarshan/scalp/menu' // SUDARSHAN M5.22
+import { useQuickSettings } from '@/sudarshan/scalp/setting' // SUDARSHAN M5.22
 
 /**
  * Profile dropdown items filtered by broker capabilities.
@@ -21,9 +23,12 @@ export function useProfileMenuItems() {
     }
   }, [isLoaded, fetchCapabilities])
 
-  return profileMenuItems.filter((item) => {
-    if (item.href === '/leverage') return capabilities?.leverage_config === true
-    if (item.href === '/holdings') return capabilities?.broker_type !== 'crypto'
-    return true
-  })
+  const quickOff = useQuickSettings().reach === 'off' // SUDARSHAN M5.22
+  return profileMenuItems
+    .filter((item) => {
+      if (item.href === '/leverage') return capabilities?.leverage_config === true
+      if (item.href === '/holdings') return capabilities?.broker_type !== 'crypto'
+      return true
+    })
+    .map((item) => namedAsOff(item, quickOff)) // SUDARSHAN M5.22: "Quick order (off)" while it is off
 }

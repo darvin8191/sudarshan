@@ -370,7 +370,7 @@ function BuyButton({
       data-strike={target?.strike}
       aria-disabled={shut || undefined}
       aria-describedby={off ? why : undefined}
-      onPointerDown={() => press.land(`buy:${side}`, target)}
+      onPointerDown={(event) => press.land(`buy:${side}`, target, event)}
       onClick={() => {
         const pressed = press.take(`buy:${side}`, target)
         if (!shut && pressed.value !== null) onBuy(side, pressed.value, pressed.at)
