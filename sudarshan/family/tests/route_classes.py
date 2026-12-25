@@ -160,6 +160,7 @@ public_shell  /python/<strategy_id>/logs             react.react_python_logs
 public_shell  /python/<strategy_id>/schedule         react.react_python_schedule
 public_shell  /python/guide                          react.react_python_guide
 public_shell  /python/new                            react.react_python_new
+public_shell  /quick-order                           react.react_quick_order
 public_shell  /rate-limited                          react.react_rate_limited
 public_shell  /reports                               react.react_reports
 public_shell  /reset-password                        react.react_reset_password
