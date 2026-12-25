@@ -11,6 +11,9 @@
  * it, or the hold's time is up: 15 s after the answer, 150 s from the tap when no answer came at
  * all (one Upstox call can take 120 s). Nothing is sent again by itself, and what is sent is the
  * caller's own call, unchanged.
+ *
+ * v0.26.0 (F4): a change made in another tab or on another device holds the order here as well,
+ * from the server's push that it went (`noteModifyPushed`, called by hooks/useSocket.ts).
  */
 import type { Order } from '@/types/trading'
 import {
@@ -40,6 +43,9 @@ export function modifyHeldWords(mark: SentMark | undefined): string | null {
   if (!isHeld(mark)) return null
   if (mark.state === 'sending')
     return 'A change for this order is on its way: no answer yet. Wait for it before changing the order again.'
+  // F4 (v0.26.0): not sent from this screen, so it does not say "sent".
+  if (mark.elsewhere)
+    return 'Just changed from another tab, device or strategy: the new figures show here in a moment. Wait for them before changing it again.'
   if (mark.state === 'sent')
     return 'Change sent: the order shows it once the book is read again. Wait for that before changing it again.'
   return mark.noAnswer

@@ -170,7 +170,7 @@ describe("the wide order book's row Cancel (TD4)", () => {
     expect(api.cancelOrder).not.toHaveBeenCalled()
     const asked = question('Cancel this order?')
     expect(asked).toHaveTextContent(
-      'SELL 65 NIFTY 25800 PE · Trigger 96.00 · Limit 95.00. The order stops working at the exchange.'
+      'SELL 65 NIFTY 25,800 PE · Trigger 96.00 · Limit 95.00. The order stops working at the exchange.'
     )
     await settled()
     await tap.click(within(asked).getByRole('button', { name: 'Keep order' }))
@@ -350,7 +350,7 @@ describe("the wide order book's Cancel of a position's only stop (N14.4)", () =>
     await tap.click(screen.getByRole('button', { name: 'Cancel order 2001' }))
     const asked = question('Cancel this order?')
     expect([...asked.querySelectorAll('[data-stays]')].map((line) => line.textContent)).toEqual([
-      'This is the only stop on your +65 NIFTY 25800 PE: once it is cancelled, the position has no stop.',
+      'This is the only stop on your +65 NIFTY 25,800 PE: once it is cancelled, the position has no stop.',
     ])
   })
 
@@ -389,7 +389,7 @@ describe("the wide order book's stop waiting for its trigger (phone review 2, M3
     expect(within(rowOf('2001')).queryByText('open')).toBeNull()
     await tap.click(screen.getByRole('button', { name: 'Cancel order 2001' }))
     const asked = question('Cancel this order?')
-    expect(asked).toHaveTextContent('SELL 65 NIFTY 25800 PE · Trigger 96.00 · Limit 95.00.')
+    expect(asked).toHaveTextContent('SELL 65 NIFTY 25,800 PE · Trigger 96.00 · Limit 95.00.')
     await settled()
     await tap.click(within(asked).getByRole('button', { name: 'Cancel order' }))
     await settle()

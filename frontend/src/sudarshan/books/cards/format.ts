@@ -5,7 +5,8 @@
  * the dashboard's formatters, so every screen writes a figure the same way.
  */
 import { bookStatus } from '@/sudarshan/books/orderFold'
-import { formatAmount, toNumber } from '@/sudarshan/dashboard/format'
+import { contractWords, formatAmount, toNumber } from '@/sudarshan/dashboard/format'
+import { type Described, describe as describePlain, isDerivative } from '@/sudarshan/watchlist/rows'
 
 const MINUS = '−'
 
@@ -25,6 +26,16 @@ export function signedUnits(value: number): string {
   if (value > 0) return `+${units(value)}`
   if (value < 0) return `${MINUS}${units(value)}`
   return '0'
+}
+
+/**
+ * A contract as every book card, sheet and question names it (v0.26.0): the Watchlist's own words
+ * with the strike grouped, as the order ticket, the toasts and the dashboard write it
+ * ("NIFTY 25,900 CE"; the books read "NIFTY 25900 CE"). Anything else keeps its symbol.
+ */
+export function describe(symbol: string, exchange: string): Described {
+  const plain = describePlain(symbol, exchange)
+  return isDerivative(exchange) ? { ...plain, title: contractWords(symbol).name } : plain
 }
 
 /** Which way a position faces, as a broker's book says it. */

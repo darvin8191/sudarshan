@@ -50,7 +50,7 @@ vi.mock('@/components/socket/SocketProvider', () => ({
 
 import { RESYNC_MS } from '@/sudarshan/dashboard/live'
 import { fakeScreen } from '@/test/screenWidth'
-import { render, screen } from '@/test/test-utils'
+import { fireEvent, render, screen, within } from '@/test/test-utils'
 import TradeBook from './TradeBook'
 
 async function pass(ms: number) {
@@ -137,7 +137,7 @@ describe('Trade book chart link', () => {
     const screenNow = fakeScreen('phone')
     render(<TradeBook />)
     await pass(0)
-    expect(screen.getByRole('link', { name: /NIFTY 25900 CE/ })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /NIFTY 25,900 CE/ })).toHaveAttribute(
       'href',
       `/chart/NFO/${CALL}`
     )
@@ -147,5 +147,20 @@ describe('Trade book chart link', () => {
       'href',
       `/trading?symbol=${CALL}&exchange=NFO`
     )
+  })
+})
+
+// v0.26.0: a day with no trades and a filter set read "No trades match your filters".
+describe('an empty Trade Book with a filter set', () => {
+  it('says there are no trades today', async () => {
+    getTrades.mockResolvedValue({ status: 'success', data: [] })
+    fakeScreen('wide')
+    render(<TradeBook />)
+    await pass(0)
+    expect(screen.getByText('No trades today')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Open trade filters' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByText('Buy'))
+    expect(screen.getByText('No trades today')).toBeInTheDocument()
+    expect(screen.queryByText('No trades match your filters')).toBeNull()
   })
 })

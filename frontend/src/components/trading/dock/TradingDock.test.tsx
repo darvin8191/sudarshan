@@ -152,16 +152,84 @@ describe('the dock’s Modify (v0.25.0)', () => {
     await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(HELD_SENDING, 'orders'))
     expect(api.modifyOrder).toHaveBeenCalledTimes(1)
 
-    // The answer comes (its form closes, as it always has) and the book read after it shows the
-    // order changed: the hold lets go, and the next change can be sent.
+    // The answer comes and the book read after it shows the order changed: the hold lets go, and
+    // the next change can be sent, from the form opened since (v0.26.0: the late answer closed it).
     api.getOrders.mockResolvedValue({ status: 'success', data: { orders: [working(130)] } })
     await act(async () => answer({ status: 'success', orderid: 'O1' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await waitFor(() => expect(api.getOrders.mock.calls.length).toBeGreaterThan(1))
-    const third = await change('260')
-    await waitFor(() => expect(third.querySelector('[data-testid="dock-modify-held"]')).toBeNull())
+    await waitFor(() => expect(again.querySelector('[data-testid="dock-modify-held"]')).toBeNull())
+    expect(screen.getByLabelText('Quantity')).toHaveValue(195)
     fireEvent.click(screen.getByRole('button', { name: 'Modify' }))
     await waitFor(() => expect(api.modifyOrder).toHaveBeenCalledTimes(2))
+    expect(api.modifyOrder.mock.calls[1][1]).toMatchObject({ quantity: 195, price: 100 })
+  })
+
+  // v0.26.0: "Order modified: O1" before, and the answer closed whatever form was open.
+  describe('its answer', () => {
+    const other = { ...working(65), orderid: 'O2', price: 90 }
+    let answer: (value: unknown) => void = () => {}
+    beforeEach(() => {
+      api.getOrders.mockResolvedValue({ status: 'success', data: { orders: [working(), other] } })
+      api.modifyOrder.mockReturnValue(
+        new Promise((resolve) => {
+          answer = resolve
+        })
+      )
+    })
+    const openOn = async (id: string) => {
+      fireEvent.click(await screen.findByRole('button', { name: `Modify order ${id} for ${CE}` }))
+      return screen.findByLabelText('Quantity')
+    }
+
+    it('says the order as it now stands, never its id, and closes the form it came from', async () => {
+      mount()
+      await change('130')
+      fireEvent.click(screen.getByRole('button', { name: 'Modify' }))
+      await act(async () => answer({ status: 'success', orderid: 'O1' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(toast.success.mock.calls).toEqual([
+        [
+          expect.stringMatching(
+            /^Change sent: buy 130 NIFTY 25,900 CE · 22 Dec( 2026)?, limit 100\.00$/
+          ),
+          'orders',
+        ],
+      ])
+    })
+
+    it('coming late leaves another order’s form open, with what was typed in it', async () => {
+      mount()
+      await change('130')
+      fireEvent.click(screen.getByRole('button', { name: 'Modify' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Keep as is' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      fireEvent.change(await openOn('O2'), { target: { value: '260' } })
+      await act(async () => answer({ status: 'success', orderid: 'O1' }))
+      await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1))
+      expect(screen.getByRole('dialog')).toHaveTextContent('id O2')
+      expect(screen.getByLabelText('Quantity')).toHaveValue(260)
+      expect(screen.getByRole('button', { name: 'Modify' })).toBeEnabled()
+    })
+
+    it('lands in the boxes not typed in of a form opened since on the same order', async () => {
+      mount()
+      await openOn('O1')
+      fireEvent.change(screen.getByLabelText('Price'), { target: { value: '104' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Modify' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Keep as is' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      // Opened again while the first change has no answer: its boxes hold the old figures.
+      fireEvent.change(await openOn('O1'), { target: { value: '195' } })
+      expect(screen.getByLabelText('Price')).toHaveValue(100)
+      api.getOrders.mockResolvedValue({
+        status: 'success',
+        data: { orders: [{ ...working(), price: 104 }, other] },
+      })
+      await act(async () => answer({ status: 'success', orderid: 'O1' }))
+      // The price nobody typed follows the book; the quantity typed stays.
+      await waitFor(() => expect(screen.getByLabelText('Price')).toHaveValue(104))
+      expect(screen.getByLabelText('Quantity')).toHaveValue(195)
+    })
   })
 
   it('lets go at once after a refusal, said without its code', async () => {
@@ -169,7 +237,14 @@ describe('the dock’s Modify (v0.25.0)', () => {
     mount()
     await change('130')
     fireEvent.click(screen.getByRole('button', { name: 'Modify' }))
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Price out of range', 'orders'))
+    // v0.26.0: the cause, then what to do next.
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith('Not changed: Price out of range.', 'orders', {
+        description:
+          'The order stands as it was. Correct the figures and send it again, or check it in Orders: it may have filled or ended already.',
+        duration: 8_000,
+      })
+    )
     // The form stays for another try, which is sent.
     expect(screen.queryByTestId('dock-modify-held')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Modify' }))

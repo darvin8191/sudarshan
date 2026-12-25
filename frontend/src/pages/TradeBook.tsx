@@ -513,7 +513,8 @@ export default function TradeBook() {
             </StateRow>
           ) : sortedAndFilteredTrades.length === 0 ? (
             <StateRow colSpan={columnCount}>
-              {hasActiveFilters ? (
+              {/* SUDARSHAN v0.26.0: an empty book is empty, whatever filter is set. */}
+              {hasActiveFilters && trades.length > 0 ? (
                 <EmptyState
                   icon={Funnel}
                   title="No trades match your filters"

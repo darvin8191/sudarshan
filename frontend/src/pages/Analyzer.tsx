@@ -24,6 +24,7 @@ import { PHONE_QUERY } from '@/lib/breakpoints'
 import { RULE } from '@/lib/classes'
 import { cn } from '@/lib/utils'
 // SUDARSHAN: new sandbox requests appear as they happen (analyzer_update).
+import { cancelledOrder } from '@/sudarshan/books/analyzerWords'
 import { useBookSync } from '@/sudarshan/books/useBookSync'
 
 interface ApiRequest {
@@ -75,16 +76,14 @@ const SKELETON_COLUMNS = [
   ['view', 'w-12'],
 ] as const
 
-/** The Details cell: a cancel's order id, else the symbol, quantity and smart order size, with the symbol and ids in mono. */
-function RequestDetails({ request }: { request: ApiRequest }) {
-  if (request.api_type === 'cancelorder') {
-    return (
-      <span>
-        <span className="text-text-2">OrderID: </span>
-        <span className="font-mono">{`${request.orderid}`}</span>
-      </span>
-    )
-  }
+/**
+ * The Details cell: the symbol, quantity and smart order size, the symbol in mono. SUDARSHAN
+ * v0.26.0: a cancel says what the cancelled order was, read from the log ("OrderID: <number>"
+ * before).
+ */
+function RequestDetails({ request, log }: { request: ApiRequest; log: readonly ApiRequest[] }) {
+  if (request.api_type === 'cancelorder')
+    return <span className="font-mono">{cancelledOrder(request, log)}</span>
 
   const quantity = request.quantity ? ` (${request.quantity})` : ''
   const size =
@@ -423,7 +422,7 @@ export default function Analyzer() {
                 </Badge>
               </TableCell>
               <TableCell className={CELL}>
-                <RequestDetails request={request} />
+                <RequestDetails request={request} log={requests} />
               </TableCell>
               <TableCell className={CELL}>
                 <ExchangeTag exchange={request.exchange} />
@@ -475,7 +474,7 @@ export default function Analyzer() {
               </div>
               <div className="flex min-w-0 items-center gap-2">
                 <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-                  <RequestDetails request={request} />
+                  <RequestDetails request={request} log={requests} />
                   {request.exchange && <ExchangeTag exchange={request.exchange} />}
                   {request.action && <ActionTag action={request.action} />}
                   <span className="text-text-2 truncate">{request.source}</span>

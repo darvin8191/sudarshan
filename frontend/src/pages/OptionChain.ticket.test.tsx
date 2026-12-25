@@ -146,6 +146,19 @@ describe('the wide option chain’s ticket (v0.25.0)', () => {
     })
   })
 
+  // v0.26.0 (F6): bought outside SUDARSHAN with the order stream down, nothing told the page.
+  it('opens a contract bought elsewhere in its product once the 45 s re-read has it', async () => {
+    await opened()
+    book.getPositions.mockResolvedValue({
+      status: 'success',
+      data: [{ symbol: CE, exchange: 'NFO', product: 'NRML', quantity: 65 }],
+    })
+    await pass(45_000)
+    expect(book.getPositions).toHaveBeenCalledTimes(2)
+    fireEvent.click(screen.getByRole('button', { name: `Sell ${CE}` }))
+    expect(last()).toMatchObject({ symbol: CE, action: 'SELL', product: 'NRML' })
+  })
+
   it('reads the positions again a moment after a Place that went, never after a refusal', async () => {
     await opened()
     fireEvent.click(screen.getByRole('button', { name: `Buy ${CE}` }))

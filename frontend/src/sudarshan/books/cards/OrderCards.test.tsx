@@ -325,7 +325,7 @@ describe('Order book on a phone: the cards', () => {
 
     const working = orderCard('1001')
     expect(working).toHaveTextContent('SELL')
-    expect(working).toHaveTextContent('NIFTY 25900 CE')
+    expect(working).toHaveTextContent('NIFTY 25,900 CE')
     expect(working).toHaveTextContent('NFO · 27 Oct 2026 · MIS')
     expect(working).toHaveTextContent('10:41:51')
     // Nothing filled yet: the quantity alone, never "0/65".
@@ -765,7 +765,7 @@ describe('Order book on a phone: the sheet and its actions', () => {
     const tap = user()
     await renderPhone(REFUSED)
     await tap.click(orderCard('1004'))
-    const sheet = screen.getByRole('dialog', { name: 'BANKNIFTY 58000 CE' })
+    const sheet = screen.getByRole('dialog', { name: 'BANKNIFTY 58,000 CE' })
     expect(within(sheet).getByTestId('rejection-reason')).toHaveTextContent(
       'Broker says: RMS:Margin Exceeds,Required:14250.00, Available:9120.55'
     )
@@ -913,7 +913,7 @@ describe('Order book on a phone: the sheet and its actions', () => {
       within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel order' })
     )
     const confirm = screen.getByRole('dialog', { name: 'Cancel this order?' })
-    expect(confirm).toHaveTextContent('SELL 65 NIFTY 25900 CE · Limit 168.00')
+    expect(confirm).toHaveTextContent('SELL 65 NIFTY 25,900 CE · Limit 168.00')
     await tap.dblClick(within(confirm).getByRole('button', { name: 'Cancel order' }))
     expect(api.cancelOrder).toHaveBeenCalledTimes(1)
     expect(api.cancelOrder).toHaveBeenCalledWith('1001')
@@ -929,7 +929,7 @@ describe('Order book on a phone: the sheet and its actions', () => {
       within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel order' })
     )
     expect(screen.getByRole('dialog', { name: 'Cancel this order?' })).toHaveTextContent(
-      'SELL the remaining 60 of 100 NIFTY 25900 CE · Limit 168.00'
+      'SELL the remaining 60 of 100 NIFTY 25,900 CE · Limit 168.00'
     )
   })
 
@@ -1055,7 +1055,7 @@ describe('Order book on a phone: the sheet and its actions', () => {
     await renderPhone(WORKING)
     await tap.click(orderCard('1001'))
     await tap.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Modify' }))
-    const dialog = screen.getByRole('dialog', { name: 'Modify NIFTY 25900 CE' })
+    const dialog = screen.getByRole('dialog', { name: 'Modify NIFTY 25,900 CE' })
     expect(dialog).toHaveTextContent('SELL65Limit · MIS')
     expect(dialog).not.toHaveTextContent(CALL)
     expect(within(dialog).getByLabelText('Price')).toHaveValue(168)
@@ -1077,7 +1077,7 @@ describe('Order book on a phone: the sheet and its actions', () => {
     await tap.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Modify' }))
     const priceBox = () =>
       within(screen.getByRole('dialog', { name: /Modify/ })).getByLabelText('Price')
-    expect(screen.getByRole('dialog', { name: 'Modify NIFTY 25900 CE' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Modify NIFTY 25,900 CE' })).toBeInTheDocument()
     await tap.clear(priceBox())
     await tap.type(priceBox(), '170')
 
@@ -1091,7 +1091,7 @@ describe('Order book on a phone: the sheet and its actions', () => {
     act(() => screenNow.turn('phone'))
     await settle()
     expect(document.querySelector('li[data-order="1001"]')).not.toBeNull()
-    expect(screen.getByRole('dialog', { name: 'Modify NIFTY 25900 CE' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Modify NIFTY 25,900 CE' })).toBeInTheDocument()
     expect(priceBox()).toHaveValue(170)
 
     // Back closes the dialog the trader sees, and the next Back leaves the page.
@@ -1109,7 +1109,7 @@ describe('Order book on a phone: the sheet and its actions', () => {
     await renderPhone(WORKING)
     await tap.click(orderCard('1001'))
     await tap.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Modify' }))
-    const dialog = screen.getByRole('dialog', { name: 'Modify NIFTY 25900 CE' })
+    const dialog = screen.getByRole('dialog', { name: 'Modify NIFTY 25,900 CE' })
     // Nothing changed yet: there is nothing to send.
     expect(within(dialog).getByRole('button', { name: 'Modify order' })).toBeDisabled()
     await tap.click(await within(dialog).findByRole('button', { name: 'Price up by 0.05' }))
@@ -1318,7 +1318,7 @@ describe('Cancel of a position’s only stop says it is left with none (N14.4)',
     await renderPhone(STOP, TARGET)
     await askCancel('1002')
     expect(leaves()).toEqual([
-      'This is the only stop on your +65 NIFTY 25800 PE: once it is cancelled, the position has no stop.',
+      'This is the only stop on your +65 NIFTY 25,800 PE: once it is cancelled, the position has no stop.',
     ])
   })
 

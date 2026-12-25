@@ -15,9 +15,8 @@ import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
 import type { FeedLine, MarketOpen } from '@/sudarshan/dashboard/live'
 import { PRODUCT_MEANING, type Product } from '@/sudarshan/ticket/productPref'
 import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
-import { describe } from '@/sudarshan/watchlist/rows'
 import type { Holding, HoldingsStats } from '@/types/trading'
-import { figure, units } from './format'
+import { describe, figure, units } from './format'
 import {
   ACTION,
   ActionWords,

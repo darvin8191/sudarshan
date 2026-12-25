@@ -122,7 +122,16 @@ describe('a modify', () => {
     )
     const { outcome, refresh } = await send()
     expect(outcome).toBe('refused')
-    expect(toast.error).toHaveBeenCalledWith('Price is out of the day range', 'orders')
+    // v0.26.0: what happened, why, and what to do; it was Upstox's words alone.
+    expect(toast.error).toHaveBeenCalledWith(
+      'Not changed: Price is out of the day range.',
+      'orders',
+      {
+        description:
+          'The order stands as it was. Correct the figures and send it again, or check it in Orders: it may have filled or ended already.',
+        duration: 8_000,
+      }
+    )
     expect(toast.warning).not.toHaveBeenCalled()
     expect(refresh).not.toHaveBeenCalled()
   })

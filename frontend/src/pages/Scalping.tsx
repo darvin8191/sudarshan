@@ -12,11 +12,7 @@ import {
   StrikeSelect,
   UnderlyingSearch,
 } from '@/components/scalping/ScalpFields'
-import {
-  FeedBanner,
-  Field,
-  KeysHint,
-} from '@/components/scalping/ScalpParts'
+import { FeedBanner, Field, KeysHint } from '@/components/scalping/ScalpParts'
 import { SetSLDialog } from '@/components/scalping/SetSLDialog'
 import { CONTROL_H, DIVIDER, MICRO, RULE, TRIGGER_H } from '@/components/scalping/scalpLook'
 import { Button } from '@/components/ui/button'
@@ -42,6 +38,7 @@ import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
 import { useThemeStore } from '@/stores/themeStore'
 // SUDARSHAN: broker order updates, re-syncs, the status line and tick direction (src/sudarshan/books).
+import { liveCancelAll, liveCancelAllFailed } from '@/sudarshan/books/liveToast'
 import { useMarketCalendar } from '@/sudarshan/books/market'
 import { TickDirections } from '@/sudarshan/books/prices'
 import { useBookSync } from '@/sudarshan/books/useBookSync'
@@ -936,12 +933,18 @@ export default function Scalping() {
   const doCancelAll = useCallback(async () => {
     try {
       const res = await scalpingApi.cancelAll()
-      if (res.status !== 'success' && appMode === 'live') {
-        showToast.error(res.message ?? 'Cancel all failed', 'orders')
+      // SUDARSHAN v0.26.0: in Live F7 said nothing when it worked (the server's event only plays a
+      // sound): what it cancelled and what it left, in the Orders page's words (books/liveToast.ts).
+      if (appMode === 'live') {
+        const said = liveCancelAll(res)
+        showToast[said.style](said.text, 'orders', said.options)
       }
     } catch (e) {
       const handledGlobally = appMode === 'analyzer' && !!(e as { response?: unknown }).response
-      if (!handledGlobally) showToast.error(apiErrorMessage(e), 'orders')
+      if (!handledGlobally) {
+        const said = liveCancelAllFailed(e) // SUDARSHAN v0.26.0
+        showToast[said.style](said.text, 'orders', said.options)
+      }
     }
     refreshBooks()
   }, [refreshBooks, appMode])

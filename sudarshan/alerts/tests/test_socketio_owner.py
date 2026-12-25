@@ -70,7 +70,8 @@ REPO = TESTS_DIR.parents[2]
 PEPPER = os.environ["API_KEY_PEPPER"]  # the conftest's fake
 IST = pytz.timezone("Asia/Kolkata")
 ORDER = {"symbol": "SBIN", "action": "BUY", "orderid": "SIO1-1", "exchange": "NSE",
-         "price_type": "MARKET", "product_type": "MIS", "mode": "live"}  # fmt: skip
+         "price_type": "MARKET", "product_type": "MIS", "mode": "live",
+         "quantity": 1}  # fmt: skip  (v0.26.0: what the app's toast says was placed)
 
 
 def at(hour: int, minute: int, day: int = 9) -> datetime:

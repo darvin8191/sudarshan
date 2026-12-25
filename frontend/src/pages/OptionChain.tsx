@@ -169,9 +169,15 @@ function WideOptionChain() {
   const noHover = useNoHover()
   const [tapped, setTapped] = useState<number | null>(null)
   // SUDARSHAN M8.2 (v0.25.0): the positions are read as the phone chain reads them (when the page
-  // opens, after an order event, on a reconnect and on return; never on a timer), so a contract
-  // held in one product opens its ticket in it and the ticket says so (`ticket/held.ts`).
-  const held = useHeldTickets({ apiKey: apiKey || null, enabled: !!apiKey })
+  // opens, after an order event, on a reconnect and on return, and every 45 s while a market is
+  // open), so a contract held in one product opens its ticket in it and the ticket says so
+  // (`ticket/held.ts`).
+  const { isOpen: chainMarketOpen, anyOpen } = useMarketCalendar()
+  const held = useHeldTickets({
+    apiKey: apiKey || null,
+    enabled: !!apiKey,
+    marketOpen: anyOpen,
+  })
   const heldBook = useRef(held.book)
   heldBook.current = held.book
   const {
@@ -264,8 +270,8 @@ function WideOptionChain() {
     strikeCount,
     { enabled: !!selectedExpiry, oiRefreshInterval: 30000, pauseWhenHidden: true }
   )
-  // SUDARSHAN: where the chain's prices stand ("Real-time" only while ticks arrive).
-  const { isOpen: chainMarketOpen } = useMarketCalendar()
+  // SUDARSHAN: where the chain's prices stand ("Real-time" only while ticks arrive), by the
+  // calendar read above.
   const chainRows = useMemo(
     () => (data ? [{ exchange: data.underlying_exchange }, { exchange: optionExchange }] : []),
     [data, optionExchange]

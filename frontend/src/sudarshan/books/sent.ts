@@ -6,6 +6,7 @@ import {
   closingOrder,
   frameFitsMode,
   isFinalStatus,
+  onOrderChange,
   onOrderMemory,
   orderStatusOf,
 } from './orderFold'
@@ -65,6 +66,12 @@ import {
  * again sends nothing while the first change has no answer, and after it
  * until an order book shows the order changed, ended or gone, by the same
  * clocks as the rest. A refusal lets go at once.
+ *
+ * The marks are this tab's own. A change made in another tab or on another
+ * device (v0.26.0, F4 of the v0.25.0 review) is heard of from the server's own
+ * push, sent to every tab once the change went (`noteModifyPushed`): it holds
+ * the order's Modify here too, until this tab's book shows it, by the same
+ * clock. Nothing is asked of the server for it.
  */
 
 /** How long a sent exit or cancel holds its button after the answer or the book's last change. */
@@ -181,6 +188,8 @@ export interface SentMark {
   placed?: string
   /** A modify's order as it stood when the change was sent (M1). */
   figures?: OrderFigures
+  /** A change made in another tab or on another device, as the server pushed it (F4). */
+  elsewhere?: boolean
 }
 
 export interface SendTarget {
@@ -355,6 +364,7 @@ function load(now: number): Map<string, SentMark> {
         placingAt: typeof item.placingAt === 'number' ? item.placingAt : undefined,
         placed: typeof item.placed === 'string' ? item.placed : undefined,
         figures: figuresOf(item.figures),
+        elsewhere: item.elsewhere === true ? true : undefined,
       }
       const mark: SentMark =
         kept.state === 'sending'
@@ -676,6 +686,18 @@ export function noteCancelBook(
   if (next) commit(next)
 }
 
+/** A working order as this tab's last book showed it, and when its figures last moved there (F4). */
+interface ShownOrder {
+  figures: OrderFigures
+  movedAt: number | null
+}
+/** Live's book, then the sandbox's. Each read replaces its own, so it never outgrows the book. */
+const shownOrders: [Map<string, ShownOrder>, Map<string, ShownOrder>] = [new Map(), new Map()]
+
+function sameFigures(a: OrderFigures, b: OrderFigures): boolean {
+  return a.quantity === b.quantity && a.price === b.price && a.trigger_price === b.trigger_price
+}
+
 /**
  * An order book as shown (M1): a modify whose order it shows changed from the
  * figures sent from, ended or gone lets go, in flight or not. The same figures
@@ -689,25 +711,75 @@ export function noteModifyBook(
     quantity: unknown
     price: unknown
     trigger_price: unknown
-  }>
+  }>,
+  at = Date.now()
 ): void {
+  // F4: what a change pushed from elsewhere is told from.
+  const before = shownOrders[sandbox ? 1 : 0]
+  const showing = new Map<string, ShownOrder>()
+  for (const order of orders) {
+    const id = String(order.orderid ?? '').trim()
+    if (!id || isFinalStatus(order.order_status)) continue
+    const figures = orderFigures(order)
+    const had = before.get(id)
+    const moved = had !== undefined && !sameFigures(had.figures, figures)
+    showing.set(id, { figures, movedAt: moved ? at : (had?.movedAt ?? null) })
+  }
+  shownOrders[sandbox ? 1 : 0] = showing
   let next: Map<string, SentMark> | null = null
   for (const [key, mark] of marks) {
     if (mark.kind !== 'modify' || mark.sandbox !== sandbox) continue
     const row = orders.find((order) => String(order.orderid ?? '').trim() === mark.id)
     const now = row && !isFinalStatus(row.order_status) ? orderFigures(row) : null
     const was = mark.figures
-    const same =
-      now !== null &&
-      (was === undefined ||
-        (now.quantity === was.quantity &&
-          now.price === was.price &&
-          now.trigger_price === was.trigger_price))
-    if (same) continue
+    if (now !== null && (was === undefined || sameFigures(now, was))) continue
     next ??= new Map(marks)
     next.delete(key)
   }
   if (next) commit(next)
+}
+
+/**
+ * The server has just said that an order was changed (F4): its push goes to every tab and device,
+ * the one that sent the change too.
+ *
+ * - A change this tab has on its way is left to its own answer; one whose answer was lost is now
+ *   known to have gone.
+ * - Otherwise the order's Modify is held here until this tab's book shows the change, from the
+ *   figures it shows now. Not when they moved a moment ago: the broker's own push came first and
+ *   the change is on the screen. Nor for an order no book of this tab has shown working: the
+ *   screen that opens next reads it afresh.
+ */
+export function noteModifyPushed(sandbox: boolean, id: string): void {
+  const now = Date.now()
+  const key = keyOf('modify', sandbox, id)
+  const own = marks.get(key)
+  if (isHeld(own)) {
+    if (own.state !== 'unconfirmed') return
+    commit(new Map(marks).set(key, { ...own, state: 'sent', since: now, noAnswer: false }))
+    return
+  }
+  const known = shownOrders[sandbox ? 1 : 0].get(id)
+  if (!known || (known.movedAt !== null && now - known.movedAt < BOOK_LAG_MS)) return
+  commit(
+    new Map(marks).set(key, {
+      kind: 'modify',
+      sandbox,
+      id,
+      state: 'sent',
+      sentAt: now,
+      since: now,
+      expired: false,
+      was: null,
+      seen: null,
+      exchange: '',
+      symbol: '',
+      product: '',
+      batch: '',
+      figures: { ...known.figures },
+      elsewhere: true,
+    })
+  )
 }
 
 /**
@@ -823,6 +895,7 @@ export function exitOrderStatuses(mark: SentMark): string[] {
 }
 
 onOrderMemory(onOrders)
+onOrderChange(noteModifyPushed)
 marks = load(Date.now())
 // A tab restored after a while: what is past its time is settled now, not at the next order news.
 expireDue()
@@ -863,6 +936,7 @@ export function resetSentForTests(): void {
   timer = null
   marks = new Map()
   told = new Map()
+  for (const showing of shownOrders) showing.clear()
   try {
     sessionStorage.removeItem(STORAGE_KEY)
   } catch {

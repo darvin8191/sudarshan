@@ -177,7 +177,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-const actions = () => screen.getByRole('dialog', { name: 'NIFTY 25900 CE' })
+const actions = () => screen.getByRole('dialog', { name: 'NIFTY 25,900 CE' })
 
 describe("a position line's sheet", () => {
   it('offers Exit and Add, saying what each sends, with the P&L beside the name', () => {
@@ -210,7 +210,9 @@ describe("a position line's sheet", () => {
       // v0.25.0: the contract as every toast names it (its year only once it is not this one's).
       expect(api.toast.success).toHaveBeenCalledWith(
         expect.stringMatching(/^Exit sent: sell 65 NIFTY 25,900 CE · 18 Nov( 2026)?$/),
-        'positions'
+        'positions',
+        // v0.26.0: one toast with the server's own word on it.
+        { id: expect.stringMatching(/^live-order:/) }
       )
     )
     expect(refresh).toHaveBeenCalled()
@@ -337,7 +339,7 @@ describe("a position line's sheet: Stop, Target and Exit part (N9.4)", () => {
   it("opens that stop's modify sheet over the line and sends the Orders page's own modify, once (N14.2)", async () => {
     render(sheet(['position:NRML']))
     fireEvent.click(await within(actions()).findByRole('button', { name: 'Modify stop' }))
-    const modify = () => screen.getByRole('dialog', { name: 'Modify NIFTY 25900 CE' })
+    const modify = () => screen.getByRole('dialog', { name: 'Modify NIFTY 25,900 CE' })
     fireEvent.click(
       await within(modify()).findByRole('button', { name: 'Trigger price up by 0.05' })
     )
@@ -346,7 +348,7 @@ describe("a position line's sheet: Stop, Target and Exit part (N9.4)", () => {
     fireEvent.click(send)
     fireEvent.click(send)
     await waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: 'Modify NIFTY 25900 CE' })).toBeNull()
+      expect(screen.queryByRole('dialog', { name: 'Modify NIFTY 25,900 CE' })).toBeNull()
     )
     expect(api.modifyOrder).toHaveBeenCalledTimes(1)
     const sent = api.modifyOrder.mock.calls[0]
@@ -534,7 +536,11 @@ describe("an order line's sheet", () => {
     await userEvent.click(within(actions()).getByRole('button', { name: 'Modify' }))
     await userEvent.click(within(actions()).getByRole('button', { name: 'Modify order' }))
     await waitFor(() =>
-      expect(api.toast.error).toHaveBeenCalledWith('Price out of range', 'orders')
+      expect(api.toast.error).toHaveBeenCalledWith(
+        'Not changed: Price out of range.',
+        'orders',
+        expect.objectContaining({ description: expect.stringContaining('stands as it was') })
+      )
     )
     expect(handlers.onClose).not.toHaveBeenCalled()
     expect(within(actions()).getByLabelText('Price')).toBeVisible()
@@ -734,7 +740,7 @@ describe('what the questions leave behind (N14.4)', () => {
     await userEvent.click(within(actions()).getByRole('button', { name: 'Cancel order' }))
     const confirm = screen.getByRole('dialog', { name: 'Cancel this order?' })
     expect(stays(confirm)).toEqual([
-      'This is the only stop on your +65 NIFTY 25900 CE: once it is cancelled, the position has no stop.',
+      'This is the only stop on your +65 NIFTY 25,900 CE: once it is cancelled, the position has no stop.',
     ])
     fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel order' }))
     await waitFor(() => expect(api.cancelOrder).toHaveBeenCalledTimes(1))

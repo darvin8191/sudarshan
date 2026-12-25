@@ -2444,7 +2444,7 @@ test.describe("the index's options under its chart, 360 x 800 (N13.2)", () => {
       let ticket = page.getByRole('dialog').filter({ hasText: callSymbol })
       await settled(page, ticket)
       await expect(ticket.getByRole('combobox', { name: 'Product' })).toHaveText('NRML')
-      await expect(ticket.getByTestId('ticket-summary')).toHaveText(new RegExp(`^SELL 65 \\(1 lot\\) ${callSymbol} · MARKET · NRML$`))
+      await expect(ticket.getByTestId('ticket-summary')).toHaveText(new RegExp(`^SELL 65 \\(1 lot\\) ${stripWords(STRIP_BASE, 'CE')} · MARKET · NRML$`))
       expect(await ticketCuts(ticket), 'parts of the ticket that are cut').toEqual([])
       await page.screenshot({ path: info.outputPath(`strip-held-ticket-${size.width}${size.larger ? 'L' : ''}.png`) })
       await page.goBack()

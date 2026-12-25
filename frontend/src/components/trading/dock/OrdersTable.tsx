@@ -132,14 +132,12 @@ export function OrdersTable({
               </td>
               <td className={TD}>
                 <StatusBadge status={order.order_status} />
-                {/* The broker's reason, in full: the dock scrolls sideways to a
-                    long one. It is the one lasting place a trader can read why
-                    an order was refused, and a tooltip never opens on touch. */}
+                {/* The broker's reason, in full. It is the one lasting place a trader can read why
+                    an order was refused, and a tooltip never opens on touch. SUDARSHAN v0.26.0: on
+                    lines of its own under the status: on one line a long one pushes the other rows'
+                    Modify and Cancel out of view. */}
                 {order.rejection_reason && (
-                  <span
-                    className="ml-2 align-middle text-xs text-text-2"
-                    title={order.rejection_reason}
-                  >
+                  <span className="mt-0.5 block w-max max-w-[18rem] whitespace-normal text-xs leading-snug text-text-2">
                     {order.rejection_reason}
                   </span>
                 )}

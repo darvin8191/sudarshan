@@ -89,7 +89,7 @@ function aboveZero(value: unknown): number | null {
   return text(value) !== '' && Number.isFinite(n) && n > 0 ? n : null
 }
 
-function units(n: number): string {
+export function units(n: number): string {
   return Number.isInteger(n) ? formatAmount(n, 0) : String(n)
 }
 
@@ -115,7 +115,7 @@ const STOP_TYPES = new Set(['SL', 'SL-M'])
  * stands in for the request's side and quantity where the answer says what went (a null
  * quantity: none known); `marketOnly` keeps the price words to "at market".
  */
-function described(
+export function described(
   request: SandboxRequest,
   sent: { action?: unknown; quantity?: unknown } = {},
   marketOnly = false
