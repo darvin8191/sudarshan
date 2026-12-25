@@ -65,6 +65,11 @@ export interface NavItem {
   collapseBelow?: 'lg' | 'xl'
   /** The phone menu's section for it (SUDARSHAN T1). */
   group?: MenuSection
+  /**
+   * SUDARSHAN M5.22: the name while the feature is switched off on this phone, so the menu does
+   * not promise what the page will not do yet (`hooks/useProfileMenuItems.ts` puts it in).
+   */
+  offLabel?: string
 }
 
 // Main navigation items shown in desktop navbar
@@ -118,8 +123,14 @@ export const profileMenuItems: NavItem[] = [
   // Market alerts here because Market alerts is pinned right after Chart.
   { href: '/options', label: 'Options', icon: Layers3, group: 'Trade' },
   // SUDARSHAN M5.22: buying index options with one hand. Shown whether it is on or not: off, the
-  // page says what it is and how to turn it on.
-  { href: '/quick-order', label: 'Quick order', icon: Pointer, group: 'Trade' },
+  // page says what it is and how to turn it on, and every menu names it as off (`offLabel`).
+  {
+    href: '/quick-order',
+    label: 'Quick order',
+    offLabel: 'Quick order (off)',
+    icon: Pointer,
+    group: 'Trade',
+  },
   // SUDARSHAN: upstream's bar has the Agent; here it stays in this menu, since it is left as it
   // ships, not set up. Its settings are reached from its own page.
   { href: '/agent', label: 'Agent', icon: Bot, group: 'System' },

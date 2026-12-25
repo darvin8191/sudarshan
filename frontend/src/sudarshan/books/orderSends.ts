@@ -129,17 +129,19 @@ function exitRequest(position: Position): SandboxRequest {
   }
 }
 
-/** Exit one position at market: the Positions page's Close. */
+/**
+ * Exit one position at market: the Positions page's Close. `expectedMode` (D22, the quick-order
+ * screen) names the mode the exit was decided in: the server sends nothing in the other.
+ */
 export async function closePositionSend(
   position: Position,
-  refresh: () => void
+  refresh: () => void,
+  expectedMode?: 'analyze' | 'live'
 ): Promise<SendOutcome | SentAnswer> {
   try {
-    const response = await tradingApi.closePosition(
-      position.symbol,
-      position.exchange,
-      position.product
-    )
+    const response = await (expectedMode
+      ? tradingApi.closePosition(position.symbol, position.exchange, position.product, expectedMode)
+      : tradingApi.closePosition(position.symbol, position.exchange, position.product))
     const request = exitRequest(position)
     if (response.status === 'success') {
       // SUDARSHAN: says what was sent, from the position, in the confirmation's words; the

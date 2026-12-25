@@ -89,7 +89,14 @@ describe('what became of the last buy', () => {
       tone: 'good',
       title: 'Bought at 102.35',
     })
-    expect(of({ status: 'cancelled' }).title).toBe('Cancelled, nothing bought')
+    // Nothing bought is said only when the book says 0 filled; Live's order book says nothing.
+    expect(of({ status: 'cancelled', filled: 0 }).title).toBe('Cancelled, nothing bought')
+    expect(of({ status: 'cancelled' })).toMatchObject({
+      tone: 'warn',
+      title: 'Cancelled. Check what is held.',
+      orders: true,
+    })
+    expect(of({ status: 'open', filled: 0 }).title).toBe('Waiting to be filled')
     expect(of({ status: 'cancelled', filled: 65 }).title).toBe('Bought 65, the rest was cancelled')
     const no = of({ status: 'rejected', reason: 'Margin is short by ₹2,300.' })
     expect(no).toMatchObject({ tone: 'bad', title: 'Rejected by Upstox', orders: true })
@@ -220,5 +227,31 @@ describe('what stops a buy', () => {
     expect(sideBlock({ kind: 'none' }, 65)).toBe('No ask now')
     expect(sideBlock({ kind: 'ok' }, 0)).toBe('No lot size')
     expect(sideBlock({ kind: 'old', at: null }, 65)).toBeNull()
+  })
+})
+
+describe('review v0.26.0: an order that is only like the buy', () => {
+  const alike = (over: Partial<Seen>) =>
+    buyNews(buy('sent', { alike: true, orderid: 'DESK7', seen: seen(over) }), NOW + 1_000)
+
+  it('is never called bought: it may be one from another screen', () => {
+    const said = alike({ status: 'complete', average: 102.35 })
+    expect(said).toMatchObject({
+      tone: 'warn',
+      title: 'An order like it is in Orders',
+      orders: true,
+    })
+    expect(said.detail).toMatch(
+      /got no answer\. It is filled\. It may be this buy or one from another screen/
+    )
+    expect(said.title).not.toMatch(/Bought/)
+  })
+
+  it.each([
+    ['open', 'It is waiting to be filled'],
+    ['cancelled', 'It was cancelled'],
+    ['rejected', 'It was rejected'],
+  ])('says what the book says of it: %s', (status, words) => {
+    expect(alike({ status }).detail).toContain(words)
   })
 })

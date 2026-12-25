@@ -43,9 +43,13 @@ NOT_UNDERSTOOD = (
     "Nothing was sent. Reload the app, then press again."
 )
 
-#: Marks an answer of ``refusal``, for the app: it takes the server's mode from ``mode``.
+#: Marks an answer of ``refusal``, for the app: it takes the server's mode from ``platform_mode``
+#: (not ``mode``, which the phone reads as "this answer is the sandbox's").
 MARK = "mode_changed"
-STATUS = 409
+#: Not 409: the phone reads a 409 on an exit as "an earlier exit for it is still being placed" and
+#: holds the row (`frontend/src/sudarshan/books/sendOutcome.ts`, stillPlacing). Nothing was placed
+#: here, so the row must be free at once: 412, the condition the order was sent on no longer holds.
+STATUS = 412
 
 Answer = tuple[bool, dict[str, Any], int]
 
@@ -96,7 +100,7 @@ def refusal(analyze: object) -> Answer | None:
     Returns:
         None for a request that carried no ``expected_mode`` or whose mode is the pipe's;
         otherwise ``(False, {"status": "error", "message": <sentence>, "mode_changed": True,
-        "mode": <the platform's>}, 409)``.
+        "platform_mode": <the platform's>}, 412)``.
     """
     expected = _expected.get()
     if expected is None:
@@ -108,4 +112,4 @@ def refusal(analyze: object) -> Answer | None:
         message = NOT_UNDERSTOOD
     else:
         message = SWITCHED_TO_ANALYZE if analyze else SWITCHED_TO_LIVE
-    return False, {"status": "error", "message": message, MARK: True, "mode": now}, STATUS
+    return False, {"status": "error", "message": message, MARK: True, "platform_mode": now}, STATUS

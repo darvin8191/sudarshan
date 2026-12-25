@@ -45,19 +45,19 @@ def test_an_order_decided_in_the_mode_it_goes_to_is_sent(named, analyze):
 def test_an_order_decided_in_analyze_is_refused_once_the_app_is_live():
     with expecting("analyze"):
         ok, body, status = refusal(False)
-    assert (ok, status) == (False, 409)
+    assert (ok, status) == (False, 412)
     assert body == {
         "status": "error",
         "message": "The app was switched to Live meanwhile. Nothing was sent.",
         "mode_changed": True,
-        "mode": "live",
+        "platform_mode": "live",
     }
 
 
 def test_an_order_decided_in_live_is_refused_once_the_app_analyzes():
     with expecting("live"):
         _ok, body, status = refusal(True)
-    assert status == 409 and body["mode"] == "analyze"
+    assert status == 412 and body["platform_mode"] == "analyze"
     assert body["message"] == "The app was switched to Analyze mode meanwhile. Nothing was sent."
 
 
@@ -66,7 +66,7 @@ def test_a_mode_that_is_neither_word_is_refused_in_both_modes_never_guessed(name
     with expecting(named):
         for analyze in (True, False):
             _ok, body, status = refusal(analyze)
-            assert status == 409 and body["message"] == expected_mode.NOT_UNDERSTOOD
+            assert status == 412 and body["message"] == expected_mode.NOT_UNDERSTOOD
 
 
 def test_the_mode_is_forgotten_when_its_request_ends_even_one_that_raised():
@@ -98,7 +98,7 @@ def test_the_field_is_taken_off_the_body_before_the_view_reads_it_and_held_while
     with _app().test_request_context(json={**ORDER, "expected_mode": "analyze"}):
         assert view() == "done"
     assert seen["body"] == ORDER  # the order's schema never sees a field it does not know
-    assert seen["refusal"][2] == 409
+    assert seen["refusal"][2] == 412
     assert refusal(False) is None
 
 
@@ -156,7 +156,7 @@ def test_a_buy_decided_in_analyze_is_not_sent_to_the_broker_when_the_app_went_li
     pipes = _Pipes(monkeypatch, [False])
     with expecting("analyze"):
         ok, body, status = pipes.place()
-    assert (ok, status) == (False, 409) and body["mode"] == "live"
+    assert (ok, status) == (False, 412) and body["platform_mode"] == "live"
     assert body["message"] == "The app was switched to Live meanwhile. Nothing was sent."
     assert pipes.broker == [] and pipes.sandbox == []
 
@@ -165,7 +165,7 @@ def test_an_exit_decided_in_live_is_not_sent_to_the_sandbox_when_the_app_analyze
     pipes = _Pipes(monkeypatch, [True])
     with expecting("live"):
         ok, body, status = pipes.place()
-    assert (ok, status, body["mode"]) == (False, 409, "analyze")
+    assert (ok, status, body["platform_mode"]) == (False, 412, "analyze")
     assert pipes.broker == [] and pipes.sandbox == []
 
 
@@ -202,7 +202,7 @@ def test_a_split_close_decided_in_the_other_mode_sends_no_slice(monkeypatch):
     data = {**ORDER, "action": "SELL", "quantity": 130, "splitsize": 65}
     with expecting("live"):
         ok, body, status = split.split_order_with_auth(dict(data), "token", "upstox", dict(data))
-    assert (ok, status) == (False, 409) and body["mode_changed"] is True and sent == []
+    assert (ok, status) == (False, 412) and body["mode_changed"] is True and sent == []
 
 
 # -- the app's Exit ---------------------------------------------------------------------------------
@@ -257,7 +257,7 @@ def exit_route(monkeypatch):
 
 def test_the_apps_exit_decided_in_analyze_is_not_sent_to_upstox_when_the_app_went_live(exit_route):
     status, body = exit_route(expected_mode="analyze")
-    assert status == 409 and body["mode"] == "live"
+    assert status == 412 and body["platform_mode"] == "live"
     assert body["message"] == "The app was switched to Live meanwhile. Nothing was sent."
     assert exit_route.state["live"] == [] and exit_route.state["sandbox"] == []
 
@@ -265,7 +265,7 @@ def test_the_apps_exit_decided_in_analyze_is_not_sent_to_upstox_when_the_app_wen
 def test_the_apps_exit_decided_in_live_is_not_sent_to_the_sandbox(exit_route):
     exit_route.state["analyze"] = True
     status, body = exit_route(expected_mode="live")
-    assert status == 409 and body["mode"] == "analyze"
+    assert status == 412 and body["platform_mode"] == "analyze"
     assert exit_route.state["live"] == [] and exit_route.state["sandbox"] == []
 
 
@@ -316,7 +316,7 @@ def test_a_half_exit_decided_in_the_other_mode_reads_no_book_and_sends_nothing(
     monkeypatch.setattr(scalping, "_current_mode", lambda: platform)
     with expecting(named):
         ok, body, status = scalping._reducing_exit(X, "NFO", "MIS", "SELL", 65, None, None, "key")
-    assert (ok, status, body["mode"]) == (False, 409, platform)
+    assert (ok, status, body["platform_mode"]) == (False, 412, platform)
     assert scalping.sent == [] and scalping.books == []
 
 
@@ -344,7 +344,7 @@ def test_two_requests_on_two_threads_each_keep_their_own_mode():
         thread.start()
     for thread in threads:
         thread.join(10)
-    assert verdicts["analyze"][2] == 409 and verdicts["live"] is None
+    assert verdicts["analyze"][2] == 412 and verdicts["live"] is None
 
 
 def test_a_pool_thread_carries_no_mode_into_its_next_request():
@@ -353,7 +353,7 @@ def test_a_pool_thread_carries_no_mode_into_its_next_request():
             return refusal(False)
 
     with ThreadPoolExecutor(max_workers=1) as pool:
-        assert pool.submit(first).result(10)[2] == 409
+        assert pool.submit(first).result(10)[2] == 412
         assert pool.submit(refusal, False).result(10) is None
 
 
@@ -376,7 +376,7 @@ def test_two_requests_on_green_threads_each_keep_their_own_mode():
 
         pool = eventlet.GreenPool()
         analyze, live, unnamed = [pool.spawn(request, named) for named in ("analyze", "live", None)]
-        assert analyze.wait()[2] == 409, "decided in Analyze, the app Live: refused"
+        assert analyze.wait()[2] == 412, "decided in Analyze, the app Live: refused"
         assert live.wait() is None, "decided in Live: sent"
         assert unnamed.wait() is None, "no mode named: as before"
         print("GREEN OK")

@@ -24,6 +24,10 @@ export const TOO_LATE =
 export const NAMED_NO_ORDER = 'The app took this buy, but could not say which order it became.'
 export const HAS_CHANGED =
   'This position has changed, so nothing was sent. Look at it again, then press.'
+export const BUY_MAY_FILL =
+  'A buy of this contract may still be placed or filled. This exit closes only what is held now.'
+/** An order in the book that fits a buy with no answer: it may be that buy, or one from elsewhere. */
+export const ORDER_LIKE_IT = 'An order like it is in Orders'
 export const WAITS_FOR_YOU =
   'Nothing has gone out yet: this buy waits for your approval in the Action Center.'
 
@@ -150,8 +154,32 @@ export function buyNews(buy: Buy, now: number): BuyNews {
   return placedNews(buy, what, at)
 }
 
+/**
+ * An order told by its likeness, with no answer to this buy: what the book says of it, and that
+ * the app cannot say it is this buy. Never "Bought" on a guess.
+ */
+function alikeNews(buy: Buy, what: string): BuyNews {
+  const status = buy.seen?.status
+  const became =
+    status === 'complete'
+      ? 'It is filled'
+      : status === 'rejected'
+        ? 'It was rejected'
+        : status === 'cancelled'
+          ? 'It was cancelled'
+          : 'It is waiting to be filled'
+  return {
+    tone: 'warn',
+    title: ORDER_LIKE_IT,
+    detail: `${what}, sent at ${istTime(buy.pressedAt)}, got no answer. ${became}. It may be this buy or one from another screen: look at it in Orders and at what is held before you buy again.`,
+    orders: true,
+    done: true,
+  }
+}
+
 function placedNews(buy: Buy, what: string, at: string): BuyNews {
   const { seen } = buy
+  if (buy.alike) return alikeNews(buy, what)
   const bought = seen?.average ? ` at ${formatPrice(seen.average, 2)}` : ''
   switch (seen?.status) {
     case 'complete':
@@ -165,14 +193,24 @@ function placedNews(buy: Buy, what: string, at: string): BuyNews {
         done: true,
       }
     case 'cancelled': {
-      const some = seen.filled !== null && seen.filled < buy.order.quantity ? seen.filled : null
+      // Nothing bought is said only when the book says so. The Live order book states no filled
+      // quantity, and an order cancelled after part of it filled leaves that part held.
+      const { filled } = seen
+      const part = filled !== null && filled > 0 && filled < buy.order.quantity
+      if (filled === 0 || part)
+        return {
+          tone: part ? 'good' : 'bad',
+          title: part
+            ? `Bought ${units(filled)}, the rest was cancelled`
+            : 'Cancelled, nothing bought',
+          detail: what,
+          orders: true,
+          done: true,
+        }
       return {
-        tone: some === null ? 'bad' : 'good',
-        title:
-          some === null
-            ? 'Cancelled, nothing bought'
-            : `Bought ${units(some)}, the rest was cancelled`,
-        detail: what,
+        tone: 'warn',
+        title: 'Cancelled. Check what is held.',
+        detail: `${what}. Part of it may have been bought before it was cancelled: the list above and Orders show it.`,
         orders: true,
         done: true,
       }
@@ -181,7 +219,7 @@ function placedNews(buy: Buy, what: string, at: string): BuyNews {
       return { tone: 'wait', title: 'Buy sent', detail: `${what}, ${at}`, orders: true, done: true }
     default: {
       const some = seen?.filled ?? null
-      const part = some !== null && some < buy.order.quantity
+      const part = some !== null && some > 0 && some < buy.order.quantity
       return {
         tone: 'wait',
         title: part
