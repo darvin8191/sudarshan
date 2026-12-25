@@ -195,7 +195,7 @@ two types, and a test holds this table, that map and `kinds.py` to each other.
 | `upstox_performance` | GET | `/upstox/performance` | upstox | | `NoArgs` | `UpstoxPerformance` | owner only; money from the trade history, value from the closing records |
 | `upstox_classify` | PUT | `/upstox/classes` | write | | `UpstoxClassifyArgs` | `Asset` | owner only; sets the class and sector of one holding on the listed asset it matches (by ISIN, then instrument key), made on no tab when there is none; nothing goes to Upstox |
 | `networth` | GET | `/networth` | upstox | `max_age:int` | `NetWorthArgs` | `NetWorthReport` | owner only: the household's net worth, its parts and the line over time (M7.41) |
-| `networth_close` | GET | `/networth/close` | read | | `NoArgs` | `NetWorthClose` | owner only: the family's figure at the newest full close |
+| `networth_close` | GET | `/networth/close` | read | `member:str` | `NetWorthCloseArgs` | `NetWorthClose` | owner only: the family's figure at the newest full close; with `member`, which parts that family member sees already |
 | `report_years` | GET | `/reports/years` | upstox | | `NoArgs` | `ReportYears` | |
 | `report_trades` | GET | `/reports/trades` | upstox | `fy:int, segment:str, force:bool` | `ReportArgs` | `TradesReport` | reads Upstox, cached per year |
 | `report_pnl` | GET | `/reports/pnl` | upstox | `fy:int, segment:str, force:bool` | `ReportArgs` | `PnlReport` | reads Upstox, cached per year |
@@ -556,7 +556,9 @@ them up for the family, one member or the owner alone, and again with every tick
   the line again from today, since what it was worth before is not known.
 - `networth_close` is the family's figure at the newest full close with its parts. It asks Upstox
   nothing; OpenAlgo passes it on to a member the owner switched the total on for
-  (`sudarshan/family/README.md`).
+  (`sudarshan/family/README.md`). Asked with `member`, each part says whether that family member sees
+  its worth already (`seen`, by `sharing.access_for`, the rule of their own requests): the Family page
+  tells the owner what the total would give away beyond that.
 - **To confirm on the first live read:** that "held as margin" (`margin_used.total` less
   `margin_used.loss.total`) and "profit not settled yet" are what the Upstox app calls them, on a day
   with a position open; and whether `quantity` includes shares still arriving (T1), as for the

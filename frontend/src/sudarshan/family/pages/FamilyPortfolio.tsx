@@ -19,6 +19,7 @@ import {
 import { RESYNC_MS } from '@/sudarshan/dashboard/live'
 import { FamilyError, familyApi, NO_ANSWER } from '../api'
 import { useFamilyFeed } from '../familyManager'
+import { HouseholdCard } from '../HouseholdCard'
 import {
   allocationOf,
   entryOf,
@@ -316,6 +317,7 @@ export default function FamilyPortfolio() {
   return (
     <div className="flex flex-col gap-3">
       <Summary />
+      <HouseholdCard />
       {tabs.length > 0 && (
         <div
           role="tablist"

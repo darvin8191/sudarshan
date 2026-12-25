@@ -60,6 +60,16 @@ export const MEMBER_PARTS: readonly MemberPart[] = [
     },
   },
   {
+    kind: 'household',
+    ref: 'total',
+    name: "The household's net worth",
+    line: 'One figure on their Portfolio page: what the family owns less its loans, at the last close. Never what it is made of. The cash in the trading account is left out while funds are hidden from them.',
+    without: {
+      category: 'pnl',
+      line: 'Their profit and loss is hidden above, so they are shown no figure here.',
+    },
+  },
+  {
     kind: 'regime',
     ref: 'market',
     name: "TRINETRA's market reading",

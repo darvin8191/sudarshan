@@ -33,7 +33,7 @@ async def networth_now(ctx, message):
 @op("networth_close")
 async def networth_close(ctx, message):
     _, views = parts(ctx)
-    scope, now = scope_now(), ctx.clock()
+    scope, now, member = scope_now(), ctx.clock(), message.get("member")
     return await answer(
-        lambda: views.store.read(scope, lambda tx: networth.closing(views, tx, now))
+        lambda: views.store.read(scope, lambda tx: networth.closing(views, tx, now, member))
     )

@@ -56,6 +56,7 @@ const meOf = (language: Lang, shows: Record<string, unknown>, over: Record<strin
     journal: 'none',
     goals: false,
     regime: false,
+    household: false,
     ...shows,
   },
   ...over,
@@ -402,6 +403,42 @@ for (const lang of LANGS) {
       await page.reload()
       await expect(page.getByTestId('goals-hidden')).toBeVisible()
       await fits(page, info, `goals-hidden-${lang}`)
+      expect(caught.writes).toEqual([])
+    })
+
+    test("the household's net worth on the Portfolio page, large and small (M7.41)", async ({
+      page,
+    }, info) => {
+      const total = { state: 'ok', day: 20261224, total_paise: 12_34_56_789_12, with_cash: false }
+      await serve(page, meOf(lang, { household: true }), {
+        '/family/api/market': () => ok({ feed: 'closed', since: Date.now(), indices: [] }),
+        '/family/api/portfolio': () =>
+          ok({
+            read_at: Date.now(),
+            state: 'ok',
+            words: null,
+            hidden: ['funds'],
+            tabs: [],
+            summary: { entries: [] },
+          }),
+        '/family/api/household': () => ok({ ...total, hidden: ['funds'], at: Date.now() }),
+      })
+      await page.goto('/family/portfolio')
+      await expect(page.getByTestId('household-total')).toHaveText('₹12,34,56,789.12')
+      if (lang === 'gu') await expect(page.getByTestId('household')).toHaveText(GUJARATI)
+      await fits(page, info, `household-${lang}`)
+      await page.setViewportSize({ width: 320, height: 640 })
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '20px'
+      })
+      const wide = await page.evaluate(() => [
+        document.documentElement.scrollWidth,
+        document.documentElement.clientWidth,
+      ])
+      expect(wide[0], 'no sideways scroll at 320 px with larger text').toBeLessThanOrEqual(wide[1])
+      const box = await page.getByTestId('household-total').boundingBox()
+      expect((box?.x ?? 999) + (box?.width ?? 0), 'the figure is whole').toBeLessThanOrEqual(320)
+      await page.screenshot({ path: info.outputPath(`household-320-${lang}.png`) })
       expect(caught.writes).toEqual([])
     })
 

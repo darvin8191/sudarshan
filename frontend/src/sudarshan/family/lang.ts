@@ -297,6 +297,29 @@ const WORDS = {
     'TRINETRA was stopped at {time}. This is its last reading, not the market now.',
     'TRINETRA {time} વાગ્યે બંધ કરાયું છે. આ તેનું છેલ્લું રીડિંગ છે, અત્યારનું બજાર નહીં.',
   ],
+  // the household's net worth, where the owner switched it on (v0.28.0)
+  householdTitle: ["The household's net worth", 'પરિવારની ચોખ્ખી સંપત્તિ'],
+  householdAt: [
+    'What the family owns less its loans, at the close of {day}.',
+    '{day} ના બંધ ભાવે પરિવારની સંપત્તિ, લોન બાદ કરીને.',
+  ],
+  householdNoCash: [
+    'The cash in the trading account is not in it.',
+    'ટ્રેડિંગ એકાઉન્ટની રોકડ આમાં ગણી નથી.',
+  ],
+  householdNoPnl: [
+    'Profit and loss is hidden from you, so this is hidden too.',
+    'નફો-નુકસાન તમારાથી છુપાવેલું છે, તેથી આ પણ છુપાવેલું છે.',
+  ],
+  householdNone: [
+    'There is no closing figure yet. It appears here after a market close.',
+    'હજી બંધ ભાવનો આંકડો નથી. બજાર બંધ થયા પછી તે અહીં દેખાશે.',
+  ],
+  householdOff: [
+    'The portfolio is switched off on the server, so there is nothing to show.',
+    'સર્વર પર પોર્ટફોલિયો બંધ છે, તેથી બતાવવા માટે કંઈ નથી.',
+  ],
+  householdReading: ['Reading the figure', 'આંકડો વાંચી રહ્યા છીએ'],
   // the account's funds, for a member they are shown to
   fundsTitle: ['Funds', 'ફંડ'],
   fundsFree: ['Available to trade', 'ટ્રેડ માટે ઉપલબ્ધ'],

@@ -542,7 +542,7 @@ OPS = (
     OpSpec("upstox_classify", "PUT", "/upstox/classes", "write"),
     # M7.41: the household's net worth now, and at the newest full close; never a family op.
     OpSpec("networth", "GET", "/networth", "upstox", query=(("max_age", "int"),)),
-    OpSpec("networth_close", "GET", "/networth/close", "read"),
+    OpSpec("networth_close", "GET", "/networth/close", "read", query=(("member", "str"),)),
     OpSpec("report_years", "GET", "/reports/years", "upstox"),
     OpSpec(
         "report_trades",

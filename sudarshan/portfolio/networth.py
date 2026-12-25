@@ -29,10 +29,10 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from typing import Any, NamedTuple
 
-from . import serialize, upstox_risk
+from . import serialize, sharing, upstox_risk
 from .core import history, networth, words
 from .core.days import add_days, day_of_instant, is_weekday
 from .core.filters import Filters
@@ -390,9 +390,30 @@ def report(views, tx: Tx, book: Mapping[str, Any], now: int) -> dict[str, Any]:
     }  # fmt: skip
 
 
-def closing(views, tx: Tx, now: int) -> dict[str, Any]:
+def seen_by(tx: Tx, member: Any, now: int) -> Callable[[str, int | None], bool]:
+    """Whether a family member is shown the worth of a part already, by the rule their own requests
+    go by (``sharing.access_for``): a tab shared with them with its figures; the shares at Upstox
+    with the Upstox tab; the cash with that tab and their funds."""
+    access = sharing.access_for(tx, sharing.member_key(member), now)
+    figures = {s["tab_id"] for s in access.shares if s["level"] == "view"}
+    if "pnl" in access.hidden:
+        figures = set()
+    upstox = access.upstox_tab_id in figures
+
+    def seen(key: str, tab_id: int | None) -> bool:
+        if key == "tab":
+            return tab_id in figures
+        return upstox and (key != "cash" or access.funds_shown)
+
+    return seen
+
+
+def closing(views, tx: Tx, now: int, member: Any = None) -> dict[str, Any]:
     """``NetWorthClose`` (types.ts): the family's figure at the newest close that has every part,
-    and the parts it is made of. Nothing is read from Upstox for it."""
+    and the parts it is made of. Nothing is read from Upstox for it. With ``member``, each part says
+    whether that family member is shown its worth already: what the total would tell them beyond it
+    is the owner's to know before he switches it on (M7.41)."""
+    seen = None if member is None else seen_by(tx, member, now)
     home = Household(views, tx, held_at_close(tx), now)
     closes, _, lines = _lines(home)
     day = next((day for day, paise in reversed(lines[None]) if paise is not None), None)
@@ -402,6 +423,7 @@ def closing(views, tx: Tx, now: int) -> dict[str, Any]:
     for close in closes:
         part = parts.setdefault((close.key, close.tab_id), {
             "key": close.key, "tab_id": close.tab_id, "name": close.name, "net_paise": 0,
+            **({} if seen is None else {"seen": seen(close.key, close.tab_id)}),
         })  # fmt: skip
         part["net_paise"] += close.days[day] - sum(networth.balance_on(o, day) for o in close.loans)
     found = list(parts.values())

@@ -303,6 +303,53 @@ async def test_the_line_has_a_gap_where_a_record_is_not_whole_and_the_close_is_t
 
 
 @scenario_of
+async def test_the_close_says_what_one_member_sees_already_by_the_rule_of_their_own_requests(rig):
+    from sudarshan.portfolio.eod import record_upstox
+
+    reader = seat(rig, holding(TCS, 10, 3_500, 3_450))
+    reader.parts["positions"] = reader.ok([])
+    gold = typed(rig, "Gold", 6_000, 20261001, "gold", "gold")
+    own(rig, rig.tab, gold, 1, 5_000, 20261001, "g-1")
+    assert await record_upstox(rig.svc, 20261023, NOW) == "ok"
+    upstox = next(t["id"] for t in rig.book.tabs(OWNER) if t["system"])
+    everything = dict.fromkeys(("pnl", "qty", "funds", "orders"), True)
+    versions: dict = {}
+
+    async def owner(op, key, **args):
+        done = await rig.call(op, version=versions.get(key), **args)
+        assert done["status"] == "success", done
+        versions[key] = done["data"]["version"]
+
+    async def shown(**over):
+        await owner("member_privacy_set", "7", member="7", role="viewer",
+                    shown={**everything, **over})  # fmt: skip
+
+    async def seen():
+        answer = await rig.call("networth_close", member="7")
+        assert answer["data"]["net_paise"] == (35_000 + CASH + 6_000) * 100
+        return {p["key"] for p in answer["data"]["parts"] if p["seen"]}
+
+    assert await seen() == set()  # nothing kept for them: nothing is shown to them
+    await shown()
+    assert await seen() == set()  # and nothing is shared with them
+    await owner("share_set", "tab", tab_id=rig.tab["id"], viewer="7", level="view")
+    assert await seen() == {"tab"}
+    await owner("share_set", "tab", tab_id=rig.tab["id"], viewer="7", level="restricted")
+    assert await seen() == set()  # its names alone
+    await owner("share_set", "role", tab_id=rig.tab["id"], viewer="role:viewer", level="view")
+    assert await seen() == set()  # their own row beats their role's
+    await owner("share_set", "upstox", tab_id=upstox, viewer="role:viewer", level="view")
+    assert await seen() == {"shares", "cash"}
+    await shown(funds=False)
+    assert await seen() == {"shares"}
+    await shown(pnl=False)
+    assert await seen() == set()  # no figure at all is shown to them
+    for wrong in ("role:viewer", "", ["7"]):  # one member, never a role
+        assert (await rig.call("networth_close", member=wrong))["status"] == "error", wrong
+    assert all("seen" not in part for part in (await read(rig, "networth_close"))["parts"])
+
+
+@scenario_of
 async def test_the_close_asks_upstox_nothing(rig):
     reader = seat(rig)
     assert await read(rig, "networth_close") == {"day": None, "net_paise": None, "parts": []}

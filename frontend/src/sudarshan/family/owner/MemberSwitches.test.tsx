@@ -92,6 +92,21 @@ describe('what the page says is what the member gets (v0.27.0)', () => {
   })
 })
 
+describe("the household's net worth (v0.28.0)", () => {
+  it('with their P&L hidden the row says no figure is shown, and nothing is worked out', async () => {
+    const total = part('household')
+    mount([], cardOf({ privacy: { pnl: false, qty: true, funds: false, orders: true } }))
+    await ready()
+    expect(screen.getByText(total.without?.line ?? '')).toBeTruthy()
+    expect(screen.queryByTestId('total-tells')).toBeNull()
+    cleanup()
+    mount()
+    await ready()
+    expect(screen.getByText(total.line)).toBeTruthy()
+    expect(await screen.findByTestId('total-tells')).toBeTruthy()
+  })
+})
+
 describe('the parts a member can be given', () => {
   it('are all off for a member the owner gave nothing to, and the page says so', async () => {
     mount()

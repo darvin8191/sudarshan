@@ -8,6 +8,7 @@ import { type PortfolioResult, portfolioCall, problemOf } from '@/sudarshan/port
 import type {
   MemberPrivacy,
   MemberPrivacySetArgs,
+  NetWorthClose,
   ShareRemoveArgs,
   ShareRemoved,
   ShareSetArgs,
@@ -70,6 +71,9 @@ export const portfolioShares = {
     dataOf(() => portfolioCall('share_remove', args)),
   floor: (args: MemberPrivacySetArgs): Promise<MemberPrivacy> =>
     dataOf(() => portfolioCall('member_privacy_set', args)),
+  /** The household at its last full close, each part saying whether this member sees it (M7.41). */
+  closing: (id: number, signal?: AbortSignal): Promise<NetWorthClose> =>
+    dataOf(() => portfolioCall('networth_close', { member: memberKey(id) }, signal)),
 } as const
 
 /** The portfolio's name for a family member: their id as text, as `viewer:<id>` carries it. */

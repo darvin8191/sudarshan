@@ -509,7 +509,13 @@ export const OPS: readonly OpSpec[] = [
     cls: 'upstox',
     query: [['max_age', 'int']],
   },
-  { name: 'networth_close', method: 'GET', route: '/networth/close', cls: 'read' },
+  {
+    name: 'networth_close',
+    method: 'GET',
+    route: '/networth/close',
+    cls: 'read',
+    query: [['member', 'str']],
+  },
   { name: 'report_years', method: 'GET', route: '/reports/years', cls: 'upstox' },
   {
     name: 'report_trades',
@@ -2840,11 +2846,25 @@ export interface NetWorthReport {
   not_counted: string[]
 }
 
+export interface NetWorthCloseArgs {
+  /** A family member's id as text: each part then says whether they are shown its worth. */
+  member?: string
+}
+
+export interface NetWorthClosePart {
+  key: NetWorthPart['key']
+  tab_id: number | null
+  name: string
+  net_paise: Paise
+  /** Only with `member`: they see what this part is worth already, by its share and their privacy. */
+  seen?: boolean
+}
+
 /** The family's figure at the newest close that has every part, and what it is made of. */
 export interface NetWorthClose {
   day: Day | null
   net_paise: Paise | null
-  parts: { key: NetWorthPart['key']; tab_id: number | null; name: string; net_paise: Paise }[]
+  parts: NetWorthClosePart[]
 }
 
 // ---- phase P7: risk, settings and goals (M7.32, M7.34) ----
@@ -3198,7 +3218,7 @@ export interface PortfolioOps {
   upstox_performance: { args: NoArgs; data: UpstoxPerformance }
   upstox_classify: { args: UpstoxClassifyArgs; data: Asset }
   networth: { args: NetWorthArgs; data: NetWorthReport }
-  networth_close: { args: NoArgs; data: NetWorthClose }
+  networth_close: { args: NetWorthCloseArgs; data: NetWorthClose }
   report_years: { args: NoArgs; data: ReportYears }
   report_trades: { args: ReportArgs; data: TradesReport }
   report_pnl: { args: ReportArgs; data: PnlReport }

@@ -5,13 +5,14 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FundsCard } from './FundsCard'
 import { resetFamilyManagerForTests } from './familyManager'
+import { HouseholdCard } from './HouseholdCard'
 import { LINES } from './lang'
 import FamilyGoals from './pages/FamilyGoals'
 import { RegimeLine } from './RegimeLine'
 import { FamilyMeContext } from './session'
 import { bookOf, FakeSocket, meOf, ok, routeFetch } from './testing/fixtures'
 import { mountFamily } from './testing/harness'
-import type { Goal, GoalList, Me, Regime, RegimeRow } from './types'
+import type { Goal, GoalList, Household, Me, Regime, RegimeRow } from './types'
 
 const EN = (key: string) => LINES[key][0]
 const GU = (key: string) => LINES[key][1]
@@ -293,5 +294,51 @@ describe('the funds', () => {
     await new Promise((done) => setTimeout(done, 20))
     expect(router.urls()).toEqual([])
     expect(screen.queryByTestId('funds')).toBeNull()
+  })
+})
+
+describe("the household's net worth (M7.41)", () => {
+  const ON = showing({ household: true })
+  const view = (over: Partial<Household> = {}) => ({
+    '/family/api/household': ok({
+      state: 'ok',
+      day: 20261215,
+      total_paise: 1_23_45_678_90,
+      with_cash: true,
+      hidden: [],
+      at: NOW,
+      ...over,
+    }),
+  })
+
+  it('is not there, and not asked for, until the owner switches it on', () => {
+    const router = routeFetch({})
+    mount(meOf(), <HouseholdCard />)
+    expect(screen.queryByTestId('household')).toBeNull()
+    expect(router.calls).toEqual([])
+  })
+
+  it('is one figure with the day it is of, and says when the cash is not in it', async () => {
+    routeFetch(view())
+    mount(ON, <HouseholdCard />)
+    expect((await screen.findByTestId('household-total')).textContent).toBe('₹1,23,45,678.90')
+    expect(screen.getByText(/at the close of 15 Dec 2026/)).toBeTruthy()
+    expect(screen.queryByText(EN('householdNoCash'))).toBeNull()
+    cleanup()
+    routeFetch(view({ with_cash: false, hidden: ['funds'] }))
+    mount(inGujarati(ON), <HouseholdCard />)
+    expect(await screen.findByText(GU('householdNoCash'))).toBeTruthy()
+  })
+
+  it.each([
+    ['householdNoPnl', { hidden: ['pnl'], day: null, total_paise: null }],
+    ['householdNone', { day: null, total_paise: null }],
+    ['householdOff', { state: 'off', day: null, total_paise: null }],
+    ['goalsDown', { state: 'down', day: null, total_paise: null }],
+  ] as const)('without a figure it says why, never 0: %s', async (key, over) => {
+    routeFetch(view(over as Partial<Household>))
+    mount(ON, <HouseholdCard />)
+    expect(await screen.findByText(EN(key))).toBeTruthy()
+    expect(screen.queryByTestId('household-total')).toBeNull()
   })
 })
