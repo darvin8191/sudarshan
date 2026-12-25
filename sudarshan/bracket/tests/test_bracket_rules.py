@@ -145,7 +145,7 @@ def test_every_end_and_every_status_has_plain_words():
         text = words.ended(record, code, held=-10, product="NRML")
         assert text.endswith(".") and code not in ("off",) or "switched off" in text
     for code in ("watching", "exiting", "unconfirmed", "closed", "first_price", "checking", "books",
-                 "feed_down", "feed_silent", "claim", "openalgo", "login", "off"):  # fmt: skip
+                 "feed_down", "feed_silent", "claim", "openalgo", "login", "off", "fault"):  # fmt: skip
         text, do = words.status(code)
         assert text.endswith(".") and (not do or do.endswith("."))
 
@@ -207,7 +207,7 @@ def test_m5_nothing_said_of_a_sandbox_position_sends_the_owner_to_the_upstox_app
     said = [
         *(" ".join(words.status(code, c.SANDBOX)) for code in (
             "watching", "exiting", "unconfirmed", "closed", "first_price", "checking", "books",
-            "feed_down", "feed_silent", "claim", "openalgo", "login", "off")),
+            "feed_down", "feed_silent", "claim", "openalgo", "login", "off", "fault")),
         *(told.cannot_watch(code) for code in ("feed_down", "claim", "books", "openalgo", "login")),
         *(told.cannot_send("stop", 88, 87, code) for code in ("login", "openalgo", "off")),
         *(words.ended(told.r, code, held=-1, product="NRML") for code in c.END_CODES),

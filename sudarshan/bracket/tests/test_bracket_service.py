@@ -160,7 +160,7 @@ def test_r5_a_restart_with_an_exit_on_its_way_never_repeats_it_blindly(tmp_path,
                 await asyncio.sleep(0.05)
             assert len(ring.books.exits) == 1, "asked once, before the restart"
             if filled:
-                await until(lambda: any("closed the position" in text for text in ring.told))
+                await until(lambda: any("Nothing is held any more" in text for text in ring.told))
                 return
             assert (await ring.state())["watches"][0]["status"]["code"] == "unconfirmed"
             ring.books.busy = None  # the order ended without a fill: the position is open again

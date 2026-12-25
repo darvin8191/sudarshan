@@ -33,7 +33,6 @@ class Claim:
     token: str  # one use: names this attempt in the log on both sides
     state: str = ASKED
     held: int = 0  # what was held when it was taken
-    told_working: bool = False  # the owner was told it is still working (L11)
 
     def as_dict(self) -> dict[str, Any]:
         return {f.name: getattr(self, f.name) for f in fields(self)}

@@ -81,7 +81,11 @@ ENDED_SHOWN_MS = 24 * 3_600_000
 ENDED_SHOWN = 20
 
 #: Status codes that mean the server is not doing its job; told on Telegram.
-CANNOT = frozenset({"off", "claim", "feed_down", "feed_silent", "openalgo", "login", "books"})
+CANNOT = frozenset(
+    {"off", "fault", "claim", "feed_down", "feed_silent", "openalgo", "login", "books"}
+)
+#: A fault of this program's own with one position is said for this long after it last happened.
+FAULT_LASTS_S = 60.0
 
 
 def remind_after(lasted: float) -> float:
@@ -140,6 +144,7 @@ class Watched:
     asked_at: float = 0.0  # when the exit on its way was asked for
     saved_at: float = 0.0
     dirty: bool = False
+    fault_at: float | None = None  # when this program last failed on this position (monotonic)
     cannot: str | None = None  # why it is not being watched now, and since when
     cannot_at: float = 0.0
     cannot_ms: int = 0
@@ -310,7 +315,19 @@ class Engine:
         self.last_price = self.mono()
         for w in list(watched):
             w.price, w.price_ms = found, c.whole(at_ms)
-            self._judge(w)
+            self._safely(w, self._judge)
+
+    def _safely(self, w: Watched, step: Callable[..., None], *args: Any) -> bool:
+        """One step for one position. A failure nobody planned for stops neither the others nor the
+        job that called it, and the position is then said not to be watched."""
+        try:
+            step(w, *args)
+            return True
+        except Exception:
+            if w.fault_at is None or self.mono() - w.fault_at > FAULT_LASTS_S / 2:
+                log.exception("a step of watch %d failed", w.record.id)
+                w.fault_at = self.mono()
+            return False
 
     def _judge(self, w: Watched) -> None:
         """Judge the position on its last price, and take the claim when a level is reached."""
@@ -319,8 +336,8 @@ class Engine:
             return
         if not flag.covers(self.stage, r.book) or not self._feed_ok():
             return
-        if w.flat_at is not None:
-            return  # the last read showed nothing held: the next one, seconds away, settles it
+        if self._maybe_flat(w):
+            return
         s = w.session
         # T1, T2: only inside the instrument's own hours, only on a price traded in them (the
         # feed repeats yesterday's last price until the first trade), and only once the books were
@@ -345,6 +362,13 @@ class Engine:
             return
         self._fire(w, judged.leg, judged.level)
 
+    @staticmethod
+    def _maybe_flat(w: Watched) -> bool:
+        """The last read showed nothing held, and the next one, seconds away, settles it. When that
+        one fails, prices are judged again: the exit reads the books itself and closes only what
+        is held."""
+        return w.flat_at is not None and w.look_fails == 0
+
     def _fire(self, w: Watched, leg: str, level: float) -> None:
         """Take the one claim and start the exit. No await between the decision and the claim."""
         r = w.record
@@ -366,11 +390,17 @@ class Engine:
             # R7: a stop not sent does more harm than a line not written; the claim in memory
             # holds the position, and OpenAlgo sizes the exit from fresh books.
             self.tell(self._told(w).not_recorded())
-        answer = await self.gateway.exit(w.record, claim)
+        try:
+            answer = await self.gateway.exit(w.record, claim)
+        except Exception:
+            log.exception("an exit request failed in a way nobody planned for; it may have gone")
+            answer = {"outcome": c.UNCONFIRMED}
         if w.record.claim is not claim:
             return
         self._heard(answer)
-        self._answered(w, claim, answer)
+        if not self._safely(w, self._answered, claim, answer) and w.record.claim is claim:
+            claim.state = MAYBE  # never left waiting for an answer that came: the books settle it
+            self._look_soon(w, 1.0)
 
     def _answered(self, w: Watched, claim: Claim, answer: Mapping[str, Any]) -> None:
         r, out = w.record, str(answer.get("outcome") or c.UNCONFIRMED)
@@ -533,6 +563,9 @@ class Engine:
         self.stats["looks"] += 1
         try:
             answer = await self.gateway.look(book, [w.record for w in due])
+        except Exception:
+            log.exception("a read of the books failed in a way nobody planned for")
+            answer = {"outcome": c.UNREACHABLE}  # read again: a claim may wait for it
         finally:
             self._looking.discard(book)
         self._heard(answer)
@@ -545,8 +578,8 @@ class Engine:
                 self._look_failed(w)
             elif w.epoch != epochs[i]:
                 self._look_soon(w, 1.0)  # read before an exit went or was answered: read again
-            else:
-                self._looked(w, facts)
+            elif not self._safely(w, self._looked, facts):
+                self._look_failed(w)
 
     def _look_failed(self, w: Watched) -> None:
         self._look_soon(w, LOOK_AGAIN_S[min(w.look_fails, len(LOOK_AGAIN_S) - 1)])
@@ -601,10 +634,10 @@ class Engine:
                 self._look_soon(w, 1.0)  # its answer comes first: it says what was sent
                 return
             leg, orders = r.claim.leg, str(facts.get("working") or "")
-            told = self._told(w)
+            sent, told = r.claim.state == SENT, self._told(w)
             self._say(w, "Closed: nothing is held.")
             self._end(w, c.DONE, quiet=True)
-            self.tell(told.done(leg))
+            self.tell(told.done(leg) if sent else told.settled())
             if orders and r.book == c.SANDBOX:  # Live: sudarshan-alerts tells an order left behind
                 self.tell(told.left_behind(orders))
             return
@@ -630,11 +663,10 @@ class Engine:
         if busy or (claim.state == MAYBE and age_ms < MAYBE_AT_LEAST_MS):
             w.looks += 1
             self._look_soon(w, AFTER_EXIT_S[min(w.looks, len(AFTER_EXIT_S) - 1)])
-            if busy and not claim.told_working and claim.state == SENT and (
-                age_ms >= WORKING_AFTER_S * 1000
-            ):  # fmt: skip
-                claim.told_working = w.dirty = True
-                self.tell(self._told(w).still_working(r.quantity))
+            age = age_ms / 1000
+            if busy and claim.state == SENT and age >= WORKING_AFTER_S:
+                if self._once(w, "working", remind_after(age) - 1):
+                    self.tell(self._told(w).still_working(r.quantity, int(age // 60)))
             return
         closed = claim.held - r.quantity
         self._let_go(w)
@@ -705,12 +737,12 @@ class Engine:
         """Once every half second: what is due although no price came."""
         now_ms, now = self.clock(), self.mono()
         for w in list(self.open.values()):
-            self._by_the_clock(w, now_ms, now)
+            self._safely(w, self._by_the_clock, now_ms, now)
         self._look_due()
         ok = self._feed_ok()
         if ok and not self._was_ok:
-            for w in self.open.values():  # W1, W2: the price that stood when the feed came back
-                self._judge(w)
+            for w in list(self.open.values()):  # W1, W2: the price that stood when it came back
+                self._safely(w, self._judge)
         self._was_ok = ok
         in_hours = any(self._near_hours(w, now_ms) for w in self.open.values())
         if in_hours and now >= self.ready_at:
@@ -772,6 +804,8 @@ class Engine:
             return "off"
         if r.claim is not None:
             return "unconfirmed" if r.claim.state == MAYBE else "exiting"
+        if w.fault_at is not None and self.mono() - w.fault_at < FAULT_LASTS_S:
+            return "fault"
         if s is not None and not s.on(now_ms) and not self._near_hours(w, now_ms):
             return "closed"
         if self.openalgo_misses >= 2:
@@ -783,6 +817,8 @@ class Engine:
             return "books" if w.look_fails >= 2 else "checking"
         if not s.on(now_ms):
             return "closed"
+        if self._maybe_flat(w):
+            return "checking"
         feed = self._feed_code()
         if feed is not None:
             return feed

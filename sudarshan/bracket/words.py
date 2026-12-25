@@ -195,6 +195,11 @@ def status(code: str, book: str = c.LIVE, **facts: Any) -> tuple[str, str]:
             "Upstox.",
             "Log in to Upstox in SUDARSHAN. " + CANNOT_ORDER[book],
         ),
+        "fault": (
+            "The server is not watching this position: something in the server watch itself went "
+            "wrong with it.",
+            "Remove it here, then set it again. " + instead,
+        ),
         "off": (
             "The server is not watching this position: the server watch is switched off for it.",
             "Use Stop on the position if you want a stop.",
@@ -287,9 +292,10 @@ class Told:
             "cancel it in Orders and the server closes the position at market, or change it there."
         )
 
-    def still_working(self, qty: int) -> str:
+    def still_working(self, qty: int, minutes: int = 0) -> str:
+        for_ = f", {minutes} min now" if minutes else ""
         return (
-            f"{self._head('exit still working')}\nThe exit was sent but {quantity(qty)} are still "
+            f"{self._head(f'exit still working{for_}')}\nThe exit was sent but {quantity(qty)} are still "
             "open. The server sends nothing beside it. Change it to a market order or cancel it in "
             "Orders; if you cancel it, the server tries again while the price is past the level."
         )
@@ -303,6 +309,13 @@ class Told:
     def done(self, leg: str) -> str:
         return (
             f"{self._head('closed')}\nThe {level_name(leg)} closed the position. Nothing is held."
+        )
+
+    def settled(self) -> str:
+        """After an exit that was not confirmed: closed, by that order or by another."""
+        return (
+            f"{self._head('closed')}\nNothing is held any more. The server's exit was not "
+            "confirmed, so check Orders to see which order closed it."
         )
 
     def left_behind(self, orders: str) -> str:
@@ -333,7 +346,7 @@ class Told:
 def ended(record: Any, code: str, **facts: Any) -> str:
     """Why the server stopped watching a position, for the sheet and for Telegram."""
     if code == c.DONE:
-        return "The server closed the position. Nothing is held."
+        return "Closed after the server sent its exit. Nothing is held."
     if code == c.CLOSED:
         return "The position was closed elsewhere, so the server sent nothing."
     if code == c.REVERSED:

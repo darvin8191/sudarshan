@@ -522,9 +522,31 @@ def test_l11_an_exit_that_rests_is_told_after_half_a_minute_and_not_doubled(worl
         w.books.outcomes = [{"outcome": c.SENT, "quantity": 65}]
         w.books.busy = "a market order works"
         await w.tick(87.0)
-        await w.pass_time(200)
+        await w.pass_time(70)
         still = [each for each in w.told if "still working" in each]
-        assert len(still) == 1 and "Orders" in still[0] and len(w.books.exits) == 1
+        assert len(still) == 1 and "Orders" in still[0]
+        await w.pass_time(900)
+        still = [each for each in w.told if "still working" in each]
+        assert 6 <= len(still) <= 9 and "min now" in still[-1], (
+            "again while it lasts, not each look"
+        )
+        assert len(w.books.exits) == 1, "and never a second order"
+
+    run(case())
+
+
+def test_l9_an_unconfirmed_exit_that_turns_out_closed_does_not_claim_whose_order_did_it(world):
+    async def case():
+        w = world()
+        await w.watch(stop=88)
+        w.books.outcomes = [{"outcome": c.UNCONFIRMED}]
+        await w.tick(87.0)
+        w.books.held = 0  # by that exit, or by the owner's own hand meanwhile
+        w.engine.on_order(c.LIVE, "NFO", CE)
+        await w.pass_time(3)
+        assert w.ended["ended"]["code"] == c.DONE
+        assert "check Orders to see which order closed it" in w.told[1]
+        assert "closed the position" not in w.told[1]
 
     run(case())
 
@@ -1073,6 +1095,105 @@ def test_r8_a_file_a_newer_release_wrote_is_refused_in_words(tmp_path):
         WatchStore(path)
     said = str(refused.value)
     assert "newer release" in said and "use Stop on the position" in said
+
+
+def test_p4_one_flat_read_then_books_that_cannot_be_read_does_not_stop_the_watching(world):
+    """A single read that shows nothing held may be a book that did not answer whole. While the
+    next ones fail the prices are judged all the same, and the sheet never says "watching" for a
+    position whose prices are not."""
+
+    async def case():
+        w = world()
+        await w.watch(stop=88)
+        w.books.held = 0
+        w.engine.on_order(c.LIVE, "NFO", CE)
+        await w.pass_time(2)
+        assert w.one["status"]["code"] == "checking"
+        await w.tick(87.0)
+        assert w.books.exits == [], "seconds away from being settled"
+        w.books.readable = False
+        await w.pass_time(6)
+        await w.tick(87.0)
+        assert len(w.books.exits) == 1, "judged again: the exit reads the books itself"
+
+    run(case())
+
+
+@pytest.mark.parametrize("filled", [True, False])
+def test_r9_an_exit_request_that_breaks_leaves_no_claim_behind(world, filled):
+    async def case():
+        w = world()
+        await w.watch(stop=88)
+
+        async def breaks(record, claim):
+            w.books.held = 0 if filled else 65
+            raise RuntimeError("nobody planned for this")
+
+        real, w.books.exit = w.books.exit, breaks
+        await w.tick(87.0)
+        assert w.one["status"]["code"] == "unconfirmed" and "NOT confirmed" in w.told[0]
+        w.books.exit = real
+        await w.pass_time(20)
+        if filled:
+            assert w.ended["ended"]["code"] == c.DONE and w.books.exits == []
+        else:
+            assert len(w.books.exits) == 1 and w.books.held == 0, "tried again once settled"
+
+    run(case())
+
+
+def test_r9_a_read_of_the_books_that_breaks_is_tried_again(world):
+    async def case():
+        w = world()
+        await w.watch(stop=88)
+        w.books.outcomes = [{"outcome": c.SENT, "quantity": 65}]
+        await w.tick(87.0)
+        real, broke = w.books.look, []
+
+        async def breaks(book, records):
+            broke.append(1)
+            raise RuntimeError("nobody planned for this")
+
+        w.books.look = breaks
+        await w.pass_time(5)
+        assert broke, "it was read"
+        w.books.look, w.books.held = real, 0
+        await w.pass_time(30)
+        assert w.ended["ended"]["code"] == c.DONE
+
+    run(case())
+
+
+def test_r9_trouble_with_one_position_leaves_the_others_watched_and_is_said(world, monkeypatch):
+    async def case():
+        w = world()
+        await w.watch(stop=88)
+        first = next(iter(w.engine.open.values()))
+        w.books.product = "NRML"
+        await w.watch(stop=88)
+        real = engine_module.rules.judge
+
+        def judge(levels, price):
+            if levels.stop_now == 77.7:
+                raise RuntimeError("nobody planned for this")
+            return real(levels, price)
+
+        monkeypatch.setattr(engine_module.rules, "judge", judge)
+        first.record.stop_now = 77.7
+        await w.tick(95.0)
+        codes = {each["product"]: each["status"]["code"] for each in w.engine.state()["watches"]}
+        assert codes == {"MIS": "fault", "NRML": "watching"}
+        for _ in range(50):
+            await w.pass_time(0.5)
+            await w.tick(95.0)
+        assert len(w.told) == 1 and "went wrong with it" in w.told[0]
+        await w.tick(87.0)
+        assert [each["leg"] for each in w.books.exits] == ["stop"], "the other one is closed"
+        first.record.stop_now = 88
+        await w.pass_time(70)
+        assert w.one["status"]["code"] != "fault", "over, once it stopped happening"
+
+    run(case())
 
 
 # ---- beside the table ----------------------------------------------------------------------------
