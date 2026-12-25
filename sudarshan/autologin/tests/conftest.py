@@ -74,6 +74,17 @@ def _openalgo_tables_in_our_own_database():
 
 
 @pytest.fixture(autouse=True)
+def _no_broker_keys_left_pinned():
+    """Reading a stored token pins its broker's keys for the rest of the request
+    (``utils.broker_keys.pin_keys_for``). A test reads tokens outside any request, and the pin
+    stood in every later test of the run: a key it set itself was not the one it read."""
+    yield
+    from utils import broker_keys
+
+    broker_keys.clear_pin()
+
+
+@pytest.fixture(autouse=True)
 def _no_proxy(monkeypatch):
     # httpx honours proxy variables; every fake server lives on 127.0.0.1.
     for name in [key for key in os.environ if key.lower().endswith("_proxy")]:
